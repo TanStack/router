@@ -1,6 +1,6 @@
-import { compare, mean, median, summarize } from './stats.ts'
+import { applyHolm, compare, mean, median, summarize } from './stats.ts'
 import type { CacheState, Scenario } from './protocol.ts'
-import type { Arm, ArmRecord, Cell } from './run.ts'
+import type { Arm, ArmRecord, Cell, CellRun } from './run.ts'
 import type { Comparison, NoiseBand } from './stats.ts'
 
 export const METRICS = [
@@ -8,6 +8,8 @@ export const METRICS = [
   'commit',
   'present',
   'loaderStart',
+  'chunkStart',
+  'chunkEnd',
   'loaderAfterFrame',
   'staleFrame',
   'softNav',
@@ -25,7 +27,43 @@ export function isRate(metric: MetricName) {
   return RATES.has(metric)
 }
 
-function metricValue(record: ArmRecord, metric: MetricName): number | null {
+/** Per-step metrics that get their own verdicts (one Holm family per cell). */
+const STEP_METRICS: Array<MetricName> = [
+  'paint',
+  'commit',
+  'loaderAfterFrame',
+  'chunkStart',
+]
+
+/** Lifecycle fields shown in the timeline table, in click order. */
+export const TIMELINE = [
+  'beforeNavigate',
+  'loaderStart',
+  'chunkStart',
+  'chunkEnd',
+  'loaderEnd',
+  'resolved',
+  'commit',
+  'rendered',
+  'firstRaf',
+  'paint',
+] as const
+export type TimelineField = (typeof TIMELINE)[number]
+
+function metricValue(
+  record: ArmRecord,
+  metric: MetricName | TimelineField,
+): number | null {
+  if (metric === 'chunkStart') {
+    return record.js.length
+      ? Math.min(...record.js.map((fetch) => fetch.start))
+      : null
+  }
+  if (metric === 'chunkEnd') {
+    return record.js.length
+      ? Math.max(...record.js.map((fetch) => fetch.end))
+      : null
+  }
   if (metric === 'loaderAfterFrame') {
     return record.loaderStart === null || record.firstRaf === null
       ? null
@@ -82,6 +120,14 @@ export interface WithinRow {
   high: number
 }
 
+export interface TimelineRow {
+  state: CacheState
+  step: string
+  /** Median ms after the click, per field, for each variant. */
+  baseline: Partial<Record<TimelineField, number>>
+  candidate: Partial<Record<TimelineField, number>>
+}
+
 export interface CellResult {
   scenario: string
   cpu: number
@@ -89,9 +135,15 @@ export interface CellResult {
   primary: Array<MetricName>
   states: Array<CacheState>
   frameInterval: number
+  /** Share of all CPU cores busy during each replica (this run included). */
+  replicaBusy: Array<number>
+  /** Size of each Holm family that verdicts were adjusted over. */
+  /** Sizes of the Holm families. */
+  comparisons: { aggregate: number; gating: number; perStep: number }
   aggregate: Array<Row>
   perStep: Array<StepRow>
   withinBuild: Array<WithinRow>
+  timeline: Array<TimelineRow>
   regressions: Array<string>
   issues: { baseline: Array<string>; candidate: Array<string> }
   outliers: number
@@ -124,7 +176,7 @@ function expectedSteps(scenario: Scenario, state: CacheState) {
 
 export function analyzeCell(
   cell: Cell,
-  arms: Array<Arm>,
+  { arms, replicaBusy }: CellRun,
   replicas: number,
   band: NoiseBand,
 ): CellResult {
@@ -211,7 +263,7 @@ export function analyzeCell(
         ),
         coverage,
       })
-      for (const step of steps) {
+      for (const step of STEP_METRICS.includes(metric) ? steps : []) {
         perStep.push({
           state,
           metric,
@@ -250,14 +302,47 @@ export function analyzeCell(
     }
   }
 
+  // Separate Holm families, so diagnostic rows do not cost the gating rows
+  // (warm primary metrics per step) their power.
+  const gates = (row: StepRow) =>
+    row.state === 'warm' && primaryMetrics(cell).includes(row.metric)
+  const gating = perStep.filter(gates)
+  applyHolm(aggregate.map((row) => row.comparison))
+  applyHolm(gating.map((row) => row.comparison))
+  applyHolm(perStep.filter((row) => !gates(row)).map((row) => row.comparison))
+
+  const timeline: Array<TimelineRow> = []
+  for (const state of states) {
+    for (const step of expectedSteps(cell.scenario, state)) {
+      const medians = (variant: string) => {
+        const records = arms
+          .filter((arm) => arm.variant === variant)
+          .flatMap((arm) => arm.records)
+          .filter((record) => record.state === state && record.step === step)
+        const values: Partial<Record<TimelineField, number>> = {}
+        for (const field of TIMELINE) {
+          const series = records
+            .map((record) => metricValue(record, field))
+            .filter((value): value is number => value !== null)
+          if (series.length) {
+            values[field] = median(series)
+          }
+        }
+        return values
+      }
+      timeline.push({
+        state,
+        step,
+        baseline: medians('baseline'),
+        candidate: medians('candidate'),
+      })
+    }
+  }
+
   const regressions: Array<string> = []
   if (cell.net === 'none') {
-    for (const row of perStep) {
-      if (
-        row.state === 'warm' &&
-        primaryMetrics(cell).includes(row.metric) &&
-        row.comparison.verdict === 'slower'
-      ) {
+    for (const row of gating) {
+      if (row.comparison.verdict === 'slower') {
         regressions.push(
           `${cell.scenario.name} ${row.step}: warm ${row.metric} +${row.comparison.delta.toFixed(2)} ms`,
         )
@@ -281,9 +366,16 @@ export function analyzeCell(
     primary: primaryMetrics(cell),
     states,
     frameInterval: median(arms.map((arm) => arm.frameInterval)),
+    replicaBusy,
+    comparisons: {
+      aggregate: aggregate.length,
+      gating: gating.length,
+      perStep: perStep.length - gating.length,
+    },
     aggregate,
     perStep,
     withinBuild,
+    timeline,
     regressions,
     issues: {
       baseline: arms

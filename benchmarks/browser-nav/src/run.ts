@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { analyzeTrace } from './trace.ts'
-import { log, sleep } from './util.ts'
+import { busyBetween, cpuTimes, log, sleep } from './util.ts'
 import type { Browser, BrowserContext, Page } from '@playwright/test'
 import type {
   CacheState,
@@ -250,7 +250,7 @@ async function runArm(
   async function collect(
     current: Page,
     plan: Array<{ step: Step; state: CacheState | null }>,
-    traceBuffer?: Buffer,
+    traceBuffers: Array<Buffer> = [],
   ) {
     const collected = await current.evaluate(() => window.__tsrBench!.collect())
     if (collected.length !== plan.length) {
@@ -258,9 +258,16 @@ async function runArm(
         `Expected ${plan.length} click records, got ${collected.length}`,
       )
     }
-    // Untraced clicks (cold, warmup) simply find no trace interaction.
-    const trace = traceBuffer
-      ? analyzeTrace(JSON.parse(traceBuffer.toString('utf8')), collected)
+    // Untraced clicks (prime, warmup) simply find no trace interaction.
+    const trace = traceBuffers.length
+      ? analyzeTrace(
+          {
+            traceEvents: traceBuffers.flatMap(
+              (buffer) => JSON.parse(buffer.toString('utf8')).traceEvents ?? [],
+            ),
+          },
+          collected,
+        )
       : undefined
     collected.forEach((record, i) => {
       const { step, state } = plan[i]!
@@ -281,45 +288,65 @@ async function runArm(
     })
   }
 
+  /** Runs a lap under CDP tracing when `--trace` is on; saves the first trace per state. */
+  async function traced(
+    current: Page,
+    state: CacheState,
+    buffers: Array<Buffer>,
+    run: () => Promise<Array<{ step: Step; state: CacheState | null }>>,
+  ) {
+    if (!options.trace) {
+      return run()
+    }
+    await browser.startTracing(current, { categories: TRACE_CATEGORIES })
+    const plan = await run()
+    const buffer = await browser.stopTracing()
+    buffers.push(buffer)
+    const file = path.join(
+      options.outDir,
+      'traces',
+      `${scenario.name}-cpu${cell.cpu}-${cell.net}-${state}-${target.label}.json`,
+    )
+    if (!fs.existsSync(file)) {
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, buffer)
+    }
+    return plan
+  }
+
   try {
     const first = await openPage()
+    const firstTraces: Array<Buffer> = []
     const prime = await lap(first, null, false, [PRIME])
     const coldPlan = [
       ...prime,
-      ...(scenario.chunks ? await lap(first, 'cold', true) : []),
+      ...(scenario.chunks
+        ? await traced(first, 'cold', firstTraces, () =>
+            lap(first, 'cold', true),
+          )
+        : []),
     ]
     if (cell.net !== 'none') {
-      await collect(first, coldPlan)
+      await collect(first, coldPlan, firstTraces)
     } else {
       const warmup = await lap(first, null, false)
-      if (options.trace) {
-        await browser.startTracing(first, { categories: TRACE_CATEGORIES })
-      }
-      const warmPlan = []
-      for (let i = 0; i < options.laps; i++) {
-        warmPlan.push(...(await lap(first, 'warm', false)))
-      }
-      let traceBuffer: Buffer | undefined
-      if (options.trace) {
-        traceBuffer = await browser.stopTracing()
-        const file = path.join(
-          options.outDir,
-          'traces',
-          `${scenario.name}-cpu${cell.cpu}-${target.label}.json`,
-        )
-        if (!fs.existsSync(file)) {
-          fs.mkdirSync(path.dirname(file), { recursive: true })
-          fs.writeFileSync(file, traceBuffer)
+      const warmPlan = await traced(first, 'warm', firstTraces, async () => {
+        const plan = []
+        for (let i = 0; i < options.laps; i++) {
+          plan.push(...(await lap(first, 'warm', false)))
         }
-      }
-      await collect(first, [...coldPlan, ...warmup, ...warmPlan], traceBuffer)
+        return plan
+      })
+      await collect(first, [...coldPlan, ...warmup, ...warmPlan], firstTraces)
       if (scenario.chunks) {
         await first.close()
         const second = await openPage()
-        await collect(second, [
-          ...(await lap(second, null, false, [PRIME])),
-          ...(await lap(second, 'cached', true)),
-        ])
+        const secondTraces: Array<Buffer> = []
+        const prime2 = await lap(second, null, false, [PRIME])
+        const cached = await traced(second, 'cached', secondTraces, () =>
+          lap(second, 'cached', true),
+        )
+        await collect(second, [...prime2, ...cached], secondTraces)
       }
     }
   } catch (error) {
@@ -376,15 +403,28 @@ async function runArm(
   }
 }
 
+export interface CellRun {
+  arms: Array<Arm>
+  /** Share of all CPU cores busy while each replica ran (this run included). */
+  replicaBusy: Array<number>
+}
+
 /** Runs all replicas of one cell in ABBA/BAAB order. */
 export async function runCell(
   browser: Browser,
   targets: { baseline: Target; candidate: Target },
   cell: Cell,
-  options: RunOptions & { inject?: string },
-): Promise<Array<Arm>> {
+  options: RunOptions & {
+    inject?: string
+    /** Called before each replica, e.g. to wait for a quiet machine. */
+    beforeReplica?: (replica: number) => Promise<void>
+  },
+): Promise<CellRun> {
   const arms: Array<Arm> = []
+  const replicaBusy: Array<number> = []
   for (let replica = 0; replica < options.replicas; replica++) {
+    await options.beforeReplica?.(replica)
+    const from = cpuTimes()
     const order =
       replica % 2 === 0
         ? (['baseline', 'candidate', 'candidate', 'baseline'] as const)
@@ -398,7 +438,10 @@ export async function runCell(
         }),
       )
     }
-    log(`  replica ${replica + 1}/${options.replicas} done`)
+    replicaBusy.push(busyBetween(from, cpuTimes()))
+    log(
+      `  replica ${replica + 1}/${options.replicas} done (CPU ${Math.round(replicaBusy.at(-1)! * 100)}% busy)`,
+    )
   }
-  return arms
+  return { arms, replicaBusy }
 }

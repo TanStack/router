@@ -58,6 +58,87 @@ export async function buildWorktreePackages() {
       env: { NX_NO_CLOUD: 'true', NX_DAEMON: 'false', NX_TUI: 'false' },
     },
   )
+  stampWorktreeBuild()
+}
+
+function sourceFiles(dir: string) {
+  return fs
+    .readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.join(entry.parentPath, entry.name))
+    .sort()
+}
+
+function sourceHash(name: string) {
+  const src = path.join(repoRoot, 'packages', name, 'src')
+  return sha256(
+    sourceFiles(src)
+      .map(
+        (file) =>
+          `${path.relative(src, file)}\0${sha256(fs.readFileSync(file))}`,
+      )
+      .join('\n'),
+  )
+}
+
+function newestMtime(dir: string) {
+  return Math.max(
+    0,
+    ...sourceFiles(dir).map((file) => fs.statSync(file).mtimeMs),
+  )
+}
+
+const buildStamp = path.join(cacheDir, 'worktree-build.json')
+
+const distOf = (name: string) => path.join(repoRoot, 'packages', name, 'dist')
+
+/** Records the sources each worktree package's current dist was built from. */
+function stampWorktreeBuild() {
+  fs.mkdirSync(cacheDir, { recursive: true })
+  fs.writeFileSync(
+    buildStamp,
+    JSON.stringify(
+      Object.fromEntries(
+        PACKAGES.map((name) => [
+          name,
+          { dist: newestMtime(distOf(name)), sources: sourceHash(name) },
+        ]),
+      ),
+    ),
+  )
+}
+
+function readBuildStamp(): Record<string, { dist: number; sources: string }> {
+  try {
+    return JSON.parse(fs.readFileSync(buildStamp, 'utf8'))
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * With `--no-build`, the worktree's dist must come from its current sources;
+ * otherwise a run would silently measure an old build (for example one made
+ * before a patch was reverted). A dist unchanged since the harness last built
+ * it is checked by source hash; any other build by modification time.
+ */
+function assertWorktreeBuildFresh() {
+  const stamp = readBuildStamp()
+  const stale = PACKAGES.filter((name) => {
+    const dist = fs.existsSync(distOf(name)) ? newestMtime(distOf(name)) : 0
+    if (!dist) {
+      return true
+    }
+    if (stamp[name]?.dist === dist) {
+      return stamp[name].sources !== sourceHash(name)
+    }
+    return newestMtime(path.join(repoRoot, 'packages', name, 'src')) > dist
+  })
+  if (stale.length) {
+    throw new UsageError(
+      `--no-build: the built packages do not match their sources (${stale.join(', ')}). Drop --no-build to rebuild them.`,
+    )
+  }
 }
 
 function mergeBase() {
@@ -215,6 +296,8 @@ export async function resolveVariant(
   if (spec === 'worktree') {
     if (options.build) {
       await buildWorktreePackages()
+    } else {
+      assertWorktreeBuildFresh()
     }
     const changed = git(['status', '--porcelain', '--', 'packages'])
       .split('\n')
@@ -295,6 +378,8 @@ export async function pin(name: string, options: { build: boolean }) {
   }
   if (options.build) {
     await buildWorktreePackages()
+  } else {
+    assertWorktreeBuildFresh()
   }
   const dir = path.join(cacheDir, 'pins', name)
   const temp = `${dir}.tmp-${process.pid}`

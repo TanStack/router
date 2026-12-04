@@ -29,21 +29,33 @@ Design and review history: [HARNESS-PLAN.md](../../benchmarks/browser-nav/HARNES
 
 ## Commands
 
-| Need                                    | Command                                                                              |
-| --------------------------------------- | ------------------------------------------------------------------------------------ |
-| Check the harness works on this machine | `pnpm -s benchmark:browser-nav selftest`                                             |
-| Plan and runtime estimate only          | `pnpm -s benchmark:browser-nav --dry-run`                                            |
-| Inner loop, one scenario                | `pnpm -s benchmark:browser-nav --scenario split-matrix --quick --json`               |
-| Full A/B vs merge-base with origin/main | `pnpm -s benchmark:browser-nav`                                                      |
-| Gate on regressions                     | `pnpm -s benchmark:browser-nav --fail-on-regression` (exit 3)                        |
-| Compare against an uncommitted state    | `pnpm -s benchmark:browser-nav pin before`, edit, `… --baseline pinned:before`       |
-| Network presets (cold chunk loads only) | `pnpm -s benchmark:browser-nav --scenario split-matrix --net fast4g,slow4g --quick`  |
-| CPU throttling                          | `pnpm -s benchmark:browser-nav --cpu 1,4`                                            |
-| Work vs waiting (trace)                 | `pnpm -s benchmark:browser-nav --scenario split-matrix --quick --trace`              |
-| Human debugging in DevTools             | `pnpm -s benchmark:browser-nav manual` (headed Chrome, overlay, `tsr:*` User Timing) |
+`bench` below stands for `node benchmarks/browser-nav/src/cli.ts`, run from
+the repo root. It is the cleanest invocation for agents; `pnpm -s
+benchmark:browser-nav` is equivalent but still prints a banner on stderr.
+
+| Need                                    | Command                                                                    |
+| --------------------------------------- | -------------------------------------------------------------------------- |
+| Check the harness works on this machine | `bench selftest`                                                           |
+| Plan and runtime estimate only          | `bench --dry-run`                                                          |
+| Inner loop, one scenario                | `bench --scenario split-matrix --quick --json`                             |
+| Full A/B vs merge-base with origin/main | `bench`                                                                    |
+| Gate on regressions                     | `bench --fail-on-regression` (exit 3)                                      |
+| Compare against an uncommitted state    | `bench pin before`, edit, `bench --baseline pinned:before`                 |
+| Opt-in scenarios                        | `bench --scenario probe,swr,traverse,links-fetch` (`bench list` shows all) |
+| Network presets (cold chunk loads only) | `bench --scenario split-matrix --net fast4g,slow4g --quick`                |
+| CPU throttling                          | `bench --cpu 1,4`                                                          |
+| Work vs waiting (trace, every state)    | `bench --scenario split-matrix --quick --trace`                            |
+| Human debugging in DevTools             | `bench manual` (headed Chrome, overlay, `tsr:*` User Timing)               |
 
 Baselines can be `merge-base` (default), any git ref, `pinned:<name>`, `worktree`, or `path:<dir>`.
-Exit codes: 0 completed, 1 failure, 2 usage, 3 regression with `--fail-on-regression`.
+`--no-build` refuses a worktree build that no longer matches its sources.
+
+Exit codes: 0 completed, 1 failure, 2 usage error or invalid scenario, 3
+regression with `--fail-on-regression`, 4 machine too busy. Before building
+and before every replica, the CLI waits up to `--load-wait` seconds (default 120) for CPU use to drop below `--max-busy` (default 50%), then gives up
+with exit 4 (finished sections are still written, marked "Stopped early").
+On exit 4, wait and retry; use `--allow-load` only if noisy
+numbers are acceptable, and say so when reporting.
 
 ## Reading results
 
@@ -54,22 +66,35 @@ Exit codes: 0 completed, 1 failure, 2 usage, 3 regression with `--fail-on-regres
 - `loaderAfterFrame` going from 100% to 0% means a loader no longer waits for
   a frame (the #9064 signature). Use `paint` against `busy`/`workToCommit`
   (from `--trace`) to tell extra work from waiting.
+- Verdicts are Holm-adjusted within three families per section (aggregate,
+  gating per-step rows marked `*`, other per-step rows), so chance hits in
+  A/A runs become `INCONCLUSIVE`. A small real effect may need more
+  `--replicas`.
+- The timeline table (median ms after the click of navigate, loader start,
+  chunk request start/end, loader end, commit, first frame, paint) shows
+  where a navigation spends its time, e.g. a chunk waterfall behind
+  `beforeLoad` (`chunkStart`).
 - The per-step table shows which code-splitting kind changed. The within-build
   table shows what each kind costs compared with the unsplit `none` route.
 - INP and soft-navigation paint can miss one-frame route delays. Do not judge
   navigation latency by them.
-- `INCONCLUSIVE` usually means machine load or too few replicas. Rerun with
+- `INCONCLUSIVE` usually means machine load or too few replicas. Check the
+  "CPU busy per replica" header and the hot-replica note, then rerun with
   more `--replicas` on a quieter machine rather than reporting a guess.
+- Not measurable yet: interrupted navigations, preloading on hover,
+  hash-only or search-only changes without a loader, `router.navigate()`,
+  and redirects (see the README's "Not covered yet").
 
 ## Rules
 
 - Never add the harness to CI, `test:ci`, or benchmark workflows. Only its
   `test:types` and `test:unit` targets run in CI.
 - Run measuring commands one at a time; the CLI also takes a machine-wide
-  lock. Mention the load warning when reporting results.
+  lock. Mention the recorded CPU load when reporting results.
 - Report the Markdown from `results/<timestamp>/result.md` (gitignored), with
   baseline and candidate descriptions. Do not commit results.
-- After editing scenario routes, run `pnpm -s benchmark:browser-nav generate`
-  instead of editing `routeTree.gen.ts`.
+- After editing scenario routes, run `bench generate` instead of editing
+  `routeTree.gen.ts`. New scenarios are discovered from
+  `scenarios/*/scenario.ts` and validated at startup.
 - Harness code runs via Node type stripping: erasable TypeScript only, and
   `.ts` import specifiers.

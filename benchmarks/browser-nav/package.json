@@ -6,7 +6,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "test:types": "tsc -p tsconfig.json && tsc -p scenarios/split-matrix/tsconfig.json && tsc -p scenarios/links-heavy/tsconfig.json",
+    "test:types": "tsc -p tsconfig.json && for project in scenarios/*/tsconfig.json; do tsc -p \"$project\" || exit 1; done",
     "test:unit": "node --test 'src/*.test.ts'"
   },
   "nx": {

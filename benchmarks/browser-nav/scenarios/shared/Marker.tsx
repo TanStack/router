@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { bench } from './bench-client.ts'
 
 declare module 'react' {
@@ -39,4 +39,15 @@ export function RoutePage({ id, nonce }: { id: string; nonce: number }) {
       </p>
     </section>
   )
+}
+
+/**
+ * Route page whose Marker is keyed to the click that mounted it, for routes
+ * that can render cached loader data without running their loader. A
+ * navigation that keeps the page mounted (same route, new params or search)
+ * gets no new Marker, so do not measure such steps with it.
+ */
+export function MountedRoutePage({ id }: { id: string }) {
+  const [nonce] = useState(() => bench.mount())
+  return <RoutePage id={id} nonce={nonce} />
 }

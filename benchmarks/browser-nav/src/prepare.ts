@@ -1,18 +1,114 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { chromium } from '@playwright/test'
-import { scenario as linksHeavy } from '../scenarios/links-heavy/scenario.ts'
-import { scenario as splitMatrix } from '../scenarios/split-matrix/scenario.ts'
 import { buildApp } from './build.ts'
 import { startServer } from './server.ts'
-import { UsageError, cacheDir, log, onCleanup } from './util.ts'
+import { UsageError, cacheDir, harnessRoot, log, onCleanup } from './util.ts'
 import { resolveVariant } from './variants.ts'
 import type { AppBuild } from './build.ts'
 import type { Scenario } from './protocol.ts'
 import type { Target } from './run.ts'
 import type { Variant } from './variants.ts'
 
-export const SCENARIOS: Array<Scenario> = [splitMatrix, linksHeavy]
+/** Problems in a scenario definition, found before anything is built. */
+export function validateScenario(scenario: Scenario, dir: string) {
+  const problems: Array<string> = []
+  if (scenario.name !== dir) {
+    problems.push(`name "${scenario.name}" must match its directory "${dir}"`)
+  }
+  const routes = Object.values(scenario.routes)
+  const kinds = new Set(routes.map((route) => route.kind))
+  const prime = scenario.routes['/prime']
+  if (prime?.kind !== 'prime' || prime.chunks || prime.groupings.length) {
+    problems.push('needs an unsplit "/prime" route of kind "prime"')
+  }
+  for (const kind of kinds) {
+    const chunks = new Set(
+      routes
+        .filter((route) => route.kind === kind)
+        .map((route) => route.chunks),
+    )
+    if (chunks.size > 1) {
+      problems.push(`routes of kind "${kind}" declare different chunk counts`)
+    }
+  }
+  if (!scenario.primary.length) {
+    problems.push('needs at least one primary metric')
+  }
+  for (const metric of scenario.primary) {
+    if (metric !== 'paint' && metric !== 'commit') {
+      problems.push(`primary metric "${metric}" must be "paint" or "commit"`)
+    }
+  }
+  const chunked = routes.some((route) => route.chunks > 0)
+  if (chunked !== scenario.chunks) {
+    problems.push(
+      `chunks is ${scenario.chunks}, but ${chunked ? 'some' : 'no'} route has its own chunk`,
+    )
+  }
+  const names = new Set<string>()
+  for (const step of scenario.steps) {
+    if (names.has(step.name)) {
+      problems.push(`duplicate step name "${step.name}"`)
+    }
+    names.add(step.name)
+    if (!kinds.has(step.kind)) {
+      problems.push(
+        `step "${step.name}" has kind "${step.kind}", which no route has`,
+      )
+    }
+    if (!step.click || !step.expect) {
+      problems.push(`step "${step.name}" needs click and expect`)
+    }
+  }
+  if (!scenario.steps.length) {
+    problems.push('needs at least one step')
+  }
+  return problems
+}
+
+/** Every `scenarios/<name>/scenario.ts`, validated. */
+async function loadScenarios() {
+  const dir = path.join(harnessRoot, 'scenarios')
+  const scenarios: Array<Scenario> = []
+  const problems: Array<string> = []
+  for (const name of fs.readdirSync(dir).sort()) {
+    const file = path.join(dir, name, 'scenario.ts')
+    if (!fs.existsSync(file)) {
+      continue
+    }
+    let scenario: Scenario | undefined
+    try {
+      ;({ scenario } = (await import(pathToFileURL(file).href)) as {
+        scenario?: Scenario
+      })
+    } catch (error) {
+      problems.push(`scenarios/${name}: ${(error as Error).message}`)
+      continue
+    }
+    const invalid = scenario
+      ? validateScenario(scenario, name)
+      : ['does not export `scenario`']
+    problems.push(...invalid.map((problem) => `scenarios/${name}: ${problem}`))
+    if (scenario && !invalid.length) {
+      scenarios.push(scenario)
+    }
+  }
+  // Default scenarios first, then opt-in extras.
+  scenarios.sort((a, b) => Number(!!a.extra) - Number(!!b.extra))
+  return { scenarios, problems }
+}
+
+const loaded = await loadScenarios()
+export const SCENARIOS = loaded.scenarios
+
+/** Fails (exit 2) when a scenario definition is invalid, before anything is built. */
+export function assertScenariosValid() {
+  if (loaded.problems.length) {
+    throw new UsageError(`Invalid scenarios:\n${loaded.problems.join('\n')}`)
+  }
+}
 
 export function list(raw: string | undefined) {
   return raw
@@ -26,7 +122,7 @@ export function list(raw: string | undefined) {
 export function selectScenarios(raw: string | undefined) {
   const names = list(raw)
   if (!names) {
-    return SCENARIOS
+    return SCENARIOS.filter((scenario) => !scenario.extra)
   }
   return names.map((name) => {
     const scenario = SCENARIOS.find((entry) => entry.name === name)

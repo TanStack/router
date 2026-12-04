@@ -119,6 +119,8 @@ function collect(): Array<ClickRecord> {
         name: new URL(entry.name).pathname,
         transferSize: entry.transferSize,
         wait: entry.responseStart - entry.requestStart,
+        start: entry.startTime - record.click,
+        end: entry.responseEnd - record.click,
       }))
     const softNav = nearest(softNavs, record.click)
     return {
@@ -140,6 +142,11 @@ function collect(): Array<ClickRecord> {
       missingElement: record.missingElement,
     }
   })
+}
+
+/** A fetch-like wait for scenario loaders. */
+export function delay(ms: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms))
 }
 
 export const bench = {
@@ -238,17 +245,28 @@ export const bench = {
     )
   },
 
-  /** Route loader body: records timing and returns the nonce that keys the route's Marker. */
-  loader(): { nonce: number } | Promise<{ nonce: number }> {
+  /**
+   * Route loader body: records timing and returns the nonce that keys the
+   * route's Marker. Pass the loader's own work to time it: `loaderEnd` is set
+   * when that work (sync or async) completes.
+   */
+  loader(work?: () => unknown): { nonce: number } | Promise<{ nonce: number }> {
     const nonce = ++nonces
     const record = pending
     if (record) {
       record.loaderStart ??= now()
       byNonce.set(nonce, record)
     }
+    const end = () => {
+      if (record) {
+        record.loaderEnd = now()
+      }
+      return { nonce }
+    }
+    const result = work?.()
     if (inject === 'spin') {
-      const end = now() + 3
-      while (now() < end) {
+      const until = now() + 3
+      while (now() < until) {
         // selftest: a known 3 ms of main-thread work
       }
     }
@@ -256,19 +274,25 @@ export const bench = {
       // selftest: a known one-frame delay under any scheduling policy
       return new Promise((resolve) => {
         requestAnimationFrame(() =>
-          requestAnimationFrame(() => {
-            if (record) {
-              record.loaderEnd ??= now()
-            }
-            resolve({ nonce })
-          }),
+          requestAnimationFrame(() =>
+            resolve(Promise.resolve(result).then(end)),
+          ),
         )
       })
     }
-    if (record) {
-      record.loaderEnd ??= now()
+    return result instanceof Promise ? result.then(end) : end()
+  },
+
+  /**
+   * Marker nonce for a route that may render cached loader data (default
+   * caching): keyed to the click that mounted the route, not to a loader run.
+   */
+  mount(): number {
+    const nonce = ++nonces
+    if (pending) {
+      byNonce.set(nonce, pending)
     }
-    return { nonce }
+    return nonce
   },
 
   /** Called from the Marker's layout effect when a route's DOM is committed. */

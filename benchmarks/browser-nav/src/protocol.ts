@@ -39,6 +39,8 @@ export interface Scenario {
   steps: Array<Step>
   /** Options passed to `tanstackRouter()` besides target and paths. */
   plugin: Record<string, unknown>
+  /** Only run when named with `--scenario` (not part of the default run). */
+  extra?: boolean
 }
 
 export interface JsFetch {
@@ -46,6 +48,9 @@ export interface JsFetch {
   transferSize: number
   /** responseStart − requestStart, ms. */
   wait: number
+  /** Request start and response end, ms after the click. */
+  start: number
+  end: number
 }
 
 /** One measured click, as collected from the page. All times are ms after the click. */

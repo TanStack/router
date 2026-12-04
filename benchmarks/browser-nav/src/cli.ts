@@ -9,6 +9,7 @@ import { buildApp } from './build.ts'
 import { manual, serve } from './manual.ts'
 import {
   SCENARIOS,
+  assertScenariosValid,
   browserOf,
   list,
   prepare,
@@ -17,6 +18,7 @@ import {
 import { formatCell } from './report.ts'
 import { NETWORK, runCell } from './run.ts'
 import {
+  BusyMachineError,
   UsageError,
   acquireLock,
   cacheDir,
@@ -24,6 +26,7 @@ import {
   onCleanup,
   resultsDir,
   runCleanups,
+  waitForQuietMachine,
 } from './util.ts'
 import {
   buildWorktreePackages,
@@ -37,7 +40,8 @@ import type { Arm, Cell, NetPreset } from './run.ts'
 
 const USAGE = `TanStack Router browser navigation benchmark (local only, real Chromium)
 
-Usage: pnpm -s benchmark:browser-nav [command] [options]
+Usage: node benchmarks/browser-nav/src/cli.ts [command] [options]
+   or: pnpm -s benchmark:browser-nav [command] [options]
 
 Commands:
   run (default)   build baseline + candidate, run an interleaved A/B, report
@@ -52,7 +56,8 @@ Commands:
 Options:
   --baseline <spec>     merge-base (default) | <git ref> | worktree | pinned:<name> | path:<dir>
   --candidate <spec>    same specs; default worktree
-  --scenario a,b        ${SCENARIOS.map((s) => s.name).join(', ')} (default: all; manual: split-matrix)
+  --scenario a,b        ${SCENARIOS.map((s) => (s.extra ? `${s.name}*` : s.name)).join(', ')}
+                        (default: all without *; manual: split-matrix)
   --cpu 1,4             CPU throttling rates (default: per scenario)
   --net none,fast4g,slow4g  network presets; non-none runs are cold-only (default: none)
   --matrix              every cpu × net combination (pruned)
@@ -61,7 +66,7 @@ Options:
   --quick               fewer replicas and laps for inner loops
   --browser chromium|chrome   bundled Chromium (default) or installed Chrome
   --headed              show the browser windows
-  --trace               trace warm laps: busy/workToCommit, one DevTools trace per variant
+  --trace               trace every asset state: busy/workToCommit, DevTools traces per state
   --no-build            do not build the worktree's router packages
   --fail-on-regression  exit 3 when a primary metric is slower
   --json                print a JSON summary on stdout (tables go to stderr)
@@ -71,8 +76,13 @@ Options:
   --lock-timeout <min>  wait for another run's machine lock (default 10)
   --noise-ms N          noise band in ms (default 1)
   --noise-pct N         noise band in % of baseline (default 3)
+  --max-busy N          fail (exit 4) if other work keeps more than N% of all CPU cores
+                        busy before building or before a replica (default 50)
+  --load-wait S         seconds to wait for the CPUs to calm down first (default 120)
+  --allow-load          measure anyway on a busy machine (load is still recorded)
 
-Exit codes: 0 completed, 1 failure, 2 usage error, 3 regression (--fail-on-regression).
+Exit codes: 0 completed, 1 failure, 2 usage error, 3 regression (--fail-on-regression),
+4 machine too busy to measure (see --max-busy / --allow-load).
 Docs: benchmarks/browser-nav/README.md`
 
 const OPTIONS = {
@@ -97,6 +107,9 @@ const OPTIONS = {
   'lock-timeout': { type: 'string', default: '10' },
   'noise-ms': { type: 'string', default: '1' },
   'noise-pct': { type: 'string', default: '3' },
+  'max-busy': { type: 'string', default: '50' },
+  'load-wait': { type: 'string', default: '120' },
+  'allow-load': { type: 'boolean', default: false },
   pins: { type: 'boolean', default: false },
   help: { type: 'boolean', short: 'h', default: false },
 } as const
@@ -109,7 +122,7 @@ function number(
   values: Values,
   name: keyof Values,
   fallback: number,
-  options: { integer?: boolean; min?: number } = {},
+  options: { integer?: boolean; min?: number; max?: number } = {},
 ) {
   const raw = values[name]
   if (raw === undefined) {
@@ -117,13 +130,15 @@ function number(
   }
   const parsed = Number(raw)
   const min = options.min ?? 0
+  const max = options.max ?? Infinity
   if (
     !Number.isFinite(parsed) ||
     parsed < min ||
+    parsed > max ||
     (options.integer && !Number.isInteger(parsed))
   ) {
     throw new UsageError(
-      `--${name} must be ${options.integer ? 'an integer' : 'a number'} ≥ ${min}`,
+      `--${name} must be ${options.integer ? 'an integer' : 'a number'} ≥ ${min}${max < Infinity ? ` and ≤ ${max}` : ''}`,
     )
   }
   return parsed
@@ -211,12 +226,27 @@ function environment(browserVersion: string, headless: boolean) {
   }
 }
 
-function warnOnLoad() {
-  const load = os.loadavg()[0]!
-  if (load > os.cpus().length / 2) {
-    log(
-      `Warning: 1-minute load average is ${load.toFixed(1)} on ${os.cpus().length} cores; results may be noisy`,
-    )
+/**
+ * Waits for a quiet machine (or fails with exit 4) before building and before
+ * each replica, so shared-machine load cannot silently become the result.
+ */
+function loadGate(values: Values) {
+  const options = {
+    maxBusy: number(values, 'max-busy', 50, { min: 1, max: 100 }) / 100,
+    graceSeconds: number(values, 'load-wait', 120),
+    allowLoad: values['allow-load'],
+  }
+  return {
+    options,
+    wait: (label: string) => waitForQuietMachine({ ...options, label }),
+    beforeReplica: async (replica: number) => {
+      if (!options.allowLoad) {
+        await waitForQuietMachine({
+          ...options,
+          label: `before replica ${replica + 1}`,
+        })
+      }
+    },
   }
 }
 
@@ -257,6 +287,9 @@ function summaryOf(cells: Array<{ result: CellResult }>) {
         ...row.comparison,
       })),
     withinBuild: result.withinBuild,
+    timeline: result.timeline,
+    replicaBusy: result.replicaBusy,
+    comparisons: result.comparisons,
     issues: result.issues,
     outliers: result.outliers,
   }))
@@ -319,11 +352,13 @@ async function runCommand(values: Values) {
     )
   }
   const browserName = browserOf(values.browser, 'chromium')
+  const gate = loadGate(values)
   if (values['dry-run']) {
     return 0
   }
   setGlobalTimeout(timeoutMinutes)
   await acquireLock(number(values, 'lock-timeout', 10) * 60_000)
+  const busyBefore = await gate.wait('before building')
   const started = Date.now()
   const outDir = path.resolve(
     values.out ??
@@ -331,7 +366,6 @@ async function runCommand(values: Values) {
   )
   const scenarios = [...new Set(cells.map((cell) => cell.scenario))]
   const prepared = await prepare(values, scenarios)
-  warnOnLoad()
   const loadBefore = os.loadavg()
   const browser = await chromium.launch({
     channel: browserName === 'chrome' ? 'chrome' : 'chromium',
@@ -356,33 +390,51 @@ async function runCommand(values: Values) {
     `- candidate: ${prepared.variants.candidate.description}`,
     `- browser: ${browser.version()} (${values.headed ? 'headed' : 'headless'}), ${os.cpus()[0]?.model}, ${os.platform()}`,
   ].join('\n')
+  // A busy machine stops the run (exit 4), but finished cells are kept.
+  let busy: BusyMachineError | undefined
   for (const cell of cells) {
     log(`Measuring ${cell.scenario.name} · cpu ${cell.cpu}x · net ${cell.net}…`)
     const cellStarted = Date.now()
-    const arms = await runCell(
-      browser,
-      prepared.targets[cell.scenario.name]!,
-      cell,
-      {
-        replicas,
-        laps,
-        trace: values.trace,
-        outDir,
-      },
-    )
-    const result = analyzeCell(cell, arms, replicas, band)
+    let run
+    try {
+      run = await runCell(
+        browser,
+        prepared.targets[cell.scenario.name]!,
+        cell,
+        {
+          replicas,
+          laps,
+          trace: values.trace,
+          outDir,
+          beforeReplica: gate.beforeReplica,
+        },
+      )
+    } catch (error) {
+      if (!(error instanceof BusyMachineError)) {
+        throw error
+      }
+      busy = error
+      break
+    }
+    const result = analyzeCell(cell, run, replicas, band)
     const seconds = (Date.now() - cellStarted) / 1000
     log(
       `  measured in ${minutes(seconds)} (estimated ${minutes(estimateSeconds(cell, replicas, laps))})`,
     )
-    done.push({ result: { ...result, seconds }, arms })
+    done.push({ result: { ...result, seconds }, arms: run.arms })
     sections.push(formatCell(result, { replicas, laps }))
     log(`  ${headline(result)}`)
   }
   const regressions = done.flatMap(({ result }) => result.regressions)
-  const markdown = [header, ...sections].join('\n\n')
+  const stopped = busy
+    ? `**Stopped early** after ${done.length} of ${cells.length} sections: ${busy.message}`
+    : undefined
+  const markdown = [header, ...(stopped ? [stopped] : []), ...sections].join(
+    '\n\n',
+  )
   const report = {
     command: process.argv.slice(2).join(' '),
+    stoppedEarly: busy?.message,
     createdAt: new Date().toISOString(),
     durationSeconds: (Date.now() - started) / 1000,
     estimatedSeconds: estimate,
@@ -390,6 +442,8 @@ async function runCommand(values: Values) {
       ...environment(browser.version(), !values.headed),
       loadAverageBefore: loadBefore,
       loadAverageAfter: os.loadavg(),
+      cpuBusyBefore: busyBefore,
+      loadGate: gate.options,
     },
     protocol: { replicas, laps, band, trace: values.trace },
     variants: prepared.variants,
@@ -401,10 +455,13 @@ async function runCommand(values: Values) {
   if (values.json) {
     log(`\n${markdown}\n`)
     process.stdout.write(
-      `${JSON.stringify({ resultDir: outDir, regressions, cells: summaryOf(done) }, null, 2)}\n`,
+      `${JSON.stringify({ resultDir: outDir, stoppedEarly: busy?.message, regressions, cells: summaryOf(done) }, null, 2)}\n`,
     )
   } else {
     process.stdout.write(`${markdown}\n`)
+  }
+  if (busy) {
+    throw busy
   }
   return regressions.length && values['fail-on-regression'] ? 3 : 0
 }
@@ -415,7 +472,9 @@ async function selftest(values: Values) {
   const cell: Cell = { scenario: splitMatrix, cpu: 1, net: 'none' }
   const browserName = browserOf(values.browser, 'chromium')
   setGlobalTimeout(number(values, 'timeout', 30, { min: 0.1 }))
+  const gate = loadGate(values)
   await acquireLock(number(values, 'lock-timeout', 10) * 60_000)
+  await gate.wait('before building')
   const outDir = path.resolve(
     values.out ??
       path.join(
@@ -431,7 +490,6 @@ async function selftest(values: Values) {
     },
     [splitMatrix],
   )
-  warnOnLoad()
   const browser = await chromium.launch({
     channel: browserName === 'chrome' ? 'chrome' : 'chromium',
     headless: !values.headed,
@@ -455,14 +513,18 @@ async function selftest(values: Values) {
     {
       name: 'A/A (no injection)',
       inject: undefined,
+      // paint is frame-quantized, so under some load it can be inconclusive;
+      // the A/A fails only on a false verdict or a non-equivalent commit.
       verify: (result: CellResult) => {
-        const paint = none(result, 'paint')
         const commit = none(result, 'commit')
-        return paint.verdict === 'same' &&
-          commit.verdict === 'same' &&
-          !result.regressions.length
+        const verdicts = result.perStep.filter(
+          (row) =>
+            row.comparison.verdict === 'faster' ||
+            row.comparison.verdict === 'slower',
+        )
+        return commit.verdict === 'same' && !verdicts.length
           ? null
-          : `expected none.paint/commit "same" and no per-step regressions, got ${paint.verdict}/${commit.verdict}, ${result.regressions.length} regressions`
+          : `expected none.commit "same" and no FASTER/SLOWER per-step verdicts, got ${commit.verdict} and ${verdicts.length} verdicts (${verdicts.map((row) => `${row.state}.${row.metric} ${row.step}`).join(', ')})`
       },
     },
     {
@@ -499,7 +561,7 @@ async function selftest(values: Values) {
   }> = []
   for (const check of checks) {
     log(`Selftest: ${check.name}…`)
-    const arms = await runCell(
+    const run = await runCell(
       browser,
       prepared.targets[splitMatrix.name]!,
       cell,
@@ -509,9 +571,10 @@ async function selftest(values: Values) {
         trace: false,
         outDir,
         inject: check.inject,
+        beforeReplica: gate.beforeReplica,
       },
     )
-    const result = analyzeCell(cell, arms, replicas, band)
+    const result = analyzeCell(cell, run, replicas, band)
     const error = check.verify(result)
     outcomes.push({ check: check.name, error, result })
     const section = `## Selftest: ${check.name} — ${error ? `FAIL: ${error}` : 'PASS'}\n\n${formatCell(result, { replicas, laps })}`
@@ -536,7 +599,7 @@ async function selftest(values: Values) {
           null,
           2,
         )}\n`
-      : `${outcomes.map(({ check, error }) => `${error ? 'FAIL' : 'PASS'} ${check}${error ? `: ${error}` : ''}`).join('\n')}\n`,
+      : `${outcomes.map(({ check, error, result }) => `${error ? 'FAIL' : 'PASS'} ${check} (CPU busy per replica ${result.replicaBusy.map((busy) => `${Math.round(busy * 100)}%`).join(', ')})${error ? `: ${error}` : ''}`).join('\n')}\n`,
   )
   return failed.length ? 1 : 0
 }
@@ -560,6 +623,7 @@ async function main(): Promise<number> {
     process.stdout.write(`${USAGE}\n`)
     return 0
   }
+  assertScenariosValid()
   switch (command) {
     case 'run':
       return runCommand(values)
@@ -584,7 +648,7 @@ async function main(): Promise<number> {
         'Scenarios:',
         ...SCENARIOS.map(
           (s) =>
-            `  ${s.name.padEnd(14)} cpu ${s.cpu}x · ${s.steps.length} steps · ${s.description}`,
+            `  ${s.name.padEnd(14)} cpu ${s.cpu}x · ${s.steps.length} steps · ${s.extra ? '(opt-in) ' : ''}${s.description}`,
         ),
         `Pins: ${cache.pins.join(', ') || '(none)'}`,
         `Cached git trees: ${cache.trees.join(', ') || '(none)'}`,
@@ -642,6 +706,10 @@ main().then(
     ) {
       log((error as Error).message)
       process.exit(2)
+    }
+    if (error instanceof BusyMachineError) {
+      log(error.message)
+      process.exit(4)
     }
     log(error instanceof Error ? (error.stack ?? error.message) : String(error))
     process.exit(1)

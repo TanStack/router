@@ -30,7 +30,8 @@ The design and its review history are in [HARNESS-PLAN.md](HARNESS-PLAN.md).
 - Node ≥ 24. The harness is TypeScript run directly by Node's type stripping,
   with no build step or loader. The repo pins its Node version in `.nvmrc`.
 - A root `pnpm install` and `pnpm exec playwright install chromium`.
-- macOS or Linux. Close heavy apps; the CLI warns when the machine is busy.
+- macOS or Linux. The CLI refuses to measure on a busy machine (see
+  [Machine load](#machine-load)).
 
 ## Quick start
 
@@ -53,24 +54,25 @@ pnpm -s benchmark:browser-nav selftest
 pnpm -s benchmark:browser-nav manual
 ```
 
-`-s` keeps pnpm's script banner out of stdout. You can also call
-`node benchmarks/browser-nav/src/cli.ts` directly. With `--json`, stdout
+`node benchmarks/browser-nav/src/cli.ts` is equivalent and is the cleanest
+invocation for agents: `-s` keeps pnpm's banner out of stdout, but pnpm 12
+still prints `$ node …` on stderr. With `--json`, stdout
 carries only a JSON summary: primary metrics, aggregate and per-step
 comparisons, within-build deltas, regressions, and invariant issues. The
 Markdown tables go to stderr.
 
 ## Commands
 
-| Command          | What it does                                                                            |
-| ---------------- | --------------------------------------------------------------------------------------- |
-| `run` (default)  | Build both variants, run an interleaved A/B, and print and save the results             |
-| `selftest`       | A/A, then an injected one-frame delay, then an injected 3 ms spin. All must be detected |
-| `pin <name>`     | Snapshot this checkout's built router packages, used as `--baseline pinned:<name>`      |
-| `manual`         | Headed Chrome with DevTools, both variants in two tabs, live overlay                    |
-| `serve`          | Build and serve both variants, and print their URLs                                     |
-| `list`           | List scenarios, pins, and cached git trees                                              |
-| `generate`       | Regenerate the committed `routeTree.gen.ts` files after editing scenario routes         |
-| `clean [--pins]` | Delete cached git trees and builds (and pins)                                           |
+| Command          | What it does                                                                                    |
+| ---------------- | ----------------------------------------------------------------------------------------------- |
+| `run` (default)  | Build both variants, run an interleaved A/B, and print and save the results                     |
+| `selftest`       | A/A, then an injected one-frame delay, then an injected 3 ms spin. All must be judged correctly |
+| `pin <name>`     | Snapshot this checkout's built router packages, used as `--baseline pinned:<name>`              |
+| `manual`         | Headed Chrome with DevTools, both variants in two tabs, live overlay                            |
+| `serve`          | Build and serve both variants, and print their URLs                                             |
+| `list`           | List scenarios, pins, and cached git trees                                                      |
+| `generate`       | Regenerate the committed `routeTree.gen.ts` files after editing scenario routes                 |
+| `clean [--pins]` | Delete cached git trees and builds (and pins)                                                   |
 
 Run `pnpm -s benchmark:browser-nav --help` for every option.
 
@@ -95,6 +97,13 @@ CLI warns when a ref's router packages declare different dependencies; use
 from the intended variant. The CLI notes when both variants produce identical
 JavaScript, which means the run is an A/A comparison.
 
+`--no-build` skips the Nx build, so the worktree's `dist/` may be stale. After
+each build it runs, the harness records a hash of the router sources
+(`.cache/worktree-build.json`). With `--no-build` it stops with exit 2 when
+the sources no longer match, for example after a patch was reverted. A
+`dist/` built outside the harness is checked by modification time instead
+(sources newer than `dist/`). `pin --no-build` applies the same check.
+
 ## Scenarios
 
 | Scenario       | What it covers                                                                                                                                                                                          | Default CPU |
@@ -102,9 +111,20 @@ JavaScript, which means the run is an A/A comparison.
 | `split-matrix` | One route per code-splitting kind: `none`, `component`, `loader`, `separate` (`[['loader'], ['component']]`), and `together` (`[['loader', 'component']]`), plus a same-route param change. #9064 guard | 1x          |
 | `links-heavy`  | 500 mounted `<Link>`s whose active state flips on every navigation (render/commit cost)                                                                                                                 | 4x          |
 
-Each route has a synchronous loader (`defaultGcTime: 0`), so every click runs
-it before the route renders. With the default cache, revisits would render
-from the cache and reload in the background, which hides loader scheduling.
+These two run by default. Each route has a synchronous loader
+(`defaultGcTime: 0`), so every click runs it before the route renders. With
+the default cache, revisits would render from the cache and reload in the
+background, which hides loader scheduling.
+
+Opt-in scenarios (`extra: true`) run only when named, e.g.
+`--scenario probe,swr`. `list` and `--help` mark them:
+
+| Scenario      | What it covers                                                                                                                           | Default CPU |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| `probe`       | One route per mechanism: async loader, sync and async `beforeLoad`, `head`, search params, deep nesting, a 50 ms guard over split chunks | 1x          |
+| `swr`         | Default caching: warm revisits render cached data while 20 ms loaders reload in the background. Markers are keyed to the mounting click  | 1x          |
+| `traverse`    | History back/forward (`popstate`) versus `<Link>` navigation                                                                             | 1x          |
+| `links-fetch` | `links-heavy` with list loaders that resolve after 20 ms, so the active-link re-render competes with a pending loader                    | 4x          |
 
 Scenario definitions live in `scenarios/<name>/scenario.ts`: steps, kinds,
 code-split groupings (one `kinds` table drives the plugin's `splitBehavior`),
@@ -132,6 +152,7 @@ frame-scheduling effects; 4x magnifies main-thread work.
 not affect HTTP-cache hits or loaded modules, so network runs measure only
 the cold lap. The loopback server speaks HTTP/1.1, so read network deltas as
 round-trip structure (sequential chunk requests), not production timings.
+`chunkStart` and the timeline table show when each chunk request started.
 
 `--matrix` runs every CPU × network combination. Combinations that measure
 nothing are pruned. The CLI prints the plan and an estimated runtime first.
@@ -149,10 +170,12 @@ All metrics are milliseconds after the trusted click's `event.timeStamp`.
 | `present`          | Element Timing `presentationTime` (includes compositor and display)                                                                             |
 | `loaderStart`      | When the route loader started                                                                                                                   |
 | `loaderAfterFrame` | % of clicks where a frame (rAF) ran before the loader started (the #9064 detector)                                                              |
+| `chunkStart`       | When the first JS chunk request of the click started (cold and cached states). A late start exposes a waterfall, e.g. behind `beforeLoad`       |
+| `chunkEnd`         | When the last JS chunk response of the click finished                                                                                           |
 | `staleFrame`       | % of clicks where a frame ran before the new route committed                                                                                    |
 | `softNav`          | `soft-navigation` entry paint − start (browser-native cross-check)                                                                              |
 | `inp`              | JS Event Timing duration. Reported only for interactions ≥ 16 ms, in 8 ms steps                                                                 |
-| `busy`             | With `--trace`: renderer main-thread busy time from click to paint                                                                              |
+| `busy`             | With `--trace`: renderer main-thread busy time from click to paint, in every asset state                                                        |
 | `workToCommit`     | With `--trace`: input delay + processing + rendering until the interaction's first frame commits (adapted from e18e/framework-performance, MIT) |
 
 INP and soft-navigation paint both miss #9064. Soft-navigation paint is the first contentful paint after the click, often the active-link change. The interaction's first frame is presented quickly;
@@ -184,14 +207,35 @@ for rates:
 - `FASTER` / `SLOWER`: the CI excludes 0 and |Δ| ≥ B;
 - `INCONCLUSIVE`: anything else. Add replicas, or check machine load.
 
-Each scenario × CPU × network section has three tables:
+Each scenario × CPU × network section has these tables:
 
 1. **Aggregate**: every metric and state, as a mean over steps.
-2. **Per step**: candidate value, Δ, and verdict for `paint`, `commit`, and
-   `loaderAfterFrame`, per state.
+2. **Per step**: candidate value, Δ, and verdict for `paint`, `commit`,
+   `loaderAfterFrame`, and `chunkStart`, per state.
 3. **Within build** (split-matrix): each kind minus the `none` kind, for each
    variant. This shows what splitting itself costs, independent of the A/B
    comparison.
+4. **Timeline**: per step and state, the median time after the click of each
+   lifecycle point, baseline → candidate: `navigate` (onBeforeNavigate),
+   loader start, chunk request start and end, loader end (when the last
+   loader's work resolves, also for async loaders), resolved, commit, rendered, first
+   frame, and paint. It shows where the time goes, e.g. that most of a
+   navigation passes before the loader starts. It has no verdicts.
+
+A section compares dozens of metrics, so some would look significant by
+chance. Verdicts are therefore Holm-adjusted within three families per
+section: the aggregate table, the per-step rows that gate
+`--fail-on-regression` (warm primary metrics, marked `*`), and the other
+per-step rows. A `FASTER`/`SLOWER` whose paired t-test does not survive the
+Holm step-down at 5% becomes `INCONCLUSIVE`. Keeping the gating rows in
+their own family keeps the diagnostic rows from costing the gate power. Large
+effects such as #9064 survive easily; a small real effect may need more
+`--replicas`. Cold and cached per-step rows have one click per arm, so they
+are the noisiest rows.
+
+`selftest` judges its A/A on warm `commit` (must be `same`) and requires no
+`FASTER`/`SLOWER` per-step verdict. Warm `paint` may be `INCONCLUSIVE` there,
+because it is frame-quantized.
 
 `--fail-on-regression` exits 3 when one of the scenario's primary warm
 metrics is `SLOWER` for any step. At 1x those are `paint` and `commit`; with
@@ -199,16 +243,35 @@ CPU throttling, and always for `links-heavy`, only `commit`, because `paint`
 can flip by a whole frame near a vsync boundary. Network runs gate on the
 aggregate `cold.paint`.
 
+## Machine load
+
+Timings from a busy machine are noise, and the noise is not symmetric between
+arms. The CLI samples how busy all CPU cores are (from `os.cpus()` times,
+over 1 s) before building and again before every replica, when the
+benchmark's own browser is idle. Above `--max-busy` (default 50%), it waits
+in 4 s steps up to `--load-wait` seconds (default 120) for the machine to
+calm down, then stops with exit 4. Sections finished before that are still
+written, under a "Stopped early" note (`stoppedEarly` in `result.json`).
+`--allow-load` measures anyway and skips the per-replica check.
+
+The load average is not used: on macOS it stayed around 7–11 on 10 cores
+while the CPUs were only 18–40% busy. The busy fraction is recorded per
+replica in `result.json` and in the table header ("CPU busy per replica"),
+and replicas that ran while more than 75% of the CPUs were busy (including
+the benchmark's browser) are listed in the notes.
+
 ## Output and exit codes
 
 Results go to `results/<timestamp>/` (gitignored, override with `--out`):
 
 - `result.md`: the tables;
-- `result.json`: environment, variants, protocol, build hashes, every raw
-  click record, comparisons, and verdicts. Raw records also hold the
-  unreported router lifecycle times (`beforeNavigate`, `resolved`,
-  `rendered`, `loaderEnd`) for debugging;
-- `traces/`: DevTools-loadable traces when `--trace` is set;
+- `result.json`: environment (including the CPU load before the run and the
+  load-gate settings), variants, protocol, build hashes, every raw click
+  record with its router lifecycle times and fetches, per-replica CPU busy
+  fractions, comparisons, timelines, and verdicts;
+- `traces/`: DevTools-loadable traces when `--trace` is set, one per
+  scenario, CPU, network, asset state, and variant
+  (`<scenario>-cpu<N>-<net>-<state>-<variant>.json`);
 - `failure-*.png`: a screenshot of the page when a run fails.
 
 | Exit | Meaning                                                                                   |
@@ -217,6 +280,7 @@ Results go to `results/<timestamp>/` (gitignored, override with `--out`):
 | 1    | Build or measurement failure, `selftest` failure, timeout, or interrupt                   |
 | 2    | Usage error (unknown scenario or ref, impossible selection, estimate exceeds `--timeout`) |
 | 3    | Regression in a primary metric with `--fail-on-regression`                                |
+| 4    | The machine stayed too busy to measure (`--max-busy`, `--load-wait`, `--allow-load`)      |
 
 A run fails rather than reporting misleading numbers in these cases:
 
@@ -259,8 +323,13 @@ overlay. For trace files from automatic runs, pass `--trace` and load
 
 ## Troubleshooting
 
-- **`INCONCLUSIVE` everywhere**: the machine is busy (see the load warning),
-  or there are too few replicas. Close apps, use `--replicas 10`, or rerun.
+- **`INCONCLUSIVE` everywhere**: the machine is busy (check "CPU busy per
+  replica" and the hot-replica note), or there are too few replicas. Close
+  apps, use `--replicas 10`, or rerun.
+- **Exit 4**: other work kept the CPUs busy. Wait, raise `--max-busy`, or pass
+  `--allow-load` and report the recorded load with the results.
+- **"the built packages do not match their sources" with `--no-build`**:
+  the worktree's `dist/` is stale. Run without `--no-build`.
 - **Git ref build fails**: the ref's packages may need dependencies this
   checkout does not have. Install and build that ref in another checkout and
   pass `--baseline path:<dir>`.
@@ -271,12 +340,35 @@ overlay. For trace files from automatic runs, pass `--trace` and load
 
 1. Create `scenarios/<name>/` with `index.html`, `src/main.tsx`, `src/routes/*`,
    and `tsconfig.json`; copy them from `split-matrix`.
-2. Every route needs `loader: () => bench.loader()`. Only leaf routes render
-   `<RoutePage id nonce>` (one Marker per page). Include an unsplit `/prime` route, and a
-   `to-prime` link in the root.
-3. Add `scenarios/<name>/scenario.ts` and register it in `src/prepare.ts`.
-4. Run `generate`, then add the scenario's `tsc` call to `test:types` in
-   `package.json`.
+2. Every route needs `loader: () => bench.loader()`. For an async loader,
+   pass its work: `loader: () => bench.loader(() => delay(20))`, so the
+   loader end is recorded when the work resolves. Only leaf routes render
+   `<RoutePage id nonce>` (one Marker per page). Routes that may render from
+   the cache without running a loader render `<MountedRoutePage id>` instead,
+   whose Marker is keyed to the click that mounted it (`bench.mount()`).
+   Include an unsplit `/prime` route, and a `to-prime` link in the root.
+3. Add `scenarios/<name>/scenario.ts`. Scenarios are discovered from
+   `scenarios/*/scenario.ts`; set `extra: true` to make one opt-in.
+4. Run `generate`. `test:types` type-checks every `scenarios/*/tsconfig.json`.
+
+Scenarios are validated at startup, before anything is built: the name must
+match the directory, a `/prime` route of kind `prime` must exist, every step's
+kind must be in `routes`, step names must be unique and have `click` and
+`expect`, primary metrics must be `paint` or `commit`, and the scenario's
+`chunks` flag must match whether any route has its own chunk. A broken
+scenario stops the CLI with exit 2.
+
+## Not covered yet
+
+- Interrupted navigations (click B while A is loading): needs a step that
+  clicks twice and measures the second click.
+- Preloading (`intent`, `viewport`): Playwright's `click()` sends the
+  pointer-down right after the hover, so a preload never has time to start.
+  Needs a per-step hover dwell and a preload scenario.
+- Hash-only changes and search changes without `loaderDeps`: no loader runs,
+  so no new Marker appears. Needs a Marker keyed to the location.
+- `router.navigate()`, redirects, and form submits; `traverse` covers only
+  history back/forward.
 
 The harness code must stay runnable by Node's type stripping: use erasable
 syntax only, `import type` for types, and `.ts` extensions in relative

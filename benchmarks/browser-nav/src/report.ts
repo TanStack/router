@@ -1,7 +1,18 @@
-import { isRate } from './analyze.ts'
+import { TIMELINE, isRate } from './analyze.ts'
 import type { CellResult, MetricName, Row } from './analyze.ts'
 import type { CacheState } from './protocol.ts'
 import type { Comparison } from './stats.ts'
+
+/** A replica with more busy CPU than this ran under contention. */
+export const HOT_REPLICA = 0.75
+
+function busyRange(values: Array<number>) {
+  if (!values.length) {
+    return 'n/a'
+  }
+  const percent = (value: number) => Math.round(value * 100)
+  return `${percent(Math.min(...values))}–${percent(Math.max(...values))}%`
+}
 
 /** Markdown table with padded columns, readable in a terminal too. */
 export function table(header: Array<string>, rows: Array<Array<string>>) {
@@ -55,7 +66,9 @@ export function formatCell(
   lines.push(
     `### ${result.scenario} · CPU ${result.cpu}x · network ${result.net}`,
     '',
-    `${options.replicas} replicas (ABBA) × ${result.net === 'none' ? `${options.laps} warm laps` : 'cold lap only'} · frame interval ${result.frameInterval.toFixed(1)} ms · \`*\` = gates --fail-on-regression (${result.net === 'none' ? 'per step' : 'aggregate'})`,
+    `${options.replicas} replicas (ABBA) × ${result.net === 'none' ? `${options.laps} warm laps` : 'cold lap only'} · frame interval ${result.frameInterval.toFixed(1)} ms · CPU busy per replica ${busyRange(result.replicaBusy)} · \`*\` = gates --fail-on-regression (${result.net === 'none' ? 'per step' : 'aggregate'})`,
+    '',
+    `FASTER/SLOWER verdicts are Holm-adjusted within each family of this section: ${result.comparisons.aggregate} aggregate, ${result.comparisons.gating} gating (\`*\`) per-step, and ${result.comparisons.perStep} other per-step comparisons.`,
     '',
   )
   const isPrimary = (row: Row) =>
@@ -90,7 +103,12 @@ export function formatCell(
 
   const steps = [...new Set(result.perStep.map((row) => row.step))]
   if (steps.length > 1) {
-    const metrics: Array<MetricName> = ['paint', 'commit', 'loaderAfterFrame']
+    const metrics: Array<MetricName> = [
+      'paint',
+      'commit',
+      'loaderAfterFrame',
+      'chunkStart',
+    ]
     const stepRows: Array<Array<string>> = []
     for (const step of steps) {
       for (const metric of metrics) {
@@ -101,8 +119,9 @@ export function formatCell(
               entry.metric === metric &&
               entry.state === state,
           )
+          const gates = state === 'warm' && result.primary.includes(metric)
           return row
-            ? `${value(metric, row.comparison.candidate)} ${delta(metric, row.comparison)} ${verdict(row.comparison)}`
+            ? `${gates ? '* ' : ''}${value(metric, row.comparison.candidate)} ${delta(metric, row.comparison)} ${verdict(row.comparison)}`
             : ''
         })
         if (cells.some(Boolean)) {
@@ -166,7 +185,55 @@ export function formatCell(
     )
   }
 
+  if (result.timeline.length) {
+    const short: Record<string, string> = {
+      beforeNavigate: 'navigate',
+      loaderStart: 'loader',
+      chunkStart: 'chunk req',
+      chunkEnd: 'chunk end',
+      loaderEnd: 'loader end',
+      resolved: 'resolved',
+      commit: 'commit',
+      rendered: 'rendered',
+      firstRaf: '1st frame',
+      paint: 'paint',
+    }
+    const fields = TIMELINE.filter((field) =>
+      result.timeline.some(
+        (row) =>
+          row.baseline[field] !== undefined ||
+          row.candidate[field] !== undefined,
+      ),
+    )
+    const cell = (value: number | undefined) =>
+      value === undefined ? '–' : value.toFixed(1)
+    lines.push(
+      '',
+      'Timeline: median ms after the click, baseline → candidate:',
+      '',
+      table(
+        ['step', 'state', ...fields.map((field) => short[field]!)],
+        result.timeline.map((row) => [
+          row.step,
+          row.state,
+          ...fields.map(
+            (field) =>
+              `${cell(row.baseline[field])} → ${cell(row.candidate[field])}`,
+          ),
+        ]),
+      ),
+    )
+  }
+
   const notes: Array<string> = []
+  const hot = result.replicaBusy
+    .map((busy, replica) => ({ busy, replica }))
+    .filter(({ busy }) => busy > HOT_REPLICA)
+  if (hot.length) {
+    notes.push(
+      `- ${hot.length} replica(s) ran while the CPUs were more than ${Math.round(HOT_REPLICA * 100)}% busy (${hot.map(({ busy, replica }) => `#${replica + 1}: ${Math.round(busy * 100)}%`).join(', ')}); treat their contribution with care`,
+    )
+  }
   for (const variant of ['baseline', 'candidate'] as const) {
     const issues = [...new Set(result.issues[variant])]
     if (issues.length) {

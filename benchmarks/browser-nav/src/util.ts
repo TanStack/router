@@ -13,6 +13,9 @@ export const resultsDir = path.join(harnessRoot, 'results')
 /** Errors in the command line itself (exit code 2). */
 export class UsageError extends Error {}
 
+/** The machine is too busy to measure reliably (exit code 4). */
+export class BusyMachineError extends Error {}
+
 export function log(message: string) {
   process.stderr.write(`${message}\n`)
 }
@@ -178,4 +181,65 @@ export function toolchainKey() {
   return sha256(
     Buffer.concat([lock, Buffer.from(process.versions.node.split('.')[0]!)]),
   ).slice(0, 10)
+}
+
+/** Cumulative CPU time over all cores (ms), for busy-fraction deltas. */
+export function cpuTimes() {
+  let busy = 0
+  let total = 0
+  for (const { times } of os.cpus()) {
+    const work = times.user + times.nice + times.sys + times.irq
+    busy += work
+    total += work + times.idle
+  }
+  return { busy, total }
+}
+
+/** Share of all CPU cores that was busy between two `cpuTimes()` snapshots. */
+export function busyBetween(
+  from: ReturnType<typeof cpuTimes>,
+  to: ReturnType<typeof cpuTimes>,
+) {
+  const total = to.total - from.total
+  return total > 0 ? (to.busy - from.busy) / total : 0
+}
+
+/** Samples how busy the machine's CPUs are, as a fraction of all cores. */
+export async function sampleBusy(ms = 1000) {
+  const from = cpuTimes()
+  await sleep(ms)
+  return busyBetween(from, cpuTimes())
+}
+
+/**
+ * Waits until other work leaves at least half of the CPUs idle (by default),
+ * so a measurement does not compete with builds or other benchmarks. Throws
+ * BusyMachineError when the machine stays busy for the whole grace period.
+ */
+export async function waitForQuietMachine(options: {
+  maxBusy: number
+  graceSeconds: number
+  allowLoad: boolean
+  label: string
+}) {
+  const deadline = Date.now() + options.graceSeconds * 1000
+  let announced = false
+  for (;;) {
+    const busy = await sampleBusy(1000)
+    if (busy <= options.maxBusy || options.allowLoad) {
+      return busy
+    }
+    if (Date.now() > deadline) {
+      throw new BusyMachineError(
+        `The CPUs are ${Math.round(busy * 100)}% busy (limit ${Math.round(options.maxBusy * 100)}%, load average ${os.loadavg()[0]!.toFixed(1)} on ${os.cpus().length} cores) ${options.label}. Measurements would be noise; retry when the machine is quieter, raise --max-busy, or pass --allow-load to measure anyway.`,
+      )
+    }
+    if (!announced) {
+      log(
+        `Waiting for the CPUs to calm down (${Math.round(busy * 100)}% busy, limit ${Math.round(options.maxBusy * 100)}%) ${options.label}…`,
+      )
+      announced = true
+    }
+    await sleep(4000)
+  }
 }

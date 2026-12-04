@@ -895,3 +895,112 @@ NOT CONVERGED with four major points. All were fixed:
 Round 2: both reviewers reported CONVERGED. Non-blocking follow-ups adopted:
 an atomic stale-lock takeover by rename, and a note that `--dry-run` also
 checks that the browser is installed.
+
+## 21. Trial fixes
+
+A separate session used the harness, with no hints, to hunt for navigation
+performance problems. Its report listed nine harness bugs (H1–H9) and six
+blind spots (B1–B6). Changes:
+
+- **Load gate (new).** The trial machine's load average was 5–55 on 10
+  cores. On macOS the load average does not track CPU contention (about 7–11
+  while 18–40% of the CPUs were busy), so the gate samples the busy fraction
+  of all cores over 1 s from `os.cpus()`. It runs before building and before
+  every replica, while the benchmark's browser is idle. Above `--max-busy`
+  (50%) it waits up to `--load-wait` (120 s), then exits 4, keeping the
+  sections already finished in a partial result. `--allow-load` overrides
+  it. The busy fraction is recorded per replica and printed in the
+  header, and replicas above 75% are noted. Verified on this machine: eight
+  busy loops (100%) exit 4 after the wait; a 10 s spike is waited out and the
+  run then completes; normal runs pass with 39–50% busy, including the
+  benchmark's own browser.
+- **H1 (A/A selftest fails under load).** The A/A check now requires warm
+  `commit` to be `same` and no `FASTER`/`SLOWER` per-step verdict. Warm
+  `paint` may be `INCONCLUSIVE`, since it is frame-quantized. The PASS/FAIL
+  lines print the CPU busy fraction per replica.
+- **H2 (false verdicts from about 100 comparisons).** Paired t-test p-values
+  (regularized incomplete beta) with a Holm step-down at 5%, applied within
+  three families per section: the aggregate table, the gating per-step rows
+  (warm primary metrics), and the other per-step rows. Verdicts that do not
+  survive become `INCONCLUSIVE`; #9064-sized effects (t ≈ 100) survive.
+- **H3 (unknown step kind crashes after building).** Scenarios are validated
+  at startup; problems exit 2 before anything is built.
+- **H4 (`--no-build` measures a stale build).** After each harness build, a
+  stamp records each package's source hash and the newest modification time
+  in its `dist/`. `--no-build` and `pin --no-build` exit 2 when the sources
+  no longer match. A `dist/` changed since (built outside the harness) is
+  checked by modification time; a missing or empty `dist/` is stale.
+- **H5 (`loaderEnd` wrong for async loaders).** `bench.loader(work)` records
+  the end when the work resolves.
+- **H6 (`--trace` covers warm laps only).** Traces cover the cold, cached,
+  and warm laps; `busy` and `workToCommit` are reported for every state, and
+  one trace file is written per state and variant.
+- **H7 (no chunk request timings).** Fetch records hold request start and
+  response end; new metrics `chunkStart` and `chunkEnd`. `chunkStart` is in
+  the per-step table.
+- **H8 (scenarios registered by hand).** `scenarios/*/scenario.ts` is
+  discovered; `test:types` loops over every scenario tsconfig.
+- **H9 (pnpm banner).** Docs and `--help` name
+  `node benchmarks/browser-nav/src/cli.ts` as the cleanest invocation.
+- **Timeline table (suggested).** Per step and state, the median time after
+  the click of each lifecycle point, baseline → candidate. It shows where a
+  navigation spends its time, which the A/B tables hide.
+- **Blind spots.** B1: `bench.mount()` and `MountedRoutePage` key a Marker to
+  the click that mounted it, and the opt-in `swr` scenario uses default
+  caching. B2: the opt-in `traverse` scenario covers history back/forward.
+  B6: the opt-in `probe` scenario covers async loaders, `beforeLoad`
+  (including a 50 ms guard over split chunks), `head`, search params, and
+  deep nesting. The opt-in `links-fetch` scenario adds 20 ms loaders to
+  `links-heavy`. Opt-in scenarios (`extra: true`) run only when named.
+
+Not fixed, with reasons:
+
+- **B3 (interrupted navigations), B4 (preloading on hover), B5 (hash-only
+  or search-only changes without a loader).** Each needs a new step type
+  (double click, hover dwell, or a Marker keyed to the location) plus a
+  scenario. These are new features rather than fixes; they are listed in
+  the README's "Not covered yet".
+- **`router.navigate()`, redirects, and form submits** (rest of B2): same
+  reason.
+- **`pin --patch`** (apply a patch, build, pin, revert): it would modify the
+  working tree, and `pin` plus `git apply`/`git checkout` already covers it.
+- **`links-static`** (a sizing control for `links-heavy`): not needed for
+  any verdict.
+
+### Trial-fixes review log
+
+Round 1:
+
+- C reported CONVERGED, with three suggestions.
+- G reported NOT CONVERGED. Points both reviewers raised are listed once.
+
+All findings were fixed:
+
+- **Holm families.** The 12 gating rows (warm primary metrics per step)
+  shared a Holm family with 44–110 diagnostic rows. At df = 5 that raised
+  the |t| a regression needs to fail the gate from about 5 to about 7. The
+  gating rows now form their own family, and `tTestP(NaN)` returns 1 instead
+  of 0.
+- **Build freshness.** The stamp compared an integer `Date.now()` with
+  fractional file modification times, and accepted an empty `dist/`. It now
+  stores each package's newest `dist/` modification time and compares it
+  exactly. An empty `dist/` is stale, and a corrupt stamp counts as absent.
+- **Scenario loading.**
+  - A scenario without `export const scenario` crashed at import; it is now
+    reported with exit 2.
+  - Invalid scenarios are dropped from the scenario list.
+  - `/prime` must be unsplit.
+  - All routes of one kind must declare the same chunk count.
+- **Options.**
+  - `--max-busy` is limited to 1–100.
+  - The load-gate options are validated before `--dry-run` returns.
+  - `--allow-load` skips the per-replica sample.
+- **Busy machine mid-run.** Exit 4 discarded finished sections. They are now
+  written under a "Stopped early" note, and `result.json` records
+  `stoppedEarly`.
+- **Minor.** `loaderEnd` is the last loader to finish. `MountedRoutePage`
+  documents that a same-route param change gets no new Marker.
+
+Round 2: both reviewers reported CONVERGED. C's nits were adopted:
+`stoppedEarly` in the `--json` summary, gating cells marked `*` in the
+per-step table, and the SKILL's Holm wording.

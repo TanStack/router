@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { compare, median, tCritical95 } from './stats.ts'
+import { applyHolm, compare, median, tCritical95, tTestP } from './stats.ts'
 
 const band = { ms: 1, percent: 3 }
 
@@ -46,4 +46,24 @@ test('noisy differences are inconclusive', () => {
 
 test('relative change is null for non-positive baselines', () => {
   assert.equal(compare([0, 0], [1, 1], band).percent, null)
+})
+
+test('t-test p-values match the critical value table', () => {
+  assert.ok(Math.abs(tTestP(2.571, 5) - 0.05) < 1e-3)
+  assert.ok(Math.abs(tTestP(12.706, 1) - 0.05) < 1e-3)
+  assert.ok(Math.abs(tTestP(0, 7) - 1) < 1e-9)
+  assert.equal(tTestP(Number.NaN, 5), 1)
+})
+
+test('Holm keeps strong effects and drops chance findings in a large family', () => {
+  const strong = compare([15, 15.2, 15.1, 15], [32, 31.8, 31.9, 32.1], band)
+  // p ≈ 0.03: significant alone, not among 50 comparisons.
+  const chance = compare([30, 31, 30, 31], [31.5, 32, 31.8, 32.9], band)
+  const nulls = Array.from({ length: 48 }, () =>
+    compare([10, 11, 10, 11], [10.5, 10.4, 11.2, 10.6], band),
+  )
+  assert.equal(chance.verdict, 'slower')
+  applyHolm([strong, chance, ...nulls])
+  assert.equal(strong.verdict, 'slower')
+  assert.equal(chance.verdict, 'inconclusive')
 })
