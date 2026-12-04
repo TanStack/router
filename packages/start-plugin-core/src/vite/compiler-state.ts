@@ -163,23 +163,24 @@ type AnalysisResolve = (
  * container with `scan` on (the package's source entry: no optimized bundle,
  * no `?v=`), skipping Start's own `resolveId` hook (`self`) as
  * `this.resolve` skips the calling plugin's. Builds and the other
- * environments keep the caller's resolve.
+ * environments keep the caller's resolve. An import the compiler replaces
+ * with its own id (an allowed import protection edge) is not seen by Vite's
+ * import analysis, so its `resolveId` registers the dependency instead
+ * (`quietsOptimizer`'s other caller, `compiler-plugin.ts`).
  * upstream: https://github.com/vitejs/vite/issues/24317
  * Remove it once Vite resolves without registering in a supported way (the
  * request above): use that here; if `this.resolve` itself stops registering,
- * delete this function, its one call (`hostFor`), `compilerPlugins` and
- * `optimizer-quiet-resolve.test.ts` instead.
- * `start-dev-optimizer-discovery.test.ts` must pass either way.
+ * delete this function, its one call (`hostFor`), `compilerPlugins`,
+ * `optimizer-quiet-resolve.test.ts` and `quietsOptimizer` (its edge caller
+ * then registers through Vite's supported way) instead.
+ * `start-dev-optimizer-discovery.test.ts` and `allow-import-prebundled.test.ts`
+ * must pass either way.
  */
 export function optimizerQuietResolve(
   environment: Environment,
   self: Plugin | undefined,
 ): AnalysisResolve | null {
-  if (
-    environment.mode !== 'dev' ||
-    environment.config.consumer !== 'client' ||
-    !environment.depsOptimizer
-  ) {
+  if (!quietsOptimizer(environment)) {
     return null
   }
   const container = environment.pluginContainer
@@ -188,6 +189,17 @@ export function optimizerQuietResolve(
       scan: true,
       ...(self && { skipCalls: [{ id: source, importer, plugin: self }] }),
     } as Parameters<typeof container.resolveId>[2])
+}
+
+/** Whether the analysis of `environment` resolves without registering optimizer dependencies (`optimizerQuietResolve`): client dev with an optimizer. */
+export function quietsOptimizer(
+  environment: Environment,
+): environment is DevEnvironment {
+  return (
+    environment.mode === 'dev' &&
+    environment.config.consumer === 'client' &&
+    !!environment.depsOptimizer
+  )
 }
 
 /**

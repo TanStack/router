@@ -1180,13 +1180,16 @@ export class ImportProtectionEnv {
       : devViolationError(errors, this.ip.report)
   }
 
-  /** The module an edge module `allowImport` allowed re-exports (`realId`: what its import lifts); null for any other id. */
-  allowedTarget(id: string): string | null {
+  /** The module an edge module `allowImport` allowed re-exports (`target`, a `realId`: what its import lifts) and the specifier its importer wrote; null for any other id. */
+  allowedImport(id: string): { target: string; specifier: string } | null {
     const ref = this.ip.ids.parse(id)
     const m = ref?.kind === 'edge' ? this.modules.get(ref.key) : undefined
     const content = m?.verdict === 'real' ? m.content : undefined
     return content?.resolved
-      ? realId(content.resolved, content.lift ?? null)
+      ? {
+          target: realId(content.resolved, content.lift ?? null),
+          specifier: content.specifier,
+        }
       : null
   }
 

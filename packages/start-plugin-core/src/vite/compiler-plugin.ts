@@ -54,7 +54,11 @@ import {
 } from '../import-protection/chunk-lists'
 import { isBytesId } from '../import-protection/rules'
 import { scriptTransform } from './script-transform'
-import { optimizedDependency, watchesSentinel } from './compiler-state'
+import {
+  optimizedDependency,
+  quietsOptimizer,
+  watchesSentinel,
+} from './compiler-state'
 import { compileHandlerReach } from './handler-reach'
 import {
   changeKindOf,
@@ -373,15 +377,27 @@ function envCompilerPlugins(
           if (confirmation === null) {
             return edge
           }
-          return confirmation.then((error) => {
+          return confirmation.then(async (error) => {
             if (error) {
               throw error
             }
             // an allowed import of a pre-bundled dependency gets its bundle,
             // as its other importers do (a re-export of its source entry
             // would load a second copy, without Vite's CommonJS interop)
-            const target = ipEnv!.allowedTarget(edge)
-            return (target && bundleOf(this.environment, target)) ?? edge
+            const allowed = ipEnv!.allowedImport(edge)
+            if (allowed === null) {
+              return edge
+            }
+            // a dependency the optimizer hasn't met: the analysis registers
+            // none (`optimizerQuietResolve`) and Vite's import analysis sees
+            // only this edge, so the import's own resolve registers it
+            if (
+              bundleOf(this.environment, allowed.target) === null &&
+              quietsOptimizer(this.environment)
+            ) {
+              await this.resolve(allowed.specifier, importer)
+            }
+            return bundleOf(this.environment, allowed.target) ?? edge
           })
         }
         const named =
