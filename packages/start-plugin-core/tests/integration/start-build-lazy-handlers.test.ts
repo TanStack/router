@@ -243,7 +243,8 @@ const watch = createMiddleware({ type: 'function' }).server(({ next }) => {
 })
 export const timed = createServerFn()
   .middleware([watch])
-  .handler(async () => {
+  // (not async: once loaded, the handler throws inside the caller's call)
+  .handler(() => {
     g.TIMED_STARTED = true
     throw new Error(value)
   })
