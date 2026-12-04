@@ -3,7 +3,7 @@
  * compiler's query (DECISIONS D3), hold its text as written and map the split
  * component's code to its line, on every bundler.
  */
-import { readFile } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeAtEnd } from '@tanstack/compiler-test-utils/test-end'
@@ -340,6 +340,50 @@ export const two = () => import('./routes/index.tsx?two')
     )
   },
 )
+
+// Rspack's development devtool (`cheap-module-source-map`) is a default it
+// applies after the plugins: the maps are filled there too, so a module's
+// map carries no text and an edit of the component leaves the route module
+// out of the hot update
+test('an Rspack development watch with the default devtool: a component edit hot-updates the split chunk only', async () => {
+  const { rspack } = await import('@rsbuild/core')
+  let outDir: string | undefined
+  await build({
+    bundler: 'rspack',
+    env: 'client',
+    mode: 'development',
+    minify: false,
+    files,
+    rebuildAfter: {
+      'routes/index.tsx': route.replace("'MARK_PAGE '", "'MARK_PAGE_V2 '"),
+    },
+    configure: (options) => {
+      delete options.devtool
+      // (kept, and apart from the chunks the harness reads)
+      Object.assign(options.output as object, {
+        clean: false,
+        hotUpdateChunkFilename: '[id].[fullhash].hot-update.js',
+      })
+      ;(options.plugins as Array<unknown>).push(
+        new rspack.HotModuleReplacementPlugin(),
+      )
+      outDir = (options.output as { path: string }).path
+    },
+  })
+  const updates = (await readdir(outDir!)).filter((f) =>
+    f.endsWith('.hot-update.js'),
+  )
+  const updated = await Promise.all(
+    updates.map(async (f) => [
+      ...(await readFile(path.join(outDir!, f), 'utf8')).matchAll(
+        /^"([^"]+)"/gm,
+      ),
+    ]),
+  )
+  const modules = updated.flat().map((m) => m[1])
+  expect(modules).toContain('./routes/index.tsx?tsr-split=component')
+  expect(modules).not.toContain('./routes/index.tsx')
+})
 
 /** Builds the route with `vite` (any major), unminified, with maps. */
 async function viteBuild(

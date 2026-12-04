@@ -50,6 +50,7 @@ import type {
   IdleCompilerLike,
   PlanReads,
   RebuildCompilationLike,
+  RecordMapText,
 } from '@tanstack/router-utils/compiler'
 
 type WebpackPluginOptions = Partial<Config> | (() => Partial<Config>)
@@ -281,19 +282,19 @@ export function createRouterCompilerWebpackPlugin(
         records.field !== null ? m.buildInfo?.[records.field] : undefined
       return typeof text === 'string' ? text : undefined
     }
-    registry.set(
-      instance,
-      createLoaderImpl(
-        session,
-        envOf,
-        emittedMapTexts(
-          compiler as unknown as EmittedMapsCompilerLike,
-          mode,
-          isRouteFile,
-        ),
-        records,
-      ),
-    )
+    // The maps' fill, set up at the compiler's first run, before its first
+    // compilation: Rspack applies its default devtool after the
+    // configuration's plugins
+    let maps: RecordMapText | null | undefined
+    const mapsOf = () =>
+      maps === undefined
+        ? (maps = emittedMapTexts(
+            compiler as unknown as EmittedMapsCompilerLike,
+            mode,
+            isRouteFile,
+          ))
+        : maps
+    registry.set(instance, createLoaderImpl(session, envOf, mapsOf, records))
     // the rule reads no mutable state: a module stays one module when its
     // file becomes a route or stops being one (the loader decides), so a
     // registry change rebuilds it in place (`ModuleRecords`; Rspack never
@@ -324,11 +325,13 @@ export function createRouterCompilerWebpackPlugin(
     // (before the generator's `watchRun`, which may change the registry)
     compiler.hooks.watchRun.tap({ name: PLUGIN_NAME, stage: -100 }, () => {
       subscribe()
+      mapsOf()
     })
     // one warning per file per run (J2.19): a `run()`, or a watching
     // until it closes
     compiler.hooks.beforeRun.tap(PLUGIN_NAME, () => {
       session.warnings.reset()
+      mapsOf()
     })
     const WebpackError = compiler.webpack?.WebpackError ?? Error
     compiler.hooks.thisCompilation?.tap(PLUGIN_NAME, (compilation) => {

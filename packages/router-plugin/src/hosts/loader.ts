@@ -100,7 +100,8 @@ export function createLoaderImpl(
   compiler: RouterCompiler,
   /** The compiler's environment (read at its first module). */
   env: () => { name: string; type: 'client' | 'server' },
-  recordMapText: RecordMapText | null,
+  /** The recorder of the emitted maps' texts (read at its first module). */
+  recordMapText: () => RecordMapText | null,
   records: LoaderRecords,
 ): LoaderImpl {
   return async (ctx, bytes, inputMap) => {
@@ -169,7 +170,7 @@ export function createLoaderImpl(
     }
     return {
       code: out.code,
-      map: composeLoaderMap(out.map, ctx, text, inputMap, recordMapText),
+      map: composeLoaderMap(out.map, ctx, text, inputMap, recordMapText()),
     }
   }
 }
