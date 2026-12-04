@@ -129,30 +129,37 @@ describe('production builds', () => {
 
 // D-19: two query variants of one file would give its server fns one id each, for two handlers
 describe.each(startBundlers)('%s build', (bundler) => {
-  test('two query variants of one file defining a server fn fail the build, naming the file', async () => {
-    const error: unknown = await buildStart({
-      bundler,
-      files: {
-        'src/rpc.ts': `${head}export const load = createServerFn().handler(async () => 'load')\n`,
-        'src/client-entry.ts': `export { load as a } from './rpc.ts?a'
-export { load as b } from './rpc.ts?b'
+  // (`?v=`: the version query Vite's dev server adds is no variant in dev only)
+  test.each([
+    ['a', 'b'],
+    ['v=1', 'v=2'],
+  ])(
+    'two query variants of one file (?%s, ?%s) defining a server fn fail the build, naming the file',
+    async (qa, qb) => {
+      const error: unknown = await buildStart({
+        bundler,
+        files: {
+          'src/rpc.ts': `${head}export const load = createServerFn().handler(async () => 'load')\n`,
+          'src/client-entry.ts': `export { load as a } from './rpc.ts?${qa}'
+export { load as b } from './rpc.ts?${qb}'
 `,
-        'src/ssr-entry.ts': `export { load as a } from './rpc.ts?a'
-export { load as b } from './rpc.ts?b'
+          'src/ssr-entry.ts': `export { load as a } from './rpc.ts?${qa}'
+export { load as b } from './rpc.ts?${qb}'
 ${callByIdExports}`,
-      },
-      entry: { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' },
-    }).then(
-      () => expect.fail('the build succeeded'),
-      (e: unknown) => e,
-    )
-    if (!(error instanceof StartBuildError)) {
-      throw error
-    }
-    expectDiagnostic(error.diagnostics, {
-      severity: 'error',
-      file: 'src/rpc.ts',
-      root: error.root,
-    })
-  })
+        },
+        entry: { client: 'src/client-entry.ts', ssr: 'src/ssr-entry.ts' },
+      }).then(
+        () => expect.fail('the build succeeded'),
+        (e: unknown) => e,
+      )
+      if (!(error instanceof StartBuildError)) {
+        throw error
+      }
+      expectDiagnostic(error.diagnostics, {
+        severity: 'error',
+        file: 'src/rpc.ts',
+        root: error.root,
+      })
+    },
+  )
 })

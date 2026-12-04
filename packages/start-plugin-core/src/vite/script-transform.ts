@@ -64,7 +64,7 @@ export function scriptTransform(
         id,
         identity,
         recorded: () =>
-          s.start.registry.definedIn(registryId(identity.canonicalId)) ||
+          s.start.registry.definedIn(registryId(s, identity.canonicalId)) ||
           (s.start.ip?.liveEnv(env.name)?.recorded(id) ?? false),
         code,
         env,

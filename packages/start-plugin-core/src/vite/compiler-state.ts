@@ -1049,7 +1049,7 @@ export class ViteCompilerState implements ClientBuilds {
       script &&
       (derived === undefined || derived === 'provider' || derived === 'handler')
     ) {
-      s.start.registry.set(env, registryId(script.canonicalId), record.fns)
+      s.start.registry.set(env, registryId(s, script.canonicalId), record.fns)
     }
     const ipEnv = s.start.ip?.env(env.name)
     if (outcome.kind === 'passthrough') {
@@ -1070,15 +1070,16 @@ export class ViteCompilerState implements ClientBuilds {
 }
 
 /**
- * A module's key in the server-fn registry: its canonical id without the
- * version query Vite's dev server gives the client's ids of an installed
+ * A module's key in the server-fn registry: in dev, its canonical id without
+ * the version query Vite's dev server gives the client's ids of an installed
  * package it does not pre-bundle (`?v=<hash>`, renewed by a
- * re-optimization), which SSR's ids lack: one module (D-19 refuses two).
+ * re-optimization), which SSR's ids lack: one module (D-19 refuses two). A
+ * build has no such query: an app's own `?v=` is a variant like any query.
  */
-export function registryId(canonicalId: string): string {
+export function registryId(s: Session, canonicalId: string): string {
   const q = canonicalId.indexOf('?')
   // (a canonical query never ends in `?` or `&`: only the removal leaves one)
-  return q === -1
+  return q === -1 || s.start.opts.mode !== 'dev'
     ? canonicalId
     : canonicalId.slice(0, q) +
         canonicalId
