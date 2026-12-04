@@ -360,6 +360,10 @@
         {
           "label": "Create Route Property Order",
           "to": "eslint/create-route-property-order"
+        },
+        {
+          "label": "No Unselected Router State",
+          "to": "eslint/no-unselected-router-state"
         }
       ]
     },
