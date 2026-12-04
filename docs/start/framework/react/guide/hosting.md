@@ -24,6 +24,7 @@ Once you've chosen a deployment target, you can follow the deployment guidelines
 - [`node-server`](#nodejs--docker): Deploy to a Node.js server
 - [`bun`](#bun): Deploy to a Bun server
 - [`appwrite-sites`](#appwrite-sites): Deploy to Appwrite Sites
+- [`modelence`](#modelence): Deploy to Modelence
 - ... and more to come!
 
 ### Cloudflare Workers ⭐ _Official Partner_
@@ -507,3 +508,29 @@ In your Appwrite project, navigate to the **Sites** page from the sidebar. Click
 5. Click **Deploy**
 
 After successful deployment, click the **Visit site** button to see your deployed application.
+
+### Modelence
+
+Follow the [`Nitro`](#nitro) deployment instructions, then add a `modelence.config.json` file at the root of your project:
+
+```json
+{
+  "$schema": "https://cloud.modelence.com/schema/modelence.config.json?version=1",
+  "resources": {
+    "web": {
+      "type": "service",
+      "image": "node-22-slim",
+      "build": { "commands": ["npm ci", "npm run build"] },
+      "start": { "commands": ["node .output/server/index.mjs"] }
+    }
+  }
+}
+```
+
+If you use pnpm or Yarn, replace `npm ci` with `corepack enable && pnpm install --frozen-lockfile` or `corepack enable && yarn install --frozen-lockfile`, and `npm run build` with `pnpm build` or `yarn build`.
+
+Deploy from your project's root directory. The command opens the browser, where you sign in and pick or create the application, then it builds and starts your app:
+
+```sh
+npx modelence@latest deploy
+```
