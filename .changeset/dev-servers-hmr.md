@@ -46,4 +46,5 @@ Route HMR and dev servers.
 - A Start `vite build --watch` whose client watcher closes during its first build ends.
 - Full-bundle dev (`experimental.bundledDev`): a route file that is a symlink gets its stylesheets in the server-rendered page, with or without `resolve.preserveSymlinks` (it had none).
 - Full-bundle dev (`experimental.bundledDev`): a route file created while the server runs joins the route tree, and a `tsr.config.json` edit applies (Vite watches only the bundle's files there, so neither reached the generator).
+- On a cold dev start, a package only server code of a client module uses (a request middleware's `.server()` in `src/start.ts`) is no longer registered as a client dependency to pre-bundle: the optimizer re-bundled it for the browser and reloaded the first page, which in some apps never hydrated.
 - A Start app whose `base` contains a `'` (`/it's/`) serves pages in dev: the start manifest module quoted the client entry's URL unescaped and failed to parse.

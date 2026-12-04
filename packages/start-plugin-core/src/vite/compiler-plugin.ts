@@ -644,6 +644,7 @@ function envCompilerPlugins(
       }
     },
   }
+  state.compilerPlugins.set(env.name, plugin)
   return [
     plugin,
     {

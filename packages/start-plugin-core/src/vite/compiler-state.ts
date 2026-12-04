@@ -77,6 +77,7 @@ import type {
   DevEnvironment,
   Environment,
   OptimizedDepInfo,
+  Plugin,
   ResolvedConfig,
   Rolldown,
   ViteDevServer,
@@ -141,6 +142,52 @@ function unoptimizedDependency(environment: Environment, id: string): string {
   }
   const file = id.split('?')[0]!
   return optimizedDeps(optimizer).find((info) => info.file === file)?.src ?? id
+}
+
+/** A resolve of the analysis: what `this.resolve` answers. */
+type AnalysisResolve = (
+  source: string,
+  importer?: string,
+) => Promise<{ id: string; external?: boolean | string } | null>
+
+/**
+ * WORKAROUND(vite): in dev, Vite 8.1–8.4 registers every bare import its
+ * resolver resolves in an environment with a dependency optimizer as a
+ * dependency to optimize, also when a plugin only asks (`this.resolve`). The
+ * client optimizer then pre-bundles what only deleted server code imports (a
+ * request middleware's `.server()` in `src/start.ts`), and the page reloads,
+ * or never hydrates, when it is found after the first crawl. The option that
+ * skips the registration, `scan`, is `@internal`, and `this.resolve` drops
+ * it (it forwards its own context's). So the analysis of a client dev
+ * environment with an optimizer resolves through the environment's plugin
+ * container with `scan` on (the package's source entry: no optimized bundle,
+ * no `?v=`), skipping Start's own `resolveId` hook (`self`) as
+ * `this.resolve` skips the calling plugin's. Builds and the other
+ * environments keep the caller's resolve.
+ * upstream: https://github.com/vitejs/vite/issues/24317
+ * Remove it once Vite resolves without registering in a supported way (the
+ * request above): use that here; if `this.resolve` itself stops registering,
+ * delete this function, its one call (`hostFor`), `compilerPlugins` and
+ * `optimizer-quiet-resolve.test.ts` instead.
+ * `start-dev-optimizer-discovery.test.ts` must pass either way.
+ */
+export function optimizerQuietResolve(
+  environment: Environment,
+  self: Plugin | undefined,
+): AnalysisResolve | null {
+  if (
+    environment.mode !== 'dev' ||
+    environment.config.consumer !== 'client' ||
+    !environment.depsOptimizer
+  ) {
+    return null
+  }
+  const container = environment.pluginContainer
+  return (source, importer) =>
+    container.resolveId(source, importer, {
+      scan: true,
+      ...(self && { skipCalls: [{ id: source, importer, plugin: self }] }),
+    } as Parameters<typeof container.resolveId>[2])
 }
 
 /**
@@ -574,6 +621,8 @@ export class ViteCompilerState implements ClientBuilds {
   private cached: RegExp = MATCHES_NO_ID
   /** What the main transform leaves to `dependencyFilter` (the optimizer's bundles are added from the resolved config). */
   readonly ownExclude: Array<RegExp> = [SCRIPT_ASSET_QUERY_RE, DEPENDENCY_ID_RE]
+  /** Each environment's compiler plugin, the one with Start's `resolveId` hook (`optimizerQuietResolve` skips it). */
+  readonly compilerPlugins = new Map<string, Plugin>()
   /** The environment whose plugin runs `watchChange` (bundled dev): one invalidation per change, applied to every environment. */
   readonly watchingEnv: string | undefined
   /** The app's entry module ids of each session (`entriesOf`). */
@@ -807,19 +856,21 @@ export class ViteCompilerState implements ClientBuilds {
   hostFor(
     s: Session,
     environment: Environment,
-    resolve: (
-      source: string,
-      importer?: string,
-    ) => Promise<{ id: string; external?: boolean | string } | null>,
+    resolve: AnalysisResolve,
     compiling?: string,
   ): HostServices {
+    const ask =
+      optimizerQuietResolve(
+        environment,
+        this.compilerPlugins.get(environment.name),
+      ) ?? resolve
     const host = s.start.host(async (specifier, importer) => {
       // a resolver that throws (a package with no export for this
       // environment's conditions, e.g. only `node`) couldn't resolve the
       // specifier, as Rspack's resolver answers: the bundler decides on the
       // import, failing if it keeps it
       // (Vite's resolve skips the calling plugin's own hook by default)
-      const r = await resolve(specifier, importer).catch(() => null)
+      const r = await ask(specifier, importer).catch(() => null)
       if (!r) {
         return null
       }
