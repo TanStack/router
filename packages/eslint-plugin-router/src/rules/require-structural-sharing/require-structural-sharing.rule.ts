@@ -1,4 +1,4 @@
-import { AST_NODE_TYPES, ESLintUtils } from '@typescript-eslint/utils'
+import { AST_NODE_TYPES, ESLintUtils, TSESLint } from '@typescript-eslint/utils'
 
 import { getDocsUrl } from '../../utils/get-docs-url'
 import { detectTanstackRouterImports } from '../../utils/detect-router-imports'
@@ -14,22 +14,181 @@ import {
   FRESH_CONSTRUCTORS,
   KNOWN_STRING_METHODS,
   KNOWN_STRING_PROPERTIES,
+  MAX_HELPER_CALL_DEPTH,
   REACT_ROUTER_PACKAGE,
+  REDUCE_METHODS,
   SLICE_OR_CONCAT_METHODS,
   STATIC_ARRAY_FRESH_METHODS,
   STATIC_OBJECT_FRESH_METHODS,
+  curriedRouteFactories,
+  directRouteFactories,
+  routeBoundSelectorHooks,
   selectorHooks,
 } from './constants'
-import type { TSESLint, TSESTree } from '@typescript-eslint/utils'
+import type { TSESTree } from '@typescript-eslint/utils'
+import type { TanstackRouterImportHelpers } from '../../utils/detect-router-imports'
 import type { ExtraRuleDocs } from '../../types'
 
 const createRule = ESLintUtils.RuleCreator<ExtraRuleDocs>(getDocsUrl)
 
 const selectorHooksSet = new Set<string>(selectorHooks)
+const routeBoundSelectorHooksSet = new Set<string>(routeBoundSelectorHooks)
+const directRouteFactoriesSet = new Set<string>(directRouteFactories)
+const curriedRouteFactoriesSet = new Set<string>(curriedRouteFactories)
 
-type SelectFunction =
+type AnalyzableFunction =
   | TSESTree.ArrowFunctionExpression
   | TSESTree.FunctionExpression
+  | TSESTree.FunctionDeclaration
+
+function isFreshAllocationLiteralOrConstructor(node: TSESTree.Node): boolean {
+  const unwrapped = unwrapExpression(node)
+
+  if (
+    unwrapped.type === AST_NODE_TYPES.ObjectExpression ||
+    unwrapped.type === AST_NODE_TYPES.ArrayExpression
+  ) {
+    return true
+  }
+
+  if (unwrapped.type === AST_NODE_TYPES.NewExpression) {
+    const callee = unwrapExpression(unwrapped.callee)
+    return (
+      callee.type === AST_NODE_TYPES.Identifier &&
+      FRESH_CONSTRUCTORS.has(callee.name)
+    )
+  }
+
+  return false
+}
+
+function resolveSameFileFunction(
+  node: TSESTree.Identifier,
+  sourceCode: Readonly<TSESLint.SourceCode>,
+): AnalyzableFunction | null {
+  const variable = findVariable(sourceCode.getScope(node), node.name)
+  if (variable === null) {
+    return null
+  }
+
+  const nonOverloadDefs = variable.defs.filter(
+    (def) => def.node.type !== AST_NODE_TYPES.TSDeclareFunction,
+  )
+  if (nonOverloadDefs.length !== 1) {
+    return null
+  }
+
+  const def = nonOverloadDefs[0]
+  if (def === undefined) {
+    return null
+  }
+
+  if (
+    def.type === TSESLint.Scope.DefinitionType.FunctionName &&
+    def.node.type === AST_NODE_TYPES.FunctionDeclaration
+  ) {
+    return def.node
+  }
+
+  if (
+    def.type === TSESLint.Scope.DefinitionType.Variable &&
+    def.node.id.type === AST_NODE_TYPES.Identifier &&
+    def.parent.kind === 'const' &&
+    def.node.init !== null
+  ) {
+    const init = unwrapExpression(def.node.init)
+    if (
+      init.type === AST_NODE_TYPES.ArrowFunctionExpression ||
+      init.type === AST_NODE_TYPES.FunctionExpression
+    ) {
+      return init
+    }
+  }
+
+  return null
+}
+
+function isReactRouterRouteFactoryCall(
+  node: TSESTree.Node,
+  helpers: Pick<TanstackRouterImportHelpers, 'resolveTanstackRouterImport'>,
+): boolean {
+  const unwrapped = unwrapExpression(node)
+  if (unwrapped.type !== AST_NODE_TYPES.CallExpression) {
+    return false
+  }
+
+  const direct = helpers.resolveTanstackRouterImport(
+    unwrapped.callee,
+    REACT_ROUTER_PACKAGE,
+  )
+  if (direct !== null && directRouteFactoriesSet.has(direct.importedName)) {
+    return true
+  }
+
+  const innerCallee = unwrapExpression(unwrapped.callee)
+  if (innerCallee.type === AST_NODE_TYPES.CallExpression) {
+    const curried = helpers.resolveTanstackRouterImport(
+      innerCallee.callee,
+      REACT_ROUTER_PACKAGE,
+    )
+    if (
+      curried !== null &&
+      curriedRouteFactoriesSet.has(curried.importedName)
+    ) {
+      return true
+    }
+  }
+
+  return false
+}
+
+function resolveSelectorHookName(
+  callee: TSESTree.Node,
+  sourceCode: Readonly<TSESLint.SourceCode>,
+  helpers: Pick<TanstackRouterImportHelpers, 'resolveTanstackRouterImport'>,
+): string | null {
+  const resolved = helpers.resolveTanstackRouterImport(
+    callee,
+    REACT_ROUTER_PACKAGE,
+  )
+  if (resolved !== null && selectorHooksSet.has(resolved.importedName)) {
+    return resolved.importedName
+  }
+
+  const unwrappedCallee = unwrapExpression(callee)
+  if (unwrappedCallee.type !== AST_NODE_TYPES.MemberExpression) {
+    return null
+  }
+
+  const methodName = getMemberPropertyName(unwrappedCallee)
+  if (methodName === null || !routeBoundSelectorHooksSet.has(methodName)) {
+    return null
+  }
+
+  const receiver = unwrapExpression(unwrappedCallee.object)
+  if (isReactRouterRouteFactoryCall(receiver, helpers)) {
+    return methodName
+  }
+
+  if (receiver.type === AST_NODE_TYPES.Identifier) {
+    const variable = findVariable(sourceCode.getScope(receiver), receiver.name)
+    if (variable !== null && variable.defs.length === 1) {
+      const def = variable.defs[0]
+      if (
+        def !== undefined &&
+        def.type === TSESLint.Scope.DefinitionType.Variable &&
+        def.node.id.type === AST_NODE_TYPES.Identifier &&
+        def.parent.kind === 'const' &&
+        def.node.init !== null &&
+        isReactRouterRouteFactoryCall(def.node.init, helpers)
+      ) {
+        return methodName
+      }
+    }
+  }
+
+  return null
+}
 
 function isLikelyStringExpression(node: TSESTree.Node): boolean {
   const unwrapped = unwrapExpression(node)
@@ -72,24 +231,15 @@ function isLikelyStringExpression(node: TSESTree.Node): boolean {
 function isFreshReferenceExpression(
   node: TSESTree.Node,
   sourceCode: Readonly<TSESLint.SourceCode>,
-  selectFn: SelectFunction,
+  currentFn: AnalyzableFunction,
   seenIdentifiers: Set<string>,
+  visitedFns: Set<AnalyzableFunction>,
+  callDepth: number,
 ): boolean {
   const unwrapped = unwrapExpression(node)
 
-  if (
-    unwrapped.type === AST_NODE_TYPES.ObjectExpression ||
-    unwrapped.type === AST_NODE_TYPES.ArrayExpression
-  ) {
+  if (isFreshAllocationLiteralOrConstructor(unwrapped)) {
     return true
-  }
-
-  if (unwrapped.type === AST_NODE_TYPES.NewExpression) {
-    const callee = unwrapExpression(unwrapped.callee)
-    return (
-      callee.type === AST_NODE_TYPES.Identifier &&
-      FRESH_CONSTRUCTORS.has(callee.name)
-    )
   }
 
   if (unwrapped.type === AST_NODE_TYPES.CallExpression) {
@@ -123,7 +273,34 @@ function isFreshReferenceExpression(
       if (SLICE_OR_CONCAT_METHODS.has(methodName)) {
         return !isLikelyStringExpression(callee.object)
       }
+
+      if (REDUCE_METHODS.has(methodName)) {
+        const initArg = unwrapped.arguments[1]
+        return (
+          initArg !== undefined &&
+          initArg.type !== AST_NODE_TYPES.SpreadElement &&
+          isFreshAllocationLiteralOrConstructor(initArg)
+        )
+      }
     }
+
+    if (
+      callee.type === AST_NODE_TYPES.Identifier &&
+      callDepth < MAX_HELPER_CALL_DEPTH
+    ) {
+      const helperFn = resolveSameFileFunction(callee, sourceCode)
+      if (helperFn !== null && !visitedFns.has(helperFn)) {
+        const nextVisited = new Set(visitedFns)
+        nextVisited.add(helperFn)
+        return functionReturnsFreshReference(
+          helperFn,
+          sourceCode,
+          nextVisited,
+          callDepth + 1,
+        )
+      }
+    }
+
     return false
   }
 
@@ -132,14 +309,18 @@ function isFreshReferenceExpression(
       isFreshReferenceExpression(
         unwrapped.consequent,
         sourceCode,
-        selectFn,
+        currentFn,
         seenIdentifiers,
+        visitedFns,
+        callDepth,
       ) ||
       isFreshReferenceExpression(
         unwrapped.alternate,
         sourceCode,
-        selectFn,
+        currentFn,
         seenIdentifiers,
+        visitedFns,
+        callDepth,
       )
     )
   }
@@ -149,22 +330,28 @@ function isFreshReferenceExpression(
       return isFreshReferenceExpression(
         unwrapped.right,
         sourceCode,
-        selectFn,
+        currentFn,
         seenIdentifiers,
+        visitedFns,
+        callDepth,
       )
     }
     return (
       isFreshReferenceExpression(
         unwrapped.left,
         sourceCode,
-        selectFn,
+        currentFn,
         seenIdentifiers,
+        visitedFns,
+        callDepth,
       ) ||
       isFreshReferenceExpression(
         unwrapped.right,
         sourceCode,
-        selectFn,
+        currentFn,
         seenIdentifiers,
+        visitedFns,
+        callDepth,
       )
     )
   }
@@ -172,11 +359,18 @@ function isFreshReferenceExpression(
   if (unwrapped.type === AST_NODE_TYPES.SequenceExpression) {
     const last = unwrapped.expressions.at(-1)
     return last !== undefined
-      ? isFreshReferenceExpression(last, sourceCode, selectFn, seenIdentifiers)
+      ? isFreshReferenceExpression(
+          last,
+          sourceCode,
+          currentFn,
+          seenIdentifiers,
+          visitedFns,
+          callDepth,
+        )
       : false
   }
 
-  // Follow single-hop `const` bindings declared inside the inline `select` function.
+  // Follow single-hop `const` bindings declared inside the analyzed function.
   if (unwrapped.type === AST_NODE_TYPES.Identifier) {
     if (seenIdentifiers.has(unwrapped.name)) {
       return false
@@ -189,19 +383,21 @@ function isFreshReferenceExpression(
       const def = variable.defs[0]
       if (
         def !== undefined &&
-        def.node.type === AST_NODE_TYPES.VariableDeclarator &&
-        def.parent?.type === AST_NODE_TYPES.VariableDeclaration &&
+        def.type === TSESLint.Scope.DefinitionType.Variable &&
+        def.node.id.type === AST_NODE_TYPES.Identifier &&
         def.parent.kind === 'const' &&
         def.node.init !== null &&
-        def.node.range[0] >= selectFn.range[0] &&
-        def.node.range[1] <= selectFn.range[1]
+        def.node.range[0] >= currentFn.range[0] &&
+        def.node.range[1] <= currentFn.range[1]
       ) {
         seenIdentifiers.add(unwrapped.name)
         return isFreshReferenceExpression(
           def.node.init,
           sourceCode,
-          selectFn,
+          currentFn,
           seenIdentifiers,
+          visitedFns,
+          callDepth,
         )
       }
     }
@@ -259,24 +455,35 @@ function collectReturnExpressions(
   }
 }
 
-function selectReturnsFreshReference(
-  selectFn: SelectFunction,
+function functionReturnsFreshReference(
+  fn: AnalyzableFunction,
   sourceCode: Readonly<TSESLint.SourceCode>,
+  visitedFns: Set<AnalyzableFunction>,
+  callDepth: number,
 ): boolean {
-  if (selectFn.body.type !== AST_NODE_TYPES.BlockStatement) {
+  if (fn.body.type !== AST_NODE_TYPES.BlockStatement) {
     return isFreshReferenceExpression(
-      selectFn.body,
+      fn.body,
       sourceCode,
-      selectFn,
+      fn,
       new Set(),
+      visitedFns,
+      callDepth,
     )
   }
 
   const returnExpressions: Array<TSESTree.Expression> = []
-  collectReturnExpressions(selectFn.body, returnExpressions)
+  collectReturnExpressions(fn.body, returnExpressions)
 
   return returnExpressions.some((expr) =>
-    isFreshReferenceExpression(expr, sourceCode, selectFn, new Set()),
+    isFreshReferenceExpression(
+      expr,
+      sourceCode,
+      fn,
+      new Set(),
+      visitedFns,
+      callDepth,
+    ),
   )
 }
 
@@ -302,11 +509,12 @@ export const rule = createRule({
   create: detectTanstackRouterImports((context, _, helpers) => {
     return {
       CallExpression(node) {
-        const resolved = helpers.resolveTanstackRouterImport(
+        const hookName = resolveSelectorHookName(
           node.callee,
-          REACT_ROUTER_PACKAGE,
+          context.sourceCode,
+          helpers,
         )
-        if (resolved === null || !selectorHooksSet.has(resolved.importedName)) {
+        if (hookName === null) {
           return
         }
 
@@ -351,18 +559,30 @@ export const rule = createRule({
         }
 
         const selectValue = unwrapExpression(selectProperty.value)
-        if (
-          selectValue.type !== AST_NODE_TYPES.ArrowFunctionExpression &&
-          selectValue.type !== AST_NODE_TYPES.FunctionExpression
-        ) {
+        const selectFn =
+          selectValue.type === AST_NODE_TYPES.ArrowFunctionExpression ||
+          selectValue.type === AST_NODE_TYPES.FunctionExpression
+            ? selectValue
+            : selectValue.type === AST_NODE_TYPES.Identifier
+              ? resolveSameFileFunction(selectValue, context.sourceCode)
+              : null
+
+        if (selectFn === null) {
           return
         }
 
-        if (selectReturnsFreshReference(selectValue, context.sourceCode)) {
+        if (
+          functionReturnsFreshReference(
+            selectFn,
+            context.sourceCode,
+            new Set([selectFn]),
+            0,
+          )
+        ) {
           context.report({
             node: selectProperty,
             messageId: 'requireStructuralSharing',
-            data: { hook: resolved.importedName },
+            data: { hook: hookName },
           })
         }
       },

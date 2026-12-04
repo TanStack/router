@@ -3,9 +3,9 @@ id: require-structural-sharing
 title: Require structuralSharing when a React TanStack Router select function returns a new reference
 ---
 
-In `@tanstack/react-router`, selector hooks compare the result of `select` by reference (`Object.is`) unless `structuralSharing: true` is enabled (or `defaultStructuralSharing: true` is configured on the router). When an inline `select` function returns a freshly allocated object or array on every call (such as an object literal, array literal, `.map()`, `.filter()`, `Object.keys()`, or `new Set()`), React treats the value as changed on every router state update and re-renders the component unnecessarily.
+In `@tanstack/react-router`, selector hooks compare the result of `select` by reference (`Object.is`) unless `structuralSharing: true` is enabled (or `defaultStructuralSharing: true` is configured on the router). When a `select` function (inline or a same-file function/helper) returns a freshly allocated object or array on every call (such as an object literal, array literal, `.map()`, `.filter()`, `.reduce(..., {})`, `Object.keys()`, or `new Set()`), React treats the value as changed on every router state update and re-renders the component unnecessarily.
 
-This rule checks the following `@tanstack/react-router` hooks:
+This rule checks the following `@tanstack/react-router` hooks, as well as the route-bound selector hooks (`useMatch`, `useParams`, `useSearch`, `useLoaderData`, `useLoaderDeps`) on `Route` instances and `getRouteApi(...)`:
 
 - `useRouterState`
 - `useMatches`

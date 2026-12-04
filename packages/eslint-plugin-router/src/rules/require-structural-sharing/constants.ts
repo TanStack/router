@@ -15,6 +15,31 @@ export const selectorHooks = [
 
 export type SelectorHook = (typeof selectorHooks)[number]
 
+export const routeBoundSelectorHooks = [
+  'useMatch',
+  'useSearch',
+  'useParams',
+  'useLoaderDeps',
+  'useLoaderData',
+] as const
+
+export const directRouteFactories = [
+  'getRouteApi',
+  'createRoute',
+  'createRootRoute',
+] as const
+
+export const curriedRouteFactories = [
+  'createFileRoute',
+  'createRootRouteWithContext',
+  'createLazyFileRoute',
+  'createLazyRoute',
+] as const
+
+export const REDUCE_METHODS = new Set(['reduce', 'reduceRight'])
+
+export const MAX_HELPER_CALL_DEPTH = 3
+
 export const STATIC_OBJECT_FRESH_METHODS = new Set([
   'keys',
   'values',

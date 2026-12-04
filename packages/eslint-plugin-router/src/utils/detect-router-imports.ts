@@ -18,7 +18,7 @@ export type ResolvedTanstackRouterImport = {
   source: string
 }
 
-type Helpers = {
+export type TanstackRouterImportHelpers = {
   isSpecificTanstackRouterImport: (
     node: TSESTree.Identifier,
     source: string,
@@ -33,7 +33,7 @@ type Helpers = {
 type EnhancedCreate = (
   context: Context,
   options: Options,
-  helpers: Helpers,
+  helpers: TanstackRouterImportHelpers,
 ) => ReturnType<Create>
 
 function isMatchingRouterSource(
@@ -108,7 +108,7 @@ function resolveNamespaceImport(
 
 export function detectTanstackRouterImports(create: EnhancedCreate): Create {
   return (context, optionsWithDefault) => {
-    const helpers: Helpers = {
+    const helpers: TanstackRouterImportHelpers = {
       isSpecificTanstackRouterImport(node, source) {
         return resolveIdentifierImport(node, context, source) !== null
       },

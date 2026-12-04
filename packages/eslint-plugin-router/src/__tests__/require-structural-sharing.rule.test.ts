@@ -278,6 +278,168 @@ ruleTester.run(name, rule, {
         }
       `,
     },
+
+    // Same-file function references and helper calls
+    {
+      name: 'same-file select function returning stable primitive is allowed',
+      code: `
+        import { useRouterState } from '@tanstack/react-router'
+        function selectPathname(state: any) {
+          return state.location.pathname
+        }
+        const selectLoading = (state: any) => state.isLoading
+        useRouterState({ select: selectPathname })
+        useRouterState({ select: selectLoading })
+      `,
+    },
+    {
+      name: 'same-file select function with explicit structuralSharing is allowed',
+      code: `
+        import { useRouterState } from '@tanstack/react-router'
+        const selectSummary = (state: any) => ({
+          pathname: state.location.pathname,
+        })
+        useRouterState({ select: selectSummary, structuralSharing: true })
+        useRouterState({ select: selectSummary, structuralSharing: false })
+      `,
+    },
+    {
+      name: 'mutable let or imported or parameter select function is not flagged',
+      code: `
+        import { useRouterState } from '@tanstack/react-router'
+        import { selectSummary } from './selectors'
+        let dynamicSelector = (state: any) => ({ a: state.a })
+        function Comp(selectFromProps: (state: any) => unknown) {
+          useRouterState({ select: selectSummary })
+          useRouterState({ select: dynamicSelector })
+          useRouterState({ select: selectFromProps })
+        }
+      `,
+    },
+    {
+      name: 'same-file helper returning stable primitive or property of helper result',
+      code: `
+        import { useRouterState } from '@tanstack/react-router'
+        function getPathname(state: any) {
+          return state.location.pathname
+        }
+        function toLocation(loc: any) {
+          return { pathname: loc.pathname }
+        }
+        useRouterState({ select: (state) => getPathname(state) })
+        useRouterState({ select: (state) => toLocation(state.location).pathname })
+      `,
+    },
+    {
+      name: 'mutually recursive same-file helpers terminate safely without flagging',
+      code: `
+        import { useRouterState } from '@tanstack/react-router'
+        function ping(x: any): any {
+          return pong(x)
+        }
+        function pong(x: any): any {
+          return ping(x)
+        }
+        useRouterState({ select: (state) => ping(state) })
+      `,
+    },
+    {
+      name: 'destructured local const inside select is not misread as object literal',
+      code: `
+        import { useRouterState } from '@tanstack/react-router'
+        useRouterState({
+          select: (state) => {
+            const { pathname } = { pathname: state.location.pathname }
+            return pathname
+          },
+        })
+      `,
+    },
+
+    // Route.use* and getRouteApi(...).use* valid cases
+    {
+      name: 'Route.use* with structuralSharing or stable selector is allowed',
+      code: `
+        import { createFileRoute, getRouteApi } from '@tanstack/react-router'
+        export const Route = createFileRoute('/users')({
+          component: Users,
+        })
+        const routeApi = getRouteApi('/posts')
+        function Users() {
+          const data = Route.useLoaderData({
+            select: (d) => ({ items: d.items }),
+            structuralSharing: true,
+          })
+          const search = Route.useSearch({
+            select: (s) => s.page,
+          })
+          const posts = routeApi.useLoaderData({
+            select: (d) => ({ count: d.length }),
+            structuralSharing: false,
+          })
+          return { data, search, posts }
+        }
+      `,
+    },
+    {
+      name: 'Route.useRouteContext is not checked because it has no structuralSharing option',
+      code: `
+        import { createFileRoute, getRouteApi } from '@tanstack/react-router'
+        export const Route = createFileRoute('/users')({})
+        const routeApi = getRouteApi('/users')
+        Route.useRouteContext({ select: (ctx) => ({ user: ctx.user }) })
+        routeApi.useRouteContext({ select: (ctx) => ({ user: ctx.user }) })
+      `,
+    },
+    {
+      name: 'Route.use* from non-React adapters or shadowed or unrelated objects ignored',
+      code: `
+        import { createFileRoute as createSolidFileRoute } from '@tanstack/solid-router'
+        import { createFileRoute as createVueFileRoute } from '@tanstack/vue-router'
+        import { getRouteApi } from '@tanstack/react-router'
+        const SolidRoute = createSolidFileRoute('/solid')({})
+        const VueRoute = createVueFileRoute('/vue')({})
+        const CustomRoute = makeRoute('/custom')
+        SolidRoute.useLoaderData({ select: (d) => ({ id: d.id }) })
+        VueRoute.useSearch({ select: (s) => ({ q: s.q }) })
+        CustomRoute.useLoaderData({ select: (d) => ({ id: d.id }) })
+        function Comp(Route: any) {
+          return Route.useLoaderData({ select: (d: any) => ({ id: d.id }) })
+        }
+        function ShadowedFactory(getRouteApi: any) {
+          const api = getRouteApi('/x')
+          return api.useLoaderData({ select: (d: any) => ({ id: d.id }) })
+        }
+      `,
+    },
+
+    // .reduce() and .reduceRight() valid cases
+    {
+      name: 'reduce with primitive initial value or no initial value or derived primitive is allowed',
+      code: `
+        import { useMatches } from '@tanstack/react-router'
+        useMatches({
+          select: (matches) => matches.reduce((sum, m) => sum + m.id.length, 0),
+        })
+        useMatches({
+          select: (matches) => matches.reduceRight((acc, m) => acc + m.id, ''),
+        })
+        useMatches({
+          select: (matches) => matches.reduce((best, m) => (m.id > best.id ? m : best)),
+        })
+        useMatches({
+          select: (matches) =>
+            matches.reduce((acc, m) => {
+              acc[m.id] = m.pathname
+              return acc
+            }, existingAccumulator),
+        })
+        useMatches({
+          select: (matches) =>
+            matches.reduce((acc, m) => [...acc, m.id], [] as Array<string>).length,
+        })
+      `,
+    },
   ],
 
   invalid: [
@@ -700,6 +862,221 @@ ruleTester.run(name, rule, {
           messageId: 'requireStructuralSharing',
           data: { hook: 'useLocation' },
         },
+      ],
+    },
+
+    // Same-file function references and helper calls
+    {
+      name: 'same-file select function declaration, const arrow, and shorthand',
+      code: `
+        import { useRouterState, useMatches } from '@tanstack/react-router'
+        function selectSummary(state: any) {
+          return { pathname: state.location.pathname }
+        }
+        const selectIds = (matches: any) => matches.map((m: any) => m.id)
+        const select = function (state: any) {
+          return [state.location.pathname]
+        }
+        useRouterState({ select: selectSummary })
+        useMatches({ select: selectIds })
+        useRouterState({ select })
+      `,
+      errors: [
+        {
+          messageId: 'requireStructuralSharing',
+          data: { hook: 'useRouterState' },
+        },
+        { messageId: 'requireStructuralSharing', data: { hook: 'useMatches' } },
+        {
+          messageId: 'requireStructuralSharing',
+          data: { hook: 'useRouterState' },
+        },
+      ],
+    },
+    {
+      name: 'select calling same-file helper function returning fresh object (single and multi-hop)',
+      code: `
+        import { useRouterState } from '@tanstack/react-router'
+        function toReactRouterLocation(loc: any) {
+          return {
+            pathname: loc.pathname,
+            search: loc.searchStr,
+            hash: loc.hash,
+          }
+        }
+        const wrapLocation = (state: any) => toReactRouterLocation(state.location)
+        useRouterState({
+          select: (state) => {
+            const effective = state.resolvedLocation ?? state.location
+            return toReactRouterLocation(effective)
+          },
+        })
+        useRouterState({
+          select: (state) => wrapLocation(state),
+        })
+      `,
+      errors: [
+        {
+          messageId: 'requireStructuralSharing',
+          data: { hook: 'useRouterState' },
+        },
+        {
+          messageId: 'requireStructuralSharing',
+          data: { hook: 'useRouterState' },
+        },
+      ],
+    },
+    {
+      name: 'select calling overloaded TypeScript helper function',
+      code: `
+        import { useRouterState } from '@tanstack/react-router'
+        function toLocation(loc: { pathname: string }): { pathname: string }
+        function toLocation(loc: undefined): undefined
+        function toLocation(loc: { pathname: string } | undefined) {
+          if (!loc) return undefined
+          return { pathname: loc.pathname }
+        }
+        useRouterState({
+          select: (state) => toLocation(state.location),
+        })
+      `,
+      errors: [
+        {
+          messageId: 'requireStructuralSharing',
+          data: { hook: 'useRouterState' },
+        },
+      ],
+    },
+
+    // Route.use* and getRouteApi(...).use* invalid cases
+    {
+      name: 'all 5 route-bound selector hooks via createFileRoute and getRouteApi',
+      code: `
+        import { createFileRoute, getRouteApi } from '@tanstack/react-router'
+        export const Route = createFileRoute('/users/$userId')({
+          component: UserPage,
+        })
+        const routeApi = getRouteApi('/users/$userId')
+        function UserPage() {
+          Route.useMatch({ select: (m) => ({ id: m.id }) })
+          Route.useSearch({ select: (s) => ({ page: s.page }) })
+          Route.useParams({ select: (p) => ({ userId: p.userId }) })
+          Route.useLoaderDeps({ select: (d) => ({ tab: d.tab }) })
+          Route.useLoaderData({ select: (d) => ({ items: d.items }) })
+          routeApi.useLoaderData({ select: (d) => d.items.map((x: any) => x.id) })
+        }
+      `,
+      errors: [
+        { messageId: 'requireStructuralSharing', data: { hook: 'useMatch' } },
+        { messageId: 'requireStructuralSharing', data: { hook: 'useSearch' } },
+        { messageId: 'requireStructuralSharing', data: { hook: 'useParams' } },
+        {
+          messageId: 'requireStructuralSharing',
+          data: { hook: 'useLoaderDeps' },
+        },
+        {
+          messageId: 'requireStructuralSharing',
+          data: { hook: 'useLoaderData' },
+        },
+        {
+          messageId: 'requireStructuralSharing',
+          data: { hook: 'useLoaderData' },
+        },
+      ],
+    },
+    {
+      name: 'route-bound hooks via createRoute, createRootRoute, createRootRouteWithContext, createLazyFileRoute, and direct getRouteApi chain',
+      code: `
+        import {
+          createLazyFileRoute,
+          createRootRoute,
+          createRootRouteWithContext,
+          createRoute,
+          getRouteApi,
+        } from '@tanstack/react-router'
+        const rootRoute = createRootRoute({})
+        const ctxRootRoute = createRootRouteWithContext<{ auth: boolean }>()({})
+        const childRoute = createRoute({ getParentRoute: () => rootRoute, path: '/a' })
+        const lazyRoute = createLazyFileRoute('/lazy')({})
+        function Comp() {
+          rootRoute.useMatch({ select: (m) => ({ id: m.id }) })
+          ctxRootRoute.useLoaderData({ select: (d) => ({ d }) })
+          childRoute.useParams({ select: (p) => ({ ...p }) })
+          lazyRoute.useSearch({ select: (s) => ({ q: s.q }) })
+          getRouteApi('/direct').useLoaderData({ select: (d) => ({ d }) })
+        }
+      `,
+      errors: [
+        { messageId: 'requireStructuralSharing', data: { hook: 'useMatch' } },
+        {
+          messageId: 'requireStructuralSharing',
+          data: { hook: 'useLoaderData' },
+        },
+        { messageId: 'requireStructuralSharing', data: { hook: 'useParams' } },
+        { messageId: 'requireStructuralSharing', data: { hook: 'useSearch' } },
+        {
+          messageId: 'requireStructuralSharing',
+          data: { hook: 'useLoaderData' },
+        },
+      ],
+    },
+    {
+      name: 'component declared before export const Route = createFileRoute(...) and namespace factory import',
+      code: `
+        import * as Router from '@tanstack/react-router'
+        function Page() {
+          return Route.useLoaderData({ select: (d) => ({ items: d.items }) })
+        }
+        export const Route = Router.createFileRoute('/items')({
+          component: Page,
+        })
+      `,
+      errors: [
+        {
+          messageId: 'requireStructuralSharing',
+          data: { hook: 'useLoaderData' },
+        },
+      ],
+    },
+
+    // .reduce() and .reduceRight() with fresh initial values
+    {
+      name: 'reduce and reduceRight with fresh object, array, Map, and Set initial values',
+      code: `
+        import { useMatches } from '@tanstack/react-router'
+        useMatches({
+          select: (matches) =>
+            matches.reduce<Record<string, string>>((acc, m) => {
+              acc[m.id] = m.pathname
+              return acc
+            }, {}),
+        })
+        useMatches({
+          select: (matches) =>
+            matches.reduce((acc, m) => {
+              acc[m.id] = m.pathname
+              return acc
+            }, {} as Record<string, string>),
+        })
+        useMatches({
+          select: (matches) =>
+            matches.reduceRight((acc, m) => [...acc, m.id], []),
+        })
+        useMatches({
+          select: (matches) =>
+            matches.reduce((acc, m) => acc.set(m.id, m), new Map()),
+        })
+        useMatches({
+          select: (matches) =>
+            matches.reduce((acc, m) => acc.add(m.id), new Set()),
+        })
+      `,
+      errors: [
+        { messageId: 'requireStructuralSharing', data: { hook: 'useMatches' } },
+        { messageId: 'requireStructuralSharing', data: { hook: 'useMatches' } },
+        { messageId: 'requireStructuralSharing', data: { hook: 'useMatches' } },
+        { messageId: 'requireStructuralSharing', data: { hook: 'useMatches' } },
+        { messageId: 'requireStructuralSharing', data: { hook: 'useMatches' } },
       ],
     },
   ],

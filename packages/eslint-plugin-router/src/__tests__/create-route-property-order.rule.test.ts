@@ -194,6 +194,115 @@ const invalidTestCases = invalidTestMatrix.map(
 )
 
 ruleTester.run(name, rule, {
-  valid: validTestCases,
-  invalid: invalidTestCases,
+  valid: [
+    ...validTestCases,
+    {
+      name: 'handles conditional spread element without crashing',
+      code: `
+        import { createRoute } from '@tanstack/react-router'
+
+        const Route = createRoute({
+          ...(cond ? { path: '/a' } : { id: 'a' }),
+          beforeLoad: () => null,
+          loader: () => null,
+        })
+      `,
+    },
+    {
+      name: 'handles call-expression spread element without crashing',
+      code: `
+        import { createRoute } from '@tanstack/react-router'
+
+        const Route = createRoute({
+          ...createRegisteredRoute(config),
+          beforeLoad: () => null,
+          loader: () => null,
+        })
+      `,
+    },
+    {
+      name: 'handles quoted and computed properties without crashing',
+      code: `
+        import { createRoute } from '@tanstack/react-router'
+
+        const Route = createRoute({
+          'custom-key': true,
+          [loader]: () => null,
+          beforeLoad: () => null,
+          loader: () => null,
+        })
+      `,
+    },
+  ],
+  invalid: [
+    ...invalidTestCases,
+    {
+      name: 'preserves conditional spread element at original index when fixing property order',
+      code: `
+        import { createRoute } from '@tanstack/react-router'
+
+        const Route = createRoute({
+          loader: () => null,
+          ...(cond ? { path: '/a' } : { id: 'a' }),
+          beforeLoad: () => null,
+        })
+      `,
+      errors: [{ messageId: 'invalidOrder' }],
+      output: `
+        import { createRoute } from '@tanstack/react-router'
+
+        const Route = createRoute({
+          beforeLoad: () => null,
+          ...(cond ? { path: '/a' } : { id: 'a' }),
+          loader: () => null,
+        })
+      `,
+    },
+    {
+      name: 'preserves call-expression spread element at original index when fixing property order',
+      code: `
+        import { createRoute } from '@tanstack/react-router'
+
+        const Route = createRoute({
+          ...createRegisteredRoute(config),
+          loader: () => null,
+          beforeLoad: () => null,
+        })
+      `,
+      errors: [{ messageId: 'invalidOrder' }],
+      output: `
+        import { createRoute } from '@tanstack/react-router'
+
+        const Route = createRoute({
+          ...createRegisteredRoute(config),
+          beforeLoad: () => null,
+          loader: () => null,
+        })
+      `,
+    },
+    {
+      name: 'preserves quoted and computed properties at original index when fixing property order',
+      code: `
+        import { createRoute } from '@tanstack/react-router'
+
+        const Route = createRoute({
+          loader: () => null,
+          'custom-key': true,
+          [loader]: () => null,
+          beforeLoad: () => null,
+        })
+      `,
+      errors: [{ messageId: 'invalidOrder' }],
+      output: `
+        import { createRoute } from '@tanstack/react-router'
+
+        const Route = createRoute({
+          beforeLoad: () => null,
+          'custom-key': true,
+          [loader]: () => null,
+          loader: () => null,
+        })
+      `,
+    },
+  ],
 })

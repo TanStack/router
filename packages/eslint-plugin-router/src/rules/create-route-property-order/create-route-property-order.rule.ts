@@ -68,20 +68,15 @@ export const rule = createRule({
           return
         }
 
-        const properties = allProperties.flatMap((p) => {
+        const properties = allProperties.map((p) => {
           if (
             p.type === AST_NODE_TYPES.Property &&
+            !p.computed &&
             p.key.type === AST_NODE_TYPES.Identifier
           ) {
             return { name: p.key.name, property: p }
-          } else if (p.type === AST_NODE_TYPES.SpreadElement) {
-            if (p.argument.type === AST_NODE_TYPES.Identifier) {
-              return { name: p.argument.name, property: p }
-            } else {
-              throw new Error('Unsupported spread element')
-            }
           }
-          return []
+          return { name: '', property: p }
         })
 
         const sortedProperties = sortDataByOrder(properties, sortRules, 'name')
