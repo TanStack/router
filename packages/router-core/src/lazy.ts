@@ -53,10 +53,13 @@ export function _lazyComponent(
   ))
 }
 
+let reloadingFor: unknown
+
 /**
  * A document from an older deployment can request split-off modules that no
- * longer exist. Reload it once per missing module. Returns whether this
- * document is reloading, so the route renders nothing instead of the error.
+ * longer exist. Reload it once per missing module. Returns whether this error
+ * started the reload, so its route renders nothing instead of the error. A
+ * later failure, e.g. after a canceled reload, shows the error.
  */
 export function _reloadOnMissingModule(error: any): boolean {
   if (
@@ -65,14 +68,13 @@ export function _reloadOnMissingModule(error: any): boolean {
   ) {
     try {
       const key = 'tanstack_router_reload:' + error.message
-      // Marks the reload as this document's, so later renders also skip the error.
-      const documentId = '' + performance.timeOrigin
       if (!sessionStorage[key]) {
-        sessionStorage[key] = documentId
+        sessionStorage[key] = 1
         location.reload()
+        reloadingFor = error
       }
-      return sessionStorage[key] === documentId
     } catch {}
+    return error === reloadingFor
   }
   return false
 }
