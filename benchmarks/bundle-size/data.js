@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796299624300,
+  "lastUpdate": 1796425235216,
   "repoUrl": "https://github.com/TanStack/router",
   "entries": {
     "Benchmark": [
@@ -89,132 +89,6 @@ window.BENCHMARK_DATA = {
       }
     ],
     "Bundle Size (gzip)": [
-      {
-        "commit": {
-          "author": {
-            "email": "me@florianpellet.com",
-            "name": "Flo",
-            "username": "Sheraff"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "c59788ca20f2d2e7f264a859ebe01b7646ba3154",
-          "message": "perf(start-client-core): O(1) buffer drain in client frame decoder (#8009)\n\nThe frame decoder dropped consumed chunks from its buffer with\nbufferList.shift(), which is O(n). When a single large frame (e.g. a big\nRawStream payload) is assembled from many small network reads, the\nextract loop calls shift() once per chunk, making reassembly O(n^2).\n\nTrack the first un-consumed chunk with a head pointer and advance it in\nO(1) instead of shifting. Consumed slots are released for GC, and the\nbuffer is compacted when fully drained (O(1) reset) or once the consumed\nprefix grows past a small threshold (amortized O(1) per chunk).\n\nA micro-benchmark draining 1000 small chunks is ~11x faster.\n\nCo-authored-by: Yagiz Nizipli <yagiz@nizipli.com>",
-          "timestamp": "2026-08-08T19:20:41+02:00",
-          "tree_id": "b263f540a82e886f1352cca6cad7696254d35be3",
-          "url": "https://github.com/TanStack/router/commit/c59788ca20f2d2e7f264a859ebe01b7646ba3154"
-        },
-        "date": 1786209897888,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "react-router.minimal",
-            "value": 85912,
-            "unit": "bytes",
-            "extra": "raw=268911; brotli=74752; initial_gzip=85776"
-          },
-          {
-            "name": "react-router.full",
-            "value": 89494,
-            "unit": "bytes",
-            "extra": "raw=280912; brotli=77905; initial_gzip=89355"
-          },
-          {
-            "name": "solid-router.minimal",
-            "value": 34007,
-            "unit": "bytes",
-            "extra": "raw=98765; brotli=30696; initial_gzip=33880"
-          },
-          {
-            "name": "solid-router.full",
-            "value": 38954,
-            "unit": "bytes",
-            "extra": "raw=113750; brotli=35074; initial_gzip=38826"
-          },
-          {
-            "name": "vue-router.minimal",
-            "value": 50678,
-            "unit": "bytes",
-            "extra": "raw=141514; brotli=45726; initial_gzip=50551"
-          },
-          {
-            "name": "vue-router.full",
-            "value": 56387,
-            "unit": "bytes",
-            "extra": "raw=160123; brotli=50805; initial_gzip=56261"
-          },
-          {
-            "name": "react-start.minimal",
-            "value": 99028,
-            "unit": "bytes",
-            "extra": "raw=312157; brotli=85707; initial_gzip=98887"
-          },
-          {
-            "name": "react-start.deferred-hydration",
-            "value": 99770,
-            "unit": "bytes",
-            "extra": "raw=313546; brotli=86484; initial_gzip=98908"
-          },
-          {
-            "name": "react-start.full",
-            "value": 102274,
-            "unit": "bytes",
-            "extra": "raw=322097; brotli=88639; initial_gzip=102133"
-          },
-          {
-            "name": "react-start.rsbuild.minimal",
-            "value": 102443,
-            "unit": "bytes",
-            "extra": "raw=322955; brotli=88325; initial_gzip=102268"
-          },
-          {
-            "name": "react-start.rsbuild.minimal-iife",
-            "value": 102857,
-            "unit": "bytes",
-            "extra": "raw=323914; brotli=88732; initial_gzip=102688"
-          },
-          {
-            "name": "react-start.rsbuild.full",
-            "value": 105840,
-            "unit": "bytes",
-            "extra": "raw=333289; brotli=91102; initial_gzip=105665"
-          },
-          {
-            "name": "solid-start.minimal",
-            "value": 47085,
-            "unit": "bytes",
-            "extra": "raw=140808; brotli=41912; initial_gzip=46955"
-          },
-          {
-            "name": "solid-start.deferred-hydration",
-            "value": 50230,
-            "unit": "bytes",
-            "extra": "raw=148448; brotli=44797; initial_gzip=47019"
-          },
-          {
-            "name": "solid-start.full",
-            "value": 52278,
-            "unit": "bytes",
-            "extra": "raw=156565; brotli=46349; initial_gzip=52150"
-          },
-          {
-            "name": "vue-start.minimal",
-            "value": 67094,
-            "unit": "bytes",
-            "extra": "raw=193554; brotli=59655; initial_gzip=66966"
-          },
-          {
-            "name": "vue-start.full",
-            "value": 70986,
-            "unit": "bytes",
-            "extra": "raw=206120; brotli=63043; initial_gzip=70859"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26173,6 +26047,138 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/TanStack/router/commit/43ade9fe4dd649b629e999e0625611908104b560"
         },
         "date": 1796299622437,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "react-router.minimal",
+            "value": 86056,
+            "unit": "bytes",
+            "extra": "raw=267797; brotli=75028; initial_gzip=85918"
+          },
+          {
+            "name": "react-router.full",
+            "value": 89695,
+            "unit": "bytes",
+            "extra": "raw=279980; brotli=78183; initial_gzip=89557"
+          },
+          {
+            "name": "solid-router.minimal",
+            "value": 34168,
+            "unit": "bytes",
+            "extra": "raw=97553; brotli=30875; initial_gzip=34042"
+          },
+          {
+            "name": "solid-router.full",
+            "value": 39177,
+            "unit": "bytes",
+            "extra": "raw=112715; brotli=35394; initial_gzip=39050"
+          },
+          {
+            "name": "vue-router.minimal",
+            "value": 50644,
+            "unit": "bytes",
+            "extra": "raw=139726; brotli=45856; initial_gzip=50518"
+          },
+          {
+            "name": "vue-router.full",
+            "value": 56364,
+            "unit": "bytes",
+            "extra": "raw=158337; brotli=50862; initial_gzip=56239"
+          },
+          {
+            "name": "react-start.minimal",
+            "value": 99115,
+            "unit": "bytes",
+            "extra": "raw=309695; brotli=86163; initial_gzip=98975"
+          },
+          {
+            "name": "react-start.query-integration",
+            "value": 106718,
+            "unit": "bytes",
+            "extra": "raw=336917; brotli=92744; initial_gzip=106578"
+          },
+          {
+            "name": "react-start.deferred-hydration",
+            "value": 99858,
+            "unit": "bytes",
+            "extra": "raw=311082; brotli=86735; initial_gzip=98997"
+          },
+          {
+            "name": "react-start.full",
+            "value": 102258,
+            "unit": "bytes",
+            "extra": "raw=319184; brotli=88826; initial_gzip=102117"
+          },
+          {
+            "name": "react-start.rsbuild.minimal",
+            "value": 98975,
+            "unit": "bytes",
+            "extra": "raw=305421; brotli=85501; initial_gzip=98816"
+          },
+          {
+            "name": "react-start.rsbuild.minimal-iife",
+            "value": 99380,
+            "unit": "bytes",
+            "extra": "raw=306399; brotli=85685; initial_gzip=99221"
+          },
+          {
+            "name": "react-start.rsbuild.full",
+            "value": 102340,
+            "unit": "bytes",
+            "extra": "raw=315292; brotli=88264; initial_gzip=102181"
+          },
+          {
+            "name": "solid-start.minimal",
+            "value": 47329,
+            "unit": "bytes",
+            "extra": "raw=138338; brotli=42075; initial_gzip=47199"
+          },
+          {
+            "name": "solid-start.deferred-hydration",
+            "value": 50429,
+            "unit": "bytes",
+            "extra": "raw=145834; brotli=44964; initial_gzip=47255"
+          },
+          {
+            "name": "solid-start.full",
+            "value": 52451,
+            "unit": "bytes",
+            "extra": "raw=153660; brotli=46484; initial_gzip=52324"
+          },
+          {
+            "name": "vue-start.minimal",
+            "value": 66987,
+            "unit": "bytes",
+            "extra": "raw=190141; brotli=59740; initial_gzip=66859"
+          },
+          {
+            "name": "vue-start.full",
+            "value": 70813,
+            "unit": "bytes",
+            "extra": "raw=202291; brotli=63040; initial_gzip=70687"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6340397+schiller-manuel@users.noreply.github.com",
+            "name": "Manuel Schiller",
+            "username": "schiller-manuel"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "6621955a6cb8cab1fde9dbd3aae7038595db4986",
+          "message": "test(benchmarks): add local real-browser navigation benchmark harness (#9073)\n\n* chore: bump Playwright to 1.65.1\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* test(benchmarks): add local real-browser navigation benchmark harness\n\nbenchmarks/browser-nav measures TanStack Router click-to-paint latency in\nChromium with Playwright and CDP: interleaved ABBA replicas of a baseline\n(merge-base, git ref, pin, or path) against the worktree, per code-splitting\nkind and asset state (cold, HTTP-cached, warm), with CPU and network\nthrottling, paired t-CIs and verdicts, a selftest, and a manual DevTools\nmode. Local only; only its type check and unit tests run in CI.\n\nAdds the browser-nav-benchmark skill.\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* test(benchmarks): fix browser-nav harness issues from trial; add load gate\n\n- Load gate: sample CPU busy before building and before each replica,\n  wait up to --load-wait, then exit 4 (finished sections kept);\n  --max-busy, --allow-load; record busy per replica.\n- Holm-adjusted verdicts in three families per section (aggregate,\n  gating per-step, other per-step); fixed A/A selftest criterion.\n- Validate auto-discovered scenarios before building; opt-in scenarios\n  probe, swr, traverse, links-fetch.\n- --no-build refuses stale builds; loaderEnd for async loaders;\n  bench.mount for cached renders; --trace for every asset state;\n  chunkStart/chunkEnd metrics and a lifecycle timeline table.\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* test(benchmarks): cover search, preload, interrupted and non-Link navigations\n\n- Step fields `hoverMs` (hover dwell before the click) and `interrupts`\n  (a navigation the click supersedes), validated at load time.\n- Collector: clicks on buttons; `bench.loader(work, context)` keeps\n  preloads apart and records aborts while the loader runs;\n  `delay(ms, signal)` rejects on abort.\n- Timeline columns for preload start/end and the superseded loader's\n  abort/settle times.\n- Opt-in scenarios: search (search/hash changes with and without a\n  loader, loaderDeps in and out), interrupt, preload (none, intent with\n  0/100/300 ms dwells, viewport), entry (router.navigate(), redirects\n  from beforeLoad and loaders, form submit).\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* test(benchmarks): compare browser modes in the browser-nav harness\n\n- `--browser-mode A[,B]` (headless, headless-shell, headed) runs the\n  baseline and candidate arms in different modes, interleaved.\n- Record each mode's version, command line and GPU feature status, each\n  arm's frame interval and display state; note arms whose frame\n  intervals differ.\n- New metrics: per-click `frame` interval and the Event Timing split\n  (inputDelay, processing, presentationDelay).\n- `selftest` checks the `--candidate` build.\n- Document the measured headless vs headed differences.\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* chore(benchmarks): drop the browser-nav harness plan from the repository\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* test(benchmarks): address browser-nav review findings\n\n- Reject pin names that resolve to the pins directory or above it.\n- Lock: publish the owner atomically (link), take over empty or dead\n  locks, and give a replaced lock back to its owner.\n- Server: 400 for malformed paths; handle asset stream errors.\n- Validate scenario shape errors and hover+interrupt steps at startup;\n  require interrupted navigations to have started before the second\n  click.\n- Student-t critical values beyond df 30; coverage over all expected\n  steps; null trace metrics without renderer metadata; replace traces\n  left in a reused --out; mark aggregate rows as gating only for\n  network runs.\n- CLI: own NETWORK presets only, cap --timeout below Node's timer limit,\n  lock `clean`, flush stdout before exit, exit 1 when interrupted during\n  cleanup; manual throttles before loading.\n- Load gate sleeps no longer than the time left.\n- Scenarios: instrument the redirecting loader; remember only committed\n  hashes.\n- Include e18e's MIT notice; clarify headed paint wording.\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* ci(benchmarks): skip CodSpeed for browser-nav-only pull requests\n\nThe browser-nav harness is local-only and never run by CodSpeed, so a\npull request that only changes benchmarks/browser-nav/** should not\ntrigger the CodSpeed matrix. The push trigger on main stays broad so\nevery merge-base keeps its baseline run.\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n---------\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>",
+          "timestamp": "2026-12-04T23:58:21+01:00",
+          "tree_id": "cbd9e7b982ee6ed882b246e2a7791ddd0eb217a4",
+          "url": "https://github.com/TanStack/router/commit/6621955a6cb8cab1fde9dbd3aae7038595db4986"
+        },
+        "date": 1796425232852,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
