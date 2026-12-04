@@ -250,6 +250,12 @@ import.meta.url)` or a stylesheet's `url(F?inline)`: Vite embeds it without aski
   `start-plugin-core/tests/integration/importProtection/fragment-specifier.test.ts` holds the default-import case. No
   pin (start hunt S4). Fix: the facts of a `#fragment` id are read from the file before the fragment, as the rules
   judge it (`idsOf`).
+- **Vite dev, client: an import with a `#fragment` of a denied file that an exempt importer or `allowImport` vouches
+  for gets the file's mock** (the safe direction; `074448e61d` mocked it too; landing-4 coverage review, ip-1): the
+  vouched id prints its flag after the fragment (`/src/db.server.ts#x?tss-real=file`), and the browser requests the
+  path before the `#`, the file's own client module, which mocks it and reports it. Builds and SSR give the real
+  module. SPEC J6.6. No pin. Fix: the vouched id's query goes before a fragment (`?tss-real=file#x`), which needs a
+  `#` of the id told from a `#` of the path (`C#`).
 - **Late pass: `export *` of a module is refused when its target exports a builder only as `default`, or a name the
   barrel shadows** (main too; an MDX module with `export * from './t'`): `judgeLateExports` opens each star target's
   exports instead of the barrel's, so it misses that a star passes on no `default` and that the barrel's own export
@@ -942,6 +948,12 @@ code.test.ts`: "a root route's components load with the route module" (Vite and 
   exported function; matching it would be one more case each. Workaround: keep the effect out of such statements
   (assign `displayName` without a call), or keep the option in the route module (`codeSplitGroupings`). SPEC J2.0.
   No test (the outcome is the limit).
+- **SSR: a split component that assigns a module `let` the route module keeps for a lazy server fn handler stays in
+  the route module** (landing-4 coverage review, core F1; the client splits it): `let k = [cfg]` read by a handler,
+  `cfg` read by a top-level statement, and `Page` assigning `k = []`. The SSR chunk would import `k` (one instance,
+  fuzz double runs 2026-12-04), and a chunk does not assign an import, so the component falls back silently. `main`
+  splits it with a copy of `k` (two instances, the initialiser run twice). SPEC J2.0. No test (the outcome is the
+  limit).
 - **On SSR, a top-level effect a split option and a server fn handler both read runs in each** (as on `main`, whose
   provider copy runs it again; R156): `const c1 = log('x')` read by the component and by a handler runs when the chunk
   loads and when the handler module loads. Workaround: read it from code that stays in the route file. SPEC J2.0.
