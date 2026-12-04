@@ -1,5 +1,5 @@
 import * as Solid from 'solid-js'
-import { rootRouteId } from '@tanstack/router-core'
+import { _reloadOnMissingModule, rootRouteId } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { Dynamic } from 'solid-js/web'
 import { CatchBoundary, ErrorComponent } from './CatchBoundary'
@@ -279,6 +279,9 @@ export const MatchInner = (): any => {
             )
           }
 
+          if (_reloadOnMissingModule(currentMatch().error)) {
+            return null
+          }
           throw currentMatch().error
         }}
       </Solid.Match>

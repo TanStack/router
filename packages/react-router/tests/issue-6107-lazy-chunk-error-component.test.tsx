@@ -20,6 +20,7 @@ import {
 afterEach(() => {
   vi.restoreAllMocks()
   cleanup()
+  sessionStorage.clear()
 })
 
 // https://github.com/TanStack/router/issues/6107
@@ -27,6 +28,11 @@ test('#6107: lazy chunk hover failure is non-fatal and navigation renders defaul
   vi.spyOn(console, 'error').mockImplementation(() => {})
   const chunkError = new TypeError(
     'Failed to fetch dynamically imported module: /assets/posts.lazy.js',
+  )
+  // The document already reloaded once for this missing chunk.
+  sessionStorage.setItem(
+    `tanstack_router_reload:${chunkError.message}`,
+    'previous document',
   )
   const defaultErrorRendered = vi.fn()
   let lazyCalls = 0

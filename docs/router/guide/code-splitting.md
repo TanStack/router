@@ -390,6 +390,12 @@ export const loader = async (context: LoaderContext) => {
 
 If you are using file-based routing, you'll only be able to split your `loader` if you are using [Automatic Code Splitting](#using-automatic-code-splitting) with customized bundling options.
 
+## Loading split code
+
+Split components, loaders and `.lazy()` routes import their chunk once and reuse it, so later navigations run the loaded code without waiting for the browser to import it again. If an import fails, the next preload or navigation retries it.
+
+After a new deployment, a browser still running the previous version can request chunks that no longer exist. When a missing chunk keeps a route from rendering, TanStack Router reloads the page once to pick up the new version. If the chunk is still missing after that reload, the route's `errorComponent` shows the error.
+
 ## Manually accessing Route APIs in other files with the `getRouteApi` helper
 
 As you might have guessed, placing your component code in a separate file than your route can make it difficult to consume the route itself. To help with this, TanStack Router exports a handy `getRouteApi` function that you can use to access a route's type-safe APIs in a file without importing the route itself.
