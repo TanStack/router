@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796425235216,
+  "lastUpdate": 1796425485531,
   "repoUrl": "https://github.com/TanStack/router",
   "entries": {
     "Benchmark": [
@@ -89,132 +89,6 @@ window.BENCHMARK_DATA = {
       }
     ],
     "Bundle Size (gzip)": [
-      {
-        "commit": {
-          "author": {
-            "email": "me@florianpellet.com",
-            "name": "Flo",
-            "username": "Sheraff"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "44a8c3e1d2af305064b2363d97fc7847c6f1a246",
-          "message": "perf(router-core): skip impossible JSON parse attempts (#8006)\n\n* perf(router-core): skip impossible JSON parses\n\n* perf(router-core): refine JSON parse fast path\n\n* changeset",
-          "timestamp": "2026-08-08T19:43:09+02:00",
-          "tree_id": "cb67550b293f24c38eb34fba4bdce654b1aa958d",
-          "url": "https://github.com/TanStack/router/commit/44a8c3e1d2af305064b2363d97fc7847c6f1a246"
-        },
-        "date": 1786211178197,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "react-router.minimal",
-            "value": 85931,
-            "unit": "bytes",
-            "extra": "raw=268975; brotli=74783; initial_gzip=85792"
-          },
-          {
-            "name": "react-router.full",
-            "value": 89527,
-            "unit": "bytes",
-            "extra": "raw=280969; brotli=77982; initial_gzip=89387"
-          },
-          {
-            "name": "solid-router.minimal",
-            "value": 34035,
-            "unit": "bytes",
-            "extra": "raw=98819; brotli=30759; initial_gzip=33907"
-          },
-          {
-            "name": "solid-router.full",
-            "value": 38977,
-            "unit": "bytes",
-            "extra": "raw=113804; brotli=35053; initial_gzip=38850"
-          },
-          {
-            "name": "vue-router.minimal",
-            "value": 50713,
-            "unit": "bytes",
-            "extra": "raw=141565; brotli=45744; initial_gzip=50586"
-          },
-          {
-            "name": "vue-router.full",
-            "value": 56425,
-            "unit": "bytes",
-            "extra": "raw=160177; brotli=50771; initial_gzip=56298"
-          },
-          {
-            "name": "react-start.minimal",
-            "value": 99078,
-            "unit": "bytes",
-            "extra": "raw=312202; brotli=85915; initial_gzip=98938"
-          },
-          {
-            "name": "react-start.deferred-hydration",
-            "value": 99821,
-            "unit": "bytes",
-            "extra": "raw=313591; brotli=86600; initial_gzip=98958"
-          },
-          {
-            "name": "react-start.full",
-            "value": 102319,
-            "unit": "bytes",
-            "extra": "raw=322147; brotli=88619; initial_gzip=102182"
-          },
-          {
-            "name": "react-start.rsbuild.minimal",
-            "value": 102466,
-            "unit": "bytes",
-            "extra": "raw=323002; brotli=88331; initial_gzip=102291"
-          },
-          {
-            "name": "react-start.rsbuild.minimal-iife",
-            "value": 102879,
-            "unit": "bytes",
-            "extra": "raw=323961; brotli=88727; initial_gzip=102710"
-          },
-          {
-            "name": "react-start.rsbuild.full",
-            "value": 105871,
-            "unit": "bytes",
-            "extra": "raw=333336; brotli=91085; initial_gzip=105696"
-          },
-          {
-            "name": "solid-start.minimal",
-            "value": 47115,
-            "unit": "bytes",
-            "extra": "raw=140862; brotli=41934; initial_gzip=46986"
-          },
-          {
-            "name": "solid-start.deferred-hydration",
-            "value": 50265,
-            "unit": "bytes",
-            "extra": "raw=148502; brotli=44762; initial_gzip=47054"
-          },
-          {
-            "name": "solid-start.full",
-            "value": 52316,
-            "unit": "bytes",
-            "extra": "raw=156619; brotli=46402; initial_gzip=52187"
-          },
-          {
-            "name": "vue-start.minimal",
-            "value": 67118,
-            "unit": "bytes",
-            "extra": "raw=193608; brotli=59774; initial_gzip=66990"
-          },
-          {
-            "name": "vue-start.full",
-            "value": 71036,
-            "unit": "bytes",
-            "extra": "raw=206179; brotli=63097; initial_gzip=70910"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26179,6 +26053,138 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/TanStack/router/commit/6621955a6cb8cab1fde9dbd3aae7038595db4986"
         },
         "date": 1796425232852,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "react-router.minimal",
+            "value": 86056,
+            "unit": "bytes",
+            "extra": "raw=267797; brotli=75028; initial_gzip=85918"
+          },
+          {
+            "name": "react-router.full",
+            "value": 89695,
+            "unit": "bytes",
+            "extra": "raw=279980; brotli=78183; initial_gzip=89557"
+          },
+          {
+            "name": "solid-router.minimal",
+            "value": 34168,
+            "unit": "bytes",
+            "extra": "raw=97553; brotli=30875; initial_gzip=34042"
+          },
+          {
+            "name": "solid-router.full",
+            "value": 39177,
+            "unit": "bytes",
+            "extra": "raw=112715; brotli=35394; initial_gzip=39050"
+          },
+          {
+            "name": "vue-router.minimal",
+            "value": 50644,
+            "unit": "bytes",
+            "extra": "raw=139726; brotli=45856; initial_gzip=50518"
+          },
+          {
+            "name": "vue-router.full",
+            "value": 56364,
+            "unit": "bytes",
+            "extra": "raw=158337; brotli=50862; initial_gzip=56239"
+          },
+          {
+            "name": "react-start.minimal",
+            "value": 99115,
+            "unit": "bytes",
+            "extra": "raw=309695; brotli=86163; initial_gzip=98975"
+          },
+          {
+            "name": "react-start.query-integration",
+            "value": 106718,
+            "unit": "bytes",
+            "extra": "raw=336917; brotli=92744; initial_gzip=106578"
+          },
+          {
+            "name": "react-start.deferred-hydration",
+            "value": 99858,
+            "unit": "bytes",
+            "extra": "raw=311082; brotli=86735; initial_gzip=98997"
+          },
+          {
+            "name": "react-start.full",
+            "value": 102258,
+            "unit": "bytes",
+            "extra": "raw=319184; brotli=88826; initial_gzip=102117"
+          },
+          {
+            "name": "react-start.rsbuild.minimal",
+            "value": 98975,
+            "unit": "bytes",
+            "extra": "raw=305421; brotli=85501; initial_gzip=98816"
+          },
+          {
+            "name": "react-start.rsbuild.minimal-iife",
+            "value": 99380,
+            "unit": "bytes",
+            "extra": "raw=306399; brotli=85685; initial_gzip=99221"
+          },
+          {
+            "name": "react-start.rsbuild.full",
+            "value": 102340,
+            "unit": "bytes",
+            "extra": "raw=315292; brotli=88264; initial_gzip=102181"
+          },
+          {
+            "name": "solid-start.minimal",
+            "value": 47329,
+            "unit": "bytes",
+            "extra": "raw=138338; brotli=42075; initial_gzip=47199"
+          },
+          {
+            "name": "solid-start.deferred-hydration",
+            "value": 50429,
+            "unit": "bytes",
+            "extra": "raw=145834; brotli=44964; initial_gzip=47255"
+          },
+          {
+            "name": "solid-start.full",
+            "value": 52451,
+            "unit": "bytes",
+            "extra": "raw=153660; brotli=46484; initial_gzip=52324"
+          },
+          {
+            "name": "vue-start.minimal",
+            "value": 66987,
+            "unit": "bytes",
+            "extra": "raw=190141; brotli=59740; initial_gzip=66859"
+          },
+          {
+            "name": "vue-start.full",
+            "value": 70813,
+            "unit": "bytes",
+            "extra": "raw=202291; brotli=63040; initial_gzip=70687"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6340397+schiller-manuel@users.noreply.github.com",
+            "name": "Manuel Schiller",
+            "username": "schiller-manuel"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "430068e494b44e5289d40523455f29e2fbd9bd6f",
+          "message": "feat(eslint-plugin-router): add React-only no-unselected-router-state rule and React configs (#9077)\n\n* feat(eslint-plugin-router): add React-only router state and structuralSharing rules\n\nAdd two React-only ESLint rules to @tanstack/eslint-plugin-router targeting\n@tanstack/react-router hooks, exposed via dedicated react-recommended and\nflat/react-recommended configs while keeping recommended and flat/recommended\nframework-agnostic:\n\n- @tanstack/router/no-unselected-router-state\n- @tanstack/router/require-structural-sharing\n\nUpgrade import detection to resolve aliased named imports, namespace imports,\nand lexical shadowing, and add unit tests and rule documentation.\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* fix(eslint-plugin-router): handle spreads and expand require-structural-sharing\n\n- Fix spread-element crash and non-identifier/computed property preservation in create-route-property-order\n- Support same-file selector references and bounded helper calls in require-structural-sharing\n- Support Route.use* and getRouteApi(...).use* for the 5 route-bound selector hooks\n- Detect .reduce()/.reduceRight() with fresh object, array, or collection initial values\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* chore: add changeset for @tanstack/eslint-plugin-router React rules\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* fix(eslint-plugin-router): address PR review feedback\n\n- Withhold autofix in create-route-property-order when reordering crosses\n  a spread, computed key, or quoted checked property\n- Resolve call-site References before falling back to findVariable so\n  default-parameter scopes resolve to TanStack Router imports\n- Unwrap TypeScript expressions on computed property and member keys\n- Handle locally shadowed undefined and getter/setter option properties\n- Refine require-structural-sharing for Object.assign targets, new Object,\n  local const string receivers, and Variable identity backtracking\n- Tighten rule docs and diagnostic wording and add regression tests\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* refactor(eslint-plugin-router): remove require-structural-sharing rule\n\nRemove the require-structural-sharing ESLint rule, its tests, docs,\nand config entry from PR #9077 so this PR focuses on the React-only\nno-unselected-router-state rule, React recommended configs, and the\ncreate-route-property-order spread and barrier autofix fixes.\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* refactor(eslint-plugin-router): simplify no-unselected-router-state and property order barriers\n\nResolve state hook calls from import references via ESLint scope analysis\ninstead of visiting every CallExpression, drop the shared AST helpers and\nscope-aware import detection changes, and trim redundant tests.\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n---------\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>",
+          "timestamp": "2026-12-05T00:01:53+01:00",
+          "tree_id": "72364b468880d36d066e7427a73a93985b6941c5",
+          "url": "https://github.com/TanStack/router/commit/430068e494b44e5289d40523455f29e2fbd9bd6f"
+        },
+        "date": 1796425481269,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
