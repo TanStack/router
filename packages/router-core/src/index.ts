@@ -248,12 +248,18 @@ export {
   defaultSerializeError,
   getLocationChangeInfo,
   RouterCore,
-  lazyFn,
   SearchParamError,
   PathParamError,
   getInitialRouterState,
   trailingSlashOptions,
 } from './router'
+export {
+  lazyFn,
+  _lazyComponent,
+  _lazyImport,
+  _reloadOnMissingModule,
+} from './lazy'
+export type { LazyImport } from './lazy'
 
 export type {
   ViewTransitionOptions,

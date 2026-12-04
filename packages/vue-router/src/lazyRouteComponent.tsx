@@ -1,24 +1,8 @@
 import * as Vue from 'vue'
+import { _lazyComponent, _reloadOnMissingModule } from '@tanstack/router-core'
 import { Outlet } from './Match'
 import { ClientOnly } from './ClientOnly'
 import type { AsyncRouteComponent } from './route'
-
-// If the load fails due to module not found, it may mean a new version of
-// the build was deployed and the user's browser is still using an old version.
-// If this happens, the old version in the user's browser would have an outdated
-// URL to the lazy module.
-// In that case, we want to attempt one window refresh to get the latest.
-function isModuleNotFoundError(error: any): boolean {
-  // chrome: "Failed to fetch dynamically imported module: http://localhost:5173/src/routes/posts.index.tsx?tsr-split"
-  // firefox: "error loading dynamically imported module: http://localhost:5173/src/routes/posts.index.tsx?tsr-split"
-  // safari: "Importing a module script failed."
-  if (typeof error?.message !== 'string') return false
-  return (
-    error.message.startsWith('Failed to fetch dynamically imported module') ||
-    error.message.startsWith('error loading dynamically imported module') ||
-    error.message.startsWith('Importing a module script failed')
-  )
-}
 
 export function lazyRouteComponent<
   T extends Record<string, any>,
@@ -30,53 +14,17 @@ export function lazyRouteComponent<
 ): T[TKey] extends (props: infer TProps) => any
   ? AsyncRouteComponent<TProps>
   : never {
-  let loadPromise: Promise<any> | undefined
-  let comp: T[TKey] | T['default'] | null = null
-  let error: any = null
-  let attemptedReload = false
-
-  const load = () => {
-    // If we're on the server and SSR is disabled for this component
-    if (typeof document === 'undefined' && ssr?.() === false) {
-      comp = (() => null) as any
-      return Promise.resolve(comp)
-    }
-
-    // Use existing promise or create new one
-    if (!loadPromise) {
-      error = undefined
-      loadPromise = importer()
-        .then((res) => {
-          if (typeof document !== 'undefined') {
-            loadPromise = undefined
-            ;(lazyComp as any).preload = undefined
-          }
-          comp = res[exportName ?? 'default']
-          return comp
-        })
-        .catch((err) => {
-          error = err
-          loadPromise = undefined
-
-          // If it's a module not found error, we'll try to handle it in the component
-          if (isModuleNotFoundError(error)) {
-            return null
-          }
-
-          throw err
-        })
-    }
-
-    return loadPromise
-  }
+  // On the server, a component without SSR is neither imported nor rendered.
+  const skipSsr = () => typeof document === 'undefined' && ssr?.() === false
   // Create a lazy component wrapper using defineComponent so it works in Vue SFC templates
   const lazyComp = Vue.defineComponent({
     name: 'LazyRouteComponent',
     setup(props: any) {
       // Create refs to track component state
       // Use shallowRef for component to avoid making it reactive (Vue warning)
-      const component = Vue.shallowRef<any>(comp ? Vue.markRaw(comp) : comp)
-      const errorState = Vue.ref<any>(error)
+      const loaded = skipSsr() ? () => null : load.value
+      const component = Vue.shallowRef<any>(loaded && Vue.markRaw(loaded))
+      const errorState = Vue.ref<any>(load.error)
       const loading = Vue.ref(!component.value && !errorState.value)
 
       // Setup effect to load the component when this component is used
@@ -84,47 +32,29 @@ export function lazyRouteComponent<
         if (!component.value && !errorState.value) {
           loading.value = true
 
-          load()
-            .then((result) => {
+          load().then(
+            (result) => {
               // Use markRaw to prevent Vue from making the component reactive
-              component.value = result ? Vue.markRaw(result) : result
+              component.value = result && Vue.markRaw(result)
               loading.value = false
-            })
-            .catch((err) => {
+            },
+            (err) => {
               errorState.value = err
               loading.value = false
-            })
+            },
+          )
         }
       })
 
-      // Handle module not found error with reload attempt
-      if (
-        errorState.value &&
-        isModuleNotFoundError(errorState.value) &&
-        !attemptedReload
-      ) {
-        if (
-          typeof window !== 'undefined' &&
-          typeof sessionStorage !== 'undefined'
-        ) {
-          // Try to reload once on module not found error
-          const storageKey = `tanstack_router_reload:${errorState.value.message}`
-          if (!sessionStorage.getItem(storageKey)) {
-            sessionStorage.setItem(storageKey, '1')
-            attemptedReload = true
-            window.location.reload()
-            return () => null // Return empty while reloading
-          }
-        }
-      }
-
-      // If we have a non-module-not-found error, throw it
-      if (errorState.value && !isModuleNotFoundError(errorState.value)) {
-        throw errorState.value
-      }
-
       // Return a render function
       return () => {
+        if (errorState.value) {
+          if (_reloadOnMissingModule(errorState.value)) {
+            return null
+          }
+          throw errorState.value
+        }
+
         // If we're still loading or don't have a component yet, use a suspense pattern
         if (loading.value || !component.value) {
           return Vue.h('div', null) // Empty div while loading
@@ -149,8 +79,10 @@ export function lazyRouteComponent<
     },
   })
 
-  // Add preload method
-  lazyComp.preload = load
+  const load = _lazyComponent(lazyComp, importer, exportName)
+  if (ssr) {
+    lazyComp.preload = () => (skipSsr() ? Promise.resolve() : load())
+  }
 
   return lazyComp as any
 }

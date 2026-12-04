@@ -1,5 +1,9 @@
 import * as Vue from 'vue'
-import { isNotFound, rootRouteId } from '@tanstack/router-core'
+import {
+  _reloadOnMissingModule,
+  isNotFound,
+  rootRouteId,
+} from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { useSelector } from '@tanstack/vue-store'
 import { CatchBoundary } from './CatchBoundary'
@@ -208,6 +212,11 @@ export const MatchInner = Vue.defineComponent({
       }
 
       if (match.status === 'error') {
+        // A stale document reloads instead of showing a missing module.
+        if (_reloadOnMissingModule(match.error)) {
+          return null
+        }
+
         // Check if this route or any parent has an error component
         const RouteErrorComponent =
           route.options.errorComponent ?? router.options.defaultErrorComponent
