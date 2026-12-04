@@ -23,7 +23,7 @@ The release of ESLint 9.0 introduced a new way to configure ESLint using a flat 
 
 ### Recommended Flat Config setup
 
-To enable all of the recommended rules for our plugin, add the following config:
+To enable the framework-agnostic recommended rules for our plugin, add the following config:
 
 <!-- ::start:tabs variant="files" -->
 
@@ -37,6 +37,25 @@ export default [
 ```
 
 <!-- ::end:tabs -->
+
+### React Recommended Flat Config setup
+
+If your project uses `@tanstack/react-router`, use `flat/react-recommended` to enable all framework-agnostic recommended rules along with React-only rules that prevent unnecessary re-renders in React (`useSyncExternalStore` subscriptions and `structuralSharing`):
+
+<!-- ::start:tabs variant="files" -->
+
+```js title="eslint.config.js"
+import pluginRouter from '@tanstack/eslint-plugin-router'
+
+export default [
+  ...pluginRouter.configs['flat/react-recommended'],
+  // Any other config...
+]
+```
+
+<!-- ::end:tabs -->
+
+These additional React rules only inspect imports from `@tanstack/react-router`. Solid and Vue adapters do not have `structuralSharing` or the same React `useSyncExternalStore` re-render hazard, so projects using `@tanstack/solid-router` or `@tanstack/vue-router` should use `flat/recommended`.
 
 ### Custom Flat Config setup
 
@@ -68,11 +87,21 @@ Prior to the ESLint 9.0 release, the most common way of configuring EsLint was u
 
 ### Recommended Legacy Config setup
 
-To enable all of the recommended rules for our plugin, add `plugin:@tanstack/eslint-plugin-router/recommended` in extends:
+To enable the framework-agnostic recommended rules for our plugin, add `plugin:@tanstack/eslint-plugin-router/recommended` in extends:
 
 ```json
 {
   "extends": ["plugin:@tanstack/eslint-plugin-router/recommended"]
+}
+```
+
+### React Recommended Legacy Config setup
+
+For projects using `@tanstack/react-router`, use `plugin:@tanstack/eslint-plugin-router/react-recommended` instead to include both the framework-agnostic recommended rules and the React-only rules:
+
+```json
+{
+  "extends": ["plugin:@tanstack/eslint-plugin-router/react-recommended"]
 }
 ```
 
@@ -94,6 +123,8 @@ Alternatively, add `@tanstack/eslint-plugin-router` to the plugins section, and 
 The following rules are available in the TanStack Router ESLint Plugin:
 
 - [@tanstack/router/create-route-property-order](./create-route-property-order.md)
+- [@tanstack/router/no-unselected-router-state](./no-unselected-router-state.md) (React only, included in `flat/react-recommended` and `react-recommended`)
+- [@tanstack/router/require-structural-sharing](./require-structural-sharing.md) (React only, included in `flat/react-recommended` and `react-recommended`)
 
 ## Conflicts with other ESLint plugins
 

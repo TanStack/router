@@ -1,5 +1,10 @@
-import { TSESTree } from '@typescript-eslint/utils'
-import type { ESLintUtils, TSESLint } from '@typescript-eslint/utils'
+import { AST_NODE_TYPES } from '@typescript-eslint/utils'
+import {
+  findVariable,
+  getMemberPropertyName,
+  unwrapExpression,
+} from './ast-utils'
+import type { ESLintUtils, TSESTree } from '@typescript-eslint/utils'
 
 type Create = Parameters<
   ReturnType<typeof ESLintUtils.RuleCreator>
@@ -7,12 +12,22 @@ type Create = Parameters<
 
 type Context = Parameters<Create>[0]
 type Options = Parameters<Create>[1]
+
+export type ResolvedTanstackRouterImport = {
+  importedName: string
+  source: string
+}
+
 type Helpers = {
   isSpecificTanstackRouterImport: (
     node: TSESTree.Identifier,
     source: string,
   ) => boolean
   isTanstackRouterImport: (node: TSESTree.Identifier) => boolean
+  resolveTanstackRouterImport: (
+    callee: TSESTree.Node,
+    source?: string,
+  ) => ResolvedTanstackRouterImport | null
 }
 
 type EnhancedCreate = (
@@ -21,75 +36,115 @@ type EnhancedCreate = (
   helpers: Helpers,
 ) => ReturnType<Create>
 
+function isMatchingRouterSource(
+  importSource: string,
+  targetSource?: string,
+): boolean {
+  if (targetSource !== undefined) {
+    return importSource === targetSource
+  }
+  return (
+    importSource.startsWith('@tanstack/') && importSource.endsWith('-router')
+  )
+}
+
+function getImportedName(specifier: TSESTree.ImportSpecifier): string {
+  return specifier.imported.type === AST_NODE_TYPES.Identifier
+    ? specifier.imported.name
+    : specifier.imported.value
+}
+
+function resolveIdentifierImport(
+  node: TSESTree.Identifier,
+  context: Context,
+  source?: string,
+): ResolvedTanstackRouterImport | null {
+  const variable = findVariable(context.sourceCode.getScope(node), node.name)
+  if (variable === null) {
+    return null
+  }
+
+  for (const def of variable.defs) {
+    if (
+      def.node.type === AST_NODE_TYPES.ImportSpecifier &&
+      def.node.importKind !== 'type' &&
+      def.parent?.type === AST_NODE_TYPES.ImportDeclaration &&
+      def.parent.importKind !== 'type' &&
+      isMatchingRouterSource(def.parent.source.value, source)
+    ) {
+      return {
+        importedName: getImportedName(def.node),
+        source: def.parent.source.value,
+      }
+    }
+  }
+
+  return null
+}
+
+function resolveNamespaceImport(
+  node: TSESTree.Identifier,
+  context: Context,
+  source?: string,
+): string | null {
+  const variable = findVariable(context.sourceCode.getScope(node), node.name)
+  if (variable === null) {
+    return null
+  }
+
+  for (const def of variable.defs) {
+    if (
+      def.node.type === AST_NODE_TYPES.ImportNamespaceSpecifier &&
+      def.parent?.type === AST_NODE_TYPES.ImportDeclaration &&
+      def.parent.importKind !== 'type' &&
+      isMatchingRouterSource(def.parent.source.value, source)
+    ) {
+      return def.parent.source.value
+    }
+  }
+
+  return null
+}
+
 export function detectTanstackRouterImports(create: EnhancedCreate): Create {
   return (context, optionsWithDefault) => {
-    const tanstackRouterImportSpecifiers: Array<TSESTree.ImportClause> = []
-
     const helpers: Helpers = {
       isSpecificTanstackRouterImport(node, source) {
-        return !!tanstackRouterImportSpecifiers.find((specifier) => {
-          if (
-            specifier.type === TSESTree.AST_NODE_TYPES.ImportSpecifier &&
-            specifier.parent.type ===
-              TSESTree.AST_NODE_TYPES.ImportDeclaration &&
-            specifier.parent.source.value === source
-          ) {
-            return node.name === specifier.local.name
-          }
-
-          return false
-        })
+        return resolveIdentifierImport(node, context, source) !== null
       },
       isTanstackRouterImport(node) {
-        return !!tanstackRouterImportSpecifiers.find((specifier) => {
-          if (specifier.type === TSESTree.AST_NODE_TYPES.ImportSpecifier) {
-            return node.name === specifier.local.name
+        return resolveIdentifierImport(node, context) !== null
+      },
+      resolveTanstackRouterImport(callee, source) {
+        const unwrapped = unwrapExpression(callee)
+
+        if (unwrapped.type === AST_NODE_TYPES.Identifier) {
+          return resolveIdentifierImport(unwrapped, context, source)
+        }
+
+        if (unwrapped.type === AST_NODE_TYPES.MemberExpression) {
+          const object = unwrapExpression(unwrapped.object)
+          if (object.type !== AST_NODE_TYPES.Identifier) {
+            return null
           }
+          const propertyName = getMemberPropertyName(unwrapped)
+          if (propertyName === null) {
+            return null
+          }
+          const resolvedSource = resolveNamespaceImport(object, context, source)
+          if (resolvedSource === null) {
+            return null
+          }
+          return {
+            importedName: propertyName,
+            source: resolvedSource,
+          }
+        }
 
-          return false
-        })
+        return null
       },
     }
 
-    const detectionInstructions: TSESLint.RuleListener = {
-      ImportDeclaration(node) {
-        if (
-          node.specifiers.length > 0 &&
-          // `importKind` is parser-dependent and can be undefined (eg. Espree)
-          node.importKind !== 'type' &&
-          node.source.value.startsWith('@tanstack/') &&
-          node.source.value.endsWith('-router')
-        ) {
-          tanstackRouterImportSpecifiers.push(...node.specifiers)
-        }
-      },
-    }
-
-    // Call original rule definition
-    const ruleInstructions = create(context, optionsWithDefault, helpers)
-    const enhancedRuleInstructions: TSESLint.RuleListener = {}
-
-    const allKeys = new Set(
-      Object.keys(detectionInstructions).concat(Object.keys(ruleInstructions)),
-    )
-
-    // Iterate over ALL instructions keys so we can override original rule instructions
-    // to prevent their execution if conditions to report errors are not met.
-    allKeys.forEach((instruction) => {
-      enhancedRuleInstructions[instruction] = (node) => {
-        if (instruction in detectionInstructions) {
-          detectionInstructions[instruction]?.(node)
-        }
-
-        const ruleFunction = ruleInstructions[instruction]
-        if (ruleFunction !== undefined) {
-          return ruleFunction(node)
-        }
-
-        return undefined
-      }
-    })
-
-    return enhancedRuleInstructions
+    return create(context, optionsWithDefault, helpers)
   }
 }
