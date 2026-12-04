@@ -1092,3 +1092,80 @@ Both reviewers' findings were adopted:
 Round 2: both reviewers reported CONVERGED. C's nits were adopted: the
 `?inject=frame` path also settles rejected work, and the wording above was
 corrected. `selftest` passed again.
+
+## 23. Browser modes
+
+The question was whether headless and headed Chrome paint differently.
+`--browser-mode A[,B]` runs the baseline arms in one mode and the candidate
+arms in another, still interleaved, so that a run with the same build on
+both sides measures only the mode.
+
+The modes:
+
+- `headless` (default): new headless, Chrome for Testing with `--headless`;
+- `headless-shell`: Playwright's `chrome-headless-shell`;
+- `headed`.
+
+`result.json` records, for each mode:
+
+- the version;
+- the command line;
+- the GPU devices and feature status, from `SystemInfo.getInfo` (the
+  programmatic form of `chrome://gpu`).
+
+Each arm records:
+
+- its frame interval;
+- the page's `devicePixelRatio`, visibility, and focus.
+
+New metrics:
+
+- `frame`: the frame interval right after each click;
+- the Event Timing split into `inputDelay`, `processing`, and
+  `presentationDelay`.
+
+`selftest` checks the `--candidate` build, so it can run on any build. A
+note flags arms that ran at different frame intervals.
+
+Experiment setup: an M1 Max with a ProMotion display, Chromium 159, the same
+build in both arms, and the load gate on. All three mode pairs were run, plus
+the #9064-like A/B and `selftest` in each mode. The 12 claims from the
+literature research were checked. The report and all result tables are in the
+session's `browser-modes/` folder.
+
+Results:
+
+- **Frame clock.**
+  - Both headless modes tick at a synthetic 16.67 ms (sd 0.06 ms).
+  - Headed follows the 120 Hz display at 8.33 ms (sd about 0.9 ms).
+  - Frame-quantized metrics halve in headed but keep their frame counts.
+  - The #9064-like A/B gave `loaderAfterFrame` 100% → 0% and a warm paint
+    of −1 frame in every mode: −16.7 to −17.2 ms headless and −7.5 to
+    −8.0 ms headed.
+  - `selftest` passed in all three modes.
+- **Presentation time.**
+  - Headless `presentationTime` is the CoreAnimation commit, about 1 ms
+    after paint.
+  - Headed reports an estimated display time, 11 or 19 ms after paint,
+    fixed per browser launch.
+  - So headed `present`, `inp`, and `presentationDelay` are higher, and not
+    comparable across modes or launches.
+- **Raster path.**
+  - New headless and headed both composite on the GPU (ANGLE Metal) and
+    agree on main-thread metrics.
+  - `headless-shell` renders in software (SwiftShader) and has a 6–9%
+    cheaper main thread.
+  - Its cold loads are about 2× slower, and its clicks land at a different
+    frame phase, which makes a spurious ≈1 ms paint difference.
+- **Confirmed absent on macOS.**
+  - Occlusion throttling with Playwright's flags.
+  - The e18e #573 `pushState` presentation floor.
+  - The Chrome 158 cold-load stalls.
+- **Untested.** Headed at 60 Hz or in Low Power Mode.
+
+Decision:
+
+- Keep new headless as the default.
+- Use headed as a confirmation pass, reporting frame-quantized effects in
+  frames.
+- Never use `headless-shell` for results.

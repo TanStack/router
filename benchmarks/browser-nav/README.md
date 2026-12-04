@@ -163,24 +163,77 @@ nothing are pruned. The CLI prints the plan and an estimated runtime first.
 `--dry-run` stops there, after validating the options and checking that the
 browser is installed.
 
+## Browser modes
+
+`--browser-mode` picks how Chromium runs:
+
+- `headless` (default): new headless, the full Chrome binary with
+  `--headless`;
+- `headless-shell`: Playwright's `chrome-headless-shell`, the separate old
+  headless build;
+- `headed`: visible windows (`--headed` is the same).
+
+Two modes, as in `--browser-mode headless,headed`, run the baseline arms in
+the first and the candidate arms in the second, still interleaved. With the
+same build on both sides (`--baseline X --candidate X`), every non-`same`
+verdict is a difference between the modes.
+
+`result.json` records each mode's version, command line, and GPU devices
+and feature status (`chrome://gpu`, through `SystemInfo.getInfo`) under
+`environment.browsers`. Each arm records its frame interval and the page's
+`devicePixelRatio`, visibility, and focus. The header names the mode and
+whether it composites on the GPU or in software, and a note flags arms that
+ran at different frame intervals.
+
+Measured on an M1 Max with a ProMotion display (Chromium 159, same build in
+both arms):
+
+- **Frame clock.** Both headless modes tick at a synthetic 16.67 ms (sd
+  0.06 ms). Headed follows the display: 8.33 ms at 120 Hz, with jitter.
+  Frame-quantized metrics (`paint`, `softNav`, `frame`, and loader-after-
+  frame commits) halve in headed but keep their frame counts. The #9064-like
+  A/B was −1 frame in every mode: −16.7 to −17.2 ms headless and −7.5 to
+  −8.0 ms headed.
+- **Presentation time.** Headless `present` is the compositor commit, about
+  1 ms after `paint`. Headed `present` is an estimated display time 11 or
+  19 ms after `paint`, and which one depends on the browser launch. Headed
+  `present`, `inp`, and `presentationDelay` therefore read higher than
+  headless and shift between launches. Don't compare them across modes.
+- **Raster path.** New headless and headed composite on the GPU (ANGLE
+  Metal) and agree on main-thread metrics. `headless-shell` renders in
+  software, its main thread is 6–9% cheaper, its cold loads are about 2×
+  slower, and clicks land at a different frame phase.
+- **Mode-robust metrics:** `commit` of steps that don't wait for a frame,
+  `busy`, `workToCommit`, `inputDelay`, `processing`, the
+  `loaderAfterFrame` rate, and chunk timings.
+- **Occlusion and the e18e #573 floor.** Playwright's flags keep minimized
+  or covered headed windows at full frame rate. The `pushState` presentation
+  floor seen on Linux did not appear on macOS in any mode.
+
+Keep the default `headless` for comparisons. Use `headed` as a confirmation
+pass at the display's real rate, and report frame-quantized effects in
+frames. Don't use `headless-shell` for results.
+
 ## Metrics
 
 All metrics are milliseconds after the trusted click's `event.timeStamp`.
 
-| Metric             | Definition                                                                                                                                      |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `paint`            | Element Timing `paintTime` of the new route's marker heading: click → route painted                                                             |
-| `commit`           | The marker's `useLayoutEffect`: DOM committed (continuous, not frame-quantized)                                                                 |
-| `present`          | Element Timing `presentationTime` (includes compositor and display)                                                                             |
-| `loaderStart`      | When the route loader started                                                                                                                   |
-| `loaderAfterFrame` | % of clicks where a frame (rAF) ran before the loader started (the #9064 detector)                                                              |
-| `chunkStart`       | When the first JS chunk request of the click started (cold and cached states). A late start exposes a waterfall, e.g. behind `beforeLoad`       |
-| `chunkEnd`         | When the last JS chunk response of the click finished                                                                                           |
-| `staleFrame`       | % of clicks where a frame ran before the new route committed                                                                                    |
-| `softNav`          | `soft-navigation` entry paint − start (browser-native cross-check)                                                                              |
-| `inp`              | JS Event Timing duration. Reported only for interactions ≥ 16 ms, in 8 ms steps                                                                 |
-| `busy`             | With `--trace`: renderer main-thread busy time from click to paint, in every asset state                                                        |
-| `workToCommit`     | With `--trace`: input delay + processing + rendering until the interaction's first frame commits (adapted from e18e/framework-performance, MIT) |
+| Metric                                          | Definition                                                                                                                                        |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `paint`                                         | Element Timing `paintTime` of the new route's marker heading: click → route painted                                                               |
+| `commit`                                        | The marker's `useLayoutEffect`: DOM committed (continuous, not frame-quantized)                                                                   |
+| `present`                                       | Element Timing `presentationTime` (includes compositor and display)                                                                               |
+| `loaderStart`                                   | When the route loader started                                                                                                                     |
+| `loaderAfterFrame`                              | % of clicks where a frame (rAF) ran before the loader started (the #9064 detector)                                                                |
+| `chunkStart`                                    | When the first JS chunk request of the click started (cold and cached states). A late start exposes a waterfall, e.g. behind `beforeLoad`         |
+| `chunkEnd`                                      | When the last JS chunk response of the click finished                                                                                             |
+| `staleFrame`                                    | % of clicks where a frame ran before the new route committed                                                                                      |
+| `softNav`                                       | `soft-navigation` entry paint − start (browser-native cross-check)                                                                                |
+| `inp`                                           | JS Event Timing duration. Reported only for interactions ≥ 16 ms, in 8 ms steps                                                                   |
+| `inputDelay`, `processing`, `presentationDelay` | The same Event Timing entry, split into click → handlers, handlers, and handlers → presented frame. `presentationDelay` carries the 8 ms rounding |
+| `frame`                                         | The frame interval right after the click (between the first two frames). It should be `same` in a code A/B                                        |
+| `busy`                                          | With `--trace`: renderer main-thread busy time from click to paint, in every asset state                                                          |
+| `workToCommit`                                  | With `--trace`: input delay + processing + rendering until the interaction's first frame commits (adapted from e18e/framework-performance, MIT)   |
 
 INP and soft-navigation paint both miss #9064. Soft-navigation paint is the first contentful paint after the click, often the active-link change. The interaction's first frame is presented quickly;
 the new route then paints one frame later. Compare `paint` with
@@ -275,8 +328,8 @@ the benchmark's browser) are listed in the notes.
 Results go to `results/<timestamp>/` (gitignored, override with `--out`):
 
 - `result.md`: the tables;
-- `result.json`: environment (including the CPU load before the run and the
-  load-gate settings), variants, protocol, build hashes, every raw click
+- `result.json`: environment (including the browser modes, the CPU load
+  before the run, and the load-gate settings), variants, protocol, build hashes, every raw click
   record with its router lifecycle times and fetches, per-replica CPU busy
   fractions, comparisons, timelines, and verdicts;
 - `traces/`: DevTools-loadable traces when `--trace` is set, one per

@@ -68,6 +68,8 @@ export interface Arm {
   variant: 'baseline' | 'candidate'
   replica: number
   frameInterval: number
+  /** The page as the app saw it when it became ready. */
+  display: { devicePixelRatio: number; visibility: string; focused: boolean }
   records: Array<ArmRecord>
   /** Fetch invariant violations (fatal for the worktree variant). */
   issues: Array<string>
@@ -193,6 +195,7 @@ async function runArm(
   const errors: Array<string> = []
   const records: Array<ArmRecord> = []
   let frameInterval = 0
+  let display: Arm['display'] | undefined
   const url = options.inject
     ? `${target.url}?inject=${options.inject}`
     : target.url
@@ -218,6 +221,7 @@ async function runArm(
       )
     }
     frameInterval = signal.frameInterval
+    display = signal.display
     const cdp = await context.newCDPSession(opened)
     if (cell.cpu > 1) {
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: cell.cpu })
@@ -432,6 +436,7 @@ async function runArm(
     variant: target.label,
     replica,
     frameInterval,
+    display: display!,
     records,
     issues,
   }
@@ -443,9 +448,9 @@ export interface CellRun {
   replicaBusy: Array<number>
 }
 
-/** Runs all replicas of one cell in ABBA/BAAB order. */
+/** Runs all replicas of one cell in ABBA/BAAB order, each variant in its browser. */
 export async function runCell(
-  browser: Browser,
+  browsers: Record<'baseline' | 'candidate', Browser>,
   targets: { baseline: Target; candidate: Target },
   cell: Cell,
   options: RunOptions & {
@@ -466,7 +471,7 @@ export async function runCell(
     for (const label of order) {
       const target = targets[label]
       arms.push(
-        await runArm(browser, target, cell, replica, {
+        await runArm(browsers[label], target, cell, replica, {
           ...options,
           inject: label === 'candidate' ? options.inject : undefined,
         }),

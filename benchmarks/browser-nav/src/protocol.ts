@@ -75,11 +75,17 @@ export interface ClickRecord {
   preloadStart: number | null
   preloadEnd: number | null
   firstRaf: number | null
+  /** The frame interval right after the click (between the first two frames). */
+  frame: number | null
   beforeNavigate: number | null
   resolved: number | null
   rendered: number | null
   softNav: number | null
+  /** Event Timing of the click (only interactions ≥ 16 ms are reported). */
   inp: number | null
+  inputDelay: number | null
+  processing: number | null
+  presentationDelay: number | null
   /** performance.now() of the click (for trace matching). */
   clickAt: number
   /** `.js` resources fetched between the click and the commit. */
@@ -88,7 +94,16 @@ export interface ClickRecord {
 }
 
 export type Signal =
-  | { type: 'ready'; variant: string; frameInterval: number }
+  | {
+      type: 'ready'
+      variant: string
+      frameInterval: number
+      display: {
+        devicePixelRatio: number
+        visibility: string
+        focused: boolean
+      }
+    }
   | { type: 'done'; seq: number }
 
 declare global {

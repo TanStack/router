@@ -14,14 +14,24 @@ export const METRICS = [
   'staleFrame',
   'softNav',
   'inp',
+  'inputDelay',
+  'processing',
+  'presentationDelay',
   'busy',
   'workToCommit',
+  'frame',
 ] as const
 export type MetricName = (typeof METRICS)[number]
 
 const RATES = new Set<MetricName>(['loaderAfterFrame', 'staleFrame'])
 /** Metrics only some clicks have; their coverage is reported. */
-const PARTIAL = new Set<MetricName>(['softNav', 'inp'])
+const PARTIAL = new Set<MetricName>([
+  'softNav',
+  'inp',
+  'inputDelay',
+  'processing',
+  'presentationDelay',
+])
 
 export function isRate(metric: MetricName) {
   return RATES.has(metric)
@@ -139,6 +149,8 @@ export interface CellResult {
   primary: Array<MetricName>
   states: Array<CacheState>
   frameInterval: number
+  /** Median frame interval per variant (they differ across browser modes). */
+  frameIntervals: { baseline: number; candidate: number }
   /** Share of all CPU cores busy during each replica (this run included). */
   replicaBusy: Array<number>
   /** Size of each Holm family that verdicts were adjusted over. */
@@ -370,6 +382,18 @@ export function analyzeCell(
     primary: primaryMetrics(cell),
     states,
     frameInterval: median(arms.map((arm) => arm.frameInterval)),
+    frameIntervals: {
+      baseline: median(
+        arms
+          .filter((arm) => arm.variant === 'baseline')
+          .map((arm) => arm.frameInterval),
+      ),
+      candidate: median(
+        arms
+          .filter((arm) => arm.variant === 'candidate')
+          .map((arm) => arm.frameInterval),
+      ),
+    },
     replicaBusy,
     comparisons: {
       aggregate: aggregate.length,

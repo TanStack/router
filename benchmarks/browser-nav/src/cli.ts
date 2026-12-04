@@ -2,9 +2,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
-import { chromium } from '@playwright/test'
 import { scenario as splitMatrix } from '../scenarios/split-matrix/scenario.ts'
 import { analyzeCell, statesOf } from './analyze.ts'
+import { browserModes, describeBrowser, launchBrowsers } from './browser.ts'
 import { buildApp } from './build.ts'
 import { manual, serve } from './manual.ts'
 import {
@@ -45,7 +45,7 @@ Usage: node benchmarks/browser-nav/src/cli.ts [command] [options]
 
 Commands:
   run (default)   build baseline + candidate, run an interleaved A/B, report
-  selftest        A/A plus injected one-frame delay and 3 ms spin on this checkout
+  selftest        A/A plus injected one-frame delay and 3 ms spin on the --candidate build
   pin <name>      snapshot this checkout's built router packages (use as pinned:<name>)
   manual          headed Chrome + DevTools with both variants side by side
   serve           build and serve both variants, print their URLs
@@ -65,7 +65,9 @@ Options:
   --laps N              measured warm laps per arm (default 5, --quick 3)
   --quick               fewer replicas and laps for inner loops
   --browser chromium|chrome   bundled Chromium (default) or installed Chrome
-  --headed              show the browser windows
+  --browser-mode A[,B]  headless (default, new headless) | headless-shell | headed;
+                        two modes run the baseline arms in A and the candidate arms in B
+  --headed              same as --browser-mode headed
   --trace               trace every asset state: busy/workToCommit, DevTools traces per state
   --no-build            do not build the worktree's router packages
   --fail-on-regression  exit 3 when a primary metric is slower
@@ -96,6 +98,7 @@ const OPTIONS = {
   laps: { type: 'string' },
   quick: { type: 'boolean', default: false },
   browser: { type: 'string' },
+  'browser-mode': { type: 'string' },
   headed: { type: 'boolean', default: false },
   trace: { type: 'boolean', default: false },
   'no-build': { type: 'boolean', default: false },
@@ -220,11 +223,10 @@ function minutes(seconds: number) {
   return `${(seconds / 60).toFixed(1)} min`
 }
 
-function environment(browserVersion: string, headless: boolean) {
+function environment(browsers: Record<string, unknown>) {
   const cpus = os.cpus()
   return {
-    browser: browserVersion,
-    headless,
+    browsers,
     os: `${os.platform()} ${os.release()} ${os.arch()}`,
     cpu: cpus[0]?.model,
     cores: cpus.length,
@@ -359,6 +361,7 @@ async function runCommand(values: Values) {
     )
   }
   const browserName = browserOf(values.browser, 'chromium')
+  const modes = browserModes(values['browser-mode'], values.headed)
   const gate = loadGate(values)
   if (values['dry-run']) {
     return 0
@@ -374,16 +377,11 @@ async function runCommand(values: Values) {
   const scenarios = [...new Set(cells.map((cell) => cell.scenario))]
   const prepared = await prepare(values, scenarios)
   const loadBefore = os.loadavg()
-  const browser = await chromium.launch({
-    channel: browserName === 'chrome' ? 'chrome' : 'chromium',
-    headless: !values.headed,
-    args: ['--enable-benchmarking'],
-    // Our signal handlers close the browser after releasing everything else.
-    handleSIGINT: false,
-    handleSIGTERM: false,
-    handleSIGHUP: false,
-  })
-  onCleanup(() => browser.close())
+  const launched = await launchBrowsers(browserName, modes)
+  const browsers = {
+    baseline: launched.baseline.browser,
+    candidate: launched.candidate.browser,
+  }
   const band = {
     ms: number(values, 'noise-ms', 1),
     percent: number(values, 'noise-pct', 3),
@@ -395,7 +393,10 @@ async function runCommand(values: Values) {
     '',
     `- baseline: ${prepared.variants.baseline.description}`,
     `- candidate: ${prepared.variants.candidate.description}`,
-    `- browser: ${browser.version()} (${values.headed ? 'headed' : 'headless'}), ${os.cpus()[0]?.model}, ${os.platform()}`,
+    modes.baseline === modes.candidate
+      ? `- browser: ${describeBrowser(launched.baseline.info)}`
+      : `- browser: baseline ${describeBrowser(launched.baseline.info)}; candidate ${describeBrowser(launched.candidate.info)} (the arms use different browser modes, so deltas include the mode difference)`,
+    `- machine: ${os.cpus()[0]?.model}, ${os.platform()}`,
   ].join('\n')
   // A busy machine stops the run (exit 4), but finished cells are kept.
   let busy: BusyMachineError | undefined
@@ -405,7 +406,7 @@ async function runCommand(values: Values) {
     let run
     try {
       run = await runCell(
-        browser,
+        browsers,
         prepared.targets[cell.scenario.name]!,
         cell,
         {
@@ -446,7 +447,10 @@ async function runCommand(values: Values) {
     durationSeconds: (Date.now() - started) / 1000,
     estimatedSeconds: estimate,
     environment: {
-      ...environment(browser.version(), !values.headed),
+      ...environment({
+        baseline: launched.baseline.info,
+        candidate: launched.candidate.info,
+      }),
       loadAverageBefore: loadBefore,
       loadAverageAfter: os.loadavg(),
       cpuBusyBefore: busyBefore,
@@ -478,6 +482,10 @@ async function selftest(values: Values) {
   const laps = 3
   const cell: Cell = { scenario: splitMatrix, cpu: 1, net: 'none' }
   const browserName = browserOf(values.browser, 'chromium')
+  const modes = browserModes(values['browser-mode'], values.headed)
+  if (modes.baseline !== modes.candidate) {
+    throw new UsageError('selftest takes one --browser-mode')
+  }
   setGlobalTimeout(number(values, 'timeout', 30, { min: 0.1 }))
   const gate = loadGate(values)
   await acquireLock(number(values, 'lock-timeout', 10) * 60_000)
@@ -489,24 +497,17 @@ async function selftest(values: Values) {
         `selftest-${new Date().toISOString().replace(/[:.]/g, '-')}`,
       ),
   )
+  // The injections live in the scenario app, so any router build can be checked.
   const prepared = await prepare(
     {
-      baseline: 'worktree',
-      candidate: 'worktree',
+      baseline: values.candidate,
+      candidate: values.candidate,
       'no-build': values['no-build'],
     },
     [splitMatrix],
   )
-  const browser = await chromium.launch({
-    channel: browserName === 'chrome' ? 'chrome' : 'chromium',
-    headless: !values.headed,
-    args: ['--enable-benchmarking'],
-    // Our signal handlers close the browser after releasing everything else.
-    handleSIGINT: false,
-    handleSIGTERM: false,
-    handleSIGHUP: false,
-  })
-  onCleanup(() => browser.close())
+  const launched = await launchBrowsers(browserName, modes)
+  const browser = launched.baseline.browser
   const band = {
     ms: number(values, 'noise-ms', 1),
     percent: number(values, 'noise-pct', 3),
@@ -569,7 +570,7 @@ async function selftest(values: Values) {
   for (const check of checks) {
     log(`Selftest: ${check.name}…`)
     const run = await runCell(
-      browser,
+      { baseline: browser, candidate: browser },
       prepared.targets[splitMatrix.name]!,
       cell,
       {
@@ -593,7 +594,7 @@ async function selftest(values: Values) {
     outDir,
     {
       createdAt: new Date().toISOString(),
-      environment: environment(browser.version(), !values.headed),
+      environment: environment({ baseline: launched.baseline.info }),
       outcomes,
     },
     markdown,

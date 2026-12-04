@@ -50,6 +50,7 @@ benchmark:browser-nav` is equivalent but still prints a banner on stderr.
 | CPU throttling                          | `bench --cpu 1,4`                                                          |
 | Work vs waiting (trace, every state)    | `bench --scenario split-matrix --quick --trace`                            |
 | Human debugging in DevTools             | `bench manual` (headed Chrome, overlay, `tsr:*` User Timing)               |
+| Compare browser modes, same build       | `bench --baseline X --candidate X --browser-mode headless,headed`          |
 
 Baselines can be `merge-base` (default), any git ref, `pinned:<name>`, `worktree`, or `path:<dir>`.
 `--no-build` refuses a worktree build that no longer matches its sources.
@@ -80,6 +81,11 @@ numbers are acceptable, and say so when reporting.
   `beforeLoad` (`chunkStart`).
 - The per-step table shows which code-splitting kind changed. The within-build
   table shows what each kind costs compared with the unsplit `none` route.
+- The default browser mode is new headless (60 Hz, GPU). In headed mode,
+  frame-quantized metrics such as `paint` halve on a 120 Hz display, and
+  `present`/`inp` include a per-launch display latency. Compare A/B results
+  within one mode only, and state effects in frames. Never use
+  `headless-shell` for results.
 - INP and soft-navigation paint can miss one-frame route delays. Do not judge
   navigation latency by them.
 - `INCONCLUSIVE` usually means machine load or too few replicas. Check the

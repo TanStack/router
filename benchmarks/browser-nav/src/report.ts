@@ -6,6 +6,12 @@ import type { Comparison } from './stats.ts'
 /** A replica with more busy CPU than this ran under contention. */
 export const HOT_REPLICA = 0.75
 
+function frames({ frameIntervals: { baseline, candidate } }: CellResult) {
+  return Math.abs(baseline - candidate) < 0.5
+    ? `${baseline.toFixed(1)} ms`
+    : `${baseline.toFixed(1)} → ${candidate.toFixed(1)} ms`
+}
+
 function busyRange(values: Array<number>) {
   if (!values.length) {
     return 'n/a'
@@ -66,7 +72,7 @@ export function formatCell(
   lines.push(
     `### ${result.scenario} · CPU ${result.cpu}x · network ${result.net}`,
     '',
-    `${options.replicas} replicas (ABBA) × ${result.net === 'none' ? `${options.laps} warm laps` : 'cold lap only'} · frame interval ${result.frameInterval.toFixed(1)} ms · CPU busy per replica ${busyRange(result.replicaBusy)} · \`*\` = gates --fail-on-regression (${result.net === 'none' ? 'per step' : 'aggregate'})`,
+    `${options.replicas} replicas (ABBA) × ${result.net === 'none' ? `${options.laps} warm laps` : 'cold lap only'} · frame interval ${frames(result)} · CPU busy per replica ${busyRange(result.replicaBusy)} · \`*\` = gates --fail-on-regression (${result.net === 'none' ? 'per step' : 'aggregate'})`,
     '',
     `FASTER/SLOWER verdicts are Holm-adjusted within each family of this section: ${result.comparisons.aggregate} aggregate, ${result.comparisons.gating} gating (\`*\`) per-step, and ${result.comparisons.perStep} other per-step comparisons.`,
     '',
@@ -230,6 +236,12 @@ export function formatCell(
   }
 
   const notes: Array<string> = []
+  const { baseline, candidate } = result.frameIntervals
+  if (Math.abs(baseline - candidate) >= 0.5) {
+    notes.push(
+      `- The arms ran at different frame intervals (${baseline.toFixed(1)} vs ${candidate.toFixed(1)} ms), so frame-quantized metrics (paint, softNav, frame, loader-after-frame commits) differ by that alone`,
+    )
+  }
   const hot = result.replicaBusy
     .map((busy, replica) => ({ busy, replica }))
     .filter(({ busy }) => busy > HOT_REPLICA)

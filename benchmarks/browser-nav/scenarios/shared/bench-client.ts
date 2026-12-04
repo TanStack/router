@@ -16,6 +16,7 @@ interface Pending {
   seq: number
   click: number
   firstRaf: number | null
+  secondRaf: number | null
   beforeNavigate: number | null
   loaderStart: number | null
   loaderEnd: number | null
@@ -49,7 +50,12 @@ const records: Array<Pending> = []
 let preloads: Array<Preload> = []
 const byNonce = new Map<number, Pending>()
 const softNavs: Array<{ start: number; paint: number }> = []
-const clickEvents: Array<{ start: number; duration: number }> = []
+const clickEvents: Array<{
+  start: number
+  duration: number
+  processingStart: number
+  processingEnd: number
+}> = []
 let pending: Pending | null = null
 let seq = 0
 let nonces = 0
@@ -107,6 +113,11 @@ function signalReady() {
       type: 'ready',
       variant: variantLabel(),
       frameInterval: deltas[deltas.length >> 1]!,
+      display: {
+        devicePixelRatio: window.devicePixelRatio,
+        visibility: document.visibilityState,
+        focused: document.hasFocus(),
+      },
     })
   }
   requestAnimationFrame(tick)
@@ -140,6 +151,7 @@ function collect(): Array<ClickRecord> {
         end: entry.responseEnd - record.click,
       }))
     const softNav = nearest(softNavs, record.click)
+    const event = nearest(clickEvents, record.click)
     return {
       seq: record.seq,
       markerId: record.markerId,
@@ -152,11 +164,20 @@ function collect(): Array<ClickRecord> {
       preloadStart: since(record.preload?.start ?? null),
       preloadEnd: since(record.preload?.end ?? null),
       firstRaf: since(record.firstRaf),
+      frame:
+        record.firstRaf === null || record.secondRaf === null
+          ? null
+          : record.secondRaf - record.firstRaf,
       beforeNavigate: since(record.beforeNavigate),
       resolved: since(record.resolved),
       rendered: since(record.rendered),
       softNav: softNav ? softNav.paint - softNav.start : null,
-      inp: nearest(clickEvents, record.click)?.duration ?? null,
+      inp: event?.duration ?? null,
+      inputDelay: event ? event.processingStart - event.start : null,
+      processing: event ? event.processingEnd - event.processingStart : null,
+      presentationDelay: event
+        ? event.start + event.duration - event.processingEnd
+        : null,
       clickAt: record.click,
       js,
       missingElement: record.missingElement,
@@ -206,6 +227,7 @@ export const bench = {
           seq: ++seq,
           click: event.timeStamp,
           firstRaf: null,
+          secondRaf: null,
           beforeNavigate: null,
           loaderStart: null,
           loaderEnd: null,
@@ -224,6 +246,9 @@ export const bench = {
         records.push(record)
         requestAnimationFrame(() => {
           record.firstRaf ??= now()
+          requestAnimationFrame(() => {
+            record.secondRaf ??= now()
+          })
         })
       },
       { capture: true },
@@ -277,6 +302,8 @@ export const bench = {
             clickEvents.push({
               start: entry.startTime,
               duration: entry.duration,
+              processingStart: entry.processingStart,
+              processingEnd: entry.processingEnd,
             })
           }
         }
