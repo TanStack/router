@@ -30,6 +30,11 @@ export const fn1 = createServerFn().handler(() => 'MARK_DEEP_VALUE')
   'src/entry.ts': `export {}\n`,
   'tsconfig.json': JSON.stringify({ compilerOptions: { jsx: 'react-jsx' } }),
 }
+const withoutCall = `import { createFileRoute } from '@tanstack/react-router'
+export const Route = createFileRoute('/')({
+  component: () => <main>MARK_NO_CALL</main>,
+})
+`
 const plainFn0 = `export const fn1 = () => 'MARK_REMOVED_FN_1'\n`
 const options = {
   bundler: 'rsbuild' as const,
@@ -69,14 +74,29 @@ function Home() {
   return <main>{Route.useLoaderData().value}</main>
 }
 `
-    const withoutCall = `import { createFileRoute } from '@tanstack/react-router'
-export const Route = createFileRoute('/')({
-  component: () => <main>MARK_NO_CALL</main>,
-})
-`
     const watched = await buildStart({
       ...options,
       files: { ...files, 'src/routes/index.tsx': withCall },
+      watchEdits: [{ edits: { 'src/routes/index.tsx': withoutCall } }],
+    })
+    const page = watched.ssr.locate('MARK_NO_CALL')
+    expect([...page.eager, ...page.lazy].length).toBeGreaterThan(0)
+    const deep = watched.ssr.locate('MARK_DEEP_VALUE')
+    expect([...deep.eager, ...deep.lazy]).toEqual([])
+  })
+
+  test('the last client call of two server functions whose handlers call each other removed: the rebuild has them in no server output', async () => {
+    const watched = await buildStart({
+      ...options,
+      files: {
+        ...files,
+        'src/fn1.ts': `import { createServerFn } from '@tanstack/react-start'
+import { fn1 as back } from './fn0'
+export const fn1 = createServerFn().handler(() =>
+  Math.random() > 2 ? back() : 'MARK_DEEP_VALUE',
+)
+`,
+      },
       watchEdits: [{ edits: { 'src/routes/index.tsx': withoutCall } }],
     })
     const page = watched.ssr.locate('MARK_NO_CALL')
