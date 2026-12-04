@@ -40,7 +40,7 @@ export default [
 
 ### React Recommended Flat Config setup
 
-If your project uses `@tanstack/react-router`, use `flat/react-recommended` to enable all framework-agnostic recommended rules along with React-only rules that prevent unnecessary re-renders in React (`useSyncExternalStore` subscriptions and `structuralSharing`):
+If your project uses `@tanstack/react-router`, use `flat/react-recommended` to enable all framework-agnostic recommended rules along with React-only rules that prevent unnecessary re-renders in React (`useSyncExternalStore` subscriptions):
 
 <!-- ::start:tabs variant="files" -->
 
@@ -55,7 +55,7 @@ export default [
 
 <!-- ::end:tabs -->
 
-These additional React rules only inspect imports from `@tanstack/react-router`. Solid and Vue adapters do not have `structuralSharing` or the same React `useSyncExternalStore` re-render hazard, so projects using `@tanstack/solid-router` or `@tanstack/vue-router` should use `flat/recommended`.
+These additional React rules only inspect imports from `@tanstack/react-router`. Solid and Vue adapters do not have the same React `useSyncExternalStore` re-render hazard, so projects using `@tanstack/solid-router` or `@tanstack/vue-router` should use `flat/recommended`.
 
 ### Custom Flat Config setup
 
@@ -124,7 +124,6 @@ The following rules are available in the TanStack Router ESLint Plugin:
 
 - [@tanstack/router/create-route-property-order](./create-route-property-order.md)
 - [@tanstack/router/no-unselected-router-state](./no-unselected-router-state.md) (React only, included in `flat/react-recommended` and `react-recommended`)
-- [@tanstack/router/require-structural-sharing](./require-structural-sharing.md) (React only, included in `flat/react-recommended` and `react-recommended`)
 
 ## Conflicts with other ESLint plugins
 

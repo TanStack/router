@@ -30,7 +30,6 @@ const recommendedRules: Linter.RulesRecord = {
 const reactRecommendedRules: Linter.RulesRecord = {
   ...recommendedRules,
   '@tanstack/router/no-unselected-router-state': 'warn',
-  '@tanstack/router/require-structural-sharing': 'warn',
 }
 
 // Assign configs here so we can reference `plugin`

@@ -364,10 +364,6 @@
         {
           "label": "No Unselected Router State",
           "to": "eslint/no-unselected-router-state"
-        },
-        {
-          "label": "Require Structural Sharing",
-          "to": "eslint/require-structural-sharing"
         }
       ]
     },

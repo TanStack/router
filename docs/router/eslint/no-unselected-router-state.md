@@ -10,7 +10,7 @@ In `@tanstack/react-router`, the following hooks subscribe to router state via R
 - `useChildMatches`
 - `useParentMatches`
 
-Calling `useRouterState()` without `select` subscribes to the entire router state. Calling `useMatches()` without `select` subscribes to the matches store, and `useParentMatches()` and `useChildMatches()` return slices of the matches array. Without `select`, the component can re-render whenever that subscribed router state or matches list changes, even if the component does not use the changed data. Passing a `select` function limits subscription-driven re-renders to changes in the selected value (selectors that return freshly allocated objects or arrays should also use `structuralSharing`, see [`require-structural-sharing`](./require-structural-sharing.md)).
+Calling `useRouterState()` without `select` subscribes to the entire router state. Calling `useMatches()` without `select` subscribes to the matches store, and `useParentMatches()` and `useChildMatches()` return slices of the matches array. Without `select`, the component can re-render whenever that subscribed router state or matches list changes, even if the component does not use the changed data. Passing a `select` function limits subscription-driven re-renders to changes in the selected value.
 
 This rule applies only to `@tanstack/react-router`. It ignores hooks imported from `@tanstack/solid-router`, `@tanstack/vue-router`, or other modules, and is included in the `flat/react-recommended` and `react-recommended` configs.
 

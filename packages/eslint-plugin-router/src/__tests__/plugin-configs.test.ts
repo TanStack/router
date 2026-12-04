@@ -20,7 +20,6 @@ describe('@tanstack/eslint-plugin-router configs', () => {
       '@tanstack/router/create-route-property-order': 'warn',
       '@tanstack/router/route-param-names': 'error',
       '@tanstack/router/no-unselected-router-state': 'warn',
-      '@tanstack/router/require-structural-sharing': 'warn',
     }
 
     expect(plugin.configs['react-recommended'].rules).toEqual(

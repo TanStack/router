@@ -91,7 +91,7 @@ export function isUndefinedExpression(
   )
 }
 
-export function collectReturnExpressions(
+function collectReturnExpressions(
   statement: TSESTree.Statement | null | undefined,
   results: Array<TSESTree.Expression | null>,
 ): void {
@@ -152,7 +152,7 @@ export function getterAlwaysReturnsUndefined(
   )
 }
 
-export function findVariable(
+function findVariable(
   scope: TSESLint.Scope.Scope,
   name: string,
 ): TSESLint.Scope.Variable | null {
