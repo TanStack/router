@@ -5,6 +5,7 @@ import {
   createRouter,
   useRouterState,
 } from '../src'
+import type { JSONValidationError } from '@tanstack/router-core'
 import type { RouterState } from '../src'
 
 const rootRoute = createRootRoute({
@@ -75,7 +76,7 @@ test('can select router state', () => {
     .toHaveProperty('select')
     .toEqualTypeOf<
       | ((search: RouterState<DefaultRouter['routeTree']>) => {
-          func: 'Function is not serializable'
+          func: JSONValidationError<'Function is not JSON-serializable; set structuralSharing: false'>
         })
       | undefined
     >()
@@ -99,7 +100,7 @@ test('can select router state', () => {
     .toHaveProperty('select')
     .toEqualTypeOf<
       | ((search: RouterState<DefaultRouter['routeTree']>) => {
-          func: 'Function is not serializable'
+          func: JSONValidationError<'Function is not JSON-serializable; set structuralSharing: false'>
         })
       | undefined
     >()
