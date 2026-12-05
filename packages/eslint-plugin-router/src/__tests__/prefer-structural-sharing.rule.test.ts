@@ -156,6 +156,16 @@ export interface TestLoaderData {
   raw: unknown
 }
 
+export class TestQueryClient {
+  invalidateQueries(): void
+}
+
+export interface TestRouteContext {
+  user: { id: string; name: string }
+  queryClient: TestQueryClient
+  logout: () => void
+}
+
 type ResolveSearch<TRouter extends AnyRouter> =
   unknown extends TRouter['routeTree'] ? Record<string, any> : TestSearch
 
@@ -167,6 +177,9 @@ type ResolveLoaderDeps<TRouter extends AnyRouter> =
 
 type ResolveLoaderData<TRouter extends AnyRouter> =
   unknown extends TRouter['routeTree'] ? any : TestLoaderData
+
+type ResolveRouteContext<TRouter extends AnyRouter> =
+  unknown extends TRouter['routeTree'] ? any : TestRouteContext
 
 export function createRouter<
   TRouteTree,
@@ -330,11 +343,16 @@ export function useRouteContext<
   const TFrom extends string | undefined = undefined,
   TStrict extends boolean = true,
   TSelected = unknown,
->(opts: {
-  from?: TFrom
-  strict?: TStrict
-  select?: (context: { user: { id: string; name: string } }) => TSelected
-}): unknown extends TSelected ? { user: { id: string; name: string } } : TSelected
+  TStructuralSharing extends boolean = boolean,
+>(
+  opts: {
+    from?: TFrom
+    strict?: TStrict
+    select?: (
+      context: ResolveRouteContext<TRouter>,
+    ) => ValidateSelected<TRouter, TSelected, TStructuralSharing>
+  } & StructuralSharingOption<TRouter, TSelected, TStructuralSharing>,
+): unknown extends TSelected ? ResolveRouteContext<TRouter> : TSelected
 
 export type UseMatchRoute<out TFrom> = <
   TRouter extends AnyRouter = RegisteredRouter,
@@ -410,9 +428,14 @@ export type UseSearchRoute<out TFrom> = <
 export type UseRouteContextRoute<out TFrom> = <
   TRouter extends AnyRouter = RegisteredRouter,
   TSelected = unknown,
->(opts?: {
-  select?: (context: { user: { id: string; name: string } }) => TSelected
-}) => unknown extends TSelected ? { user: { id: string; name: string } } : TSelected
+  TStructuralSharing extends boolean = boolean,
+>(
+  opts?: {
+    select?: (
+      context: ResolveRouteContext<TRouter>,
+    ) => ValidateSelected<TRouter, TSelected, TStructuralSharing>
+  } & StructuralSharingOption<TRouter, TSelected, TStructuralSharing>,
+) => unknown extends TSelected ? ResolveRouteContext<TRouter> : TSelected
 
 export class RouteApi<TId extends string> {
   useMatch: UseMatchRoute<TId>
@@ -511,6 +534,7 @@ function createProjectFixture(
         moduleResolution: 'Bundler',
         strict: true,
         noEmit: true,
+        skipLibCheck: true,
       },
       include: ['*.ts'],
     }),
@@ -662,6 +686,7 @@ const jsdocDir = createProjectFixture('jsdoc-checkjs', {
       allowJs: true,
       checkJs: true,
       noEmit: true,
+      skipLibCheck: true,
     },
     include: ['*.js'],
   }),
@@ -677,6 +702,7 @@ const exactOptionalDir = createProjectFixture('exact-optional', {
       strict: true,
       exactOptionalPropertyTypes: true,
       noEmit: true,
+      skipLibCheck: true,
     },
     include: ['*.ts'],
   }),
@@ -691,6 +717,118 @@ const exactOptionalDir = createProjectFixture('exact-optional', {
     export const routerWithTrue = createRouter({
       routeTree,
       defaultStructuralSharing: true,
+    })
+
+    declare module '@tanstack/react-router' {
+      interface Register {
+        router: typeof router
+      }
+    }
+  `,
+})
+
+const nonStrictNullChecksDir = createProjectFixture('non-strict-null-checks', {
+  'tsconfig.json': JSON.stringify({
+    compilerOptions: {
+      target: 'ES2022',
+      module: 'ESNext',
+      moduleResolution: 'Bundler',
+      strict: false,
+      strictNullChecks: false,
+      noEmit: true,
+      skipLibCheck: true,
+    },
+    include: ['*.ts'],
+  }),
+  'register.ts': `
+    import { createRouter } from '@tanstack/react-router'
+
+    export const routeTree = { id: '__root__' } as const
+    export const router = createRouter({
+      routeTree,
+      defaultStructuralSharing: false,
+    })
+    export const routerWithTrue = createRouter({
+      routeTree,
+      defaultStructuralSharing: true,
+    })
+
+    declare module '@tanstack/react-router' {
+      interface Register {
+        router: typeof router
+      }
+    }
+  `,
+})
+
+const nonStrictNullChecksTrueDir = createProjectFixture(
+  'non-strict-null-checks-true',
+  {
+    'tsconfig.json': JSON.stringify({
+      compilerOptions: {
+        target: 'ES2022',
+        module: 'ESNext',
+        moduleResolution: 'Bundler',
+        strict: false,
+        strictNullChecks: false,
+        noEmit: true,
+        skipLibCheck: true,
+      },
+      include: ['*.ts'],
+    }),
+    'register.ts': `
+      import { createRouter } from '@tanstack/react-router'
+
+      export const routeTree = { id: '__root__' } as const
+      export const router = createRouter({
+        routeTree,
+        defaultStructuralSharing: true,
+      })
+      export const routerWithFalse = createRouter({
+        routeTree,
+        defaultStructuralSharing: false,
+      })
+
+      declare module '@tanstack/react-router' {
+        interface Register {
+          router: typeof router
+        }
+      }
+    `,
+  },
+)
+
+const LEGACY_ROUTE_CONTEXT_DTS = REACT_ROUTER_DTS.replace(
+  /export function useRouteContext[\s\S]*?\): unknown extends TSelected \? ResolveRouteContext<TRouter> : TSelected/,
+  `export function useRouteContext<
+  TRouter extends AnyRouter = RegisteredRouter,
+  const TFrom extends string | undefined = undefined,
+  TStrict extends boolean = true,
+  TSelected = unknown,
+>(opts: {
+  from?: TFrom
+  strict?: TStrict
+  select?: (context: ResolveRouteContext<TRouter>) => TSelected
+}): unknown extends TSelected ? ResolveRouteContext<TRouter> : TSelected`,
+).replace(
+  /export type UseRouteContextRoute<out TFrom> = [\s\S]*?=> unknown extends TSelected \? ResolveRouteContext<TRouter> : TSelected/,
+  `export type UseRouteContextRoute<out TFrom> = <
+  TRouter extends AnyRouter = RegisteredRouter,
+  TSelected = unknown,
+>(opts?: {
+  select?: (context: ResolveRouteContext<TRouter>) => TSelected
+}) => unknown extends TSelected ? ResolveRouteContext<TRouter> : TSelected`,
+)
+
+const legacyRouteContextDir = createProjectFixture('legacy-route-context', {
+  'node_modules/@tanstack/react-router/index.d.ts': LEGACY_ROUTE_CONTEXT_DTS,
+  'register.ts': `
+    import { createRouter } from '@tanstack/react-router'
+
+    export const routeTree = { id: '__root__' } as const
+    export const router = createRouter({
+      routeTree,
+      defaultStructuralSharing: false,
     })
 
     declare module '@tanstack/react-router' {
@@ -793,6 +931,7 @@ createTypeCheckedTester(registeredFalseDir).run(
             useMatches,
             useParams,
             useParentMatches,
+            useRouteContext,
             useRouterState,
             useSearch,
           } from '@tanstack/react-router'
@@ -808,24 +947,30 @@ createTypeCheckedTester(registeredFalseDir).run(
           useParams({ from: '/posts' })
           useSearch({ from: '/posts' })
           useLocation()
+          useRouteContext({ from: '/posts' })
           Route.useSearch()
           Route.useParams()
           Route.useLoaderData()
           Route.useLoaderDeps()
           Route.useMatch()
+          Route.useRouteContext()
           api.useSearch()
+          api.useRouteContext()
         `,
       },
       {
-        name: 'useRouteContext and Route.useRouteContext do not support structuralSharing',
+        name: 'useRouteContext skips primitive and non-JSON selectors',
         filename: path.join(registeredFalseDir, 'test.ts'),
         code: `
           import { createRoute, getRouteApi, useRouteContext } from '@tanstack/react-router'
           const Route = createRoute({ path: '/posts' })
           const api = getRouteApi('/posts')
-          useRouteContext({ from: '/posts', select: (c) => ({ name: c.user.name }) })
-          Route.useRouteContext({ select: (c) => ({ name: c.user.name }) })
-          api.useRouteContext({ select: (c) => ({ name: c.user.name }) })
+          useRouteContext({ from: '/posts', select: (c) => c.user.name })
+          useRouteContext({ from: '/posts', select: (c) => c.queryClient })
+          useRouteContext({ from: '/posts', select: (c) => ({ client: c.queryClient }) })
+          useRouteContext({ from: '/posts', select: (c) => ({ logout: c.logout }) })
+          Route.useRouteContext({ select: (c) => c.queryClient })
+          api.useRouteContext({ select: (c) => c.logout })
         `,
       },
       {
@@ -1128,6 +1273,13 @@ createTypeCheckedTester(registeredFalseDir).run(
         `import { useLocation } from '@tanstack/react-router'\nuseLocation({ select: (l) => ({ pathname: l.pathname, hash: l.hash }) })`,
         `import { useLocation } from '@tanstack/react-router'\nuseLocation({ select: (l) => ({ pathname: l.pathname, hash: l.hash }), structuralSharing: true })`,
       ),
+      singleCallInvalid(
+        'useRouteContext with JSON selector',
+        path.join(registeredFalseDir, 'test.ts'),
+        'useRouteContext',
+        `import { useRouteContext } from '@tanstack/react-router'\nuseRouteContext({ from: '/posts', select: (c) => ({ id: c.user.id, name: c.user.name }) })`,
+        `import { useRouteContext } from '@tanstack/react-router'\nuseRouteContext({ from: '/posts', select: (c) => ({ id: c.user.id, name: c.user.name }), structuralSharing: true })`,
+      ),
 
       // Route-bound hooks on Route and getRouteApi()
       singleCallInvalid(
@@ -1166,11 +1318,25 @@ createTypeCheckedTester(registeredFalseDir).run(
         `import { createRoute } from '@tanstack/react-router'\nconst Route = createRoute({ path: '/posts' })\nRoute.useSearch({ select: (s) => s.filter, structuralSharing: true })`,
       ),
       singleCallInvalid(
+        'Route.useRouteContext',
+        path.join(registeredFalseDir, 'test.ts'),
+        'useRouteContext',
+        `import { createRoute } from '@tanstack/react-router'\nconst Route = createRoute({ path: '/posts' })\nRoute.useRouteContext({ select: (c) => ({ id: c.user.id, name: c.user.name }) })`,
+        `import { createRoute } from '@tanstack/react-router'\nconst Route = createRoute({ path: '/posts' })\nRoute.useRouteContext({ select: (c) => ({ id: c.user.id, name: c.user.name }), structuralSharing: true })`,
+      ),
+      singleCallInvalid(
         'getRouteApi().useSearch',
         path.join(registeredFalseDir, 'test.ts'),
         'useSearch',
         `import { getRouteApi } from '@tanstack/react-router'\nconst api = getRouteApi('/posts')\napi.useSearch({ select: (s) => ({ page: s.page }) })`,
         `import { getRouteApi } from '@tanstack/react-router'\nconst api = getRouteApi('/posts')\napi.useSearch({ select: (s) => ({ page: s.page }), structuralSharing: true })`,
+      ),
+      singleCallInvalid(
+        'getRouteApi().useRouteContext',
+        path.join(registeredFalseDir, 'test.ts'),
+        'useRouteContext',
+        `import { getRouteApi } from '@tanstack/react-router'\nconst api = getRouteApi('/posts')\napi.useRouteContext({ select: (c) => ({ id: c.user.id, name: c.user.name }) })`,
+        `import { getRouteApi } from '@tanstack/react-router'\nconst api = getRouteApi('/posts')\napi.useRouteContext({ select: (c) => ({ id: c.user.id, name: c.user.name }), structuralSharing: true })`,
       ),
 
       // Aliased, namespace, and cross-file re-exported hooks
@@ -1467,6 +1633,7 @@ createTypeCheckedTester(registeredTrueDir).run(
             useLoaderData,
             useLocation,
             useMatches,
+            useRouteContext,
             useRouterState,
             useSearch,
           } from '@tanstack/react-router'
@@ -1493,8 +1660,11 @@ createTypeCheckedTester(registeredTrueDir).run(
           useLocation<AnyRouter, { pathname: string }>({
             select: (l) => ({ pathname: l.pathname }),
           })
+          useRouteContext({ from: '/posts', select: (c) => ({ id: c.user.id, name: c.user.name }) })
           Route.useSearch({ select: (s) => ({ page: s.page }) })
+          Route.useRouteContext({ select: (c) => ({ id: c.user.id, name: c.user.name }) })
           api.useSearch({ select: (s) => ({ page: s.page }) })
+          api.useRouteContext({ select: (c) => ({ id: c.user.id, name: c.user.name }) })
         `,
       },
     ],
@@ -1550,6 +1720,166 @@ createTypeCheckedTester(exactOptionalDir).run(
         'useRouterState',
         `import { useRouterState } from '@tanstack/react-router'\nimport type { routerWithTrue } from './register'\ndeclare const opts: { router?: typeof routerWithTrue; select: (s: { location: { pathname: string } }) => { pathname: string } }\nuseRouterState(opts)`,
         null,
+      ),
+    ],
+  },
+)
+
+// 2c. strictNullChecks: false edge cases
+createTypeCheckedTester(nonStrictNullChecksDir).run(
+  `${name} (strictNullChecks: false)`,
+  rule,
+  {
+    valid: [
+      {
+        name: 'skips conditional, identifier, options-variable, and spread-overwritten select when strictNullChecks is off',
+        filename: path.join(nonStrictNullChecksDir, 'test.ts'),
+        code: `
+          import { useSearch } from '@tanstack/react-router'
+          declare const ready: boolean
+          declare const maybeSelect: (s: { page: number }) => { page: number }
+          declare const extra: { select: typeof maybeSelect }
+          declare const opts: {
+            from: '/posts'
+            select: (s: { page: number }) => { page: number }
+          }
+          useSearch({
+            from: '/posts',
+            select: ready ? (s) => ({ page: s.page }) : undefined,
+          })
+          useSearch({
+            from: '/posts',
+            select: ready ? (s) => ({ page: s.page }) : null,
+          })
+          useSearch({
+            from: '/posts',
+            select: maybeSelect,
+          })
+          useSearch({
+            from: '/posts',
+            select: (s) => ({ page: s.page }),
+            ...extra,
+          })
+          useSearch(opts)
+        `,
+      },
+      {
+        name: 'skips explicit routerWithTrue override when strictNullChecks is off',
+        filename: path.join(nonStrictNullChecksDir, 'test.ts'),
+        code: `
+          import { useRouterState } from '@tanstack/react-router'
+          import { routerWithTrue } from './register'
+          useRouterState({
+            router: routerWithTrue,
+            select: (s) => ({ pathname: s.location.pathname }),
+          })
+        `,
+      },
+    ],
+    invalid: [
+      singleCallInvalid(
+        'flags inline arrow select when strictNullChecks is off',
+        path.join(nonStrictNullChecksDir, 'test.ts'),
+        'useSearch',
+        `import { useSearch } from '@tanstack/react-router'\nuseSearch({ from: '/posts', select: (s) => ({ page: s.page }) })`,
+        `import { useSearch } from '@tanstack/react-router'\nuseSearch({ from: '/posts', select: (s) => ({ page: s.page }), structuralSharing: true })`,
+      ),
+      singleCallInvalid(
+        'flags inline function expression select when strictNullChecks is off',
+        path.join(nonStrictNullChecksDir, 'test.ts'),
+        'useSearch',
+        `import { useSearch } from '@tanstack/react-router'\nuseSearch({ from: '/posts', select: function (s) { return { page: s.page } } })`,
+        `import { useSearch } from '@tanstack/react-router'\nuseSearch({ from: '/posts', select: function (s) { return { page: s.page } }, structuralSharing: true })`,
+      ),
+      singleCallInvalid(
+        'flags method shorthand select when strictNullChecks is off',
+        path.join(nonStrictNullChecksDir, 'test.ts'),
+        'useSearch',
+        `import { useSearch } from '@tanstack/react-router'\nuseSearch({ from: '/posts', select(s) { return { page: s.page } } })`,
+        `import { useSearch } from '@tanstack/react-router'\nuseSearch({ from: '/posts', select(s) { return { page: s.page } }, structuralSharing: true })`,
+      ),
+      singleCallInvalid(
+        'flags spread followed by inline select when strictNullChecks is off',
+        path.join(nonStrictNullChecksDir, 'test.ts'),
+        'useSearch',
+        `import { useSearch } from '@tanstack/react-router'\ndeclare const base: { from: '/posts' }\nuseSearch({ ...base, select: (s) => ({ page: s.page }) })`,
+        `import { useSearch } from '@tanstack/react-router'\ndeclare const base: { from: '/posts' }\nuseSearch({ ...base, select: (s) => ({ page: s.page }), structuralSharing: true })`,
+      ),
+      singleCallInvalid(
+        'flags router: undefined falling back to false context router when strictNullChecks is off',
+        path.join(nonStrictNullChecksDir, 'test.ts'),
+        'useRouterState',
+        `import { useRouterState } from '@tanstack/react-router'\nuseRouterState({ router: undefined, select: (s) => ({ pathname: s.location.pathname }) })`,
+        `import { useRouterState } from '@tanstack/react-router'\nuseRouterState({ router: undefined, select: (s) => ({ pathname: s.location.pathname }), structuralSharing: true })`,
+      ),
+      singleCallInvalid(
+        'flags router: null falling back to false context router when strictNullChecks is off',
+        path.join(nonStrictNullChecksDir, 'test.ts'),
+        'useRouterState',
+        `import { useRouterState } from '@tanstack/react-router'\nuseRouterState({ router: null, select: (s) => ({ pathname: s.location.pathname }) })`,
+        `import { useRouterState } from '@tanstack/react-router'\nuseRouterState({ router: null, select: (s) => ({ pathname: s.location.pathname }), structuralSharing: true })`,
+      ),
+    ],
+  },
+)
+
+// 2d. strictNullChecks: false with registered router defaultStructuralSharing: true
+createTypeCheckedTester(nonStrictNullChecksTrueDir).run(
+  `${name} (strictNullChecks: false, defaultStructuralSharing: true)`,
+  rule,
+  {
+    valid: [
+      {
+        name: 'falls back to enabled context router for omitted, undefined, and null opts.router when strictNullChecks is off',
+        filename: path.join(nonStrictNullChecksTrueDir, 'test.ts'),
+        code: `
+          import { useRouterState } from '@tanstack/react-router'
+          import { router } from './register'
+          useRouterState({ select: (s) => ({ pathname: s.location.pathname }) })
+          useRouterState({ router: undefined, select: (s) => ({ pathname: s.location.pathname }) })
+          useRouterState({ router: null, select: (s) => ({ pathname: s.location.pathname }) })
+          useRouterState({ router, select: (s) => ({ pathname: s.location.pathname }) })
+        `,
+      },
+    ],
+    invalid: [
+      singleCallInvalid(
+        'flags explicit routerWithFalse override when strictNullChecks is off and context router is enabled',
+        path.join(nonStrictNullChecksTrueDir, 'test.ts'),
+        'useRouterState',
+        `import { useRouterState } from '@tanstack/react-router'\nimport { routerWithFalse } from './register'\nuseRouterState({ router: routerWithFalse, select: (s) => ({ pathname: s.location.pathname }) })`,
+        `import { useRouterState } from '@tanstack/react-router'\nimport { routerWithFalse } from './register'\nuseRouterState({ router: routerWithFalse, select: (s) => ({ pathname: s.location.pathname }), structuralSharing: true })`,
+      ),
+    ],
+  },
+)
+
+// 2e. Older @tanstack/react-router where useRouteContext does not accept structuralSharing
+createTypeCheckedTester(legacyRouteContextDir).run(
+  `${name} (legacy useRouteContext without structuralSharing)`,
+  rule,
+  {
+    valid: [
+      {
+        name: 'skips useRouteContext and route-bound useRouteContext when options type lacks structuralSharing',
+        filename: path.join(legacyRouteContextDir, 'test.ts'),
+        code: `
+          import { createRoute, getRouteApi, useRouteContext } from '@tanstack/react-router'
+          const Route = createRoute({ path: '/posts' })
+          const api = getRouteApi('/posts')
+          useRouteContext({ from: '/posts', select: (c) => ({ id: c.user.id, name: c.user.name }) })
+          Route.useRouteContext({ select: (c) => ({ id: c.user.id, name: c.user.name }) })
+          api.useRouteContext({ select: (c) => ({ id: c.user.id, name: c.user.name }) })
+        `,
+      },
+    ],
+    invalid: [
+      singleCallInvalid(
+        'still flags hooks that support structuralSharing in the same older installation',
+        path.join(legacyRouteContextDir, 'test.ts'),
+        'useSearch',
+        `import { useSearch } from '@tanstack/react-router'\nuseSearch({ from: '/posts', select: (s) => ({ page: s.page }) })`,
+        `import { useSearch } from '@tanstack/react-router'\nuseSearch({ from: '/posts', select: (s) => ({ page: s.page }), structuralSharing: true })`,
       ),
     ],
   },
@@ -1749,7 +2079,7 @@ describe(`${name} suggestion type-check verification`, () => {
         })),
       ).toEqual([])
     }
-  })
+  }, 30_000)
 
   it('bails out cleanly when parser program TypeFlags or SyntaxKind do not match any loaded TypeScript module', () => {
     const cases = [
@@ -2225,11 +2555,40 @@ export function Component(cond: boolean) {
     expect(initialCheck.diagnostics).toEqual([])
 
     const messages = lintWithRealRouter(dir, testFile, code)
-    expect(messages).toHaveLength(5)
-    for (const msg of messages) {
-      expect(msg.messageId).toBe('preferStructuralSharing')
-      expect(msg.suggestions).toHaveLength(1)
-    }
+    const lines = code.split('\n')
+    expect(
+      messages.map((m) => ({
+        line: lines[m.line - 1]?.trim(),
+        messageId: m.messageId,
+        suggestions: m.suggestions?.length,
+      })),
+    ).toEqual([
+      {
+        line: 'const a = useSearch({',
+        messageId: 'preferStructuralSharing',
+        suggestions: 1,
+      },
+      {
+        line: 'const b = useRouterState({',
+        messageId: 'preferStructuralSharing',
+        suggestions: 1,
+      },
+      {
+        line: 'const c = useLocation({',
+        messageId: 'preferStructuralSharing',
+        suggestions: 1,
+      },
+      {
+        line: "const d = getRouteApi('/posts/$postId').useSearch({",
+        messageId: 'preferStructuralSharing',
+        suggestions: 1,
+      },
+      {
+        line: 'const e = postsRoute.useLoaderData({',
+        messageId: 'preferStructuralSharing',
+        suggestions: 1,
+      },
+    ])
 
     const patched = applySuggestions(code, messages)
     expect(patched).not.toBe(code)
@@ -2308,8 +2667,20 @@ export function Component() {
     expect(initialCheck.diagnostics).toEqual([])
 
     const messages = lintWithRealRouter(dir, testFile, code)
-    expect(messages).toHaveLength(1)
-    expect(messages[0]?.suggestions).toHaveLength(1)
+    const lines = code.split('\n')
+    expect(
+      messages.map((m) => ({
+        line: lines[m.line - 1]?.trim(),
+        messageId: m.messageId,
+        suggestions: m.suggestions?.length,
+      })),
+    ).toEqual([
+      {
+        line: 'const e = useRouterState({',
+        messageId: 'preferStructuralSharing',
+        suggestions: 1,
+      },
+    ])
 
     const patched = applySuggestions(code, messages)
     fs.writeFileSync(testFile, patched)

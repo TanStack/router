@@ -10,19 +10,19 @@ Enabling `structuralSharing: true` on the hook call (or setting `defaultStructur
 This type-aware rule applies only to `@tanstack/react-router` hooks that support `structuralSharing`:
 
 - `useRouterState`, `useMatch`, `useMatches`, `useParentMatches`, `useChildMatches`
-- `useLoaderData`, `useLoaderDeps`, `useParams`, `useSearch`, `useLocation`
-- Route-bound variants on `Route` and `getRouteApi(...)`: `useMatch`, `useLoaderData`, `useLoaderDeps`, `useParams`, `useSearch`
+- `useLoaderData`, `useLoaderDeps`, `useParams`, `useSearch`, `useLocation`, `useRouteContext`
+- Route-bound variants on `Route`, `RootRoute`, `LazyRoute`, and `getRouteApi(...)`: `useMatch`, `useLoaderData`, `useLoaderDeps`, `useParams`, `useSearch`, `useRouteContext`
 
 The rule inspects TypeScript type information at each callsite and only reports when **all** of the following hold:
 
-1. The effective runtime router (`opts.router` on `useRouterState` when passed, or the registered router via `interface Register`) does **not** set `defaultStructuralSharing: true` (including packages where `interface Register` is not augmented).
+1. The relevant router types are **not** provably configured with `defaultStructuralSharing: true`. For `useRouterState`, a provided non-nullish `opts.router` override is checked, while an omitted, `undefined`, or `null` `opts.router` falls back to the context router registered via `interface Register` (an optional or nullable `opts.router` requires both the override and the context router to enable it); for all other hooks, the registered context router is checked. Calls are skipped only when every applicable router type provably sets `defaultStructuralSharing: true`, so packages where `interface Register` is not augmented, `any`-typed router overrides, or unions containing both enabled and disabled routers can still be reported.
 2. `structuralSharing` is not already specified (`structuralSharing: true` satisfies the rule and `structuralSharing: false` is respected as an explicit opt-out).
 3. `select` is provided and returns a JSON-compatible value containing at least one structurally shareable object, array, or tuple that `@tanstack/react-router`'s own types allow with `structuralSharing: true`.
 
 The rule intentionally ignores:
 
-- `useRouteContext` (which does not accept `structuralSharing`)
-- Hooks called without `select` (unselected state/match hooks are covered by [`@tanstack/router/no-unselected-router-state`](./no-unselected-router-state.md); `useSearch`, `useParams`, `useLoaderDeps`, and `useLocation` already preserve or structurally share their core fields internally, while `useLoaderData` keeps its reference across non-reloading navigations (reloads assign `match.loaderData` directly without `replaceEqualDeep`), and `StructuralSharingOption` bypasses `ValidateJSON` whenever `select` is omitted)
+- Hooks whose options type in the installed `@tanstack/react-router` version does not accept `structuralSharing` (for example `useRouteContext` on older versions of `@tanstack/react-router`)
+- Hooks called without `select` (unselected state/match hooks are covered by [`@tanstack/router/no-unselected-router-state`](./no-unselected-router-state.md); `useSearch`, `useParams`, `useLoaderDeps`, and `useLocation` already preserve or structurally share their core fields internally, `useLoaderData` keeps its reference across non-reloading navigations (reloads assign `match.loaderData` directly without `replaceEqualDeep`), route contexts frequently hold non-JSON values, and `StructuralSharingOption` bypasses `ValidateJSON` whenever `select` is omitted)
 - Primitive-only selectors (`string`, `number`, `boolean`, `null`, `undefined`, etc.), where reference equality already prevents redundant re-renders
 - Non-JSON-compatible return types (`Date`, `Map`, `Set`, `RegExp`, `Error`, `Promise`, functions, class instances, React elements, `any`, `unknown`)
 

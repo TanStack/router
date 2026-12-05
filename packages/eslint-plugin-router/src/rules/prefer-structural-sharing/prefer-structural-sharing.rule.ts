@@ -24,6 +24,7 @@ const SUPPORTED_HOOK_NAMES = new Set([
   'useParams',
   'useSearch',
   'useLocation',
+  'useRouteContext',
 ])
 
 const ROUTE_HOOK_TYPE_TO_NAME = new Map<string, string>([
@@ -32,6 +33,7 @@ const ROUTE_HOOK_TYPE_TO_NAME = new Map<string, string>([
   ['UseLoaderDepsRoute', 'useLoaderDeps'],
   ['UseParamsRoute', 'useParams'],
   ['UseSearchRoute', 'useSearch'],
+  ['UseRouteContextRoute', 'useRouteContext'],
 ])
 
 const TANSTACK_REACT_ROUTER_PATH_RE =
@@ -262,6 +264,7 @@ interface ObjectOptionsSummary {
   hasDynamicOrSpreadAfterSS: boolean
   hasStaticSelect: boolean
   hasPossibleSelect: boolean
+  hasDefinitelyPresentSelect: boolean
 }
 
 function inspectObjectOptions(
@@ -272,11 +275,13 @@ function inspectObjectOptions(
   let hasDynamicOrSpreadAfterSS = false
   let hasStaticSelect = false
   let hasPossibleSelect = false
+  let hasDefinitelyPresentSelect = false
 
   for (const prop of obj.properties) {
     if (prop.type === AST_NODE_TYPES.SpreadElement) {
       hasDynamicOrSpreadAfterSS = true
       hasPossibleSelect = true
+      hasDefinitelyPresentSelect = false
       continue
     }
 
@@ -284,6 +289,7 @@ function inspectObjectOptions(
     if (key === null && prop.computed) {
       hasDynamicOrSpreadAfterSS = true
       hasPossibleSelect = true
+      hasDefinitelyPresentSelect = false
       continue
     }
 
@@ -292,10 +298,19 @@ function inspectObjectOptions(
       hasExplicitStructuralSharing =
         prop.kind === 'get' || !isUndefined(prop.value)
       hasDynamicOrSpreadAfterSS = false
-    } else if (key === 'select' && prop.kind !== 'set') {
-      const present = prop.kind === 'get' || !isUndefined(prop.value)
-      hasStaticSelect = present
-      hasPossibleSelect = present
+    } else if (key === 'select') {
+      if (prop.kind === 'set') {
+        hasDefinitelyPresentSelect = false
+      } else {
+        const present = prop.kind === 'get' || !isUndefined(prop.value)
+        hasStaticSelect = present
+        hasPossibleSelect = present
+        const unwrappedValue = prop.kind === 'get' ? null : unwrap(prop.value)
+        hasDefinitelyPresentSelect =
+          unwrappedValue !== null &&
+          (unwrappedValue.type === AST_NODE_TYPES.ArrowFunctionExpression ||
+            unwrappedValue.type === AST_NODE_TYPES.FunctionExpression)
+      }
     }
   }
 
@@ -305,7 +320,24 @@ function inspectObjectOptions(
     hasDynamicOrSpreadAfterSS,
     hasStaticSelect,
     hasPossibleSelect,
+    hasDefinitelyPresentSelect,
   }
+}
+
+function isStrictNullChecksEnabled(
+  program: ts.Program,
+  tsMod: TypeScriptModule,
+): boolean {
+  const options = program.getCompilerOptions()
+  if (typeof options.strictNullChecks === 'boolean') {
+    return options.strictNullChecks
+  }
+  if (typeof options.strict === 'boolean') {
+    return options.strict
+  }
+  // TypeScript 6.0+ enables `strict` (including `strictNullChecks`) by default.
+  const major = Number.parseInt(tsMod.version, 10)
+  return Number.isFinite(major) && major >= 6
 }
 
 function isTanStackReactRouterPackageDir(packageDir: string): boolean {
@@ -502,6 +534,43 @@ function typeAllowsTrue(
   return false
 }
 
+function paramAllowsStructuralSharingTrue(
+  paramType: ts.Type,
+  location: ts.Node,
+  checker: ts.TypeChecker,
+  tsMod: TypeScriptModule,
+): boolean {
+  const nonNullParam = checker.getNonNullableType(paramType)
+  if (
+    (nonNullParam.flags &
+      (tsMod.TypeFlags.Never |
+        tsMod.TypeFlags.Any |
+        tsMod.TypeFlags.Unknown |
+        tsMod.TypeFlags.Undefined |
+        tsMod.TypeFlags.Null)) !==
+    0
+  ) {
+    return false
+  }
+  const constituents = nonNullParam.isUnion()
+    ? nonNullParam.types
+    : [nonNullParam]
+  return (
+    constituents.length > 0 &&
+    constituents.every((branch) => {
+      const ssProp = checker.getPropertyOfType(branch, 'structuralSharing')
+      return (
+        ssProp !== undefined &&
+        typeAllowsTrue(
+          checker.getTypeOfSymbolAtLocation(ssProp, location),
+          checker,
+          tsMod,
+        )
+      )
+    })
+  )
+}
+
 function typeIncludesNullOrUndefined(
   type: ts.Type,
   checker: ts.TypeChecker,
@@ -615,8 +684,16 @@ function isRouterDefaultStructuralSharingEnabled(
         return false
       }
       const nonNullRouterType = checker.getNonNullableType(rawRouterType)
-      if ((nonNullRouterType.flags & tsMod.TypeFlags.Never) !== 0) {
-        // `router: undefined` or `router: null` falls back to context router.
+      if (
+        (nonNullRouterType.flags &
+          (tsMod.TypeFlags.Never |
+            tsMod.TypeFlags.Undefined |
+            tsMod.TypeFlags.Null)) !==
+        0
+      ) {
+        // `router: undefined` or `router: null` falls back to context router
+        // (under `strictNullChecks: false`, `getNonNullableType` does not
+        // narrow `undefined`/`null` to `never`).
         anyFallsBackToContext = true
         continue
       }
@@ -1182,6 +1259,7 @@ export const rule = createRule({
     if (!tsMod) {
       return {}
     }
+    const strictNullChecks = isStrictNullChecksEnabled(program, tsMod)
 
     return {
       CallExpression(node) {
@@ -1201,7 +1279,8 @@ export const rule = createRule({
           objSummary = inspectObjectOptions(optionsNode)
           if (
             objSummary.hasExplicitStructuralSharing ||
-            !objSummary.hasPossibleSelect
+            !objSummary.hasPossibleSelect ||
+            (!strictNullChecks && !objSummary.hasDefinitelyPresentSelect)
           ) {
             return
           }
@@ -1214,7 +1293,10 @@ export const rule = createRule({
             }
           }
         } else {
-          if (NON_OPTIONS_ARG_TYPES.has(optionsNode.type)) {
+          if (
+            !strictNullChecks ||
+            NON_OPTIONS_ARG_TYPES.has(optionsNode.type)
+          ) {
             return
           }
           const calleeName = getCalleeName(node.callee)
@@ -1314,22 +1396,14 @@ export const rule = createRule({
         }
 
         // Respect TanStack Router's own `StructuralSharingOption` constraint on
-        // the resolved call signature so suggestions never introduce type errors.
+        // the resolved call signature so suggestions never introduce type errors
+        // (and hooks without `structuralSharing` on older versions are skipped).
         const firstParam = sig.parameters[0]
-        if (!firstParam) {
-          return
-        }
-        const paramType = checker.getNonNullableType(
-          checker.getTypeOfSymbolAtLocation(firstParam, tsCall),
-        )
-        const paramSSProp = checker.getPropertyOfType(
-          paramType,
-          'structuralSharing',
-        )
         if (
-          !paramSSProp ||
-          !typeAllowsTrue(
-            checker.getTypeOfSymbolAtLocation(paramSSProp, tsCall),
+          !firstParam ||
+          !paramAllowsStructuralSharingTrue(
+            checker.getTypeOfSymbolAtLocation(firstParam, tsCall),
+            tsCall,
             checker,
             tsMod,
           )
