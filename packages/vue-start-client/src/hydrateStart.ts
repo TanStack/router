@@ -89,6 +89,7 @@ export function configureHydrationSuppressions(
  * suppression for routes with ssr: false or ssr: 'data-only' before returning
  */
 export async function hydrateStart(): Promise<AnyRouter> {
+  const tsr = window.$_TSR
   try {
     const router = await coreHydrateStart()
     // Install console suppression before app.mount() is called
@@ -97,7 +98,7 @@ export async function hydrateStart(): Promise<AnyRouter> {
     return router
   } catch (error) {
     // A failed router hydration never mounts StartClient, so release the stream here.
-    window.$_TSR?.h()
+    tsr?.h()
     throw error
   }
 }

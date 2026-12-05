@@ -11,12 +11,13 @@ export const StartClient = Vue.defineComponent({
     },
   },
   setup(props) {
+    const tsr = window.$_TSR
     // After Vue hydration is complete, signal that router hydration is complete so cleanup can happen if stream has ended
     // Use nextTick to ensure all child component onMounted hooks have completed
     // This prevents the cleanup to happen before components have finished transitioning
     Vue.onMounted(() => {
       Vue.nextTick(() => {
-        window.$_TSR?.h()
+        tsr?.h()
       })
     })
 

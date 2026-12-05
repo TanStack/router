@@ -21,3 +21,20 @@ test('signals streaming cleanup without hiding a hydration failure', async () =>
   await expect(hydrateStart()).rejects.toBe(error)
   expect(hydrated).toHaveBeenCalledTimes(1)
 })
+
+test('signals the $_TSR that hydration started with when it fails', async () => {
+  const error = new Error('hydration failed')
+  let reject!: (reason: unknown) => void
+  coreHydrateStart.mockReturnValue(new Promise((_, r) => (reject = r)))
+  const hydrated = vi.fn()
+  const next = vi.fn()
+  window.$_TSR = { h: hydrated } as any
+
+  const hydration = hydrateStart()
+  window.$_TSR = { h: next } as any
+  reject(error)
+
+  await expect(hydration).rejects.toBe(error)
+  expect(hydrated).toHaveBeenCalledTimes(1)
+  expect(next).not.toHaveBeenCalled()
+})
