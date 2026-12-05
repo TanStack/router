@@ -11,6 +11,8 @@ interface Plugin extends Omit<ESLint.Plugin, 'rules'> {
     'flat/recommended': Array<Linter.FlatConfig>
     'react-recommended': ESLint.ConfigData
     'flat/react-recommended': Array<Linter.FlatConfig>
+    'react-recommended-type-checked': ESLint.ConfigData
+    'flat/react-recommended-type-checked': Array<Linter.FlatConfig>
   }
 }
 
@@ -30,6 +32,11 @@ const recommendedRules: Linter.RulesRecord = {
 const reactRecommendedRules: Linter.RulesRecord = {
   ...recommendedRules,
   '@tanstack/router/no-unselected-router-state': 'warn',
+}
+
+const reactRecommendedTypeCheckedRules: Linter.RulesRecord = {
+  ...reactRecommendedRules,
+  '@tanstack/router/prefer-structural-sharing': 'warn',
 }
 
 // Assign configs here so we can reference `plugin`
@@ -56,6 +63,18 @@ Object.assign(plugin.configs, {
         '@tanstack/router': plugin,
       },
       rules: reactRecommendedRules,
+    },
+  ],
+  'react-recommended-type-checked': {
+    plugins: ['@tanstack/eslint-plugin-router'],
+    rules: reactRecommendedTypeCheckedRules,
+  },
+  'flat/react-recommended-type-checked': [
+    {
+      plugins: {
+        '@tanstack/router': plugin,
+      },
+      rules: reactRecommendedTypeCheckedRules,
     },
   ],
 })

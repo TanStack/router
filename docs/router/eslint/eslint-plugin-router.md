@@ -57,6 +57,34 @@ export default [
 
 These additional React rules only inspect imports from `@tanstack/react-router`. Solid and Vue adapters do not have the same React `useSyncExternalStore` re-render hazard, so projects using `@tanstack/solid-router` or `@tanstack/vue-router` should use `flat/recommended`.
 
+### React Recommended Type-Checked Flat Config setup
+
+If your project uses `@tanstack/react-router` with type-aware ESLint (`parserOptions.projectService: true`), use `flat/react-recommended-type-checked` to enable all rules from `flat/react-recommended` plus type-checked rules such as `@tanstack/router/prefer-structural-sharing`:
+
+<!-- ::start:tabs variant="files" -->
+
+```js title="eslint.config.js"
+import tseslint from 'typescript-eslint'
+import pluginRouter from '@tanstack/eslint-plugin-router'
+
+export default [
+  ...tseslint.configs.recommendedTypeChecked,
+  ...pluginRouter.configs['flat/react-recommended-type-checked'],
+  {
+    languageOptions: {
+      parserOptions: {
+        projectService: true,
+      },
+    },
+  },
+  // Any other config...
+]
+```
+
+<!-- ::end:tabs -->
+
+The non-type-checked `flat/recommended` and `flat/react-recommended` configs do not require TypeScript parser type information.
+
 ### Custom Flat Config setup
 
 Alternatively, you can load the plugin and configure only the rules you want to use:
@@ -105,6 +133,18 @@ For projects using `@tanstack/react-router`, use `plugin:@tanstack/eslint-plugin
 }
 ```
 
+### React Recommended Type-Checked Legacy Config setup
+
+For projects using `@tanstack/react-router` with type-aware `@typescript-eslint/parser` configuration, use `plugin:@tanstack/eslint-plugin-router/react-recommended-type-checked`:
+
+```json
+{
+  "extends": [
+    "plugin:@tanstack/eslint-plugin-router/react-recommended-type-checked"
+  ]
+}
+```
+
 ### Custom Legacy Config setup
 
 Alternatively, add `@tanstack/eslint-plugin-router` to the plugins section, and configure the rules you want to use:
@@ -124,6 +164,7 @@ The following rules are available in the TanStack Router ESLint Plugin:
 
 - [@tanstack/router/create-route-property-order](./create-route-property-order.md)
 - [@tanstack/router/no-unselected-router-state](./no-unselected-router-state.md) (React only, included in `flat/react-recommended` and `react-recommended`)
+- [@tanstack/router/prefer-structural-sharing](./prefer-structural-sharing.md) (React only, type-checked, included in `flat/react-recommended-type-checked` and `react-recommended-type-checked`)
 
 ## Conflicts with other ESLint plugins
 
