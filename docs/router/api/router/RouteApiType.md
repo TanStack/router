@@ -45,7 +45,12 @@ The `RouteApi` has the following properties and methods:
   - `opts.select`
     - Optional
     - `(match: RouteContext) => TSelected`
-    - If supplied, this function will be called with the route context and the return value will be returned from `useRouteContext`. In React, the returned value is compared using referential equality (`===`) to determine if the hook should re-render its parent component. `useRouteContext` does not apply structural sharing in React.
+    - If supplied, this function will be called with the route context and the return value will be returned from `useRouteContext`. In React, the returned value is compared using referential equality (`===`) to determine if the hook should re-render its parent component; when structural sharing is enabled, `replaceEqualDeep` runs first so deeply equal values reuse the previous reference.
+  - `opts.structuralSharing`
+    - Optional
+    - `boolean`
+    - In React, configures whether structural sharing (`replaceEqualDeep`) is enabled for the value returned by `useRouteContext`, both when `select` is provided and when it is omitted.
+    - See the [Render Optimizations guide](../../guide/render-optimizations.md) for more information.
 - Returns
   - If a `select` function is provided, the return value of the `select` function.
   - If no `select` function is provided, the `RouteContext` object or a loosened version of the `RouteContext` object if `opts.strict` is `false`.

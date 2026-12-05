@@ -26,7 +26,7 @@ At the core level (`@tanstack/router-core`), structural sharing is applied autom
 Other match fields behave differently in `@tanstack/router-core`:
 
 - `loaderData` keeps its reference across navigations that do not reload the route (for example, changing a search parameter that is not part of `loaderDeps`). When the loader runs again (for example after `router.invalidate()`, when `shouldReload` returns `true`, or when stale data reloads because the route is re-entered, its params or `loaderDeps` change, or the same URL is loaded again, whether blocking or in the background), `@tanstack/router-core` assigns the new loader result directly without running `replaceEqualDeep`.
-- Route context (`beforeLoad` / `context`) is not structurally shared in `@tanstack/router-core` and is recreated on each navigation, since it commonly holds non-JSON values such as a `QueryClient`, auth clients, or functions.
+- Route context (`beforeLoad` / `context`) is not structurally shared in `@tanstack/router-core` and is recreated on each navigation.
 
 ## fine-grained selectors
 
@@ -56,9 +56,9 @@ Although this works, in React (`@tanstack/react-router`) it will cause your comp
 
 In React, you can avoid this re-rendering issue by enabling hook-level structural sharing. When enabled, the hook runs `replaceEqualDeep` between the previous and next returned values before comparing references with `===`, so deeply equal values reuse the previous reference. By default, hook-level structural sharing is turned off (`defaultStructuralSharing: false`) to maintain backward compatibility, though this may change in v2.
 
-Hook-level structural sharing in React applies to the value returned by hooks that support the `structuralSharing` option, both when `select` creates a derived object or array and when `select` is omitted. In particular, enabling `structuralSharing: true` on `useLoaderData` (with or without `select`) or setting `defaultStructuralSharing: true` on the router stabilizes JSON-compatible `loaderData` references across route reloads so deeply equal reload payloads do not cause unnecessary re-renders.
+Hook-level structural sharing in React applies to the value returned by hooks that support the `structuralSharing` option (including `useLoaderData`, `useRouteContext`, `useSearch`, `useParams`, `useLoaderDeps`, `useMatch`, `useMatches`, `useParentMatches`, `useChildMatches`, `useLocation`, and `useRouterState`), both when `select` creates a derived object or array and when `select` is omitted. In particular, enabling `structuralSharing: true` on `useLoaderData` (with or without `select`) or setting `defaultStructuralSharing: true` on the router stabilizes JSON-compatible `loaderData` references across route reloads so deeply equal reload payloads do not cause unnecessary re-renders.
 
-In React, `useRouteContext` does not apply structural sharing, even when `defaultStructuralSharing: true` is set on the router. Because `@tanstack/router-core` creates a new `match.context` object on each navigation, pass a `select` function (such as `select: (context) => context.queryClient`) if you want to subscribe to stable context properties without re-rendering on every navigation.
+For `useRouteContext`, because `@tanstack/router-core` creates a new `match.context` object on each navigation, enabling `structuralSharing: true` (or `defaultStructuralSharing: true` on the router) can preserve the `match.context` reference across navigations when its properties remain equal (including unchanged references such as a `QueryClient`, which `replaceEqualDeep` compares with `===`). If a route context contains dynamic getters or non-JSON values that you do not want `replaceEqualDeep` to traverse, pass `structuralSharing: false` or select only the stable property you need (for example `select: (context) => context.queryClient`, with `structuralSharing: false` when `defaultStructuralSharing: true`).
 
 In Solid (`@tanstack/solid-router`), match-based hooks (`useMatch`, `useSearch`, `useParams`, `useLoaderData`, `useLoaderDeps`, `useRouteContext`) and match list hooks (`useMatches`, `useParentMatches`, `useChildMatches`) always apply `replaceEqualDeep` inside `createMemo`, and `useLocation` and `useRouterState` apply it when `select` is provided. Solid does not use `defaultStructuralSharing` or a per-hook `structuralSharing` option.
 
@@ -96,9 +96,9 @@ const data = Route.useLoaderData({
 ```
 
 > [!IMPORTANT]
-> Structural sharing only works with JSON-compatible data. Avoid enabling it for values that contain class instances, `Date`, `Map`, `Set`, functions, deferred promises, or React Server Components.
+> Structural sharing (`replaceEqualDeep`) only deep-compares plain objects and dense plain arrays. Non-plain values (such as class instances, `Date`, `Map`, `Set`, functions, and deferred promises) are compared only by reference (`===`) and are never deep-merged: an unchanged reference (like a `QueryClient` stored on router context) is preserved as-is, while newly created instances are not shared across updates. Plain objects with getters have those getters invoked during comparison (and flattened into plain data properties if a copy is created), and plain-object React elements or React Server Components can be traversed, so pass `structuralSharing: false` for hooks returning those.
 
-In line with TanStack Router's type-safe design, TypeScript will raise an error if a `select` callback returns non-JSON data while structural sharing is enabled:
+In line with TanStack Router's type-safe design, TypeScript raises an error if a `select` callback returns functions or objects containing methods (such as `Date`, `Map`, `Set`, or class instances with methods) while structural sharing is enabled:
 
 ```tsx
 const result = Route.useSearch({
@@ -111,4 +111,4 @@ const result = Route.useSearch({
 })
 ```
 
-When `select` is omitted (such as `Route.useLoaderData({ structuralSharing: true })` or unselected hooks with `defaultStructuralSharing: true`), TypeScript does not validate that the returned value is JSON-compatible. If `defaultStructuralSharing: true` is enabled in the router options, set `structuralSharing: false` on hooks that return non-JSON values (whether from `select` or directly from a loader).
+This compile-time check does not reject every non-JSON type (for example, `bigint`, `symbol`, or class instances without methods) and does not run when `select` is omitted (such as `Route.useLoaderData({ structuralSharing: true })`, `Route.useRouteContext()`, or other unselected hooks with `defaultStructuralSharing: true`). If `defaultStructuralSharing: true` is enabled in the router options, set `structuralSharing: false` when opting out of `replaceEqualDeep` (for example, for plain objects with getters, React elements / React Server Components, values that cannot benefit from deep comparison, or `select` callbacks that return functions or objects with methods).
