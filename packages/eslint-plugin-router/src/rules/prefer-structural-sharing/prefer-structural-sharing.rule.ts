@@ -671,10 +671,10 @@ function getTsPropertyName(
   return null
 }
 
-function tsExprMayFallBackToContextRouter(
+function unwrapTsExpression(
   expr: ts.Expression,
   tsMod: TypeScriptModule,
-): boolean {
+): ts.Expression {
   let current = expr
   while (
     tsMod.isParenthesizedExpression(current) ||
@@ -685,34 +685,131 @@ function tsExprMayFallBackToContextRouter(
   ) {
     current = current.expression
   }
+  return current
+}
+
+function tsExprMayFallBackToContextRouter(
+  expr: ts.Expression,
+  tsMod: TypeScriptModule,
+  ignoreNullish = false,
+): boolean {
+  const current = unwrapTsExpression(expr, tsMod)
   if (
     current.kind === tsMod.SyntaxKind.NullKeyword ||
     (tsMod.isIdentifier(current) && current.text === 'undefined') ||
     tsMod.isVoidExpression(current)
   ) {
-    return true
+    return !ignoreNullish
   }
   if (tsMod.isConditionalExpression(current)) {
     return (
-      tsExprMayFallBackToContextRouter(current.whenTrue, tsMod) ||
-      tsExprMayFallBackToContextRouter(current.whenFalse, tsMod)
+      tsExprMayFallBackToContextRouter(
+        current.whenTrue,
+        tsMod,
+        ignoreNullish,
+      ) ||
+      tsExprMayFallBackToContextRouter(current.whenFalse, tsMod, ignoreNullish)
     )
   }
   if (tsMod.isBinaryExpression(current)) {
     const op = current.operatorToken.kind
     if (op === tsMod.SyntaxKind.AmpersandAmpersandToken) {
       // `useRouterState` uses `opts?.router || contextRouter`, so any falsy
-      // left operand of `&&` falls back to the context router at runtime.
+      // (including non-nullish falsy like `false`) left operand of `&&` can
+      // survive `??` and fall back to the context router (or no-op in a spread).
       return true
+    }
+    if (op === tsMod.SyntaxKind.BarBarToken) {
+      return tsExprMayFallBackToContextRouter(
+        current.right,
+        tsMod,
+        ignoreNullish,
+      )
+    }
+    if (op === tsMod.SyntaxKind.QuestionQuestionToken) {
+      // `??` replaces nullish left operands with `right`, but preserves
+      // non-nullish falsy left operands (such as `false` from `&&`).
+      return (
+        tsExprMayFallBackToContextRouter(current.left, tsMod, true) ||
+        tsExprMayFallBackToContextRouter(current.right, tsMod, ignoreNullish)
+      )
+    }
+  }
+  return false
+}
+
+function tsSpreadExprHasFallbackRouter(
+  expr: ts.Expression,
+  checker: ts.TypeChecker,
+  tsMod: TypeScriptModule,
+): boolean {
+  const current = unwrapTsExpression(expr, tsMod)
+  if (tsMod.isObjectLiteralExpression(current)) {
+    return hasFallbackRouterOverrideInObjectLiteral(current, checker, tsMod)
+  }
+  if (tsMod.isConditionalExpression(current)) {
+    return (
+      tsSpreadExprHasFallbackRouter(current.whenTrue, checker, tsMod) ||
+      tsSpreadExprHasFallbackRouter(current.whenFalse, checker, tsMod)
+    )
+  }
+  if (tsMod.isBinaryExpression(current)) {
+    const op = current.operatorToken.kind
+    if (op === tsMod.SyntaxKind.AmpersandAmpersandToken) {
+      return tsSpreadExprHasFallbackRouter(current.right, checker, tsMod)
     }
     if (
       op === tsMod.SyntaxKind.BarBarToken ||
       op === tsMod.SyntaxKind.QuestionQuestionToken
     ) {
-      return tsExprMayFallBackToContextRouter(current.right, tsMod)
+      return (
+        tsSpreadExprHasFallbackRouter(current.left, checker, tsMod) ||
+        tsSpreadExprHasFallbackRouter(current.right, checker, tsMod)
+      )
     }
   }
   return false
+}
+
+function spreadAlwaysWritesRequiredRouter(
+  spreadType: ts.Type,
+  location: ts.Node,
+  checker: ts.TypeChecker,
+  tsMod: TypeScriptModule,
+): boolean {
+  const constituents = spreadType.isUnion() ? spreadType.types : [spreadType]
+  return (
+    constituents.length > 0 &&
+    constituents.every((branch) => {
+      if (
+        (branch.flags &
+          (tsMod.TypeFlags.Any |
+            tsMod.TypeFlags.Unknown |
+            tsMod.TypeFlags.Never |
+            tsMod.TypeFlags.Undefined |
+            tsMod.TypeFlags.Null)) !==
+        0
+      ) {
+        return false
+      }
+      const spreadRouterProp = checker.getPropertyOfType(branch, 'router')
+      if (
+        !spreadRouterProp ||
+        (spreadRouterProp.flags & tsMod.SymbolFlags.Optional) !== 0
+      ) {
+        return false
+      }
+      const spreadRouterType = checker.getTypeOfSymbolAtLocation(
+        spreadRouterProp,
+        location,
+      )
+      return (
+        (spreadRouterType.flags &
+          (tsMod.TypeFlags.Any | tsMod.TypeFlags.Unknown)) ===
+          0 && !typeIncludesNullOrUndefined(spreadRouterType, checker, tsMod)
+      )
+    })
+  )
 }
 
 function hasFallbackRouterOverrideInObjectLiteral(
@@ -720,29 +817,23 @@ function hasFallbackRouterOverrideInObjectLiteral(
   checker: ts.TypeChecker,
   tsMod: TypeScriptModule,
 ): boolean {
-  let current = argExpr
-  while (
-    tsMod.isParenthesizedExpression(current) ||
-    tsMod.isAsExpression(current) ||
-    tsMod.isSatisfiesExpression(current) ||
-    tsMod.isTypeAssertionExpression(current) ||
-    tsMod.isNonNullExpression(current)
-  ) {
-    current = current.expression
-  }
+  const current = unwrapTsExpression(argExpr, tsMod)
   if (!tsMod.isObjectLiteralExpression(current)) {
     return false
   }
   let mayFallBack = false
   for (const prop of current.properties) {
     if (tsMod.isSpreadAssignment(prop)) {
-      const spreadType = checker.getNonNullableType(
-        checker.getTypeAtLocation(prop.expression),
-      )
-      const spreadRouterProp = checker.getPropertyOfType(spreadType, 'router')
-      if (
-        spreadRouterProp &&
-        (spreadRouterProp.flags & tsMod.SymbolFlags.Optional) === 0
+      if (tsSpreadExprHasFallbackRouter(prop.expression, checker, tsMod)) {
+        mayFallBack = true
+      } else if (
+        !tsExprMayFallBackToContextRouter(prop.expression, tsMod) &&
+        spreadAlwaysWritesRequiredRouter(
+          checker.getTypeAtLocation(prop.expression),
+          prop,
+          checker,
+          tsMod,
+        )
       ) {
         mayFallBack = false
       }

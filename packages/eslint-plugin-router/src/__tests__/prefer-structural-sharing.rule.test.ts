@@ -1764,13 +1764,34 @@ createTypeCheckedTester(nonStrictNullChecksDir).run(
         `,
       },
       {
-        name: 'skips explicit routerWithTrue override when strictNullChecks is off',
+        name: 'skips explicit routerWithTrue override, nullish-coalesced routerWithTrue, and unconditional routerWithTrue spreads when strictNullChecks is off',
         filename: path.join(nonStrictNullChecksDir, 'test.ts'),
         code: `
           import { useRouterState } from '@tanstack/react-router'
           import { routerWithTrue } from './register'
+          declare const ready: boolean
+          const tail = { router: routerWithTrue }
           useRouterState({
             router: routerWithTrue,
+            select: (s) => ({ pathname: s.location.pathname }),
+          })
+          useRouterState({
+            router: (ready ? routerWithTrue : undefined) ?? routerWithTrue,
+            select: (s) => ({ pathname: s.location.pathname }),
+          })
+          useRouterState({
+            router: ready ? routerWithTrue : null,
+            ...{ router: routerWithTrue },
+            select: (s) => ({ pathname: s.location.pathname }),
+          })
+          useRouterState({
+            router: ready ? routerWithTrue : null,
+            ...tail,
+            select: (s) => ({ pathname: s.location.pathname }),
+          })
+          useRouterState({
+            router: routerWithTrue,
+            ...(ready ? { router: routerWithTrue } : undefined),
             select: (s) => ({ pathname: s.location.pathname }),
           })
         `,
@@ -1839,6 +1860,34 @@ createTypeCheckedTester(nonStrictNullChecksDir).run(
         'useRouterState',
         `import { useRouterState } from '@tanstack/react-router'\nimport { routerWithTrue } from './register'\ndeclare const ready: boolean\nuseRouterState({ router: ready && routerWithTrue, select: (s) => ({ pathname: s.location.pathname }) })`,
         `import { useRouterState } from '@tanstack/react-router'\nimport { routerWithTrue } from './register'\ndeclare const ready: boolean\nuseRouterState({ router: ready && routerWithTrue, select: (s) => ({ pathname: s.location.pathname }), structuralSharing: true })`,
+      ),
+      singleCallInvalid(
+        'flags nullish-coalesced logical-AND routerWithTrue falling back to false context router when strictNullChecks is off',
+        path.join(nonStrictNullChecksDir, 'test.ts'),
+        'useRouterState',
+        `import { useRouterState } from '@tanstack/react-router'\nimport { routerWithTrue } from './register'\ndeclare const ready: boolean\nuseRouterState({ router: (ready && routerWithTrue) ?? routerWithTrue, select: (s) => ({ pathname: s.location.pathname }) })`,
+        `import { useRouterState } from '@tanstack/react-router'\nimport { routerWithTrue } from './register'\ndeclare const ready: boolean\nuseRouterState({ router: (ready && routerWithTrue) ?? routerWithTrue, select: (s) => ({ pathname: s.location.pathname }), structuralSharing: true })`,
+      ),
+      singleCallInvalid(
+        'flags fallback router followed by conditionally undefined spread when strictNullChecks is off',
+        path.join(nonStrictNullChecksDir, 'test.ts'),
+        'useRouterState',
+        `import { useRouterState } from '@tanstack/react-router'\nimport { routerWithTrue } from './register'\ndeclare const ready: boolean\nuseRouterState({ router: ready ? routerWithTrue : null, ...(ready ? { router: routerWithTrue } : undefined), select: (s) => ({ pathname: s.location.pathname }) })`,
+        `import { useRouterState } from '@tanstack/react-router'\nimport { routerWithTrue } from './register'\ndeclare const ready: boolean\nuseRouterState({ router: ready ? routerWithTrue : null, ...(ready ? { router: routerWithTrue } : undefined), select: (s) => ({ pathname: s.location.pathname }), structuralSharing: true })`,
+      ),
+      singleCallInvalid(
+        'flags fallback router followed by logical-AND spread when strictNullChecks is off',
+        path.join(nonStrictNullChecksDir, 'test.ts'),
+        'useRouterState',
+        `import { useRouterState } from '@tanstack/react-router'\nimport { routerWithTrue } from './register'\ndeclare const ready: boolean\nuseRouterState({ router: ready ? routerWithTrue : null, ...(ready && { router: routerWithTrue }), select: (s) => ({ pathname: s.location.pathname }) })`,
+        `import { useRouterState } from '@tanstack/react-router'\nimport { routerWithTrue } from './register'\ndeclare const ready: boolean\nuseRouterState({ router: ready ? routerWithTrue : null, ...(ready && { router: routerWithTrue }), select: (s) => ({ pathname: s.location.pathname }), structuralSharing: true })`,
+      ),
+      singleCallInvalid(
+        'flags routerWithTrue overwritten by inline spread with fallback router when strictNullChecks is off',
+        path.join(nonStrictNullChecksDir, 'test.ts'),
+        'useRouterState',
+        `import { useRouterState } from '@tanstack/react-router'\nimport { routerWithTrue } from './register'\ndeclare const ready: boolean\nuseRouterState({ router: routerWithTrue, ...{ router: ready ? routerWithTrue : undefined }, select: (s) => ({ pathname: s.location.pathname }) })`,
+        `import { useRouterState } from '@tanstack/react-router'\nimport { routerWithTrue } from './register'\ndeclare const ready: boolean\nuseRouterState({ router: routerWithTrue, ...{ router: ready ? routerWithTrue : undefined }, select: (s) => ({ pathname: s.location.pathname }), structuralSharing: true })`,
       ),
     ],
   },
@@ -2716,7 +2765,7 @@ export function Component() {
     expect(lintWithRealRouter(dir, testFile, patched)).toEqual([])
   }, 30_000)
 
-  it('matches workspace useRouteContext structuralSharing option declarations without introducing type errors', () => {
+  it('skips workspace useRouteContext calls when their declarations do not declare structuralSharing', () => {
     const code = `import {
   createRootRoute,
   createRoute,
@@ -2765,52 +2814,6 @@ export function Component() {
 
     const initialCheck = checkFileDiagnostics(dir, testFile, tsconfig)
     expect(initialCheck.diagnostics).toEqual([])
-
-    const workspaceSupportsSS = fs
-      .readFileSync(
-        path.join(repoRoot, 'packages/react-router/src/useRouteContext.ts'),
-        'utf8',
-      )
-      .includes('StructuralSharingOption')
-
-    const messages = lintWithRealRouter(dir, testFile, code)
-    if (!workspaceSupportsSS) {
-      expect(messages).toEqual([])
-      return
-    }
-
-    const lines = code.split('\n')
-    expect(
-      messages.map((m) => ({
-        line: lines[m.line - 1]?.trim(),
-        messageId: m.messageId,
-        suggestions: m.suggestions?.length,
-      })),
-    ).toEqual([
-      {
-        line: 'const a = useRouteContext({',
-        messageId: 'preferStructuralSharing',
-        suggestions: 1,
-      },
-      {
-        line: 'const b = postsRoute.useRouteContext({',
-        messageId: 'preferStructuralSharing',
-        suggestions: 1,
-      },
-      {
-        line: "const c = getRouteApi('/posts/$postId').useRouteContext({",
-        messageId: 'preferStructuralSharing',
-        suggestions: 1,
-      },
-    ])
-
-    const patched = applySuggestions(code, messages)
-    fs.writeFileSync(testFile, patched)
-
-    expect(
-      checkFileDiagnostics(dir, testFile, tsconfig, initialCheck.program)
-        .diagnostics,
-    ).toEqual([])
-    expect(lintWithRealRouter(dir, testFile, patched)).toEqual([])
+    expect(lintWithRealRouter(dir, testFile, code)).toEqual([])
   }, 30_000)
 })
