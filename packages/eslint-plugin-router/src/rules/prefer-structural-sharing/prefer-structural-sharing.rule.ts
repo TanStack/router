@@ -652,6 +652,119 @@ function isDefaultStructuralSharingEnabledForRouter(
   return result
 }
 
+function getTsPropertyName(
+  name: ts.PropertyName,
+  tsMod: TypeScriptModule,
+): string | null {
+  if (tsMod.isIdentifier(name) || tsMod.isStringLiteral(name)) {
+    return name.text
+  }
+  if (tsMod.isComputedPropertyName(name)) {
+    const expr = name.expression
+    if (
+      tsMod.isStringLiteral(expr) ||
+      tsMod.isNoSubstitutionTemplateLiteral(expr)
+    ) {
+      return expr.text
+    }
+  }
+  return null
+}
+
+function tsExprMayFallBackToContextRouter(
+  expr: ts.Expression,
+  tsMod: TypeScriptModule,
+): boolean {
+  let current = expr
+  while (
+    tsMod.isParenthesizedExpression(current) ||
+    tsMod.isAsExpression(current) ||
+    tsMod.isSatisfiesExpression(current) ||
+    tsMod.isTypeAssertionExpression(current) ||
+    tsMod.isNonNullExpression(current)
+  ) {
+    current = current.expression
+  }
+  if (
+    current.kind === tsMod.SyntaxKind.NullKeyword ||
+    (tsMod.isIdentifier(current) && current.text === 'undefined') ||
+    tsMod.isVoidExpression(current)
+  ) {
+    return true
+  }
+  if (tsMod.isConditionalExpression(current)) {
+    return (
+      tsExprMayFallBackToContextRouter(current.whenTrue, tsMod) ||
+      tsExprMayFallBackToContextRouter(current.whenFalse, tsMod)
+    )
+  }
+  if (tsMod.isBinaryExpression(current)) {
+    const op = current.operatorToken.kind
+    if (op === tsMod.SyntaxKind.AmpersandAmpersandToken) {
+      // `useRouterState` uses `opts?.router || contextRouter`, so any falsy
+      // left operand of `&&` falls back to the context router at runtime.
+      return true
+    }
+    if (
+      op === tsMod.SyntaxKind.BarBarToken ||
+      op === tsMod.SyntaxKind.QuestionQuestionToken
+    ) {
+      return tsExprMayFallBackToContextRouter(current.right, tsMod)
+    }
+  }
+  return false
+}
+
+function hasFallbackRouterOverrideInObjectLiteral(
+  argExpr: ts.Expression,
+  checker: ts.TypeChecker,
+  tsMod: TypeScriptModule,
+): boolean {
+  let current = argExpr
+  while (
+    tsMod.isParenthesizedExpression(current) ||
+    tsMod.isAsExpression(current) ||
+    tsMod.isSatisfiesExpression(current) ||
+    tsMod.isTypeAssertionExpression(current) ||
+    tsMod.isNonNullExpression(current)
+  ) {
+    current = current.expression
+  }
+  if (!tsMod.isObjectLiteralExpression(current)) {
+    return false
+  }
+  let mayFallBack = false
+  for (const prop of current.properties) {
+    if (tsMod.isSpreadAssignment(prop)) {
+      const spreadType = checker.getNonNullableType(
+        checker.getTypeAtLocation(prop.expression),
+      )
+      const spreadRouterProp = checker.getPropertyOfType(spreadType, 'router')
+      if (
+        spreadRouterProp &&
+        (spreadRouterProp.flags & tsMod.SymbolFlags.Optional) === 0
+      ) {
+        mayFallBack = false
+      }
+      continue
+    }
+    if (
+      tsMod.isPropertyAssignment(prop) &&
+      getTsPropertyName(prop.name, tsMod) === 'router'
+    ) {
+      mayFallBack = tsExprMayFallBackToContextRouter(prop.initializer, tsMod)
+    } else if (
+      (tsMod.isShorthandPropertyAssignment(prop) ||
+        tsMod.isGetAccessorDeclaration(prop) ||
+        tsMod.isMethodDeclaration(prop)) &&
+      getTsPropertyName(prop.name, tsMod) === 'router'
+    ) {
+      mayFallBack = false
+    }
+  }
+  return mayFallBack
+}
+
 function isRouterDefaultStructuralSharingEnabled(
   hookName: string,
   tsCall: ts.CallExpression,
@@ -660,6 +773,7 @@ function isRouterDefaultStructuralSharingEnabled(
   program: ts.Program,
   checker: ts.TypeChecker,
   tsMod: TypeScriptModule,
+  strictNullChecks: boolean,
 ): boolean {
   if (hookName === 'useRouterState') {
     const argConstituents = argType.isUnion() ? argType.types : [argType]
@@ -716,6 +830,18 @@ function isRouterDefaultStructuralSharingEnabled(
       ) {
         anyFallsBackToContext = true
       }
+    }
+    if (
+      !strictNullChecks &&
+      !anyFallsBackToContext &&
+      tsCall.arguments[0] &&
+      hasFallbackRouterOverrideInObjectLiteral(
+        tsCall.arguments[0],
+        checker,
+        tsMod,
+      )
+    ) {
+      anyFallsBackToContext = true
     }
     if (!anyFallsBackToContext) {
       return true
@@ -1374,6 +1500,7 @@ export const rule = createRule({
             program,
             checker,
             tsMod,
+            strictNullChecks,
           )
         ) {
           return
