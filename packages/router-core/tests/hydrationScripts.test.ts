@@ -1,11 +1,20 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, test, vi } from 'vitest'
+import { createMemoryHistory } from '@tanstack/history'
+import {
+  BaseRootRoute,
+  BaseRoute,
+  composeSsrBodyScripts,
+  getSsrBodyScriptParts,
+} from '../src'
 import {
   HydrationScriptOutputState,
   MAX_HYDRATION_OUTPUT_CHUNK_BYTES,
   createHydrationScripts,
 } from '../src/ssr/hydrationScripts'
+import { createTestRouter } from './routerTestUtils'
 import type { HydrationScriptOutput } from '../src/ssr/hydrationScripts'
+import type { Manifest } from '../src'
 
 const decoder = new TextDecoder()
 const encoder = new TextEncoder()
@@ -803,6 +812,94 @@ describe('hydration script completion and failure', () => {
     } finally {
       scripts.cleanup()
       vi.useRealTimers()
+    }
+  })
+})
+
+describe('body script composition', () => {
+  test('keeps all route scripts before all manifest scripts across matches and wraps hydration tags on server', async () => {
+    const rootRoute = new BaseRootRoute({
+      scripts: () => [{ src: '/root-route.js' }, undefined],
+    })
+    const childRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/child',
+      scripts: () => [{ src: '/child-route.js', defer: true }],
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([childRoute]),
+      history: createMemoryHistory({ initialEntries: ['/child'] }),
+      isServer: true,
+    })
+
+    await router.load()
+
+    const manifest: Manifest = {
+      routes: {
+        [rootRoute.id]: {
+          scripts: [{ attrs: { src: '/root-manifest.js' } }],
+        },
+        [childRoute.id]: {
+          scripts: [{ attrs: { src: '/child-manifest.js' } }],
+        },
+      },
+    }
+
+    const parts = getSsrBodyScriptParts(
+      router.state.matches,
+      manifest,
+      'test-nonce',
+      { suppressHydrationWarning: true },
+    )
+
+    expect(parts[0]).toEqual([
+      {
+        tag: 'script',
+        attrs: {
+          src: '/root-route.js',
+          suppressHydrationWarning: true,
+          nonce: 'test-nonce',
+        },
+        children: undefined,
+      },
+      {
+        tag: 'script',
+        attrs: {
+          src: '/child-route.js',
+          defer: true,
+          suppressHydrationWarning: true,
+          nonce: 'test-nonce',
+        },
+        children: undefined,
+      },
+    ])
+    expect(parts[1]).toEqual([
+      {
+        tag: 'script',
+        attrs: { src: '/root-manifest.js', nonce: 'test-nonce' },
+        children: undefined,
+      },
+      {
+        tag: 'script',
+        attrs: { src: '/child-manifest.js', nonce: 'test-nonce' },
+        children: undefined,
+      },
+    ])
+
+    expect(composeSsrBodyScripts(parts)).toEqual([...parts[0], ...parts[1]])
+
+    const hydration = createHydrationScripts('test-nonce', ['boot()'])
+    try {
+      const initial = hydration.takeInitialHydrationScriptTags()!
+      const composed = composeSsrBodyScripts(parts, initial)
+      expect(composed).toEqual([
+        ...initial.before,
+        ...parts[0],
+        ...parts[1],
+        initial.boundary,
+      ])
+    } finally {
+      hydration.cleanup()
     }
   })
 })

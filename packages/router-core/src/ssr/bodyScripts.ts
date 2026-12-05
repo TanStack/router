@@ -16,20 +16,20 @@ export function getSsrBodyScriptParts(
   const routeScripts: ScriptTags = []
   const manifestScripts: ScriptTags = []
   for (const match of assetMatches) {
-    for (const script of Array.isArray(match.scripts) ? match.scripts : []) {
-      if (!script) {
-        continue
+    if (Array.isArray(match.scripts)) {
+      for (const script of match.scripts) {
+        if (!script) {
+          continue
+        }
+        const { children, ...attrs } = script
+        routeScripts.push({
+          tag: 'script',
+          attrs: { ...attrs, ...routeScriptAttrs, nonce },
+          children,
+        })
       }
-      const { children, ...attrs } = script
-      routeScripts.push({
-        tag: 'script',
-        attrs: { ...attrs, ...routeScriptAttrs, nonce },
-        children,
-      })
     }
-  }
-  if (manifest) {
-    for (const match of assetMatches) {
+    if (manifest) {
       for (const asset of manifest.routes[match.routeId]?.scripts ?? []) {
         manifestScripts.push({
           tag: 'script',

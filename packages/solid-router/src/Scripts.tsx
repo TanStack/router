@@ -17,29 +17,30 @@ export const Scripts = () => {
   const router = useRouter()
   const nonce = router.options.ssr?.nonce
 
+  if (isServer ?? router.isServer) {
+    const tags = composeSsrBodyScripts(
+      getSsrBodyScriptParts(
+        router.stores.matches.get(),
+        router.ssr?.manifest,
+        nonce,
+      ),
+      router.serverSsr?.takeInitialHydrationScriptTags(),
+    )
+    return <Solid.For each={tags}>{(asset) => <Asset {...asset} />}</Solid.For>
+  }
+
   const scripts = Solid.createMemo(
     (previous: Array<RouterManagedTag> | undefined) => {
-      const next = composeSsrBodyScripts(
-        getSsrBodyScriptParts(
-          router.stores.matches.get(),
-          router.ssr?.manifest,
-          nonce,
-        ),
-      )
+      const next = getSsrBodyScriptParts(
+        router.stores.matches.get(),
+        router.ssr?.manifest,
+        nonce,
+      ).flat()
       return previous ? replaceEqualDeep(previous, next) : next
     },
   )
-  const initialHydrationScripts =
-    (isServer ?? router.isServer) && router.serverSsr
-      ? router.serverSsr.takeInitialHydrationScriptTags()
-      : undefined
-  const tags = () =>
-    initialHydrationScripts
-      ? composeSsrBodyScripts([scripts(), []], initialHydrationScripts)
-      : scripts()
+
   return (
-    <>
-      <Solid.For each={tags()}>{(asset) => <Asset {...asset} />}</Solid.For>
-    </>
+    <Solid.For each={scripts()}>{(asset) => <Asset {...asset} />}</Solid.For>
   )
 }
