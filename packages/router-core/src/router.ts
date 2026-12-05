@@ -2812,11 +2812,29 @@ export function lazyFn<
   T extends Record<string, (...args: Array<any>) => any>,
   TKey extends keyof T = 'default',
 >(fn: () => Promise<T>, key?: TKey) {
+  let imported: Promise<T> | undefined
+  let resolved: T | undefined
+
   return async (
     ...args: Parameters<T[TKey]>
   ): Promise<Awaited<ReturnType<T[TKey]>>> => {
-    const imported = await fn()
-    return imported[key || 'default'](...args)
+    if (resolved !== undefined) {
+      return resolved[key || 'default'](...args)
+    }
+
+    imported ??= fn().then(
+      (mod) => {
+        resolved = mod
+        return mod
+      },
+      (error) => {
+        imported = undefined
+        throw error
+      },
+    )
+
+    const mod = await imported
+    return mod[key || 'default'](...args)
   }
 }
 
