@@ -1,16 +1,21 @@
 import { describe, expect, test } from 'vitest'
 import {
   HYDRATION_SCRIPT_BOUNDARY_ANCHOR_INDEX,
+  HYDRATION_SCRIPT_BOUNDARY_ANCHOR_NEEDLE,
   HYDRATION_SCRIPT_BOUNDARY_BYTES,
   createHydrationScripts,
 } from '../src/ssr/hydrationScripts'
 import {
   DOCUMENT_CLOSE_ANCHOR_INDEX,
+  DOCUMENT_CLOSE_ANCHOR_NEEDLE,
   DOCUMENT_CLOSE_BYTES,
   SCRIPT_CLOSE,
   SCRIPT_CLOSE_ANCHOR_INDEX,
+  SCRIPT_CLOSE_ANCHOR_NEEDLE,
   SCRIPT_CLOSE_BYTES,
   advanceByteMatcher,
+  advanceScriptCloseTail,
+  encodeIntoBoundedChunk,
   findExactBytes,
   getExactBytesPrefixAtEnd,
 } from '../src/ssr/htmlBoundaryScanner'
@@ -93,14 +98,54 @@ describe('SSR exact byte matcher', () => {
     expect(new TextDecoder().decode(value.subarray(end))).toBe('<next>')
   })
 
-  test('can find the last complete match without stopping at the first', () => {
+  test('stops at the first complete match and respects endIndex', () => {
     const matcher = matcherFor(SCRIPT_CLOSE_BYTES, SCRIPT_CLOSE_ANCHOR_INDEX)
     const value = encoder.encode('</script><div></div></script><next>')
 
-    const end = advanceByteMatcher(matcher, value, 0, true)
-    expect(new TextDecoder().decode(value.subarray(0, end))).toBe(
-      '</script><div></div></script>',
-    )
+    const end = advanceByteMatcher(matcher, value, 0, value.length)
+    expect(new TextDecoder().decode(value.subarray(0, end))).toBe('</script>')
+
+    const bounded = encoder.encode('<div></script>')
+    expect(
+      advanceByteMatcher(matcher, bounded, 0, bounded.length - 1),
+    ).toBeUndefined()
+    expect(matcher.matched).toBe(SCRIPT_CLOSE_BYTES.length - 1)
+  })
+
+  test('advanceScriptCloseTail tracks trailing </script> in O(1) without splitting interior matches', () => {
+    const matcher = matcherFor(SCRIPT_CLOSE_BYTES, SCRIPT_CLOSE_ANCHOR_INDEX)
+
+    // Interior </script> followed by non-matching bytes does not trigger
+    const interior = encoder.encode('<script>a()</script><div>content</div>')
+    expect(advanceScriptCloseTail(matcher, interior)).toBe(false)
+    expect(matcher.matched).toBe(0)
+
+    // Trailing </script> on a >= 9 byte chunk triggers and resets matched
+    const trailing = encoder.encode('<div>before</div><script>b()</script>')
+    expect(advanceScriptCloseTail(matcher, trailing)).toBe(true)
+    expect(matcher.matched).toBe(0)
+
+    // Every partial trailing prefix (1..8 bytes) is tracked accurately on large chunks
+    for (let split = 1; split < SCRIPT_CLOSE.length; split++) {
+      matcher.matched = 0
+      const chunk = encoder.encode(
+        '<div>padding-over-9-bytes</div>' + SCRIPT_CLOSE.slice(0, split),
+      )
+      expect(advanceScriptCloseTail(matcher, chunk)).toBe(false)
+      expect(matcher.matched).toBe(split)
+
+      // Completing across a tiny (< 9 byte) chunk reports true at exact end
+      const rest = encoder.encode(SCRIPT_CLOSE.slice(split))
+      expect(advanceScriptCloseTail(matcher, rest)).toBe(true)
+      expect(matcher.matched).toBe(0)
+    }
+
+    // Non-ASCII trailing byte resets matched cleanly
+    matcher.matched = 4
+    expect(
+      advanceScriptCloseTail(matcher, encoder.encode('0123456789😀')),
+    ).toBe(false)
+    expect(matcher.matched).toBe(0)
   })
 
   test.each([
@@ -207,8 +252,12 @@ describe('SSR exact byte helpers', () => {
     )
   })
 
-  test('anchors document-close scans on the uncommon y byte', () => {
-    expect(DOCUMENT_CLOSE_ANCHOR_INDEX).toBe(DOCUMENT_CLOSE.indexOf('y'))
+  test('anchors document-close and script-close scans on short uncommon needles', () => {
+    expect(DOCUMENT_CLOSE_ANCHOR_INDEX).toBe(DOCUMENT_CLOSE.indexOf('m'))
+    expect(decoder.decode(DOCUMENT_CLOSE_ANCHOR_NEEDLE)).toBe('ml>')
+    expect(SCRIPT_CLOSE_ANCHOR_INDEX).toBe(SCRIPT_CLOSE.indexOf('c'))
+    expect(decoder.decode(SCRIPT_CLOSE_ANCHOR_NEEDLE)).toBe('cript>')
+    expect(decoder.decode(HYDRATION_SCRIPT_BOUNDARY_ANCHOR_NEEDLE)).toBe('*/<')
   })
 
   test('finds a complete sequence without decoding or copying', () => {
@@ -224,6 +273,51 @@ describe('SSR exact byte helpers', () => {
     expect(findExactBytes(value, DOCUMENT_CLOSE_BYTES, prefix.length + 1)).toBe(
       -1,
     )
+
+    // Exercise the native Buffer-accelerated path (>= 128 bytes) including
+    // false anchor matches (<xml>), non-zero byteOffset subarrays, and explicit endIndex bounds.
+    const large = encoder.encode(
+      'HEADER<xml>' +
+        '<div class="body">ordinary</div>'.repeat(8) +
+        DOCUMENT_CLOSE +
+        'TAIL',
+    )
+    const view = large.subarray(6)
+    const expectedIndex = view.length - DOCUMENT_CLOSE_BYTES.length - 4
+    expect(
+      findExactBytes(
+        view,
+        DOCUMENT_CLOSE_BYTES,
+        0,
+        DOCUMENT_CLOSE_ANCHOR_INDEX,
+        view.length,
+        DOCUMENT_CLOSE_ANCHOR_NEEDLE,
+      ),
+    ).toBe(expectedIndex)
+    expect(
+      findExactBytes(
+        view,
+        DOCUMENT_CLOSE_BYTES,
+        0,
+        DOCUMENT_CLOSE_ANCHOR_INDEX,
+        expectedIndex + DOCUMENT_CLOSE_BYTES.length - 1,
+        DOCUMENT_CLOSE_ANCHOR_NEEDLE,
+      ),
+    ).toBe(-1)
+  })
+
+  test('encodeIntoBoundedChunk keeps surrogate pairs intact across chunk boundaries', () => {
+    // 7 ASCII bytes + 4-byte emoji (2 UTF-16 code units) with 8-byte output buffer:
+    // sliceEnd falls right between the high and low surrogates at offset 8.
+    const source = '1234567😀end'
+    const output = new Uint8Array(8)
+    const first = encodeIntoBoundedChunk(source, 0, output)
+    expect(first).toEqual({ read: 7, written: 7 })
+    expect(decoder.decode(output.subarray(0, first.written))).toBe('1234567')
+
+    const second = encodeIntoBoundedChunk(source, first.read, output)
+    expect(second).toEqual({ read: 5, written: 7 })
+    expect(decoder.decode(output.subarray(0, second.written))).toBe('😀end')
   })
 
   test('reports every incomplete document-close suffix', () => {
