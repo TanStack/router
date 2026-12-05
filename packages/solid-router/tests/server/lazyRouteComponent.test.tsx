@@ -97,7 +97,7 @@ describe('lazyRouteComponent (server)', () => {
       .mockResolvedValueOnce({ default: Content })
     const Page = lazyRouteComponent(importer)
 
-    await Page.preload?.()
+    await expect(Page.preload?.()).rejects.toBe(failure)
     expect(() => renderToString(() => <Page label="First attempt" />)).toThrow(
       failure,
     )

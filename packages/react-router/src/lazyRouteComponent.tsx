@@ -1,6 +1,5 @@
 import * as React from 'react'
-import { isModuleNotFoundError } from '@tanstack/router-core'
-import { isServer } from '@tanstack/router-core/isServer'
+import { _lazyComponent, _reloadOnMissingModule } from '@tanstack/router-core'
 import { reactUse } from './utils'
 import type { AsyncRouteComponent } from './route'
 
@@ -22,55 +21,14 @@ export function lazyRouteComponent<
 ): T[TKey] extends (props: infer TProps) => any
   ? AsyncRouteComponent<TProps>
   : never {
-  let loadPromise: Promise<any> | undefined
-  let comp: T[TKey] | T['default']
-  let error: any
-
-  const load = () => {
-    if (!loadPromise) {
-      error = undefined
-      loadPromise = importer()
-        .then((res) => {
-          // Resolved clients have no preload work; SSR can reuse the import.
-          if (!(isServer ?? typeof window === 'undefined')) {
-            loadPromise = undefined
-            ;(lazyComp as any).preload = undefined
-          }
-          comp = res[exportName ?? 'default']
-        })
-        .catch((err) => {
-          loadPromise = undefined
-          // We don't want an error thrown from preload in this case, because
-          // there's nothing we want to do about module not found during preload.
-          // Record the error, the rest is handled during the render path.
-          error = err
-        })
-    }
-
-    return loadPromise
-  }
   const lazyComp = function Lazy(props: any) {
-    if (error) {
-      // A missing module can mean that a newer deployment replaced the URL.
-      // Reload only for the error that is still current at render time, so a
-      // successful retry cannot leave a stale reload request armed.
-      if (
-        isModuleNotFoundError(error) &&
-        !(isServer ?? typeof window === 'undefined') &&
-        typeof sessionStorage !== 'undefined'
-      ) {
-        const storageKey = `tanstack_router_reload:${error.message}`
-        if (!sessionStorage.getItem(storageKey)) {
-          sessionStorage.setItem(storageKey, '1')
-          window.location.reload()
-          // Suspend forever while the document reloads.
-          throw new Promise(() => {})
-        }
+    if (load.error) {
+      if (_reloadOnMissingModule(load.error)) {
+        return null
       }
-      throw error
+      throw load.error
     }
-
-    if (!comp) {
+    if (!load.value) {
       if (reactUse) {
         reactUse(load())
       } else {
@@ -78,10 +36,9 @@ export function lazyRouteComponent<
       }
     }
 
-    return React.createElement(comp, props)
+    return React.createElement(load.value, props)
   }
-
-  ;(lazyComp as any).preload = load
+  const load = _lazyComponent(lazyComp, importer, exportName)
 
   return lazyComp as any
 }

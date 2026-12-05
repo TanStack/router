@@ -18,10 +18,11 @@ afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  sessionStorage.clear()
 })
 
 test('a successful server component download is reused', async () => {
-  vi.stubGlobal('document', undefined)
+  vi.stubGlobal('window', undefined)
   const importer = vi.fn().mockResolvedValue({ default: () => null })
   const Page = lazyRouteComponent(importer)
 
@@ -152,4 +153,38 @@ test('a failed component download is retried from the route error UI', async () 
 
   expect(await screen.findByText('Page content')).toBeInTheDocument()
   expect(importer).toHaveBeenCalledTimes(2)
+})
+
+test('a component module that is still missing after a reload renders the route error', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const missingModule = new TypeError(
+    'Failed to fetch dynamically imported module: /assets/page.js',
+  )
+  sessionStorage.setItem(
+    `tanstack_router_reload:${missingModule.message}`,
+    'previous document',
+  )
+  const importPage = (): Promise<{ default: () => null }> =>
+    Promise.reject(missingModule)
+
+  const rootRoute = createRootRoute()
+  const pageRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/page',
+    component: lazyRouteComponent(importPage),
+    errorComponent: (props: ErrorComponentProps) => (
+      <div data-testid="route-error">{(props.error as Error).message}</div>
+    ),
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([pageRoute]),
+    history: createMemoryHistory({ initialEntries: ['/page'] }),
+  })
+
+  render(<RouterProvider router={router} />)
+
+  expect(await screen.findByTestId('route-error')).toHaveTextContent(
+    missingModule.message,
+  )
 })

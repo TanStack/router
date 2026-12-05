@@ -178,17 +178,16 @@ test('a failed component download is retried from the route error UI', async () 
 
 test('renders after retrying a module download that failed during preload', async () => {
   const PageContent = () => <div>Page content</div>
+  const downloadError = new TypeError(
+    'Failed to fetch dynamically imported module: /assets/page.js',
+  )
   const importer = vi
     .fn<() => Promise<{ default: typeof PageContent }>>()
-    .mockRejectedValueOnce(
-      new TypeError(
-        'Failed to fetch dynamically imported module: /assets/page.js',
-      ),
-    )
+    .mockRejectedValueOnce(downloadError)
     .mockResolvedValue({ default: PageContent })
   const Page = lazyRouteComponent(importer)
 
-  await Page.preload?.()
+  await expect(Page.preload?.()).rejects.toBe(downloadError)
 
   const rootRoute = createRootRoute()
   const pageRoute = createRoute({
