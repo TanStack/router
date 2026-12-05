@@ -24,6 +24,7 @@ export function useRouteContext<
 ): UseRouteContextResult<TRouter, TFrom, TStrict, TSelected> {
   return useMatch({
     ...(opts as any),
+    structuralSharing: false,
     select: (match) =>
       opts.select ? opts.select(match.context) : match.context,
   }) as UseRouteContextResult<TRouter, TFrom, TStrict, TSelected>

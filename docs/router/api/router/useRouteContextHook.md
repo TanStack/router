@@ -5,6 +5,8 @@ title: useRouteContext hook
 
 The `useRouteContext` method is a hook that returns the current context for the current route. This hook is useful for accessing the current route context in a component.
 
+In React (`@tanstack/react-router`), `useRouteContext` does not apply structural sharing, even when `defaultStructuralSharing: true` is enabled on the router, because route context commonly holds non-JSON values such as a `QueryClient`, auth clients, or functions. Because `@tanstack/router-core` creates a new `match.context` object on each navigation, pass a `select` function (such as `select: (context) => context.queryClient`) if you want to subscribe to stable context properties without re-rendering on every navigation. (In Solid, `useRouteContext` applies `replaceEqualDeep` inside `createMemo`.) See the [Render Optimizations guide](../../guide/render-optimizations.md) for more information.
+
 ## useRouteContext options
 
 The `useRouteContext` hook accepts an `options` object.

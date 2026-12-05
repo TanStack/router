@@ -18,7 +18,9 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  getRouteApi,
   redirect,
+  useRouteContext,
 } from '../src'
 
 import { sleep } from './utils'
@@ -3425,5 +3427,114 @@ describe('useRouteContext in the component', () => {
     expect(window.location.pathname).toBe('/person')
 
     expect(content).toBeInTheDocument()
+  })
+
+  test('does not apply structural sharing when defaultStructuralSharing is true', async () => {
+    const metas: Array<{ label: string; readonly lazy: string }> = []
+    let getterCalls = 0
+    let beforeLoadCalls = 0
+
+    let observedFromHook: any
+    let observedFromRoute: any
+    let observedFromRouteApi: any
+    let observedLoose: any
+
+    const routeApi = getRouteApi('/')
+
+    const rootRoute = createRootRoute()
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      beforeLoad: () => {
+        beforeLoadCalls++
+        const meta = {
+          label: 'same',
+          get lazy() {
+            getterCalls++
+            return 'lazy'
+          },
+        }
+        metas.push(meta)
+        return { meta }
+      },
+      component: function IndexComponent() {
+        observedFromHook = useRouteContext({ from: '/' })
+        observedFromRoute = indexRoute.useRouteContext()
+        observedFromRouteApi = routeApi.useRouteContext()
+        observedLoose = useRouteContext({ strict: false })
+        return <div>{observedFromHook.meta.label}</div>
+      },
+    })
+
+    const routeTree = rootRoute.addChildren([indexRoute])
+    const router = createRouter({
+      routeTree,
+      history,
+      defaultStructuralSharing: true,
+    })
+
+    render(<RouterProvider router={router} />)
+
+    expect(await screen.findByText('same')).toBeInTheDocument()
+    expect(beforeLoadCalls).toBe(1)
+    expect(observedFromHook.meta).toBe(metas[0])
+    expect(observedFromRoute.meta).toBe(metas[0])
+    expect(observedFromRouteApi.meta).toBe(metas[0])
+    expect(observedLoose.meta).toBe(metas[0])
+    expect(getterCalls).toBe(0)
+
+    await act(() => router.invalidate({ sync: true }))
+
+    expect(beforeLoadCalls).toBe(2)
+    expect(getterCalls).toBe(0)
+    expect(observedFromHook.meta).toBe(metas[1])
+    expect(observedFromRoute.meta).toBe(metas[1])
+    expect(observedFromRouteApi.meta).toBe(metas[1])
+    expect(observedLoose.meta).toBe(metas[1])
+    expect(metas[1] === metas[0]).toBe(false)
+  })
+
+  test('does not apply structural sharing to select results when defaultStructuralSharing is true', async () => {
+    let beforeLoadCalls = 0
+    let observedSelected: { label: string } | undefined
+
+    const rootRoute = createRootRoute()
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      beforeLoad: () => {
+        beforeLoadCalls++
+        return {
+          meta: { label: 'same' },
+        }
+      },
+      component: function IndexComponent() {
+        observedSelected = useRouteContext({
+          from: '/',
+          select: (context) => ({ label: context.meta.label }),
+        })
+        return <div>{observedSelected.label}</div>
+      },
+    })
+
+    const routeTree = rootRoute.addChildren([indexRoute])
+    const router = createRouter({
+      routeTree,
+      history,
+      defaultStructuralSharing: true,
+    })
+
+    render(<RouterProvider router={router} />)
+
+    expect(await screen.findByText('same')).toBeInTheDocument()
+    expect(beforeLoadCalls).toBe(1)
+    const initialSelected = observedSelected
+    expect(initialSelected).toEqual({ label: 'same' })
+
+    await act(() => router.invalidate({ sync: true }))
+
+    expect(beforeLoadCalls).toBe(2)
+    expect(observedSelected).toEqual({ label: 'same' })
+    expect(observedSelected).not.toBe(initialSelected)
   })
 })
