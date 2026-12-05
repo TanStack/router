@@ -2336,6 +2336,10 @@ export async function hydrate(router: AnyRouter): Promise<void> {
     candidate.updatedAt = dehydrated.u
     candidate.error = dehydrated.e
     candidate._notFound ||= dehydrated.g
+    if (candidate.status === 'pending') {
+      pendingBoundary ??= index
+      break
+    }
     const terminal =
       candidate.status === 'error' ||
       candidate.status === 'notFound' ||
@@ -2346,10 +2350,6 @@ export async function hydrate(router: AnyRouter): Promise<void> {
       if (candidate.ssr === false || candidate.ssr === 'data-only') {
         pendingBoundary ??= index
       }
-      break
-    }
-    if (candidate.status === 'pending') {
-      pendingBoundary ??= index
       break
     }
 
