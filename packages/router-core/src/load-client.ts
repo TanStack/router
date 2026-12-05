@@ -775,6 +775,8 @@ function createLoaderTask(
   semanticParent: Promise<WorkMatch> | undefined,
   options: ExecuteLaneOptions,
   retainedEnd: number,
+  chunk: Promise<void> | undefined,
+  lazyPending: Promise<void> | undefined,
 ): Promise<WorkMatch> {
   const match = lane[1 /* matches */][index]!
   const route = getRoute(router, match)
@@ -865,7 +867,7 @@ function createLoaderTask(
   const blocking =
     loaded && !background && (match.status !== 'success' || !!routeLoader)
   const onReady = index >= retainedEnd ? options[7 /* onReady */] : undefined
-  const onLazyReady = route.lazyFn && route._lazy !== true ? onReady : undefined
+  lazyPending?.then(onReady)
   if (loaded && !routeLoader) {
     match.invalid = false
     match.updatedAt = Date.now()
@@ -920,7 +922,6 @@ function createLoaderTask(
   // Keep thrown preloads and rejected chunks in the same task promise.
   const chunkFailure = (async (): Promise<IndexedOutcome | void> => {
     try {
-      const chunk = loadRouteChunk(route, undefined, onLazyReady)
       if (chunk) {
         await waitFor(chunk, options[0 /* controller */].signal)
       }
@@ -1363,6 +1364,39 @@ async function executeClientLane(
     }
     const tasks: Array<LoaderTask> = []
     const start = options[6 /* resolvedPrefix */] ?? 0
+    // Request every route's split-off code before `beforeLoad` runs, so both
+    // load in parallel. Each loader task awaits its route's request.
+    const chunks: Array<Promise<void> | undefined> = []
+    const lazyPending: Array<Promise<void>> = []
+    for (let index = start; index < end; index++) {
+      const match = matches[index]!
+      // The lane ends before a route with a validation error loads.
+      if (match.paramsError || match.searchError) {
+        break
+      }
+      const route = getRoute(router, match)
+      let onLazyPending: (() => void) | undefined
+      if (route.lazyFn && route._lazy !== true) {
+        // Lazy route options can add pending UI. Only the route's loader task
+        // announces it, after every `beforeLoad` above the route succeeded.
+        lazyPending[index] = new Promise((resolve) => {
+          onLazyPending = resolve
+        })
+      }
+      try {
+        chunks[index] = loadRouteChunk(route, undefined, onLazyPending)
+      } catch (cause) {
+        chunks[index] = Promise.reject(cause)
+      }
+      chunks[index]?.catch(() => {})
+      try {
+        // A successful match, e.g. a hydrated one, usually keeps its data.
+        if (match.status !== 'success') {
+          const loader = route.options.loader
+          ;(loader?.handler ?? loader)?.preload?.().catch(() => {})
+        }
+      } catch {}
+    }
     let semanticParent = start
       ? Promise.resolve(matches[start - 1] as WorkMatch)
       : undefined
@@ -1379,6 +1413,8 @@ async function executeClientLane(
           semanticParent,
           options,
           retainedEnd,
+          chunks[index],
+          lazyPending[index],
         )
       }
     }

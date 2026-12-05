@@ -394,6 +394,8 @@ If you are using file-based routing, you'll only be able to split your `loader` 
 
 Split components, loaders and `.lazy()` routes import their chunk once and reuse it, so later navigations run the loaded code without waiting for the browser to import it again. If an import fails, the next preload or navigation retries it.
 
+A navigation or preload requests the split code of its matched routes before it runs `beforeLoad`, so the chunks download while an async `beforeLoad` (for example an authentication check) runs. If a `beforeLoad` redirects or throws, the chunks of the routes below it may already be downloaded.
+
 After a new deployment, a browser still running the previous version can request chunks that no longer exist. When a missing chunk keeps a route from rendering, TanStack Router reloads the page once to pick up the new version. If the chunk is still missing after that reload, the route's `errorComponent` shows the error.
 
 ## Manually accessing Route APIs in other files with the `getRouteApi` helper
