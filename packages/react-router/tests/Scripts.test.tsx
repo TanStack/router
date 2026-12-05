@@ -8,8 +8,10 @@ import {
   waitFor,
 } from '@testing-library/react'
 import { createPortal } from 'react-dom'
+import { hydrateRoot } from 'react-dom/client'
 import ReactDOMServer from 'react-dom/server'
 import { hydrate } from '@tanstack/router-core/ssr/client'
+import { attachRouterServerSsrUtils } from '@tanstack/router-core/ssr/server'
 import { dehydrateSsrMatchId } from '../../router-core/src/ssr/ssr-match-id'
 
 import {
@@ -61,6 +63,7 @@ afterEach(() => {
   browserHistories.splice(0).forEach((history) => history.destroy())
   window.history.replaceState(null, 'root', '/')
   delete window.$_TSR
+  delete (window as Window & { $R?: unknown }).$R
 })
 
 describe('ssr scripts', () => {
@@ -168,6 +171,377 @@ describe('ssr scripts', () => {
     expect(html).toContain('<script src="script.js"></script>')
     expect(html).toContain('<script src="script3.js"></script>')
     expect(html).not.toContain('script2.js')
+  })
+
+  test('renders initial hydration, route, and manifest scripts in order with nonce and stream attributes', async () => {
+    const rootRoute = createRootRoute({
+      scripts: () => [
+        {
+          id: 'route-json-script',
+          type: 'application/json',
+          children: '{"route":true}',
+        },
+        {
+          src: '/route-script.js',
+        },
+        {
+          type: 'module',
+        },
+      ],
+      component: () => (
+        <html>
+          <head />
+          <body>
+            <main data-testid="content">content</main>
+            <Outlet />
+            <Scripts />
+          </body>
+        </html>
+      ),
+    })
+
+    const indexRoute = createRoute({
+      path: '/',
+      getParentRoute: () => rootRoute,
+      loader: () => 'hello',
+      component: () => <div>{indexRoute.useLoaderData()}</div>,
+    })
+
+    const router = createRouter({
+      history: createMemoryHistory({
+        initialEntries: ['/'],
+      }),
+      routeTree: rootRoute.addChildren([indexRoute]),
+      isServer: true,
+      ssr: {
+        nonce: 'test-nonce',
+      },
+    })
+
+    const manifest: Manifest = {
+      routes: {
+        [rootRoute.id]: {
+          scripts: [
+            {
+              attrs: {
+                src: '/entry.js',
+                type: 'module',
+                async: true,
+              },
+            },
+          ],
+        },
+      },
+    }
+
+    attachRouterServerSsrUtils({ router, manifest })
+
+    try {
+      await router.load()
+      await router.serverSsr!.dehydrate()
+
+      const html = ReactDOMServer.renderToString(
+        <RouterProvider router={router} />,
+      )
+      const doc = new DOMParser().parseFromString(html, 'text/html')
+
+      // Manifest async src scripts must stay in body order rather than being hoisted to <head>.
+      expect(doc.head.querySelectorAll('script')).toHaveLength(0)
+
+      const bodyScripts = Array.from(doc.body.querySelectorAll('script'))
+      // Initial hydration script(s), 2 non-empty route scripts, 1 manifest script, and 1 boundary script.
+      expect(bodyScripts.length).toBeGreaterThanOrEqual(5)
+
+      const beforeScripts = bodyScripts.slice(0, -4)
+      const [routeJsonScript, routeSrcScript, manifestScript, boundaryScript] =
+        bodyScripts.slice(-4)
+
+      expect(beforeScripts.length).toBeGreaterThanOrEqual(1)
+      for (const script of beforeScripts) {
+        expect(script.hasAttribute('data-tsr-stream-part')).toBe(true)
+        expect(script.getAttribute('nonce')).toBe('test-nonce')
+        expect(script.textContent).toBeTruthy()
+      }
+      expect(
+        beforeScripts.some((script) => script.textContent?.includes('$_TSR')),
+      ).toBe(true)
+
+      expect(routeJsonScript!.getAttribute('id')).toBe('route-json-script')
+      expect(routeJsonScript!.getAttribute('type')).toBe('application/json')
+      expect(routeJsonScript!.getAttribute('nonce')).toBe('test-nonce')
+      expect(routeJsonScript!.textContent).toBe('{"route":true}')
+
+      expect(routeSrcScript!.getAttribute('src')).toBe('/route-script.js')
+      expect(routeSrcScript!.getAttribute('nonce')).toBe('test-nonce')
+
+      expect(manifestScript!.getAttribute('src')).toBe('/entry.js')
+      expect(manifestScript!.getAttribute('type')).toBe('module')
+      expect(manifestScript!.hasAttribute('async')).toBe(true)
+      expect(manifestScript!.getAttribute('nonce')).toBe('test-nonce')
+
+      expect(boundaryScript!.hasAttribute('data-tsr-stream-part')).toBe(false)
+      expect(boundaryScript!.getAttribute('nonce')).toBe('test-nonce')
+      expect(boundaryScript!.textContent).toBe(
+        'document.currentScript.remove();/*$tsr-stream-boundary*/',
+      )
+    } finally {
+      router.serverSsr?.cleanup()
+    }
+  })
+
+  test('warns in development when an SSR script has both src and children', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const rootRoute = createRootRoute({
+      scripts: () => [
+        {
+          src: '/conflict.js',
+          children: 'console.log("ignored")',
+        },
+      ],
+      component: () => (
+        <div>
+          <Outlet />
+          <Scripts />
+        </div>
+      ),
+    })
+
+    const indexRoute = createRoute({
+      path: '/',
+      getParentRoute: () => rootRoute,
+    })
+
+    const router = createRouter({
+      history: createMemoryHistory({
+        initialEntries: ['/'],
+      }),
+      routeTree: rootRoute.addChildren([indexRoute]),
+      isServer: true,
+    })
+
+    try {
+      await router.load()
+
+      const html = ReactDOMServer.renderToString(
+        <RouterProvider router={router} />,
+      )
+
+      expect(warnSpy).toHaveBeenCalledTimes(1)
+      expect(warnSpy).toHaveBeenCalledWith(
+        '[TanStack Router] <Script> received both `src` and `children`. The `children` content will be ignored. Remove `children` or remove `src`.',
+      )
+      expect(html).toContain('<script src="/conflict.js"></script>')
+      expect(html).not.toContain('console.log("ignored")')
+    } finally {
+      warnSpy.mockRestore()
+    }
+  })
+
+  test('hydrates SSR output without mismatches after initial hydration scripts self-remove', async () => {
+    const jsonLd = JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'WebPage',
+      name: 'Hydration Test',
+    })
+    const createRouteTree = () => {
+      const rootRoute = createRootRoute({
+        scripts: () => [
+          {
+            id: 'hydrate-json-ld',
+            type: 'application/ld+json',
+            children: jsonLd,
+          },
+          {
+            src: '/hydrate-route.js',
+          },
+        ],
+        component: () => (
+          <div data-testid="hydrate-root">
+            <Outlet />
+            <Scripts />
+          </div>
+        ),
+      })
+
+      const indexRoute = createRoute({
+        path: '/',
+        getParentRoute: () => rootRoute,
+        loader: () => 'hello from ssr',
+        component: () => (
+          <div data-testid="hydrate-message">{indexRoute.useLoaderData()}</div>
+        ),
+      })
+
+      return rootRoute.addChildren([indexRoute])
+    }
+
+    const serverRouter = createRouter({
+      history: createMemoryHistory({
+        initialEntries: ['/'],
+      }),
+      routeTree: createRouteTree(),
+      isServer: true,
+      ssr: {
+        nonce: 'hydrate-nonce',
+      },
+    })
+
+    attachRouterServerSsrUtils({ router: serverRouter, manifest: undefined })
+
+    const container = document.createElement('div')
+    const cspMeta = document.createElement('meta')
+    cspMeta.setAttribute('property', 'csp-nonce')
+    cspMeta.setAttribute('content', 'hydrate-nonce')
+    let root: ReturnType<typeof hydrateRoot> | undefined
+
+    try {
+      await serverRouter.load()
+      await serverRouter.serverSsr!.dehydrate()
+
+      const html = ReactDOMServer.renderToString(
+        <RouterProvider router={serverRouter} />,
+      )
+      expect(html).not.toContain('suppressHydrationWarning')
+      container.innerHTML = html
+      document.head.appendChild(cspMeta)
+      document.body.appendChild(container)
+
+      const hydrationScripts = Array.from(
+        container.querySelectorAll('script'),
+      ).filter(
+        (script) =>
+          script.hasAttribute('data-tsr-stream-part') ||
+          script.textContent?.includes('$tsr-stream-boundary'),
+      )
+      expect(hydrationScripts.length).toBeGreaterThanOrEqual(2)
+
+      const currentScriptSpy = vi.spyOn(document, 'currentScript', 'get')
+      try {
+        for (const script of hydrationScripts) {
+          currentScriptSpy.mockReturnValue(script)
+          new Function(script.textContent ?? '')()
+        }
+      } finally {
+        currentScriptSpy.mockRestore()
+      }
+
+      for (const script of hydrationScripts) {
+        expect(script.isConnected).toBe(false)
+      }
+
+      const clientRouter = createRouter({
+        history: createMemoryHistory({
+          initialEntries: ['/'],
+        }),
+        routeTree: createRouteTree(),
+      })
+
+      await hydrate(clientRouter)
+
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const recoverableErrors: Array<unknown> = []
+      try {
+        await act(async () => {
+          root = hydrateRoot(
+            container,
+            <RouterProvider router={clientRouter} />,
+            {
+              onRecoverableError: (error) => {
+                recoverableErrors.push(error)
+              },
+            },
+          )
+          await Promise.resolve()
+        })
+
+        expect(recoverableErrors).toEqual([])
+        expect(errorSpy).not.toHaveBeenCalled()
+      } finally {
+        errorSpy.mockRestore()
+      }
+      expect(
+        container.querySelector('[data-testid="hydrate-message"]'),
+      ).toHaveTextContent('hello from ssr')
+
+      const dataScript = container.querySelector(
+        'script#hydrate-json-ld[type="application/ld+json"]',
+      )
+      expect(dataScript).not.toBeNull()
+      expect(dataScript!.textContent).toBe(jsonLd)
+    } finally {
+      serverRouter.serverSsr?.cleanup()
+      if (root) {
+        await act(() => root!.unmount())
+      }
+      container.remove()
+      cspMeta.remove()
+      document.head
+        .querySelectorAll('script[src="/hydrate-route.js"]')
+        .forEach((script) => script.remove())
+    }
+  })
+
+  test('updates route scripts on client navigation', async () => {
+    const rootRoute = createRootRoute({
+      component: () => (
+        <div>
+          <Link to="/other">Other</Link>
+          <Outlet />
+          <Scripts />
+        </div>
+      ),
+    })
+
+    const indexRoute = createRoute({
+      path: '/',
+      getParentRoute: () => rootRoute,
+      scripts: () => [{ id: 'index-script', src: '/nav-index.js' }],
+      component: () => <div data-testid="nav-index">index</div>,
+    })
+
+    const otherRoute = createRoute({
+      path: '/other',
+      getParentRoute: () => rootRoute,
+      scripts: () => [{ id: 'other-script', src: '/nav-other.js' }],
+      component: () => <div data-testid="nav-other">other</div>,
+    })
+
+    const router = createRouter({
+      history: createMemoryHistory({
+        initialEntries: ['/'],
+      }),
+      routeTree: rootRoute.addChildren([indexRoute, otherRoute]),
+    })
+
+    const { unmount } = render(<RouterProvider router={router} />)
+
+    try {
+      await waitFor(() => {
+        expect(screen.getByTestId('nav-index')).toBeInTheDocument()
+        expect(
+          document.head.querySelector(
+            'script#index-script[src="/nav-index.js"]',
+          ),
+        ).not.toBeNull()
+      })
+
+      fireEvent.click(screen.getByText('Other'))
+
+      await waitFor(() => {
+        expect(screen.getByTestId('nav-other')).toBeInTheDocument()
+        expect(
+          document.head.querySelector(
+            'script#other-script[src="/nav-other.js"]',
+          ),
+        ).not.toBeNull()
+        expect(document.head.querySelector('script#index-script')).toBeNull()
+      })
+    } finally {
+      unmount()
+      document.head
+        .querySelectorAll('script#index-script, script#other-script')
+        .forEach((script) => script.remove())
+    }
   })
 })
 
