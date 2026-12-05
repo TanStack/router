@@ -18,6 +18,10 @@ type VisibleGate = {
   p: Promise<void>
   r: boolean
   s: () => void
+  // The boundary committed with its server HTML still dehydrated.
+  d?: boolean
+  // The boundary already suspended on the closed gate.
+  a?: boolean
 }
 
 /* @__NO_SIDE_EFFECTS__ */
@@ -35,6 +39,17 @@ function HydrationBoundary(props: {
   }, [o])
 
   if (!props.g.r) {
+    // After the boundary suspended once and was left dehydrated, React only
+    // renders it again before the gate opens when an update from outside
+    // (context, props) or an event needs it hydrated. Suspending again would
+    // make React discard the server HTML and show the fallback, so hydrate now.
+    if (props.g.d && props.g.a) {
+      props.g.s()
+      return props.children as React.JSX.Element
+    }
+
+    props.g.a = true
+
     if (!reactUse) {
       throw props.g.p
     }
@@ -90,6 +105,9 @@ export function VisibleHydrate(
 
   React.useEffect(() => {
     if (gate.r) return
+
+    // React keeps a dehydrated Suspense boundary's `<!--$-->` comment in place.
+    gate.d = markerRef.current?.firstChild?.nodeType === 8
 
     return strategy._s?.({
       element: markerRef.current,
