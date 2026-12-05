@@ -11,7 +11,7 @@ The renderer and Seroval produce output independently.
 - A **hydration source** is one complete JavaScript source string from the router or Seroval.
 - An **initial tag** is a hydration `<script>` that `<Scripts>` renders with the application HTML.
 - A **late record** is a self-removing hydration `<script>` that the transform inserts later.
-- When hydration is enabled, the **boundary** is the final script from the first server render of `<Scripts>`.
+- When hydration is enabled and serialization is still pending at the first server render of `<Scripts>`, the **boundary** is the final script from `<Scripts>`.
 - A **safe point** is a position where the transform can insert a late record.
 - The **canonical close** is the exact byte sequence `</body></html>`.
 
@@ -54,7 +54,7 @@ A normal hydration request has these steps:
 2. `serverSsr.dehydrate()` builds the router state and starts Seroval.
 3. Seroval sends complete hydration sources to the hydration state.
 4. The first server render of `<Scripts>` takes all hydration sources that are ready.
-5. `<Scripts>` renders initial tags, route scripts, manifest scripts, and one boundary.
+5. `<Scripts>` renders initial tags, route scripts, manifest scripts, and (when serialization is still pending) one boundary.
 6. The transform inserts later hydration sources at safe points.
 7. Natural completion, cancellation, or failure cleans Router-owned request state.
 
@@ -100,7 +100,7 @@ If appending cleanup makes the final initial tag exceed 16 Ki, the code creates 
 It never appends cleanup code to an already oversized source.
 
 If no initial source exists, `<Scripts>` emits no initial cleanup tag.
-It can still emit the boundary.
+It still emits the boundary when serialization has not finished.
 
 A hydration syntax error or runtime error can prevent cleanup.
 In that case, temporary initial tags can remain in the document.
@@ -111,9 +111,9 @@ In that case, temporary initial tags can remain in the document.
 
 1. Initial hydration tags.
 2. Route and manifest script elements.
-3. The boundary.
+3. The boundary (omitted when serialization has already finished before `<Scripts>` renders).
 
-The boundary is the last child emitted by `<Scripts>`.
+When emitted, the boundary is the last child emitted by `<Scripts>`.
 It is not required to be the last child in `<body>`.
 
 React can hoist eligible external route scripts under its renderer rules.
@@ -140,11 +140,13 @@ The byte scanner cannot tell structural markup from matching text.
 
 ## The boundary
 
-The boundary is a private transport marker emitted by `<Scripts>`.
+The boundary is a private transport marker emitted by `<Scripts>` when serialization is still pending at the initial take.
 The boundary script removes itself in the browser.
+When serialization is already complete at the initial take, `<Scripts>` omits the boundary because no late records can follow and the transform can enter pass-through directly.
 
 The transform scans for the boundary only after the initial take.
-Before that take, it forwards consumed application bytes without a boundary scan.
+For renderers that flush pre-`<Scripts>` chunks before `<Scripts>` executes (such as Solid or Vue), earlier application bytes pass through without a boundary scan.
+Renderers such as React Fizz execute `<Scripts>` during shell rendering before flushing byte 0, so scanning starts from the first chunk.
 
 When the transform finds the boundary, it enters the `Merge` phase and lifts the hydration barrier.
 Queued late sources then become eligible for output.
@@ -550,7 +552,7 @@ Seroval and its official plugins remain responsible for work that they create.
 
 ### Timeouts
 
-In merge mode, application EOF starts the serialization timeout and calls `setRenderFinished()`.
+In merge mode, application EOF calls `setRenderFinished()` before arming the serialization timeout, so synchronous `onRenderFinished` handlers that finish serialization allocate no timer.
 This happens as soon as a prefetched read reports EOF, even if the consumer pauses.
 The default serialization timeout is 60 seconds.
 
@@ -596,9 +598,9 @@ Neither renderer provides a disposal handle for unresolved component work.
 The adapters stop outgoing bytes and release router-owned state.
 An unresolved Solid or Vue resource can retain its renderer closure until that resource settles.
 
-React and Solid bot-readiness waits observe an adapter signal that the transform aborts on failure or cancellation, including request abort, lifetime expiry, and external SSR cleanup.
-These waits cannot keep the response promise pending after the transform terminates.
-The extra controller is allocated only for bot waits on the readable-stream paths.
+On React's `renderToReadableStream` path, bot requests await `stream.allReady` before creating the transform so eager transform pulling cannot start React flowing early and flush `<Suspense>` fallback templates or `$RC` patch scripts; that pre-transform wait observes request abort, the default stream lifetime timeout, and external SSR cleanup, cancels `stream`, and disarms its timer and listeners once `stream.allReady` settles.
+React's pipeable path and Solid's bot-readiness waits observe an adapter signal that the transform aborts on failure or cancellation, including request abort, lifetime expiry, and external SSR cleanup.
+These waits cannot keep the response promise pending after teardown.
 Each wait removes its listener when the wait ends.
 
 ## Test coverage

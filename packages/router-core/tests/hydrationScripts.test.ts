@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, test, vi } from 'vitest'
+import { composeSsrBodyScripts } from '../src/ssr/bodyScripts'
 import {
   HydrationScriptOutputState,
   MAX_HYDRATION_OUTPUT_CHUNK_BYTES,
   createHydrationScripts,
 } from '../src/ssr/hydrationScripts'
+import type { RouterManagedTag } from '../src/manifest'
 import type { HydrationScriptOutput } from '../src/ssr/hydrationScripts'
 
 const decoder = new TextDecoder()
@@ -12,7 +14,7 @@ const encoder = new TextEncoder()
 
 function getBoundarySource() {
   const scripts = createHydrationScripts(undefined, [])
-  const source = scripts.takeInitialHydrationScriptTags()!.boundary.children!
+  const source = scripts.takeInitialHydrationScriptTags()!.boundary!.children!
   scripts.cleanup()
   return source
 }
@@ -59,11 +61,80 @@ describe('hydration script ownership', () => {
       attrs: { 'data-tsr-stream-part': '' },
     })
     expect(initial.before[0]!.children).toMatch(/^first\(\);second\(\);/)
-    expect(initial.boundary.children).toBe(HYDRATION_SCRIPT_BOUNDARY_SOURCE)
-    expect(initial.boundary.attrs).not.toHaveProperty('id')
+    expect(initial.boundary?.children).toBe(HYDRATION_SCRIPT_BOUNDARY_SOURCE)
+    expect(initial.boundary?.attrs).not.toHaveProperty('id')
 
     const output = scripts.claimOutput()
     expect(output.state).toBe(HydrationScriptOutputState.Waiting)
+    scripts.cleanup()
+  })
+
+  test('omits the boundary when producerDone is true at initial take and never stalls claimed output', () => {
+    const routeScript: RouterManagedTag = {
+      tag: 'script',
+      attrs: { src: '/route.js' },
+    }
+    const manifestScript: RouterManagedTag = {
+      tag: 'script',
+      attrs: { src: '/entry.js' },
+    }
+
+    // Claiming output after initial take still observes Done immediately.
+    const afterClaimScripts = createHydrationScripts(undefined, ['boot()'])
+    afterClaimScripts.finish()
+    const initial = afterClaimScripts.takeInitialHydrationScriptTags()!
+
+    expect(initial.before).toHaveLength(1)
+    expect(initial.before[0]!.children).toContain('boot()')
+    expect(initial.before[0]!.children).toContain('$_TSR.e()')
+    expect(initial.boundary).toBeUndefined()
+    expect(
+      composeSsrBodyScripts([[routeScript], [manifestScript]], initial),
+    ).toEqual([...initial.before, routeScript, manifestScript])
+
+    const afterOutput = afterClaimScripts.claimOutput()
+    expect(afterOutput.state).toBe(HydrationScriptOutputState.Done)
+    expect(afterClaimScripts.reserveFastPath(afterOutput)).toBe(true)
+    afterClaimScripts.cleanup()
+
+    // Claiming output before initial take transitions straight to Done without a boundary.
+    const beforeClaimScripts = createHydrationScripts(undefined, ['boot()'])
+    const beforeOutput = beforeClaimScripts.claimOutput()
+    const onChange = vi.fn()
+    const unsubscribe = beforeOutput.subscribe(onChange)
+    beforeClaimScripts.finish()
+    expect(beforeOutput.state).toBe(HydrationScriptOutputState.Waiting)
+
+    const beforeInitial = beforeClaimScripts.takeInitialHydrationScriptTags()!
+    expect(beforeInitial.boundary).toBeUndefined()
+    expect(beforeOutput.state).toBe(HydrationScriptOutputState.Done)
+    expect(onChange).toHaveBeenCalledOnce()
+    expect(beforeClaimScripts.reserveFastPath(beforeOutput)).toBe(true)
+    unsubscribe()
+    beforeClaimScripts.cleanup()
+  })
+
+  test('includes the boundary in composed body scripts while producerDone is false', () => {
+    const routeScript: RouterManagedTag = {
+      tag: 'script',
+      attrs: { src: '/route.js' },
+    }
+    const manifestScript: RouterManagedTag = {
+      tag: 'script',
+      attrs: { src: '/entry.js' },
+    }
+    const scripts = createHydrationScripts(undefined, ['boot()'])
+    const initial = scripts.takeInitialHydrationScriptTags()!
+
+    expect(initial.boundary?.children).toBe(HYDRATION_SCRIPT_BOUNDARY_SOURCE)
+    expect(
+      composeSsrBodyScripts([[routeScript], [manifestScript]], initial),
+    ).toEqual([
+      ...initial.before,
+      routeScript,
+      manifestScript,
+      initial.boundary,
+    ])
     scripts.cleanup()
   })
 
