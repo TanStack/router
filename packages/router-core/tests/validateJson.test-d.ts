@@ -106,8 +106,11 @@ describe('ValidateJSON', () => {
       expectTypeOf<IsValidJSON<Action>>().toEqualTypeOf<true>()
     })
 
-    test('does not falsely reject plain objects structurally matching Error without cause', () => {
+    test('does not falsely reject plain objects structurally matching Error', () => {
+      type Message = { name: string; message: string }
       type Notification = { name: string; message: string; stack?: string }
+      expectTypeOf<ValidateJSON<Message>>().toEqualTypeOf<Message>()
+      expectTypeOf<IsValidJSON<Message>>().toEqualTypeOf<true>()
       expectTypeOf<ValidateJSON<Notification>>().toEqualTypeOf<Notification>()
       expectTypeOf<IsValidJSON<Notification>>().toEqualTypeOf<true>()
     })
@@ -321,6 +324,19 @@ describe('ValidateJSON', () => {
       expectTypeOf<ValidateJSON<Constructable>>().toEqualTypeOf<
         JSONValidationError<'Function is not JSON-serializable; set structuralSharing: false'>
       >()
+      expectTypeOf<ValidateJSON<(...args: never) => void>>().toEqualTypeOf<
+        JSONValidationError<'Function is not JSON-serializable; set structuralSharing: false'>
+      >()
+      expectTypeOf<
+        ValidateJSON<new (...args: never) => object>
+      >().toEqualTypeOf<
+        JSONValidationError<'Function is not JSON-serializable; set structuralSharing: false'>
+      >()
+      expectTypeOf<
+        ValidateJSON<abstract new (...args: never) => object>
+      >().toEqualTypeOf<
+        JSONValidationError<'Function is not JSON-serializable; set structuralSharing: false'>
+      >()
     })
 
     test('rejects functions in properties, optional properties, and unions', () => {
@@ -398,7 +414,8 @@ describe('ValidateJSON', () => {
       expectTypeOf<IsValidJSON<Date | null>>().toEqualTypeOf<false>()
     })
 
-    test('rejects Error, class instances with methods, classes with no public members, boxed primitives, and bare object', () => {
+    test('rejects Error (ES2022+), class instances with methods or only private/protected members, boxed primitives, and bare object', () => {
+      class EmptyClass {}
       class WithMethod {
         count = 0
         inc() {
@@ -415,14 +432,29 @@ describe('ValidateJSON', () => {
       class PrivateFieldOnly {
         private secret = 'hidden'
       }
+      class ProtectedFieldOnly {
+        protected secret = 'hidden'
+      }
       class HashPrivateOnly {
         #secret = 'hidden'
       }
 
+      // EmptyClass is structurally identical to {} in TypeScript, so it is allowed.
+      // Among classes with no public members, only those declaring private, protected,
+      // or #private members are rejected.
+      expectTypeOf<ValidateJSON<EmptyClass>>().toEqualTypeOf<EmptyClass>()
+      expectTypeOf<IsValidJSON<EmptyClass>>().toEqualTypeOf<true>()
+
+      // Error is rejected under ES2022+ lib targets via its optional `cause?: unknown` property.
+      // Error is intentionally omitted from JSONNonPlainObject because plain `{ name: string; message: string }`
+      // objects structurally extend Error across all lib targets.
       expectTypeOf<IsValidJSON<Error>>().toEqualTypeOf<false>()
       expectTypeOf<IsValidJSON<WithMethod>>().toEqualTypeOf<false>()
       expectTypeOf<IsValidJSON<WithPrivate>>().toEqualTypeOf<false>()
       expectTypeOf<ValidateJSON<PrivateFieldOnly>>().toEqualTypeOf<
+        JSONValidationError<'Type may not be JSON-serializable; set structuralSharing: false'>
+      >()
+      expectTypeOf<ValidateJSON<ProtectedFieldOnly>>().toEqualTypeOf<
         JSONValidationError<'Type may not be JSON-serializable; set structuralSharing: false'>
       >()
       expectTypeOf<ValidateJSON<HashPrivateOnly>>().toEqualTypeOf<

@@ -207,28 +207,21 @@ type ValidateJSONMapped<T> = {
   [K in keyof T]: ValidateJSON<T[K]>
 }
 
-export type ValidateJSON<T> = IsAny<
-  T,
-  T,
-  T extends JSONPrimitive
-    ? T
-    : T extends
-          | ((...args: Array<any>) => any)
-          | (abstract new (...args: Array<any>) => any)
-          | Function
-      ? JSONValidationError<'Function is not JSON-serializable; set structuralSharing: false'>
-      : T extends ReadonlyArray<any>
-        ? ValidateJSONArray<T>
-        : T extends JSONNonPlainObject
-          ? JSONValidationError<'Type is not JSON-serializable; set structuralSharing: false'>
-          : T extends object
-            ? [keyof T] extends [never]
-              ? string extends T
-                ? T
-                : JSONValidationError<'Type may not be JSON-serializable; set structuralSharing: false'>
-              : ValidateJSONMapped<T>
-            : JSONValidationError<'Type may not be JSON-serializable; set structuralSharing: false'>
->
+export type ValidateJSON<T> = T extends JSONPrimitive
+  ? T
+  : T extends Function
+    ? JSONValidationError<'Function is not JSON-serializable; set structuralSharing: false'>
+    : T extends ReadonlyArray<any>
+      ? ValidateJSONArray<T>
+      : T extends JSONNonPlainObject
+        ? JSONValidationError<'Type is not JSON-serializable; set structuralSharing: false'>
+        : T extends object
+          ? [keyof T] extends [never]
+            ? string extends T
+              ? T
+              : JSONValidationError<'Type may not be JSON-serializable; set structuralSharing: false'>
+            : ValidateJSONMapped<T>
+          : JSONValidationError<'Type may not be JSON-serializable; set structuralSharing: false'>
 
 export type LooseReturnType<T> = T extends (
   ...args: Array<any>
