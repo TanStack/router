@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import * as path from 'node:path'
 import { AST_NODE_TYPES, ESLintUtils } from '@typescript-eslint/utils'
 
+import { getStaticName, isUndefined, unwrap } from '../../utils/ast'
 import { getDocsUrl } from '../../utils/get-docs-url'
 import type { TSESLint, TSESTree } from '@typescript-eslint/utils'
 import type * as ts from 'typescript'
@@ -241,39 +242,6 @@ function getTypeScriptModule(
   return resolved
 }
 
-function unwrap(node: TSESTree.Node): TSESTree.Node {
-  let current = node
-  while (
-    current.type === AST_NODE_TYPES.TSAsExpression ||
-    current.type === AST_NODE_TYPES.TSSatisfiesExpression ||
-    current.type === AST_NODE_TYPES.TSNonNullExpression ||
-    current.type === AST_NODE_TYPES.TSTypeAssertion
-  ) {
-    current = current.expression
-  }
-  return current
-}
-
-function getStaticName(node: TSESTree.Node, computed: boolean): string | null {
-  if (!computed && node.type === AST_NODE_TYPES.Identifier) {
-    return node.name
-  }
-  const key = unwrap(node)
-  return key.type === AST_NODE_TYPES.Literal && typeof key.value === 'string'
-    ? key.value
-    : null
-}
-
-function isUndefinedExpr(node: TSESTree.Node): boolean {
-  const expression = unwrap(node)
-  return (
-    (expression.type === AST_NODE_TYPES.Identifier &&
-      expression.name === 'undefined') ||
-    (expression.type === AST_NODE_TYPES.UnaryExpression &&
-      expression.operator === 'void')
-  )
-}
-
 function getCalleeName(callee: TSESTree.Expression): string | null {
   const unwrapped = unwrap(callee)
   if (unwrapped.type === AST_NODE_TYPES.Identifier) {
@@ -322,10 +290,10 @@ function inspectObjectOptions(
     if (key === 'structuralSharing' && prop.kind !== 'set') {
       hasStructuralSharingKey = true
       hasExplicitStructuralSharing =
-        prop.kind === 'get' || !isUndefinedExpr(prop.value)
+        prop.kind === 'get' || !isUndefined(prop.value)
       hasDynamicOrSpreadAfterSS = false
     } else if (key === 'select' && prop.kind !== 'set') {
-      const present = prop.kind === 'get' || !isUndefinedExpr(prop.value)
+      const present = prop.kind === 'get' || !isUndefined(prop.value)
       hasStaticSelect = present
       hasPossibleSelect = present
     }
