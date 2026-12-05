@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796425485531,
+  "lastUpdate": 1796496302858,
   "repoUrl": "https://github.com/TanStack/router",
   "entries": {
     "Benchmark": [
@@ -89,132 +89,6 @@ window.BENCHMARK_DATA = {
       }
     ],
     "Bundle Size (gzip)": [
-      {
-        "commit": {
-          "author": {
-            "email": "41898282+github-actions[bot]@users.noreply.github.com",
-            "name": "github-actions[bot]",
-            "username": "github-actions[bot]"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "6f8f534bf3a8eb3f0cf3771a516076fce9da0805",
-          "message": "ci: Version Packages (#8011)\n\nci: changeset release\n\nCo-authored-by: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
-          "timestamp": "2026-08-09T11:01:57+02:00",
-          "tree_id": "13f96dbe396751cb3bb2f2aa92e628192f42cabe",
-          "url": "https://github.com/TanStack/router/commit/6f8f534bf3a8eb3f0cf3771a516076fce9da0805"
-        },
-        "date": 1786266303533,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "react-router.minimal",
-            "value": 85931,
-            "unit": "bytes",
-            "extra": "raw=268975; brotli=74783; initial_gzip=85792"
-          },
-          {
-            "name": "react-router.full",
-            "value": 89527,
-            "unit": "bytes",
-            "extra": "raw=280969; brotli=77982; initial_gzip=89387"
-          },
-          {
-            "name": "solid-router.minimal",
-            "value": 34035,
-            "unit": "bytes",
-            "extra": "raw=98819; brotli=30759; initial_gzip=33907"
-          },
-          {
-            "name": "solid-router.full",
-            "value": 38977,
-            "unit": "bytes",
-            "extra": "raw=113804; brotli=35053; initial_gzip=38850"
-          },
-          {
-            "name": "vue-router.minimal",
-            "value": 50713,
-            "unit": "bytes",
-            "extra": "raw=141565; brotli=45744; initial_gzip=50586"
-          },
-          {
-            "name": "vue-router.full",
-            "value": 56425,
-            "unit": "bytes",
-            "extra": "raw=160177; brotli=50771; initial_gzip=56298"
-          },
-          {
-            "name": "react-start.minimal",
-            "value": 99078,
-            "unit": "bytes",
-            "extra": "raw=312202; brotli=85915; initial_gzip=98938"
-          },
-          {
-            "name": "react-start.deferred-hydration",
-            "value": 99821,
-            "unit": "bytes",
-            "extra": "raw=313591; brotli=86600; initial_gzip=98958"
-          },
-          {
-            "name": "react-start.full",
-            "value": 102319,
-            "unit": "bytes",
-            "extra": "raw=322147; brotli=88619; initial_gzip=102182"
-          },
-          {
-            "name": "react-start.rsbuild.minimal",
-            "value": 102466,
-            "unit": "bytes",
-            "extra": "raw=323002; brotli=88331; initial_gzip=102291"
-          },
-          {
-            "name": "react-start.rsbuild.minimal-iife",
-            "value": 102879,
-            "unit": "bytes",
-            "extra": "raw=323961; brotli=88727; initial_gzip=102710"
-          },
-          {
-            "name": "react-start.rsbuild.full",
-            "value": 105871,
-            "unit": "bytes",
-            "extra": "raw=333336; brotli=91085; initial_gzip=105696"
-          },
-          {
-            "name": "solid-start.minimal",
-            "value": 47115,
-            "unit": "bytes",
-            "extra": "raw=140862; brotli=41934; initial_gzip=46986"
-          },
-          {
-            "name": "solid-start.deferred-hydration",
-            "value": 50265,
-            "unit": "bytes",
-            "extra": "raw=148502; brotli=44762; initial_gzip=47054"
-          },
-          {
-            "name": "solid-start.full",
-            "value": 52316,
-            "unit": "bytes",
-            "extra": "raw=156619; brotli=46402; initial_gzip=52187"
-          },
-          {
-            "name": "vue-start.minimal",
-            "value": 67118,
-            "unit": "bytes",
-            "extra": "raw=193608; brotli=59774; initial_gzip=66990"
-          },
-          {
-            "name": "vue-start.full",
-            "value": 71036,
-            "unit": "bytes",
-            "extra": "raw=206179; brotli=63097; initial_gzip=70910"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26185,6 +26059,138 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/TanStack/router/commit/430068e494b44e5289d40523455f29e2fbd9bd6f"
         },
         "date": 1796425481269,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "react-router.minimal",
+            "value": 86056,
+            "unit": "bytes",
+            "extra": "raw=267797; brotli=75028; initial_gzip=85918"
+          },
+          {
+            "name": "react-router.full",
+            "value": 89695,
+            "unit": "bytes",
+            "extra": "raw=279980; brotli=78183; initial_gzip=89557"
+          },
+          {
+            "name": "solid-router.minimal",
+            "value": 34168,
+            "unit": "bytes",
+            "extra": "raw=97553; brotli=30875; initial_gzip=34042"
+          },
+          {
+            "name": "solid-router.full",
+            "value": 39177,
+            "unit": "bytes",
+            "extra": "raw=112715; brotli=35394; initial_gzip=39050"
+          },
+          {
+            "name": "vue-router.minimal",
+            "value": 50644,
+            "unit": "bytes",
+            "extra": "raw=139726; brotli=45856; initial_gzip=50518"
+          },
+          {
+            "name": "vue-router.full",
+            "value": 56364,
+            "unit": "bytes",
+            "extra": "raw=158337; brotli=50862; initial_gzip=56239"
+          },
+          {
+            "name": "react-start.minimal",
+            "value": 99115,
+            "unit": "bytes",
+            "extra": "raw=309695; brotli=86163; initial_gzip=98975"
+          },
+          {
+            "name": "react-start.query-integration",
+            "value": 106718,
+            "unit": "bytes",
+            "extra": "raw=336917; brotli=92744; initial_gzip=106578"
+          },
+          {
+            "name": "react-start.deferred-hydration",
+            "value": 99858,
+            "unit": "bytes",
+            "extra": "raw=311082; brotli=86735; initial_gzip=98997"
+          },
+          {
+            "name": "react-start.full",
+            "value": 102258,
+            "unit": "bytes",
+            "extra": "raw=319184; brotli=88826; initial_gzip=102117"
+          },
+          {
+            "name": "react-start.rsbuild.minimal",
+            "value": 98975,
+            "unit": "bytes",
+            "extra": "raw=305421; brotli=85501; initial_gzip=98816"
+          },
+          {
+            "name": "react-start.rsbuild.minimal-iife",
+            "value": 99380,
+            "unit": "bytes",
+            "extra": "raw=306399; brotli=85685; initial_gzip=99221"
+          },
+          {
+            "name": "react-start.rsbuild.full",
+            "value": 102340,
+            "unit": "bytes",
+            "extra": "raw=315292; brotli=88264; initial_gzip=102181"
+          },
+          {
+            "name": "solid-start.minimal",
+            "value": 47329,
+            "unit": "bytes",
+            "extra": "raw=138338; brotli=42075; initial_gzip=47199"
+          },
+          {
+            "name": "solid-start.deferred-hydration",
+            "value": 50429,
+            "unit": "bytes",
+            "extra": "raw=145834; brotli=44964; initial_gzip=47255"
+          },
+          {
+            "name": "solid-start.full",
+            "value": 52451,
+            "unit": "bytes",
+            "extra": "raw=153660; brotli=46484; initial_gzip=52324"
+          },
+          {
+            "name": "vue-start.minimal",
+            "value": 66987,
+            "unit": "bytes",
+            "extra": "raw=190141; brotli=59740; initial_gzip=66859"
+          },
+          {
+            "name": "vue-start.full",
+            "value": 70813,
+            "unit": "bytes",
+            "extra": "raw=202291; brotli=63040; initial_gzip=70687"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6340397+schiller-manuel@users.noreply.github.com",
+            "name": "Manuel Schiller",
+            "username": "schiller-manuel"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "53169f5942f6b8d4461a95dd34d0f4a73851d078",
+          "message": "feat(react-router): add structuralSharing option to useRouteContext and clarify docs (#9081)\n\n* fix(react-router): disable structural sharing in useRouteContext and clarify docs\n\n- Pass structuralSharing: false from useRouteContext to useMatch so defaultStructuralSharing: true does not run replaceEqualDeep on route context values or select results.\n- Add regression tests covering unselected useRouteContext forms and select with defaultStructuralSharing: true.\n- Update TanStack Router structural sharing guide and hook API docs to accurately reflect core, React, and Solid behavior.\n- Add patch changeset for @tanstack/react-router.\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* feat(react-router): add typed structuralSharing option to useRouteContext\n\nRevert hardcoding structuralSharing: false in useRouteContext and add full StructuralSharingOption and ValidateSelected support in @tanstack/react-router, matching useMatch, useSearch, useParams, useLoaderData, and useLoaderDeps (0 B runtime overhead vs main).\n\nAlso re-export ResolveUseRouteContext from @tanstack/router-core, add runtime and type tests across all useRouteContext wrappers, update the changeset with a migration note for defaultStructuralSharing: true apps, and update TanStack Router structural sharing docs (including accurate replaceEqualDeep and ValidateJSON caveats).\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n---------\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>",
+          "timestamp": "2026-12-05T19:42:35+01:00",
+          "tree_id": "c789e5928fbc115075c14ca7c5c6210b61835ace",
+          "url": "https://github.com/TanStack/router/commit/53169f5942f6b8d4461a95dd34d0f4a73851d078"
+        },
+        "date": 1796496300423,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
