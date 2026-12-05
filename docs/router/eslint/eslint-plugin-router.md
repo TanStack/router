@@ -77,6 +77,14 @@ export default [
       },
     },
   },
+  {
+    files: ['**/*.{js,mjs,cjs}'],
+    ...tseslint.configs.disableTypeChecked,
+    rules: {
+      ...tseslint.configs.disableTypeChecked.rules,
+      '@tanstack/router/prefer-structural-sharing': 'off',
+    },
+  },
   // Any other config...
 ]
 ```

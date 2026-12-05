@@ -502,12 +502,30 @@ function typeAllowsTrue(
   return false
 }
 
-function typeIncludesUndefined(type: ts.Type, tsMod: TypeScriptModule) {
-  if (type.flags & tsMod.TypeFlags.Undefined) {
+function typeIncludesNullOrUndefined(
+  type: ts.Type,
+  checker: ts.TypeChecker,
+  tsMod: TypeScriptModule,
+  seen = new Set<ts.Type>(),
+): boolean {
+  if (seen.has(type)) {
+    return false
+  }
+  seen.add(type)
+  const nullishFlags = tsMod.TypeFlags.Undefined | tsMod.TypeFlags.Null
+  if ((type.flags & nullishFlags) !== 0) {
     return true
   }
   if (type.isUnion()) {
-    return type.types.some((t) => (t.flags & tsMod.TypeFlags.Undefined) !== 0)
+    return type.types.some((t) =>
+      typeIncludesNullOrUndefined(t, checker, tsMod, seen),
+    )
+  }
+  if ((type.flags & tsMod.TypeFlags.TypeParameter) !== 0) {
+    const constraint = checker.getBaseConstraintOfType(type)
+    if (constraint) {
+      return typeIncludesNullOrUndefined(constraint, checker, tsMod, seen)
+    }
   }
   return false
 }
@@ -574,61 +592,72 @@ function isRouterDefaultStructuralSharingEnabled(
   checker: ts.TypeChecker,
   tsMod: TypeScriptModule,
 ): boolean {
-  const resolveFallbackRouter = (): ts.Type | null => {
-    const explicitTypeArg = tsCall.typeArguments?.[0]
-    if (explicitTypeArg) {
-      return checker.getTypeFromTypeNode(explicitTypeArg)
-    }
-    const firstTypeParam = sig.declaration?.typeParameters?.[0]
-    if (
-      firstTypeParam &&
-      tsMod.isTypeParameterDeclaration(firstTypeParam) &&
-      firstTypeParam.default
-    ) {
-      return checker.getTypeFromTypeNode(firstTypeParam.default)
-    }
-    return null
-  }
-
   if (hookName === 'useRouterState') {
-    const routerProp = checker.getPropertyOfType(argType, 'router')
-    if (routerProp) {
+    const argConstituents = argType.isUnion() ? argType.types : [argType]
+    let anyFallsBackToContext = false
+    for (const branchType of argConstituents) {
+      const routerProp = checker.getPropertyOfType(branchType, 'router')
+      if (!routerProp) {
+        anyFallsBackToContext = true
+        continue
+      }
       const rawRouterType = checker.getTypeOfSymbolAtLocation(
         routerProp,
         tsCall,
       )
-      const nonNullRouterType = checker.getNonNullableType(rawRouterType)
       if (
-        (nonNullRouterType.flags &
-          (tsMod.TypeFlags.Never |
-            tsMod.TypeFlags.Any |
-            tsMod.TypeFlags.Unknown)) ===
+        (rawRouterType.flags &
+          (tsMod.TypeFlags.Any | tsMod.TypeFlags.Unknown)) !==
         0
       ) {
-        const propEnabled = isDefaultStructuralSharingEnabledForRouter(
+        // Explicit `router` override is `any` or `unknown`: do not assume the
+        // context router's `defaultStructuralSharing: true` applies to it.
+        return false
+      }
+      const nonNullRouterType = checker.getNonNullableType(rawRouterType)
+      if ((nonNullRouterType.flags & tsMod.TypeFlags.Never) !== 0) {
+        // `router: undefined` or `router: null` falls back to context router.
+        anyFallsBackToContext = true
+        continue
+      }
+      if (
+        !isDefaultStructuralSharingEnabledForRouter(
           nonNullRouterType,
           tsCall,
           program,
           checker,
           tsMod,
         )
-        if (!propEnabled) {
-          return false
-        }
-        // If `opts.router` may be `undefined`, runtime falls back to context router.
-        if (!typeIncludesUndefined(rawRouterType, tsMod)) {
-          return true
-        }
+      ) {
+        return false
       }
+      // If `opts.router` is optional or nullable, runtime falls back via
+      // `opts?.router || contextRouter`, so the context router must also enable it.
+      if (
+        (routerProp.flags & tsMod.SymbolFlags.Optional) !== 0 ||
+        typeIncludesNullOrUndefined(rawRouterType, checker, tsMod)
+      ) {
+        anyFallsBackToContext = true
+      }
+    }
+    if (!anyFallsBackToContext) {
+      return true
     }
   }
 
-  const fallbackRouter = resolveFallbackRouter()
-  if (!fallbackRouter) {
+  // Only `useRouterState` accepts a runtime `router` override. Explicit type
+  // arguments on hooks are erased at runtime and do not change the context router.
+  const firstTypeParam = sig.declaration?.typeParameters?.[0]
+  if (
+    !firstTypeParam ||
+    !tsMod.isTypeParameterDeclaration(firstTypeParam) ||
+    !firstTypeParam.default
+  ) {
     return false
   }
+  const contextRouter = checker.getTypeFromTypeNode(firstTypeParam.default)
   return isDefaultStructuralSharingEnabledForRouter(
-    fallbackRouter,
+    contextRouter,
     tsCall,
     program,
     checker,
@@ -1025,20 +1054,20 @@ function containsShareableValue(
 
 function getSelectReturnTypes(
   selectType: ts.Type,
-  checker: ts.TypeChecker,
   tsMod: TypeScriptModule,
 ): Array<ts.Type> | null {
-  const nonNull = checker.getNonNullableType(selectType)
   if (
-    (nonNull.flags &
+    (selectType.flags &
       (tsMod.TypeFlags.Never |
         tsMod.TypeFlags.Any |
-        tsMod.TypeFlags.Unknown)) !==
+        tsMod.TypeFlags.Unknown |
+        tsMod.TypeFlags.Undefined |
+        tsMod.TypeFlags.Null)) !==
     0
   ) {
     return null
   }
-  const constituents = nonNull.isUnion() ? nonNull.types : [nonNull]
+  const constituents = selectType.isUnion() ? selectType.types : [selectType]
   const returnTypes: Array<ts.Type> = []
   for (const fnType of constituents) {
     const callSigs = fnType.getCallSignatures()
@@ -1269,13 +1298,15 @@ export const rule = createRule({
         }
 
         const selectProp = checker.getPropertyOfType(argType, 'select')
-        if (!selectProp) {
+        if (
+          !selectProp ||
+          (selectProp.flags & tsMod.SymbolFlags.Optional) !== 0
+        ) {
           return
         }
 
         const selectReturnTypes = getSelectReturnTypes(
           checker.getTypeOfSymbolAtLocation(selectProp, tsCall),
-          checker,
           tsMod,
         )
         if (!selectReturnTypes) {

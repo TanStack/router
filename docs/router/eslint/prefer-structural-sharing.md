@@ -15,7 +15,7 @@ This type-aware rule applies only to `@tanstack/react-router` hooks that support
 
 The rule inspects TypeScript type information at each callsite and only reports when **all** of the following hold:
 
-1. The effective router (`opts.router` on `useRouterState`, an explicit `TRouter` type argument, or the registered router via `interface Register`) does **not** set `defaultStructuralSharing: true` (including packages where `interface Register` is not augmented).
+1. The effective runtime router (`opts.router` on `useRouterState` when passed, or the registered router via `interface Register`) does **not** set `defaultStructuralSharing: true` (including packages where `interface Register` is not augmented).
 2. `structuralSharing` is not already specified (`structuralSharing: true` satisfies the rule and `structuralSharing: false` is respected as an explicit opt-out).
 3. `select` is provided and returns a JSON-compatible value containing at least one structurally shareable object, array, or tuple that `@tanstack/react-router`'s own types allow with `structuralSharing: true`.
 

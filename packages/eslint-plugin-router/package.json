@@ -75,6 +75,14 @@
           "...",
           "{workspaceRoot}/eslint.config.js"
         ]
+      },
+      "test:unit": {
+        "inputs": [
+          "...",
+          "{workspaceRoot}/packages/react-router/src/**/*",
+          "{workspaceRoot}/packages/router-core/src/**/*",
+          "{workspaceRoot}/packages/history/src/**/*"
+        ]
       }
     }
   }
