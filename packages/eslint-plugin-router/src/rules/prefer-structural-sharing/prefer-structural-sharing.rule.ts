@@ -264,7 +264,6 @@ interface ObjectOptionsSummary {
   hasDynamicOrSpreadAfterSS: boolean
   hasStaticSelect: boolean
   hasPossibleSelect: boolean
-  hasDefinitelyPresentSelect: boolean
 }
 
 function inspectObjectOptions(
@@ -275,13 +274,11 @@ function inspectObjectOptions(
   let hasDynamicOrSpreadAfterSS = false
   let hasStaticSelect = false
   let hasPossibleSelect = false
-  let hasDefinitelyPresentSelect = false
 
   for (const prop of obj.properties) {
     if (prop.type === AST_NODE_TYPES.SpreadElement) {
       hasDynamicOrSpreadAfterSS = true
       hasPossibleSelect = true
-      hasDefinitelyPresentSelect = false
       continue
     }
 
@@ -289,7 +286,6 @@ function inspectObjectOptions(
     if (key === null && prop.computed) {
       hasDynamicOrSpreadAfterSS = true
       hasPossibleSelect = true
-      hasDefinitelyPresentSelect = false
       continue
     }
 
@@ -298,19 +294,10 @@ function inspectObjectOptions(
       hasExplicitStructuralSharing =
         prop.kind === 'get' || !isUndefined(prop.value)
       hasDynamicOrSpreadAfterSS = false
-    } else if (key === 'select') {
-      if (prop.kind === 'set') {
-        hasDefinitelyPresentSelect = false
-      } else {
-        const present = prop.kind === 'get' || !isUndefined(prop.value)
-        hasStaticSelect = present
-        hasPossibleSelect = present
-        const unwrappedValue = prop.kind === 'get' ? null : unwrap(prop.value)
-        hasDefinitelyPresentSelect =
-          unwrappedValue !== null &&
-          (unwrappedValue.type === AST_NODE_TYPES.ArrowFunctionExpression ||
-            unwrappedValue.type === AST_NODE_TYPES.FunctionExpression)
-      }
+    } else if (key === 'select' && prop.kind !== 'set') {
+      const present = prop.kind === 'get' || !isUndefined(prop.value)
+      hasStaticSelect = present
+      hasPossibleSelect = present
     }
   }
 
@@ -320,24 +307,7 @@ function inspectObjectOptions(
     hasDynamicOrSpreadAfterSS,
     hasStaticSelect,
     hasPossibleSelect,
-    hasDefinitelyPresentSelect,
   }
-}
-
-function isStrictNullChecksEnabled(
-  program: ts.Program,
-  tsMod: TypeScriptModule,
-): boolean {
-  const options = program.getCompilerOptions()
-  if (typeof options.strictNullChecks === 'boolean') {
-    return options.strictNullChecks
-  }
-  if (typeof options.strict === 'boolean') {
-    return options.strict
-  }
-  // TypeScript 6.0+ enables `strict` (including `strictNullChecks`) by default.
-  const major = Number.parseInt(tsMod.version, 10)
-  return Number.isFinite(major) && major >= 6
 }
 
 function isTanStackReactRouterPackageDir(packageDir: string): boolean {
@@ -534,43 +504,6 @@ function typeAllowsTrue(
   return false
 }
 
-function paramAllowsStructuralSharingTrue(
-  paramType: ts.Type,
-  location: ts.Node,
-  checker: ts.TypeChecker,
-  tsMod: TypeScriptModule,
-): boolean {
-  const nonNullParam = checker.getNonNullableType(paramType)
-  if (
-    (nonNullParam.flags &
-      (tsMod.TypeFlags.Never |
-        tsMod.TypeFlags.Any |
-        tsMod.TypeFlags.Unknown |
-        tsMod.TypeFlags.Undefined |
-        tsMod.TypeFlags.Null)) !==
-    0
-  ) {
-    return false
-  }
-  const constituents = nonNullParam.isUnion()
-    ? nonNullParam.types
-    : [nonNullParam]
-  return (
-    constituents.length > 0 &&
-    constituents.every((branch) => {
-      const ssProp = checker.getPropertyOfType(branch, 'structuralSharing')
-      return (
-        ssProp !== undefined &&
-        typeAllowsTrue(
-          checker.getTypeOfSymbolAtLocation(ssProp, location),
-          checker,
-          tsMod,
-        )
-      )
-    })
-  )
-}
-
 function typeIncludesNullOrUndefined(
   type: ts.Type,
   checker: ts.TypeChecker,
@@ -652,210 +585,6 @@ function isDefaultStructuralSharingEnabledForRouter(
   return result
 }
 
-function getTsPropertyName(
-  name: ts.PropertyName,
-  tsMod: TypeScriptModule,
-): string | null {
-  if (tsMod.isIdentifier(name) || tsMod.isStringLiteral(name)) {
-    return name.text
-  }
-  if (tsMod.isComputedPropertyName(name)) {
-    const expr = name.expression
-    if (
-      tsMod.isStringLiteral(expr) ||
-      tsMod.isNoSubstitutionTemplateLiteral(expr)
-    ) {
-      return expr.text
-    }
-  }
-  return null
-}
-
-function unwrapTsExpression(
-  expr: ts.Expression,
-  tsMod: TypeScriptModule,
-): ts.Expression {
-  let current = expr
-  while (
-    tsMod.isParenthesizedExpression(current) ||
-    tsMod.isAsExpression(current) ||
-    tsMod.isSatisfiesExpression(current) ||
-    tsMod.isTypeAssertionExpression(current) ||
-    tsMod.isNonNullExpression(current)
-  ) {
-    current = current.expression
-  }
-  return current
-}
-
-function tsExprMayFallBackToContextRouter(
-  expr: ts.Expression,
-  tsMod: TypeScriptModule,
-  ignoreNullish = false,
-): boolean {
-  const current = unwrapTsExpression(expr, tsMod)
-  if (
-    current.kind === tsMod.SyntaxKind.NullKeyword ||
-    (tsMod.isIdentifier(current) && current.text === 'undefined') ||
-    tsMod.isVoidExpression(current)
-  ) {
-    return !ignoreNullish
-  }
-  if (tsMod.isConditionalExpression(current)) {
-    return (
-      tsExprMayFallBackToContextRouter(
-        current.whenTrue,
-        tsMod,
-        ignoreNullish,
-      ) ||
-      tsExprMayFallBackToContextRouter(current.whenFalse, tsMod, ignoreNullish)
-    )
-  }
-  if (tsMod.isBinaryExpression(current)) {
-    const op = current.operatorToken.kind
-    if (op === tsMod.SyntaxKind.AmpersandAmpersandToken) {
-      // `useRouterState` uses `opts?.router || contextRouter`, so any falsy
-      // (including non-nullish falsy like `false`) left operand of `&&` can
-      // survive `??` and fall back to the context router (or no-op in a spread).
-      return true
-    }
-    if (op === tsMod.SyntaxKind.BarBarToken) {
-      return tsExprMayFallBackToContextRouter(
-        current.right,
-        tsMod,
-        ignoreNullish,
-      )
-    }
-    if (op === tsMod.SyntaxKind.QuestionQuestionToken) {
-      // `??` replaces nullish left operands with `right`, but preserves
-      // non-nullish falsy left operands (such as `false` from `&&`).
-      return (
-        tsExprMayFallBackToContextRouter(current.left, tsMod, true) ||
-        tsExprMayFallBackToContextRouter(current.right, tsMod, ignoreNullish)
-      )
-    }
-  }
-  return false
-}
-
-function tsSpreadExprHasFallbackRouter(
-  expr: ts.Expression,
-  checker: ts.TypeChecker,
-  tsMod: TypeScriptModule,
-): boolean {
-  const current = unwrapTsExpression(expr, tsMod)
-  if (tsMod.isObjectLiteralExpression(current)) {
-    return hasFallbackRouterOverrideInObjectLiteral(current, checker, tsMod)
-  }
-  if (tsMod.isConditionalExpression(current)) {
-    return (
-      tsSpreadExprHasFallbackRouter(current.whenTrue, checker, tsMod) ||
-      tsSpreadExprHasFallbackRouter(current.whenFalse, checker, tsMod)
-    )
-  }
-  if (tsMod.isBinaryExpression(current)) {
-    const op = current.operatorToken.kind
-    if (op === tsMod.SyntaxKind.AmpersandAmpersandToken) {
-      return tsSpreadExprHasFallbackRouter(current.right, checker, tsMod)
-    }
-    if (
-      op === tsMod.SyntaxKind.BarBarToken ||
-      op === tsMod.SyntaxKind.QuestionQuestionToken
-    ) {
-      return (
-        tsSpreadExprHasFallbackRouter(current.left, checker, tsMod) ||
-        tsSpreadExprHasFallbackRouter(current.right, checker, tsMod)
-      )
-    }
-  }
-  return false
-}
-
-function spreadAlwaysWritesRequiredRouter(
-  spreadType: ts.Type,
-  location: ts.Node,
-  checker: ts.TypeChecker,
-  tsMod: TypeScriptModule,
-): boolean {
-  const constituents = spreadType.isUnion() ? spreadType.types : [spreadType]
-  return (
-    constituents.length > 0 &&
-    constituents.every((branch) => {
-      if (
-        (branch.flags &
-          (tsMod.TypeFlags.Any |
-            tsMod.TypeFlags.Unknown |
-            tsMod.TypeFlags.Never |
-            tsMod.TypeFlags.Undefined |
-            tsMod.TypeFlags.Null)) !==
-        0
-      ) {
-        return false
-      }
-      const spreadRouterProp = checker.getPropertyOfType(branch, 'router')
-      if (
-        !spreadRouterProp ||
-        (spreadRouterProp.flags & tsMod.SymbolFlags.Optional) !== 0
-      ) {
-        return false
-      }
-      const spreadRouterType = checker.getTypeOfSymbolAtLocation(
-        spreadRouterProp,
-        location,
-      )
-      return (
-        (spreadRouterType.flags &
-          (tsMod.TypeFlags.Any | tsMod.TypeFlags.Unknown)) ===
-          0 && !typeIncludesNullOrUndefined(spreadRouterType, checker, tsMod)
-      )
-    })
-  )
-}
-
-function hasFallbackRouterOverrideInObjectLiteral(
-  argExpr: ts.Expression,
-  checker: ts.TypeChecker,
-  tsMod: TypeScriptModule,
-): boolean {
-  const current = unwrapTsExpression(argExpr, tsMod)
-  if (!tsMod.isObjectLiteralExpression(current)) {
-    return false
-  }
-  let mayFallBack = false
-  for (const prop of current.properties) {
-    if (tsMod.isSpreadAssignment(prop)) {
-      if (tsSpreadExprHasFallbackRouter(prop.expression, checker, tsMod)) {
-        mayFallBack = true
-      } else if (
-        !tsExprMayFallBackToContextRouter(prop.expression, tsMod) &&
-        spreadAlwaysWritesRequiredRouter(
-          checker.getTypeAtLocation(prop.expression),
-          prop,
-          checker,
-          tsMod,
-        )
-      ) {
-        mayFallBack = false
-      }
-      continue
-    }
-    if (
-      tsMod.isPropertyAssignment(prop) &&
-      getTsPropertyName(prop.name, tsMod) === 'router'
-    ) {
-      mayFallBack = tsExprMayFallBackToContextRouter(prop.initializer, tsMod)
-    } else if (
-      (tsMod.isShorthandPropertyAssignment(prop) ||
-        tsMod.isGetAccessorDeclaration(prop) ||
-        tsMod.isMethodDeclaration(prop)) &&
-      getTsPropertyName(prop.name, tsMod) === 'router'
-    ) {
-      mayFallBack = false
-    }
-  }
-  return mayFallBack
-}
-
 function isRouterDefaultStructuralSharingEnabled(
   hookName: string,
   tsCall: ts.CallExpression,
@@ -864,7 +593,6 @@ function isRouterDefaultStructuralSharingEnabled(
   program: ts.Program,
   checker: ts.TypeChecker,
   tsMod: TypeScriptModule,
-  strictNullChecks: boolean,
 ): boolean {
   if (hookName === 'useRouterState') {
     const argConstituents = argType.isUnion() ? argType.types : [argType]
@@ -896,9 +624,7 @@ function isRouterDefaultStructuralSharingEnabled(
             tsMod.TypeFlags.Null)) !==
         0
       ) {
-        // `router: undefined` or `router: null` falls back to context router
-        // (under `strictNullChecks: false`, `getNonNullableType` does not
-        // narrow `undefined`/`null` to `never`).
+        // `router: undefined` or `router: null` falls back to context router.
         anyFallsBackToContext = true
         continue
       }
@@ -921,18 +647,6 @@ function isRouterDefaultStructuralSharingEnabled(
       ) {
         anyFallsBackToContext = true
       }
-    }
-    if (
-      !strictNullChecks &&
-      !anyFallsBackToContext &&
-      tsCall.arguments[0] &&
-      hasFallbackRouterOverrideInObjectLiteral(
-        tsCall.arguments[0],
-        checker,
-        tsMod,
-      )
-    ) {
-      anyFallsBackToContext = true
     }
     if (!anyFallsBackToContext) {
       return true
@@ -1476,7 +1190,6 @@ export const rule = createRule({
     if (!tsMod) {
       return {}
     }
-    const strictNullChecks = isStrictNullChecksEnabled(program, tsMod)
 
     return {
       CallExpression(node) {
@@ -1496,8 +1209,7 @@ export const rule = createRule({
           objSummary = inspectObjectOptions(optionsNode)
           if (
             objSummary.hasExplicitStructuralSharing ||
-            !objSummary.hasPossibleSelect ||
-            (!strictNullChecks && !objSummary.hasDefinitelyPresentSelect)
+            !objSummary.hasPossibleSelect
           ) {
             return
           }
@@ -1510,10 +1222,7 @@ export const rule = createRule({
             }
           }
         } else {
-          if (
-            !strictNullChecks ||
-            NON_OPTIONS_ARG_TYPES.has(optionsNode.type)
-          ) {
+          if (NON_OPTIONS_ARG_TYPES.has(optionsNode.type)) {
             return
           }
           const calleeName = getCalleeName(node.callee)
@@ -1591,7 +1300,6 @@ export const rule = createRule({
             program,
             checker,
             tsMod,
-            strictNullChecks,
           )
         ) {
           return
@@ -1614,14 +1322,19 @@ export const rule = createRule({
         }
 
         // Respect TanStack Router's own `StructuralSharingOption` constraint on
-        // the resolved call signature so suggestions never introduce type errors
-        // (and hooks without `structuralSharing` on older versions are skipped).
+        // the resolved call signature so suggestions never introduce type errors.
         const firstParam = sig.parameters[0]
+        if (!firstParam) {
+          return
+        }
+        const paramType = checker.getNonNullableType(
+          checker.getTypeOfSymbolAtLocation(firstParam, tsCall),
+        )
+        const ssProp = checker.getPropertyOfType(paramType, 'structuralSharing')
         if (
-          !firstParam ||
-          !paramAllowsStructuralSharingTrue(
-            checker.getTypeOfSymbolAtLocation(firstParam, tsCall),
-            tsCall,
+          !ssProp ||
+          !typeAllowsTrue(
+            checker.getTypeOfSymbolAtLocation(ssProp, tsCall),
             checker,
             tsMod,
           )

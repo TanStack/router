@@ -21,7 +21,6 @@ The rule inspects TypeScript type information at each callsite and only reports 
 
 The rule intentionally ignores:
 
-- Hooks whose options type in the installed `@tanstack/react-router` version does not declare `structuralSharing` allowing `true` (including standalone and route-bound `useRouteContext` whenever its options type does not accept `structuralSharing`)
 - Hooks called without `select` (unselected state/match hooks are covered by [`@tanstack/router/no-unselected-router-state`](./no-unselected-router-state.md); `useSearch`, `useParams`, `useLoaderDeps`, and `useLocation` already preserve or structurally share their core fields internally, `useLoaderData` keeps its reference across non-reloading navigations (reloads assign `match.loaderData` directly without `replaceEqualDeep`), route contexts frequently hold non-JSON values, and `StructuralSharingOption` bypasses `ValidateJSON` whenever `select` is omitted)
 - Primitive-only selectors (`string`, `number`, `boolean`, `null`, `undefined`, etc.), where reference equality already prevents redundant re-renders
 - Non-JSON-compatible return types (`Date`, `Map`, `Set`, `RegExp`, `Error`, `Promise`, functions, class instances, React elements, `any`, `unknown`)
