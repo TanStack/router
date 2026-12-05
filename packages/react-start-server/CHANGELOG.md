@@ -1,5 +1,14 @@
 # @tanstack/react-start-server
 
+## 1.167.53
+
+### Patch Changes
+
+- Updated dependencies [[`53169f5`](https://github.com/TanStack/router/commit/53169f5942f6b8d4461a95dd34d0f4a73851d078), [`75f1d84`](https://github.com/TanStack/router/commit/75f1d84f17c92f275cc7c16e9a4c004e1229edc6), [`7d3d3ca`](https://github.com/TanStack/router/commit/7d3d3cac8c8d89a117a2c9eb879593e0b73c3fbe)]:
+  - @tanstack/react-router@1.171.0
+  - @tanstack/router-core@1.172.0
+  - @tanstack/start-server-core@1.169.46
+
 ## 1.167.52
 
 ### Patch Changes

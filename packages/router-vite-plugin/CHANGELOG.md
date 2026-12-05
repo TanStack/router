@@ -1,5 +1,12 @@
 # @tanstack/router-vite-plugin
 
+## 1.167.51
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @tanstack/router-plugin@1.170.1
+
 ## 1.167.50
 
 ### Patch Changes
