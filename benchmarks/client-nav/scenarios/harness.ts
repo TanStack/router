@@ -4,7 +4,7 @@ import {
   type RouterHistory,
 } from '@tanstack/history'
 import { JSDOM } from 'jsdom'
-import { getRequiredLink, waitForRequiredLink } from '../setup-helpers'
+import { getRequiredLink, waitForRequiredLink } from '../setup-helpers.ts'
 
 export interface ScenarioRouter {
   load: () => Promise<void>
@@ -98,7 +98,7 @@ const BATCH_SETTLE_HOPS = 4
  * framework passive effects and scheduler callbacks time to run without
  * changing the amount of navigation work in the batch.
  */
-async function finishBatch() {
+export async function finishBatch() {
   await settle(BATCH_SETTLE_HOPS)
 }
 
@@ -189,11 +189,13 @@ interface ListenerTarget {
 }
 
 /**
- * Scroll restoration installs page-lifetime listeners without a public router
- * dispose operation. Capture just those listeners while the router is created
- * so per-invocation routers do not remain reachable after teardown.
+ * Scroll restoration installs page-lifetime listeners (`scroll`, `pagehide`,
+ * `pageshow`) without a public router dispose operation. Capture just those
+ * listeners while the router is created so per-invocation routers do not
+ * remain reachable after teardown. Each target is patched once with a Set of
+ * event types so restoring `addEventListener` cannot leave stacked wrappers.
  */
-function captureScrollRestorationListeners() {
+export function captureScrollRestorationListeners() {
   const captured: Array<{
     target: ListenerTarget
     type: string
@@ -205,20 +207,26 @@ function captureScrollRestorationListeners() {
     addEventListener: ListenerTarget['addEventListener']
   }> = []
 
-  const patch = (target: ListenerTarget, capturedType: string) => {
+  const patch = (
+    target: ListenerTarget,
+    capturedTypes: ReadonlySet<string>,
+  ) => {
     const originalAddEventListener = target.addEventListener
     patches.push({ target, addEventListener: originalAddEventListener })
 
     target.addEventListener = function (type, listener, options) {
-      if (type === capturedType) {
+      if (capturedTypes.has(type)) {
         captured.push({ target, type, listener, options })
       }
       originalAddEventListener.call(target, type, listener, options)
     }
   }
 
-  patch(document as unknown as ListenerTarget, 'scroll')
-  patch(globalThis as unknown as ListenerTarget, 'pagehide')
+  patch(document as unknown as ListenerTarget, new Set(['scroll']))
+  patch(
+    globalThis as unknown as ListenerTarget,
+    new Set(['pagehide', 'pageshow']),
+  )
 
   let stopped = false
   const stop = () => {

@@ -17,7 +17,9 @@ export function memoryExecArgv() {
   // fixed initial old-generation budget. With the default Scavenger, the GC
   // bookkeeping malloc'd inside the measured call differed between processes
   // running identical code, so peaks jumped between levels 4-27% apart;
-  // --minor-ms (mark-sweep young generation) keeps them within ~2%.
+  // --minor-ms (mark-sweep young generation) keeps them within ~2%. Note: V8
+  // plans to deprecate --minor-ms in future versions; revisit when upgrading
+  // Node if the flag is removed.
   return [
     '--minor-ms',
     '--no-maglev',

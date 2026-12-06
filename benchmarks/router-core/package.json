@@ -1,0 +1,57 @@
+{
+  "name": "@benchmarks/router-core",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@tanstack/history": "workspace:*",
+    "@tanstack/router-core": "workspace:*",
+    "@tanstack/store": "^0.11.2"
+  },
+  "devDependencies": {
+    "@codspeed/vitest-plugin": "^6.1.1",
+    "@types/node": "catalog:",
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  },
+  "nx": {
+    "targets": {
+      "build": {
+        "executor": "nx:noop",
+        "cache": false,
+        "dependsOn": [
+          "^build"
+        ]
+      },
+      "test:perf": {
+        "executor": "nx:run-commands",
+        "cache": false,
+        "dependsOn": [
+          "build"
+        ],
+        "options": {
+          "command": "NODE_ENV=production vitest bench --run --mode benchmark --no-file-parallelism --max-workers=1",
+          "cwd": "benchmarks/router-core"
+        }
+      },
+      "test:types": {
+        "executor": "nx:run-commands",
+        "dependsOn": [
+          "build"
+        ],
+        "options": {
+          "command": "tsc -p ./tsconfig.json --noEmit",
+          "cwd": "benchmarks/router-core"
+        },
+        "inputs": [
+          "default",
+          "^production",
+          "{workspaceRoot}/eslint.config.js",
+          "dependentTaskOutputs",
+          "{workspaceRoot}/benchmarks/cpu-simulation.ts"
+        ]
+      }
+    }
+  }
+}

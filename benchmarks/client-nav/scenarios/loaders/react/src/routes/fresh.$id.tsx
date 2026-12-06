@@ -18,7 +18,7 @@ function SumSubscriber() {
     select: (data) => computeChecksum(data.checksum),
   })
 
-  void computeChecksum(value)
+  void value
   return null
 }
 
@@ -27,7 +27,7 @@ function FirstItemSubscriber() {
     select: (data) => computeChecksum(data.items[0]?.value ?? 0),
   })
 
-  void computeChecksum(value)
+  void value
   return null
 }
 

@@ -35,11 +35,7 @@ export function hopDelay(hops: number): Promise<void> {
 export const deferredHops = 2
 
 function checksum(seed: number) {
-  let value = seed | 0
-  for (let index = 0; index < 20; index++) {
-    value = (value * 1664525 + 1013904223 + index) >>> 0
-  }
-  return value
+  return (Math.imul(seed | 0, 2654435761) ^ 0x9e3779b9) >>> 0
 }
 
 export function slowStateValue(id: string) {

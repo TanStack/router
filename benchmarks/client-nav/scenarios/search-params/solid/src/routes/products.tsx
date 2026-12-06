@@ -49,7 +49,7 @@ function PageSubscriber() {
     select: (search) => computeChecksum(search.page * 31 + search.perPage),
   })
 
-  return <PerfValue value={() => computeChecksum(value())} />
+  return <PerfValue value={value} />
 }
 
 function FiltersSubscriber() {
@@ -62,7 +62,7 @@ function FiltersSubscriber() {
       ),
   })
 
-  return <PerfValue value={() => computeChecksum(value())} />
+  return <PerfValue value={value} />
 }
 
 function QuerySubscriber() {
@@ -71,7 +71,7 @@ function QuerySubscriber() {
       computeChecksum(search.q.length * 13 + search.sort.length),
   })
 
-  return <PerfValue value={() => computeChecksum(value())} />
+  return <PerfValue value={value} />
 }
 
 function ProductsPage() {

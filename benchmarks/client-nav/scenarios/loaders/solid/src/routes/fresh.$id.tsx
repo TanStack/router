@@ -27,7 +27,7 @@ function SumSubscriber() {
     select: (data) => computeChecksum(data.checksum),
   })
 
-  return <PerfValue value={() => computeChecksum(value())} />
+  return <PerfValue value={value} />
 }
 
 function FirstItemSubscriber() {
@@ -35,7 +35,7 @@ function FirstItemSubscriber() {
     select: (data) => computeChecksum(data.items[0]?.value ?? 0),
   })
 
-  return <PerfValue value={() => computeChecksum(value())} />
+  return <PerfValue value={value} />
 }
 
 function FreshPage() {

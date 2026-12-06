@@ -28,7 +28,7 @@ function SumSubscriber() {
     select: (data) => computeChecksum(data.checksum),
   })
 
-  void computeChecksum(value)
+  void value
   return null
 }
 
@@ -37,7 +37,7 @@ function DepsSubscriber() {
     select: (deps) => computeChecksum(deps.page * 17),
   })
 
-  void computeChecksum(value)
+  void value
   return null
 }
 

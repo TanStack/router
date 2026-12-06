@@ -1,4 +1,5 @@
 import { toJSONAsync } from 'seroval'
+import { benchRunOptions } from '../../../cpu-simulation'
 import {
   createDeterministicRandom,
   randomSegment,
@@ -61,11 +62,11 @@ const documentLoopTotalRequests = 64
 const serverFnLoopTotalRequests = 128
 const serverRouteLoopTotalRequests = 256
 
-export const globalMiddlewareBenchOptions = {
+export const globalMiddlewareBenchOptions = benchRunOptions({
   warmupIterations: 100,
   time: 10_000,
   throws: true,
-} as const
+})
 
 function createPayloads() {
   const random = createDeterministicRandom(benchmarkSeed)

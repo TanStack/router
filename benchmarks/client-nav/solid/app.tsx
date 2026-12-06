@@ -13,13 +13,7 @@ import {
 } from '@tanstack/solid-router'
 
 function runPerfSelectorComputation(seed: number) {
-  let value = Math.trunc(seed) | 0
-
-  for (let index = 0; index < 40; index++) {
-    value = (value * 1664525 + 1013904223 + index) >>> 0
-  }
-
-  return value
+  return (Math.imul(Math.trunc(seed) | 0, 2654435761) ^ 0x9e3779b9) >>> 0
 }
 
 function normalizePage(value: unknown) {
@@ -50,7 +44,7 @@ function RootParamsSubscriber() {
     select: (params) => runPerfSelectorComputation(Number(params.id ?? 0)),
   })
 
-  return <PerfValue value={() => runPerfSelectorComputation(params())} />
+  return <PerfValue value={params} />
 }
 
 function RootSearchSubscriber() {
@@ -59,7 +53,7 @@ function RootSearchSubscriber() {
     select: (search) => runPerfSelectorComputation(Number(search.page ?? 0)),
   })
 
-  return <PerfValue value={() => runPerfSelectorComputation(search())} />
+  return <PerfValue value={search} />
 }
 
 function LinkPanel() {
@@ -222,7 +216,7 @@ function ItemParamsSubscriber() {
     select: (params) => runPerfSelectorComputation(params.id),
   })
 
-  return <PerfValue value={() => runPerfSelectorComputation(params())} />
+  return <PerfValue value={params} />
 }
 
 function SearchStateSubscriber() {
@@ -231,7 +225,7 @@ function SearchStateSubscriber() {
       runPerfSelectorComputation(search.page + search.filter.length),
   })
 
-  return <PerfValue value={() => runPerfSelectorComputation(search())} />
+  return <PerfValue value={search} />
 }
 
 function SearchLoaderDepsSubscriber() {
@@ -240,7 +234,7 @@ function SearchLoaderDepsSubscriber() {
       runPerfSelectorComputation(loaderDeps.page + loaderDeps.filter.length),
   })
 
-  return <PerfValue value={() => runPerfSelectorComputation(loaderDeps())} />
+  return <PerfValue value={loaderDeps} />
 }
 
 function SearchLoaderDataSubscriber() {
@@ -249,7 +243,7 @@ function SearchLoaderDataSubscriber() {
       runPerfSelectorComputation(loaderData.seed + loaderData.checksum),
   })
 
-  return <PerfValue value={() => runPerfSelectorComputation(loaderData())} />
+  return <PerfValue value={loaderData} />
 }
 
 function ContextParamsSubscriber() {
@@ -257,7 +251,7 @@ function ContextParamsSubscriber() {
     select: (params) => runPerfSelectorComputation(Number(params.id)),
   })
 
-  return <PerfValue value={() => runPerfSelectorComputation(params())} />
+  return <PerfValue value={params} />
 }
 
 function ContextRouteSubscriber() {
@@ -265,7 +259,7 @@ function ContextRouteSubscriber() {
     select: (context) => runPerfSelectorComputation(context.sectionSeed),
   })
 
-  return <PerfValue value={() => runPerfSelectorComputation(context())} />
+  return <PerfValue value={context} />
 }
 
 function ItemsPage() {
@@ -351,6 +345,7 @@ export function mountTestApp(container: Element) {
       initialEntries: ['/items/0'],
     }),
     scrollRestoration: true,
+    getScrollRestorationKey: (location) => location.pathname,
     routeTree: rootRoute.addChildren([
       itemsRoute.addChildren([itemDetailsRoute]),
       searchRoute,

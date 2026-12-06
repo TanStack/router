@@ -1,3 +1,4 @@
+import { benchRunOptions } from '../../../cpu-simulation'
 import { makeLevelData } from '../loaders/shared-data'
 import { randomSegment, runRequestLoop } from '../../bench-utils'
 import type { StartRequestHandler } from '../../bench-utils'
@@ -79,11 +80,11 @@ export async function assertSelectiveSanity(handler: StartRequestHandler) {
   }
 }
 
-export const benchOptions = {
+export const benchOptions = benchRunOptions({
   warmupIterations: 100,
   time: 10_000,
   throws: true,
-}
+})
 
 export function runSelectiveLoop(handler: StartRequestHandler) {
   return runRequestLoop(handler, {

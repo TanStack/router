@@ -1,4 +1,5 @@
 import { expect } from 'vitest'
+import { benchRunOptions } from '../../../cpu-simulation'
 import { randomSegment, runRequestLoop } from '../../bench-utils'
 import type { StartRequestHandler } from '../../bench-utils'
 
@@ -16,11 +17,11 @@ const requestInit = {
   },
 } satisfies RequestInit
 
-export const headBenchOptions = {
+export const headBenchOptions = benchRunOptions({
   warmupIterations: 100,
   time: 10_000,
   throws: true,
-}
+})
 
 function buildHeadRequest(random: () => number) {
   return new Request(

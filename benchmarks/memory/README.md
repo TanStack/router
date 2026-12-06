@@ -91,6 +91,13 @@ memory mode:
 - `--no-incremental-marking`
 - `--initial-old-space-size=512`
 
+Note: `@codspeed/vitest-plugin@^6.1.1` also passes `--always-sparkplug` in
+memory mode, and `.github/workflows/benchmarks.yml` runs memory jobs on
+homogeneous `ubuntu-24.04-arm` runners to eliminate mixed AWS/Azure
+`hardware_change` noise. Also note that V8 plans to deprecate `--minor-ms` in a
+future major release; re-evaluate young-generation stability when upgrading
+Node.
+
 `--minor-ms` replaces V8's default young-generation Scavenger with mark-sweep.
 With the Scavenger, CI runs of identical code put many peaks on one of a few
 levels 4–27% apart (for example `mem server error-paths error (vue)` at 129.7

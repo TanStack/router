@@ -31,7 +31,7 @@ function RootSearchSubscriber() {
     select: (search) => computeChecksum(Number(search.page ?? 0)),
   })
 
-  return <PerfValue value={() => computeChecksum(value())} />
+  return <PerfValue value={value} />
 }
 
 function RootComponent() {

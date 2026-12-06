@@ -12,13 +12,7 @@ import {
 import { createRoot } from 'react-dom/client'
 
 function runPerfSelectorComputation(seed: number) {
-  let value = Math.trunc(seed) | 0
-
-  for (let index = 0; index < 40; index++) {
-    value = (value * 1664525 + 1013904223 + index) >>> 0
-  }
-
-  return value
+  return (Math.imul(Math.trunc(seed) | 0, 2654435761) ^ 0x9e3779b9) >>> 0
 }
 
 function normalizePage(value: unknown) {
@@ -41,7 +35,7 @@ function RootParamsSubscriber() {
     select: (params) => runPerfSelectorComputation(Number(params.id ?? 0)),
   })
 
-  void runPerfSelectorComputation(params)
+  void params
   return null
 }
 
@@ -51,7 +45,7 @@ function RootSearchSubscriber() {
     select: (search) => runPerfSelectorComputation(Number(search.page ?? 0)),
   })
 
-  void runPerfSelectorComputation(search)
+  void search
   return null
 }
 
@@ -217,7 +211,7 @@ function ItemParamsSubscriber() {
     select: (params) => runPerfSelectorComputation(params.id),
   })
 
-  void runPerfSelectorComputation(params)
+  void params
   return null
 }
 
@@ -227,7 +221,7 @@ function SearchStateSubscriber() {
       runPerfSelectorComputation(search.page + search.filter.length),
   })
 
-  void runPerfSelectorComputation(search)
+  void search
   return null
 }
 
@@ -237,7 +231,7 @@ function SearchLoaderDepsSubscriber() {
       runPerfSelectorComputation(loaderDeps.page + loaderDeps.filter.length),
   })
 
-  void runPerfSelectorComputation(loaderDeps)
+  void loaderDeps
   return null
 }
 
@@ -247,7 +241,7 @@ function SearchLoaderDataSubscriber() {
       runPerfSelectorComputation(loaderData.seed + loaderData.checksum),
   })
 
-  void runPerfSelectorComputation(loaderData)
+  void loaderData
   return null
 }
 
@@ -256,7 +250,7 @@ function ContextParamsSubscriber() {
     select: (params) => runPerfSelectorComputation(Number(params.id)),
   })
 
-  void runPerfSelectorComputation(params)
+  void params
   return null
 }
 
@@ -265,7 +259,7 @@ function ContextRouteSubscriber() {
     select: (context) => runPerfSelectorComputation(context.sectionSeed),
   })
 
-  void runPerfSelectorComputation(context)
+  void context
   return null
 }
 
@@ -366,6 +360,7 @@ export function mountTestApp(container: Element) {
       initialEntries: ['/items/0'],
     }),
     scrollRestoration: true,
+    getScrollRestorationKey: (location) => location.pathname,
     routeTree: rootRoute.addChildren([
       itemsRoute.addChildren([itemDetailsRoute]),
       searchRoute,

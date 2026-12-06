@@ -1,3 +1,4 @@
+import { benchRunOptions } from '../../../cpu-simulation'
 import { benchPointAdapterKey, richDateIso } from './shared-data'
 import { randomSegment, runRequestLoop } from '../../bench-utils'
 import type { StartRequestHandler } from '../../bench-utils'
@@ -80,11 +81,11 @@ export async function assertSerializationScenario(
   assertExcludes(plainBody, 'new Error', 'plain')
 }
 
-export const serializationBenchOptions = {
+export const serializationBenchOptions = benchRunOptions({
   warmupIterations: 100,
   time: 10_000,
   throws: true,
-}
+})
 
 export function runRichSerializationLoop(handler: StartRequestHandler) {
   return runRequestLoop(handler, {

@@ -6,7 +6,11 @@ Cross-framework SSR request-loop benchmarks for:
 - `@tanstack/solid-start`
 - `@tanstack/vue-start`
 
-Each benchmark builds a Start app with file-based routes and runs Vitest benches against the built server handler.
+Each benchmark builds a TanStack Start app with file-based routes and runs
+Vitest benches against the built server handler. Benchmark options go through
+`benchRunOptions(...)` (`benchmarks/cpu-simulation.ts`) so local runs keep full
+Vitest timing budgets while CodSpeed `walltime` runs use bounded budgets with
+serial execution (`--no-file-parallelism --max-workers=1`).
 
 ## Layout
 
