@@ -196,4 +196,13 @@ describe('decode function', () => {
     expect(decodedObj.valueOf).toBe('c')
     expect(decodedObj.hasOwnProperty).toBe('d')
   })
+
+  it.each(['', '?', undefined])(
+    'returns an empty null-prototype object for %j',
+    (input) => {
+      const decodedObj = decode(input)
+      expect(Object.getPrototypeOf(decodedObj)).toBeNull()
+      expect(Object.keys(decodedObj)).toEqual([])
+    },
+  )
 })

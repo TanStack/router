@@ -1,3 +1,5 @@
+import { createFastNull, createNull } from './utils'
+
 /**
  * Program is a reimplementation of the `qss` package:
  * Copyright (c) Luke Edwards luke.edwards05@gmail.com, MIT License
@@ -62,11 +64,10 @@ function toValue(str: unknown) {
  * // Expected output: { "token": "foo", "key": "value" }
  */
 export function decode(str: any): any {
-  const searchParams = new URLSearchParams(str)
+  let result: Record<string, unknown> | undefined
 
-  const result: Record<string, unknown> = Object.create(null)
-
-  for (const [key, value] of searchParams.entries()) {
+  for (const [key, value] of new URLSearchParams(str)) {
+    result ||= createFastNull()
     const previousValue = result[key]
     if (previousValue == null) {
       result[key] = toValue(value)
@@ -77,5 +78,5 @@ export function decode(str: any): any {
     }
   }
 
-  return result
+  return result ?? createNull()
 }
