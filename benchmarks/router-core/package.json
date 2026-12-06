@@ -11,6 +11,7 @@
     "@codspeed/vitest-plugin": "^6.1.1",
     "@types/node": "catalog:",
     "@typescript/native": "npm:typescript@^7.0.2",
+    "jsdom": "catalog:",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vite": "catalog:",
     "vitest": "catalog:"

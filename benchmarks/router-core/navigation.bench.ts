@@ -150,7 +150,7 @@ function createPreloadScenario() {
 
   return {
     before: async () => {
-      const history = createBenchHistory('/items/1?page=1&tab=overview')
+      const history = createBenchHistory('/items/0?page=1&tab=overview')
       router = createCoreBenchRouter({
         routeTree: createNavigationRouteTree(60_000),
         history,

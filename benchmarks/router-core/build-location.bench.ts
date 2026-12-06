@@ -109,7 +109,6 @@ const middlewareDests: Array<Dest> = Array.from(
     to: '/posts/$postId',
     params: { postId: `item-${index}` },
     search: (prev: { page?: number; sort?: string }) => ({
-      ...prev,
       page: (prev.page ?? 1) + (index % 3),
     }),
   }),
