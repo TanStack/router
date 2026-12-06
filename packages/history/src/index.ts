@@ -79,21 +79,6 @@ export type NavigationBlocker = {
   enableBeforeUnload?: (() => boolean) | boolean
 }
 
-type TryNavigateArgs = {
-  task: () => void
-  type: 'PUSH' | 'REPLACE' | 'BACK' | 'FORWARD' | 'GO'
-  navigateOpts?: NavigateOptions
-} & (
-  | {
-      type: 'PUSH' | 'REPLACE'
-      path: string
-      state: any
-    }
-  | {
-      type: 'BACK' | 'FORWARD' | 'GO'
-    }
-)
-
 const stateIndexKey = '__TSR_index'
 const popStateEvent = 'popstate'
 const beforeUnloadEvent = 'beforeunload'
@@ -156,21 +141,22 @@ export function createHistory(opts: {
     else location = opts.getLocation()
   }
 
-  const tryNavigation = async (args: TryNavigateArgs) => {
-    const blockers = args.navigateOpts?.ignoreBlocker
+  const tryNavigation = async (
+    type: 'PUSH' | 'REPLACE',
+    path: string,
+    state: any,
+    navigateOpts?: NavigateOptions,
+  ) => {
+    const blockers = navigateOpts?.ignoreBlocker
       ? undefined
       : opts.getBlockers?.()
-    if (
-      typeof document !== 'undefined' &&
-      blockers?.length &&
-      (args.type === 'PUSH' || args.type === 'REPLACE')
-    ) {
+    if (typeof document !== 'undefined' && blockers?.length) {
       for (const blocker of blockers) {
-        const nextLocation = parseHref(args.path, args.state)
+        const nextLocation = parseHref(path, state)
         const isBlocked = await blocker.blockerFn({
           currentLocation: location,
           nextLocation,
-          action: args.type,
+          action: type,
         })
         if (isBlocked) {
           opts.onBlocked?.()
@@ -179,7 +165,15 @@ export function createHistory(opts: {
       }
     }
 
-    args.task()
+    // Run pushState/replaceState and notify directly without a per-navigation
+    // closure or args receiver so V8 stack traces created inside notify()
+    // cannot retain discarded history state.
+    if (type === 'PUSH') {
+      opts.pushState(path, state)
+    } else {
+      opts.replaceState(path, state)
+    }
+    notify({ type })
   }
 
   return {
@@ -198,62 +192,32 @@ export function createHistory(opts: {
       }
     },
     push: (path, state, navigateOpts) => {
-      const currentIndex = location.state[stateIndexKey]
-      state = assignKeyAndIndex(currentIndex + 1, state)
-      tryNavigation({
-        task: () => {
-          opts.pushState(path, state)
-          notify({ type: 'PUSH' })
-        },
-        navigateOpts,
-        type: 'PUSH',
+      tryNavigation(
+        'PUSH',
         path,
-        state,
-      })
+        assignKeyAndIndex(location.state[stateIndexKey] + 1, state),
+        navigateOpts,
+      )
     },
     replace: (path, state, navigateOpts) => {
-      const currentIndex = location.state[stateIndexKey]
-      state = assignKeyAndIndex(currentIndex, state)
-      tryNavigation({
-        task: () => {
-          opts.replaceState(path, state)
-          notify({ type: 'REPLACE' })
-        },
-        navigateOpts,
-        type: 'REPLACE',
+      tryNavigation(
+        'REPLACE',
         path,
-        state,
-      })
+        assignKeyAndIndex(location.state[stateIndexKey], state),
+        navigateOpts,
+      )
     },
     go: (index, navigateOpts) => {
-      tryNavigation({
-        task: () => {
-          opts.go(index, navigateOpts?.ignoreBlocker ?? false)
-          handleIndexChange({ type: 'GO', index })
-        },
-        navigateOpts,
-        type: 'GO',
-      })
+      opts.go(index, navigateOpts?.ignoreBlocker ?? false)
+      handleIndexChange({ type: 'GO', index })
     },
     back: (navigateOpts) => {
-      tryNavigation({
-        task: () => {
-          opts.back(navigateOpts?.ignoreBlocker ?? false)
-          handleIndexChange({ type: 'BACK' })
-        },
-        navigateOpts,
-        type: 'BACK',
-      })
+      opts.back(navigateOpts?.ignoreBlocker ?? false)
+      handleIndexChange({ type: 'BACK' })
     },
     forward: (navigateOpts) => {
-      tryNavigation({
-        task: () => {
-          opts.forward(navigateOpts?.ignoreBlocker ?? false)
-          handleIndexChange({ type: 'FORWARD' })
-        },
-        navigateOpts,
-        type: 'FORWARD',
-      })
+      opts.forward(navigateOpts?.ignoreBlocker ?? false)
+      handleIndexChange({ type: 'FORWARD' })
     },
     canGoBack: () => location.state[stateIndexKey] !== 0,
     createHref: (str) => opts.createHref(str),
