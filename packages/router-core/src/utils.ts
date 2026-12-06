@@ -218,6 +218,10 @@ export function hasKeys(obj: Record<string, unknown>) {
 }
 
 export const createNull = () => Object.create(null)
+// Fast-property null-proto object for populated/reused objects (avoids V8
+// dictionary-mode overhead on iteration, spread, and Object.assign).
+export const createFastNull = (): Record<string, any> =>
+  Object.setPrototypeOf({}, null)
 // Search and params objects use null prototypes so keys like `__proto__` stay data.
 export const nullReplaceEqualDeep: typeof replaceEqualDeep = (prev, next) =>
   replaceEqualDeep(prev, next, true)

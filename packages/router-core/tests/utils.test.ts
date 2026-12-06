@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
+  createFastNull,
+  createNull,
   decodePath,
   deepEqual,
   encodePathLikeUrl,
@@ -1747,6 +1749,30 @@ describe('key handling (via replaceEqualDeep)', () => {
       expect(result.inner).toBe(nextInner)
       expect(result.shared).toBe(prev.shared)
     })
+  })
+})
+
+describe('createNull and createFastNull', () => {
+  it('createNull returns a null-prototype record where __proto__ is own data', () => {
+    const record = createNull()
+    expect(Object.getPrototypeOf(record)).toBeNull()
+    record.__proto__ = { isAdmin: true }
+    expect(Object.getPrototypeOf(record)).toBeNull()
+    expect(hasOwn.call(record, '__proto__')).toBe(true)
+    expect((record as any).isAdmin).toBeUndefined()
+  })
+
+  it('createFastNull returns a null-prototype record where __proto__ is own data', () => {
+    const record = createFastNull()
+    expect(Object.getPrototypeOf(record)).toBeNull()
+    record.__proto__ = { isAdmin: true }
+    record.a = 1
+    expect(Object.getPrototypeOf(record)).toBeNull()
+    expect(hasOwn.call(record, '__proto__')).toBe(true)
+    expect(record.__proto__).toEqual({ isAdmin: true })
+    expect(record.isAdmin).toBeUndefined()
+    expect((Object.prototype as any).isAdmin).toBeUndefined()
+    expect(Object.keys(record)).toEqual(['__proto__', 'a'])
   })
 })
 

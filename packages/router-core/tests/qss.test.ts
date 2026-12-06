@@ -165,4 +165,13 @@ describe('decode function', () => {
     const decodedObj = decode(queryString)
     expect(decodedObj).toEqual({ q: '%40' })
   })
+
+  it.each(['', '?', undefined])(
+    'returns an empty null-prototype object for %j',
+    (input) => {
+      const decodedObj = decode(input)
+      expect(Object.getPrototypeOf(decodedObj)).toBeNull()
+      expect(Object.keys(decodedObj)).toEqual([])
+    },
+  )
 })
