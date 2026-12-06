@@ -1,6 +1,6 @@
 {
   "name": "@tanstack/eslint-plugin-router",
-  "version": "1.162.0",
+  "version": "1.163.0",
   "description": "ESLint plugin for TanStack Router",
   "author": "Manuel Schiller",
   "license": "MIT",
@@ -74,6 +74,15 @@
         "inputs": [
           "...",
           "{workspaceRoot}/eslint.config.js"
+        ]
+      },
+      "test:unit": {
+        "inputs": [
+          "...",
+          "{workspaceRoot}/packages/react-router/package.json",
+          "{workspaceRoot}/packages/react-router/src/**/*",
+          "{workspaceRoot}/packages/router-core/src/**/*",
+          "{workspaceRoot}/packages/history/src/**/*"
         ]
       }
     }

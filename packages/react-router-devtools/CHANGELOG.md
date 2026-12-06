@@ -1,5 +1,16 @@
 # @tanstack/react-router-devtools
 
+## 1.167.5
+
+### Patch Changes
+
+- [#9028](https://github.com/TanStack/router/pull/9028) [`982e626`](https://github.com/TanStack/router/commit/982e6263335f362d53d21d86116553e9b22c0589) - Fix the layout of `TanStackRouterDevtoolsPanel` in a fixed-height container. The panel now fills its container, so each column scrolls on its own. Long match IDs, such as cached matches with large `loaderDeps`, wrap instead of overflowing under the age column. The embedded panel no longer shows the floating devtools' close tab above itself, and the search params copy button no longer shows the browser's default button background. At narrow widths, the stacked sections share the panel's height instead of overflowing it. The logo, which closes the panel, now has an accessible name.
+
+- Updated dependencies [[`53169f5`](https://github.com/TanStack/router/commit/53169f5942f6b8d4461a95dd34d0f4a73851d078), [`75f1d84`](https://github.com/TanStack/router/commit/75f1d84f17c92f275cc7c16e9a4c004e1229edc6), [`7d3d3ca`](https://github.com/TanStack/router/commit/7d3d3cac8c8d89a117a2c9eb879593e0b73c3fbe), [`982e626`](https://github.com/TanStack/router/commit/982e6263335f362d53d21d86116553e9b22c0589)]:
+  - @tanstack/react-router@1.171.0
+  - @tanstack/router-core@1.172.0
+  - @tanstack/router-devtools-core@1.168.5
+
 ## 1.167.4
 
 ### Patch Changes

@@ -32,7 +32,7 @@ The `useSearch` hook accepts an `options` object.
 
 - Type: `boolean`
 - Optional
-- Configures whether structural sharing is enabled for the value returned by `select`.
+- In React, configures whether structural sharing (`replaceEqualDeep`) is enabled for the value returned by `useSearch`, both when `select` is provided and when it is omitted.
 - See the [Render Optimizations guide](../../guide/render-optimizations.md) for more information.
 
 ### `opts.strict` option

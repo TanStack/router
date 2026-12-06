@@ -1,0 +1,40 @@
+{
+  "name": "@benchmarks/browser-nav",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test:types": "tsc -p tsconfig.json && for project in scenarios/*/tsconfig.json; do tsc -p \"$project\" || exit 1; done",
+    "test:unit": "node --test 'src/*.test.ts'"
+  },
+  "nx": {
+    "targets": {
+      "test:types": {
+        "dependsOn": [
+          "^build"
+        ]
+      },
+      "test:unit": {
+        "dependsOn": []
+      }
+    }
+  },
+  "dependencies": {
+    "@tanstack/react-router": "workspace:^",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@playwright/test": "catalog:",
+    "@tanstack/router-plugin": "workspace:^",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "@vitejs/plugin-react": "catalog:",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "vite": "catalog:"
+  }
+}

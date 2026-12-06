@@ -14,8 +14,12 @@ export function memoryExecArgv() {
   // malloc'd Zone scratch (32 KiB segments) then dominates allocation metrics
   // and depends on per-process feedback state.
   // Limit variation from GC scheduling and bytecode reclamation; keep a
-  // fixed initial old-generation budget.
+  // fixed initial old-generation budget. With the default Scavenger, the GC
+  // bookkeeping malloc'd inside the measured call differed between processes
+  // running identical code, so peaks jumped between levels 4-27% apart;
+  // --minor-ms (mark-sweep young generation) keeps them within ~2%.
   return [
+    '--minor-ms',
     '--no-maglev',
     '--no-flush-bytecode',
     '--no-minor-gc-task',

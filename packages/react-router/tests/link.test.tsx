@@ -265,7 +265,6 @@ describe('Link', () => {
       'from',
       'preload',
       'preloadDelay',
-      'preloadIntentProximity',
       'hashScrollIntoView',
       'replace',
       'startTransition',
@@ -298,7 +297,6 @@ describe('Link', () => {
           }}
           preload="intent"
           preloadDelay={50}
-          preloadIntentProximity={123}
           hashScrollIntoView={true}
           replace={true}
           startTransition={true}
