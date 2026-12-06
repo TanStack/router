@@ -1,5 +1,6 @@
 import * as Vue from 'vue'
 import { RouterProvider } from '@tanstack/vue-router'
+import { hydrationTsr } from './hydrateStart'
 import type { AnyRouter } from '@tanstack/router-core'
 
 export const StartClient = Vue.defineComponent({
@@ -11,7 +12,7 @@ export const StartClient = Vue.defineComponent({
     },
   },
   setup(props) {
-    const tsr = window.$_TSR
+    const tsr = hydrationTsr.get(props.router) ?? window.$_TSR
     // After Vue hydration is complete, signal that router hydration is complete so cleanup can happen if stream has ended
     // Use nextTick to ensure all child component onMounted hooks have completed
     // This prevents the cleanup to happen before components have finished transitioning

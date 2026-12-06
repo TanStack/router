@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { hydrateStart } from './hydrateStart'
+import { hydrateStart, hydrationTsr } from './hydrateStart'
 
 const coreHydrateStart = vi.hoisted(() => vi.fn())
 
@@ -37,4 +37,19 @@ test('signals the $_TSR that hydration started with when it fails', async () => 
   await expect(hydration).rejects.toBe(error)
   expect(hydrated).toHaveBeenCalledTimes(1)
   expect(next).not.toHaveBeenCalled()
+})
+
+test('records the $_TSR that hydration started with for StartClient', async () => {
+  const router = {}
+  let resolve!: (value: unknown) => void
+  coreHydrateStart.mockReturnValue(new Promise((r) => (resolve = r)))
+  const started = { h: vi.fn() }
+  window.$_TSR = started as any
+
+  const hydration = hydrateStart()
+  window.$_TSR = { h: vi.fn() } as any
+  resolve(router)
+
+  expect(await hydration).toBe(router)
+  expect(hydrationTsr.get(router as any)).toBe(started)
 })
