@@ -402,6 +402,83 @@ describe('buildLocation - search params', () => {
     expect(location.search).toEqual({ Auth: 'false' })
   })
 
+  test('retainSearchParams should preserve current prototype-named search param over validateSearch default', async () => {
+    const rootRoute = new BaseRootRoute({
+      validateSearch: (search: Record<string, unknown>) => ({
+        toString: Object.prototype.hasOwnProperty.call(search, 'toString')
+          ? `${search.toString}`
+          : 'default-value',
+      }),
+      search: {
+        middlewares: [retainSearchParams(['toString'])],
+      },
+    })
+    const indexRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+    })
+    const aboutRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/about',
+    })
+
+    const routeTree = rootRoute.addChildren([indexRoute, aboutRoute])
+
+    const router = createTestRouter({
+      routeTree,
+      history: createMemoryHistory({
+        initialEntries: ['/about?toString=custom'],
+      }),
+    })
+
+    await router.load()
+
+    const location = router.buildLocation({
+      to: '/',
+      _includeValidateSearch: true,
+    } as any)
+
+    expect(location.search).toEqual({ toString: 'custom' })
+  })
+
+  test('retainSearchParams(true) should ignore inherited enumerable keys on validateSearch result', async () => {
+    const rootRoute = new BaseRootRoute({
+      validateSearch: () => Object.create({ foo: 'inherited-default' }),
+      search: {
+        middlewares: [
+          retainSearchParams(true),
+          ({ search, next }) => ({ ...next(search), foo: 'downstream' }),
+        ],
+      },
+    })
+    const indexRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+    })
+    const aboutRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/about',
+    })
+
+    const routeTree = rootRoute.addChildren([indexRoute, aboutRoute])
+
+    const router = createTestRouter({
+      routeTree,
+      history: createMemoryHistory({
+        initialEntries: ['/about?foo=old'],
+      }),
+    })
+
+    await router.load()
+
+    const location = router.buildLocation({
+      to: '/',
+      _includeValidateSearch: true,
+    } as any)
+
+    expect(location.search).toEqual({ foo: 'downstream' })
+  })
+
   test('retainSearchParams should not replace defaults with missing current search', async () => {
     const rootRoute = new BaseRootRoute({
       validateSearch: (search: Record<string, unknown>) => ({
