@@ -42,3 +42,15 @@ test('signals the $_TSR that hydration started with, not the one current at moun
   expect(next).not.toHaveBeenCalled()
   app.unmount()
 })
+
+test('does not keep the $_TSR that hydration started with once mounted', async () => {
+  const router = {} as AnyRouter
+  hydrationTsr.set(router, { h: vi.fn() } as any)
+
+  const app = Vue.createApp(StartClient, { router })
+  app.mount(document.createElement('div'))
+  await Vue.nextTick()
+
+  expect(hydrationTsr.has(router)).toBe(false)
+  app.unmount()
+})

@@ -3,9 +3,9 @@ import type { AnyRouter } from '@tanstack/router-core'
 import type { App } from 'vue'
 
 /**
- * The `$_TSR` each router started hydrating with, which `StartClient` signals
- * once mounted, even if the visitor has left the page and the global now
- * belongs to the next one.
+ * The `$_TSR` each router started hydrating with. `StartClient` takes it out
+ * of this map and signals it once mounted, even if the visitor has left the
+ * page and the global now belongs to the next one.
  */
 export const hydrationTsr = new WeakMap<
   AnyRouter,
