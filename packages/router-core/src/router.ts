@@ -1468,12 +1468,18 @@ export class RouterCore<
           pathname: decodePath(pathname),
           external: false,
           searchStr,
-          search: nullReplaceEqualDeep(
-            previousLocation?.search,
-            parsedSearch,
-          ) as any,
+          search:
+            (isServer ?? this.isServer)
+              ? (parsedSearch as any)
+              : (nullReplaceEqualDeep(
+                  previousLocation?.search,
+                  parsedSearch,
+                ) as any),
           hash: decodePath(hash.slice(1)),
-          state: replaceEqualDeep(previousLocation?.state, state),
+          state:
+            (isServer ?? this.isServer)
+              ? state
+              : replaceEqualDeep(previousLocation?.state, state),
         }
       }
 
@@ -1495,12 +1501,18 @@ export class RouterCore<
         pathname: decodePath(normalizeProtocolRelative(url.pathname)),
         external: !!this.rewrite && isExternalUrl(url, this.origin),
         searchStr,
-        search: nullReplaceEqualDeep(
-          previousLocation?.search,
-          parsedSearch,
-        ) as any,
+        search:
+          (isServer ?? this.isServer)
+            ? (parsedSearch as any)
+            : (nullReplaceEqualDeep(
+                previousLocation?.search,
+                parsedSearch,
+              ) as any),
         hash: decodePath(url.hash.slice(1)),
-        state: replaceEqualDeep(previousLocation?.state, state),
+        state:
+          (isServer ?? this.isServer)
+            ? state
+            : replaceEqualDeep(previousLocation?.state, state),
       }
     }
 
@@ -1712,9 +1724,13 @@ export class RouterCore<
         match = {
           ...existingMatch,
           cause,
-          search: previousMatch
-            ? nullReplaceEqualDeep(previousMatch.search, preMatchSearch)
-            : nullReplaceEqualDeep(existingMatch.search, preMatchSearch),
+          search:
+            (isServer ?? this.isServer)
+              ? preMatchSearch
+              : nullReplaceEqualDeep(
+                  (previousMatch || existingMatch).search,
+                  preMatchSearch,
+                ),
           _strictSearch: strictMatchSearch,
           searchError,
         }
@@ -1730,9 +1746,10 @@ export class RouterCore<
           _strictParams: strictParams,
           pathname: interpolatedPath,
           updatedAt: Date.now(),
-          search: previousMatch
-            ? nullReplaceEqualDeep(previousMatch.search, preMatchSearch)
-            : preMatchSearch,
+          search:
+            !(isServer ?? this.isServer) && previousMatch
+              ? nullReplaceEqualDeep(previousMatch.search, preMatchSearch)
+              : preMatchSearch,
           _strictSearch: strictMatchSearch,
           searchError,
           status,
@@ -1742,9 +1759,10 @@ export class RouterCore<
           context: {},
           abortController: opts?._controller ?? new AbortController(),
           cause,
-          loaderDeps: previousMatch
-            ? replaceEqualDeep(previousMatch.loaderDeps, loaderDeps)
-            : loaderDeps,
+          loaderDeps:
+            !(isServer ?? this.isServer) && previousMatch
+              ? replaceEqualDeep(previousMatch.loaderDeps, loaderDeps)
+              : loaderDeps,
           invalid: false,
           preload: false,
           staticData: route.options.staticData || {},
@@ -1765,7 +1783,7 @@ export class RouterCore<
     for (let index = 0; index < matches.length; index++) {
       const match = matches[index]!
       match.params =
-        match.cause === 'stay'
+        !(isServer ?? this.isServer) && match.cause === 'stay'
           ? nullReplaceEqualDeep(match.params, strictParams)
           : strictParams!
       if (opts?._controller) {
