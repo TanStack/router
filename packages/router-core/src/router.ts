@@ -1832,15 +1832,23 @@ export class RouterCore<
     // })
 
     // Accumulate search validation through route chain
-    const accumulatedSearch = { ...location.search }
+    // Object spread defines own `__proto__` as a data property while preserving
+    // `Object.prototype` for `validateSearch` and `buildLocation` callers.
+    let accumulatedSearch: Record<string, unknown> = { ...location.search }
     for (const route of matchedRoutes) {
-      try {
-        Object.assign(
-          accumulatedSearch,
-          validateSearch(route.options.validateSearch, accumulatedSearch),
-        )
-      } catch {
-        // Ignore errors, we're not actually routing
+      const validator = route.options.validateSearch
+      if (validator) {
+        try {
+          accumulatedSearch = {
+            ...accumulatedSearch,
+            ...(validateSearch(validator, accumulatedSearch) as Record<
+              string,
+              unknown
+            >),
+          }
+        } catch {
+          // Ignore errors, we're not actually routing
+        }
       }
     }
 
@@ -2078,22 +2086,23 @@ export class RouterCore<
       const fromSearch = () => {
         let search = currentMatch()[2 /* search */]
         if (opts._includeValidateSearch && this.options.search?.strict) {
-          const validatedSearch = {}
-          destRoutes.forEach((route) => {
-            if (route.options.validateSearch) {
+          let validatedSearch: Record<string, unknown> = {}
+          for (const route of destRoutes) {
+            const validator = route.options.validateSearch
+            if (validator) {
               try {
-                Object.assign(
-                  validatedSearch,
-                  validateSearch(route.options.validateSearch, {
+                validatedSearch = {
+                  ...validatedSearch,
+                  ...(validateSearch(validator, {
                     ...validatedSearch,
                     ...search,
-                  }),
-                )
+                  }) as Record<string, unknown>),
+                }
               } catch {
                 // ignore errors here because they are already handled in matchRoutes
               }
             }
-          })
+          }
           search = validatedSearch
         }
         return search
