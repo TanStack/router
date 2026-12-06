@@ -1,7 +1,7 @@
 import { invariant } from './invariant'
 import { trimPathRight } from './path'
 import { createSieveCache } from './sieve-cache'
-import { last } from './utils'
+import { createShapedNullProtoRecord, last } from './utils'
 import type { SieveCache } from './sieve-cache'
 import type { InterpolationSegment, RouteInterpolation } from './path'
 
@@ -706,8 +706,13 @@ function findMatch<T extends RouteLike>(
 } | null {
   const parts = path.split('/')
   const leaf = getNodeMatch(path, parts, segmentTree, fuzzy)
-  if (!leaf) return null
+  if (!leaf) {
+    return null
+  }
   const [rawParams] = extractParams(path, parts, leaf)
+  if (leaf.fuzzySplat !== undefined) {
+    rawParams['**'] = leaf.fuzzySplat
+  }
   return {
     route: leaf.node.route!,
     rawParams,
@@ -740,7 +745,7 @@ function extractParams<T extends RouteLike>(
 ): [rawParams: Record<string, string>, state: ParamExtractionState] {
   const list = buildBranch(leaf.node)
   const names = leaf.node.data && getParamNames(leaf.node.data)
-  const rawParams: Record<string, string> = Object.create(null)
+  const rawParams = createShapedNullProtoRecord<string>()
   /** which segment of the path we're currently processing */
   let partIndex = leaf.extract?.part ?? 0
   /** which node of the route tree branch we're currently processing */
@@ -848,21 +853,26 @@ type MatchStackFrame<T extends RouteLike> = {
   extract?: ParamExtractionState
   /** intermediary params from param extraction */
   rawParams?: Record<string, string>
+  /** decoded fuzzy fallback splat */
+  fuzzySplat?: string
 }
+
+type MatchLeaf<T extends RouteLike> = Pick<
+  MatchStackFrame<T>,
+  'node' | 'skipped' | 'extract' | 'rawParams' | 'fuzzySplat'
+>
 
 function getNodeMatch<T extends RouteLike>(
   path: string,
   parts: Array<string>,
   segmentTree: AnySegmentNode<T>,
   fuzzy: boolean,
-) {
+): MatchLeaf<T> | null {
   // quick check for root index
   // this is an optimization, algorithm should work correctly without this block
-  if (path === '/' && segmentTree.index)
-    return { node: segmentTree.index, skipped: 0 } as Pick<
-      Frame,
-      'node' | 'skipped'
-    >
+  if (path === '/' && segmentTree.index) {
+    return { node: segmentTree.index, skipped: 0 }
+  }
 
   const trailingSlash = !last(parts)
   const pathIsIndex = trailingSlash && path !== '/'
@@ -1161,8 +1171,7 @@ function getNodeMatch<T extends RouteLike>(
       sliceIndex += parts[i]!.length
     }
     const splat = sliceIndex === path.length ? '/' : path.slice(sliceIndex)
-    bestFuzzy.rawParams ??= Object.create(null)
-    bestFuzzy.rawParams!['**'] = decodeURIComponent(splat)
+    bestFuzzy.fuzzySplat = decodeURIComponent(splat)
     return bestFuzzy
   }
 

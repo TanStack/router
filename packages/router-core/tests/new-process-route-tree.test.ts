@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import {
   findFlatMatch,
   findRouteMatch,
+  findSingleMatch,
   processRouteMasks,
 } from '../src/new-process-route-tree'
 import { processTestRouteTree as processRouteTree } from './routerTestUtils'
@@ -1959,6 +1960,161 @@ describe('findRouteMatch', () => {
       }
     })
   })
+
+  describe('rawParams null prototype and fuzzy fallback', () => {
+    it('preserves null-prototype rawParams across route shapes, __proto__, and fresh single matches', () => {
+      const tree = makeTree([
+        '/static',
+        '/posts/$postId',
+        '/opt/{-$id}',
+        '/files/$',
+        '/docs',
+        '/items/$__proto__',
+      ])
+
+      const checks: Array<[string, boolean, Record<string, string>]> = [
+        ['/static', false, {}],
+        ['/posts/42', false, { postId: '42' }],
+        ['/opt', false, {}],
+        ['/files/a/b', false, { '*': 'a/b', _splat: 'a/b' }],
+        ['/docs/a/b', true, { '**': 'a/b' }],
+        ['/docs/', true, { '**': '/' }],
+        ['/posts/42/extra', true, { postId: '42', '**': 'extra' }],
+      ]
+
+      for (const [path, fuzzy, expected] of checks) {
+        const match = findRouteMatch(path, tree, fuzzy)
+        expect(match?.rawParams).toEqual(expected)
+        expect(Object.keys(match!.rawParams)).toEqual(Object.keys(expected))
+        expect(Object.getPrototypeOf(match?.rawParams)).toBeNull()
+        expect('toString' in match!.rawParams).toBe(false)
+      }
+
+      const protoMatch = findRouteMatch('/items/value/extra', tree, true)
+      expect(Object.getPrototypeOf(protoMatch?.rawParams)).toBeNull()
+      expect(
+        Object.getOwnPropertyDescriptor(protoMatch!.rawParams, '__proto__'),
+      ).toEqual({
+        value: 'value',
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      })
+      expect(protoMatch!.rawParams['**']).toBe('extra')
+
+      const first = findSingleMatch('/static', false, false, '/static', tree)
+      expect(Object.getPrototypeOf(first?.rawParams)).toBeNull()
+      first!.rawParams.mutated = 'yes'
+      const second = findSingleMatch('/static', false, false, '/static', tree)
+      expect(second?.rawParams).toEqual({})
+      expect('mutated' in second!.rawParams).toBe(false)
+    })
+
+    it('attaches fuzzy ** only to final rawParams without mutating params.parse inputs', () => {
+      let leafSeen: Record<string, string> | undefined
+      let ancestorSeen: Record<string, string> | undefined
+      let starSeen: Record<string, string> | undefined
+      const parsedTree = processRouteTree({
+        id: '__root__',
+        isRoot: true,
+        fullPath: '/',
+        path: '/',
+        children: [
+          {
+            id: '/posts/$postId',
+            fullPath: '/posts/$postId',
+            path: 'posts/$postId',
+            options: {
+              params: {
+                parse: (params: Record<string, string>) => {
+                  leafSeen = params
+                  return params
+                },
+              },
+            },
+          },
+          {
+            id: '/orgs/$orgId',
+            fullPath: '/orgs/$orgId',
+            path: 'orgs/$orgId',
+            options: {
+              params: {
+                parse: (params: Record<string, string>) => {
+                  ancestorSeen = params
+                  return params
+                },
+              },
+            },
+            children: [
+              {
+                id: '/orgs/$orgId/$tab',
+                fullPath: '/orgs/$orgId/$tab',
+                path: '$tab',
+              },
+            ],
+          },
+          {
+            id: '/star/$**',
+            fullPath: '/star/$**',
+            path: 'star/$**',
+            options: {
+              params: {
+                parse: (params: Record<string, string>) => {
+                  starSeen = params
+                  return params
+                },
+              },
+            },
+          },
+        ],
+      }).processedTree
+
+      const leafFuzzy = findRouteMatch('/posts/42/extra', parsedTree, true)
+      expect(Object.getPrototypeOf(leafSeen)).toBeNull()
+      expect(leafSeen).toEqual({ postId: '42' })
+      expect('**' in leafSeen!).toBe(false)
+      expect(leafFuzzy?.rawParams).toEqual({ postId: '42', '**': 'extra' })
+      expect(Object.keys(leafFuzzy!.rawParams)).toEqual(['postId', '**'])
+      expect(Object.getPrototypeOf(leafFuzzy?.rawParams)).toBeNull()
+
+      const nestedFuzzy = findRouteMatch(
+        '/orgs/acme/settings/extra',
+        parsedTree,
+        true,
+      )
+      expect(nestedFuzzy?.route.id).toBe('/orgs/$orgId/$tab')
+      expect(ancestorSeen).toEqual({ orgId: 'acme' })
+      expect('**' in ancestorSeen!).toBe(false)
+      expect(nestedFuzzy?.rawParams).toEqual({
+        tab: 'settings',
+        orgId: 'acme',
+        '**': 'extra',
+      })
+      expect(Object.keys(nestedFuzzy!.rawParams)).toEqual([
+        'tab',
+        'orgId',
+        '**',
+      ])
+
+      const starFuzzy = findRouteMatch('/star/foo/bar', parsedTree, true)
+      expect(starSeen).toEqual({ '**': 'foo' })
+      expect(starFuzzy?.rawParams).toEqual({ '**': 'bar' })
+
+      leafSeen = undefined
+      expect(findRouteMatch('/posts/42/%ZZ', parsedTree, true)).toBeNull()
+      expect(leafSeen).toEqual({ postId: '42' })
+      expect('**' in leafSeen!).toBe(false)
+      expect(() =>
+        findSingleMatch(
+          '/posts/$postId',
+          false,
+          true,
+          '/posts/42/%ZZ',
+          parsedTree,
+        ),
+      ).toThrow(URIError)
+    })
+  })
 })
 
 describe('processRouteMasks', { concurrent: false }, () => {
@@ -1998,6 +2154,7 @@ describe('processRouteMasks', { concurrent: false }, () => {
   it('can match static routes masks w/ `findFlatMatch`', () => {
     const res = findFlatMatch('/a/b/c', processedTree)
     expect(res?.route.from).toBe('/a/b/c')
+    expect(Object.getPrototypeOf(res?.rawParams)).toBeNull()
   })
   it('caches route mask misses', () => {
     const localTree = processRouteTree(routeTree).processedTree
@@ -2017,6 +2174,7 @@ describe('processRouteMasks', { concurrent: false }, () => {
     const res = findFlatMatch('/a/123/d', processedTree)
     expect(res?.route.from).toBe('/a/$param/d')
     expect(res?.rawParams).toEqual({ param: '123' })
+    expect(Object.getPrototypeOf(res?.rawParams)).toBeNull()
   })
   it('can match optional route masks w/ `findFlatMatch`', () => {
     const res = findFlatMatch('/a/d', processedTree)
