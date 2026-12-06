@@ -34,6 +34,17 @@ describe('$_TSR client teardown', () => {
     expect((window as any).$_TSR).toBeUndefined()
   })
 
+  test('leaves a $_TSR that replaced it in place', () => {
+    const tsr = installBootstrap()
+    const next = installBootstrap()
+
+    tsr.h()
+    tsr.e()
+
+    expect((window as any).$_TSR).toBe(next)
+    expect((window as any).$R.tsr).toBeDefined()
+  })
+
   test('removes both $_TSR and $R[tsr] on teardown', () => {
     const tsr = installBootstrap()
 

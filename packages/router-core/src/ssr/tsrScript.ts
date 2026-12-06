@@ -8,7 +8,7 @@ self.$_TSR = {
     this.c()
   },
   c() {
-    if (this.hydrated && this.streamEnded) {
+    if (this.hydrated && this.streamEnded && self.$_TSR === this) {
       delete self.$_TSR
       delete self.$R['tsr']
     }

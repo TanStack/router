@@ -3,6 +3,16 @@ import type { AnyRouter } from '@tanstack/router-core'
 import type { App } from 'vue'
 
 /**
+ * The `$_TSR` each router started hydrating with. `StartClient` takes it out
+ * of this map and signals it once mounted, even if the visitor has left the
+ * page and the global now belongs to the next one.
+ */
+export const hydrationTsr = new WeakMap<
+  AnyRouter,
+  NonNullable<typeof window.$_TSR>
+>()
+
+/**
  * Suppress expected hydration mismatch warnings for routes with ssr: 'data-only' or ssr: false
  * These routes intentionally render different content on server vs client.
  *
@@ -89,15 +99,17 @@ export function configureHydrationSuppressions(
  * suppression for routes with ssr: false or ssr: 'data-only' before returning
  */
 export async function hydrateStart(): Promise<AnyRouter> {
+  const tsr = window.$_TSR
   try {
     const router = await coreHydrateStart()
     // Install console suppression before app.mount() is called
     // This catches the "Hydration completed but contains mismatches" error
     suppressSsrHydrationMismatches(router)
+    if (tsr) hydrationTsr.set(router, tsr)
     return router
   } catch (error) {
     // A failed router hydration never mounts StartClient, so release the stream here.
-    window.$_TSR?.h()
+    tsr?.h()
     throw error
   }
 }
