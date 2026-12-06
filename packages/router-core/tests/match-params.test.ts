@@ -790,3 +790,94 @@ describe('params.parse route selection', () => {
     })
   })
 })
+
+describe('matched route params null-prototype safety', () => {
+  it('preserves null prototypes on static, dynamic, optional, and __proto__ routes', () => {
+    const rootRoute = new BaseRootRoute({})
+    const staticRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/static',
+    })
+    const itemRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/items/$id',
+    })
+    const itemDetailsRoute = new BaseRoute({
+      getParentRoute: () => itemRoute,
+      path: '/details',
+    })
+    const optionalRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/opt/{-$tag}',
+    })
+    const protoRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/proto/$__proto__',
+    })
+    const routeTree = rootRoute.addChildren([
+      staticRoute,
+      itemRoute.addChildren([itemDetailsRoute]),
+      optionalRoute,
+      protoRoute,
+    ])
+    const history = createMemoryHistory({ initialEntries: ['/static'] })
+    const router = createTestRouter({
+      routeTree,
+      history,
+      scrollRestoration: false,
+    })
+
+    try {
+      const staticMatches = router.matchRoutes('/static', {})
+      expect(staticMatches).toHaveLength(2)
+      for (const match of staticMatches) {
+        expect(Object.getPrototypeOf(match.params)).toBeNull()
+        expect(Object.getPrototypeOf(match._strictParams)).toBeNull()
+        expect(match.params).toEqual({})
+      }
+
+      const dynamicMatches = router.matchRoutes('/items/42/details', {})
+      expect(dynamicMatches).toHaveLength(3)
+      for (const match of dynamicMatches) {
+        expect(Object.getPrototypeOf(match.params)).toBeNull()
+        expect(Object.getPrototypeOf(match._strictParams)).toBeNull()
+      }
+      expect(dynamicMatches[0]!._strictParams).toEqual({})
+      expect(dynamicMatches[1]!._strictParams).toEqual({ id: '42' })
+      expect(dynamicMatches[2]!._strictParams).toEqual({ id: '42' })
+      expect(dynamicMatches[2]!.params).toEqual({ id: '42' })
+
+      const omittedOptionalMatches = router.matchRoutes('/opt', {})
+      expect(omittedOptionalMatches).toHaveLength(2)
+      const optionalMatch = omittedOptionalMatches[1]!
+      expect(optionalMatch.routeId).toBe('/opt/{-$tag}')
+      expect(Object.getPrototypeOf(optionalMatch.params)).toBeNull()
+      expect(Object.getPrototypeOf(optionalMatch._strictParams)).toBeNull()
+      expect(optionalMatch.params).toEqual({})
+
+      const protoMatches = router.matchRoutes('/proto/safe-value', {})
+      expect(protoMatches).toHaveLength(2)
+      const protoMatch = protoMatches[1]!
+      expect(protoMatch.routeId).toBe('/proto/$__proto__')
+      expect(Object.getPrototypeOf(protoMatch.params)).toBeNull()
+      expect(Object.getPrototypeOf(protoMatch._strictParams)).toBeNull()
+      expect(
+        Object.prototype.hasOwnProperty.call(protoMatch.params, '__proto__'),
+      ).toBe(true)
+      expect(
+        Object.prototype.hasOwnProperty.call(
+          protoMatch._strictParams,
+          '__proto__',
+        ),
+      ).toBe(true)
+      expect((protoMatch.params as Record<string, unknown>)['__proto__']).toBe(
+        'safe-value',
+      )
+      expect(
+        (protoMatch._strictParams as Record<string, unknown>)['__proto__'],
+      ).toBe('safe-value')
+    } finally {
+      history.destroy()
+    }
+  })
+})
