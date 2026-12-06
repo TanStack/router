@@ -6,6 +6,7 @@ import {
 import { isServer, loadServerRoute } from '@tanstack/router-core/isServer'
 import {
   DEFAULT_PROTOCOL_ALLOWLIST,
+  createFastNull,
   createNull,
   decodePath,
   deepEqual,
@@ -1651,7 +1652,9 @@ export class RouterCore<
         searchError ??= cause
       }
       // Match identity must only use the raw params captured from the URL.
-      const usedParams: Record<string, unknown> = createNull()
+      const usedParams: Record<string, unknown> = route._interpolation
+        ? createFastNull()
+        : createNull()
       const interpolatedPath = route._interpolation
         ? interpolatePath(
             route.fullPath,
@@ -1777,7 +1780,7 @@ export class RouterCore<
   }
 
   getMatchedRoutes: GetMatchRoutesFn = (pathname) => {
-    const rawParams: Record<string, string> = Object.create(null)
+    const rawParams: Record<string, string> = createNull()
     const match = findRouteMatch(
       trimPathRight(pathname),
       this.processedTree,
@@ -2868,7 +2871,7 @@ function resolveNextParams(
   if (spec === undefined || spec === true) {
     return base
   }
-  const next = Object.create(null)
+  const next = createNull()
   if (spec === false || spec === null) {
     return next
   }
