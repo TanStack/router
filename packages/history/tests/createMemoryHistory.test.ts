@@ -1,3 +1,5 @@
+import { runInNewContext } from 'node:vm'
+import { setFlagsFromString } from 'node:v8'
 import { describe, expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '../src'
 
@@ -210,4 +212,75 @@ describe('createMemoryHistory', () => {
     expect(history.location.pathname).toBe('/a')
     expect(blockerFn).not.toHaveBeenCalled()
   })
+
+  test.each([
+    ['without blockers', false],
+    ['after async blockers', true],
+  ])(
+    'does not retain discarded history state in V8 stack traces created during notify (%s)',
+    async (_label, withAsyncBlocker) => {
+      setFlagsFromString('--expose-gc')
+      const gc: () => void = runInNewContext('gc')
+      const history = createMemoryHistory({ initialEntries: ['/a'] })
+      const controllers: Array<AbortController> = []
+
+      history.subscribe(() => {
+        const controller = new AbortController()
+        controller.abort()
+        controllers.push(controller)
+      })
+
+      const unblock = withAsyncBlocker
+        ? history.block({
+            blockerFn: async () => false,
+            enableBeforeUnload: false,
+          })
+        : undefined
+
+      const replaceState = () => {
+        const payload = { kind: 'replace' }
+        history.replace('/b', { payload } as any)
+        return new WeakRef(payload)
+      }
+
+      const pushState = () => {
+        const payload = { kind: 'push' }
+        history.push('/pushed', { payload } as any)
+        return new WeakRef(payload)
+      }
+
+      const replacedRef = replaceState()
+      if (withAsyncBlocker) {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      }
+      history.replace('/c', {} as any)
+      if (withAsyncBlocker) {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      }
+
+      const pushedRef = pushState()
+      if (withAsyncBlocker) {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      }
+      history.back()
+      history.push('/branch', {} as any)
+      if (withAsyncBlocker) {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      }
+
+      unblock?.()
+
+      for (let round = 0; round < 3; round++) {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        gc()
+      }
+
+      // Keep controllers alive past GC so an unformatted AbortError stack trace
+      // would pin any history state captured by tryNavigation frames.
+      expect(history.location.pathname).toBe('/branch')
+      expect(controllers.length).toBeGreaterThanOrEqual(5)
+      expect(replacedRef.deref()).toBeUndefined()
+      expect(pushedRef.deref()).toBeUndefined()
+    },
+  )
 })
