@@ -42,6 +42,12 @@ continuity). Never grow an existing scenario for a new case — add a scenario.
 - The bench function is warmed up, then **measured exactly once**, starting
   after a forced GC. Under plain `vitest bench` the suites only smoke-test:
   timing output is meaningless; real numbers come from CodSpeed.
+- The reported peak is the highest amount of live native (`malloc`) memory in
+  the process during that one call. Retained JS objects live in V8 heap pages
+  and barely move it: in CI, retaining ~140 KiB of small JS objects per call
+  raised the peak by more than 3% in only 12 of 39 benchmarks, and ~1.1 MiB
+  raised it by a median of only 69 KiB. Check JS-heap leaks with heap
+  snapshots, not with these benchmarks.
 - Under CodSpeed the bench fn runs several warmup invocations plus the
   measured one. The bench's `beforeEach`/`afterEach` hooks
   (`memoryBenchHooks`) run around every invocation, outside the measurement
@@ -64,6 +70,10 @@ continuity). Never grow an existing scenario for a new case — add a scenario.
   how much work to do. Both introduce allocator activity from the harness into
   the measurement. Footprint scenarios run exactly one large request per
   invocation; churn scenarios retain their fixed sequential request counts.
+  `mem server error-paths redirect` is the exception: it sends its batch
+  concurrently. Sent sequentially, CI runs of identical code put the React
+  peak at either 13.0 or 14.3 KiB; sent concurrently, every run measured the
+  same peak.
 - Error-path cases use separate isolated workers so one case's module and
   allocator history cannot contaminate the next case.
 - Keep each bench under **~1.5M allocations** (instrument overhead grows past
@@ -74,11 +84,22 @@ continuity). Never grow an existing scenario for a new case — add a scenario.
 All scenarios use [`memoryConfig`](./runtime.ts). It adds these flags only in
 memory mode:
 
+- `--minor-ms`
 - `--no-maglev`
 - `--no-flush-bytecode`
 - `--no-minor-gc-task`
 - `--no-incremental-marking`
 - `--initial-old-space-size=512`
+
+`--minor-ms` replaces V8's default young-generation Scavenger with mark-sweep.
+With the Scavenger, CI runs of identical code put many peaks on one of a few
+levels 4–27% apart (for example `mem server error-paths error (vue)` at 129.7
+or 135.0 KiB, `mem client mount-unmount (solid)` between 100 and 127 KiB). The
+level was picked per process, even on the same machine, and CodSpeed compares
+one run against one baseline run, so unrelated PRs averaged about three false
+memory flags each. With `--minor-ms` and the concurrent redirect batch, five CI
+runs on six CPU models kept every peak within 1.3%. It also raises absolute
+peaks, because the collector's marking state is malloc'd.
 
 `--jitless` was removed after repeated CI comparisons. Ten unchanged-commit
 repetitions with the last four flags kept all 48 peak-memory results within 1%

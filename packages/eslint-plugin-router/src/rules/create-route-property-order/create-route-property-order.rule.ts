@@ -4,18 +4,32 @@ import { getDocsUrl } from '../../utils/get-docs-url'
 import { detectTanstackRouterImports } from '../../utils/detect-router-imports'
 import { sortDataByOrder } from './create-route-property-order.utils'
 import {
+  checkedProperties,
   createRouteFunctions,
   createRouteFunctionsIndirect,
   sortRules,
 } from './constants'
+import type { TSESTree } from '@typescript-eslint/utils'
 import type { CreateRouteFunction } from './constants'
 import type { ExtraRuleDocs } from '../../types'
 
 const createRule = ESLintUtils.RuleCreator<ExtraRuleDocs>(getDocsUrl)
 
 const createRouteFunctionSet = new Set(createRouteFunctions)
+const checkedPropertiesSet = new Set<unknown>(checkedProperties)
+
 function isCreateRouteFunction(node: any): node is CreateRouteFunction {
   return createRouteFunctionSet.has(node)
+}
+
+// Moving a property across these could change which duplicate key wins
+function isOrderBarrier(node: TSESTree.ObjectLiteralElement): boolean {
+  return (
+    node.type === AST_NODE_TYPES.SpreadElement ||
+    node.computed ||
+    (node.key.type === AST_NODE_TYPES.Literal &&
+      checkedPropertiesSet.has(node.key.value))
+  )
 }
 
 export const name = 'create-route-property-order'
@@ -68,31 +82,39 @@ export const rule = createRule({
           return
         }
 
-        const properties = allProperties.flatMap((p) => {
-          if (
-            p.type === AST_NODE_TYPES.Property &&
-            p.key.type === AST_NODE_TYPES.Identifier
-          ) {
-            return { name: p.key.name, property: p }
-          } else if (p.type === AST_NODE_TYPES.SpreadElement) {
-            if (p.argument.type === AST_NODE_TYPES.Identifier) {
-              return { name: p.argument.name, property: p }
-            } else {
-              throw new Error('Unsupported spread element')
-            }
-          }
-          return []
-        })
+        const properties = allProperties.map((property) => ({
+          name:
+            property.type === AST_NODE_TYPES.Property &&
+            !property.computed &&
+            property.key.type === AST_NODE_TYPES.Identifier
+              ? property.key.name
+              : '',
+          property,
+        }))
 
         const sortedProperties = sortDataByOrder(properties, sortRules, 'name')
         if (sortedProperties === null) {
           return
         }
+
+        const crossesBarrier = sortedProperties.some((entry, newIndex) => {
+          const oldIndex = properties.indexOf(entry)
+          return allProperties
+            .slice(
+              Math.min(oldIndex, newIndex) + 1,
+              Math.max(oldIndex, newIndex),
+            )
+            .some(isOrderBarrier)
+        })
+
         context.report({
           node: argument,
           data: { function: node.callee.name },
           messageId: 'invalidOrder',
           fix(fixer) {
+            if (crossesBarrier) {
+              return null
+            }
             const sourceCode = context.sourceCode
 
             const text = sortedProperties.reduce(

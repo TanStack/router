@@ -23,7 +23,7 @@ The release of ESLint 9.0 introduced a new way to configure ESLint using a flat 
 
 ### Recommended Flat Config setup
 
-To enable all of the recommended rules for our plugin, add the following config:
+To enable the framework-agnostic recommended rules for our plugin, add the following config:
 
 <!-- ::start:tabs variant="files" -->
 
@@ -37,6 +37,61 @@ export default [
 ```
 
 <!-- ::end:tabs -->
+
+### React Recommended Flat Config setup
+
+If your project uses `@tanstack/react-router`, use `flat/react-recommended` to enable all framework-agnostic recommended rules along with React-only rules that prevent unnecessary re-renders in React (`useSyncExternalStore` subscriptions):
+
+<!-- ::start:tabs variant="files" -->
+
+```js title="eslint.config.js"
+import pluginRouter from '@tanstack/eslint-plugin-router'
+
+export default [
+  ...pluginRouter.configs['flat/react-recommended'],
+  // Any other config...
+]
+```
+
+<!-- ::end:tabs -->
+
+These additional React rules only inspect imports from `@tanstack/react-router`. Solid and Vue adapters do not have the same React `useSyncExternalStore` re-render hazard, so projects using `@tanstack/solid-router` or `@tanstack/vue-router` should use `flat/recommended`.
+
+### React Recommended Type-Checked Flat Config setup
+
+If your project uses `@tanstack/react-router` with type-aware ESLint (`parserOptions.projectService: true`), use `flat/react-recommended-type-checked` to enable all rules from `flat/react-recommended` plus type-checked rules such as `@tanstack/router/prefer-structural-sharing`:
+
+<!-- ::start:tabs variant="files" -->
+
+```js title="eslint.config.js"
+import tseslint from 'typescript-eslint'
+import pluginRouter from '@tanstack/eslint-plugin-router'
+
+export default [
+  ...tseslint.configs.recommendedTypeChecked,
+  ...pluginRouter.configs['flat/react-recommended-type-checked'],
+  {
+    languageOptions: {
+      parserOptions: {
+        projectService: true,
+      },
+    },
+  },
+  {
+    files: ['**/*.{js,mjs,cjs}'],
+    ...tseslint.configs.disableTypeChecked,
+    rules: {
+      ...tseslint.configs.disableTypeChecked.rules,
+      '@tanstack/router/prefer-structural-sharing': 'off',
+    },
+  },
+  // Any other config...
+]
+```
+
+<!-- ::end:tabs -->
+
+The non-type-checked `flat/recommended` and `flat/react-recommended` configs do not require TypeScript parser type information.
 
 ### Custom Flat Config setup
 
@@ -68,11 +123,33 @@ Prior to the ESLint 9.0 release, the most common way of configuring EsLint was u
 
 ### Recommended Legacy Config setup
 
-To enable all of the recommended rules for our plugin, add `plugin:@tanstack/eslint-plugin-router/recommended` in extends:
+To enable the framework-agnostic recommended rules for our plugin, add `plugin:@tanstack/eslint-plugin-router/recommended` in extends:
 
 ```json
 {
   "extends": ["plugin:@tanstack/eslint-plugin-router/recommended"]
+}
+```
+
+### React Recommended Legacy Config setup
+
+For projects using `@tanstack/react-router`, use `plugin:@tanstack/eslint-plugin-router/react-recommended` instead to include both the framework-agnostic recommended rules and the React-only rules:
+
+```json
+{
+  "extends": ["plugin:@tanstack/eslint-plugin-router/react-recommended"]
+}
+```
+
+### React Recommended Type-Checked Legacy Config setup
+
+For projects using `@tanstack/react-router` with type-aware `@typescript-eslint/parser` configuration, use `plugin:@tanstack/eslint-plugin-router/react-recommended-type-checked`:
+
+```json
+{
+  "extends": [
+    "plugin:@tanstack/eslint-plugin-router/react-recommended-type-checked"
+  ]
 }
 ```
 
@@ -94,6 +171,8 @@ Alternatively, add `@tanstack/eslint-plugin-router` to the plugins section, and 
 The following rules are available in the TanStack Router ESLint Plugin:
 
 - [@tanstack/router/create-route-property-order](./create-route-property-order.md)
+- [@tanstack/router/no-unselected-router-state](./no-unselected-router-state.md) (React only, included in `flat/react-recommended` and `react-recommended`)
+- [@tanstack/router/prefer-structural-sharing](./prefer-structural-sharing.md) (React only, type-checked, included in `flat/react-recommended-type-checked` and `react-recommended-type-checked`)
 
 ## Conflicts with other ESLint plugins
 
