@@ -1959,6 +1959,48 @@ describe('findRouteMatch', () => {
       }
     })
   })
+
+  describe('rawParams null prototype', () => {
+    it('returns null-prototype rawParams for static, dynamic, and fuzzy matches', () => {
+      const tree = makeTree(['/static', '/posts/$postId', '/docs'])
+
+      const staticMatch = findRouteMatch('/static', tree)
+      expect(staticMatch?.rawParams).toEqual({})
+      expect(Object.getPrototypeOf(staticMatch?.rawParams)).toBeNull()
+      expect('toString' in staticMatch!.rawParams).toBe(false)
+
+      const dynamicMatch = findRouteMatch('/posts/42', tree)
+      expect(dynamicMatch?.rawParams).toEqual({ postId: '42' })
+      expect(Object.getPrototypeOf(dynamicMatch?.rawParams)).toBeNull()
+      expect(findRouteMatch('/posts/42', tree)?.rawParams).toBe(
+        dynamicMatch?.rawParams,
+      )
+
+      const fuzzyMatch = findRouteMatch(
+        '/docs/getting-started/intro',
+        tree,
+        true,
+      )
+      expect(fuzzyMatch?.rawParams).toEqual({ '**': 'getting-started/intro' })
+      expect(Object.getPrototypeOf(fuzzyMatch?.rawParams)).toBeNull()
+      expect('toString' in fuzzyMatch!.rawParams).toBe(false)
+    })
+
+    it('treats __proto__ param names as plain own data properties', () => {
+      const tree = makeTree(['/items/$__proto__'])
+      const match = findRouteMatch('/items/value', tree)
+
+      expect(match).not.toBeNull()
+      expect(Object.getPrototypeOf(match!.rawParams)).toBeNull()
+      expect(
+        Object.prototype.hasOwnProperty.call(match!.rawParams, '__proto__'),
+      ).toBe(true)
+      expect(match!.rawParams['__proto__']).toBe('value')
+      expect(({} as Record<string, unknown>)['__proto__']).toBe(
+        Object.prototype,
+      )
+    })
+  })
 })
 
 describe('processRouteMasks', { concurrent: false }, () => {
