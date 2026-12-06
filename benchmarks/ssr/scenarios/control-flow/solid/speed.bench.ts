@@ -1,6 +1,7 @@
 import { test } from 'vitest'
 import {
   assertControlFlowSanity,
+  benchName,
   controlFlowBenchOptions,
   runRedirectLoop,
 } from '../shared'
@@ -17,7 +18,7 @@ const { default: handler } = (await import(
 await assertControlFlowSanity(handler)
 
 test('ssr', async ({ bench }) => {
-  await bench('ssr redirect (solid)', async () => runRedirectLoop(handler)).run(
-    controlFlowBenchOptions,
-  )
+  await bench(benchName('ssr redirect (solid)'), async () =>
+    runRedirectLoop(handler),
+  ).run(controlFlowBenchOptions)
 })

@@ -30,10 +30,12 @@ Each file benchmarks a core TanStack Router hot path through public APIs only:
 - `helpers.ts` constructs `RouterCore` with `origin: 'http://localhost'` and
   `scrollRestoration: false`, preserving the default `startTransition` so
   headless navigations never touch DOM APIs.
-- All benchmarks use `benchRunOptions(...)` from `../cpu-simulation.ts` so local
-  runs keep generous Vitest timing budgets while CodSpeed `walltime` runs use
-  bounded per-benchmark budgets with serial execution
-  (`--no-file-parallelism --max-workers=1`).
+- All benchmarks wrap their name in `benchName(...)` (enforced by
+  `node benchmarks/check-bench-names.mjs` in CI preflight so `simulation` and
+  `walltime` CodSpeed URIs never collide) and use `benchRunOptions(...)` from
+  `../cpu-simulation.ts` so local runs keep generous Vitest timing budgets while
+  CodSpeed `walltime` runs use bounded per-benchmark budgets with serial
+  execution (`--no-file-parallelism --max-workers=1`).
 
 ## Run
 
@@ -46,8 +48,15 @@ CI=1 NX_DAEMON=false pnpm nx run @benchmarks/router-core:test:types --outputStyl
 
 ## CI Execution
 
-In `.github/workflows/benchmarks.yml`, `@benchmarks/router-core` runs in
-CodSpeed `simulation` mode on `ubuntu-24.04-arm` until repository variable
-`CODSPEED_MACRO_ENABLED=true` is enabled, at which point it runs exclusively in
-CodSpeed `walltime` mode on `codspeed-macro-x64-ryzen-9950x-ubuntu-24-04` so
-V8 TurboFan/Maglev JIT behavior is measured directly.
+In `.github/workflows/benchmarks.yml`, `@benchmarks/router-core` runs in a
+dual-series setup:
+
+- **Free `simulation` (`ubuntu-24.04-arm`, always on):** Runs on every `push` to
+  `main`, every `pull_request` (including unlabeled, draft, and fork PRs), and
+  `workflow_dispatch` using the original benchmark names.
+- **Bare-metal `walltime` (`codspeed-macro-x64-ryzen-9950x-ubuntu-24-04`,
+  `[walltime]` series):** Runs when gated on by `benchmarks-preflight`
+  (`benchmarks/walltime-gate.mjs`: runtime-relevant `main` pushes and
+  `performance`-labeled same-repo non-draft PRs once
+  `CODSPEED_MACRO_ENABLED=true`, or manual `workflow_dispatch` with
+  `run_walltime: true`) so V8 TurboFan/Maglev JIT behavior is measured directly.

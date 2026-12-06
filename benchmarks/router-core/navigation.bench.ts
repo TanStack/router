@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import { BaseRootRoute, BaseRoute } from '@tanstack/router-core'
 import { benchLifecycle } from '../cpu-simulation'
 import {
+  benchName,
   consumeBenchValue,
   coreBenchOptions,
   createBenchHistory,
@@ -187,7 +188,9 @@ test('navigation: headless navigate replace + load cycle (16 navigations)', asyn
   bench,
 }) => {
   await bench(
-    'navigation: headless navigate replace + load cycle (16 navigations)',
+    benchName(
+      'navigation: headless navigate replace + load cycle (16 navigations)',
+    ),
     benchLifecycle(navigateScenario),
     navigateScenario.run,
   ).run(coreBenchOptions)
@@ -197,7 +200,9 @@ test('navigation: headless preloadRoute fresh + cache hit (16 preloads)', async 
   bench,
 }) => {
   await bench(
-    'navigation: headless preloadRoute fresh + cache hit (16 preloads)',
+    benchName(
+      'navigation: headless preloadRoute fresh + cache hit (16 preloads)',
+    ),
     benchLifecycle(preloadScenario),
     preloadScenario.run,
   ).run(coreBenchOptions)

@@ -8,7 +8,7 @@ import {
   createNonReactiveReadonlyStore,
 } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
-import { benchRunOptions } from '../cpu-simulation'
+import { benchName, benchRunOptions } from '../cpu-simulation'
 import type { RouterHistory } from '@tanstack/history'
 import type {
   AnyRoute,
@@ -16,6 +16,8 @@ import type {
   RouterConstructorOptions,
   TrailingSlashOption,
 } from '@tanstack/router-core'
+
+export { benchName }
 
 const getStoreConfig: GetStoreConfig = (opts) => {
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
@@ -73,10 +75,10 @@ export const coreBenchOptions = benchRunOptions(
     throws: true,
   },
   {
-    warmupTime: 250,
-    warmupIterations: 5,
-    time: 600,
-    iterations: 15,
+    warmupTime: 500,
+    warmupIterations: 10,
+    time: 1_500,
+    iterations: 30,
   },
 )
 

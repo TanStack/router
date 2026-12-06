@@ -1,5 +1,5 @@
 import { toJSONAsync } from 'seroval'
-import { benchRunOptions } from '../../../cpu-simulation'
+import { benchName, benchRunOptions } from '../../../cpu-simulation'
 import {
   createDeterministicRandom,
   randomSegment,
@@ -16,6 +16,8 @@ import {
 } from './shared'
 import type { RequestMiddlewareCount } from './shared'
 import type { StartRequestHandler } from '../../bench-utils'
+
+export { benchName }
 
 export type { StartRequestHandler }
 

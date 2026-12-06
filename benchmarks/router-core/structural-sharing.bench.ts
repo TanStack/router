@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { deepEqual, replaceEqualDeep } from '@tanstack/router-core'
-import { consumeBenchValue, coreBenchOptions } from './helpers'
+import { benchName, consumeBenchValue, coreBenchOptions } from './helpers'
 
 const CALLS_PER_ITERATION = 512
 
@@ -54,7 +54,7 @@ test('structuralSharing: replaceEqualDeep unchanged tree (512 calls)', async ({
   bench,
 }) => {
   await bench(
-    'structuralSharing: replaceEqualDeep unchanged tree (512 calls)',
+    benchName('structuralSharing: replaceEqualDeep unchanged tree (512 calls)'),
     () => {
       let reused = 0
       for (let i = 0; i < CALLS_PER_ITERATION; i++) {
@@ -72,7 +72,9 @@ test('structuralSharing: replaceEqualDeep partial leaf update (512 calls)', asyn
   bench,
 }) => {
   await bench(
-    'structuralSharing: replaceEqualDeep partial leaf update (512 calls)',
+    benchName(
+      'structuralSharing: replaceEqualDeep partial leaf update (512 calls)',
+    ),
     () => {
       let sharedCount = 0
       for (let i = 0; i < CALLS_PER_ITERATION; i++) {
@@ -90,7 +92,7 @@ test('structuralSharing: deepEqual equal + unequal trees (512 calls)', async ({
   bench,
 }) => {
   await bench(
-    'structuralSharing: deepEqual equal + unequal trees (512 calls)',
+    benchName('structuralSharing: deepEqual equal + unequal trees (512 calls)'),
     () => {
       let equalCount = 0
       for (let i = 0; i < CALLS_PER_ITERATION / 2; i++) {

@@ -122,6 +122,16 @@
       },
       "test:unit": {
         "executor": "nx:run-commands",
+        "inputs": [
+          "...",
+          "{workspaceRoot}/benchmarks/cpu-simulation.ts",
+          "{workspaceRoot}/benchmarks/check-bench-names.mjs",
+          "{workspaceRoot}/benchmarks/walltime-gate.mjs",
+          "{workspaceRoot}/benchmarks/router-core/**/*.bench.*",
+          "{workspaceRoot}/benchmarks/router-core/**/*.benchmark.*",
+          "{workspaceRoot}/benchmarks/ssr/**/*.bench.*",
+          "{workspaceRoot}/benchmarks/ssr/**/*.benchmark.*"
+        ],
         "options": {
           "command": "vitest run --config ./vitest.unit.config.ts",
           "cwd": "benchmarks/ssr"
@@ -223,6 +233,8 @@
           "^production",
           "{workspaceRoot}/eslint.config.js",
           "{workspaceRoot}/benchmarks/cpu-simulation.ts",
+          "{workspaceRoot}/benchmarks/check-bench-names.mjs",
+          "{workspaceRoot}/benchmarks/walltime-gate.mjs",
           "dependentTaskOutputs"
         ]
       }

@@ -6,6 +6,7 @@ import {
   retainSearchParams,
 } from '@tanstack/router-core'
 import {
+  benchName,
   consumeBenchValue,
   coreBenchOptions,
   createBenchHistory,
@@ -146,16 +147,19 @@ const rewriteDests: Array<Dest> = Array.from({ length: LINKS }, (_, index) => ({
 test('buildLocation: static + dynamic params (32 links x 4)', async ({
   bench,
 }) => {
-  await bench('buildLocation: static + dynamic params (32 links x 4)', () => {
-    consumeBenchValue(runPublications(plainRouter, plainDests))
-  }).run(coreBenchOptions)
+  await bench(
+    benchName('buildLocation: static + dynamic params (32 links x 4)'),
+    () => {
+      consumeBenchValue(runPublications(plainRouter, plainDests))
+    },
+  ).run(coreBenchOptions)
 })
 
 test('buildLocation: retainSearchParams middleware (32 links x 4)', async ({
   bench,
 }) => {
   await bench(
-    'buildLocation: retainSearchParams middleware (32 links x 4)',
+    benchName('buildLocation: retainSearchParams middleware (32 links x 4)'),
     () => {
       consumeBenchValue(runPublications(middlewareRouter, middlewareDests))
     },
@@ -166,7 +170,9 @@ test('buildLocation: basepath + composed output rewrite (32 links x 4)', async (
   bench,
 }) => {
   await bench(
-    'buildLocation: basepath + composed output rewrite (32 links x 4)',
+    benchName(
+      'buildLocation: basepath + composed output rewrite (32 links x 4)',
+    ),
     () => {
       consumeBenchValue(runPublications(rewriteRouter, rewriteDests))
     },

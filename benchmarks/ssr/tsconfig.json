@@ -4,8 +4,12 @@
     "types": ["node", "vite/client", "vitest/globals"]
   },
   "include": [
+    "../check-bench-names.mjs",
+    "../cpu-simulation.ts",
+    "../walltime-gate.mjs",
     "bench-utils.ts",
     "bench-utils.test.ts",
+    "cpu-simulation.test.ts",
     "scenarios/streaming/shared-data.ts",
     "vitest.unit.config.ts"
   ]

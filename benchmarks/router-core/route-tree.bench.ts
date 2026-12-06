@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import {
+  benchName,
   consumeBenchValue,
   coreBenchOptions,
   createBenchHistory,
@@ -49,26 +50,29 @@ verifyNestedTree()
 test('route-tree: construct 100-route mixed tree + RouterCore', async ({
   bench,
 }) => {
-  await bench('route-tree: construct 100-route mixed tree + RouterCore', () => {
-    let totalRoutes = 0
-    for (let i = 0; i < CONSTRUCTIONS_PER_CALL; i++) {
-      const history = createBenchHistory('/static-0/overview')
-      const router = createCoreBenchRouter({
-        routeTree: createMixedRouteTree(100),
-        history,
-      })
-      totalRoutes += Object.keys(router.routesById).length
-      history.destroy()
-    }
-    consumeBenchValue(totalRoutes)
-  }).run(coreBenchOptions)
+  await bench(
+    benchName('route-tree: construct 100-route mixed tree + RouterCore'),
+    () => {
+      let totalRoutes = 0
+      for (let i = 0; i < CONSTRUCTIONS_PER_CALL; i++) {
+        const history = createBenchHistory('/static-0/overview')
+        const router = createCoreBenchRouter({
+          routeTree: createMixedRouteTree(100),
+          history,
+        })
+        totalRoutes += Object.keys(router.routesById).length
+        history.destroy()
+      }
+      consumeBenchValue(totalRoutes)
+    },
+  ).run(coreBenchOptions)
 })
 
 test('route-tree: construct 100-route nested tree + RouterCore', async ({
   bench,
 }) => {
   await bench(
-    'route-tree: construct 100-route nested tree + RouterCore',
+    benchName('route-tree: construct 100-route nested tree + RouterCore'),
     () => {
       let totalRoutes = 0
       for (let i = 0; i < CONSTRUCTIONS_PER_CALL; i++) {

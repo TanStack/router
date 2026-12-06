@@ -1,6 +1,7 @@
 import { test } from 'vitest'
 import {
   assertControlFlowSanity,
+  benchName,
   controlFlowBenchOptions,
   runNotFoundLoop,
 } from '../shared'
@@ -17,7 +18,7 @@ const { default: handler } = (await import(
 await assertControlFlowSanity(handler)
 
 test('ssr', async ({ bench }) => {
-  await bench('ssr not-found (vue)', async () => runNotFoundLoop(handler)).run(
-    controlFlowBenchOptions,
-  )
+  await bench(benchName('ssr not-found (vue)'), async () =>
+    runNotFoundLoop(handler),
+  ).run(controlFlowBenchOptions)
 })

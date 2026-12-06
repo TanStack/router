@@ -2,6 +2,7 @@ import { test } from 'vitest'
 import {
   assertBeforeLoadScenario,
   beforeLoadBenchOptions,
+  benchName,
   runBeforeLoadLoop,
   type StartRequestHandler,
 } from '../shared-bench'
@@ -17,7 +18,7 @@ const { default: handler } = (await import(
 await assertBeforeLoadScenario(handler)
 
 test('ssr', async ({ bench }) => {
-  await bench('ssr before-load chain (solid)', async () =>
+  await bench(benchName('ssr before-load chain (solid)'), async () =>
     runBeforeLoadLoop(handler),
   ).run(beforeLoadBenchOptions)
 })

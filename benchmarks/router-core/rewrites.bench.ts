@@ -6,6 +6,7 @@ import {
   executeRewriteInput,
 } from '@tanstack/router-core'
 import {
+  benchName,
   consumeBenchValue,
   coreBenchOptions,
   createBenchHistory,
@@ -101,7 +102,9 @@ test('rewrites: executeRewriteInput composed locale + alias (512 calls)', async 
   bench,
 }) => {
   await bench(
-    'rewrites: executeRewriteInput composed locale + alias (512 calls)',
+    benchName(
+      'rewrites: executeRewriteInput composed locale + alias (512 calls)',
+    ),
     () => {
       let pathLength = 0
       for (let round = 0; round < REWRITE_ROUNDS; round++) {
@@ -120,7 +123,9 @@ test('rewrites: router.parseLocation with basepath + rewrite (256 calls)', async
   bench,
 }) => {
   await bench(
-    'rewrites: router.parseLocation with basepath + rewrite (256 calls)',
+    benchName(
+      'rewrites: router.parseLocation with basepath + rewrite (256 calls)',
+    ),
     () => {
       let pathLength = 0
       for (let round = 0; round < PARSE_ROUNDS; round++) {

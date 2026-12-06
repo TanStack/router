@@ -1,6 +1,7 @@
 import { test } from 'vitest'
 import {
   assertServerFnScenario,
+  benchName,
   runServerFnSendContextRequestLoop,
   serverFnBenchOptions,
   setupServerFnBench,
@@ -17,7 +18,7 @@ const context = await setupServerFnBench(handler)
 await assertServerFnScenario(handler, context)
 
 test('ssr', async ({ bench }) => {
-  await bench('ssr server-fn send-context (solid)', async () =>
+  await bench(benchName('ssr server-fn send-context (solid)'), async () =>
     runServerFnSendContextRequestLoop(handler, context),
   ).run(serverFnBenchOptions)
 })

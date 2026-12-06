@@ -37,15 +37,16 @@ on:
   workflow_dispatch:
     inputs:
       run_walltime:
-        description: 'Run CodSpeed walltime job on Macro Runners (non-default branch A/A validation before enabling CODSPEED_MACRO_ENABLED)'
+        description: 'Run CodSpeed walltime job on Macro Runners (non-default branch A/A validation pre-activation, or manual re-run once CODSPEED_MACRO_ENABLED=true)'
         required: false
         type: boolean
         default: false
 
+# Per-SHA concurrency on `push` ensures rapid merges to `main` never cancel or
+# replace pending baseline runs; `pull_request` still cancels stale runs per PR.
 concurrency:
-  group: benchmarks-${{ github.ref }}
+  group: benchmarks-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-  queue: single
 
 permissions: {}
 
@@ -55,6 +56,46 @@ env:
   NX_NO_CLOUD: true
 
 jobs:
+  # Fast preflight running in parallel with the free simulation/memory suites:
+  # 1. Enforces `benchName(...)` across all dual-series router-core and SSR
+  #    benchmarks so `simulation` and `walltime` URIs can never collide.
+  # 2. Evaluates whether the bare-metal Ryzen `benchmarks-walltime` job should
+  #    run (budget-safe `main` filter, `performance`-labeled PR opt-in, or
+  #    explicit `workflow_dispatch` with `run_walltime: true`).
+  benchmarks-preflight:
+    name: Benchmark preflight & walltime gate
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    outputs:
+      run_walltime: ${{ steps.gate.outputs.run_walltime }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          # String `'0'` is truthy in GitHub Actions expressions (numeric `0`
+          # is falsy); full history is only needed on `push` diffs.
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
+          persist-credentials: false
+
+      - name: Validate dual-series benchmark names
+        run: node benchmarks/check-bench-names.mjs
+
+      - name: Evaluate walltime benchmark gate
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          INPUT_RUN_WALLTIME: ${{ inputs.run_walltime }}
+          CODSPEED_MACRO_ENABLED: ${{ vars.CODSPEED_MACRO_ENABLED }}
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_HAS_PERFORMANCE_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'performance') }}
+        run: node benchmarks/walltime-gate.mjs
+
   # Homogeneous ARM64 runners (`ubuntu-24.04-arm`, Azure Cobalt 100) eliminate
   # GitHub's mixed AWS/Azure hardware variance (`hardware_change` warnings) on
   # simulation and memory jobs while staying pinned to Ubuntu 24.04 so OS
@@ -140,19 +181,12 @@ jobs:
             @benchmarks/${{ matrix.benchmark }}:test:perf:${{ matrix.framework }}
             --excludeTaskDependencies
 
-  # Mutually exclusive with `benchmarks-walltime`: runs `@benchmarks/router-core`
-  # in simulation mode until `vars.CODSPEED_MACRO_ENABLED == 'true'` is enabled
-  # (or if Macro Runners are toggled off), ensuring full coverage pre-switch and
-  # never mixing simulation and walltime on the same commit. Once
-  # `CODSPEED_MACRO_ENABLED == 'true'`, fork and draft PRs skip Macro Runners
-  # and run `client-nav` + `memory` only; see `benchmarks/README.md`.
+  # Always-on free CPU simulation baseline for `@benchmarks/router-core` on
+  # every `main` push and every PR (including unlabeled, draft, and fork PRs).
+  # Walltime runs as a separate `[walltime]` URI series (`benchName()`), so
+  # simulation and walltime never collide on the same CodSpeed series.
   benchmarks-router-core-simulation:
     name: Run router-core CodSpeed simulation benchmark
-    if: >-
-      vars.CODSPEED_MACRO_ENABLED != 'true' &&
-      !(github.event_name == 'workflow_dispatch' &&
-        inputs.run_walltime == true &&
-        github.ref != format('refs/heads/{0}', github.event.repository.default_branch))
     permissions:
       contents: read
       id-token: write
@@ -180,17 +214,11 @@ jobs:
             @benchmarks/router-core:test:perf
             --excludeTaskDependencies
 
-  # Mutually exclusive with `benchmarks-walltime`: runs `@benchmarks/ssr` in
-  # simulation mode until `vars.CODSPEED_MACRO_ENABLED == 'true'` is enabled.
-  # After flipping to walltime, archive the retired SSR simulation series in
-  # CodSpeed UI so they do not appear as skipped on future PRs.
+  # Always-on free CPU simulation baseline for `@benchmarks/ssr` on every `main`
+  # push and every PR (including unlabeled, draft, and fork PRs). Walltime runs
+  # as a separate `[walltime]` URI series (`benchName()`).
   benchmarks-ssr-simulation:
     name: Run ssr:${{ matrix.framework }} CodSpeed simulation benchmark
-    if: >-
-      vars.CODSPEED_MACRO_ENABLED != 'true' &&
-      !(github.event_name == 'workflow_dispatch' &&
-        inputs.run_walltime == true &&
-        github.ref != format('refs/heads/{0}', github.event.repository.default_branch))
     permissions:
       contents: read
       id-token: write
@@ -228,21 +256,15 @@ jobs:
             --excludeTaskDependencies
 
   # Runs `@benchmarks/router-core` + `@benchmarks/ssr` (React/Solid/Vue) in
-  # CodSpeed walltime mode on a single bare-metal Ryzen 9950X Macro Runner so
-  # V8 TurboFan/Maglev JIT optimizations and real Node/libuv/Web Stream syscalls
-  # are measured accurately. Enabled via repository variable
-  # `CODSPEED_MACRO_ENABLED=true` (or non-default branch `workflow_dispatch`
-  # with `run_walltime: true` for pre-activation A/A validation).
+  # CodSpeed walltime mode (`[walltime]` URI series) on a bare-metal Ryzen 9950X
+  # Macro Runner so V8 TurboFan/Maglev JIT optimizations and real
+  # Node/libuv/Web Stream syscalls are measured accurately. Gated by
+  # `benchmarks-preflight` (`benchmarks/walltime-gate.mjs`) to stay safely
+  # within CodSpeed OSS monthly Macro Runner credits.
   benchmarks-walltime:
     name: Run router-core + ssr CodSpeed walltime benchmarks
-    if: >-
-      (github.event_name == 'workflow_dispatch' &&
-        inputs.run_walltime == true &&
-        github.ref != format('refs/heads/{0}', github.event.repository.default_branch)) ||
-      (vars.CODSPEED_MACRO_ENABLED == 'true' &&
-        (github.event_name != 'pull_request' ||
-          (!github.event.pull_request.draft &&
-            github.event.pull_request.head.repo.full_name == github.repository)))
+    needs: benchmarks-preflight
+    if: needs.benchmarks-preflight.outputs.run_walltime == 'true'
     permissions:
       contents: read
       id-token: write

@@ -1,6 +1,7 @@
 import { test } from 'vitest'
 import {
   assertServerRouteMiddlewareResponse,
+  benchName,
   runServerRouteMiddlewareLoop,
   serverRouteMiddlewareBenchOptions,
 } from '../shared'
@@ -17,7 +18,7 @@ const { default: handler } = (await import(
 await assertServerRouteMiddlewareResponse(handler)
 
 test('ssr', async ({ bench }) => {
-  await bench('ssr server-route middleware (react)', async () =>
+  await bench(benchName('ssr server-route middleware (react)'), async () =>
     runServerRouteMiddlewareLoop(handler),
   ).run(serverRouteMiddlewareBenchOptions)
 })

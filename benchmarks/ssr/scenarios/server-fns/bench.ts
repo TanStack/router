@@ -1,5 +1,5 @@
 import { fromCrossJSON, toJSONAsync } from 'seroval'
-import { benchRunOptions } from '../../../cpu-simulation'
+import { benchName, benchRunOptions } from '../../../cpu-simulation'
 import {
   createDeterministicRandom,
   randomSegment,
@@ -7,6 +7,8 @@ import {
 } from '../../bench-utils'
 import type { StartRequestHandler } from '../../bench-utils'
 import type { SerovalNode } from 'seroval'
+
+export { benchName }
 
 export type { StartRequestHandler }
 

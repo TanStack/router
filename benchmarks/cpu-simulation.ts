@@ -35,19 +35,42 @@ const DEFAULT_WALLTIME_OPTIONS: Pick<
   BenchRunOptions,
   'warmupTime' | 'warmupIterations' | 'time' | 'iterations'
 > = {
-  warmupTime: 250,
-  warmupIterations: 5,
-  time: 600,
-  iterations: 10,
+  warmupTime: 1_500,
+  warmupIterations: 10,
+  time: 3_500,
+  iterations: 40,
+}
+
+/**
+ * Extra V8 flags for CodSpeed `walltime` workers.
+ *
+ * V8 14.6's default `--invocation-count-for-turbofan=3000` leaves slow SSR
+ * benchmark forks stuck at Maglev/Sparkplug across short isolated runs.
+ * Lowering the tier-up threshold to `1000` lets hot SSR and TanStack Router
+ * paths reach TurboFan within the 1.5s warmup window while keeping V8 GC
+ * flags completely production-default.
+ */
+export const WALLTIME_V8_FLAGS = [
+  '--invocation-count-for-turbofan=1000',
+] as const
+
+/**
+ * Namespace benchmark names in CodSpeed `walltime` mode so `simulation` and
+ * `walltime` series for the same `.bench.ts` file never share a CodSpeed URI.
+ * Simulation and local runs keep the original baseline name unchanged.
+ */
+export function benchName(name: string) {
+  return isCodSpeedWalltime() ? `${name} [walltime]` : name
 }
 
 /**
  * Resolve Tinybench run options for the current runner mode.
  *
  * In CodSpeed `walltime` mode, local 10s/100-warmup defaults are scaled to
- * compact steady-state budgets while preserving non-timing flags such as
- * `throws: true`. In `simulation`/`memory` modes and plain local Vitest runs,
- * `localOptions` is returned unchanged.
+ * steady-state budgets sized for TurboFan convergence and stall resilience
+ * while preserving non-timing flags such as `throws: true`. In
+ * `simulation`/`memory` modes and plain local Vitest runs, `localOptions` is
+ * returned unchanged.
  */
 export function benchRunOptions<TOptions extends BenchRunOptions>(
   localOptions: TOptions,
@@ -64,7 +87,7 @@ export function benchRunOptions<TOptions extends BenchRunOptions>(
   }
 }
 
-/** Extra worker flags for CodSpeed CPU simulation, not walltime benchmarks. */
+/** Extra worker flags for CodSpeed CPU simulation and walltime benchmarks. */
 export function cpuSimulationExecArgv() {
   const mode = codspeedRunnerMode()
   if (mode === 'simulation' || mode === 'instrumentation') {
@@ -85,6 +108,9 @@ export function cpuSimulationExecArgv() {
       '--no-minor-gc-task',
       '--initial-old-space-size=512',
     ]
+  }
+  if (mode === 'walltime') {
+    return [...WALLTIME_V8_FLAGS]
   }
   return []
 }

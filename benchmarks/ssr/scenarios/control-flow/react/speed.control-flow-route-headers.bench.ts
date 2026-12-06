@@ -1,6 +1,7 @@
 import { test } from 'vitest'
 import {
   assertControlFlowSanity,
+  benchName,
   controlFlowBenchOptions,
   runRouteHeadersLoop,
 } from '../shared'
@@ -17,7 +18,7 @@ const { default: handler } = (await import(
 await assertControlFlowSanity(handler)
 
 test('ssr', async ({ bench }) => {
-  await bench('ssr control-flow route headers (react)', async () =>
+  await bench(benchName('ssr control-flow route headers (react)'), async () =>
     runRouteHeadersLoop(handler),
   ).run(controlFlowBenchOptions)
 })

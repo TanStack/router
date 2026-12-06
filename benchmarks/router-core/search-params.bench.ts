@@ -3,7 +3,7 @@ import {
   defaultParseSearch,
   defaultStringifySearch,
 } from '@tanstack/router-core'
-import { consumeBenchValue, coreBenchOptions } from './helpers'
+import { benchName, consumeBenchValue, coreBenchOptions } from './helpers'
 
 const PARSE_ROUNDS = 32
 const STRINGIFY_ROUNDS = 32
@@ -69,7 +69,7 @@ test('searchParams: defaultParseSearch mixed queries (256 calls)', async ({
   bench,
 }) => {
   await bench(
-    'searchParams: defaultParseSearch mixed queries (256 calls)',
+    benchName('searchParams: defaultParseSearch mixed queries (256 calls)'),
     () => {
       let keyCount = 0
       for (let round = 0; round < PARSE_ROUNDS; round++) {
@@ -87,7 +87,7 @@ test('searchParams: defaultStringifySearch mixed objects (256 calls)', async ({
   bench,
 }) => {
   await bench(
-    'searchParams: defaultStringifySearch mixed objects (256 calls)',
+    benchName('searchParams: defaultStringifySearch mixed objects (256 calls)'),
     () => {
       let totalLength = 0
       for (let round = 0; round < STRINGIFY_ROUNDS; round++) {
@@ -103,15 +103,18 @@ test('searchParams: defaultStringifySearch mixed objects (256 calls)', async ({
 test('searchParams: parse + stringify round trip (128 calls)', async ({
   bench,
 }) => {
-  await bench('searchParams: parse + stringify round trip (128 calls)', () => {
-    let totalLength = 0
-    for (let round = 0; round < ROUND_TRIP_ROUNDS; round++) {
-      for (const searchObject of sampleSearchObjects) {
-        const serialized = defaultStringifySearch(searchObject)
-        const parsed = defaultParseSearch(serialized)
-        totalLength += serialized.length + Object.keys(parsed).length
+  await bench(
+    benchName('searchParams: parse + stringify round trip (128 calls)'),
+    () => {
+      let totalLength = 0
+      for (let round = 0; round < ROUND_TRIP_ROUNDS; round++) {
+        for (const searchObject of sampleSearchObjects) {
+          const serialized = defaultStringifySearch(searchObject)
+          const parsed = defaultParseSearch(serialized)
+          totalLength += serialized.length + Object.keys(parsed).length
+        }
       }
-    }
-    consumeBenchValue(totalLength)
-  }).run(coreBenchOptions)
+      consumeBenchValue(totalLength)
+    },
+  ).run(coreBenchOptions)
 })

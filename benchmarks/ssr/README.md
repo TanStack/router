@@ -7,10 +7,14 @@ Cross-framework SSR request-loop benchmarks for:
 - `@tanstack/vue-start`
 
 Each benchmark builds a TanStack Start app with file-based routes and runs
-Vitest benches against the built server handler. Benchmark options go through
-`benchRunOptions(...)` (`benchmarks/cpu-simulation.ts`) so local runs keep full
-Vitest timing budgets while CodSpeed `walltime` runs use bounded budgets with
-serial execution (`--no-file-parallelism --max-workers=1`).
+Vitest benches against the built server handler. Every `bench(...)` call must
+wrap its name in `benchName(...)` (`benchmarks/cpu-simulation.ts`, re-exported
+by each scenario helper and enforced in CI preflight via
+`node benchmarks/check-bench-names.mjs`) so CodSpeed `simulation` (always-on,
+`ubuntu-24.04-arm`) and `[walltime]` (gated bare-metal Ryzen 9950X) series never
+share a URI. Benchmark options go through `benchRunOptions(...)` so local runs
+keep full Vitest timing budgets while CodSpeed `walltime` runs use bounded
+budgets with serial execution (`--no-file-parallelism --max-workers=1`).
 
 ## Layout
 

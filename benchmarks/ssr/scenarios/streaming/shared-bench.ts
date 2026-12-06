@@ -1,8 +1,10 @@
 import { expect } from 'vitest'
-import { benchRunOptions } from '../../../cpu-simulation'
+import { benchName, benchRunOptions } from '../../../cpu-simulation'
 import { streamChunkCount } from './shared-data'
 import { randomSegment, runRequestLoop } from '../../bench-utils'
 import type { StartRequestHandler } from '../../bench-utils'
+
+export { benchName }
 
 export type { StartRequestHandler }
 

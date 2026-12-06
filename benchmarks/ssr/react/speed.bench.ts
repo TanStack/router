@@ -1,5 +1,5 @@
 import { test } from 'vitest'
-import { benchRunOptions } from '../../cpu-simulation'
+import { benchName, benchRunOptions } from '../../cpu-simulation'
 import { runSsrRequestLoop } from '../bench-utils'
 import type { StartRequestHandler } from '../bench-utils'
 
@@ -13,7 +13,7 @@ const { default: handler } = (await import(
 }
 
 test('ssr', async ({ bench }) => {
-  await bench('ssr request loop (react)', async () =>
+  await bench(benchName('ssr request loop (react)'), async () =>
     runSsrRequestLoop(handler, { seed: benchmarkSeed }),
   ).run(
     benchRunOptions({
