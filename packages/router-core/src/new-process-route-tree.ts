@@ -1,7 +1,7 @@
 import { invariant } from './invariant'
 import { trimPathRight } from './path'
 import { createSieveCache } from './sieve-cache'
-import { last } from './utils'
+import { createFastNull, last } from './utils'
 import type { SieveCache } from './sieve-cache'
 import type { InterpolationSegment, RouteInterpolation } from './path'
 
@@ -740,7 +740,7 @@ function extractParams<T extends RouteLike>(
 ): [rawParams: Record<string, string>, state: ParamExtractionState] {
   const list = buildBranch(leaf.node)
   const names = leaf.node.data && getParamNames(leaf.node.data)
-  const rawParams: Record<string, string> = Object.create(null)
+  const rawParams: Record<string, string> = createFastNull()
   /** which segment of the path we're currently processing */
   let partIndex = leaf.extract?.part ?? 0
   /** which node of the route tree branch we're currently processing */
@@ -1161,8 +1161,8 @@ function getNodeMatch<T extends RouteLike>(
       sliceIndex += parts[i]!.length
     }
     const splat = sliceIndex === path.length ? '/' : path.slice(sliceIndex)
-    bestFuzzy.rawParams ??= Object.create(null)
-    bestFuzzy.rawParams!['**'] = decodeURIComponent(splat)
+    bestFuzzy.rawParams ??= createFastNull()
+    bestFuzzy.rawParams['**'] = decodeURIComponent(splat)
     return bestFuzzy
   }
 
