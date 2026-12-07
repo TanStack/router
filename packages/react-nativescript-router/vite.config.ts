@@ -24,6 +24,7 @@ export default mergeConfig(
       './src/index.tsx',
       './src/history.ts',
       './src/react-dom.ts',
+      './src/external-store.ts',
       './src/vite.ts',
     ],
     srcDir: './src',

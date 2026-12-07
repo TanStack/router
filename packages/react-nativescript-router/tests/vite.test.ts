@@ -20,10 +20,17 @@ describe('tanstackReactNativeScript', () => {
     )({}, { command: 'serve' })
     const aliases = (config.resolve?.alias ?? []) as unknown as Array<{
       find: RegExp
+      replacement: string
     }>
 
-    expect(aliases.map((alias) => String(alias.find))).toEqual([
-      '/^react-dom$/',
+    expect(
+      aliases.map((alias) => [String(alias.find), alias.replacement]),
+    ).toEqual([
+      ['/^react-dom$/', '@tanstack/react-nativescript-router/react-dom'],
+      [
+        '/^use-sync-external-store\\/shim\\/with-selector$/',
+        '@tanstack/react-nativescript-router/external-store',
+      ],
     ])
   })
 })

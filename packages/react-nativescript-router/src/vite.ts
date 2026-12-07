@@ -458,6 +458,11 @@ export const { useSyncExternalStoreWithSelector } = selector
                 find: /^react-dom$/,
                 replacement: '@tanstack/react-nativescript-router/react-dom',
               },
+              {
+                find: /^use-sync-external-store\/shim\/with-selector$/,
+                replacement:
+                  '@tanstack/react-nativescript-router/external-store',
+              },
             ],
           },
         }

@@ -67,6 +67,16 @@
         "default": "./dist/cjs/react-dom.cjs"
       }
     },
+    "./external-store": {
+      "import": {
+        "types": "./dist/esm/external-store.d.ts",
+        "default": "./dist/esm/external-store.js"
+      },
+      "require": {
+        "types": "./dist/cjs/external-store.d.cts",
+        "default": "./dist/cjs/external-store.cjs"
+      }
+    },
     "./vite": {
       "import": {
         "types": "./dist/esm/vite.d.ts",
