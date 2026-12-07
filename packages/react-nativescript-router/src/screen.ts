@@ -65,7 +65,11 @@ export function createNativeScreenSnapshot(
   const { context, options } = resolveNativeRouteOptions(router, snapshot)
 
   return {
-    historyIndex: snapshot.location.state.__TSR_index ?? 0,
+    // An unmasked location adopts the committed entry's keys but not its index.
+    historyIndex:
+      snapshot.location.maskedLocation?.state.__TSR_index ??
+      snapshot.location.state.__TSR_index ??
+      0,
     locationKey:
       snapshot.location.state.__TSR_key ??
       snapshot.location.state.key ??
