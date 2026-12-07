@@ -44,11 +44,12 @@ const DEFAULT_WALLTIME_OPTIONS: Pick<
 /**
  * Extra V8 flags for CodSpeed `walltime` workers.
  *
- * V8 14.6's default `--invocation-count-for-turbofan=3000` leaves slow SSR
+ * V8 14.6's default `--invocation-count-for-turbofan=16000` (with Maglev
+ * enabled; `3000` applies only when Maglev is disabled) leaves slow SSR
  * benchmark forks stuck at Maglev/Sparkplug across short isolated runs.
- * Lowering the tier-up threshold to `1000` lets hot SSR and TanStack Router
- * paths reach TurboFan within the 1.5s warmup window while keeping V8 GC
- * flags completely production-default.
+ * Lowering the tier-up threshold to `1000` lets hot TanStack Start SSR forks
+ * (and most TanStack Router hot paths) reach TurboFan within their walltime
+ * warmup windows while keeping V8 GC flags completely production-default.
  */
 export const WALLTIME_V8_FLAGS = [
   '--invocation-count-for-turbofan=1000',

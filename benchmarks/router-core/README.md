@@ -34,8 +34,8 @@ Each file benchmarks a core TanStack Router hot path through public APIs only:
   `node benchmarks/check-bench-names.mjs` in CI preflight so `simulation` and
   `walltime` CodSpeed URIs never collide) and use `benchRunOptions(...)` from
   `../cpu-simulation.ts` so local runs keep generous Vitest timing budgets while
-  CodSpeed `walltime` runs use bounded per-benchmark budgets with serial
-  execution (`--no-file-parallelism --max-workers=1`).
+  manual CodSpeed `walltime` runs use bounded per-benchmark budgets; `test:perf`
+  always runs files serially (`--no-file-parallelism --max-workers=1`).
 
 ## Run
 
@@ -48,20 +48,18 @@ CI=1 NX_DAEMON=false pnpm nx run @benchmarks/router-core:test:types --outputStyl
 
 ## CI Execution
 
-In `.github/workflows/benchmarks.yml`, `@benchmarks/router-core` runs in a
-dual-series setup (see `benchmarks/README.md` for full workflow `paths` filters,
-eligibility rules, and Macro Runner operational details):
+In `.github/workflows/benchmarks.yml`, `@benchmarks/router-core` runs in an
+always-on `simulation` + manual-only `[walltime]` setup (see
+`benchmarks/README.md` for 3-run bare-metal A/A findings and Macro Runner
+usage):
 
 - **Free `simulation` (`ubuntu-24.04-arm`, always on):** Runs on every
-  workflow-triggered `push` to `main` and `pull_request` (matching the workflow
-  `paths` filters — e.g. excluding docs-only changes — including unlabeled,
-  draft, and fork PRs) as well as `workflow_dispatch`, using the original
-  benchmark names.
-- **Bare-metal `walltime` (`codspeed-macro-x64-ryzen-9950x-ubuntu-24-04`,
-  `[walltime]` series):** Runs when gated on by `benchmarks-preflight`
-  (`benchmarks/walltime-gate.mjs`: runtime-relevant `main` pushes and
-  `performance`-labeled same-repo non-draft PRs once
-  `CODSPEED_MACRO_ENABLED=true`, or manual `workflow_dispatch` with
-  `run_walltime: true` on a non-default branch; manual dispatch on the default
-  branch also requires `CODSPEED_MACRO_ENABLED=true`) so V8 TurboFan/Maglev JIT
-  behavior is measured directly.
+  workflow-triggered `push` to `main` and `pull_request` (matching the
+  workflow's `paths` / `paths-ignore` filters — e.g. excluding docs-only
+  changes — including draft and fork PRs) as well as `workflow_dispatch`, using
+  the original benchmark names.
+- **Manual bare-metal `walltime` (`codspeed-macro-x64-ryzen-9950x-ubuntu-24-04`,
+  `[walltime]` series):** Strictly manual-only via `workflow_dispatch` with
+  `run_walltime: true` on non-default branches, for ad-hoc V8 TurboFan/Maglev
+  JIT profiling and CPU flamegraphs without seeding `[walltime]` baselines onto
+  `main`.

@@ -6,7 +6,6 @@
   "include": [
     "../check-bench-names.mjs",
     "../cpu-simulation.ts",
-    "../walltime-gate.mjs",
     "bench-utils.ts",
     "bench-utils.test.ts",
     "cpu-simulation.test.ts",

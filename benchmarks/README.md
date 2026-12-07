@@ -13,10 +13,13 @@ suites:
 
 ## CI instrument & runner matrix
 
-`.github/workflows/benchmarks.yml` uses a **dual-series architecture** that
-keeps free PR regression gating on every PR while adding bare-metal walltime
-tracking for JIT- and syscall-sensitive workloads without ever sharing a
-CodSpeed URI between `simulation` and `walltime`:
+`.github/workflows/benchmarks.yml` uses free homogeneous `ubuntu-24.04-arm`
+`simulation` + `memory` as the always-on CI regression gate (`0 / 219` false
+alerts `>= 3%` and `0` `hardware_change` warnings across 3 serial A/A runs in
+[PR #9097](https://github.com/TanStack/router/pull/9097)), while keeping
+bare-metal Ryzen 9950X `walltime` strictly **manual-only** via
+`workflow_dispatch` (`run_walltime: true`) on non-default branches using a
+disjoint `[walltime]` URI series:
 
 - **`client-nav` (`simulation` on `ubuntu-24.04-arm`, always on):** Runs on
   homogeneous GitHub ARM64 runners (eliminating mixed AWS/Azure
@@ -25,119 +28,75 @@ CodSpeed URI between `simulation` and `walltime`:
   browser/timer noise.
 - **`memory-client` and `memory-server` (`memory` on `ubuntu-24.04-arm`, always
   on):** See [`memory/README.md`](./memory/README.md).
-- **`router-core` and `ssr` — Dual Series (`simulation` always on + `[walltime]`
-  on `codspeed-macro-x64-ryzen-9950x-ubuntu-24-04`):**
-  - **Free `simulation` (`ubuntu-24.04-arm`, `$0`):** Runs unconditionally on
-    every `push` to `main`, every `pull_request` (including unlabeled, draft,
-    and fork PRs), and `workflow_dispatch`, keeping the original benchmark names
-    and baselines intact so zero PR regression coverage is ever lost.
-  - **Bare-metal `walltime` (`codspeed-macro-x64-ryzen-9950x-ubuntu-24-04`,
-    `[walltime]` URI series):** SSR workloads hit libuv/Web Streams/crypto/URL
-    system calls and benefit heavily from V8 TurboFan/Maglev optimization, while
-    pure-JS `@benchmarks/router-core` workloads directly expose JIT and inlining
-    effects without Sparkplug-only inflation or single-call Scavenge cliffs.
+- **`router-core` and `ssr` — Always-on `simulation` + manual-only
+  `[walltime]`:**
+  - **Free `simulation` (`ubuntu-24.04-arm`, `$0`, always on):** Runs on every
+    workflow-triggered `push` to `main` and `pull_request` (matching the
+    workflow `paths` / `paths-ignore` filters, including draft and fork PRs) as
+    well as `workflow_dispatch`, keeping the original benchmark names and
+    baselines intact.
+  - **Manual bare-metal `walltime` (`codspeed-macro-x64-ryzen-9950x-ubuntu-24-04`,
+    `[walltime]` URI series):** Runs **only** on manual `workflow_dispatch`
+    with `run_walltime: true` on non-default branches, for ad-hoc V8
+    TurboFan/Maglev JIT profiling, syscall visibility, and CPU flamegraphs.
     Every `@benchmarks/router-core` and `@benchmarks/ssr` benchmark wraps its
     name with `benchName(...)` (`cpu-simulation.ts`), appending ` [walltime]`
-    only in `walltime` mode so simulation and walltime URIs remain strictly
+    only in `walltime` mode so `simulation` and `walltime` URIs remain strictly
     disjoint. `benchmarks-preflight` enforces this invariant unconditionally on
     every CI run via `node benchmarks/check-bench-names.mjs`.
 
-### Walltime gating, budget & operational runbook (Macro Runners)
+### Manual walltime runs & bare-metal A/A findings (Macro Runners)
 
-- **When `benchmarks-walltime` runs (`benchmarks/walltime-gate.mjs`):**
-  - **`workflow_dispatch` (`run_walltime: true`):** Allowed on non-default
-    branches before enabling `CODSPEED_MACRO_ENABLED` (for serial A/A checks),
-    and on any branch once `CODSPEED_MACRO_ENABLED=true`.
-  - **`push` to `main` (when `CODSPEED_MACRO_ENABLED=true`):** Runs only when
-    the pushed diff touches runtime packages (`packages/**` excluding
-    `eslint-plugin-*`, `*-devtools*`, tests, and markdown),
-    `benchmarks/router-core/**`, `benchmarks/ssr/**`,
-    `benchmarks/cpu-simulation.ts`, or root build/runtime config (`.nvmrc`,
-    `.github/workflows/benchmarks.yml`, `pnpm-lock.yaml`, `package.json`,
-    `pnpm-workspace.yaml`, `tsconfig.json`), while skipping pure
-    `ci: Version Packages` commits that only touch
-    `package.json`/`CHANGELOG.md`/`.changeset/**` (note this exemption saves
-    ~1–3 runs/month because most version bumps also touch `pnpm-lock.yaml`,
-    which stays eligible). Skipped `main` commits still get full `simulation`
-    and `memory` baselines; CodSpeed carries forward the last `[walltime]`
-    baseline.
-  - **`pull_request` (when `CODSPEED_MACRO_ENABLED=true`):** Opt-in on
-    non-draft, same-repository PRs carrying the `performance` label. `labeled`
-    is intentionally omitted from `pull_request.types` because GitHub Actions
-    would otherwise fire on every label of any name and cancel in-flight PR
-    runs. Because GitHub Actions re-runs also reuse the original event payload,
-    adding the `performance` label requires a new push (an empty commit works)
-    or closing and reopening the PR to trigger a PR-attached walltime
-    comparison; `workflow_dispatch` runs ad-hoc branch validation rather than a
-    PR merge-commit check. Remove the `performance` label once performance
-    iteration finishes to conserve credits on follow-up pushes.
-- **Unlabeled / draft / fork PR display:** Unlabeled, draft, and fork PRs still
-  run the full free `client-nav` (`simulation`), `router-core` (`simulation`),
-  `ssr` (`simulation`), and `memory` suites. In the CodSpeed PR comment, the
-  121 `[walltime]` benchmarks appear as `skipped` (reusing `main`'s baseline on
-  both sides for a `0%` delta, never triggering false regressions). When
-  renaming or deleting a dual-series benchmark, archive **both** the simulation
-  and `[walltime]` entries in the CodSpeed UI.
-- **Billing & OSS credit budget (`$0.064/started-min` on `ryzen-9950x`):**
-  - The combined `@benchmarks/router-core` + `@benchmarks/ssr` walltime job
-    (including ~63s checkout/setup/45-app build directly on Ryzen 9950X) takes
-    ~11.5–12 min → **12–13 started minutes ≈ `$0.77–$0.83/run`**.
-  - Historical 3-month `main` volume under `walltime-gate.mjs` (UTC calendar
-    windows: Sep 6–Oct 6 / Oct 6–Nov 6 / Nov 6–Dec 7): **27–90 eligible pushes/mo**
-    (out of 37–110 workflow-triggering pushes/mo) = **`$20.79–$69.30/mo`** at
-    `$0.77/run` (`$22.41–$74.70/mo` at `$0.83/run`), leaving **`~$25–$79/mo`**
-    (~30–100 opt-in `performance`-labeled PR runs/mo) inside a `$100/mo` OSS
-    credit.
-  - **Queueing & cancellation:** Under single-job OSS concurrency, merge bursts
-    and labeled PRs queue sequentially (~12 min/job). Because `pull_request`
-    uses `cancel-in-progress: true`, pushing rapid follow-up commits to a
-    `performance`-labeled PR discards billed started minutes from the cancelled
-    run.
-- **Pre-activation go/no-go checklist:**
-  1. Confirm CodSpeed OSS monthly credit is `>= $100/mo`, verify concurrency /
-     credit-exhaustion behavior, and configure a CodSpeed Billing Macro Runner
-     spend alert / budget cap below the monthly credit. (If monthly credit is
-     below ~$90/mo, narrow `main` walltime cadence to a daily schedule or
-     stricter dependency closure before activating.)
-  2. Run **3 strictly serial** `workflow_dispatch` (`run_walltime=true`) A/A
-     runs on the PR branch (waiting for each run to finish before dispatching
-     the next, ~$2.31 total, 3 pairwise comparisons):
-     - `@benchmarks/router-core` (19 `[walltime]` benches): `0` alerts `>= 3%`,
-       median `|Δmin%| <= 1.0%`.
-     - `@benchmarks/ssr` React + Vue (68 `[walltime]` benches): `<= 1` alert
-       `>= 3%`, `0` alerts `>= 5%`, median `|Δmin%| <= 1.0%`.
-     - `@benchmarks/ssr` Solid (34 `[walltime]` benches): `<= 2` alerts `>= 3%`,
-       `0` alerts `>= 5%`, median `|Δmin%| <= 1.5%`. (Note: SolidJS's upstream
-       `solid-js/web` server renderer schedules async flush chunks via
-       `setTimeout(..., 0)`, adding 1ms OS timer jitter; if Solid exceeds this
-       gate on bare-metal Linux while React, Vue, and `router-core` pass, keep
-       `ssr:solid` on `simulation` only until upstream `solidjs/solid` replaces
-       `setTimeout` with `setImmediate`/`queueMicrotask`.)
-     - Total walltime job duration `<= 14 min`, and dual-series coexistence
-       (`simulation` + `[walltime]` + `memory`) verified live in CodSpeed.
-  3. **Security & branch protection:** Enable GitHub Actions _"Require approval
-     for all outside collaborators"_ so fork PRs cannot modify `benchmarks.yml`
-     to claim Macro Runners. Before restricting the organization's Default
-     runner group to `TanStack/router`, verify no other repository in the org
-     depends on self-hosted or Macro runners in that group. Do **not** make
-     `benchmarks-walltime` a required branch-protection check.
-  4. **Baseline seeding:** Enable `vars.CODSPEED_MACRO_ENABLED=true` before
-     merging (so the merge commit seeds `[walltime]` on `main`) or run a manual
-     `workflow_dispatch` (`run_walltime=true`) on `main` right after enabling.
-     Verify on the first `performance`-labeled PR whose merge-base skipped
-     walltime that CodSpeed shows `[walltime]` deltas rather than "new".
-- **Kill switch / rollback runbook:**
-  1. First, unset `vars.CODSPEED_MACRO_ENABLED` (or set it to `false`) to stop
-     new `push` and `pull_request` `benchmarks-walltime` runs immediately with
-     zero cross-instrument delta noise (all `[walltime]` URIs are disjoint;
-     non-default-branch `workflow_dispatch` with `run_walltime=true` remains
-     available for diagnostics).
-  2. If an active workflow run is stuck queued on a paused Macro Runner after
-     simulation and memory jobs finish (which can delay the combined CodSpeed
-     PR report until resolved), cancel the entire workflow run (GitHub Actions
-     cancels whole runs, not single jobs) and click **Re-run all jobs** — never
-     **Re-run failed jobs**, which reuses `benchmarks-preflight`'s cached
-     `run_walltime=true` output.
+- **Why `walltime` is manual-only today:** Across 3 strictly serial
+  `workflow_dispatch` A/A runs on an unchanged commit in
+  [PR #9097](https://github.com/TanStack/router/pull/9097) (each running the
+  `ubuntu-24.04-arm` `simulation`/`memory` suites and the bare-metal Ryzen
+  9950X `[walltime]` suite; `R1vR2`, `R2vR3`, `R1vR3`; walltime job
+  `11m34s–11m38s`, `~$0.77/run` at `$0.064/started-min` out of the CodSpeed OSS
+  monthly credit):
+  - Always-on `ubuntu-24.04-arm` `simulation` (`171`) + `memory` (`48`):
+    **`0 / 219`** false alerts `>= 3%` across all 3 pairs (`0`
+    `hardware_change` warnings).
+  - Bare-metal Ryzen 9950X `[walltime]` (`121`): **`20 / 16 / 17`** false
+    alerts `>= 3%` per pair (with `< 0.5%` signed median host drift), making
+    always-on PR walltime alerting too noisy under CodSpeed's `Best` (`min`)
+    global `3%` comparison threshold:
+    - `@benchmarks/router-core` (`19`): `3 / 2 / 2` alerts (`med |Δmin| = 0.68%–0.95%`),
+      including `-9.24%` on `route-tree: construct 100-route nested tree + RouterCore`
+      (where CPU profiles confirmed `createMixedRouteTree`/`BaseRoute.init`
+      stayed at Maglev `opt=2` with `87.9%` RSD) plus `±3.1%–4.3%`
+      cross-process V8 JIT/layout variance on `rewrites` and `searchParams`
+      despite `±0.36%–0.42%` within-run RME.
+    - `@benchmarks/ssr` React + Vue (`68`): `3 / 7 / 7` alerts (`1 / 2 / 2`
+      `>= 5%`, max `-14.73%` React / `-8.14%` Vue on `streaming deferred`, plus
+      up to `+6.17%` outside `streaming`).
+    - `@benchmarks/ssr` Solid (`34`): `14 / 7 / 8` alerts (`7 / 4 / 4` `>= 5%`,
+      `-11.87%` to `+11.81%` in `Best`/`min`), despite rock-solid `mean`
+      (`med |Δmean| = 0.62%–0.88%`), because upstream `solid-js/web` schedules
+      async SSR flush chunks via `setTimeout(..., 0)` (1 ms OS timer
+      quantization against `Best`/3%).
+- **How to run ad-hoc walltime profiling safely:**
+  - Trigger on any **non-default branch** (wait for each run to finish before
+    dispatching the next when running serial A/A or A/B comparisons):
+    ```sh
+    gh workflow run benchmarks.yml --ref <non-default-branch> -f run_walltime=true
+    ```
+  - Manual dispatch on the default branch (`main`) intentionally skips
+    `benchmarks-walltime` so `main` never accumulates `[walltime]` baselines
+    that would show `121` `skipped` rows on every subsequent PR comment.
+  - Do **not** add `benchmarks-walltime` as a required branch-protection check.
+- **Security & billing controls:**
+  - Keep GitHub Actions _"Require approval for all outside collaborators"_
+    enabled so fork PRs cannot modify `.github/workflows/benchmarks.yml` to
+    claim Macro Runners.
+  - Configure a CodSpeed Billing Macro Runner spend alert / budget cap below
+    the monthly OSS credit.
+  - Optionally restrict the runner group hosting CodSpeed Macro Runners to
+    `TanStack/router` (after verifying no other repository in the organization
+    depends on self-hosted or Macro runners in that group).
+  - When renaming or deleting a dual-series benchmark, archive its simulation
+    entry (and any `[walltime]` entry if branch history was recorded) in the
+    CodSpeed UI.
 
 ## Worker runtime
 
@@ -174,13 +133,12 @@ In **CodSpeed walltime** (`walltime` mode):
 
 - `cpuSimulationExecArgv()` supplies `--invocation-count-for-turbofan=1000`
   (concatenated by Vite alongside `@codspeed/vitest-plugin`'s walltime flags).
-  V8 14.6's default threshold (`3000`) leaves slow isolated SSR benchmark forks
-  mid-tier-up at Maglev/Sparkplug during short runs; lowering the threshold to
-  `1000` lets hot TanStack Router and TanStack Start SSR paths reach TurboFan
-  within the `1.5s` warmup window while keeping V8 GC flags 100%
-  production-default. (Provisional tuning validated locally on macOS and gated
-  by the 3-run bare-metal Linux Ryzen A/A check before activation, since
-  `--perf-prof` / `--perf-basic-prof` emit native profile files on Linux.)
+  V8 14.6's default threshold (`16000` with Maglev enabled; `3000` applies only
+  when Maglev is disabled) leaves slow isolated SSR benchmark forks mid-tier-up
+  at Maglev/Sparkplug during short runs; lowering the threshold to `1000` lets
+  hot TanStack Start SSR forks (and most TanStack Router hot paths) reach
+  TurboFan within their walltime warmup windows while keeping V8 GC flags 100%
+  production-default.
 
 Both sets of flags are intentionally absent from ordinary local Vitest timing
 runs and `memory` runs.
@@ -202,13 +160,12 @@ runs and `memory` runs.
   increase its step count inside `fn()` rather than leaking warmup state.
 - **`benchRunOptions(localOptions, walltimeOverrides?)`** (`cpu-simulation.ts`):
   keeps full local `vitest bench` timing budgets unchanged while applying
-  steady-state Tinybench budgets during CodSpeed `walltime` runs (defaulting to
-  `warmupTime: 1_500`, `warmupIterations: 10`, `time: 3_500`, `iterations: 40`
-  for `@benchmarks/ssr`, and `warmupTime: 500`, `warmupIterations: 10`,
-  `time: 1_500`, `iterations: 30` for `@benchmarks/router-core`, preserving
-  non-timing flags such as `throws: true`). Because CodSpeed scores walltime on
-  `Best` (`min`), longer measurement windows absorb transient OS/GC stalls so
-  `Best` converges cleanly below CodSpeed's 3% threshold.
+  steady-state Tinybench budgets during manual CodSpeed `walltime` runs
+  (defaulting to `warmupTime: 1_500`, `warmupIterations: 10`, `time: 3_500`,
+  `iterations: 40` for `@benchmarks/ssr`, and `warmupTime: 500`,
+  `warmupIterations: 10`, `time: 1_500`, `iterations: 30` for
+  `@benchmarks/router-core`, preserving non-timing flags such as `throws: true`)
+  to absorb transient OS/GC stalls during walltime profiling.
 - **Avoid synthetic pure-JS busy loops:** Under Sparkplug-only simulation,
   multi-iteration LCG/checksum loops inflate ~4×–12.5× and swamp real TanStack
   Router work below CodSpeed's 3% threshold. Use O(1) deterministic hashes or
@@ -253,7 +210,7 @@ branch:
 
 ```sh
 gh workflow run benchmarks.yml --ref <branch>
-# Or validate walltime on Macro Runners before flipping CODSPEED_MACRO_ENABLED:
+# Or run manual bare-metal walltime profiling on a non-default branch:
 gh workflow run benchmarks.yml --ref <branch> -f run_walltime=true
 ```
 

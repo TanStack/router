@@ -11,10 +11,12 @@ Vitest benches against the built server handler. Every `bench(...)` call must
 wrap its name in `benchName(...)` (`benchmarks/cpu-simulation.ts`, re-exported
 by each scenario helper and enforced in CI preflight via
 `node benchmarks/check-bench-names.mjs`) so CodSpeed `simulation` (always-on,
-`ubuntu-24.04-arm`) and `[walltime]` (gated bare-metal Ryzen 9950X) series never
-share a URI. Benchmark options go through `benchRunOptions(...)` so local runs
-keep full Vitest timing budgets while CodSpeed `walltime` runs use bounded
-budgets with serial execution (`--no-file-parallelism --max-workers=1`).
+`ubuntu-24.04-arm`) and `[walltime]` (manual-only bare-metal Ryzen 9950X via
+`workflow_dispatch` on non-default branches) series never share a URI.
+Benchmark options go through `benchRunOptions(...)` so local runs keep full
+Vitest timing budgets while manual CodSpeed `walltime` runs use bounded
+budgets; `test:perf` always runs files serially (`--no-file-parallelism
+--max-workers=1`).
 
 ## Layout
 
