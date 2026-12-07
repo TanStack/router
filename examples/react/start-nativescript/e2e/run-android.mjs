@@ -2,7 +2,7 @@ import { access, readFile, readdir, realpath } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { homedir } from 'node:os'
 import { createServer } from 'node:net'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 
@@ -104,7 +104,13 @@ async function getAndroidTools() {
     sdkRoots.map((root) => join(root, 'platform-tools', 'adb')),
   )
 
-  const sdkRoot = dirname(dirname(await realpath(adbCommand)))
+  // An adb found under an SDK root keeps that root even when it is a symlink;
+  // one found on PATH is resolved to the SDK it links into.
+  const adbPath =
+    basename(dirname(adbCommand)) === 'platform-tools'
+      ? adbCommand
+      : await realpath(adbCommand)
+  const sdkRoot = dirname(dirname(adbPath))
   return {
     adb: adbCommand,
     sdkRoot,
