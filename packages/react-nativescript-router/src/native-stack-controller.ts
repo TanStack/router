@@ -4,7 +4,10 @@ import { resolveNativeScriptTransition } from './route-options'
 import { getNativeStackAction } from './screen'
 import type { BackstackEntry, NavigationEntry, Page } from '@nativescript/core'
 import type { NativePageRecord, NativePageRenderOptions } from './page'
-import type { NativeScriptRouterHistory } from './history'
+import type {
+  NativeScriptHistoryStackEntry,
+  NativeScriptRouterHistory,
+} from './history'
 import type { NativeScreenSnapshot } from './screen'
 import type { AnyNativeScriptRouter } from './router'
 
@@ -32,6 +35,10 @@ type PendingNativeNavigation = {
   kind: 'initialize' | 'push' | 'replace' | 'pop'
   target: NativePageRecord
   previous?: NativePageRecord
+}
+
+function getHistoryEntryKey(entry: NativeScriptHistoryStackEntry): string {
+  return entry.state.__TSR_key ?? entry.state.key ?? entry.href
 }
 
 export class NativeStackController {
@@ -267,11 +274,7 @@ export class NativeStackController {
   private rememberScreen(screen: NativeScreenSnapshot): void {
     const stack = this.getHistoryStack()
     if (stack) {
-      const liveKeys = new Set(
-        stack.map(
-          (entry) => entry.state.__TSR_key ?? entry.state.key ?? entry.href,
-        ),
-      )
+      const liveKeys = new Set(stack.map(getHistoryEntryKey))
       for (const key of this.screens.keys()) {
         if (!liveKeys.has(key)) {
           this.screens.delete(key)
@@ -290,10 +293,7 @@ export class NativeStackController {
   }
 
   private getNextScreen(desired: NativeScreenSnapshot): NativeScreenSnapshot {
-    if (
-      !this.current ||
-      desired.historyIndex <= this.current.historyIndex + 1
-    ) {
+    if (!this.current || desired.historyIndex <= this.current.historyIndex) {
       return desired
     }
 
@@ -302,14 +302,23 @@ export class NativeStackController {
       return desired
     }
 
+    // Entries the Frame has not shown yet are applied in history order, starting
+    // with a replacement of the visible entry, so every Page below the desired
+    // one matches its history index.
     for (
-      let index = this.current.historyIndex + 1;
+      let index = this.current.historyIndex;
       index < desired.historyIndex;
       index++
     ) {
       const entry = stack[index]
-      const key = entry?.state.__TSR_key ?? entry?.state.key ?? entry?.href
-      if (!key) {
+      if (!entry) {
+        continue
+      }
+      const key = getHistoryEntryKey(entry)
+      if (
+        index === this.current.historyIndex &&
+        key === this.current.locationKey
+      ) {
         continue
       }
       const screen = this.screens.get(key)

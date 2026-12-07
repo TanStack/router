@@ -309,6 +309,36 @@ describe('NativeStackController', () => {
     expect(harness.history.location.pathname).toBe('/one')
   })
 
+  test('applies a queued replacement before a later push', () => {
+    const harness = createHarness()
+    const root = harness.snapshot()
+    harness.controller.sync(root)
+    harness.finishNavigation()
+
+    harness.history.push('/b')
+    const b = harness.snapshot()
+    harness.controller.sync(b)
+    harness.history.replace('/b2')
+    const b2 = harness.snapshot()
+    harness.controller.sync(b2)
+    harness.history.push('/c')
+    const c = harness.snapshot()
+    harness.controller.sync(c)
+
+    harness.finishNavigation()
+    harness.finishNavigation()
+    harness.finishNavigation()
+
+    expect(harness.frame.currentPage).toBe(
+      harness.records.get(c.locationKey)!.page,
+    )
+    expect(harness.frame.backStack.map((entry) => entry.resolvedPage)).toEqual([
+      harness.records.get(root.locationKey)!.page,
+      harness.records.get(b2.locationKey)!.page,
+    ])
+    expect(harness.disposedKeys).toEqual([b.locationKey])
+  })
+
   test('replaces a stale back-stack Page when Back reaches its history index', () => {
     const harness = createHarness()
     const root = harness.snapshot()
