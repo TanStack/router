@@ -354,3 +354,61 @@ test('mounted snapshots read router options updated after mount', async () => {
 
   expect(screen.getByTestId('options-probe')).toHaveTextContent('100:true')
 })
+
+test('native snapshots emit onRendered once suspended root content commits', async () => {
+  let contentReady = false
+  let resolveContent!: () => void
+  const contentPromise = new Promise<void>((resolve) => {
+    resolveContent = () => {
+      contentReady = true
+      resolve()
+    }
+  })
+
+  function SuspendingScreen() {
+    if (!contentReady) {
+      throw contentPromise
+    }
+    return <div data-testid="suspended-screen">ready</div>
+  }
+
+  const suspendingRootRoute = createRootRoute({
+    loader: () => 'loaded',
+    component: SuspendingScreen,
+  })
+  const suspendingRoute = createRoute({
+    getParentRoute: () => suspendingRootRoute,
+    path: '/suspending',
+  })
+  const router = createRouter({
+    routeTree: suspendingRootRoute.addChildren([suspendingRoute]),
+    history: createMemoryHistory({ initialEntries: ['/suspending'] }),
+  })
+  await router.load()
+  const store = createRouterStateSnapshotStore(cloneState(router.state))
+  const onRendered = vi.fn()
+  const unsubscribe = router.subscribe('onRendered', onRendered)
+
+  render(
+    <RouterContextProvider router={router}>
+      <RouterStateSnapshotProvider router={router} store={store}>
+        <Matches includeTransitioner={false} />
+      </RouterStateSnapshotProvider>
+    </RouterContextProvider>,
+  )
+
+  expect(screen.queryByTestId('suspended-screen')).toBeNull()
+  expect(onRendered).not.toHaveBeenCalled()
+
+  await act(async () => {
+    resolveContent()
+    await contentPromise
+  })
+
+  await screen.findByTestId('suspended-screen')
+  await waitFor(() => expect(onRendered).toHaveBeenCalledTimes(1))
+  expect(onRendered.mock.calls[0]?.[0]).toMatchObject({
+    toLocation: { pathname: '/suspending' },
+  })
+  unsubscribe()
+})

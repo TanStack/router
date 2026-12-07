@@ -31,6 +31,16 @@ export type WritableRouterStateSnapshotStore<
 
 const lastRenderedLocations = new WeakMap<AnyRouter, ParsedLocation>()
 const activeSnapshotStore = new Store(true)
+const snapshotRenderedReporterContext =
+  React.createContext<React.ReactNode>(null)
+
+/**
+ * The snapshot's render reporter. `Matches` renders it inside its Suspense
+ * boundary so it reports only once the matched content commits.
+ */
+export function useSnapshotRenderedReporter(): React.ReactNode {
+  return React.useContext(snapshotRenderedReporterContext)
+}
 
 function createProjectedStore<TValue>(
   store: RouterStateSnapshotStore<AnyRouter>,
@@ -210,14 +220,22 @@ export function RouterStateSnapshotProvider<TRouter extends AnyRouter>({
     [activeStore, renderer, router, store],
   )
 
-  return (
-    <routerContext.Provider value={snapshotRouter as AnyRouter}>
-      {children}
+  const reporter = React.useMemo(
+    () => (
       <SnapshotRenderedReporter
         router={router}
         store={store}
         activeStore={activeStore}
       />
+    ),
+    [activeStore, router, store],
+  )
+
+  return (
+    <routerContext.Provider value={snapshotRouter as AnyRouter}>
+      <snapshotRenderedReporterContext.Provider value={reporter}>
+        {children}
+      </snapshotRenderedReporterContext.Provider>
     </routerContext.Provider>
   )
 }

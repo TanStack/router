@@ -8,6 +8,7 @@ import { CatchBoundary } from './nativeCatchBoundary'
 import { useRouter } from './useRouter'
 import { Transitioner } from './nativeTransitioner'
 import { Match, renderPending } from './Match'
+import { useSnapshotRenderedReporter } from './routerStateSnapshot'
 import type { AnyRoute } from '@tanstack/router-core'
 
 /** Render matches from a renderer-owned router snapshot. */
@@ -51,25 +52,31 @@ function MatchesInner() {
   const match = matches[0]
   const routeId = match?.routeId
   const matchComponent = routeId ? <Match routeId={routeId} /> : null
+  const reporter = useSnapshotRenderedReporter()
 
-  return router.options.disableGlobalCatchBoundary ? (
-    matchComponent
-  ) : (
-    <CatchBoundary
-      getResetKey={() => match}
-      errorComponent={router.options.defaultErrorComponent}
-      onCatch={
-        process.env.NODE_ENV !== 'production'
-          ? (error) => {
-              console.warn(
-                `Warning: The following error wasn't caught by any route! At the very least, consider setting an 'errorComponent' in your RootRoute!`,
-              )
-              console.warn('Warning:', error)
-            }
-          : undefined
-      }
-    >
-      {matchComponent}
-    </CatchBoundary>
+  return (
+    <>
+      {reporter}
+      {router.options.disableGlobalCatchBoundary ? (
+        matchComponent
+      ) : (
+        <CatchBoundary
+          getResetKey={() => match}
+          errorComponent={router.options.defaultErrorComponent}
+          onCatch={
+            process.env.NODE_ENV !== 'production'
+              ? (error) => {
+                  console.warn(
+                    `Warning: The following error wasn't caught by any route! At the very least, consider setting an 'errorComponent' in your RootRoute!`,
+                  )
+                  console.warn('Warning:', error)
+                }
+              : undefined
+          }
+        >
+          {matchComponent}
+        </CatchBoundary>
+      )}
+    </>
   )
 }
