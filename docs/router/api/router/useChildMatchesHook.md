@@ -5,8 +5,9 @@ title: useChildMatches hook
 
 The `useChildMatches` hook returns all of the child [`RouteMatch`](./RouteMatchType.md) objects from the closest match down to the leaf-most match. **It does not include the current match, which can be obtained using the `useMatch` hook.**
 
-> [!IMPORTANT]
-> If the router has pending matches and they are showing their pending component fallbacks, pending matches are used instead of active matches.
+The result is derived from the router's current match presentation. It can
+include still-loading descendants and descendants below the current render
+boundary.
 
 ## useChildMatches options
 
@@ -16,13 +17,13 @@ The `useChildMatches` hook accepts a single _optional_ argument, an `options` ob
 
 - Optional
 - `(matches: RouteMatch[]) => TSelected`
-- If supplied, this function will be called with the route matches and the return value will be returned from `useChildMatches`. This value will also be used to determine if the hook should re-render its parent component using shallow equality checks.
+- If supplied, this function will be called with the route matches and the return value will be returned from `useChildMatches`. In React, the returned value is compared using referential equality (`===`) to determine if the hook should re-render its parent component; when structural sharing is enabled, `replaceEqualDeep` runs first so deeply equal values reuse the previous reference.
 
 ### `opts.structuralSharing` option
 
 - Type: `boolean`
 - Optional
-- Configures whether structural sharing is enabled for the value returned by `select`.
+- In React, configures whether structural sharing (`replaceEqualDeep`) is enabled for the value returned by `useChildMatches`, both when `select` is provided and when it is omitted.
 - See the [Render Optimizations guide](../../guide/render-optimizations.md) for more information.
 
 ## useChildMatches returns

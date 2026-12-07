@@ -1,39 +1,39 @@
 import * as Vue from 'vue'
-
-// Reactive nearest-match context used by hooks that work relative to the
-// current match in the tree.
-export const matchContext = Symbol('TanStackRouterMatch') as Vue.InjectionKey<
-  Vue.Ref<string | undefined>
->
-
-// Pending match context for nearest-match lookups
-export const pendingMatchContext = Symbol(
-  'TanStackRouterPendingMatch',
-) as Vue.InjectionKey<Vue.Ref<boolean>>
-
-// Dummy pending context when nearest pending state is not needed
-export const dummyPendingMatchContext = Symbol(
-  'TanStackRouterDummyPendingMatch',
-) as Vue.InjectionKey<Vue.Ref<boolean>>
+import { _isRouteDeparting } from '@tanstack/router-core'
+import type { InjectionKey, Ref } from 'vue'
+import type { AnyRouter, ParsedLocation } from '@tanstack/router-core'
 
 // Stable routeId context — a plain string (not reactive) that identifies
 // which route this component belongs to. Provided by Match, consumed by
 // MatchInner, Outlet, and useMatch for routeId-based store lookups.
 export const routeIdContext = Symbol(
   'TanStackRouterRouteId',
-) as Vue.InjectionKey<string>
+) as InjectionKey<string>
+
+// The location the links of the nearest match, or of the router outside every
+// match, build from. Provided on the client only.
+export const linkLocationContext = Symbol(
+  'TanStackRouterLinkLocation',
+) as InjectionKey<Readonly<Ref<ParsedLocation>>>
 
 /**
- * Retrieves nearest pending-match state from the component tree
+ * Provides the location the links below build from. A location publication
+ * whose navigation leaves `routeId` keeps the location the route still
+ * presents, so its links do no work: the route unmounts when that navigation
+ * commits, and any other outcome publishes a newer location. The store calls
+ * this subscription synchronously inside the publication, the only time the
+ * predicate is valid. Without a route the location is the live one. Links
+ * hand it to the router, so it stays raw rather than a readonly proxy.
  */
-export function injectPendingMatch(): Vue.Ref<boolean> {
-  return Vue.inject(pendingMatchContext, Vue.ref(false))
-}
-
-/**
- * Retrieves dummy pending-match state from the component tree
- * This only exists so we can conditionally inject a value when we are not interested in the nearest pending match
- */
-export function injectDummyPendingMatch(): Vue.Ref<boolean> {
-  return Vue.inject(dummyPendingMatchContext, Vue.ref(false))
+export function provideLinkLocation(router: AnyRouter, routeId?: string) {
+  const store = router.stores.location
+  const linkLocation = Vue.shallowRef(store.get())
+  Vue.onScopeDispose(
+    store.subscribe((location) => {
+      if (!_isRouteDeparting(router, routeId, location)) {
+        linkLocation.value = location
+      }
+    }).unsubscribe,
+  )
+  Vue.provide(linkLocationContext, linkLocation)
 }

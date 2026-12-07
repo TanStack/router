@@ -1,6 +1,7 @@
-import { clsx as cx } from 'clsx'
 import {
+  getRouteSegments,
   hasKeys,
+  hasMissingPathParams,
   interpolatePath,
   rootRouteId,
   trimPath,
@@ -17,7 +18,7 @@ import {
   untrack,
 } from 'solid-js'
 import { useDevtoolsOnClose } from './context'
-import { useStyles } from './useStyles'
+import { attachStyles } from './styles'
 import useLocalStorage from './useLocalStorage'
 import { Explorer } from './Explorer'
 import { getRouteStatusColor, getStatusColor, multiSortBy } from './utils'
@@ -35,7 +36,8 @@ import type {
   Route,
   RouterState,
 } from '@tanstack/router-core'
-import type { Accessor, JSX } from 'solid-js'
+import type { Accessor } from 'solid-js'
+import type { JSX } from '@solidjs/web'
 
 export interface BaseDevtoolsPanelOptions {
   /**
@@ -64,7 +66,12 @@ export interface BaseDevtoolsPanelOptions {
   router: Accessor<AnyRouter>
   routerState: Accessor<any>
   /**
-   * Use this to attach the devtool's styles to specific element in the DOM.
+   * The element the devtools are mounted in. Its document or shadow root gets
+   * the devtools styles.
+   */
+  mountElement?: Element
+  /**
+   * Adds the devtools styles to this shadow root instead.
    */
   shadowDOMTarget?: ShadowRoot
 }
@@ -72,12 +79,10 @@ export interface BaseDevtoolsPanelOptions {
 const HISTORY_LIMIT = 15
 
 function Logo(props: any) {
-  const { className, ...rest } = props
-  const styles = useStyles()
   return (
-    <button {...rest} class={cx(styles().logo, className ? className() : '')}>
-      <div class={styles().tanstackLogo}>TANSTACK</div>
-      <div class={styles().routerLogo}>TanStack Router v1</div>
+    <button {...props} class="tsrd-logo">
+      <div class="tsrd-tanstack-logo">TANSTACK</div>
+      <div class="tsrd-router-logo">TanStack Router v1</div>
     </button>
   )
 }
@@ -89,14 +94,7 @@ function NavigateLink(props: {
   right?: JSX.Element
 }) {
   return (
-    <div
-      class={props.class}
-      style={{
-        display: 'flex',
-        'align-items': 'center',
-        width: '100%',
-      }}
-    >
+    <div class={`tsrd-navigate-link ${props.class ?? ''}`}>
       {props.left}
       <div style={{ 'flex-grow': 1, 'min-width': 0 }}>{props.children}</div>
       {props.right}
@@ -145,7 +143,6 @@ function RouteComp({
   activeId: Accessor<string | undefined>
   setActiveId: (id: string) => void
 }) {
-  const styles = useStyles()
   const matches = createMemo(() =>
     pendingMatches().length ? pendingMatches() : routerState().matches,
   )
@@ -179,19 +176,19 @@ function RouteComp({
     // flatten all params in the router state, into a single object
     const allParams = Object.assign({}, ...matches().map((m) => m.params))
 
-    // interpolatePath is used by router-core to generate the `to`
-    // path for the navigate function in the router
-    const interpolated = interpolatePath({
-      path: route.fullPath,
-      params: allParams,
-      decoder: router().pathParamsDecoder,
-    })
+    const segments = getRouteSegments(route)
+    const pathname = segments
+      ? interpolatePath(
+          route.fullPath,
+          segments,
+          allParams,
+          router().pathParamsDecoder,
+        )
+      : route.fullPath
 
-    // only if `interpolated` is not missing params, return the path since this
-    // means that all the params are present for a successful navigation
-    return !interpolated.isMissingParams
-      ? interpolated.interpolatedPath
-      : undefined
+    return segments && hasMissingPathParams(segments, allParams)
+      ? undefined
+      : pathname
   })
 
   return (
@@ -204,17 +201,17 @@ function RouteComp({
             setActiveId(activeId() === route.id ? '' : route.id)
           }
         }}
-        class={cx(
-          styles().routesRowContainer(route.id === activeId(), !!match()),
-        )}
+        class={`tsrd-routes-row-container${match() ? ' tsrd-routes-row-container-match' : ''}${route.id === activeId() ? ' tsrd-routes-row-container-active' : ''}`}
       >
         <div
-          class={cx(
-            styles().matchIndicator(getRouteStatusColor(matches(), route)),
-          )}
+          class={`tsrd-match-indicator tsrd-match-indicator-${getRouteStatusColor(matches(), route)}`}
         />
         <NavigateLink
-          class={cx(styles().routesRow(!!match()))}
+          class={
+            match()
+              ? 'tsrd-routes-row'
+              : 'tsrd-routes-row tsrd-routes-row-unmatched'
+          }
           left={
             <Show when={navigationTarget()}>
               {(navigate) => <NavigateButton to={navigate()} router={router} />}
@@ -222,14 +219,14 @@ function RouteComp({
           }
           right={<AgeTicker match={match()} router={router} />}
         >
-          <code class={styles().code}>
+          <code class="tsrd-code">
             {isRoot ? rootRouteId : route.path || trimPath(route.id)}{' '}
           </code>
-          <code class={styles().routeParamInfo}>{param()}</code>
+          <code class="tsrd-route-param-info">{param()}</code>
         </NavigateLink>
       </div>
       {route.children?.length ? (
-        <div class={styles().nestedRouteRow(!!isRoot)}>
+        <div class={isRoot ? '' : 'tsrd-nested-route-row'}>
           {[...(route.children as Array<AnyRoute>)]
             .sort((a, b) => {
               return a.rank - b.rank
@@ -260,12 +257,16 @@ export const BaseTanStackRouterDevtoolsPanel =
       handleDragStart,
       router,
       routerState,
+      mountElement,
       shadowDOMTarget,
       ...panelProps
     } = props
 
+    if (mountElement) {
+      attachStyles(mountElement, shadowDOMTarget)
+    }
+
     const { onCloseClick } = useDevtoolsOnClose()
-    const styles = useStyles()
     const { className, style, ...otherPanelProps } = panelProps
 
     // useStore(router.stores.__store)
@@ -282,73 +283,68 @@ export const BaseTanStackRouterDevtoolsPanel =
     const [history, setHistory] = createSignal<Array<AnyRouteMatch>>([])
     const [hasHistoryOverflowed, setHasHistoryOverflowed] = createSignal(false)
 
-    let pendingMatches: Accessor<Array<AnyRouteMatch>>
-    let cachedMatches: Accessor<Array<AnyRouteMatch>>
-    // subscribable implementation
-    if ('subscribe' in router().stores.pendingMatches) {
-      const [_pendingMatches, setPending] = createSignal<Array<AnyRouteMatch>>(
-        [],
-      )
-      pendingMatches = _pendingMatches
-
-      const [_cachedMatches, setCached] = createSignal<Array<AnyRouteMatch>>([])
-      cachedMatches = _cachedMatches
-
-      type Subscribe = (fn: () => void) => { unsubscribe: () => void }
-      createEffect(() => {
-        const pendingMatchesStore = router().stores.pendingMatches
-        setPending(pendingMatchesStore.get())
-        const subscription = (
-          (pendingMatchesStore as any).subscribe as Subscribe
-        )(() => {
-          setPending(pendingMatchesStore.get())
-        })
-        onCleanup(() => subscription.unsubscribe())
-      })
-
-      createEffect(() => {
-        const cachedMatchesStore = router().stores.cachedMatches
-        setCached(cachedMatchesStore.get())
-        const subscription = (
-          (cachedMatchesStore as any).subscribe as Subscribe
-        )(() => {
-          setCached(cachedMatchesStore.get())
-        })
-        onCleanup(() => subscription.unsubscribe())
-      })
-    }
-    // signal implementation
-    else {
-      pendingMatches = () => router().stores.pendingMatches.get()
-      cachedMatches = () => router().stores.cachedMatches.get()
-    }
-
-    createEffect(() => {
+    const pendingMatches = () => {
       const matches = routerState().matches
-      const currentMatch = matches[matches.length - 1]
-      if (!currentMatch) {
-        return
-      }
-      // Read history WITHOUT tracking it to avoid infinite loops
-      const historyUntracked = untrack(() => history())
-      const lastMatch = historyUntracked[0]
-      const sameLocation =
-        lastMatch &&
-        lastMatch.pathname === currentMatch.pathname &&
-        JSON.stringify(lastMatch.search ?? {}) ===
-          JSON.stringify(currentMatch.search ?? {})
-      if (!lastMatch || !sameLocation) {
-        if (historyUntracked.length >= HISTORY_LIMIT) {
-          setHasHistoryOverflowed(true)
+      return matches.some((match: AnyRouteMatch) => match.status === 'pending')
+        ? matches
+        : []
+    }
+    let cache = untrack(router)._cache
+    let cacheMatches = [...cache.values()]
+    const [cachedMatches, setCachedMatches] = createSignal(cacheMatches)
+
+    createEffect(router, (currentRouter) => {
+      const refreshCache = () => {
+        const next = currentRouter._cache
+        let valuesChanged = next.size !== cacheMatches.length
+        if (!valuesChanged) {
+          let index = 0
+          for (const match of next.values()) {
+            if (match !== cacheMatches[index++]) {
+              valuesChanged = true
+              break
+            }
+          }
         }
-        setHistory((prev) => {
-          const newHistory = [currentMatch, ...prev]
-          // truncate to ensure we don't overflow too much the ui
-          newHistory.splice(HISTORY_LIMIT)
-          return newHistory
-        })
+
+        if (next !== cache || valuesChanged) {
+          cache = next
+          cacheMatches = [...next.values()]
+          setCachedMatches(cacheMatches)
+        }
       }
+      refreshCache()
+      const interval = setInterval(refreshCache, 500)
+      return () => clearInterval(interval)
     })
+
+    createEffect(
+      () => routerState().matches,
+      (matches) => {
+        const currentMatch = matches[matches.length - 1]
+        if (!currentMatch) {
+          return
+        }
+        const historyUntracked = untrack(history)
+        const lastMatch = historyUntracked[0]
+        const sameLocation =
+          lastMatch &&
+          lastMatch.pathname === currentMatch.pathname &&
+          JSON.stringify(lastMatch.search ?? {}) ===
+            JSON.stringify(currentMatch.search ?? {})
+        if (!lastMatch || !sameLocation) {
+          if (historyUntracked.length >= HISTORY_LIMIT) {
+            setHasHistoryOverflowed(true)
+          }
+          setHistory((prev) => {
+            const newHistory = [currentMatch, ...prev]
+            // truncate to ensure we don't overflow too much the ui
+            newHistory.splice(HISTORY_LIMIT)
+            return newHistory
+          })
+        }
+      },
+    )
 
     const activeMatch = createMemo(() => {
       const matches = [
@@ -392,7 +388,6 @@ export const BaseTanStackRouterDevtoolsPanel =
                 'stores',
                 'basepath',
                 'subscribers',
-                'latestLoadPromise',
                 '_scroll',
                 'tempLocationKey',
                 'latestLocation',
@@ -408,47 +403,47 @@ export const BaseTanStackRouterDevtoolsPanel =
 
     return (
       <div
-        class={cx(
-          styles().devtoolsPanel,
-          'TanStackRouterDevtoolsPanel',
-          className ? className() : '',
-        )}
+        class={`tsrd-devtools-panel TanStackRouterDevtoolsPanel ${className?.() ?? ''}`}
         style={style ? style() : ''}
         {...otherPanelProps}
       >
         {handleDragStart ? (
-          <div class={styles().dragHandle} onMouseDown={handleDragStart}></div>
+          <div class="tsrd-drag-handle" onMouseDown={handleDragStart}></div>
         ) : null}
-        <button
-          class={styles().panelCloseBtn}
-          onClick={(e: any) => {
-            if (setIsOpen) {
-              setIsOpen(false)
-            }
-            onCloseClick(e)
-          }}
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="10"
-            height="6"
-            fill="none"
-            viewBox="0 0 10 6"
-            class={styles().panelCloseBtnIcon}
+        {/* The close tab hangs above the panel's top edge, which only the
+            floating devtools position. An embedded panel closes via the logo. */}
+        {handleDragStart ? (
+          <button
+            class="tsrd-panel-close-btn"
+            onClick={(e: any) => {
+              if (setIsOpen) {
+                setIsOpen(false)
+              }
+              onCloseClick(e)
+            }}
           >
-            <path
-              stroke="currentColor"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="1.667"
-              d="M1 1l4 4 4-4"
-            ></path>
-          </svg>
-        </button>
-        <div class={styles().firstContainer}>
-          <div class={styles().row}>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="10"
+              height="6"
+              fill="none"
+              viewBox="0 0 10 6"
+              class="tsrd-panel-close-btn-icon"
+            >
+              <path
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.667"
+                d="M1 1l4 4 4-4"
+              ></path>
+            </svg>
+          </button>
+        ) : null}
+        <div class="tsrd-first-container">
+          <div class="tsrd-row">
             <Logo
-              aria-hidden
+              aria-label="Close TanStack Router Devtools"
               onClick={(e: any) => {
                 if (setIsOpen) {
                   setIsOpen(false)
@@ -457,8 +452,8 @@ export const BaseTanStackRouterDevtoolsPanel =
               }}
             />
           </div>
-          <div class={styles().routerExplorerContainer}>
-            <div class={styles().routerExplorer}>
+          <div class="tsrd-router-explorer-container">
+            <div class="tsrd-router-explorer">
               <Explorer
                 label="Router"
                 value={routerExplorerValue}
@@ -476,38 +471,33 @@ export const BaseTanStackRouterDevtoolsPanel =
             </div>
           </div>
         </div>
-        <div class={styles().secondContainer}>
-          <div class={styles().matchesContainer}>
-            <div class={styles().detailsHeader}>
+        <div class="tsrd-second-container">
+          <div class="tsrd-matches-container">
+            <div class="tsrd-details-header">
               <span>Pathname</span>
               {routerState().location.maskedLocation ? (
-                <div class={styles().maskedBadgeContainer}>
-                  <span class={styles().maskedBadge}>masked</span>
+                <div class="tsrd-masked-badge-container">
+                  <span class="tsrd-masked-badge">masked</span>
                 </div>
               ) : null}
             </div>
-            <div class={styles().detailsContent}>
+            <div class="tsrd-details-content">
               <code>{routerState().location.pathname}</code>
               {routerState().location.maskedLocation ? (
-                <code class={styles().maskedLocation}>
+                <code class="tsrd-masked-location">
                   {routerState().location.maskedLocation?.pathname}
                 </code>
               ) : null}
             </div>
-            <div class={styles().detailsHeader}>
-              <div class={styles().routeMatchesToggle}>
+            <div class="tsrd-details-header">
+              <div class="tsrd-route-matches-toggle">
                 <button
                   type="button"
                   onClick={() => {
                     setCurrentTab('routes')
                   }}
                   disabled={currentTab() === 'routes'}
-                  class={cx(
-                    styles().routeMatchesToggleBtn(
-                      currentTab() === 'routes',
-                      true,
-                    ),
-                  )}
+                  class={`tsrd-route-matches-toggle-btn tsrd-route-matches-toggle-btn-border${currentTab() === 'routes' ? ' tsrd-route-matches-toggle-btn-active' : ''}`}
                 >
                   Routes
                 </button>
@@ -517,12 +507,7 @@ export const BaseTanStackRouterDevtoolsPanel =
                     setCurrentTab('matches')
                   }}
                   disabled={currentTab() === 'matches'}
-                  class={cx(
-                    styles().routeMatchesToggleBtn(
-                      currentTab() === 'matches',
-                      true,
-                    ),
-                  )}
+                  class={`tsrd-route-matches-toggle-btn tsrd-route-matches-toggle-btn-border${currentTab() === 'matches' ? ' tsrd-route-matches-toggle-btn-active' : ''}`}
                 >
                   Matches
                 </button>
@@ -532,32 +517,31 @@ export const BaseTanStackRouterDevtoolsPanel =
                     setCurrentTab('history')
                   }}
                   disabled={currentTab() === 'history'}
-                  class={cx(
-                    styles().routeMatchesToggleBtn(
-                      currentTab() === 'history',
-                      false,
-                    ),
-                  )}
+                  class={`tsrd-route-matches-toggle-btn${currentTab() === 'history' ? ' tsrd-route-matches-toggle-btn-active' : ''}`}
                 >
                   History
                 </button>
               </div>
-              <div class={styles().detailsHeaderInfo}>
+              <div class="tsrd-details-header-info">
                 <div>age / staleTime / gcTime</div>
               </div>
             </div>
-            <div class={cx(styles().routesContainer)}>
+            <div class="tsrd-routes-container">
               <Switch>
                 <Match when={currentTab() === 'routes'}>
-                  <RouteComp
-                    routerState={routerState}
-                    pendingMatches={pendingMatches}
-                    router={router}
-                    route={router().routeTree}
-                    isRoot
-                    activeId={activeId}
-                    setActiveId={setActiveId}
-                  />
+                  <Show when={router().routeTree} keyed>
+                    {(routeTree) => (
+                      <RouteComp
+                        routerState={routerState}
+                        pendingMatches={pendingMatches}
+                        router={router}
+                        route={routeTree}
+                        isRoot
+                        activeId={activeId}
+                        setActiveId={setActiveId}
+                      />
+                    )}
+                  </Show>
                 </Match>
                 <Match when={currentTab() === 'matches'}>
                   <div>
@@ -572,12 +556,14 @@ export const BaseTanStackRouterDevtoolsPanel =
                           onClick={() =>
                             setActiveId(activeId() === match.id ? '' : match.id)
                           }
-                          class={cx(styles().matchRow(match === activeMatch()))}
+                          class={
+                            match === activeMatch()
+                              ? 'tsrd-match-row tsrd-match-row-active'
+                              : 'tsrd-match-row'
+                          }
                         >
                           <div
-                            class={cx(
-                              styles().matchIndicator(getStatusColor(match)),
-                            )}
+                            class={`tsrd-match-indicator tsrd-match-indicator-${getStatusColor(match)}`}
                           />
                           <NavigateLink
                             left={
@@ -590,7 +576,7 @@ export const BaseTanStackRouterDevtoolsPanel =
                             }
                             right={<AgeTicker match={match} router={router} />}
                           >
-                            <code class={styles().matchID}>
+                            <code class="tsrd-match-id">
                               {`${match.routeId === rootRouteId ? rootRouteId : match.pathname}`}
                             </code>
                           </NavigateLink>
@@ -605,16 +591,14 @@ export const BaseTanStackRouterDevtoolsPanel =
                       <For each={history()}>
                         {(match, index) => (
                           <li
-                            class={cx(
-                              styles().matchRow(match === activeMatch()),
-                            )}
+                            class={
+                              match === activeMatch()
+                                ? 'tsrd-match-row tsrd-match-row-active'
+                                : 'tsrd-match-row'
+                            }
                           >
                             <div
-                              class={cx(
-                                styles().matchIndicator(
-                                  index() === 0 ? 'green' : 'gray',
-                                ),
-                              )}
+                              class={`tsrd-match-indicator tsrd-match-indicator-${index() === 0 ? 'green' : 'gray'}`}
                             />
                             <NavigateLink
                               left={
@@ -629,7 +613,7 @@ export const BaseTanStackRouterDevtoolsPanel =
                                 <AgeTicker match={match} router={router} />
                               }
                             >
-                              <code class={styles().matchID}>
+                              <code class="tsrd-match-id">
                                 {`${match.routeId === rootRouteId ? rootRouteId : match.pathname}`}
                               </code>
                             </NavigateLink>
@@ -637,7 +621,7 @@ export const BaseTanStackRouterDevtoolsPanel =
                         )}
                       </For>
                       {hasHistoryOverflowed() ? (
-                        <li class={styles().historyOverflowContainer}>
+                        <li class="tsrd-history-overflow-container">
                           This panel displays the most recent {HISTORY_LIMIT}{' '}
                           navigations.
                         </li>
@@ -649,10 +633,10 @@ export const BaseTanStackRouterDevtoolsPanel =
             </div>
           </div>
           {cachedMatches().length ? (
-            <div class={styles().cachedMatchesContainer}>
-              <div class={styles().detailsHeader}>
+            <div class="tsrd-cached-matches-container">
+              <div class="tsrd-details-header">
                 <div>Cached Matches</div>
-                <div class={styles().detailsHeaderInfo}>
+                <div class="tsrd-details-header-info">
                   age / staleTime / gcTime
                 </div>
               </div>
@@ -665,12 +649,14 @@ export const BaseTanStackRouterDevtoolsPanel =
                       onClick={() =>
                         setActiveId(activeId() === match.id ? '' : match.id)
                       }
-                      class={cx(styles().matchRow(match === activeMatch()))}
+                      class={
+                        match === activeMatch()
+                          ? 'tsrd-match-row tsrd-match-row-active'
+                          : 'tsrd-match-row'
+                      }
                     >
                       <div
-                        class={cx(
-                          styles().matchIndicator(getStatusColor(match)),
-                        )}
+                        class={`tsrd-match-indicator tsrd-match-indicator-${getStatusColor(match)}`}
                       />
                       <NavigateLink
                         left={
@@ -683,7 +669,7 @@ export const BaseTanStackRouterDevtoolsPanel =
                         }
                         right={<AgeTicker match={match} router={router} />}
                       >
-                        <code class={styles().matchID}>{`${match.id}`}</code>
+                        <code class="tsrd-match-id">{`${match.id}`}</code>
                       </NavigateLink>
                     </div>
                   )
@@ -693,15 +679,12 @@ export const BaseTanStackRouterDevtoolsPanel =
           ) : null}
         </div>
         {activeMatch() && activeMatch()?.status ? (
-          <div class={styles().thirdContainer}>
-            <div class={styles().detailsHeader}>Match Details</div>
+          <div class="tsrd-third-container">
+            <div class="tsrd-details-header">Match Details</div>
             <div>
-              <div class={styles().matchDetails}>
+              <div class="tsrd-match-details">
                 <div
-                  class={styles().matchStatus(
-                    activeMatch()?.status,
-                    activeMatch()?.isFetching,
-                  )}
+                  class={`tsrd-match-status tsrd-match-status-${getStatusColor(activeMatch())}`}
                 >
                   <div>
                     {activeMatch()?.status === 'success' &&
@@ -710,16 +693,18 @@ export const BaseTanStackRouterDevtoolsPanel =
                       : activeMatch()?.status}
                   </div>
                 </div>
-                <div class={styles().matchDetailsInfoLabel}>
+                <div class="tsrd-match-details-info-label">
                   <div>ID:</div>
-                  <div class={styles().matchDetailsInfo}>
+                  <div class="tsrd-match-details-info">
                     <code>{activeMatch()?.id}</code>
                   </div>
                 </div>
-                <div class={styles().matchDetailsInfoLabel}>
+                <div class="tsrd-match-details-info-label">
                   <div>State:</div>
-                  <div class={styles().matchDetailsInfo}>
-                    {pendingMatches().find((d) => d.id === activeMatch()?.id)
+                  <div class="tsrd-match-details-info">
+                    {pendingMatches().find(
+                      (d: AnyRouteMatch) => d.id === activeMatch()?.id,
+                    )
                       ? 'Pending'
                       : routerState().matches.find(
                             (d: any) => d.id === activeMatch()?.id,
@@ -728,9 +713,9 @@ export const BaseTanStackRouterDevtoolsPanel =
                         : 'Cached'}
                   </div>
                 </div>
-                <div class={styles().matchDetailsInfoLabel}>
+                <div class="tsrd-match-details-info-label">
                   <div>Last Updated:</div>
-                  <div class={styles().matchDetailsInfo}>
+                  <div class="tsrd-match-details-info">
                     {activeMatch()?.updatedAt
                       ? new Date(activeMatch()?.updatedAt).toLocaleTimeString()
                       : 'N/A'}
@@ -740,8 +725,8 @@ export const BaseTanStackRouterDevtoolsPanel =
             </div>
             {activeMatchLoaderData() ? (
               <>
-                <div class={styles().detailsHeader}>Loader Data</div>
-                <div class={styles().detailsContent}>
+                <div class="tsrd-details-header">Loader Data</div>
+                <div class="tsrd-details-content">
                   <Explorer
                     label="loaderData"
                     value={activeMatchLoaderData}
@@ -750,8 +735,8 @@ export const BaseTanStackRouterDevtoolsPanel =
                 </div>
               </>
             ) : null}
-            <div class={styles().detailsHeader}>Explorer</div>
-            <div class={styles().detailsContent}>
+            <div class="tsrd-details-header">Explorer</div>
+            <div class="tsrd-details-content">
               <Explorer
                 label="Match"
                 value={activeMatchValue}
@@ -761,8 +746,8 @@ export const BaseTanStackRouterDevtoolsPanel =
           </div>
         ) : null}
         {hasSearch() ? (
-          <div class={styles().fourthContainer}>
-            <div class={styles().detailsHeader}>
+          <div class="tsrd-fourth-container">
+            <div class="tsrd-details-header">
               <span>Search Params</span>
               {typeof navigator !== 'undefined' ? (
                 <span style="margin-left: 0.5rem;">
@@ -775,15 +760,18 @@ export const BaseTanStackRouterDevtoolsPanel =
                 </span>
               ) : null}
             </div>
-            <div class={styles().detailsContent}>
+            <div class="tsrd-details-content">
               <Explorer
                 value={locationSearchValue}
-                defaultExpanded={Object.keys(
-                  routerState().location.search,
-                ).reduce((obj: any, next) => {
-                  obj[next] = {}
-                  return obj
-                }, {})}
+                defaultExpanded={untrack(() =>
+                  Object.keys(routerState().location.search).reduce(
+                    (obj: any, next) => {
+                      obj[next] = {}
+                      return obj
+                    },
+                    {},
+                  ),
+                )}
               />
             </div>
           </div>
@@ -821,7 +809,7 @@ function CopyButton({ getValue }: { getValue: () => string }) {
   return (
     <button
       type="button"
-      style="cursor: pointer;"
+      class="tsrd-copy-button"
       onClick={handleCopy}
       aria-label="Copy value to clipboard"
       title={copied() ? 'Copied!' : 'Copy'}

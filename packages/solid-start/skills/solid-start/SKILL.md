@@ -5,10 +5,11 @@ description: >-
   Vite plugin, StartClient, StartServer, Solid-specific setup,
   re-exports from @tanstack/start-client-core. Full project setup
   with Solid.
-type: framework
-library: tanstack-start
-library_version: '1.166.2'
-framework: solid
+metadata:
+  type: framework
+  library: tanstack-start
+  library_version: '1.166.2'
+  framework: solid
 requires:
   - start-core
 sources:
@@ -18,7 +19,7 @@ sources:
 
 # Solid Start (`@tanstack/solid-start`)
 
-This skill builds on start-core. Read [start-core](../../../start-client-core/skills/start-core/SKILL.md) first for foundational concepts.
+This skill builds on start-core. Read `@tanstack/start-client-core#start-core` first for foundational concepts.
 
 This skill covers the Solid-specific bindings, setup, and patterns for TanStack Start.
 
@@ -36,7 +37,7 @@ This skill covers the Solid-specific bindings, setup, and patterns for TanStack 
 
 All core APIs (`createServerFn`, `createMiddleware`, `createStart`, `createIsomorphicFn`, `createServerOnlyFn`, `createClientOnlyFn`) are available from `@tanstack/solid-start`.
 
-Server utilities (`getRequest`, `getRequestHeader`, `setResponseHeader`, `setCookie`, `getCookie`, `useSession`) are imported from `@tanstack/solid-start/server`.
+Server utilities (`getRequest`, `getRequestHeader`, `setResponseHeader`, `setCookie`, `getCookie`) are imported from `@tanstack/solid-start/server`.
 
 ## Full Project Setup
 
@@ -275,6 +276,6 @@ plugins: [tanstackStart(), solidPlugin()]
 
 ## Cross-References
 
-- [start-core](../../../start-client-core/skills/start-core/SKILL.md) — core Start concepts
-- [router-core](../../../router-core/skills/router-core/SKILL.md) — routing fundamentals
-- [solid-router](../../../solid-router/skills/solid-router/SKILL.md) — Solid Router hooks and components
+- `@tanstack/start-client-core#start-core` — core Start concepts
+- `@tanstack/router-core#router-core` — routing fundamentals
+- `@tanstack/solid-router#solid-router` — Solid Router hooks and components

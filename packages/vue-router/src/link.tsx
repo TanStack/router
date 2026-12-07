@@ -1,7 +1,7 @@
 import * as Vue from 'vue'
 import {
   deepEqual,
-  exactPathTest,
+  getUrlScheme,
   hasKeys,
   isDangerousProtocol,
   preloadWarning,
@@ -9,8 +9,8 @@ import {
 } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 
-import { useStore } from '@tanstack/vue-store'
 import { useRouter } from './useRouter'
+import { linkLocationContext } from './matchContext'
 import { useIntersectionObserver } from './utils'
 
 import type {
@@ -28,8 +28,6 @@ import type {
 } from './typePrimitives'
 
 type EventHandler<TEvent = Event> = (e: TEvent) => void
-
-const timeoutMap = new WeakMap<EventTarget, ReturnType<typeof setTimeout>>()
 
 type DataAttributes = {
   [K in `data-${string}`]?: unknown
@@ -58,6 +56,17 @@ type VueStyleLinkEventHandlers = {
   onTouchstart?: EventHandler<TouchEvent>
 }
 
+type LinkEventHandlers = {
+  onClick: EventHandler<PointerEvent>
+  onBlur: EventHandler<FocusEvent>
+  onFocus: EventHandler<FocusEvent>
+  onMouseenter: EventHandler<MouseEvent>
+  onMouseleave: EventHandler<MouseEvent>
+  onMouseover: EventHandler<MouseEvent>
+  onMouseout: EventHandler<MouseEvent>
+  onTouchstart: EventHandler<TouchEvent>
+}
+
 interface StyledProps {
   class?: LinkHTMLAttributes['class']
   style?: LinkHTMLAttributes['style']
@@ -73,7 +82,9 @@ type PropsOfComponent<TComp> =
       ? P
       : Record<string, unknown>
 
-type AnyLinkPropsOptions = UseLinkPropsOptions<any, any, any, any, any>
+type AnyLinkPropsOptions = UseLinkPropsOptions<any, any, any, any, any> & {
+  _asChild?: unknown
+}
 type LinkEventOptions = AnyLinkPropsOptions & Partial<VueStyleLinkEventHandlers>
 
 export function useLinkProps<
@@ -85,206 +96,232 @@ export function useLinkProps<
 >(
   options: UseLinkPropsOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>,
 ): LinkHTMLAttributes {
+  return useLinkPropsImpl(() => options as AnyLinkPropsOptions)
+}
+
+function useLinkPropsImpl(
+  getOptions: () => AnyLinkPropsOptions,
+): LinkHTMLAttributes {
   const router = useRouter()
-  const isTransitioning = Vue.ref(false)
-  let hasRenderFetched = false
+  let renderFetchedHref: string | undefined
 
   // Ensure router is defined before proceeding
   if (!router) {
     console.warn('useRouter must be used inside a <RouterProvider> component!')
-    return Vue.computed(() => ({})) as unknown as LinkHTMLAttributes
-  }
-
-  // Determine if the link is external or internal
-  const type = Vue.computed(() => {
-    try {
-      new URL(`${options.to}`)
-      return 'external'
-    } catch {
-      return 'internal'
-    }
-  })
-
-  const ref = Vue.ref<Element | null>(null)
-  const eventHandlers = getLinkEventHandlers(options as LinkEventOptions)
-
-  if (type.value === 'external') {
-    // Block dangerous protocols like javascript:, blob:, data:
-    if (isDangerousProtocol(options.to as string, router.protocolAllowlist)) {
-      if (process.env.NODE_ENV !== 'production') {
-        console.warn(`Blocked Link with dangerous protocol: ${options.to}`)
-      }
-      // Return props without href to prevent navigation
-      const safeProps: Record<string, unknown> = {
-        ...getPropsSafeToSpread(options as AnyLinkPropsOptions),
-        ref,
-        // No href attribute - blocks the dangerous protocol
-        target: options.target,
-        disabled: options.disabled,
-        style: options.style,
-        class: options.class,
-        onClick: options.onClick,
-        onBlur: options.onBlur,
-        onFocus: options.onFocus,
-        onMouseenter: eventHandlers.onMouseenter,
-        onMouseleave: eventHandlers.onMouseleave,
-        onMouseover: eventHandlers.onMouseover,
-        onMouseout: eventHandlers.onMouseout,
-        onTouchstart: eventHandlers.onTouchstart,
-      }
-
-      // Remove undefined values
-      Object.keys(safeProps).forEach((key) => {
-        if (safeProps[key] === undefined) {
-          delete safeProps[key]
-        }
-      })
-
-      return Vue.computed(
-        () => safeProps as LinkHTMLAttributes,
-      ) as unknown as LinkHTMLAttributes
-    }
-
-    // External links just have simple props
-    const externalProps: Record<string, unknown> = {
-      ...getPropsSafeToSpread(options as AnyLinkPropsOptions),
-      ref,
-      href: options.to,
-      target: options.target,
-      disabled: options.disabled,
-      style: options.style,
-      class: options.class,
-      onClick: options.onClick,
-      onBlur: options.onBlur,
-      onFocus: options.onFocus,
-      onMouseenter: eventHandlers.onMouseenter,
-      onMouseleave: eventHandlers.onMouseleave,
-      onMouseover: eventHandlers.onMouseover,
-      onMouseout: eventHandlers.onMouseout,
-      onTouchstart: eventHandlers.onTouchstart,
-    }
-
-    // Remove undefined values
-    Object.keys(externalProps).forEach((key) => {
-      if (externalProps[key] === undefined) {
-        delete externalProps[key]
-      }
-    })
-
-    return Vue.computed(
-      () => externalProps as LinkHTMLAttributes,
-    ) as unknown as LinkHTMLAttributes
+    return {}
   }
 
   // During SSR we render exactly once and do not need reactivity.
   // Avoid store subscriptions, effects and observers on the server.
   if (isServer ?? router.isServer) {
+    const options = getOptions()
+    if (getUrlScheme(`${options.to}`)) {
+      return Vue.shallowRef(
+        getExternalLinkProps(options, router),
+      ) as unknown as LinkHTMLAttributes
+    }
+
     const next = router.buildLocation(options as any)
-    const href = getHref({
-      options: options as AnyLinkPropsOptions,
-      router,
-      nextLocation: next,
-    })
+    const href = getHref(options, router, next)
 
-    const isActive = getIsActive({
-      loc: router.stores.location.get(),
-      nextLoc: next,
-      activeOptions: options.activeOptions,
-      router,
-    })
+    const isActive =
+      !options.disabled && (href === undefined || !!getUrlScheme(href))
+        ? false
+        : getIsActive(
+            router.stores.location.get(),
+            next,
+            options.activeOptions,
+            router,
+          )
 
-    const {
-      resolvedActiveProps,
-      resolvedInactiveProps,
-      resolvedClassName,
-      resolvedStyle,
-    } = resolveStyleProps({
-      options: options as AnyLinkPropsOptions,
+    const { resolvedProps, resolvedClass, resolvedStyle } = resolveStyleProps(
+      options,
       isActive,
-    })
+    )
 
     const result = combineResultProps({
       href,
-      options: options as AnyLinkPropsOptions,
+      options,
       isActive,
-      isTransitioning: false,
-      resolvedActiveProps,
-      resolvedInactiveProps,
-      resolvedClassName,
+      resolvedProps,
+      resolvedClass,
       resolvedStyle,
     })
 
-    return Vue.ref(
+    return Vue.shallowRef(
       result as LinkHTMLAttributes,
     ) as unknown as LinkHTMLAttributes
   }
 
-  const currentLocation = useStore(router.stores.location, (l) => l, {
-    equal: (prev, next) => prev.href === next.href,
-  })
+  const ref = Vue.ref<Element | null>(null)
 
-  const next = Vue.computed(() => {
-    // Rebuild when inherited search/hash or the current route context changes.
+  const isExternal = () => !!getUrlScheme(`${getOptions().to}`)
 
-    const opts = { _fromLocation: currentLocation.value, ...options }
-    return router.buildLocation(opts)
-  })
+  // Links build from the location their match presents, or the router's live
+  // one outside every match. External links never read it.
+  const source = Vue.inject(linkLocationContext)!
 
-  const preload = Vue.computed(() => {
-    if (options.reloadDocument) {
-      return false
+  // Rebuild only when the href moves.
+  const currentLocation = Vue.computed((prev?: ParsedLocation) =>
+    prev?.href === source.value.href ? prev : source.value,
+  )
+
+  // The Link's own destination options, replaced only when a navigation
+  // option changes identity: the router reuses a location built from the same
+  // object without reading the current location. A reactive value changes in
+  // place, so a reactive option value (checked one level deep, not nested)
+  // gets a fresh object per location instead, re-read at each navigation. A
+  // mask holds destination options of its own, so its values are checked too.
+  const dest = Vue.computed((prev?: Record<string, any>) => {
+    const options = getOptions() as Record<string, any>
+    const dest: Record<string, any> = {}
+    let same = !!prev
+    for (const key of NAVIGATION_KEYS) {
+      const value = (dest[key] = options[key])
+      if (
+        Vue.isProxy(value) ||
+        (key === 'mask' && value && Object.values(value).some(Vue.isProxy))
+      ) {
+        // Track the location: a reactive value is re-read at each one.
+        same = !currentLocation.value
+      }
+      same &&= prev![key] === value
     }
-    return options.preload ?? router.options.defaultPreload
+    return same ? prev! : dest
   })
 
-  const preloadDelay = Vue.computed(
-    () => options.preloadDelay ?? router.options.defaultPreloadDelay ?? 0,
-  )
+  // Clicks and preloads build from the latest location the Link's match
+  // presents.
+  const navigateOptions = () => {
+    const options = dest.value
+    options._fromLocation = source.value
+    return options as any
+  }
 
-  const isActive = Vue.computed(() =>
-    getIsActive({
-      activeOptions: options.activeOptions,
-      loc: currentLocation.value,
-      nextLoc: next.value,
-      router,
-    }),
-  )
+  // [href, active] of an internal Link, derived in one computation. An
+  // unchanged result keeps its identity, so a navigation that leaves the Link
+  // as it was notifies nothing downstream.
+  const state = Vue.computed((prev?: LinkState): LinkState => {
+    const options = getOptions()
+    const destOptions = dest.value
+    // Rebuild when inherited search/hash or the current route context changes.
+    destOptions._fromLocation = currentLocation.value
+    const next = router.buildLocation(destOptions as any)
+    const href = getHref(options, router, next)
+    const isActive =
+      !options.disabled && (href === undefined || !!getUrlScheme(href))
+        ? false
+        : getIsActive(
+            currentLocation.value,
+            next,
+            options.activeOptions,
+            router,
+          )
+    return prev &&
+      prev[0 /* href */] === href &&
+      prev[1 /* isActive */] === isActive
+      ? prev
+      : [href, isActive]
+  })
 
-  const doPreload = () =>
-    router
-      .preloadRoute({ ...options, _builtLocation: next.value } as any)
-      .catch((err: any) => {
-        console.warn(err)
-        console.warn(preloadWarning)
-      })
+  // The requested mode does not depend on the location, so the preload
+  // effects do not run on navigations.
+  const preloadMode = Vue.computed(() => {
+    const options = getOptions()
+    return (
+      !isExternal() &&
+      !options.reloadDocument &&
+      !options.disabled &&
+      (options.preload ?? router.options.defaultPreload)
+    )
+  })
+  const preload = () => {
+    const href = !isExternal() && state.value[0 /* href */]
+    return !!href && !getUrlScheme(href) && preloadMode.value
+  }
 
-  const preloadViewportIoCallback = (
-    entry: IntersectionObserverEntry | undefined,
+  const preloadDelay = () =>
+    getOptions().preloadDelay ?? router.options.defaultPreloadDelay ?? 0
+
+  const doPreload = () => {
+    return router.preloadRoute(navigateOptions()).catch((err: any) => {
+      console.warn(err)
+      console.warn(preloadWarning)
+    })
+  }
+
+  let pendingPreload: 'intent' | 'viewport' | undefined
+  let preloadTimeout: ReturnType<typeof setTimeout> | undefined
+  const cancelPreload = () => {
+    clearTimeout(preloadTimeout)
+    preloadTimeout = pendingPreload = undefined
+  }
+
+  const enqueuePreload = (
+    e?: MouseEvent | FocusEvent | IntersectionObserverEntry,
   ) => {
-    if (entry?.isIntersecting) {
+    if (!e) {
+      cancelPreload()
+      return
+    }
+
+    const isIntersecting = (e as IntersectionObserverEntry).isIntersecting
+    const preloadMode = isIntersecting === undefined ? 'intent' : 'viewport'
+    if (preload() !== preloadMode || isIntersecting === false) {
+      if (isIntersecting === false && pendingPreload === 'viewport') {
+        cancelPreload()
+      }
+      return
+    }
+
+    if (!preloadDelay()) {
       doPreload()
+      return
+    }
+
+    if (!preloadTimeout) {
+      const scheduledHref = state.value[0 /* href */]
+      pendingPreload = preloadMode
+      preloadTimeout = setTimeout(() => {
+        preloadTimeout = pendingPreload = undefined
+        if (
+          preload() === preloadMode &&
+          state.value[0 /* href */] === scheduledHref
+        ) {
+          doPreload()
+        }
+      }, preloadDelay())
     }
   }
 
   useIntersectionObserver(
     ref,
-    preloadViewportIoCallback,
-    { rootMargin: '100px' },
-    { disabled: () => !!options.disabled || !(preload.value === 'viewport') },
+    enqueuePreload,
+    () => preloadMode.value !== 'viewport',
+    // Intent preloading still needs timer cleanup without an observer.
+    () => !!preloadMode.value,
   )
 
-  Vue.effect(() => {
-    if (hasRenderFetched) {
+  Vue.watchEffect(() => {
+    if (preloadMode.value !== 'render' || !preload()) {
       return
     }
-    if (!options.disabled && preload.value === 'render') {
+
+    const nextHref = state.value[0 /* href */]
+    if (nextHref && renderFetchedHref !== nextHref) {
+      renderFetchedHref = nextHref
       doPreload()
-      hasRenderFetched = true
     }
   })
 
   // The click handler
   const handleClick = (e: PointerEvent): void => {
+    const options = getOptions()
+    const href = !isExternal() && state.value[0 /* href */]
+    if (!options.disabled && (!href || getUrlScheme(href))) {
+      return
+    }
+
     // Check actual element's target attribute as fallback
     const elementTarget = (
       e.currentTarget as HTMLAnchorElement | SVGAElement
@@ -294,7 +331,7 @@ export function useLinkProps<
 
     if (
       !options.disabled &&
-      !isCtrlEvent(e) &&
+      !(e.metaKey || e.altKey || e.ctrlKey || e.shiftKey) &&
       !e.defaultPrevented &&
       (!effectiveTarget || effectiveTarget === '_self') &&
       e.button === 0
@@ -305,142 +342,83 @@ export function useLinkProps<
       }
 
       e.preventDefault()
-
-      isTransitioning.value = true
-
-      const unsub = router.subscribe('onResolved', () => {
-        unsub()
-        isTransitioning.value = false
-      })
+      enqueuePreload()
 
       // All is well? Navigate!
-      router.navigate({
-        ...options,
-        replace: options.replace,
-        resetScroll: options.resetScroll,
-        hashScrollIntoView: options.hashScrollIntoView,
-        startTransition: options.startTransition,
-        viewTransition: options.viewTransition,
-        ignoreBlocker: options.ignoreBlocker,
-      })
+      router.navigate(navigateOptions())
     }
   }
 
-  const enqueueIntentPreload = (e: MouseEvent | FocusEvent) => {
-    if (options.disabled || preload.value !== 'intent') return
-
-    if (!preloadDelay.value) {
+  const handleTouchStart = () => {
+    if (preload() === 'intent') {
       doPreload()
-      return
-    }
-
-    const eventTarget = e.currentTarget || e.target
-
-    if (!eventTarget || timeoutMap.has(eventTarget)) return
-
-    timeoutMap.set(
-      eventTarget,
-      setTimeout(() => {
-        timeoutMap.delete(eventTarget)
-        doPreload()
-      }, preloadDelay.value),
-    )
-  }
-
-  const handleTouchStart = (_: TouchEvent) => {
-    if (options.disabled || preload.value !== 'intent') return
-    doPreload()
-  }
-
-  const handleLeave = (e: MouseEvent | FocusEvent) => {
-    if (options.disabled) return
-    const eventTarget = e.currentTarget || e.target
-
-    if (eventTarget) {
-      const id = timeoutMap.get(eventTarget)
-      clearTimeout(id)
-      timeoutMap.delete(eventTarget)
     }
   }
 
-  // Helper to compose event handlers - with explicit return type and better type handling
+  const handleLeave = () => {
+    if (pendingPreload === 'intent') {
+      cancelPreload()
+    }
+  }
+
   function composeEventHandlers<T extends Event>(
-    handlers: Array<EventHandler<T> | undefined>,
+    getUserHandler: () => EventHandler<T> | undefined,
+    handler: EventHandler<T>,
   ): (e: T) => void {
     return (event: T) => {
-      for (const handler of handlers) {
-        if (handler) {
-          handler(event)
-        }
-      }
+      getUserHandler()?.(event)
+      handler(event)
     }
   }
 
-  // Get the active and inactive props
-  const resolvedStyleProps = Vue.computed(() =>
-    resolveStyleProps({
-      options: options as AnyLinkPropsOptions,
-      isActive: isActive.value,
-    }),
-  )
-
-  const href = Vue.computed(() =>
-    getHref({
-      options: options as AnyLinkPropsOptions,
-      router,
-      nextLocation: next.value,
-    }),
-  )
-
   // Create static event handlers that don't change between renders
-  const staticEventHandlers = {
-    onClick: composeEventHandlers<PointerEvent>([options.onClick, handleClick]),
-    onBlur: composeEventHandlers<FocusEvent>([options.onBlur, handleLeave]),
-    onFocus: composeEventHandlers<FocusEvent>([
-      options.onFocus,
-      enqueueIntentPreload,
-    ]),
-    onMouseenter: composeEventHandlers<MouseEvent>([
-      eventHandlers.onMouseenter,
-      enqueueIntentPreload,
-    ]),
-    onMouseover: composeEventHandlers<MouseEvent>([
-      eventHandlers.onMouseover,
-      enqueueIntentPreload,
-    ]),
-    onMouseleave: composeEventHandlers<MouseEvent>([
-      eventHandlers.onMouseleave,
+  const staticEventHandlers: LinkEventHandlers = {
+    onClick: composeEventHandlers(() => getOptions().onClick, handleClick),
+    onBlur: composeEventHandlers(() => getOptions().onBlur, handleLeave),
+    onFocus: composeEventHandlers(() => getOptions().onFocus, enqueuePreload),
+    onMouseenter: composeEventHandlers(
+      () => getLinkEventHandlers(getOptions() as LinkEventOptions).onMouseenter,
+      enqueuePreload,
+    ),
+    onMouseover: composeEventHandlers(
+      () => getLinkEventHandlers(getOptions() as LinkEventOptions).onMouseover,
+      enqueuePreload,
+    ),
+    onMouseleave: composeEventHandlers(
+      () => getLinkEventHandlers(getOptions() as LinkEventOptions).onMouseleave,
       handleLeave,
-    ]),
-    onMouseout: composeEventHandlers<MouseEvent>([
-      eventHandlers.onMouseout,
+    ),
+    onMouseout: composeEventHandlers(
+      () => getLinkEventHandlers(getOptions() as LinkEventOptions).onMouseout,
       handleLeave,
-    ]),
-    onTouchstart: composeEventHandlers<TouchEvent>([
-      eventHandlers.onTouchstart,
+    ),
+    onTouchstart: composeEventHandlers(
+      () => getLinkEventHandlers(getOptions() as LinkEventOptions).onTouchstart,
       handleTouchStart,
-    ]),
+    ),
   }
 
   // Compute all props synchronously to avoid hydration mismatches
   // Using Vue.computed ensures props are calculated at render time, not after
   const computedProps = Vue.computed<LinkHTMLAttributes>(() => {
-    const {
-      resolvedActiveProps,
-      resolvedInactiveProps,
-      resolvedClassName,
-      resolvedStyle,
-    } = resolvedStyleProps.value
+    const options = getOptions()
+    if (isExternal()) {
+      return getExternalLinkProps(options, router, ref, staticEventHandlers)
+    }
+
+    const [href, isActive] = state.value
+    const { resolvedProps, resolvedClass, resolvedStyle } = resolveStyleProps(
+      options,
+      isActive,
+    )
     return combineResultProps({
-      href: href.value,
-      options: options as AnyLinkPropsOptions,
+      href,
+      options,
       ref,
       staticEventHandlers,
-      isActive: isActive.value,
-      isTransitioning: isTransitioning.value,
-      resolvedActiveProps,
-      resolvedInactiveProps,
-      resolvedClassName,
+      isActive,
+      resolvedProps,
+      resolvedClass,
       resolvedStyle,
     })
   })
@@ -449,67 +427,75 @@ export function useLinkProps<
   return computedProps as unknown as LinkHTMLAttributes
 }
 
-function resolveStyleProps({
-  options,
-  isActive,
-}: {
-  options: AnyLinkPropsOptions
-  isActive: boolean
-}) {
-  const activeProps = options.activeProps || (() => ({ class: 'active' }))
-  const resolvedActiveProps: StyledProps = (isActive
-    ? typeof activeProps === 'function'
-      ? activeProps()
-      : activeProps
-    : {}) || { class: undefined, style: undefined }
+// [href, active] of an internal Link.
+type LinkState = [href: string | undefined, isActive: boolean]
 
-  const inactiveProps = options.inactiveProps || (() => ({}))
+// Options that decide where and how a Link navigates.
+const NAVIGATION_KEYS = [
+  'to',
+  'replace',
+  'resetScroll',
+  'hashScrollIntoView',
+  'startTransition',
+  'viewTransition',
+  'stackBehavior',
+  'stackMatch',
+  'entryId',
+  'native',
+  'ignoreBlocker',
+  'params',
+  'search',
+  'hash',
+  'state',
+  'mask',
+  'unsafeRelative',
+  'from',
+  'href',
+] as const
 
-  const resolvedInactiveProps: StyledProps = (isActive
-    ? {}
-    : typeof inactiveProps === 'function'
-      ? inactiveProps()
-      : inactiveProps) || { class: undefined, style: undefined }
+function resolveStyleProps(options: AnyLinkPropsOptions, isActive: boolean) {
+  const props =
+    (isActive ? options.activeProps : options.inactiveProps) ||
+    (isActive ? STATIC_ACTIVE_PROPS : EMPTY_OBJECT)
+  const resolvedProps: StyledProps =
+    (typeof props === 'function' ? props() : props) || EMPTY_OBJECT
+  const baseClass = options.class
+  const stateClass = resolvedProps.class
+  const resolvedClass = baseClass
+    ? stateClass
+      ? [baseClass, stateClass]
+      : baseClass
+    : stateClass
+      ? stateClass
+      : undefined
 
-  const classes = [
-    options.class,
-    resolvedActiveProps?.class,
-    resolvedInactiveProps?.class,
-  ].filter(Boolean)
-  const resolvedClassName = classes.length ? classes.join(' ') : undefined
-
-  const result: Record<string, string | number> = {}
-
-  // Merge styles from all sources
-  if (options.style) {
-    Object.assign(result, options.style)
+  const baseStyle = options.style
+  const stateStyle = resolvedProps.style
+  let resolvedStyle: Record<string, string | number> | undefined
+  if (baseStyle || stateStyle) {
+    // Keep a snapshot of reactive styles rather than returning their proxy.
+    const style: Record<string, string | number> = {}
+    Object.assign(style, baseStyle, stateStyle)
+    if (hasKeys(style)) {
+      resolvedStyle = style
+    }
   }
-
-  if (resolvedActiveProps?.style) {
-    Object.assign(result, resolvedActiveProps.style)
-  }
-
-  if (resolvedInactiveProps?.style) {
-    Object.assign(result, resolvedInactiveProps.style)
-  }
-
-  const resolvedStyle = hasKeys(result) ? result : undefined
   return {
-    resolvedActiveProps,
-    resolvedInactiveProps,
-    resolvedClassName,
+    resolvedProps,
+    resolvedClass,
     resolvedStyle,
   }
 }
+
+const STATIC_ACTIVE_PROPS = { class: 'active' }
+const EMPTY_OBJECT = {}
 
 function combineResultProps({
   href,
   options,
   isActive,
-  isTransitioning,
-  resolvedActiveProps,
-  resolvedInactiveProps,
-  resolvedClassName,
+  resolvedProps,
+  resolvedClass,
   resolvedStyle,
   ref,
   staticEventHandlers,
@@ -518,29 +504,18 @@ function combineResultProps({
   href: string | undefined
   options: AnyLinkPropsOptions
   isActive: boolean
-  isTransitioning: boolean
-  resolvedActiveProps: StyledProps
-  resolvedInactiveProps: StyledProps
-  resolvedClassName?: string
+  resolvedProps: StyledProps
+  resolvedClass?: StyledProps['class']
   resolvedStyle?: Record<string, string | number>
   ref?: Vue.VNodeRef | undefined
-  staticEventHandlers?: {
-    onClick: any
-    onBlur: any
-    onFocus: any
-    onMouseenter: any
-    onMouseover: any
-    onMouseleave: any
-    onMouseout: any
-    onTouchstart: any
-  }
+  staticEventHandlers?: LinkEventHandlers
 }) {
+  const disabled = options.disabled || href === undefined
   const result: Record<string, unknown> = {
     ...getPropsSafeToSpread(options),
     ref,
     ...staticEventHandlers,
-    href,
-    disabled: !!options.disabled,
+    disabled: options._asChild ? disabled : undefined,
     target: options.target,
   }
 
@@ -548,11 +523,11 @@ function combineResultProps({
     result.style = resolvedStyle
   }
 
-  if (resolvedClassName) {
-    result.class = resolvedClassName
+  if (resolvedClass) {
+    result.class = resolvedClass
   }
 
-  if (options.disabled) {
+  if (disabled) {
     result.role = 'link'
     result['aria-disabled'] = true
   }
@@ -562,22 +537,65 @@ function combineResultProps({
     result['aria-current'] = 'page'
   }
 
-  if (isTransitioning) {
-    result['data-transitioning'] = 'transitioning'
-  }
-
-  for (const key of Object.keys(resolvedActiveProps)) {
+  for (const key of Object.keys(resolvedProps)) {
     if (key !== 'class' && key !== 'style') {
-      result[key] = resolvedActiveProps[key]
+      result[key] = resolvedProps[key]
     }
   }
 
-  for (const key of Object.keys(resolvedInactiveProps)) {
-    if (key !== 'class' && key !== 'style') {
-      result[key] = resolvedInactiveProps[key]
-    }
-  }
+  result.href = href
   return result
+}
+
+function getExternalLinkProps(
+  options: AnyLinkPropsOptions,
+  router: AnyRouter,
+  ref?: Vue.Ref<Element | null>,
+  staticEventHandlers?: LinkEventHandlers,
+): LinkHTMLAttributes {
+  const dangerous = isDangerousProtocol(
+    options.to as string,
+    router.protocolAllowlist,
+  )
+  const disabled = options.disabled || dangerous
+  if (process.env.NODE_ENV !== 'production' && dangerous) {
+    console.warn(`Blocked Link with dangerous protocol: ${options.to}`)
+  }
+
+  const eventHandlers = getLinkEventHandlers(options as LinkEventOptions)
+  const result: Record<string, unknown> = {
+    ...getPropsSafeToSpread(options),
+    ref,
+    href: disabled ? undefined : options.to,
+    target: options.target,
+    disabled: options._asChild ? disabled : undefined,
+    style: options.style,
+    class: options.class,
+    onClick: staticEventHandlers?.onClick ?? options.onClick,
+    onBlur: staticEventHandlers?.onBlur ?? options.onBlur,
+    onFocus: staticEventHandlers?.onFocus ?? options.onFocus,
+    onMouseenter:
+      staticEventHandlers?.onMouseenter ?? eventHandlers.onMouseenter,
+    onMouseleave:
+      staticEventHandlers?.onMouseleave ?? eventHandlers.onMouseleave,
+    onMouseover: staticEventHandlers?.onMouseover ?? eventHandlers.onMouseover,
+    onMouseout: staticEventHandlers?.onMouseout ?? eventHandlers.onMouseout,
+    onTouchstart:
+      staticEventHandlers?.onTouchstart ?? eventHandlers.onTouchstart,
+  }
+
+  if (disabled) {
+    result.role = 'link'
+    result['aria-disabled'] = true
+  }
+
+  for (const key of Object.keys(result)) {
+    if (result[key] === undefined) {
+      delete result[key]
+    }
+  }
+
+  return result as LinkHTMLAttributes
 }
 
 function getLinkEventHandlers(
@@ -592,109 +610,84 @@ function getLinkEventHandlers(
   }
 }
 
-const getPropsSafeToSpread = (options: AnyLinkPropsOptions) => {
-  const {
-    activeProps: _activeProps,
-    inactiveProps: _inactiveProps,
-    activeOptions: _activeOptions,
-    to: _to,
-    preload: _preload,
-    preloadDelay: _preloadDelay,
-    preloadIntentProximity: _preloadIntentProximity,
-    hashScrollIntoView: _hashScrollIntoView,
-    replace: _replace,
-    startTransition: _startTransition,
-    resetScroll: _resetScroll,
-    viewTransition: _viewTransition,
-    stackBehavior: _stackBehavior,
-    stackMatch: _stackMatch,
-    entryId: _entryId,
-    native: _native,
-    children: _children,
-    target: _target,
-    disabled: _disabled,
-    style: _style,
-    class: _class,
-    onClick: _onClick,
-    onBlur: _onBlur,
-    onFocus: _onFocus,
-    onMouseEnter: _onMouseEnter,
-    onMouseenter: _onMouseenter,
-    onMouseLeave: _onMouseLeave,
-    onMouseleave: _onMouseleave,
-    onMouseOver: _onMouseOver,
-    onMouseover: _onMouseover,
-    onMouseOut: _onMouseOut,
-    onMouseout: _onMouseout,
-    onTouchStart: _onTouchStart,
-    onTouchstart: _onTouchstart,
-    ignoreBlocker: _ignoreBlocker,
-    params: _params,
-    search: _search,
-    hash: _hash,
-    state: _state,
-    mask: _mask,
-    reloadDocument: _reloadDocument,
-    unsafeRelative: _unsafeRelative,
-    _asChild: __asChild,
-    from: _from,
-    additionalProps: _additionalProps,
-    ...propsSafeToSpread
-  } = options as AnyLinkPropsOptions & {
-    additionalProps?: unknown
-    children?: unknown
-    _asChild?: unknown
-  }
+// Options the Link consumes; every other option is an element prop.
+const LINK_OPTION_KEYS = new Set<string>([
+  ...NAVIGATION_KEYS,
+  'activeProps',
+  'inactiveProps',
+  'activeOptions',
+  'preload',
+  'preloadDelay',
+  'children',
+  'target',
+  'disabled',
+  'style',
+  'class',
+  'onClick',
+  'onBlur',
+  'onFocus',
+  'onMouseEnter',
+  'onMouseenter',
+  'onMouseLeave',
+  'onMouseleave',
+  'onMouseOver',
+  'onMouseover',
+  'onMouseOut',
+  'onMouseout',
+  'onTouchStart',
+  'onTouchstart',
+  'reloadDocument',
+  '_asChild',
+  'additionalProps',
+])
 
+const getPropsSafeToSpread = (options: AnyLinkPropsOptions) => {
+  const propsSafeToSpread: Record<string, unknown> = {}
+  for (const key in options) {
+    if (!LINK_OPTION_KEYS.has(key)) {
+      propsSafeToSpread[key] = (options as Record<string, unknown>)[key]
+    }
+  }
   return propsSafeToSpread
 }
 
-function getIsActive({
-  activeOptions,
-  loc,
-  nextLoc,
-  router,
-}: {
-  activeOptions: LinkOptions['activeOptions']
+function getIsActive(
   loc: {
     pathname: string
     search: any
     hash: string
-  }
+  },
   nextLoc: {
     pathname: string
     search: any
     hash: string
-  }
-  router: AnyRouter
-}) {
-  if (activeOptions?.exact) {
-    const testExact = exactPathTest(
-      loc.pathname,
-      nextLoc.pathname,
-      router.basepath,
-    )
-    if (!testExact) {
-      return false
-    }
-  } else {
-    const currentPath = removeTrailingSlash(loc.pathname, router.basepath)
-    const nextPath = removeTrailingSlash(nextLoc.pathname, router.basepath)
+  },
+  activeOptions: LinkOptions['activeOptions'],
+  router: AnyRouter,
+) {
+  const currentPath = removeTrailingSlash(loc.pathname, router.basepath)
+  const nextPath = removeTrailingSlash(nextLoc.pathname, router.basepath)
 
-    const pathIsFuzzyEqual =
-      currentPath.startsWith(nextPath) &&
-      (currentPath.length === nextPath.length ||
-        currentPath[nextPath.length] === '/')
-    if (!pathIsFuzzyEqual) {
-      return false
-    }
+  // Both modes compare normalized paths; fuzzy matches need a segment boundary.
+  if (
+    activeOptions?.exact
+      ? currentPath !== nextPath
+      : !(
+          currentPath.startsWith(nextPath) &&
+          (currentPath.length === nextPath.length ||
+            currentPath[nextPath.length] === '/')
+        )
+  ) {
+    return false
   }
 
   if (activeOptions?.includeSearch ?? true) {
-    const searchTest = deepEqual(loc.search, nextLoc.search, {
-      partial: !activeOptions?.exact,
-      ignoreUndefined: !activeOptions?.explicitUndefined,
-    })
+    const searchTest = deepEqual(
+      loc.search,
+      nextLoc.search,
+      !activeOptions?.exact,
+      activeOptions?.explicitUndefined,
+    )
     if (!searchTest) {
       return false
     }
@@ -706,15 +699,11 @@ function getIsActive({
   return true
 }
 
-function getHref({
-  options,
-  router,
-  nextLocation,
-}: {
-  options: AnyLinkPropsOptions
-  router: AnyRouter
-  nextLocation?: ParsedLocation
-}) {
+function getHref(
+  options: AnyLinkPropsOptions,
+  router: AnyRouter,
+  nextLocation?: ParsedLocation,
+) {
   if (options.disabled) {
     return undefined
   }
@@ -727,10 +716,20 @@ function getHref({
   const publicHref = location?.publicHref
   if (!publicHref) return undefined
 
-  const external = location?.external
-  if (external) return publicHref
+  const href = location?.external
+    ? publicHref
+    : router.history.createHref(publicHref) || '/'
+  if (
+    (location?.external || href !== publicHref) &&
+    isDangerousProtocol(href, router.protocolAllowlist)
+  ) {
+    if (process.env.NODE_ENV !== 'production') {
+      console.warn(`Blocked Link with dangerous protocol: ${href}`)
+    }
+    return undefined
+  }
 
-  return router.history.createHref(publicHref) || '/'
+  return href
 }
 
 // Type definitions
@@ -786,12 +785,7 @@ export type LinkProps<
 
 export interface LinkPropsChildren {
   // If a function is passed as a child, it will be given the `isActive` boolean to aid in further styling on the element it returns
-  children?:
-    | Vue.VNodeChild
-    | ((state: {
-        isActive: boolean
-        isTransitioning: boolean
-      }) => Vue.VNodeChild)
+  children?: Vue.VNodeChild | ((state: { isActive: boolean }) => Vue.VNodeChild)
 }
 
 type LinkComponentVueProps<TComp> = TComp extends keyof HTMLElementTagNameMap
@@ -862,6 +856,34 @@ export function createLink<const TComp>(
   }) as any
 }
 
+function useLinkPropsSnapshot(
+  props: Record<string, unknown>,
+  attrs: Record<string, unknown>,
+) {
+  const attrsSnapshot = Vue.shallowRef({ ...attrs })
+  Vue.onBeforeUpdate(() => {
+    const keys = Object.keys(attrs)
+    const previous = attrsSnapshot.value
+    if (
+      keys.length !== Object.keys(previous).length ||
+      keys.some((key) => !Object.is(attrs[key], previous[key]))
+    ) {
+      attrsSnapshot.value = { ...attrs }
+    }
+  })
+
+  // Keep a plain cached snapshot so location-only updates do not repeatedly
+  // cross Vue's props and attrs proxies for every link computation.
+  const allProps = Vue.computed(
+    () =>
+      ({
+        ...props,
+        ...attrsSnapshot.value,
+      }) as AnyLinkPropsOptions,
+  )
+  return () => allProps.value
+}
+
 const LinkImpl = Vue.defineComponent({
   name: 'Link',
   inheritAttrs: false,
@@ -870,7 +892,6 @@ const LinkImpl = Vue.defineComponent({
     'to',
     'preload',
     'preloadDelay',
-    'preloadIntentProximity',
     'activeProps',
     'inactiveProps',
     'activeOptions',
@@ -896,11 +917,12 @@ const LinkImpl = Vue.defineComponent({
     'target',
   ],
   setup(props, { attrs, slots }) {
-    // Call useLinkProps ONCE during setup with combined props and attrs
-    const allProps = { ...props, ...attrs }
-    const linkPropsSource = useLinkProps(allProps) as
-      | LinkHTMLAttributes
-      | Vue.ComputedRef<LinkHTMLAttributes>
+    // The server renders once: read the props directly.
+    const linkPropsSource = useLinkPropsImpl(
+      (isServer ?? useRouter()?.isServer)
+        ? () => ({ ...props, ...attrs })
+        : useLinkPropsSnapshot(props, attrs),
+    ) as LinkHTMLAttributes | Vue.ComputedRef<LinkHTMLAttributes>
 
     return () => {
       const Component = props._asChild || 'a'
@@ -908,16 +930,9 @@ const LinkImpl = Vue.defineComponent({
       const linkProps = Vue.unref(linkPropsSource)
 
       const isActive = linkProps['data-status'] === 'active'
-      const isTransitioning =
-        linkProps['data-transitioning'] === 'transitioning'
 
       // Create the slot content or empty array if no default slot
-      const slotContent = slots.default
-        ? slots.default({
-            isActive,
-            isTransitioning,
-          })
-        : []
+      const slotContent = slots.default ? slots.default({ isActive }) : []
 
       // Special handling for SVG links - wrap an <a> inside the SVG
       if (Component === 'svg') {
@@ -937,8 +952,8 @@ const LinkImpl = Vue.defineComponent({
         )
       }
 
-      // Return the component with props and children
-      return Vue.h(Component, linkProps, slotContent)
+      // Vue normalizes class bindings in place; preserve the cached bindings.
+      return Vue.h(Component, { ...linkProps }, slotContent)
     }
   },
 })
@@ -949,10 +964,6 @@ const LinkImpl = Vue.defineComponent({
 export const Link = LinkImpl as unknown as Vue.Component<unknown> &
   Vue.Component<CreateLinkProps> &
   LinkComponent<'a'>
-
-function isCtrlEvent(e: MouseEvent) {
-  return !!(e.metaKey || e.altKey || e.ctrlKey || e.shiftKey)
-}
 
 export type LinkOptionsFnOptions<
   TOptions,

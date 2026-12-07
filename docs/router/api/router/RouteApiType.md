@@ -22,11 +22,11 @@ The `RouteApi` has the following properties and methods:
   - `opts.select`
     - Optional
     - `(match: RouteMatch) => TSelected`
-    - If supplied, this function will be called with the route match and the return value will be returned from `useMatch`. This value will also be used to determine if the hook should re-render its parent component using shallow equality checks.
+    - If supplied, this function will be called with the route match and the return value will be returned from `useMatch`. In React, the returned value is compared using referential equality (`===`) to determine if the hook should re-render its parent component; when structural sharing is enabled, `replaceEqualDeep` runs first so deeply equal values reuse the previous reference.
   - `opts.structuralSharing`
     - Optional
     - `boolean`
-    - Configures whether structural sharing is enabled for the value returned by `select`.
+    - In React, configures whether structural sharing (`replaceEqualDeep`) is enabled for the value returned by `useMatch`, both when `select` is provided and when it is omitted.
     - See the [Render Optimizations guide](../../guide/render-optimizations.md) for more information.
 - Returns
   - If a `select` function is provided, the return value of the `select` function.
@@ -45,7 +45,12 @@ The `RouteApi` has the following properties and methods:
   - `opts.select`
     - Optional
     - `(match: RouteContext) => TSelected`
-    - If supplied, this function will be called with the route match and the return value will be returned from `useRouteContext`. This value will also be used to determine if the hook should re-render its parent component using shallow equality checks.
+    - If supplied, this function will be called with the route context and the return value will be returned from `useRouteContext`. In React, the returned value is compared using referential equality (`===`) to determine if the hook should re-render its parent component; when structural sharing is enabled, `replaceEqualDeep` runs first so deeply equal values reuse the previous reference.
+  - `opts.structuralSharing`
+    - Optional
+    - `boolean`
+    - In React, configures whether structural sharing (`replaceEqualDeep`) is enabled for the value returned by `useRouteContext`, both when `select` is provided and when it is omitted.
+    - See the [Render Optimizations guide](../../guide/render-optimizations.md) for more information.
 - Returns
   - If a `select` function is provided, the return value of the `select` function.
   - If no `select` function is provided, the `RouteContext` object or a loosened version of the `RouteContext` object if `opts.strict` is `false`.
@@ -63,11 +68,11 @@ The `RouteApi` has the following properties and methods:
   - `opts.select`
     - Optional
     - `(match: TFullSearchSchema) => TSelected`
-    - If supplied, this function will be called with the route match and the return value will be returned from `useSearch`. This value will also be used to determine if the hook should re-render its parent component using shallow equality checks.
+    - If supplied, this function will be called with the search object and the return value will be returned from `useSearch`. In React, the returned value is compared using referential equality (`===`) to determine if the hook should re-render its parent component; when structural sharing is enabled, `replaceEqualDeep` runs first so deeply equal values reuse the previous reference.
   - `opts.structuralSharing`
     - Optional
     - `boolean`
-    - Configures whether structural sharing is enabled for the value returned by `select`.
+    - In React, configures whether structural sharing (`replaceEqualDeep`) is enabled for the value returned by `useSearch`, both when `select` is provided and when it is omitted.
     - See the [Render Optimizations guide](../../guide/render-optimizations.md) for more information.
 - Returns
   - If a `select` function is provided, the return value of the `select` function.
@@ -86,11 +91,11 @@ The `RouteApi` has the following properties and methods:
   - `opts.select`
     - Optional
     - `(match: TAllParams) => TSelected`
-    - If supplied, this function will be called with the route match and the return value will be returned from `useParams`. This value will also be used to determine if the hook should re-render its parent component using shallow equality checks.
+    - If supplied, this function will be called with the params object and the return value will be returned from `useParams`. In React, the returned value is compared using referential equality (`===`) to determine if the hook should re-render its parent component; when structural sharing is enabled, `replaceEqualDeep` runs first so deeply equal values reuse the previous reference.
   - `opts.structuralSharing`
     - Optional
     - `boolean`
-    - Configures whether structural sharing is enabled for the value returned by `select`.
+    - In React, configures whether structural sharing (`replaceEqualDeep`) is enabled for the value returned by `useParams`, both when `select` is provided and when it is omitted.
     - See the [Render Optimizations guide](../../guide/render-optimizations.md) for more information.
 - Returns
   - If a `select` function is provided, the return value of the `select` function.
@@ -109,11 +114,11 @@ The `RouteApi` has the following properties and methods:
   - `opts.select`
     - Optional
     - `(match: TLoaderData) => TSelected`
-    - If supplied, this function will be called with the route match and the return value will be returned from `useLoaderData`. This value will also be used to determine if the hook should re-render its parent component using shallow equality checks.
+    - If supplied, this function will be called with the loader data and the return value will be returned from `useLoaderData`. In React, the returned value is compared using referential equality (`===`) to determine if the hook should re-render its parent component; when structural sharing is enabled, `replaceEqualDeep` runs first so deeply equal values reuse the previous reference.
   - `opts.structuralSharing`
     - Optional
     - `boolean`
-    - Configures whether structural sharing is enabled for the value returned by `select`.
+    - In React, configures whether structural sharing (`replaceEqualDeep`) is enabled for the value returned by `useLoaderData`, both when `select` is provided and when it is omitted.
     - See the [Render Optimizations guide](../../guide/render-optimizations.md) for more information.
 - Returns
   - If a `select` function is provided, the return value of the `select` function.
@@ -132,11 +137,11 @@ The `RouteApi` has the following properties and methods:
   - `opts.select`
     - Optional
     - `(match: TLoaderDeps) => TSelected`
-    - If supplied, this function will be called with the route match and the return value will be returned from `useLoaderDeps`.
+    - If supplied, this function will be called with the loader dependencies and the return value will be returned from `useLoaderDeps`.
   - `opts.structuralSharing`
     - Optional
     - `boolean`
-    - Configures whether structural sharing is enabled for the value returned by `select`.
+    - In React, configures whether structural sharing (`replaceEqualDeep`) is enabled for the value returned by `useLoaderDeps`, both when `select` is provided and when it is omitted.
     - See the [Render Optimizations guide](../../guide/render-optimizations.md) for more information.
 - Returns
   - If a `select` function is provided, the return value of the `select` function.

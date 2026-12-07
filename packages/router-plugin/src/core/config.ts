@@ -9,7 +9,6 @@ import type {
   RouteIds,
 } from '@tanstack/router-core'
 import type { CodeSplitGroupings } from './constants'
-import type { CodeSplitCompilerPlugin } from './code-splitter/plugins'
 
 export const splitGroupingsSchema = z
   .array(
@@ -73,23 +72,12 @@ export type CodeSplittingOptions = {
   addHmr?: boolean
 
   /**
-   * Internal compiler plugins used by framework integrations.
+   * Also deletes `deleteNodes` from a module that calls a route factory but is
+   * unknown to the route generator. Nothing is split out of such a module.
+   * For a plugin that embeds the code splitter, such as TanStack Start.
    * @internal
    */
-  compilerPlugins?: Array<CodeSplitCompilerPlugin>
-}
-
-export type HmrStyle = 'vite' | 'webpack'
-
-export type HmrOptions = {
-  /**
-   * Selects the HMR runtime style to emit code for.
-   * - `'vite'` (default): ESM `import.meta.hot` with Vite accept-callback semantics.
-   * - `'webpack'`: `import.meta.webpackHot` with webpack / Rspack `module.hot` re-execution semantics.
-   *
-   * Bundler-specific plugin entries (e.g. `rspack.ts`, `webpack.ts`) set this explicitly.
-   */
-  style?: HmrStyle
+  deleteNodesInUnknownRoutes?: boolean
 }
 
 const codeSplittingOptionsSchema = z.object({
@@ -101,6 +89,7 @@ const codeSplittingOptionsSchema = z.object({
   defaultBehavior: splitGroupingsSchema.optional(),
   deleteNodes: z.array(z.string()).optional(),
   addHmr: z.boolean().optional().default(true),
+  deleteNodesInUnknownRoutes: z.boolean().optional(),
 })
 
 type FileRouteKeys = keyof (Parameters<
@@ -109,7 +98,6 @@ type FileRouteKeys = keyof (Parameters<
 export type DeletableNodes = FileRouteKeys | (string & {})
 
 export const configSchema = generatorConfigSchema.extend({
-  enableRouteGeneration: z.boolean().optional(),
   codeSplittingOptions: z
     .custom<CodeSplittingOptions>((v) => {
       return codeSplittingOptionsSchema.parse(v)
@@ -117,11 +105,6 @@ export const configSchema = generatorConfigSchema.extend({
     .optional(),
   plugin: z
     .object({
-      hmr: z
-        .object({
-          style: z.enum(['vite', 'webpack']).optional(),
-        })
-        .optional(),
       vite: z
         .object({
           environmentName: z.string().optional(),
