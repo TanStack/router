@@ -310,6 +310,26 @@ test.each([
   expect(Object.is((caught as Error).cause, thrown)).toBe(true)
 })
 
+test('toggling error details does not submit an enclosing form', async () => {
+  const onSubmit = vi.fn((event: Event) => event.preventDefault())
+  render(() =>
+    <form onSubmit={onSubmit}>
+      <ErrorComponent error={new Error('Route failed')} />
+    </form>,
+  )
+
+  const button = screen.getByRole('button', { name: 'Hide Error' })
+  await fireEvent.click(button)
+  expect(onSubmit).not.toHaveBeenCalled()
+  expect(button).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByText('Route failed')).not.toBeInTheDocument()
+
+  await fireEvent.click(button)
+  expect(onSubmit).not.toHaveBeenCalled()
+  expect(button).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByText('Route failed')).toBeInTheDocument()
+})
+
 test.each([
   [new Error('Error message'), 'Error message'],
   [new Error('Wrapped error', { cause: false }), 'Wrapped error'],

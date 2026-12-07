@@ -63,6 +63,8 @@ export function ErrorComponent({ error }: { error: unknown }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: '.5rem' }}>
         <strong style={{ fontSize: '1rem' }}>Something went wrong!</strong>
         <button
+          type="button"
+          aria-expanded={show}
           style={{
             appearance: 'none',
             fontSize: '.6em',
