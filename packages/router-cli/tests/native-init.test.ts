@@ -1,12 +1,19 @@
+import { spawn } from 'node:child_process'
+import { EventEmitter } from 'node:events'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { parse } from 'yaml'
 import {
   NativeScriptScaffoldConflictError,
   initializeNativeScript,
 } from '../src/native-init'
+
+vi.mock('node:child_process', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('node:child_process')>()),
+  spawn: vi.fn(),
+}))
 
 const temporaryDirectories: Array<string> = []
 const templateDirectory = path.resolve(
@@ -58,7 +65,23 @@ async function writeFixture(root: string, mode: 'router' | 'start') {
 async function createFixture(mode: 'router' | 'start') {
   const root = await mkdtemp(path.join(tmpdir(), 'tanstack-native-init-'))
   temporaryDirectories.push(root)
+  // pnpm workspace lookup walks ancestors; stop it inside the fixture.
+  await writeFile(path.join(root, 'pnpm-workspace.yaml'), '')
   return writeFixture(root, mode)
+}
+
+async function updatePackageJson(
+  root: string,
+  update: (packageJson: {
+    name?: string
+    dependencies: Record<string, string>
+    devDependencies?: Record<string, string>
+  }) => void,
+) {
+  const packageJsonPath = path.join(root, 'package.json')
+  const packageJson = JSON.parse(await readFile(packageJsonPath, 'utf8'))
+  update(packageJson)
+  await writeFile(packageJsonPath, `${JSON.stringify(packageJson, null, 2)}\n`)
 }
 
 test('initializes a Start app and is idempotent', async () => {
@@ -79,7 +102,7 @@ test('initializes a Start app and is idempotent', async () => {
   )
   expect(first.created).toContain('App_Resources/LICENSE')
   expect(first.created).toContain('App_Resources/NOTICE')
-  expect(first.created).toContain('pnpm-workspace.yaml')
+  expect(first.updated).toContain('pnpm-workspace.yaml')
   expect(first.created).toContain('.gitignore')
   await expect(
     readFile(
@@ -219,6 +242,51 @@ test('does not override an explicit pnpm build denial without force', async () =
   expect(forcedConfig.allowBuilds['@nativescript/core']).toBe(true)
 })
 
+test('does not broaden a version-specific pnpm build denial without force', async () => {
+  const root = await createFixture('start')
+  const workspaceFile = path.join(root, 'pnpm-workspace.yaml')
+  const contents = 'allowBuilds:\n  esbuild@0.25.1: false\n'
+  await writeFile(workspaceFile, contents)
+
+  await expect(
+    initializeNativeScript({
+      root,
+      templateDirectory,
+      packageManager: 'pnpm',
+      install: false,
+    }),
+  ).rejects.toMatchObject({
+    conflicts: ['pnpm-workspace.yaml#allowBuilds.esbuild@0.25.1'],
+  })
+  await expect(readFile(workspaceFile, 'utf8')).resolves.toBe(contents)
+})
+
+test('replaces a legacy pnpm neverBuiltDependencies policy only with force', async () => {
+  const root = await createFixture('start')
+  const workspaceFile = path.join(root, 'pnpm-workspace.yaml')
+  const contents = 'neverBuiltDependencies:\n  - fsevents\n'
+  await writeFile(workspaceFile, contents)
+  const options = {
+    root,
+    templateDirectory,
+    packageManager: 'pnpm' as const,
+    install: false,
+  }
+
+  await expect(initializeNativeScript(options)).rejects.toMatchObject({
+    conflicts: ['pnpm-workspace.yaml#neverBuiltDependencies'],
+  })
+  await expect(readFile(workspaceFile, 'utf8')).resolves.toBe(contents)
+
+  await initializeNativeScript({ ...options, force: true })
+  const forcedConfig = parse(await readFile(workspaceFile, 'utf8')) as {
+    allowBuilds: Record<string, boolean>
+    neverBuiltDependencies?: Array<string>
+  }
+  expect(forcedConfig.neverBuiltDependencies).toBeUndefined()
+  expect(forcedConfig.allowBuilds.esbuild).toBe(true)
+})
+
 test('initializes a Router-only app with the shared NativeScript Vite bridge', async () => {
   const root = await createFixture('router')
   await initializeNativeScript({
@@ -249,6 +317,134 @@ test('initializes a Router-only app with the shared NativeScript Vite bridge', a
   expect(gitIgnore).toContain('platforms/')
   expect(gitIgnore).not.toContain('routeTree.gen-native')
 })
+
+test('anchors generated ignores to the app root', async () => {
+  const root = await createFixture('start')
+  await writeFile(path.join(root, '.gitignore'), 'platforms/\n')
+
+  await initializeNativeScript({
+    root,
+    templateDirectory,
+    packageManager: 'npm',
+    install: false,
+  })
+
+  const lines = (await readFile(path.join(root, '.gitignore'), 'utf8')).split(
+    '\n',
+  )
+  expect(lines).toEqual(
+    expect.arrayContaining([
+      '/.ns-vite-build/',
+      '/hooks/',
+      '/src/routeTree.gen-native.ts',
+    ]),
+  )
+  expect(lines).not.toContain('hooks/')
+  expect(lines).not.toContain('/platforms/')
+})
+
+test('derives a valid default app id from a digit-leading package name', async () => {
+  const root = await createFixture('router')
+  await updatePackageJson(root, (packageJson) => {
+    packageJson.name = '2048-game'
+  })
+
+  const result = await initializeNativeScript({
+    root,
+    templateDirectory,
+    packageManager: 'npm',
+    install: false,
+  })
+
+  expect(result.appId).toBe('org.nativescript.app2048game')
+})
+
+test('resolves pnpm catalog versions before validating dependencies', async () => {
+  const root = await createFixture('router')
+  await writeFile(
+    path.join(root, 'pnpm-workspace.yaml'),
+    "catalog:\n  react: ^19.0.0\n  '@tanstack/react-router': ^1.200.0\ncatalogs:\n  build:\n    vite: ^8.0.0\n",
+  )
+  await updatePackageJson(root, (packageJson) => {
+    packageJson.dependencies.react = 'catalog:'
+    packageJson.dependencies['@tanstack/react-router'] = 'catalog:default'
+    packageJson.devDependencies = { vite: 'catalog:build' }
+  })
+
+  await initializeNativeScript({
+    root,
+    templateDirectory,
+    packageManager: 'pnpm',
+    install: false,
+  })
+
+  const packageJson = JSON.parse(
+    await readFile(path.join(root, 'package.json'), 'utf8'),
+  ) as { devDependencies: Record<string, string> }
+  expect(packageJson.devDependencies.vite).toBe('catalog:build')
+  expect(packageJson.devDependencies['@tanstack/router-plugin']).toBe(
+    '^1.200.0',
+  )
+})
+
+test('loads scaffold resources from the running CLI, not the app install', async () => {
+  const root = await createFixture('router')
+  const appCli = path.join(root, 'node_modules/@tanstack/router-cli')
+  await mkdir(appCli, { recursive: true })
+  await writeFile(
+    path.join(appCli, 'package.json'),
+    JSON.stringify({ name: '@tanstack/router-cli', version: '1.0.0' }),
+  )
+
+  const cwd = process.cwd()
+  process.chdir(root)
+  try {
+    const result = await initializeNativeScript({
+      root,
+      packageManager: 'npm',
+      install: false,
+    })
+    expect(result.created).toContain('App_Resources/LICENSE')
+  } finally {
+    process.chdir(cwd)
+  }
+})
+
+test.each([
+  ['win32', 'npm install', { shell: true }],
+  ['darwin', 'npm', ['install']],
+] as const)(
+  'launches the package manager on %s',
+  async (platform, command, argsOrOptions) => {
+    const root = await createFixture('router')
+    const child = new EventEmitter()
+    vi.mocked(spawn).mockImplementationOnce(() => {
+      queueMicrotask(() => child.emit('exit', 0, null))
+      return child as ReturnType<typeof spawn>
+    })
+    const originalPlatform = Object.getOwnPropertyDescriptor(
+      process,
+      'platform',
+    )!
+    Object.defineProperty(process, 'platform', { value: platform })
+    try {
+      await initializeNativeScript({
+        root,
+        templateDirectory,
+        packageManager: 'npm',
+      })
+    } finally {
+      Object.defineProperty(process, 'platform', originalPlatform)
+    }
+
+    expect(spawn).toHaveBeenLastCalledWith(
+      command,
+      ...(Array.isArray(argsOrOptions)
+        ? [argsOrOptions, expect.objectContaining({ cwd: root })]
+        : [expect.objectContaining({ ...argsOrOptions, cwd: root })]),
+    )
+  },
+)
 
 test.each([
   [false, ['./src/native/index.tsx']],
@@ -327,6 +523,25 @@ test('rejects React 20 before writing files', async () => {
   ).rejects.toThrow()
 })
 
+test.each(['19.0.0 || 19.1.0', '^19.0.0 || >=19.1.0 <20.0.0'])(
+  'accepts React 19-only range %s',
+  async (reactVersion) => {
+    const root = await createFixture('router')
+    await updatePackageJson(root, (packageJson) => {
+      packageJson.dependencies.react = reactVersion
+    })
+
+    await expect(
+      initializeNativeScript({
+        root,
+        templateDirectory,
+        packageManager: 'npm',
+        install: false,
+      }),
+    ).resolves.toMatchObject({ mode: 'router' })
+  },
+)
+
 test.each(['^19.0.0 || ^20.0.0', '>=19.0.0'])(
   'rejects ambiguous React range %s before writing files',
   async (reactVersion) => {
@@ -370,6 +585,20 @@ test('rejects an invalid server function base before writing files', async () =>
   await expect(
     readFile(path.join(root, 'vite.native.config.ts'), 'utf8'),
   ).rejects.toThrow()
+})
+
+test('rejects a server function base with an empty query delimiter', async () => {
+  const root = await createFixture('start')
+
+  await expect(
+    initializeNativeScript({
+      root,
+      templateDirectory,
+      packageManager: 'npm',
+      serverFnBase: 'https://api.example.com/_serverFn?',
+      install: false,
+    }),
+  ).rejects.toThrow('without a query string or hash')
 })
 
 test('rejects Vite 7 atomically and replaces it only with force', async () => {

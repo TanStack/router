@@ -1,9 +1,9 @@
 import { spawn } from 'node:child_process'
 import { access, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import path from 'node:path'
 import { isMap, parseDocument } from 'yaml'
+import type { Document } from 'yaml'
 
 const NATIVE_SCRIPT_VITE_VERSION = '^8.0.0'
 const NATIVE_SCRIPT_PNPM_BUILD_POLICY = {
@@ -48,6 +48,13 @@ interface PackageJson {
   devDependencies?: Record<string, string>
   [key: string]: unknown
 }
+
+interface PnpmCatalogs {
+  catalog?: Record<string, unknown>
+  catalogs?: Record<string, Record<string, unknown> | undefined>
+}
+
+type ResolveDependencyVersion = (packageName: string, version: string) => string
 
 interface ManagedFile {
   relativePath: string
@@ -158,6 +165,16 @@ async function createPnpmWorkspaceFile(
     )
   }
 
+  // pnpm 10 rejects allowBuilds next to neverBuiltDependencies, and pnpm 11
+  // ignores the legacy setting.
+  if (document.has('neverBuiltDependencies')) {
+    if (force) {
+      document.delete('neverBuiltDependencies')
+    } else {
+      conflicts.push(`${relativePath}#neverBuiltDependencies`)
+    }
+  }
+
   const allowBuilds = document.get('allowBuilds', true)
   if (allowBuilds !== undefined && !isMap(allowBuilds)) {
     if (!force) {
@@ -175,12 +192,21 @@ async function createPnpmWorkspaceFile(
   for (const [packageName, allowed] of Object.entries(
     NATIVE_SCRIPT_PNPM_BUILD_POLICY,
   )) {
-    const field = `${relativePath}#allowBuilds.${packageName}`
     const currentValue = document.getIn(['allowBuilds', packageName])
-    if (allowed && currentValue === false && !force) {
-      conflicts.push(field)
-    } else if (allowed && currentValue !== true) {
-      document.setIn(['allowBuilds', packageName], true)
+    if (allowed && currentValue !== true) {
+      const denials = force
+        ? []
+        : [
+            ...(currentValue === false ? [packageName] : []),
+            ...getVersionedBuildDenials(document, packageName),
+          ]
+      if (denials.length) {
+        conflicts.push(
+          ...denials.map((key) => `${relativePath}#allowBuilds.${key}`),
+        )
+      } else {
+        document.setIn(['allowBuilds', packageName], true)
+      }
     } else if (!allowed && typeof currentValue !== 'boolean') {
       document.setIn(['allowBuilds', packageName], false)
     }
@@ -191,6 +217,51 @@ async function createPnpmWorkspaceFile(
     contents: Buffer.from(String(document)),
     merge: true,
   }
+}
+
+// pnpm 10 lets a package-wide approval override `name@version: false`.
+function getVersionedBuildDenials(
+  document: Document,
+  packageName: string,
+): Array<string> {
+  const allowBuilds = document.get('allowBuilds', true)
+  if (!isMap(allowBuilds)) {
+    return []
+  }
+  return Object.entries(allowBuilds.toJSON() as Record<string, unknown>)
+    .filter(
+      ([key, value]) => key.startsWith(`${packageName}@`) && value === false,
+    )
+    .map(([key]) => key)
+}
+
+async function readPnpmCatalogs(root: string): Promise<PnpmCatalogs> {
+  const workspaceFile = findPnpmWorkspaceFile(root)
+  if (!(await fileExists(workspaceFile))) {
+    return {}
+  }
+  const document = parseDocument(await readFile(workspaceFile, 'utf8'))
+  if (document.errors.length || !isMap(document.contents)) {
+    return {}
+  }
+  return document.toJS() as PnpmCatalogs
+}
+
+function resolveCatalogVersion(
+  catalogs: PnpmCatalogs,
+  packageName: string,
+  version: string,
+): string {
+  if (!version.startsWith('catalog:')) {
+    return version
+  }
+  const catalogName = version.slice('catalog:'.length).trim() || 'default'
+  const catalog =
+    catalogName === 'default'
+      ? (catalogs.catalog ?? catalogs.catalogs?.default)
+      : catalogs.catalogs?.[catalogName]
+  const resolved = catalog?.[packageName]
+  return typeof resolved === 'string' ? resolved : version
 }
 
 async function createGitIgnoreFile(
@@ -205,11 +276,14 @@ async function createGitIgnoreFile(
   const existingEntries = new Set(
     current.split(/\r?\n/).map((line) => line.trim()),
   )
-  const entries = ['.ns-vite-build/', 'hooks/', 'platforms/']
+  const entries = ['/.ns-vite-build/', '/hooks/', '/platforms/']
   if (isStart) {
-    entries.push('src/routeTree.gen-native.ts')
+    entries.push('/src/routeTree.gen-native.ts')
   }
-  const missingEntries = entries.filter((entry) => !existingEntries.has(entry))
+  const missingEntries = entries.filter(
+    (entry) =>
+      !existingEntries.has(entry) && !existingEntries.has(entry.slice(1)),
+  )
   if (missingEntries.length === 0) {
     return {
       relativePath,
@@ -234,21 +308,31 @@ function sanitizeAppName(name: string): string {
     .toLowerCase()
     .replace(/^@/, '')
     .replace(/[^a-z0-9]+/g, '')
-  return sanitized || 'app'
+  if (!sanitized) {
+    return 'app'
+  }
+  return /^[0-9]/.test(sanitized) ? `app${sanitized}` : sanitized
 }
 
+function everyRangeAlternative(
+  range: string,
+  predicate: (alternative: string) => boolean,
+): boolean {
+  return range.split('||').every((alternative) => predicate(alternative.trim()))
+}
+
+const REACT_19_VERSION = 'v?19(?:\\.(?:\\d+|x|\\*)){0,2}(?:-[0-9A-Za-z.-]+)?'
+const REACT_20_UPPER_BOUND = 'v?20(?:\\.0){0,2}(?:-0)?'
+const REACT_19_RANGE = new RegExp(`^(?:[~^])?${REACT_19_VERSION}$`)
+const REACT_19_BOUNDED_RANGE = new RegExp(
+  `^>=\\s*${REACT_19_VERSION}\\s+<\\s*${REACT_20_UPPER_BOUND}$`,
+)
+
 function validateReactVersion(version: string): void {
-  const normalized = version
-    .replace(/^workspace:/, '')
-    .replace(/^npm:react@/, '')
-    .trim()
-  const react19Version = 'v?19(?:\\.(?:\\d+|x|\\*)){0,2}(?:-[0-9A-Za-z.-]+)?'
-  const react20UpperBound = 'v?20(?:\\.0){0,2}(?:-0)?'
-  const supportsOnlyReact19 =
-    new RegExp(`^(?:[~^])?${react19Version}$`).test(normalized) ||
-    new RegExp(`^>=\\s*${react19Version}\\s+<\\s*${react20UpperBound}$`).test(
-      normalized,
-    )
+  const supportsOnlyReact19 = everyRangeAlternative(
+    normalizePackageVersionRange('react', version),
+    (range) => REACT_19_RANGE.test(range) || REACT_19_BOUNDED_RANGE.test(range),
+  )
 
   if (!supportsOnlyReact19) {
     throw new Error(
@@ -269,8 +353,7 @@ function validateServerFnBase(serverFnBase: string): void {
 
   if (
     (url.protocol !== 'http:' && url.protocol !== 'https:') ||
-    url.search ||
-    url.hash
+    /[?#]/.test(url.href)
   ) {
     throw new Error(
       `NativeScript server function base must be an HTTP(S) URL without a query string or hash, but found ${JSON.stringify(serverFnBase)}.`,
@@ -292,12 +375,12 @@ function normalizePackageVersionRange(
 }
 
 function supportsNativeScriptVite(version: string): boolean {
-  const range = normalizePackageVersionRange('vite', version).trim()
-  if (/^(?:[~^])?v?8\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(range)) {
-    return true
-  }
-
-  return /^>=\s*8(?:\.0){0,2}\s+<\s*9(?:\.0\.0)?$/.test(range)
+  return everyRangeAlternative(
+    normalizePackageVersionRange('vite', version),
+    (range) =>
+      /^(?:[~^])?v?8\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(range) ||
+      /^>=\s*8(?:\.0){0,2}\s+<\s*9(?:\.0\.0)?$/.test(range),
+  )
 }
 
 function validateAppId(appId: string): void {
@@ -341,31 +424,19 @@ async function findRouterFile(
 }
 
 function resolveTemplateDirectory(): string {
-  try {
-    const require = createRequire(path.join(process.cwd(), 'package.json'))
-    const packageJson = require.resolve('@tanstack/router-cli/package.json')
-    return path.join(path.dirname(packageJson), 'src/templates/nativescript')
-  } catch {
-    const candidates = [
-      path.resolve(
-        path.dirname(process.argv[1] ?? process.cwd()),
-        '../src/templates/nativescript',
-      ),
-      path.resolve(
-        process.cwd(),
-        'node_modules/@tanstack/router-cli/src/templates/nativescript',
-      ),
-      path.resolve(
-        process.cwd(),
-        'packages/router-cli/src/templates/nativescript',
-      ),
-    ]
-    const directory = candidates.find((candidate) => existsSync(candidate))
-    if (directory) {
-      return directory
-    }
+  // `import.meta` cannot compile to the CommonJS build that `bin/tsr.cjs` runs.
+  // Source modules sit beside the templates; built modules live in dist/cjs/.
+  const moduleDirectory = typeof __dirname === 'string' ? __dirname : undefined
+  const directory = moduleDirectory
+    ? [
+        path.join(moduleDirectory, 'templates/nativescript'),
+        path.join(moduleDirectory, '../../src/templates/nativescript'),
+      ].find((candidate) => existsSync(candidate))
+    : undefined
+  if (!directory) {
     throw new Error('Could not locate the NativeScript scaffold resources.')
   }
+  return directory
 }
 
 async function collectFiles(
@@ -634,6 +705,7 @@ function createPackageJson(
   mode: 'router' | 'start',
   adapterVersion: string,
   routerVersion: string,
+  resolveVersion: ResolveDependencyVersion,
   force: boolean,
   conflicts: Array<string>,
 ): PackageJson {
@@ -689,7 +761,7 @@ function createPackageJson(
       continue
     }
     hasVite = true
-    if (supportsNativeScriptVite(currentVite)) {
+    if (supportsNativeScriptVite(resolveVersion('vite', currentVite))) {
       continue
     }
     if (force) {
@@ -727,10 +799,19 @@ async function installDependencies(
   packageManager: NativeScriptPackageManager,
 ): Promise<void> {
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(packageManager, ['install'], {
-      cwd: root,
-      stdio: 'inherit',
-    })
+    // Windows package managers are .cmd shims, which spawn runs only through a
+    // shell. The command is built from a fixed package-manager name.
+    const child =
+      process.platform === 'win32'
+        ? spawn(`${packageManager} install`, {
+            cwd: root,
+            stdio: 'inherit',
+            shell: true,
+          })
+        : spawn(packageManager, ['install'], {
+            cwd: root,
+            stdio: 'inherit',
+          })
     child.once('error', reject)
     child.once('exit', (code, signal) => {
       if (code === 0) {
@@ -776,7 +857,10 @@ export async function initializeNativeScript(
   if (!allDependencies.react) {
     throw new Error('NativeScript initialization requires React 19.')
   }
-  validateReactVersion(allDependencies.react)
+  const catalogs = await readPnpmCatalogs(root)
+  const resolveVersion: ResolveDependencyVersion = (packageName, version) =>
+    resolveCatalogVersion(catalogs, packageName, version)
+  validateReactVersion(resolveVersion('react', allDependencies.react))
   if (options.serverFnBase) {
     validateServerFnBase(options.serverFnBase)
   }
@@ -796,10 +880,13 @@ export async function initializeNativeScript(
   }
 
   const adapterVersion = options.adapterVersion ?? 'latest'
-  const routerVersion =
-    allDependencies['@tanstack/react-router'] ??
-    allDependencies['@tanstack/react-start'] ??
-    'latest'
+  const routerPackage = allDependencies['@tanstack/react-router']
+    ? '@tanstack/react-router'
+    : '@tanstack/react-start'
+  const routerVersion = resolveVersion(
+    routerPackage,
+    allDependencies[routerPackage] ?? 'latest',
+  )
   const conflicts: Array<string> = []
   const managedFiles: Array<ManagedFile> = [
     textFile(
@@ -863,6 +950,7 @@ export async function initializeNativeScript(
     mode,
     adapterVersion,
     routerVersion,
+    resolveVersion,
     options.force ?? false,
     conflicts,
   )
