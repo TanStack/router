@@ -89,6 +89,18 @@ with `entryId` or route-level `native.getId`.
 
 ## Manual setup
 
+Create the native root route. The Vite plugin uses it in place of the web root
+route and stops the build if the file does not exist:
+
+```tsx
+// src/native/root-route.tsx
+import { Outlet, createRootRoute } from '@tanstack/react-router'
+
+export const Route = createRootRoute({
+  component: Outlet,
+})
+```
+
 The NativeScript Vite config composes the platform renderer with the Router
 adapter:
 
