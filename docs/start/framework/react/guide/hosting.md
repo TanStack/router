@@ -10,7 +10,7 @@ Hosting is the process of deploying your application to the internet so that use
 
 TanStack Start is **designed to work with any hosting provider**, so if you already have a hosting provider in mind, you can deploy your application there using the full-stack APIs provided by TanStack Start.
 
-However, since hosting is one of the most crucial aspects of your application's performance, reliability, and scalability, we recommend using one of our **Official Hosting Partners**: [Cloudflare](https://www.cloudflare.com?utm_source=tanstack), [Netlify](https://www.netlify.com?utm_source=tanstack), or [Railway](https://railway.com?utm_source=tanstack).
+However, since hosting is one of the most crucial aspects of your application's performance, reliability, and scalability, we recommend using one of our **Official Hosting Partners**: [Cloudflare](https://www.cloudflare.com?utm_source=tanstack), [Netlify](https://www.netlify.com?utm_source=tanstack), or [Railway](https://railway.com?utm_medium=integration&utm_source=docs&utm_campaign=tanstack).
 
 ## Deployment
 
@@ -216,7 +216,7 @@ tool](https://docs.netlify.com/start/quickstarts/deploy-from-ai-code-generation-
 
 ### Railway ⭐ _Official Partner_
 
-<a href="https://railway.com?utm_source=tanstack" alt="Railway Logo">
+<a href="https://railway.com?utm_medium=integration&utm_source=docs&utm_campaign=tanstack" alt="Railway Logo">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tanstack/tanstack.com/main/src/images/railway-white.svg" width="280">
     <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tanstack/tanstack.com/main/src/images/railway-black.svg" width="280">
@@ -236,11 +236,11 @@ For an existing app, follow the [Nitro setup](#nitro) and add a `start` script t
 2. Railpack installs dependencies, runs the build script, and starts the app.
 3. In the service's networking settings, generate a public domain to open the app over HTTPS.
 
-For a working example with a database, the [TanStack Start and PostgreSQL template](https://railway.com/deploy/tanstack-start) deploys a Start app with Drizzle migrations and a private database connection.
+For a working example with a database, the [TanStack Start and PostgreSQL template](https://railway.com/deploy/tanstack-start?utm_medium=integration&utm_source=docs&utm_campaign=tanstack) deploys a Start app with Drizzle migrations and a private database connection.
 
-The [Dispatch template](https://railway.com/deploy/tanstack-start-ai-railway-sandboxes) shows how to use [TanStack AI's Railway sandbox provider](https://tanstack.com/ai/latest/docs/sandbox/providers-advanced#railway) in a Start app. Dispatch runs Claude Code in a sandbox for each task and saves the activity and result in PostgreSQL. Agent runs require an Anthropic API key and a Railway project token.
+The [Dispatch template](https://railway.com/deploy/tanstack-start-ai-railway-sandboxes?utm_medium=integration&utm_source=docs&utm_campaign=tanstack) shows how to use [TanStack AI's Railway sandbox provider](https://tanstack.com/ai/latest/docs/sandbox/providers-advanced#railway) in a Start app. Dispatch runs Claude Code in a sandbox for each task and saves the activity and result in PostgreSQL. Agent runs require an Anthropic API key and a Railway project token.
 
-See [Railway's TanStack Start guide](https://railway.com/guides/tanstack-start) for more details.
+See [Railway's TanStack Start guide](https://railway.com/guides/tanstack-start?utm_medium=integration&utm_source=docs&utm_campaign=tanstack) for more details.
 
 ### Nitro
 
