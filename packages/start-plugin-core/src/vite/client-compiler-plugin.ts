@@ -33,7 +33,9 @@ export function normalizeServerFnBase(serverFnBase: string): string {
       `serverFnBase must use http or https, received ${JSON.stringify(url.protocol)}.`,
     )
   }
-  if (url.search || url.hash) {
+  // `search` and `hash` are empty for a bare `?` or `#`, but the serialized
+  // URL keeps the delimiter.
+  if (/[?#]/.test(url.href)) {
     throw new Error('serverFnBase cannot contain a query string or hash.')
   }
 

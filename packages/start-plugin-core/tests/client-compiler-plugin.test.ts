@@ -64,6 +64,8 @@ describe('standalone client compiler', () => {
     '/_serverFn/',
     'file:///tmp/_serverFn/',
     'https://api.example.com/_serverFn/?token=secret',
+    'https://api.example.com/_serverFn?',
+    'https://api.example.com/_serverFn/#',
   ])('rejects invalid server function base %s', (input) => {
     expect(() => normalizeServerFnBase(input)).toThrow()
   })
