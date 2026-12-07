@@ -64,8 +64,8 @@ describe('setupScrollRestoration', () => {
 
     const router = createRouter()
 
-    expect(router._scroll.restoration).toBeUndefined()
-    expect(router._scroll.reset).toBeUndefined()
+    expect(router._scroll.s).toBeUndefined()
+    expect(router._scroll.r).toBeUndefined()
   })
 
   test('sets up scroll restoration when scrollRestoration is true', () => {

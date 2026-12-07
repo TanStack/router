@@ -124,7 +124,6 @@ function createHarness(initialEntries: Array<string> = ['/']) {
       revision,
       state: {
         location,
-        loadedAt: revision,
       } as NativeScreenSnapshot['state'],
       routeContext: {
         pathname: location.pathname,

@@ -170,10 +170,12 @@ export function useNativeScriptLinkProps(props: NativeScriptLinkProps) {
 
       if (
         (props.activeOptions?.includeSearch ?? true) &&
-        !deepEqual(state.location.search, next.search, {
-          partial: !exact,
-          ignoreUndefined: !props.activeOptions?.explicitUndefined,
-        })
+        !deepEqual(
+          state.location.search,
+          next.search,
+          !exact,
+          props.activeOptions?.explicitUndefined,
+        )
       ) {
         return false
       }

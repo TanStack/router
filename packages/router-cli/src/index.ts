@@ -92,7 +92,9 @@ export function main() {
         serverFnBase: options.serverFnBase?.[0],
         serverPort: Number(options.serverPort),
         adapterVersion: options.adapterVersion?.[0],
-        packageManager: packageManager as NativeScriptPackageManager | undefined,
+        packageManager: packageManager as
+          | NativeScriptPackageManager
+          | undefined,
         install: options.install,
         force: options.force,
       })

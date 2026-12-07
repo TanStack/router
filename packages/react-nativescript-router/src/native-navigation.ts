@@ -34,7 +34,7 @@ export function resolveNativeScriptNavigateOptions<
     resolvedLocation: location,
     matches,
   } as RouterState<AnyRoute>)
-  const { routeParams } = router.getMatchedRoutes(location.pathname)
+  const [, routeParams] = router.getMatchedRoutes(location.pathname)
   const nativeRouterOptions = router.options.native as
     | { defaultStackBehavior?: NavigateOptions['stackBehavior'] }
     | undefined

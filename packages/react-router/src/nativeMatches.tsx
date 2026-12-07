@@ -1,15 +1,13 @@
 'use client'
 
 import * as React from 'react'
-import { useStore } from '@tanstack/react-store'
+import { useSelector } from '@tanstack/react-store'
 import { rootRouteId } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { CatchBoundary } from './nativeCatchBoundary'
 import { useRouter } from './useRouter'
-import { Transitioner } from './Transitioner'
-import { matchContext } from './matchContext'
-import { Match } from './Match'
-import { SafeFragment } from './SafeFragment'
+import { Transitioner } from './nativeTransitioner'
+import { Match, renderPending } from './Match'
 import type { AnyRoute } from '@tanstack/router-core'
 
 /** Render matches from a renderer-owned router snapshot. */
@@ -20,21 +18,20 @@ export function Matches({
 } = {}) {
   const router = useRouter()
   const rootRoute: AnyRoute = router.routesById[rootRouteId]
-  const PendingComponent =
-    rootRoute.options.pendingComponent ?? router.options.defaultPendingComponent
-  const pendingElement = PendingComponent ? <PendingComponent /> : null
-  const ResolvedSuspense =
-    (isServer ?? router.isServer) ||
-    (typeof document !== 'undefined' && router.ssr)
-      ? SafeFragment
-      : React.Suspense
+  const pendingElement = renderPending(router, rootRoute)
   const inner = (
-    <ResolvedSuspense fallback={pendingElement}>
+    <>
       {includeTransitioner && !(isServer ?? router.isServer) ? (
         <Transitioner />
       ) : null}
-      <MatchesInner />
-    </ResolvedSuspense>
+      {(isServer ?? router.isServer) || router.ssr ? (
+        <MatchesInner />
+      ) : (
+        <React.Suspense fallback={pendingElement}>
+          <MatchesInner />
+        </React.Suspense>
+      )}
+    </>
   )
 
   return router.options.InnerWrap ? (
@@ -46,39 +43,33 @@ export function Matches({
 
 function MatchesInner() {
   const router = useRouter()
-  const _isServer = isServer ?? router.isServer
-  const matchId = _isServer
-    ? router.stores.firstId.get()
-    : // eslint-disable-next-line react-hooks/rules-of-hooks
-      useStore(router.stores.firstId, (id) => id)
-  const resetKey = _isServer
-    ? router.stores.loadedAt.get()
-    : // eslint-disable-next-line react-hooks/rules-of-hooks
-      useStore(router.stores.loadedAt, (loadedAt) => loadedAt)
-  const matchComponent = matchId ? <Match matchId={matchId} /> : null
+  const matches =
+    (isServer ?? router.isServer)
+      ? router.stores.matches.get()
+      : // eslint-disable-next-line react-hooks/rules-of-hooks
+        useSelector(router.stores.matches)
+  const match = matches[0]
+  const routeId = match?.routeId
+  const matchComponent = routeId ? <Match routeId={routeId} /> : null
 
-  return (
-    <matchContext.Provider value={matchId}>
-      {router.options.disableGlobalCatchBoundary ? (
-        matchComponent
-      ) : (
-        <CatchBoundary
-          getResetKey={() => resetKey}
-          errorComponent={router.options.defaultErrorComponent}
-          onCatch={
-            process.env.NODE_ENV !== 'production'
-              ? (error) => {
-                  console.warn(
-                    `Warning: The following error wasn't caught by any route! At the very least, consider setting an 'errorComponent' in your RootRoute!`,
-                  )
-                  console.warn(`Warning: ${error.message || error.toString()}`)
-                }
-              : undefined
-          }
-        >
-          {matchComponent}
-        </CatchBoundary>
-      )}
-    </matchContext.Provider>
+  return router.options.disableGlobalCatchBoundary ? (
+    matchComponent
+  ) : (
+    <CatchBoundary
+      getResetKey={() => match}
+      errorComponent={router.options.defaultErrorComponent}
+      onCatch={
+        process.env.NODE_ENV !== 'production'
+          ? (error) => {
+              console.warn(
+                `Warning: The following error wasn't caught by any route! At the very least, consider setting an 'errorComponent' in your RootRoute!`,
+              )
+              console.warn('Warning:', error)
+            }
+          : undefined
+      }
+    >
+      {matchComponent}
+    </CatchBoundary>
   )
 }

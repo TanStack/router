@@ -83,7 +83,7 @@ test('CatchBoundary uses the host renderer error component', () => {
     <RouterRendererProvider
       renderer={{
         errorComponent: ({ error }) => (
-          <output data-testid="host-error">{error.message}</output>
+          <output data-testid="host-error">{(error as Error).message}</output>
         ),
         notFoundComponent: () => <output>Host not found</output>,
       }}

@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useStore } from '@tanstack/react-store'
+import { useSelector } from '@tanstack/react-store'
 import { ReadonlyStore, Store } from '@tanstack/store'
 import { getLocationChangeInfo } from '@tanstack/router-core'
 import { routerContext } from './routerContext'
@@ -31,7 +31,6 @@ export type WritableRouterStateSnapshotStore<
 
 const lastRenderedLocations = new WeakMap<AnyRouter, ParsedLocation>()
 const activeSnapshotStore = new Store(true)
-const emptyMatches: Array<AnyRouteMatch> = []
 
 function createProjectedStore<TValue>(
   store: RouterStateSnapshotStore<AnyRouter>,
@@ -40,73 +39,34 @@ function createProjectedStore<TValue>(
   return new ReadonlyStore(() => select(store.get()))
 }
 
-class SnapshotMatchStoreMap extends Map<string, any> {
-  constructor(private store: RouterStateSnapshotStore<AnyRouter>) {
-    super()
-  }
-
-  override get(matchId: string) {
-    let matchStore = super.get(matchId)
-    if (!matchStore) {
-      matchStore = createProjectedStore(this.store, (state) =>
-        state.matches.find((match) => match.id === matchId),
-      )
-      super.set(matchId, matchStore)
-    }
-    return matchStore
-  }
-}
-
 function createSnapshotRouterStores(
   store: RouterStateSnapshotStore<AnyRouter>,
 ): RouterStores<AnyRoute> {
-  const matchStores = new SnapshotMatchStoreMap(store)
-  const routeMatchStores = new Map<string, ReadonlyStore<any>>()
+  const byRoute = new Map<string, ReadonlyStore<AnyRouteMatch | undefined>>()
   const projected = <TValue,>(
     select: (state: RouterState<AnyRoute>) => TValue,
   ) => createProjectedStore(store, select)
+  const getMatchStore = (routeId: string) => {
+    let matchStore = byRoute.get(routeId)
+    if (!matchStore) {
+      matchStore = projected((state) =>
+        state.matches.find((match) => match.routeId === routeId),
+      )
+      byRoute.set(routeId, matchStore)
+    }
+    return matchStore
+  }
 
   return {
     status: projected((state) => state.status),
-    loadedAt: projected((state) => state.loadedAt),
-    isLoading: projected((state) => state.isLoading),
-    isTransitioning: projected((state) => state.isTransitioning),
     location: projected((state) => state.location),
     resolvedLocation: projected((state) => state.resolvedLocation),
-    statusCode: projected((state) => state.statusCode),
-    redirect: projected((state) => state.redirect),
-    matchesId: projected((state) => state.matches.map((match) => match.id)),
-    pendingIds: new Store<Array<string>>([]),
-    cachedIds: new Store<Array<string>>([]),
+    ids: projected((state) => state.matches.map((match) => match.routeId)),
     matches: projected((state) => state.matches),
-    pendingMatches: new Store(emptyMatches),
-    cachedMatches: new Store(emptyMatches),
-    firstId: projected((state) => state.matches[0]?.id),
-    hasPending: projected((state) =>
-      state.matches.some((match) => match.status === 'pending'),
-    ),
-    matchRouteDeps: projected((state) => ({
-      locationHref: state.location.href,
-      resolvedLocationHref: state.resolvedLocation?.href,
-      status: state.status,
-    })),
     __store: store,
-    matchStores,
-    pendingMatchStores: new Map(),
-    cachedMatchStores: new Map(),
-    getRouteMatchStore(routeId: string) {
-      let routeMatchStore = routeMatchStores.get(routeId)
-      if (!routeMatchStore) {
-        routeMatchStore = projected((state) =>
-          state.matches.find((match) => match.routeId === routeId),
-        )
-        routeMatchStores.set(routeId, routeMatchStore)
-      }
-      return routeMatchStore
-    },
+    byRoute,
+    getMatchStore,
     setMatches() {},
-    setPending() {},
-    setCached() {},
   } as unknown as RouterStores<AnyRoute>
 }
 
@@ -261,8 +221,8 @@ function SnapshotRenderedReporter({
   store: RouterStateSnapshotStore<AnyRouter>
   activeStore?: Store<boolean>
 }) {
-  const active = useStore(activeStore ?? activeSnapshotStore, (value) => value)
-  const location = useStore(
+  const active = useSelector(activeStore ?? activeSnapshotStore)
+  const location = useSelector(
     store,
     (state) => state.resolvedLocation ?? state.location,
   )

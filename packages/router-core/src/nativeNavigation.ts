@@ -90,10 +90,17 @@ async function goToHistoryIndex(
     unsubscribe()
   }
 
-  const loadPromise = router.latestLoadPromise
+  // `_tx` is never cleared, so only a transaction for the entry history now
+  // points at counts as the load this traversal started.
+  const tx = router._tx
+  const entryKey = router.history.location.state.__TSR_key
+  const loadPromise =
+    tx && entryKey !== undefined && tx[2].state.__TSR_key === entryKey
+      ? tx[5]
+      : undefined
 
   if (router.history.location.state.__TSR_index === currentIndex) {
-    await loadPromise
+    await router._tx?.[5]
     return
   }
 

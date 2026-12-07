@@ -42,10 +42,25 @@ export function cloneRouterState(
   }
 }
 
+// The router publishes a new matches array whenever any match changes, so its
+// identity marks a revision of the same location.
+const matchRevisions = new WeakMap<ReadonlyArray<unknown>, number>()
+let lastRevision = 0
+
+function getMatchesRevision(matches: ReadonlyArray<unknown>) {
+  let revision = matchRevisions.get(matches)
+  if (revision === undefined) {
+    revision = ++lastRevision
+    matchRevisions.set(matches, revision)
+  }
+  return revision
+}
+
 export function createNativeScreenSnapshot(
   router: AnyRouter,
   state: RouterState<AnyRoute>,
 ): NativeScreenSnapshot {
+  const revision = getMatchesRevision(state.matches)
   const snapshot = cloneRouterState(state)
   const { context, options } = resolveNativeRouteOptions(router, snapshot)
 
@@ -56,7 +71,7 @@ export function createNativeScreenSnapshot(
       snapshot.location.state.key ??
       snapshot.location.href,
     href: snapshot.location.href,
-    revision: snapshot.loadedAt,
+    revision,
     state: snapshot,
     routeContext: context,
     routeOptions: options,

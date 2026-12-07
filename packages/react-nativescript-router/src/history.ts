@@ -248,6 +248,7 @@ export function createNativeScriptHistory(
       })),
     hasBlockers: () => blockers.length > 0,
     getBlockers: () => [...blockers],
+    _getBlockers: () => blockers,
     subscribeBlockers: (subscriber) => {
       blockerSubscribers.add(subscriber)
       return () => {

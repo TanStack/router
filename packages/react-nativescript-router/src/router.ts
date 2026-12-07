@@ -111,7 +111,13 @@ export class NativeScriptRouter<
       TDehydrated
     >,
   ) {
-    super(options)
+    // Native hosts have no `document` until their DOM shim loads, which the
+    // core would otherwise read as a server environment, and no page origin.
+    super({
+      ...options,
+      isServer: options.isServer ?? false,
+      origin: options.origin ?? 'http://localhost',
+    })
 
     const navigate = this.navigate
     const commitLocation = this.commitLocation

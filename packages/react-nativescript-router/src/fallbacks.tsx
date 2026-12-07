@@ -18,7 +18,7 @@ export function NativeScriptErrorComponent({
       fontWeight: 'bold',
     }),
     React.createElement('label', {
-      text: error.message || String(error),
+      text: (error instanceof Error && error.message) || String(error),
       textWrap: true,
       marginTop: 8,
       color: '#b91c1c',
