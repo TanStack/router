@@ -12,14 +12,22 @@ import {
   useLoaderData,
   useLocation,
   useMatchRoute,
+  useRouter,
   useSearch,
 } from '../src'
 import {
   Matches,
+  RouterRendererProvider,
   RouterStateSnapshotProvider,
   createRouterStateSnapshotStore,
 } from '../src/native'
 import type { RouterState } from '@tanstack/router-core'
+
+declare module '@tanstack/history' {
+  interface HistoryState {
+    snapshotMarker?: string
+  }
+}
 
 afterEach(cleanup)
 
@@ -233,4 +241,116 @@ test('only the active native snapshot emits onRendered', async () => {
   })
 
   unsubscribe()
+})
+
+test('snapshot matchRoute builds destinations from the snapshot location', async () => {
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([homeRoute, detailsRoute]),
+    history: createMemoryHistory({ initialEntries: ['/home?page=2'] }),
+  })
+  await router.load()
+  const homeStore = createRouterStateSnapshotStore(cloneState(router.state))
+
+  await router.navigate({ to: '/home', search: { page: 3 } })
+
+  function MatchProbe() {
+    const matchRoute = useMatchRoute()
+    return (
+      <div data-testid="match-probe">
+        {String(Boolean(matchRoute({ to: '/home', search: true })))}
+      </div>
+    )
+  }
+
+  render(
+    <RouterContextProvider router={router}>
+      <RouterStateSnapshotProvider router={router} store={homeStore}>
+        <MatchProbe />
+      </RouterStateSnapshotProvider>
+    </RouterContextProvider>,
+  )
+
+  expect(screen.getByTestId('match-probe')).toHaveTextContent('true')
+})
+
+test('native snapshots emit onRendered for a new entry at the same href', async () => {
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([homeRoute, detailsRoute]),
+    history: createMemoryHistory({ initialEntries: ['/home?page=1'] }),
+  })
+  await router.load()
+  const store = createRouterStateSnapshotStore(cloneState(router.state))
+  const onRendered = vi.fn()
+  const unsubscribe = router.subscribe('onRendered', onRendered)
+
+  render(
+    <RouterContextProvider router={router}>
+      <RouterStateSnapshotProvider router={router} store={store}>
+        <Matches includeTransitioner={false} />
+      </RouterStateSnapshotProvider>
+    </RouterContextProvider>,
+  )
+  await waitFor(() => expect(onRendered).toHaveBeenCalledTimes(1))
+  const firstLocation = router.state.location
+  const firstKey = firstLocation.state.__TSR_key
+
+  await router.navigate({ to: '/home', state: { snapshotMarker: 'second' } })
+  const secondLocation = router.state.location
+  expect(secondLocation.href).toBe(firstLocation.href)
+  expect(secondLocation.state.__TSR_key).not.toBe(firstKey)
+  act(() => store.set(cloneState(router.state)))
+
+  await waitFor(() => expect(onRendered).toHaveBeenCalledTimes(2))
+  expect(onRendered.mock.calls[1]?.[0]).toMatchObject({
+    fromLocation: { state: { __TSR_key: firstKey } },
+    toLocation: {
+      href: firstLocation.href,
+      state: { __TSR_key: secondLocation.state.__TSR_key },
+    },
+  })
+
+  act(() => store.set(cloneState(router.state)))
+  expect(onRendered).toHaveBeenCalledTimes(2)
+  unsubscribe()
+})
+
+test('mounted snapshots read router options updated after mount', async () => {
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([homeRoute, detailsRoute]),
+    history: createMemoryHistory({ initialEntries: ['/home'] }),
+    defaultPreloadDelay: 50,
+  })
+  await router.load()
+  const store = createRouterStateSnapshotStore(cloneState(router.state))
+
+  function OptionsProbe() {
+    const snapshotRouter = useRouter()
+    return (
+      <div data-testid="options-probe">
+        {snapshotRouter.options.defaultPreloadDelay}:
+        {String(Boolean(snapshotRouter.options.defaultNotFoundComponent))}
+      </div>
+    )
+  }
+
+  const renderer = {
+    errorComponent: () => null,
+    notFoundComponent: () => null,
+  }
+  const tree = () => (
+    <RouterContextProvider router={router}>
+      <RouterRendererProvider renderer={renderer}>
+        <RouterStateSnapshotProvider router={router} store={store}>
+          <OptionsProbe />
+        </RouterStateSnapshotProvider>
+      </RouterRendererProvider>
+    </RouterContextProvider>
+  )
+  const { rerender } = render(tree())
+  expect(screen.getByTestId('options-probe')).toHaveTextContent('50:true')
+
+  router.update({ ...router.options, defaultPreloadDelay: 100 })
+  rerender(tree())
+
+  expect(screen.getByTestId('options-probe')).toHaveTextContent('100:true')
 })

@@ -126,14 +126,23 @@ export function createRouterStateSnapshotRouter<TRouter extends AnyRouter>(
   const snapshotHistory = options.activeStore
     ? createActiveHistory(router.history, options.activeStore)
     : router.history
-  const snapshotOptions = renderer
-    ? Object.assign(Object.create(router.options), {
+  let sourceOptions: TRouter['options'] | undefined
+  let snapshotOptions: TRouter['options'] | undefined
+  const getSnapshotOptions = () => {
+    if (!renderer) {
+      return router.options
+    }
+    if (router.options !== sourceOptions) {
+      sourceOptions = router.options
+      snapshotOptions = Object.assign(Object.create(sourceOptions), {
         defaultErrorComponent:
-          router.options.defaultErrorComponent ?? renderer.errorComponent,
+          sourceOptions.defaultErrorComponent ?? renderer.errorComponent,
         defaultNotFoundComponent:
-          router.options.defaultNotFoundComponent ?? renderer.notFoundComponent,
+          sourceOptions.defaultNotFoundComponent ?? renderer.notFoundComponent,
       })
-    : router.options
+    }
+    return snapshotOptions
+  }
 
   Object.defineProperties(snapshotRouter, {
     stores: {
@@ -149,20 +158,21 @@ export function createRouterStateSnapshotRouter<TRouter extends AnyRouter>(
     options: {
       configurable: true,
       enumerable: true,
-      value: snapshotOptions,
+      get: getSnapshotOptions,
     },
     matchRoute: {
       configurable: true,
       enumerable: true,
       value: (location: any, matchOptions?: MatchRouteOptions) => {
+        if (matchOptions?.pending === true) {
+          return router.matchRoute(location, matchOptions)
+        }
         const state = snapshotStore.get()
-        return router.matchRoute(location, {
-          ...matchOptions,
-          _baseLocation:
-            matchOptions?.pending === true
-              ? undefined
-              : (state.resolvedLocation ?? state.location),
-        })
+        const baseLocation = state.resolvedLocation ?? state.location
+        return router.matchRoute(
+          { ...location, _fromLocation: baseLocation },
+          { ...matchOptions, _baseLocation: baseLocation },
+        )
       },
     },
     emit: {
@@ -229,7 +239,11 @@ function SnapshotRenderedReporter({
 
   useLayoutEffect(() => {
     const previousLocation = lastRenderedLocations.get(router)
-    if (!active || previousLocation?.href === location.href) {
+    if (
+      !active ||
+      (previousLocation?.href === location.href &&
+        previousLocation.state.__TSR_key === location.state.__TSR_key)
+    ) {
       return
     }
 
