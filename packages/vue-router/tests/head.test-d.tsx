@@ -3,17 +3,23 @@ import { createRootRoute, createRoute } from '../src'
 import type { AnyRouteMatch } from '@tanstack/router-core'
 import type * as Vue from 'vue'
 
-type VueHeadMeta = Vue.MetaHTMLAttributes & {
-  'script:ld+json'?: Record<string, unknown>
+type DataAttributes = {
+  [K in `data-${string}`]?: unknown
 }
-type VueHeadScript = Vue.ScriptHTMLAttributes & { children?: string }
+type VueHeadMeta = Vue.MetaHTMLAttributes &
+  DataAttributes & {
+    'script:ld+json'?: Record<string, unknown>
+  }
+type VueHeadScript = Vue.ScriptHTMLAttributes &
+  DataAttributes & { children?: string }
+type VueHeadLink = Vue.LinkHTMLAttributes & DataAttributes
 
 test('head meta, links and scripts use Vue HTML attribute types', () => {
   expectTypeOf<AnyRouteMatch['meta']>().toEqualTypeOf<
     Array<VueHeadMeta | undefined> | undefined
   >()
   expectTypeOf<AnyRouteMatch['links']>().toEqualTypeOf<
-    Array<Vue.LinkHTMLAttributes | undefined> | undefined
+    Array<VueHeadLink | undefined> | undefined
   >()
   expectTypeOf<AnyRouteMatch['scripts']>().toEqualTypeOf<
     Array<VueHeadScript | undefined> | undefined
@@ -40,6 +46,16 @@ test('head meta, links and scripts use Vue HTML attribute types', () => {
       ],
     }),
   })
+
+  const _dataMeta: NonNullable<AnyRouteMatch['meta']> = [
+    { name: 'description', content: 'hello', 'data-testid': 'meta' },
+  ]
+  const _dataLinks: NonNullable<AnyRouteMatch['links']> = [
+    { rel: 'stylesheet', href: '/app.css', 'data-testid': 'link' },
+  ]
+  const _dataScripts: NonNullable<AnyRouteMatch['scripts']> = [
+    { src: '/app.js', 'data-testid': 'script' },
+  ]
 
   const _invalidMeta: NonNullable<AnyRouteMatch['meta']> = [
     // @ts-expect-error unknown meta attributes are rejected
