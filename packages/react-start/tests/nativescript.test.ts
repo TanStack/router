@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -68,14 +69,66 @@ async function createFixture() {
   return { root, files }
 }
 
+interface TestConfiguredPlugin {
+  name: string
+  configResolved?: (config: { root: string }) => void | Promise<void>
+}
+
 function getResolverPlugin(
   options: Parameters<typeof tanstackStartNativeScript>[0],
 ): TestResolverPlugin {
-  const plugin = tanstackStartNativeScript({
-    ...options,
-    router: false,
-  })[0]
-  return plugin as unknown as TestResolverPlugin
+  return configureNativeScriptPlugins({ ...options, router: false })
+}
+
+function getPlugins(
+  options: Parameters<typeof tanstackStartNativeScript>[0],
+): Array<TestConfiguredPlugin> {
+  return tanstackStartNativeScript(options).filter(
+    Boolean,
+  ) as unknown as Array<TestConfiguredPlugin>
+}
+
+function configureNativeScriptPlugins(
+  options: Parameters<typeof tanstackStartNativeScript>[0],
+): TestResolverPlugin {
+  const resolver = getPlugins(options).find(
+    (plugin) => plugin.name === 'tanstack-react-start:nativescript-resolver',
+  )
+  return resolver as unknown as TestResolverPlugin
+}
+
+/** Runs configResolved for the route tree, resolver, and generator plugins. */
+async function configureNativeBuild(
+  root: string,
+  options: Parameters<typeof tanstackStartNativeScript>[0],
+  { generate = true } = {},
+): Promise<TestResolverPlugin> {
+  const plugins = getPlugins(options)
+  for (const plugin of plugins) {
+    if (
+      plugin.name === 'tanstack-react-start:nativescript-route-tree' ||
+      plugin.name === 'tanstack-react-start:nativescript-resolver' ||
+      (generate && plugin.name === 'tanstack:router-generator')
+    ) {
+      await plugin.configResolved?.({ root })
+    }
+  }
+  return plugins.find(
+    (plugin) => plugin.name === 'tanstack-react-start:nativescript-resolver',
+  ) as unknown as TestResolverPlugin
+}
+
+async function writeFiles(root: string, files: Record<string, string>) {
+  for (const [file, content] of Object.entries(files)) {
+    const absolute = path.join(root, file)
+    await mkdir(path.dirname(absolute), { recursive: true })
+    await writeFile(absolute, content)
+  }
+}
+
+const routeFiles = {
+  '__root.tsx': `import { createRootRoute } from '@tanstack/react-router'\n\nexport const Route = createRootRoute()\n`,
+  'index.tsx': `import { createFileRoute } from '@tanstack/react-router'\n\nexport const Route = createFileRoute('/')({})\n`,
 }
 
 function createResolverContext(
@@ -233,6 +286,64 @@ describe('NativeScript Start resolver', () => {
     await expect(
       plugin.resolveId.call(context, './routeTree.gen', router),
     ).resolves.toBe(nativeRouteTree)
+  })
+
+  test('generates and resolves the native route tree next to the tsr.config.json web tree', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'tanstack-nativescript-'))
+    temporaryDirectories.push(root)
+    await writeFiles(root, {
+      'tsr.config.json': JSON.stringify({
+        routesDirectory: './app/routes',
+        generatedRouteTree: './app/routeTree.gen.ts',
+      }),
+      'app/router.tsx': 'export {}\n',
+      'app/routes/__root.tsx': routeFiles['__root.tsx'],
+      'app/routes/index.tsx': routeFiles['index.tsx'],
+    })
+    const nativeRouteTree = path.join(root, 'app/routeTree.gen-native.ts')
+
+    const plugin = await configureNativeBuild(root, {
+      serverFnBase: 'https://api.example.com/_serverFn/',
+      appDirectories: ['app'],
+    })
+
+    expect(existsSync(nativeRouteTree)).toBe(true)
+    expect(existsSync(path.join(root, 'app/routeTree.gen.ts'))).toBe(false)
+    await expect(
+      plugin.resolveId.call(
+        createResolverContext(async () => null),
+        './routeTree.gen',
+        path.join(root, 'app/router.tsx'),
+      ),
+    ).resolves.toBe(nativeRouteTree)
+  })
+
+  test('keeps an explicitly configured web route tree over a stale native sibling', async () => {
+    const { root } = await createFixture()
+    const webRouteTree = path.join(root, 'src/routeTree.gen.ts')
+    await writeFiles(root, {
+      'src/router.tsx': 'export {}\n',
+      'src/routeTree.gen.ts': 'export {}\n',
+      'src/routeTree.gen-native.ts': 'export {}\n',
+    })
+    const plugin = await configureNativeBuild(
+      root,
+      {
+        serverFnBase: 'https://api.example.com/_serverFn/',
+        router: { generatedRouteTree: './src/routeTree.gen.ts' },
+      },
+      { generate: false },
+    )
+
+    await expect(
+      plugin.resolveId.call(
+        createResolverContext(async (source) =>
+          source === './routeTree.gen' ? { id: webRouteTree } : null,
+        ),
+        './routeTree.gen',
+        path.join(root, 'src/router.tsx'),
+      ),
+    ).resolves.toBeNull()
   })
 
   test('fails configuration when the native root route is missing', async () => {

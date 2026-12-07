@@ -1,7 +1,12 @@
-import { tanstackRouterGenerator } from '@tanstack/router-plugin/vite'
+import path from 'node:path'
+import {
+  getConfig as getRouterConfig,
+  tanstackRouterGenerator,
+} from '@tanstack/router-plugin/vite'
 import { tanstackReactNativeScript } from '@tanstack/react-nativescript-router/vite'
 import { startClientCompilerVite } from '@tanstack/start-plugin-core/vite/client-compiler'
 import type { StartClientCompilerViteOptions } from '@tanstack/start-plugin-core/vite/client-compiler'
+import type { TanStackReactNativeScriptRouteTree } from '@tanstack/react-nativescript-router/vite'
 import type { Config as RouterPluginConfig } from '@tanstack/router-plugin/vite'
 import type { PluginOption } from 'vite'
 
@@ -14,8 +19,10 @@ export interface TanStackStartNativeScriptOptions {
   appDirectories?: Array<string>
   /**
    * Route generator options, or false when another build owns the route tree.
-   * Unless `generatedRouteTree` is set, the native build writes
-   * `src/routeTree.gen-native.ts` (resolved in place of `routeTree.gen`).
+   * The native build writes `generatedRouteTree` when it is set here, otherwise
+   * a `-native` sibling of the web route tree (`generatedRouteTree` from
+   * `tsr.config.json`, else `src/routeTree.gen.ts`). App imports of the web
+   * route tree resolve to the native tree unless both name the same file.
    */
   router?: false | Partial<RouterPluginConfig>
   /** Resolve sibling `*-native` modules inside appDirectories. */
@@ -54,21 +61,45 @@ export function getNativeGeneratedRouteTree(
 export function tanstackStartNativeScript(
   options: TanStackStartNativeScriptOptions,
 ): Array<PluginOption> {
-  const routesDirectory =
-    options.router && options.router.routesDirectory
-      ? options.router.routesDirectory
-      : undefined
-  const generatedRouteTree =
-    options.router && options.router.generatedRouteTree
-      ? options.router.generatedRouteTree
-      : options.nativeOverrides === false
-        ? undefined
-        : getNativeGeneratedRouteTree()
+  const routerOptions =
+    options.router === false ? undefined : (options.router ?? {})
+  let root = process.cwd()
+  let routeTree: TanStackReactNativeScriptRouteTree | undefined
+
+  const getRouteTree = (
+    generatorOptions: Partial<RouterPluginConfig>,
+  ): TanStackReactNativeScriptRouteTree => {
+    if (!routeTree) {
+      const { generatedRouteTree: nativeRouteTree, ...webOptions } =
+        generatorOptions
+      const web = getRouterConfig(
+        { target: 'react', ...webOptions },
+        root,
+      ).generatedRouteTree
+      routeTree = {
+        web,
+        native: nativeRouteTree
+          ? path.resolve(root, nativeRouteTree)
+          : options.nativeOverrides === false
+            ? web
+            : getNativeGeneratedRouteTree(web),
+      }
+    }
+    return routeTree
+  }
 
   return [
+    {
+      name: 'tanstack-react-start:nativescript-route-tree',
+      enforce: 'pre',
+      configResolved(config) {
+        root = config.root
+        routeTree = undefined
+      },
+    },
     tanstackReactNativeScript({
       appDirectories: options.appDirectories,
-      routesDirectory,
+      routesDirectory: routerOptions?.routesDirectory,
       nativeOverrides: options.nativeOverrides,
       nativeRootRoute: options.nativeRootRoute,
       packageAliases: {
@@ -81,14 +112,29 @@ export function tanstackStartNativeScript(
             ? false
             : '@tanstack/react-start/nativescript',
       },
+      // The resolver reads these in its configResolved, after the plugin above
+      // has recorded the Vite root that tsr.config.json is read from.
+      routeTree: routerOptions && {
+        get web() {
+          return getRouteTree(routerOptions).web
+        },
+        get native() {
+          return getRouteTree(routerOptions).native
+        },
+      },
     }),
-    options.router === false
-      ? null
-      : tanstackRouterGenerator({
-          target: 'react',
-          ...options.router,
-          ...(generatedRouteTree ? { generatedRouteTree } : {}),
-        }),
+    routerOptions
+      ? tanstackRouterGenerator(() =>
+          getRouterConfig(
+            {
+              target: 'react',
+              ...routerOptions,
+              generatedRouteTree: getRouteTree(routerOptions).native,
+            },
+            root,
+          ),
+        )
+      : null,
     ...startClientCompilerVite({
       framework: 'react',
       serverFnBase: options.serverFnBase,
