@@ -64,7 +64,7 @@
   },
   "devDependencies": {
     "@testing-library/jest-dom": "catalog:",
-    "esbuild": "^0.27.4",
+    "esbuild": "^0.28.0",
     "@solidjs/web": "^2.0.0",
     "solid-js": "^2.0.0",
     "vite": "*",
