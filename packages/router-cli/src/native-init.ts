@@ -607,6 +607,23 @@ function addMissingDependencies(
   return { ...additions, ...current }
 }
 
+// @nativescript/vite imports the app entry only for its side effects, so a
+// package that opts out of side effects would have the whole app tree-shaken.
+function withNativeEntrySideEffect(
+  sideEffects: unknown,
+  main: string,
+): Array<string> {
+  const entry = `./${main.replace(/^\.\//, '')}`
+  const patterns = Array.isArray(sideEffects)
+    ? sideEffects.filter((pattern) => typeof pattern === 'string')
+    : []
+  return patterns.some(
+    (pattern) => `./${pattern.replace(/^\.\//, '')}` === entry,
+  )
+    ? patterns
+    : [...patterns, entry]
+}
+
 function createPackageJson(
   current: PackageJson,
   mode: 'router' | 'start',
@@ -680,9 +697,14 @@ function createPackageJson(
     nextDevDependencies.vite = NATIVE_SCRIPT_VITE_VERSION
   }
 
+  const main = current.main && !force ? current.main : 'src/native/index.tsx'
+
   return {
     ...current,
-    main: current.main && !force ? current.main : 'src/native/index.tsx',
+    main,
+    ...(current.sideEffects === undefined || current.sideEffects === true
+      ? undefined
+      : { sideEffects: withNativeEntrySideEffect(current.sideEffects, main) }),
     scripts: mergeManagedRecord(
       current.scripts,
       scripts,

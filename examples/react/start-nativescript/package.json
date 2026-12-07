@@ -1,7 +1,9 @@
 {
   "name": "tanstack-start-example-nativescript",
   "private": true,
-  "sideEffects": false,
+  "sideEffects": [
+    "./src/native/index.tsx"
+  ],
   "type": "module",
   "main": "src/native/index.tsx",
   "scripts": {

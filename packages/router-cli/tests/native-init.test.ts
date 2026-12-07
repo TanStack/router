@@ -245,6 +245,39 @@ test('initializes a Router-only app with the shared NativeScript Vite bridge', a
   )
 })
 
+test.each([
+  [false, ['./src/native/index.tsx']],
+  [['**/*.css'], ['**/*.css', './src/native/index.tsx']],
+  [['./src/native/index.tsx'], ['./src/native/index.tsx']],
+  [true, true],
+])(
+  'keeps the native entry when sideEffects is %j',
+  async (sideEffects, expected) => {
+    const root = await createFixture('router')
+    const packageJsonPath = path.join(root, 'package.json')
+    const packageJson = JSON.parse(await readFile(packageJsonPath, 'utf8')) as {
+      sideEffects?: unknown
+    }
+    packageJson.sideEffects = sideEffects
+    await writeFile(
+      packageJsonPath,
+      `${JSON.stringify(packageJson, null, 2)}\n`,
+    )
+
+    await initializeNativeScript({
+      root,
+      templateDirectory,
+      packageManager: 'npm',
+      install: false,
+    })
+
+    const next = JSON.parse(await readFile(packageJsonPath, 'utf8')) as {
+      sideEffects?: unknown
+    }
+    expect(next.sideEffects).toEqual(expected)
+  },
+)
+
 test('rejects React 18 before writing files', async () => {
   const root = await createFixture('router')
   const packageJsonPath = path.join(root, 'package.json')
