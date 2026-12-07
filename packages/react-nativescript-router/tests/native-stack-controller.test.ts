@@ -1,6 +1,9 @@
+import { createRootRoute, createRoute } from '@tanstack/react-router'
 import { describe, expect, test, vi } from 'vitest'
 
 import { createNativeScriptHistory } from '../src/history'
+import { createNativeScriptRouter } from '../src/router'
+import { createNativeScreenSnapshot } from '../src/screen'
 import { createNativeScriptNavigationState } from '../src/navigation-state'
 import { NativeStackController } from '../src/native-stack-controller'
 import { nativePageRecordKey } from '../src/page'
@@ -17,6 +20,13 @@ import type {
 import type { NativeScreenSnapshot } from '../src/screen'
 import type { BackstackEntry, NavigationEntry, Page } from '@nativescript/core'
 
+vi.mock('@nativescript/core/abortcontroller', () => ({
+  AbortController: globalThis.AbortController,
+  AbortSignal: globalThis.AbortSignal,
+}))
+vi.mock('@nativescript/core/utils', () => ({
+  openUrlAsync: vi.fn(),
+}))
 vi.mock('../src/page', () => ({
   createNativePageRecord: vi.fn(() => {
     throw new Error('Test must inject a page-record factory')
@@ -66,9 +76,13 @@ class TestFrame implements NativeScriptFrameLike {
   }
 }
 
-function createHarness(initialEntries: Array<string> = ['/']) {
-  const history = createNativeScriptHistory({ initialEntries })
-  const router = { history } as AnyNativeScriptRouter
+function createHarness(
+  initialEntries: Array<string> = ['/'],
+  appRouter?: AnyNativeScriptRouter,
+) {
+  const history =
+    appRouter?.history ?? createNativeScriptHistory({ initialEntries })
+  const router = appRouter ?? ({ history } as AnyNativeScriptRouter)
   const frame = new TestFrame()
   const callbacks = new Map<Page, Pick<CreatePageRecordArgs, 'onNavigatedTo'>>()
   const records = new Map<string, NativePageRecord>()
@@ -307,6 +321,60 @@ describe('NativeStackController', () => {
     ])
     expect(harness.disposedKeys).toEqual([two.locationKey])
     expect(harness.history.location.pathname).toBe('/one')
+  })
+
+  test('shows a Page whose load was superseded once Back reaches it', async () => {
+    let oneLoads = 0
+    let releaseFirstLoad!: () => void
+    const rootRoute = createRootRoute()
+    const router = createNativeScriptRouter({
+      routeTree: rootRoute.addChildren([
+        createRoute({ getParentRoute: () => rootRoute, path: '/' }),
+        createRoute({
+          getParentRoute: () => rootRoute,
+          path: '/one',
+          loader: () => {
+            oneLoads += 1
+            if (oneLoads === 1) {
+              return new Promise<void>((resolve) => {
+                releaseFirstLoad = resolve
+              })
+            }
+            return undefined
+          },
+        }),
+        createRoute({ getParentRoute: () => rootRoute, path: '/two' }),
+      ]),
+    })
+    const harness = createHarness(undefined, router)
+    const syncRouter = () => {
+      harness.controller.sync(createNativeScreenSnapshot(router, router.state))
+      harness.finishNavigation()
+    }
+
+    await router.load()
+    syncRouter()
+    const toOne = router.navigate({ to: '/one' })
+    await vi.waitFor(() => expect(oneLoads).toBe(1))
+    expect(router.state.status).toBe('pending')
+    await router.navigate({ to: '/two' })
+    syncRouter()
+    releaseFirstLoad()
+    await toOne
+
+    await router.back()
+    syncRouter()
+
+    const visible = harness.frame.currentPage as NativePageWithRecord
+    expect(visible[nativePageRecordKey]!.screen.href).toBe('/one')
+    expect(router.history.location.pathname).toBe('/one')
+    expect(
+      harness.frame.backStack.map(
+        (entry) =>
+          (entry.resolvedPage as NativePageWithRecord)[nativePageRecordKey]!
+            .screen.href,
+      ),
+    ).toEqual(['/'])
   })
 
   test('applies a queued replacement before a later push', () => {
