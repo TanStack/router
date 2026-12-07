@@ -88,6 +88,15 @@ function stripNativeModuleExtension(file: string): string | undefined {
   return extension ? file.slice(0, -extension.length) : undefined
 }
 
+function getNativeSiblingSource(source: string): string | undefined {
+  const file = cleanId(source)
+  const base = stripNativeModuleExtension(file) ?? file
+  if (!base || base.endsWith('-native')) {
+    return undefined
+  }
+  return `${base}-native${file.slice(base.length)}${source.slice(file.length)}`
+}
+
 function createNativeScriptResolver(
   options: TanStackReactNativeScriptViteOptions,
 ): Plugin {
@@ -224,10 +233,6 @@ function createNativeScriptResolver(
     appDirectories = (options.appDirectories ?? ['src']).map((directory) =>
       path.resolve(root, directory),
     )
-    routesDirectory = path.resolve(
-      root,
-      options.routesDirectory ?? 'src/routes',
-    )
     nativeRootRoute = options.nativeRootRoute
       ? path.resolve(root, options.nativeRootRoute)
       : undefined
@@ -237,6 +242,10 @@ function createNativeScriptResolver(
         `NativeScript root route does not exist: ${nativeRootRoute}`,
       )
     }
+
+    routesDirectory = nativeRootRoute
+      ? path.resolve(root, options.routesDirectory ?? 'src/routes')
+      : ''
   }
 
   const isAppModule = (id: string | undefined): boolean => {
@@ -303,7 +312,24 @@ function createNativeScriptResolver(
       }
 
       const resolved = await this.resolve(source, importer, { skipSelf: true })
-      if (!resolved || resolved.external) {
+      if (!resolved) {
+        const nativeSource =
+          options.nativeOverrides === false
+            ? undefined
+            : getNativeSiblingSource(source)
+        if (!nativeSource) {
+          return null
+        }
+        const nativeResolved = await this.resolve(nativeSource, importer, {
+          skipSelf: true,
+        })
+        return nativeResolved &&
+          !nativeResolved.external &&
+          isAppModule(nativeResolved.id)
+          ? nativeResolved
+          : null
+      }
+      if (resolved.external) {
         return null
       }
 
@@ -311,6 +337,7 @@ function createNativeScriptResolver(
       if (!isAppModule(resolvedFile)) {
         return null
       }
+      const resolvedQuery = resolved.id.slice(resolvedFile.length)
 
       const base = stripNativeModuleExtension(resolvedFile)
       if (!base || base.endsWith('-native')) {
@@ -322,7 +349,7 @@ function createNativeScriptResolver(
         path.basename(base) === '__root' &&
         isInsideDirectory(resolvedFile, routesDirectory)
       ) {
-        return nativeRootRoute
+        return `${nativeRootRoute}${resolvedQuery}`
       }
 
       if (options.nativeOverrides === false) {
@@ -332,7 +359,7 @@ function createNativeScriptResolver(
       for (const extension of nativeModuleExtensions) {
         const candidate = `${base}-native${extension}`
         if (existsSync(candidate)) {
-          return candidate
+          return `${candidate}${resolvedQuery}`
         }
       }
 
