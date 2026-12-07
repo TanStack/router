@@ -115,6 +115,7 @@ export class NativeScriptRouter<
     // core would otherwise read as a server environment, and no page origin.
     super({
       ...options,
+      history: options.history ?? createNativeScriptHistory(),
       isServer: options.isServer ?? false,
       origin: options.origin ?? 'http://localhost',
     })

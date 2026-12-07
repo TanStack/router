@@ -7,6 +7,7 @@ import { describe, expect, test, vi } from 'vitest'
 import { openUrlAsync } from '@nativescript/core/utils'
 import { resolveNativeScriptNavigateOptions } from '../src/native-navigation'
 import {
+  NativeScriptRouter,
   assertNativeScriptRouter,
   createNativeScriptRouter,
   isNativeScriptRouter,
@@ -64,6 +65,13 @@ describe('resolveNativeScriptNavigateOptions', () => {
     expect(() => assertNativeScriptRouter(webRouter)).toThrow(
       'NativeScriptRouterProvider requires a NativeScriptRouter',
     )
+  })
+
+  test('constructs a NativeScript router without an explicit history', () => {
+    const router = new NativeScriptRouter({ routeTree: createRootRoute() })
+
+    expect(isNativeScriptRouter(router)).toBe(true)
+    expect(router.history.location.pathname).toBe('/')
   })
 
   test('defaults to exact-location reuse', async () => {

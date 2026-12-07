@@ -1,6 +1,9 @@
+import { expectTypeOf } from 'vitest'
 import { createRouter as createWebRouter } from '@tanstack/react-router'
 import {
+  NativeScriptRouter,
   NativeScriptRouterProvider,
+  Router,
   createNativeScriptRouter,
   createRootRoute,
   startNativeScriptApp,
@@ -34,6 +37,9 @@ const router = createNativeScriptRouter({
 })
 
 const anyNativeRouter: AnyNativeScriptRouter = router
+const constructedRouter: AnyNativeScriptRouter = new Router({ routeTree })
+void constructedRouter
+expectTypeOf(Router).toEqualTypeOf<typeof NativeScriptRouter>()
 void anyNativeRouter.back()
 NativeScriptRouterProvider({ router })
 void startNativeScriptApp({ router })

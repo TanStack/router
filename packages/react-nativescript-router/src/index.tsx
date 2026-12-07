@@ -9,6 +9,7 @@ export type {
 
 export {
   NativeScriptRouter,
+  NativeScriptRouter as Router,
   assertNativeScriptRouter,
   createNativeScriptRouter,
   createNativeScriptRouter as createRouter,
