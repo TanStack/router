@@ -1,4 +1,4 @@
-import { access, readFile, readdir } from 'node:fs/promises'
+import { access, readFile, readdir, realpath } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { homedir } from 'node:os'
 import { createServer } from 'node:net'
@@ -104,10 +104,11 @@ async function getAndroidTools() {
     sdkRoots.map((root) => join(root, 'platform-tools', 'adb')),
   )
 
+  const sdkRoot = dirname(dirname(await realpath(adbCommand)))
   return {
     adb: adbCommand,
-    sdkRoot: dirname(dirname(adbCommand)),
-    sdkRoots,
+    sdkRoot,
+    sdkRoots: [...new Set([sdkRoot, ...sdkRoots])],
   }
 }
 
