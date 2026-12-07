@@ -18,6 +18,16 @@ describe('native runtime fallback', () => {
     expect(clientFirst()).toBe('client')
   })
 
+  it('registers a frozen client implementation without modifying it', () => {
+    const clientImpl = Object.freeze((value: string) => `client:${value}`)
+    const fn = createIsomorphicFn()
+      .client(clientImpl)
+      .server(() => 'server')
+
+    expect(fn('a')).toBe('client:a')
+    expect(Object.keys(clientImpl)).toEqual([])
+  })
+
   it('does not run a server-only implementation', () => {
     const fn = createIsomorphicFn().server(() => 'server')
 

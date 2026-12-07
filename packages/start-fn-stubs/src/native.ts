@@ -20,7 +20,10 @@ function createRuntimeFn(
   fn: (...args: Array<any>) => any,
   clientImpl?: (...args: Array<any>) => any,
 ): RuntimeFallbackFn {
-  return Object.assign(fn, {
+  function runtimeFn(this: unknown, ...args: Array<any>) {
+    return fn.apply(this, args)
+  }
+  return Object.assign(runtimeFn, {
     server: () => createRuntimeFn(clientImpl ?? (() => undefined), clientImpl),
     client: (nextClientImpl: (...args: Array<any>) => any) =>
       createRuntimeFn(nextClientImpl, nextClientImpl),
