@@ -144,6 +144,8 @@ Supported options include:
 
 Reuse identity defaults to the complete href, including search and hash. Pass
 `entryId`, or define route-level `native.getId`, for domain-specific identity.
+The initial history entry, such as the `initialPath` page, has no `entryId` or
+`getId` identity. It matches by its href only.
 
 Targeted back navigation uses the same history model:
 
