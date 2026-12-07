@@ -37,10 +37,15 @@ URL.
 
 ## Hot module replacement
 
-An edit to a route, a screen, or any module a route imports applies to the open
-native pages in place: the adapter re-evaluates the affected route modules and
-remounts their pages, with no rebuild or app restart. Router state, loader data
-and the native stack are kept; React state inside the remounted pages resets.
+An edit to a route, a screen, or any module a route imports updates the route
+components on the open native pages in place: the adapter re-evaluates the
+affected route modules, swaps each route's `component`, and remounts the pages,
+with no rebuild or app restart. Router state, loader data and the native stack
+are kept; React state inside the remounted pages resets.
+
+Only route components are replaced. Changes to a `loader`, `beforeLoad`,
+`validateSearch`, `native` options, or any other route option take effect after
+restarting the app.
 
 The update channel needs `@valor/nativescript-websockets`, which `native init`
 adds. Android reaches the HMR dev server through `adb reverse` on `127.0.0.1`,
@@ -52,18 +57,48 @@ The generated `vite.native.config.ts` composes NativeScript React with Start's
 standalone native client compiler:
 
 ```ts
+import { getCliFlags } from '@nativescript/vite'
 import { reactConfig } from '@nativescript/vite/react'
 import { tanstackStartNativeScript } from '@tanstack/react-start/plugin/nativescript'
 import { defineConfig, mergeConfig } from 'vite'
+
+function isAndroidBuild(): boolean {
+  // NATIVESCRIPT_BUNDLER_ENV is checked first: the CLI injects it into the
+  // integrated dev-server process, where the argv --env flags may be absent.
+  try {
+    const env = JSON.parse(process.env.NATIVESCRIPT_BUNDLER_ENV ?? '{}')
+    if (env.android) {
+      return true
+    }
+    if (env.ios || env.visionos) {
+      return false
+    }
+  } catch {
+    // fall through to the argv flags
+  }
+  return Boolean(getCliFlags().android)
+}
+
+function getServerFnBase(mode: string): string {
+  const configured = process.env.TSS_SERVER_FN_BASE
+  if (configured) {
+    return configured
+  }
+  if (mode === 'production') {
+    throw new Error(
+      'Set TSS_SERVER_FN_BASE to the deployed absolute Start server-function URL before building the native app.',
+    )
+  }
+  return isAndroidBuild()
+    ? 'http://10.0.2.2:3000/_serverFn/'
+    : 'http://127.0.0.1:3000/_serverFn/'
+}
 
 export default defineConfig(({ mode }) =>
   mergeConfig(reactConfig({ mode }), {
     plugins: [
       tanstackStartNativeScript({
-        serverFnBase:
-          mode === 'production'
-            ? process.env.TSS_SERVER_FN_BASE!
-            : 'http://127.0.0.1:3000/_serverFn/',
+        serverFnBase: getServerFnBase(mode),
         serverFnMode: mode === 'production' ? 'build' : 'dev',
         nativeRootRoute: 'src/native/root-route.tsx',
       }),
@@ -74,7 +109,9 @@ export default defineConfig(({ mode }) =>
 
 `serverFnBase` must be an absolute HTTP or HTTPS URL ending at the Start
 server-function endpoint. A production app must use the deployed server URL;
-the compiler rejects a relative URL.
+the compiler rejects a relative URL. In development, `TSS_SERVER_FN_BASE`
+overrides the emulator and simulator defaults, for example with a LAN URL for a
+physical device.
 
 The plugin performs three jobs:
 
