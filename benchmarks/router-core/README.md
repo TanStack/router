@@ -49,14 +49,19 @@ CI=1 NX_DAEMON=false pnpm nx run @benchmarks/router-core:test:types --outputStyl
 ## CI Execution
 
 In `.github/workflows/benchmarks.yml`, `@benchmarks/router-core` runs in a
-dual-series setup:
+dual-series setup (see `benchmarks/README.md` for full workflow `paths` filters,
+eligibility rules, and Macro Runner operational details):
 
-- **Free `simulation` (`ubuntu-24.04-arm`, always on):** Runs on every `push` to
-  `main`, every `pull_request` (including unlabeled, draft, and fork PRs), and
-  `workflow_dispatch` using the original benchmark names.
+- **Free `simulation` (`ubuntu-24.04-arm`, always on):** Runs on every
+  workflow-triggered `push` to `main` and `pull_request` (matching the workflow
+  `paths` filters — e.g. excluding docs-only changes — including unlabeled,
+  draft, and fork PRs) as well as `workflow_dispatch`, using the original
+  benchmark names.
 - **Bare-metal `walltime` (`codspeed-macro-x64-ryzen-9950x-ubuntu-24-04`,
   `[walltime]` series):** Runs when gated on by `benchmarks-preflight`
   (`benchmarks/walltime-gate.mjs`: runtime-relevant `main` pushes and
   `performance`-labeled same-repo non-draft PRs once
   `CODSPEED_MACRO_ENABLED=true`, or manual `workflow_dispatch` with
-  `run_walltime: true`) so V8 TurboFan/Maglev JIT behavior is measured directly.
+  `run_walltime: true` on a non-default branch; manual dispatch on the default
+  branch also requires `CODSPEED_MACRO_ENABLED=true`) so V8 TurboFan/Maglev JIT
+  behavior is measured directly.
