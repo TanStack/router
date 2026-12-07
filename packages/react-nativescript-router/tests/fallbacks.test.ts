@@ -19,7 +19,7 @@ function renderErrorScreen(error: unknown, reset = vi.fn()) {
   const screen = NativeScriptErrorComponent({
     error: error as Error,
     reset,
-  }) as ElementWithChildren
+  }) as unknown as ElementWithChildren
   const [, message, retry] = screen.props.children
   return { message: message!.props.text, retry: retry!.props.onTap }
 }
