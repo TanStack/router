@@ -131,6 +131,29 @@ function runtimeVersion(runtime) {
   return match ? Number(match[1]) * 1_000 + Number(match[2]) : 0
 }
 
+async function getDeploymentTarget() {
+  const project = await readFile(
+    join(
+      exampleRoot,
+      'e2e',
+      'ios',
+      'NativeScriptRouterUITests.xcodeproj',
+      'project.pbxproj',
+    ),
+    'utf8',
+  )
+  const match = project.match(/IPHONEOS_DEPLOYMENT_TARGET = (\d+)\.(\d+);/)
+  if (!match) {
+    throw new Error(
+      'Unable to read IPHONEOS_DEPLOYMENT_TARGET from the UI-test project',
+    )
+  }
+  return {
+    label: `${match[1]}.${match[2]}`,
+    version: runtimeVersion(`iOS-${match[1]}-${match[2]}`),
+  }
+}
+
 async function getSimulator() {
   const output = await run('xcrun', ['simctl', 'list', 'devices', '--json'], {
     capture: true,
@@ -139,27 +162,36 @@ async function getSimulator() {
   const runtimes = Object.entries(devices)
     .filter(([runtime]) => runtime.includes('.iOS-'))
     .sort(([left], [right]) => runtimeVersion(right) - runtimeVersion(left))
-  const allDevices = runtimes.flatMap(([, runtimeDevices]) => runtimeDevices)
   const requestedId = process.env.TSS_IOS_SIMULATOR_ID
-  const requested = requestedId
-    ? allDevices.find((device) => device.udid === requestedId)
-    : undefined
-  const booted = allDevices.find(
-    (device) =>
-      device.state === 'Booted' &&
-      device.isAvailable !== false &&
-      device.name.startsWith('iPhone'),
-  )
-  const available = runtimes
-    .flatMap(([, runtimeDevices]) => runtimeDevices)
-    .find(
-      (device) =>
-        device.isAvailable !== false && device.name.startsWith('iPhone'),
-    )
-  const simulator = requested ?? booted ?? available
+  let simulator
 
-  if (!simulator) {
-    throw new Error('No available iPhone simulator was found')
+  if (requestedId) {
+    simulator = runtimes
+      .flatMap(([, runtimeDevices]) => runtimeDevices)
+      .find((device) => device.udid === requestedId)
+    if (!simulator) {
+      throw new Error(
+        `TSS_IOS_SIMULATOR_ID ${requestedId} does not match any iOS simulator`,
+      )
+    }
+  } else {
+    const deploymentTarget = await getDeploymentTarget()
+    const candidates = runtimes
+      .filter(
+        ([runtime]) => runtimeVersion(runtime) >= deploymentTarget.version,
+      )
+      .flatMap(([, runtimeDevices]) => runtimeDevices)
+      .filter(
+        (device) =>
+          device.isAvailable !== false && device.name.startsWith('iPhone'),
+      )
+    simulator =
+      candidates.find((device) => device.state === 'Booted') ?? candidates[0]
+    if (!simulator) {
+      throw new Error(
+        `No available iPhone simulator runs iOS ${deploymentTarget.label} or later`,
+      )
+    }
   }
 
   if (simulator.state !== 'Booted') {
