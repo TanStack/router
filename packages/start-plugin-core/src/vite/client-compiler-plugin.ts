@@ -1,10 +1,7 @@
 import { START_ENVIRONMENT_NAMES } from '../constants'
 import { startCompilerPlugin } from './start-compiler-plugin/plugin'
 import type { GenerateFunctionIdFnOptional } from '../start-compiler/types'
-import type {
-  CompileStartFrameworkOptions,
-  StartCompilerImportTransform,
-} from '../types'
+import type { CompileStartFrameworkOptions } from '../types'
 import type { PluginOption } from 'vite'
 
 export interface StartClientCompilerViteOptions {
@@ -15,7 +12,6 @@ export interface StartClientCompilerViteOptions {
   serverFnMode?: 'dev' | 'build'
   environmentName?: string
   generateFunctionId?: GenerateFunctionIdFnOptional
-  compilerTransforms?: Array<StartCompilerImportTransform>
 }
 
 export function normalizeServerFnBase(serverFnBase: string): string {
@@ -73,7 +69,6 @@ export function startClientCompilerVite(
       framework: options.framework,
       environments: [{ name: environmentName, type: 'client' }],
       generateFunctionId: options.generateFunctionId,
-      compilerTransforms: options.compilerTransforms,
       providerEnvName: START_ENVIRONMENT_NAMES.server,
       compilerMode: options.serverFnMode,
     }),
