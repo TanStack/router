@@ -9,11 +9,17 @@ interface NativeScriptStartWindow {
   __TSS_START_OPTIONS__?: AnyStartInstanceOptions
 }
 
+const nativeServerFnFetches = new WeakSet<typeof fetch>()
+
 /** Create a native fetch wrapper that satisfies Start's origin CSRF check. */
 export function createNativeScriptServerFnFetch(
   fetchImplementation: typeof fetch = globalThis.fetch,
 ): typeof fetch {
-  return ((input: RequestInfo | URL, init?: RequestInit) => {
+  if (nativeServerFnFetches.has(fetchImplementation)) {
+    return fetchImplementation
+  }
+
+  const nativeFetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     const requestHeaders =
       typeof Request !== 'undefined' && input instanceof Request
         ? input.headers
@@ -38,6 +44,8 @@ export function createNativeScriptServerFnFetch(
 
     return fetchImplementation(input, { ...init, headers })
   }) as typeof fetch
+  nativeServerFnFetches.add(nativeFetch)
+  return nativeFetch
 }
 
 /** Configure Start's client runtime before mounting the NativeScript app. */
@@ -52,10 +60,9 @@ export function configureNativeScriptStart(
 
   const runtimeWindow = window as Window & NativeScriptStartWindow
   const previous = runtimeWindow.__TSS_START_OPTIONS__
-  const serverFnFetch =
-    options.serverFns?.fetch ??
-    previous?.serverFns?.fetch ??
-    createNativeScriptServerFnFetch()
+  const serverFnFetch = createNativeScriptServerFnFetch(
+    options.serverFns?.fetch ?? previous?.serverFns?.fetch,
+  )
   runtimeWindow.__TSS_START_OPTIONS__ = {
     ...previous,
     ...options,

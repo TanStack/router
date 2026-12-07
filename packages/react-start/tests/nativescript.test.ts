@@ -275,19 +275,64 @@ describe('NativeScript Start runtime', () => {
     expect(options?.serverFns?.fetch).toBeTypeOf('function')
   })
 
-  test('merges client fetch configuration across initialization', () => {
-    const firstFetch = vi.fn<typeof fetch>()
-    const secondFetch = vi.fn<typeof fetch>()
+  test('merges client fetch configuration across initialization', async () => {
+    const firstFetch = vi.fn<typeof fetch>(async () => new Response())
+    const secondFetch = vi.fn<typeof fetch>(async () => new Response())
 
     configureNativeScriptStart({ serverFns: { fetch: firstFetch } })
     configureNativeScriptStart({ serverFns: { fetch: secondFetch } })
 
-    const options = (
-      window as Window & {
-        __TSS_START_OPTIONS__?: AnyStartInstanceOptions
-      }
-    ).__TSS_START_OPTIONS__
+    await getConfiguredServerFnFetch()('https://api.example.com/_serverFn/a')
 
-    expect(options?.serverFns?.fetch).toBe(secondFetch)
+    expect(firstFetch).not.toHaveBeenCalled()
+    expect(secondFetch).toHaveBeenCalledTimes(1)
+  })
+
+  test('adds the request origin to a custom transport', async () => {
+    const customFetch = vi.fn<typeof fetch>(async () => new Response())
+    configureNativeScriptStart({ serverFns: { fetch: customFetch } })
+
+    await getConfiguredServerFnFetch()('https://api.example.com/_serverFn/a')
+
+    const headers = new Headers(customFetch.mock.calls[0]?.[1]?.headers)
+    expect(headers.get('Origin')).toBe('https://api.example.com')
+  })
+
+  test('keeps an Origin supplied to a custom transport', async () => {
+    const customFetch = vi.fn<typeof fetch>(async () => new Response())
+    configureNativeScriptStart({ serverFns: { fetch: customFetch } })
+
+    await getConfiguredServerFnFetch()('https://api.example.com/_serverFn/a', {
+      headers: { Origin: 'https://app.example.com' },
+    })
+
+    const headers = new Headers(customFetch.mock.calls[0]?.[1]?.headers)
+    expect(headers.get('Origin')).toBe('https://app.example.com')
+  })
+
+  test('does not stack origin wrappers across initialization', () => {
+    const customFetch = vi.fn<typeof fetch>(async () => new Response())
+    configureNativeScriptStart({ serverFns: { fetch: customFetch } })
+    const configured = getConfiguredServerFnFetch()
+
+    configureNativeScriptStart()
+    expect(getConfiguredServerFnFetch()).toBe(configured)
+
+    const wrapped = createNativeScriptServerFnFetch(customFetch)
+    configureNativeScriptStart({ serverFns: { fetch: wrapped } })
+    expect(getConfiguredServerFnFetch()).toBe(wrapped)
   })
 })
+
+function getConfiguredServerFnFetch(): typeof fetch {
+  const options = (
+    window as Window & {
+      __TSS_START_OPTIONS__?: AnyStartInstanceOptions
+    }
+  ).__TSS_START_OPTIONS__
+  const configured = options?.serverFns?.fetch
+  if (!configured) {
+    throw new Error('serverFns.fetch is not configured')
+  }
+  return configured
+}
