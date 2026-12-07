@@ -93,13 +93,18 @@ function NativeFrameHost({
   const controllerRef = React.useRef<NativeStackController | undefined>(
     undefined,
   )
+  const controllerOptionsRef = React.useRef(controllerOptions)
 
   React.useLayoutEffect(() => {
     if (!frame) {
       return
     }
 
-    const controller = new NativeStackController(frame, router, {})
+    const controller = new NativeStackController(
+      frame,
+      router,
+      controllerOptionsRef.current,
+    )
     controllerRef.current = controller
     return () => {
       controller.dispose()
@@ -110,6 +115,7 @@ function NativeFrameHost({
   }, [frame, router])
 
   React.useLayoutEffect(() => {
+    controllerOptionsRef.current = controllerOptions
     controllerRef.current?.setOptions(controllerOptions)
   }, [controllerOptions])
 
@@ -123,7 +129,9 @@ function NativeFrameHost({
     }
 
     controllerRef.current.sync(createNativeScreenSnapshot(router, state))
-  }, [router, state])
+    // `frame` creates the controller; an already-resolved router publishes no
+    // new state after it attaches.
+  }, [frame, router, state])
 
   return React.createElement('frame', {
     ref: setFrame,
