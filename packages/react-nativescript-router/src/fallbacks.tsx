@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { useRouter } from '@tanstack/react-router/native'
 import type { RouterRenderer } from '@tanstack/react-router/native'
 import type {
   ErrorComponentProps,
@@ -20,6 +21,7 @@ export function NativeScriptErrorComponent({
   error,
   reset,
 }: ErrorComponentProps) {
+  const router = useRouter()
   return React.createElement(
     'stacklayout',
     { padding: 24, verticalAlignment: 'middle' },
@@ -36,7 +38,10 @@ export function NativeScriptErrorComponent({
     }),
     React.createElement('button', {
       text: 'Try again',
-      onTap: reset,
+      onTap: () => {
+        void router.invalidate()
+        reset()
+      },
       marginTop: 16,
     }),
   )
