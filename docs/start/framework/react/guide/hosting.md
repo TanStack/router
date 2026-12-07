@@ -230,7 +230,7 @@ Railway runs TanStack Start as a Node.js service. For a new app, use the TanStac
 npx @tanstack/cli@latest create my-app --deployment railway
 ```
 
-For an existing app, follow the [Nitro setup](#nitro) and add a `start` script that runs `node .output/server/index.mjs`.
+For an existing Vite app, follow the [Nitro setup](#nitro) and add a `start` script that runs `node .output/server/index.mjs`. For an Rsbuild app, follow the [Node.js Rsbuild instructions](#nodejs--docker) below to serve the client assets and server bundle.
 
 1. Push your app to GitHub and connect the repository to a Railway service.
 2. Railpack installs dependencies, runs the build script, and starts the app.
