@@ -24,7 +24,9 @@ function ItemRoute() {
   const [backProtected, setBackProtected] = useState(false)
   useBlocker({
     disabled: !backProtected,
-    shouldBlockFn: () => true,
+    // router.back() and Android system back traverse with history.go(), not
+    // history.back(), so block every traversal and let new entries through.
+    shouldBlockFn: ({ action }) => action !== 'PUSH' && action !== 'REPLACE',
   })
 
   return (
