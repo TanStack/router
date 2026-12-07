@@ -1,14 +1,13 @@
 import { expectTypeOf } from 'vitest'
 import { createRouter as createWebRouter } from '@tanstack/react-router'
 import {
-  NativeScriptRouter,
   NativeScriptRouterProvider,
   Router,
   createNativeScriptRouter,
   createRootRoute,
   startNativeScriptApp,
 } from '../src'
-import type { AnyNativeScriptRouter } from '../src'
+import type { AnyNativeScriptRouter, NativeScriptRouter } from '../src'
 
 declare module '@tanstack/react-router/native' {
   interface NativeRouteOptionsExtensions {

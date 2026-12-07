@@ -189,12 +189,9 @@ export class NativeScriptRouter<
           }
         }
 
-        const nativeOptions = this.options.native as
-          | NativeScriptRouterOptions
-          | undefined
-        const opened = await (nativeOptions?.openExternalUrl ?? openUrlAsync)(
-          href,
-        )
+        const opened = await (
+          this.options.native?.openExternalUrl ?? openUrlAsync
+        )(href)
         if (opened === false) {
           throw new Error(`NativeScript could not open external URL: ${href}`)
         }
