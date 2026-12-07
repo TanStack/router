@@ -5,6 +5,17 @@ import type {
   NotFoundRouteProps,
 } from '@tanstack/router-core'
 
+function getErrorText(error: unknown): string {
+  if (error instanceof Error && error.message) {
+    return error.message
+  }
+  try {
+    return String(error)
+  } catch {
+    return 'Unknown error'
+  }
+}
+
 export function NativeScriptErrorComponent({
   error,
   reset,
@@ -18,7 +29,7 @@ export function NativeScriptErrorComponent({
       fontWeight: 'bold',
     }),
     React.createElement('label', {
-      text: (error instanceof Error && error.message) || String(error),
+      text: getErrorText(error),
       textWrap: true,
       marginTop: 8,
       color: '#b91c1c',
