@@ -328,9 +328,13 @@ test.each([
 test('toggling error details does not submit an enclosing form', async () => {
   const onSubmit = vi.fn((event: Event) => event.preventDefault())
   render(
-    <form onSubmit={onSubmit}>
-      <ErrorComponent error={new Error('Route failed')} />
-    </form>,
+    defineComponent({
+      render: () => (
+        <form onSubmit={onSubmit}>
+          <ErrorComponent error={new Error('Route failed')} />
+        </form>
+      ),
+    }),
   )
 
   const button = screen.getByRole('button', { name: 'Hide Error' })
