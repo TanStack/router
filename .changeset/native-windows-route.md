@@ -12,6 +12,7 @@
 '@tanstack/vue-router': patch
 '@tanstack/start-fn-stubs': patch
 '@tanstack/start-storage-context': patch
+'@tanstack/start-client-core': patch
 ---
 
 Add the official React NativeScript adapter, native stack navigation contracts,
