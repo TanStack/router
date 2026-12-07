@@ -285,6 +285,20 @@ describe('native stack navigation', () => {
     expect(history.location.href).toBe('/search?q=oldest')
   })
 
+  test('an explicit push to the current location adds an entry', async () => {
+    const { history, router } = await createStackRouter()
+
+    await router.navigate({ to: '/a', entryId: 'a' })
+    await router.navigate({ to: '/a', entryId: 'a' })
+    expect(history.location.state.__TSR_index).toBe(1)
+
+    await router.navigate({ to: '/a', entryId: 'a', stackBehavior: 'push' })
+
+    expect(history.location.state.__TSR_index).toBe(2)
+    expect(history.length).toBe(3)
+    expect(router.state.location.state.__TSR_index).toBe(2)
+  })
+
   test('back to the current href still honors an explicit stack identity', async () => {
     const { history, router } = await createStackRouter()
 

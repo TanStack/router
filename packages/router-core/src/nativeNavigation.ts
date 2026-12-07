@@ -217,6 +217,7 @@ export async function navigateWithStack(
     ...nextOptions,
     href,
     to,
+    stackBehavior,
   } as never)
 }
 

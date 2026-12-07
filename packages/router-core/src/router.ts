@@ -814,6 +814,7 @@ export type BackOptions<
 export type CommitLocationFn = ({
   viewTransition,
   ignoreBlocker,
+  stackBehavior,
   ...next
 }: ParsedLocation & CommitLocationOptions) => Promise<void>
 
@@ -2245,6 +2246,7 @@ export class RouterCore<
   commitLocation: CommitLocationFn = async ({
     viewTransition,
     ignoreBlocker,
+    stackBehavior,
     ...next
   }) => {
     if (isServer ?? this.isServer) {
@@ -2261,6 +2263,7 @@ export class RouterCore<
 
     let historyAction: HistoryAction | undefined
     const isSameLocation =
+      stackBehavior !== 'push' &&
       trimPathRight(this.latestLocation.href) === trimPathRight(next.href) &&
       deepEqual(
         _getUserHistoryState(next.state),
@@ -2354,6 +2357,7 @@ export class RouterCore<
     hashScrollIntoView,
     viewTransition,
     ignoreBlocker,
+    stackBehavior,
     ...rest
   }: BuildNextOptions & CommitLocationOptions = {}): Promise<void> => {
     if (isServer ?? this.isServer) {
@@ -2376,6 +2380,7 @@ export class RouterCore<
       resetScroll,
       hashScrollIntoView,
       ignoreBlocker,
+      stackBehavior,
     })
 
     // Clear pending location after commit starts

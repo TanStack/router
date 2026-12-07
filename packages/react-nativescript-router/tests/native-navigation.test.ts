@@ -158,6 +158,23 @@ describe('resolveNativeScriptNavigateOptions', () => {
     ).toBe('reuse')
   })
 
+  test('pushes a new page for an explicit push to the current href', async () => {
+    const { router } = createRouter()
+    await router.load()
+    await router.navigate({ to: '/plain' })
+    expect(router.history.location.state.__TSR_index).toBe(1)
+
+    await router.navigate({ to: '/plain' })
+    expect(router.history.location.state.__TSR_index).toBe(1)
+
+    await router.navigate({ to: '/plain', stackBehavior: 'push' })
+
+    expect(router.history.location.state.__TSR_index).toBe(2)
+    expect(
+      router.history.getStackSnapshot().map((entry) => entry.href),
+    ).toEqual(['/', '/plain', '/plain'])
+  })
+
   test('applies native identity to direct router.navigate calls', async () => {
     const rootRoute = createRootRoute()
     const plainRoute = createRoute({

@@ -1,4 +1,4 @@
-import type { NavigateOptions, ToOptions } from './link'
+import type { NavigateOptions, StackBehavior, ToOptions } from './link'
 import type { ParsedLocation } from './location'
 import type { RoutePaths } from './routeInfo'
 import type {
@@ -24,6 +24,7 @@ export interface CommitLocationOptions {
    **/
   startTransition?: boolean
   ignoreBlocker?: boolean
+  stackBehavior?: StackBehavior
 }
 
 export type NavigateFn = <
