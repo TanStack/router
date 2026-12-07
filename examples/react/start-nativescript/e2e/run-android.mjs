@@ -106,11 +106,8 @@ async function getAndroidTools() {
 
   return {
     adb: adbCommand,
-    emulator: await findCommand(
-      'emulator',
-      sdkRoots.map((root) => join(root, 'emulator', 'emulator')),
-    ),
     sdkRoot: dirname(dirname(adbCommand)),
+    sdkRoots,
   }
 }
 
@@ -124,7 +121,7 @@ async function getJavaHome() {
       allowFailure: true,
       capture: true,
       silent: true,
-    })
+    }).catch(() => '')
   ).trim()
   if (javaHome) {
     return javaHome
@@ -135,7 +132,7 @@ async function getJavaHome() {
       allowFailure: true,
       capture: true,
       silent: true,
-    })
+    }).catch(() => '')
   ).trim()
   const brewJavaHome = join(
     brewPrefix,
@@ -197,7 +194,7 @@ async function waitForDevice(requestedId) {
   throw new Error('Timed out waiting for an Android device to boot')
 }
 
-async function getDevice(emulatorCommand) {
+async function getDevice(sdkRoots) {
   const requestedId = process.env.TSS_ANDROID_DEVICE_ID
   const connected = await listDevices()
   const selected = requestedId
@@ -207,6 +204,10 @@ async function getDevice(emulatorCommand) {
     return waitForDevice(selected)
   }
 
+  const emulatorCommand = await findCommand(
+    'emulator',
+    sdkRoots.map((root) => join(root, 'emulator', 'emulator')),
+  )
   const avds = (await run(emulatorCommand, ['-list-avds'], { capture: true }))
     .split('\n')
     .map((name) => name.trim())
@@ -476,7 +477,7 @@ async function main() {
   adb = tools.adb
 
   await run(adb, ['start-server'])
-  deviceId = await getDevice(tools.emulator)
+  deviceId = await getDevice(tools.sdkRoots)
 
   const port = await getFreePort()
   const origin = `http://127.0.0.1:${port}`
