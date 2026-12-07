@@ -15,6 +15,12 @@ describe('routeIdFromFile', () => {
     )
   })
 
+  it('maps route configuration files to their directory route ids', () => {
+    expect(routeIdFromFile('/src/routes/account/route.tsx')).toBe('/account')
+    expect(routeIdFromFile('/src/routes/posts.route.tsx')).toBe('/posts')
+    expect(routeIdFromFile('/src/routes/_auth/route.tsx')).toBe('/_auth')
+  })
+
   it('ignores the root route and non-route files', () => {
     expect(routeIdFromFile('/src/routes/__root.tsx')).toBeNull()
     expect(routeIdFromFile('/src/screens/Home.tsx')).toBeNull()

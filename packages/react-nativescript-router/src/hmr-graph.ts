@@ -10,12 +10,19 @@ export function moduleKey(id: string): string {
   return (path.startsWith('/') ? path : `/${path}`).replace(scriptExtension, '')
 }
 
-/** `/src/routes/deps/index.tsx` → `/deps/`, `/src/routes/posts.$id.tsx` → `/posts/$id`. */
+/**
+ * `/src/routes/deps/index.tsx` → `/deps/`, `/src/routes/posts.$id.tsx` →
+ * `/posts/$id`, `/src/routes/account/route.tsx` → `/account`. Follows the
+ * generator's default `routeToken` and `indexToken`.
+ */
 export function routeIdFromFile(fileId: string): string | null {
   const match = moduleKey(fileId).match(/\/routes\/(.+)$/)
   if (!match) return null
   const segments = match[1]!.split(/[./]/)
   if (rootRouteFile.test(segments.join('/'))) return null
+  if (segments.length > 1 && segments[segments.length - 1] === 'route') {
+    segments.pop()
+  }
   if (segments[segments.length - 1] === 'index') {
     segments[segments.length - 1] = ''
   }
