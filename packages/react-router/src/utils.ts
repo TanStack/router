@@ -6,8 +6,8 @@ import { isServer } from '@tanstack/router-core/isServer'
  * React.use if available (React 19+), undefined otherwise.
  */
 export const reactUse:
-  | (<T>(usable: Promise<T> | React.Context<T>) => T)
-  | undefined = 'use' in React ? React.use : undefined
+  (<T>(usable: Promise<T> | React.Context<T>) => T) | undefined =
+  'use' in React ? React.use : undefined
 
 export function useStableCallback<T extends (...args: Array<any>) => any>(
   fn: T,
