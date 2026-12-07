@@ -555,6 +555,32 @@ describe('NativeStackController', () => {
     expect(harness.frame.backStack).toHaveLength(3)
   })
 
+  test('continues after a native back disposes the pending push target', () => {
+    const harness = createHarness()
+    const root = harness.snapshot()
+    harness.controller.sync(root)
+    harness.finishNavigation()
+
+    harness.history.push('/one')
+    const one = harness.snapshot()
+    harness.controller.sync(one)
+    harness.frame.goBack()
+    harness.finishNavigation(true)
+
+    expect(harness.disposedKeys).toEqual([one.locationKey])
+    expect(harness.history.location.pathname).toBe('/')
+
+    harness.history.push('/two')
+    const two = harness.snapshot()
+    harness.controller.sync(two)
+
+    expect(harness.frame.navigateCalls).toHaveLength(3)
+    harness.finishNavigation()
+    expect(harness.frame.currentPage).toBe(
+      harness.records.get(two.locationKey)!.page,
+    )
+  })
+
   test('finishes an in-flight push before reconciling a Router back', () => {
     const harness = createHarness()
     const root = harness.snapshot()

@@ -255,6 +255,10 @@ export class NativeStackController {
         if (this.records.get(key) === disposedRecord) {
           this.records.delete(key)
         }
+        // A disposed Page never reports navigatedTo.
+        if (this.pending?.target === disposedRecord) {
+          this.pending = undefined
+        }
       },
     })
     this.records.set(screen.locationKey, record)
