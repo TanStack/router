@@ -171,20 +171,27 @@ export class NativeScriptRouter<
         }
 
         if (!options.ignoreBlocker) {
+          const currentLocation = this.history.location
           for (const blocker of this.history.getBlockers()) {
             const isBlocked = await blocker.blockerFn({
-              currentLocation: this.history.location,
-              nextLocation: this.history.location,
+              currentLocation,
+              nextLocation: currentLocation,
               action: 'PUSH',
             })
             if (isBlocked) {
               return
             }
           }
+
+          if (this.history.location !== currentLocation) {
+            return
+          }
         }
 
-        const nativeOptions = this.options.native as NativeScriptRouterOptions
-        const opened = await (nativeOptions.openExternalUrl ?? openUrlAsync)(
+        const nativeOptions = this.options.native as
+          | NativeScriptRouterOptions
+          | undefined
+        const opened = await (nativeOptions?.openExternalUrl ?? openUrlAsync)(
           href,
         )
         if (opened === false) {

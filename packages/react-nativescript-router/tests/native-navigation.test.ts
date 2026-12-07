@@ -4,6 +4,7 @@ import {
   createRouter as createWebRouter,
 } from '@tanstack/react-router'
 import { describe, expect, test, vi } from 'vitest'
+import { openUrlAsync } from '@nativescript/core/utils'
 import { resolveNativeScriptNavigateOptions } from '../src/native-navigation'
 import {
   assertNativeScriptRouter,
@@ -199,6 +200,38 @@ describe('resolveNativeScriptNavigateOptions', () => {
 
     expect(openExternalUrl).toHaveBeenCalledWith('https://example.com/account')
     expect(router.history.location.pathname).toBe('/')
+  })
+
+  test('opens absolute URLs with the default opener when native options are omitted', async () => {
+    const rootRoute = createRootRoute()
+    const router = createNativeScriptRouter({ routeTree: rootRoute })
+    await router.load()
+
+    await router.navigate({ href: 'https://example.com/account' })
+
+    expect(openUrlAsync).toHaveBeenCalledWith('https://example.com/account')
+  })
+
+  test('discards an external URL approval after the location changes', async () => {
+    const openExternalUrl = vi.fn(() => Promise.resolve(true))
+    const { router } = createRouter({ openExternalUrl })
+    await router.load()
+    let decide!: (blocked: boolean) => void
+    const unblock = router.history.block({
+      blockerFn: () =>
+        new Promise<boolean>((resolve) => {
+          decide = resolve
+        }),
+    })
+
+    const external = router.navigate({ href: 'https://example.com/account' })
+    await router.navigate({ to: '/plain', ignoreBlocker: true })
+    decide(false)
+    await external
+
+    expect(openExternalUrl).not.toHaveBeenCalled()
+    expect(router.history.location.pathname).toBe('/plain')
+    unblock()
   })
 
   test('applies active blockers to external URLs', async () => {
