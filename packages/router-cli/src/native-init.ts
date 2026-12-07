@@ -193,7 +193,10 @@ async function createPnpmWorkspaceFile(
   }
 }
 
-async function createGitIgnoreFile(root: string): Promise<ManagedFile> {
+async function createGitIgnoreFile(
+  root: string,
+  isStart: boolean,
+): Promise<ManagedFile> {
   const relativePath = '.gitignore'
   const gitIgnoreFile = path.join(root, relativePath)
   const current = (await fileExists(gitIgnoreFile))
@@ -202,9 +205,11 @@ async function createGitIgnoreFile(root: string): Promise<ManagedFile> {
   const existingEntries = new Set(
     current.split(/\r?\n/).map((line) => line.trim()),
   )
-  const missingEntries = ['.ns-vite-build/', 'hooks/', 'platforms/'].filter(
-    (entry) => !existingEntries.has(entry),
-  )
+  const entries = ['.ns-vite-build/', 'hooks/', 'platforms/']
+  if (isStart) {
+    entries.push('src/routeTree.gen-native.ts')
+  }
+  const missingEntries = entries.filter((entry) => !existingEntries.has(entry))
   if (missingEntries.length === 0) {
     return {
       relativePath,
@@ -826,7 +831,7 @@ export async function initializeNativeScript(
       contents: file.contents,
     })),
   )
-  managedFiles.push(await createGitIgnoreFile(root))
+  managedFiles.push(await createGitIgnoreFile(root, mode === 'start'))
 
   if (packageManager === 'pnpm') {
     managedFiles.push(

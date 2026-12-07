@@ -182,6 +182,7 @@ test('merges pnpm build trust into the nearest workspace config', async () => {
   expect(gitIgnore).toContain('# existing ignore')
   expect(gitIgnore).toContain('dist/')
   expect(gitIgnore).toContain('.ns-vite-build/')
+  expect(gitIgnore).toContain('src/routeTree.gen-native.ts')
 })
 
 test('does not override an explicit pnpm build denial without force', async () => {
@@ -243,6 +244,10 @@ test('initializes a Router-only app with the shared NativeScript Vite bridge', a
   expect(packageJson.devDependencies['@tanstack/router-plugin']).toBe(
     '^1.200.0',
   )
+
+  const gitIgnore = await readFile(path.join(root, '.gitignore'), 'utf8')
+  expect(gitIgnore).toContain('platforms/')
+  expect(gitIgnore).not.toContain('routeTree.gen-native')
 })
 
 test.each([
