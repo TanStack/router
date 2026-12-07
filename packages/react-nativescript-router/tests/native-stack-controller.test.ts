@@ -253,19 +253,94 @@ describe('NativeStackController', () => {
     expect(harness.disposedKeys).toContain(two.locationKey)
   })
 
-  test('fails instead of replacing when native and Router stacks diverge', () => {
+  test('replaces the visible Page when Back reaches initial entries without Pages', () => {
     const harness = createHarness(['/', '/one', '/two'])
-    harness.controller.sync(harness.snapshot())
+    const two = harness.snapshot()
+    harness.controller.sync(two)
     harness.finishNavigation()
-    const onNavigationError = vi.fn()
-    harness.controller.setOptions({ onNavigationError })
 
     harness.history.back()
-    expect(() => harness.controller.sync(harness.snapshot())).toThrow(
-      'NativeScript back stack is missing history entry',
+    const one = harness.snapshot()
+    harness.controller.sync(one)
+    harness.finishNavigation()
+
+    expect(harness.frame.replacePageCalls).toHaveLength(1)
+    expect(harness.frame.currentPage).toBe(
+      harness.records.get(one.locationKey)!.page,
     )
-    expect(onNavigationError).toHaveBeenCalledOnce()
-    expect(harness.frame.replacePageCalls).toEqual([])
+    expect(harness.disposedKeys).toEqual([two.locationKey])
+
+    harness.history.back()
+    const root = harness.snapshot()
+    harness.controller.sync(root)
+    harness.finishNavigation()
+
+    expect(harness.frame.replacePageCalls).toHaveLength(2)
+    expect(harness.frame.currentPage).toBe(
+      harness.records.get(root.locationKey)!.page,
+    )
+    expect(harness.frame.backStack).toEqual([])
+  })
+
+  test('shows a superseded entry on Back without leaving its successor in the Frame', () => {
+    const harness = createHarness()
+    const root = harness.snapshot()
+    harness.controller.sync(root)
+    harness.finishNavigation()
+
+    harness.history.push('/one')
+    harness.history.push('/two')
+    const two = harness.snapshot()
+    harness.controller.sync(two)
+    harness.finishNavigation()
+
+    harness.history.back()
+    const one = harness.snapshot()
+    harness.controller.sync(one)
+    harness.finishNavigation()
+
+    expect(harness.frame.currentPage).toBe(
+      harness.records.get(one.locationKey)!.page,
+    )
+    expect(harness.frame.backStack.map((entry) => entry.resolvedPage)).toEqual([
+      harness.records.get(root.locationKey)!.page,
+    ])
+    expect(harness.disposedKeys).toEqual([two.locationKey])
+    expect(harness.history.location.pathname).toBe('/one')
+  })
+
+  test('replaces a stale back-stack Page when Back reaches its history index', () => {
+    const harness = createHarness()
+    const root = harness.snapshot()
+    harness.controller.sync(root)
+    harness.finishNavigation()
+
+    harness.history.push('/b')
+    const b = harness.snapshot()
+    harness.controller.sync(b)
+    harness.history.replace('/b2')
+    harness.history.push('/c')
+    const c = harness.snapshot()
+    harness.controller.sync(c)
+    harness.finishNavigation()
+    harness.finishNavigation()
+
+    harness.history.back()
+    const b2 = harness.snapshot()
+    harness.controller.sync(b2)
+    harness.finishNavigation(true)
+    harness.finishNavigation()
+
+    expect(harness.frame.currentPage).toBe(
+      harness.records.get(b2.locationKey)!.page,
+    )
+    expect(harness.frame.backStack.map((entry) => entry.resolvedPage)).toEqual([
+      harness.records.get(root.locationKey)!.page,
+    ])
+    expect(harness.disposedKeys).toEqual(
+      expect.arrayContaining([b.locationKey, c.locationKey]),
+    )
+    expect(harness.history.location.pathname).toBe('/b2')
   })
 
   test('prefers navigation-state transitions over route and provider defaults', () => {

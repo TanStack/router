@@ -116,35 +116,16 @@ export class NativeStackController {
     }
 
     if (action === 'replace') {
-      const previousRecord = this.current
-        ? this.findRecord(this.current)
-        : undefined
-      const existing = this.findRecord(next)
-      const record = existing ?? this.createRecord(next)
-      this.startNavigation(
-        {
-          kind: 'replace',
-          target: record,
-          previous:
-            previousRecord && previousRecord !== record
-              ? previousRecord
-              : undefined,
-        },
-        () => {
-          this.frame.replacePage(this.getNavigationEntry(record, true))
-        },
-        existing === undefined,
-      )
+      this.replaceCurrent(next)
       return
     }
 
     const target = this.findRecord(next)
     if (!target) {
-      this.fail(
-        new Error(
-          `NativeScript back stack is missing history entry ${next.historyIndex} (${next.href}).`,
-        ),
-      )
+      // Router history can hold entries whose screens never reached the Frame,
+      // such as initial entries or pushes superseded before they loaded.
+      this.popToMissingEntry(next)
+      return
     }
 
     target.update(next)
@@ -186,6 +167,42 @@ export class NativeStackController {
     this.screens.clear()
     this.pending = undefined
     this.desired = undefined
+  }
+
+  private replaceCurrent(next: NativeScreenSnapshot): void {
+    const previousRecord = this.current
+      ? this.findRecord(this.current)
+      : undefined
+    const existing = this.findRecord(next)
+    const record = existing ?? this.createRecord(next)
+    this.startNavigation(
+      {
+        kind: 'replace',
+        target: record,
+        previous:
+          previousRecord && previousRecord !== record
+            ? previousRecord
+            : undefined,
+      },
+      () => {
+        this.frame.replacePage(this.getNavigationEntry(record, true))
+      },
+      existing === undefined,
+    )
+  }
+
+  private popToMissingEntry(next: NativeScreenSnapshot): void {
+    for (const entry of this.frame.backStack) {
+      const record = getNativePageRecord(entry.resolvedPage)
+      if (record && record.screen.historyIndex >= next.historyIndex) {
+        this.startNavigation({ kind: 'pop', target: record }, () => {
+          this.frame.goBack(entry)
+        })
+        return
+      }
+    }
+
+    this.replaceCurrent(next)
   }
 
   private startNavigation(
