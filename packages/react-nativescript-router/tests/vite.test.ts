@@ -51,23 +51,26 @@ async function createApp(files: Array<string>) {
 const resolvableExtensions = ['', '.tsx', '.ts', '.jsx', '.js']
 
 /** Resolves relative imports against the file system, keeping queries. */
+function resolveFile(source: string, importer?: string): ResolvedId | null {
+  if (!importer || !source.startsWith('.')) {
+    return null
+  }
+  const queryIndex = source.search(/[?#]/)
+  const file = queryIndex >= 0 ? source.slice(0, queryIndex) : source
+  const query = queryIndex >= 0 ? source.slice(queryIndex) : ''
+  const base = path.resolve(path.dirname(importer), file)
+  for (const extension of resolvableExtensions) {
+    if (existsSync(`${base}${extension}`)) {
+      return { id: `${base}${extension}${query}` }
+    }
+  }
+  return null
+}
+
 function createFileSystemContext(): TestResolverContext {
   return {
-    async resolve(source, importer) {
-      if (!importer || !source.startsWith('.')) {
-        return null
-      }
-      const queryIndex = source.search(/[?#]/)
-      const file = queryIndex >= 0 ? source.slice(0, queryIndex) : source
-      const query = queryIndex >= 0 ? source.slice(queryIndex) : ''
-      const base = path.resolve(path.dirname(importer), file)
-      for (const extension of resolvableExtensions) {
-        if (existsSync(`${base}${extension}`)) {
-          return { id: `${base}${extension}${query}` }
-        }
-      }
-      return null
-    },
+    resolve: (source, importer) =>
+      Promise.resolve(resolveFile(source, importer)),
     error(message): never {
       throw new Error(message)
     },
