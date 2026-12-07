@@ -254,7 +254,13 @@ export async function backWithStack(
       _includeValidateSearch: true,
     } as never)
 
-    if (targetLocation.href === router.history.location.href) {
+    const currentLocation = router.history.location
+    if (
+      targetLocation.href === currentLocation.href &&
+      (entryId === undefined ||
+        (currentLocation.state.__TSR_entryId ?? currentLocation.href) ===
+          entryId)
+    ) {
       return
     }
 

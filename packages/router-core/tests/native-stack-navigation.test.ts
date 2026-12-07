@@ -285,6 +285,23 @@ describe('native stack navigation', () => {
     expect(history.location.href).toBe('/search?q=oldest')
   })
 
+  test('back to the current href still honors an explicit stack identity', async () => {
+    const { history, router } = await createStackRouter()
+
+    await router.navigate({ to: '/search', entryId: 'first' })
+    await router.navigate({ to: '/search', entryId: 'second' })
+    expect(history.location.state.__TSR_index).toBe(2)
+
+    await router.back({ to: '/search', entryId: 'first' })
+
+    expect(history.location.state.__TSR_index).toBe(1)
+    expect(history.location.state.__TSR_entryId).toBe('first')
+
+    await router.back({ to: '/search', entryId: 'first' })
+
+    expect(history.location.state.__TSR_index).toBe(1)
+  })
+
   test('back applies push, replace, and noop fallback policies', async () => {
     const pushHarness = await createStackRouter()
     await pushHarness.router.back({
