@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { access, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { isMap, parseDocument } from 'yaml'
 import type { Document } from 'yaml'
 
@@ -423,16 +424,24 @@ async function findRouterFile(
   )
 }
 
+function getModuleDirectory(): string {
+  if (typeof __dirname === 'string') {
+    return __dirname
+  }
+  // The CommonJS build never reaches this branch; it replaces `import.meta`
+  // with an empty object, and its declaration build rejects the syntax.
+  // @ts-ignore TS1470
+  return path.dirname(fileURLToPath(import.meta.url))
+}
+
 function resolveTemplateDirectory(): string {
-  // `import.meta` cannot compile to the CommonJS build that `bin/tsr.cjs` runs.
-  // Source modules sit beside the templates; built modules live in dist/cjs/.
-  const moduleDirectory = typeof __dirname === 'string' ? __dirname : undefined
-  const directory = moduleDirectory
-    ? [
-        path.join(moduleDirectory, 'templates/nativescript'),
-        path.join(moduleDirectory, '../../src/templates/nativescript'),
-      ].find((candidate) => existsSync(candidate))
-    : undefined
+  // Source modules sit beside the templates; built modules live in dist/esm/
+  // and dist/cjs/.
+  const moduleDirectory = getModuleDirectory()
+  const directory = [
+    path.join(moduleDirectory, 'templates/nativescript'),
+    path.join(moduleDirectory, '../../src/templates/nativescript'),
+  ].find((candidate) => existsSync(candidate))
   if (!directory) {
     throw new Error('Could not locate the NativeScript scaffold resources.')
   }
