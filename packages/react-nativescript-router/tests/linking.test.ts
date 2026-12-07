@@ -95,17 +95,22 @@ describe('parseNativeScriptURL', () => {
     })
     let listener: (url: string) => void = () => undefined
     const unsubscribe = vi.fn()
+    const calls: Array<string> = []
     const subscribe = vi.fn((next: (url: string) => void) => {
+      calls.push('subscribe')
       listener = next
       return unsubscribe
     })
 
     const dispose = setupNativeScriptLinking(router, {
-      getInitialURL: () => initialURL,
+      getInitialURL: () => {
+        calls.push('getInitialURL')
+        return initialURL
+      },
       subscribe,
     })
 
-    expect(subscribe).toHaveBeenCalledOnce()
+    expect(calls).toEqual(['subscribe', 'getInitialURL'])
     listener('/incoming')
     resolveInitialURL('/initial')
     await initialURL
@@ -120,5 +125,40 @@ describe('parseNativeScriptURL', () => {
 
     dispose()
     expect(unsubscribe).toHaveBeenCalledOnce()
+  })
+
+  test('navigates to the initial URL after an unhandled incoming URL', async () => {
+    const { navigate, router } = createRouter()
+    let resolveInitialURL: (url: string) => void = () => undefined
+    const initialURL = new Promise<string>((resolve) => {
+      resolveInitialURL = resolve
+    })
+    let listener: (url: string) => void = () => undefined
+    const onUnhandledURL = vi.fn()
+
+    setupNativeScriptLinking(router, {
+      prefixes: ['tanstack://app'],
+      getInitialURL: () => initialURL,
+      subscribe: (next) => {
+        listener = next
+        return () => undefined
+      },
+      onUnhandledURL,
+    })
+
+    listener('https://other.example/elsewhere')
+    resolveInitialURL('tanstack://app/details')
+    await initialURL
+    await Promise.resolve()
+
+    expect(onUnhandledURL).toHaveBeenCalledWith(
+      'https://other.example/elsewhere',
+    )
+    expect(navigate).toHaveBeenCalledOnce()
+    expect(navigate).toHaveBeenCalledWith({
+      to: undefined,
+      href: '/details',
+      stackBehavior: 'replace',
+    })
   })
 })

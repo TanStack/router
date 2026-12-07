@@ -80,20 +80,33 @@ export function parseNativeScriptURL(
   }
 }
 
-export async function navigateNativeScriptURL(
-  router: AnyRouter,
+function acceptNativeScriptURL(
   options: NativeScriptLinkingOptions,
   url: string,
-  mode: NativeScriptLinkingMode,
-): Promise<void> {
+): string | null {
   try {
     const href = options.parseURL
       ? options.parseURL(url)
       : parseNativeScriptURL(url, options.prefixes)
     if (!href) {
       options.onUnhandledURL?.(url)
-      return
+      return null
     }
+    return href
+  } catch (error) {
+    options.onError?.(error, url)
+    return null
+  }
+}
+
+async function navigateNativeScriptHref(
+  router: AnyRouter,
+  options: NativeScriptLinkingOptions,
+  url: string,
+  href: string,
+  mode: NativeScriptLinkingMode,
+): Promise<void> {
+  try {
     if (router.history.location.href === href) {
       return
     }
@@ -105,6 +118,18 @@ export async function navigateNativeScriptURL(
     })
   } catch (error) {
     options.onError?.(error, url)
+  }
+}
+
+export async function navigateNativeScriptURL(
+  router: AnyRouter,
+  options: NativeScriptLinkingOptions,
+  url: string,
+  mode: NativeScriptLinkingMode,
+): Promise<void> {
+  const href = acceptNativeScriptURL(options, url)
+  if (href) {
+    await navigateNativeScriptHref(router, options, url, href, mode)
   }
 }
 
@@ -121,11 +146,16 @@ export function setupNativeScriptLinking(
       if (!active) {
         return
       }
+      const href = acceptNativeScriptURL(options, url)
+      if (!href) {
+        return
+      }
       receivedIncomingURL = true
-      void navigateNativeScriptURL(
+      void navigateNativeScriptHref(
         router,
         options,
         url,
+        href,
         options.incomingMode ?? 'push',
       )
     })
