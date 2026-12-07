@@ -38,7 +38,10 @@ const resolvedNativeScriptExternalStoreSelectorModuleId = `\0${nativeScriptExter
 export interface TanStackReactNativeScriptViteOptions {
   /** Directories whose imports may be redirected to NativeScript modules. */
   appDirectories?: Array<string>
-  /** Route directory used to identify the root route module. */
+  /**
+   * Route directory used to identify the root route module. Defaults to
+   * `routesDirectory` from `tsr.config.json`, then `src/routes`.
+   */
   routesDirectory?: string
   /** Resolve sibling `*-native` modules inside appDirectories. */
   nativeOverrides?: boolean
@@ -95,6 +98,19 @@ function getNativeSiblingSource(source: string): string | undefined {
     return undefined
   }
   return `${base}-native${file.slice(base.length)}${source.slice(file.length)}`
+}
+
+function readConfiguredRoutesDirectory(root: string): string | undefined {
+  const configFile = path.join(root, 'tsr.config.json')
+  if (!existsSync(configFile)) {
+    return undefined
+  }
+  const config = JSON.parse(readFileSync(configFile, 'utf8')) as {
+    routesDirectory?: unknown
+  }
+  return typeof config.routesDirectory === 'string'
+    ? config.routesDirectory
+    : undefined
 }
 
 function createNativeScriptResolver(
@@ -244,7 +260,12 @@ function createNativeScriptResolver(
     }
 
     routesDirectory = nativeRootRoute
-      ? path.resolve(root, options.routesDirectory ?? 'src/routes')
+      ? path.resolve(
+          root,
+          options.routesDirectory ??
+            readConfiguredRoutesDirectory(root) ??
+            'src/routes',
+        )
       : ''
   }
 

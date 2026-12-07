@@ -174,6 +174,40 @@ describe('NativeScript Start resolver', () => {
     ).resolves.toBeNull()
   })
 
+  test('replaces the root route in the routes directory set by tsr.config.json', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'tanstack-nativescript-'))
+    temporaryDirectories.push(root)
+    const importer = path.join(root, 'app/routeTree.gen.ts')
+    const rootRoute = path.join(root, 'app/pages/__root.tsx')
+    const nativeRootRoute = path.join(root, 'app/native/root-route.tsx')
+    await Promise.all([
+      mkdir(path.dirname(rootRoute), { recursive: true }),
+      mkdir(path.dirname(nativeRootRoute), { recursive: true }),
+    ])
+    await Promise.all([
+      ...[importer, rootRoute, nativeRootRoute].map((file) =>
+        writeFile(file, 'export {}\n'),
+      ),
+      writeFile(
+        path.join(root, 'tsr.config.json'),
+        JSON.stringify({ routesDirectory: './app/pages' }),
+      ),
+    ])
+    const plugin = getResolverPlugin({
+      serverFnBase: 'https://api.example.com/_serverFn/',
+      appDirectories: ['app'],
+      nativeRootRoute: 'app/native/root-route.tsx',
+    })
+    plugin.configResolved({ root })
+    const context = createResolverContext(async (source) =>
+      source === './pages/__root' ? { id: rootRoute } : null,
+    )
+
+    await expect(
+      plugin.resolveId.call(context, './pages/__root', importer),
+    ).resolves.toBe(nativeRootRoute)
+  })
+
   test('resolves the web route tree import to the native generated tree', async () => {
     const { root } = await createFixture()
     const router = path.join(root, 'src/router.tsx')
