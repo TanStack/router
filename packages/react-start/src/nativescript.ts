@@ -1,4 +1,7 @@
-import type { AnyStartInstanceOptions } from '@tanstack/start-client-core'
+import type {
+  AnyStartInstanceOptions,
+  CustomFetch,
+} from '@tanstack/start-client-core'
 
 export { useServerFn } from './useServerFn'
 export * from '@tanstack/start-client-core'
@@ -9,12 +12,12 @@ interface NativeScriptStartWindow {
   __TSS_START_OPTIONS__?: AnyStartInstanceOptions
 }
 
-const nativeServerFnFetches = new WeakSet<typeof fetch>()
+const nativeServerFnFetches = new WeakSet<CustomFetch>()
 
 /** Create a native fetch wrapper that satisfies Start's origin CSRF check. */
 export function createNativeScriptServerFnFetch(
-  fetchImplementation: typeof fetch = globalThis.fetch,
-): typeof fetch {
+  fetchImplementation: CustomFetch = globalThis.fetch,
+): CustomFetch {
   if (nativeServerFnFetches.has(fetchImplementation)) {
     return fetchImplementation
   }
@@ -43,7 +46,7 @@ export function createNativeScriptServerFnFetch(
     }
 
     return fetchImplementation(input, { ...init, headers })
-  }) as typeof fetch
+  }) as CustomFetch
   nativeServerFnFetches.add(nativeFetch)
   return nativeFetch
 }
