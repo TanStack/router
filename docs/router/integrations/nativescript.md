@@ -32,7 +32,7 @@ Requirements for the current stable NativeScript toolchain:
 - React 19
 - NativeScript 9.1
 - `@nativescript-community/react` 19
-- `react-nativescript` as an npm alias of `@nativescript-community/react` 19
+- `@valor/nativescript-websockets` 2, for the HMR update channel
 - `@nativescript/vite` 8
 - Vite 8
 
