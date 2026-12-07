@@ -66,7 +66,9 @@ export function subscribeNativeScriptHmr(router: AnyRouter): () => void {
   const recordModules = (modules: Array<HmrModuleInfo> = []) => {
     for (const module of modules) {
       const key = moduleKey(module.id)
-      for (const set of importers.values()) set.delete(key)
+      for (const dep of deps.get(key) ?? []) {
+        importers.get(dep)?.delete(key)
+      }
       const ownDeps = new Set<string>()
       for (const dep of module.deps ?? []) {
         const depKey = moduleKey(dep)
