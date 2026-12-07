@@ -53,6 +53,19 @@ export interface TanStackReactNativeScriptViteOptions {
   nativeRootRoute?: string
   /** Additional app-only package aliases, or false to disable a default alias. */
   packageAliases?: Record<string, string | false>
+  /**
+   * Route tree files, relative to the Vite root. App imports of the `web` tree
+   * resolve to the `native` tree, including when the `web` file does not
+   * exist. Nothing is swapped when both name the same file.
+   */
+  routeTree?: TanStackReactNativeScriptRouteTree
+}
+
+export interface TanStackReactNativeScriptRouteTree {
+  /** Route tree the shared app code imports. */
+  web: string
+  /** Route tree the native build uses instead. */
+  native: string
 }
 
 function cleanId(id: string): string {
@@ -100,6 +113,20 @@ function getNativeSiblingSource(source: string): string | undefined {
   return `${base}-native${file.slice(base.length)}${source.slice(file.length)}`
 }
 
+function resolveRelativeSource(
+  source: string,
+  importer: string | undefined,
+): string | undefined {
+  const file = cleanId(source)
+  if (!importer) {
+    return undefined
+  }
+  if (file.startsWith('./') || file.startsWith('../')) {
+    return path.resolve(path.dirname(cleanId(importer)), file)
+  }
+  return path.isAbsolute(file) ? file : undefined
+}
+
 function readConfiguredRoutesDirectory(root: string): string | undefined {
   const configFile = path.join(root, 'tsr.config.json')
   if (!existsSync(configFile)) {
@@ -120,6 +147,7 @@ function createNativeScriptResolver(
   let appDirectories: Array<string> = []
   let routesDirectory = ''
   let nativeRootRoute: string | undefined
+  let routeTree: TanStackReactNativeScriptRouteTree | undefined
   let isProduction = false
   let rendererBridgeInitialized = false
   let reactSource = ''
@@ -259,6 +287,13 @@ function createNativeScriptResolver(
       )
     }
 
+    routeTree = options.routeTree
+      ? {
+          web: path.resolve(root, options.routeTree.web),
+          native: path.resolve(root, options.routeTree.native),
+        }
+      : undefined
+
     routesDirectory = nativeRootRoute
       ? path.resolve(
           root,
@@ -333,6 +368,25 @@ function createNativeScriptResolver(
       }
 
       const resolved = await this.resolve(source, importer, { skipSelf: true })
+      if (routeTree && !resolved?.external) {
+        const requested = resolved
+          ? path.resolve(cleanId(resolved.id))
+          : resolveRelativeSource(source, importer)
+        if (
+          requested === routeTree.web ||
+          (!resolved &&
+            requested !== undefined &&
+            requested === stripNativeModuleExtension(routeTree.web))
+        ) {
+          if (routeTree.native === routeTree.web) {
+            return null
+          }
+          const query = resolved
+            ? resolved.id.slice(cleanId(resolved.id).length)
+            : source.slice(cleanId(source).length)
+          return `${routeTree.native}${query}`
+        }
+      }
       if (!resolved) {
         const nativeSource =
           options.nativeOverrides === false

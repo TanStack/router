@@ -175,4 +175,67 @@ describe('NativeScript module resolver', () => {
       plugin.resolveId.call(context, './routes/__root?url', importer),
     ).resolves.toBe(path.join(root, 'src/native/root.tsx?url'))
   })
+
+  test('resolves the web route tree to the configured native tree over a stale sibling', async () => {
+    const root = await createApp([
+      'src/router.tsx',
+      'src/routeTree.gen.ts',
+      'src/routeTree.gen-native.ts',
+      'src/native/routeTree.ts',
+    ])
+    const plugin = createResolver(root, {
+      routeTree: {
+        web: 'src/routeTree.gen.ts',
+        native: 'src/native/routeTree.ts',
+      },
+    })
+
+    await expect(
+      plugin.resolveId.call(
+        createFileSystemContext(),
+        './routeTree.gen',
+        path.join(root, 'src/router.tsx'),
+      ),
+    ).resolves.toBe(path.join(root, 'src/native/routeTree.ts'))
+  })
+
+  test('resolves a missing web route tree to the configured native tree', async () => {
+    const root = await createApp(['src/router.tsx', 'src/native/routeTree.ts'])
+    const plugin = createResolver(root, {
+      routeTree: {
+        web: 'src/routeTree.gen.ts',
+        native: 'src/native/routeTree.ts',
+      },
+    })
+
+    await expect(
+      plugin.resolveId.call(
+        createFileSystemContext(),
+        './routeTree.gen?v=1',
+        path.join(root, 'src/router.tsx'),
+      ),
+    ).resolves.toBe(path.join(root, 'src/native/routeTree.ts?v=1'))
+  })
+
+  test('keeps the web route tree when it is also the native tree', async () => {
+    const root = await createApp([
+      'src/router.tsx',
+      'src/routeTree.gen.ts',
+      'src/routeTree.gen-native.ts',
+    ])
+    const plugin = createResolver(root, {
+      routeTree: {
+        web: 'src/routeTree.gen.ts',
+        native: 'src/routeTree.gen.ts',
+      },
+    })
+
+    await expect(
+      plugin.resolveId.call(
+        createFileSystemContext(),
+        './routeTree.gen',
+        path.join(root, 'src/router.tsx'),
+      ),
+    ).resolves.toBeNull()
+  })
 })
