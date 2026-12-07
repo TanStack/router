@@ -10,6 +10,7 @@ import type {
   AnyRouter,
   LinkOptions,
   NavigateOptions,
+  ParsedLocation,
   RegisteredRouter,
   ValidateLinkOptions,
   ValidateLinkOptionsArray,
@@ -74,6 +75,56 @@ export type NativeScriptLinkProps<
     [key: string]: unknown
   }
 
+/** Whether a Link destination is active at `location`, resolved from it. */
+export function isNativeScriptLinkActive(
+  router: AnyRouter,
+  location: ParsedLocation,
+  options: NavigateOptions,
+  activeOptions: NativeScriptActiveLinkOptions['activeOptions'],
+): boolean {
+  const buildOptions = {
+    ...options,
+    _fromLocation: options._fromLocation ?? location,
+  }
+  const next = buildOptions.href
+    ? buildLocationFromHref(
+        router,
+        String(buildOptions.href),
+        buildOptions as never,
+      )
+    : router.buildLocation(buildOptions)
+  const exact = activeOptions?.exact ?? false
+  if (exact) {
+    if (!exactPathTest(location.pathname, next.pathname, router.basepath)) {
+      return false
+    }
+  } else {
+    const currentPath = removeTrailingSlash(location.pathname, router.basepath)
+    const nextPath = removeTrailingSlash(next.pathname, router.basepath)
+    if (
+      !currentPath.startsWith(nextPath) ||
+      (currentPath.length !== nextPath.length &&
+        currentPath[nextPath.length] !== '/')
+    ) {
+      return false
+    }
+  }
+
+  if (
+    (activeOptions?.includeSearch ?? true) &&
+    !deepEqual(
+      location.search,
+      next.search,
+      !exact,
+      activeOptions?.explicitUndefined,
+    )
+  ) {
+    return false
+  }
+
+  return !activeOptions?.includeHash || location.hash === next.hash
+}
+
 export function useNativeScriptLinkProps(props: NativeScriptLinkProps) {
   const router = useRouter()
   const [isTransitioning, setIsTransitioning] = React.useState(false)
@@ -129,62 +180,38 @@ export function useNativeScriptLinkProps(props: NativeScriptLinkProps) {
       props.viewTransition,
     ],
   )
-  const next = React.useMemo(
-    () =>
-      navigationOptions.href
-        ? buildLocationFromHref(
-            router,
-            String(navigationOptions.href),
-            navigationOptions as never,
-          )
-        : router.buildLocation(navigationOptions),
-    [navigationOptions, router],
-  )
-  const isActive = useRouterState({
-    select: (state) => {
-      const exact = props.activeOptions?.exact ?? false
-      if (exact) {
-        if (
-          !exactPathTest(
-            state.location.pathname,
-            next.pathname,
-            router.basepath,
-          )
-        ) {
-          return false
-        }
-      } else {
-        const currentPath = removeTrailingSlash(
-          state.location.pathname,
-          router.basepath,
+  const { exact, includeSearch, includeHash, explicitUndefined } =
+    props.activeOptions ?? {}
+  const selectIsActive = React.useMemo(() => {
+    const activeOptions = {
+      exact,
+      includeSearch,
+      includeHash,
+      explicitUndefined,
+    }
+    let source: ParsedLocation | undefined
+    let active = false
+    return (state: { location: ParsedLocation }) => {
+      if (state.location !== source) {
+        active = isNativeScriptLinkActive(
+          router,
+          state.location,
+          navigationOptions,
+          activeOptions,
         )
-        const nextPath = removeTrailingSlash(next.pathname, router.basepath)
-        if (
-          !currentPath.startsWith(nextPath) ||
-          (currentPath.length !== nextPath.length &&
-            currentPath[nextPath.length] !== '/')
-        ) {
-          return false
-        }
+        source = state.location
       }
-
-      if (
-        (props.activeOptions?.includeSearch ?? true) &&
-        !deepEqual(
-          state.location.search,
-          next.search,
-          !exact,
-          props.activeOptions?.explicitUndefined,
-        )
-      ) {
-        return false
-      }
-
-      return (
-        !props.activeOptions?.includeHash || state.location.hash === next.hash
-      )
-    },
-  })
+      return active
+    }
+  }, [
+    exact,
+    explicitUndefined,
+    includeHash,
+    includeSearch,
+    navigationOptions,
+    router,
+  ])
+  const isActive = useRouterState({ select: selectIsActive })
 
   const onTap = React.useCallback(
     async (event: unknown) => {
@@ -220,8 +247,16 @@ export function useNativeScriptLinkProps(props: NativeScriptLinkProps) {
 }
 
 /** A tap-driven, type-safe NativeScript Link. */
-export function Link(props: NativeScriptLinkProps) {
-  const link = useNativeScriptLinkProps(props)
+export function Link<
+  TRouter extends AnyRouter = RegisteredRouter,
+  const TFrom extends string = string,
+  const TTo extends string | undefined = undefined,
+  const TMaskFrom extends string = TFrom,
+  const TMaskTo extends string = '',
+>(
+  props: NativeScriptLinkProps<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>,
+): React.ReactElement {
+  const link = useNativeScriptLinkProps(props as NativeScriptLinkProps)
   const {
     children,
     activeClass,
