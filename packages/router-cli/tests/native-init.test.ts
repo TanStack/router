@@ -601,6 +601,26 @@ test('rejects a server function base with an empty query delimiter', async () =>
   ).rejects.toThrow('without a query string or hash')
 })
 
+test('falls back to the init-time server function base when the env var is empty', async () => {
+  const root = await createFixture('start')
+
+  await initializeNativeScript({
+    root,
+    templateDirectory,
+    packageManager: 'npm',
+    serverFnBase: 'https://api.example.com/_serverFn/',
+    install: false,
+  })
+
+  const viteConfig = await readFile(
+    path.join(root, 'vite.native.config.ts'),
+    'utf8',
+  )
+  expect(viteConfig).toContain(
+    'process.env.TSS_SERVER_FN_BASE || "https://api.example.com/_serverFn/"',
+  )
+})
+
 test('rejects Vite 7 atomically and replaces it only with force', async () => {
   const root = await createFixture('start')
   const packageJsonPath = path.join(root, 'package.json')

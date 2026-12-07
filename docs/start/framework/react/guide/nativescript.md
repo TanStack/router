@@ -113,8 +113,9 @@ the compiler rejects a relative URL.
 
 The endpoint is chosen in this order:
 
-1. `TSS_SERVER_FN_BASE`, when set. It overrides everything else, for example
-   with a LAN URL for a physical device.
+1. `TSS_SERVER_FN_BASE`, when set to a non-empty value. It overrides everything
+   else, for example with a LAN URL for a physical device. An empty value counts
+   as unset.
 2. The URL passed to `native init --server-fn-base <url>`. The generated
    `getServerFnBase` falls back to it in development and release builds alike,
    so a release build does not require `TSS_SERVER_FN_BASE`. The example above

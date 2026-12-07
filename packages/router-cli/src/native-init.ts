@@ -508,7 +508,7 @@ function createStartViteConfig(
   serverPort: number,
 ): string {
   const configuredBase = serverFnBase
-    ? ` ?? ${JSON.stringify(serverFnBase)}`
+    ? ` || ${JSON.stringify(serverFnBase)}`
     : ''
 
   return `import { getCliFlags } from '@nativescript/vite'
