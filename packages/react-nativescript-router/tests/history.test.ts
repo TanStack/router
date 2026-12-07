@@ -94,12 +94,48 @@ describe('createNativeScriptHistory', () => {
     })
 
     const navigation = history.back()
+    expect(navigation).toBeInstanceOf(Promise)
+    let settled = false
+    void navigation!.then(() => {
+      settled = true
+    })
+    await Promise.resolve()
+    expect(settled).toBe(false)
     expect(history.location.pathname).toBe('/one')
 
     allowNavigation(false)
     await navigation
 
+    expect(settled).toBe(true)
     expect(history.location.pathname).toBe('/')
+  })
+
+  test('settles repeated Back requests with a single blocker decision', async () => {
+    const history = createNativeScriptHistory()
+    history.push('/one')
+    history.push('/two')
+    const resolvers: Array<(blocked: boolean) => void> = []
+    const blockerFn = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolvers.push(resolve)
+        }),
+    )
+    history.block({ blockerFn })
+
+    const first = history.back()
+    const second = history.back()
+    expect(blockerFn).toHaveBeenCalledOnce()
+
+    resolvers.at(-1)!(true)
+    await Promise.all([first, second])
+    expect(history.location.pathname).toBe('/two')
+
+    const third = history.back()
+    expect(blockerFn).toHaveBeenCalledTimes(2)
+    resolvers.at(-1)!(false)
+    await third
+    expect(history.location.pathname).toBe('/one')
   })
 
   test('does not deliver a notification superseded by a nested commit', () => {

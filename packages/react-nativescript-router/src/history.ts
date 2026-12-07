@@ -80,6 +80,7 @@ export function createNativeScriptHistory(
   )
   let location = parseHref(entries[index]!, states[index])
   let blockers: Array<NavigationBlocker> = []
+  let pendingTraversal: { index: number; result: Promise<void> } | undefined
   let destroyed = false
 
   const subscribers: RouterHistory['subscribers'] = new Set()
@@ -160,7 +161,13 @@ export function createNativeScriptHistory(
       return
     }
 
-    return tryNavigation(
+    // Blocker prompts expose only their latest resolver, so a repeated request
+    // for the traversal already awaiting blockers shares its decision.
+    if (pendingTraversal?.index === nextIndex) {
+      return pendingTraversal.result
+    }
+
+    const result = tryNavigation(
       action,
       () => parseHref(entries[nextIndex]!, states[nextIndex]),
       () =>
@@ -170,6 +177,17 @@ export function createNativeScriptHistory(
         ),
       navigateOptions,
     )
+    if (result) {
+      const traversal = { index: nextIndex, result }
+      const clear = () => {
+        if (pendingTraversal === traversal) {
+          pendingTraversal = undefined
+        }
+      }
+      pendingTraversal = traversal
+      void result.then(clear, clear)
+    }
+    return result
   }
 
   const history: NativeScriptRouterHistory = {
