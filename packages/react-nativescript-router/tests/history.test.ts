@@ -138,6 +138,46 @@ describe('createNativeScriptHistory', () => {
     expect(history.location.pathname).toBe('/one')
   })
 
+  test('lets a Back that ignores blockers bypass a pending blocked Back', async () => {
+    const history = createNativeScriptHistory()
+    history.push('/one')
+    const blockerFn = vi.fn(() => new Promise<boolean>(() => {}))
+    history.block({ blockerFn })
+
+    void history.back()
+    await history.back({ ignoreBlocker: true })
+
+    expect(blockerFn).toHaveBeenCalledOnce()
+    expect(history.location.pathname).toBe('/')
+  })
+
+  test('runs a new blocker check for a Back requested from a newer location', async () => {
+    const history = createNativeScriptHistory()
+    history.push('/one')
+    history.push('/two')
+    const resolvers: Array<(blocked: boolean) => void> = []
+    const blockerFn = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolvers.push(resolve)
+        }),
+    )
+    history.block({ blockerFn })
+
+    const stale = history.back()
+    history.replace('/three', undefined, { ignoreBlocker: true })
+    const current = history.back()
+    expect(blockerFn).toHaveBeenCalledTimes(2)
+
+    resolvers[1]!(false)
+    await current
+    expect(history.location.pathname).toBe('/one')
+
+    resolvers[0]!(false)
+    await stale
+    expect(history.location.pathname).toBe('/one')
+  })
+
   test('does not deliver a notification superseded by a nested commit', () => {
     const history = createNativeScriptHistory()
     const received: Array<{ type: string; pathname: string }> = []
