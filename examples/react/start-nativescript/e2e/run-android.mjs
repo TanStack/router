@@ -227,7 +227,7 @@ async function getDevice(emulatorCommand) {
       '-gpu',
       'swiftshader_indirect',
     ],
-    { cwd: exampleRoot, env: process.env, stdio: 'inherit' },
+    { cwd: exampleRoot, detached: true, env: process.env, stdio: 'inherit' },
   )
 
   return waitForDevice(requestedId)
@@ -388,10 +388,13 @@ async function assertNoBrowserElementWarnings() {
 }
 
 async function assertNoBrowserPreloadCode() {
-  const buildDirectory = join(exampleRoot, '.ns-vite-build')
+  const buildDirectory = join(exampleRoot, '.ns-vite-build', 'android')
   const modules = (await readdir(buildDirectory)).filter((file) =>
     file.endsWith('.mjs'),
   )
+  if (modules.length === 0) {
+    throw new Error(`No native bundle modules found in ${buildDirectory}`)
+  }
   const affectedModules = []
 
   for (const module of modules) {
@@ -447,12 +450,18 @@ async function testRouteBlocker() {
   await waitForLabel('ONE ROUTE TREE')
 }
 
+// Long-lived children run in their own process group because `pnpm exec`
+// does not forward signals to the command it starts.
 function stopChild(child, signal) {
-  if (!child || child.killed || child.exitCode !== null) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) {
     return
   }
 
-  child.kill(signal)
+  try {
+    process.kill(-child.pid, signal)
+  } catch {
+    child.kill(signal)
+  }
 }
 
 function stopProcesses() {
@@ -495,7 +504,7 @@ async function main() {
       `${port}`,
       '--strictPort',
     ],
-    { cwd: exampleRoot, env: process.env, stdio: 'inherit' },
+    { cwd: exampleRoot, detached: true, env: process.env, stdio: 'inherit' },
   )
   server.on('exit', (code) => {
     if (code && code !== 0) {
@@ -517,7 +526,12 @@ async function main() {
   nativeScript = spawn(
     'pnpm',
     ['exec', 'ns', 'debug', 'android', '--no-hmr', '--device', deviceId],
-    { cwd: exampleRoot, env: nativeEnvironment, stdio: 'inherit' },
+    {
+      cwd: exampleRoot,
+      detached: true,
+      env: nativeEnvironment,
+      stdio: 'inherit',
+    },
   )
 
   await testNativeStack()

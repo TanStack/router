@@ -170,12 +170,18 @@ async function getSimulator() {
   return simulator
 }
 
+// Long-lived children run in their own process group because `pnpm exec`
+// does not forward signals to the command it starts.
 function stopChild(child, signal) {
-  if (!child || child.killed || child.exitCode !== null) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) {
     return
   }
 
-  child.kill(signal)
+  try {
+    process.kill(-child.pid, signal)
+  } catch {
+    child.kill(signal)
+  }
 }
 
 function stopProcesses() {
@@ -203,6 +209,7 @@ async function main() {
     ],
     {
       cwd: exampleRoot,
+      detached: true,
       env: process.env,
       stdio: 'inherit',
     },
@@ -224,6 +231,7 @@ async function main() {
     ['exec', 'ns', 'debug', 'ios', '--no-hmr', '--device', simulator.udid],
     {
       cwd: exampleRoot,
+      detached: true,
       env: {
         ...process.env,
         TSS_SERVER_FN_BASE: serverFunctionBase,
