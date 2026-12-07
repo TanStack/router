@@ -109,9 +109,21 @@ export default defineConfig(({ mode }) =>
 
 `serverFnBase` must be an absolute HTTP or HTTPS URL ending at the Start
 server-function endpoint. A production app must use the deployed server URL;
-the compiler rejects a relative URL. In development, `TSS_SERVER_FN_BASE`
-overrides the emulator and simulator defaults, for example with a LAN URL for a
-physical device.
+the compiler rejects a relative URL.
+
+The endpoint is chosen in this order:
+
+1. `TSS_SERVER_FN_BASE`, when set. It overrides everything else, for example
+   with a LAN URL for a physical device.
+2. The URL passed to `native init --server-fn-base <url>`. The generated
+   `getServerFnBase` falls back to it in development and release builds alike,
+   so a release build does not require `TSS_SERVER_FN_BASE`. The example above
+   was generated without this flag, so its release build throws instead.
+3. In development only, the emulator and simulator defaults shown above.
+
+The defaults use port 3000. `native init --server-port <port>` writes that port
+into both URLs instead; when copying this example, replace `3000` with the port
+your Start dev server listens on.
 
 The plugin performs three jobs:
 
