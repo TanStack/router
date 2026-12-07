@@ -90,9 +90,18 @@ export function createNativeScriptHistory(
   }
 
   const notify: RouterHistory['notify'] = (action) => {
-    location = parseHref(entries[index]!, states[index])
-    if (!history._ignoreSubscribers) {
-      subscribers.forEach((subscriber) => subscriber({ location, action }))
+    const committedLocation = parseHref(entries[index]!, states[index])
+    location = committedLocation
+    if (history._ignoreSubscribers) {
+      return
+    }
+    for (const subscriber of subscribers) {
+      // A subscriber can commit again synchronously; that newer notification
+      // has already reached the remaining subscribers.
+      if (location !== committedLocation) {
+        return
+      }
+      subscriber({ location: committedLocation, action })
     }
   }
 

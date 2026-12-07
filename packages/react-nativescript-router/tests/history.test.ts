@@ -102,6 +102,24 @@ describe('createNativeScriptHistory', () => {
     expect(history.location.pathname).toBe('/')
   })
 
+  test('does not deliver a notification superseded by a nested commit', () => {
+    const history = createNativeScriptHistory()
+    const received: Array<{ type: string; pathname: string }> = []
+    history.subscribe(({ action, location }) => {
+      if (action.type === 'PUSH' && location.pathname === '/b') {
+        history.replace('/c')
+      }
+    })
+    history.subscribe(({ action, location }) => {
+      received.push({ type: action.type, pathname: location.pathname })
+    })
+
+    history.push('/b')
+
+    expect(received).toEqual([{ type: 'REPLACE', pathname: '/c' }])
+    expect(history.location.pathname).toBe('/c')
+  })
+
   test('notifies when blocker availability changes', () => {
     const history = createNativeScriptHistory()
     const listener = vi.fn()
