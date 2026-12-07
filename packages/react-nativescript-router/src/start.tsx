@@ -21,10 +21,10 @@ export async function startNativeScriptApp<TRouter extends AnyRouter>({
   root,
   ...providerOptions
 }: StartNativeScriptAppOptions<TRouter>): Promise<void> {
-  await initialize?.()
   if (process.env.NODE_ENV !== 'production') {
     subscribeNativeScriptHmr(router)
   }
+  await initialize?.()
   startReactApp({
     Application,
     root:
