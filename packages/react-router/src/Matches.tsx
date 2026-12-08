@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { useSelector } from '@tanstack/react-store'
-import { rootRouteId } from '@tanstack/router-core'
+import { deepEqual, rootRouteId } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { CatchBoundary } from './CatchBoundary'
 import { useRouter } from './useRouter'
@@ -231,11 +231,23 @@ export function MatchRoute<
   const params = matchRoute(props as any) as boolean
 
   if (typeof props.children === 'function') {
-    return (props.children as any)(params)
+    return (
+      <MatchRouteChildren params={params}>{props.children}</MatchRouteChildren>
+    )
   }
 
   return params ? props.children : null
 }
+
+const MatchRouteChildren = /* @__PURE__ */ React.memo(
+  function MatchRouteChildrenImpl(props: {
+    children: (params: any) => React.ReactNode
+    params: any
+  }) {
+    return props.children(props.params)
+  },
+  deepEqual,
+)
 
 export interface UseMatchesBaseOptions<
   TRouter extends AnyRouter,
