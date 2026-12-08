@@ -40,7 +40,7 @@ export function encode(
 
 /**
  * Converts a string value to its appropriate type (string, number, boolean).
- * @param str - The string value to convert.
+ * @param mix - The string value to convert.
  * @returns The converted value.
  * @example
  * // Example input: toValue("123")
@@ -53,7 +53,6 @@ function toValue(str: unknown) {
   if (str === 'true') return true
   return +str * 0 === 0 && +str + '' === str ? +str : str
 }
-
 /**
  * Decodes a query string into an object.
  * @param str - The query string to decode.

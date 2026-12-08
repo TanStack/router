@@ -15,7 +15,6 @@ describe('search.format', () => {
 describe('parseSearchWith', () => {
   test('returns a SearchParser for existing and new call forms', () => {
     expectTypeOf(parseSearchWith(JSON.parse)).toExtend<SearchParser>()
-    expectTypeOf(parseSearchWith()).toExtend<SearchParser>()
     expectTypeOf(
       parseSearchWith(null, { inferTypes: false }),
     ).toExtend<SearchParser>()
@@ -24,7 +23,7 @@ describe('parseSearchWith', () => {
   test('accepts a nullable parser and optional inferTypes', () => {
     expectTypeOf(parseSearchWith)
       .parameter(0)
-      .toEqualTypeOf<((str: string) => any) | null | undefined>()
+      .toEqualTypeOf<((str: string) => any) | null>()
     expectTypeOf(parseSearchWith)
       .parameter(1)
       .toEqualTypeOf<{ inferTypes?: boolean } | undefined>()

@@ -82,7 +82,7 @@ describe('Search Params serialization and deserialization', () => {
   ])('isomorphism (no type infer) %j', (input, expected) => {
     const str = defaultStringifySearch(input)
     expect(str).toEqual(expected)
-    const parseSearch = parseSearchWith(undefined, { inferTypes: false })
+    const parseSearch = parseSearchWith(JSON.parse, { inferTypes: false })
     expect(parseSearch(str)).toEqual(input)
   })
 

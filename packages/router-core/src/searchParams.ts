@@ -29,7 +29,7 @@ export const plainStringifySearch = stringifySearchWith(null, null)
  * @link https://tanstack.com/router/latest/docs/framework/react/guide/custom-search-param-serialization
  */
 export function parseSearchWith(
-  parser: ((str: string) => any) | null = JSON.parse,
+  parser: ((str: string) => any) | null,
   { inferTypes = true }: { inferTypes?: boolean } = {},
 ) {
   const isJsonParser = parser === JSON.parse
@@ -40,7 +40,9 @@ export function parseSearchWith(
 
     const query: Record<string, unknown> = decode(searchStr, { inferTypes })
 
-    if (!parser) return query
+    if (!parser) {
+      return query
+    }
 
     // Try to parse any query params that might be json
     for (const key in query) {
@@ -57,6 +59,7 @@ export function parseSearchWith(
         }
       }
     }
+
     return query
   }
 }
