@@ -2856,3 +2856,58 @@ describe('buildLocation - _fromLocation override', () => {
     expect(location.pathname).toBe('/users/456/settings')
   })
 })
+
+describe('search.format', () => {
+  const setup = (
+    format: 'json' | 'plain' | undefined,
+    initialEntry = '/?id=1000000000000001110&flag=true',
+  ) => {
+    const rootRoute = new BaseRootRoute({})
+    return createTestRouter({
+      routeTree: rootRoute,
+      history: createMemoryHistory({ initialEntries: [initialEntry] }),
+      search: format ? { format } : undefined,
+    })
+  }
+
+  test("'json' (default) infers types and quotes numeric strings", () => {
+    const router = setup(undefined)
+    expect(router.parseLocation(router.history.location).search).toEqual({
+      id: 1000000000000001200,
+      flag: true,
+    })
+    expect(router.buildLocation({ to: '/', search: { id: '123' } }).href).toBe(
+      '/?id=%22123%22',
+    )
+  })
+
+  test("'plain' keeps values as strings in both directions", () => {
+    const router = setup('plain')
+    expect(router.parseLocation(router.history.location).search).toEqual({
+      id: '1000000000000001110',
+      flag: 'true',
+    })
+    expect(router.buildLocation({ to: '/', search: { id: '123' } }).href).toBe(
+      '/?id=123',
+    )
+  })
+
+  test("'plain' ignores custom parseSearch/stringifySearch and warns", () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const rootRoute = new BaseRootRoute({})
+      const router = createTestRouter({
+        routeTree: rootRoute,
+        history: createMemoryHistory({ initialEntries: ['/?id=123'] }),
+        search: { format: 'plain' },
+        parseSearch: () => ({ custom: true }),
+      })
+      expect(warn).toHaveBeenCalledOnce()
+      expect(router.parseLocation(router.history.location).search).toEqual({
+        id: '123',
+      })
+    } finally {
+      warn.mockRestore()
+    }
+  })
+})

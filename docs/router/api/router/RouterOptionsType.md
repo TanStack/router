@@ -35,13 +35,13 @@ The `RouterOptions` type accepts an object with the following properties and met
 - A function that will be used to parse search params when parsing the current location.
 - Defaults to `defaultParseSearch`.
 
-### `search.raw` property
+### `search.format` property
 
-- Type: `boolean`
+- Type: `'json' | 'plain'`
 - Optional
-- Defaults to `false`
-- If `false`, the default JSON-first search param parser is used.
-- If `true`, search params are passed to validators as raw strings, shorthand for `parseSearch: parseSearchWith(null, { inferTypes: false })` and `stringifySearch: stringifySearchWith(null, null)`.
+- Defaults to `'json'`
+- If `'json'`, the default JSON-first search param parser is used: values are JSON-parsed and numbers/booleans are inferred.
+- If `'plain'`, search param values are kept as plain strings in both directions. Shorthand for `parseSearch: parseSearchWith(null, { inferTypes: false })` and `stringifySearch: stringifySearchWith(null, null)`.
 
 ### `search.strict` property
 

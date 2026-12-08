@@ -453,14 +453,17 @@ export interface RouterOptions<
      */
     strict?: boolean
     /**
-     * If `true`, search params are passed to validators as raw strings, shorthand for
-     * `parseSearch: parseSearchWith(null, { inferTypes: false })` and
-     * `stringifySearch: stringifySearchWith(null, null)`.
+     * How search param values are read from and written to the URL.
      *
-     * @default false
-     * @link [API Docs](https://tanstack.com/router/latest/docs/framework/react/api/router/RouterOptionsType#search.raw-property)
+     * - `'json'`: values are JSON-parsed and numbers/booleans are inferred (default).
+     * - `'plain'`: values are kept as plain strings. Shorthand for
+     *   `parseSearch: parseSearchWith(null, { inferTypes: false })` and
+     *   `stringifySearch: stringifySearchWith(null, null)`.
+     *
+     * @default 'json'
+     * @link [API Docs](https://tanstack.com/router/latest/docs/framework/react/api/router/RouterOptionsType#search.format-property)
      */
-    raw?: boolean
+    format?: 'json' | 'plain'
   }
 
   /**
@@ -1224,10 +1227,10 @@ export class RouterCore<
       )
     }
 
-    const rawSearch = options.search?.raw ?? false
-    if (rawSearch && (options.parseSearch || options.stringifySearch)) {
+    const plainSearch = options.search?.format === 'plain'
+    if (plainSearch && (options.parseSearch || options.stringifySearch)) {
       console.warn(
-        '`search.raw` is `true`, custom `parseSearch`/`stringifySearch` are ignored. Remove them or set `search.raw` to `false`.',
+        "`search.format` is `'plain'`, custom `parseSearch`/`stringifySearch` are ignored. Remove them or set `search.format` to `'json'`.",
       )
     }
 
@@ -1239,10 +1242,10 @@ export class RouterCore<
       ...options,
       caseSensitive: options.caseSensitive ?? false,
       notFoundMode: options.notFoundMode ?? 'fuzzy',
-      stringifySearch: rawSearch
+      stringifySearch: plainSearch
         ? stringifySearchWith(null, null)
         : (options.stringifySearch ?? defaultStringifySearch),
-      parseSearch: rawSearch
+      parseSearch: plainSearch
         ? parseSearchWith(null, { inferTypes: false })
         : (options.parseSearch ?? defaultParseSearch),
       protocolAllowlist:

@@ -114,7 +114,7 @@ describe('Search Params serialization and deserialization', () => {
     [{ 'foo?': '1' }, '?foo%3F=1'],
     [{ foo: 'bar=' }, '?foo=bar%3D'],
     [{ foo: '2&bar=3' }, '?foo=2%26bar%3D3'],
-  ])('isomorphism (raw) %j', (input, expected) => {
+  ])('isomorphism (plain) %j', (input, expected) => {
     const stringifySearch = stringifySearchWith(null, null)
     const str = stringifySearch(input)
     expect(str).toEqual(expected)
