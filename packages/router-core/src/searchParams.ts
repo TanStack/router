@@ -6,9 +6,16 @@ import type { AnySchema } from './validators'
 const jsonStart = /^(?:\s|["[{\d-]|fa|nu|tr)/
 
 /** Default `parseSearch` that strips leading '?' and JSON-parses values. */
-export const defaultParseSearch = parseSearchWith()
+export const defaultParseSearch = parseSearchWith(JSON.parse)
 /** Default `stringifySearch` using JSON.stringify for complex values. */
-export const defaultStringifySearch = stringifySearchWith()
+export const defaultStringifySearch = stringifySearchWith(
+  JSON.stringify,
+  JSON.parse,
+)
+/** `parseSearch` used by `search.format: 'plain'`: every value stays a string. */
+export const plainParseSearch = parseSearchWith(null, { inferTypes: false })
+/** `stringifySearch` used by `search.format: 'plain'`: values are written as-is. */
+export const plainStringifySearch = stringifySearchWith(null, null)
 
 /**
  * Build a `parseSearch` function using a provided JSON-like parser.
@@ -16,8 +23,8 @@ export const defaultStringifySearch = stringifySearchWith()
  * The returned function strips a leading `?`, decodes values, and attempts to
  * JSON-parse string values using the given `parser`.
  *
- * @param parser Function to parse a string value (e.g. `JSON.parse`), or `null` to skip parsing
- * @param inferTypes Enable / disable type inference.
+ * @param parser Function to parse a string value (e.g. `JSON.parse`), or `null` to skip parsing.
+ * @param options.inferTypes Convert numeric and boolean strings to numbers/booleans (default `true`).
  * @returns A `parseSearch` function compatible with `Router` options.
  * @link https://tanstack.com/router/latest/docs/framework/react/guide/custom-search-param-serialization
  */
@@ -61,22 +68,44 @@ export function parseSearchWith(
  * supplied, string values that are parseable are re-serialized to ensure
  * symmetry with `parseSearch`.
  *
- * @param stringify Function to serialize a value (e.g. `JSON.stringify`), or `null` to skip serialization
+ * @param stringify Function to serialize a value (e.g. `JSON.stringify`), or `null`
+ * to write values as plain strings (arrays become repeated keys).
  * @param parser Optional parser to detect parseable strings.
  * @returns A `stringifySearch` function compatible with `Router` options.
  * @link https://tanstack.com/router/latest/docs/framework/react/guide/custom-search-param-serialization
  */
 export function stringifySearchWith(
-  stringify: ((search: any) => string) | null = JSON.stringify,
-  parser: ((str: string) => any) | null = JSON.parse,
+  stringify: ((search: any) => string) | null,
+  parser?: ((str: string) => any) | null,
 ) {
+  if (!stringify) {
+    return (search: Record<string, any>) => {
+      let params: URLSearchParams | undefined
+      for (const key in search) {
+        const val = search[key]
+        if (val === undefined) {
+          continue
+        }
+        params ||= new URLSearchParams()
+        if (Array.isArray(val)) {
+          for (const item of val) {
+            params.append(key, String(item))
+          }
+        } else {
+          params.set(key, String(val))
+        }
+      }
+      const searchStr = params ? params.toString() : ''
+      return searchStr ? `?${searchStr}` : ''
+    }
+  }
+
+  const serialize = stringify
   const isJsonParser = parser === JSON.parse
   function stringifyValue(val: any) {
-    if (!stringify) return val
-
     if (val && typeof val === 'object') {
       try {
-        return stringify(val)
+        return serialize(val)
       } catch (_err) {
         // silent
       }
@@ -89,7 +118,7 @@ export function stringifySearchWith(
         // Check if it's a valid parseable string.
         // If it is, then stringify it again.
         parser(val)
-        return stringify(val)
+        return serialize(val)
       } catch (_err) {
         // silent
       }

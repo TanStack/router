@@ -122,6 +122,19 @@ describe('Search Params serialization and deserialization', () => {
     expect(parseSearch(str)).toEqual(input)
   })
 
+  test('stringifySearchWith with only a serializer does not quote parseable strings', () => {
+    const stringify = stringifySearchWith(JSON.stringify)
+    expect(stringify({ id: '123', flag: 'true' })).toEqual('?id=123&flag=true')
+  })
+
+  test('plain stringifySearch writes arrays as repeated keys', () => {
+    const stringify = stringifySearchWith(null, null)
+    const parse = parseSearchWith(null, { inferTypes: false })
+    const str = stringify({ tag: ['a', 'b'], q: 'x' })
+    expect(str).toEqual('?tag=a&tag=b&q=x')
+    expect(parse(str)).toEqual({ tag: ['a', 'b'], q: 'x' })
+  })
+
   test('undefined values are removed during stringification', () => {
     const str = defaultStringifySearch({ foo: 'bar', bar: undefined })
     expect(str).toEqual('?foo=bar')

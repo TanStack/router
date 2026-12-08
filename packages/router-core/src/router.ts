@@ -43,8 +43,8 @@ import { setupScrollRestoration } from './scroll-restoration'
 import {
   defaultParseSearch,
   defaultStringifySearch,
-  parseSearchWith,
-  stringifySearchWith,
+  plainParseSearch,
+  plainStringifySearch,
 } from './searchParams'
 import { rootRouteId } from './root'
 import { isRedirect } from './redirect'
@@ -1206,6 +1206,8 @@ export class RouterCore<
   isServer!: boolean
   readonly pathParamsDecoder?: (encoded: string) => string
   protocolAllowlist!: Set<string>
+  private userParseSearch: SearchParser = defaultParseSearch
+  private userStringifySearch: SearchSerializer = defaultStringifySearch
 
   /**
    * @deprecated Use the `createRouter` function instead
@@ -1227,13 +1229,6 @@ export class RouterCore<
       )
     }
 
-    const plainSearch = options.search?.format === 'plain'
-    if (plainSearch && (options.parseSearch || options.stringifySearch)) {
-      console.warn(
-        "`search.format` is `'plain'`, custom `parseSearch`/`stringifySearch` are ignored. Remove them or set `search.format` to `'json'`.",
-      )
-    }
-
     this.update({
       defaultPreloadDelay: 50,
       defaultPendingMs: 1000,
@@ -1242,12 +1237,6 @@ export class RouterCore<
       ...options,
       caseSensitive: options.caseSensitive ?? false,
       notFoundMode: options.notFoundMode ?? 'fuzzy',
-      stringifySearch: plainSearch
-        ? stringifySearchWith(null, null)
-        : (options.stringifySearch ?? defaultStringifySearch),
-      parseSearch: plainSearch
-        ? parseSearchWith(null, { inferTypes: false })
-        : (options.parseSearch ?? defaultParseSearch),
       protocolAllowlist:
         options.protocolAllowlist ?? DEFAULT_PROTOCOL_ALLOWLIST,
     })
@@ -1295,6 +1284,35 @@ export class RouterCore<
     }
 
     this.protocolAllowlist = new Set(this.options.protocolAllowlist)
+
+    // Keep the app's own search functions apart from the active ones, so
+    // `search.format` can change through `update` (RouterProvider re-applies
+    // the current options, which then hold the plain functions).
+    let hasCustomSearchFns = false
+    if (newOptions.parseSearch && newOptions.parseSearch !== plainParseSearch) {
+      this.userParseSearch = newOptions.parseSearch
+      hasCustomSearchFns ||= newOptions.parseSearch !== defaultParseSearch
+    }
+    if (
+      newOptions.stringifySearch &&
+      newOptions.stringifySearch !== plainStringifySearch
+    ) {
+      this.userStringifySearch = newOptions.stringifySearch
+      hasCustomSearchFns ||=
+        newOptions.stringifySearch !== defaultStringifySearch
+    }
+    if (this.options.search?.format === 'plain') {
+      if (process.env.NODE_ENV !== 'production' && hasCustomSearchFns) {
+        console.warn(
+          "`search.format` is `'plain'`, custom `parseSearch`/`stringifySearch` are ignored. Remove them or set `search.format` to `'json'`.",
+        )
+      }
+      this.options.parseSearch = plainParseSearch
+      this.options.stringifySearch = plainStringifySearch
+    } else {
+      this.options.parseSearch = this.userParseSearch
+      this.options.stringifySearch = this.userStringifySearch
+    }
 
     if (
       !this.history ||

@@ -2892,6 +2892,49 @@ describe('search.format', () => {
     )
   })
 
+  test("'plain' writes arrays as repeated keys and reads them back", () => {
+    const router = setup('plain', '/?tag=a&tag=b')
+    const search = router.parseLocation(router.history.location).search
+    expect(search).toEqual({ tag: ['a', 'b'] })
+    expect(router.buildLocation({ to: '/', search }).href).toBe('/?tag=a&tag=b')
+  })
+
+  test('router.update applies format changes and restores custom functions', () => {
+    const rootRoute = new BaseRootRoute({})
+    const parseSearch = () => ({ custom: true })
+    const router = createTestRouter({
+      routeTree: rootRoute,
+      history: createMemoryHistory({ initialEntries: ['/?id=123'] }),
+      parseSearch,
+    })
+    const read = () => router.parseLocation(router.history.location).search
+
+    expect(read()).toEqual({ custom: true })
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      router.update({ ...router.options, search: { format: 'plain' } })
+      expect(read()).toEqual({ id: '123' })
+      // Re-applying the current options (as RouterProvider does) keeps plain mode.
+      router.update({ ...router.options })
+      expect(read()).toEqual({ id: '123' })
+    } finally {
+      warn.mockRestore()
+    }
+
+    router.update({ ...router.options, search: { format: 'json' } })
+    expect(read()).toEqual({ custom: true })
+  })
+
+  test("'json' router.update without format keeps a plain router plain", () => {
+    const router = setup('plain')
+    router.update({ ...router.options, defaultPreloadDelay: 10 })
+    expect(router.parseLocation(router.history.location).search).toEqual({
+      id: '1000000000000001110',
+      flag: 'true',
+    })
+  })
+
   test("'plain' ignores custom parseSearch/stringifySearch and warns", () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
