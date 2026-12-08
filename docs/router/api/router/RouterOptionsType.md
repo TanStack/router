@@ -43,6 +43,7 @@ The `RouterOptions` type accepts an object with the following properties and met
 - If `'json'`, the default JSON-first search param parser is used: values are JSON-parsed and numbers/booleans are inferred.
 - If `'plain'`, search param values are kept as plain strings in both directions. Shorthand for `parseSearch: parseSearchWith(null, { inferTypes: false })` and `stringifySearch: stringifySearchWith(null, null)`.
 - In `'plain'` mode, arrays are written as repeated keys (`?tag=a&tag=b`). A repeated key reads back as an array, so a one-item array reads back as a string and an empty array is omitted. Objects are not supported; use `'json'` or custom `parseSearch`/`stringifySearch` for structured values.
+- Can be set imperatively through `router.update`, but the two formats are not compatible: changing the format does not convert or reparse existing URLs, links or router state. Choose the format once, before the router loads.
 
 ### `search.strict` property
 

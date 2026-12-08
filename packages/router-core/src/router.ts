@@ -460,6 +460,10 @@ export interface RouterOptions<
      *   `parseSearch: parseSearchWith(null, { inferTypes: false })` and
      *   `stringifySearch: stringifySearchWith(null, null)`.
      *
+     * Can be set through `router.update`, but changing it does not convert or
+     * reparse existing URLs or router state. Choose the format before the router
+     * loads.
+     *
      * @default 'json'
      * @link [API Docs](https://tanstack.com/router/latest/docs/framework/react/api/router/RouterOptionsType#search.format-property)
      */
