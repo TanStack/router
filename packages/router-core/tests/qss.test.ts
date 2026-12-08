@@ -165,4 +165,35 @@ describe('decode function', () => {
     const decodedObj = decode(queryString)
     expect(decodedObj).toEqual({ q: '%40' })
   })
+
+  it.each([
+    '__proto__={"polluted":true}',
+    '__proto__[polluted]=true',
+    'constructor[prototype][polluted]=true',
+    'constructor={"prototype":{"polluted":true}}',
+    '__proto__=1&a=2',
+    'toString=evil&valueOf=evil&hasOwnProperty=evil',
+  ])(
+    'decodes prototype-pollution payload %s into a null-prototype object without polluting Object.prototype',
+    (payload) => {
+      const decodedObj = decode(payload)
+      expect(Object.getPrototypeOf(decodedObj)).toBeNull()
+      expect((Object.prototype as any).polluted).toBeUndefined()
+      expect((decodedObj as any).polluted).toBeUndefined()
+    },
+  )
+
+  it('stores own values and accumulates repeated keys for __proto__ and Object.prototype names', () => {
+    const decodedObj = decode(
+      '__proto__=1&__proto__=2&toString=a&toString=b&valueOf=c&hasOwnProperty=d',
+    )
+    expect(Object.getPrototypeOf(decodedObj)).toBeNull()
+    expect(Object.prototype.hasOwnProperty.call(decodedObj, '__proto__')).toBe(
+      true,
+    )
+    expect(decodedObj.__proto__).toEqual([1, 2])
+    expect(decodedObj.toString).toEqual(['a', 'b'])
+    expect(decodedObj.valueOf).toBe('c')
+    expect(decodedObj.hasOwnProperty).toBe('d')
+  })
 })
