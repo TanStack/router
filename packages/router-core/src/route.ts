@@ -1746,7 +1746,10 @@ export class BaseRoute<
     this.isRoot = !options?.getParentRoute as any
 
     if ((options as any)?.id && (options as any)?.path) {
-      throw new Error(`Route cannot have both an 'id' and a 'path' option.`)
+      if (process.env.NODE_ENV !== 'production') {
+        throw new Error(`Route cannot have both an 'id' and a 'path' option.`)
+      }
+      invariant()
     }
   }
 
@@ -1776,34 +1779,29 @@ export class BaseRoute<
     // Rebuilding a tree can change the ancestors of an existing route.
     this._branch = undefined
 
-    const options = this.options as
-      | (RouteOptions<
-          TRegister,
-          TParentRoute,
-          TId,
-          TCustomId,
-          TFullPath,
-          TPath,
-          TSearchValidator,
-          TParams,
-          TLoaderDeps,
-          TLoaderFn,
-          TRouterContext,
-          TRouteContextFn,
-          TBeforeLoadFn,
-          TSSR,
-          TServerMiddlewares
-        > &
-          RoutePathOptionsIntersection<TCustomId, TPath>)
-      | undefined
+    const options = this.options as RouteOptions<
+      TRegister,
+      TParentRoute,
+      TId,
+      TCustomId,
+      TFullPath,
+      TPath,
+      TSearchValidator,
+      TParams,
+      TLoaderDeps,
+      TLoaderFn,
+      TRouterContext,
+      TRouteContextFn,
+      TBeforeLoadFn,
+      TSSR,
+      TServerMiddlewares
+    > &
+      RoutePathOptionsIntersection<TCustomId, TPath>
 
-    const isRoot = !options?.path && !options?.id
+    const isRoot = !options.path && !options.id
+    const parent = (this.parentRoute = options.getParentRoute?.())
 
-    this.parentRoute = this.options.getParentRoute?.()
-
-    if (isRoot) {
-      this._path = rootRouteId as TPath
-    } else if (!this.parentRoute) {
+    if (!isRoot && !parent) {
       if (process.env.NODE_ENV !== 'production') {
         throw new Error(
           `Invariant failed: Child Route instances must pass a 'getParentRoute: () => ParentRoute' option that returns a Route instance.`,
@@ -1813,61 +1811,32 @@ export class BaseRoute<
       invariant()
     }
 
-    let path: undefined | string = isRoot ? rootRouteId : options?.path
+    let path: undefined | string = isRoot ? '/' : options.path
 
     // If the path is anything other than an index path, trim it up
     if (path && path !== '/') {
       path = trimPathLeft(path)
     }
 
-    const customId = options?.id || path
+    const customId = options.id || path
 
     // Strip the parentId prefix from the first level of children
     const id = isRoot
       ? rootRouteId
       : cleanPath(
-          (this.parentRoute.id === rootRouteId ? '' : this.parentRoute.id) +
-            '/' +
-            (customId ?? ''),
+          (parent.id === rootRouteId ? '' : parent.id) + '/' + (customId ?? ''),
         )
 
-    if (path === rootRouteId) {
-      path = '/'
-    }
-
-    const fullPath =
-      id === rootRouteId
-        ? '/'
-        : path === undefined
-          ? this.parentRoute.fullPath
-          : cleanPath(this.parentRoute.fullPath + '/' + path)
+    const fullPath = isRoot
+      ? '/'
+      : path === undefined
+        ? parent.fullPath
+        : cleanPath(parent.fullPath + '/' + path)
 
     this._path = path as TPath
     this._id = id as TId
     this._fullPath = fullPath as TFullPath
     this._to = trimPathRight(fullPath) as TrimPathRight<TFullPath>
-  }
-
-  addChildren: RouteAddChildrenFn<
-    TRegister,
-    TParentRoute,
-    TPath,
-    TFullPath,
-    TCustomId,
-    TId,
-    TSearchValidator,
-    TParams,
-    TRouterContext,
-    TRouteContextFn,
-    TBeforeLoadFn,
-    TLoaderDeps,
-    TLoaderFn,
-    TFileRouteTypes,
-    TSSR,
-    TServerMiddlewares,
-    THandlers
-  > = (children) => {
-    return this._addFileChildren(children) as any
   }
 
   _addFileChildren: RouteAddFileChildrenFn<
@@ -1889,16 +1858,34 @@ export class BaseRoute<
     TServerMiddlewares,
     THandlers
   > = (children) => {
-    if (Array.isArray(children)) {
-      this.children = children as TChildren
-    }
-
-    if (typeof children === 'object' && children !== null) {
-      this.children = Object.values(children) as TChildren
+    if (children && typeof children === 'object') {
+      this.children = (
+        Array.isArray(children) ? children : Object.values(children)
+      ) as TChildren
     }
 
     return this as any
   }
+
+  addChildren: RouteAddChildrenFn<
+    TRegister,
+    TParentRoute,
+    TPath,
+    TFullPath,
+    TCustomId,
+    TId,
+    TSearchValidator,
+    TParams,
+    TRouterContext,
+    TRouteContextFn,
+    TBeforeLoadFn,
+    TLoaderDeps,
+    TLoaderFn,
+    TFileRouteTypes,
+    TSSR,
+    TServerMiddlewares,
+    THandlers
+  > = this._addFileChildren as any
 
   _addFileTypes: RouteAddFileTypesFn<
     TRegister,
