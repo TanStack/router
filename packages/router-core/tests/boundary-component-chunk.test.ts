@@ -6,7 +6,7 @@ import {
   createControlledPromise,
   notFound,
 } from '../src'
-import { createTestRouter } from './routerTestUtils'
+import { createTestRouter, loadServerResponse } from './routerTestUtils'
 
 /**
  * boundary component preloads should not be blocked by an unrelated
@@ -273,6 +273,8 @@ describe('route boundary component preloads', () => {
     const loading = router.load()
     pendingLoads.push(loading)
     await vi.waitFor(() => expect(notFoundPreload).toHaveBeenCalledOnce())
+    componentGate.reject(componentError)
+    await expect(componentGate).rejects.toBe(componentError)
     notFoundGate.resolve()
     await loading
 
@@ -280,10 +282,6 @@ describe('route boundary component preloads', () => {
       status: 'success',
       _notFound: true,
     })
-
-    componentGate.reject(componentError)
-    await expect(componentGate).rejects.toBe(componentError)
-    await new Promise((resolve) => setTimeout(resolve, 0))
 
     expect(onError).not.toHaveBeenCalled()
   })
@@ -367,4 +365,105 @@ describe('route boundary component preloads', () => {
       router.state.matches.find((match) => match.routeId === ancestorRoute.id),
     ).toMatchObject({ status: 'error', error: chunkError })
   })
+
+  test('a bubbled non-root _notFound boundary loads both parent component and notFoundComponent chunks', async () => {
+    const parentComponentGate = createControlledPromise<void>()
+    const parentNotFoundGate = createControlledPromise<void>()
+    const parentComponentPreload = vi.fn(() => parentComponentGate)
+    const parentNotFoundPreload = vi.fn(() => parentNotFoundGate)
+    pendingGates.push(parentComponentGate, parentNotFoundGate)
+
+    const ParentComponent = Object.assign(() => null, {
+      preload: parentComponentPreload,
+    })
+    const ParentNotFound = Object.assign(() => null, {
+      preload: parentNotFoundPreload,
+    })
+
+    const rootRoute = new BaseRootRoute({})
+    const parentRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/parent',
+      component: ParentComponent as any,
+      notFoundComponent: ParentNotFound as any,
+    })
+    const childRoute = new BaseRoute({
+      getParentRoute: () => parentRoute,
+      path: '/child',
+      beforeLoad: () => {
+        throw notFound()
+      },
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([parentRoute.addChildren([childRoute])]),
+      history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+    })
+
+    let settled = false
+    const loading = router.load().then(() => {
+      settled = true
+    })
+    pendingLoads.push(loading)
+
+    await vi.waitFor(() => {
+      expect(parentComponentPreload).toHaveBeenCalled()
+      expect(parentNotFoundPreload).toHaveBeenCalledOnce()
+    })
+    parentNotFoundGate.resolve()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(settled).toBe(false)
+
+    parentComponentGate.resolve()
+    await loading
+
+    expect(router.state.matches[1]).toMatchObject({
+      routeId: parentRoute.id,
+      status: 'success',
+      _notFound: true,
+    })
+  })
+
+  test.each([false, true])(
+    'preloads catching ancestor lazy errorComponent when child has none (isServer=%s)',
+    async (isServer) => {
+      const parentErrorPreload = vi.fn(() => Promise.resolve())
+      const ParentErrorBoundary = Object.assign(() => null, {
+        preload: parentErrorPreload,
+      })
+
+      const rootRoute = new BaseRootRoute({})
+      const parentRoute = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/parent',
+      }).lazy(() =>
+        Promise.resolve({
+          options: { errorComponent: ParentErrorBoundary },
+        } as any),
+      )
+      const childRoute = new BaseRoute({
+        getParentRoute: () => parentRoute,
+        path: '/child',
+        loader: () => {
+          throw new Error('child boom')
+        },
+      })
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([
+          parentRoute.addChildren([childRoute]),
+        ]),
+        history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+        isServer,
+      })
+
+      if (isServer) {
+        const response = await loadServerResponse(router, '/parent/child')
+        expect(response.status).toBe(500)
+      } else {
+        await router.load()
+      }
+
+      expect(parentErrorPreload).toHaveBeenCalledOnce()
+      expect(router.state.matches[2]?.status).toBe('error')
+    },
+  )
 })

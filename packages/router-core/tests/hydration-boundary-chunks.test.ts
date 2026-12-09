@@ -121,9 +121,8 @@ describe('hydration route chunks below a server boundary', () => {
         ssr,
         notFoundComponent: () => 'not found',
       })
-      const serverNotFound = notFound({ routeId: serverParentRoute.id })
       const serverChildLoader = vi.fn(() => {
-        throw serverNotFound
+        throw notFound({ routeId: serverParentRoute.id })
       })
       const serverChildRoute = new BaseRoute({
         getParentRoute: () => serverParentRoute,
@@ -207,4 +206,401 @@ describe('hydration route chunks below a server boundary', () => {
       }
     },
   )
+
+  test('hydrates a bubbled ancestor _notFound boundary by preloading both parent component and notFoundComponent', async () => {
+    const serverRootRoute = new BaseRootRoute({})
+    const serverParentRoute = new BaseRoute({
+      getParentRoute: () => serverRootRoute,
+      path: '/parent',
+      loader: () => 'parent-ready',
+      notFoundComponent: () => 'parent not found',
+    })
+    const serverChildRoute = new BaseRoute({
+      getParentRoute: () => serverParentRoute,
+      path: '/child',
+      loader: () => {
+        throw notFound()
+      },
+    })
+    const serverRouter = createTestRouter({
+      routeTree: serverRootRoute.addChildren([
+        serverParentRoute.addChildren([serverChildRoute]),
+      ]),
+      history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+      isServer: true,
+    })
+
+    const bootstrap = await dehydrateToBootstrap(serverRouter, testManifest)
+    expect(serverRouter.state.matches[1]).toMatchObject({
+      status: 'success',
+      _notFound: true,
+      loaderData: 'parent-ready',
+    })
+
+    const parentComponentPreload = vi.fn(() => Promise.resolve())
+    const parentNotFoundPreload = vi.fn(() => Promise.resolve())
+    const childComponentPreload = vi.fn(() =>
+      Promise.reject(new Error('omitted child chunk')),
+    )
+
+    const rootRoute = new BaseRootRoute({})
+    const parentRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/parent',
+      loader: () => 'unexpected',
+      component: Object.assign(() => null, {
+        preload: parentComponentPreload,
+      }) as any,
+      notFoundComponent: Object.assign(() => null, {
+        preload: parentNotFoundPreload,
+      }) as any,
+    })
+    const childRoute = new BaseRoute({
+      getParentRoute: () => parentRoute,
+      path: '/child',
+      component: Object.assign(() => null, {
+        preload: childComponentPreload,
+      }) as any,
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([parentRoute.addChildren([childRoute])]),
+      history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+      isServer: false,
+    })
+    mockWindow.$_TSR = bootstrap
+
+    await expect(hydrate(router)).resolves.toBeUndefined()
+
+    expect(router.state.matches[1]).toMatchObject({
+      status: 'success',
+      _notFound: true,
+      loaderData: 'parent-ready',
+    })
+    expect(parentComponentPreload).toHaveBeenCalledTimes(1)
+    expect(parentNotFoundPreload).toHaveBeenCalledTimes(1)
+    expect(childComponentPreload).not.toHaveBeenCalled()
+  })
+
+  test('hydrates an ssr: false bubbled _notFound boundary by running its client loader before resolving', async () => {
+    const serverParentLoader = vi.fn(() => 'server-unexpected')
+    const serverRootRoute = new BaseRootRoute({})
+    const serverParentRoute = new BaseRoute({
+      getParentRoute: () => serverRootRoute,
+      path: '/parent',
+      ssr: false,
+      loader: serverParentLoader,
+      notFoundComponent: () => 'parent not found',
+    })
+    const serverChildRoute = new BaseRoute({
+      getParentRoute: () => serverParentRoute,
+      path: '/child',
+      params: {
+        parse: (): Record<string, string> => {
+          throw notFound()
+        },
+      },
+    })
+    const serverRouter = createTestRouter({
+      routeTree: serverRootRoute.addChildren([
+        serverParentRoute.addChildren([serverChildRoute]),
+      ]),
+      history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+      isServer: true,
+    })
+
+    const bootstrap = await dehydrateToBootstrap(serverRouter, testManifest)
+    expect(serverParentLoader).not.toHaveBeenCalled()
+    expect(serverRouter.state.matches[1]).toMatchObject({
+      status: 'pending',
+      ssr: false,
+      _notFound: true,
+    })
+
+    const clientParentLoader = vi.fn(() => 'client-parent-data')
+    const rootRoute = new BaseRootRoute({})
+    const parentRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/parent',
+      ssr: false,
+      loader: clientParentLoader,
+      notFoundComponent: () => 'parent not found',
+    })
+    const childRoute = new BaseRoute({
+      getParentRoute: () => parentRoute,
+      path: '/child',
+      params: {
+        parse: (): Record<string, string> => {
+          throw notFound()
+        },
+      },
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([parentRoute.addChildren([childRoute])]),
+      history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+      isServer: false,
+    })
+    mockWindow.$_TSR = bootstrap
+
+    await hydrate(router)
+    expect(router.state.matches[1]).toMatchObject({
+      status: 'pending',
+      ssr: false,
+    })
+
+    await router.load()
+    expect(clientParentLoader).toHaveBeenCalledTimes(1)
+    expect(router.state.matches[1]).toMatchObject({
+      status: 'success',
+      _notFound: true,
+      loaderData: 'client-parent-data',
+    })
+  })
+
+  test('hydration handoff keeps a data-only bubbled _notFound boundary instead of relocating it to a deeper notFoundComponent', async () => {
+    const serverRootRoute = new BaseRootRoute({})
+    const serverPostsRoute = new BaseRoute({
+      getParentRoute: () => serverRootRoute,
+      path: '/posts',
+      ssr: 'data-only',
+      loader: () => 'posts-ready',
+      notFoundComponent: () => 'posts not found',
+    })
+    const serverPostRoute = new BaseRoute({
+      getParentRoute: () => serverPostsRoute,
+      path: '/$postId',
+      loader: () => {
+        throw notFound()
+      },
+    })
+    const serverEditRoute = new BaseRoute({
+      getParentRoute: () => serverPostRoute,
+      path: '/edit',
+      notFoundComponent: () => 'edit not found',
+    })
+    const serverRouter = createTestRouter({
+      routeTree: serverRootRoute.addChildren([
+        serverPostsRoute.addChildren([
+          serverPostRoute.addChildren([serverEditRoute]),
+        ]),
+      ]),
+      history: createMemoryHistory({ initialEntries: ['/posts/1/edit'] }),
+      isServer: true,
+    })
+
+    const bootstrap = await dehydrateToBootstrap(serverRouter, testManifest)
+    expect(serverRouter.state.matches[1]).toMatchObject({
+      routeId: serverPostsRoute.id,
+      status: 'success',
+      _notFound: true,
+      loaderData: 'posts-ready',
+    })
+
+    const clientPostLoader = vi.fn(() => {
+      throw new Error('client child loader should not run')
+    })
+    const rootRoute = new BaseRootRoute({})
+    const postsRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/posts',
+      ssr: 'data-only',
+      loader: () => 'posts-client-unexpected',
+      notFoundComponent: () => 'posts not found',
+    })
+    const postRoute = new BaseRoute({
+      getParentRoute: () => postsRoute,
+      path: '/$postId',
+      loader: clientPostLoader,
+    })
+    const editRoute = new BaseRoute({
+      getParentRoute: () => postRoute,
+      path: '/edit',
+      notFoundComponent: () => 'edit not found',
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([
+        postsRoute.addChildren([postRoute.addChildren([editRoute])]),
+      ]),
+      history: createMemoryHistory({ initialEntries: ['/posts/1/edit'] }),
+      isServer: false,
+    })
+    mockWindow.$_TSR = bootstrap
+
+    await hydrate(router)
+    await router.load({ sync: true })
+
+    expect(router.state.matches[1]).toMatchObject({
+      routeId: postsRoute.id,
+      status: 'success',
+      _notFound: true,
+      loaderData: 'posts-ready',
+    })
+    expect(router.state.matches[3]?._notFound).toBeFalsy()
+    expect(clientPostLoader).not.toHaveBeenCalled()
+  })
+
+  test('hydration handoff still relocates a fuzzy global miss onto a deeper lazy notFoundComponent', async () => {
+    const makeTree = () => {
+      const rootRoute = new BaseRootRoute({
+        notFoundComponent: () => 'root not found',
+      })
+      const aboutRoute = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/about',
+        loader: () => 'about-ready',
+      }).lazy(() =>
+        Promise.resolve({
+          options: {
+            notFoundComponent: () => 'about not found',
+          },
+        } as any),
+      )
+      return {
+        rootRoute,
+        aboutRoute,
+        routeTree: rootRoute.addChildren([aboutRoute]),
+      }
+    }
+
+    const serverTree = makeTree()
+    const serverRouter = createTestRouter({
+      routeTree: serverTree.routeTree,
+      history: createMemoryHistory({ initialEntries: ['/about/xyz'] }),
+      isServer: true,
+    })
+    const bootstrap = await dehydrateToBootstrap(serverRouter, testManifest)
+    expect(serverRouter.state.matches[1]).toMatchObject({
+      routeId: serverTree.aboutRoute.id,
+      status: 'success',
+      _notFound: true,
+    })
+
+    const clientTree = makeTree()
+    const clientRouter = createTestRouter({
+      routeTree: clientTree.routeTree,
+      history: createMemoryHistory({ initialEntries: ['/about/xyz'] }),
+      isServer: false,
+    })
+    mockWindow.$_TSR = bootstrap
+
+    await hydrate(clientRouter)
+    await clientRouter.load({ sync: true })
+
+    expect(clientRouter.state.matches[0]?._notFound).toBeFalsy()
+    expect(clientRouter.state.matches[1]).toMatchObject({
+      routeId: clientTree.aboutRoute.id,
+      status: 'success',
+      _notFound: true,
+      loaderData: 'about-ready',
+    })
+  })
+
+  test.each([
+    { childErrorComponent: undefined, shouldPreloadParent: false },
+    { childErrorComponent: false as const, shouldPreloadParent: true },
+  ])(
+    'respects defaultErrorComponent and child errorComponent=$childErrorComponent when preloading ancestor errorComponent across client, server, and hydration',
+    async ({ childErrorComponent, shouldPreloadParent }) => {
+      const makeTree = (parentErrorPreload: ReturnType<typeof vi.fn>) => {
+        const rootRoute = new BaseRootRoute({})
+        const parentRoute = new BaseRoute({
+          getParentRoute: () => rootRoute,
+          path: '/parent',
+          errorComponent: Object.assign(() => null, {
+            preload: parentErrorPreload,
+          }) as any,
+        })
+        const childRoute = new BaseRoute({
+          getParentRoute: () => parentRoute,
+          path: '/child',
+          errorComponent: childErrorComponent as any,
+          loader: () => {
+            throw new Error('child boom')
+          },
+        })
+        return rootRoute.addChildren([parentRoute.addChildren([childRoute])])
+      }
+
+      // Client load
+      const clientPreload = vi.fn(() => Promise.resolve())
+      const clientRouter = createTestRouter({
+        routeTree: makeTree(clientPreload),
+        history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+        ...({ defaultErrorComponent: () => null } as any),
+      })
+      await clientRouter.load()
+      expect(clientPreload).toHaveBeenCalledTimes(shouldPreloadParent ? 1 : 0)
+
+      // Server load + hydration
+      const serverPreload = vi.fn(() => Promise.resolve())
+      const serverRouter = createTestRouter({
+        routeTree: makeTree(serverPreload),
+        history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+        isServer: true,
+        ...({ defaultErrorComponent: () => null } as any),
+      })
+      const bootstrap = await dehydrateToBootstrap(serverRouter, testManifest)
+      expect(serverPreload).toHaveBeenCalledTimes(shouldPreloadParent ? 1 : 0)
+
+      const hydratePreload = vi.fn(() => Promise.resolve())
+      const hydrateRouter = createTestRouter({
+        routeTree: makeTree(hydratePreload),
+        history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+        isServer: false,
+        ...({ defaultErrorComponent: () => null } as any),
+      })
+      mockWindow.$_TSR = bootstrap
+      await hydrate(hydrateRouter)
+      expect(hydratePreload).toHaveBeenCalledTimes(shouldPreloadParent ? 1 : 0)
+    },
+  )
+
+  test('hydrates a child error boundary by preloading catching ancestor lazy errorComponent', async () => {
+    const serverRootRoute = new BaseRootRoute({})
+    const serverParentRoute = new BaseRoute({
+      getParentRoute: () => serverRootRoute,
+      path: '/parent',
+      errorComponent: () => 'parent error',
+    })
+    const serverChildRoute = new BaseRoute({
+      getParentRoute: () => serverParentRoute,
+      path: '/child',
+      loader: () => {
+        throw new Error('child failed')
+      },
+    })
+    const serverRouter = createTestRouter({
+      routeTree: serverRootRoute.addChildren([
+        serverParentRoute.addChildren([serverChildRoute]),
+      ]),
+      history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+      isServer: true,
+    })
+
+    const bootstrap = await dehydrateToBootstrap(serverRouter, testManifest)
+
+    const parentErrorPreload = vi.fn(() => Promise.resolve())
+    const rootRoute = new BaseRootRoute({})
+    const parentRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/parent',
+      errorComponent: Object.assign(() => null, {
+        preload: parentErrorPreload,
+      }) as any,
+    })
+    const childRoute = new BaseRoute({
+      getParentRoute: () => parentRoute,
+      path: '/child',
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([parentRoute.addChildren([childRoute])]),
+      history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+      isServer: false,
+    })
+    mockWindow.$_TSR = bootstrap
+
+    await expect(hydrate(router)).resolves.toBeUndefined()
+
+    expect(parentErrorPreload).toHaveBeenCalledTimes(1)
+    expect(router.state.matches[2]?.status).toBe('error')
+  })
 })

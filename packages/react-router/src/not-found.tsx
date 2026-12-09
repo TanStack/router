@@ -14,60 +14,32 @@ export function CatchNotFound(props: {
 }) {
   const router = useRouter()
 
-  if (isServer ?? router.isServer) {
-    const pathname = router.stores.location.get().pathname
-    const status = router.stores.status.get()
-    const resetKey = `not-found-${pathname}-${status}`
-
-    return (
-      <CatchBoundary
-        getResetKey={() => resetKey}
-        onCatch={(error, errorInfo) => {
-          if (isNotFound(error)) {
-            props.onCatch?.(error, errorInfo)
-          } else {
-            throw error
-          }
-        }}
-        errorComponent={({ error }) => {
-          if (isNotFound(error)) {
-            return props.fallback?.(error)
-          } else {
-            throw error
-          }
-        }}
-      >
-        {props.children}
-      </CatchBoundary>
-    )
-  }
-
-  // TODO: Some way for the user to programmatically reset the not-found boundary?
-  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-  const pathname = useSelector(
-    router.stores.location,
-    (location) => location.pathname,
-  )
-  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-  const status = useSelector(router.stores.status)
-  const resetKey = `not-found-${pathname}-${status}`
+  const pathname =
+    (isServer ?? router.isServer)
+      ? router.stores.location.get().pathname
+      : // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+        useSelector(router.stores.location, (location) => location.pathname)
+  const status =
+    (isServer ?? router.isServer)
+      ? router.stores.status.get()
+      : // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+        useSelector(router.stores.status)
+  const resetKey = `${pathname}\0${status}`
 
   return (
     <CatchBoundary
       getResetKey={() => resetKey}
       onCatch={(error, errorInfo) => {
-        if (isNotFound(error)) {
-          props.onCatch?.(error, errorInfo)
-        } else {
+        if (!isNotFound(error)) {
           throw error
         }
+        props.onCatch?.(error, errorInfo)
       }}
       errorComponent={({ error }) => {
-        if (isNotFound(error)) {
-          return props.fallback?.(error)
-        } else {
+        if (!isNotFound(error)) {
           throw error
         }
+        return props.fallback?.(error)
       }}
     >
       {props.children}

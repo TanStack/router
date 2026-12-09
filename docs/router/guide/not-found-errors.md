@@ -16,7 +16,7 @@ There are 2 uses for not-found errors in TanStack Router:
     - Attempting to access `/posts/1/edit` when the route tree only handles `/posts/$postId`
 - **Missing resources**: When a resource cannot be found, such as a post with a given ID or any asynchronous data that is not available or does not exist
   - **You, the developer** must throw a not-found error when a resource cannot be found. This can be done in the `beforeLoad` or `loader` functions using the `notFound` utility.
-  - Will be handled by the nearest matching route with a `notFoundComponent` (when `notFound` is called within `loader`) or the root route.
+  - Will be handled by the nearest matching route with a `notFoundComponent` (whether thrown in `beforeLoad` or `loader`); if none exists, `defaultNotFoundComponent` (or `<p>Not Found</p>`) renders in the throwing or targeted route's slot.
   - Examples:
     - Attempting to access `/posts/1` when the post with ID 1 does not exist
     - Attempting to access `/docs/path/to/document` when the document does not exist
@@ -162,21 +162,34 @@ export const Route = createFileRoute('/posts/$postId')({
 })
 ```
 
-The not-found error above will be handled by the same route or nearest parent route that has either a `notFoundComponent` route option or the `defaultNotFoundComponent` router option configured.
+The not-found error above will be handled by the same route or the nearest parent route that defines a `notFoundComponent`. `defaultNotFoundComponent` is used only when no such route exists.
 
-If neither the route nor any suitable parent route is found to handle the error, the root route will handle it using TanStack Router's **extremely basic (and purposefully undesirable)** default not-found component that simply renders `<p>Not Found</p>`. It's highly recommended to either attach at least one `notFoundComponent` to the root route or configure a router-wide `defaultNotFoundComponent` to handle not-found errors.
+If neither the route nor any suitable parent route defines a `notFoundComponent`, TanStack Router renders `defaultNotFoundComponent` (or its built-in fallback `<p>Not Found</p>`) in the throwing or targeted route's slot. It's highly recommended to either attach at least one `notFoundComponent` to the root route or configure a router-wide `defaultNotFoundComponent` to handle not-found errors.
 
-> ⚠️ When you throw `notFound()` in `beforeLoad`, TanStack Router resolves it the same way as other not-found errors:
+> ⚠️ When you throw `notFound()` in `beforeLoad` or `loader`, TanStack Router resolves where the fallback renders consistently:
 >
-> - If you pass `routeId`, that route (or the nearest valid ancestor boundary) handles it.
-> - If you don't pass `routeId`, the nearest route/ancestor with a `notFoundComponent` handles it (based on the router's mode and matching rules).
-> - If no suitable boundary is found, handling falls back to the root/default not-found behavior.
+> - If a non-root route throws `notFound()` itself and handles it (or falls back to `defaultNotFoundComponent` / `<p>Not Found</p>` when no route defines a `notFoundComponent`), that route's component is replaced by the `notFoundComponent` (`status: 'notFound'`).
+> - If an untargeted `notFound()` bubbles up to a parent route's `notFoundComponent` (or a fuzzy URL miss lands on a parent route), the catching parent route stays mounted and renders its `notFoundComponent` inside its `<Outlet />` (`status: 'success'`, `_notFound: true`).
+> - If you pass an explicit `routeId` (for example `notFound({ routeId: parentRoute.id })`), that non-root target route's component is replaced by its `notFoundComponent` (`status: 'notFound'`). If the targeted route lacks a `notFoundComponent` and bubbles to an ancestor strictly above both the target and the throwing route, that catching ancestor stays mounted and renders in its `<Outlet />` (if the catching non-root route is the one that threw, its component is replaced with `status: 'notFound'`).
+> - The root route (`rootRouteId`) always stays mounted and renders its `notFoundComponent` inside its `<Outlet />` to preserve the document shell—whether it catches a bubbled `notFound()`, receives `notFound({ routeId: rootRouteId })`, or throws `notFound()` itself in `beforeLoad`/`loader`.
+>
+> Render-time `throw notFound()` follows the same visual bubbling rules across explicit route `notFoundComponent` boundaries (`<CatchNotFound>`), leaving match `status: 'success'` (`isNotFoundMatch(match)` returns `false`). Unlike loader throws, render-time throws are only caught when the route or an ancestor defines a `notFoundComponent` (they do not fall back to `defaultNotFoundComponent` and otherwise reach error handling), and a root component that throws during render cannot stay mounted.
 >
 > For `beforeLoad`-thrown not-found errors, TanStack Router still runs required parent loaders so the selected not-found boundary can render with the loader data it depends on.
 
+## Checking whether a match is a not-found boundary
+
+Because an active loader, `beforeLoad`, or fuzzy not-found boundary can have either `status: 'notFound'` (replacing the route) or `status: 'success'` with `_notFound: true` (rendering in `<Outlet />` for bubbled, root, or fuzzy not-found outcomes), use `isNotFoundMatch(match)` when inspecting route matches:
+
+```tsx
+import { isNotFoundMatch } from '@tanstack/react-router'
+
+const notFoundMatch = router.state.matches.find(isNotFoundMatch)
+```
+
 ## Specifying Which Routes Handle Not Found Errors
 
-Sometimes you may want to trigger a not-found on a specific parent route and bypass the normal not-found component propagation. To do this, pass in a route id to the `route` option in the `notFound` function.
+Sometimes you may want to trigger a not-found on a specific parent route and bypass the normal not-found component propagation. To do this, pass in a route id to the `routeId` option in the `notFound` function. Targeting a non-root route replaces that route's component with its `notFoundComponent`, whereas untargeted bubbling keeps the catching parent mounted and renders its `notFoundComponent` inside its `<Outlet />`.
 
 ```tsx
 // _pathlessLayout.tsx
@@ -211,7 +224,7 @@ export const Route = createFileRoute('/_pathless/route-a')({
 
 ### Manually targeting the root route
 
-You can also target the root route by passing the exported `rootRouteId` variable to the `notFound` function's `route` property:
+You can also target the root route by passing the exported `rootRouteId` variable to the `notFound` function's `routeId` property:
 
 ```tsx
 export const Route = createFileRoute('/posts/$postId')({

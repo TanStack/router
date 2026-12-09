@@ -682,10 +682,25 @@ No error-over-not-found sort is performed. The selected not-found is moved to
 its effective not-found boundary; an untargeted not-found searches eligible
 ancestors, while a targeted not-found respects its target.
 
-A global path miss is terminal by `_notFound` even when the selected match
-remains successful and has no error attached. An explicit not-found reduced to
-root also attaches its error there. Both forms cap rendering and hydration and
-produce a 404 response.
+A boundary uses `status: 'notFound'` (replacing the route's component) when the
+route threw `notFound()` itself or was explicitly targeted via
+`notFound({ routeId })` (except `rootRouteId`). When a `notFound()` bubbles past
+its target/throwing route to an ancestor, targets `rootRouteId`, or comes from a
+fuzzy URL miss, the boundary keeps `status: 'success'` (unless `ssr === false`
+on the server) with `_notFound: true`, keeping the parent/root component mounted
+and rendering its `notFoundComponent` inside `<Outlet />`. Both forms cap
+rendering and hydration, preload both the normal component and
+`notFoundComponent` chunks whenever `_notFound` is true, and produce a 404
+response.
+
+For error outcomes (`status: 'error'`), client, hydration, and server preload
+the catching boundary's `errorComponent` chunk (walking ancestors when neither
+the failing route nor `defaultErrorComponent` handles it, or when the failing
+route sets `errorComponent: false`). During SSR, React and Solid `MatchInner`
+adapters mirror client `CatchBoundary` bubbling via `_getServerErrorBoundary`
+strictly behind `isServer ?? router.isServer` (zero client bundle cost), while
+Vue's `MatchInner` uses it on both server and client so Vue's eager hydration
+matches SSR without a DOM patch.
 
 For a fuzzy global miss, synchronous matching installs the best boundary visible
 from eager route options. Before contextualization, client and server feed that
