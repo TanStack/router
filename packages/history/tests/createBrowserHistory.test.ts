@@ -304,4 +304,60 @@ describe('createBrowserHistory', () => {
     expect(event.returnValue).toBe('')
     history.destroy()
   })
+
+  test('does not call history.go or swallow the next pop when blocking a delta-0 popstate', async () => {
+    const { history, window } = createBrowserHistoryHarness()
+    const subscriber = vi.fn()
+    history.subscribe(subscriber)
+
+    let shouldBlock = true
+    const blockerFn = vi.fn(() => shouldBlock)
+    history.block({ blockerFn, enableBeforeUnload: false })
+
+    // Same __TSR_index as currentLocation (delta === 0), e.g. Back then Forward while blocked
+    await window.dispatchEvent({ type: 'popstate' })
+
+    expect(blockerFn).toHaveBeenCalledOnce()
+    expect(window.history.go).not.toHaveBeenCalled()
+    expect(subscriber).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: { type: 'GO', index: 0 },
+      }),
+    )
+
+    // Next real popstate must not be swallowed by a stale ignoreNextPop flag
+    shouldBlock = false
+    window.location.pathname = '/next'
+    window.history.state = { __TSR_index: 1, __TSR_key: 'next' }
+    await window.dispatchEvent({ type: 'popstate' })
+
+    expect(blockerFn).toHaveBeenCalledTimes(2)
+    expect(history.location.pathname).toBe('/next')
+    history.destroy()
+  })
+
+  test('does not call history.go or swallow the next pop when blocking a popstate with NaN delta', async () => {
+    const { history, window } = createBrowserHistoryHarness()
+
+    let shouldBlock = true
+    const blockerFn = vi.fn(() => shouldBlock)
+    history.block({ blockerFn, enableBeforeUnload: false })
+
+    // External history entry missing __TSR_index produces NaN delta
+    window.history.state = {} as any
+    await window.dispatchEvent({ type: 'popstate' })
+
+    expect(blockerFn).toHaveBeenCalledOnce()
+    expect(window.history.go).not.toHaveBeenCalled()
+
+    // Next real popstate must not be swallowed
+    shouldBlock = false
+    window.location.pathname = '/next'
+    window.history.state = { __TSR_index: 1, __TSR_key: 'next' }
+    await window.dispatchEvent({ type: 'popstate' })
+
+    expect(blockerFn).toHaveBeenCalledTimes(2)
+    expect(history.location.pathname).toBe('/next')
+    history.destroy()
+  })
 })
