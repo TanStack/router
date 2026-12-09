@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/vue'
-import { createSSRApp, defineComponent, nextTick, ref } from 'vue'
+import { createSSRApp, defineComponent, h, nextTick, ref } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { createControlledPromise } from '@tanstack/router-core'
 import { hydrate as hydrateRouter } from '@tanstack/router-core/ssr/client'
@@ -502,39 +502,44 @@ test('hydrates Vue SSR root child with scrollRestoration enabled without mismatc
     scrollRestoration: true,
     isServer: true,
   })
-  const bootstrap = await dehydrateToBootstrap(serverRouter)
-  const serverHtml = await renderToString(
-    createSSRApp(
-      defineComponent({
-        setup: () => () => <RouterProvider router={serverRouter} />,
-      }),
-    ),
-  )
-
   const container = document.createElement('div')
-  container.innerHTML = serverHtml
-  // Simulate the browser executing ScrollRestoration's inline `document.currentScript.remove()`.
-  container.querySelector('script')?.remove()
-  const expectedHtml = container.innerHTML
-  document.body.appendChild(container)
-  const originalHomeNode = container.querySelector('[data-testid="home-page"]')
-
-  const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
-  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-  ;(window as any).$_TSR = bootstrap
-  const clientRouter = createRouter({
-    routeTree: makeRouteTree(),
-    history: createMemoryHistory({ initialEntries: ['/'] }),
-    scrollRestoration: true,
-  })
-  await hydrateRouter(clientRouter)
-  const clientApp = createSSRApp(
-    defineComponent({
-      setup: () => () => <RouterProvider router={clientRouter} />,
-    }),
-  )
+  let clientApp: ReturnType<typeof createSSRApp> | undefined
+  let mounted = false
   try {
+    const bootstrap = await dehydrateToBootstrap(serverRouter)
+    const serverHtml = await renderToString(
+      createSSRApp(
+        defineComponent({
+          setup: () => () => <RouterProvider router={serverRouter} />,
+        }),
+      ),
+    )
+
+    container.innerHTML = serverHtml
+    // Simulate the browser executing ScrollRestoration's inline `document.currentScript.remove()`.
+    container.querySelector('script')?.remove()
+    const expectedHtml = container.innerHTML
+    document.body.appendChild(container)
+    const originalHomeNode = container.querySelector(
+      '[data-testid="home-page"]',
+    )
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    ;(window as any).$_TSR = bootstrap
+    const clientRouter = createRouter({
+      routeTree: makeRouteTree(),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      scrollRestoration: true,
+    })
+    await hydrateRouter(clientRouter)
+    clientApp = createSSRApp(
+      defineComponent({
+        setup: () => () => <RouterProvider router={clientRouter} />,
+      }),
+    )
     clientApp.mount(container)
+    mounted = true
     expect(warnSpy).not.toHaveBeenCalled()
     expect(errorSpy).not.toHaveBeenCalled()
     expect(container.querySelector('[data-testid="home-page"]')).toBe(
@@ -542,7 +547,9 @@ test('hydrates Vue SSR root child with scrollRestoration enabled without mismatc
     )
     expect(container.innerHTML).toBe(expectedHtml)
   } finally {
-    clientApp.unmount()
+    if (mounted) {
+      clientApp?.unmount()
+    }
     container.remove()
     delete (window as any).$_TSR
     serverRouter.serverSsr?.cleanup()
@@ -573,36 +580,39 @@ test('Vue SSR boundaries do not wrap root output in extra Fragments', async () =
     history: createMemoryHistory({ initialEntries: ['/'] }),
     isServer: true,
   })
-  const bootstrap = await dehydrateToBootstrap(serverRouter)
-  const serverHtml = await renderToString(
-    createSSRApp(
-      defineComponent({
-        setup: () => () => <RouterProvider router={serverRouter} />,
-      }),
-    ),
-  )
-  expect(serverHtml.startsWith('<div data-testid="root-shell">')).toBe(true)
-
   const container = document.createElement('div')
-  container.innerHTML = serverHtml
-  const expectedHtml = container.innerHTML
-  document.body.appendChild(container)
-  const originalContent = container.querySelector('[data-testid="content"]')
-  const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
-  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-  ;(window as any).$_TSR = bootstrap
-  const clientRouter = createRouter({
-    routeTree: makeRouteTree(),
-    history: createMemoryHistory({ initialEntries: ['/'] }),
-  })
-  await hydrateRouter(clientRouter)
-  const clientApp = createSSRApp(
-    defineComponent({
-      setup: () => () => <RouterProvider router={clientRouter} />,
-    }),
-  )
+  let clientApp: ReturnType<typeof createSSRApp> | undefined
+  let mounted = false
   try {
+    const bootstrap = await dehydrateToBootstrap(serverRouter)
+    const serverHtml = await renderToString(
+      createSSRApp(
+        defineComponent({
+          setup: () => () => <RouterProvider router={serverRouter} />,
+        }),
+      ),
+    )
+    expect(serverHtml.startsWith('<div data-testid="root-shell">')).toBe(true)
+
+    container.innerHTML = serverHtml
+    const expectedHtml = container.innerHTML
+    document.body.appendChild(container)
+    const originalContent = container.querySelector('[data-testid="content"]')
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    ;(window as any).$_TSR = bootstrap
+    const clientRouter = createRouter({
+      routeTree: makeRouteTree(),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+    })
+    await hydrateRouter(clientRouter)
+    clientApp = createSSRApp(
+      defineComponent({
+        setup: () => () => <RouterProvider router={clientRouter} />,
+      }),
+    )
     clientApp.mount(container)
+    mounted = true
     expect(warnSpy).not.toHaveBeenCalled()
     expect(errorSpy).not.toHaveBeenCalled()
     expect(container.querySelector('[data-testid="content"]')).toBe(
@@ -610,7 +620,9 @@ test('Vue SSR boundaries do not wrap root output in extra Fragments', async () =
     )
     expect(container.innerHTML).toBe(expectedHtml)
   } finally {
-    clientApp.unmount()
+    if (mounted) {
+      clientApp?.unmount()
+    }
     container.remove()
     delete (window as any).$_TSR
     serverRouter.serverSsr?.cleanup()
@@ -662,39 +674,42 @@ test('hydrates Vue SSR bubbled ancestor errorComponent without mismatch', async 
     history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
     isServer: true,
   })
-  const bootstrap = await dehydrateToBootstrap(serverRouter)
-  const serverHtml = await renderToString(
-    createSSRApp(
-      defineComponent({
-        setup: () => () => <RouterProvider router={serverRouter} />,
-      }),
-    ),
-  )
-  expect(serverHtml).toContain('Parent error:')
-  expect(serverHtml).not.toContain('Parent Shell')
-
   const container = document.createElement('div')
-  container.innerHTML = serverHtml
-  const expectedHtml = container.innerHTML
-  document.body.appendChild(container)
-  const originalErrorNode = container.querySelector(
-    '[data-testid="parent-error"]',
-  )
-  const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
-  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-  ;(window as any).$_TSR = bootstrap
-  const clientRouter = createRouter({
-    routeTree: makeRouteTree(),
-    history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
-  })
-  await hydrateRouter(clientRouter)
-  const clientApp = createSSRApp(
-    defineComponent({
-      setup: () => () => <RouterProvider router={clientRouter} />,
-    }),
-  )
+  let clientApp: ReturnType<typeof createSSRApp> | undefined
+  let mounted = false
   try {
+    const bootstrap = await dehydrateToBootstrap(serverRouter)
+    const serverHtml = await renderToString(
+      createSSRApp(
+        defineComponent({
+          setup: () => () => <RouterProvider router={serverRouter} />,
+        }),
+      ),
+    )
+    expect(serverHtml).toContain('Parent error:')
+    expect(serverHtml).not.toContain('Parent Shell')
+
+    container.innerHTML = serverHtml
+    const expectedHtml = container.innerHTML
+    document.body.appendChild(container)
+    const originalErrorNode = container.querySelector(
+      '[data-testid="parent-error"]',
+    )
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    ;(window as any).$_TSR = bootstrap
+    const clientRouter = createRouter({
+      routeTree: makeRouteTree(),
+      history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+    })
+    await hydrateRouter(clientRouter)
+    clientApp = createSSRApp(
+      defineComponent({
+        setup: () => () => <RouterProvider router={clientRouter} />,
+      }),
+    )
     clientApp.mount(container)
+    mounted = true
     await nextTick()
     expect(
       warnSpy.mock.calls.some((args) => String(args[0]).includes('Hydration')),
@@ -707,7 +722,9 @@ test('hydrates Vue SSR bubbled ancestor errorComponent without mismatch', async 
     expect(container.textContent).toContain('Parent error: vue hydrate boom')
     expect(container.textContent).not.toContain('Parent Shell')
   } finally {
-    clientApp.unmount()
+    if (mounted) {
+      clientApp?.unmount()
+    }
     container.remove()
     delete (window as any).$_TSR
     serverRouter.serverSsr?.cleanup()
@@ -814,36 +831,41 @@ test('hydrates Vue SSR root child with scrollRestoration returning false without
     scrollRestoration: () => false,
     isServer: true,
   })
-  const bootstrap = await dehydrateToBootstrap(serverRouter)
-  const serverHtml = await renderToString(
-    createSSRApp(
-      defineComponent({
-        setup: () => () => <RouterProvider router={serverRouter} />,
-      }),
-    ),
-  )
-
   const container = document.createElement('div')
-  container.innerHTML = serverHtml
-  const expectedHtml = container.innerHTML
-  document.body.appendChild(container)
-  const originalHomeNode = container.querySelector('[data-testid="home-page"]')
-  const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
-  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-  ;(window as any).$_TSR = bootstrap
-  const clientRouter = createRouter({
-    routeTree: makeRouteTree(),
-    history: createMemoryHistory({ initialEntries: ['/'] }),
-    scrollRestoration: () => false,
-  })
-  await hydrateRouter(clientRouter)
-  const clientApp = createSSRApp(
-    defineComponent({
-      setup: () => () => <RouterProvider router={clientRouter} />,
-    }),
-  )
+  let clientApp: ReturnType<typeof createSSRApp> | undefined
+  let mounted = false
   try {
+    const bootstrap = await dehydrateToBootstrap(serverRouter)
+    const serverHtml = await renderToString(
+      createSSRApp(
+        defineComponent({
+          setup: () => () => <RouterProvider router={serverRouter} />,
+        }),
+      ),
+    )
+
+    container.innerHTML = serverHtml
+    const expectedHtml = container.innerHTML
+    document.body.appendChild(container)
+    const originalHomeNode = container.querySelector(
+      '[data-testid="home-page"]',
+    )
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    ;(window as any).$_TSR = bootstrap
+    const clientRouter = createRouter({
+      routeTree: makeRouteTree(),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      scrollRestoration: () => false,
+    })
+    await hydrateRouter(clientRouter)
+    clientApp = createSSRApp(
+      defineComponent({
+        setup: () => () => <RouterProvider router={clientRouter} />,
+      }),
+    )
     clientApp.mount(container)
+    mounted = true
     expect(warnSpy).not.toHaveBeenCalled()
     expect(errorSpy).not.toHaveBeenCalled()
     expect(container.querySelector('[data-testid="home-page"]')).toBe(
@@ -851,7 +873,9 @@ test('hydrates Vue SSR root child with scrollRestoration returning false without
     )
     expect(container.innerHTML).toBe(expectedHtml)
   } finally {
-    clientApp.unmount()
+    if (mounted) {
+      clientApp?.unmount()
+    }
     container.remove()
     delete (window as any).$_TSR
     serverRouter.serverSsr?.cleanup()
@@ -911,7 +935,7 @@ test('Vue calls route onCatch and defaultOnCatch when child loader error bubbles
   }
 })
 
-test('Vue SSR and client both throw to global CatchBoundary when no errorComponent is defined anywhere', async () => {
+test('Vue SSR renders outer shells without error UI when no errorComponent is defined anywhere, and global CatchBoundary renders fallback client-side', async () => {
   const makeRouteTree = () => {
     const rootRoute = createRootRoute({
       component: () => (
@@ -945,45 +969,96 @@ test('Vue SSR and client both throw to global CatchBoundary when no errorCompone
     history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
     isServer: true,
   })
-  const bootstrap = await dehydrateToBootstrap(serverRouter)
-  const serverHtml = await renderToString(
-    createSSRApp(
-      defineComponent({
-        setup: () => () => <RouterProvider router={serverRouter} />,
-      }),
-    ),
-  )
-  // No route errorComponent anywhere -> throws on server just like client (not ErrorComponent).
-  expect(serverHtml).not.toContain('Something went wrong!')
-
   const container = document.createElement('div')
-  container.innerHTML = serverHtml
-  document.body.appendChild(container)
-  const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
-  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-  ;(window as any).$_TSR = bootstrap
-  const clientRouter = createRouter({
-    routeTree: makeRouteTree(),
-    history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
-  })
-  await hydrateRouter(clientRouter)
-  const clientApp = createSSRApp(
-    defineComponent({
-      setup: () => () => <RouterProvider router={clientRouter} />,
-    }),
-  )
+  let clientApp: ReturnType<typeof createSSRApp> | undefined
+  let mounted = false
   try {
+    const bootstrap = await dehydrateToBootstrap(serverRouter)
+    const serverHtml = await renderToString(
+      createSSRApp(
+        defineComponent({
+          setup: () => () => <RouterProvider router={serverRouter} />,
+        }),
+      ),
+    )
+    // No route errorComponent anywhere: SSR emits the outer shells and drops the
+    // failing child without substituting ErrorComponent ("Something went wrong!"),
+    // while Vue's global CatchBoundary renders its fallback client-side once the
+    // uncaught child error throws during mount.
+    expect(serverHtml).toContain('data-testid="root-shell"')
+    expect(serverHtml).toContain('data-testid="parent-shell"')
+    expect(serverHtml).not.toContain('Child')
+    expect(serverHtml).not.toContain('Something went wrong!')
+    expect(serverHtml).not.toContain('uncaught global boom')
+
+    container.innerHTML = serverHtml
+    document.body.appendChild(container)
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    ;(window as any).$_TSR = bootstrap
+    const clientRouter = createRouter({
+      routeTree: makeRouteTree(),
+      history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+    })
+    await hydrateRouter(clientRouter)
+    clientApp = createSSRApp(
+      defineComponent({
+        setup: () => () => <RouterProvider router={clientRouter} />,
+      }),
+    )
     clientApp.mount(container)
+    mounted = true
     await nextTick()
     expect(errorSpy).not.toHaveBeenCalled()
     expect(
       warnSpy.mock.calls.some((args) => String(args[0]).includes('Hydration')),
     ).toBe(false)
+    expect(container.querySelector('.error h1')?.textContent).toBe('Error')
     expect(container.textContent).toContain('uncaught global boom')
   } finally {
-    clientApp.unmount()
+    if (mounted) {
+      clientApp?.unmount()
+    }
     container.remove()
     delete (window as any).$_TSR
     serverRouter.serverSsr?.cleanup()
   }
+})
+
+test('CatchBoundary captures synchronous throws directly inside its default slot', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const throwDirectly = (): never => {
+    throw new Error('direct slot boom')
+  }
+  const onCatch = vi.fn()
+
+  const Wrapper = defineComponent({
+    setup() {
+      return () =>
+        h(
+          CatchBoundary,
+          {
+            getResetKey: () => 'key',
+            onCatch,
+            errorComponent: ({ error }: ErrorComponentProps) => (
+              <div data-testid="caught-direct-slot">
+                {getErrorMessage(error)}
+              </div>
+            ),
+          },
+          {
+            default: () => [throwDirectly()],
+          },
+        )
+    },
+  })
+
+  render(Wrapper)
+
+  expect(await screen.findByTestId('caught-direct-slot')).toHaveTextContent(
+    'direct slot boom',
+  )
+  expect(onCatch).toHaveBeenCalledWith(
+    expect.objectContaining({ message: 'direct slot boom' }),
+  )
 })

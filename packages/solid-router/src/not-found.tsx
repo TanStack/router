@@ -9,15 +9,13 @@ import type { NotFoundError } from '@tanstack/router-core'
 export function getNotFound(
   error: unknown,
 ): (NotFoundError & { isNotFound: true }) | undefined {
-  if (isNotFound(error)) {
-    return error as NotFoundError & { isNotFound: true }
-  }
-
-  if (isNotFound((error as any)?.cause)) {
-    return (error as any).cause as NotFoundError & { isNotFound: true }
-  }
-
-  return undefined
+  return (
+    isNotFound(error)
+      ? error
+      : isNotFound((error as any)?.cause)
+        ? (error as any).cause
+        : undefined
+  ) as (NotFoundError & { isNotFound: true }) | undefined
 }
 
 export function CatchNotFound(props: {
@@ -39,13 +37,8 @@ export function CatchNotFound(props: {
         }
         props.onCatch?.(notFoundError)
       }}
-      errorComponent={({ error }) => {
-        const notFoundError = getNotFound(error)
-        if (!notFoundError) {
-          throw error
-        }
-        return props.fallback?.(notFoundError)
-      }}
+      // `onCatch` already filters non-not-found errors before rendering fallback.
+      errorComponent={({ error }) => props.fallback?.(getNotFound(error)!)}
     >
       {props.children}
     </CatchBoundary>

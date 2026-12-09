@@ -1,8 +1,9 @@
-import { defineComponent } from 'vue'
+import { defineComponent, h } from 'vue'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/vue'
 
 import {
+  CatchNotFound,
   Link,
   Outlet,
   RouterProvider,
@@ -716,3 +717,58 @@ test.each(['loader', 'render'] as const)(
     expect(screen.queryByTestId('parent-shell')).not.toBeInTheDocument()
   },
 )
+
+test('CatchNotFound captures synchronous notFound() throws directly inside its default slot and supports legacy children prop', async () => {
+  const throwNotFoundDirectly = (): never => {
+    throw notFound({ data: 'direct-slot' })
+  }
+  const ThrowingChild = defineComponent({
+    setup() {
+      return () => {
+        throw notFound({ data: 'legacy-children' })
+      }
+    },
+  })
+
+  const rootRoute = createRootRoute({
+    component: () => (
+      <div>
+        {h(
+          CatchNotFound,
+          {
+            fallback: (error) => (
+              <div data-testid="direct-slot-nf">
+                Direct slot NF: {String(error.data)}
+              </div>
+            ),
+          },
+          {
+            default: () => [throwNotFoundDirectly()],
+          },
+        )}
+        {h(CatchNotFound, {
+          fallback: (error) => (
+            <div data-testid="legacy-children-nf">
+              Legacy children NF: {String(error.data)}
+            </div>
+          ),
+          children: h(ThrowingChild),
+        })}
+      </div>
+    ),
+  })
+
+  const router = createRouter({
+    routeTree: rootRoute,
+    history,
+  })
+
+  render(<RouterProvider router={router} />)
+
+  expect(await screen.findByTestId('direct-slot-nf')).toHaveTextContent(
+    'Direct slot NF: direct-slot',
+  )
+  expect(await screen.findByTestId('legacy-children-nf')).toHaveTextContent(
+    'Legacy children NF: legacy-children',
+  )
+})

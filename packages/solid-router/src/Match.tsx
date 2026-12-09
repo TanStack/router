@@ -1,8 +1,9 @@
 import * as Solid from 'solid-js'
-import { _getServerErrorBoundary, rootRouteId } from '@tanstack/router-core'
+import { rootRouteId } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { Dynamic } from 'solid-js/web'
-import { CatchBoundary, ErrorComponent } from './CatchBoundary'
+import { CatchBoundary } from './CatchBoundary'
+import { markSsrBoundaryError } from './ssrBoundaryErrors'
 import { useRouter } from './useRouter'
 import { CatchNotFound, getNotFound } from './not-found'
 import { nearestMatchContext } from './matchContext'
@@ -48,8 +49,7 @@ function wrapNotFound(
   return (
     <Dynamic
       component={getNotFoundComponent() ? CatchNotFound : SafeFragment}
-      fallback={(error: any) => {
-        const notFoundError = getNotFound(error) ?? error
+      fallback={(notFoundError: any) => {
         let ids
         if (
           notFoundError.routeId &&
@@ -98,6 +98,51 @@ const renderScrollRestoration =
           <ScrollRestoration />
         ) : null
 
+function hasErrorBoundary(router: AnyRouter, routeId: string) {
+  return Boolean(
+    router.routesById[routeId]?.options.errorComponent ??
+    router.options.defaultErrorComponent,
+  )
+}
+
+function resolveHydratedError(
+  router: AnyRouter,
+  start: number,
+  error: Error,
+): Error {
+  if (!Solid.sharedConfig.context || getNotFound(error)) {
+    return error
+  }
+  const matches = router.stores.matches.get()
+  for (let i = start; i < matches.length; i++) {
+    const m = matches[i]!
+    if (
+      m.ssr === false ||
+      m.ssr === 'data-only' ||
+      (i > start && hasErrorBoundary(router, m.routeId))
+    ) {
+      break
+    }
+    if (m.status === 'error') {
+      const thrown = m.error
+      const normalized =
+        thrown instanceof Error
+          ? thrown
+          : new Error(typeof thrown === 'string' ? thrown : 'Unknown error', {
+              cause: thrown,
+            })
+      return normalized.message === error.message &&
+        normalized.name === error.name
+        ? normalized
+        : error
+    }
+    if (m.status !== 'success' || m._notFound) {
+      break
+    }
+  }
+  return error
+}
+
 export const Match = (props: { routeId: string }) => {
   const router = useRouter()
 
@@ -128,11 +173,6 @@ export const Match = (props: { routeId: string }) => {
   const resolvedNoSsr = () =>
     currentMatch().ssr === false || currentMatch().ssr === 'data-only'
 
-  const shouldSkipSuspenseFallback = () =>
-    (isServer ?? router.isServer)
-      ? resolvedNoSsr()
-      : currentMatch().ssr === 'data-only'
-
   const ShellComponent = route.isRoot
     ? ((route.options as RootRouteOptions).shellComponent ?? SafeFragment)
     : SafeFragment
@@ -146,6 +186,24 @@ export const Match = (props: { routeId: string }) => {
     </Solid.Show>
   )
 
+  const resolveError =
+    (isServer ?? router.isServer)
+      ? undefined
+      : (error: Error) =>
+          resolveHydratedError(router, currentMatch().index, error)
+
+  const useCatchBoundary = () =>
+    Boolean(
+      routeErrorComponent() ||
+      (!router.options.disableGlobalCatchBoundary &&
+        currentMatch().status === 'error' &&
+        !((isServer ?? router.isServer) && resolvedNoSsr()) &&
+        !router.stores.ids
+          .get()
+          .slice(0, currentMatch().index)
+          .some((id) => hasErrorBoundary(router, id))),
+    )
+
   return (
     <ShellComponent>
       <nearestMatchContext.Provider value={nearestMatch}>
@@ -153,40 +211,44 @@ export const Match = (props: { routeId: string }) => {
           fallback={
             // Data-only SSR renders the inner fallback on the server, so
             // avoid adding an extra suspense fallback on the client.
-            shouldSkipSuspenseFallback()
+            (
+              (isServer ?? router.isServer)
+                ? resolvedNoSsr()
+                : currentMatch().ssr === 'data-only'
+            )
               ? undefined
               : renderPending(resolvePendingComponent)
           }
         >
           <Dynamic
-            component={routeErrorComponent() ? CatchBoundary : SafeFragment}
+            component={useCatchBoundary() ? CatchBoundary : SafeFragment}
             getResetKey={currentMatch}
-            errorComponent={routeErrorComponent() as any}
+            errorComponent={(routeErrorComponent() || undefined) as any}
+            resolveError={resolveError}
             onCatch={(error: Error) => {
               // Forward not found errors (we don't want to show the error component for these)
               const notFoundError = getNotFound(error)
               if (notFoundError) {
                 throw notFoundError
               }
-              if (process.env.NODE_ENV !== 'production') {
-                console.warn(
-                  `Warning: Error in route match: ${currentMatch().routeId}`,
+              if (!(isServer ?? router.isServer)) {
+                if (process.env.NODE_ENV !== 'production') {
+                  console.warn(
+                    `Warning: Error in route match: ${currentMatch().routeId}`,
+                  )
+                }
+                ;(route.options.onCatch ?? router.options.defaultOnCatch)?.(
+                  error,
                 )
               }
-              ;(route.options.onCatch ?? router.options.defaultOnCatch)?.(error)
             }}
           >
             {wrapNotFound(router, route, routeOptions, () => (
-              <Solid.Switch>
-                <Solid.Match when={resolvedNoSsr()}>
-                  <ClientOnly fallback={renderPending(resolvePendingComponent)}>
-                    <MatchContent />
-                  </ClientOnly>
-                </Solid.Match>
-                <Solid.Match when={!resolvedNoSsr()}>
+              <Solid.Show when={resolvedNoSsr()} fallback={<MatchContent />}>
+                <ClientOnly fallback={renderPending(resolvePendingComponent)}>
                   <MatchContent />
-                </Solid.Match>
-              </Solid.Switch>
+                </ClientOnly>
+              </Solid.Show>
             ))}
           </Dynamic>
         </Solid.Suspense>
@@ -199,93 +261,51 @@ export const Match = (props: { routeId: string }) => {
 
 export const MatchInner = (): any => {
   const router = useRouter()
-  const nearestMatch = Solid.useContext(nearestMatchContext)
-  const match = nearestMatch[1 /* match */]
-  const routeId = nearestMatch[0 /* route id */]
+  const [routeId, match] = Solid.useContext(nearestMatchContext)
   const route = router.routesById[routeId()!]!
-  const currentMatch = () => match()!
 
   const componentKey = () => {
-    const current = currentMatch()
+    const current = match()!
     const remount =
       route.options.remountDeps ?? router.options.defaultRemountDeps
     if (!remount) {
       return routeId()
     }
-    const deps = remount({
-      routeId: routeId()!,
-      loaderDeps: current.loaderDeps,
-      params: current._strictParams,
-      search: current._strictSearch,
-    })
-    return JSON.stringify(deps) ?? routeId()
-  }
-
-  const out = () => {
-    const Comp = route.options.component ?? router.options.defaultComponent
-    if (Comp) {
-      return <Comp />
-    }
-    return <Outlet />
-  }
-
-  const keyedOut = () => (
-    <Solid.Show when={componentKey()} keyed>
-      {(_key) => out()}
-    </Solid.Show>
-  )
-
-  if (isServer ?? router.isServer) {
-    const serverErrorMatch = _getServerErrorBoundary(router, routeId()!)
-    if (serverErrorMatch) {
-      // Match Solid.ErrorBoundary's normalization without changing router state.
-      const thrown = serverErrorMatch.error
-      const error =
-        thrown instanceof Error
-          ? thrown
-          : new Error(typeof thrown === 'string' ? thrown : 'Unknown error', {
-              cause: thrown,
-            })
-      const RouteErrorComponent =
-        (route.options.errorComponent ??
-          router.options.defaultErrorComponent) ||
-        ErrorComponent
-
-      return process.env.NODE_ENV !== 'production' ? (
-        renderInNonRouteComponentContext(
-          () => (
-            <RouteErrorComponent
-              error={error}
-              info={{
-                componentStack: '',
-              }}
-            />
-          ),
-          'errorComponent',
-        )
-      ) : (
-        <RouteErrorComponent
-          error={error}
-          info={{
-            componentStack: '',
-          }}
-        />
-      )
-    }
+    return (
+      JSON.stringify(
+        remount({
+          routeId: routeId()!,
+          loaderDeps: current.loaderDeps,
+          params: current._strictParams,
+          search: current._strictSearch,
+        }),
+      ) ?? routeId()
+    )
   }
 
   return (
-    <Solid.Switch>
-      <Solid.Match when={currentMatch().status === 'notFound'}>
-        {(_) => renderRouteNotFound(router, route, currentMatch().error)}
+    <Solid.Switch
+      fallback={
+        <Solid.Show when={componentKey()} keyed>
+          {(_key) => {
+            const Comp =
+              route.options.component ?? router.options.defaultComponent
+            return Comp ? <Comp /> : <Outlet />
+          }}
+        </Solid.Show>
+      }
+    >
+      <Solid.Match when={match()!.status === 'notFound'}>
+        {(_) => renderRouteNotFound(router, route, match()!.error)}
       </Solid.Match>
-      <Solid.Match when={currentMatch().status === 'error'}>
+      <Solid.Match when={match()!.status === 'error'}>
         {(_) => {
-          throw currentMatch().error
+          const error = match()!.error
+          if (isServer ?? router.isServer) {
+            markSsrBoundaryError(error)
+          }
+          throw error
         }}
-      </Solid.Match>
-      <Solid.Match when={currentMatch().status === 'success'}>
-        {keyedOut()}
       </Solid.Match>
     </Solid.Switch>
   )
@@ -302,13 +322,10 @@ export const Outlet = () => {
   }
 
   const router = useRouter()
-  const nearestParentMatch = Solid.useContext(nearestMatchContext)
-  const parentMatch = nearestParentMatch[1 /* match */]
-  const routeId = nearestParentMatch[0 /* route id */]
+  const [routeId, parentMatch] = Solid.useContext(nearestMatchContext)
   const route = router.routesById[routeId()!]!
 
-  const trackParent =
-    (isServer ?? router.isServer) ? () => {} : () => parentMatch()
+  const trackParent = (isServer ?? router.isServer) ? () => {} : parentMatch
 
   const childRouteId = () => {
     if (parentMatch()!._notFound) {
