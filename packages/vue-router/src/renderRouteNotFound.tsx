@@ -16,23 +16,13 @@ export function renderRouteNotFound(
   route: AnyRoute,
   data: any,
 ): Vue.VNode {
-  if (!route.options.notFoundComponent) {
-    if (router.options.defaultNotFoundComponent) {
-      return process.env.NODE_ENV !== 'production'
-        ? renderInNonRouteComponentContext(
-            router.options.defaultNotFoundComponent,
-            data,
-            'notFoundComponent',
-          )
-        : Vue.h(router.options.defaultNotFoundComponent, data)
-    }
-
+  const NotFoundComponent =
+    route.options.notFoundComponent ?? router.options.defaultNotFoundComponent
+  if (!NotFoundComponent) {
     if (process.env.NODE_ENV !== 'production') {
-      if (!route.options.notFoundComponent) {
-        console.warn(
-          `Warning: A notFoundError was encountered on the route with ID "${route.id}", but a notFoundComponent option was not configured, nor was a router level defaultNotFoundComponent configured. Consider configuring at least one of these to avoid TanStack Router's overly generic defaultNotFoundComponent (<p>Not Found</p>)`,
-        )
-      }
+      console.warn(
+        `Warning: A notFoundError was encountered on the route with ID "${route.id}", but a notFoundComponent option was not configured, nor was a router level defaultNotFoundComponent configured. Consider configuring at least one of these to avoid TanStack Router's overly generic defaultNotFoundComponent (<p>Not Found</p>)`,
+      )
     }
 
     return Vue.h(DefaultGlobalNotFound)
@@ -40,9 +30,9 @@ export function renderRouteNotFound(
 
   return process.env.NODE_ENV !== 'production'
     ? renderInNonRouteComponentContext(
-        route.options.notFoundComponent,
+        NotFoundComponent,
         data,
         'notFoundComponent',
       )
-    : Vue.h(route.options.notFoundComponent, data)
+    : Vue.h(NotFoundComponent, data)
 }

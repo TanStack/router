@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { isNotFound } from '@tanstack/router-core'
 import { wrapInNonRouteComponentContext } from './nonRouteComponentContext'
 import type { ErrorRouteComponent } from './route'
 import type { ErrorInfo } from 'react'
@@ -10,6 +11,8 @@ export class CatchBoundary extends React.Component<{
   children: React.ReactNode
   errorComponent?: ErrorRouteComponent
   onCatch?: (error: unknown, errorInfo: ErrorInfo) => void
+  /** @internal */
+  _skipNotFound?: boolean
 }> {
   // Wrapping caught values keeps every possible thrown value truthy.
   state = { error: 0 } as { error: [unknown] | 0; resetKey?: unknown }
@@ -38,6 +41,9 @@ export class CatchBoundary extends React.Component<{
   render() {
     const error = this.state.error
     if (error) {
+      if (this.props._skipNotFound && isNotFound(error[0])) {
+        throw error[0]
+      }
       const element = React.createElement(
         this.props.errorComponent ?? ErrorComponent,
         {

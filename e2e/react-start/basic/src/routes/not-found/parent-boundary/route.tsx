@@ -11,7 +11,7 @@ export const Route = createFileRoute('/not-found/parent-boundary')({
 
 function RouteComponent() {
   return (
-    <div>
+    <div data-testid="parent-boundary-wrapper">
       <Outlet />
     </div>
   )
