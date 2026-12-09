@@ -1,3 +1,5 @@
+import { createNull } from './utils'
+
 /**
  * Program is a reimplementation of the `qss` package:
  * Copyright (c) Luke Edwards luke.edwards05@gmail.com, MIT License
@@ -62,18 +64,17 @@ function toValue(str: unknown) {
  * // Expected output: { "token": "foo", "key": "value" }
  */
 export function decode(str: any): any {
-  const searchParams = new URLSearchParams(str)
+  const result: Record<string, unknown> = createNull()
 
-  const result: Record<string, unknown> = Object.create(null)
-
-  for (const [key, value] of searchParams.entries()) {
+  for (const [key, value] of new URLSearchParams(str)) {
     const previousValue = result[key]
+    const parsed = toValue(value)
     if (previousValue == null) {
-      result[key] = toValue(value)
+      result[key] = parsed
     } else if (Array.isArray(previousValue)) {
-      previousValue.push(toValue(value))
+      previousValue.push(parsed)
     } else {
-      result[key] = [previousValue, toValue(value)]
+      result[key] = [previousValue, parsed]
     }
   }
 
