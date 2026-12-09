@@ -467,4 +467,140 @@ describe('tanstack-start-core:import-protection-transform-cache transform.filter
       await rm(root, { recursive: true, force: true })
     }
   }, 20_000)
+
+  test('preserves self-denial for denied files under srcDirectory/node_modules when excludeFiles allows them', async () => {
+    const root = await realpath(
+      await mkdtemp(path.join(tmpdir(), 'start-ip-filter-src-nm-')),
+    )
+    const srcDirectory = path.join(root, 'src')
+
+    try {
+      await writeFiles(root, {
+        'node_modules/fake-lib/package.json': JSON.stringify({
+          name: 'fake-lib',
+          type: 'module',
+          exports: './index.js',
+        }),
+        'node_modules/fake-lib/index.js': 'export const value = 10\n',
+        'src/node_modules/local-secret.server.ts':
+          'export const secret = "src-nm-secret"\n',
+        'src/entry.ts':
+          "import { value } from 'fake-lib'\nimport { secret } from './node_modules/local-secret.server'\nconsole.log(value, secret)\n",
+      })
+
+      const { plugins, transformSpy } = createPluginsAndSpy(
+        root,
+        srcDirectory,
+        {
+          behavior: 'mock',
+          client: { excludeFiles: [] },
+        },
+      )
+      const entry = path.join(srcDirectory, 'entry.ts')
+
+      const builder = await createBuilder({
+        root,
+        configFile: false,
+        logLevel: 'silent',
+        builder: { sharedPlugins: true },
+        environments: {
+          client: {
+            build: { write: false, rollupOptions: { input: entry } },
+          },
+          ssr: {
+            build: { write: false, rollupOptions: { input: entry } },
+          },
+        },
+        plugins,
+      })
+
+      const clientOutput = await builder.build(builder.environments.client!)
+      const clientChunks = Array.isArray(clientOutput)
+        ? clientOutput.flatMap((out) => out.output)
+        : 'output' in clientOutput
+          ? clientOutput.output
+          : []
+      const clientCode = clientChunks
+        .filter((item) => item.type === 'chunk')
+        .map((chunk) => chunk.code)
+        .join('\n')
+
+      // Self-denial replaced the denied file with a mock, so its original
+      // secret literal must not leak into the client bundle.
+      expect(clientCode).not.toContain('src-nm-secret')
+
+      const transformedIds = transformSpy.mock.calls.map(([, id]) =>
+        normalizePath(id),
+      )
+      expect(transformedIds).toContain(
+        normalizePath(
+          path.join(srcDirectory, 'node_modules/local-secret.server.ts'),
+        ),
+      )
+      expect(transformedIds).not.toContain(
+        normalizePath(path.join(root, 'node_modules/fake-lib/index.js')),
+      )
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  }, 20_000)
+
+  test('preserves self-denial when srcDirectory equals root and excludeFiles allows node_modules', async () => {
+    const root = await realpath(
+      await mkdtemp(path.join(tmpdir(), 'start-ip-filter-root-src-')),
+    )
+
+    try {
+      await writeFiles(root, {
+        'node_modules/root-secret.server.ts':
+          'export const secret = "root-nm-secret"\n',
+        'entry.ts':
+          "import { secret } from './node_modules/root-secret.server'\nconsole.log(secret)\n",
+      })
+
+      const { plugins, transformSpy } = createPluginsAndSpy(root, root, {
+        behavior: 'mock',
+        client: { excludeFiles: [] },
+      })
+      const entry = path.join(root, 'entry.ts')
+
+      const builder = await createBuilder({
+        root,
+        configFile: false,
+        logLevel: 'silent',
+        builder: { sharedPlugins: true },
+        environments: {
+          client: {
+            build: { write: false, rollupOptions: { input: entry } },
+          },
+          ssr: {
+            build: { write: false, rollupOptions: { input: entry } },
+          },
+        },
+        plugins,
+      })
+
+      const clientOutput = await builder.build(builder.environments.client!)
+      const clientChunks = Array.isArray(clientOutput)
+        ? clientOutput.flatMap((out) => out.output)
+        : 'output' in clientOutput
+          ? clientOutput.output
+          : []
+      const clientCode = clientChunks
+        .filter((item) => item.type === 'chunk')
+        .map((chunk) => chunk.code)
+        .join('\n')
+
+      expect(clientCode).not.toContain('root-nm-secret')
+
+      const transformedIds = transformSpy.mock.calls.map(([, id]) =>
+        normalizePath(id),
+      )
+      expect(transformedIds).toContain(
+        normalizePath(path.join(root, 'node_modules/root-secret.server.ts')),
+      )
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  }, 20_000)
 })

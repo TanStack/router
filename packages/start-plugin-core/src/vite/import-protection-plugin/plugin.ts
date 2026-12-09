@@ -1,4 +1,5 @@
 import { writeFileSync } from 'node:fs'
+import { resolve as resolvePath } from 'node:path'
 import { normalizePath } from 'vite'
 import { dirname, relative } from 'pathe'
 
@@ -188,6 +189,15 @@ function hasExplicitNodeModulesExclusion(
   )
 }
 
+function buildOutsideSrcNodeModulesExclude(srcDirectory: string): RegExp {
+  const normalizedSrcDir = normalizePath(resolvePath(srcDirectory)).replace(
+    /\/+$/,
+    '',
+  )
+  const escapedSrcDir = escapeRegExp(normalizedSrcDir).replace(/\//g, '[\\\\/]')
+  return new RegExp(`^(?!${escapedSrcDir}[\\\\/]).*[\\\\/]node_modules[\\\\/]`)
+}
+
 function buildTransformCacheExcludes(
   config: Pick<
     PluginConfig,
@@ -210,15 +220,13 @@ function buildTransformCacheExcludes(
     excludes.push(...VIRTUAL_ID_EXCLUDES)
   }
 
-  const rootOrSrcContainsNodeModules =
-    NODE_MODULES_SEGMENT_RE.test(config.root) ||
-    NODE_MODULES_SEGMENT_RE.test(config.srcDirectory)
-
   if (
-    !rootOrSrcContainsNodeModules &&
-    (hasExplicitNodeModulesExclusion(config) || usesDefaultSrcScope)
+    hasExplicitNodeModulesExclusion(config) &&
+    !NODE_MODULES_SEGMENT_RE.test(config.root)
   ) {
     excludes.push(NODE_MODULES_ID_RE)
+  } else if (usesDefaultSrcScope) {
+    excludes.push(buildOutsideSrcNodeModulesExclude(config.srcDirectory))
   }
 
   return excludes.length > 0 ? excludes : undefined
