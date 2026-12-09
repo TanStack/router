@@ -24,15 +24,14 @@ function buildTagsFromMatches(
   assetCrossOrigin?: AssetCrossOriginConfig,
 ): Array<RouterManagedTag> {
   matches = _getAssetMatches(matches)
-  const routeMeta = matches
-    .map((match) => match.meta)
-    .filter((meta) => meta !== undefined)
-
   const resultMeta: Array<RouterManagedTag> = []
   const metaByAttribute: Record<string, true> = {}
   let title: RouterManagedTag | undefined
-  for (let i = routeMeta.length - 1; i >= 0; i--) {
-    const metas = routeMeta[i]!
+  for (let i = matches.length - 1; i >= 0; i--) {
+    const metas = matches[i]!.meta
+    if (!metas) {
+      continue
+    }
     for (let j = metas.length - 1; j >= 0; j--) {
       const m = metas[j]
       if (!m) continue
@@ -93,23 +92,42 @@ function buildTagsFromMatches(
   }
   resultMeta.reverse()
 
-  const constructedLinks = matches
-    .flatMap((match) => match.links ?? [])
-    .filter((link) => link !== undefined)
-    .map((link) => ({
-      tag: 'link',
-      attrs: {
-        ...link,
-        nonce,
-      },
-    })) satisfies Array<RouterManagedTag>
+  const collectTags = (
+    key: 'links' | 'styles' | 'headScripts',
+    tag: 'link' | 'style' | 'script',
+  ): Array<RouterManagedTag> => {
+    const result: Array<RouterManagedTag> = []
+    for (const match of matches) {
+      const items = match[key]
+      if (!items) {
+        continue
+      }
+      for (const item of items) {
+        if (!item) {
+          continue
+        }
+        if (key === 'links') {
+          result.push({ tag: 'link', attrs: { ...item, nonce } })
+        } else {
+          const { children, ...attrs } = item as any
+          result.push({
+            tag,
+            attrs: { ...attrs, nonce },
+            children: children as string | undefined,
+          } as RouterManagedTag)
+        }
+      }
+    }
+    return result
+  }
 
   const manifest = router.ssr?.manifest
   const manifestCssTags: Array<RouterManagedTag> = []
+  const preloadLinks: Array<RouterManagedTag> = []
   if (manifest) {
-    matches.forEach((match) => {
-      const css = manifest.routes[match.routeId]?.css
-      css?.forEach((link) => {
+    for (const match of matches) {
+      const routeManifest = manifest.routes[match.routeId]
+      routeManifest?.css?.forEach((link) => {
         const resolvedLink = resolveManifestCssLink(link)
         manifestCssTags.push({
           tag: 'link',
@@ -124,7 +142,16 @@ function buildTagsFromMatches(
           },
         })
       })
-    })
+      routeManifest?.preloads?.forEach((preload) => {
+        preloadLinks.push({
+          tag: 'link',
+          attrs: {
+            ...getScriptPreloadAttrs(manifest, preload, assetCrossOrigin),
+            nonce,
+          },
+        })
+      })
+    }
 
     if (manifest.inlineStyle) {
       manifestCssTags.push({
@@ -139,52 +166,13 @@ function buildTagsFromMatches(
     }
   }
 
-  const preloadLinks: Array<RouterManagedTag> = []
-  if (manifest) {
-    matches.forEach((match) => {
-      manifest.routes[match.routeId]?.preloads?.forEach((preload) => {
-        preloadLinks.push({
-          tag: 'link',
-          attrs: {
-            ...getScriptPreloadAttrs(manifest, preload, assetCrossOrigin),
-            nonce,
-          },
-        })
-      })
-    })
-  }
-
-  const styles = matches
-    .flatMap((match) => match.styles ?? [])
-    .filter((style) => style !== undefined)
-    .map(({ children, ...attrs }) => ({
-      tag: 'style',
-      attrs: {
-        ...attrs,
-        nonce,
-      },
-      children: children as string | undefined,
-    })) satisfies Array<RouterManagedTag>
-
-  const headScripts = matches
-    .flatMap((match) => match.headScripts ?? [])
-    .filter((script) => script !== undefined)
-    .map(({ children, ...script }) => ({
-      tag: 'script',
-      attrs: {
-        ...script,
-        nonce,
-      },
-      children: children as string | undefined,
-    })) satisfies Array<RouterManagedTag>
-
   const tags: Array<RouterManagedTag> = []
   appendUniqueUserTags(tags, resultMeta)
   tags.push(...preloadLinks)
-  appendUniqueUserTags(tags, constructedLinks)
+  appendUniqueUserTags(tags, collectTags('links', 'link'))
   tags.push(...manifestCssTags)
-  appendUniqueUserTags(tags, styles)
-  appendUniqueUserTags(tags, headScripts)
+  appendUniqueUserTags(tags, collectTags('styles', 'style'))
+  appendUniqueUserTags(tags, collectTags('headScripts', 'script'))
   return tags
 }
 

@@ -1,9 +1,4 @@
-import {
-  BaseRootRoute,
-  BaseRoute,
-  BaseRouteApi,
-  notFound,
-} from '@tanstack/router-core'
+import { BaseRoute, BaseRouteApi } from '@tanstack/router-core'
 import React from 'react'
 import { useLoaderData } from './useLoaderData'
 import { useLoaderDeps } from './useLoaderDeps'
@@ -20,7 +15,6 @@ import type {
   AnyRouter,
   ConstrainLiteral,
   ErrorComponentProps,
-  NotFoundError,
   NotFoundRouteProps,
   Register,
   RegisteredRouter,
@@ -135,10 +129,6 @@ export class RouteApi<
   > => {
     const router = useRouter()
     return useNavigate({ from: router.routesById[this.id as string].fullPath })
-  }
-
-  notFound = (opts?: NotFoundError) => {
-    return notFound({ routeId: this.id as string, ...opts })
   }
 
   Link: LinkComponentRoute<RouteTypesById<TRouter, TId>['fullPath']> =
@@ -453,9 +443,15 @@ export class RootRoute<
   in out TServerMiddlewares = unknown,
   in out THandlers = undefined,
 >
-  extends BaseRootRoute<
+  extends Route<
     TRegister,
+    any,
+    '/',
+    '/',
+    string,
+    RootRouteId,
     TSearchValidator,
+    {},
     TRouterContext,
     TRouteContextFn,
     TBeforeLoadFn,
@@ -500,42 +496,8 @@ export class RootRoute<
       THandlers
     >,
   ) {
-    super(options)
+    super(options as any)
   }
-
-  useMatch: UseMatchRoute<RootRouteId> = (opts) => {
-    return useMatch({ ...opts, from: this.id } as any) as any
-  }
-
-  useRouteContext: UseRouteContextRoute<RootRouteId> = (opts) => {
-    return useRouteContext({ ...(opts as any), from: this.id })
-  }
-
-  useSearch: UseSearchRoute<RootRouteId> = (opts) => {
-    return useSearch({ ...opts, from: this.id } as any)
-  }
-
-  useParams: UseParamsRoute<RootRouteId> = (opts) => {
-    return useParams({ ...opts, from: this.id } as any)
-  }
-
-  useLoaderDeps: UseLoaderDepsRoute<RootRouteId> = (opts) => {
-    return useLoaderDeps({ ...opts, from: this.id } as any)
-  }
-
-  useLoaderData: UseLoaderDataRoute<RootRouteId> = (opts) => {
-    return useLoaderData({ ...opts, from: this.id } as any)
-  }
-
-  useNavigate = (): UseNavigateResult<'/'> => {
-    return useNavigate({ from: this.fullPath })
-  }
-
-  Link: LinkComponentRoute<'/'> = React.forwardRef(
-    (props, ref: React.ForwardedRef<HTMLAnchorElement>) => {
-      return <Link ref={ref} from={this.fullPath} {...props} />
-    },
-  ) as unknown as LinkComponentRoute<'/'>
 }
 
 /**
