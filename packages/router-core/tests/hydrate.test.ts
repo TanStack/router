@@ -500,6 +500,34 @@ describe('hydrate', () => {
     })
   })
 
+  it('does not reuse rendered matches for a document URL that differs only by search', async () => {
+    const createRouter = (href: string, isServer: boolean) => {
+      const root = new BaseRootRoute({})
+      const page = new BaseRoute({
+        getParentRoute: () => root,
+        path: '/page',
+        loader: () => 'loaded',
+      })
+      return createTestRouter({
+        routeTree: root.addChildren([page]),
+        history: createMemoryHistory({ initialEntries: [href] }),
+        isServer,
+      })
+    }
+
+    mockWindow.$_TSR = await dehydrateToBootstrap(
+      createRouter('/page?lang=en', true),
+      testManifest,
+    )
+    const clientRouter = createRouter('/page?lang=fr', false)
+
+    await hydrate(clientRouter)
+    await clientRouter.load()
+
+    expect(clientRouter.state.location.search).toEqual({ lang: 'fr' })
+    expect(clientRouter.state.matches[1]!.search).toEqual({ lang: 'fr' })
+  })
+
   it('rejects a longer non-terminal server lane before attaching its data', async () => {
     const serverRootRoute = new BaseRootRoute({})
     const serverParentRoute = new BaseRoute({

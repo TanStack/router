@@ -2524,6 +2524,7 @@ export async function hydrate(router: AnyRouter): Promise<void> {
   const claim = () => {
     const historyLocation = router.history.location
     return needsClientLoad &&
+      !servedElsewhere &&
       !router._tx &&
       historyLocation.href === handoffHistoryHref &&
       historyLocation.state === handoffHistoryState &&
