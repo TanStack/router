@@ -1,4 +1,4 @@
-import { QueryClient } from '@tanstack/query-core'
+import { QueryClient, QueryObserver } from '@tanstack/query-core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setupCoreRouterSsrQueryIntegration } from '../src'
 
@@ -110,6 +110,7 @@ function track<T extends QueryClient>(client: T): T {
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
   for (const client of trackedQueryClients) {
     client.clear()
@@ -466,6 +467,7 @@ describe('setupCoreRouterSsrQueryIntegration', () => {
     const queryClient = track(new QueryClient())
     const { router, attachServerSsr, triggerCleanup } = createServerRouter()
     const deferred = createDeferred<void>()
+    const subscribe = vi.spyOn(queryClient.getQueryCache(), 'subscribe')
 
     router.options.dehydrate = async () => {
       await deferred.promise
@@ -484,7 +486,7 @@ describe('setupCoreRouterSsrQueryIntegration', () => {
 
     await expect(dehydrating).resolves.toBeUndefined()
     expect(queryClient.getQueryCache().getAll()).toEqual([])
-    expect(queryClient.getQueryCache().hasListeners()).toBe(false)
+    expect(subscribe).toHaveBeenCalledTimes(1)
   })
 
   it('batches same-turn query settlements without scanning the cache', async () => {
@@ -621,6 +623,21 @@ describe('setupCoreRouterSsrQueryIntegration', () => {
     const { router, attachServerSsr, triggerCleanup } = createServerRouter()
     const queryStarted = createDeferred<void>()
     let aborted = false
+    const queryCache = queryClient.getQueryCache()
+    const originalSubscribe = queryCache.subscribe.bind(queryCache)
+    let wrappedStreamListener = false
+    const onStreamUnsubscribe = vi.fn()
+    vi.spyOn(queryCache, 'subscribe').mockImplementation((listener) => {
+      const unsubscribe = originalSubscribe(listener)
+      if (!wrappedStreamListener) {
+        wrappedStreamListener = true
+        return () => {
+          onStreamUnsubscribe()
+          unsubscribe()
+        }
+      }
+      return unsubscribe
+    })
 
     setupCoreRouterSsrQueryIntegration({
       router: router as any,
@@ -648,13 +665,28 @@ describe('setupCoreRouterSsrQueryIntegration', () => {
 
     expect(await streamedQueriesPromise).toEqual([])
     expect(queryClient.getQueryCache().getAll()).toEqual([])
-    expect(queryClient.getQueryCache().hasListeners()).toBe(false)
+    expect(onStreamUnsubscribe).toHaveBeenCalledTimes(1)
     expect(aborted).toBe(true)
   })
 
   it('clears the QueryClient when the stream is already cancelled', async () => {
     const queryClient = track(new QueryClient())
     const { router, attachServerSsr, triggerCleanup } = createServerRouter()
+    const queryCache = queryClient.getQueryCache()
+    const originalSubscribe = queryCache.subscribe.bind(queryCache)
+    let wrappedStreamListener = false
+    const onStreamUnsubscribe = vi.fn()
+    vi.spyOn(queryCache, 'subscribe').mockImplementation((listener) => {
+      const unsubscribe = originalSubscribe(listener)
+      if (!wrappedStreamListener) {
+        wrappedStreamListener = true
+        return () => {
+          onStreamUnsubscribe()
+          unsubscribe()
+        }
+      }
+      return unsubscribe
+    })
 
     setupCoreRouterSsrQueryIntegration({
       router: router as any,
@@ -669,7 +701,7 @@ describe('setupCoreRouterSsrQueryIntegration', () => {
 
     expect(() => triggerCleanup()).not.toThrow()
     expect(queryClient.getQueryCache().getAll()).toEqual([])
-    expect(queryClient.getQueryCache().hasListeners()).toBe(false)
+    expect(onStreamUnsubscribe).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -734,6 +766,736 @@ describe('SSR cleanup', () => {
 
     expect(queryClient.getQueryCache().getAll()).toEqual([])
   })
+
+  it('evicts queries and leaves no finite gcTime timers when added after cleanup', async () => {
+    vi.useFakeTimers()
+    const queryClient = track(
+      new QueryClient({
+        defaultOptions: {
+          queries: { gcTime: 5 * 60 * 1000 },
+        },
+      }),
+    )
+    const { router, attachServerSsr, triggerCleanup } = createServerRouter()
+
+    setupCoreRouterSsrQueryIntegration({
+      router: router as any,
+      queryClient,
+    })
+    attachServerSsr()
+    queryClient.setQueryData(['before-cleanup'], 'initial')
+    expect(vi.getTimerCount()).toBeGreaterThan(0)
+
+    triggerCleanup()
+    expect(queryClient.getQueryCache().getAll()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+
+    expect(queryClient.setQueryData(['late-set'], 'value')).toBe('value')
+    expect(queryClient.getQueryCache().getAll()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+
+    await expect(
+      queryClient.fetchQuery({
+        queryKey: ['late-fetch-sync'],
+        queryFn: () => 'sync-value',
+        gcTime: 5 * 60 * 1000,
+      }),
+    ).resolves.toBe('sync-value')
+    expect(queryClient.getQueryCache().getAll()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+
+    const asyncDeferred = createDeferred<string>()
+    const lateAsyncFetch = queryClient.fetchQuery({
+      queryKey: ['late-fetch-async'],
+      queryFn: () => asyncDeferred.promise,
+      gcTime: 24 * 60 * 60 * 1000,
+    })
+    expect(queryClient.getQueryCache().getAll()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+    asyncDeferred.resolve('async-value')
+    await expect(lateAsyncFetch).resolves.toBe('async-value')
+    expect(queryClient.getQueryCache().getAll()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+
+    const fetchError = new Error('late fetch failed')
+    await expect(
+      queryClient.fetchQuery({
+        queryKey: ['late-fetch-reject'],
+        queryFn: () => Promise.reject(fetchError),
+        gcTime: 5 * 60 * 1000,
+      }),
+    ).rejects.toBe(fetchError)
+    expect(queryClient.getQueryCache().getAll()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+
+    await expect(
+      queryClient.ensureQueryData({
+        queryKey: ['late-ensure'],
+        queryFn: () => 'ensured-value',
+        gcTime: 5 * 60 * 1000,
+      }),
+    ).resolves.toBe('ensured-value')
+    expect(queryClient.getQueryCache().getAll()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+
+    await expect(
+      queryClient.ensureQueryData({
+        queryKey: ['late-ensure-initial'],
+        queryFn: () => 'unused',
+        initialData: 'seeded-value',
+        gcTime: 5 * 60 * 1000,
+      }),
+    ).resolves.toBe('seeded-value')
+    expect(queryClient.getQueryCache().getAll()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+
+    await expect(
+      queryClient.prefetchQuery({
+        queryKey: ['late-prefetch'],
+        queryFn: () => 'prefetched-value',
+        gcTime: 5 * 60 * 1000,
+      }),
+    ).resolves.toBeUndefined()
+    expect(queryClient.getQueryCache().getAll()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+
+    const observer = new QueryObserver(queryClient, {
+      queryKey: ['late-observer'],
+      queryFn: () => 'observer-value',
+      gcTime: 5 * 60 * 1000,
+    })
+    expect(queryClient.getQueryCache().getAll()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+
+    const unsubscribeObserver = observer.subscribe(() => {})
+    await Promise.resolve()
+    await Promise.resolve()
+    unsubscribeObserver()
+    vi.advanceTimersByTime(10)
+    expect(queryClient.getQueryCache().getAll()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('leaves no finite gcTime timers when in-flight queries started before cleanup settle after cleanup', async () => {
+    vi.useFakeTimers()
+    const queryClient = track(
+      new QueryClient({
+        defaultOptions: {
+          queries: { gcTime: 5 * 60 * 1000 },
+        },
+      }),
+    )
+    const { router, attachServerSsr, triggerCleanup } = createServerRouter()
+    const abortAwareStarted = createDeferred<void>()
+    const ignoredSignalStarted = createDeferred<void>()
+    const ignoredSignalData = createDeferred<string>()
+
+    setupCoreRouterSsrQueryIntegration({
+      router: router as any,
+      queryClient,
+    })
+    attachServerSsr()
+
+    const abortAwareQuery = queryClient.fetchQuery({
+      queryKey: ['in-flight-abort-aware'],
+      queryFn: ({ signal }) =>
+        new Promise<string>((_resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            reject(new Error('aborted'))
+          })
+          abortAwareStarted.resolve()
+        }),
+    })
+    abortAwareQuery.catch(() => {})
+
+    const ignoredSignalQuery = queryClient.ensureQueryData({
+      queryKey: ['in-flight-ignores-signal'],
+      queryFn: () => {
+        ignoredSignalStarted.resolve()
+        return ignoredSignalData.promise
+      },
+    })
+    ignoredSignalQuery.catch(() => {})
+
+    await Promise.all([abortAwareStarted.promise, ignoredSignalStarted.promise])
+    const abortAwareDestroy = vi.spyOn(
+      queryClient
+        .getQueryCache()
+        .find({ queryKey: ['in-flight-abort-aware'] })!,
+      'destroy',
+    )
+    const ignoredSignalDestroy = vi.spyOn(
+      queryClient
+        .getQueryCache()
+        .find({ queryKey: ['in-flight-ignores-signal'] })!,
+      'destroy',
+    )
+    expect(vi.getTimerCount()).toBeGreaterThan(0)
+
+    triggerCleanup()
+    ignoredSignalData.resolve('late-result')
+    await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(abortAwareDestroy).toHaveBeenCalledTimes(1)
+    expect(ignoredSignalDestroy).toHaveBeenCalledTimes(1)
+    expect(queryClient.getQueryCache().getAll()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('evicts queries added synchronously inside abort callbacks during cleanup', async () => {
+    vi.useFakeTimers()
+    const queryClient = track(
+      new QueryClient({
+        defaultOptions: {
+          queries: { gcTime: 5 * 60 * 1000 },
+        },
+      }),
+    )
+    const { router, attachServerSsr, triggerCleanup } = createServerRouter()
+    const queryStarted = createDeferred<void>()
+    let lateFetch: Promise<string> | undefined
+
+    setupCoreRouterSsrQueryIntegration({
+      router: router as any,
+      queryClient,
+    })
+    attachServerSsr()
+
+    const query = queryClient.fetchQuery({
+      queryKey: ['in-flight-abort-adds-query'],
+      queryFn: ({ signal }) =>
+        new Promise<string>((_resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            queryClient.setQueryData(['added-on-abort'], 'fallback')
+            lateFetch = queryClient.fetchQuery({
+              queryKey: ['fetched-on-abort'],
+              queryFn: () => 'abort-fetch-value',
+              gcTime: 5 * 60 * 1000,
+            })
+            reject(new Error('aborted'))
+          })
+          queryStarted.resolve()
+        }),
+    })
+    query.catch(() => {})
+    await queryStarted.promise
+
+    triggerCleanup()
+    await expect(lateFetch).resolves.toBe('abort-fetch-value')
+    await Promise.resolve()
+
+    expect(queryClient.getQueryCache().getAll()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('keeps teardown idempotent if cleanup is invoked more than once', () => {
+    vi.useFakeTimers()
+    const queryClient = track(
+      new QueryClient({
+        defaultOptions: {
+          queries: { gcTime: 5 * 60 * 1000 },
+        },
+      }),
+    )
+    const cleanupListeners = new Array<() => void>()
+    const serverSsr = {
+      onRenderFinished: () => {},
+      onCleanup: (listener: () => void) => {
+        cleanupListeners.push(listener)
+      },
+    }
+    const router: TestRouter = {
+      isServer: true,
+      options: {},
+    }
+    const subscribeSpy = vi.spyOn(queryClient.getQueryCache(), 'subscribe')
+
+    setupCoreRouterSsrQueryIntegration({
+      router: router as any,
+      queryClient,
+    })
+    router.serverSsr = serverSsr
+    router.serverSsrLifecycle?.onServerSsrAttach.forEach((listener) => {
+      listener(serverSsr)
+    })
+
+    for (const listener of cleanupListeners) {
+      listener()
+      listener()
+    }
+
+    expect(subscribeSpy).toHaveBeenCalledTimes(1)
+    queryClient.setQueryData(['after-double-cleanup'], 'value')
+    expect(queryClient.getQueryCache().getAll()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('warns in development, clears stale eviction, and bounds listeners when a QueryClient is reused sequentially', async () => {
+    vi.useFakeTimers()
+    const queryClient = track(
+      new QueryClient({
+        defaultOptions: {
+          queries: { gcTime: 5 * 60 * 1000 },
+        },
+      }),
+    )
+    const queryCache = queryClient.getQueryCache()
+    let activeListeners = 0
+    const originalSubscribe = queryCache.subscribe.bind(queryCache)
+    vi.spyOn(queryCache, 'subscribe').mockImplementation((listener) => {
+      activeListeners++
+      const unsubscribe = originalSubscribe(listener)
+      let unsubscribed = false
+      return () => {
+        if (!unsubscribed) {
+          unsubscribed = true
+          activeListeners--
+        }
+        unsubscribe()
+      }
+    })
+    const consoleWarn = vi
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined)
+
+    // Request 1
+    const request1 = createServerRouter()
+    setupCoreRouterSsrQueryIntegration({
+      router: request1.router as any,
+      queryClient,
+    })
+    expect(consoleWarn).not.toHaveBeenCalled()
+    request1.attachServerSsr()
+    queryClient.setQueryData(['req-1'], 'one')
+    const dehydrated1 = (await request1.router.options.dehydrate?.()) as {
+      query: {
+        initial?: Array<{ queryKey: Array<unknown>; state: { data: unknown } }>
+        stream: ReadableStream<Array<unknown>>
+      }
+    }
+    const stream1Promise = readStream(dehydrated1.query.stream)
+    request1.finishRender()
+    expect(await stream1Promise).toEqual([])
+    request1.triggerCleanup()
+
+    expect(activeListeners).toBe(1)
+    expect(queryCache.hasListeners()).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+
+    // Request 2 reuses the same QueryClient
+    const request2 = createServerRouter()
+    setupCoreRouterSsrQueryIntegration({
+      router: request2.router as any,
+      queryClient,
+    })
+    expect(consoleWarn).toHaveBeenCalledTimes(1)
+    expect(consoleWarn.mock.calls[0]?.[0]).toContain('TanStack Router')
+    expect(consoleWarn.mock.calls[0]?.[0]).toContain('TanStack Query')
+    expect(activeListeners).toBe(0)
+    expect(queryCache.hasListeners()).toBe(false)
+
+    request2.attachServerSsr()
+    queryClient.setQueryData(['req-2'], 'two')
+    expect(queryClient.getQueryData(['req-2'])).toBe('two')
+
+    const dehydrated2 = (await request2.router.options.dehydrate?.()) as {
+      query: {
+        initial?: Array<{ queryKey: Array<unknown>; state: { data: unknown } }>
+        stream: ReadableStream<
+          Array<{ queryKey: Array<unknown>; state: { data: unknown } }>
+        >
+      }
+    }
+    expect(dehydrated2.query.initial).toMatchObject([
+      { queryKey: ['req-2'], state: { data: 'two' } },
+    ])
+
+    const stream2Promise = readStream(dehydrated2.query.stream)
+    await queryClient.fetchQuery({
+      queryKey: ['req-2-streamed'],
+      queryFn: () => 'streamed-two',
+    })
+    request2.finishRender()
+    expect(await stream2Promise).toMatchObject([
+      [{ queryKey: ['req-2-streamed'], state: { data: 'streamed-two' } }],
+    ])
+    request2.triggerCleanup()
+
+    expect(activeListeners).toBe(1)
+    expect(queryCache.getAll()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+
+    // Request 3 verifies listener count remains bounded at 1 across repeated reuse
+    const request3 = createServerRouter()
+    setupCoreRouterSsrQueryIntegration({
+      router: request3.router as any,
+      queryClient,
+    })
+    expect(consoleWarn).toHaveBeenCalledTimes(2)
+    expect(activeListeners).toBe(0)
+    request3.attachServerSsr()
+    request3.triggerCleanup()
+
+    expect(activeListeners).toBe(1)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('keeps post-teardown listener count bounded at 1 when setup runs twice concurrently on the same QueryClient', () => {
+    vi.useFakeTimers()
+    const queryClient = track(
+      new QueryClient({
+        defaultOptions: {
+          queries: { gcTime: 5 * 60 * 1000 },
+        },
+      }),
+    )
+    const queryCache = queryClient.getQueryCache()
+    let activeListeners = 0
+    const originalSubscribe = queryCache.subscribe.bind(queryCache)
+    const subscribeSpy = vi
+      .spyOn(queryCache, 'subscribe')
+      .mockImplementation((listener) => {
+        activeListeners++
+        const unsubscribe = originalSubscribe(listener)
+        let unsubscribed = false
+        return () => {
+          if (!unsubscribed) {
+            unsubscribed = true
+            activeListeners--
+          }
+          unsubscribe()
+        }
+      })
+
+    const request1 = createServerRouter()
+    const request2 = createServerRouter()
+    setupCoreRouterSsrQueryIntegration({
+      router: request1.router as any,
+      queryClient,
+    })
+    setupCoreRouterSsrQueryIntegration({
+      router: request2.router as any,
+      queryClient,
+    })
+    request1.attachServerSsr()
+    request2.attachServerSsr()
+
+    queryClient.setQueryData(['concurrent'], 'value')
+    request1.triggerCleanup()
+    request2.triggerCleanup()
+
+    expect(subscribeSpy).toHaveBeenCalledTimes(1)
+    expect(activeListeners).toBe(1)
+    queryClient.setQueryData(['after-concurrent-cleanup'], 'late')
+    expect(queryCache.getAll()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('does not evict queries for an active overlapping SSR request when another request sharing the QueryClient cleans up', async () => {
+    vi.useFakeTimers()
+    const queryClient = track(
+      new QueryClient({
+        defaultOptions: {
+          queries: { gcTime: 5 * 60 * 1000 },
+        },
+      }),
+    )
+    const queryCache = queryClient.getQueryCache()
+    const requestA = createServerRouter()
+    const requestB = createServerRouter()
+
+    setupCoreRouterSsrQueryIntegration({
+      router: requestA.router as any,
+      queryClient,
+    })
+    setupCoreRouterSsrQueryIntegration({
+      router: requestB.router as any,
+      queryClient,
+    })
+    requestA.attachServerSsr()
+    requestB.attachServerSsr()
+
+    const ignoredSignalStarted = createDeferred<void>()
+    const ignoredSignalData = createDeferred<string>()
+    const requestAInFlight = queryClient.fetchQuery({
+      queryKey: ['req-a-in-flight'],
+      queryFn: () => {
+        ignoredSignalStarted.resolve()
+        return ignoredSignalData.promise
+      },
+    })
+    requestAInFlight.catch(() => {})
+    await ignoredSignalStarted.promise
+
+    requestA.triggerCleanup()
+    expect(queryCache.hasListeners()).toBe(false)
+
+    await expect(
+      queryClient.ensureQueryData({
+        queryKey: ['req-b-ensured'],
+        queryFn: () => 'ensured-b',
+      }),
+    ).resolves.toBe('ensured-b')
+    queryClient.setQueryData(['req-b-set'], 'set-b')
+
+    expect(queryClient.getQueryData(['req-b-ensured'])).toBe('ensured-b')
+    expect(queryClient.getQueryData(['req-b-set'])).toBe('set-b')
+
+    const dehydratedB = (await requestB.router.options.dehydrate?.()) as {
+      query: {
+        initial?: Array<{ queryKey: Array<unknown>; state: { data: unknown } }>
+        stream: ReadableStream<Array<unknown>>
+      }
+    }
+    expect(dehydratedB.query.initial).toMatchObject([
+      { queryKey: ['req-b-ensured'], state: { data: 'ensured-b' } },
+      { queryKey: ['req-b-set'], state: { data: 'set-b' } },
+    ])
+
+    const streamBPromise = readStream(dehydratedB.query.stream)
+    requestB.finishRender()
+    expect(await streamBPromise).toEqual([])
+    requestB.triggerCleanup()
+
+    ignoredSignalData.resolve('late-a-result')
+    await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(queryCache.hasListeners()).toBe(true)
+    expect(queryCache.getAll()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+
+    queryClient.setQueryData(['after-both-requests'], 'late')
+    expect(queryCache.getAll()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('disarms post-teardown eviction when an integrated TanStack Router instance is reused across SSR requests', () => {
+    vi.useFakeTimers()
+    const queryClient = track(
+      new QueryClient({
+        defaultOptions: {
+          queries: { gcTime: 5 * 60 * 1000 },
+        },
+      }),
+    )
+    const queryCache = queryClient.getQueryCache()
+    const consoleWarn = vi
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined)
+    const router: TestRouter = {
+      isServer: true,
+      options: {},
+    }
+
+    const attachFreshServerSsr = () => {
+      const cleanupListeners = new Array<() => void>()
+      let cleanedUp = false
+      const serverSsr = {
+        onRenderFinished: () => {},
+        onCleanup: (listener: () => void) => {
+          if (!cleanedUp) {
+            cleanupListeners.push(listener)
+          }
+        },
+      }
+      router.serverSsr = serverSsr
+      router.serverSsrLifecycle?.onServerSsrAttach.forEach((listener) => {
+        listener(serverSsr)
+      })
+      return () => {
+        if (cleanedUp) {
+          return
+        }
+        cleanedUp = true
+        cleanupListeners.splice(0).forEach((listener) => listener())
+        router.serverSsr = undefined
+      }
+    }
+
+    setupCoreRouterSsrQueryIntegration({
+      router: router as any,
+      queryClient,
+    })
+
+    // Request 1
+    const cleanupRequest1 = attachFreshServerSsr()
+    expect(consoleWarn).not.toHaveBeenCalled()
+    queryClient.setQueryData(['req-1'], 'one')
+    expect(queryClient.getQueryData(['req-1'])).toBe('one')
+    cleanupRequest1()
+    expect(queryCache.getAll()).toEqual([])
+    expect(queryCache.hasListeners()).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+
+    // Request 2 reuses the same integrated TanStack Router instance
+    const cleanupRequest2 = attachFreshServerSsr()
+    expect(consoleWarn).toHaveBeenCalledTimes(1)
+    expect(consoleWarn.mock.calls[0]?.[0]).toContain('TanStack Router')
+    expect(consoleWarn.mock.calls[0]?.[0]).toContain('TanStack Query')
+    expect(queryCache.hasListeners()).toBe(false)
+
+    queryClient.setQueryData(['req-2'], 'two')
+    expect(queryClient.getQueryData(['req-2'])).toBe('two')
+
+    cleanupRequest2()
+    expect(queryCache.getAll()).toEqual([])
+    expect(queryCache.hasListeners()).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+
+    queryClient.setQueryData(['after-req-2'], 'late')
+    expect(queryCache.getAll()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('disarms post-teardown eviction on attach when Request B sets up before Request A cleans up', async () => {
+    vi.useFakeTimers()
+    const queryClient = track(
+      new QueryClient({
+        defaultOptions: {
+          queries: { gcTime: 5 * 60 * 1000 },
+        },
+      }),
+    )
+    const queryCache = queryClient.getQueryCache()
+    const consoleWarn = vi
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined)
+    const requestA = createServerRouter()
+    const requestB = createServerRouter()
+
+    setupCoreRouterSsrQueryIntegration({
+      router: requestA.router as any,
+      queryClient,
+    })
+    requestA.attachServerSsr()
+
+    // Request B runs setup before Request A tears down
+    setupCoreRouterSsrQueryIntegration({
+      router: requestB.router as any,
+      queryClient,
+    })
+    expect(consoleWarn).not.toHaveBeenCalled()
+
+    // Request A finishes and attaches post-teardown eviction
+    requestA.triggerCleanup()
+    expect(queryCache.hasListeners()).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+
+    // Request B attaches after Request A's teardown and disarms eviction
+    requestB.attachServerSsr()
+    expect(consoleWarn).toHaveBeenCalledTimes(1)
+    expect(consoleWarn.mock.calls[0]?.[0]).toContain('TanStack Router')
+    expect(consoleWarn.mock.calls[0]?.[0]).toContain('TanStack Query')
+    expect(queryCache.hasListeners()).toBe(false)
+
+    queryClient.setQueryData(['req-b'], 'value-b')
+    await expect(
+      queryClient.ensureQueryData({
+        queryKey: ['req-b-ensured'],
+        queryFn: () => 'ensured-b',
+      }),
+    ).resolves.toBe('ensured-b')
+    expect(queryClient.getQueryData(['req-b'])).toBe('value-b')
+    expect(queryClient.getQueryData(['req-b-ensured'])).toBe('ensured-b')
+
+    const dehydratedB = (await requestB.router.options.dehydrate?.()) as {
+      query: {
+        initial?: Array<{ queryKey: Array<unknown>; state: { data: unknown } }>
+        stream: ReadableStream<Array<unknown>>
+      }
+    }
+    expect(dehydratedB.query.initial).toMatchObject([
+      { queryKey: ['req-b'], state: { data: 'value-b' } },
+      { queryKey: ['req-b-ensured'], state: { data: 'ensured-b' } },
+    ])
+
+    const streamBPromise = readStream(dehydratedB.query.stream)
+    requestB.finishRender()
+    expect(await streamBPromise).toEqual([])
+    requestB.triggerCleanup()
+
+    queryClient.setQueryData(['after-req-b'], 'late')
+    expect(queryCache.getAll()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('does not wipe another active request cache when a cleaned-up request settles async dehydrate()', async () => {
+    vi.useFakeTimers()
+    const queryClient = track(
+      new QueryClient({
+        defaultOptions: {
+          queries: { gcTime: 5 * 60 * 1000 },
+        },
+      }),
+    )
+    const queryCache = queryClient.getQueryCache()
+    const dehydrateDeferred = createDeferred<{ fromA: boolean }>()
+    const requestA = createServerRouter()
+    requestA.router.options.dehydrate = () => dehydrateDeferred.promise
+    const requestB = createServerRouter()
+
+    setupCoreRouterSsrQueryIntegration({
+      router: requestA.router as any,
+      queryClient,
+    })
+    setupCoreRouterSsrQueryIntegration({
+      router: requestB.router as any,
+      queryClient,
+    })
+    requestA.attachServerSsr()
+    requestB.attachServerSsr()
+
+    const dehydrateAPromise = requestA.router.options.dehydrate?.()
+    requestA.triggerCleanup()
+
+    queryClient.setQueryData(['b-after-a-teardown'], 'b-value')
+    expect(queryClient.getQueryData(['b-after-a-teardown'])).toBe('b-value')
+
+    dehydrateDeferred.resolve({ fromA: true })
+    await expect(dehydrateAPromise).resolves.toBeUndefined()
+    expect(queryClient.getQueryData(['b-after-a-teardown'])).toBe('b-value')
+
+    requestB.triggerCleanup()
+    expect(queryCache.getAll()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('evicts queries added during a single-request dehydrate() after cleanup without leaking timers', async () => {
+    vi.useFakeTimers()
+    const queryClient = track(
+      new QueryClient({
+        defaultOptions: {
+          queries: { gcTime: 5 * 60 * 1000 },
+        },
+      }),
+    )
+    const queryCache = queryClient.getQueryCache()
+    const resumeDehydrate = createDeferred<void>()
+    const request = createServerRouter()
+    request.router.options.dehydrate = async () => {
+      await resumeDehydrate.promise
+      queryClient.setQueryData(['late-from-dehydrate'], 'stale')
+      return { routerState: true }
+    }
+
+    setupCoreRouterSsrQueryIntegration({
+      router: request.router as any,
+      queryClient,
+    })
+    request.attachServerSsr()
+
+    const dehydratePromise = request.router.options.dehydrate?.()
+    request.triggerCleanup()
+
+    resumeDehydrate.resolve()
+    await expect(dehydratePromise).resolves.toBeUndefined()
+    expect(queryCache.getAll()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+  })
 })
 
 const gcAvailable = typeof (globalThis as any).gc === 'function'
@@ -770,6 +1532,69 @@ describe.runIf(gcTestsEnabled)('SSR memory', () => {
     const queryClientRef = new WeakRef(queryClient)
     const routerRef = new WeakRef(fixture.router)
     fixture.triggerCleanup()
+    queryClient = null
+    fixture = null
+
+    await forceGc()
+
+    expect(queryClientRef.deref()).toBeUndefined()
+    expect(routerRef.deref()).toBeUndefined()
+  })
+
+  it('releases the Router even if the QueryClient stays referenced after cleanup', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { gcTime: 24 * 60 * 60 * 1000 } },
+    })
+    let fixture: ReturnType<typeof createServerRouter> | null =
+      createServerRouter()
+
+    setupCoreRouterSsrQueryIntegration({
+      router: fixture.router as any,
+      queryClient,
+    })
+    fixture.attachServerSsr()
+    const dehydrated = (await fixture.router.options.dehydrate?.()) as {
+      query: { stream: ReadableStream<Array<unknown>> }
+    }
+    const streamedQueriesPromise = readStream(dehydrated.query.stream)
+    fixture.finishRender()
+    await streamedQueriesPromise
+
+    const routerRef = new WeakRef(fixture.router)
+    const serverSsrRef = new WeakRef(fixture.router.serverSsr!)
+    fixture.triggerCleanup()
+    fixture = null
+
+    queryClient.setQueryData(['post-teardown'], 'value')
+    await forceGc()
+
+    expect(routerRef.deref()).toBeUndefined()
+    expect(serverSsrRef.deref()).toBeUndefined()
+    expect(queryClient.getQueryCache().getAll()).toEqual([])
+    queryClient.clear()
+  })
+
+  it('releases the QueryClient and Router even after post-teardown finite-gcTime writes', async () => {
+    let queryClient: QueryClient | null = new QueryClient({
+      defaultOptions: { queries: { gcTime: 24 * 60 * 60 * 1000 } },
+    })
+    let fixture: ReturnType<typeof createServerRouter> | null =
+      createServerRouter()
+
+    setupCoreRouterSsrQueryIntegration({
+      router: fixture.router as any,
+      queryClient,
+    })
+    fixture.attachServerSsr()
+    fixture.triggerCleanup()
+    await queryClient.fetchQuery({
+      queryKey: ['post-teardown-fetch'],
+      queryFn: () => 'late-value',
+      gcTime: 24 * 60 * 60 * 1000,
+    })
+
+    const queryClientRef = new WeakRef(queryClient)
+    const routerRef = new WeakRef(fixture.router)
     queryClient = null
     fixture = null
 

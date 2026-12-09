@@ -9,12 +9,58 @@ import type {
   DehydrateOptions,
   HydrateOptions,
   Query,
+  QueryCache,
   QueryClient,
 } from '@tanstack/query-core'
 
 type DehydratedQuery = ReturnType<typeof dehydrateQuery>
 
 const shouldDehydrateAllQueries = () => true
+
+type QueryCacheLifecycle = {
+  active: number
+  unsubscribeEviction?: () => void
+}
+
+const queryCacheLifecycles = /* @__PURE__ */ new WeakMap<
+  QueryCache,
+  QueryCacheLifecycle
+>()
+
+function disarmPostTeardownQueryEviction(
+  queryCache: QueryCache,
+): QueryCacheLifecycle {
+  let lifecycle = queryCacheLifecycles.get(queryCache)
+  if (!lifecycle) {
+    lifecycle = { active: 0 }
+    queryCacheLifecycles.set(queryCache, lifecycle)
+  }
+  if (lifecycle.unsubscribeEviction) {
+    lifecycle.unsubscribeEviction()
+    lifecycle.unsubscribeEviction = undefined
+    if (process.env.NODE_ENV !== 'production') {
+      console.warn(
+        '[TanStack Router] Reusing a TanStack Query `QueryClient` across SSR requests can leak data between requests. Create a fresh `QueryClient` per SSR request.',
+      )
+    }
+  }
+  return lifecycle
+}
+
+function attachPostTeardownQueryEviction(
+  queryCache: QueryCache,
+  lifecycle: QueryCacheLifecycle,
+) {
+  if (lifecycle.active !== 0 || lifecycle.unsubscribeEviction) {
+    return
+  }
+  lifecycle.unsubscribeEviction = queryCache.subscribe((event) => {
+    if (event.type === 'added') {
+      event.query.gcTime = Infinity
+      queryCache.remove(event.query)
+    }
+  })
+}
 
 type QueryStreamState = {
   controller: ReadableStreamDefaultController<Array<DehydratedQuery>>
@@ -53,6 +99,9 @@ export function setupCoreRouterSsrQueryIntegration<TRouter extends AnyRouter>({
   handleRedirects = true,
 }: RouterSsrQueryOptions<TRouter>) {
   if (isServer ?? router.isServer) {
+    const queryCache = queryClient.getQueryCache()
+    disarmPostTeardownQueryEviction(queryCache)
+
     const originalDehydrate = router.options.dehydrate
     let streamState: QueryStreamState | undefined
     let cleanedUp = false
@@ -77,9 +126,22 @@ export function setupCoreRouterSsrQueryIntegration<TRouter extends AnyRouter>({
       }
     }
 
-    const teardown = () => {
-      cleanedUp = true
-      finalizeQueryStream()
+    const teardown = (lifecycle: QueryCacheLifecycle) => {
+      if (!cleanedUp) {
+        cleanedUp = true
+        finalizeQueryStream()
+      }
+      // Disarm finite gcTime timers on existing queries (including in-flight
+      // fetches that settle after teardown) before queryClient.clear() calls
+      // query.destroy() once per query.
+      for (const query of queryCache.getAll()) {
+        query.gcTime = Infinity
+      }
+      // Keep late post-teardown queries from sticking in the cache or arming
+      // finite gcTime timers once no SSR requests remain active on this cache.
+      if (lifecycle.active === 0) {
+        attachPostTeardownQueryEviction(queryCache, lifecycle)
+      }
       // Clearing destroys queries, aborts in-flight work, and cancels gcTime
       // handles that would otherwise retain request state for up to 5 minutes.
       queryClient.clear()
@@ -92,23 +154,26 @@ export function setupCoreRouterSsrQueryIntegration<TRouter extends AnyRouter>({
       ...router.serverSsrLifecycle,
       onServerSsrAttach: [
         ...(router.serverSsrLifecycle?.onServerSsrAttach ?? []),
-        (serverSsr) => serverSsr.onCleanup(teardown),
+        (serverSsr) => {
+          const lifecycle = disarmPostTeardownQueryEviction(queryCache)
+          lifecycle.active++
+          let detached = false
+          serverSsr.onCleanup(() => {
+            if (detached) {
+              return
+            }
+            detached = true
+            lifecycle.active = Math.max(0, lifecycle.active - 1)
+            teardown(lifecycle)
+          })
+        },
       ],
     }
 
     router.options.dehydrate = async (): Promise<
       DehydratedRouterQueryState | undefined
     > => {
-      let originalDehydrated: Awaited<
-        ReturnType<NonNullable<typeof originalDehydrate>>
-      >
-      try {
-        originalDehydrated = await originalDehydrate?.()
-      } finally {
-        if (cleanedUp) {
-          queryClient.clear()
-        }
-      }
+      const originalDehydrated = await originalDehydrate?.()
 
       if (cleanedUp) {
         return
@@ -128,7 +193,7 @@ export function setupCoreRouterSsrQueryIntegration<TRouter extends AnyRouter>({
       const initialQueries = new Array<DehydratedQuery>()
       const sentQueries = new Set<string>()
 
-      for (const query of queryClient.getQueryCache().getAll()) {
+      for (const query of queryCache.getAll()) {
         if (shouldDehydrateQuery(query)) {
           initialQueries.push(
             dehydrateQuery(query, serializeData, shouldRedactErrors),
@@ -171,7 +236,7 @@ export function setupCoreRouterSsrQueryIntegration<TRouter extends AnyRouter>({
           state.controller.enqueue(dehydratedQueries)
         }
       }
-      const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+      const unsubscribe = queryCache.subscribe((event) => {
         const state = streamState
         if (!state) {
           return
