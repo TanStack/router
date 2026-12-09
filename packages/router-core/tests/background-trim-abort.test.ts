@@ -175,7 +175,8 @@ test('a background notFound stays private until its parent boundary is ready', a
       parentRoute.id,
       childRoute.id,
     ])
-    expect(router.state.matches[1]?.status).toBe('notFound')
+    expect(router.state.matches[1]?.status).toBe('success')
+    expect(router.state.matches[1]?._notFound).toBe(true)
     expect(router.state.matches[2]?.status).toBe('success')
   })
 })

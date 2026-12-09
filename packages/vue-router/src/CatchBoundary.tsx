@@ -4,7 +4,7 @@ import type { ErrorRouteComponent } from './route'
 
 type CatchBoundaryProps = {
   getResetKey: () => unknown
-  children: Vue.VNode
+  children?: Vue.VNode
   errorComponent?: ErrorRouteComponent | Vue.Component
   onCatch?: (error: unknown) => void
 }
@@ -17,7 +17,7 @@ const VueErrorBoundary = Vue.defineComponent({
     children: null,
     errorComponent: null,
   },
-  setup(props) {
+  setup(props, { slots }) {
     const error = Vue.shallowRef<[unknown] | 0>(0)
 
     const reset = () => {
@@ -34,25 +34,34 @@ const VueErrorBoundary = Vue.defineComponent({
     )
 
     Vue.onErrorCaptured((err: unknown) => {
-      if (
-        err instanceof Promise ||
-        (err && typeof (err as any).then === 'function')
-      ) {
+      if (typeof (err as any)?.then === 'function') {
         return false
       }
 
-      error.value = [err]
-
       if (props.onError) {
-        props.onError(err)
+        try {
+          props.onError(err)
+        } catch (rethrown) {
+          if (rethrown === err) {
+            return true
+          }
+          throw rethrown
+        }
       }
+
+      error.value = [err]
 
       return false
     })
 
     return () => {
       if (!error.value) {
-        return props.children as Vue.VNode
+        const children = slots.default?.()
+        return children
+          ? children.length === 1
+            ? children[0]
+            : children
+          : (props.children as Vue.VNode)
       }
 
       const errorComponent = props.errorComponent ?? ErrorComponent
@@ -72,13 +81,20 @@ const VueErrorBoundary = Vue.defineComponent({
   },
 })
 
-export function CatchBoundary(props: CatchBoundaryProps) {
-  return Vue.h(VueErrorBoundary, {
-    resetKey: props.getResetKey() as any,
-    onError: props.onCatch,
-    children: props.children,
-    errorComponent: props.errorComponent,
-  })
+export function CatchBoundary(
+  props: CatchBoundaryProps,
+  ctx?: { slots?: { default?: () => Array<Vue.VNode> } },
+) {
+  return Vue.h(
+    VueErrorBoundary,
+    {
+      resetKey: props.getResetKey() as any,
+      onError: props.onCatch,
+      children: props.children,
+      errorComponent: props.errorComponent,
+    },
+    ctx?.slots,
+  )
 }
 CatchBoundary.inheritAttrs = false
 CatchBoundary.props = ['getResetKey', 'children', 'errorComponent', 'onCatch']

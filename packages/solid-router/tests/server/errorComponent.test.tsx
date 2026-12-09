@@ -2,10 +2,13 @@ import { Suspense, onCleanup } from 'solid-js'
 import { describe, expect, it, vi } from 'vitest'
 import {
   Await,
+  Outlet,
   createRootRoute,
   createRoute,
   createRouter,
   lazyRouteComponent,
+  notFound,
+  rootRouteId,
 } from '../../src'
 import {
   RouterServer,
@@ -227,4 +230,276 @@ describe('errorComponent (server)', () => {
     expect(html).toContain('deferred boom')
     expect(html).not.toContain('pending')
   })
+
+  it.each([false, true])(
+    'bubbles child loader error to ancestor errorComponent on SSR (lazy=%s)',
+    async (isLazy) => {
+      const rootRoute = createRootRoute({
+        component: () => (
+          <div data-testid="root-shell">
+            Root Shell
+            <Outlet />
+          </div>
+        ),
+      })
+      const parentRoute = createRoute({
+        getParentRoute: () => rootRoute,
+        path: '/parent',
+        component: () => (
+          <div data-testid="parent-shell">
+            Parent Shell
+            <Outlet />
+          </div>
+        ),
+        errorComponent: isLazy
+          ? createLazyErrorComponent()
+          : ({ error }) => (
+              <div data-testid="error-component">
+                Route error: {error.message}
+              </div>
+            ),
+      })
+      const childRoute = createRoute({
+        getParentRoute: () => parentRoute,
+        path: '/child',
+        loader: () => {
+          throw new Error('child ssr boom')
+        },
+        component: () => <div>Child content</div>,
+      })
+
+      const handler = createRequestHandler({
+        request: new Request('http://localhost/parent/child'),
+        createRouter: () =>
+          createRouter({
+            routeTree: rootRoute.addChildren([
+              parentRoute.addChildren([childRoute]),
+            ]),
+            isServer: true,
+          }),
+      })
+
+      const response = await handler(({ router, responseHeaders }) =>
+        renderRouterToString({
+          router,
+          responseHeaders,
+          children: () => <RouterServer router={router} />,
+        }),
+      )
+
+      expect(response.status).toBe(500)
+      const html = await response.text()
+      expect(html).toContain('Root Shell')
+      expect(html).toContain('Route error:')
+      expect(html).toContain('child ssr boom')
+      expect(html).not.toContain('Parent Shell')
+      expect(html).not.toContain('Child content')
+    },
+  )
+
+  it('untargeted child notFound keeps parent mounted on SSR while explicit routeId replaces parent', async () => {
+    for (const mode of ['bare', 'parent', 'root'] as const) {
+      const rootRoute = createRootRoute({
+        component: () => (
+          <div>
+            Root Shell
+            <Outlet />
+          </div>
+        ),
+        notFoundComponent: () => <div>Root SSR NF</div>,
+      })
+      const parentRoute = createRoute({
+        getParentRoute: () => rootRoute,
+        path: '/parent',
+        loader: () => ({ label: 'parent-ready' }),
+        component: () => {
+          const data = parentRoute.useLoaderData()
+          return (
+            <div>
+              Parent Shell ({data().label})
+              <Outlet />
+            </div>
+          )
+        },
+        notFoundComponent: () => <div>Parent SSR NF</div>,
+      })
+      const childRoute = createRoute({
+        getParentRoute: () => parentRoute,
+        path: '/child',
+        loader: () => {
+          if (mode === 'parent') {
+            throw notFound({ routeId: parentRoute.id })
+          }
+          if (mode === 'root') {
+            throw notFound({ routeId: rootRouteId })
+          }
+          throw notFound()
+        },
+        component: () => <div>Child content</div>,
+      })
+
+      const handler = createRequestHandler({
+        request: new Request('http://localhost/parent/child'),
+        createRouter: () =>
+          createRouter({
+            routeTree: rootRoute.addChildren([
+              parentRoute.addChildren([childRoute]),
+            ]),
+            isServer: true,
+          }),
+      })
+
+      const response = await handler(({ router, responseHeaders }) =>
+        renderRouterToString({
+          router,
+          responseHeaders,
+          children: () => <RouterServer router={router} />,
+        }),
+      )
+
+      expect(response.status).toBe(404)
+      const html = (await response.text()).replace(/<!--[\s\S]*?-->/g, '')
+      if (mode === 'bare') {
+        expect(html).toContain('Parent Shell (parent-ready)')
+        expect(html).toContain('Parent SSR NF')
+      } else if (mode === 'parent') {
+        expect(html).toContain('Root Shell')
+        expect(html).not.toContain('Parent Shell')
+        expect(html).toContain('Parent SSR NF')
+      } else {
+        expect(html).toContain('Root Shell')
+        expect(html).not.toContain('Parent Shell')
+        expect(html).toContain('Root SSR NF')
+      }
+    }
+  })
+
+  it('SSR keeps parent shell mounted when child error has ssr: data-only', async () => {
+    const rootRoute = createRootRoute({
+      component: () => (
+        <div>
+          Root Shell
+          <Outlet />
+        </div>
+      ),
+    })
+    const parentRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/parent',
+      component: () => (
+        <div>
+          Parent Shell
+          <Outlet />
+        </div>
+      ),
+      errorComponent: ({ error }) => <div>Parent error: {error.message}</div>,
+    })
+    const childRoute = createRoute({
+      getParentRoute: () => parentRoute,
+      path: '/child',
+      ssr: 'data-only',
+      loader: () => {
+        throw new Error('data-only child boom')
+      },
+      pendingComponent: () => <div>Child Pending</div>,
+      component: () => <div>Child content</div>,
+    })
+
+    const handler = createRequestHandler({
+      request: new Request('http://localhost/parent/child'),
+      createRouter: () =>
+        createRouter({
+          routeTree: rootRoute.addChildren([
+            parentRoute.addChildren([childRoute]),
+          ]),
+          isServer: true,
+        }),
+    })
+
+    const response = await handler(({ router, responseHeaders }) =>
+      renderRouterToString({
+        router,
+        responseHeaders,
+        children: () => <RouterServer router={router} />,
+      }),
+    )
+
+    expect(response.status).toBe(500)
+    const html = (await response.text()).replace(/<!--[\s\S]*?-->/g, '')
+    expect(html).toContain('Parent Shell')
+    expect(html).toContain('Child Pending')
+    expect(html).not.toContain('Parent error:')
+  })
+
+  it.each([
+    { childErrorComponent: undefined, expectDefault: true },
+    { childErrorComponent: false as const, expectDefault: false },
+  ])(
+    'SSR respects defaultErrorComponent and child errorComponent=$childErrorComponent',
+    async ({ childErrorComponent, expectDefault }) => {
+      const rootRoute = createRootRoute({
+        component: () => (
+          <div>
+            Root Shell
+            <Outlet />
+          </div>
+        ),
+      })
+      const parentRoute = createRoute({
+        getParentRoute: () => rootRoute,
+        path: '/parent',
+        component: () => (
+          <div>
+            Parent Shell
+            <Outlet />
+          </div>
+        ),
+        errorComponent: ({ error }) => <div>Parent error: {error.message}</div>,
+      })
+      const childRoute = createRoute({
+        getParentRoute: () => parentRoute,
+        path: '/child',
+        errorComponent: childErrorComponent as any,
+        loader: () => {
+          throw new Error('solid default-error boom')
+        },
+        component: () => <div>Child content</div>,
+      })
+
+      const handler = createRequestHandler({
+        request: new Request('http://localhost/parent/child'),
+        createRouter: () =>
+          createRouter({
+            routeTree: rootRoute.addChildren([
+              parentRoute.addChildren([childRoute]),
+            ]),
+            defaultErrorComponent: ({ error }) => (
+              <div>Default error: {error.message}</div>
+            ),
+            isServer: true,
+          }),
+      })
+
+      const response = await handler(({ router, responseHeaders }) =>
+        renderRouterToString({
+          router,
+          responseHeaders,
+          children: () => <RouterServer router={router} />,
+        }),
+      )
+
+      expect(response.status).toBe(500)
+      const html = (await response.text()).replace(/<!--[\s\S]*?-->/g, '')
+      if (expectDefault) {
+        expect(html).toContain('Parent Shell')
+        expect(html).toContain('Default error: solid default-error boom')
+        expect(html).not.toContain('Parent error:')
+      } else {
+        expect(html).toContain('Root Shell')
+        expect(html).toContain('Parent error: solid default-error boom')
+        expect(html).not.toContain('Parent Shell')
+        expect(html).not.toContain('Default error:')
+      }
+    },
+  )
 })

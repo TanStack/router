@@ -1,5 +1,10 @@
+import { useId } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { hydrateRoot } from 'react-dom/client'
+import { renderToString } from 'react-dom/server'
+import { dehydrateSsrMatchId } from '../../router-core/src/ssr/ssr-match-id'
+import { hydrate } from '../src/ssr/client'
 
 import {
   CatchBoundary,
@@ -16,6 +21,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   notFound,
 } from '../src'
 import {
@@ -1071,4 +1077,436 @@ test('CatchBoundary tracks reset keys while healthy', () => {
   shouldThrow = true
   rerender(<App />)
   expect(screen.getByText('Caught error')).toBeInTheDocument()
+})
+
+test.each([
+  { env: 'client' as const, isLazy: false, hook: 'loader' as const },
+  { env: 'client' as const, isLazy: true, hook: 'loader' as const },
+  { env: 'server' as const, isLazy: false, hook: 'beforeLoad' as const },
+  { env: 'server' as const, isLazy: true, hook: 'loader' as const },
+])(
+  'bubbles child $hook error to ancestor errorComponent on $env (lazy=$isLazy)',
+  async ({ env, isLazy, hook }) => {
+    const ParentErrorComponent = ({ error }: ErrorComponentProps) => (
+      <div data-testid="parent-error">
+        Parent error: {getErrorMessage(error)}
+      </div>
+    )
+    const rootRoute = createRootRoute({
+      shellComponent: ({ children }) => (
+        <html>
+          <body>
+            {children}
+            <Scripts />
+          </body>
+        </html>
+      ),
+      component: () => (
+        <div data-testid="root-shell">
+          Root Shell
+          <Outlet />
+        </div>
+      ),
+    })
+    const parentRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/parent',
+      component: () => (
+        <div data-testid="parent-shell">
+          Parent Shell
+          <Outlet />
+        </div>
+      ),
+      errorComponent: isLazy
+        ? lazyRouteComponent(
+            () => Promise.resolve({ ErrorComponent: ParentErrorComponent }),
+            'ErrorComponent',
+          )
+        : ParentErrorComponent,
+    })
+    const throwBoom = () => {
+      throw new Error('child boom')
+    }
+    const childRoute = createRoute({
+      getParentRoute: () => parentRoute,
+      path: '/child',
+      beforeLoad: hook === 'beforeLoad' ? throwBoom : undefined,
+      loader: hook === 'loader' ? throwBoom : undefined,
+      component: () => <div data-testid="child">Child</div>,
+    })
+    const routeTree = rootRoute.addChildren([
+      parentRoute.addChildren([childRoute]),
+    ])
+
+    if (env === 'client') {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const router = createRouter({
+        routeTree,
+        history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+      })
+      render(<RouterProvider router={router} />)
+
+      expect(await screen.findByTestId('parent-error')).toHaveTextContent(
+        'Parent error: child boom',
+      )
+      expect(screen.getByTestId('root-shell')).toBeInTheDocument()
+      expect(screen.queryByTestId('parent-shell')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('child')).not.toBeInTheDocument()
+    } else {
+      const response = await createRequestHandler({
+        request: new Request('http://localhost/parent/child'),
+        createRouter: () => createRouter({ routeTree, isServer: true }),
+      })(({ router, responseHeaders }) =>
+        renderRouterToString({
+          router,
+          responseHeaders,
+          children: <RouterServer router={router} />,
+        }),
+      )
+
+      expect(response.status).toBe(500)
+      const html = await response.text()
+      const serverDocument = new DOMParser().parseFromString(html, 'text/html')
+      const bodyText = serverDocument.body.textContent ?? ''
+      expect(bodyText).toContain('Root Shell')
+      expect(bodyText).toContain('Parent error: child boom')
+      expect(bodyText).not.toContain('Parent Shell')
+      expect(bodyText).not.toContain('Child')
+    }
+  },
+)
+
+test('SSR keeps parent shell mounted when child error has ssr: data-only', async () => {
+  const rootRoute = createRootRoute({
+    shellComponent: ({ children }) => (
+      <html>
+        <body>
+          {children}
+          <Scripts />
+        </body>
+      </html>
+    ),
+    component: () => (
+      <div data-testid="root-shell">
+        Root Shell
+        <Outlet />
+      </div>
+    ),
+  })
+  const parentRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/parent',
+    component: () => (
+      <div data-testid="parent-shell">
+        Parent Shell
+        <Outlet />
+      </div>
+    ),
+    errorComponent: ({ error }) => (
+      <div data-testid="parent-error">
+        Parent error: {getErrorMessage(error)}
+      </div>
+    ),
+  })
+  const childRoute = createRoute({
+    getParentRoute: () => parentRoute,
+    path: '/child',
+    ssr: 'data-only',
+    loader: () => {
+      throw new Error('data-only child boom')
+    },
+    pendingComponent: () => (
+      <div data-testid="child-pending">Child Pending</div>
+    ),
+    component: () => <div data-testid="child">Child</div>,
+  })
+
+  const response = await createRequestHandler({
+    request: new Request('http://localhost/parent/child'),
+    createRouter: () =>
+      createRouter({
+        routeTree: rootRoute.addChildren([
+          parentRoute.addChildren([childRoute]),
+        ]),
+        isServer: true,
+      }),
+  })(({ router, responseHeaders }) =>
+    renderRouterToString({
+      router,
+      responseHeaders,
+      children: <RouterServer router={router} />,
+    }),
+  )
+
+  expect(response.status).toBe(500)
+  const html = await response.text()
+  const serverDocument = new DOMParser().parseFromString(html, 'text/html')
+  const bodyText = serverDocument.body.textContent ?? ''
+  expect(bodyText).toContain('Parent Shell')
+  expect(bodyText).toContain('Child Pending')
+  expect(bodyText).not.toContain('Parent error:')
+})
+
+test('SSR and hydrated client both render bubbled ancestor errorComponent', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const makeRouteTree = () => {
+    const ParentError = ({ error }: ErrorComponentProps) => (
+      <div data-testid="parent-error">
+        Parent error: {getErrorMessage(error)}
+      </div>
+    )
+    const rootRoute = createRootRoute({
+      component: () => (
+        <div data-testid="root-shell">
+          Root Shell
+          <Outlet />
+        </div>
+      ),
+    })
+    const parentRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/parent',
+      component: () => (
+        <div data-testid="parent-shell">
+          Parent Shell
+          <Outlet />
+        </div>
+      ),
+      errorComponent: lazyRouteComponent(
+        () => Promise.resolve({ ErrorComponent: ParentError }),
+        'ErrorComponent',
+      ),
+    })
+    const childRoute = createRoute({
+      getParentRoute: () => parentRoute,
+      path: '/child',
+      loader: () => {
+        throw new Error('hydrate boom')
+      },
+      component: () => <div data-testid="child">Child</div>,
+    })
+    return rootRoute.addChildren([parentRoute.addChildren([childRoute])])
+  }
+
+  const serverRouter = createRouter({
+    routeTree: makeRouteTree(),
+    history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+    isServer: true,
+  })
+  await serverRouter.load()
+  const serverHtml = renderToString(<RouterProvider router={serverRouter} />)
+  expect(serverHtml).toContain('Parent error:')
+  expect(serverHtml).not.toContain('Parent Shell')
+
+  const clientRouter = createRouter({
+    routeTree: makeRouteTree(),
+    history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+  })
+  ;(window as any).$_TSR = {
+    router: {
+      manifest: { routes: {} },
+      dehydratedData: {},
+      matches: serverRouter.stores.matches.get().map((match) => ({
+        i: dehydrateSsrMatchId(match.id),
+        u: match.updatedAt,
+        s: match.status,
+        l: match.loaderData,
+        e: match.error,
+        ssr: match.ssr,
+        ...(match._notFound ? { g: true } : {}),
+      })),
+    },
+    h: vi.fn(),
+    e: vi.fn(),
+    c: vi.fn(),
+    p: vi.fn(),
+    buffer: [],
+    initialized: false,
+  }
+
+  await hydrate(clientRouter)
+  const container = document.createElement('div')
+  container.innerHTML = serverHtml
+  document.body.appendChild(container)
+  let root!: ReturnType<typeof hydrateRoot>
+  try {
+    await act(async () => {
+      root = hydrateRoot(container, <RouterProvider router={clientRouter} />)
+      await Promise.resolve()
+    })
+    expect(container).toHaveTextContent('Parent error: hydrate boom')
+    expect(container).not.toHaveTextContent('Parent Shell')
+  } finally {
+    await act(() => root.unmount())
+    container.remove()
+    delete (window as any).$_TSR
+  }
+})
+
+test.each([
+  { childErrorComponent: undefined, expectDefault: true },
+  { childErrorComponent: false as const, expectDefault: false },
+])(
+  'SSR respects defaultErrorComponent and child errorComponent=$childErrorComponent',
+  async ({ childErrorComponent, expectDefault }) => {
+    const rootRoute = createRootRoute({
+      shellComponent: ({ children }) => (
+        <html>
+          <body>
+            {children}
+            <Scripts />
+          </body>
+        </html>
+      ),
+      component: () => (
+        <div data-testid="root-shell">
+          Root Shell
+          <Outlet />
+        </div>
+      ),
+    })
+    const parentRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/parent',
+      component: () => (
+        <div data-testid="parent-shell">
+          Parent Shell
+          <Outlet />
+        </div>
+      ),
+      errorComponent: ({ error }) => (
+        <div data-testid="parent-error">
+          Parent error: {getErrorMessage(error)}
+        </div>
+      ),
+    })
+    const childRoute = createRoute({
+      getParentRoute: () => parentRoute,
+      path: '/child',
+      errorComponent: childErrorComponent as any,
+      loader: () => {
+        throw new Error('child default-error boom')
+      },
+      component: () => <div data-testid="child">Child</div>,
+    })
+
+    const response = await createRequestHandler({
+      request: new Request('http://localhost/parent/child'),
+      createRouter: () =>
+        createRouter({
+          routeTree: rootRoute.addChildren([
+            parentRoute.addChildren([childRoute]),
+          ]),
+          defaultErrorComponent: ({ error }) => (
+            <div data-testid="default-error">
+              Default error: {getErrorMessage(error)}
+            </div>
+          ),
+          isServer: true,
+        }),
+    })(({ router, responseHeaders }) =>
+      renderRouterToString({
+        router,
+        responseHeaders,
+        children: <RouterServer router={router} />,
+      }),
+    )
+
+    expect(response.status).toBe(500)
+    const html = await response.text()
+    const serverDocument = new DOMParser().parseFromString(html, 'text/html')
+    const bodyText = serverDocument.body.textContent ?? ''
+    if (expectDefault) {
+      expect(bodyText).toContain('Parent Shell')
+      expect(bodyText).toContain('Default error: child default-error boom')
+      expect(bodyText).not.toContain('Parent error:')
+    } else {
+      expect(bodyText).toContain('Root Shell')
+      expect(bodyText).toContain('Parent error: child default-error boom')
+      expect(bodyText).not.toContain('Parent Shell')
+      expect(bodyText).not.toContain('Default error:')
+    }
+  },
+)
+
+test('hydrates useId under a root child route with scrollRestoration enabled without mismatch', async () => {
+  const makeRouteTree = () => {
+    const rootRoute = createRootRoute({
+      component: () => (
+        <div data-testid="root-shell">
+          <Outlet />
+        </div>
+      ),
+    })
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: function Home() {
+        const id = useId()
+        return (
+          <label htmlFor={id} data-testid="use-id-label">
+            Field {id}
+          </label>
+        )
+      },
+    })
+    return rootRoute.addChildren([indexRoute])
+  }
+
+  const serverRouter = createRouter({
+    routeTree: makeRouteTree(),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+    scrollRestoration: true,
+    isServer: true,
+  })
+  await serverRouter.load()
+  const serverHtml = renderToString(<RouterProvider router={serverRouter} />)
+
+  const clientRouter = createRouter({
+    routeTree: makeRouteTree(),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+    scrollRestoration: true,
+  })
+  ;(window as any).$_TSR = {
+    router: {
+      manifest: { routes: {} },
+      dehydratedData: {},
+      matches: serverRouter.stores.matches.get().map((match) => ({
+        i: dehydrateSsrMatchId(match.id),
+        u: match.updatedAt,
+        s: match.status,
+        l: match.loaderData,
+        e: match.error,
+        ssr: match.ssr,
+      })),
+    },
+    h: vi.fn(),
+    e: vi.fn(),
+    c: vi.fn(),
+    p: vi.fn(),
+    buffer: [],
+    initialized: false,
+  }
+
+  await hydrate(clientRouter)
+  const container = document.createElement('div')
+  container.innerHTML = serverHtml
+  container.querySelector('script')?.remove()
+  document.body.appendChild(container)
+  const onRecoverableError = vi.fn()
+  let root!: ReturnType<typeof hydrateRoot>
+  try {
+    await act(async () => {
+      root = hydrateRoot(container, <RouterProvider router={clientRouter} />, {
+        onRecoverableError,
+      })
+      await Promise.resolve()
+    })
+    expect(onRecoverableError).not.toHaveBeenCalled()
+  } finally {
+    await act(() => root.unmount())
+    container.remove()
+    delete (window as any).$_TSR
+  }
 })

@@ -106,6 +106,7 @@ export { isMatch } from './Matches'
 export {
   _getAssetMatches,
   _getRenderedMatches,
+  _getServerErrorBoundary,
   _isRouteDeparting,
 } from './load-client'
 export { composeSsrBodyScripts, getSsrBodyScriptParts } from './ssr/bodyScripts'
@@ -428,7 +429,7 @@ export {
 } from './redirect'
 
 export type { NotFoundError } from './not-found'
-export { isNotFound, notFound } from './not-found'
+export { isNotFound, isNotFoundMatch, notFound } from './not-found'
 
 export {
   defaultGetScrollRestorationKey,

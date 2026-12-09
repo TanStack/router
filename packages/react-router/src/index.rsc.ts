@@ -3,6 +3,7 @@ export * from './index'
 export {
   notFound,
   isNotFound,
+  isNotFoundMatch,
   redirect,
   isRedirect,
   rootRouteId,

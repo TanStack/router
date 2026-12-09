@@ -94,7 +94,7 @@ function PostComponent() {
 
 ### Targeting a Specific Route with `notFound({ routeId })`
 
-You can force a specific parent route to handle the not-found error:
+You can force a specific parent route to handle the not-found error. Targeting a non-root route replaces that route's component with its `notFoundComponent`, while an untargeted `notFound()` bubbling up to a parent keeps the parent mounted and renders its `notFoundComponent` inside `<Outlet />`:
 
 ```tsx
 // src/routes/_layout/posts.$postId.tsx

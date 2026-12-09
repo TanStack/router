@@ -4,6 +4,7 @@ import {
   BaseRootRoute,
   BaseRoute,
   createControlledPromise,
+  isNotFoundMatch,
   notFound,
   redirect,
   rootRouteId,
@@ -2304,6 +2305,444 @@ describe('routeId in context options', () => {
         routeId: '/_layout',
       }),
     )
+  })
+})
+
+describe('isNotFoundMatch and unified notFound bubbling', () => {
+  test('isNotFoundMatch identifies status notFound and _notFound boundaries', () => {
+    expect(isNotFoundMatch({ status: 'notFound' })).toBe(true)
+    expect(isNotFoundMatch({ status: 'success', _notFound: true })).toBe(true)
+    expect(isNotFoundMatch({ status: 'success', _notFound: false })).toBe(false)
+    expect(isNotFoundMatch({ status: 'success' })).toBe(false)
+    expect(isNotFoundMatch({ status: 'pending' })).toBe(false)
+    expect(isNotFoundMatch({ status: 'error' })).toBe(false)
+  })
+
+  test.each([
+    { isServer: false, phase: 'beforeLoad' as const },
+    { isServer: false, phase: 'loader' as const },
+    { isServer: true, phase: 'beforeLoad' as const },
+    { isServer: true, phase: 'loader' as const },
+  ])(
+    'untargeted child $phase notFound keeps non-root parent mounted via _notFound (isServer=$isServer)',
+    async ({ isServer, phase }) => {
+      const parentLoader = vi.fn(() => 'parent-data')
+      const rootRoute = new BaseRootRoute({ notFoundComponent: () => null })
+      const parentRoute = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/parent',
+        loader: parentLoader,
+        staleTime: Infinity,
+        notFoundComponent: () => null,
+      })
+      const missingRoute = new BaseRoute({
+        getParentRoute: () => parentRoute,
+        path: '/missing',
+        beforeLoad:
+          phase === 'beforeLoad'
+            ? () => {
+                throw notFound({ data: 'from-child' })
+              }
+            : undefined,
+        loader:
+          phase === 'loader'
+            ? () => {
+                throw notFound({ data: 'from-child' })
+              }
+            : undefined,
+      })
+      const validRoute = new BaseRoute({
+        getParentRoute: () => parentRoute,
+        path: '/valid',
+        loader: () => 'valid-child',
+      })
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([
+          parentRoute.addChildren([missingRoute, validRoute]),
+        ]),
+        history: createMemoryHistory({ initialEntries: ['/parent/missing'] }),
+        isServer,
+      })
+
+      if (isServer) {
+        const response = await loadServerResponse(router, '/parent/missing')
+        expect(response.status).toBe(404)
+      } else {
+        await router.load()
+      }
+
+      const parentMatch = router.state.matches[1]!
+      expect(parentMatch.routeId).toBe(parentRoute.id)
+      expect(parentMatch.status).toBe('success')
+      expect(parentMatch._notFound).toBe(true)
+      expect(isNotFoundMatch(parentMatch)).toBe(true)
+      expect(parentMatch.loaderData).toBe('parent-data')
+      expect(parentMatch.error).toMatchObject({
+        isNotFound: true,
+        routeId: parentRoute.id,
+        data: 'from-child',
+      })
+
+      if (!isServer) {
+        // Navigating to a valid sibling keeps parent loader data and clears _notFound
+        await router.navigate({ to: '/parent/valid' })
+        const nextParent = router.state.matches[1]!
+        expect(nextParent.status).toBe('success')
+        expect(nextParent._notFound).toBe(false)
+        expect(nextParent.error).toBeUndefined()
+        expect(nextParent.loaderData).toBe('parent-data')
+        expect(isNotFoundMatch(nextParent)).toBe(false)
+        expect(parentLoader).toHaveBeenCalledTimes(1)
+        expect(router.state.matches[2]).toMatchObject({
+          routeId: validRoute.id,
+          status: 'success',
+          loaderData: 'valid-child',
+        })
+      }
+    },
+  )
+
+  test.each([false, true])(
+    'explicit routeId replaces target when it has notFoundComponent and bubbles via _notFound when it lacks one (isServer=%s)',
+    async (isServer) => {
+      const rootRoute = new BaseRootRoute({ notFoundComponent: () => null })
+      const gpRoute = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/gp',
+        notFoundComponent: () => null,
+      })
+      const parentWithBoundary = new BaseRoute({
+        getParentRoute: () => gpRoute,
+        path: '/with',
+        notFoundComponent: () => null,
+      })
+      const childWith = new BaseRoute({
+        getParentRoute: () => parentWithBoundary,
+        path: '/child',
+        loader: () => {
+          throw notFound({ routeId: parentWithBoundary.id as never })
+        },
+      })
+      const parentWithoutBoundary = new BaseRoute({
+        getParentRoute: () => gpRoute,
+        path: '/without',
+      })
+      const childWithout = new BaseRoute({
+        getParentRoute: () => parentWithoutBoundary,
+        path: '/child',
+        loader: () => {
+          throw notFound({ routeId: parentWithoutBoundary.id as never })
+        },
+      })
+      const routeTree = rootRoute.addChildren([
+        gpRoute.addChildren([
+          parentWithBoundary.addChildren([childWith]),
+          parentWithoutBoundary.addChildren([childWithout]),
+        ]),
+      ])
+
+      const router1 = createTestRouter({
+        routeTree,
+        history: createMemoryHistory({ initialEntries: ['/gp/with/child'] }),
+        isServer,
+      })
+      if (isServer) {
+        await loadServerResponse(router1, '/gp/with/child')
+      } else {
+        await router1.load()
+      }
+      expect(router1.state.matches[2]).toMatchObject({
+        routeId: parentWithBoundary.id,
+        status: 'notFound',
+        _notFound: undefined,
+      })
+      expect(isNotFoundMatch(router1.state.matches[2]!)).toBe(true)
+
+      const router2 = createTestRouter({
+        routeTree,
+        history: createMemoryHistory({ initialEntries: ['/gp/without/child'] }),
+        isServer,
+      })
+      if (isServer) {
+        await loadServerResponse(router2, '/gp/without/child')
+      } else {
+        await router2.load()
+      }
+      expect(router2.state.matches[1]).toMatchObject({
+        routeId: gpRoute.id,
+        status: 'success',
+        _notFound: true,
+      })
+      expect(isNotFoundMatch(router2.state.matches[1]!)).toBe(true)
+    },
+  )
+
+  test('shared client loader flight throwing bare notFound does not mutate shared cause across lanes', async () => {
+    const loaderGate = createControlledPromise<never>()
+    const loaderStarted = createControlledPromise<void>()
+    const sharedNotFound = notFound({ data: 'shared' })
+    let loaderCalls = 0
+
+    const rootRoute = new BaseRootRoute({ notFoundComponent: () => null })
+    const indexRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+    })
+    const parentRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/parent',
+      notFoundComponent: () => null,
+    })
+    const childRoute = new BaseRoute({
+      getParentRoute: () => parentRoute,
+      path: '/child',
+      loader: () => {
+        loaderCalls++
+        loaderStarted.resolve()
+        return loaderGate
+      },
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([
+        indexRoute,
+        parentRoute.addChildren([childRoute]),
+      ]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+    })
+
+    await router.load()
+    const preload = router.preloadRoute({ to: '/parent/child' as any })
+    await loaderStarted
+    const nav = router.navigate({ to: '/parent/child' as any })
+
+    loaderGate.reject(sharedNotFound)
+    const [preloadedMatches] = await Promise.all([preload, nav])
+
+    expect(loaderCalls).toBe(1)
+    expect(sharedNotFound.routeId).toBeUndefined()
+    expect(preloadedMatches?.[1]).toMatchObject({
+      routeId: parentRoute.id,
+      status: 'success',
+      _notFound: true,
+    })
+    expect(router.state.matches[1]).toMatchObject({
+      routeId: parentRoute.id,
+      status: 'success',
+      _notFound: true,
+    })
+  })
+
+  test.each([
+    { env: 'client' as const, hook: 'beforeLoad' as const },
+    { env: 'client' as const, hook: 'loader' as const },
+    { env: 'server' as const, hook: 'beforeLoad' as const },
+    { env: 'server' as const, hook: 'loader' as const },
+  ])(
+    'promotes catching parent failed loader instead of swallowing it when child throws bare notFound in $hook ($env)',
+    async ({ env, hook }) => {
+      const parentError = new Error('parent loader down')
+      const rootRoute = new BaseRootRoute({})
+      const parentRoute = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/parent',
+        loader: async () => {
+          await sleep(10)
+          throw parentError
+        },
+        notFoundComponent: () => null,
+      })
+      const childRoute = new BaseRoute({
+        getParentRoute: () => parentRoute,
+        path: '/child',
+        beforeLoad:
+          hook === 'beforeLoad'
+            ? () => {
+                throw notFound()
+              }
+            : undefined,
+        loader:
+          hook === 'loader'
+            ? () => {
+                throw notFound()
+              }
+            : undefined,
+      })
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([
+          parentRoute.addChildren([childRoute]),
+        ]),
+        history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+        isServer: env === 'server',
+      })
+
+      if (env === 'server') {
+        const res = await loadServerResponse(router, '/parent/child')
+        expect(res.status).toBe(500)
+      } else {
+        await router.load()
+      }
+
+      const parentMatch = router.state.matches[1]!
+      expect(parentMatch.routeId).toBe(parentRoute.id)
+      expect(parentMatch.status).toBe('error')
+      expect(parentMatch._notFound).toBeFalsy()
+      expect(parentMatch.error).toBe(parentError)
+    },
+  )
+
+  test.each([
+    { env: 'client' as const, hook: 'beforeLoad' as const, hasBoundary: true },
+    { env: 'client' as const, hook: 'loader' as const, hasBoundary: true },
+    { env: 'server' as const, hook: 'beforeLoad' as const, hasBoundary: true },
+    { env: 'server' as const, hook: 'loader' as const, hasBoundary: true },
+    { env: 'client' as const, hook: 'beforeLoad' as const, hasBoundary: false },
+    { env: 'client' as const, hook: 'loader' as const, hasBoundary: false },
+    { env: 'server' as const, hook: 'beforeLoad' as const, hasBoundary: false },
+    { env: 'server' as const, hook: 'loader' as const, hasBoundary: false },
+  ])(
+    'replaces throwing route (status notFound) when its $hook targets a descendant lacking notFoundComponent (hasBoundary=$hasBoundary, $env)',
+    async ({ env, hook, hasBoundary }) => {
+      const rootRoute = new BaseRootRoute({})
+      const postsRoute = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/posts',
+        notFoundComponent: hasBoundary ? () => null : undefined,
+        beforeLoad:
+          hook === 'beforeLoad'
+            ? () => {
+                throw notFound({ routeId: '/posts/$postId' as any })
+              }
+            : undefined,
+        loader:
+          hook === 'loader'
+            ? () => {
+                throw notFound({ routeId: '/posts/$postId' as any })
+              }
+            : undefined,
+      })
+      const postRoute = new BaseRoute({
+        getParentRoute: () => postsRoute,
+        path: '/$postId',
+      })
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([postsRoute.addChildren([postRoute])]),
+        history: createMemoryHistory({ initialEntries: ['/posts/1'] }),
+        isServer: env === 'server',
+      })
+
+      if (env === 'server') {
+        const res = await loadServerResponse(router, '/posts/1')
+        expect(res.status).toBe(404)
+      } else {
+        await router.load()
+      }
+
+      const postsMatch = router.state.matches[1]!
+      expect(postsMatch.routeId).toBe(postsRoute.id)
+      expect(postsMatch.status).toBe('notFound')
+      expect(postsMatch._notFound).toBeFalsy()
+    },
+  )
+
+  test('navigating from a bubbled child notFound or failed parent error to a fuzzy URL miss clears stale error data and relocates onto lazy descendant', async () => {
+    const makeTree = (shouldFailParent: () => boolean) => {
+      const rootRoute = new BaseRootRoute({
+        notFoundComponent: () => null,
+      })
+      const parentRoute = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/parent',
+        notFoundComponent: () => null,
+        loader: () => {
+          if (shouldFailParent()) {
+            throw new Error('parent boom')
+          }
+          return 'parent-ok'
+        },
+      })
+      const missingRoute = new BaseRoute({
+        getParentRoute: () => parentRoute,
+        path: '/missing',
+        loader: () => {
+          throw notFound({ data: 'from-child' })
+        },
+      })
+      const validRoute = new BaseRoute({
+        getParentRoute: () => parentRoute,
+        path: '/valid',
+      }).lazy(() =>
+        Promise.resolve({
+          options: {
+            notFoundComponent: () => null,
+          },
+        } as any),
+      )
+      const otherRoute = new BaseRoute({
+        getParentRoute: () => parentRoute,
+        path: '/other',
+      })
+      return {
+        parentRoute,
+        validRoute,
+        routeTree: rootRoute.addChildren([
+          parentRoute.addChildren([missingRoute, validRoute, otherRoute]),
+        ]),
+      }
+    }
+
+    // Case 1: bubbled child notFound -> fuzzy URL miss clears stale data and relocates to /parent/valid.
+    const tree1 = makeTree(() => false)
+    const router = createTestRouter({
+      routeTree: tree1.routeTree,
+      history: createMemoryHistory({ initialEntries: ['/parent/missing'] }),
+    })
+
+    await router.load()
+    expect(router.state.matches[1]).toMatchObject({
+      routeId: tree1.parentRoute.id,
+      status: 'success',
+      _notFound: true,
+      error: expect.objectContaining({ data: 'from-child' }),
+    })
+
+    await router.navigate({ to: '/parent/valid/extra' as any })
+    expect(router.state.matches[1]).toMatchObject({
+      routeId: tree1.parentRoute.id,
+      status: 'success',
+      error: undefined,
+    })
+    expect(router.state.matches[1]?._notFound).toBeFalsy()
+    expect(router.state.matches[2]).toMatchObject({
+      routeId: tree1.validRoute.id,
+      status: 'success',
+      _notFound: true,
+      error: undefined,
+    })
+
+    // Case 2: fresh tree with failed parent match -> fuzzy URL miss still relocates onto lazy descendant.
+    let failParent = true
+    const tree2 = makeTree(() => failParent)
+    const router2 = createTestRouter({
+      routeTree: tree2.routeTree,
+      history: createMemoryHistory({ initialEntries: ['/parent/other'] }),
+    })
+    await router2.load()
+    expect(router2.state.matches[1]?.status).toBe('error')
+
+    failParent = false
+    await router2.navigate({ to: '/parent/valid/extra' as any })
+    expect(router2.state.matches[1]).toMatchObject({
+      routeId: tree2.parentRoute.id,
+      status: 'success',
+      error: undefined,
+    })
+    expect(router2.state.matches[1]?._notFound).toBeFalsy()
+    expect(router2.state.matches[2]).toMatchObject({
+      routeId: tree2.validRoute.id,
+      status: 'success',
+      _notFound: true,
+      error: undefined,
+    })
   })
 })
 
