@@ -164,9 +164,10 @@ export function _getAssetMatches(
 /**
  * Return the downstream error match caught by `routeId`'s error boundary
  * (replacing `routeId`), or `undefined` if `routeId` should render normally.
- * React and Solid call this strictly inside `isServer ?? router.isServer`
- * branches so client bundles drop it; Vue calls it on both server and client
- * to match Vue's eager hydration without mismatch.
+ * React calls this strictly inside an `isServer ?? router.isServer` branch so
+ * client bundles drop it; Vue calls it on both server and client to match
+ * Vue's eager hydration without mismatch. Solid uses `<Solid.ErrorBoundary>`
+ * natively on both server and client.
  */
 export function _getServerErrorBoundary(
   router: AnyRouter,

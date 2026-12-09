@@ -9,12 +9,16 @@ export function CatchBoundary(
     children: Solid.JSX.Element
     errorComponent?: ErrorRouteComponent
     onCatch?: (error: Error) => void
+    resolveError?: (error: Error) => Error
   } & Solid.ParentProps,
 ) {
   return (
     <Solid.ErrorBoundary
       fallback={(error, reset) => {
-        props.onCatch?.(error)
+        const resolvedError = props.resolveError
+          ? props.resolveError(error)
+          : error
+        props.onCatch?.(resolvedError)
 
         Solid.createEffect(
           Solid.on(props.getResetKey, () => reset(), { defer: true }),
@@ -30,7 +34,7 @@ export function CatchBoundary(
                 () => (
                   <Dynamic
                     component={props.errorComponent ?? ErrorComponent}
-                    error={error}
+                    error={resolvedError}
                     reset={reset}
                   />
                 ),
@@ -44,7 +48,7 @@ export function CatchBoundary(
           <Solid.Suspense>
             <Dynamic
               component={props.errorComponent ?? ErrorComponent}
-              error={error}
+              error={resolvedError}
               reset={reset}
             />
           </Solid.Suspense>

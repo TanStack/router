@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library'
+import { hydrate as solidHydrate } from 'solid-js/web'
 import { createControlledPromise } from '@tanstack/router-core'
+import { hydrate as hydrateRouter } from '@tanstack/router-core/ssr/client'
+import { dehydrateSsrMatchId } from '../../router-core/src/ssr/ssr-match-id'
 
 import {
   CatchBoundary,
@@ -9,11 +12,13 @@ import {
   Outlet,
   RouterProvider,
   createLazyRoute,
+  createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
 } from '../src'
 import type { ErrorComponentProps } from '../src'
+import type { TsrSsrGlobal } from '@tanstack/router-core/ssr/client'
 
 function MyErrorComponent(props: ErrorComponentProps) {
   return <div>Error: {getErrorMessage(props.error)}</div>
@@ -319,4 +324,339 @@ test.each([
 
   expect(screen.getByText('Something went wrong!')).toBeInTheDocument()
   expect(container.querySelector('code')?.textContent).toBe(expected)
+})
+
+test('hydrating ancestor CatchBoundary recovers adapter-revived child match.error without entering parent component', async () => {
+  class CustomAppError extends Error {
+    constructor(
+      message: string,
+      public code: string,
+    ) {
+      super(message)
+    }
+  }
+
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  let parentRenders = 0
+  let renderedError: unknown
+  const caughtErrors: Array<unknown> = []
+
+  const rootRoute = createRootRoute({
+    component: Outlet,
+  })
+  const parentRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/parent',
+    onCatch: (error) => {
+      caughtErrors.push(error)
+    },
+    errorComponent: ({ error }) => {
+      renderedError = error
+      return null
+    },
+    component: () => {
+      parentRenders++
+      return <Outlet />
+    },
+  })
+  const childRoute = createRoute({
+    getParentRoute: () => parentRoute,
+    path: '/child',
+    component: () => null,
+  })
+
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([parentRoute.addChildren([childRoute])]),
+    history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+    disableGlobalCatchBoundary: true,
+  })
+  const matches = router.matchRoutes(router.state.location)
+  const revivedError = new CustomAppError('adapter boom', 'E_ADAPTER')
+
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  const prevHy = (globalThis as any)._$HY
+  let dispose: (() => void) | undefined
+  try {
+    window.$_TSR = {
+      router: {
+        manifest: undefined,
+        matches: [
+          {
+            i: dehydrateSsrMatchId(matches[0]!.id),
+            s: 'success',
+            u: Date.now(),
+          },
+          {
+            i: dehydrateSsrMatchId(matches[1]!.id),
+            s: 'success',
+            u: Date.now(),
+          },
+          {
+            i: dehydrateSsrMatchId(matches[2]!.id),
+            s: 'error',
+            e: revivedError,
+            u: Date.now(),
+          },
+        ],
+      },
+      h: vi.fn(),
+      e: vi.fn(),
+      c: vi.fn(),
+      p: vi.fn(),
+      buffer: [],
+    } as TsrSsrGlobal
+
+    await hydrateRouter(router)
+
+    // Simulate Solid's `<head>` hydration map containing the sanitized plain
+    // Error for Parent's ErrorBoundary while router state holds revivedError.
+    // With `disableGlobalCatchBoundary: true`, Parent's CatchBoundary is the
+    // only Solid.ErrorBoundary in the tree.
+    const serializedMarker = new Error('adapter boom')
+    ;(globalThis as any)._$HY = {
+      events: [],
+      completed: new WeakSet(),
+      r: new Proxy(
+        {},
+        {
+          get: () =>
+            new Error().stack?.includes('ErrorBoundary')
+              ? serializedMarker
+              : undefined,
+        },
+      ),
+    }
+
+    dispose = solidHydrate(() => <RouterProvider router={router} />, container)
+
+    expect(parentRenders).toBe(0)
+    expect(renderedError).toBe(revivedError)
+    expect(renderedError).toBeInstanceOf(CustomAppError)
+    expect((renderedError as CustomAppError).code).toBe('E_ADAPTER')
+    expect(caughtErrors).toEqual([revivedError])
+  } finally {
+    dispose?.()
+    container.remove()
+    delete window.$_TSR
+    if (prevHy === undefined) {
+      delete (globalThis as any)._$HY
+    } else {
+      ;(globalThis as any)._$HY = prevHy
+    }
+  }
+})
+
+test('hydrating ancestor CatchBoundary keeps its own SSR render error when a child match has a different loader error', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  let renderedError: unknown
+  const caughtErrors: Array<unknown> = []
+
+  const rootRoute = createRootRoute({
+    component: Outlet,
+  })
+  const parentRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/parent',
+    onCatch: (error) => {
+      caughtErrors.push(error)
+    },
+    errorComponent: ({ error }) => {
+      renderedError = error
+      return null
+    },
+    component: () => <Outlet />,
+  })
+  const childRoute = createRoute({
+    getParentRoute: () => parentRoute,
+    path: '/child',
+    component: () => null,
+  })
+
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([parentRoute.addChildren([childRoute])]),
+    history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+    disableGlobalCatchBoundary: true,
+  })
+  const matches = router.matchRoutes(router.state.location)
+
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  const prevHy = (globalThis as any)._$HY
+  let dispose: (() => void) | undefined
+  try {
+    window.$_TSR = {
+      router: {
+        manifest: undefined,
+        matches: [
+          {
+            i: dehydrateSsrMatchId(matches[0]!.id),
+            s: 'success',
+            u: Date.now(),
+          },
+          {
+            i: dehydrateSsrMatchId(matches[1]!.id),
+            s: 'success',
+            u: Date.now(),
+          },
+          {
+            i: dehydrateSsrMatchId(matches[2]!.id),
+            s: 'error',
+            e: new Error('child loader boom'),
+            u: Date.now(),
+          },
+        ],
+      },
+      h: vi.fn(),
+      e: vi.fn(),
+      c: vi.fn(),
+      p: vi.fn(),
+      buffer: [],
+    } as TsrSsrGlobal
+
+    await hydrateRouter(router)
+
+    const parentRenderError = new Error('parent render boom')
+    ;(globalThis as any)._$HY = {
+      events: [],
+      completed: new WeakSet(),
+      r: new Proxy(
+        {},
+        {
+          get: () =>
+            new Error().stack?.includes('ErrorBoundary')
+              ? parentRenderError
+              : undefined,
+        },
+      ),
+    }
+
+    dispose = solidHydrate(() => <RouterProvider router={router} />, container)
+
+    expect(renderedError).toBe(parentRenderError)
+    expect(caughtErrors).toEqual([parentRenderError])
+  } finally {
+    dispose?.()
+    container.remove()
+    delete window.$_TSR
+    if (prevHy === undefined) {
+      delete (globalThis as any)._$HY
+    } else {
+      ;(globalThis as any)._$HY = prevHy
+    }
+  }
+})
+
+test('hydrating ancestor CatchBoundary keeps DOMException / custom Error.name over shallow router Error', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+  for (const [hydratedPayload, shallowMatchError, expectedName] of [
+    [
+      new DOMException('request timed out', 'TimeoutError'),
+      new Error('request timed out'),
+      'TimeoutError',
+    ],
+    [
+      Object.assign(new Error('bad input type'), { name: 'TypeError' }),
+      new Error('bad input type'),
+      'TypeError',
+    ],
+  ] as const) {
+    let renderedError: unknown
+    const caughtErrors: Array<unknown> = []
+
+    const rootRoute = createRootRoute({ component: Outlet })
+    const parentRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/parent',
+      onCatch: (error) => {
+        caughtErrors.push(error)
+      },
+      errorComponent: ({ error }) => {
+        renderedError = error
+        return null
+      },
+      component: () => <Outlet />,
+    })
+    const childRoute = createRoute({
+      getParentRoute: () => parentRoute,
+      path: '/child',
+      component: () => null,
+    })
+
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([parentRoute.addChildren([childRoute])]),
+      history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+      disableGlobalCatchBoundary: true,
+    })
+    const matches = router.matchRoutes(router.state.location)
+
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const prevHy = (globalThis as any)._$HY
+    let dispose: (() => void) | undefined
+    try {
+      window.$_TSR = {
+        router: {
+          manifest: undefined,
+          matches: [
+            {
+              i: dehydrateSsrMatchId(matches[0]!.id),
+              s: 'success',
+              u: Date.now(),
+            },
+            {
+              i: dehydrateSsrMatchId(matches[1]!.id),
+              s: 'success',
+              u: Date.now(),
+            },
+            {
+              i: dehydrateSsrMatchId(matches[2]!.id),
+              s: 'error',
+              e: shallowMatchError,
+              u: Date.now(),
+            },
+          ],
+        },
+        h: vi.fn(),
+        e: vi.fn(),
+        c: vi.fn(),
+        p: vi.fn(),
+        buffer: [],
+      } as TsrSsrGlobal
+
+      await hydrateRouter(router)
+      ;(globalThis as any)._$HY = {
+        events: [],
+        completed: new WeakSet(),
+        r: new Proxy(
+          {},
+          {
+            get: () =>
+              new Error().stack?.includes('ErrorBoundary')
+                ? hydratedPayload
+                : undefined,
+          },
+        ),
+      }
+
+      dispose = solidHydrate(
+        () => <RouterProvider router={router} />,
+        container,
+      )
+
+      expect(renderedError).toBe(hydratedPayload)
+      expect((renderedError as Error).name).toBe(expectedName)
+      expect(caughtErrors).toEqual([hydratedPayload])
+    } finally {
+      dispose?.()
+      container.remove()
+      delete window.$_TSR
+      if (prevHy === undefined) {
+        delete (globalThis as any)._$HY
+      } else {
+        ;(globalThis as any)._$HY = prevHy
+      }
+    }
+  }
 })

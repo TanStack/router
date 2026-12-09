@@ -696,11 +696,13 @@ response.
 For error outcomes (`status: 'error'`), client, hydration, and server preload
 the catching boundary's `errorComponent` chunk (walking ancestors when neither
 the failing route nor `defaultErrorComponent` handles it, or when the failing
-route sets `errorComponent: false`). During SSR, React and Solid `MatchInner`
-adapters mirror client `CatchBoundary` bubbling via `_getServerErrorBoundary`
-strictly behind `isServer ?? router.isServer` (zero client bundle cost), while
-Vue's `MatchInner` uses it on both server and client so Vue's eager hydration
-matches SSR without a DOM patch.
+route sets `errorComponent: false`). During SSR, React's `MatchInner` mirrors
+client `CatchBoundary` bubbling via `_getServerErrorBoundary` strictly behind
+`isServer ?? router.isServer` (zero client bundle cost), Solid relies on
+`<Solid.ErrorBoundary>`'s native SSR catching with sanitized boundary error
+serialization and client hydration lookup of router-hydrated `match.error`, and
+Vue's `MatchInner` uses `_getServerErrorBoundary` on both server and client so
+Vue's eager hydration matches SSR without a DOM patch.
 
 For a fuzzy global miss, synchronous matching installs the best boundary visible
 from eager route options. Before contextualization, client and server feed that

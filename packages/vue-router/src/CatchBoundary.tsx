@@ -9,14 +9,17 @@ type CatchBoundaryProps = {
   onCatch?: (error: unknown) => void
 }
 
+function renderSlot(
+  _: unknown,
+  { slots }: { slots: { default?: () => Array<Vue.VNode> } },
+) {
+  const children = slots.default?.()
+  return children?.length === 1 ? children[0] : children
+}
+
 const VueErrorBoundary = Vue.defineComponent({
   name: 'VueErrorBoundary',
-  props: {
-    onError: Function,
-    resetKey: [String, Number, Object],
-    children: null,
-    errorComponent: null,
-  },
+  props: ['onError', 'resetKey', 'children', 'errorComponent'],
   setup(props, { slots }) {
     const error = Vue.shallowRef<[unknown] | 0>(0)
 
@@ -56,12 +59,9 @@ const VueErrorBoundary = Vue.defineComponent({
 
     return () => {
       if (!error.value) {
-        const children = slots.default?.()
-        return children
-          ? children.length === 1
-            ? children[0]
-            : children
-          : (props.children as Vue.VNode)
+        return slots.default
+          ? Vue.h(renderSlot, null, { default: slots.default })
+          : props.children && Vue.cloneVNode(props.children as Vue.VNode)
       }
 
       const errorComponent = props.errorComponent ?? ErrorComponent
