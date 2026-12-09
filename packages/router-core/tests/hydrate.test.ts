@@ -463,6 +463,43 @@ describe('hydrate', () => {
     })
   })
 
+  it('hydrates a prerendered splat page served at a different URL as the rendered match', async () => {
+    const createRouter = (path: string, isServer: boolean) => {
+      const root = new BaseRootRoute({})
+      const splat = new BaseRoute({
+        getParentRoute: () => root,
+        path: '$',
+        loader: () => 'loaded',
+      })
+      return createTestRouter({
+        routeTree: root.addChildren([splat]),
+        history: createMemoryHistory({ initialEntries: [path] }),
+        isServer,
+      })
+    }
+
+    mockWindow.$_TSR = await dehydrateToBootstrap(
+      createRouter('/404', true),
+      testManifest,
+    )
+    const clientRouter = createRouter('/foo', false)
+
+    await hydrate(clientRouter)
+
+    expect(clientRouter.state.matches[1]).toMatchObject({
+      status: 'success',
+      ssr: true,
+    })
+
+    await clientRouter.load()
+
+    expect(clientRouter.state.location.pathname).toBe('/foo')
+    expect(clientRouter.state.matches[1]).toMatchObject({
+      params: { _splat: 'foo' },
+      status: 'success',
+    })
+  })
+
   it('rejects a longer non-terminal server lane before attaching its data', async () => {
     const serverRootRoute = new BaseRootRoute({})
     const serverParentRoute = new BaseRoute({

@@ -136,6 +136,11 @@ function getInlineCssAssetForPreparedRoutes(
   return css === undefined ? undefined : createInlineCssStyleAsset(css)
 }
 
+function getRenderedHref(router: AnyRouter) {
+  const { pathname, search } = router.history.location
+  return pathname + search
+}
+
 function getMatchedRoutesCacheKey(matches: Array<AnyRouteMatch>) {
   let cacheKey = ''
   for (let i = 0; i < matches.length; i++) {
@@ -457,6 +462,8 @@ export function attachRouterServerSsrUtils({
       const dehydratedRouter: DehydratedRouter = {
         manifest: manifestToDehydrate,
         matches,
+        // Shells are rendered for no particular URL.
+        ...(!isShell && { h: dehydrateSsrMatchId(getRenderedHref(router)) }),
       }
       const dehydrate = router.options.dehydrate
       const dehydratedData = dehydrate

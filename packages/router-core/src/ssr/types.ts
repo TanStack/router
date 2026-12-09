@@ -17,6 +17,8 @@ export interface DehydratedRouter {
   manifest: Manifest | undefined
   dehydratedData?: any
   matches: Array<DehydratedMatch>
+  /** @internal History href the HTML was rendered for */
+  h?: string
 }
 
 export interface TsrSsrGlobal {
