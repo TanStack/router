@@ -212,30 +212,12 @@ export const MatchRoute = Vue.defineComponent({
   name: 'MatchRoute',
   props: {
     // Define props to match MakeMatchRouteOptions
-    from: {
-      type: String,
-      required: false,
-    },
-    to: {
-      type: String,
-      required: false,
-    },
-    fuzzy: {
-      type: Boolean,
-      required: false,
-    },
-    caseSensitive: {
-      type: Boolean,
-      required: false,
-    },
-    includeSearch: {
-      type: Boolean,
-      required: false,
-    },
-    pending: {
-      type: Boolean,
-      required: false,
-    },
+    from: String,
+    to: String,
+    fuzzy: Boolean,
+    caseSensitive: Boolean,
+    includeSearch: Boolean,
+    pending: Boolean,
   },
   setup(props, { slots }) {
     const params = useMatchRoute()(props)
