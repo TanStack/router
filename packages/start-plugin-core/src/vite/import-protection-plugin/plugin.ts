@@ -170,6 +170,60 @@ function createPerfCollector(): PerfCollector {
   }
 }
 
+const TRANSFORM_CACHE_ID_INCLUDE = [/\.[cm]?[tj]sx?($|\?)/]
+const NODE_MODULES_ID_RE = /[\\/]node_modules[\\/]/
+const NODE_MODULES_SEGMENT_RE = /(?:^|[\\/])node_modules(?:[\\/]|$)/
+const VIRTUAL_ID_EXCLUDES = [/^\0/, /^virtual:/]
+
+function hasExplicitNodeModulesExclusion(
+  config: Pick<PluginConfig, 'excludeMatchers' | 'ignoreImporterMatchers'>,
+): boolean {
+  return (
+    config.excludeMatchers.some(
+      (matcher) => matcher.pattern === '**/node_modules/**',
+    ) ||
+    config.ignoreImporterMatchers.some(
+      (matcher) => matcher.pattern === '**/node_modules/**',
+    )
+  )
+}
+
+function buildTransformCacheExcludes(
+  config: Pick<
+    PluginConfig,
+    | 'root'
+    | 'srcDirectory'
+    | 'includeMatchers'
+    | 'excludeMatchers'
+    | 'ignoreImporterMatchers'
+  >,
+): Array<RegExp> | undefined {
+  if (IMPORT_PROTECTION_DEBUG) {
+    return undefined
+  }
+
+  const excludes: Array<RegExp> = []
+  const usesDefaultSrcScope =
+    config.includeMatchers.length === 0 && Boolean(config.srcDirectory)
+
+  if (usesDefaultSrcScope) {
+    excludes.push(...VIRTUAL_ID_EXCLUDES)
+  }
+
+  const rootOrSrcContainsNodeModules =
+    NODE_MODULES_SEGMENT_RE.test(config.root) ||
+    NODE_MODULES_SEGMENT_RE.test(config.srcDirectory)
+
+  if (
+    !rootOrSrcContainsNodeModules &&
+    (hasExplicitNodeModulesExclusion(config) || usesDefaultSrcScope)
+  ) {
+    excludes.push(NODE_MODULES_ID_RE)
+  }
+
+  return excludes.length > 0 ? excludes : undefined
+}
+
 export function importProtectionPlugin(
   opts: ImportProtectionPluginOptions,
 ): PluginOption {
@@ -179,6 +233,16 @@ export function importProtectionPlugin(
   const resolveExtensionlessAbsoluteId = (id: string) =>
     extensionlessIdResolver.resolve(id)
   const importSpecifierLocationIndex = createImportSpecifierLocationIndex()
+  const transformCacheFilter: {
+    id: {
+      include: Array<RegExp>
+      exclude?: Array<RegExp>
+    }
+  } = {
+    id: {
+      include: TRANSFORM_CACHE_ID_INCLUDE,
+    },
+  }
 
   /**
    * Build an import trace using Vite's per-environment module graph, which
@@ -1429,6 +1493,7 @@ export function importProtectionPlugin(
 
         if (userOpts?.enabled === false) {
           config.enabled = false
+          transformCacheFilter.id.exclude = undefined
           return
         }
 
@@ -1492,6 +1557,7 @@ export function importProtectionPlugin(
         config.ignoreImporterMatchers = compileMatchers(
           userOpts?.ignoreImporters ?? [],
         )
+        transformCacheFilter.id.exclude = buildTransformCacheExcludes(config)
 
         // Marker specifiers
         const markers = getMarkerSpecifiers()
@@ -2113,11 +2179,7 @@ export function importProtectionPlugin(
       },
 
       transform: {
-        filter: {
-          id: {
-            include: [/\.[cm]?[tj]sx?($|\?)/],
-          },
-        },
+        filter: transformCacheFilter,
         async handler(code, id) {
           perf?.count('transform.calls')
           const envName = this.environment.name

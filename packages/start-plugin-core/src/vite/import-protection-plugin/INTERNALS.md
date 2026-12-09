@@ -54,6 +54,12 @@ The Vite adapter uses hook filters to reduce avoidable JS hook calls:
 - `load.filter.id` only handles resolved import-protection virtual-module ids.
 - `transform.filter.id.include` limits transform-cache work to JS/TS module ids
   matching `/\.[cm]?[tj]sx?($|\?)/`.
+- `transform.filter.id.exclude` is populated in `configResolved` (when
+  `IMPORT_PROTECTION_DEBUG` is off): under default `srcDirectory` scoping it
+  excludes `\0` and `virtual:` ids, and whenever neither `root` nor
+  `srcDirectory` lives inside a `node_modules` path it excludes
+  `/[\\/]node_modules[\\/]/` unless custom `include` patterns are configured
+  without an explicit `**/node_modules/**` exclusion.
 
 The runtime checks still keep defensive early returns for internal virtual ids
 and out-of-scope importers.
