@@ -17,44 +17,23 @@ type DehydratedQuery = ReturnType<typeof dehydrateQuery>
 
 const shouldDehydrateAllQueries = () => true
 
-type QueryCacheLifecycle = {
-  active: number
-  unsubscribeEviction?: () => void
-}
-
-const queryCacheLifecycles = /* @__PURE__ */ new WeakMap<
-  QueryCache,
-  QueryCacheLifecycle
->()
-
-function disarmPostTeardownQueryEviction(
+function clearDisposedQueryClient(
+  queryClient: QueryClient,
   queryCache: QueryCache,
-): QueryCacheLifecycle {
-  let lifecycle = queryCacheLifecycles.get(queryCache)
-  if (!lifecycle) {
-    lifecycle = { active: 0 }
-    queryCacheLifecycles.set(queryCache, lifecycle)
-  }
-  if (lifecycle.unsubscribeEviction) {
-    lifecycle.unsubscribeEviction()
-    lifecycle.unsubscribeEviction = undefined
-    if (process.env.NODE_ENV !== 'production') {
-      console.warn(
-        '[TanStack Router] Reusing a TanStack Query `QueryClient` across SSR requests can leak data between requests. Create a fresh `QueryClient` per SSR request.',
-      )
-    }
-  }
-  return lifecycle
-}
-
-function attachPostTeardownQueryEviction(
-  queryCache: QueryCache,
-  lifecycle: QueryCacheLifecycle,
 ) {
-  if (lifecycle.active !== 0 || lifecycle.unsubscribeEviction) {
-    return
+  // Disarm finite gcTime timers on existing queries (including in-flight
+  // fetches that settle after teardown) before queryClient.clear() calls
+  // query.destroy() once per query.
+  for (const query of queryCache.getAll()) {
+    query.gcTime = Infinity
   }
-  lifecycle.unsubscribeEviction = queryCache.subscribe((event) => {
+  // Clearing destroys queries, aborts in-flight work, and cancels gcTime
+  // handles that would otherwise retain request state for up to 5 minutes.
+  queryClient.clear()
+}
+
+function evictQueriesAfterTeardown(queryCache: QueryCache) {
+  queryCache.subscribe((event) => {
     if (event.type === 'added') {
       event.query.gcTime = Infinity
       queryCache.remove(event.query)
@@ -100,8 +79,6 @@ export function setupCoreRouterSsrQueryIntegration<TRouter extends AnyRouter>({
 }: RouterSsrQueryOptions<TRouter>) {
   if (isServer ?? router.isServer) {
     const queryCache = queryClient.getQueryCache()
-    disarmPostTeardownQueryEviction(queryCache)
-
     const originalDehydrate = router.options.dehydrate
     let streamState: QueryStreamState | undefined
     let cleanedUp = false
@@ -126,25 +103,13 @@ export function setupCoreRouterSsrQueryIntegration<TRouter extends AnyRouter>({
       }
     }
 
-    const teardown = (lifecycle: QueryCacheLifecycle) => {
-      if (!cleanedUp) {
-        cleanedUp = true
-        finalizeQueryStream()
-      }
-      // Disarm finite gcTime timers on existing queries (including in-flight
-      // fetches that settle after teardown) before queryClient.clear() calls
-      // query.destroy() once per query.
-      for (const query of queryCache.getAll()) {
-        query.gcTime = Infinity
-      }
-      // Keep late post-teardown queries from sticking in the cache or arming
-      // finite gcTime timers once no SSR requests remain active on this cache.
-      if (lifecycle.active === 0) {
-        attachPostTeardownQueryEviction(queryCache, lifecycle)
-      }
-      // Clearing destroys queries, aborts in-flight work, and cancels gcTime
-      // handles that would otherwise retain request state for up to 5 minutes.
-      queryClient.clear()
+    const teardown = () => {
+      cleanedUp = true
+      finalizeQueryStream()
+      // Keep late queries added during abort callbacks or after teardown from
+      // sticking in the cache or arming finite gcTime timers.
+      evictQueriesAfterTeardown(queryCache)
+      clearDisposedQueryClient(queryClient, queryCache)
     }
 
     // Register teardown as soon as SSR attaches. attachRouterServerSsrUtils()
@@ -154,28 +119,31 @@ export function setupCoreRouterSsrQueryIntegration<TRouter extends AnyRouter>({
       ...router.serverSsrLifecycle,
       onServerSsrAttach: [
         ...(router.serverSsrLifecycle?.onServerSsrAttach ?? []),
-        (serverSsr) => {
-          const lifecycle = disarmPostTeardownQueryEviction(queryCache)
-          lifecycle.active++
-          let detached = false
-          serverSsr.onCleanup(() => {
-            if (detached) {
-              return
-            }
-            detached = true
-            lifecycle.active = Math.max(0, lifecycle.active - 1)
-            teardown(lifecycle)
-          })
-        },
+        (serverSsr) => serverSsr.onCleanup(teardown),
       ],
     }
 
     router.options.dehydrate = async (): Promise<
       DehydratedRouterQueryState | undefined
     > => {
-      const originalDehydrated = await originalDehydrate?.()
+      let originalDehydrated: Awaited<
+        ReturnType<NonNullable<typeof originalDehydrate>>
+      >
+      try {
+        originalDehydrated = await originalDehydrate?.()
+      } catch (error) {
+        if (cleanedUp) {
+          try {
+            clearDisposedQueryClient(queryClient, queryCache)
+          } catch {
+            // Preserve the original dehydration error.
+          }
+        }
+        throw error
+      }
 
       if (cleanedUp) {
+        clearDisposedQueryClient(queryClient, queryCache)
         return
       }
 
