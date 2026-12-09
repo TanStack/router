@@ -373,7 +373,7 @@ function useLinkPropsImpl(
     alt?: keyof LinkEventOptions,
   ): (e: T) => void {
     return (event: T) => {
-      const opts = getOptions() as LinkEventOptions
+      const opts = getOptions()
       ;((opts[key] ?? (alt && opts[alt])) as EventHandler<T> | undefined)?.(
         event,
       )
@@ -566,7 +566,7 @@ function getExternalLinkProps(
             onClick: options.onClick,
             onBlur: options.onBlur,
             onFocus: options.onFocus,
-            ...getLinkEventHandlers(options as LinkEventOptions),
+            ...getLinkEventHandlers(options),
           }
         : undefined)),
   }
