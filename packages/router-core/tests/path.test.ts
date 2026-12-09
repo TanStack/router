@@ -595,6 +595,16 @@ describe('resolvePath', () => {
     expect(resolvePath('/', '$id', undefined, cache)).toBe('/$id')
     expect(set).toHaveBeenCalledTimes(2)
   })
+
+  it('handles empty destination, interior duplicate slashes, and non-leading-slash bases', () => {
+    expect(resolvePath('/a/b', '')).toBe('/')
+    expect(resolvePath('/a/b', '', 'always')).toBe('/')
+    expect(resolvePath('/a/b', '', 'preserve')).toBe('/')
+    expect(resolvePath('/a/b', 'c//d/..//e/')).toBe('/a/b/c/e')
+    expect(resolvePath('/a/b', 'c//d/..//e/', 'preserve')).toBe('/a/b/c/e/')
+    expect(resolvePath('a', '..')).toBe('/')
+    expect(resolvePath('a', '../b')).toBe('/b')
+  })
 })
 
 describe('interpolatePath', () => {
