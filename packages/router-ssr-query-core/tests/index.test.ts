@@ -1,6 +1,7 @@
 import { QueryClient, QueryObserver } from '@tanstack/query-core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setupCoreRouterSsrQueryIntegration } from '../src'
+import type { QueryCache } from '@tanstack/query-core'
 
 type TestRouter = {
   isServer: boolean
@@ -1161,37 +1162,70 @@ async function forceGc() {
   }
 }
 
+function captureTeardownEvictionListener(
+  queryCache: QueryCache,
+  runTeardown: () => void,
+): WeakRef<object> {
+  const originalSubscribe = queryCache.subscribe
+  let subscribeCalls = 0
+  let evictionListenerRef: WeakRef<object> | undefined
+  queryCache.subscribe = ((listener) => {
+    subscribeCalls += 1
+    evictionListenerRef = new WeakRef(listener)
+    return originalSubscribe(listener)
+  }) as QueryCache['subscribe']
+  try {
+    runTeardown()
+  } finally {
+    queryCache.subscribe = originalSubscribe
+  }
+  expect(subscribeCalls).toBe(1)
+  expect(typeof evictionListenerRef?.deref()).toBe('function')
+  return evictionListenerRef!
+}
+
 describe.runIf(gcTestsEnabled)('SSR memory', () => {
-  it('releases the request QueryClient and Router after cleanup', async () => {
-    let queryClient: QueryClient | null = new QueryClient({
-      defaultOptions: { queries: { gcTime: 5 * 60 * 1000 } },
-    })
-    let fixture: ReturnType<typeof createServerRouter> | null =
-      createServerRouter()
+  it('releases the request QueryClient, QueryCache, eviction listener, and TanStack Router after cleanup', async () => {
+    const runRequest = async () => {
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { gcTime: 5 * 60 * 1000 } },
+      })
+      const queryCache = queryClient.getQueryCache()
+      const fixture = createServerRouter()
 
-    setupCoreRouterSsrQueryIntegration({
-      router: fixture.router as any,
-      queryClient,
-    })
-    fixture.attachServerSsr()
-    queryClient.setQueryData(['data'], 'value')
-    const dehydrated = (await fixture.router.options.dehydrate?.()) as {
-      query: { stream: ReadableStream<Array<unknown>> }
+      setupCoreRouterSsrQueryIntegration({
+        router: fixture.router as any,
+        queryClient,
+      })
+      fixture.attachServerSsr()
+      queryClient.setQueryData(['data'], 'value')
+      const dehydrated = (await fixture.router.options.dehydrate?.()) as {
+        query: { stream: ReadableStream<Array<unknown>> }
+      }
+      const streamedQueriesPromise = readStream(dehydrated.query.stream)
+      fixture.finishRender()
+      await streamedQueriesPromise
+
+      const evictionListenerRef = captureTeardownEvictionListener(
+        queryCache,
+        () => fixture.triggerCleanup(),
+      )
+      return {
+        queryClientRef: new WeakRef(queryClient),
+        queryCacheRef: new WeakRef(queryCache),
+        routerRef: new WeakRef(fixture.router),
+        evictionListenerRef,
+      }
     }
-    const streamedQueriesPromise = readStream(dehydrated.query.stream)
-    fixture.finishRender()
-    await streamedQueriesPromise
 
-    const queryClientRef = new WeakRef(queryClient)
-    const routerRef = new WeakRef(fixture.router)
-    fixture.triggerCleanup()
-    queryClient = null
-    fixture = null
+    const refs = await runRequest()
 
     await forceGc()
 
-    expect(queryClientRef.deref()).toBeUndefined()
-    expect(routerRef.deref()).toBeUndefined()
+    expect(refs.queryClientRef.deref()).toBeUndefined()
+    expect(refs.queryCacheRef.deref()).toBeUndefined()
+    expect(refs.evictionListenerRef.deref()).toBeUndefined()
+    expect(refs.routerRef.deref()).toBeUndefined()
   })
 
   it('releases the Router even if the QueryClient stays referenced after cleanup', async () => {
@@ -1227,33 +1261,45 @@ describe.runIf(gcTestsEnabled)('SSR memory', () => {
     queryClient.clear()
   })
 
-  it('releases the QueryClient and Router even after post-teardown finite-gcTime writes', async () => {
-    let queryClient: QueryClient | null = new QueryClient({
-      defaultOptions: { queries: { gcTime: 24 * 60 * 60 * 1000 } },
-    })
-    let fixture: ReturnType<typeof createServerRouter> | null =
-      createServerRouter()
+  it('releases the QueryClient, QueryCache, eviction listener, and TanStack Router even after post-teardown finite-gcTime writes', async () => {
+    const runRequest = async () => {
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { gcTime: 24 * 60 * 60 * 1000 } },
+      })
+      const queryCache = queryClient.getQueryCache()
+      const fixture = createServerRouter()
 
-    setupCoreRouterSsrQueryIntegration({
-      router: fixture.router as any,
-      queryClient,
-    })
-    fixture.attachServerSsr()
-    fixture.triggerCleanup()
-    await queryClient.fetchQuery({
-      queryKey: ['post-teardown-fetch'],
-      queryFn: () => 'late-value',
-      gcTime: 24 * 60 * 60 * 1000,
-    })
+      setupCoreRouterSsrQueryIntegration({
+        router: fixture.router as any,
+        queryClient,
+      })
+      fixture.attachServerSsr()
+      const evictionListenerRef = captureTeardownEvictionListener(
+        queryCache,
+        () => fixture.triggerCleanup(),
+      )
+      await queryClient.fetchQuery({
+        queryKey: ['post-teardown-fetch'],
+        queryFn: () => 'late-value',
+        gcTime: 24 * 60 * 60 * 1000,
+      })
+      expect(queryCache.getAll()).toEqual([])
 
-    const queryClientRef = new WeakRef(queryClient)
-    const routerRef = new WeakRef(fixture.router)
-    queryClient = null
-    fixture = null
+      return {
+        queryClientRef: new WeakRef(queryClient),
+        queryCacheRef: new WeakRef(queryCache),
+        routerRef: new WeakRef(fixture.router),
+        evictionListenerRef,
+      }
+    }
+
+    const refs = await runRequest()
 
     await forceGc()
 
-    expect(queryClientRef.deref()).toBeUndefined()
-    expect(routerRef.deref()).toBeUndefined()
+    expect(refs.queryClientRef.deref()).toBeUndefined()
+    expect(refs.queryCacheRef.deref()).toBeUndefined()
+    expect(refs.evictionListenerRef.deref()).toBeUndefined()
+    expect(refs.routerRef.deref()).toBeUndefined()
   })
 })

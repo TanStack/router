@@ -32,6 +32,8 @@ function clearDisposedQueryClient(
   queryClient.clear()
 }
 
+// Module-scoped so the callback captures only queryCache (no TanStack Router
+// state). Stored only in queryCache.listeners, so V8 collects the cycle with queryCache.
 function evictQueriesAfterTeardown(queryCache: QueryCache) {
   queryCache.subscribe((event) => {
     if (event.type === 'added') {
