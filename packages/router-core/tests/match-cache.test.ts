@@ -76,6 +76,19 @@ describe('matchCache', () => {
     ])
   })
 
+  test('warns and evicts once when a custom callback returns a match twice', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { router, cached } = setup((matches) => [...matches, ...matches])
+    await router.load()
+    await visit(router, '/b')
+
+    expect(cached()).toEqual([])
+    expect(warn).toHaveBeenCalledWith(
+      'matchCache returned "/a/a" more than once or a match it was not given.',
+    )
+    warn.mockRestore()
+  })
+
   test('reloads an evicted match on revisit', async () => {
     const { router } = setup(retainByCount({ maxVisited: 0 }))
     await router.load()
