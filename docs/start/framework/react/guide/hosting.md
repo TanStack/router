@@ -10,7 +10,7 @@ Hosting is the process of deploying your application to the internet so that use
 
 TanStack Start is **designed to work with any hosting provider**, so if you already have a hosting provider in mind, you can deploy your application there using the full-stack APIs provided by TanStack Start.
 
-However, since hosting is one of the most crucial aspects of your application's performance, reliability, and scalability, we recommend using one of our **Official Hosting Partners**: [Cloudflare](https://www.cloudflare.com?utm_source=tanstack), [Netlify](https://www.netlify.com?utm_source=tanstack), or [Railway](https://railway.com?utm_source=tanstack).
+However, since hosting is one of the most crucial aspects of your application's performance, reliability, and scalability, we recommend using one of our **Official Hosting Partners**: [Cloudflare](https://www.cloudflare.com?utm_source=tanstack), [Netlify](https://www.netlify.com?utm_source=tanstack), or [Railway](https://railway.com?utm_medium=integration&utm_source=docs&utm_campaign=tanstack).
 
 ## Deployment
 
@@ -216,7 +216,7 @@ tool](https://docs.netlify.com/start/quickstarts/deploy-from-ai-code-generation-
 
 ### Railway ⭐ _Official Partner_
 
-<a href="https://railway.com?utm_source=tanstack" alt="Railway Logo">
+<a href="https://railway.com?utm_medium=integration&utm_source=docs&utm_campaign=tanstack" alt="Railway Logo">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tanstack/tanstack.com/main/src/images/railway-white.svg" width="280">
     <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tanstack/tanstack.com/main/src/images/railway-black.svg" width="280">
@@ -224,22 +224,23 @@ tool](https://docs.netlify.com/start/quickstarts/deploy-from-ai-code-generation-
   </picture>
 </a>
 
-Railway provides instant deployments with zero configuration. Follow the [`Nitro`](#nitro) deployment instructions, then deploy to Railway:
+Railway runs TanStack Start as a Node.js service. For a new app, use the TanStack CLI's Railway option to add Nitro and a production start script:
 
-1. Push your code to a GitHub repository
+```bash
+npx @tanstack/cli@latest create my-app --deployment railway
+```
 
-2. Connect your repository to Railway at [railway.com](https://railway.com?utm_source=tanstack)
+For an existing Vite app, follow the [Nitro setup](#nitro) and add a `start` script that runs `node .output/server/index.mjs`. For an Rsbuild app, follow the [Node.js Rsbuild instructions](#nodejs--docker) below to serve the client assets and server bundle.
 
-3. Railway will automatically detect your build settings and deploy your application
+1. Push your app to GitHub and connect the repository to a Railway service.
+2. Railpack installs dependencies, runs the build script, and starts the app.
+3. In the service's networking settings, generate a public domain to open the app over HTTPS.
 
-Railway automatically provides:
+For a working example with a database, the [TanStack Start and PostgreSQL template](https://railway.com/deploy/tanstack-start?utm_medium=integration&utm_source=docs&utm_campaign=tanstack) deploys a Start app with Drizzle migrations and a private database connection.
 
-- **Automatic deployments** on every push to your repository
-- **Built-in databases** (Postgres, MySQL, Redis, MongoDB)
-- **Preview environments** for pull requests
-- **Automatic HTTPS** and custom domains
+The [Dispatch template](https://railway.com/deploy/tanstack-start-ai-railway-sandboxes?utm_medium=integration&utm_source=docs&utm_campaign=tanstack) shows how to use [TanStack AI's Railway sandbox provider](https://tanstack.com/ai/latest/docs/sandbox/providers-advanced#railway) in a Start app. Dispatch runs Claude Code in a sandbox for each task and saves the activity and result in PostgreSQL. Agent runs require an Anthropic API key and a Railway project token.
 
-For more details, see [Railway's documentation](https://docs.railway.com).
+See [Railway's TanStack Start guide](https://railway.com/guides/tanstack-start?utm_medium=integration&utm_source=docs&utm_campaign=tanstack) for more details.
 
 ### Nitro
 
