@@ -68,6 +68,159 @@ describe('startManifestPlugin', () => {
     },
   )
 
+  test('ignores client-environment builds that do not contain the configured Start client entry', () => {
+    vi.stubGlobal('TSS_ROUTES_MANIFEST', { __root__: {} })
+    const startClientEntry = '/app/src/client.tsx'
+    const plugins = startManifestPlugin({
+      getConfig: () =>
+        ({
+          resolvedStartConfig: { basePaths: { publicBase: '/' } },
+          startConfig: { server: { build: { inlineCss: { enabled: false } } } },
+        }) as any,
+      getClientEntry: () => startClientEntry,
+    }) as Array<any>
+    const capture = plugins.find(
+      (item) =>
+        item.name === 'tanstack-start:start-manifest-capture-client-build',
+    )!
+
+    // First build: Start client build
+    capture.generateBundle.call(
+      { environment: { name: START_ENVIRONMENT_NAMES.client } },
+      {},
+      {
+        'assets/index-start.js': {
+          type: 'chunk',
+          name: 'index',
+          fileName: 'assets/index-start.js',
+          isEntry: true,
+          facadeModuleId: startClientEntry,
+          imports: [],
+          dynamicImports: [],
+          moduleIds: [startClientEntry],
+          viteMetadata: { importedCss: new Set() },
+        },
+      },
+    )
+
+    // Second build in the same client environment: multi-entry build (e.g. Astro islands)
+    expect(() =>
+      capture.generateBundle.call(
+        { environment: { name: START_ENVIRONMENT_NAMES.client } },
+        {},
+        {
+          '_astro/Header.js': {
+            type: 'chunk',
+            name: 'Header',
+            fileName: '_astro/Header.js',
+            isEntry: true,
+            facadeModuleId: '/app/src/components/Header.tsx',
+            imports: [],
+            dynamicImports: [],
+            moduleIds: ['/app/src/components/Header.tsx'],
+            viteMetadata: { importedCss: new Set() },
+          },
+          '_astro/client.js': {
+            type: 'chunk',
+            name: 'client',
+            fileName: '_astro/client.js',
+            isEntry: true,
+            facadeModuleId: '/app/node_modules/@astrojs/react/client.js',
+            imports: [],
+            dynamicImports: [],
+            moduleIds: ['/app/node_modules/@astrojs/react/client.js'],
+            viteMetadata: { importedCss: new Set() },
+          },
+        },
+      ),
+    ).not.toThrow()
+
+    // Third build in the same client environment: single-entry non-Start build
+    expect(() =>
+      capture.generateBundle.call(
+        { environment: { name: START_ENVIRONMENT_NAMES.client } },
+        {},
+        {
+          '_astro/solo.js': {
+            type: 'chunk',
+            name: 'solo',
+            fileName: '_astro/solo.js',
+            isEntry: true,
+            facadeModuleId: '/app/src/components/Solo.tsx',
+            imports: [],
+            dynamicImports: [],
+            moduleIds: ['/app/src/components/Solo.tsx'],
+            viteMetadata: { importedCss: new Set() },
+          },
+        },
+      ),
+    ).not.toThrow()
+
+    const plugin = plugins.find(
+      (item) => item.name === 'tanstack-start:start-manifest-plugin',
+    )!
+    const resolvedId = plugin.resolveId.handler(VIRTUAL_MODULES.startManifest)
+    const manifest = plugin.load.handler.call(
+      {
+        environment: {
+          name: START_ENVIRONMENT_NAMES.server,
+          config: { command: 'build', build: {} },
+        },
+      },
+      resolvedId,
+    )
+
+    expect(manifest).toContain('/assets/index-start.js')
+    expect(manifest).not.toContain('_astro/')
+  })
+
+  test('still throws on multiple entries when the Start client build itself has multiple entries', () => {
+    const startClientEntry = '/app/src/client.tsx'
+    const plugins = startManifestPlugin({
+      getConfig: () =>
+        ({
+          resolvedStartConfig: { basePaths: { publicBase: '/' } },
+          startConfig: { server: { build: { inlineCss: { enabled: false } } } },
+        }) as any,
+      getClientEntry: () => startClientEntry,
+    }) as Array<any>
+    const capture = plugins.find(
+      (item) =>
+        item.name === 'tanstack-start:start-manifest-capture-client-build',
+    )!
+
+    expect(() =>
+      capture.generateBundle.call(
+        { environment: { name: START_ENVIRONMENT_NAMES.client } },
+        {},
+        {
+          'assets/index-start.js': {
+            type: 'chunk',
+            name: 'index',
+            fileName: 'assets/index-start.js',
+            isEntry: true,
+            facadeModuleId: startClientEntry,
+            imports: [],
+            dynamicImports: [],
+            moduleIds: [startClientEntry],
+            viteMetadata: { importedCss: new Set() },
+          },
+          'assets/extra.js': {
+            type: 'chunk',
+            name: 'extra',
+            fileName: 'assets/extra.js',
+            isEntry: true,
+            facadeModuleId: '/app/src/extra.tsx',
+            imports: [],
+            dynamicImports: [],
+            moduleIds: ['/app/src/extra.tsx'],
+            viteMetadata: { importedCss: new Set() },
+          },
+        },
+      ),
+    ).toThrow('multiple entries detected')
+  })
+
   test('uses the virtual client entry during unbundled dev', () => {
     expect(loadDevManifest({ bundledDev: false })).toContain(
       `src: '/@id/${DEV_CLIENT_ENTRY}'`,
