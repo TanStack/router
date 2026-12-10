@@ -290,6 +290,8 @@ pnpm dev:opt-in        # defaultActivity: false + activityPrerender({ default: f
 pnpm dev:custom-evict  # Custom retention callback + matchCache caps
 ```
 
-The app includes a telemetry HUD showing click-to-paint and commit timings, mount and effect counts, live DOM node count, loader cache entries, a runtime variant switcher, and an A/B navigation loop against the `/heavy` route.
+The app includes a telemetry HUD showing click-to-paint, click-to-ready (when dashboard content including Suspense data paints, also logged to the console), and commit timings, mount and effect counts, live DOM node count, loader cache entries, and a runtime variant switcher. Its A/B navigation loop can target `/heavy` (500, 1500, or 5000 DOM nodes) or the `/expensive` dashboard (reporting median click-to-ready).
+
+The `/expensive` route (the "Dashboard" sidebar link) benchmarks React work with preset links and search params that isolate each cost (`0` disables it): `components` (default `3000`, components using hooks and context that render text only), `rows` (default `50000`, generating, filtering, sorting, and aggregating rows during render alongside a chart and table with filter, sort, zoom, and scroll state), and `fetchMs` (default `300`, a `useSuspenseQuery` fetched on mount without a route loader). Run `pnpm bench:e2e` followed by `pnpm bench:report` to measure the full matrix, including dashboard scenarios for per-cost revisits, browser Back, and hover-plus-click first visits with prerendering.
 
 For the TanStack Start SSR demo, run `pnpm dev:default` or `pnpm dev:cold` from `e2e/react-start/activity-caching`.
