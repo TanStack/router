@@ -8,7 +8,7 @@ import { isServer } from '@tanstack/router-core/isServer'
 import { useRouter } from './useRouter'
 import { routerContext } from './routerContext'
 import { matchContext } from './matchContext'
-import { Match, remountKey, renderPending } from './Match'
+import { Match, renderPending } from './Match'
 import { renderRouteNotFound } from './renderRouteNotFound'
 import type { Atom } from '@tanstack/react-store'
 import type {
@@ -102,8 +102,8 @@ type Node = {
 }
 
 type Slot = Node & {
-  /** `remountKey` of its match: the route's component identity */
-  k?: string
+  /** id of its match: one view per cached match, like the data cache */
+  k: string
   /** React key: a re-created slot never reuses an evicted fiber */
   n: number
   /** route id */
@@ -160,15 +160,8 @@ const findMatch = (matches: Array<AnyRouteMatch>, routeId: string) =>
 // replacement.
 // TODO(react/react#37965): drop the `!child.g` check with the deferral in
 // `remove`.
-// A view is a route's component instance, as without Activity: params,
-// search and loader deps update it in place unless its `remountDeps` change.
-const childOf = (router: AnyRouter, node: Node, match: AnyRouteMatch) =>
-  node.c.find(
-    (child) =>
-      child.r === match.routeId &&
-      child.k === remountKey(router, match) &&
-      !child.g,
-  )
+const childOf = (node: Node, match: AnyRouteMatch) =>
+  node.c.find((child) => child.k === match.id && !child.g)
 
 const createLane = (
   location: ParsedLocation,
@@ -242,7 +235,7 @@ function createSlot(
   active?: boolean,
 ) {
   const slot = withOutlet({
-    k: remountKey(registry.r, match),
+    k: match.id,
     n: ++seq,
     r: match.routeId,
     o: owner,
@@ -389,7 +382,7 @@ function publish(registry: Registry, next: Array<AnyRouteMatch>) {
     const parentId = next[i - 1]!.routeId
     if (registry.o || node.P === parentId) {
       node.P = parentId
-      let slot = childOf(router, node, match)
+      let slot = childOf(node, match)
       // 'traverse' restores a view only on back/forward to the history
       // entry it was hidden at.
       if (
@@ -610,7 +603,7 @@ function useActivityOutlet(
       // `<ActivityOutlet>`, presents the next level of the tree's lane.
       const lane = owner.L
       const match = lane.matches[lane.ids.indexOf(routeId) + 1]
-      if (match && !childOf(registry.r, node, match)) {
+      if (match && !childOf(node, match)) {
         pin(createSlot(node, match, registry, true), lane, owner.match!.preload)
       }
     } else {
@@ -723,7 +716,7 @@ function prerenderInto(registry: Registry, event: PreloadEvent) {
     const match = matches[i]!
     if (registry.o || node.P === matches[i - 1]!.routeId) {
       if (!lane) {
-        const existing = childOf(router, node, match)
+        const existing = childOf(node, match)
         if (existing) {
           node = existing
           continue

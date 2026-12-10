@@ -24,7 +24,8 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function setup(gcTime = 0) {
+/** `searchOnly` keeps `id` out of the loader deps, so an `id` change keeps the match. */
+function setup(gcTime = 0, searchOnly = false) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { gcTime, retry: false, staleTime: Infinity } },
   })
@@ -47,7 +48,7 @@ function setup(gcTime = 0) {
       id: (search.id as string | undefined) ?? '1',
       poll: search.poll === true,
     }),
-    loaderDeps: ({ search }) => ({ id: search.id }),
+    loaderDeps: ({ search }) => ({ id: searchOnly ? '1' : search.id }),
     loader: ({ deps }) => queryClient.ensureQueryData(queryOptions(deps.id)),
     component: function Item() {
       const { id, poll } = itemRoute.useSearch()
@@ -124,14 +125,16 @@ test('a hidden refetchInterval stops and resumes on reveal', async () => {
 })
 
 test('a query key changed while hidden reveals the new key only', async () => {
-  const app = setup(Infinity)
+  const app = setup(Infinity, true)
   expect(await screen.findByText(/^data=item-1-1/)).toBeVisible()
+  const node = screen.getByText(/^data=item-1-1/)
   await app.go('/other')
   app.renders.length = 0
   await app.go('/item', { id: '2' })
   expect(
     await screen.findByText(/^data=item-2-2 fetching=false$/),
   ).toBeVisible()
+  expect(screen.getByText(/^data=item-2-2/)).toBe(node)
   expect(app.renders.every(([id]: any) => id === '2')).toBe(true)
   expect(app.observers('1')).toBe(0)
   expect(app.observers('2')).toBe(1)

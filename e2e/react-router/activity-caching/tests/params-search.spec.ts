@@ -49,42 +49,67 @@ test('each $userId keeps its own state and never shows stale data', async ({
   expect(await mounts(page, 'user:1')).toBe(kept ? 1 : 2)
   // Reveal re-runs effects, but only with the current values.
   const effects = (await getTelemetry(page)).effectLog.slice(logStart)
-  expect(new Set(effects)).toEqual(new Set(['user:1:']))
+  expect(new Set(effects)).toEqual(new Set(['user:1::']))
 
   expectNoStaleFrames(await stop())
 })
 
-test('typing into a search-driven input keeps focus and data in sync', async ({
+test('typing into a filter outside `loaderDeps` keeps focus and the view', async ({
   page,
 }) => {
   await gotoApp(page, '/users/1')
   const stop = await recordFrames(page, '[data-testid="user-view"]')
-  const input = page.getByLabel('Search user 1')
+  const input = page.getByLabel('Filter user 1')
   await input.click()
   await input.pressSequentially('tanstack', { delay: 30 })
 
   await expect(input).toBeFocused()
   await expect(input).toHaveValue('tanstack')
   await expect(visible(page, 'user-view')).toHaveAttribute(
-    'data-loaded',
-    '1|tanstack',
+    'data-filter',
+    'tanstack',
   )
   await expect(visible(page, 'user-results')).toHaveText(
-    'results for "tanstack"',
+    'results for "", filtered by "tanstack"',
   )
-  // Search changes re-render the same view; they never remount it.
+  // Search outside `loaderDeps` keeps the match, so the same view updates.
   expect(await mounts(page, 'user:1')).toBe(1)
+  await expect(page.getByTestId('user-view')).toHaveCount(1)
   expectNoStaleFrames(await stop())
+})
+
+test('a `loaderDeps` change gets its own view, like the data cache', async ({
+  page,
+}) => {
+  await gotoApp(page, '/users/1?q=a')
+  await visible(page, 'user-counter').click()
+  const go = (q: string) =>
+    page.evaluate(
+      (q) =>
+        (window as any).__router.navigate({
+          to: '/users/$userId',
+          params: { userId: '1' },
+          search: { q },
+        }),
+      q,
+    )
+  await go('b')
+  await expect(visible(page, 'user-view')).toHaveAttribute('data-loaded', '1|b')
+  await expect(visible(page, 'user-counter')).toHaveText(
+    activity ? 'count: 0' : 'count: 1',
+  )
+  await go('a')
+  await expect(visible(page, 'user-view')).toHaveAttribute('data-loaded', '1|a')
+  await expect(visible(page, 'user-counter')).toHaveText(
+    kept || !activity ? 'count: 1' : 'count: 0',
+  )
 })
 
 test('revealing a cached view with new search shows only fresh data', async ({
   page,
 }) => {
-  await gotoApp(page, '/users/1?q=old')
-  await expect(visible(page, 'user-view')).toHaveAttribute(
-    'data-loaded',
-    '1|old',
-  )
+  await gotoApp(page, '/users/1?filter=old')
+  await expect(visible(page, 'user-view')).toHaveAttribute('data-filter', 'old')
   await nav(page, '/xyz')
   const stop = await recordFrames(page, '[data-testid="user-view"]')
   const logStart = (await getTelemetry(page)).effectLog.length
@@ -92,16 +117,14 @@ test('revealing a cached view with new search shows only fresh data', async ({
     (window as any).__router.navigate({
       to: '/users/$userId',
       params: { userId: '1' },
-      search: { q: 'new' },
+      search: { filter: 'new' },
     }),
   )
-  await expect(visible(page, 'user-view')).toHaveAttribute(
-    'data-loaded',
-    '1|new',
-  )
+  await expect(visible(page, 'user-view')).toHaveAttribute('data-filter', 'new')
   const frames = await stop()
   expectNoStaleFrames(frames)
-  expect(frames.flat().some((view) => view.q === 'old')).toBe(false)
+  expect(frames.flat().some((view) => view.filter === 'old')).toBe(false)
   const effects = (await getTelemetry(page)).effectLog.slice(logStart)
-  expect(effects).not.toContain('user:1:old')
+  expect(effects).toContain('user:1::new')
+  expect(effects).not.toContain('user:1::old')
 })

@@ -58,7 +58,7 @@ test('hidden views release `gcTime: 0` queries and reveal fresh data', async ({
   expect(frames.some((view) => view.loaded === '1|v1')).toBe(false)
 })
 
-test('a query key change while hidden never paints the old key', async ({
+test('a `loaderDeps` change while hidden mounts its own view without the old key', async ({
   page,
 }) => {
   await gotoApp(page)
@@ -69,6 +69,8 @@ test('a query key change while hidden never paints the old key', async ({
   const stop = await recordFrames(page, '[data-testid="query-view"]')
   await goQuery(page, '2')
   await expect(visible(page, 'todo')).toHaveText('todo 2 v1')
+  // `id` is in `loaderDeps`: a new match, so a new view, like the data cache.
+  expect(await mounts(page, 'query')).toBe(2)
   for (const view of (await stop()).flat()) {
     expect(view.id).toBe('2')
     expect(view.loaded).not.toMatch(/^1\|/)

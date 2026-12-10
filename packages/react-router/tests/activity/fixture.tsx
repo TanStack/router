@@ -118,7 +118,7 @@ export function setup(
     loaderDeps: ({ search }) => ({ q: search.q }),
     loader: ({ params, deps }) => {
       loads.value++
-      return { id: params.id, q: deps.q }
+      return { id: params.id, q: deps.q ?? '' }
     },
     component: function User() {
       const { id } = useParams({ from: '/users/$id' })
@@ -200,9 +200,9 @@ export function setup(
   return { router, routes, log, lenses, loads, go, mark }
 }
 
-/** Opts `/users/$id` into one view per user, through `remountDeps`. */
-export const perParam = (routes: Record<string, any>) =>
-  routes.usersRoute.update({ remountDeps: ({ params }: any) => params })
+/** Keeps `q` out of `/users/$id`'s loader deps: a `q` change keeps its match. */
+export const searchOnly = (routes: Record<string, any>) =>
+  routes.usersRoute.update({ loaderDeps: () => ({}) })
 
 export const pick = (events: Array<Event>, what: string, name?: string) =>
   events

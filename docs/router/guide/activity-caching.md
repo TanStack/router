@@ -188,7 +188,7 @@ When multiple settings apply inside a prerender-enabled outlet, prerendering fol
 3. Route `activity: { prerender: true | false }` across the routes the prerender would mount. A layout's setting covers its child routes, and `false` on any route wins over `true`.
 4. `activityPrerender({ default })`, which defaults to `true`. Pass `activityPrerender({ default: false })` to prerender only routes or links that opt in.
 
-When the user navigates to a prerendered view of the same route (same `remountDeps` key), the hidden tree always reveals in place and updates during the reveal commit with the navigation's fresh matches, search params, and loader data so layout and passive effects never see stale values. Loader data is never compared for equality. Prerenders still bypass `restore: 'traverse'`, and `router.invalidate()` or `router.clearCache()` still discards hidden prerenders.
+When the user navigates to a prerendered view of the same match (same `match.id`: route, params, and `loaderDeps`), the hidden tree always reveals in place and updates during the reveal commit with the navigation's fresh matches, search params, and loader data so layout and passive effects never see stale values. Loader data is never compared for equality. Prerenders still bypass `restore: 'traverse'`, and `router.invalidate()` or `router.clearCache()` still discards hidden prerenders.
 
 ## Scoped caching with `<ActivityOutlet />`
 
@@ -216,20 +216,13 @@ Do not wrap `<Outlet />` directly in your own `<Activity>` component; without Ta
 
 ### View identity
 
-A cached view is a route's component instance, matching normal TanStack Router rendering. Its identity is the route ID plus the JSON-serialized result of the route's `remountDeps` (`route.options.remountDeps ?? router.options.defaultRemountDeps`), the same key `<Match>` uses to remount a route component.
+Cached views are keyed by `match.id` (route, path params, and `loaderDeps`), the same key TanStack Router uses for the data cache.
 
-- By default, each route has one view: changing params, search params, or `loaderDeps` updates that view in place and carries component state over. When a hidden view is revealed for different params or search params, TanStack Router updates it in the reveal commit with the fresh matches so effects never see stale values.
-- To keep a separate cached view per record (for example `/users/1` and `/users/2` each keeping their own state and scroll position), configure `remountDeps` on the route or `defaultRemountDeps` on the router:
+- A different path param or `loaderDeps` value creates a separate cached view with its own state and scroll position. For example, `/users/1` and `/users/2` keep separate views, and `?q=a` and `?q=b` keep separate views when `q` is returned from `loaderDeps`.
+- Changing a search param that is not in `loaderDeps` keeps the same match and updates the existing view in place, preserving component state and input focus. When a hidden view is revealed with new search params, TanStack Router updates it in the reveal commit so effects never see stale values.
+- Retention (`maxVisited`, `maxPreloaded`, or a custom eviction callback) counts cached matches (views).
 
-```tsx
-export const Route = createFileRoute('/users/$id')({
-  remountDeps: ({ params }) => params,
-  component: UserPage,
-})
-```
-
-- Retention limits (`maxVisited` and `maxPreloaded`) count views, so a route without `remountDeps` holds at most one view.
-- Prerendering another param of a route that already has a view (hidden or visible) does not create a second view. Configure `remountDeps` to prerender per record.
+If a text input updates a search param that feeds `loaderDeps` (for example via `navigate({ search, replace: true })`), each keystroke produces a new `match.id`, mounts a new view, and drops focus. Keep fast-changing input values out of `loaderDeps` (filter in the component, or fetch with TanStack Query keyed by the search value), or render the input in a parent layout route.
 
 ### Effects and router reads while hidden
 

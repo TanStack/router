@@ -15,7 +15,7 @@ import {
   activityPrerender,
   createActivityOutlet,
 } from '../../src/activity'
-import { count, perParam, setup } from './fixture'
+import { count, setup } from './fixture'
 import type { CacheEvictFn } from '@tanstack/router-core'
 
 afterEach(() => {
@@ -50,9 +50,10 @@ describe('restore', () => {
     const app = setup({ initial: '/users/1', cache: { restore: 'traverse' } })
     fireEvent.click(await screen.findByText('inc-1'))
     await app.go('/xyz')
-    await app.go('/users/2')
-    fireEvent.click(screen.getByText('inc-2'))
-    fireEvent.click(screen.getByText('inc-2'))
+    await app.go('/users/1')
+    fireEvent.click(screen.getByText('inc-1'))
+    fireEvent.click(screen.getByText('inc-1'))
+    expect(screen.getByText(/id=1 data=1 count=2/)).toBeVisible()
     await act(() => app.router.history.back())
     expect(await screen.findByText('xyz')).toBeVisible()
     await act(() => app.router.history.back())
@@ -94,7 +95,6 @@ describe('opting out', () => {
       initial: '/users/1',
       cache: { defaultActivity: false },
       configure: (routes) => {
-        perParam(routes)
         routes.usersRoute.update({
           activity: (match: any) => match.params.id === '1',
         })
@@ -118,7 +118,6 @@ describe('retention', () => {
     const app = setup({
       initial: '/users/1',
       cache: { retention: retainByCount({ maxVisited: 2 }) },
-      configure: perParam,
     })
     await screen.findByText(/^user#1/)
     for (const to of ['/users/2', '/users/3', '/users/4', '/xyz']) {

@@ -11,7 +11,7 @@ import {
   redirect,
 } from '../../src'
 import { createActivityOutlet } from '../../src/activity'
-import { count, perParam, pick, setup } from './fixture'
+import { count, pick, searchOnly, setup } from './fixture'
 
 afterEach(() => {
   cleanup()
@@ -47,28 +47,8 @@ describe('gate 1: nested layout reuse', () => {
 })
 
 describe('gate 2: per-param isolation and search stability', () => {
-  test('a param change updates the route view in place by default', async () => {
+  test('/users/1 -> /users/2 -> /users/1 keeps separate state', async () => {
     const app = setup({ initial: '/users/1' })
-    fireEvent.click(await screen.findByText('inc-1'))
-    await app.go('/users/2')
-    expect(screen.getByText(/id=2 data=2 count=1/)).toBeVisible()
-    expect(count(/^user#/)).toBe(1)
-  })
-
-  test('a hidden view revealed for another param runs no stale effects', async () => {
-    const app = setup({ initial: '/users/1' })
-    fireEvent.click(await screen.findByText('inc-1'))
-    await app.go('/xyz')
-    const events = app.mark()
-    await app.go('/users/2')
-    expect(screen.getByText(/id=2 data=2 count=1/)).toBeVisible()
-    expect(pick(events(), 'layout', 'user')).toEqual(['2'])
-    expect(pick(events(), 'effect', 'user')).toEqual(['2'])
-    expect(count(/^user#/)).toBe(1)
-  })
-
-  test('/users/1 -> /users/2 -> /users/1 keeps separate state with remountDeps', async () => {
-    const app = setup({ initial: '/users/1', configure: perParam })
     expect(await screen.findByText(/^user#1 id=1/)).toBeVisible()
     fireEvent.click(screen.getByText('inc-1'))
     await app.go('/users/2')
@@ -80,13 +60,24 @@ describe('gate 2: per-param isolation and search stability', () => {
   })
 
   test('a search change keeps the slot and the focused input', async () => {
-    const app = setup({ initial: '/users/1?q=a' })
+    const app = setup({ initial: '/users/1?q=a', configure: searchOnly })
     const input = await screen.findByLabelText('input-1')
     input.focus()
     await app.go('/users/1', { q: 'ab' })
-    expect(screen.getByText('memo q=ab data=ab')).toBeVisible()
+    expect(screen.getByText('memo q=ab data=')).toBeVisible()
     expect(document.activeElement).toBe(input)
     expect(count(/^user#/)).toBe(1)
+  })
+
+  test('a loader deps change gets its own view, like the data cache', async () => {
+    const app = setup({ initial: '/users/1?q=a' })
+    fireEvent.click(await screen.findByText('inc-1'))
+    await app.go('/users/1', { q: 'ab' })
+    expect(screen.getByText('memo q=ab data=ab')).toBeVisible()
+    expect(screen.getByText('memo q=a data=a')).not.toBeVisible()
+    expect(count(/^user#/)).toBe(2)
+    await app.go('/users/1', { q: 'a' })
+    expect(screen.getByText(/id=1 data=1 count=1/)).toBeVisible()
   })
 })
 
@@ -156,20 +147,23 @@ describe('gate 4: presented lane pinning', () => {
 })
 
 describe('gate 5: no stale effects on reveal', () => {
-  test('search and loader data changed while hidden only reach effects fresh', async () => {
-    const app = setup({ initial: '/users/1?q=a' })
-    expect(await screen.findByText('memo q=a data=a')).toBeVisible()
+  test('search changed while hidden only reaches effects fresh', async () => {
+    const app = setup({ initial: '/users/1?q=a', configure: searchOnly })
+    expect(await screen.findByText('memo q=a data=')).toBeVisible()
+    const node = screen.getByText(/^user#/)
     await app.go('/xyz')
     const events = app.mark()
     await app.go('/users/1', { q: 'b' })
     const ev = events()
+    expect(screen.getByText(/^user#/)).toBe(node)
     // React bug react/react#38474: the memoized consumer shows the fresh
     // values.
-    expect(screen.getByText('memo q=b data=b')).toBeVisible()
-    expect(pick(ev, 'layout', 'memo')).toEqual(['b|b'])
-    expect(pick(ev, 'effect', 'memo')).toEqual(['b|b'])
+    expect(screen.getByText('memo q=b data=')).toBeVisible()
+    // The loader's background reload commits again, also fresh.
+    expect(new Set(pick(ev, 'layout', 'memo'))).toEqual(new Set(['b|']))
+    expect(pick(ev, 'effect', 'memo')).toEqual(['b|'])
     expect(pick(ev, 'cleanup', 'memo')).toEqual([])
-    expect(pick(ev, 'layout', 'user')).toEqual(['1'])
+    expect(new Set(pick(ev, 'layout', 'user'))).toEqual(new Set(['1']))
   })
 })
 
@@ -252,7 +246,7 @@ describe('gate 8: security eviction', () => {
 
 describe('gate 9: parent slot ownership', () => {
   test('per-param parents own separate child outlets', async () => {
-    const app = setup({ initial: '/users/1/posts', configure: perParam })
+    const app = setup({ initial: '/users/1/posts' })
     fireEvent.click(await screen.findByText('posts-inc-1'))
     await app.go('/users/2/posts')
     expect(screen.getByText(/^posts#\d+ id=2 count=0$/)).toBeVisible()
