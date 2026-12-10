@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import * as React from 'react'
 import {
   Outlet,
   RouterProvider,
@@ -87,5 +88,33 @@ describe('Transitioner remount', () => {
     await waitFor(() => expect(loadSpy).toHaveBeenCalledTimes(1))
 
     loadSpy.mockRestore()
+  })
+})
+
+describe('<RouterProvider> inside a hidden <Activity>', () => {
+  it('settles navigations while hidden and loads missed history changes on reveal', async () => {
+    const { router, history } = setup()
+    let setMode!: (mode: 'visible' | 'hidden') => void
+    function Shell() {
+      const [mode, set] = React.useState<'visible' | 'hidden'>('visible')
+      setMode = set
+      return (
+        <React.Activity mode={mode}>
+          <RouterProvider router={router} />
+        </React.Activity>
+      )
+    }
+    render(<Shell />)
+    expect(await screen.findByText('Index')).toBeInTheDocument()
+    act(() => setMode('hidden'))
+
+    await act(() => router.navigate({ to: '/next' }))
+    expect(router.state.status).toBe('idle')
+    expect(router.state.location.pathname).toBe('/next')
+
+    act(() => history.push('/'))
+    act(() => setMode('visible'))
+    expect(await screen.findByText('Index')).toBeVisible()
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
   })
 })

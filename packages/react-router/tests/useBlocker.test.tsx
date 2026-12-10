@@ -1,9 +1,11 @@
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 
 import { z } from 'zod'
 import {
+  Navigate,
+  Outlet,
   RouterProvider,
   createBrowserHistory,
   createMemoryHistory,
@@ -13,6 +15,7 @@ import {
   useBlocker,
   useNavigate,
 } from '../src'
+import { createActivityOutlet } from '../src/activity'
 import type { RouterHistory } from '../src'
 
 let history: RouterHistory
@@ -592,4 +595,107 @@ describe('useBlocker', () => {
       }),
     ).resolves.toBeUndefined()
   })
+})
+
+describe('useBlocker under <Activity>', () => {
+  type BlockerResolver = ReturnType<typeof useBlocker<any, true>>
+  const settle = () =>
+    act(async () => {
+      for (let i = 0; i < 10; i++) {
+        await new Promise((r) => setTimeout(r, 0))
+      }
+    })
+
+  test('a prompt left pending when the blocker hides is cancelled, not replayed on reveal', async () => {
+    let setMode!: (mode: 'visible' | 'hidden') => void
+    let resolver!: BlockerResolver
+    function Guarded() {
+      resolver = useBlocker({ shouldBlockFn: () => true, withResolver: true })
+      return <p>{resolver.status}</p>
+    }
+    const rootRoute = createRootRoute({
+      component: function Root() {
+        const [mode, set] = React.useState<'visible' | 'hidden'>('visible')
+        setMode = set
+        return (
+          <>
+            <React.Activity mode={mode}>
+              <Guarded />
+            </React.Activity>
+            <Outlet />
+          </>
+        )
+      },
+    })
+    const routes = ['/', '/a', '/b'].map((path) =>
+      createRoute({ getParentRoute: () => rootRoute, path }),
+    )
+    const memory = createMemoryHistory({ initialEntries: ['/'] })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren(routes),
+      history: memory,
+    })
+    render(<RouterProvider router={router} />)
+    await settle()
+
+    act(() => void router.navigate({ to: '/a' }))
+    await settle()
+    expect(resolver.status).toBe('blocked')
+
+    act(() => setMode('hidden'))
+    await settle()
+    await act(() => router.navigate({ to: '/b' }))
+    act(() => setMode('visible'))
+    await settle()
+
+    expect(resolver.status).toBe('idle')
+    expect(router.state.location.pathname).toBe('/b')
+    // Proceeding the abandoned prompt would have pushed a ghost '/a' entry.
+    expect(memory.length).toBe(2)
+  })
+
+  test.each([
+    ['without', undefined],
+    ['with', createActivityOutlet()],
+  ])(
+    'a departing route blocker never blocks the destination <Navigate> (%s Activity outlet)',
+    async (_, outlet) => {
+      let resolver!: BlockerResolver
+      const rootRoute = createRootRoute()
+      const a = createRoute({
+        getParentRoute: () => rootRoute,
+        path: '/a',
+        component: function A() {
+          resolver = useBlocker({
+            shouldBlockFn: () => true,
+            withResolver: true,
+          })
+          return <p>A</p>
+        },
+      })
+      const b = createRoute({
+        getParentRoute: () => rootRoute,
+        path: '/b',
+        component: () => <Navigate to="/c" />,
+      })
+      const c = createRoute({
+        getParentRoute: () => rootRoute,
+        path: '/c',
+        component: () => <p>C</p>,
+      })
+      const router = createRouter({
+        routeTree: rootRoute.addChildren([a, b, c]),
+        history: createMemoryHistory({ initialEntries: ['/a'] }),
+        outlet,
+      })
+      render(<RouterProvider router={router} />)
+      await settle()
+      act(() => void router.navigate({ to: '/b' }))
+      await settle()
+      act(() => resolver.proceed!())
+      await settle()
+      expect(router.state.location.pathname).toBe('/c')
+      expect(await screen.findByText('C')).toBeVisible()
+    },
+  )
 })

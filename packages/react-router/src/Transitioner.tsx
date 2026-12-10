@@ -22,30 +22,40 @@ export function Transitioner({
 }) {
   const router = useRouter()
   const acknowledgement = (router._rendered ??= [])
-  const mounted =
-    process.env.NODE_ENV !== 'production'
-      ? // eslint-disable-next-line react-hooks/rules-of-hooks
-        React.useRef(false)
-      : undefined
+  const initialized = React.useRef<AnyRouter>(undefined)
+  const hidden = React.useRef(false)
 
+  // A hidden tree (<Activity>) never acknowledges renders: commit without waiting.
   router.startTransition = (fn, expected) =>
-    new Promise((resolve) => {
-      settleOwner(acknowledgement, false)
-      acknowledgement.push(expected, resolve)
-      t(router)
-      React.startTransition(fn)
-    })
+    hidden.current
+      ? (React.startTransition(fn), Promise.resolve(false))
+      : new Promise((resolve) => {
+          settleOwner(acknowledgement, false)
+          acknowledgement.push(expected, resolve)
+          t(router)
+          React.startTransition(fn)
+        })
 
   // Subscribe before canonicalizing so the initial URL has exactly one load.
   useLayoutEffect(() => {
-    const unsub = router.history.subscribe(router.load)
+    hidden.current = false
+    const unsubscribe = router.history.subscribe(router.load)
+    const unsub = () => {
+      unsubscribe()
+      hidden.current = true
+    }
 
-    if (mounted?.current) {
+    if (initialized.current === router) {
+      // Re-subscribed (StrictMode or <Activity> reveal): load what history did meanwhile.
+      if (
+        router.history.location.state.__TSR_key !==
+        router.latestLocation.state.__TSR_key
+      ) {
+        router.load()
+      }
       return unsub
     }
-    if (mounted) {
-      mounted.current = true
-    }
+    initialized.current = router
 
     router.updateLatestLocation()
     const location = router.latestLocation
@@ -91,8 +101,6 @@ export function Transitioner({
     }
 
     return unsub
-    // `mounted` exists only in development and is a stable ref when present.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router, router.history])
 
   return null

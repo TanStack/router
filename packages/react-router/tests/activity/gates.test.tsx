@@ -1,6 +1,16 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { act, cleanup, fireEvent, screen } from '@testing-library/react'
-import { notFound, redirect } from '../../src'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import {
+  Navigate,
+  RouterProvider,
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  notFound,
+  redirect,
+} from '../../src'
+import { createActivityOutlet } from '../../src/activity'
 import { count, pick, setup } from './fixture'
 
 afterEach(() => {
@@ -284,5 +294,34 @@ describe('gate 10: non-success and never-visible guards', () => {
     expect(screen.queryByText('bar-error')).toBeNull()
     await app.go('/foo/bar')
     expect(screen.getByText('bar-ok')).toBeVisible()
+  })
+})
+
+describe('<Navigate> in a cached route', () => {
+  test('redirects again when the route is revealed', async () => {
+    const rootRoute = createRootRoute()
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([
+        createRoute({ getParentRoute: () => rootRoute, path: '/' }),
+        createRoute({
+          getParentRoute: () => rootRoute,
+          path: '/home',
+          component: () => <p>home</p>,
+        }),
+        createRoute({
+          getParentRoute: () => rootRoute,
+          path: '/redirect',
+          component: () => <Navigate to="/home" />,
+        }),
+      ]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      outlet: createActivityOutlet(),
+    })
+    render(<RouterProvider router={router} />)
+    for (let i = 0; i < 2; i++) {
+      await act(() => router.navigate({ to: '/redirect' }))
+      expect(await screen.findByText('home')).toBeVisible()
+      expect(router.state.location.pathname).toBe('/home')
+    }
   })
 })
