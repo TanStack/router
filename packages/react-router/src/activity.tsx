@@ -3,12 +3,12 @@
 import * as React from 'react'
 import { Activity } from 'react'
 import { createAtom, useSelector } from '@tanstack/react-store'
-import { deepEqual, rootRouteId } from '@tanstack/router-core'
+import { rootRouteId } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { useRouter } from './useRouter'
 import { routerContext } from './routerContext'
 import { matchContext } from './matchContext'
-import { Match, renderPending } from './Match'
+import { Match, remountKey, renderPending } from './Match'
 import { renderRouteNotFound } from './renderRouteNotFound'
 import type { Atom } from '@tanstack/react-store'
 import type {
@@ -102,8 +102,8 @@ type Node = {
 }
 
 type Slot = Node & {
-  /** route id + interpolated path */
-  k: string
+  /** `remountKey` of its match: the route's component identity */
+  k?: string
   /** React key: a re-created slot never reuses an evicted fiber */
   n: number
   /** route id */
@@ -125,11 +125,9 @@ type Slot = Node & {
    * TODO(react/react#37965): remove with the deferral in `remove`
    */
   g?: boolean
-  /** blocked from caching: 1 until revalidated, 2 for good */
-  e?: number
+  /** blocked from caching: until its match is revalidated, or for good */
+  e?: 'stale' | 'blocked'
   lens: AnyRouter
-  /** the slot's rendered subtree, created once */
-  b?: React.ReactNode
   /** while dormant: the top match of the hidden tree, `preload` marking a prerender */
   match?: AnyRouteMatch
 }
@@ -155,8 +153,6 @@ const slotContext = /* @__PURE__ */ React.createContext<Slot | undefined>(
   undefined,
 )
 
-const keyOf = (match: AnyRouteMatch) => match.routeId + match.pathname
-
 const findMatch = (matches: Array<AnyRouteMatch>, routeId: string) =>
   matches.find((match) => match.routeId === routeId)
 
@@ -164,8 +160,15 @@ const findMatch = (matches: Array<AnyRouteMatch>, routeId: string) =>
 // replacement.
 // TODO(react/react#37965): drop the `!child.g` check with the deferral in
 // `remove`.
-const childOf = (node: Node, match: AnyRouteMatch) =>
-  node.c.find((child) => child.k === keyOf(match) && !child.g)
+// A view is a route's component instance, as without Activity: params,
+// search and loader deps update it in place unless its `remountDeps` change.
+const childOf = (router: AnyRouter, node: Node, match: AnyRouteMatch) =>
+  node.c.find(
+    (child) =>
+      child.r === match.routeId &&
+      child.k === remountKey(router, match) &&
+      !child.g,
+  )
 
 const createLane = (
   location: ParsedLocation,
@@ -238,15 +241,26 @@ function createSlot(
   registry: Registry,
   active?: boolean,
 ) {
-  const router = registry.r
-  const stores = router.stores
   const slot = withOutlet({
-    k: keyOf(match),
+    k: remountKey(registry.r, match),
     n: ++seq,
     r: match.routeId,
     o: owner,
     R: registry,
   }) as Slot
+  slot.lens = lensOf(slot)
+  owner.c = [...owner.c, slot]
+  if (active) {
+    owner.A = slot
+  }
+  sync(owner)
+  return slot
+}
+
+/** The router a slot's subtree reads: the slot's lane while it is dormant. */
+function lensOf(slot: Slot): AnyRouter {
+  const router = slot.R.r
+  const stores = router.stores
   // Unscoped stores (`byRoute`, `setMatches`) are inherited.
   const lensStores = Object.create(stores)
   for (const key of [
@@ -267,22 +281,16 @@ function createSlot(
       )),
     _linkScopes: {},
   })
-  slot.lens = Object.create(router, {
+  return Object.create(router, {
     stores: { value: lensStores },
     // An error caught by a route boundary leaves the match a success, so
     // block the slot from caching the UI that threw.
     _onRenderError: {
       value: () => {
-        slot.e = 2
+        slot.e = 'blocked'
       },
     },
   })
-  owner.c = [...owner.c, slot]
-  if (active) {
-    owner.A = slot
-  }
-  sync(owner)
-  return slot
 }
 
 function pin(slot: Slot, lane: Lane, preload: boolean) {
@@ -363,12 +371,6 @@ function evict(registry: Registry) {
   })
 }
 
-/** What a prerender rendered from, to compare against the matches it reveals. */
-const renderedFrom = (matches: Array<AnyRouteMatch>) => [
-  matches[matches.length - 1]!.search,
-  ...matches.map((match) => [match.id, match.loaderData]),
-]
-
 /**
  * Presents `next`: walks its matches down the activity outlets, revealing or
  * creating their slots, then pins or drops the slots the old chain leaves.
@@ -387,24 +389,35 @@ function publish(registry: Registry, next: Array<AnyRouteMatch>) {
     const parentId = next[i - 1]!.routeId
     if (registry.o || node.P === parentId) {
       node.P = parentId
-      let slot = childOf(node, match)
+      let slot = childOf(router, node, match)
+      // 'traverse' restores a view only on back/forward to the history
+      // entry it was hidden at.
       if (
         slot?.L &&
-        (slot.match!.preload
-          ? // A prerender never subscribed, so it can only show what it rendered.
-            !deepEqual(renderedFrom(slot.L.matches), renderedFrom(next))
-          : !traverse &&
-            (router.routesById[match.routeId].options.activity?.restore ??
-              registry.o?.restore) === 'traverse')
+        !slot.match!.preload &&
+        (!traverse ||
+          slot.L.location.state.__TSR_key !==
+            stores.location.get().state.__TSR_key) &&
+        (router.routesById[match.routeId].options.activity?.restore ??
+          registry.o?.restore) === 'traverse'
       ) {
         remove(slot)
         slot = undefined
       }
       if (slot) {
-        if (slot.e === 1 && match.status === 'success' && !match.invalid) {
-          slot.e = 0
+        if (
+          slot.e === 'stale' &&
+          match.status === 'success' &&
+          !match.invalid
+        ) {
+          slot.e = undefined
         }
         if (slot.L) {
+          if (slot.match!.preload) {
+            // A prerender never subscribed, so nothing parked to replay: a
+            // new router re-renders its consumers with the fresh matches.
+            slot.lens = lensOf(slot)
+          }
           slot.L = slot.match = undefined
           registry.l.delete(slot)
         }
@@ -491,23 +504,24 @@ const wrap = (parentId: string, router: AnyRouter, match: React.ReactNode) =>
 const SlotView = /* @__PURE__ */ React.memo(function SlotView({
   s: slot,
   on,
+  l: lens,
 }: {
   s: Slot
   on: boolean
+  l: AnyRouter
 }) {
-  return (
-    <Activity mode={on ? 'visible' : 'hidden'}>
-      {
-        (slot.b ??= (
-          <routerContext.Provider value={slot.lens}>
-            <slotContext.Provider value={slot}>
-              {wrap(slot.o.P!, slot.lens, <SlotBody s={slot} />)}
-            </slotContext.Provider>
-          </routerContext.Provider>
-        ))
-      }
-    </Activity>
+  // Rendered once per router, so toggling `on` does not re-render the subtree.
+  const body = React.useMemo(
+    () => (
+      <routerContext.Provider value={lens}>
+        <slotContext.Provider value={slot}>
+          {wrap(slot.o.P!, lens, <SlotBody s={slot} />)}
+        </slotContext.Provider>
+      </routerContext.Provider>
+    ),
+    [slot, lens],
   )
+  return <Activity mode={on ? 'visible' : 'hidden'}>{body}</Activity>
 })
 
 function useActivityOutlet(
@@ -521,20 +535,20 @@ function useActivityOutlet(
   if (isServer ?? router.isServer) {
     const matches = router.stores.matches.get()
     const index = matches.findIndex((match) => match.routeId === routeId)
-    const parent = matches[index]!
-    if (parent._notFound) {
-      return renderRouteNotFound(
-        router,
-        router.routesById[routeId],
-        parent.error,
-      )
-    }
+    const notFound = matches[index]!._notFound ? matches[index]! : null
     const child = matches[index + 1]
-    return child ? (
-      <Activity mode="visible">
-        {wrap(routeId, router, <Match routeId={child.routeId} />)}
-      </Activity>
-    ) : null
+    return renderOutlet(
+      router,
+      routeId,
+      child
+        ? [
+            <Activity key={0} mode={notFound ? 'hidden' : 'visible'}>
+              {wrap(routeId, router, <Match routeId={child.routeId} />)}
+            </Activity>,
+          ]
+        : [],
+      notFound,
+    )
   }
 
   // eslint-disable-next-line react-hooks/rules-of-hooks
@@ -571,7 +585,7 @@ function useActivityOutlet(
         }
         for (let slot = created.A; slot; slot = slot.A) {
           if (filter(findMatch(router.stores.matches.get(), slot.r))) {
-            slot.e = event.type === 'clearCache' ? 2 : slot.e || 1
+            slot.e = event.type === 'clearCache' ? 'blocked' : slot.e || 'stale'
           }
         }
       }
@@ -596,7 +610,7 @@ function useActivityOutlet(
       // `<ActivityOutlet>`, presents the next level of the tree's lane.
       const lane = owner.L
       const match = lane.matches[lane.ids.indexOf(routeId) + 1]
-      if (match && !childOf(node, match)) {
+      if (match && !childOf(registry.r, node, match)) {
         pin(createSlot(node, match, registry, true), lane, owner.match!.preload)
       }
     } else {
@@ -616,16 +630,37 @@ function useActivityOutlet(
   // eslint-disable-next-line react-hooks/rules-of-hooks
   const [entries, active] = useSelector(node.v)
 
-  return (
-    <>
-      {entries.map((slot) => (
-        <SlotView key={slot.n} s={slot} on={!notFound && slot === active} />
-      ))}
-      {notFound &&
-        renderRouteNotFound(router, router.routesById[routeId], notFound.error)}
-    </>
+  return renderOutlet(
+    router,
+    routeId,
+    entries.map((slot) => (
+      <SlotView
+        key={slot.n}
+        s={slot}
+        on={!notFound && slot === active}
+        l={slot.lens}
+      />
+    )),
+    notFound,
   )
 }
+
+/**
+ * The outlet's tree on both the server and the client. Hydration needs the
+ * same shape, or every `useId()` below the outlet shifts.
+ */
+const renderOutlet = (
+  router: AnyRouter,
+  routeId: string,
+  slots: Array<React.ReactNode>,
+  notFound: AnyRouteMatch | null,
+) => (
+  <>
+    {slots}
+    {notFound &&
+      renderRouteNotFound(router, router.routesById[routeId], notFound.error)}
+  </>
+)
 
 /**
  * Creates the `outlet` router option that keeps the route UI a navigation
@@ -688,7 +723,7 @@ function prerenderInto(registry: Registry, event: PreloadEvent) {
     const match = matches[i]!
     if (registry.o || node.P === matches[i - 1]!.routeId) {
       if (!lane) {
-        const existing = childOf(node, match)
+        const existing = childOf(router, node, match)
         if (existing) {
           node = existing
           continue

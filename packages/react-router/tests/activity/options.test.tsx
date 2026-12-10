@@ -15,7 +15,7 @@ import {
   activityPrerender,
   createActivityOutlet,
 } from '../../src/activity'
-import { count, setup } from './fixture'
+import { count, perParam, setup } from './fixture'
 import type { CacheEvictFn } from '@tanstack/router-core'
 
 afterEach(() => {
@@ -44,6 +44,20 @@ describe('restore', () => {
     expect(await screen.findByText('xyz')).toBeVisible()
     await act(() => app.router.history.forward())
     expect(await screen.findByText(/id=1 data=1 count=1/)).toBeVisible()
+  })
+
+  test("'traverse' never restores a view another history entry left behind", async () => {
+    const app = setup({ initial: '/users/1', cache: { restore: 'traverse' } })
+    fireEvent.click(await screen.findByText('inc-1'))
+    await app.go('/xyz')
+    await app.go('/users/2')
+    fireEvent.click(screen.getByText('inc-2'))
+    fireEvent.click(screen.getByText('inc-2'))
+    await act(() => app.router.history.back())
+    expect(await screen.findByText('xyz')).toBeVisible()
+    await act(() => app.router.history.back())
+    expect(await screen.findByText(/id=1 data=1 count=0/)).toBeVisible()
+    expect(count(/^user#/)).toBe(1)
   })
 
   test('a route restore overrides the outlet restore', async () => {
@@ -80,6 +94,7 @@ describe('opting out', () => {
       initial: '/users/1',
       cache: { defaultActivity: false },
       configure: (routes) => {
+        perParam(routes)
         routes.usersRoute.update({
           activity: (match: any) => match.params.id === '1',
         })
@@ -103,6 +118,7 @@ describe('retention', () => {
     const app = setup({
       initial: '/users/1',
       cache: { retention: retainByCount({ maxVisited: 2 }) },
+      configure: perParam,
     })
     await screen.findByText(/^user#1/)
     for (const to of ['/users/2', '/users/3', '/users/4', '/xyz']) {

@@ -200,6 +200,10 @@ export function setup(
   return { router, routes, log, lenses, loads, go, mark }
 }
 
+/** Opts `/users/$id` into one view per user, through `remountDeps`. */
+export const perParam = (routes: Record<string, any>) =>
+  routes.usersRoute.update({ remountDeps: ({ params }: any) => params })
+
 export const pick = (events: Array<Event>, what: string, name?: string) =>
   events
     .filter((e) => e[0] === what && (name === undefined || e[1] === name))

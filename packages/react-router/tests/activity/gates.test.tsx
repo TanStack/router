@@ -11,7 +11,7 @@ import {
   redirect,
 } from '../../src'
 import { createActivityOutlet } from '../../src/activity'
-import { count, pick, setup } from './fixture'
+import { count, perParam, pick, setup } from './fixture'
 
 afterEach(() => {
   cleanup()
@@ -47,8 +47,28 @@ describe('gate 1: nested layout reuse', () => {
 })
 
 describe('gate 2: per-param isolation and search stability', () => {
-  test('/users/1 -> /users/2 -> /users/1 keeps separate state', async () => {
+  test('a param change updates the route view in place by default', async () => {
     const app = setup({ initial: '/users/1' })
+    fireEvent.click(await screen.findByText('inc-1'))
+    await app.go('/users/2')
+    expect(screen.getByText(/id=2 data=2 count=1/)).toBeVisible()
+    expect(count(/^user#/)).toBe(1)
+  })
+
+  test('a hidden view revealed for another param runs no stale effects', async () => {
+    const app = setup({ initial: '/users/1' })
+    fireEvent.click(await screen.findByText('inc-1'))
+    await app.go('/xyz')
+    const events = app.mark()
+    await app.go('/users/2')
+    expect(screen.getByText(/id=2 data=2 count=1/)).toBeVisible()
+    expect(pick(events(), 'layout', 'user')).toEqual(['2'])
+    expect(pick(events(), 'effect', 'user')).toEqual(['2'])
+    expect(count(/^user#/)).toBe(1)
+  })
+
+  test('/users/1 -> /users/2 -> /users/1 keeps separate state with remountDeps', async () => {
+    const app = setup({ initial: '/users/1', configure: perParam })
     expect(await screen.findByText(/^user#1 id=1/)).toBeVisible()
     fireEvent.click(screen.getByText('inc-1'))
     await app.go('/users/2')
@@ -232,7 +252,7 @@ describe('gate 8: security eviction', () => {
 
 describe('gate 9: parent slot ownership', () => {
   test('per-param parents own separate child outlets', async () => {
-    const app = setup({ initial: '/users/1/posts' })
+    const app = setup({ initial: '/users/1/posts', configure: perParam })
     fireEvent.click(await screen.findByText('posts-inc-1'))
     await app.go('/users/2/posts')
     expect(screen.getByText(/^posts#\d+ id=2 count=0$/)).toBeVisible()

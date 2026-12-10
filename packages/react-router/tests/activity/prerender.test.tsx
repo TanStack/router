@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import { retainByCount } from '../../src'
 import { activityPrerender } from '../../src/activity'
-import { count, pick, setup } from './fixture'
+import { count, perParam, pick, setup } from './fixture'
 
 afterEach(() => {
   cleanup()
@@ -39,18 +39,45 @@ describe('activityPrerender', () => {
     expect(error).not.toHaveBeenCalled()
   })
 
-  test('mounts fresh instead of promoting a prerender of other search or data', async () => {
+  test('promotes a prerender of other search and loader data with only fresh values', async () => {
     const app = setup({
       initial: '/xyz',
       cache: { prerender: activityPrerender() },
     })
     await screen.findByText('xyz')
     await preload(app, '/users/1')
+    const node = screen.getByText(/id=1 data=1 count=0/)
+    expect(screen.getByText('memo q= data=')).not.toBeVisible()
     const events = app.mark()
     await app.go('/users/1', { q: 'b' })
+    const ev = events()
+    expect(screen.getByText(/id=1 data=1 count=0/)).toBe(node)
+    // React bug react/react#38474: the memoized consumer shows the fresh
+    // values.
     expect(screen.getByText('memo q=b data=b')).toBeVisible()
     expect(count(/^user#/)).toBe(1)
-    expect(pick(events(), 'effect', 'memo')).toEqual(['b|b'])
+    expect(pick(ev, 'layout', 'memo')).toEqual(['b|b'])
+    expect(pick(ev, 'effect', 'memo')).toEqual(['b|b'])
+    expect(pick(ev, 'cleanup', 'memo')).toEqual([])
+    expect(pick(ev, 'effect', 'user')).toEqual(['1'])
+  })
+
+  test('a nested prerender of other search reveals every level fresh', async () => {
+    const app = setup({
+      initial: '/xyz',
+      cache: { prerender: activityPrerender() },
+    })
+    await screen.findByText('xyz')
+    await preload(app, '/users/1/posts')
+    const node = screen.getByText(/^posts#\d+ id=1 count=0$/)
+    const events = app.mark()
+    await app.go('/users/1/posts', { q: 'b' })
+    const ev = events()
+    expect(screen.getByText(/^posts#\d+ id=1 count=0$/)).toBe(node)
+    expect(node).toBeVisible()
+    expect(screen.getByText('memo q=b data=b')).toBeVisible()
+    expect(pick(ev, 'effect', 'memo')).toEqual(['b|b'])
+    expect(pick(ev, 'effect', 'posts')).toEqual(['1'])
   })
 
   test('prerenders below a visible layout', async () => {
@@ -174,6 +201,7 @@ describe('activityPrerender', () => {
         prerender: activityPrerender(),
         retention: retainByCount({ maxPreloaded: 1 }),
       },
+      configure: perParam,
     })
     await screen.findByText('xyz')
     await preload(app, '/users/1')

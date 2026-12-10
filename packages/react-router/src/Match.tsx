@@ -18,6 +18,7 @@ import {
 import type {
   AnyRoute,
   AnyRouteMatch,
+  AnyRouter,
   RootRouteOptions,
 } from '@tanstack/router-core'
 
@@ -184,6 +185,20 @@ function matchView(router: ReturnType<typeof useRouter>, match: AnyRouteMatch) {
   )
 }
 
+/** The component identity of a match: it remounts when this changes. */
+export const remountKey = (router: AnyRouter, match: AnyRouteMatch) => {
+  const remountDeps = (
+    router.routesById[match.routeId].options.remountDeps ??
+    router.options.defaultRemountDeps
+  )?.({
+    routeId: match.routeId,
+    loaderDeps: match.loaderDeps,
+    params: match._strictParams,
+    search: match._strictSearch,
+  })
+  return remountDeps ? JSON.stringify(remountDeps) : undefined
+}
+
 export const MatchInner = React.memo(function MatchInnerImpl({
   match,
 }: {
@@ -192,24 +207,7 @@ export const MatchInner = React.memo(function MatchInnerImpl({
   const router = useRouter()
   const routeId = match.routeId
   const route = router.routesById[routeId] as AnyRoute
-  const key = React.useMemo(() => {
-    const remountFn =
-      route.options.remountDeps ?? router.options.defaultRemountDeps
-    const remountDeps = remountFn?.({
-      routeId,
-      loaderDeps: match.loaderDeps,
-      params: match._strictParams,
-      search: match._strictSearch,
-    })
-    return remountDeps ? JSON.stringify(remountDeps) : undefined
-  }, [
-    routeId,
-    match.loaderDeps,
-    match._strictParams,
-    match._strictSearch,
-    route.options.remountDeps,
-    router.options.defaultRemountDeps,
-  ])
+  const key = remountKey(router, match)
   const out = React.useMemo(() => {
     const Comp = route.options.component ?? router.options.defaultComponent
     return Comp ? <Comp key={key} /> : <Outlet />
