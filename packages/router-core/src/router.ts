@@ -1193,6 +1193,8 @@ export class RouterCore<
     e?: boolean // Restoration enabled.
     s?: boolean // Snapshot/lifecycle listeners installed.
     r?: boolean // Render listener installed.
+    // Resolves a hash's scroll target when the DOM can hold hidden duplicates.
+    t?: (hash: string) => Element | undefined
   } = { n: true }
   subscribers = new Set<RouterListener<RouterEvent>>()
   /** Accepted off-screen loader generations keyed by match ID. */

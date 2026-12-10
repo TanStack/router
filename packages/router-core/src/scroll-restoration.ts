@@ -371,7 +371,13 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
       }
 
       if (!windowRestored && hash && hashScrollIntoViewOptions) {
-        document.getElementById(hash)?.scrollIntoView(hashScrollIntoViewOptions)
+        // Adapters that keep hidden route views in the DOM (such as
+        // `@tanstack/react-router/activity`) can register `scroll.t`.
+        // `getElementById` would return the first element with the id, which
+        // may be inside a hidden view; `scroll.t` resolves the visible one.
+        ;(scroll.t?.(hash) ?? document.getElementById(hash))?.scrollIntoView(
+          hashScrollIntoViewOptions,
+        )
       }
     } finally {
       ignoreScroll = false
