@@ -78,7 +78,7 @@ const router = createRouter({
 The `restore` option controls which navigations reveal a cached view:
 
 - `'always'` (default) reveals cached views on any navigation, including link clicks, `router.navigate()`, and browser back/forward.
-- `'traverse'` reveals cached views only on browser back, forward, or history `go` navigations. Push and replace navigations mount a fresh view.
+- `'traverse'` reveals a cached view only on a browser back, forward, or history `go` navigation to the history entry it was hidden at. Push and replace navigations, and traversals to other entries, mount a fresh view.
 
 ```tsx
 const router = createRouter({
@@ -188,7 +188,7 @@ When multiple settings apply inside a prerender-enabled outlet, prerendering fol
 3. Route `activity: { prerender: true | false }` across the routes the prerender would mount. A layout's setting covers its child routes, and `false` on any route wins over `true`.
 4. `activityPrerender({ default })`, which defaults to `true`. Pass `activityPrerender({ default: false })` to prerender only routes or links that opt in.
 
-When the user navigates to a prerendered route, the hidden tree promotes to visible in place if the route chain, loader data, and search params are still structurally equal (`deepEqual`) to what was prerendered. Reloaded loader data that produces an equal value keeps the prerender; if the route chain, search params, or loader data changed, the router mounts a fresh view instead.
+When the user navigates to a prerendered view of the same route (same `remountDeps` key), the hidden tree always reveals in place and updates during the reveal commit with the navigation's fresh matches, search params, and loader data so layout and passive effects never see stale values. Loader data is never compared for equality. Prerenders still bypass `restore: 'traverse'`, and `router.invalidate()` or `router.clearCache()` still discards hidden prerenders.
 
 ## Scoped caching with `<ActivityOutlet />`
 
@@ -214,13 +214,22 @@ Do not wrap `<Outlet />` directly in your own `<Activity>` component; without Ta
 
 ## Cache keys, data loading, and lifecycle
 
-### View keys and search params
+### View identity
 
-Each cached view is keyed by its route ID plus its interpolated pathname (for example `/users/$id` + `/users/1`), excluding search params and `loaderDeps`.
+A cached view is a route's component instance, matching normal TanStack Router rendering. Its identity is the route ID plus the JSON-serialized result of the route's `remountDeps` (`route.options.remountDeps ?? router.options.defaultRemountDeps`), the same key `<Match>` uses to remount a route component.
 
-- Navigating between `/users/1` and `/users/2` keeps separate cached views so state from one record never leaks into another.
-- Changing search params on the same pathname (`/users/1?q=a` to `/users/1?q=ab`) updates the same cached view in place, preserving input focus and avoiding extra cache entries.
-- If a route explicitly sets `remountDeps`, it still remounts when those deps change.
+- By default, each route has one view: changing params, search params, or `loaderDeps` updates that view in place and carries component state over. When a hidden view is revealed for different params or search params, TanStack Router updates it in the reveal commit with the fresh matches so effects never see stale values.
+- To keep a separate cached view per record (for example `/users/1` and `/users/2` each keeping their own state and scroll position), configure `remountDeps` on the route or `defaultRemountDeps` on the router:
+
+```tsx
+export const Route = createFileRoute('/users/$id')({
+  remountDeps: ({ params }) => params,
+  component: UserPage,
+})
+```
+
+- Retention limits (`maxVisited` and `maxPreloaded`) count views, so a route without `remountDeps` holds at most one view.
+- Prerendering another param of a route that already has a view (hidden or visible) does not create a second view. Configure `remountDeps` to prerender per record.
 
 ### Effects and router reads while hidden
 
@@ -274,7 +283,7 @@ All other ID-based browser features remain the application's responsibility:
 - Hidden views read a pinned snapshot of router state, but `useMatchRoute()`, `<MatchRoute>`, and `router.latestLocation` still read the live router.
 - `<video>` and `<audio>` elements continue playing when hidden unless you pause them in `useEffect` or `useLayoutEffect` cleanup (standard React `<Activity>` behavior).
 - React `<ViewTransition>` cannot animate activity reveals because router store updates run synchronously. Browser view transitions via `defaultViewTransition` still work.
-- For SSR and TanStack Start, server and client must both render `<Activity>` (which `createActivityOutlet` and `<ActivityOutlet />` handle automatically) so hydration boundaries match.
+- For SSR and TanStack Start, server and client must both render `<Activity>` with the same tree shape below the outlet (which `createActivityOutlet` and `<ActivityOutlet />` handle automatically) so `useId()` values and hydration boundaries match.
 
 ## Try the demo
 

@@ -41,7 +41,7 @@ interface ActivityOutletOptions {
 - Optional
 - Defaults to `'always'`
 - `'always'` reveals cached UI on any navigation.
-- `'traverse'` reveals cached UI only on browser back, forward, or history `go` navigations; push and replace navigations mount a fresh view.
+- `'traverse'` reveals cached UI only on browser back, forward, or history `go` navigations to the history entry it was hidden at; other navigations mount a fresh view.
 - Can be overridden per route with `activity: { restore }`.
 
 ### `defaultActivity` option

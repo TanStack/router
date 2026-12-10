@@ -8,7 +8,7 @@ title: activityPrerender function (experimental)
 
 `activityPrerender` creates the `prerender` configuration for [`createActivityOutlet`](./createActivityOutletFunction.md) or [`<ActivityOutlet>`](./activityOutletComponent.md). When a route is preloaded while the router is idle and all matches succeed, `activityPrerender` renders the diverging route subtree inside a hidden React `<Activity>` ahead of navigation, bounded by the outlet's `retention` policy as preloaded entries.
 
-When the user navigates to that route, the hidden tree promotes to visible in place if the matched routes, loader data, and search params are still structurally equal (`deepEqual`) to what was prerendered, so reloaded loader data with an equal value keeps the prerender. Otherwise, the router mounts a fresh view.
+When the user navigates to a prerendered view of the same route (same `remountDeps` key), the hidden tree always reveals in place and updates during the reveal commit with the navigation's fresh matches, search params, and loader data so layout and passive effects never see stale values. Prerenders bypass `restore: 'traverse'`, and `router.invalidate()` or `router.clearCache()` discards hidden prerenders.
 
 See the [Activity Caching guide](../../guide/activity-caching.md#prerendering-ahead-of-navigation) for trigger configuration and behavior details.
 
