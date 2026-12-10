@@ -2,6 +2,8 @@ import { runInNewContext } from 'node:vm'
 import { describe, expect, test } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute } from '../src'
+import { getManifestRoute } from '../src/manifest'
+import { dehydrateSsrMatchId } from '../src/ssr/ssr-match-id'
 import { GLOBAL_TSR } from '../src/ssr/constants'
 
 import { attachRouterServerSsrUtils } from '../src/ssr/ssr-server'
@@ -157,7 +159,10 @@ describe('attachRouterServerSsrUtils manifest dehydration', () => {
     const manifest = await dehydrateManifest()
 
     expect(manifest.routes['/posts']).toBeUndefined()
-    expect(manifest.routes['/']?.preloads).toEqual(['/assets/index.js'])
+    expect(manifest.routes['#posts']).toBeUndefined()
+    // Dehydrated keys use the non-path form of the route id (#6742, #9110).
+    expect(manifest.routes['#']?.preloads).toEqual(['/assets/index.js'])
+    expect(manifest.routes['/']).toBeUndefined()
   })
 
   test('preserves script format when dehydrating the manifest', async () => {
@@ -371,7 +376,7 @@ describe('attachRouterServerSsrUtils manifest dehydration', () => {
           : asset.href === '/assets/shared.css',
       ),
     ).toBe(false)
-    expect(dehydratedManifest.routes['/']?.preloads).toEqual([
+    expect(dehydratedManifest.routes['#']?.preloads).toEqual([
       '/assets/index.js',
     ])
   })
@@ -497,12 +502,85 @@ describe('attachRouterServerSsrUtils manifest dehydration', () => {
         crossOrigin: 'anonymous',
       },
     ])
-    expect(dehydratedManifest.routes['/']?.css).toEqual([
+    expect(dehydratedManifest.routes['#']?.css).toEqual([
       '/assets/index-linked.css',
     ])
-    expect(dehydratedManifest.routes['/']?.preloads).toEqual([
+    expect(dehydratedManifest.routes['#']?.preloads).toEqual([
       '/assets/index.js',
     ])
+  })
+
+  // Follow-up to #6742: match ids are dehydrated in a non-path form, and
+  // manifest route keys must match that form so crawlers cannot read them
+  // as relative URLs (https://github.com/TanStack/router/issues/9110).
+  test('sanitizes manifest route keys that look like paths', async () => {
+    const rootRoute = new BaseRootRoute({})
+    const localeRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/{-$locale}',
+    })
+    const galleryRoute = new BaseRoute({
+      getParentRoute: () => localeRoute,
+      path: '/gallery',
+      component: () => null,
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([
+        localeRoute.addChildren([galleryRoute]),
+      ]),
+      history: createMemoryHistory({ initialEntries: ['/en/gallery'] }),
+      isServer: true,
+    })
+    const manifest: ServerManifest = {
+      routes: {
+        [rootRoute.id]: { preloads: ['/assets/root.js'] },
+        [localeRoute.id]: { preloads: ['/assets/locale.js'] },
+        [galleryRoute.id]: {
+          preloads: ['/assets/gallery.js'],
+          css: ['/assets/gallery.css'],
+          scripts: [{ attrs: { src: '/assets/gallery-asset.js' } }],
+        },
+      },
+    }
+
+    attachRouterServerSsrUtils({ router, manifest })
+    try {
+      await router.load()
+      await router.serverSsr!.dehydrate()
+
+      const scripts = router.serverSsr!.takeInitialHydrationScriptTags()
+      expect(scripts).toBeDefined()
+      const dehydratedManifest = parseSerializedRouter(scripts!).manifest!
+      const keys = Object.keys(dehydratedManifest.routes)
+
+      // No emitted key is readable as a relative URL. (The `{-$locale}`
+      // text may remain, exactly as in dehydrated match ids since #6742;
+      // what crawlers must not see is a leading-slash path shape.)
+      for (const key of keys) {
+        expect(key).not.toContain('/')
+      }
+      expect(dehydratedManifest.routes[localeRoute.id]).toBeUndefined()
+      expect(dehydratedManifest.routes[galleryRoute.id]).toBeUndefined()
+
+      // The client lookup resolves a raw route id to the sanitized entry.
+      expect(
+        getManifestRoute(dehydratedManifest, localeRoute.id)?.preloads,
+      ).toEqual(['/assets/locale.js'])
+      expect(
+        getManifestRoute(dehydratedManifest, galleryRoute.id)?.preloads,
+      ).toEqual(['/assets/gallery.js'])
+
+      // Match ids and manifest keys use the same dehydrated form, so the
+      // client comparison added by #6742 keeps working unchanged.
+      expect(
+        getManifestRoute(
+          dehydratedManifest,
+          dehydrateSsrMatchId(localeRoute.id),
+        )?.preloads,
+      ).toEqual(['/assets/locale.js'])
+    } finally {
+      router.serverSsr?.cleanup()
+    }
   })
 
   test('omits descendant assets past a terminal parent boundary', async () => {

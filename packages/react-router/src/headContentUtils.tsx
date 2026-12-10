@@ -6,6 +6,7 @@ import {
   deepEqual,
   escapeHtml,
   getAssetCrossOrigin,
+  getManifestRoute,
   getScriptPreloadAttrs,
   resolveManifestCssLink,
 } from '@tanstack/router-core'
@@ -108,7 +109,7 @@ function buildTagsFromMatches(
   const manifestCssTags: Array<RouterManagedTag> = []
   if (manifest) {
     matches.forEach((match) => {
-      const css = manifest.routes[match.routeId]?.css
+      const css = getManifestRoute(manifest, match.routeId)?.css
       css?.forEach((link) => {
         const resolvedLink = resolveManifestCssLink(link)
         manifestCssTags.push({
@@ -142,15 +143,17 @@ function buildTagsFromMatches(
   const preloadLinks: Array<RouterManagedTag> = []
   if (manifest) {
     matches.forEach((match) => {
-      manifest.routes[match.routeId]?.preloads?.forEach((preload) => {
-        preloadLinks.push({
-          tag: 'link',
-          attrs: {
-            ...getScriptPreloadAttrs(manifest, preload, assetCrossOrigin),
-            nonce,
-          },
-        })
-      })
+      getManifestRoute(manifest, match.routeId)?.preloads?.forEach(
+        (preload) => {
+          preloadLinks.push({
+            tag: 'link',
+            attrs: {
+              ...getScriptPreloadAttrs(manifest, preload, assetCrossOrigin),
+              nonce,
+            },
+          })
+        },
+      )
     })
   }
 

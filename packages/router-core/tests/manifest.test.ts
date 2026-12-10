@@ -1,6 +1,29 @@
 import { describe, expect, it } from 'vitest'
-import { appendUniqueUserTags } from '../src/manifest'
-import type { RouterManagedTag } from '../src/manifest'
+import { appendUniqueUserTags, getManifestRoute } from '../src/manifest'
+import type { Manifest, RouterManagedTag } from '../src/manifest'
+
+describe('getManifestRoute', () => {
+  const route = { preloads: ['/assets/gallery.js'] }
+  const manifest: Manifest = {
+    routes: {
+      '#{-$locale}#gallery': route,
+      __root__: { preloads: ['/assets/root.js'] },
+    },
+  }
+
+  it('resolves a raw route id to the dehydrated manifest key', () => {
+    expect(getManifestRoute(manifest, '/{-$locale}/gallery')).toBe(route)
+  })
+
+  it('still resolves already-dehydrated and raw manifest keys', () => {
+    expect(getManifestRoute(manifest, '#{-$locale}#gallery')).toBe(route)
+    expect(getManifestRoute(manifest, '__root__')?.preloads).toEqual([
+      '/assets/root.js',
+    ])
+    expect(getManifestRoute(manifest, '/missing')).toBeUndefined()
+    expect(getManifestRoute(undefined, '/{-$locale}/gallery')).toBeUndefined()
+  })
+})
 
 describe('appendUniqueUserTags', () => {
   it('does not modify the target for an empty category', () => {

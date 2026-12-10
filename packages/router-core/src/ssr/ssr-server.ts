@@ -295,6 +295,26 @@ function mergeRequestAssetsIntoRootRoute(
 }
 
 /**
+ * Key the dehydrated manifest by the dehydrated form of each route id, the
+ * same non-path encoding used for match ids (#6742). Raw route ids such as
+ * '/{-$locale}/gallery' read as relative URLs to crawlers (#9110). Internal
+ * route ids are unchanged; client lookups dehydrate the id the same way
+ * (see `getManifestRoute`).
+ */
+function dehydrateManifestRouteKeys(routes: FilteredRoutes): FilteredRoutes {
+  let dehydratedRoutes: FilteredRoutes | undefined
+  for (const routeId of Object.keys(routes)) {
+    const dehydratedRouteId = dehydrateSsrMatchId(routeId)
+    if (dehydratedRouteId !== routeId) {
+      dehydratedRoutes ??= { ...routes }
+      dehydratedRoutes[dehydratedRouteId] = dehydratedRoutes[routeId]!
+      delete dehydratedRoutes[routeId]
+    }
+  }
+  return dehydratedRoutes ?? routes
+}
+
+/**
  * Compose a client-facing manifest from prepared routes, an optional inline
  * style, and optional request-scoped assets merged into the root route.
  * Shared by the `router.ssr.manifest` getter and `dehydrate()` so the two
@@ -450,7 +470,7 @@ export function attachRouterServerSsrUtils({
           preparedManifest.inlineCssHrefs
             ? createInlineCssPlaceholderAsset()
             : undefined,
-          preparedManifest.routes,
+          dehydrateManifestRouteKeys(preparedManifest.routes),
           opts?.requestAssets,
         )
       }

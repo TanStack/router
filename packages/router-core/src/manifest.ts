@@ -1,3 +1,5 @@
+import { dehydrateSsrMatchId } from './ssr/ssr-match-id'
+
 export type AssetCrossOrigin = 'anonymous' | 'use-credentials'
 export type ScriptFormat = 'module' | 'iife'
 
@@ -183,6 +185,32 @@ export type ManifestInlineCss = {
 
 export type RouterManagedInlineCssTag = RouterManagedStyleTag & {
   inlineCss: true
+}
+
+/**
+ * Look up a route's manifest entry by its raw route id.
+ *
+ * Dehydrated SSR manifests key routes by the dehydrated (non-path) form of
+ * the route id — see `dehydrateSsrMatchId` — so the sanitized key is tried
+ * first. The raw key is still accepted so manifests that were never
+ * dehydrated (SSR-rendered head/script collection, hand-built manifests in
+ * tests) keep resolving. Internal route ids are never mutated.
+ */
+export function getManifestRoute(
+  manifest: Manifest | undefined,
+  routeId: string,
+): ManifestRoute | undefined {
+  if (!manifest) {
+    return undefined
+  }
+  const dehydratedRouteId = dehydrateSsrMatchId(routeId)
+  if (dehydratedRouteId !== routeId) {
+    const route = manifest.routes[dehydratedRouteId]
+    if (route !== undefined) {
+      return route
+    }
+  }
+  return manifest.routes[routeId]
 }
 
 export function getStylesheetHref(asset: ManifestCssLink) {

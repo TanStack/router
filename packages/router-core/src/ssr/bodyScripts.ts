@@ -1,4 +1,5 @@
 import { _getAssetMatches } from '../load-client'
+import { getManifestRoute } from '../manifest'
 import type { Manifest, RouterManagedTag } from '../manifest'
 import type { AnyRouteMatch } from '../Matches'
 import type { InitialHydrationScriptTags } from './hydrationScripts'
@@ -30,7 +31,8 @@ export function getSsrBodyScriptParts(
   }
   if (manifest) {
     for (const match of assetMatches) {
-      for (const asset of manifest.routes[match.routeId]?.scripts ?? []) {
+      for (const asset of getManifestRoute(manifest, match.routeId)?.scripts ??
+        []) {
         manifestScripts.push({
           tag: 'script',
           attrs: { ...asset.attrs, nonce },

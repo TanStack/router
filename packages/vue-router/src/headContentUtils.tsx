@@ -4,6 +4,7 @@ import {
   appendUniqueUserTags,
   escapeHtml,
   getAssetCrossOrigin,
+  getManifestRoute,
   getScriptPreloadAttrs,
   resolveManifestCssLink,
 } from '@tanstack/router-core'
@@ -23,7 +24,7 @@ export const useTags = (assetCrossOrigin?: AssetCrossOriginConfig) => {
     const tags: Array<RouterManagedTag> = []
     const manifest = router.ssr?.manifest
     for (const match of currentMatches) {
-      for (const link of manifest?.routes[match.routeId]?.css ?? []) {
+      for (const link of getManifestRoute(manifest, match.routeId)?.css ?? []) {
         const resolvedLink = resolveManifestCssLink(link)
         tags.push({
           tag: 'link',
@@ -107,7 +108,8 @@ export const useTags = (assetCrossOrigin?: AssetCrossOriginConfig) => {
     const links: Array<RouterManagedTag> = []
     const headScripts: Array<RouterManagedTag> = []
     for (const match of currentMatches) {
-      for (const preload of manifest?.routes[match.routeId]?.preloads ?? []) {
+      for (const preload of getManifestRoute(manifest, match.routeId)
+        ?.preloads ?? []) {
         if (preload) {
           preloads.push({
             tag: 'link',

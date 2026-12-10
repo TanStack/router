@@ -96,6 +96,7 @@ export {
   appendUniqueUserTags,
   createInlineCssStyleAsset,
   getAssetCrossOrigin,
+  getManifestRoute,
   getManifestScriptFormat,
   getScriptPreloadAttrs,
   getStylesheetHref,
