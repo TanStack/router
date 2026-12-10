@@ -169,6 +169,19 @@ type loader =
 
 > 🚧 `opts.navigate` has been deprecated and will be removed in the next major release. Use `throw redirect({ to: '/somewhere' })` instead. Read more about the `redirect` function [here](./redirectFunction.md).
 
+### `activity` property (experimental)
+
+> [!WARNING]
+> `activity` is experimental and may change in minor releases. It is available in React (`@tanstack/react-router/activity`) with React 19.3+.
+
+- Type: `boolean | ((match: RouteMatch<TRouteId, TFullPath, TAllParams, TFullSearchSchema, TLoaderData, TAllContext, TLoaderDeps>) => boolean) | { restore?: 'always' | 'traverse'; prerender?: boolean }`
+- Optional
+- Controls whether [`@tanstack/react-router/activity`](../../guide/activity-caching.md) keeps this route's UI mounted inside a hidden React `<Activity>` after navigating away.
+- `false` opts the route out of both visited UI caching and speculative prerendering.
+- `true` opts the route in when `defaultActivity: false` is set on [`createActivityOutlet`](./createActivityOutletFunction.md).
+- A function `(match) => boolean` receives the route's typed match (`params`, `search`, `context`, and `loaderData`) and decides eligibility per match.
+- An object `{ restore?, prerender? }` opts the route in and overrides the outlet's `restore` mode or [`activityPrerender`](./activityPrerenderFunction.md) default for this route.
+
 ### `loaderDeps` method
 
 - Type:
@@ -400,16 +413,3 @@ type scripts = (ctx: {
 - Type: `Array<Array<'loader' | 'component' | 'pendingComponent' | 'notFoundComponent' | 'errorComponent'>>`
 - Optional
 - Fine-grained control over how the router groups lazy-loaded pieces of a route into chunks. Each inner array represents a group of assets that will be placed into the same bundle during code-splitting.
-
-### `activity` property (experimental)
-
-> [!WARNING]
-> `activity` is experimental and may change in minor releases. It is available in React (`@tanstack/react-router/activity`) with React 19.3+.
-
-- Type: `boolean | ((match: AnyRouteMatch) => boolean) | { restore?: 'always' | 'traverse'; prerender?: boolean }`
-- Optional
-- Controls whether [`@tanstack/react-router/activity`](../../guide/activity-caching.md) keeps this route's UI mounted inside a hidden React `<Activity>` after navigating away.
-- `false` opts the route out of both visited UI caching and speculative prerendering.
-- `true` opts the route in when `defaultActivity: false` is set on [`createActivityOutlet`](./createActivityOutletFunction.md).
-- A function `(match) => boolean` decides eligibility per match (for example based on `match.search` or `match.params`).
-- An object `{ restore?, prerender? }` opts the route in and overrides the outlet's `restore` mode or [`activityPrerender`](./activityPrerenderFunction.md) default for this route.

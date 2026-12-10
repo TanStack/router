@@ -6,7 +6,7 @@ title: activityPrerender function (experimental)
 > [!WARNING]
 > `activityPrerender` is experimental and may change in minor releases. It requires React 19.3+ and is exported from the `@tanstack/react-router/activity` subpath.
 
-`activityPrerender` creates the `prerender` handler for [`createActivityOutlet`](./createActivityOutletFunction.md). When a route is preloaded while the router is idle and all matches succeed, `activityPrerender` renders the diverging route subtree inside a hidden React `<Activity>` ahead of navigation, bounded by the outlet's `retention` policy as preloaded entries.
+`activityPrerender` creates the `prerender` configuration for [`createActivityOutlet`](./createActivityOutletFunction.md) or [`<ActivityOutlet>`](./activityOutletComponent.md). When a route is preloaded while the router is idle and all matches succeed, `activityPrerender` renders the diverging route subtree inside a hidden React `<Activity>` ahead of navigation, bounded by the outlet's `retention` policy as preloaded entries.
 
 When the user navigates to that route, the hidden tree promotes to visible in place if the matched routes, loader data, and search params still match what was prerendered.
 
@@ -17,7 +17,7 @@ See the [Activity Caching guide](../../guide/activity-caching.md#prerendering-ah
 ```tsx
 import { activityPrerender } from '@tanstack/react-router/activity'
 
-function activityPrerender(opts?: { default?: boolean }): ActivityPrerender
+function activityPrerender(options?: { default?: boolean }): ActivityPrerender
 ```
 
 ### `default` option
@@ -29,14 +29,16 @@ function activityPrerender(opts?: { default?: boolean }): ActivityPrerender
 
 ## Precedence
 
-1. Route `activity: false` always blocks prerendering. This includes child routes below the preloaded layout.
-2. Explicit `prerender` on `<Link preload={{ prerender }}>` or `router.preloadRoute({ prerender })`.
-3. Route `activity: { prerender: true | false }`. A layout's setting covers its child routes, and `false` on any route wins over `true`.
+Inside an outlet with prerendering enabled:
+
+1. Any ineligible route among the routes the prerender would mount (`activity: false`, a predicate returning `false`, or inheriting `defaultActivity: false`) blocks prerendering, including child routes below a preloaded layout.
+2. Explicit `prerender` on `<Link preload={{ prerender }}>` or `router.preloadRoute({ prerender })`. This cannot force a prerender into an outlet that has no `prerender` configured or sets `prerender={false}`.
+3. Route `activity: { prerender: true | false }` across the routes the prerender would mount. A layout's setting covers its child routes, and `false` on any route wins over `true`.
 4. `activityPrerender({ default })`.
 
 ## `activityPrerender` returns
 
-- `ActivityPrerender`: a handler to pass as the `prerender` option of [`createActivityOutlet`](./createActivityOutletFunction.md).
+- `ActivityPrerender`: an opaque configuration object to pass to [`createActivityOutlet({ prerender })`](./createActivityOutletFunction.md) or [`<ActivityOutlet prerender={...} />`](./activityOutletComponent.md).
 
 ## Example
 

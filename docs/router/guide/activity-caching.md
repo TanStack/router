@@ -13,7 +13,7 @@ Use it when returning to a route should preserve local UI state such as form dra
 
 Activity caching requires React 19.3 or later and is specific to `@tanstack/react-router`.
 
-Import it from the `@tanstack/react-router/activity` subpath entry. Apps that do not import this subpath bundle no activity code. On React versions earlier than 19.3, `createActivityOutlet()` returns `undefined` and `<ActivityOutlet />` renders a plain `<Outlet />`, so routers fall back to standard unmounting outlets.
+Import it from the `@tanstack/react-router/activity` subpath entry. Apps that do not import this subpath bundle no activity code.
 
 ## Setup
 
@@ -36,9 +36,12 @@ Nested layouts share cached ancestors when the URL switches between sibling bran
 
 ## Per-route overrides
 
-By default, all routes are eligible for caching (`defaultActivity: true`). Configure individual routes with the `activity` route option:
+By default, all routes are eligible for caching (`defaultActivity: true`). Configure individual routes with the `activity` route option. When you pass a predicate function, it receives the route's typed match (`params`, `search`, `context`, and `loaderData`):
 
 ```tsx
+import { createFileRoute } from '@tanstack/react-router'
+import { z } from 'zod'
+
 // Always unmount on leave (for example, checkout or payment screens)
 export const CheckoutRoute = createFileRoute('/checkout')({
   activity: false,
@@ -47,6 +50,7 @@ export const CheckoutRoute = createFileRoute('/checkout')({
 
 // Decide per match using a predicate
 export const EditorRoute = createFileRoute('/editor/$docId')({
+  validateSearch: z.object({ ephemeral: z.boolean().default(false) }),
   activity: (match) => !match.search.ephemeral,
   component: EditorPage,
 })
@@ -147,6 +151,8 @@ const router = createRouter({
 
 Omit `prerender` from `createActivityOutlet` if you do not want speculative rendering.
 
+You can also pass `prerender={activityPrerender()}` directly to an [`<ActivityOutlet />`](../api/router/activityOutletComponent.md) for scoped prerendering without a router-wide `createActivityOutlet`, or override the router-wide setting per outlet (including `default` or `prerender={false}` to turn prerendering off for that outlet). Without the `prerender` prop, `<ActivityOutlet />` uses the router-wide `prerender` if one is configured.
+
 In React, `defaultPreload` and `<Link preload>` accept either a single trigger (`'intent'`, `'viewport'`, `'render'`, `'pointerdown'`, or `false`) or a split object `{ data?, prerender? }` to schedule loader preloading and hidden UI rendering separately:
 
 ```tsx
@@ -175,11 +181,11 @@ await router.preloadRoute({
 })
 ```
 
-When multiple settings apply, prerendering follows this precedence order:
+When multiple settings apply inside a prerender-enabled outlet, prerendering follows this precedence order:
 
-1. Route `activity: false` blocks caching and prerendering. This includes child routes below the preloaded layout.
-2. Explicit `prerender` on `<Link preload={{ prerender }}>` or `router.preloadRoute({ prerender })`.
-3. Route `activity: { prerender: true | false }`. A layout's setting covers its child routes, and `false` on any route wins over `true`.
+1. Any ineligible route among the routes the prerender would mount (`activity: false`, a predicate returning `false`, or inheriting `defaultActivity: false`) blocks prerendering, including child routes below a preloaded layout.
+2. Explicit `prerender` on `<Link preload={{ prerender }}>` or `router.preloadRoute({ prerender })`. Note that this cannot force a prerender into an outlet that has no `prerender` configured or sets `prerender={false}`.
+3. Route `activity: { prerender: true | false }` across the routes the prerender would mount. A layout's setting covers its child routes, and `false` on any route wins over `true`.
 4. `activityPrerender({ default })`, which defaults to `true`. Pass `activityPrerender({ default: false })` to prerender only routes or links that opt in.
 
 When the user navigates to a prerendered route, the hidden tree promotes to visible in place if the route chain, loader data, and search params still match what was prerendered. If search params or loader data changed in the meantime, the router mounts a fresh view instead.
@@ -202,7 +208,9 @@ function WorkspaceLayout() {
 }
 ```
 
-If `router.options.outlet` is already configured, `<ActivityOutlet />` renders that outlet. Do not wrap `<Outlet />` directly in your own `<Activity>` component; without TanStack Router's pinned router view, effects in a departed route can run with the next route's params and search state.
+`<ActivityOutlet />` always renders an activity outlet and never defers to `router.options.outlet`, so you can compose it inside a custom router outlet (for example `outlet: () => <section><ActivityOutlet /></section>`). When `createActivityOutlet(...)` is configured on the router, its options (`restore`, `defaultActivity`, `prerender`, and `retention`) apply router-wide even if an `<ActivityOutlet />` rendered first, while passing `retention` or `prerender` on `<ActivityOutlet />` overrides those options for that outlet (`prerender={false}` disables prerendering for that outlet).
+
+Do not wrap `<Outlet />` directly in your own `<Activity>` component; without TanStack Router's pinned router view, effects in a departed route can run with the next route's params and search state.
 
 ## Cache keys, data loading, and lifecycle
 
@@ -251,7 +259,7 @@ async function logout() {
 
 Cached views stay in the DOM in append-only order so React never reorders sibling nodes and browsers do not reload `<iframe>` elements. Because earlier hidden siblings remain in `document` ahead of the visible view, hard-coded `id` attributes can exist in more than one cached view at the same time.
 
-`@tanstack/react-router/activity` handles URL hash scrolling automatically: after render, if `document.getElementById(hash)` points to a hidden element, it finds the first visible element with that `id` using `checkVisibility()` and scrolls it into view, honoring `hashScrollIntoView` options.
+URL hash navigation still scrolls to the matching element in the visible view and respects `hashScrollIntoView` and scroll restoration, because TanStack Router resolves the hash target to the visible element.
 
 All other ID-based browser features remain the application's responsibility:
 
@@ -266,7 +274,7 @@ All other ID-based browser features remain the application's responsibility:
 - Hidden views read a pinned snapshot of router state, but `useMatchRoute()`, `<MatchRoute>`, and `router.latestLocation` still read the live router.
 - `<video>` and `<audio>` elements continue playing when hidden unless you pause them in `useEffect` or `useLayoutEffect` cleanup (standard React `<Activity>` behavior).
 - React `<ViewTransition>` cannot animate activity reveals because router store updates run synchronously. Browser view transitions via `defaultViewTransition` still work.
-- For SSR and TanStack Start, server and client must both render `<Activity>` (which `createActivityOutlet` and `<ActivityOutlet />` handle automatically on React 19.3+) so hydration boundaries match.
+- For SSR and TanStack Start, server and client must both render `<Activity>` (which `createActivityOutlet` and `<ActivityOutlet />` handle automatically) so hydration boundaries match.
 
 ## Try the demo
 

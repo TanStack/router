@@ -10,7 +10,11 @@ import {
   createRouter,
   retainByCount,
 } from '../../src'
-import { ActivityOutlet } from '../../src/activity'
+import {
+  ActivityOutlet,
+  activityPrerender,
+  createActivityOutlet,
+} from '../../src/activity'
 import { count, setup } from './fixture'
 import type { CacheEvictFn } from '@tanstack/router-core'
 
@@ -170,5 +174,105 @@ describe('<ActivityOutlet />', () => {
     // the root outlet stays a plain outlet
     await act(() => router.navigate({ to: '/other' }))
     expect(screen.queryByText('a=1')).toBeNull()
+  })
+
+  const counterTree = (
+    root: () => React.ReactNode,
+    layoutComponent = () => <Outlet />,
+  ) => {
+    const rootRoute = createRootRoute({ component: root })
+    const layout = createRoute({
+      getParentRoute: () => rootRoute,
+      id: 'layout',
+      component: layoutComponent,
+    })
+    const page = (path: string) =>
+      createRoute({
+        getParentRoute: () => layout,
+        path,
+        component: function Page() {
+          const [n, setN] = React.useState(0)
+          return <button onClick={() => setN(n + 1)}>{`${path}=${n}`}</button>
+        },
+      })
+    return rootRoute.addChildren([layout.addChildren([page('a'), page('b')])])
+  }
+
+  test('composes inside a custom router outlet', async () => {
+    const router = createRouter({
+      routeTree: counterTree(() => <Outlet />),
+      outlet: () => (
+        <section>
+          <ActivityOutlet />
+        </section>
+      ),
+      history: createMemoryHistory({ initialEntries: ['/a'] }),
+    })
+    render(<RouterProvider router={router} />)
+    fireEvent.click(await screen.findByText('a=0'))
+    await act(() => router.navigate({ to: '/b' }))
+    await act(() => router.navigate({ to: '/a' }))
+    expect(screen.getByText('a=1')).toBeVisible()
+  })
+
+  test('the router-wide outlet options apply even when it renders later', async () => {
+    const router = createRouter({
+      routeTree: counterTree(() => <ActivityOutlet />),
+      outlet: createActivityOutlet({ defaultActivity: false }),
+      history: createMemoryHistory({ initialEntries: ['/a'] }),
+    })
+    render(<RouterProvider router={router} />)
+    fireEvent.click(await screen.findByText('a=0'))
+    await act(() => router.navigate({ to: '/b' }))
+    await act(() => router.navigate({ to: '/a' }))
+    expect(screen.getByText('a=0')).toBeVisible()
+  })
+  const prerenderApp = (
+    outlet: React.ReactElement,
+    routerOutlet?: React.ComponentType,
+  ) => {
+    const router = createRouter({
+      routeTree: counterTree(
+        () => <Outlet />,
+        () => outlet,
+      ),
+      outlet: routerOutlet,
+      history: createMemoryHistory({ initialEntries: ['/a'] }),
+    })
+    render(<RouterProvider router={router} />)
+    return router
+  }
+
+  test.each([
+    ['the router-wide prerender', <ActivityOutlet />, true],
+    [
+      'its own prerender',
+      <ActivityOutlet prerender={activityPrerender()} />,
+      false,
+    ],
+  ] as const)('prerenders with %s', async (_, outlet, routerWide) => {
+    const router = prerenderApp(
+      outlet,
+      routerWide
+        ? createActivityOutlet({ prerender: activityPrerender() })
+        : undefined,
+    )
+    await screen.findByText('a=0')
+    await act(() => router.preloadRoute({ to: '/b' } as any))
+    const node = screen.getByText('b=0')
+    expect(node).not.toBeVisible()
+    await act(() => router.navigate({ to: '/b' } as any))
+    expect(screen.getByText('b=0')).toBe(node)
+    expect(node).toBeVisible()
+  })
+
+  test('prerender false turns the router-wide prerender off', async () => {
+    const router = prerenderApp(
+      <ActivityOutlet prerender={false} />,
+      createActivityOutlet({ prerender: activityPrerender() }),
+    )
+    await screen.findByText('a=0')
+    await act(() => router.preloadRoute({ to: '/b' } as any))
+    expect(screen.queryByText('b=0')).toBeNull()
   })
 })

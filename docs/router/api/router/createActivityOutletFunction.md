@@ -6,9 +6,7 @@ title: createActivityOutlet function (experimental)
 > [!WARNING]
 > `createActivityOutlet` is experimental and may change in minor releases. It requires React 19.3+ and is exported from the `@tanstack/react-router/activity` subpath.
 
-`createActivityOutlet` creates a component for the router's [`outlet`](./RouterOptionsType.md#outlet-property-experimental) option. When configured, every `<Outlet />` below the root route keeps departed child route UI mounted inside hidden React `<Activity>` trees and reveals them with their component state, DOM, and updated router values on revisit.
-
-When React does not expose `<Activity>` (versions before React 19.3), `createActivityOutlet` returns `undefined`, so the router renders standard `<Outlet />` components.
+`createActivityOutlet` creates a component for the router's [`outlet`](./RouterOptionsType.md#outlet-property-experimental) option. When configured, every `<Outlet />` below the root route keeps departed child route UI mounted inside hidden React `<Activity>` trees and reveals them with their component state, DOM, and updated router values on revisit. Its options (`restore`, `defaultActivity`, `prerender`, and `retention`) also apply router-wide to any [`<ActivityOutlet>`](./activityOutletComponent.md) rendered in the same router, even if that `<ActivityOutlet>` rendered first.
 
 See the [Activity Caching guide](../../guide/activity-caching.md) for usage details and limitations.
 
@@ -57,11 +55,11 @@ interface ActivityOutletOptions {
 
 - Type: `ActivityPrerender`
 - Optional
-- Pass [`activityPrerender()`](./activityPrerenderFunction.md) to render preloaded routes inside hidden `<Activity>` trees ahead of navigation. Omit to disable speculative rendering and tree-shake prerender code.
+- Pass [`activityPrerender()`](./activityPrerenderFunction.md) to render preloaded routes inside hidden `<Activity>` trees ahead of navigation. Omit to disable speculative rendering and tree-shake prerender code. Individual [`<ActivityOutlet>`](./activityOutletComponent.md) components can override this with their own `prerender` prop or disable it with `prerender={false}`.
 
 ## `createActivityOutlet` returns
 
-- `React.ComponentType | undefined`: an outlet component to pass to `createRouter({ outlet })`, or `undefined` when React `<Activity>` is unavailable.
+- `React.ComponentType`: an outlet component to pass to `createRouter({ outlet })`.
 
 ## Example
 
