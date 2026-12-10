@@ -479,6 +479,16 @@ function getRegistry(
     router.history.subscribe(({ action }: { action: { type: string } }) => {
       r.nav = action.type
     })
+    // Hidden views keep their DOM, so core's `getElementById(hash)` can hit a
+    // hidden duplicate id; scroll to the visible one instead.
+    router.subscribe('onRendered', ({ toLocation: { hash, state } }) => {
+      const scroll = state.__hashScrollIntoViewOptions ?? true
+      if (hash && scroll && !document.getElementById(hash)?.checkVisibility()) {
+        Array.from(document.querySelectorAll(`[id="${CSS.escape(hash)}"]`))
+          .find((el) => el.checkVisibility())
+          ?.scrollIntoView(scroll)
+      }
+    })
     // Dormant-listener replay: runs once the presented matches are published,
     // so React re-renders exactly the consumers whose selection changed while
     // hidden, in the reveal render.
