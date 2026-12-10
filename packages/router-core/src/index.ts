@@ -95,6 +95,7 @@ export {
   DEV_STYLES_ATTR,
   appendUniqueUserTags,
   createInlineCssStyleAsset,
+  encodeManifestRouteKey,
   getAssetCrossOrigin,
   getManifestRoute,
   getManifestScriptFormat,

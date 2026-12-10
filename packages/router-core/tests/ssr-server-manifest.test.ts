@@ -2,7 +2,7 @@ import { runInNewContext } from 'node:vm'
 import { describe, expect, test } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute } from '../src'
-import { getManifestRoute } from '../src/manifest'
+import { encodeManifestRouteKey, getManifestRoute } from '../src/manifest'
 import { dehydrateSsrMatchId } from '../src/ssr/ssr-match-id'
 import { GLOBAL_TSR } from '../src/ssr/constants'
 
@@ -155,14 +155,16 @@ describe('attachRouterServerSsrUtils manifest dehydration', () => {
     },
   )
 
-  test('omits unmatched route assets by default', async () => {
+  test('carries unmatched route assets through by default', async () => {
     const manifest = await dehydrateManifest()
 
+    // No raw (crawlable) keys are emitted for any route...
     expect(manifest.routes['/posts']).toBeUndefined()
-    expect(manifest.routes['#posts']).toBeUndefined()
-    // Dehydrated keys use the non-path form of the route id (#6742, #9110).
-    expect(manifest.routes['#']?.preloads).toEqual(['/assets/index.js'])
     expect(manifest.routes['/']).toBeUndefined()
+    // ...and unmatched routes are carried through under their encoded key,
+    // so they resolve to their own entry after hydration (#9110).
+    expect(manifest.routes['#-']?.preloads).toEqual(['/assets/index.js'])
+    expect(manifest.routes['#-posts']?.preloads).toEqual(['/assets/posts.js'])
   })
 
   test('preserves script format when dehydrating the manifest', async () => {
@@ -369,14 +371,19 @@ describe('attachRouterServerSsrUtils manifest dehydration', () => {
       },
     })
     expect('inlineCss' in dehydratedManifest).toBe(false)
+    // Unmatched routes are carried through unstripped, so their inlined
+    // stylesheet href remains a link; only matched routes are stripped.
     expect(
       allLinks.some((asset) =>
         typeof asset === 'string'
           ? asset === '/assets/shared.css'
           : asset.href === '/assets/shared.css',
       ),
-    ).toBe(false)
-    expect(dehydratedManifest.routes['#']?.preloads).toEqual([
+    ).toBe(true)
+    expect(dehydratedManifest.routes['#-posts']?.css).toEqual([
+      '/assets/shared.css',
+    ])
+    expect(dehydratedManifest.routes['#-']?.preloads).toEqual([
       '/assets/index.js',
     ])
   })
@@ -502,10 +509,10 @@ describe('attachRouterServerSsrUtils manifest dehydration', () => {
         crossOrigin: 'anonymous',
       },
     ])
-    expect(dehydratedManifest.routes['#']?.css).toEqual([
+    expect(dehydratedManifest.routes['#-']?.css).toEqual([
       '/assets/index-linked.css',
     ])
-    expect(dehydratedManifest.routes['#']?.preloads).toEqual([
+    expect(dehydratedManifest.routes['#-']?.preloads).toEqual([
       '/assets/index.js',
     ])
   })
@@ -570,14 +577,101 @@ describe('attachRouterServerSsrUtils manifest dehydration', () => {
         getManifestRoute(dehydratedManifest, galleryRoute.id)?.preloads,
       ).toEqual(['/assets/gallery.js'])
 
-      // Match ids and manifest keys use the same dehydrated form, so the
-      // client comparison added by #6742 keeps working unchanged.
+      // Match ids keep the simpler '/' -> '#' encoding (#6742), but it is
+      // lossy for ids containing '#', so it is not a manifest lookup key:
+      // only the raw route id (encoded here) resolves.
       expect(
         getManifestRoute(
           dehydratedManifest,
           dehydrateSsrMatchId(localeRoute.id),
         )?.preloads,
+      ).toBeUndefined()
+      expect(
+        getManifestRoute(dehydratedManifest, localeRoute.id)?.preloads,
       ).toEqual(['/assets/locale.js'])
+    } finally {
+      router.serverSsr?.cleanup()
+    }
+  })
+
+  // A literal '#' in a custom route id must not collide with a '/' separator
+  // after dehydration: '/a#b' and '/a/b' used to both become '#a#b', so the
+  // second layout hydrated with the first layout's assets.
+  test('keeps manifest entries distinct for # vs / route ids', async () => {
+    const rootRoute = new BaseRootRoute({})
+    const hashRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      id: '/a#b',
+    })
+    const hashChildRoute = new BaseRoute({
+      getParentRoute: () => hashRoute,
+      path: '/first',
+      component: () => null,
+    })
+    const slashRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/a/b',
+    })
+    const slashChildRoute = new BaseRoute({
+      getParentRoute: () => slashRoute,
+      path: '/second',
+      component: () => null,
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([
+        hashRoute.addChildren([hashChildRoute]),
+        slashRoute.addChildren([slashChildRoute]),
+      ]),
+      history: createMemoryHistory({ initialEntries: ['/first'] }),
+      isServer: true,
+    })
+    const manifest: ServerManifest = {
+      routes: {
+        [rootRoute.id]: { preloads: ['/assets/root.js'] },
+        [hashRoute.id]: { preloads: ['/assets/hash.js'] },
+        [hashChildRoute.id]: { preloads: ['/assets/first.js'] },
+        [slashRoute.id]: { preloads: ['/assets/slash.js'] },
+        [slashChildRoute.id]: { preloads: ['/assets/second.js'] },
+      },
+    }
+
+    attachRouterServerSsrUtils({ router, manifest })
+    try {
+      await router.load()
+      await router.serverSsr!.dehydrate()
+
+      const scripts = router.serverSsr!.takeInitialHydrationScriptTags()
+      expect(scripts).toBeDefined()
+      const dehydratedManifest = parseSerializedRouter(scripts!).manifest!
+
+      for (const key of Object.keys(dehydratedManifest.routes)) {
+        expect(key).not.toContain('/')
+      }
+      expect(hashRoute.id).toBe('/a#b')
+      expect(slashRoute.id).toBe('/a/b')
+      expect(encodeManifestRouteKey(hashRoute.id)).not.toBe(
+        encodeManifestRouteKey(slashRoute.id),
+      )
+
+      // The matched branch resolves to its own entry...
+      expect(
+        getManifestRoute(dehydratedManifest, hashRoute.id)?.preloads,
+      ).toEqual(['/assets/hash.js'])
+      expect(
+        getManifestRoute(dehydratedManifest, hashChildRoute.id)?.preloads,
+      ).toEqual(['/assets/first.js'])
+      // ...and the unmatched branch's entry stays distinct and untouched.
+      expect(
+        dehydratedManifest.routes[encodeManifestRouteKey(slashRoute.id)]
+          ?.preloads,
+      ).toEqual(['/assets/slash.js'])
+      expect(
+        dehydratedManifest.routes[encodeManifestRouteKey(slashChildRoute.id)]
+          ?.preloads,
+      ).toEqual(['/assets/second.js'])
+      expect(
+        getManifestRoute(dehydratedManifest, slashRoute.id)?.preloads,
+      ).toEqual(['/assets/slash.js'])
     } finally {
       router.serverSsr?.cleanup()
     }

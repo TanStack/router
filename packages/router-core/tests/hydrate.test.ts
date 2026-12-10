@@ -9,7 +9,7 @@ import {
   notFound,
 } from '../src'
 import { hydrate } from '../src/ssr/client'
-import { getManifestRoute } from '../src/manifest'
+import { encodeManifestRouteKey, getManifestRoute } from '../src/manifest'
 import { dehydrateSsrMatchId } from '../src/ssr/ssr-match-id'
 import { attachRouterServerSsrUtils } from '../src/ssr/ssr-server'
 import { createTestRouter, dehydrateToBootstrap } from './routerTestUtils'
@@ -165,14 +165,14 @@ describe('hydrate', () => {
 
     await hydrate(clientRouter)
 
-    // Dehydrated manifest keys use the non-path form of the route id
-    // (#6742, #9110); raw route ids still resolve through the lookup.
+    // Dehydrated manifest keys use the collision-free manifest encoding of
+    // the route id (#9110); raw route ids still resolve through the lookup.
     expect(clientRouter.ssr?.manifest).toEqual({
       routes: {
-        [dehydrateSsrMatchId(serverRootRoute.id)]: {
+        [encodeManifestRouteKey(serverRootRoute.id)]: {
           preloads: ['/assets/root.js'],
         },
-        [dehydrateSsrMatchId(serverProductRoute.id)]: {
+        [encodeManifestRouteKey(serverProductRoute.id)]: {
           preloads: ['/assets/product.js'],
         },
       },

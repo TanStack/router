@@ -188,13 +188,32 @@ export type RouterManagedInlineCssTag = RouterManagedStyleTag & {
 }
 
 /**
+ * Encode a route id as an SSR manifest key that cannot be read as a
+ * relative URL by crawlers (#9110), without collisions.
+ *
+ * Match ids use the simpler `'/' -> '#'` encoding (`dehydrateSsrMatchId`,
+ * #6742), but that is not injective for route ids: a custom id may itself
+ * contain `'#'` (route init preserves it), so `'/a#b'` and `'/a/b'` would
+ * both encode to `'#a#b'` and share one manifest entry. Escaping `'#'`
+ * first and mapping `'/'` to the two-char `'#-''` makes this a prefix
+ * code — `'##'` is a literal `'#'`, `'#-'` is a separator — so distinct
+ * route ids always produce distinct keys, still with no `'/'` emitted.
+ * There is no decoder: lookup applies this function to the raw route id
+ * (see `getManifestRoute`).
+ */
+export function encodeManifestRouteKey(routeId: string): string {
+  return routeId.replaceAll('#', '##').replaceAll('/', '#-')
+}
+
+/**
  * Look up a route's manifest entry by its raw route id.
  *
- * Dehydrated SSR manifests key routes by the dehydrated (non-path) form of
- * the route id — see `dehydrateSsrMatchId` — so the sanitized key is tried
- * first. The raw key is still accepted so manifests that were never
- * dehydrated (SSR-rendered head/script collection, hand-built manifests in
- * tests) keep resolving. Internal route ids are never mutated.
+ * Dehydrated SSR manifests key routes by `encodeManifestRouteKey(routeId)`,
+ * so the encoded key is tried first. The match-id form ('/' -> '#') is
+ * still accepted for manifests dehydrated before this encoding existed,
+ * as is the raw key for manifests that were never dehydrated (SSR-rendered
+ * head/script collection, hand-built manifests in tests). Internal route
+ * ids are never mutated.
  */
 export function getManifestRoute(
   manifest: Manifest | undefined,
@@ -203,8 +222,15 @@ export function getManifestRoute(
   if (!manifest) {
     return undefined
   }
+  const encodedRouteId = encodeManifestRouteKey(routeId)
+  if (encodedRouteId !== routeId) {
+    const route = manifest.routes[encodedRouteId]
+    if (route !== undefined) {
+      return route
+    }
+  }
   const dehydratedRouteId = dehydrateSsrMatchId(routeId)
-  if (dehydratedRouteId !== routeId) {
+  if (dehydratedRouteId !== routeId && dehydratedRouteId !== encodedRouteId) {
     const route = manifest.routes[dehydratedRouteId]
     if (route !== undefined) {
       return route

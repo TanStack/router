@@ -3,6 +3,7 @@ import { invariant } from '../invariant'
 import {
   createInlineCssPlaceholderAsset,
   createInlineCssStyleAsset,
+  encodeManifestRouteKey,
   getStylesheetHref,
 } from '../manifest'
 import { decodePath } from '../utils'
@@ -179,6 +180,12 @@ function prepareMatchedManifestRoutes(
         routes[match.routeId] = route
       }
     }
+    // Carry the remaining routes through (still raw-keyed) so a route that
+    // becomes active after hydration resolves its own assets instead of a
+    // colliding branch's (see `dehydrateManifestRouteKeys`).
+    for (const routeId of Object.keys(manifest.routes)) {
+      routes[routeId] ??= manifest.routes[routeId]!
+    }
     return { routes, hasStrippedRoutes: false }
   }
 
@@ -204,6 +211,12 @@ function prepareMatchedManifestRoutes(
       hasStrippedRoutes = true
     }
     routes[routeId] = nextRoute
+  }
+
+  // Carry the remaining routes through unstripped (still raw-keyed); only
+  // matched routes have their inlined stylesheet hrefs removed above.
+  for (const routeId of Object.keys(manifest.routes)) {
+    routes[routeId] ??= manifest.routes[routeId]!
   }
 
   return {
@@ -295,20 +308,43 @@ function mergeRequestAssetsIntoRootRoute(
 }
 
 /**
- * Key the dehydrated manifest by the dehydrated form of each route id, the
- * same non-path encoding used for match ids (#6742). Raw route ids such as
- * '/{-$locale}/gallery' read as relative URLs to crawlers (#9110). Internal
- * route ids are unchanged; client lookups dehydrate the id the same way
- * (see `getManifestRoute`).
+ * Key the dehydrated manifest by the collision-free manifest encoding of
+ * each route id (see `encodeManifestRouteKey`). Raw route ids such as
+ * '/{-$locale}/gallery' read as relative URLs to crawlers (#9110), and a
+ * literal '#' in a custom id must not collide with a '/' separator.
+ * Internal route ids are unchanged; client lookups encode the id the same
+ * way (see `getManifestRoute`). Match ids keep their simpler encoding
+ * (`dehydrateSsrMatchId`, #6742) — manifest keys are only ever compared
+ * after encoding, never against match ids.
+ *
+ * Emission builds the object in two passes — carry-through raw routes
+ * first, then matched (possibly inline-stripped) routes — so a matched
+ * route's stripped entry wins over its unstripped carry-through entry no
+ * matter which raw id another route has. The encoder is injective, so
+ * distinct route ids never share a key.
  */
-function dehydrateManifestRouteKeys(routes: FilteredRoutes): FilteredRoutes {
+function dehydrateManifestRouteKeys(
+  routes: FilteredRoutes,
+  matchedRouteIds?: ReadonlySet<string>,
+): FilteredRoutes {
   let dehydratedRoutes: FilteredRoutes | undefined
+  const rekey = (routeId: string) => {
+    dehydratedRoutes ??= {}
+    dehydratedRoutes[encodeManifestRouteKey(routeId)] = routes[routeId]!
+  }
   for (const routeId of Object.keys(routes)) {
-    const dehydratedRouteId = dehydrateSsrMatchId(routeId)
-    if (dehydratedRouteId !== routeId) {
-      dehydratedRoutes ??= { ...routes }
-      dehydratedRoutes[dehydratedRouteId] = dehydratedRoutes[routeId]!
-      delete dehydratedRoutes[routeId]
+    if (encodeManifestRouteKey(routeId) === routeId) {
+      continue
+    }
+    if (!matchedRouteIds?.has(routeId)) {
+      rekey(routeId)
+    }
+  }
+  for (const routeId of Object.keys(routes)) {
+    if (dehydratedRoutes && encodeManifestRouteKey(routeId) === routeId) {
+      dehydratedRoutes[routeId] = routes[routeId]!
+    } else if (!matchedRouteIds || matchedRouteIds.has(routeId)) {
+      rekey(routeId)
     }
   }
   return dehydratedRoutes ?? routes
@@ -455,8 +491,10 @@ export function attachRouterServerSsrUtils({
       const matches = matchesToDehydrate.map(dehydrateMatch)
 
       let manifestToDehydrate: Manifest | undefined = undefined
-      // Only currently matched routes are dehydrated. Other route assets are
-      // loaded through dynamic imports when those routes become active.
+      // Matched routes carry their (possibly inline-stripped) entries; all
+      // other manifest routes are carried through encoded as well, so they
+      // resolve to their own entry after hydration instead of a colliding
+      // branch's.
       if (manifest) {
         const cacheKey = getMatchedRoutesCacheKey(matchesToDehydrate)
         const preparedManifest = getPreparedMatchedManifestRoutes(
@@ -470,7 +508,10 @@ export function attachRouterServerSsrUtils({
           preparedManifest.inlineCssHrefs
             ? createInlineCssPlaceholderAsset()
             : undefined,
-          dehydrateManifestRouteKeys(preparedManifest.routes),
+          dehydrateManifestRouteKeys(
+            preparedManifest.routes,
+            new Set(matchesToDehydrate.map((match) => match.routeId)),
+          ),
           opts?.requestAssets,
         )
       }
