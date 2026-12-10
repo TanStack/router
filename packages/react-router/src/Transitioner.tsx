@@ -101,6 +101,8 @@ export function Transitioner({
     }
 
     return unsub
+    // `acknowledgement` is the router's stable `_rendered` queue.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router, router.history])
 
   return null

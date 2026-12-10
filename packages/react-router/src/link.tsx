@@ -60,6 +60,12 @@ function useStableValues<T extends ReadonlyArray<unknown>>(...values: T): T {
   return ref.current as T
 }
 
+const wants = (
+  trigger: PreloadTrigger,
+  preload: PreloadOption | undefined,
+  prerender: false | PreloadTrigger | undefined,
+) => trigger === preload || trigger === prerender
+
 // Preloads when `trigger` schedules data or prerendering. An explicit
 // prerender trigger marks each preload as prerendering or not.
 function preloadOn(
@@ -69,7 +75,7 @@ function preloadOn(
   preload: PreloadOption | undefined,
   prerender: false | PreloadTrigger | undefined,
 ) {
-  if (trigger === preload || trigger === prerender) {
+  if (wants(trigger, preload, prerender)) {
     router
       .preloadRoute(
         prerender === undefined
@@ -395,7 +401,7 @@ export function useLinkProps<
         return
       }
       const trigger = isIntersecting ? 'viewport' : 'intent'
-      if (trigger !== preload && trigger !== prerender) {
+      if (!wants(trigger, preload, prerender)) {
         return
       }
 
@@ -420,17 +426,14 @@ export function useLinkProps<
     if (!preload && !prerender) {
       return
     }
-    if (
-      (preload === 'render' || prerender === 'render') &&
-      !hasRenderFetched.current
-    ) {
+    if (wants('render', preload, prerender) && !hasRenderFetched.current) {
       hasRenderFetched.current = true
       preloadOn(router, dest, 'render', preload, prerender)
     }
     let active = true
     let observer: IntersectionObserver | undefined
     if (
-      (preload === 'viewport' || prerender === 'viewport') &&
+      wants('viewport', preload, prerender) &&
       innerRef.current &&
       typeof IntersectionObserver === 'function'
     ) {
@@ -491,12 +494,12 @@ export function useLinkProps<
   }
 
   const handleLeave = () => {
-    if (preload === 'intent' || prerender === 'intent') {
+    if (wants('intent', preload, prerender)) {
       cancelPreload(innerRef)
     }
   }
 
-  if (preload === 'pointerdown' || prerender === 'pointerdown') {
+  if (wants('pointerdown', preload, prerender)) {
     props.onPointerDown = composeHandlers(
       props.onPointerDown as React.PointerEventHandler | undefined,
       () => preloadOn(router, dest, 'pointerdown', preload, prerender),

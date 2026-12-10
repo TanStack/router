@@ -475,7 +475,7 @@ function getRegistry(
       p: createAtom(0),
     })
     registries.set(router, r)
-    ;(router._lifecycle ??= new Set()).add((event) => handle(r, event))
+    router._lifecycle = (event) => handle(r, event)
     router.history.subscribe(({ action }: { action: { type: string } }) => {
       r.nav = action.type
     })

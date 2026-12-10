@@ -100,7 +100,7 @@ describe('cache lifecycle events', () => {
   test('notify commits, preloads, invalidation and cache clears', async () => {
     const { router } = setup()
     const events: Array<CacheLifecycleEvent> = []
-    router._lifecycle = new Set([(event) => events.push(event)])
+    router._lifecycle = (event) => events.push(event)
 
     await router.load()
     await visit(router, '/b')
@@ -139,7 +139,7 @@ describe('cache lifecycle events', () => {
     const pulse = createAtom(0)
     const seen: Array<Array<string>> = []
     pulse.subscribe(() => seen.push(router.stores.ids.get()))
-    router._lifecycle = new Set([() => pulse.set((count) => count + 1)])
+    router._lifecycle = () => pulse.set((count) => count + 1)
 
     await router.load()
     await visit(router, '/b')

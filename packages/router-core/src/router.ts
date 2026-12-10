@@ -1210,7 +1210,7 @@ export class RouterCore<
   /** Accepted off-screen loader generations keyed by match ID. */
   _cache = new Map<string, AnyRouteMatch>()
   /** Internal: UI adapters observe the cache lifecycle here instead of patching router methods. */
-  _lifecycle?: Set<(event: CacheLifecycleEvent) => void>
+  _lifecycle?: (event: CacheLifecycleEvent) => void
   /** Accepted semantic lane, excluding temporary pending presentation. */
   _committed: Array<AnyRouteMatch> = []
 
@@ -2629,7 +2629,7 @@ export class RouterCore<
     for (const controller of abort) {
       controller.abort()
     }
-    this._lifecycle?.forEach((fn) => fn({ type: 'invalidate', filter }))
+    this._lifecycle?.({ type: 'invalidate', filter })
 
     this.shouldViewTransition = false
     return this.load({ sync: opts?.sync })
@@ -2723,7 +2723,7 @@ export class RouterCore<
     for (const controller of abort) {
       controller.abort()
     }
-    this._lifecycle?.forEach((fn) => fn({ type: 'clearCache', filter }))
+    this._lifecycle?.({ type: 'clearCache', filter })
   }
 
   loadRouteChunk: (

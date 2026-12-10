@@ -1674,7 +1674,7 @@ function presentMatches(
 ): void {
   // Store writes by commit listeners publish together with the matches.
   router.batch(() => {
-    router._lifecycle?.forEach((fn) => fn({ type: 'commit', matches }))
+    router._lifecycle?.({ type: 'commit', matches })
     router.stores.setMatches(matches)
   })
 }
@@ -2244,14 +2244,12 @@ export async function preloadClientRoute<
       }
       if (!isControl(result)) {
         matches = result[1 /* matches */]
-        router._lifecycle?.forEach((fn) =>
-          fn({
-            type: 'preload',
-            matches: matches!,
-            location,
-            options: opts,
-          }),
-        )
+        router._lifecycle?.({
+          type: 'preload',
+          matches,
+          location,
+          options: opts,
+        })
         return matches
       }
       // Only a materialized redirect has a third tuple item.
