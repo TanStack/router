@@ -53,6 +53,44 @@ test('SSR HTML contains only the requested view and hydrates cleanly', async ({
   expect(await mounts(page, 'a')).toBe(1)
 })
 
+// React #418: a different server and client tree shape below the outlet
+// shifts every `useId()` and fails hydration.
+test.describe('useId() values survive hydration', () => {
+  // The not-found document responds with status 404.
+  test.use({ whitelistErrors: [/status of 404/] })
+
+  for (const [path, names] of [
+    ['/ids', ['layout', 'page']],
+    ['/ids/missing', ['layout', 'not-found']],
+  ] as const) {
+    test(path, async ({ page, request }) => {
+      const html = await (await request.get(path)).text()
+      const errors: Array<string> = []
+      page.on('console', (message) => {
+        if (message.type() === 'error') {
+          errors.push(message.text())
+        }
+      })
+      page.on('pageerror', (error) => errors.push(error.message))
+      await gotoHydrated(page, path)
+      expect(
+        errors.filter((error) =>
+          /hydrat|did not match|server rendered|Minified React error #(418|423|425)\b/i.test(
+            error,
+          ),
+        ),
+      ).toEqual([])
+      for (const name of names) {
+        const id = html.match(
+          new RegExp(`data-testid="id-${name}">([^<]+)<`),
+        )?.[1]
+        expect(id).toBeTruthy()
+        await expect(visible(page, `id-${name}`)).toHaveText(id!)
+      }
+    })
+  }
+})
+
 test('the SSR-rendered route is kept alive after hydration', async ({
   page,
 }) => {

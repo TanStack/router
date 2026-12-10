@@ -14,9 +14,11 @@ import { Route as ARouteImport } from './routes/a'
 import { Route as AccountRouteImport } from './routes/account'
 import { Route as BRouteImport } from './routes/b'
 import { Route as DeferredRouteImport } from './routes/deferred'
+import { Route as IdsRouteImport } from './routes/ids'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as PrerenderSourceRouteImport } from './routes/prerender-source'
 import { Route as PrerenderTargetRouteImport } from './routes/prerender-target'
+import { Route as IdsIndexRouteImport } from './routes/ids.index'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -43,6 +45,11 @@ const DeferredRoute = DeferredRouteImport.update({
   path: '/deferred',
   getParentRoute: () => rootRouteImport,
 } as any)
+const IdsRoute = IdsRouteImport.update({
+  id: '/ids',
+  path: '/ids',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
@@ -58,6 +65,11 @@ const PrerenderTargetRoute = PrerenderTargetRouteImport.update({
   path: '/prerender-target',
   getParentRoute: () => rootRouteImport,
 } as any)
+const IdsIndexRoute = IdsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => IdsRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -65,9 +77,11 @@ export interface FileRoutesByFullPath {
   '/account': typeof AccountRoute
   '/b': typeof BRoute
   '/deferred': typeof DeferredRoute
+  '/ids': typeof IdsRouteWithChildren
   '/login': typeof LoginRoute
   '/prerender-source': typeof PrerenderSourceRoute
   '/prerender-target': typeof PrerenderTargetRoute
+  '/ids/': typeof IdsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -78,6 +92,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/prerender-source': typeof PrerenderSourceRoute
   '/prerender-target': typeof PrerenderTargetRoute
+  '/ids': typeof IdsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -86,9 +101,11 @@ export interface FileRoutesById {
   '/account': typeof AccountRoute
   '/b': typeof BRoute
   '/deferred': typeof DeferredRoute
+  '/ids': typeof IdsRouteWithChildren
   '/login': typeof LoginRoute
   '/prerender-source': typeof PrerenderSourceRoute
   '/prerender-target': typeof PrerenderTargetRoute
+  '/ids/': typeof IdsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -98,9 +115,11 @@ export interface FileRouteTypes {
     | '/account'
     | '/b'
     | '/deferred'
+    | '/ids'
     | '/login'
     | '/prerender-source'
     | '/prerender-target'
+    | '/ids/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -111,6 +130,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/prerender-source'
     | '/prerender-target'
+    | '/ids'
   id:
     | '__root__'
     | '/'
@@ -118,9 +138,11 @@ export interface FileRouteTypes {
     | '/account'
     | '/b'
     | '/deferred'
+    | '/ids'
     | '/login'
     | '/prerender-source'
     | '/prerender-target'
+    | '/ids/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -129,6 +151,7 @@ export interface RootRouteChildren {
   AccountRoute: typeof AccountRoute
   BRoute: typeof BRoute
   DeferredRoute: typeof DeferredRoute
+  IdsRoute: typeof IdsRouteWithChildren
   LoginRoute: typeof LoginRoute
   PrerenderSourceRoute: typeof PrerenderSourceRoute
   PrerenderTargetRoute: typeof PrerenderTargetRoute
@@ -171,6 +194,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DeferredRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/ids': {
+      id: '/ids'
+      path: '/ids'
+      fullPath: '/ids'
+      preLoaderRoute: typeof IdsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/login': {
       id: '/login'
       path: '/login'
@@ -192,8 +222,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PrerenderTargetRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/ids/': {
+      id: '/ids/'
+      path: '/'
+      fullPath: '/ids/'
+      preLoaderRoute: typeof IdsIndexRouteImport
+      parentRoute: typeof IdsRoute
+    }
   }
 }
+
+interface IdsRouteChildren {
+  IdsIndexRoute: typeof IdsIndexRoute
+}
+
+const IdsRouteChildren: IdsRouteChildren = {
+  IdsIndexRoute: IdsIndexRoute,
+}
+
+const IdsRouteWithChildren = IdsRoute._addFileChildren(IdsRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
@@ -201,6 +248,7 @@ const rootRouteChildren: RootRouteChildren = {
   AccountRoute: AccountRoute,
   BRoute: BRoute,
   DeferredRoute: DeferredRoute,
+  IdsRoute: IdsRouteWithChildren,
   LoginRoute: LoginRoute,
   PrerenderSourceRoute: PrerenderSourceRoute,
   PrerenderTargetRoute: PrerenderTargetRoute,
