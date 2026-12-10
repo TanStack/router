@@ -413,43 +413,6 @@ function publish(registry: Registry, next: Array<AnyRouteMatch>) {
   evict(registry)
 }
 
-function createRegistry(router: AnyRouter): Registry {
-  const registry = withOutlet({ r: router, l: new Set() }) as Registry
-  router._lifecycle = (event) => {
-    if (event.type === 'commit') {
-      publish(registry, event.matches)
-      // Parked listeners compare snapshots when called: replay those of the
-      // revealed slots once the matches publish, which makes TanStack
-      // Router's own write a no-op. Only revealed slots have parked any.
-      router.stores.setMatches(event.matches)
-      for (let slot = registry.A; slot; slot = slot.A) {
-        notify(slot)
-        slot.d = []
-      }
-    } else if (event.type === 'preload') {
-      registry.s?.w(registry, event)
-    } else {
-      const filter = event.filter ?? (() => true)
-      for (const slot of registry.l) {
-        if (filter(slot.match)) {
-          remove(slot)
-        }
-      }
-      for (let slot = registry.A; slot; slot = slot.A) {
-        if (filter(findMatch(router.stores.matches.get(), slot.r))) {
-          slot.e = event.type === 'clearCache' ? 2 : slot.e || 1
-        }
-      }
-    }
-  }
-  // Hidden views keep their DOM, so ids can repeat: scroll to the visible one.
-  router._scroll.t = (hash) =>
-    [...document.querySelectorAll('#' + CSS.escape(hash))].find((element) =>
-      element.checkVisibility(),
-    )
-  return registry
-}
-
 const SlotBody = ({ s: slot }: { s: Slot }) => {
   React.useInsertionEffect(() => {
     slot.w = true
@@ -520,8 +483,47 @@ function useActivityOutlet(
   // One registry per router: each slot's router view is created with
   // `Object.create(router)`, so outlets inside hidden slots read the same
   // `_activity` through the prototype instead of creating their own.
-  const registry: Registry = ((router as any)._activity ??=
-    createRegistry(router))
+  let registry: Registry = (router as any)._activity
+  if (!registry) {
+    // First activity outlet of this router: create the registry and hook
+    // it into the router's lifecycle and hash scrolling.
+    registry = (router as any)._activity = withOutlet({
+      r: router,
+      l: new Set(),
+    }) as Registry
+    router._lifecycle = (event) => {
+      if (event.type === 'commit') {
+        publish(registry, event.matches)
+        // Parked listeners compare snapshots when called: replay those of the
+        // revealed slots once the matches publish, which makes TanStack
+        // Router's own write a no-op. Only revealed slots have parked any.
+        router.stores.setMatches(event.matches)
+        for (let slot = registry.A; slot; slot = slot.A) {
+          notify(slot)
+          slot.d = []
+        }
+      } else if (event.type === 'preload') {
+        registry.s?.w(registry, event)
+      } else {
+        const filter = event.filter ?? (() => true)
+        for (const slot of registry.l) {
+          if (filter(slot.match)) {
+            remove(slot)
+          }
+        }
+        for (let slot = registry.A; slot; slot = slot.A) {
+          if (filter(findMatch(router.stores.matches.get(), slot.r))) {
+            slot.e = event.type === 'clearCache' ? 2 : slot.e || 1
+          }
+        }
+      }
+    }
+    // Hidden views keep their DOM, so ids can repeat: scroll to the visible one.
+    router._scroll.t = (hash) =>
+      [...document.querySelectorAll('#' + CSS.escape(hash))].find((element) =>
+        element.checkVisibility(),
+      )
+  }
   const node: Node = (router.stores as any).$ ?? registry
   // A router-wide outlet presents every level, even when an `<ActivityOutlet>`
   // above it rendered first; an `<ActivityOutlet>` presents its own level.
