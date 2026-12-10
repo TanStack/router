@@ -16,7 +16,7 @@ Preloading in TanStack Router is a way to load a route before the user actually 
   - Preloading by **"render"** works by preloading the dependencies for the destination route as soon as the `<Link>` component is rendered in the DOM.
   - This strategy is useful for preloading routes that are always needed.
 - Pointer Down (experimental)
-  - Preloading by **`"pointerdown"`** triggers when a pointer is pressed on the `<Link>` element, right before `click`. It fires immediately without `preloadDelay` and avoids preloading on passive hover.
+  - Preloading by **`"pointerdown"`** starts as soon as a mouse button, finger, or pen is pressed on the `<Link>` element. The `click` event only fires when the pointer is released, so the preload gets a head start. It ignores `preloadDelay` and does not preload when the pointer only hovers over the link.
   - Supported in React, Solid, and Vue (`@tanstack/react-router`, `@tanstack/solid-router`, and `@tanstack/vue-router`).
 
 > [!WARNING]
@@ -165,7 +165,7 @@ the skipped loader work.
 
 ### Bounding the off-screen match cache (experimental)
 
-By default, off-screen loader matches are pruned only by `gcTime` and `preloadGcTime`. To also cap how many off-screen matches stay in memory, pass a `CacheEvictFn` to `matchCache` on `createRouter`. Use `retainByCount` for separate count limits on visited and preloaded matches:
+By default, only `gcTime` and `preloadGcTime` remove off-screen matches from the cache. To also limit how many stay in memory, pass a function to the `matchCache` option of `createRouter`. `retainByCount` creates one with separate limits for visited and preloaded matches:
 
 <!-- ::start:framework -->
 
@@ -199,11 +199,11 @@ const router = createRouter({
 
 <!-- ::end:framework -->
 
-`matchCache` runs lazily when matches commit or preload, with no background timers. Active matches are never passed to it. A custom function receives off-screen matches ordered most recently used first (`match.preload` is `true` for preloaded matches) and returns the matches to evict.
+The function runs after each navigation commits and after each preload. There are no background timers. It receives the off-screen matches, most recently used first, with `match.preload` set to `true` for preloaded matches, and returns the matches to remove. Matches on screen are never passed.
 
 ### Separate data and UI prerender triggers in React (experimental)
 
-When using React 19.3+ [Activity Caching](./activity-caching.md) with `activityPrerender()`, `defaultPreload` and `<Link preload>` also accept `{ data?: PreloadTrigger; prerender?: false | PreloadTrigger }` so you can preload loader data earlier and render the hidden UI closer to navigation:
+With React 19.3+ [Activity Caching](./activity-caching.md) and `activityPrerender()`, `defaultPreload` and `<Link preload>` also accept `{ data?: PreloadTrigger; prerender?: false | PreloadTrigger }`. This lets you load data early and render the hidden UI only when a click is likely. This example loads data on hover and renders the UI when the pointer is pressed:
 
 ```tsx
 const router = createRouter({
@@ -212,7 +212,7 @@ const router = createRouter({
 })
 ```
 
-Omitting `data` inherits the data trigger from `defaultPreload`. See the [Activity Caching guide](./activity-caching.md#prerendering-ahead-of-navigation) for details.
+When a `<Link>` object omits `data`, the data trigger comes from `defaultPreload`. See the [Activity Caching guide](./activity-caching.md#prerendering-ahead-of-navigation) for details.
 
 ## Preloading with External Libraries
 

@@ -41,8 +41,8 @@ The `LinkOptions` object accepts/contains the following properties:
 - Type: `false | 'intent' | 'viewport' | 'render' | 'pointerdown' | { data?: PreloadTrigger; prerender?: false | PreloadTrigger }`
 - Optional
 - If set, the link's preloading strategy will be set to this value.
-- `'pointerdown'` (experimental) preloads immediately when a pointer is pressed on the link, before `click`.
-- In React (`@tanstack/react-router`), `{ data?: PreloadTrigger; prerender?: false | PreloadTrigger }` (experimental) configures separate triggers for loader data preloading and hidden UI prerendering with [`activityPrerender`](./activityPrerenderFunction.md). An omitted `data` trigger inherits from `defaultPreload`.
+- `'pointerdown'` (experimental) preloads as soon as a mouse button, finger, or pen is pressed on the link, without waiting for `preloadDelay`. The `click` event only fires when the pointer is released.
+- In React (`@tanstack/react-router`), the object form `{ data?: PreloadTrigger; prerender?: false | PreloadTrigger }` (experimental) sets one trigger for preloading loader data and another for rendering the route's hidden UI with [`activityPrerender`](./activityPrerenderFunction.md). When `data` is omitted, the data trigger comes from `defaultPreload`.
 - See the [Preloading guide](../../guide/preloading.md) and the [Activity Caching guide](../../guide/activity-caching.md) for more information.
 
 ### `preloadDelay`

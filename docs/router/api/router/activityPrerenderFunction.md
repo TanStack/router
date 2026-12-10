@@ -6,9 +6,15 @@ title: activityPrerender function (experimental)
 > [!WARNING]
 > `activityPrerender` is experimental and may change in minor releases. It requires React 19.3+ and is exported from the `@tanstack/react-router/activity` subpath.
 
-`activityPrerender` creates the `prerender` configuration for [`createActivityOutlet`](./createActivityOutletFunction.md) or [`<ActivityOutlet>`](./activityOutletComponent.md). When a route is preloaded while the router is idle and all matches succeed, `activityPrerender` renders the diverging route subtree inside a hidden React `<Activity>` ahead of navigation, bounded by the outlet's `retention` policy as preloaded entries.
+`activityPrerender` creates the `prerender` configuration for [`createActivityOutlet`](./createActivityOutletFunction.md) or [`<ActivityOutlet>`](./activityOutletComponent.md). With it, preloading a route also renders that route's components in a hidden React `<Activity>`, so a later click only has to show a tree that already exists.
 
-When the user navigates to a prerendered view of the same match (same `match.id`: route, params, and `loaderDeps`), the hidden tree always reveals in place and updates during the reveal commit with the navigation's fresh matches, search params, and loader data so layout and passive effects never see stale values. Prerenders bypass `restore: 'traverse'`, and `router.invalidate()` or `router.clearCache()` discards hidden prerenders.
+- A prerender only starts when the router is not in the middle of a navigation and every preloaded route loaded successfully.
+- Only routes that are not already on screen or hidden are rendered. Preloading `/foo/asdf` while `/foo/bar` is on screen renders just `/foo/asdf` inside the existing `/foo` layout.
+- Prerendered views count as preloaded entries (`match.preload === true`) for the outlet's `retention`. By default, an outlet keeps up to 2 of them.
+
+When the user navigates to the same match that was prerendered (same `match.id`: route, path params, and `loaderDeps`), TanStack Router shows the hidden tree instead of mounting a new one. In the same commit that makes it visible, the tree re-renders with the navigation's params, search params, and loader data, so its effects only run with the new values. Loader data is not compared. A navigation to a different match, such as `/users/2` after prerendering `/users/1`, mounts normally and leaves the prerender hidden.
+
+Prerendered views are shown even when `restore: 'traverse'` is set, because they do not belong to a history entry. `router.invalidate()` and `router.clearCache()` unmount them like any other hidden view.
 
 See the [Activity Caching guide](../../guide/activity-caching.md#prerendering-ahead-of-navigation) for trigger configuration and behavior details.
 
@@ -25,20 +31,20 @@ function activityPrerender(options?: { default?: boolean }): ActivityPrerender
 - Type: `boolean`
 - Optional
 - Defaults to `true`
-- Determines whether preloaded routes are prerendered when neither the route nor the preload call specifies a preference. Set to `false` to require opt-in via a route's `activity: { prerender: true }`, `<Link preload={{ prerender }}>`, or `router.preloadRoute({ prerender: true })`.
+- Whether to prerender a preloaded route when neither its routes nor the link or `preloadRoute` call say otherwise. Set it to `false` to prerender only what opts in with a route's `activity: { prerender: true }`, a `<Link preload={{ prerender: 'intent' }}>` (or another trigger), or `router.preloadRoute({ prerender: true })`.
 
 ## Precedence
 
-Inside an outlet with prerendering enabled:
+Inside an outlet that has prerendering enabled, TanStack Router checks these settings in order, and the first one that applies decides:
 
-1. Any ineligible route among the routes the prerender would mount (`activity: false`, a predicate returning `false`, or inheriting `defaultActivity: false`) blocks prerendering, including child routes below a preloaded layout.
-2. Explicit `prerender` on `<Link preload={{ prerender }}>` or `router.preloadRoute({ prerender })`. This cannot force a prerender into an outlet that has no `prerender` configured or sets `prerender={false}`.
-3. Route `activity: { prerender: true | false }` across the routes the prerender would mount. A layout's setting covers its child routes, and `false` on any route wins over `true`.
-4. `activityPrerender({ default })`.
+1. Route eligibility. If any route the prerender would mount cannot be cached (`activity: false`, a function that returns `false`, or no `activity` option under `defaultActivity: false`), nothing is prerendered. This includes child routes below a preloaded layout.
+2. The link or call: `<Link preload={{ prerender }}>` (or a `defaultPreload` object that sets `prerender`) and `router.preloadRoute({ prerender })`. These cannot turn prerendering on in an outlet that has no `prerender` configured or has `prerender={false}`. A single trigger such as `preload="intent"` does not set this.
+3. The routes: `activity: { prerender: true | false }` on the routes the prerender would mount. `false` on any of them wins over `true`. A layout's setting counts only when the prerender mounts the layout too, not when the layout is already on screen or hidden.
+4. The default: `activityPrerender({ default })`.
 
 ## `activityPrerender` returns
 
-- `ActivityPrerender`: an opaque configuration object to pass to [`createActivityOutlet({ prerender })`](./createActivityOutletFunction.md) or [`<ActivityOutlet prerender={...} />`](./activityOutletComponent.md).
+- `ActivityPrerender`: an opaque configuration object. Pass it to [`createActivityOutlet({ prerender })`](./createActivityOutletFunction.md) or [`<ActivityOutlet prerender={...} />`](./activityOutletComponent.md).
 
 ## Example
 
@@ -52,9 +58,17 @@ import { routeTree } from './routeTree.gen'
 
 const router = createRouter({
   routeTree,
-  defaultPreload: { data: 'intent', prerender: 'pointerdown' },
+  defaultPreload: 'intent',
   outlet: createActivityOutlet({
+    // Prerender only what opts in, like the route below
     prerender: activityPrerender({ default: false }),
   }),
+})
+```
+
+```tsx
+export const Route = createFileRoute('/dashboard')({
+  activity: { prerender: true },
+  component: Dashboard,
 })
 ```

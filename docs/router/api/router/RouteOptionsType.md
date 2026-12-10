@@ -176,11 +176,11 @@ type loader =
 
 - Type: `boolean | ((match: RouteMatch<TRouteId, TFullPath, TAllParams, TFullSearchSchema, TLoaderData, TAllContext, TLoaderDeps>) => boolean) | { restore?: 'always' | 'traverse'; prerender?: boolean }`
 - Optional
-- Controls whether [`@tanstack/react-router/activity`](../../guide/activity-caching.md) keeps this route's UI mounted inside a hidden React `<Activity>` after navigating away.
-- `false` opts the route out of both visited UI caching and speculative prerendering.
-- `true` opts the route in when `defaultActivity: false` is set on [`createActivityOutlet`](./createActivityOutletFunction.md).
-- A function `(match) => boolean` receives the route's typed match (`params`, `search`, `context`, and `loaderData`) and decides eligibility per match.
-- An object `{ restore?, prerender? }` opts the route in and overrides the outlet's `restore` mode or [`activityPrerender`](./activityPrerenderFunction.md) default for this route.
+- Whether [activity caching](../../guide/activity-caching.md) keeps this route's UI mounted inside a hidden React `<Activity>` after the user navigates away.
+- `false` never keeps the route's UI hidden and never prerenders it.
+- `true` keeps it, even when [`createActivityOutlet`](./createActivityOutletFunction.md) sets `defaultActivity: false`.
+- A function `(match) => boolean` decides for each match. It receives the route's typed match, including `params`, `search`, `context`, and `loaderData`.
+- An object `{ restore?, prerender? }` keeps the route's UI. `restore` replaces the outlet's `restore` mode for this route. `prerender` replaces the [`activityPrerender`](./activityPrerenderFunction.md) `default` for any prerender that mounts this route, including one started for a child route while this route is not yet on screen or hidden.
 
 ### `loaderDeps` method
 
