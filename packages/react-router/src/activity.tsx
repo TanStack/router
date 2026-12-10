@@ -115,9 +115,15 @@ type Slot = Node & {
   x?: boolean
   /** committed visible */
   y?: boolean
-  /** committed, TODO(#37965): remove with the deferral in `remove` */
+  /**
+   * committed
+   * TODO(react/react#37965): remove with the deferral in `remove`
+   */
   w?: boolean
-  /** doomed: removed after its first commit, TODO(#37965): see `remove` */
+  /**
+   * doomed: removed after its first commit
+   * TODO(react/react#37965): remove with the deferral in `remove`
+   */
   g?: boolean
   /** blocked from caching: 1 until revalidated, 2 for good */
   e?: number
@@ -152,8 +158,10 @@ const keyOf = (match: AnyRouteMatch) => match.routeId + match.pathname
 const findMatch = (matches: Array<AnyRouteMatch>, routeId: string) =>
   matches.find((match) => match.routeId === routeId)
 
-// A slot doomed by React #37965 may share its key with its replacement.
-// TODO(#37965): drop the `!child.g` check with the deferral in `remove`.
+// A slot doomed by React bug react/react#37965 may share its key with its
+// replacement.
+// TODO(react/react#37965): drop the `!child.g` check with the deferral in
+// `remove`.
 const childOf = (node: Node, match: AnyRouteMatch) =>
   node.c.find((child) => child.k === keyOf(match) && !child.g)
 
@@ -279,9 +287,10 @@ function dispose(slot: Slot) {
 
 function remove(slot: Slot) {
   if (!slot.x) {
-    // React #37965: deleting a hidden `<Activity>` tree that never committed
-    // crashes once its suspended data resolves, so a prerender that has not
-    // committed is doomed (`g`) and removed right after its first commit.
+    // React bug react/react#37965: deleting a hidden `<Activity>` tree that
+    // never committed crashes once its suspended data resolves, so a
+    // prerender that has not committed is doomed (`g`) and removed right
+    // after its first commit.
     // TODO: remove this deferral once the minimum React version includes
     // https://github.com/react/react/pull/37965 (merged after 19.3.1). That
     // removes, mechanically:
@@ -435,8 +444,9 @@ function publish(registry: Registry, next: Array<AnyRouteMatch>) {
 }
 
 const SlotBody = ({ s: slot }: { s: Slot }) => {
-  // TODO(#37965): remove with the deferral in `remove`. Insertion effects run
-  // when a hidden tree commits, layout effects only once it is visible.
+  // TODO(react/react#37965): remove with the deferral in `remove`. Insertion
+  // effects run when a hidden tree commits, layout effects only once it is
+  // visible.
   React.useInsertionEffect(() => {
     slot.w = true
     if (slot.g) {

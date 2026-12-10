@@ -143,7 +143,8 @@ describe('gate 5: no stale effects on reveal', () => {
     const events = app.mark()
     await app.go('/users/1', { q: 'b' })
     const ev = events()
-    // react#38474: the memoized consumer shows the fresh values.
+    // React bug react/react#38474: the memoized consumer shows the fresh
+    // values.
     expect(screen.getByText('memo q=b data=b')).toBeVisible()
     expect(pick(ev, 'layout', 'memo')).toEqual(['b|b'])
     expect(pick(ev, 'effect', 'memo')).toEqual(['b|b'])

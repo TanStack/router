@@ -137,8 +137,8 @@ export function setup(
       )
     },
   })
-  // react#38474: context consumers inside React.memo must not stay stale
-  // after a reveal.
+  // React bug react/react#38474: context consumers inside React.memo must not
+  // stay stale after a reveal.
   const Memo = React.memo(function Memo() {
     const { q } = useSearch({ from: '/users/$id' })
     const data = useLoaderData({ from: '/users/$id' })

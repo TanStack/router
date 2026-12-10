@@ -184,7 +184,7 @@ describe('activityPrerender', () => {
     expect(screen.getByText(/id=2 data=2/)).toBeVisible()
   })
 
-  test('defers evicting a suspended prerender until it commits (React #37965)', async () => {
+  test('defers evicting a suspended prerender until it commits (React bug react/react#37965)', async () => {
     const error = vi.spyOn(console, 'error')
     let resolve!: () => void
     const gate = new Promise<void>((r) => (resolve = r))
