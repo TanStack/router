@@ -4,6 +4,8 @@ title: Router API
 ---
 
 - Functions
+  - [`activityPrerender` (experimental)](./router/activityPrerenderFunction.md)
+  - [`createActivityOutlet` (experimental)](./router/createActivityOutletFunction.md)
   - [`createFileRoute`](./router/createFileRouteFunction.md)
   - [`createLazyFileRoute`](./router/createLazyFileRouteFunction.md)
   - [`createRootRoute`](./router/createRootRouteFunction.md)
@@ -20,9 +22,11 @@ title: Router API
   - [`linkOptions`](./router/linkOptions.md)
   - [`notFound`](./router/notFoundFunction.md)
   - [`redirect`](./router/redirectFunction.md)
+  - [`retainByCount` (experimental)](./router/retainByCountFunction.md)
   - [`retainSearchParams`](./router/retainSearchParamsFunction.md)
   - [`stripSearchParams`](./router/stripSearchParamsFunction.md)
 - Components
+  - [`<ActivityOutlet>` (experimental)](./router/activityOutletComponent.md)
   - [`<Await>`](./router/awaitComponent.md)
   - [`<CatchBoundary>`](./router/catchBoundaryComponent.md)
   - [`<CatchNotFound>`](./router/catchNotFoundComponent.md)

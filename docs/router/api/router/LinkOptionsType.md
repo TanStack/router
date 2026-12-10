@@ -6,10 +6,15 @@ title: LinkOptions type
 The `LinkOptions` type extends the [`NavigateOptions`](./NavigateOptionsType.md) type and contains additional options that can be used by TanStack Router when handling actual anchor element attributes.
 
 ```tsx
+type PreloadTrigger = 'intent' | 'viewport' | 'render' | 'pointerdown'
+
 type LinkOptions = NavigateOptions & {
   target?: HTMLAnchorElement['target']
   activeOptions?: ActiveOptions
-  preload?: false | 'intent' | 'viewport' | 'render'
+  preload?:
+    | false
+    | PreloadTrigger
+    | { data?: PreloadTrigger; prerender?: false | PreloadTrigger }
   preloadDelay?: number
   disabled?: boolean
 }
@@ -33,10 +38,12 @@ The `LinkOptions` object accepts/contains the following properties:
 
 ### `preload`
 
-- Type: `false | 'intent' | 'viewport' | 'render'`
+- Type: `false | 'intent' | 'viewport' | 'render' | 'pointerdown' | { data?: PreloadTrigger; prerender?: false | PreloadTrigger }`
 - Optional
 - If set, the link's preloading strategy will be set to this value.
-- See the [Preloading guide](../../guide/preloading.md) for more information.
+- `'pointerdown'` (experimental) preloads immediately when a pointer is pressed on the link, before `click`.
+- In React (`@tanstack/react-router`), `{ data?: PreloadTrigger; prerender?: false | PreloadTrigger }` (experimental) configures separate triggers for loader data preloading and hidden UI prerendering with [`activityPrerender`](./activityPrerenderFunction.md). An omitted `data` trigger inherits from `defaultPreload`.
+- See the [Preloading guide](../../guide/preloading.md) and the [Activity Caching guide](../../guide/activity-caching.md) for more information.
 
 ### `preloadDelay`
 

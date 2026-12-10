@@ -15,6 +15,12 @@ Preloading in TanStack Router is a way to load a route before the user actually 
 - Render
   - Preloading by **"render"** works by preloading the dependencies for the destination route as soon as the `<Link>` component is rendered in the DOM.
   - This strategy is useful for preloading routes that are always needed.
+- Pointer Down (experimental)
+  - Preloading by **`"pointerdown"`** triggers when a pointer is pressed on the `<Link>` element, right before `click`. It fires immediately without `preloadDelay` and avoids preloading on passive hover.
+  - Supported in React, Solid, and Vue (`@tanstack/react-router`, `@tanstack/solid-router`, and `@tanstack/vue-router`).
+
+> [!WARNING]
+> The `'pointerdown'` preload trigger, split `{ data, prerender }` preload options, `matchCache`, and `retainByCount` are experimental and may change in minor releases.
 
 ## How long does preloaded data stay in memory?
 
@@ -157,6 +163,57 @@ If a route has `preload: false`, its speculative lane still runs `beforeLoad`,
 but skips that route's loader. Navigation runs `beforeLoad` again and performs
 the skipped loader work.
 
+### Bounding the off-screen match cache (experimental)
+
+By default, off-screen loader matches are pruned only by `gcTime` and `preloadGcTime`. To also cap how many off-screen matches stay in memory, pass a `CacheEvictFn` to `matchCache` on `createRouter`. Use `retainByCount` for separate count limits on visited and preloaded matches:
+
+<!-- ::start:framework -->
+
+# React
+
+```tsx
+import { createRouter, retainByCount } from '@tanstack/react-router'
+
+const router = createRouter({
+  // ...
+  matchCache: retainByCount({
+    maxVisited: 50,
+    maxPreloaded: 20,
+  }),
+})
+```
+
+# Solid
+
+```tsx
+import { createRouter, retainByCount } from '@tanstack/solid-router'
+
+const router = createRouter({
+  // ...
+  matchCache: retainByCount({
+    maxVisited: 50,
+    maxPreloaded: 20,
+  }),
+})
+```
+
+<!-- ::end:framework -->
+
+`matchCache` runs lazily when matches commit or preload, with no background timers. Active matches are never passed to it. A custom function receives off-screen matches ordered most recently used first (`match.preload` is `true` for preloaded matches) and returns the matches to evict.
+
+### Separate data and UI prerender triggers in React (experimental)
+
+When using React 19.3+ [Activity Caching](./activity-caching.md) with `activityPrerender()`, `defaultPreload` and `<Link preload>` also accept `{ data?: PreloadTrigger; prerender?: false | PreloadTrigger }` so you can preload loader data earlier and render the hidden UI closer to navigation:
+
+```tsx
+const router = createRouter({
+  // ...
+  defaultPreload: { data: 'intent', prerender: 'pointerdown' },
+})
+```
+
+Omitting `data` inherits the data trigger from `defaultPreload`. See the [Activity Caching guide](./activity-caching.md#prerendering-ahead-of-navigation) for details.
+
 ## Preloading with External Libraries
 
 When integrating external caching libraries like React Query, which have their own mechanisms for determining stale data, you may want to override the default preloading and stale-while-revalidate logic of TanStack Router. These libraries often use options like staleTime to control the freshness of data.
@@ -201,10 +258,12 @@ This would then allow you, for instance, to use an option like React Query's `st
 ## Preloading Manually
 
 If you need to manually preload a route, use the router's `preloadRoute` method.
-It accepts a standard TanStack `NavigateOptions` object and returns the
+It accepts a standard TanStack Router `NavigateOptions` object and returns the
 speculative match lane. An ordinary error or not-found thrown while loading is
 represented in that returned lane; cancellation or control flow that produces
-no reusable lane can return `undefined`.
+no reusable lane can return `undefined`. In React, `preloadRoute` also accepts
+an experimental `prerender?: boolean` option when using
+[`activityPrerender()`](./activity-caching.md#prerendering-ahead-of-navigation).
 
 <!-- ::start:framework -->
 

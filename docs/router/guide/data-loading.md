@@ -160,6 +160,8 @@ To control router dependencies and "freshness", TanStack Router provides a pleth
 - `routeOptions.gcTime`
 - `routerOptions.defaultGcTime`
   - The number of milliseconds that a route's data should be kept in the cache before being garbage collected.
+- `routerOptions.matchCache` (experimental)
+  - A `CacheEvictFn` that bounds the off-screen loader cache in addition to `gcTime` and `preloadGcTime`, such as [`retainByCount({ maxVisited, maxPreloaded })`](../api/router/retainByCountFunction.md). Eviction runs lazily when matches commit or preload.
 - `routeOptions.shouldReload`
   - A function that receives the same `beforeLoad` and `loaderContext` parameters and returns a boolean indicating if the route should reload. This offers one more level of control over when a route should reload beyond `staleTime` and `loaderDeps` and can be used to implement patterns similar to Remix's `shouldLoad` option.
 - `routeOptions.loader.staleReloadMode`

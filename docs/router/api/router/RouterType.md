@@ -177,12 +177,13 @@ flight, but it never reuses `beforeLoad` context or an already-settled
 redirect, error, or not-found result. If joined loader work later produces a
 terminal outcome, all current consumers of that flight observe it.
 
-- Type: `(opts: NavigateOptions) => Promise<RouteMatch[] | undefined>`
+- Type: `(opts: NavigateOptions & { prerender?: boolean }) => Promise<RouteMatch[] | undefined>`
 - Properties
   - `opts`
-    - Type: `NavigateOptions`
+    - Type: `NavigateOptions & { prerender?: boolean }`
     - Required.
     - The options that will be used to determine which route matches to preload.
+    - `prerender` (experimental, React only): `boolean`. Explicitly enables or disables hidden UI prerendering for this preload when [`activityPrerender`](./activityPrerenderFunction.md) is configured on [`createActivityOutlet`](./createActivityOutletFunction.md). See the [Activity Caching guide](../../guide/activity-caching.md#prerendering-ahead-of-navigation).
 - Returns
   - A promise that resolves with the speculative route-match lane. An ordinary error or not-found is represented by a terminal match array rather than a rejected promise.
   - It resolves with `undefined` when cancellation or control flow does not produce a reusable lane.

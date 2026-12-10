@@ -248,7 +248,12 @@
       "frameworks": [
         {
           "label": "react",
-          "children": []
+          "children": [
+            {
+              "label": "Activity Caching (Experimental)",
+              "to": "guide/activity-caching"
+            }
+          ]
         },
         {
           "label": "solid",

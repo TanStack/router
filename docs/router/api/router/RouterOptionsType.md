@@ -46,13 +46,15 @@ The `RouterOptions` type accepts an object with the following properties and met
 
 ### `defaultPreload` property
 
-- Type: `undefined | false | 'intent' | 'viewport' | 'render'`
+- Type: `undefined | false | 'intent' | 'viewport' | 'render' | 'pointerdown' | { data?: PreloadTrigger; prerender?: false | PreloadTrigger }`
 - Optional
 - Defaults to `false`
 - If `false`, routes will not be preloaded by default in any way.
 - If `'intent'`, routes will be preloaded by default when the user hovers over a link or a `touchstart` event is detected on a `<Link>`.
 - If `'viewport'`, routes will be preloaded by default when they are within the viewport of the browser.
 - If `'render'`, routes will be preloaded by default as soon as they are rendered in the DOM.
+- If `'pointerdown'` (experimental), routes will be preloaded immediately when a pointer is pressed on a `<Link>`, before `click`.
+- In React (`@tanstack/react-router`), an object `{ data?: PreloadTrigger; prerender?: false | PreloadTrigger }` (experimental) sets separate triggers for loader data preloading and hidden UI prerendering with [`activityPrerender`](./activityPrerenderFunction.md). See the [Activity Caching guide](../../guide/activity-caching.md#prerendering-ahead-of-navigation).
 
 ### `defaultPreloadDelay` property
 
@@ -138,6 +140,30 @@ The `RouterOptions` type accepts an object with the following properties and met
 - Optional
 - Defaults to 5 minutes.
 - The default `gcTime` a route should use if no gcTime is provided.
+
+### `matchCache` property (experimental)
+
+> [!WARNING]
+> `matchCache` is experimental and may change in minor releases.
+
+- Type: `CacheEvictFn` (`(matches: ReadonlyArray<AnyRouteMatch>) => Iterable<AnyRouteMatch>`)
+- Optional
+- Defaults to `undefined` (only `gcTime` and `preloadGcTime` prune off-screen matches)
+- Bounds the off-screen loader match cache in addition to `gcTime` and `preloadGcTime`.
+- Runs lazily when matches are committed or preloaded, with no background timers.
+- Receives off-screen matches ordered most recently used first, with `match.preload` marking preloaded matches. Active matches are never passed. Returns the matches to evict.
+- In development, returning the same match more than once or returning a match not passed to the callback logs a warning.
+- Use [`retainByCount`](./retainByCountFunction.md) for visited and preloaded count limits, or supply a custom callback.
+
+### `outlet` property (experimental)
+
+> [!WARNING]
+> `outlet` is experimental and may change in minor releases.
+
+- Type: `React.ComponentType` (React only, `@tanstack/react-router`)
+- Optional
+- Renders in place of every `<Outlet />` in the router.
+- Used by UI caching adapters such as [`createActivityOutlet`](./createActivityOutletFunction.md) from `@tanstack/react-router/activity`.
 
 ### `defaultOnCatch` property
 
