@@ -254,7 +254,7 @@ function createSlot(owner: Node, match: AnyRouteMatch, registry: Registry) {
 function pin(slot: Slot, lane: Lane, preload: boolean) {
   slot.L = lane
   slot.match = { ...findMatch(lane.matches, slot.r)!, preload }
-  slot.R.l.delete(slot)
+  // Only visible or new slots are pinned, so this is the newest entry.
   slot.R.l.add(slot)
 }
 
@@ -316,17 +316,11 @@ function evict(registry: Registry) {
   })
 }
 
-const fresh = (rendered: Array<AnyRouteMatch>, next: Array<AnyRouteMatch>) =>
-  rendered.length === next.length &&
-  rendered.every(
-    (match, index) =>
-      match.id === next[index]!.id &&
-      match.loaderData === next[index]!.loaderData,
-  ) &&
-  deepEqual(
-    rendered[rendered.length - 1]!.search,
-    next[next.length - 1]!.search,
-  )
+/** What a prerender rendered from, to compare against the matches it reveals. */
+const renderedFrom = (matches: Array<AnyRouteMatch>) => [
+  matches[matches.length - 1]!.search,
+  ...matches.map((match) => [match.id, match.loaderData]),
+]
 
 /**
  * Presents `next`: walks its matches down the activity outlets, revealing or
@@ -353,7 +347,7 @@ function publish(registry: Registry, next: Array<AnyRouteMatch>) {
         slot?.L &&
         (slot.match!.preload
           ? // A prerender never subscribed, so it can only show what it rendered.
-            !fresh(slot.L.matches, next)
+            !deepEqual(renderedFrom(slot.L.matches), renderedFrom(next))
           : !traverse &&
             (router.routesById[match.routeId].options.activity?.restore ??
               registry.o?.restore) === 'traverse')
@@ -446,7 +440,7 @@ function createRegistry(router: AnyRouter): Registry {
         }
       }
       for (let slot = registry.A; slot; slot = slot.A) {
-        if (filter(router.stores.byRoute.get(slot.r)?.get())) {
+        if (filter(findMatch(router.stores.matches.get(), slot.r))) {
           slot.e = event.type === 'clearCache' ? 2 : slot.e || 1
         }
       }
@@ -545,11 +539,11 @@ function useActivityOutlet(
     node.p = retention
     node.f = prerender
   }
-  registry.s ||= (options ? options.prerender : prerender) || undefined
+  registry.s ||= prerender || undefined
 
   // eslint-disable-next-line react-hooks/rules-of-hooks
   const notFound = useSelector(router.stores.getMatchStore(routeId), (match) =>
-    match?._notFound ? match : undefined,
+    match?._notFound ? match : null,
   )
   // eslint-disable-next-line react-hooks/rules-of-hooks
   const [entries, active] = useSelector(node.v)
@@ -577,7 +571,7 @@ function useActivityOutlet(
 export function createActivityOutlet(
   options: ActivityOutletOptions = {},
 ): React.ComponentType {
-  return () => useActivityOutlet(options)
+  return () => useActivityOutlet(options, undefined, options.prerender)
 }
 
 /**
