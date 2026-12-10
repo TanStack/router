@@ -3,10 +3,10 @@ import { HeavyGrid } from '../components'
 import { count, useTrack } from '../telemetry'
 
 export const Route = createFileRoute('/no-prerender')({
-  activity: { prerender: false },
   loader: () => {
     count('loader:no-prerender')
   },
+  activity: { prerender: false },
   component: Page,
 })
 

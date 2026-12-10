@@ -19,7 +19,8 @@ import type {
 } from '@tanstack/router-core'
 
 declare module '@tanstack/router-core' {
-  interface UpdatableRouteOptionsExtensions {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  interface UpdatableRouteOptionsMatchExtensions<TMatch> {
     /**
      * Whether `@tanstack/react-router/activity` keeps this route's UI mounted
      * in a hidden `<Activity>` after navigating away. `restore` overrides the
@@ -27,7 +28,7 @@ declare module '@tanstack/router-core' {
      */
     activity?:
       | boolean
-      | ((match: AnyRouteMatch) => boolean)
+      | ((match: TMatch) => boolean)
       | { restore?: ActivityRestore; prerender?: boolean }
   }
 }

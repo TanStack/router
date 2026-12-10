@@ -7,12 +7,12 @@ import { telemetry, useTrack } from '../telemetry'
 
 export const Route = createFileRoute('/users/$userId')({
   // Explicit opt-in: cached even with `defaultActivity: false`.
-  activity: true,
   validateSearch: z.object({ q: z.coerce.string().default('') }),
   loaderDeps: ({ search }) => ({ q: search.q }),
   loader: ({ params, deps }) => fetchUser(params.userId, deps.q),
   // Each user gets its own state, also without Activity (the `cold` baseline).
   remountDeps: ({ params }) => params,
+  activity: true,
   component: User,
 })
 

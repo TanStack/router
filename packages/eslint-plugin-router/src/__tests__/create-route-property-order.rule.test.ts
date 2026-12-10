@@ -175,6 +175,14 @@ invalidTestMatrix.push({
   properties: { invalid: ['head', 'loader'], valid: ['loader', 'head'] },
 })
 
+invalidTestMatrix.push({
+  createRouteFunction: 'createFileRoute',
+  properties: {
+    invalid: ['activity', 'loader'],
+    valid: ['loader', 'activity'],
+  },
+})
+
 const invalidTestCases = invalidTestMatrix.map(
   ({ createRouteFunction, properties }) => ({
     name: `incorrect property order is detected for ${createRouteFunction} with order: ${properties.invalid.join(', ')}`,

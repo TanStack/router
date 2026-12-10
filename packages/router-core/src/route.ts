@@ -1254,6 +1254,10 @@ export interface DefaultUpdatableRouteOptionsExtensions {
 
 export interface UpdatableRouteOptionsExtensions extends DefaultUpdatableRouteOptionsExtensions {}
 
+/** Route options typed by the route's own match, for adapters to augment. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export interface UpdatableRouteOptionsMatchExtensions<TMatch> {}
+
 export interface UpdatableRouteOptions<
   in out TParentRoute extends AnyRoute,
   in out TRouteId,
@@ -1266,7 +1270,25 @@ export interface UpdatableRouteOptions<
   in out TRouteContextFn,
   in out TBeforeLoadFn,
 >
-  extends UpdatableStaticRouteOption, UpdatableRouteOptionsExtensions {
+  extends
+    UpdatableStaticRouteOption,
+    UpdatableRouteOptionsExtensions,
+    UpdatableRouteOptionsMatchExtensions<
+      RouteMatch<
+        TRouteId,
+        TFullPath,
+        ResolveAllParamsFromParent<TParentRoute, TParams>,
+        ResolveFullSearchSchema<TParentRoute, TSearchValidator>,
+        ResolveLoaderData<TLoaderFn>,
+        ResolveAllContext<
+          TParentRoute,
+          TRouterContext,
+          TRouteContextFn,
+          TBeforeLoadFn
+        >,
+        TLoaderDeps
+      >
+    > {
   /**
    * If true, this route will be matched as case-sensitive
    *

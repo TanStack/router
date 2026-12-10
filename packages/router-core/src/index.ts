@@ -224,6 +224,7 @@ export type {
   RootRouteOptions,
   RootRouteOptionsExtensions,
   UpdatableRouteOptionsExtensions,
+  UpdatableRouteOptionsMatchExtensions,
   RouteConstraints,
   RouteTypesById,
   RouteMask,
