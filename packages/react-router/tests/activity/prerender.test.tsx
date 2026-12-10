@@ -1,0 +1,203 @@
+import * as React from 'react'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { act, cleanup, fireEvent, screen } from '@testing-library/react'
+import { activityPrerender } from '../../src/activity'
+import { count, pick, setup } from './fixture'
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+const preload = (
+  app: ReturnType<typeof setup>,
+  to: string,
+  prerender?: boolean,
+) => act(() => app.router.preloadRoute({ to, prerender } as any))
+
+describe('activityPrerender', () => {
+  test('renders a preloaded route hidden and promotes it in place', async () => {
+    const error = vi.spyOn(console, 'error')
+    const app = setup({
+      initial: '/xyz',
+      cache: { prerender: activityPrerender() },
+    })
+    await screen.findByText('xyz')
+    const events = app.mark()
+    await preload(app, '/users/1')
+    const node = screen.getByText(/id=1 data=1 count=0/)
+    expect(node).not.toBeVisible()
+    expect(pick(events(), 'effect', 'user')).toEqual([])
+    expect(pick(events(), 'layout', 'user')).toEqual([])
+
+    await app.go('/users/1')
+    expect(screen.getByText(/id=1 data=1 count=0/)).toBe(node)
+    expect(node).toBeVisible()
+    expect(pick(events(), 'effect', 'user')).toEqual(['1'])
+    expect(pick(events(), 'layout', 'user')).toEqual(['1'])
+    expect(error).not.toHaveBeenCalled()
+  })
+
+  test('mounts fresh instead of promoting a prerender of other search or data', async () => {
+    const app = setup({
+      initial: '/xyz',
+      cache: { prerender: activityPrerender() },
+    })
+    await screen.findByText('xyz')
+    await preload(app, '/users/1')
+    const events = app.mark()
+    await app.go('/users/1', { q: 'b' })
+    expect(screen.getByText('memo q=b data=b')).toBeVisible()
+    expect(count(/^user#/)).toBe(1)
+    expect(pick(events(), 'effect', 'memo')).toEqual(['b|b'])
+  })
+
+  test('prerenders below a visible layout', async () => {
+    const app = setup({
+      initial: '/foo/bar',
+      cache: { prerender: activityPrerender() },
+    })
+    await screen.findByText(/^bar#/)
+    await preload(app, '/foo/asdf')
+    const node = screen.getByText(/^asdf#/)
+    expect(node).not.toBeVisible()
+    await app.go('/foo/asdf')
+    expect(screen.getByText(/^asdf#/)).toBe(node)
+    expect(node).toBeVisible()
+  })
+
+  test('prerenders below a hidden layout', async () => {
+    const app = setup({
+      initial: '/foo/bar',
+      cache: { prerender: activityPrerender() },
+    })
+    await screen.findByText(/^bar#/)
+    await app.go('/xyz')
+    await preload(app, '/foo/asdf')
+    const node = screen.getByText(/^asdf#/)
+    expect(node).not.toBeVisible()
+    await app.go('/foo/asdf')
+    expect(screen.getByText(/^asdf#/)).toBe(node)
+    expect(node).toBeVisible()
+    expect(screen.getByText(/^foo#1 count=0 at=\/foo\/asdf$/)).toBeVisible()
+  })
+
+  test('precedence: route false > call prerender > route prerender > default', async () => {
+    const app = setup({
+      initial: '/xyz',
+      cache: { prerender: activityPrerender({ default: false }) },
+      configure: (routes) => {
+        routes.indexRoute.update({ activity: false })
+        routes.fooRoute.update({ activity: { prerender: true } })
+        routes.usersRoute.update({ activity: { prerender: false } })
+      },
+    })
+    await screen.findByText('xyz')
+    await preload(app, '/', true)
+    expect(count(/^index$/)).toBe(0)
+    await preload(app, '/foo/bar')
+    expect(count(/^foo#/)).toBe(1)
+    await preload(app, '/users/1')
+    expect(count(/^user#/)).toBe(0)
+    await preload(app, '/users/1', true)
+    expect(count(/^user#/)).toBe(1)
+    await preload(app, '/foo/asdf', false)
+    expect(count(/^asdf#/)).toBe(0)
+  })
+
+  test('the default applies without a link or route preference', async () => {
+    const app = setup({
+      initial: '/xyz',
+      cache: { prerender: activityPrerender({ default: false }) },
+    })
+    await screen.findByText('xyz')
+    await preload(app, '/users/1')
+    expect(count(/^user#/)).toBe(0)
+  })
+
+  test('a link prerender trigger prerenders on intent', async () => {
+    setup({
+      initial: '/',
+      cache: { prerender: activityPrerender({ default: false }) },
+      router: {
+        defaultPreload: { data: 'intent', prerender: 'intent' },
+        defaultPreloadDelay: 0,
+      },
+    })
+    await screen.findByText('index')
+    await act(async () => {
+      fireEvent.mouseEnter(screen.getByText('link-xyz'))
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+    expect(screen.getByText('xyz')).not.toBeVisible()
+  })
+
+  test('skips failed preloads', async () => {
+    const app = setup({
+      initial: '/xyz',
+      cache: { prerender: activityPrerender() },
+      configure: (routes) => {
+        routes.usersRoute.update({
+          loader: () => {
+            throw new Error('nope')
+          },
+        })
+      },
+    })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await screen.findByText('xyz')
+    await preload(app, '/users/1')
+    expect(count(/^user#/)).toBe(0)
+  })
+
+  test('maxPreloaded bounds prerendered trees', async () => {
+    const app = setup({
+      initial: '/xyz',
+      cache: {
+        prerender: activityPrerender(),
+        retention: { maxPreloaded: 1 },
+      },
+    })
+    await screen.findByText('xyz')
+    await preload(app, '/users/1')
+    await preload(app, '/users/2')
+    expect(count(/id=1 data=1/)).toBe(0)
+    expect(screen.getByText(/id=2 data=2/)).not.toBeVisible()
+    await app.go('/users/2')
+    expect(screen.getByText(/id=2 data=2/)).toBeVisible()
+  })
+
+  test('defers evicting a suspended prerender until it commits (React #37965)', async () => {
+    const error = vi.spyOn(console, 'error')
+    let resolve!: () => void
+    const gate = new Promise<void>((r) => (resolve = r))
+    const app = setup({
+      initial: '/foo/bar',
+      cache: {
+        prerender: activityPrerender(),
+        retention: { maxPreloaded: 1 },
+      },
+      configure: (routes) => {
+        routes.asdfRoute.update({
+          component: function Asdf() {
+            React.use(gate)
+            return <div>asdf-ready</div>
+          },
+        })
+      },
+    })
+    await screen.findByText(/^bar#/)
+    await preload(app, '/foo/asdf')
+    await preload(app, '/users/1')
+    await act(async () => {
+      resolve()
+      await gate
+    })
+    await act(() => new Promise((r) => setTimeout(r, 0)))
+    expect(screen.queryByText('asdf-ready')).toBeNull()
+    expect(screen.getByText(/id=1 data=1/)).not.toBeVisible()
+    await app.go('/foo/asdf')
+    expect(screen.getByText('asdf-ready')).toBeVisible()
+    expect(error).not.toHaveBeenCalled()
+  })
+})

@@ -1672,8 +1672,11 @@ function presentMatches(
   router: AnyRouter,
   matches: Array<AnyRouteMatch>,
 ): void {
-  router._lifecycle?.forEach((fn) => fn({ type: 'commit', matches }))
-  router.stores.setMatches(matches)
+  // Store writes by commit listeners publish together with the matches.
+  router.batch(() => {
+    router._lifecycle?.forEach((fn) => fn({ type: 'commit', matches }))
+    router.stores.setMatches(matches)
+  })
 }
 
 function publishMatches(

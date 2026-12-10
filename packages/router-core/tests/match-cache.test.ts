@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
+import { createAtom } from '@tanstack/store'
 import { BaseRootRoute, BaseRoute } from '../src'
 import { createTestRouter } from './routerTestUtils'
 import type {
@@ -131,5 +132,21 @@ describe('cache lifecycle events', () => {
     ])
     // The reload presents the same lane again.
     expect(summary.slice(6)).toContainEqual(['commit', ['__root__', '/b']])
+  })
+
+  test('publish commit listener store writes with the presented matches', async () => {
+    const { router } = setup()
+    const pulse = createAtom(0)
+    const seen: Array<Array<string>> = []
+    pulse.subscribe(() => seen.push(router.stores.ids.get()))
+    router._lifecycle = new Set([() => pulse.set((count) => count + 1)])
+
+    await router.load()
+    await visit(router, '/b')
+
+    expect(seen).toEqual([
+      ['__root__', '/a'],
+      ['__root__', '/b'],
+    ])
   })
 })

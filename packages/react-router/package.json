@@ -81,6 +81,16 @@
         "default": "./dist/cjs/ssr/client.cjs"
       }
     },
+    "./activity": {
+      "import": {
+        "types": "./dist/esm/activity.d.ts",
+        "default": "./dist/esm/activity.js"
+      },
+      "require": {
+        "types": "./dist/cjs/activity.d.cts",
+        "default": "./dist/cjs/activity.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "sideEffects": false,

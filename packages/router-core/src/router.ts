@@ -666,10 +666,13 @@ export type CacheRetentionPolicy =
 /** Framework adapters register additional `preloadRoute` options here. */
 export interface PreloadRouteOptionsExtensions {}
 
-/** @internal Framework-agnostic signals for UI caches layered on the router. */
+/** Internal: framework-agnostic signals for UI caches layered on the router. */
 export type CacheLifecycleEvent =
   | {
-      /** Fires synchronously before the router presents `matches`. */
+      /**
+       * Fires synchronously before the router presents `matches`, inside the
+       * same store batch.
+       */
       type: 'commit'
       matches: Array<AnyRouteMatch>
     }
@@ -1206,7 +1209,7 @@ export class RouterCore<
   subscribers = new Set<RouterListener<RouterEvent>>()
   /** Accepted off-screen loader generations keyed by match ID. */
   _cache = new Map<string, AnyRouteMatch>()
-  /** @internal UI adapters observe cache lifecycle here instead of patching router methods. */
+  /** Internal: UI adapters observe the cache lifecycle here instead of patching router methods. */
   _lifecycle?: Set<(event: CacheLifecycleEvent) => void>
   /** Accepted semantic lane, excluding temporary pending presentation. */
   _committed: Array<AnyRouteMatch> = []

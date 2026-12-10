@@ -1,0 +1,171 @@
+import * as React from 'react'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { createMemoryHistory } from '@tanstack/history'
+import {
+  Outlet,
+  RouterProvider,
+  createRootRoute,
+  createRoute,
+  createRouter,
+} from '../../src'
+import { ActivityOutlet } from '../../src/activity'
+import { count, setup } from './fixture'
+import type { CacheEvictFn } from '@tanstack/router-core'
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+describe('restore', () => {
+  test("'always' reveals cached UI for pushes and traversals", async () => {
+    const app = setup({ initial: '/users/1' })
+    fireEvent.click(await screen.findByText('inc-1'))
+    await app.go('/xyz')
+    await app.go('/users/1')
+    expect(screen.getByText('user#1 id=1 data=1 count=1')).toBeVisible()
+  })
+
+  test("'traverse' mounts fresh on push and reveals on back/forward", async () => {
+    const app = setup({ initial: '/users/1', cache: { restore: 'traverse' } })
+    await screen.findByText(/^user#1/)
+    await app.go('/xyz')
+    await app.go('/users/1')
+    fireEvent.click(screen.getByText('inc-1'))
+    expect(screen.getByText(/id=1 data=1 count=1/)).toBeVisible()
+    expect(count(/^user#/)).toBe(1)
+    await act(() => app.router.history.back())
+    expect(await screen.findByText('xyz')).toBeVisible()
+    await act(() => app.router.history.forward())
+    expect(await screen.findByText(/id=1 data=1 count=1/)).toBeVisible()
+  })
+
+  test('a route restore overrides the outlet restore', async () => {
+    const app = setup({
+      initial: '/users/1',
+      configure: (routes) => {
+        routes.usersRoute.update({ activity: { restore: 'traverse' } })
+      },
+    })
+    fireEvent.click(await screen.findByText('inc-1'))
+    await app.go('/foo/bar')
+    fireEvent.click(screen.getByText('foo-inc'))
+    await app.go('/users/1')
+    expect(screen.getByText(/id=1 data=1 count=0/)).toBeVisible()
+    await app.go('/foo/bar')
+    expect(screen.getByText(/^foo#\d+ count=1/)).toBeVisible()
+  })
+
+  test('a consumed traversal does not leak into the next push', async () => {
+    const app = setup({ initial: '/users/1', cache: { restore: 'traverse' } })
+    fireEvent.click(await screen.findByText('inc-1'))
+    await app.go('/xyz')
+    await act(() => app.router.history.back())
+    expect(await screen.findByText(/id=1 data=1 count=1/)).toBeVisible()
+    await app.go('/xyz')
+    await app.go('/users/1')
+    expect(screen.getByText(/id=1 data=1 count=0/)).toBeVisible()
+  })
+})
+
+describe('opting out', () => {
+  test('route activity false, a predicate and defaultActivity false', async () => {
+    const app = setup({
+      initial: '/users/1',
+      cache: { defaultActivity: false },
+      configure: (routes) => {
+        routes.usersRoute.update({
+          activity: (match: any) => match.params.id === '1',
+        })
+        routes.fooRoute.update({ activity: true })
+      },
+    })
+    await screen.findByText(/^user#1/)
+    await app.go('/users/2')
+    await app.go('/foo/bar')
+    await app.go('/xyz')
+    expect(count(/id=1 data=1/)).toBe(1)
+    expect(count(/id=2 data=2/)).toBe(0)
+    expect(count(/^foo#/)).toBe(1)
+    // /foo/bar inherits defaultActivity: false
+    expect(count(/^bar#/)).toBe(0)
+  })
+})
+
+describe('retention', () => {
+  test('maxVisited bounds hidden trees, newest first', async () => {
+    const app = setup({
+      initial: '/users/1',
+      cache: { retention: { maxVisited: 2 } },
+    })
+    await screen.findByText(/^user#1/)
+    for (const to of ['/users/2', '/users/3', '/users/4', '/xyz']) {
+      await app.go(to)
+    }
+    expect(count(/^user#/)).toBe(2)
+    expect(screen.getByText(/id=4/)).not.toBeVisible()
+    expect(screen.getByText(/id=3/)).not.toBeVisible()
+  })
+
+  test('a custom evict callback receives MRU-first top-level entries', async () => {
+    const seen: Array<Array<string>> = []
+    const evict: CacheEvictFn = (entries) => {
+      seen.push(entries.map((e) => e.match.pathname))
+      return entries.filter((e) => e.match.routeId === '/users/$id')
+    }
+    const app = setup({ initial: '/foo/bar', cache: { retention: evict } })
+    await screen.findByText(/^bar#/)
+    await app.go('/users/1')
+    await app.go('/xyz')
+    expect(seen.at(-1)).toEqual(['/users/1', '/foo'])
+    expect(count(/^user#/)).toBe(0)
+    expect(count(/^bar#/)).toBe(1)
+  })
+})
+
+describe('<ActivityOutlet />', () => {
+  test('caches only the outlet it renders, with its own retention', async () => {
+    const rootRoute = createRootRoute({ component: () => <Outlet /> })
+    const tabsRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/tabs',
+      component: () => <ActivityOutlet retention={{ maxVisited: 1 }} />,
+    })
+    const tab = (name: string) =>
+      createRoute({
+        getParentRoute: () => tabsRoute,
+        path: name,
+        component: function Tab() {
+          const [n, setN] = React.useState(0)
+          return <button onClick={() => setN(n + 1)}>{`${name}=${n}`}</button>
+        },
+      })
+    const other = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/other',
+      component: () => <div>other</div>,
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([
+        tabsRoute.addChildren([tab('a'), tab('b'), tab('c')]),
+        other,
+      ]),
+      history: createMemoryHistory({ initialEntries: ['/tabs/a'] }),
+    })
+    render(<RouterProvider router={router} />)
+    fireEvent.click(await screen.findByText('a=0'))
+    await act(() => router.navigate({ to: '/tabs/b' }))
+    fireEvent.click(screen.getByText('b=0'))
+    await act(() => router.navigate({ to: '/tabs/a' }))
+    expect(screen.getByText('a=1')).toBeVisible()
+    expect(screen.getByText('b=1')).not.toBeVisible()
+    await act(() => router.navigate({ to: '/tabs/c' }))
+    // maxVisited: 1 keeps only the newest hidden tab
+    expect(screen.queryByText('b=1')).toBeNull()
+    expect(screen.getByText('a=1')).not.toBeVisible()
+    // the root outlet stays a plain outlet
+    await act(() => router.navigate({ to: '/other' }))
+    expect(screen.queryByText('a=1')).toBeNull()
+  })
+})
