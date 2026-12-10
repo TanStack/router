@@ -1554,10 +1554,14 @@ function offerPending(router: CoordinatorRouter, tx: LoadTransaction): void {
         if (
           rendered &&
           router._pending === session &&
-          session![4 /* ack */] === ack &&
-          !session![2 /* deadline */]
+          session![4 /* ack */] === ack
         ) {
-          session![2 /* deadline */] = Date.now() + min
+          if (!session![2 /* deadline */]) {
+            session![2 /* deadline */] = Date.now() + min
+          }
+          if (router._tx === tx) {
+            router._scroll.p?.(tx[2 /* location */])
+          }
         }
         return rendered
       }))

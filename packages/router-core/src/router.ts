@@ -1144,6 +1144,8 @@ export class RouterCore<
     e?: boolean // Restoration enabled.
     s?: boolean // Snapshot/lifecycle listeners installed.
     r?: boolean // Render listener installed.
+    d?: boolean // True while pending UI is displayed (suppresses scroll tracking for the previous location).
+    p?: (toLocation: ParsedLocation) => void // Restore scroll when pending UI renders.
   } = { n: true }
   subscribers = new Set<RouterListener<RouterEvent>>()
   /** Accepted off-screen loader generations keyed by match ID. */
@@ -2428,6 +2430,9 @@ export class RouterCore<
     if (opts?.action) {
       this._scroll.h =
         opts.action.type === 'PUSH' || opts.action.type === 'REPLACE'
+      if (!this._scroll.h) {
+        this._scroll.n = true
+      }
     }
     await loadClientRoute(this, opts)
   }

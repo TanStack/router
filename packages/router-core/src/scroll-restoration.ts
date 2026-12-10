@@ -169,6 +169,10 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
 
   // Snapshot the current page's tracked scroll targets before navigation or unload.
   const snapshotCurrentScrollTargets = (restoreKey: string) => {
+    if (scroll.d) {
+      return
+    }
+
     const keyEntry = (scrollRestorationCache[restoreKey] ||=
       {} as ScrollRestorationByElement)
 
@@ -193,7 +197,7 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
     document.addEventListener(
       'scroll',
       (event) => {
-        if (ignoreScroll) {
+        if (ignoreScroll || scroll.d) {
           return
         }
         trackedScrollTargets.add(event.target as Document | Element)
@@ -248,16 +252,23 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
 
   scroll.r = true
 
-  // Restore destination scroll after the new route has rendered.
-  router.subscribe('onRendered', (event) => {
+  // Restore destination scroll after pending UI or the new route has rendered.
+  const restoreScroll = (
+    toLocation: ParsedLocation,
+    pending?: boolean,
+    fromLocation?: ParsedLocation,
+  ) => {
     const behavior = router.options.scrollRestorationBehavior
     const scrollToTopSelectors = router.options.scrollToTopSelectors
     const shouldResetScroll = scroll.n
     const hashNavigation = scroll.h
     let scrollToTopElements: Set<Element> | undefined
     trackedScrollTargets.clear()
-    scroll.n = true
-    scroll.h = false
+    scroll.d = !!pending
+    if (!pending) {
+      scroll.n = true
+      scroll.h = false
+    }
 
     if (
       typeof router.options.scrollRestoration === 'function' &&
@@ -266,8 +277,8 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
       return
     }
 
-    const cacheKey = getKey(event.toLocation)
-    const fromCacheKey = event.fromLocation && getKey(event.fromLocation)
+    const cacheKey = getKey(toLocation)
+    const fromCacheKey = fromLocation && getKey(fromLocation)
 
     if (scroll.e && fromCacheKey && fromCacheKey !== cacheKey) {
       const fromElementEntries = scrollRestorationCache[fromCacheKey]
@@ -309,9 +320,9 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
     ignoreScroll = true
 
     try {
-      const hash = event.toLocation.hash
+      const hash = toLocation.hash
       const hashScrollIntoViewOptions =
-        event.toLocation.state.__hashScrollIntoViewOptions ?? true
+        toLocation.state.__hashScrollIntoViewOptions ?? true
       let windowRestored = false
 
       if (shouldResetScroll) {
@@ -376,5 +387,10 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
     } finally {
       ignoreScroll = false
     }
-  })
+  }
+
+  scroll.p = (toLocation) => restoreScroll(toLocation, true)
+  router.subscribe('onRendered', (event) =>
+    restoreScroll(event.toLocation, false, event.fromLocation),
+  )
 }
