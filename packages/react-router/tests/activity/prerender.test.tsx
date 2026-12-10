@@ -247,4 +247,49 @@ describe('activityPrerender', () => {
     expect(screen.queryByText('asdf-ready')).toBeNull()
     expect(error).not.toHaveBeenCalled()
   })
+
+  // A prerender commits as one unit, so a suspended nested level holds back
+  // its top slot and keeps the whole tree from being deleted uncommitted.
+  test.each([
+    [
+      'eviction',
+      { retention: retainByCount({ maxPreloaded: 1 }) },
+      (app: ReturnType<typeof setup>) => preload(app, '/users/1'),
+    ],
+    [
+      'clearCache()',
+      {},
+      (app: ReturnType<typeof setup>) => act(() => app.router.clearCache()),
+    ],
+  ] as const)(
+    'defers removing a prerender with a suspended nested level on %s (React bug react/react#37965)',
+    async (_, cache, leave) => {
+      const error = vi.spyOn(console, 'error')
+      let resolve!: () => void
+      const gate = new Promise<void>((r) => (resolve = r))
+      const app = setup({
+        initial: '/xyz',
+        cache: { prerender: activityPrerender(), ...cache },
+        configure: (routes) => {
+          routes.asdfRoute.update({
+            component: function Asdf() {
+              React.use(gate)
+              return <div>asdf-ready</div>
+            },
+          })
+        },
+      })
+      await screen.findByText('xyz')
+      await preload(app, '/foo/asdf')
+      await leave(app)
+      await act(async () => {
+        resolve()
+        await gate
+      })
+      await act(() => new Promise((r) => setTimeout(r, 0)))
+      expect(screen.getByText('xyz')).toBeVisible()
+      expect(screen.queryByText('asdf-ready')).toBeNull()
+      expect(error).not.toHaveBeenCalled()
+    },
+  )
 })

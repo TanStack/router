@@ -228,7 +228,16 @@ const notify = (node: Node) => node.d.forEach((listener) => listener())
 /** Lets a dormant node's outlets re-render hidden without consuming replay. */
 const wake = (node: Node) => node.L && notify(node)
 
-function createSlot(owner: Node, match: AnyRouteMatch, registry: Registry) {
+/**
+ * Creates a slot in `owner`'s outlet. An `active` slot renders visible in its
+ * hidden owner, so the hidden tree commits as one unit.
+ */
+function createSlot(
+  owner: Node,
+  match: AnyRouteMatch,
+  registry: Registry,
+  active?: boolean,
+) {
   const router = registry.r
   const stores = router.stores
   const slot = withOutlet({
@@ -269,6 +278,9 @@ function createSlot(owner: Node, match: AnyRouteMatch, registry: Registry) {
     },
   })
   owner.c = [...owner.c, slot]
+  if (active) {
+    owner.A = slot
+  }
   sync(owner)
   return slot
 }
@@ -585,7 +597,7 @@ function useActivityOutlet(
       const lane = owner.L
       const match = lane.matches[lane.ids.indexOf(routeId) + 1]
       if (match && !childOf(node, match)) {
-        pin(createSlot(node, match, registry), lane, owner.match!.preload)
+        pin(createSlot(node, match, registry, true), lane, owner.match!.preload)
       }
     } else {
       publish(registry, registry.r.stores.matches.get())
@@ -704,8 +716,9 @@ function prerenderInto(registry: Registry, event: PreloadEvent) {
         }
         lane = createLane(event.location, matches)
       }
-      // The prerender creates every level below the outlet that presents it.
-      const slot = createSlot(node, match, registry)
+      // The prerender creates every level below the outlet that presents it,
+      // active below the top so a suspended level holds back the top's commit.
+      const slot = createSlot(node, match, registry, node.L === lane)
       pin(slot, lane, true)
       wake(node)
       node = slot
