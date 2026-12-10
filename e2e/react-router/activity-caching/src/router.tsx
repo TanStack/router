@@ -1,0 +1,66 @@
+import { QueryClient } from '@tanstack/react-query'
+import { createRouter } from '@tanstack/react-router'
+import {
+  activityPrerender,
+  createActivityOutlet,
+} from '@tanstack/react-router/activity'
+import { routeTree } from './routeTree.gen'
+import { variant } from './variant'
+
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { gcTime: variant === 'custom-evict' ? 0 : 5 * 60_000 },
+  },
+})
+
+function createOutlet() {
+  switch (variant) {
+    case 'cold':
+      return undefined
+    case 'traverse':
+      return createActivityOutlet({
+        restore: 'traverse',
+        prerender: activityPrerender(),
+      })
+    case 'opt-in':
+      return createActivityOutlet({
+        defaultActivity: false,
+        prerender: activityPrerender({ default: false }),
+      })
+    case 'custom-evict':
+      return createActivityOutlet({
+        // Keep 2 visited views, drop preloaded views after 10 s and never keep
+        // the heavy benchmark route hidden.
+        retention: (entries, { now }) => {
+          let visited = 0
+          return entries.filter((entry) =>
+            entry.preloaded
+              ? now - entry.cachedAt > 10_000
+              : entry.match.routeId === '/heavy' || ++visited > 2,
+          )
+        },
+        prerender: activityPrerender(),
+      })
+    default:
+      return createActivityOutlet({ prerender: activityPrerender() })
+  }
+}
+
+export const router = createRouter({
+  routeTree,
+  context: { queryClient },
+  scrollRestoration: true,
+  defaultPreload:
+    variant === 'cold'
+      ? 'intent'
+      : { data: 'intent', prerender: 'pointerdown' },
+  matchCache:
+    variant === 'custom-evict' ? { maxVisited: 3, maxPreloaded: 1 } : undefined,
+  outlet: createOutlet(),
+})
+
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: typeof router
+  }
+}

@@ -1,0 +1,88 @@
+:root {
+  font-family: system-ui, sans-serif;
+  color-scheme: light dark;
+}
+body {
+  margin: 0;
+}
+.layout {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  min-height: 100vh;
+}
+nav.sidebar {
+  padding: 12px;
+  border-right: 1px solid #8884;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  position: sticky;
+  top: 0;
+  align-self: start;
+}
+nav.sidebar h2 {
+  font-size: 12px;
+  text-transform: uppercase;
+  opacity: 0.6;
+  margin: 12px 0 4px;
+}
+nav.sidebar a.active {
+  font-weight: bold;
+}
+main {
+  padding: 16px 16px 240px;
+}
+.card {
+  border: 1px solid #8884;
+  border-radius: 8px;
+  padding: 12px;
+  margin: 8px 0;
+}
+.scroll-box {
+  height: 120px;
+  overflow: auto;
+  border: 1px solid #8884;
+}
+.grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  font-size: 9px;
+}
+.cell {
+  width: 18px;
+  text-align: center;
+  background: #8882;
+}
+.hud {
+  position: fixed;
+  right: 8px;
+  bottom: 8px;
+  width: 520px;
+  max-height: 45vh;
+  overflow: auto;
+  font:
+    11px/1.4 ui-monospace,
+    monospace;
+  background: #111e;
+  color: #eee;
+  border-radius: 8px;
+  padding: 8px;
+  z-index: 10;
+}
+.hud table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.hud td,
+.hud th {
+  padding: 0 4px;
+  text-align: right;
+}
+.hud td:first-child,
+.hud th:first-child {
+  text-align: left;
+}
+.spacer {
+  height: 150vh;
+}
