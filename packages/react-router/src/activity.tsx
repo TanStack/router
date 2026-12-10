@@ -567,7 +567,17 @@ function useActivityOutlet(
     } else {
       node.P = routeId
     }
-    publish(registry, registry.r.stores.matches.get())
+    if (owner?.L) {
+      // An outlet mounting in a hidden tree, like a prerender's nested
+      // `<ActivityOutlet>`, presents the next level of the tree's lane.
+      const lane = owner.L
+      const match = lane.matches[lane.ids.indexOf(routeId) + 1]
+      if (match && !childOf(node, match)) {
+        pin(createSlot(node, match, registry), lane, owner.match!.preload)
+      }
+    } else {
+      publish(registry, registry.r.stores.matches.get())
+    }
   }
   if (!options) {
     node.p = retention

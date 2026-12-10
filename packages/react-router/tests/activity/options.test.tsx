@@ -276,3 +276,77 @@ describe('<ActivityOutlet />', () => {
     expect(screen.queryByText('b=0')).toBeNull()
   })
 })
+
+describe('nested <ActivityOutlet />', () => {
+  // `/sec` renders an `<ActivityOutlet />` around stateful children, under
+  // either the router-wide outlet or a root `<ActivityOutlet />`.
+  const nestedApp = (routerWide: boolean, initial: string) => {
+    const prerender = activityPrerender()
+    const rootRoute = createRootRoute({
+      component: () =>
+        routerWide ? <Outlet /> : <ActivityOutlet prerender={prerender} />,
+    })
+    const section = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/sec',
+      component: () => <ActivityOutlet />,
+    })
+    const page = (path: string) =>
+      createRoute({
+        getParentRoute: () => section,
+        path,
+        component: function Page() {
+          const [n, setN] = React.useState(0)
+          return <button onClick={() => setN(n + 1)}>{`${path}=${n}`}</button>
+        },
+      })
+    const other = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/other',
+      component: () => <div>other</div>,
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([
+        section.addChildren([page('a'), page('b')]),
+        other,
+      ]),
+      outlet: routerWide ? createActivityOutlet({ prerender }) : undefined,
+      history: createMemoryHistory({ initialEntries: [initial] }),
+    })
+    render(<RouterProvider router={router} />)
+    return router
+  }
+
+  test.each([
+    ['the router-wide outlet', true],
+    ['a root <ActivityOutlet />', false],
+  ])(
+    'keeps the inner child mounted while hidden under %s',
+    async (_, routerWide) => {
+      const router = nestedApp(routerWide, '/sec/a')
+      fireEvent.click(await screen.findByText('a=0'))
+      const node = screen.getByText('a=1')
+      await act(() => router.navigate({ to: '/other' } as any))
+      expect(screen.getByText('other')).toBeVisible()
+      expect(screen.getByText('a=1')).toBe(node)
+      expect(node).not.toBeVisible()
+      await act(() => router.navigate({ to: '/sec/a' } as any))
+      expect(screen.getByText('a=1')).toBe(node)
+      expect(node).toBeVisible()
+    },
+  )
+
+  test.each([
+    ['the router-wide outlet', true],
+    ['a root <ActivityOutlet />', false],
+  ])('prerenders the inner child under %s', async (_, routerWide) => {
+    const router = nestedApp(routerWide, '/other')
+    await screen.findByText('other')
+    await act(() => router.preloadRoute({ to: '/sec/a' } as any))
+    const node = screen.getByText('a=0')
+    expect(node).not.toBeVisible()
+    await act(() => router.navigate({ to: '/sec/a' } as any))
+    expect(screen.getByText('a=0')).toBe(node)
+    expect(node).toBeVisible()
+  })
+})
