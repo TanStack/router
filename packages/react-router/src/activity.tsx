@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { Activity } from 'react'
 import { createAtom, useSelector } from '@tanstack/react-store'
-import { deepEqual, retainByCount, rootRouteId } from '@tanstack/router-core'
+import { deepEqual, rootRouteId } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { useRouter } from './useRouter'
 import { routerContext } from './routerContext'
@@ -17,6 +17,7 @@ import type {
   CacheEvictFn,
   CacheLifecycleEvent,
   ParsedLocation,
+  RouterState,
 } from '@tanstack/router-core'
 
 declare module '@tanstack/router-core' {
@@ -64,49 +65,52 @@ export interface ActivityOutletOptions {
   prerender?: ActivityPrerender
 }
 
-type Listener = (value: any) => void
+type Listener = (value?: any) => void
 type Source<T> = {
   get: () => T
   subscribe: (listener: (value: T) => void) => { unsubscribe: () => void }
 }
 
-/** What a hidden slot presents. Shared by every slot hidden together. */
-type Lane = {
-  l: ParsedLocation
-  i: Array<string>
-  ms: Array<AnyRouteMatch>
-  st?: object
-}
+/**
+ * The settled router state a dormant slot presents. Shared by every slot
+ * hidden together.
+ */
+type Lane = RouterState & { ids: Array<string> }
 
-type Entries = readonly [Array<Slot>, string | undefined]
+type Entries = readonly [Array<Slot>, Slot?]
 
-type List = {
-  /** parent route id of the outlet */
-  r: string
-  /** owner slot, `undefined` outside every slot */
-  o: Slot | undefined
-  m: Map<string, Slot>
+/** The registry or a slot: owns at most one child activity outlet. */
+type Node = {
+  /** the child outlet's slots */
+  c: Array<Slot>
+  /** the child outlet's active slot */
+  A?: Slot
+  /** `[c, A]` as the child outlet renders them */
   a: Atom<Entries>
-  /** `a` as the outlet reads it: through its owner's view */
+  /** `a` read through this node's view */
   v: Source<Entries>
-  /** membership changed since `a` was written */
-  c?: boolean
+  /** the child outlet's parent route id */
+  P?: string
+  /** the child outlet's own `retention` */
   p?: CacheEvictFn
-  /** an `<ActivityOutlet>`'s own `prerender` */
+  /** the child outlet's own `prerender` */
   f?: ActivityPrerender | false
+  /** dormant: the lane a slot is pinned to, never set on the registry */
+  L?: Lane
+  /** listeners React disconnected while dormant */
+  d: Array<Listener>
 }
 
-type Slot = {
+type Slot = Node & {
   /** route id + interpolated path */
   k: string
   /** React key: a re-created slot never reuses an evicted fiber */
   n: number
+  /** route id */
   r: string
-  q: List
-  o: Slot | undefined
+  /** owner: the node whose child outlet presents this slot */
+  o: Node
   R: Registry
-  /** dormant: pinned to `L` and parking the listeners React disconnects */
-  z?: boolean
   /** disposed */
   x?: boolean
   /** committed visible */
@@ -117,90 +121,74 @@ type Slot = {
   g?: boolean
   /** blocked from caching: 1 until revalidated, 2 for good */
   e?: number
-  L?: Lane
-  d: Array<Listener>
   lens: AnyRouter
   /** the slot's rendered subtree, created once */
   b?: React.ReactNode
-  /** child lists by parent route id */
-  c?: Map<string, List>
-  /** while dormant: top match of the hidden tree, `preload` marking a prerender */
+  /** while dormant: the top match of the hidden tree, `preload` marking a prerender */
   match?: AnyRouteMatch
 }
 
-type Registry = {
+type Registry = Node & {
   r: AnyRouter
-  o: ActivityOutletOptions
-  /** every outlet is an activity outlet */
-  g: boolean
-  root: Map<string, List>
-  chain: Array<Slot>
-  /** dormant slots, least recently hidden (and deepest) first */
-  lru: Set<Slot>
-  /** revealed slots whose parked listeners replay after the commit */
-  rv: Array<Slot>
-  p: Atom<number>
-  /** a prerender of some `<ActivityOutlet>`, so preloads walk the outlets */
+  /** the router-wide outlet's options, `undefined` without one */
+  o?: ActivityOutletOptions
+  /** dormant slots, least recently hidden first */
+  l: Set<Slot>
+  /** a prerender of some outlet, so preloads walk the outlets */
   s?: ActivityPrerender
 }
+
+type PreloadEvent = Extract<CacheLifecycleEvent, { type: 'preload' }>
 
 let seq = 0
 
 const keyOf = (match: AnyRouteMatch) => match.routeId + match.pathname
 
-const laneMatch = (lane: Lane, routeId: string) =>
-  lane.ms.find((match) => match.routeId === routeId)
+const findMatch = (matches: Array<AnyRouteMatch>, routeId: string) =>
+  matches.find((match) => match.routeId === routeId)
+
+// A slot doomed by React #37965 may share its key with its replacement.
+const childOf = (node: Node, match: AnyRouteMatch) =>
+  node.c.find((child) => child.k === keyOf(match) && !child.g)
+
+const createLane = (
+  location: ParsedLocation,
+  matches: Array<AnyRouteMatch>,
+): Lane => ({
+  status: 'idle',
+  isLoading: false,
+  location,
+  resolvedLocation: location,
+  matches,
+  ids: matches.map((match) => match.routeId),
+})
 
 function eligible(registry: Registry, match: AnyRouteMatch) {
   const activity = registry.r.routesById[match.routeId].options.activity
   return typeof activity === 'function'
     ? activity(match)
-    : (activity ?? registry.o.defaultActivity) !== false
-}
-
-function listOf(
-  registry: Registry,
-  owner: Slot | undefined,
-  parentId: string,
-  create?: boolean,
-): List | undefined {
-  const lists = owner ? (owner.c ??= new Map()) : registry.root
-  let list = lists.get(parentId)
-  if (!list && create) {
-    const entries = createAtom<Entries>([[], undefined])
-    lists.set(
-      parentId,
-      (list = {
-        r: parentId,
-        o: owner,
-        m: new Map(),
-        a: entries,
-        v: owner ? view(owner, entries) : entries,
-      }),
-    )
-  }
-  return list
+    : (activity ?? registry.o?.defaultActivity) !== false
 }
 
 /**
- * A slot-scoped read of a router store. While the slot is dormant it returns
- * the pinned lane (when `pick` is given) and parks every listener React
+ * A node-scoped read of a store. While the node is dormant it returns the
+ * pinned lane (when `pick` is given) and parks every listener React
  * disconnects, so the reveal replays them in the reveal render.
  */
 function view<T>(
-  slot: Slot,
+  node: Node,
   source: Source<T>,
   pick?: (lane: Lane) => T,
 ): Source<T> {
   return {
-    get: () => (pick && slot.z ? pick(slot.L!) : source.get()),
+    get: () => (node.L && pick ? pick(node.L) : source.get()),
     subscribe: (listener) => {
       const subscription = source.subscribe(listener)
       return {
         unsubscribe: () => {
           subscription.unsubscribe()
-          if (slot.z && !slot.x) {
-            slot.d.push(listener)
+          if (node.L) {
+            node.d.push(listener)
           }
         },
       }
@@ -208,54 +196,55 @@ function view<T>(
   }
 }
 
-function createSlot(
-  registry: Registry,
-  list: List,
-  match: AnyRouteMatch,
-  owner: Slot | undefined,
-): Slot {
+/** Gives the registry or a slot the state of the child outlet it owns. */
+function withOutlet<T extends object>(fields: T): T & Node {
+  const node = fields as T & Node
+  node.c = []
+  node.d = []
+  node.v = view(node, (node.a = createAtom<Entries>([node.c])))
+  return node
+}
+
+const sync = (node: Node) => node.a.set([node.c, node.A])
+
+const notify = (node: Node) => node.d.forEach((listener) => listener())
+
+/** Lets a dormant node's outlets re-render hidden without consuming replay. */
+const wake = (node: Node) => node.L && notify(node)
+
+function createSlot(owner: Node, match: AnyRouteMatch, registry: Registry) {
   const router = registry.r
   const stores = router.stores
-  const slot = {
+  const slot = withOutlet({
     k: keyOf(match),
     n: ++seq,
     r: match.routeId,
-    q: list,
     o: owner,
     R: registry,
-    d: [],
-  } as unknown as Slot
-  const matchStores: Record<string, Source<any>> = {}
-  let baseOptions: unknown, lensOptions: unknown
+  }) as Slot
+  // Unscoped stores (`byRoute`, `setMatches`) are inherited.
+  const lensStores = Object.create(stores)
+  for (const key of [
+    'status',
+    'location',
+    'resolvedLocation',
+    'ids',
+    'matches',
+  ] as const) {
+    lensStores[key] = view<unknown>(slot, stores[key], (lane) => lane[key])
+  }
+  const matchStores: Record<string, Source<unknown>> = {}
+  Object.assign(lensStores, {
+    $: slot,
+    __store: view(slot, stores.__store, (lane) => lane),
+    getMatchStore: (id: string) =>
+      (matchStores[id] ??= view(slot, stores.getMatchStore(id), (lane) =>
+        findMatch(lane.matches, id),
+      )),
+    _linkScopes: {},
+  })
   slot.lens = Object.create(router, {
-    stores: {
-      // Unscoped stores (`byRoute`, `setMatches`) are inherited.
-      value: Object.assign(Object.create(stores), {
-        $: slot,
-        status: view(slot, stores.status, () => 'idle'),
-        location: view(slot, stores.location, (lane) => lane.l),
-        resolvedLocation: view(slot, stores.resolvedLocation, (lane) => lane.l),
-        ids: view(slot, stores.ids, (lane) => lane.i),
-        matches: view(slot, stores.matches, (lane) => lane.ms),
-        __store: view(
-          slot,
-          stores.__store,
-          (lane) =>
-            (lane.st ??= {
-              status: 'idle',
-              isLoading: false,
-              matches: lane.ms,
-              location: lane.l,
-              resolvedLocation: lane.l,
-            }),
-        ),
-        getMatchStore: (id: string) =>
-          (matchStores[id] ??= view(slot, stores.getMatchStore(id), (lane) =>
-            laneMatch(lane, id),
-          )),
-        _linkScopes: {},
-      }),
-    },
+    stores: { value: lensStores },
     // Render errors caught by a route boundary leave the match a success.
     // `router.update()` replaces `router.options`, so derive from the latest.
     options: {
@@ -272,76 +261,72 @@ function createSlot(
             })),
     },
   })
-  list.m.set(slot.k, slot)
-  list.c = true
+  let baseOptions: unknown, lensOptions: unknown
+  owner.c = [...owner.c, slot]
+  sync(owner)
   return slot
 }
 
-function sync(list: List, active: string | undefined) {
-  if (list.c || list.a.get()[1] !== active) {
-    list.c = false
-    list.a.set([[...list.m.values()], active])
-  }
-}
-
-function pin(registry: Registry, slot: Slot, lane: Lane, preload = false) {
-  slot.z = true
+function pin(slot: Slot, lane: Lane, preload: boolean) {
   slot.L = lane
-  slot.match = { ...laneMatch(lane, slot.r)!, preload }
-  registry.lru.delete(slot)
-  registry.lru.add(slot)
+  slot.match = { ...findMatch(lane.matches, slot.r)!, preload }
+  slot.R.l.delete(slot)
+  slot.R.l.add(slot)
 }
 
-/** Lets a dormant slot's outlets re-render hidden without consuming replay. */
-const wake = (slot: Slot | undefined) =>
-  slot?.z && slot.d.forEach((listener) => listener(undefined))
-
-function dispose(registry: Registry, slot: Slot) {
+function dispose(slot: Slot) {
   slot.x = true
-  slot.d = []
   slot.L = undefined
-  registry.lru.delete(slot)
-  slot.c?.forEach((list) => list.m.forEach((child) => dispose(registry, child)))
+  slot.R.l.delete(slot)
+  slot.c.forEach(dispose)
 }
 
-function remove(registry: Registry, slot: Slot) {
-  if (slot.x) {
-    return
+function remove(slot: Slot) {
+  if (!slot.x) {
+    // React #37965: an uncommitted hidden tree must commit before it unmounts.
+    if (slot.match?.preload && !slot.w) {
+      slot.R.l.delete(slot)
+      slot.g = true
+    } else {
+      const owner = slot.o
+      dispose(slot)
+      owner.c = owner.c.filter((child) => child !== slot)
+      sync(owner)
+      // A dormant owner's outlet listener is parked: wake it so its hidden
+      // tree drops the slot.
+      wake(owner)
+    }
   }
-  registry.lru.delete(slot)
-  // React #37965: an uncommitted hidden tree must commit before it unmounts.
-  if (slot.match?.preload && !slot.w) {
-    slot.g = true
-    return
-  }
-  const list = slot.q
-  list.m.delete(slot.k)
-  list.c = true
-  dispose(registry, slot)
-  sync(list, list.a.get()[1])
-  // A dormant owner's outlet listener is parked: wake it so its hidden tree
-  // drops the slot.
-  wake(slot.o)
+}
+
+const defaultRetention: CacheEvictFn = (matches) => {
+  let visited = 0
+  let preloaded = 0
+  return matches.filter((match) =>
+    match.preload ? ++preloaded > 2 : ++visited > 5,
+  )
 }
 
 function evict(registry: Registry) {
-  const groups = new Map<CacheEvictFn, Map<AnyRouteMatch, Slot>>()
-  registry.lru.forEach((slot) => {
-    // Only the top of each hidden tree is an entry; its descendants go with it.
-    if (!slot.o?.z) {
-      const policy = slot.q.p ?? registry.o.retention ?? defaultRetention
-      groups.set(
-        policy,
-        (groups.get(policy) ?? new Map()).set(slot.match!, slot),
-      )
+  const groups = new Map<CacheEvictFn, Array<Slot>>()
+  // Newest first. Only the top of each hidden tree is an entry; its
+  // descendants go with it.
+  for (const slot of [...registry.l].reverse()) {
+    if (!slot.o.L) {
+      const policy = slot.o.p ?? registry.o?.retention ?? defaultRetention
+      const group = groups.get(policy)
+      if (group) {
+        group.push(slot)
+      } else {
+        groups.set(policy, [slot])
+      }
     }
-  })
+  }
   groups.forEach((slots, policy) => {
-    // Newest first.
-    for (const match of policy([...slots.keys()].reverse())) {
-      const slot = slots.get(match)
-      if (slot) {
-        remove(registry, slot)
+    const evicted = new Set(policy(slots.map((slot) => slot.match!)))
+    for (const slot of slots) {
+      if (evicted.has(slot.match!)) {
+        remove(slot)
       }
     }
   })
@@ -359,166 +344,135 @@ const fresh = (rendered: Array<AnyRouteMatch>, next: Array<AnyRouteMatch>) =>
     next[next.length - 1]!.search,
   )
 
-const defaultRetention = /* @__PURE__ */ retainByCount({
-  maxVisited: 5,
-  maxPreloaded: 2,
-})
-
+/**
+ * Presents `next`: walks its matches down the activity outlets, revealing or
+ * creating their slots, then pins or drops the slots the old chain leaves.
+ * Returns the replay of the revealed slots' parked listeners.
+ */
 function publish(registry: Registry, next: Array<AnyRouteMatch>) {
-  const stores = registry.r.stores
+  const router = registry.r
+  const stores = router.stores
   // `_scroll.h` is `false` for traversals until the commit renders.
-  const traverse = registry.r._scroll.h === false
-  const prev = registry.chain
-  const chain: Array<Slot> = []
-  let owner: Slot | undefined
+  const traverse = router._scroll.h === false
+  const revealed: Array<Slot> = []
+  let node: Node = registry
+  // Whether `node` is still on the chain that was visible before.
+  let onOldChain = true
+  let departing: Slot | undefined
   for (let i = 1; i < next.length; i++) {
     const match = next[i]!
-    const list = listOf(registry, owner, next[i - 1]!.routeId, registry.g)
-    if (list) {
-      let slot = list.m.get(keyOf(match))
+    const parentId = next[i - 1]!.routeId
+    if (registry.o || node.P === parentId) {
+      node.P = parentId
+      let slot = childOf(node, match)
       if (
-        slot?.z &&
+        slot?.L &&
         (slot.match!.preload
           ? // A prerender never subscribed, so it can only show what it rendered.
-            !fresh(slot.L!.ms, next)
+            !fresh(slot.L.matches, next)
           : !traverse &&
-            (registry.r.routesById[match.routeId].options.activity?.restore ??
-              registry.o.restore) === 'traverse')
+            (router.routesById[match.routeId].options.activity?.restore ??
+              registry.o?.restore) === 'traverse')
       ) {
-        remove(registry, slot)
+        remove(slot)
         slot = undefined
       }
       if (slot) {
-        slot.g = false
         if (slot.e === 1 && match.status === 'success' && !match.invalid) {
           slot.e = 0
         }
-      }
-      chain.push((owner = slot ?? createSlot(registry, list, match, owner)))
-    }
-  }
-
-  let lane: Lane | undefined
-  for (let i = prev.length - 1; i >= 0; i--) {
-    const slot = prev[i]!
-    const list = slot.q
-    if (!slot.x && !chain.includes(slot)) {
-      if (
-        !next.some((match) => match.routeId === list.r) &&
-        (!list.o || chain.includes(list.o))
-      ) {
-        // The outlet itself unmounts.
-        ;(list.o?.c ?? registry.root).delete(list.r)
-        list.m.forEach((sibling) => remove(registry, sibling))
-        continue
-      }
-      // Pin what the slot presented, never the in-flight location or status.
-      lane ??= {
-        l: stores.resolvedLocation.get() ?? stores.location.get(),
-        i: stores.ids.get(),
-        ms: stores.matches.get(),
-      }
-      const match = laneMatch(lane, slot.r)
-      if (
-        !slot.y ||
-        slot.e ||
-        match?.status !== 'success' ||
-        match.invalid ||
-        !eligible(registry, match)
-      ) {
-        remove(registry, slot)
+        if (slot.L) {
+          slot.L = slot.match = undefined
+          registry.l.delete(slot)
+          revealed.push(slot)
+        }
       } else {
-        pin(registry, slot, lane)
+        slot = createSlot(node, match, registry)
       }
+      if (node.A !== slot) {
+        if (onOldChain) {
+          departing = node.A
+          onOldChain = false
+        }
+        node.A = slot
+        sync(node)
+      }
+      node = slot
     }
+  }
+  if (onOldChain) {
+    departing = node.A
+  }
+  if (node.A) {
+    node.A = undefined
+    sync(node)
   }
 
-  for (const slot of chain) {
-    if (slot.z) {
-      slot.z = false
-      slot.L = slot.match = undefined
-      registry.lru.delete(slot)
-      registry.rv.push(slot)
+  if (departing) {
+    const owner = departing.o
+    if (!next.some((match) => match.routeId === owner.P)) {
+      // The outlet itself unmounts.
+      owner.c.forEach(remove)
+    } else {
+      // Pin what the slots presented, never the in-flight location or status.
+      const lane = createLane(
+        stores.resolvedLocation.get() ?? stores.location.get(),
+        stores.matches.get(),
+      )
+      for (let slot: Slot | undefined = departing; slot; slot = slot.A) {
+        const match = findMatch(lane.matches, slot.r)
+        if (
+          !slot.y ||
+          slot.e ||
+          match?.status !== 'success' ||
+          match.invalid ||
+          !eligible(registry, match)
+        ) {
+          remove(slot)
+        } else {
+          pin(slot, lane, false)
+        }
+      }
     }
-  }
-  // Visible lists present the new chain; dormant lists stay put.
-  const present = (lists: Map<string, List>) =>
-    lists.forEach((list) =>
-      sync(list, chain.find((slot) => slot.q === list)?.k),
-    )
-  present(registry.root)
-  chain.forEach((slot) => slot.c && present(slot.c))
-  registry.chain = chain
-  if (registry.rv.length) {
-    registry.p.set((count) => count + 1)
   }
   evict(registry)
+  return () =>
+    revealed.forEach((slot) => {
+      notify(slot)
+      slot.d = []
+    })
 }
 
-function handle(registry: Registry, event: CacheLifecycleEvent) {
-  if (event.type === 'commit') {
-    publish(registry, event.matches)
-  } else if (event.type === 'preload') {
-    ;(registry.o.prerender || registry.s)?.w(registry, event)
-  } else {
-    const filter = event.filter ?? (() => true)
-    for (const slot of registry.lru) {
-      if (filter(slot.match)) {
-        remove(registry, slot)
+function createRegistry(router: AnyRouter): Registry {
+  const registry = withOutlet({ r: router, l: new Set() }) as Registry
+  router._lifecycle = (event) => {
+    if (event.type === 'commit') {
+      const replay = publish(registry, event.matches)
+      // Parked listeners compare snapshots when called: replay once the
+      // matches publish, which makes TanStack Router's own write a no-op.
+      router.stores.setMatches(event.matches)
+      replay()
+    } else if (event.type === 'preload') {
+      registry.s?.w(registry, event)
+    } else {
+      const filter = event.filter ?? (() => true)
+      for (const slot of registry.l) {
+        if (filter(slot.match)) {
+          remove(slot)
+        }
+      }
+      for (let slot = registry.A; slot; slot = slot.A) {
+        if (filter(router.stores.byRoute.get(slot.r)?.get())) {
+          slot.e = event.type === 'clearCache' ? 2 : slot.e || 1
+        }
       }
     }
-    for (const slot of registry.chain) {
-      if (filter(registry.r.stores.byRoute.get(slot.r)?.get())) {
-        slot.e = event.type === 'clearCache' ? 2 : slot.e || 1
-      }
-    }
   }
-}
-
-function getRegistry(
-  router: AnyRouter,
-  options: ActivityOutletOptions,
-  routerWide: boolean,
-): Registry {
-  // Slot lenses inherit it from the router.
-  let registry: Registry | undefined = (router as any)._activity
-  if (!registry) {
-    const created: Registry = (registry = {
-      r: router,
-      o: options,
-      g: routerWide,
-      root: new Map(),
-      chain: [],
-      lru: new Set(),
-      rv: [],
-      p: createAtom(0),
-    })
-    ;(router as any)._activity = created
-    router._lifecycle = (event) => handle(created, event)
-    // Hidden views keep their DOM, so ids can repeat: scroll to the visible one.
-    router._scroll.t = (hash) =>
-      [...document.querySelectorAll(`[id="${CSS.escape(hash)}"]`)].find(
-        (element) => element.checkVisibility(),
-      )
-    // Dormant-listener replay: runs once the presented matches are published,
-    // so React re-renders exactly the consumers whose selection changed while
-    // hidden, in the reveal render.
-    created.p.subscribe(() => {
-      const revealed = created.rv
-      created.rv = []
-      revealed.forEach((slot) => {
-        const parked = slot.d
-        slot.d = []
-        parked.forEach((listener) => listener(undefined))
-      })
-    })
-  }
-  // A router-wide outlet configures the registry, even when an
-  // `<ActivityOutlet>` above it rendered first.
-  if (routerWide) {
-    registry.o = options
-    registry.g = true
-  }
+  // Hidden views keep their DOM, so ids can repeat: scroll to the visible one.
+  router._scroll.t = (hash) =>
+    [...document.querySelectorAll('#' + CSS.escape(hash))].find((element) =>
+      element.checkVisibility(),
+    )
   return registry
 }
 
@@ -526,7 +480,7 @@ const SlotBody = ({ s: slot }: { s: Slot }) => {
   React.useInsertionEffect(() => {
     slot.w = true
     if (slot.g) {
-      queueMicrotask(() => slot.g && remove(slot.R, slot))
+      queueMicrotask(() => remove(slot))
     }
   }, [slot])
   React.useLayoutEffect(() => {
@@ -554,7 +508,7 @@ const SlotView = React.memo(function SlotView({
       {
         (slot.b ??= (
           <routerContext.Provider value={slot.lens}>
-            {wrap(slot.q.r, slot.lens, <SlotBody s={slot} />)}
+            {wrap(slot.o.P!, slot.lens, <SlotBody s={slot} />)}
           </routerContext.Provider>
         ))
       }
@@ -563,8 +517,7 @@ const SlotView = React.memo(function SlotView({
 })
 
 function useActivityOutlet(
-  options: ActivityOutletOptions,
-  routerWide: boolean,
+  options?: ActivityOutletOptions,
   retention?: CacheEvictFn,
   prerender?: ActivityPrerender | false,
 ) {
@@ -590,48 +543,37 @@ function useActivityOutlet(
     ) : null
   }
 
-  const registry = getRegistry(router, options, routerWide)
-  const owner: Slot | undefined = (router.stores as any).$
-  let list = listOf(registry, owner, routeId)
-  if (!list) {
-    // First render of this outlet: adopt the child it presents.
-    list = listOf(registry, owner, routeId, true)!
-    const matches = router.stores.matches.get()
-    const child =
-      matches[matches.findIndex((match) => match.routeId === routeId) + 1]
-    if (child) {
-      const slot = createSlot(registry, list, child, owner)
-      if (owner?.z) {
-        pin(registry, slot, owner.L!, owner.match!.preload)
-      } else {
-        registry.chain.splice(
-          owner ? registry.chain.indexOf(owner) + 1 : 0,
-          0,
-          slot,
-        )
-      }
-      sync(list, slot.k)
+  // Slot routers inherit it from the router.
+  const registry: Registry = ((router as any)._activity ??=
+    createRegistry(router))
+  const node: Node = (router.stores as any).$ ?? registry
+  // A router-wide outlet presents every level, even when an `<ActivityOutlet>`
+  // above it rendered first; an `<ActivityOutlet>` presents its own level.
+  if (options ? registry.o !== options : node.P !== routeId) {
+    if (options) {
+      registry.o = options
+    } else {
+      node.P = routeId
     }
+    publish(registry, registry.r.stores.matches.get())
   }
-  if (retention) {
-    list.p = retention
+  if (!options) {
+    node.p = retention
+    node.f = prerender
   }
-  if (!routerWide) {
-    list.f = prerender
-    registry.s ||= prerender || undefined
-  }
+  registry.s ||= (options ? options.prerender : prerender) || undefined
 
   // eslint-disable-next-line react-hooks/rules-of-hooks
   const notFound = useSelector(router.stores.getMatchStore(routeId), (match) =>
     match?._notFound ? match : undefined,
   )
   // eslint-disable-next-line react-hooks/rules-of-hooks
-  const [entries, active] = useSelector(list.v)
+  const [entries, active] = useSelector(node.v)
 
   return (
     <>
       {entries.map((slot) => (
-        <SlotView key={slot.n} s={slot} on={!notFound && slot.k === active} />
+        <SlotView key={slot.n} s={slot} on={!notFound && slot === active} />
       ))}
       {notFound &&
         renderRouteNotFound(router, router.routesById[routeId], notFound.error)}
@@ -651,10 +593,8 @@ function useActivityOutlet(
 export function createActivityOutlet(
   options: ActivityOutletOptions = {},
 ): React.ComponentType {
-  return () => useActivityOutlet(options, true)
+  return () => useActivityOutlet(options)
 }
-
-const scopedOptions: ActivityOutletOptions = {}
 
 /**
  * An `<Outlet />` that keeps the UI of the child routes it leaves mounted in
@@ -669,12 +609,7 @@ export function ActivityOutlet(props: {
   retention?: CacheEvictFn
   prerender?: ActivityPrerender | false
 }) {
-  return useActivityOutlet(
-    scopedOptions,
-    false,
-    props.retention,
-    props.prerender,
-  )
+  return useActivityOutlet(undefined, props.retention, props.prerender)
 }
 
 /**
@@ -692,10 +627,7 @@ export function activityPrerender(
   return { w: prerenderInto, d: options.default }
 }
 
-function prerenderInto(
-  registry: Registry,
-  event: Extract<CacheLifecycleEvent, { type: 'preload' }>,
-) {
+function prerenderInto(registry: Registry, event: PreloadEvent) {
   const router = registry.r
   const matches = event.matches
   if (
@@ -704,52 +636,48 @@ function prerenderInto(
   ) {
     return
   }
-  let owner: Slot | undefined
+  let node: Node = registry
+  let lane: Lane | undefined
   for (let i = 1; i < matches.length; i++) {
     const match = matches[i]!
-    const list = listOf(registry, owner, matches[i - 1]!.routeId, registry.g)
-    if (list) {
-      const existing = list.m.get(keyOf(match))
-      if (existing && !existing.g) {
-        owner = existing
-        continue
-      }
-      const prerender = list.f ?? registry.o.prerender
-      if (!prerender) {
-        return
-      }
-      // Across every route the prerender mounts: any `false` wins over `true`.
-      let preference: boolean | undefined
-      for (let j = i; j < matches.length; j++) {
-        const mounted = matches[j]!
-        if (!eligible(registry, mounted)) {
+    if (registry.o || node.P === matches[i - 1]!.routeId) {
+      if (!lane) {
+        const existing = childOf(node, match)
+        if (existing) {
+          node = existing
+          continue
+        }
+        const prerender = node.f ?? registry.o?.prerender
+        if (!prerender) {
           return
         }
-        const routePreference =
-          router.routesById[mounted.routeId].options.activity?.prerender
-        preference =
-          preference === false || routePreference === undefined
-            ? preference
-            : routePreference
+        // Across every route the prerender mounts: any `false` wins over `true`.
+        let preference: boolean | undefined
+        for (let j = i; j < matches.length; j++) {
+          const mounted = matches[j]!
+          if (!eligible(registry, mounted)) {
+            return
+          }
+          const routePreference =
+            router.routesById[mounted.routeId].options.activity?.prerender
+          preference =
+            preference === false || routePreference === undefined
+              ? preference
+              : routePreference
+        }
+        if (!(event.options.prerender ?? preference ?? prerender.d ?? true)) {
+          return
+        }
+        lane = createLane(event.location, matches)
       }
-      if (event.options.prerender ?? preference ?? prerender.d ?? true) {
-        const slot = existing ?? createSlot(registry, list, match, owner)
-        slot.g = false
-        pin(
-          registry,
-          slot,
-          {
-            l: event.location,
-            i: matches.map((presented) => presented.routeId),
-            ms: matches,
-          },
-          true,
-        )
-        sync(list, list.a.get()[1])
-        wake(owner)
-        evict(registry)
-      }
-      return
+      // The prerender creates every level below the outlet that presents it.
+      const slot = createSlot(node, match, registry)
+      pin(slot, lane, true)
+      wake(node)
+      node = slot
     }
+  }
+  if (lane) {
+    evict(registry)
   }
 }
