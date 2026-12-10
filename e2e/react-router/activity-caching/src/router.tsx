@@ -1,5 +1,5 @@
 import { QueryClient } from '@tanstack/react-query'
-import { createRouter } from '@tanstack/react-router'
+import { createRouter, retainByCount } from '@tanstack/react-router'
 import {
   activityPrerender,
   createActivityOutlet,
@@ -29,14 +29,14 @@ function createOutlet() {
       })
     case 'custom-evict':
       return createActivityOutlet({
-        // Keep 2 visited views, drop preloaded views after 10 s and never keep
-        // the heavy benchmark route hidden.
-        retention: (entries, { now }) => {
+        // Keep 2 visited views, drop prerendered views whose data is older
+        // than 10 s and never keep the heavy benchmark route hidden.
+        retention: (matches) => {
           let visited = 0
-          return entries.filter((entry) =>
-            entry.preloaded
-              ? now - entry.cachedAt > 10_000
-              : entry.match.routeId === '/heavy' || ++visited > 2,
+          return matches.filter((match) =>
+            match.preload
+              ? Date.now() - match.updatedAt > 10_000
+              : match.routeId === '/heavy' || ++visited > 2,
           )
         },
         prerender: activityPrerender(),
@@ -55,7 +55,9 @@ export const router = createRouter({
       ? 'intent'
       : { data: 'intent', prerender: 'pointerdown' },
   matchCache:
-    variant === 'custom-evict' ? { maxVisited: 3, maxPreloaded: 1 } : undefined,
+    variant === 'custom-evict'
+      ? retainByCount({ maxVisited: 3, maxPreloaded: 1 })
+      : undefined,
   outlet: createOutlet(),
 })
 

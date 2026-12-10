@@ -8,6 +8,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  retainByCount,
 } from '../../src'
 import { ActivityOutlet } from '../../src/activity'
 import { count, setup } from './fixture'
@@ -97,7 +98,7 @@ describe('retention', () => {
   test('maxVisited bounds hidden trees, newest first', async () => {
     const app = setup({
       initial: '/users/1',
-      cache: { retention: { maxVisited: 2 } },
+      cache: { retention: retainByCount({ maxVisited: 2 }) },
     })
     await screen.findByText(/^user#1/)
     for (const to of ['/users/2', '/users/3', '/users/4', '/xyz']) {
@@ -108,11 +109,11 @@ describe('retention', () => {
     expect(screen.getByText(/id=3/)).not.toBeVisible()
   })
 
-  test('a custom evict callback receives MRU-first top-level entries', async () => {
+  test('a custom evict callback receives MRU-first top-level matches', async () => {
     const seen: Array<Array<string>> = []
-    const evict: CacheEvictFn = (entries) => {
-      seen.push(entries.map((e) => e.match.pathname))
-      return entries.filter((e) => e.match.routeId === '/users/$id')
+    const evict: CacheEvictFn = (matches) => {
+      seen.push(matches.map((m) => m.pathname))
+      return matches.filter((m) => m.routeId === '/users/$id')
     }
     const app = setup({ initial: '/foo/bar', cache: { retention: evict } })
     await screen.findByText(/^bar#/)
@@ -130,7 +131,9 @@ describe('<ActivityOutlet />', () => {
     const tabsRoute = createRoute({
       getParentRoute: () => rootRoute,
       path: '/tabs',
-      component: () => <ActivityOutlet retention={{ maxVisited: 1 }} />,
+      component: () => (
+        <ActivityOutlet retention={retainByCount({ maxVisited: 1 })} />
+      ),
     })
     const tab = (name: string) =>
       createRoute({

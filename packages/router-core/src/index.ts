@@ -108,7 +108,7 @@ export {
 export { isMatch } from './Matches'
 export {
   _getAssetMatches,
-  evictByCount,
+  retainByCount,
   _getRenderedMatches,
   _isRouteDeparting,
 } from './load-client'
@@ -272,9 +272,7 @@ export type {
   RouterEvent,
   ListenerFn,
   RouterEvents,
-  CachedMatchEntry,
   CacheEvictFn,
-  CacheRetentionPolicy,
   CacheLifecycleEvent,
   MatchRoutesOpts,
   RouterOptionsExtensions,

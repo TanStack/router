@@ -188,9 +188,7 @@ export function setup(
   })
 
   const tree = <RouterProvider router={router} />
-  render(
-    opts.strict ? <React.StrictMode>{tree}</React.StrictMode> : tree,
-  )
+  render(opts.strict ? <React.StrictMode>{tree}</React.StrictMode> : tree)
 
   const go = async (to: string, search?: Record<string, unknown>) => {
     await act(() => router.navigate({ to, search } as any))

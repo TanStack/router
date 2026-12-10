@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { act, cleanup, fireEvent, screen } from '@testing-library/react'
+import { retainByCount } from '../../src'
 import { activityPrerender } from '../../src/activity'
 import { count, pick, setup } from './fixture'
 
@@ -155,7 +156,7 @@ describe('activityPrerender', () => {
       initial: '/xyz',
       cache: {
         prerender: activityPrerender(),
-        retention: { maxPreloaded: 1 },
+        retention: retainByCount({ maxPreloaded: 1 }),
       },
     })
     await screen.findByText('xyz')
@@ -175,7 +176,7 @@ describe('activityPrerender', () => {
       initial: '/foo/bar',
       cache: {
         prerender: activityPrerender(),
-        retention: { maxPreloaded: 1 },
+        retention: retainByCount({ maxPreloaded: 1 }),
       },
       configure: (routes) => {
         routes.asdfRoute.update({

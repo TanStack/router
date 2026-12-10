@@ -1,15 +1,11 @@
 import { describe, expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
 import { createAtom } from '@tanstack/store'
-import { BaseRootRoute, BaseRoute } from '../src'
+import { BaseRootRoute, BaseRoute, retainByCount } from '../src'
 import { createTestRouter } from './routerTestUtils'
-import type {
-  AnyRouter,
-  CacheLifecycleEvent,
-  CacheRetentionPolicy,
-} from '../src'
+import type { AnyRouter, CacheEvictFn, CacheLifecycleEvent } from '../src'
 
-function setup(matchCache?: CacheRetentionPolicy) {
+function setup(matchCache?: CacheEvictFn) {
   const rootRoute = new BaseRootRoute({})
   const routes = ['a', 'b', 'c', 'd', 'p1', 'p2'].map(
     (path) =>
@@ -47,7 +43,9 @@ describe('matchCache', () => {
   })
 
   test('caps visited and preloaded matches independently, most recent first', async () => {
-    const { router, cached } = setup({ maxVisited: 2, maxPreloaded: 1 })
+    const { router, cached } = setup(
+      retainByCount({ maxVisited: 2, maxPreloaded: 1 }),
+    )
     await router.load()
     await visit(router, '/b', '/c', '/d')
     expect(cached()).toEqual(['/c', '/b'])
@@ -61,11 +59,9 @@ describe('matchCache', () => {
     expect(cached()).toEqual(['/a', '/c', '/b'])
   })
 
-  test('evicts the entries returned by a custom callback', async () => {
-    const evict = vi.fn<Extract<CacheRetentionPolicy, Function>>((entries) =>
-      entries.filter(
-        (entry) => entry.preloaded || entry.match.routeId === '/a',
-      ),
+  test('evicts the matches returned by a custom callback', async () => {
+    const evict = vi.fn<CacheEvictFn>((matches) =>
+      matches.filter((match) => match.preload || match.routeId === '/a'),
     )
     const { router, cached } = setup(evict)
     await router.load()
@@ -73,19 +69,15 @@ describe('matchCache', () => {
     await router.preloadRoute({ to: '/p1' })
 
     expect(cached()).toEqual(['/b'])
-    const [entries, ctx] = evict.mock.calls.at(-1)!
-    expect(
-      entries.map((entry) => [entry.match.routeId, entry.preloaded]),
-    ).toEqual([
+    const [matches] = evict.mock.calls.at(-1)!
+    expect(matches.map((match) => [match.routeId, match.preload])).toEqual([
       ['/p1', true],
       ['/b', false],
     ])
-    expect(entries[0]!.cachedAt).toBe(entries[0]!.match.updatedAt)
-    expect(ctx.now).toBeTypeOf('number')
   })
 
   test('reloads an evicted match on revisit', async () => {
-    const { router } = setup({ maxVisited: 0 })
+    const { router } = setup(retainByCount({ maxVisited: 0 }))
     await router.load()
     await visit(router, '/b')
     expect(router._cache.size).toBe(0)

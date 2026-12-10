@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { act, cleanup, fireEvent, screen } from '@testing-library/react'
+import { retainByCount } from '../../src'
 import { activityPrerender } from '../../src/activity'
 import { prng, setup } from './fixture'
 import type { ActivityOutletOptions } from '../../src/activity'
@@ -29,24 +30,35 @@ const leaves = () =>
     (e) => e.children.length === 0,
   )
 
-const configs: Array<[string, ActivityOutletOptions, number]> = [
-  ['default', {}, 1],
-  ['small retention', { retention: { maxVisited: 2, maxPreloaded: 1 } }, 2],
+// [name, options, seed, max hidden trees]
+const configs: Array<[string, ActivityOutletOptions, number, number]> = [
+  ['default', {}, 1, 7],
+  [
+    'small retention',
+    { retention: retainByCount({ maxVisited: 2, maxPreloaded: 1 }) },
+    2,
+    3,
+  ],
   [
     'traverse + prerender',
     { restore: 'traverse', prerender: activityPrerender() },
     3,
+    7,
   ],
   [
     'prerender',
-    { prerender: activityPrerender(), retention: { maxVisited: 3 } },
+    {
+      prerender: activityPrerender(),
+      retention: retainByCount({ maxVisited: 3 }),
+    },
     4,
+    5,
   ],
 ]
 
 test.each(configs)(
   'StrictMode fuzz (%s): 200 navigations, reveals, preloads and evictions',
-  async (_, cache, seed) => {
+  async (_, cache, seed, retained) => {
     const error = vi.spyOn(console, 'error')
     const warn = vi.spyOn(console, 'warn')
     const rand = prng(seed)
@@ -54,11 +66,6 @@ test.each(configs)(
       items[Math.floor(rand() * items.length)]!
     const app = setup({ cache, strict: true })
     await screen.findByText('index')
-    const retained =
-      typeof cache.retention === 'object'
-        ? (cache.retention.maxVisited ?? 5) +
-          (cache.retention.maxPreloaded ?? 2)
-        : 7
     let staleEffects = 0
 
     const settle = () =>

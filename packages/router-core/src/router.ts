@@ -329,13 +329,13 @@ export interface RouterOptions<
    */
   defaultGcTime?: number
   /**
-   * Bounds the off-screen loader cache in addition to `gcTime` and
-   * `preloadGcTime`. Either cap visited and preloaded entries, or evict with a
-   * callback. Eviction runs lazily when matches are committed or preloaded.
+   * @experimental Bounds the off-screen loader cache in addition to `gcTime`
+   * and `preloadGcTime`, e.g. `retainByCount({ maxVisited: 5 })`. Eviction
+   * runs lazily when matches are committed or preloaded.
    *
    * @default undefined (only `gcTime` and `preloadGcTime` apply)
    */
-  matchCache?: CacheRetentionPolicy
+  matchCache?: CacheEvictFn
   /**
    * If `true`, all routes will be matched as case-sensitive.
    *
@@ -642,26 +642,14 @@ export interface RouterEvents {
 
 export type RouterEvent = RouterEvents[keyof RouterEvents]
 
-export interface CachedMatchEntry {
-  readonly match: AnyRouteMatch
-  /** Whether the entry was preloaded rather than visited. */
-  readonly preloaded: boolean
-  /** When the entry's data was last updated. */
-  readonly cachedAt: number
-}
-
 /**
- * Receives off-screen entries most recently used first and returns the
- * entries to evict. Active matches are never passed.
+ * Receives off-screen matches, most recently used first, and returns the
+ * matches to evict. `match.preload` marks preloaded matches. Active matches
+ * are never passed.
  */
 export type CacheEvictFn = (
-  entries: ReadonlyArray<CachedMatchEntry>,
-  ctx: { now: number },
-) => Iterable<CachedMatchEntry>
-
-export type CacheRetentionPolicy =
-  | { maxVisited?: number; maxPreloaded?: number }
-  | CacheEvictFn
+  matches: ReadonlyArray<AnyRouteMatch>,
+) => Iterable<AnyRouteMatch>
 
 /** Framework adapters register additional `preloadRoute` options here. */
 export interface PreloadRouteOptionsExtensions {}

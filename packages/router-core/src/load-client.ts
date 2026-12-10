@@ -23,7 +23,7 @@ import type {
 import type { AnyRedirect } from './redirect'
 import type {
   AnyRouter,
-  CachedMatchEntry,
+  CacheEvictFn,
   PreloadRouteOptionsExtensions,
   RouterCore,
   TrailingSlashOption,
@@ -769,42 +769,35 @@ function evictCache(
   router: AnyRouter,
   cache: Map<string, AnyRouteMatch>,
 ): Array<AnyRouteMatch> {
-  const policy = router.options.matchCache
   const evicted: Array<AnyRouteMatch> = []
-  if (policy) {
-    const entries = [...cache.values()].reverse().map(
-      (match): CachedMatchEntry => ({
-        match,
-        preloaded: match.preload,
-        cachedAt: match.updatedAt,
-      }),
-    )
-    for (const { match } of typeof policy === 'function'
-      ? policy(entries, { now: Date.now() })
-      : evictByCount(entries, policy)) {
-      if (cache.delete(match.id)) {
-        evicted.push(match)
-      }
+  for (const match of router.options.matchCache?.(
+    [...cache.values()].reverse(),
+  ) ?? []) {
+    // A custom policy may return a match twice: release it once.
+    if (cache.delete(match.id)) {
+      evicted.push(match)
     }
   }
   return evicted
 }
 
 /**
- * Returns the entries beyond the visited and preloaded caps, given entries
- * ordered from most to least recently used.
+ * @experimental Creates a `matchCache` policy that keeps at most `maxVisited`
+ * visited and `maxPreloaded` preloaded matches.
  */
-export function evictByCount<TEntry extends { preloaded: boolean }>(
-  entries: ReadonlyArray<TEntry>,
-  caps: { maxVisited?: number; maxPreloaded?: number },
-): Array<TEntry> {
-  let visited = 0
-  let preloaded = 0
-  return entries.filter((entry) =>
-    entry.preloaded
-      ? ++preloaded > (caps.maxPreloaded ?? Infinity)
-      : ++visited > (caps.maxVisited ?? Infinity),
-  )
+export function retainByCount(caps: {
+  maxVisited?: number
+  maxPreloaded?: number
+}): CacheEvictFn {
+  return (matches) => {
+    let visited = 0
+    let preloaded = 0
+    return matches.filter((match) =>
+      match.preload
+        ? ++preloaded > (caps.maxPreloaded ?? Infinity)
+        : ++visited > (caps.maxVisited ?? Infinity),
+    )
+  }
 }
 
 function getParentSnapshot(

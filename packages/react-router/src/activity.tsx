@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { createAtom, useSelector } from '@tanstack/react-store'
-import { deepEqual, evictByCount, rootRouteId } from '@tanstack/router-core'
+import { deepEqual, retainByCount, rootRouteId } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { useRouter } from './useRouter'
 import { routerContext } from './routerContext'
@@ -13,8 +13,8 @@ import type { Atom } from '@tanstack/react-store'
 import type {
   AnyRouteMatch,
   AnyRouter,
+  CacheEvictFn,
   CacheLifecycleEvent,
-  CacheRetentionPolicy,
   ParsedLocation,
 } from '@tanstack/router-core'
 
@@ -40,12 +40,12 @@ export type ActivityPrerender = (registry: any, event: any) => void
 
 export interface ActivityOutletOptions {
   /**
-   * Bounds the hidden route trees, newest first. Prerendered trees count as
-   * `preloaded` entries.
+   * Bounds the hidden route trees. Receives each tree's top match, newest
+   * first, with `preload` marking prerendered trees.
    *
-   * @default { maxVisited: 5, maxPreloaded: 2 }
+   * @default retainByCount({ maxVisited: 5, maxPreloaded: 2 })
    */
-  retention?: CacheRetentionPolicy
+  retention?: CacheEvictFn
   /** @default 'always' */
   restore?: ActivityRestore
   /**
@@ -84,7 +84,7 @@ type List = {
   a: Atom<Entries>
   /** membership changed since `a` was written */
   c?: boolean
-  p?: CacheRetentionPolicy
+  p?: CacheEvictFn
 }
 
 type Slot = {
@@ -114,10 +114,9 @@ type Slot = {
   lens: AnyRouter
   /** child lists by parent route id */
   c?: Map<string, List>
-  // retention entry
+  /** top match of the hidden tree */
   match?: AnyRouteMatch
   preloaded: boolean
-  cachedAt: number
 }
 
 type Registry = {
@@ -225,7 +224,6 @@ function createSlot(
     d: [],
     v: new Map(),
     preloaded: false,
-    cachedAt: 0,
   } as unknown as Slot
   s.lens = Object.create(router, {
     stores: {
@@ -283,7 +281,6 @@ function pin(reg: Registry, s: Slot, lane: Lane) {
   s.z = true
   s.L = lane
   s.match = laneMatch(lane, s.r)
-  s.cachedAt = Date.now()
   reg.lru.delete(s)
   reg.lru.add(s)
 }
@@ -320,19 +317,23 @@ function remove(reg: Registry, s: Slot) {
 }
 
 function evict(reg: Registry) {
-  const groups = new Map<CacheRetentionPolicy, Array<Slot>>()
+  const groups = new Map<CacheEvictFn, Map<AnyRouteMatch, Slot>>()
   ;[...reg.lru].reverse().forEach((s) => {
     // Only the top of each hidden tree is an entry; its descendants go with it.
     if (!s.o?.z) {
       const policy = s.q.p ?? reg.o.retention ?? defaultRetention
-      groups.get(policy)?.push(s) ?? groups.set(policy, [s])
+      const slots = groups.get(policy) ?? new Map()
+      groups.set(policy, slots)
+      // A prerender may reuse visited data, so the slot decides `preload`.
+      slots.set({ ...s.match!, preload: s.preloaded }, s)
     }
   })
-  groups.forEach((entries, policy) => {
-    for (const s of typeof policy === 'function'
-      ? policy(entries as any, { now: Date.now() })
-      : evictByCount(entries, policy)) {
-      remove(reg, s as Slot)
+  groups.forEach((slots, policy) => {
+    for (const match of policy([...slots.keys()])) {
+      const s = slots.get(match)
+      if (s) {
+        remove(reg, s)
+      }
     }
   })
 }
@@ -344,7 +345,10 @@ const fresh = (ms: Array<AnyRouteMatch>, next: Array<AnyRouteMatch>) =>
   ) &&
   deepEqual(ms[ms.length - 1]!.search, next[next.length - 1]!.search)
 
-const defaultRetention = { maxVisited: 5, maxPreloaded: 2 }
+const defaultRetention = /* @__PURE__ */ retainByCount({
+  maxVisited: 5,
+  maxPreloaded: 2,
+})
 
 function publish(reg: Registry, next: Array<AnyRouteMatch>) {
   const st = reg.r.stores
@@ -546,7 +550,7 @@ const SlotView = React.memo(function SlotView({
 function useActivityOutlet(
   o: ActivityOutletOptions,
   g: boolean,
-  retention?: CacheRetentionPolicy,
+  retention?: CacheEvictFn,
 ) {
   const router = useRouter()
   const routeId = React.useContext(matchContext)!
@@ -638,7 +642,7 @@ export function createActivityOutlet(
  *
  * @experimental
  */
-export function ActivityOutlet(props: { retention?: CacheRetentionPolicy }) {
+export function ActivityOutlet(props: { retention?: CacheEvictFn }) {
   const CustomOutlet = useRouter().options.outlet
   return CustomOutlet ? (
     <CustomOutlet />
@@ -650,7 +654,7 @@ export function ActivityOutlet(props: { retention?: CacheRetentionPolicy }) {
 }
 
 const scoped: ActivityOutletOptions = {}
-function ScopedOutlet(props: { retention?: CacheRetentionPolicy }) {
+function ScopedOutlet(props: { retention?: CacheEvictFn }) {
   return useActivityOutlet(scoped, false, props.retention)
 }
 
