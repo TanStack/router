@@ -288,7 +288,7 @@ Several settings can turn prerendering on or off. Inside an outlet that has prer
 3. The routes saying yes: `activity: { prerender: true }` on any route the prerender would mount, for example on a layout whose child routes leave `prerender` unset.
 4. The default: `activityPrerender({ default })`, which is `true` unless you pass `default: false`. With `default: false`, only routes with `activity: { prerender: true }`, links with a `prerender` trigger, and `router.preloadRoute({ prerender: true })` calls prerender.
 
-A `router.preloadRoute()` call without `prerender` and a link whose `prerender` is unset skip step 2.
+Step 2 is skipped for a `router.preloadRoute()` call without `prerender` and for a link with no `prerender` value of its own or from a `defaultPreload` object. Steps 3 and 4 then decide whether that preload prerenders.
 
 None of these can turn prerendering on in an outlet that has no `prerender` configured or has `prerender={false}`. A layout's setting counts only when the prerender mounts the layout too: preloading `/foo/asdf` while `/foo` is already on screen or hidden ignores the `/foo` route's setting.
 
