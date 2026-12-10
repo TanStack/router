@@ -3,4 +3,4 @@
 '@tanstack/start-client-core': patch
 ---
 
-Fix React 19's "conditional use()" warning from `<Hydrate>` when its hydration gate resolves.
+Fix React 19's "conditional use()" warning from `<Hydrate>` when a hydration gate or a `visible()` boundary resolves.

@@ -26,21 +26,36 @@ function HydrationBoundary(props: {
   o?: () => void
   children?: React.ReactNode
 }) {
-  // Above the gate: a replay after `use` suspended can find the gate open and
-  // skip `use`, and only `use` leaves the replay's dispatcher, which rejects a
-  // hook the first attempt did not reach.
+  // The effect stays above the gate. A replay after `use` suspended runs on
+  // the replay dispatcher, and only `use` leaves it; a hook after a skipped
+  // `use` throws "Update hook called on initial render".
   const { o } = props
   React.useEffect(() => {
     o?.()
   }, [o])
 
-  if (!props.g.r) {
-    if (!reactUse) {
+  if (!reactUse) {
+    if (!props.g.r) {
       throw props.g.p
     }
-
-    reactUse(props.g.p)
+    return props.children as React.JSX.Element
   }
+
+  // Called even once the gate is open: React 19 warns if a component that
+  // suspended through use() finishes a later render without calling it.
+  // The visible gate's promise is a native Promise, so mark it fulfilled
+  // before use() reads a gate that has already resolved.
+  if (props.g.r) {
+    const promise = props.g.p as Promise<void> & {
+      status?: string
+      value?: undefined
+    }
+    if (promise.status !== 'fulfilled') {
+      promise.status = 'fulfilled'
+      promise.value = undefined
+    }
+  }
+  reactUse(props.g.p)
 
   return props.children as React.JSX.Element
 }
