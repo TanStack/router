@@ -142,6 +142,11 @@ type PreloadEvent = Extract<CacheLifecycleEvent, { type: 'preload' }>
 
 let seq = 0
 
+const registries = new WeakMap<AnyRouter, Registry>()
+
+/** The slot whose subtree renders, owning the activity outlets in it. */
+const slotContext = React.createContext<Slot | undefined>(undefined)
+
 const keyOf = (match: AnyRouteMatch) => match.routeId + match.pathname
 
 const findMatch = (matches: Array<AnyRouteMatch>, routeId: string) =>
@@ -235,7 +240,6 @@ function createSlot(owner: Node, match: AnyRouteMatch, registry: Registry) {
   }
   const matchStores: Record<string, Source<unknown>> = {}
   Object.assign(lensStores, {
-    $: slot,
     __store: view(slot, stores.__store, (lane) => lane),
     getMatchStore: (id: string) =>
       (matchStores[id] ??= view(slot, stores.getMatchStore(id), (lane) =>
@@ -243,9 +247,16 @@ function createSlot(owner: Node, match: AnyRouteMatch, registry: Registry) {
       )),
     _linkScopes: {},
   })
-  // `options` stays inherited. `Match` blocks the slot on a caught error,
-  // since an error caught by a route boundary leaves the match a success.
-  slot.lens = Object.create(router, { stores: { value: lensStores } })
+  slot.lens = Object.create(router, {
+    stores: { value: lensStores },
+    // An error caught by a route boundary leaves the match a success, so
+    // block the slot from caching the UI that threw.
+    _onRenderError: {
+      value: () => {
+        slot.e = 2
+      },
+    },
+  })
   owner.c = [...owner.c, slot]
   sync(owner)
   return slot
@@ -445,7 +456,9 @@ const SlotView = React.memo(function SlotView({
       {
         (slot.b ??= (
           <routerContext.Provider value={slot.lens}>
-            {wrap(slot.o.P!, slot.lens, <SlotBody s={slot} />)}
+            <slotContext.Provider value={slot}>
+              {wrap(slot.o.P!, slot.lens, <SlotBody s={slot} />)}
+            </slotContext.Provider>
           </routerContext.Provider>
         ))
       }
@@ -480,38 +493,37 @@ function useActivityOutlet(
     ) : null
   }
 
-  // One registry per router: each slot's router view is created with
-  // `Object.create(router)`, so outlets inside hidden slots read the same
-  // `_activity` through the prototype instead of creating their own.
-  let registry: Registry = (router as any)._activity
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  const owner = React.useContext(slotContext)
+  // One registry per router. Inside a slot, `useRouter()` is the slot's lens,
+  // so take the registry from the slot; outside, it is the router itself.
+  let registry = owner ? owner.R : registries.get(router)
   if (!registry) {
     // First activity outlet of this router: create the registry and hook
     // it into the router's lifecycle and hash scrolling.
-    registry = (router as any)._activity = withOutlet({
-      r: router,
-      l: new Set(),
-    }) as Registry
+    const created = withOutlet({ r: router, l: new Set() }) as Registry
+    registries.set(router, (registry = created))
     router._lifecycle = (event) => {
       if (event.type === 'commit') {
-        publish(registry, event.matches)
+        publish(created, event.matches)
         // Parked listeners compare snapshots when called: replay those of the
         // revealed slots once the matches publish, which makes TanStack
         // Router's own write a no-op. Only revealed slots have parked any.
         router.stores.setMatches(event.matches)
-        for (let slot = registry.A; slot; slot = slot.A) {
+        for (let slot = created.A; slot; slot = slot.A) {
           notify(slot)
           slot.d = []
         }
       } else if (event.type === 'preload') {
-        registry.s?.w(registry, event)
+        created.s?.w(created, event)
       } else {
         const filter = event.filter ?? (() => true)
-        for (const slot of registry.l) {
+        for (const slot of created.l) {
           if (filter(slot.match)) {
             remove(slot)
           }
         }
-        for (let slot = registry.A; slot; slot = slot.A) {
+        for (let slot = created.A; slot; slot = slot.A) {
           if (filter(findMatch(router.stores.matches.get(), slot.r))) {
             slot.e = event.type === 'clearCache' ? 2 : slot.e || 1
           }
@@ -524,7 +536,7 @@ function useActivityOutlet(
         element.checkVisibility(),
       )
   }
-  const node: Node = (router.stores as any).$ ?? registry
+  const node: Node = owner ?? registry
   // A router-wide outlet presents every level, even when an `<ActivityOutlet>`
   // above it rendered first; an `<ActivityOutlet>` presents its own level.
   if (options ? registry.o !== options : node.P !== routeId) {

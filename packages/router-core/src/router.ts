@@ -1201,6 +1201,8 @@ export class RouterCore<
   _cache = new Map<string, AnyRouteMatch>()
   /** Internal: UI adapters observe the cache lifecycle here instead of patching router methods. */
   _lifecycle?: (event: CacheLifecycleEvent) => void
+  /** Internal: called when a route error boundary catches a render error. */
+  _onRenderError?: () => void
   /** Accepted semantic lane, excluding temporary pending presentation. */
   _committed: Array<AnyRouteMatch> = []
 
