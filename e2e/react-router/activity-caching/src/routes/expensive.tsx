@@ -1,6 +1,10 @@
 import { Suspense, createContext, useContext, useMemo, useState } from 'react'
 import { z } from 'zod'
-import { queryOptions, useSuspenseQuery } from '@tanstack/react-query'
+import {
+  queryOptions,
+  useQueryClient,
+  useSuspenseQuery,
+} from '@tanstack/react-query'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { server, sleep } from '../api'
 import { ReadyMark, count, useTrack } from '../telemetry'
@@ -72,10 +76,19 @@ const reportQuery = (fetchMs: number) =>
 
 function Report({ fetchMs }: { fetchMs: number }) {
   const { data } = useSuspenseQuery(reportQuery(fetchMs))
+  const queryClient = useQueryClient()
+  // A mutation: the next mount refetches the report, even within the 1 s
+  // minimum `staleTime` of suspense queries.
+  const bump = () => {
+    server.version++
+    void queryClient.invalidateQueries({
+      queryKey: ['report'],
+      refetchType: 'none',
+    })
+  }
   return (
     <p data-testid="report" data-version={data.version}>
-      Report v{data.version}{' '}
-      <button onClick={() => server.version++}>Bump server version</button>
+      Report v{data.version} <button onClick={bump}>Bump server version</button>
     </p>
   )
 }

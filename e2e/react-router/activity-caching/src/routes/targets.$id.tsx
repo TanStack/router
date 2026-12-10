@@ -8,6 +8,8 @@ export const Route = createFileRoute('/targets/$id')({
     await sleep(20)
     return { id: params.id }
   },
+  // One view per target, so each link can prerender its own.
+  remountDeps: ({ params }) => params,
   component: Target,
 })
 

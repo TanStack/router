@@ -27,11 +27,14 @@ async function expectPrerendered(page: Page, id: string, prerendered: boolean) {
 }
 
 async function clickAndVerify(page: Page, id: string) {
+  // The custom-evict variant keeps 1 preloaded match, so a later preload may
+  // have reloaded an evicted one before the click.
+  const loaded = await loads(page, id)
   await measure(page, `click target ${id}`, () => link(page, id).click())
   await expect(visible(page, `target-${id}`)).toBeVisible()
-  // Prerendered views are revealed (not remounted) and never loaded twice.
+  // The click reveals the preloaded view: no remount and no second load.
   expect(await targetMounts(page, id)).toBe(1)
-  expect(await loads(page, id)).toBe(1)
+  expect(await loads(page, id)).toBe(loaded)
 }
 
 test.beforeEach(async ({ page }) => {

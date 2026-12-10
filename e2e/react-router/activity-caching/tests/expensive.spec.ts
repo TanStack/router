@@ -95,9 +95,11 @@ test('hover prerendering fetches the Suspense query before the click', async ({
   }
 
   const stop = await recordFrames(page, '[data-testid="report-loading"]')
-  await nav(page, 'Dashboard', 'click after hover')
+  const sample = await nav(page, 'Dashboard', 'click after hover')
   await expect(visible(page, 'report')).toHaveAttribute('data-version', '1')
   const loadingFrames = (await stop()).filter((frame) => frame.length)
   expect(loadingFrames.length > 0).toBe(!prerendersByDefault)
-  expect(await mounts(page, 'expensive')).toBe(1)
+  // The click reveals the prerender instead of mounting. Counting the mounts of
+  // the whole test would also count renders React restarts while prerendering.
+  expect(sample.mounts).toBe(prerendersByDefault ? 0 : 1)
 })
