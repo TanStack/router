@@ -55,7 +55,6 @@ type VueStyleLinkEventHandlers = {
   onMouseover?: EventHandler<MouseEvent>
   onMouseout?: EventHandler<MouseEvent>
   onTouchstart?: EventHandler<TouchEvent>
-  onPointerdown?: EventHandler<PointerEvent>
 }
 
 type LinkEventHandlers = {
@@ -67,7 +66,6 @@ type LinkEventHandlers = {
   onMouseover: EventHandler<MouseEvent>
   onMouseout: EventHandler<MouseEvent>
   onTouchstart: EventHandler<TouchEvent>
-  onPointerdown: EventHandler<PointerEvent>
 }
 
 interface StyledProps {
@@ -358,12 +356,6 @@ function useLinkPropsImpl(
     }
   }
 
-  const handlePointerDown = () => {
-    if (preload() === 'pointerdown') {
-      doPreload()
-    }
-  }
-
   const handleLeave = () => {
     if (pendingPreload === 'intent') {
       cancelPreload()
@@ -405,12 +397,14 @@ function useLinkPropsImpl(
       () => getLinkEventHandlers(getOptions() as LinkEventOptions).onTouchstart,
       handleTouchStart,
     ),
-    onPointerdown: composeEventHandlers(
-      () =>
-        getLinkEventHandlers(getOptions() as LinkEventOptions).onPointerdown,
-      handlePointerDown,
-    ),
   }
+  const onPointerdown = composeEventHandlers(
+    () => {
+      const options = getOptions() as LinkEventOptions
+      return options.onPointerDown ?? options.onPointerdown
+    },
+    () => preload() && doPreload(),
+  )
 
   // Compute all props synchronously to avoid hydration mismatches
   // Using Vue.computed ensures props are calculated at render time, not after
@@ -425,7 +419,7 @@ function useLinkPropsImpl(
       options,
       isActive,
     )
-    return combineResultProps({
+    const result = combineResultProps({
       href,
       options,
       ref,
@@ -435,6 +429,11 @@ function useLinkPropsImpl(
       resolvedClass,
       resolvedStyle,
     })
+    // Other preload modes leave a user `onPointerdown` untouched.
+    if ((options.preload ?? router.options.defaultPreload) === 'pointerdown') {
+      result.onPointerdown = onPointerdown
+    }
+    return result
   })
 
   // Return the computed ref itself - callers should access .value
@@ -592,8 +591,6 @@ function getExternalLinkProps(
     onMouseout: staticEventHandlers?.onMouseout ?? eventHandlers.onMouseout,
     onTouchstart:
       staticEventHandlers?.onTouchstart ?? eventHandlers.onTouchstart,
-    onPointerdown:
-      staticEventHandlers?.onPointerdown ?? eventHandlers.onPointerdown,
   }
 
   if (disabled) {
@@ -619,7 +616,6 @@ function getLinkEventHandlers(
     onMouseover: options.onMouseOver ?? options.onMouseover,
     onMouseout: options.onMouseOut ?? options.onMouseout,
     onTouchstart: options.onTouchStart ?? options.onTouchstart,
-    onPointerdown: options.onPointerDown ?? options.onPointerdown,
   }
 }
 
@@ -649,8 +645,6 @@ const LINK_OPTION_KEYS = new Set<string>([
   'onMouseout',
   'onTouchStart',
   'onTouchstart',
-  'onPointerDown',
-  'onPointerdown',
   'reloadDocument',
   '_asChild',
   'additionalProps',
