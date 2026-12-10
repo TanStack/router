@@ -148,10 +148,12 @@ type PreloadEvent = Extract<CacheLifecycleEvent, { type: 'preload' }>
 
 let seq = 0
 
-const registries = new WeakMap<AnyRouter, Registry>()
+const registries = /* @__PURE__ */ new WeakMap<AnyRouter, Registry>()
 
 /** The slot whose subtree renders, owning the activity outlets in it. */
-const slotContext = React.createContext<Slot | undefined>(undefined)
+const slotContext = /* @__PURE__ */ React.createContext<Slot | undefined>(
+  undefined,
+)
 
 const keyOf = (match: AnyRouteMatch) => match.routeId + match.pathname
 
@@ -466,7 +468,7 @@ const wrap = (parentId: string, router: AnyRouter, match: React.ReactNode) =>
     match
   )
 
-const SlotView = React.memo(function SlotView({
+const SlotView = /* @__PURE__ */ React.memo(function SlotView({
   s: slot,
   on,
 }: {

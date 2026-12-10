@@ -188,7 +188,7 @@ When multiple settings apply inside a prerender-enabled outlet, prerendering fol
 3. Route `activity: { prerender: true | false }` across the routes the prerender would mount. A layout's setting covers its child routes, and `false` on any route wins over `true`.
 4. `activityPrerender({ default })`, which defaults to `true`. Pass `activityPrerender({ default: false })` to prerender only routes or links that opt in.
 
-When the user navigates to a prerendered route, the hidden tree promotes to visible in place if the route chain, loader data, and search params still match what was prerendered. If search params or loader data changed in the meantime, the router mounts a fresh view instead.
+When the user navigates to a prerendered route, the hidden tree promotes to visible in place if the route chain, loader data, and search params are still structurally equal (`deepEqual`) to what was prerendered. Reloaded loader data that produces an equal value keeps the prerender; if the route chain, search params, or loader data changed, the router mounts a fresh view instead.
 
 ## Scoped caching with `<ActivityOutlet />`
 
@@ -251,7 +251,7 @@ async function logout() {
 
 ### Error routes, blockers, and `<Navigate>`
 
-- Routes in a `pending`, `error`, `notFound`, or `invalid` state, as well as routes that hit a render error caught by a route error boundary, are never cached on departure. Render errors are detected through `defaultOnCatch`, so a route with its own `onCatch` option can still be cached after an error.
+- Routes in a `pending`, `error`, `notFound`, or `invalid` state, as well as any route that hits a render error caught by a route error boundary (including routes with a custom `onCatch` handler), are never cached on departure.
 - When a route using `useBlocker({ withResolver: true })` is hidden while a prompt is open, the pending prompt resolves as staying so an abandoned navigation cannot replay on reveal. Departing blockers also release before a destination route's `<Navigate>` runs.
 - A cached route that renders `<Navigate>` redirects again when revealed.
 
