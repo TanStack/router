@@ -517,7 +517,9 @@ function useActivityOutlet(
     ) : null
   }
 
-  // Slot routers inherit it from the router.
+  // One registry per router: each slot's router view is created with
+  // `Object.create(router)`, so outlets inside hidden slots read the same
+  // `_activity` through the prototype instead of creating their own.
   const registry: Registry = ((router as any)._activity ??=
     createRegistry(router))
   const node: Node = (router.stores as any).$ ?? registry
