@@ -77,7 +77,8 @@ const scenarios: Record<string, (page: Page) => Promise<NavSample>> = {
     return go(page, 'enter layout', '/foo/bar')
   },
   'params /users/1 ↔ /users/2': async (page) => {
-    const to = page.url().endsWith('/users/1') ? '2' : '1'
+    // The URL carries the default `?q=` search, so compare the pathname only.
+    const to = new URL(page.url()).pathname.endsWith('/users/1') ? '2' : '1'
     return measure(page, `user ${to}`, () =>
       page.evaluate(
         (id) =>
