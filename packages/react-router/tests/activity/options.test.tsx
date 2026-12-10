@@ -127,6 +127,45 @@ describe('retention', () => {
     expect(count(/^user#/)).toBe(0)
     expect(count(/^bar#/)).toBe(1)
   })
+
+  // An uncacheable parent takes its children with it: none may stay pinned.
+  test('a removed parent leaves no hidden children behind', async () => {
+    const seen: Array<Array<string>> = []
+    const evict: CacheEvictFn = (matches) => {
+      seen.push(matches.map((m) => m.pathname))
+      return []
+    }
+    const app = setup({
+      initial: '/foo/bar',
+      cache: { retention: evict },
+      configure: (routes) => {
+        routes.fooRoute.update({ activity: false })
+      },
+    })
+    await screen.findByText(/^bar#/)
+    for (let i = 0; i < 3; i++) {
+      await app.go('/xyz')
+      await app.go('/foo/bar')
+    }
+    await app.go('/xyz')
+    await act(() => app.router.clearCache())
+    await app.go('/users/1')
+    expect(seen.at(-1)).toEqual(['/xyz'])
+  })
+
+  test('a removed parent spends no retention budget', async () => {
+    const app = setup({
+      initial: '/users/1',
+      cache: { retention: retainByCount({ maxVisited: 1 }) },
+      configure: (routes) => {
+        routes.fooRoute.update({ activity: false })
+      },
+    })
+    await screen.findByText(/^user#1/)
+    await app.go('/foo/bar')
+    await app.go('/xyz')
+    expect(screen.getByText(/^user#1/)).not.toBeVisible()
+  })
 })
 
 describe('<ActivityOutlet />', () => {
@@ -349,4 +388,33 @@ describe('nested <ActivityOutlet />', () => {
     expect(screen.getByText('a=0')).toBe(node)
     expect(node).toBeVisible()
   })
+})
+
+test('a RouterProvider nested in a slot uses its own router', async () => {
+  const innerRoot = createRootRoute({ component: () => <Outlet /> })
+  const inner = createRouter({
+    routeTree: innerRoot.addChildren([
+      createRoute({
+        getParentRoute: () => innerRoot,
+        path: '/',
+        component: () => <div>inner-index</div>,
+      }),
+    ]),
+    outlet: createActivityOutlet(),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  const outerRoot = createRootRoute({ component: () => <Outlet /> })
+  const outer = createRouter({
+    routeTree: outerRoot.addChildren([
+      createRoute({
+        getParentRoute: () => outerRoot,
+        path: '/embed',
+        component: () => <RouterProvider router={inner} />,
+      }),
+    ]),
+    outlet: createActivityOutlet(),
+    history: createMemoryHistory({ initialEntries: ['/embed'] }),
+  })
+  render(<RouterProvider router={outer} />)
+  expect(await screen.findByText('inner-index')).toBeVisible()
 })

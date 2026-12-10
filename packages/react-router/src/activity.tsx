@@ -435,7 +435,9 @@ function publish(registry: Registry, next: Array<AnyRouteMatch>) {
           match.invalid ||
           !eligible(registry, match)
         ) {
+          // Removing a slot disposes its descendants too.
           remove(slot)
+          break
         } else {
           pin(slot, lane, false)
         }
@@ -518,9 +520,11 @@ function useActivityOutlet(
   }
 
   // eslint-disable-next-line react-hooks/rules-of-hooks
-  const owner = React.useContext(slotContext)
+  const context = React.useContext(slotContext)
   // One registry per router. Inside a slot, `useRouter()` is the slot's lens,
-  // so take the registry from the slot; outside, it is the router itself.
+  // so take the registry from the slot; outside, it is the router itself. A
+  // nested `<RouterProvider>` inside a slot is outside it for its own router.
+  const owner = context?.lens === router ? context : undefined
   let registry = owner ? owner.R : registries.get(router)
   if (!registry) {
     // First activity outlet of this router: create the registry and hook
