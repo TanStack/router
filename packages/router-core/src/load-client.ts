@@ -773,14 +773,12 @@ function evictCache(
   const policy = router.options.matchCache
   if (policy) {
     for (const match of policy([...cache.values()].reverse())) {
-      // Releasing a match twice would corrupt its flight leases.
-      if (cache.delete(match.id)) {
-        evicted.push(match)
-      } else if (process.env.NODE_ENV !== 'production') {
+      if (!cache.delete(match.id) && process.env.NODE_ENV !== 'production') {
         console.warn(
           `matchCache returned "${match.id}" more than once or a match it was not given.`,
         )
       }
+      evicted.push(match)
     }
   }
   return evicted

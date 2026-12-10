@@ -76,7 +76,7 @@ describe('matchCache', () => {
     ])
   })
 
-  test('warns and evicts once when a custom callback returns a match twice', async () => {
+  test('warns when a custom callback returns a match twice', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const { router, cached } = setup((matches) => [...matches, ...matches])
     await router.load()
