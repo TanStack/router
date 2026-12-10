@@ -243,25 +243,9 @@ function createSlot(owner: Node, match: AnyRouteMatch, registry: Registry) {
       )),
     _linkScopes: {},
   })
-  slot.lens = Object.create(router, {
-    stores: { value: lensStores },
-    // Render errors caught by a route boundary leave the match a success.
-    // `router.update()` replaces `router.options`, so derive from the latest.
-    options: {
-      get: () =>
-        baseOptions === router.options
-          ? lensOptions
-          : (lensOptions = Object.create((baseOptions = router.options), {
-              defaultOnCatch: {
-                value: (error: Error, info: React.ErrorInfo) => {
-                  slot.e = 2
-                  router.options.defaultOnCatch?.(error, info)
-                },
-              },
-            })),
-    },
-  })
-  let baseOptions: unknown, lensOptions: unknown
+  // `options` stays inherited. `Match` blocks the slot on a caught error,
+  // since an error caught by a route boundary leaves the match a success.
+  slot.lens = Object.create(router, { stores: { value: lensStores } })
   owner.c = [...owner.c, slot]
   sync(owner)
   return slot

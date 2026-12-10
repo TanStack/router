@@ -276,34 +276,41 @@ describe('gate 10: non-success and never-visible guards', () => {
     expect(screen.queryByText('user-not-found')).toBeNull()
   })
 
-  test('a render error caught by a route boundary is not cached', async () => {
-    const crash = { on: false }
-    const app = setup({
-      initial: '/xyz',
-      configure: (routes) => {
-        routes.barRoute.update({
-          component: () => {
-            if (crash.on) {
-              throw new Error('render')
-            }
-            return <div>bar-ok</div>
-          },
-          errorComponent: () => <div>bar-error</div>,
-        })
-      },
-    })
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    await screen.findByText('xyz')
-    crash.on = true
-    await app.go('/foo/bar')
-    expect(screen.getByText('bar-error')).toBeVisible()
-    crash.on = false
-    await app.go('/foo/asdf')
-    expect(screen.queryByText('bar-error')).toBeNull()
-    await app.go('/foo/bar')
-    expect(screen.getByText('bar-ok')).toBeVisible()
-  })
+  test.each([
+    ['', undefined],
+    [' with its own onCatch', () => {}],
+  ])(
+    'a render error caught by a route boundary%s is not cached',
+    async (_, onCatch) => {
+      const crash = { on: false }
+      const app = setup({
+        initial: '/xyz',
+        configure: (routes) => {
+          routes.barRoute.update({
+            component: () => {
+              if (crash.on) {
+                throw new Error('render')
+              }
+              return <div>bar-ok</div>
+            },
+            errorComponent: () => <div>bar-error</div>,
+            onCatch,
+          })
+        },
+      })
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      await screen.findByText('xyz')
+      crash.on = true
+      await app.go('/foo/bar')
+      expect(screen.getByText('bar-error')).toBeVisible()
+      crash.on = false
+      await app.go('/foo/asdf')
+      expect(screen.queryByText('bar-error')).toBeNull()
+      await app.go('/foo/bar')
+      expect(screen.getByText('bar-ok')).toBeVisible()
+    },
+  )
 })
 
 describe('<Navigate> in a cached route', () => {

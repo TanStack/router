@@ -144,6 +144,11 @@ function matchView(router: ReturnType<typeof useRouter>, match: AnyRouteMatch) {
           if (process.env.NODE_ENV !== 'production') {
             console.warn(`Warning: Error in route match: ${match.id}`)
           }
+          // A hidden `<Activity>` slot never caches UI that threw.
+          const activitySlot = (router.stores as any).$
+          if (activitySlot) {
+            activitySlot.e = 2
+          }
           routeOnCatch?.(error, errorInfo)
         }}
       >
