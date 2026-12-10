@@ -217,4 +217,34 @@ describe('activityPrerender', () => {
     expect(screen.getByText('asdf-ready')).toBeVisible()
     expect(error).not.toHaveBeenCalled()
   })
+
+  test('defers removing a revealed prerender that never committed (React bug react/react#37965)', async () => {
+    const error = vi.spyOn(console, 'error')
+    let resolve!: () => void
+    const gate = new Promise<void>((r) => (resolve = r))
+    const app = setup({
+      initial: '/foo/bar',
+      cache: { prerender: activityPrerender() },
+      configure: (routes) => {
+        routes.asdfRoute.update({
+          component: function Asdf() {
+            React.use(gate)
+            return <div>asdf-ready</div>
+          },
+        })
+      },
+    })
+    await screen.findByText(/^bar#/)
+    await preload(app, '/foo/asdf')
+    await app.go('/foo/asdf')
+    await app.go('/xyz')
+    await act(async () => {
+      resolve()
+      await gate
+    })
+    await act(() => new Promise((r) => setTimeout(r, 0)))
+    expect(screen.getByText('xyz')).toBeVisible()
+    expect(screen.queryByText('asdf-ready')).toBeNull()
+    expect(error).not.toHaveBeenCalled()
+  })
 })

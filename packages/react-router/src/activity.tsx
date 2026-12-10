@@ -290,17 +290,20 @@ function dispose(slot: Slot) {
 function remove(slot: Slot) {
   if (!slot.x) {
     // React bug react/react#37965: deleting a hidden `<Activity>` tree that
-    // never committed crashes once its suspended data resolves, so a
-    // prerender that has not committed is doomed (`g`) and removed right
-    // after its first commit.
+    // never committed crashes once its suspended data resolves, so a slot
+    // that has not committed, like a prerender or a revealed one that is
+    // still suspended, is doomed (`g`): it stays rendered, hidden on its
+    // lane, and is removed right after its first commit.
     // TODO: remove this deferral once the minimum React version includes
     // https://github.com/react/react/pull/37965 (merged after 19.3.1). That
     // removes, mechanically:
     // - this branch, so `remove` always disposes;
     // - the `w` and `g` slot fields;
     // - the `!child.g` check in `childOf`;
+    // - pinning failing slots in `publish`'s departing loop, so it pins only
+    //   the slots it keeps;
     // - the `useInsertionEffect` in `SlotBody` (keep its layout effect).
-    if (slot.match?.preload && !slot.w) {
+    if (!slot.w) {
       slot.R.l.delete(slot)
       slot.g = true
     } else {
@@ -418,8 +421,10 @@ function publish(registry: Registry, next: Array<AnyRouteMatch>) {
   if (departing) {
     const owner = departing.o
     if (!next.some((match) => match.routeId === owner.P)) {
-      // The outlet itself unmounts.
-      owner.c.forEach(remove)
+      // The outlet itself unmounts, deleting its slots' trees with it.
+      owner.c.forEach(dispose)
+      owner.c = []
+      sync(owner)
     } else {
       // Pin what the slots presented, never the in-flight location or status.
       const lane = createLane(
@@ -428,6 +433,9 @@ function publish(registry: Registry, next: Array<AnyRouteMatch>) {
       )
       for (let slot: Slot | undefined = departing; slot; slot = slot.A) {
         const match = findMatch(lane.matches, slot.r)
+        // TODO(react/react#37965): pin only kept slots. A removed slot that
+        // never committed stays rendered, hidden on the lane, until it does.
+        pin(slot, lane, false)
         if (
           !slot.y ||
           slot.e ||
@@ -438,8 +446,6 @@ function publish(registry: Registry, next: Array<AnyRouteMatch>) {
           // Removing a slot disposes its descendants too.
           remove(slot)
           break
-        } else {
-          pin(slot, lane, false)
         }
       }
     }
