@@ -660,18 +660,13 @@ export interface ActiveOptions {
 
 export type PreloadTrigger = 'intent' | 'viewport' | 'render' | 'pointerdown'
 
-/**
- * A single trigger preloads loader data (and prerenders when a UI adapter
- * such as `@tanstack/react-router/activity` enables it by default). The object
- * form schedules loader data and UI prerendering separately.
- */
+/** Framework adapters register additional `preload` option forms here. */
+export interface PreloadOptionExtensions {}
+
 export type PreloadOption =
   | false
   | PreloadTrigger
-  | {
-      data?: PreloadTrigger
-      prerender?: false | PreloadTrigger
-    }
+  | PreloadOptionExtensions[keyof PreloadOptionExtensions]
 
 export interface LinkOptionsProps {
   /**
@@ -690,8 +685,6 @@ export interface LinkOptionsProps {
    * - `'viewport'` - Preload the linked route when it enters the viewport
    * - `'render'` - Preload the linked route as soon as it renders
    * - `'pointerdown'` - Preload the linked route when a pointer is pressed on the link
-   * - `{ data, prerender }` - Separate triggers for loader data and UI prerendering.
-   *   An omitted `data` trigger inherits `defaultPreload`.
    */
   preload?: PreloadOption
   /**

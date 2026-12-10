@@ -24,6 +24,7 @@ import type { AnyRedirect } from './redirect'
 import type {
   AnyRouter,
   CachedMatchEntry,
+  PreloadRouteOptionsExtensions,
   RouterCore,
   TrailingSlashOption,
 } from './router'
@@ -2197,7 +2198,8 @@ export async function preloadClientRoute<
     TTo,
     TMaskFrom,
     TMaskTo
-  > & { prerender?: boolean },
+  > &
+    PreloadRouteOptionsExtensions,
 ): Promise<Array<AnyRouteMatch> | undefined> {
   if (
     process.env.NODE_ENV !== 'production' &&
@@ -2244,7 +2246,7 @@ export async function preloadClientRoute<
             type: 'preload',
             matches: matches!,
             location,
-            prerender: opts.prerender,
+            options: opts,
           }),
         )
         return matches

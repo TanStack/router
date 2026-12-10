@@ -233,8 +233,6 @@ export interface RouterOptions<
    *
    * If `'pointerdown'`, routes will be preloaded by default when a pointer is pressed on a `<Link>`.
    *
-   * The object form `{ data, prerender }` schedules loader data and UI prerendering separately.
-   *
    * @default false
    * @link [API Docs](https://tanstack.com/router/latest/docs/framework/react/api/router/RouterOptionsType#defaultpreload-property)
    * @link [Guide](https://tanstack.com/router/latest/docs/framework/react/guide/preloading)
@@ -665,6 +663,9 @@ export type CacheRetentionPolicy =
   | { maxVisited?: number; maxPreloaded?: number }
   | CacheEvictFn
 
+/** Framework adapters register additional `preloadRoute` options here. */
+export interface PreloadRouteOptionsExtensions {}
+
 /** @internal Framework-agnostic signals for UI caches layered on the router. */
 export type CacheLifecycleEvent =
   | {
@@ -676,7 +677,7 @@ export type CacheLifecycleEvent =
       type: 'preload'
       matches: Array<AnyRouteMatch>
       location: ParsedLocation
-      prerender?: boolean
+      options: PreloadRouteOptionsExtensions
     }
   | {
       type: 'invalidate' | 'clearCache'
@@ -767,10 +768,8 @@ export type PreloadRouteFn<
     TTo,
     TMaskFrom,
     TMaskTo
-  > & {
-    /** Explicitly enable or disable UI prerendering for this preload. */
-    prerender?: boolean
-  },
+  > &
+    PreloadRouteOptionsExtensions,
 ) => Promise<Array<AnyRouteMatch> | undefined>
 
 export type MatchRouteFn<

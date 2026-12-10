@@ -264,6 +264,7 @@ function createLinkProps(
       onMouseOut: options.onMouseOut,
       onMouseOver: options.onMouseOver,
       onTouchStart: options.onTouchStart,
+      onPointerDown: options.onPointerDown,
       ref: options.ref,
     })
     // Avoid creating merged-prop getters for absent server event handlers.
@@ -373,6 +374,12 @@ function createLinkProps(
     doPreload()
   }
 
+  const handlePointerDown = () => {
+    if (preload() === 'pointerdown') {
+      doPreload()
+    }
+  }
+
   const handleLeave = () => {
     if (preload() === 'intent') {
       cancelPreload()
@@ -402,6 +409,10 @@ function createLinkProps(
     () => options.onTouchStart,
     handleTouchStart,
   )
+  const onPointerDown = createComposedHandler(
+    () => options.onPointerDown,
+    handlePointerDown,
+  )
 
   // One ref callback per element. The selected state props' ref, else the
   // Link's own, receives the element once; a state change does not re-call it.
@@ -425,6 +436,7 @@ function createLinkProps(
       onMouseLeave,
       onMouseOut,
       onTouchStart,
+      onPointerDown,
     }))
 
   // The ref sits after the memo so reading it does not track the memo: the
@@ -482,6 +494,7 @@ const LINK_OPTION_KEYS = [
   'onMouseOver',
   'onMouseOut',
   'onTouchStart',
+  'onPointerDown',
 ]
 // A Link also consumes its children and component, and drops `type`.
 const LINK_ELEMENT_KEYS = [...LINK_OPTION_KEYS, '_asChild', 'children', 'type']
@@ -494,6 +507,7 @@ const STATIC_EVENT_PROPS = [
   'onMouseOut',
   'onMouseOver',
   'onTouchStart',
+  'onPointerDown',
 ] as const
 const STATIC_ACTIVE_PROPS = { class: 'active' }
 const EMPTY_OBJECT = {}

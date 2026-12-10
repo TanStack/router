@@ -2,7 +2,11 @@ import { describe, expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute } from '../src'
 import { createTestRouter } from './routerTestUtils'
-import type { CacheLifecycleEvent, CacheRetentionPolicy } from '../src'
+import type {
+  AnyRouter,
+  CacheLifecycleEvent,
+  CacheRetentionPolicy,
+} from '../src'
 
 function setup(matchCache?: CacheRetentionPolicy) {
   const rootRoute = new BaseRootRoute({})
@@ -14,7 +18,7 @@ function setup(matchCache?: CacheRetentionPolicy) {
         loader: () => path,
       }),
   )
-  const router = createTestRouter({
+  const router: AnyRouter = createTestRouter({
     routeTree: rootRoute.addChildren(routes),
     history: createMemoryHistory({ initialEntries: ['/a'] }),
     matchCache,
@@ -24,10 +28,7 @@ function setup(matchCache?: CacheRetentionPolicy) {
   return { router, cached }
 }
 
-async function visit(
-  router: ReturnType<typeof setup>['router'],
-  ...paths: Array<string>
-) {
+async function visit(router: AnyRouter, ...paths: Array<string>) {
   for (const path of paths) {
     await router.navigate({ to: path })
   }
@@ -103,7 +104,7 @@ describe('cache lifecycle events', () => {
     await router.load()
     await visit(router, '/b')
     await router.preloadRoute({ to: '/c' })
-    await router.preloadRoute({ to: '/d', prerender: true })
+    await router.preloadRoute({ to: '/d', replace: true })
     const filter = (match: { routeId: string }) => match.routeId === '/c'
     router.clearCache({ filter })
     await router.invalidate({ filter })
@@ -115,7 +116,7 @@ describe('cache lifecycle events', () => {
           ? [
               event.type,
               event.location.pathname,
-              event.prerender,
+              (event.options as { replace?: boolean }).replace,
               event.matches.every((match) => match.status === 'success'),
             ]
           : [event.type, event.filter],

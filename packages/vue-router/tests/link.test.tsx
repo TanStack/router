@@ -8398,3 +8398,37 @@ describe('encoded and unicode paths', () => {
     },
   )
 })
+
+test('Link.preload="pointerdown" preloads on pointerdown only', async () => {
+  const onPointerDown = vi.fn()
+  const rootRoute = createRootRoute()
+  const indexRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/',
+    component: () => (
+      <Link to="/about" preload="pointerdown" onPointerDown={onPointerDown}>
+        About
+      </Link>
+    ),
+  })
+  const aboutRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/about',
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([indexRoute, aboutRoute]),
+    defaultPreloadDelay: 0,
+    history,
+  })
+  const preloadRouteSpy = vi.spyOn(router, 'preloadRoute')
+  render(<RouterProvider router={router} />)
+
+  const link = await screen.findByRole('link', { name: 'About' })
+  fireEvent.focus(link)
+  fireEvent.mouseEnter(link)
+  expect(preloadRouteSpy).not.toHaveBeenCalled()
+
+  fireEvent.pointerDown(link)
+  expect(preloadRouteSpy).toHaveBeenCalledTimes(1)
+  expect(onPointerDown).toHaveBeenCalledTimes(1)
+})

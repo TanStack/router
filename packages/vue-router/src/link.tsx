@@ -43,6 +43,7 @@ type LinkHTMLAttributes = AnchorHTMLAttributes &
     onMouseOver?: EventHandler<MouseEvent>
     onMouseOut?: EventHandler<MouseEvent>
     onTouchStart?: EventHandler<TouchEvent>
+    onPointerDown?: EventHandler<PointerEvent>
 
     // `disabled` is not a valid <a> attribute, but is useful when using `asChild`.
     disabled?: boolean
@@ -54,6 +55,7 @@ type VueStyleLinkEventHandlers = {
   onMouseover?: EventHandler<MouseEvent>
   onMouseout?: EventHandler<MouseEvent>
   onTouchstart?: EventHandler<TouchEvent>
+  onPointerdown?: EventHandler<PointerEvent>
 }
 
 type LinkEventHandlers = {
@@ -65,6 +67,7 @@ type LinkEventHandlers = {
   onMouseover: EventHandler<MouseEvent>
   onMouseout: EventHandler<MouseEvent>
   onTouchstart: EventHandler<TouchEvent>
+  onPointerdown: EventHandler<PointerEvent>
 }
 
 interface StyledProps {
@@ -355,6 +358,12 @@ function useLinkPropsImpl(
     }
   }
 
+  const handlePointerDown = () => {
+    if (preload() === 'pointerdown') {
+      doPreload()
+    }
+  }
+
   const handleLeave = () => {
     if (pendingPreload === 'intent') {
       cancelPreload()
@@ -395,6 +404,11 @@ function useLinkPropsImpl(
     onTouchstart: composeEventHandlers(
       () => getLinkEventHandlers(getOptions() as LinkEventOptions).onTouchstart,
       handleTouchStart,
+    ),
+    onPointerdown: composeEventHandlers(
+      () =>
+        getLinkEventHandlers(getOptions() as LinkEventOptions).onPointerdown,
+      handlePointerDown,
     ),
   }
 
@@ -578,6 +592,8 @@ function getExternalLinkProps(
     onMouseout: staticEventHandlers?.onMouseout ?? eventHandlers.onMouseout,
     onTouchstart:
       staticEventHandlers?.onTouchstart ?? eventHandlers.onTouchstart,
+    onPointerdown:
+      staticEventHandlers?.onPointerdown ?? eventHandlers.onPointerdown,
   }
 
   if (disabled) {
@@ -603,6 +619,7 @@ function getLinkEventHandlers(
     onMouseover: options.onMouseOver ?? options.onMouseover,
     onMouseout: options.onMouseOut ?? options.onMouseout,
     onTouchstart: options.onTouchStart ?? options.onTouchstart,
+    onPointerdown: options.onPointerDown ?? options.onPointerdown,
   }
 }
 
@@ -632,6 +649,8 @@ const LINK_OPTION_KEYS = new Set<string>([
   'onMouseout',
   'onTouchStart',
   'onTouchstart',
+  'onPointerDown',
+  'onPointerdown',
   'reloadDocument',
   '_asChild',
   'additionalProps',

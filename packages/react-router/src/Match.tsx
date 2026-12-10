@@ -274,6 +274,10 @@ export const Outlet = React.memo(function OutletImpl() {
 
   const router = useRouter()
   const routeId = React.useContext(matchContext)!
+  const CustomOutlet = router.options.outlet
+  if (CustomOutlet) {
+    return <CustomOutlet />
+  }
 
   let parentGlobalNotFound: boolean
   let parentNotFoundError: unknown

@@ -39,6 +39,8 @@ export type {
   AnyContext,
   RouteContext,
   PreloadableObj,
+  PreloadOption,
+  PreloadTrigger,
   RoutePathOptions,
   StaticDataRouteOption,
   RoutePathOptionsIntersection,
