@@ -22,7 +22,7 @@ export function Hud() {
   useTelemetryVersion()
   const router = useRouter()
   const [open, setOpen] = useState(true)
-  const [nodes, setNodes] = useState(1500)
+  const [target, setTarget] = useState('1500')
   const [loop, setLoop] = useState<string>()
   const last = telemetry.navs.at(-1)
 
@@ -31,13 +31,18 @@ export function Hud() {
     for (let i = 0; i < 10; i++) {
       setLoop(`running ${i + 1}/10…`)
       const sample = nextSample()
-      await router.navigate({ to: '/heavy', search: { nodes } })
+      await (target === 'dashboard'
+        ? router.navigate({ to: '/expensive' })
+        : router.navigate({ to: '/heavy', search: { nodes: Number(target) } }))
       samples.push(await sample)
       const back = nextSample()
       await router.navigate({ to: '/xyz' })
       await back
     }
-    const result = `median click→paint /xyz → /heavy?nodes=${nodes}: ${median(samples.map((s) => s.paintMs)).toFixed(1)} ms (${variant})`
+    const result =
+      target === 'dashboard'
+        ? `median click→ready /xyz → /expensive: ${median(samples.map((s) => s.readyMs ?? s.paintMs)).toFixed(1)} ms (${variant})`
+        : `median click→paint /xyz → /heavy?nodes=${target}: ${median(samples.map((s) => s.paintMs)).toFixed(1)} ms (${variant})`
     console.info(`[TanStack Router Activity] ${result}`)
     setLoop(result)
   }
@@ -76,15 +81,18 @@ export function Hud() {
         {last?.domNodes ?? '—'} · L1 entries {router._cache.size}
       </div>
       <div>
-        A/B loop nodes{' '}
+        A/B loop target{' '}
         <select
-          aria-label="Benchmark nodes"
-          value={nodes}
-          onChange={(e) => setNodes(Number(e.target.value))}
+          aria-label="Benchmark target"
+          value={target}
+          onChange={(e) => setTarget(e.target.value)}
         >
-          {[500, 1500, 5000].map((n) => (
-            <option key={n}>{n}</option>
+          {['500', '1500', '5000'].map((n) => (
+            <option key={n} value={n}>
+              /heavy {n} nodes
+            </option>
           ))}
+          <option value="dashboard">/expensive dashboard</option>
         </select>{' '}
         <button onClick={runLoop}>Run A/B nav loop</button>{' '}
         <span data-testid="loop-result">{loop}</span>
@@ -94,6 +102,7 @@ export function Hud() {
           <tr>
             <th>navigation</th>
             <th>paint</th>
+            <th>ready</th>
             <th>commit</th>
             <th>mounts</th>
             <th>effects</th>
@@ -111,6 +120,7 @@ export function Hud() {
                   {s.from} → {s.to}
                 </td>
                 <td>{s.paintMs.toFixed(1)}</td>
+                <td>{s.readyMs?.toFixed(1) ?? '—'}</td>
                 <td>{s.commitMs.toFixed(1)}</td>
                 <td>{s.mounts}</td>
                 <td>{s.effects}</td>

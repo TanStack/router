@@ -6,7 +6,7 @@ import {
 } from '@tanstack/react-router'
 import { auth } from '../api'
 import { Hud } from '../Hud'
-import { NavMarker } from '../telemetry'
+import { NavMarker, ReadyMarker } from '../telemetry'
 import type { QueryClient } from '@tanstack/react-query'
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
@@ -39,6 +39,10 @@ function RootComponent() {
         </Link>
         <Link to="/heavy" search={{ nodes: 5000 }}>
           Heavy 5000
+        </Link>
+        {/* `intent` also prerenders, so its Suspense query starts on hover. */}
+        <Link to="/expensive" preload="intent">
+          Dashboard
         </Link>
         <h2>Per-route overrides</h2>
         <Link to="/checkout">Checkout (activity: false)</Link>
@@ -83,6 +87,7 @@ function RootComponent() {
       </main>
       <Hud />
       <NavMarker />
+      <ReadyMarker />
     </div>
   )
 }

@@ -17,6 +17,8 @@ export interface NavSample {
   commitMs: number
   eventMs?: number
   paintMs: number
+  /** Only for routes with `staticData.measureReady` (the dashboard). */
+  readyMs?: number
   mounts: number
   effects: number
   domNodes: number
@@ -56,6 +58,8 @@ export function printTimings(title: string) {
       navigation: `${t.from} → ${t.to}`,
       'click→paint ms': Number(t.paintMs.toFixed(1)),
       'click→commit ms': Number(t.commitMs.toFixed(1)),
+      'click→ready ms':
+        t.readyMs === undefined ? '—' : Number(t.readyMs.toFixed(1)),
       'event ms': t.eventMs ?? '≤16',
       mounts: t.mounts,
       effects: t.effects,

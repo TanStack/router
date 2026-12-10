@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccountRouteImport } from './routes/account'
 import { Route as CheckoutRouteImport } from './routes/checkout'
+import { Route as ExpensiveRouteImport } from './routes/expensive'
 import { Route as FooRouteImport } from './routes/foo'
 import { Route as GuardedRouteImport } from './routes/guarded'
 import { Route as HeavyRouteImport } from './routes/heavy'
@@ -42,6 +43,11 @@ const AccountRoute = AccountRouteImport.update({
 const CheckoutRoute = CheckoutRouteImport.update({
   id: '/checkout',
   path: '/checkout',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ExpensiveRoute = ExpensiveRouteImport.update({
+  id: '/expensive',
+  path: '/expensive',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FooRoute = FooRouteImport.update({
@@ -129,6 +135,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
   '/checkout': typeof CheckoutRoute
+  '/expensive': typeof ExpensiveRoute
   '/foo': typeof FooRouteWithChildren
   '/guarded': typeof GuardedRoute
   '/heavy': typeof HeavyRoute
@@ -150,6 +157,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
   '/checkout': typeof CheckoutRoute
+  '/expensive': typeof ExpensiveRoute
   '/foo': typeof FooRouteWithChildren
   '/guarded': typeof GuardedRoute
   '/heavy': typeof HeavyRoute
@@ -172,6 +180,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
   '/checkout': typeof CheckoutRoute
+  '/expensive': typeof ExpensiveRoute
   '/foo': typeof FooRouteWithChildren
   '/guarded': typeof GuardedRoute
   '/heavy': typeof HeavyRoute
@@ -195,6 +204,7 @@ export interface FileRouteTypes {
     | '/'
     | '/account'
     | '/checkout'
+    | '/expensive'
     | '/foo'
     | '/guarded'
     | '/heavy'
@@ -216,6 +226,7 @@ export interface FileRouteTypes {
     | '/'
     | '/account'
     | '/checkout'
+    | '/expensive'
     | '/foo'
     | '/guarded'
     | '/heavy'
@@ -237,6 +248,7 @@ export interface FileRouteTypes {
     | '/'
     | '/account'
     | '/checkout'
+    | '/expensive'
     | '/foo'
     | '/guarded'
     | '/heavy'
@@ -259,6 +271,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccountRoute: typeof AccountRoute
   CheckoutRoute: typeof CheckoutRoute
+  ExpensiveRoute: typeof ExpensiveRoute
   FooRoute: typeof FooRouteWithChildren
   GuardedRoute: typeof GuardedRoute
   HeavyRoute: typeof HeavyRoute
@@ -296,6 +309,13 @@ declare module '@tanstack/react-router' {
       path: '/checkout'
       fullPath: '/checkout'
       preLoaderRoute: typeof CheckoutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/expensive': {
+      id: '/expensive'
+      path: '/expensive'
+      fullPath: '/expensive'
+      preLoaderRoute: typeof ExpensiveRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/foo': {
@@ -429,6 +449,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccountRoute: AccountRoute,
   CheckoutRoute: CheckoutRoute,
+  ExpensiveRoute: ExpensiveRoute,
   FooRoute: FooRouteWithChildren,
   GuardedRoute: GuardedRoute,
   HeavyRoute: HeavyRoute,

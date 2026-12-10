@@ -69,7 +69,5 @@ test('replace navigations follow the restore mode like a push', async ({
   await expect(visible(page, 'user-counter')).toHaveText(
     activity && restoresOnPush ? 'count: 1' : 'count: 0',
   )
-  expect(await mounts(page, 'user:1')).toBe(
-    activity && restoresOnPush ? 1 : 2,
-  )
+  expect(await mounts(page, 'user:1')).toBe(activity && restoresOnPush ? 1 : 2)
 })

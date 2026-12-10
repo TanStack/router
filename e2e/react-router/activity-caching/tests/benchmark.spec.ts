@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
-import { gotoApp, measure, variant, visible } from './helpers'
+import { gotoApp, measure, sidebarLink, variant, visible } from './helpers'
 import type { NavSample } from './helpers'
 import type { Page } from '@playwright/test'
 
@@ -18,6 +18,8 @@ type Stats = {
   p75PaintMs: number
   minPaintMs: number
   medianCommitMs: number
+  /** Click until the content (including Suspense data) painted. */
+  medianReadyMs?: number
   mountsPerNav: number
 }
 
@@ -29,6 +31,9 @@ const round1 = (n: number) => Math.round(n * 10) / 10
 
 function stats(samples: Array<NavSample>): Stats {
   const paint = samples.map((s) => s.paintMs)
+  const ready = samples.flatMap((s) =>
+    s.readyMs === undefined ? [] : [s.readyMs],
+  )
   return {
     rounds: samples.length,
     medianPaintMs: round1(quantile(paint, 0.5)),
@@ -40,6 +45,7 @@ function stats(samples: Array<NavSample>): Stats {
         0.5,
       ),
     ),
+    medianReadyMs: ready.length ? round1(quantile(ready, 0.5)) : undefined,
     mountsPerNav: round1(
       samples.reduce((sum, s) => sum + s.mounts, 0) / samples.length,
     ),
@@ -89,6 +95,35 @@ const scenarios: Record<string, (page: Page) => Promise<NavSample>> = {
         to,
       ),
     )
+  },
+  // The dashboard isolates React work: each preset keeps the DOM small.
+  'dashboard: 3000 components, revisit (push)': async (page) => {
+    await go(page, 'leave', '/xyz')
+    return go(page, 'revisit', '/expensive', { rows: 0, fetchMs: 0 })
+  },
+  'dashboard: 50k rows in render, revisit (push)': async (page) => {
+    await go(page, 'leave', '/xyz')
+    return go(page, 'revisit', '/expensive', { components: 0, fetchMs: 0 })
+  },
+  'dashboard: 300 ms suspense query, revisit (push)': async (page) => {
+    await go(page, 'leave', '/xyz')
+    return go(page, 'revisit', '/expensive', { components: 0, rows: 0 })
+  },
+  'dashboard: all costs, revisit (push)': async (page) => {
+    await go(page, 'leave', '/xyz')
+    return go(page, 'revisit', '/expensive', {})
+  },
+  'dashboard: all costs, Back': async (page) => {
+    await go(page, 'leave', '/xyz')
+    return measure(page, 'back', () => page.goBack())
+  },
+  'dashboard: all costs, hover + click first visit': async (page) => {
+    await gotoApp(page, '/xyz')
+    const link = sidebarLink(page, 'Dashboard')
+    await link.hover()
+    // A realistic hover dwell; prerendering variants render and fetch now.
+    await page.waitForTimeout(500)
+    return measure(page, 'click', () => link.click())
   },
   'hover + click prerender route (1500 nodes)': async (page) => {
     await gotoApp(page, '/preload')
