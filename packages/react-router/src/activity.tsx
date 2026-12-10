@@ -325,14 +325,12 @@ const renderedFrom = (matches: Array<AnyRouteMatch>) => [
 /**
  * Presents `next`: walks its matches down the activity outlets, revealing or
  * creating their slots, then pins or drops the slots the old chain leaves.
- * Returns the replay of the revealed slots' parked listeners.
  */
 function publish(registry: Registry, next: Array<AnyRouteMatch>) {
   const router = registry.r
   const stores = router.stores
   // `_scroll.h` is `false` for traversals until the commit renders.
   const traverse = router._scroll.h === false
-  const revealed: Array<Slot> = []
   let node: Node = registry
   // Whether `node` is still on the chain that was visible before.
   let onOldChain = true
@@ -362,7 +360,6 @@ function publish(registry: Registry, next: Array<AnyRouteMatch>) {
         if (slot.L) {
           slot.L = slot.match = undefined
           registry.l.delete(slot)
-          revealed.push(slot)
         }
       } else {
         slot = createSlot(node, match, registry)
@@ -414,22 +411,21 @@ function publish(registry: Registry, next: Array<AnyRouteMatch>) {
     }
   }
   evict(registry)
-  return () =>
-    revealed.forEach((slot) => {
-      notify(slot)
-      slot.d = []
-    })
 }
 
 function createRegistry(router: AnyRouter): Registry {
   const registry = withOutlet({ r: router, l: new Set() }) as Registry
   router._lifecycle = (event) => {
     if (event.type === 'commit') {
-      const replay = publish(registry, event.matches)
-      // Parked listeners compare snapshots when called: replay once the
-      // matches publish, which makes TanStack Router's own write a no-op.
+      publish(registry, event.matches)
+      // Parked listeners compare snapshots when called: replay those of the
+      // revealed slots once the matches publish, which makes TanStack
+      // Router's own write a no-op. Only revealed slots have parked any.
       router.stores.setMatches(event.matches)
-      replay()
+      for (let slot = registry.A; slot; slot = slot.A) {
+        notify(slot)
+        slot.d = []
+      }
     } else if (event.type === 'preload') {
       registry.s?.w(registry, event)
     } else {
