@@ -38,7 +38,7 @@ const cachedQueries = (page: Page) =>
       .map((q: any) => q.queryKey.join(':')),
   )
 
-test('hidden views release `gcTime: 0` queries and reveal fresh data', async ({
+test('a query collected while hidden is fetched again before the reveal', async ({
   page,
 }) => {
   await gotoApp(page)

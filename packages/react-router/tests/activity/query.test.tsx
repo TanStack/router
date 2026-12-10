@@ -92,7 +92,7 @@ function setup(gcTime = 0, searchOnly = false) {
   return { queryClient, router, fetches, renders, gates, go, observers }
 }
 
-test('gcTime 0: hidden observers unsubscribe and the reveal reads fresh data', async () => {
+test('a query collected while hidden is fetched again before the reveal', async () => {
   const app = setup()
   expect(await screen.findByText('data=item-1-1 fetching=false')).toBeVisible()
   await app.go('/other')

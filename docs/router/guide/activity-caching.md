@@ -317,7 +317,7 @@ Router hooks inside a hidden view, such as `useParams`, `useSearch`, and `useLoa
 
 Cached loader data and hidden views have separate limits: `gcTime`, `preloadGcTime`, and `matchCache` limit loader data, and `retention` limits hidden views. If a route's loader data is dropped while its view is still hidden, going back to the route runs the loader again, and the hidden view re-renders with the new data before it is shown.
 
-Routes using TanStack Query need no extra configuration, including queries with `gcTime: 0`. Hidden components unsubscribe from their queries and stop `refetchInterval` polling, then subscribe again when shown.
+Routes using TanStack Query need no extra configuration. Hidden components unsubscribe from their queries and stop `refetchInterval` polling, then subscribe again when shown. While no component observes a query, its `gcTime` counts down as usual, so a view that stays hidden longer than `gcTime` can lose its query data. When the user comes back, the query is fetched again, as it would be for a freshly mounted view, and the view never shows the dropped data.
 
 ### Invalidation and logout
 
