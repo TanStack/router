@@ -61,6 +61,14 @@ function PreloadMatrix() {
           </Link>
         </li>
         <li>
+          <Link
+            to="/no-prerender"
+            preload={{ data: 'intent', prerender: 'intent' }}
+          >
+            Route prerender: false, link prerender: intent
+          </Link>
+        </li>
+        <li>
           <Link to="/checkout" preload="intent">
             Route activity: false
           </Link>

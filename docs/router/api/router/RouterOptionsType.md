@@ -54,7 +54,7 @@ The `RouterOptions` type accepts an object with the following properties and met
 - If `'viewport'`, routes will be preloaded by default when they are within the viewport of the browser.
 - If `'render'`, routes will be preloaded by default as soon as they are rendered in the DOM.
 - If `'pointerdown'` (experimental), routes will be preloaded as soon as a mouse button, finger, or pen is pressed on a `<Link>`, without waiting for `defaultPreloadDelay`.
-- In React (`@tanstack/react-router`), the object form `{ data?: PreloadTrigger; prerender?: false | PreloadTrigger }` (experimental) sets one trigger for preloading loader data and another for rendering the route's hidden UI with [`activityPrerender`](./activityPrerenderFunction.md). See the [Activity Caching guide](../../guide/activity-caching.md#prerendering-ahead-of-navigation).
+- In React (`@tanstack/react-router`), the object form `{ data?: PreloadTrigger; prerender?: false | PreloadTrigger }` (experimental) sets one trigger for preloading loader data and another for rendering the route's hidden UI with [`activityPrerender`](./activityPrerenderFunction.md). `PreloadTrigger` is `'intent' | 'viewport' | 'render' | 'pointerdown'` (see [`LinkOptions`](./LinkOptionsType.md)). A link's own `preload` object takes keys it omits from this object. See the [Activity Caching guide](../../guide/activity-caching.md#choosing-when-to-load-data-and-when-to-render).
 
 ### `defaultPreloadDelay` property
 

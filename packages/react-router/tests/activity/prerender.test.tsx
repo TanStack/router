@@ -112,7 +112,7 @@ describe('activityPrerender', () => {
     expect(screen.getByText(/^foo#1 count=0 at=\/foo\/asdf$/)).toBeVisible()
   })
 
-  test('precedence: route false > call prerender > route prerender > default', async () => {
+  test('precedence: route false > call prerender > route true > default', async () => {
     const app = setup({
       initial: '/xyz',
       cache: { prerender: activityPrerender({ default: false }) },
@@ -125,14 +125,18 @@ describe('activityPrerender', () => {
     await screen.findByText('xyz')
     await preload(app, '/', true)
     expect(count(/^index$/)).toBe(0)
-    await preload(app, '/foo/bar')
-    expect(count(/^foo#/)).toBe(1)
-    await preload(app, '/users/1')
-    expect(count(/^user#/)).toBe(0)
     await preload(app, '/users/1', true)
-    expect(count(/^user#/)).toBe(1)
+    expect(count(/^user#/)).toBe(0)
     await preload(app, '/foo/asdf', false)
     expect(count(/^asdf#/)).toBe(0)
+    await preload(app, '/foo/bar')
+    expect(count(/^foo#/)).toBe(1)
+    await app.go('/foo/bar')
+    // `/foo` is on screen, so only `/foo/asdf` decides.
+    await preload(app, '/foo/asdf')
+    expect(count(/^asdf#/)).toBe(0)
+    await preload(app, '/foo/asdf', true)
+    expect(count(/^asdf#/)).toBe(1)
   })
 
   test('a nested route opting out blocks prerendering its parents', async () => {

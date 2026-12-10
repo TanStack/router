@@ -25,7 +25,8 @@ declare module '@tanstack/router-core' {
     /**
      * Whether `@tanstack/react-router/activity` keeps this route's UI mounted
      * in a hidden `<Activity>` after navigating away. `restore` overrides the
-     * outlet's `restore` and `prerender` the outlet's prerender default.
+     * outlet's `restore`. `prerender: false` never prerenders the route and
+     * `prerender: true` prerenders it when the link or call does not decide.
      */
     activity?:
       | boolean
@@ -688,10 +689,10 @@ export function ActivityOutlet(props: {
 
 /**
  * Renders preloaded routes ahead of navigation in a hidden `<Activity>`,
- * bounded by the outlet's `retention` as `preloaded` entries. Across the
- * routes it would mount, any `activity: false` wins over a link's or
- * `preloadRoute`'s `prerender`, which wins over `activity.prerender` (any
- * `false` wins over `true`), which wins over `default`.
+ * bounded by the outlet's `retention` as `preloaded` entries. Any route it
+ * would mount with `activity: false` or `activity: { prerender: false }`
+ * blocks it. Otherwise a link's or `preloadRoute`'s `prerender` wins over a
+ * route's `activity: { prerender: true }`, which wins over `default`.
  *
  * @experimental
  */
@@ -725,21 +726,19 @@ function prerenderInto(registry: Registry, event: PreloadEvent) {
         if (!prerender) {
           return
         }
-        // Across every route the prerender mounts: any `false` wins over `true`.
-        let preference: boolean | undefined
+        // Any route the prerender mounts can veto it; `prerender: true` on
+        // one of them opts in when the link or call does not decide.
+        let optIn = false
         for (let j = i; j < matches.length; j++) {
           const mounted = matches[j]!
-          if (!eligible(registry, mounted)) {
+          const routePrerender =
+            router.routesById[mounted.routeId].options.activity?.prerender
+          if (!eligible(registry, mounted) || routePrerender === false) {
             return
           }
-          const routePreference =
-            router.routesById[mounted.routeId].options.activity?.prerender
-          preference =
-            preference === false || routePreference === undefined
-              ? preference
-              : routePreference
+          optIn ||= routePrerender === true
         }
-        if (!(event.options.prerender ?? preference ?? prerender.d ?? true)) {
+        if (!(event.options.prerender ?? (optIn || prerender.d !== false))) {
           return
         }
         lane = createLane(event.location, matches)

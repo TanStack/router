@@ -8678,6 +8678,18 @@ describe('Link preload triggers', () => {
     expect(calls()).toEqual([false, true])
   })
 
+  test('an omitted prerender trigger inherits a defaultPreload object', async () => {
+    const { link, calls } = await setup(
+      { data: 'intent' },
+      { data: 'render', prerender: 'pointerdown' },
+    )
+    fireEvent.focus(link)
+    expect(calls()).toEqual([false])
+
+    fireEvent.pointerDown(link)
+    expect(calls()).toEqual([false, true])
+  })
+
   test('preload={false} attaches no preload triggers', async () => {
     const { link, calls, onPointerDown } = await setup(false, 'intent')
     fireEvent.focus(link)

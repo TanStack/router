@@ -133,8 +133,17 @@ test('route-level `activity.prerender` overrides the default', async ({
     .poll(() => mounts(page, 'heavy-prerender'))
     .toBe(activity ? 1 : 0)
 
-  await page.getByRole('link', { name: 'Route prerender: false' }).hover()
+  await page
+    .getByRole('link', { name: 'Route prerender: false', exact: true })
+    .hover()
   await expect.poll(() => counts(page, 'loader:no-prerender')).toBe(1)
+  await page.waitForTimeout(100)
+  expect(await mounts(page, 'no-prerender')).toBe(0)
+
+  // The route's `prerender: false` also wins over a link prerender trigger.
+  await page
+    .getByRole('link', { name: 'Route prerender: false, link prerender' })
+    .hover()
   await page.waitForTimeout(100)
   expect(await mounts(page, 'no-prerender')).toBe(0)
 

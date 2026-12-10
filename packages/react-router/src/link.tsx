@@ -381,10 +381,11 @@ export function useLinkProps<
       : (userPreload ?? router.options.defaultPreload)
   let prerender: false | PreloadTrigger | undefined
   if (typeof preload === 'object') {
+    // Keys the object omits come from a `defaultPreload` object.
     const fallback = router.options.defaultPreload
-    prerender = preload.prerender
-    preload =
-      preload.data ?? (typeof fallback === 'object' ? fallback.data : fallback)
+    const inherited = typeof fallback === 'object' ? fallback : undefined
+    prerender = preload.prerender ?? inherited?.prerender
+    preload = preload.data ?? (inherited ? inherited.data : fallback)
   }
   const preloadDelay =
     userPreloadDelay ?? router.options.defaultPreloadDelay ?? 0
