@@ -115,9 +115,9 @@ type Slot = Node & {
   x?: boolean
   /** committed visible */
   y?: boolean
-  /** committed (React #37965) */
+  /** committed, TODO(#37965): remove with the deferral in `remove` */
   w?: boolean
-  /** doomed: removed after its first commit */
+  /** doomed: removed after its first commit, TODO(#37965): see `remove` */
   g?: boolean
   /** blocked from caching: 1 until revalidated, 2 for good */
   e?: number
@@ -153,6 +153,7 @@ const findMatch = (matches: Array<AnyRouteMatch>, routeId: string) =>
   matches.find((match) => match.routeId === routeId)
 
 // A slot doomed by React #37965 may share its key with its replacement.
+// TODO(#37965): drop the `!child.g` check with the deferral in `remove`.
 const childOf = (node: Node, match: AnyRouteMatch) =>
   node.c.find((child) => child.k === keyOf(match) && !child.g)
 
@@ -278,7 +279,16 @@ function dispose(slot: Slot) {
 
 function remove(slot: Slot) {
   if (!slot.x) {
-    // React #37965: an uncommitted hidden tree must commit before it unmounts.
+    // React #37965: deleting a hidden `<Activity>` tree that never committed
+    // crashes once its suspended data resolves, so a prerender that has not
+    // committed is doomed (`g`) and removed right after its first commit.
+    // TODO: remove this deferral once the minimum React version includes
+    // https://github.com/react/react/pull/37965 (merged after 19.3.1). That
+    // removes, mechanically:
+    // - this branch, so `remove` always disposes;
+    // - the `w` and `g` slot fields;
+    // - the `!child.g` check in `childOf`;
+    // - the `useInsertionEffect` in `SlotBody` (keep its layout effect).
     if (slot.match?.preload && !slot.w) {
       slot.R.l.delete(slot)
       slot.g = true
@@ -425,6 +435,8 @@ function publish(registry: Registry, next: Array<AnyRouteMatch>) {
 }
 
 const SlotBody = ({ s: slot }: { s: Slot }) => {
+  // TODO(#37965): remove with the deferral in `remove`. Insertion effects run
+  // when a hidden tree commits, layout effects only once it is visible.
   React.useInsertionEffect(() => {
     slot.w = true
     if (slot.g) {
