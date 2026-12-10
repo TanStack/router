@@ -758,30 +758,35 @@ export function cacheLoaderMatch(
   if (current) {
     releaseFlight(router, current)
   }
-  transferMatchResources(router, evictCache(router, router._cache))
+  evictCache(router, router._cache, true)
 }
 
 /**
  * Applies `matchCache` to a cache ordered from least to most recently cached
- * and returns the evicted matches.
+ * and optionally transfers resources of evicted matches.
  */
 function evictCache(
   router: AnyRouter,
   cache: Map<string, AnyRouteMatch>,
-): Array<AnyRouteMatch> {
-  const evicted: Array<AnyRouteMatch> = []
+  transfer?: boolean,
+) {
   const policy = router.options.matchCache
   if (policy) {
+    const evicted: Array<AnyRouteMatch> = []
     for (const match of policy([...cache.values()].reverse())) {
       if (!cache.delete(match.id) && process.env.NODE_ENV !== 'production') {
         console.warn(
           `matchCache returned "${match.id}" more than once or a match it was not given.`,
         )
       }
-      evicted.push(match)
+      if (transfer) {
+        evicted.push(match)
+      }
+    }
+    if (transfer) {
+      transferMatchResources(router, evicted)
     }
   }
-  return evicted
 }
 
 /**

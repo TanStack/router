@@ -66,29 +66,6 @@ const wants = (
   prerender: false | PreloadTrigger | undefined,
 ) => trigger === preload || trigger === prerender
 
-// Preloads when `trigger` schedules data or prerendering. An explicit
-// prerender trigger marks each preload as prerendering or not.
-function preloadOn(
-  router: AnyRouter,
-  dest: any,
-  trigger: PreloadTrigger,
-  preload: PreloadOption | undefined,
-  prerender: false | PreloadTrigger | undefined,
-) {
-  if (wants(trigger, preload, prerender)) {
-    router
-      .preloadRoute(
-        prerender === undefined
-          ? dest
-          : { ...dest, prerender: trigger === prerender },
-      )
-      .catch((err) => {
-        console.warn(err)
-        console.warn(preloadWarning)
-      })
-  }
-}
-
 function resolveExternalLink(
   to: string | undefined,
   protocolAllowlist: AnyRouter['protocolAllowlist'],
@@ -379,44 +356,44 @@ export function useLinkProps<
     options.reloadDocument || externalLink || linkDisabled
       ? false
       : (userPreload ?? router.options.defaultPreload)
-  let prerender: false | PreloadTrigger | undefined
+  // A trigger string sets only `data`. Keys a link omits come from a
+  // `defaultPreload` object.
+  const fallback = router.options.defaultPreload
+  const prerender: false | PreloadTrigger | undefined =
+    preload && ((preload as any).prerender ?? (fallback as any)?.prerender)
   if (typeof preload === 'object') {
-    // Keys the object omits come from a `defaultPreload` object.
-    const fallback = router.options.defaultPreload
-    const inherited = typeof fallback === 'object' ? fallback : undefined
-    prerender = preload.prerender ?? inherited?.prerender
-    preload = preload.data ?? (inherited ? inherited.data : fallback)
+    preload =
+      preload.data ?? (typeof fallback === 'object' ? fallback.data : fallback)
   }
   const preloadDelay =
     userPreloadDelay ?? router.options.defaultPreloadDelay ?? 0
 
-  // `preloadRoute` builds the location itself and only reads the options, so
-  // `dest` goes through as-is.
+  // Preloads when `trigger` schedules data or prerendering. An explicit
+  // prerender trigger marks each preload as prerendering or not.
   // eslint-disable-next-line react-hooks/rules-of-hooks
-  const enqueuePreload = React.useCallback(
-    (e?: React.MouseEvent | React.FocusEvent | IntersectionObserverEntry) => {
-      const isIntersecting = (e as IntersectionObserverEntry | undefined)
-        ?.isIntersecting
-      if (isIntersecting === false) {
-        cancelPreload(innerRef)
-        return
+  const preloadOn = React.useCallback(
+    (trigger: PreloadTrigger, delay?: number) => {
+      if (wants(trigger, preload, prerender)) {
+        if (delay) {
+          innerRef.t ??= setTimeout(() => {
+            innerRef.t = undefined
+            preloadOn(trigger)
+          }, delay)
+          return
+        }
+        router
+          .preloadRoute(
+            prerender === undefined
+              ? dest
+              : { ...dest, prerender: trigger === prerender },
+          )
+          .catch((err) => {
+            console.warn(err)
+            console.warn(preloadWarning)
+          })
       }
-      const trigger = isIntersecting ? 'viewport' : 'intent'
-      if (!wants(trigger, preload, prerender)) {
-        return
-      }
-
-      if (!preloadDelay) {
-        preloadOn(router, dest, trigger, preload, prerender)
-        return
-      }
-
-      innerRef.t ??= setTimeout(() => {
-        innerRef.t = undefined
-        preloadOn(router, dest, trigger, preload, prerender)
-      }, preloadDelay)
     },
-    [router, dest, innerRef, preload, prerender, preloadDelay],
+    [router, dest, innerRef, preload, prerender],
   )
 
   // Preload side effects: `render` preloads once per link, `viewport` watches
@@ -429,7 +406,7 @@ export function useLinkProps<
     }
     if (wants('render', preload, prerender) && !hasRenderFetched.current) {
       hasRenderFetched.current = true
-      preloadOn(router, dest, 'render', preload, prerender)
+      preloadOn('render')
     }
     let active = true
     let observer: IntersectionObserver | undefined
@@ -442,7 +419,11 @@ export function useLinkProps<
         (entries) => {
           // A queued observer notification can arrive after disconnect().
           if (active) {
-            enqueuePreload(entries.pop())
+            if (entries.pop()?.isIntersecting) {
+              preloadOn('viewport', preloadDelay)
+            } else {
+              cancelPreload(innerRef)
+            }
           }
         },
         { rootMargin: '100px' },
@@ -454,7 +435,7 @@ export function useLinkProps<
       observer?.disconnect()
       cancelPreload(innerRef)
     }
-  }, [router, dest, preload, prerender, enqueuePreload, innerRef])
+  }, [preload, prerender, preloadDelay, preloadOn, innerRef])
 
   const props = collectElementProps(options, host)
   props.ref = forwardedRef ? mergedRef : innerRef
@@ -490,9 +471,7 @@ export function useLinkProps<
     }
   }
 
-  const handleTouchStart = () => {
-    preloadOn(router, dest, 'intent', preload, prerender)
-  }
+  const handleEnter = () => preloadOn('intent', preloadDelay)
 
   const handleLeave = () => {
     if (wants('intent', preload, prerender)) {
@@ -503,16 +482,16 @@ export function useLinkProps<
   if (wants('pointerdown', preload, prerender)) {
     props.onPointerDown = composeHandlers(
       props.onPointerDown as React.PointerEventHandler | undefined,
-      () => preloadOn(router, dest, 'pointerdown', preload, prerender),
+      () => preloadOn('pointerdown'),
     )
   }
 
   props.onClick = composeHandlers(onClick, handleClick)
   props.onBlur = composeHandlers(onBlur, handleLeave)
-  props.onFocus = composeHandlers(onFocus, enqueuePreload)
-  props.onMouseEnter = composeHandlers(onMouseEnter, enqueuePreload)
+  props.onFocus = composeHandlers(onFocus, handleEnter)
+  props.onMouseEnter = composeHandlers(onMouseEnter, handleEnter)
   props.onMouseLeave = composeHandlers(onMouseLeave, handleLeave)
-  props.onTouchStart = composeHandlers(onTouchStart, handleTouchStart)
+  props.onTouchStart = composeHandlers(onTouchStart, () => preloadOn('intent'))
   return applyLinkState(props, options, isActive, href, linkDisabled, host)
 }
 

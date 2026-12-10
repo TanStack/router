@@ -22,30 +22,31 @@ export function Transitioner({
 }) {
   const router = useRouter()
   const acknowledgement = (router._rendered ??= [])
-  const initialized = React.useRef<AnyRouter>(undefined)
-  const hidden = React.useRef(false)
+  const state = React.useRef<{ r?: AnyRouter; h?: boolean }>({}).current
 
   // A hidden tree (<Activity>) never acknowledges renders: commit without waiting.
   router.startTransition = (fn, expected) =>
-    hidden.current
-      ? (React.startTransition(fn), Promise.resolve(false))
-      : new Promise((resolve) => {
-          settleOwner(acknowledgement, false)
-          acknowledgement.push(expected, resolve)
-          t(router)
-          React.startTransition(fn)
-        })
+    new Promise((resolve) => {
+      if (state.h) {
+        resolve(false)
+      } else {
+        settleOwner(acknowledgement, false)
+        acknowledgement.push(expected, resolve)
+        t(router)
+      }
+      React.startTransition(fn)
+    })
 
   // Subscribe before canonicalizing so the initial URL has exactly one load.
   useLayoutEffect(() => {
-    hidden.current = false
+    state.h = false
     const unsubscribe = router.history.subscribe(router.load)
     const unsub = () => {
       unsubscribe()
-      hidden.current = true
+      state.h = true
     }
 
-    if (initialized.current === router) {
+    if (state.r === router) {
       // Re-subscribed (StrictMode or <Activity> reveal): load what history did meanwhile.
       if (
         router.history.location.state.__TSR_key !==
@@ -55,7 +56,7 @@ export function Transitioner({
       }
       return unsub
     }
-    initialized.current = router
+    state.r = router
 
     router.updateLatestLocation()
     const location = router.latestLocation

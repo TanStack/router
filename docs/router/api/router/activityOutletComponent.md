@@ -10,7 +10,7 @@ title: ActivityOutlet component (experimental)
 
 - When the user leaves the layout that renders `<ActivityOutlet>`, its hidden child views unmount along with the layout, unless a router-wide `createActivityOutlet` keeps the layout itself hidden.
 - `<ActivityOutlet>` always behaves as an activity outlet and ignores `router.options.outlet`, so a custom router outlet can render it, for example `outlet: () => <section><ActivityOutlet /></section>`.
-- If the router also uses [`createActivityOutlet`](./createActivityOutletFunction.md), that function's options (`restore`, `defaultActivity`, `prerender`, and `retention`) apply to this outlet too. The `retention` and `prerender` props replace the router-wide values for this outlet only. Without it, this outlet uses the `createActivityOutlet()` defaults: `restore: 'always'`, every route can be cached, and no prerendering.
+- If the router also uses [`createActivityOutlet`](./createActivityOutletFunction.md), that function's options (`restore`, `defaultActivity`, `prerender`, and `retention`) apply to this outlet too. The `retention` and `prerender` props replace the router-wide values for this outlet only. Without a router-wide `createActivityOutlet`, this outlet uses the `createActivityOutlet()` defaults: `restore: 'always'`, every route can be cached, no prerendering, and the shared default limits of 5 visited and 2 prerendered views.
 - Without a router-wide `createActivityOutlet`, `prerender={activityPrerender()}` turns on prerendering for this layout. `prerender={false}` turns it off for this layout even when the router-wide outlet turns it on.
 
 See the [Activity Caching guide](../../guide/activity-caching.md) for usage details and limitations.
@@ -30,9 +30,9 @@ type ActivityOutletProps = {
 
 - Type: `CacheEvictFn` (`(matches: ReadonlyArray<AnyRouteMatch>) => Iterable<AnyRouteMatch>`)
 - Optional
-- Defaults to the router-wide `createActivityOutlet` `retention` if configured, or `retainByCount({ maxVisited: 5, maxPreloaded: 2 })` otherwise
+- Defaults to the router-wide `createActivityOutlet` `retention` if configured, or the default `retainByCount({ maxVisited: 5, maxPreloaded: 2 })` function shared by every outlet without its own `retention` otherwise
 - Limits how many hidden child views this outlet keeps. Use [`retainByCount`](./retainByCountFunction.md) or your own function. A cap omitted from `retainByCount` has no limit.
-- This outlet counts its views separately from outlets that use the router-wide setting or the default. Outlets that pass the same function object share one count.
+- When you pass `retention`, this outlet counts its hidden views separately from outlets that use the router-wide setting or the default. Outlets that pass the same function object share one count. Without the prop, this outlet shares the router-wide count.
 
 ### `prerender` prop
 

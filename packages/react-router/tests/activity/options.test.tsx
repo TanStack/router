@@ -334,7 +334,12 @@ describe('<ActivityOutlet />', () => {
 describe('nested <ActivityOutlet />', () => {
   // `/sec` renders an `<ActivityOutlet />` around stateful children, under
   // either the router-wide outlet or a root `<ActivityOutlet />`.
-  const nestedApp = (routerWide: boolean, initial: string) => {
+  const nestedApp = (
+    routerWide: boolean,
+    initial: string,
+    gate?: Promise<void>,
+    renders: Array<string> = [],
+  ) => {
     const prerender = activityPrerender()
     const rootRoute = createRootRoute({
       component: () =>
@@ -343,7 +348,12 @@ describe('nested <ActivityOutlet />', () => {
     const section = createRoute({
       getParentRoute: () => rootRoute,
       path: '/sec',
-      component: () => <ActivityOutlet />,
+      component: function Section() {
+        if (gate) {
+          React.use(gate)
+        }
+        return <ActivityOutlet />
+      },
     })
     const page = (path: string) =>
       createRoute({
@@ -351,6 +361,7 @@ describe('nested <ActivityOutlet />', () => {
         path,
         component: function Page() {
           const [n, setN] = React.useState(0)
+          renders.push(path)
           return <button onClick={() => setN(n + 1)}>{`${path}=${n}`}</button>
         },
       })
@@ -403,6 +414,38 @@ describe('nested <ActivityOutlet />', () => {
     expect(screen.getByText('a=0')).toBe(node)
     expect(node).toBeVisible()
   })
+
+  // React bug react/react#37965: a slot removed before its first commit keeps
+  // rendering until it commits, including the inner outlet's first child.
+  test.each([
+    ['visited', false],
+    ['revealed prerender', true],
+  ])(
+    'renders and removes a %s section that suspended before it committed',
+    async (_, prerendered) => {
+      const error = vi.spyOn(console, 'error')
+      let resolve!: () => void
+      const gate = new Promise<void>((r) => (resolve = r))
+      const renders: Array<string> = []
+      const router = nestedApp(false, '/other', gate, renders)
+      await screen.findByText('other')
+      if (prerendered) {
+        await act(() => router.preloadRoute({ to: '/sec/a' } as any))
+      }
+      await act(() => router.navigate({ to: '/sec/a' } as any))
+      await act(() => router.navigate({ to: '/other' } as any))
+      expect(renders).toEqual([])
+      await act(async () => {
+        resolve()
+        await gate
+      })
+      await act(() => new Promise((r) => setTimeout(r, 0)))
+      expect(renders).toContain('a')
+      expect(screen.queryByText('a=0')).toBeNull()
+      expect(screen.getByText('other')).toBeVisible()
+      expect(error).not.toHaveBeenCalled()
+    },
+  )
 })
 
 test('a RouterProvider nested in a slot uses its own router', async () => {

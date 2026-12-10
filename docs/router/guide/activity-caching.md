@@ -13,7 +13,7 @@ Activity caching helps when coming back to a route should keep local UI state, s
 
 ## Requirements
 
-Activity caching requires React 19.3 or later and is only available in `@tanstack/react-router`. The `@tanstack/react-router/activity` subpath does not check the React version and has no fallback: React 18 has no `<Activity>` export, and earlier React 19 versions have `<Activity>` bugs that 19.3 fixes. The rest of `@tanstack/react-router` keeps working with React 18 and 19 as before.
+Activity caching requires React 19.3 or later and is only available in `@tanstack/react-router`. The `@tanstack/react-router/activity` subpath does not check the React version and has no fallback. React 18, 19.0, and 19.1 have no `<Activity>` export: depending on the bundler, the build reports the missing export or the activity outlet throws React's "Element type is invalid" error when it renders. React 19.2 renders it but has `<Activity>` bugs that 19.3 fixes. The rest of `@tanstack/react-router` keeps working with React 18 and 19 as before.
 
 Import it from the `@tanstack/react-router/activity` subpath. If your app never imports that subpath, none of the activity code ends up in your bundle.
 
@@ -32,7 +32,7 @@ const router = createRouter({
 })
 ```
 
-Every `<Outlet />`, including the root route's, now keeps the child routes the user leaves mounted but hidden, and shows them again when the user returns. The root route itself is never wrapped in `<Activity>`, so the document shell that SSR and TanStack Start render is unaffected.
+Every `<Outlet />`, including the one in the root route, now keeps the child routes the user leaves mounted but hidden, and shows them again when the user returns. The root route is always on screen and is never hidden itself, so the document shell that SSR and TanStack Start render is unaffected.
 
 Layouts are cached as well, together with their hidden child routes. Say `/foo` is a layout with the child routes `/foo/bar` and `/foo/asdf`, and the user visits `/foo/bar`, then `/xyz`, then `/foo/asdf`:
 
@@ -42,7 +42,7 @@ Layouts are cached as well, together with their hidden child routes. Say `/foo` 
 
 ## Per-route overrides
 
-By default, every route can be cached (`defaultActivity: true`). Use the `activity` route option to change that for a single route. It accepts `false`, `true`, a function, or an object. A function receives the route's typed match (`params`, `search`, `context`, and `loaderData`) and returns whether that match may be cached:
+By default, every route can be cached (`defaultActivity: true`). Use the `activity` route option to change that for a single route. It accepts `false`, `true`, a function, or an object. A function receives the route's typed match (`params`, `search`, `context`, and `loaderData`) and returns whether that match may be cached. It runs when the user leaves the route, with the match as it was on screen, and when a prerender would mount the route, with the preloaded match:
 
 ```tsx
 import { createFileRoute } from '@tanstack/react-router'
@@ -68,7 +68,7 @@ export const DashboardRoute = createFileRoute('/dashboard')({
 })
 ```
 
-The `activity` route option is typed by `@tanstack/react-router/activity`. If no file in your TypeScript program imports that subpath, add `import type {} from '@tanstack/react-router/activity'` so the option type-checks.
+The `activity` route option is declared by `@tanstack/react-router/activity`, which adds it to the route option types when it is imported. If no file in your TypeScript program imports that subpath, TypeScript reports that `activity` does not exist in the route options. Add `import type {} from '@tanstack/react-router/activity'` to any file to fix that.
 
 In the object, `restore` overrides the outlet's [restore mode](#restore-modes) for this route. `prerender: true` asks for the route to be [prerendered](#prerendering-ahead-of-navigation) and `prerender: false` keeps the route cacheable after a visit but never prerenders it (see [Which setting wins](#which-setting-wins)).
 
@@ -117,7 +117,7 @@ For example, with `restore: 'traverse'`, a user scrolls down `/inbox`, opens a m
 
 You can override `restore` on a single route with `activity: { restore: 'always' }` or `activity: { restore: 'traverse' }`.
 
-[Prerendered views](#prerendering-ahead-of-navigation) are an exception: they are shown even under `'traverse'`, because they have not been shown in any history entry yet. Once the user has seen a prerendered view and leaves it, it is hidden at that history entry like any other view.
+[Prerendered views](#prerendering-ahead-of-navigation) are an exception: they are shown even under `'traverse'`, because they have not been shown in any history entry yet. Once the user has seen a prerendered view and leaves it, it is hidden at that history entry like any other view: under `'traverse'`, Back restores it and a link to it mounts a fresh view.
 
 ## Retention
 
@@ -137,11 +137,26 @@ const router = createRouter({
 
 When there are more hidden views than that, the ones hidden or prerendered longest ago are unmounted. Preloading a view that is already hidden does not move it up in this order. A cap you leave out of `retainByCount` has no limit, so `retainByCount({ maxVisited: 4 })` keeps any number of prerendered views.
 
-All outlets without their own `retention` share one count, whether they get their limits from `createActivityOutlet({ retention })` or from the default. An [`<ActivityOutlet retention={...}>`](../api/router/activityOutletComponent.md) counts its own views separately, unless it passes the same function object as another outlet, in which case they share one count.
+Hidden views are counted per `retention` function. All outlets without their own `retention` use the same function, from `createActivityOutlet({ retention })` or the default, so they share one count. An [`<ActivityOutlet retention={...}>`](../api/router/activityOutletComponent.md) has its own count, unless another outlet passes the same function object. To share a count between two outlets, create the function once outside the components:
+
+```tsx
+// Both panels together keep at most 3 visited and 1 prerendered hidden view
+const panelRetention = retainByCount({ maxVisited: 3, maxPreloaded: 1 })
+
+function LeftPanel() {
+  return <ActivityOutlet retention={panelRetention} />
+}
+
+function RightPanel() {
+  return <ActivityOutlet retention={panelRetention} />
+}
+```
+
+Calling `retainByCount(...)` inside a component, as in the [scoped caching example](#scoped-caching-with-activityoutlet-), creates a new function on every render. That is fine for a single outlet: the outlet counts all its hidden views with the function from its latest render, so nothing is reset.
 
 For full control, pass your own function as `retention` (a `CacheEvictFn`). It receives one match per hidden view, newest first (most recently hidden or prerendered), and returns the matches whose views should be unmounted:
 
-- Each match is the top-most route of a hidden view. A hidden layout counts as one view, and unmounting it also unmounts the hidden child views inside it.
+- Each match is the top-most route of a hidden view. A hidden layout counts as one view, and unmounting it also unmounts the hidden child views inside it. A child route hidden inside a layout that is still on screen, such as `/foo/bar` while the user is on `/foo/asdf`, is a view of its own. A `routeId` check in this function therefore only sees these top-most matches. To keep a route from ever being cached, use [`activity: false`](#per-route-overrides) instead.
 - Routes currently on screen are never passed.
 - `match.preload` is `true` for prerendered views and `false` for views the user visited.
 
@@ -162,6 +177,23 @@ const router = createRouter({
     },
   }),
 })
+```
+
+This one keeps only the newest hidden view of each route, so of `/users/1`, `/users/2`, and `/users/3` only the user page seen last stays hidden. It sets no limit on how many different routes stay hidden:
+
+```tsx
+outlet: createActivityOutlet({
+  retention: (matches) => {
+    const seen = new Set<string>()
+    return matches.filter((match) => {
+      if (seen.has(match.routeId)) {
+        return true
+      }
+      seen.add(match.routeId)
+      return false
+    })
+  },
+}),
 ```
 
 `retainByCount` and custom functions also work with the router's `matchCache` option, which limits cached loader data rather than hidden views. See [Data cache and TanStack Query](#data-cache-and-tanstack-query).
@@ -211,20 +243,32 @@ In React, `defaultPreload` and `<Link preload>` accept either a single trigger (
 
 How the two forms behave:
 
-- With a single trigger such as `preload="intent"`, that trigger loads the data. Whether it also renders the hidden UI is up to the routes and `activityPrerender({ default })` (see [Which setting wins](#which-setting-wins)).
-- With an object, a key you leave out comes from `defaultPreload` when `defaultPreload` is also an object. When `defaultPreload` is a single trigger, a missing `data` uses that trigger and a missing `prerender` stays unset.
+- A single trigger such as `preload="intent"` on a `<Link>` sets only the `data` trigger. It is short for `preload={{ data: 'intent' }}`. It does not turn prerendering off; use `prerender: false` for that.
+- A key the link leaves out comes from `defaultPreload` when `defaultPreload` is an object. When `defaultPreload` is a single trigger, it is the `data` trigger, and `prerender` stays unset.
+- While `prerender` is unset, preloads started by the `data` trigger may also render the hidden UI. The routes and `activityPrerender({ default })` decide (see [Which setting wins](#which-setting-wins)).
 - Once the object has a `prerender` value (its own or from `defaultPreload`), the link decides for each preload: a preload started by the `prerender` trigger renders the hidden UI, and a preload started by the `data` trigger only loads data. `prerender: false` means the link never prerenders.
 - The `prerender` trigger loads data too, because the router needs loader data before it can render the route. If `data` and `prerender` are the same trigger, that trigger does both.
 - `'pointerdown'` fires as soon as the mouse button, finger, or pen is pressed on the link. The `click` event only fires when it is released, so the router gets a head start, and moving the pointer over the link without pressing does not trigger it.
 
 For example, with `defaultPreload: { data: 'intent', prerender: 'pointerdown' }`:
 
-| Link                                            | Hover or focus                                             | Press                     |
-| ----------------------------------------------- | ---------------------------------------------------------- | ------------------------- |
-| `<Link to="/a">`                                | Loads data                                                 | Loads data and prerenders |
-| `<Link to="/a" preload={{ data: 'viewport' }}>` | Nothing (data loads in the viewport)                       | Loads data and prerenders |
-| `<Link to="/a" preload={{ prerender: false }}>` | Loads data                                                 | Nothing                   |
-| `<Link to="/a" preload="intent">`               | Loads data; routes and default decide whether to prerender | Nothing                   |
+| Link                                               | Hover, focus, or touch               | Press                     |
+| -------------------------------------------------- | ------------------------------------ | ------------------------- |
+| `<Link to="/a">`                                   | Loads data                           | Loads data and prerenders |
+| `<Link to="/a" preload="intent">`                  | Loads data                           | Loads data and prerenders |
+| `<Link to="/a" preload={{ data: 'viewport' }}>`    | Nothing (data loads in the viewport) | Loads data and prerenders |
+| `<Link to="/a" preload="viewport">`                | Nothing (data loads in the viewport) | Loads data and prerenders |
+| `<Link to="/a" preload={{ prerender: false }}>`    | Loads data                           | Nothing                   |
+| `<Link to="/a" preload={{ prerender: 'intent' }}>` | Loads data and prerenders            | Nothing (already done)    |
+| `<Link to="/a" preload={false}>`                   | Nothing                              | Nothing                   |
+
+With `defaultPreload: 'intent'` instead, `prerender` stays unset unless a link sets it, and [the routes and the default decide](#which-setting-wins):
+
+| Link                                                    | Hover, focus, or touch                         | Press                     |
+| ------------------------------------------------------- | ---------------------------------------------- | ------------------------- |
+| `<Link to="/a">`                                        | Loads data, and prerenders if the routes allow | Nothing (already done)    |
+| `<Link to="/a" preload={{ prerender: false }}>`         | Loads data                                     | Nothing                   |
+| `<Link to="/a" preload={{ prerender: 'pointerdown' }}>` | Loads data                                     | Loads data and prerenders |
 
 Programmatic preloads accept a `prerender` flag as well:
 
@@ -240,9 +284,11 @@ await router.preloadRoute({
 Several settings can turn prerendering on or off. Inside an outlet that has prerendering enabled, TanStack Router checks them in this order, and the first one that applies decides:
 
 1. The routes saying no. If any route the prerender would mount cannot be cached (`activity: false`, a function that returns `false`, or no `activity` option under `defaultActivity: false`) or has `activity: { prerender: false }`, nothing is prerendered. This includes child routes below a preloaded layout.
-2. The link or call: the `prerender` value of a `<Link preload={{ ... }}>` object (including one inherited from a `defaultPreload` object), or `router.preloadRoute({ prerender })`.
-3. The routes saying yes: `activity: { prerender: true }` on any route the prerender would mount.
-4. The default: `activityPrerender({ default })`, which is `true` unless you pass `default: false`. With `default: false`, only the routes and links that opt in are prerendered.
+2. The link or call, if it has a `prerender` value. For a link with a `prerender` trigger (its own or one inherited from a `defaultPreload` object), a preload started by that trigger prerenders and any other preload does not. `prerender: false` never prerenders. For `router.preloadRoute({ prerender })`, `true` prerenders and `false` does not.
+3. The routes saying yes: `activity: { prerender: true }` on any route the prerender would mount, for example on a layout whose child routes leave `prerender` unset.
+4. The default: `activityPrerender({ default })`, which is `true` unless you pass `default: false`. With `default: false`, only routes with `activity: { prerender: true }`, links with a `prerender` trigger, and `router.preloadRoute({ prerender: true })` calls prerender.
+
+A `router.preloadRoute()` call without `prerender` and a link whose `prerender` is unset skip step 2.
 
 None of these can turn prerendering on in an outlet that has no `prerender` configured or has `prerender={false}`. A layout's setting counts only when the prerender mounts the layout too: preloading `/foo/asdf` while `/foo` is already on screen or hidden ignores the `/foo` route's setting.
 
@@ -285,9 +331,9 @@ function WorkspaceLayout() {
 
 Switching between the workspace's tabs keeps up to 4 hidden tabs mounted. When the user leaves the workspace layout itself, the layout unmounts as usual (unless a router-wide `createActivityOutlet` caches it), and its hidden tabs unmount with it.
 
-`<ActivityOutlet />` always caches, whatever `router.options.outlet` is set to. You can therefore use it inside a custom router outlet, for example `outlet: () => <section><ActivityOutlet /></section>`.
+`<ActivityOutlet />` always uses activity caching, whatever `router.options.outlet` is set to. You can therefore use it inside a custom router outlet, for example `outlet: () => <section><ActivityOutlet /></section>`.
 
-Without a router-wide `createActivityOutlet(...)`, an `<ActivityOutlet />` uses the same defaults as `createActivityOutlet()`: `restore: 'always'`, every route can be cached, no prerendering, and the shared default limits of 5 visited and 2 prerendered views. If the router does use `createActivityOutlet(...)`, that call's `restore`, `defaultActivity`, `prerender`, and `retention` options apply to every activity outlet in the router. The `retention` and `prerender` props of an `<ActivityOutlet />` override those options for that one outlet. An `<ActivityOutlet />` with its own `retention` keeps its own count of hidden views.
+Without a router-wide `createActivityOutlet(...)`, an `<ActivityOutlet />` uses the same defaults as `createActivityOutlet()`: `restore: 'always'`, every route can be cached, no prerendering, and the shared default limits of 5 visited and 2 prerendered views. If the router does use `createActivityOutlet(...)`, that call's `restore`, `defaultActivity`, `prerender`, and `retention` options apply to every activity outlet in the router. The `retention` and `prerender` props of an `<ActivityOutlet />` override those two options for that one outlet. `restore`, `defaultActivity`, and each route's `activity` option still apply. An `<ActivityOutlet />` with its own `retention` keeps its own count of hidden views.
 
 `<ActivityOutlet />` also takes a `prerender` prop:
 
@@ -295,7 +341,7 @@ Without a router-wide `createActivityOutlet(...)`, an `<ActivityOutlet />` uses 
 - `prerender={false}` turns prerendering off for that outlet.
 - Without the prop, the outlet uses the router-wide `prerender`, if there is one.
 
-Don't wrap `<Outlet />` in your own `<Activity>`. Hidden routes need the frozen router state that activity outlets give them (see [Effects and router reads while hidden](#effects-and-router-reads-while-hidden)). Without it, effects in a route the user left can run with the next route's params and search params.
+Don't wrap `<Outlet />` in your own `<Activity>`. `<Outlet />` always renders the current route, so your `<Activity>` would hide the new route rather than keep the old one. Activity outlets also give each hidden route the frozen router state described in [Effects and router reads while hidden](#effects-and-router-reads-while-hidden). A hidden tree that reads live router state would re-render with the next route's params and search params, and its effects could run with them when it is shown.
 
 ## Cache keys, data loading, and lifecycle
 
@@ -327,30 +373,41 @@ When a hidden view is shown again with different search params outside `loaderDe
 
 Retention counts views, so `/users/1` and `/users/2` count as two.
 
-Because a new `match.id` means a new view, a text input that writes to a search param in `loaderDeps` (for example with `navigate({ search, replace: true })`) mounts a new view on every keystroke, and the input loses focus. Keep fast-changing input values out of `loaderDeps`: filter in the component, fetch with TanStack Query keyed by the search value, or render the input in a parent layout route.
+Because a new `match.id` means a new view, a text input that writes to a search param in `loaderDeps` (for example with `navigate({ search, replace: true })`) switches to a different view on every keystroke, and the input loses focus. Keep fast-changing input values out of `loaderDeps`: filter in the component, fetch with TanStack Query keyed by the search value, or render the input in a parent layout route.
 
 ### Effects and router reads while hidden
 
 When a view is hidden, React runs the cleanup functions of its `useEffect` and `useLayoutEffect` hooks, and runs the effects again when the view is shown.
 
-Router hooks inside a hidden view keep returning the router state from when the view was hidden, with match status `'idle'`. This covers `useRouterState`, `useLocation`, `useMatch`, `useMatches`, `useParams`, `useSearch`, `useLoaderData`, `useLoaderDeps`, `useRouteContext`, and the active state of `<Link>`. Navigations elsewhere in the app therefore do not re-render hidden views. When the view is shown again, it re-renders with the current params, search params, and loader data before its effects run.
+Router hooks inside a hidden view keep returning the router state from when the view was hidden. That state has router status `'idle'` and keeps each match's status from then. This covers `useRouterState`, `useLocation`, `useMatch`, `useMatches`, `useParams`, `useSearch`, `useLoaderData`, `useLoaderDeps`, `useRouteContext`, and the active state of `<Link>`. Navigations elsewhere in the app therefore do not re-render hidden views. When the view is shown again, it re-renders with the current params, search params, and loader data before its effects run.
 
-`useMatchRoute()`, `<MatchRoute>`, and `router.latestLocation` are the exceptions: they read the current router state even inside a hidden view.
+`router.latestLocation` is the exception: it is always the current location, even inside a hidden view. By default, `useMatchRoute()` and `<MatchRoute>` match against it, so inside a hidden view they match against the current location, not the frozen one. A location change does not re-render a hidden view for them; they return the current result the next time the view renders. With `pending: false`, they match against the frozen location instead.
+
+Router lifecycle options such as `onEnter`, `onStay`, and `onLeave` run as usual: hiding a view counts as leaving the route, and showing it again counts as entering it. `remountDeps` also works as usual. If it returns a different value when a hidden view is shown again, the route component remounts and loses its state.
 
 ### Data cache and TanStack Query
 
 Cached loader data and hidden views have separate limits: `gcTime`, `preloadGcTime`, and `matchCache` limit loader data, and `retention` limits hidden views. Neither limit affects the other. If a route's loader data is dropped while its view is still hidden, going back to the route runs the loader again, and the hidden view re-renders with the new data before it is shown. If a hidden view is unmounted while its loader data is still cached, going back mounts a new view with the cached data, as without activity caching.
 
-Routes using TanStack Query need no extra configuration. Hidden components unsubscribe from their queries and stop `refetchInterval` polling, then subscribe again when shown. While no component observes a query, its `gcTime` counts down as usual, so a view that stays hidden longer than `gcTime` can lose its query data. When the user comes back, the query is fetched again, as it would be for a freshly mounted view, and the view never shows the dropped data.
+Routes using TanStack Query need no extra configuration. Hidden components unsubscribe from their queries and stop `refetchInterval` polling, then subscribe again when shown. While no component observes a query, its `gcTime` counts down as usual, so a view that stays hidden longer than `gcTime` can lose its query data. When the user comes back, the view shows what a freshly mounted view would show while the query is fetched again, such as the Suspense fallback of `useSuspenseQuery` or the pending state of `useQuery`. It never shows the dropped data.
 
 ### Invalidation and logout
 
-`router.invalidate()` and `router.clearCache()` apply to hidden views as well as to loader data:
+`router.invalidate()` and `router.clearCache()` apply to hidden views as well as to loader data. If your app calls `router.invalidate()` after mutations, pass a `filter`: without one, every hidden view is unmounted and loses its state, such as form drafts.
 
 - `router.invalidate({ filter? })` immediately unmounts matching hidden views. Matching views on screen stay visible while their loaders run again. If the user leaves such a route before its loader finishes (for example, because an auth check in `beforeLoad` redirects to `/login`), the route is not cached.
 - `router.clearCache({ filter? })` immediately unmounts matching hidden views and marks matching views on screen so they are not cached when the user leaves them.
 
-Use `filter` to drop only some views. For example, after deleting a document, remove its hidden editor so going back cannot show the deleted content:
+For example, after saving a todo, reload only the todo routes:
+
+```tsx
+await saveTodo(todo)
+await router.invalidate({
+  filter: (match) => match.routeId.startsWith('/todos'),
+})
+```
+
+Use `filter` to drop only some views. It is called with the match of every hidden route, including child routes inside a hidden layout, and unmounting a hidden layout also unmounts its hidden child routes. For example, after deleting a document, remove its hidden editor so going back cannot show the deleted content:
 
 ```tsx
 router.clearCache({
@@ -377,7 +434,7 @@ async function logout() {
 
 ## Duplicate element IDs and hash scrolling
 
-Hidden views stay in the DOM. New views are always added after the existing ones, and React never moves existing DOM nodes, so browsers do not reload `<iframe>` elements. As a result, the same hard-coded `id` can exist in several views at once, and a hidden copy can come before the visible one in the document. For example, if `/users/1` and `/users/2` both render `<h1 id="profile">`, `document.getElementById('profile')` can return the hidden heading.
+Hidden views stay in the DOM. New views are always added after the existing ones, and the activity outlet never moves the DOM nodes of existing views, so browsers do not reload `<iframe>` elements. As a result, the same hard-coded `id` can exist in several views at once, and a hidden copy can come before the visible one in the document. For example, if `/users/1` and `/users/2` both render `<h1 id="profile">`, `document.getElementById('profile')` can return the hidden heading.
 
 URL hash navigation still scrolls to the matching element in the visible view and respects `hashScrollIntoView` and scroll restoration, because TanStack Router looks up the hash target among visible elements only.
 
@@ -388,10 +445,42 @@ Other features that rely on IDs are up to the application:
 - Avoid CSS `#id` selectors and `document.getElementById()` inside cached routes.
 - In Playwright or Testing Library tests, prefer locators that only match visible elements, such as `getByRole()` or `:visible`.
 
+For example, a form in a cached route can build all its IDs from one `useId()`:
+
+```tsx
+function ShippingForm() {
+  const id = React.useId()
+  return (
+    <form>
+      <label htmlFor={`${id}-street`}>Street</label>
+      <input id={`${id}-street`} />
+      <label>
+        <input type="radio" name={`${id}-speed`} value="standard" /> Standard
+      </label>
+      <label>
+        <input type="radio" name={`${id}-speed`} value="express" /> Express
+      </label>
+    </form>
+  )
+}
+```
+
 ## Known limitations
 
 - Hidden views are still in `document`, so structural CSS selectors (`:first-child`, `:nth-child`, `:only-child`, `* + *`, `:has()`) can match them.
-- `<video>` and `<audio>` elements keep playing while hidden unless you pause them in a `useEffect` or `useLayoutEffect` cleanup (standard React `<Activity>` behavior).
+- `<video>` and `<audio>` elements keep playing while hidden unless you pause them in a `useLayoutEffect` cleanup (standard React `<Activity>` behavior):
+
+  ```tsx
+  function Trailer() {
+    const ref = React.useRef<HTMLVideoElement>(null)
+    React.useLayoutEffect(() => {
+      const video = ref.current!
+      return () => video.pause()
+    }, [])
+    return <video ref={ref} src="/trailer.mp4" controls />
+  }
+  ```
+
 - React `<ViewTransition>` cannot animate showing a hidden view, because router store updates run synchronously. Browser view transitions through `defaultViewTransition` still work.
 - With SSR and TanStack Start, the server and the client must render the same `<Activity>` structure below each outlet so that `useId()` values and hydration match. `createActivityOutlet` and `<ActivityOutlet />` do this for you.
 

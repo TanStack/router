@@ -54,7 +54,7 @@ The `RouterOptions` type accepts an object with the following properties and met
 - If `'viewport'`, routes will be preloaded by default when they are within the viewport of the browser.
 - If `'render'`, routes will be preloaded by default as soon as they are rendered in the DOM.
 - If `'pointerdown'` (experimental), routes will be preloaded as soon as a mouse button, finger, or pen is pressed on a `<Link>`, without waiting for `defaultPreloadDelay`.
-- In React (`@tanstack/react-router`), the object form `{ data?: PreloadTrigger; prerender?: false | PreloadTrigger }` (experimental) sets one trigger for preloading loader data and another for rendering the route's hidden UI with [`activityPrerender`](./activityPrerenderFunction.md). `PreloadTrigger` is `'intent' | 'viewport' | 'render' | 'pointerdown'` (see [`LinkOptions`](./LinkOptionsType.md)). A link's own `preload` object takes keys it omits from this object. See the [Activity Caching guide](../../guide/activity-caching.md#choosing-when-to-load-data-and-when-to-render).
+- In React (`@tanstack/react-router`), the object form `{ data?: PreloadTrigger; prerender?: false | PreloadTrigger }` (experimental) sets one trigger for preloading loader data and another for rendering the route's hidden UI with [`activityPrerender`](./activityPrerenderFunction.md). `PreloadTrigger` is `'intent' | 'viewport' | 'render' | 'pointerdown'` (see [`LinkOptions`](./LinkOptionsType.md)). A link takes the keys it omits from this object, and a single trigger on a link only replaces `data`. See the [Activity Caching guide](../../guide/activity-caching.md#choosing-when-to-load-data-and-when-to-render).
 
 ### `defaultPreloadDelay` property
 
@@ -151,7 +151,7 @@ The `RouterOptions` type accepts an object with the following properties and met
 - Defaults to `undefined`, so only `gcTime` and `preloadGcTime` remove off-screen matches.
 - Limits how many off-screen matches keep their loader data cached, on top of `gcTime` and `preloadGcTime`.
 - The function runs after each navigation commits and after each preload. There are no background timers.
-- It receives the off-screen matches, most recently used first, with `match.preload` set to `true` for preloaded matches. Matches on screen are never passed. It returns the matches to remove from the cache.
+- It receives the off-screen matches, newest first, with `match.preload` set to `true` for preloaded matches. Matches on screen are never passed. It returns the matches to remove from the cache. A match becomes the newest when the user leaves it and when a preload loads its data. A preload that reuses fresh cached data does not make it newer.
 - In development, TanStack Router logs a warning when the function returns a match twice or returns a match it was not given.
 - Use [`retainByCount`](./retainByCountFunction.md) to limit visited and preloaded matches by count, or write your own function.
 

@@ -28,14 +28,16 @@ function retainByCount(caps: {
 - Type: `number`
 - Optional
 - Defaults to `Infinity` (no count limit on visited matches)
-- Maximum number of off-screen visited matches (`match.preload === false`) to retain. Matches arrive most recently used first, so the least recently used matches beyond this count are evicted.
+- Maximum number of off-screen visited matches (`match.preload === false`) to retain. Matches arrive newest first, so the oldest matches beyond this count are evicted. What "newest" means is described under [`matchCache`](./RouterOptionsType.md#matchcache-property-experimental) and [`retention`](./createActivityOutletFunction.md#retention-option).
 
 ### `caps.maxPreloaded`
 
 - Type: `number`
 - Optional
 - Defaults to `Infinity` (no count limit on preloaded matches)
-- Maximum number of off-screen preloaded matches (`match.preload === true`) to retain. Matches arrive most recently used first, so the least recently used preloaded matches beyond this count are evicted.
+- Maximum number of off-screen preloaded matches (`match.preload === true`) to retain. Matches arrive newest first, so the oldest preloaded matches beyond this count are evicted.
+
+Each cap only limits its own kind of match. `retainByCount({ maxVisited: 4 })` limits visited matches to 4 and keeps any number of preloaded ones. Pass both caps when you replace a default that limits both, such as the activity outlet's 5 visited and 2 prerendered views.
 
 ## `retainByCount` returns
 

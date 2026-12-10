@@ -6,7 +6,6 @@ import {
   gotoApp,
   mounts,
   nav,
-  prerendersByDefault,
   printTimings,
   recordFrames,
   restoresOnPush,
@@ -85,7 +84,7 @@ test('hover prerendering fetches the Suspense query before the click', async ({
     .getByRole('navigation', { name: 'Main' })
     .getByRole('link', { name: 'Dashboard', exact: true })
   await link.hover()
-  if (prerendersByDefault) {
+  if (cachesByDefault) {
     await expect.poll(() => counts(page, 'fetch:report')).toBe(1)
     // The hidden view rendered the report (`getByTestId` matches hidden DOM).
     await expect(page.getByTestId('report')).toHaveCount(1)
@@ -98,8 +97,8 @@ test('hover prerendering fetches the Suspense query before the click', async ({
   const sample = await nav(page, 'Dashboard', 'click after hover')
   await expect(visible(page, 'report')).toHaveAttribute('data-version', '1')
   const loadingFrames = (await stop()).filter((frame) => frame.length)
-  expect(loadingFrames.length > 0).toBe(!prerendersByDefault)
+  expect(loadingFrames.length > 0).toBe(!cachesByDefault)
   // The click reveals the prerender instead of mounting. Counting the mounts of
   // the whole test would also count renders React restarts while prerendering.
-  expect(sample.mounts).toBe(prerendersByDefault ? 0 : 1)
+  expect(sample.mounts).toBe(cachesByDefault ? 0 : 1)
 })

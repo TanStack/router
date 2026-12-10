@@ -40,8 +40,8 @@ function RootComponent() {
         <Link to="/heavy" search={{ nodes: 5000 }}>
           Heavy 5000
         </Link>
-        {/* `intent` also prerenders, so its Suspense query starts on hover. */}
-        <Link to="/expensive" preload="intent">
+        {/* Prerenders on hover, so its Suspense query starts early. */}
+        <Link to="/expensive" preload={{ prerender: 'intent' }}>
           Dashboard
         </Link>
         <h2>Per-route overrides</h2>

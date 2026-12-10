@@ -3,12 +3,12 @@ import { test } from '@tanstack/router-e2e-utils'
 import {
   activity,
   cachesByDefault,
+  prerendersByDefault,
   counts,
   gotoApp,
   measure,
   mounts,
   printTimings,
-  prerendersByDefault,
   visible,
 } from './helpers'
 import type { Page } from '@playwright/test'
@@ -41,18 +41,18 @@ test.beforeEach(async ({ page }) => {
   await gotoApp(page, '/preload')
 })
 
-test('preload="render" loads (and prerenders) on render', async ({ page }) => {
-  await expect.poll(() => loads(page, 'render')).toBe(1)
-  await expectPrerendered(page, 'render', prerendersByDefault)
-  await clickAndVerify(page, 'render')
+test('prerender: "render" loads and prerenders on render', async ({ page }) => {
+  await expect.poll(() => loads(page, 'prerender-render')).toBe(1)
+  await expectPrerendered(page, 'prerender-render', cachesByDefault)
+  await clickAndVerify(page, 'prerender-render')
 })
 
-test('preload="intent" loads and prerenders on hover', async ({ page }) => {
-  expect(await loads(page, 'intent')).toBe(0)
-  await link(page, 'intent').hover()
-  await expect.poll(() => loads(page, 'intent')).toBe(1)
-  await expectPrerendered(page, 'intent', prerendersByDefault)
-  await clickAndVerify(page, 'intent')
+test('prerender: "intent" loads and prerenders on hover', async ({ page }) => {
+  expect(await loads(page, 'prerender-intent')).toBe(0)
+  await link(page, 'prerender-intent').hover()
+  await expect.poll(() => loads(page, 'prerender-intent')).toBe(1)
+  await expectPrerendered(page, 'prerender-intent', cachesByDefault)
+  await clickAndVerify(page, 'prerender-intent')
 })
 
 test('preload="pointerdown" waits for the press', async ({ page }) => {
@@ -61,15 +61,17 @@ test('preload="pointerdown" waits for the press', async ({ page }) => {
   expect(await loads(page, 'pointerdown')).toBe(0)
   await page.mouse.down()
   await expect.poll(() => loads(page, 'pointerdown')).toBe(1)
-  await expectPrerendered(page, 'pointerdown', prerendersByDefault)
+  // The link's data trigger and the inherited prerender trigger coincide.
+  await expectPrerendered(page, 'pointerdown', cachesByDefault)
   await measure(page, 'press target pointerdown', () => page.mouse.up())
   await expect(visible(page, 'target-pointerdown')).toBeVisible()
   expect(await loads(page, 'pointerdown')).toBe(1)
 })
 
-for (const id of ['default', 'split-intent-pointerdown']) {
+for (const id of ['default', 'intent', 'split-intent-pointerdown']) {
   // `default` inherits `defaultPreload`, which is the same split form in every
-  // Activity variant and plain `'intent'` in `cold`.
+  // Activity variant and plain `'intent'` in `cold`. `'intent'` only replaces
+  // the data trigger and inherits the prerender trigger.
   test(`${id}: data on hover, prerender on press`, async ({ page }) => {
     await link(page, id).hover()
     await expect.poll(() => loads(page, id)).toBe(1)
@@ -112,7 +114,8 @@ test('viewport triggers', async ({ page }) => {
   ]) {
     await expect.poll(() => loads(page, id)).toBe(1)
   }
-  await expectPrerendered(page, 'viewport', prerendersByDefault)
+  // `'viewport'` only replaces the data trigger; prerendering stays on press.
+  await expectPrerendered(page, 'viewport', false)
   await expectPrerendered(page, 'split-viewport-intent', false)
   await expectPrerendered(page, 'split-viewport-none', false)
 
@@ -127,23 +130,32 @@ test('viewport triggers', async ({ page }) => {
 test('route-level `activity.prerender` overrides the default', async ({
   page,
 }) => {
-  await page.getByRole('link', { name: 'Route prerender: true' }).hover()
+  await page
+    .getByRole('button', { name: 'Preload route prerender: true' })
+    .click()
   await expect.poll(() => counts(page, 'loader:heavy-prerender')).toBe(1)
   await expect
     .poll(() => mounts(page, 'heavy-prerender'))
     .toBe(activity ? 1 : 0)
 
   await page
-    .getByRole('link', { name: 'Route prerender: false', exact: true })
-    .hover()
+    .getByRole('button', { name: 'Preload route prerender: false' })
+    .click()
   await expect.poll(() => counts(page, 'loader:no-prerender')).toBe(1)
   await page.waitForTimeout(100)
   expect(await mounts(page, 'no-prerender')).toBe(0)
 
   // The route's `prerender: false` also wins over a link prerender trigger.
+  // Drop the cached data first so the loader count proves the preload ran.
+  await page.evaluate(() =>
+    window.__router.clearCache({
+      filter: (match) => match.routeId === '/no-prerender',
+    }),
+  )
   await page
     .getByRole('link', { name: 'Route prerender: false, link prerender' })
     .hover()
+  await expect.poll(() => counts(page, 'loader:no-prerender')).toBe(2)
   await page.waitForTimeout(100)
   expect(await mounts(page, 'no-prerender')).toBe(0)
 
@@ -158,8 +170,22 @@ test('route-level `activity.prerender` overrides the default', async ({
   expect(await mounts(page, 'heavy-prerender')).toBe(1)
 })
 
+test('router.preloadRoute() prerenders per activityPrerender()', async ({
+  page,
+}) => {
+  await page
+    .getByRole('button', { name: 'router.preloadRoute()', exact: true })
+    .click()
+  await expect.poll(() => loads(page, 'call-default')).toBe(1)
+  await expectPrerendered(page, 'call-default', prerendersByDefault)
+})
+
 test('router.preloadRoute({ prerender: true })', async ({ page }) => {
-  await page.getByRole('button', { name: /router\.preloadRoute/ }).click()
+  await page
+    .getByRole('button', {
+      name: 'router.preloadRoute({ prerender: true })',
+    })
+    .click()
   await expect.poll(() => loads(page, 'programmatic')).toBe(1)
   await expectPrerendered(page, 'programmatic', cachesByDefault)
   await measure(page, 'navigate to programmatic target', () =>

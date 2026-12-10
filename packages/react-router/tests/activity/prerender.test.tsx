@@ -139,6 +139,23 @@ describe('activityPrerender', () => {
     expect(count(/^asdf#/)).toBe(1)
   })
 
+  test('a layout on screen that vetoes prerendering does not block its children', async () => {
+    const app = setup({
+      initial: '/users/1',
+      cache: { prerender: activityPrerender() },
+      configure: (routes) => {
+        routes.usersRoute.update({ activity: { prerender: false } })
+      },
+    })
+    await screen.findByText(/id=1 data=1/)
+    await preload(app, '/users/1/posts')
+    const node = screen.getByText(/^posts#\d+ id=1 count=0$/)
+    expect(node).not.toBeVisible()
+    await app.go('/users/1/posts')
+    expect(screen.getByText(/^posts#\d+ id=1 count=0$/)).toBe(node)
+    expect(node).toBeVisible()
+  })
+
   test('a nested route opting out blocks prerendering its parents', async () => {
     const app = setup({
       initial: '/xyz',

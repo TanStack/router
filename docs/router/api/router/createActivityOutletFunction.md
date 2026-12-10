@@ -35,7 +35,7 @@ interface ActivityOutletOptions {
 - Optional
 - Defaults to `retainByCount({ maxVisited: 5, maxPreloaded: 2 })`
 - Limits how many hidden views stay mounted. The function receives the top-most match of each hidden view, newest first (most recently hidden or prerendered; preloading an already hidden view does not make it newer), and returns the matches whose views should be unmounted. `match.preload` is `true` for prerendered views. Routes on screen are never passed. Unmounting a hidden layout also unmounts the hidden child views inside it.
-- The function runs after each navigation and after each prerender.
+- The function runs after each navigation and after each prerender. Unlike `matchCache`, it logs no warning when it returns a match it was not given; such matches are ignored.
 - Use [`retainByCount`](./retainByCountFunction.md) for count limits, or write your own function.
 
 ### `restore` option
@@ -44,7 +44,7 @@ interface ActivityOutletOptions {
 - Optional
 - Defaults to `'always'`
 - `'always'` shows the hidden UI again on any navigation back to it.
-- `'traverse'` shows it again only when the user returns with back, forward, or `history.go` to the history entry where it was hidden. A link click or `navigate()` call mounts a fresh view and unmounts the hidden one.
+- `'traverse'` shows it again only when the user returns with back, forward, or `history.go` to the history entry where it was hidden. Any other navigation to the route, such as a link click, a `navigate()` call, or a back/forward to a different history entry, mounts a fresh view and unmounts the hidden one.
 - Routes can override this with `activity: { restore }`.
 - Prerendered views are shown in both modes.
 
@@ -53,7 +53,7 @@ interface ActivityOutletOptions {
 - Type: `boolean`
 - Optional
 - Defaults to `true`
-- Whether routes without an [`activity`](./RouteOptionsType.md#activity-property-experimental) option keep their UI mounted after the user navigates away. Set it to `false` to cache only the routes that opt in with `activity: true`.
+- Whether routes without an [`activity`](./RouteOptionsType.md#activity-property-experimental) option keep their UI mounted after the user navigates away. Set it to `false` to cache only the routes that opt in with `activity: true`, a function that returns `true`, or an options object (even `{}`).
 
 ### `prerender` option
 

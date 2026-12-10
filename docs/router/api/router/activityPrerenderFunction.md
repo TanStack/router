@@ -38,9 +38,9 @@ function activityPrerender(options?: { default?: boolean }): ActivityPrerender
 Inside an outlet that has prerendering enabled, TanStack Router checks these settings in order, and the first one that applies decides:
 
 1. The routes saying no. If any route the prerender would mount cannot be cached (`activity: false`, a function that returns `false`, or no `activity` option under `defaultActivity: false`) or has `activity: { prerender: false }`, nothing is prerendered. This includes child routes below a preloaded layout.
-2. The link or call: the `prerender` value of a `<Link preload={{ ... }}>` object (including one inherited from a `defaultPreload` object), or `router.preloadRoute({ prerender })`.
+2. The link or call: the link's `prerender` trigger (its own or one inherited from a `defaultPreload` object), or `router.preloadRoute({ prerender })`.
 3. The routes saying yes: `activity: { prerender: true }` on any route the prerender would mount.
-4. The default: `activityPrerender({ default })`, which is `true` unless you pass `default: false`. With `default: false`, only the routes and links that opt in are prerendered.
+4. The default: `activityPrerender({ default })`, which is `true` unless you pass `default: false`. With `default: false`, only routes with `activity: { prerender: true }`, links with a `prerender` trigger, and `router.preloadRoute({ prerender: true })` calls prerender.
 
 None of these can turn prerendering on in an outlet that has no `prerender` configured or has `prerender={false}`. A layout's setting counts only when the prerender mounts the layout too: preloading `/foo/asdf` while `/foo` is already on screen or hidden ignores the `/foo` route's setting.
 

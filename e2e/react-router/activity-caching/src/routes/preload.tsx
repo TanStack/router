@@ -7,7 +7,8 @@ export const Route = createFileRoute('/preload')({ component: PreloadMatrix })
 const topRows: Array<[id: string, preload: PreloadOption | undefined]> = [
   ['default', undefined],
   ['intent', 'intent'],
-  ['render', 'render'],
+  ['prerender-intent', { prerender: 'intent' }],
+  ['prerender-render', { prerender: 'render' }],
   ['pointerdown', 'pointerdown'],
   ['split-intent-pointerdown', { data: 'intent', prerender: 'pointerdown' }],
   ['disabled', false],
@@ -51,27 +52,45 @@ function PreloadMatrix() {
           <Row key={id} id={id} preload={preload} />
         ))}
         <li>
-          <Link to="/heavy-prerender" preload="intent">
+          {/* A link prerender trigger would decide, so the route's
+              `prerender: true` is checked with a call that sets none. */}
+          <button
+            onClick={() => router.preloadRoute({ to: '/heavy-prerender' })}
+          >
+            Preload route prerender: true
+          </button>{' '}
+          <Link to="/heavy-prerender" preload={false}>
             Route prerender: true
           </Link>
         </li>
         <li>
-          <Link to="/no-prerender" preload="intent">
-            Route prerender: false
-          </Link>
+          <button onClick={() => router.preloadRoute({ to: '/no-prerender' })}>
+            Preload route prerender: false
+          </button>
         </li>
         <li>
-          <Link
-            to="/no-prerender"
-            preload={{ data: 'intent', prerender: 'intent' }}
-          >
+          <Link to="/no-prerender" preload={{ prerender: 'intent' }}>
             Route prerender: false, link prerender: intent
           </Link>
         </li>
         <li>
-          <Link to="/checkout" preload="intent">
+          <Link to="/checkout" preload={{ prerender: 'intent' }}>
             Route activity: false
           </Link>
+        </li>
+        <li>
+          {/* Without a `prerender` option, `activityPrerender()` decides. */}
+          <button
+            onClick={() =>
+              router.preloadRoute({
+                to: '/targets/$id',
+                params: { id: 'call-default' },
+              })
+            }
+          >
+            router.preloadRoute()
+          </button>{' '}
+          <Status id="call-default" />
         </li>
         <li>
           <button
