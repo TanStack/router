@@ -14,7 +14,8 @@ export const prerendersByDefault = cachesByDefault
 export interface NavSample {
   from: string
   to: string
-  jsMs: number
+  commitMs: number
+  eventMs?: number
   paintMs: number
   mounts: number
   effects: number
@@ -27,6 +28,7 @@ type Telemetry = {
   counts: Record<string, number>
   effectLog: Array<string>
   navs: Array<NavSample>
+  inFlight: number
 }
 
 export const getTelemetry = (page: Page) =>
@@ -53,7 +55,8 @@ export function printTimings(title: string) {
       scenario: t.scenario,
       navigation: `${t.from} → ${t.to}`,
       'click→paint ms': Number(t.paintMs.toFixed(1)),
-      'JS ms': Number(t.jsMs.toFixed(1)),
+      'click→commit ms': Number(t.commitMs.toFixed(1)),
+      'event ms': t.eventMs ?? '≤16',
       mounts: t.mounts,
       effects: t.effects,
       DOM: t.domNodes,
@@ -68,12 +71,14 @@ export async function measure(
   scenario: string,
   action: () => Promise<unknown>,
 ) {
+  // A previous navigation's sample can still be waiting for its paint.
+  await page.waitForFunction(() => (window as any).__telemetry.inFlight === 0)
   const before = (await getTelemetry(page)).navs.length
   await action()
-  await page.waitForFunction(
-    (n) => (window as any).__telemetry.navs.length > n,
-    before,
-  )
+  await page.waitForFunction((n) => {
+    const t = (window as any).__telemetry
+    return t.navs.length > n && t.inFlight === 0
+  }, before)
   const sample = (await getTelemetry(page)).navs.at(-1)!
   timings.push({ ...sample, scenario })
   return sample

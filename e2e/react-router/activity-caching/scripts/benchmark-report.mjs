@@ -16,7 +16,7 @@ const rates = [...new Set(present.flatMap((v) => Object.keys(results[v])))]
 const lines = []
 for (const rate of rates) {
   lines.push(
-    `\n### ${rate}x CPU throttling (median click→paint ms; speedup vs. cold; mounts/nav)\n`,
+    `\n### ${rate}x CPU throttling (median click→paint ms / click→commit ms; paint speedup vs. cold; mounts/nav)\n`,
     `| Scenario | ${present.join(' | ')} |`,
     `|---|${present.map(() => '---:').join('|')}|`,
   )
@@ -30,7 +30,7 @@ for (const rate of rates) {
       }
       const speedup =
         cold && v !== 'cold' ? ` (${(cold / s.medianPaintMs).toFixed(1)}×)` : ''
-      return `${s.medianPaintMs}${speedup}; ${s.mountsPerNav}`
+      return `${s.medianPaintMs} / ${s.medianCommitMs}${speedup}; ${s.mountsPerNav}`
     })
     lines.push(`| ${scenario} | ${cells.join(' | ')} |`)
   }

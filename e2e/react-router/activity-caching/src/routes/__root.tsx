@@ -6,6 +6,7 @@ import {
 } from '@tanstack/react-router'
 import { auth } from '../api'
 import { Hud } from '../Hud'
+import { NavMarker } from '../telemetry'
 import type { QueryClient } from '@tanstack/react-query'
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
@@ -81,6 +82,7 @@ function RootComponent() {
         <Outlet />
       </main>
       <Hud />
+      <NavMarker />
     </div>
   )
 }

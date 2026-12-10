@@ -70,8 +70,8 @@ export function Hud() {
         <button onClick={() => setOpen(false)}>hide</button>
       </div>
       <div>
-        last: {last ? `${last.paintMs.toFixed(1)} ms click→paint` : '—'} · JS{' '}
-        {last ? `${last.jsMs.toFixed(1)} ms` : '—'} · mounts{' '}
+        last: {last ? `${last.paintMs.toFixed(1)} ms click→paint` : '—'} ·
+        commit {last ? `${last.commitMs.toFixed(1)} ms` : '—'} · mounts{' '}
         {sum(telemetry.mounts)} · effects {sum(telemetry.effects)} · DOM{' '}
         {last?.domNodes ?? '—'} · L1 entries {router._cache.size}
       </div>
@@ -94,7 +94,7 @@ export function Hud() {
           <tr>
             <th>navigation</th>
             <th>paint</th>
-            <th>JS</th>
+            <th>commit</th>
             <th>mounts</th>
             <th>effects</th>
             <th>DOM</th>
@@ -111,7 +111,7 @@ export function Hud() {
                   {s.from} → {s.to}
                 </td>
                 <td>{s.paintMs.toFixed(1)}</td>
-                <td>{s.jsMs.toFixed(1)}</td>
+                <td>{s.commitMs.toFixed(1)}</td>
                 <td>{s.mounts}</td>
                 <td>{s.effects}</td>
                 <td>{s.domNodes}</td>

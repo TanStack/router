@@ -54,6 +54,16 @@ main {
   text-align: center;
   background: #8882;
 }
+.nav-marker {
+  position: fixed;
+  left: 8px;
+  bottom: 4px;
+  font:
+    10px ui-monospace,
+    monospace;
+  color: #888;
+  pointer-events: none;
+}
 .hud {
   position: fixed;
   right: 8px;

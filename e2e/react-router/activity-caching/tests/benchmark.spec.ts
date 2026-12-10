@@ -17,7 +17,7 @@ type Stats = {
   medianPaintMs: number
   p75PaintMs: number
   minPaintMs: number
-  medianJsMs: number
+  medianCommitMs: number
   mountsPerNav: number
 }
 
@@ -34,9 +34,9 @@ function stats(samples: Array<NavSample>): Stats {
     medianPaintMs: round1(quantile(paint, 0.5)),
     p75PaintMs: round1(quantile(paint, 0.75)),
     minPaintMs: round1(Math.min(...paint)),
-    medianJsMs: round1(
+    medianCommitMs: round1(
       quantile(
-        samples.map((s) => s.jsMs),
+        samples.map((s) => s.commitMs),
         0.5,
       ),
     ),
