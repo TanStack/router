@@ -117,7 +117,12 @@ import type {
 } from './RouterProvider'
 import type { Manifest, ManifestRouteAssets } from './manifest'
 import type { AnySchema, AnyValidator } from './validators'
-import type { NavigateOptions, ResolveRelativePath, ToOptions } from './link'
+import type {
+  NavigateOptions,
+  PreloadOption,
+  ResolveRelativePath,
+  ToOptions,
+} from './link'
 import type {
   AnySerializationAdapter,
   ValidateSerializableInput,
@@ -226,11 +231,15 @@ export interface RouterOptions<
    *
    * If `'viewport'`, routes will be preloaded by default when they are within the viewport.
    *
+   * If `'pointerdown'`, routes will be preloaded by default when a pointer is pressed on a `<Link>`.
+   *
+   * The object form `{ data, prerender }` schedules loader data and UI prerendering separately.
+   *
    * @default false
    * @link [API Docs](https://tanstack.com/router/latest/docs/framework/react/api/router/RouterOptionsType#defaultpreload-property)
    * @link [Guide](https://tanstack.com/router/latest/docs/framework/react/guide/preloading)
    */
-  defaultPreload?: false | 'intent' | 'viewport' | 'render'
+  defaultPreload?: PreloadOption
   /**
    * The delay in milliseconds before intent focus/hover and viewport preloading.
    * Touch intent preloads immediately.
@@ -321,6 +330,14 @@ export interface RouterOptions<
    * @link [Guide](https://tanstack.com/router/latest/docs/framework/react/guide/data-loading#key-options)
    */
   defaultGcTime?: number
+  /**
+   * Bounds the off-screen loader cache in addition to `gcTime` and
+   * `preloadGcTime`. Either cap visited and preloaded entries, or evict with a
+   * callback. Eviction runs lazily when matches are committed or preloaded.
+   *
+   * @default undefined (only `gcTime` and `preloadGcTime` apply)
+   */
+  matchCache?: CacheRetentionPolicy
   /**
    * If `true`, all routes will be matched as case-sensitive.
    *
@@ -627,6 +644,45 @@ export interface RouterEvents {
 
 export type RouterEvent = RouterEvents[keyof RouterEvents]
 
+export interface CachedMatchEntry {
+  readonly match: AnyRouteMatch
+  /** Whether the entry was preloaded rather than visited. */
+  readonly preloaded: boolean
+  /** When the entry's data was last updated. */
+  readonly cachedAt: number
+}
+
+/**
+ * Receives off-screen entries most recently used first and returns the
+ * entries to evict. Active matches are never passed.
+ */
+export type CacheEvictFn = (
+  entries: ReadonlyArray<CachedMatchEntry>,
+  ctx: { now: number },
+) => Iterable<CachedMatchEntry>
+
+export type CacheRetentionPolicy =
+  | { maxVisited?: number; maxPreloaded?: number }
+  | CacheEvictFn
+
+/** @internal Framework-agnostic signals for UI caches layered on the router. */
+export type CacheLifecycleEvent =
+  | {
+      /** Fires synchronously before the router presents `matches`. */
+      type: 'commit'
+      matches: Array<AnyRouteMatch>
+    }
+  | {
+      type: 'preload'
+      matches: Array<AnyRouteMatch>
+      location: ParsedLocation
+      prerender?: boolean
+    }
+  | {
+      type: 'invalidate' | 'clearCache'
+      filter?: (match: any) => boolean
+    }
+
 export type ListenerFn<TEvent extends RouterEvent> = (event: TEvent) => void
 
 export type RouterListener<TRouterEvent extends RouterEvent> = {
@@ -711,7 +767,10 @@ export type PreloadRouteFn<
     TTo,
     TMaskFrom,
     TMaskTo
-  >,
+  > & {
+    /** Explicitly enable or disable UI prerendering for this preload. */
+    prerender?: boolean
+  },
 ) => Promise<Array<AnyRouteMatch> | undefined>
 
 export type MatchRouteFn<
@@ -1148,6 +1207,8 @@ export class RouterCore<
   subscribers = new Set<RouterListener<RouterEvent>>()
   /** Accepted off-screen loader generations keyed by match ID. */
   _cache = new Map<string, AnyRouteMatch>()
+  /** @internal UI adapters observe cache lifecycle here instead of patching router methods. */
+  _lifecycle?: Set<(event: CacheLifecycleEvent) => void>
   /** Accepted semantic lane, excluding temporary pending presentation. */
   _committed: Array<AnyRouteMatch> = []
 
@@ -2566,6 +2627,7 @@ export class RouterCore<
     for (const controller of abort) {
       controller.abort()
     }
+    this._lifecycle?.forEach((fn) => fn({ type: 'invalidate', filter }))
 
     this.shouldViewTransition = false
     return this.load({ sync: opts?.sync })
@@ -2659,6 +2721,7 @@ export class RouterCore<
     for (const controller of abort) {
       controller.abort()
     }
+    this._lifecycle?.forEach((fn) => fn({ type: 'clearCache', filter }))
   }
 
   loadRouteChunk: (

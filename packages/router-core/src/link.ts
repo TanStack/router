@@ -658,6 +658,21 @@ export interface ActiveOptions {
   explicitUndefined?: boolean
 }
 
+export type PreloadTrigger = 'intent' | 'viewport' | 'render' | 'pointerdown'
+
+/**
+ * A single trigger preloads loader data (and prerenders when a UI adapter
+ * such as `@tanstack/react-router/activity` enables it by default). The object
+ * form schedules loader data and UI prerendering separately.
+ */
+export type PreloadOption =
+  | false
+  | PreloadTrigger
+  | {
+      data?: PreloadTrigger
+      prerender?: false | PreloadTrigger
+    }
+
 export interface LinkOptionsProps {
   /**
    * The standard anchor tag target attribute
@@ -674,8 +689,11 @@ export interface LinkOptionsProps {
    * - `'intent'` - Preload the linked route when the user focuses, hovers over, or touches the link
    * - `'viewport'` - Preload the linked route when it enters the viewport
    * - `'render'` - Preload the linked route as soon as it renders
+   * - `'pointerdown'` - Preload the linked route when a pointer is pressed on the link
+   * - `{ data, prerender }` - Separate triggers for loader data and UI prerendering.
+   *   An omitted `data` trigger inherits `defaultPreload`.
    */
-  preload?: false | 'intent' | 'viewport' | 'render'
+  preload?: PreloadOption
   /**
    * Delays focus, hover, and viewport preloading by this many milliseconds.
    * Touch intent preloads immediately. If focus or hover ends, or the link

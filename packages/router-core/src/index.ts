@@ -12,6 +12,8 @@ export type {
   RemoveLeadingSlashes,
   ActiveOptions,
   LinkOptionsProps,
+  PreloadOption,
+  PreloadTrigger,
   ResolveCurrentPath,
   ResolveParentPath,
   ResolveRelativePath,
@@ -105,6 +107,7 @@ export {
 export { isMatch } from './Matches'
 export {
   _getAssetMatches,
+  evictByCount,
   _getRenderedMatches,
   _isRouteDeparting,
 } from './load-client'
@@ -268,6 +271,10 @@ export type {
   RouterEvent,
   ListenerFn,
   RouterEvents,
+  CachedMatchEntry,
+  CacheEvictFn,
+  CacheRetentionPolicy,
+  CacheLifecycleEvent,
   MatchRoutesOpts,
   RouterOptionsExtensions,
   DefaultRemountDepsFn,
