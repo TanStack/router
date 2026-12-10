@@ -25,7 +25,9 @@ const nav = (page: Page, name: string) =>
 
 async function gotoHydrated(page: Page, path: string) {
   await page.goto(path)
-  await expect(page.getByTestId('hydrated')).toHaveText('hydrated')
+  // `<ClientOnly>` content renders only after hydration.
+  await expect(page.getByTestId('router-isLoading')).toHaveText('false')
+  await expect(page.getByTestId('router-status')).toHaveText('idle')
   await expect(page.getByTestId('variant')).toHaveText(variant)
 }
 

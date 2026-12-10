@@ -1,12 +1,14 @@
 /// <reference types="vite/client" />
 import * as React from 'react'
 import {
+  ClientOnly,
   HeadContent,
   Link,
   Outlet,
   Scripts,
   createRootRoute,
   useRouter,
+  useRouterState,
 } from '@tanstack/react-router'
 import { variant } from '../router'
 import { installTelemetry } from '../telemetry'
@@ -25,11 +27,11 @@ export const Route = createRootRoute({
 
 function RootComponent() {
   const router = useRouter()
-  const [hydrated, setHydrated] = React.useState(false)
-  React.useEffect(() => {
-    installTelemetry(router)
-    setHydrated(true)
-  }, [router])
+  const { isLoading, status } = useRouterState({
+    select: (state) => ({ isLoading: state.isLoading, status: state.status }),
+    structuralSharing: true,
+  })
+  React.useEffect(() => installTelemetry(router), [router])
   return (
     <>
       <nav aria-label="Main">
@@ -38,7 +40,12 @@ function RootComponent() {
         <Link to="/prerender-source">Prerender source</Link>{' '}
         <Link to="/account">Account</Link>{' '}
         <span data-testid="variant">{variant}</span>{' '}
-        <span data-testid="hydrated">{hydrated ? 'hydrated' : 'ssr'}</span>
+        <ClientOnly>
+          <span hidden>
+            <b data-testid="router-isLoading">{String(isLoading)}</b>
+            <b data-testid="router-status">{status}</b>
+          </span>
+        </ClientOnly>
       </nav>
       <main>
         <Outlet />
