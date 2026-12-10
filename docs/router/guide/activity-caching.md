@@ -177,9 +177,9 @@ await router.preloadRoute({
 
 When multiple settings apply, prerendering follows this precedence order:
 
-1. Route `activity: false` blocks caching and prerendering.
+1. Route `activity: false` blocks caching and prerendering. This includes child routes below the preloaded layout.
 2. Explicit `prerender` on `<Link preload={{ prerender }}>` or `router.preloadRoute({ prerender })`.
-3. Route `activity: { prerender: true | false }`.
+3. Route `activity: { prerender: true | false }`. A layout's setting covers its child routes, and `false` on any route wins over `true`.
 4. `activityPrerender({ default })`, which defaults to `true`. Pass `activityPrerender({ default: false })` to prerender only routes or links that opt in.
 
 When the user navigates to a prerendered route, the hidden tree promotes to visible in place if the route chain, loader data, and search params still match what was prerendered. If search params or loader data changed in the meantime, the router mounts a fresh view instead.

@@ -124,6 +124,15 @@ describe('gate 4: presented lane pinning', () => {
     expect(lens.stores.location.get()).toBe(app.router.stores.location.get())
     expect(lens.stores.matches.get()).toBe(app.router.stores.matches.get())
   })
+
+  test('slot routers read options updated by RouterProvider', async () => {
+    const app = setup({ initial: '/foo/bar' })
+    await screen.findByText('bar#2')
+    const lens = app.lenses.bar!
+    app.router.update({ ...app.router.options, defaultPreloadDelay: 7 })
+    expect(lens.options.defaultPreloadDelay).toBe(7)
+    expect(lens.options).toBe(lens.options)
+  })
 })
 
 describe('gate 5: no stale effects on reveal', () => {

@@ -225,6 +225,7 @@ function createSlot(
     v: new Map(),
     preloaded: false,
   } as unknown as Slot
+  let base: unknown, opts: unknown
   s.lens = Object.create(router, {
     stores: {
       value: {
@@ -254,15 +255,19 @@ function createSlot(
       },
     },
     // Render errors caught by a route boundary leave the match a success.
+    // `router.update()` replaces `router.options`, so derive from the latest.
     options: {
-      value: Object.create(router.options, {
-        defaultOnCatch: {
-          value: (...args: [any, any]) => {
-            s.e = 2
-            router.options.defaultOnCatch?.(...args)
-          },
-        },
-      }),
+      get: () =>
+        base === router.options
+          ? opts
+          : (opts = Object.create((base = router.options), {
+              defaultOnCatch: {
+                value: (...args: [any, any]) => {
+                  s.e = 2
+                  router.options.defaultOnCatch?.(...args)
+                },
+              },
+            })),
     },
   })
   q.m.set(s.k, s)
@@ -660,9 +665,10 @@ function ScopedOutlet(props: { retention?: CacheEvictFn }) {
 
 /**
  * Renders preloaded routes ahead of navigation in a hidden `<Activity>`,
- * bounded by the outlet's `retention` as `preloaded` entries. A route's
- * `activity: false` wins over a link's or `preloadRoute`'s `prerender`, which
- * wins over the route's `activity.prerender`, which wins over `default`.
+ * bounded by the outlet's `retention` as `preloaded` entries. Across the
+ * routes it would mount, any `activity: false` wins over a link's or
+ * `preloadRoute`'s `prerender`, which wins over `activity.prerender` (any
+ * `false` wins over `true`), which wins over `default`.
  *
  * @experimental
  */
@@ -691,12 +697,16 @@ export function activityPrerender(
           owner = s
           continue
         }
+        // Applies to every route the prerender mounts.
+        const rest = matches.slice(i)
+        const prefs = rest.map(
+          (d) => router.routesById[d.routeId].options.activity?.prerender,
+        )
         if (
-          eligible(reg, m) &&
+          rest.every((d) => eligible(reg, d)) &&
           (event.options.prerender ??
-            router.routesById[m.routeId].options.activity?.prerender ??
-            opts.default ??
-            true)
+            (!prefs.includes(false) &&
+              (prefs.includes(true) || (opts.default ?? true))))
         ) {
           const t = s ?? createSlot(reg, q, m, owner)
           t.g = false

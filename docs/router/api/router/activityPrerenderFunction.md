@@ -29,9 +29,9 @@ function activityPrerender(opts?: { default?: boolean }): ActivityPrerender
 
 ## Precedence
 
-1. Route `activity: false` always blocks prerendering.
+1. Route `activity: false` always blocks prerendering. This includes child routes below the preloaded layout.
 2. Explicit `prerender` on `<Link preload={{ prerender }}>` or `router.preloadRoute({ prerender })`.
-3. Route `activity: { prerender: true | false }`.
+3. Route `activity: { prerender: true | false }`. A layout's setting covers its child routes, and `false` on any route wins over `true`.
 4. `activityPrerender({ default })`.
 
 ## `activityPrerender` returns

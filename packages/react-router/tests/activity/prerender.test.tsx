@@ -106,6 +106,22 @@ describe('activityPrerender', () => {
     expect(count(/^asdf#/)).toBe(0)
   })
 
+  test('a nested route opting out blocks prerendering its parents', async () => {
+    const app = setup({
+      initial: '/xyz',
+      cache: { prerender: activityPrerender() },
+      configure: (routes) => {
+        routes.barRoute.update({ activity: false })
+        routes.asdfRoute.update({ activity: { prerender: false } })
+      },
+    })
+    await screen.findByText('xyz')
+    await preload(app, '/foo/bar')
+    await preload(app, '/foo/asdf')
+    expect(count(/^foo#/)).toBe(0)
+    expect(count(/^(bar|asdf)#/)).toBe(0)
+  })
+
   test('the default applies without a link or route preference', async () => {
     const app = setup({
       initial: '/xyz',
