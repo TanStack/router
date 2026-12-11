@@ -137,6 +137,7 @@
     "jsdom": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
+    "vite": "*",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "prettier": "^3.9.6",

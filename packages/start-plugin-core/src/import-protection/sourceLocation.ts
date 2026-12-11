@@ -22,7 +22,7 @@ export interface SourceMapLike {
   file?: string
   sourceRoot?: string
   version: number | string
-  sources: Array<string>
+  sources: Array<string | null>
   names: Array<string>
   sourcesContent?: Array<string | null>
   mappings: string
@@ -131,6 +131,7 @@ export function normalizeSourceMap(map: SourceMapLike | null | undefined):
     ...map,
     version: Number(map.version),
     file: map.file ?? '',
+    sources: map.sources.map((value) => value ?? ''),
     names: Array.isArray(map.names) ? map.names : [],
     sourcesContent:
       map.sourcesContent?.map((value) => value ?? '') ?? undefined,
@@ -283,6 +284,7 @@ function toRawSourceMap(map: SourceMapLike): RawSourceMap {
     ...map,
     file: map.file ?? '',
     version: Number(map.version),
+    sources: map.sources.map((s) => s ?? ''),
     sourcesContent: map.sourcesContent?.map((s) => s ?? '') ?? [],
   }
 }

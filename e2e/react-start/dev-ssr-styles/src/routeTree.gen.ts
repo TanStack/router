@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as CssImportOrderRouteImport } from './routes/css-import-order'
+import { Route as CssUrlRouteImport } from './routes/css-url'
 import { Route as InlineCssRouteImport } from './routes/inline-css'
 import { Route as ModuleStateRouteImport } from './routes/module-state'
 
@@ -22,6 +23,11 @@ const IndexRoute = IndexRouteImport.update({
 const CssImportOrderRoute = CssImportOrderRouteImport.update({
   id: '/css-import-order',
   path: '/css-import-order',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CssUrlRoute = CssUrlRouteImport.update({
+  id: '/css-url',
+  path: '/css-url',
   getParentRoute: () => rootRouteImport,
 } as any)
 const InlineCssRoute = InlineCssRouteImport.update({
@@ -38,12 +44,14 @@ const ModuleStateRoute = ModuleStateRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/css-import-order': typeof CssImportOrderRoute
+  '/css-url': typeof CssUrlRoute
   '/inline-css': typeof InlineCssRoute
   '/module-state': typeof ModuleStateRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/css-import-order': typeof CssImportOrderRoute
+  '/css-url': typeof CssUrlRoute
   '/inline-css': typeof InlineCssRoute
   '/module-state': typeof ModuleStateRoute
 }
@@ -51,20 +59,29 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/css-import-order': typeof CssImportOrderRoute
+  '/css-url': typeof CssUrlRoute
   '/inline-css': typeof InlineCssRoute
   '/module-state': typeof ModuleStateRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/css-import-order' | '/inline-css' | '/module-state'
+  fullPaths:
+    '/' | '/css-import-order' | '/css-url' | '/inline-css' | '/module-state'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/css-import-order' | '/inline-css' | '/module-state'
-  id: '__root__' | '/' | '/css-import-order' | '/inline-css' | '/module-state'
+  to: '/' | '/css-import-order' | '/css-url' | '/inline-css' | '/module-state'
+  id:
+    | '__root__'
+    | '/'
+    | '/css-import-order'
+    | '/css-url'
+    | '/inline-css'
+    | '/module-state'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   CssImportOrderRoute: typeof CssImportOrderRoute
+  CssUrlRoute: typeof CssUrlRoute
   InlineCssRoute: typeof InlineCssRoute
   ModuleStateRoute: typeof ModuleStateRoute
 }
@@ -83,6 +100,13 @@ declare module '@tanstack/react-router' {
       path: '/css-import-order'
       fullPath: '/css-import-order'
       preLoaderRoute: typeof CssImportOrderRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/css-url': {
+      id: '/css-url'
+      path: '/css-url'
+      fullPath: '/css-url'
+      preLoaderRoute: typeof CssUrlRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/inline-css': {
@@ -105,6 +129,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   CssImportOrderRoute: CssImportOrderRoute,
+  CssUrlRoute: CssUrlRoute,
   InlineCssRoute: InlineCssRoute,
   ModuleStateRoute: ModuleStateRoute,
 }
