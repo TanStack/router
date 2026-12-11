@@ -1,5 +1,5 @@
 import { realpathSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { crawlFrameworkPkgs, findDepPkgJsonPath } from 'vitefu'
 import {
   applyResolvedBaseAndOutput,
@@ -328,16 +328,36 @@ function createViteRscForwarder(strategy: ViteRscForwardSsrResolverStrategy) {
  * Vite never pre-bundles a linked package (its real path is outside
  * `node_modules`), so excluding one would only stop the dependency scan from
  * following its imports: their dependencies would then be found mid-run.
+ *
+ * A package can be reachable only from another one of these packages, and
+ * the exclusion is by name, so every copy is resolved from the app and from
+ * each copy found. A name stays excluded while any copy of it is installed.
  */
 async function withoutLinkedPackages(packages: Array<string>, root: string) {
-  const isLinked = await Promise.all(
-    packages.map(async (name) => {
-      const packageJsonPath = await findDepPkgJsonPath(name, root)
-      return (
-        packageJsonPath !== undefined &&
-        !/[\\/]node_modules[\\/]/.test(packageJsonPath)
-      )
-    }),
-  )
-  return packages.filter((_, index) => !isLinked[index])
+  const copies = new Map<string, Set<string>>()
+  const pending = [root]
+  const visited = new Set<string>()
+  while (pending.length > 0) {
+    const dir = pending.pop()!
+    if (visited.has(dir)) {
+      continue
+    }
+    visited.add(dir)
+    for (const name of packages) {
+      const packageJsonPath = await findDepPkgJsonPath(name, dir)
+      if (packageJsonPath !== undefined) {
+        const found = copies.get(name) ?? new Set()
+        found.add(packageJsonPath)
+        copies.set(name, found)
+        pending.push(dirname(packageJsonPath))
+      }
+    }
+  }
+  return packages.filter((name) => {
+    const found = copies.get(name)
+    return (
+      found === undefined ||
+      [...found].some((copy) => /[\\/]node_modules[\\/]/.test(copy))
+    )
+  })
 }
