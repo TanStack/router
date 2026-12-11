@@ -248,6 +248,9 @@ export function useLinkProps<
   const scope = ((router.stores._linkScopes ??= {})[routeId!] ??=
     createLinkScope(router, routeId))
 
+  // Typed only once the app imports `@tanstack/react-router/view-cache`.
+  const viewCache = (options as any).viewCache
+
   // `dest` is the link's own copy of the options from the render that last
   // changed the link: one stable object per link lets the router reuse
   // location-independent results. It also carries the location the link
@@ -329,7 +332,7 @@ export function useLinkProps<
     options.state,
     options.mask,
     options.unsafeRelative,
-    options.viewCache,
+    viewCache,
     stableActiveOptions,
     disabled,
   ])
@@ -358,7 +361,7 @@ export function useLinkProps<
   if (typeof preload === 'object') {
     // A `defaultPreload` object without `data` stays an object, which matches
     // no trigger and so preloads no data.
-    preload = preload.data ?? (fallback as any)?.data ?? fallback
+    preload = (preload as any).data ?? (fallback as any)?.data ?? fallback
   }
   const preloadDelay =
     userPreloadDelay ?? router.options.defaultPreloadDelay ?? 0
