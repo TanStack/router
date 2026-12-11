@@ -14,8 +14,7 @@
     "build": "vite build && tsc --noEmit",
     "preview": "vite preview",
     "start": "vite",
-    "bench:e2e": "BENCH_CPU_RATES=1,4 playwright test tests/benchmark.spec.ts",
-    "bench:report": "node scripts/benchmark-report.mjs"
+    "bench:e2e": "vite build && E2E_APP_PORT=${E2E_APP_PORT:-4173} playwright test tests/benchmark.spec.ts"
   },
   "nx": {
     "metadata": {

@@ -496,41 +496,4 @@ function ShippingForm() {
 
 ## Try the demo
 
-The repository includes demo apps in `e2e/react-router/activity-caching` and `e2e/react-start/activity-caching`.
-
-From `e2e/react-router/activity-caching`, start any variant:
-
-```sh
-pnpm dev:default       # createActivityOutlet() + activityPrerender(), restore: 'always'
-pnpm dev:cold          # Classic Outlet baseline without <Activity>
-pnpm dev:history       # restore: 'history' (back/forward only)
-pnpm dev:opt-in        # defaultActivity: false + activityPrerender({ mode: 'opt-in' })
-pnpm dev:custom-evict  # Custom evict callback + matchCache caps + TanStack Query gcTime: 0
-```
-
-The app shows a telemetry panel with:
-
-- click-to-paint, click-to-ready, and commit timings (click-to-ready is when the dashboard content, including Suspense data, has painted; it is also logged to the console),
-- mount and effect counts, the number of live DOM nodes, and the number of cached loader entries,
-- a switcher to change the variant at runtime,
-- an A/B navigation loop that targets `/heavy` (500, 1500, or 5000 DOM nodes) or the `/expensive` dashboard, reporting the median click-to-ready.
-
-The `/expensive` route (the "Dashboard" link in the sidebar) measures React rendering cost. Its preset links and search params turn each cost on or off (`0` disables it):
-
-- `components` (default `3000`): components that use hooks and context and render only text.
-- `rows` (default `50000`): rows generated, filtered, sorted, and aggregated during render, shown in a chart and a table with filter, sort, zoom, and scroll state.
-- `fetchMs` (default `300`): the delay of a `useSuspenseQuery` that fetches on mount, without a route loader.
-
-To benchmark, build the app for one variant, run the benchmark against that build, and repeat for every variant you want to compare. `bench:e2e` measures the variant in `VITE_ACTIVITY_VARIANT` (`default` when unset) and writes `benchmark-results/<variant>.json`. `bench:report` then prints a Markdown table that compares every variant with results against `cold`:
-
-```sh
-for variant in cold default history opt-in custom-evict; do
-  VITE_ACTIVITY_VARIANT=$variant pnpm vite build
-  VITE_ACTIVITY_VARIANT=$variant pnpm bench:e2e
-done
-pnpm bench:report
-```
-
-The scenarios include revisiting the dashboard with each cost, the browser Back button, and first visits with hover and click plus prerendering. Each scenario runs at 1x and 4x CPU throttling, 7 rounds each by default. Set `BENCH_ROUNDS` to change the number of rounds.
-
-For the TanStack Start SSR demo, run `pnpm dev:default` or `pnpm dev:cold` from `e2e/react-start/activity-caching`.
+The repository includes demo apps for this feature in `e2e/react-router/activity-caching` and `e2e/react-start/activity-caching`. They show navigation timings and let you compare the caching configurations against a baseline without Activity. Each project's `README.md` explains how to run it.
