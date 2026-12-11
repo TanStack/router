@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796891588459,
+  "lastUpdate": 1796978108368,
   "repoUrl": "https://github.com/TanStack/router",
   "entries": {
     "Benchmark": [
@@ -89,132 +89,6 @@ window.BENCHMARK_DATA = {
       }
     ],
     "Bundle Size (gzip)": [
-      {
-        "commit": {
-          "author": {
-            "email": "me@florianpellet.com",
-            "name": "Flo",
-            "username": "Sheraff"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "38485038c52ff898777cabeeeb2eaaa29c93f789",
-          "message": "Fix default route component remounting (#8002)\n\n* Fix default route component remounting\n\n* Optimize reactive Vue Link props\n\n* fix(vue-router): address reactive Link review feedback",
-          "timestamp": "2026-08-12T14:53:17+02:00",
-          "tree_id": "a3979e2ba7a75cf635f492b0b9c14f72a9eb6a22",
-          "url": "https://github.com/TanStack/router/commit/38485038c52ff898777cabeeeb2eaaa29c93f789"
-        },
-        "date": 1786539390595,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "react-router.minimal",
-            "value": 85854,
-            "unit": "bytes",
-            "extra": "raw=268782; brotli=74725; initial_gzip=85712"
-          },
-          {
-            "name": "react-router.full",
-            "value": 89447,
-            "unit": "bytes",
-            "extra": "raw=280772; brotli=77795; initial_gzip=89309"
-          },
-          {
-            "name": "solid-router.minimal",
-            "value": 33965,
-            "unit": "bytes",
-            "extra": "raw=98582; brotli=30590; initial_gzip=33843"
-          },
-          {
-            "name": "solid-router.full",
-            "value": 38906,
-            "unit": "bytes",
-            "extra": "raw=113566; brotli=34993; initial_gzip=38780"
-          },
-          {
-            "name": "vue-router.minimal",
-            "value": 50773,
-            "unit": "bytes",
-            "extra": "raw=141742; brotli=45823; initial_gzip=50644"
-          },
-          {
-            "name": "vue-router.full",
-            "value": 56512,
-            "unit": "bytes",
-            "extra": "raw=160387; brotli=50845; initial_gzip=56388"
-          },
-          {
-            "name": "react-start.minimal",
-            "value": 98980,
-            "unit": "bytes",
-            "extra": "raw=312007; brotli=85805; initial_gzip=98839"
-          },
-          {
-            "name": "react-start.deferred-hydration",
-            "value": 99715,
-            "unit": "bytes",
-            "extra": "raw=313396; brotli=86535; initial_gzip=98858"
-          },
-          {
-            "name": "react-start.full",
-            "value": 102230,
-            "unit": "bytes",
-            "extra": "raw=321960; brotli=88603; initial_gzip=102090"
-          },
-          {
-            "name": "react-start.rsbuild.minimal",
-            "value": 102365,
-            "unit": "bytes",
-            "extra": "raw=322672; brotli=88256; initial_gzip=102190"
-          },
-          {
-            "name": "react-start.rsbuild.minimal-iife",
-            "value": 102779,
-            "unit": "bytes",
-            "extra": "raw=323631; brotli=88629; initial_gzip=102610"
-          },
-          {
-            "name": "react-start.rsbuild.full",
-            "value": 105765,
-            "unit": "bytes",
-            "extra": "raw=333006; brotli=91115; initial_gzip=105590"
-          },
-          {
-            "name": "solid-start.minimal",
-            "value": 47053,
-            "unit": "bytes",
-            "extra": "raw=140623; brotli=41821; initial_gzip=46925"
-          },
-          {
-            "name": "solid-start.deferred-hydration",
-            "value": 50202,
-            "unit": "bytes",
-            "extra": "raw=148261; brotli=44738; initial_gzip=46991"
-          },
-          {
-            "name": "solid-start.full",
-            "value": 52256,
-            "unit": "bytes",
-            "extra": "raw=156381; brotli=46328; initial_gzip=52125"
-          },
-          {
-            "name": "vue-start.minimal",
-            "value": 67208,
-            "unit": "bytes",
-            "extra": "raw=193785; brotli=59825; initial_gzip=67080"
-          },
-          {
-            "name": "vue-start.full",
-            "value": 71104,
-            "unit": "bytes",
-            "extra": "raw=206384; brotli=63120; initial_gzip=70977"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26312,6 +26186,138 @@ window.BENCHMARK_DATA = {
             "value": 103892,
             "unit": "bytes",
             "extra": "raw=318574; brotli=89612; initial_gzip=103733"
+          },
+          {
+            "name": "solid-start.minimal",
+            "value": 48813,
+            "unit": "bytes",
+            "extra": "raw=140549; brotli=43398; initial_gzip=48681"
+          },
+          {
+            "name": "solid-start.deferred-hydration",
+            "value": 51906,
+            "unit": "bytes",
+            "extra": "raw=148045; brotli=46222; initial_gzip=48733"
+          },
+          {
+            "name": "solid-start.full",
+            "value": 53983,
+            "unit": "bytes",
+            "extra": "raw=155871; brotli=47865; initial_gzip=53856"
+          },
+          {
+            "name": "vue-start.minimal",
+            "value": 68446,
+            "unit": "bytes",
+            "extra": "raw=192351; brotli=61049; initial_gzip=68319"
+          },
+          {
+            "name": "vue-start.full",
+            "value": 72328,
+            "unit": "bytes",
+            "extra": "raw=204500; brotli=64331; initial_gzip=72200"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "ciaran.curley.11.11@gmail.com",
+            "name": "Ciarán Curley",
+            "username": "DogPawHat"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "7c5faf24591be9a53c68c5c53b27d295a7286271",
+          "message": "fix(react-router): route component use warning (#8947)\n\n* fix(react-router): call use() on every lazyRouteComponent render\n\nReact 19.3 logs \"This library called use() to suspend in a previous\nrender but did not call use() when it finished\" when a fiber that\nsuspended in use() later renders without calling it. Lazy skipped use()\nonce its chunk had loaded, so a cold load of a lazy component that the\nrouter had not preloaded (e.g. a lazy component inside a route component,\nor a split pendingComponent offered before its chunk arrived) warned.\n\nKeep the resolved import promise, mark it fulfilled when the import\nresolves, and call use() on it on every render. A chunk that is already\nloaded (including one the router preloaded) still renders synchronously.\nReact 18, without use(), keeps throwing the load promise while unloaded.\n\nFixes #8487\n\n* refactor(react-router): type and document lazyRouteComponent's settled promise\n\nType the kept import promise's `status` instead of casting through any,\nand cite React's guidance in the comments: the \"Don't skip calling use\"\npitfall and the promise-cache instrumentation (`status`/`value`) from\nhttps://react.dev/reference/react/use. Explain why the promise is marked\nin the same tick that sets the component. Emitted code is unchanged.\n\n* chore(deps): bump React catalog to 19.3.1\n\nSet the react and react-dom catalog entries to ~19.3.1 and regenerate\npnpm-lock.yaml with `pnpm install --no-frozen-lockfile`. React 19.3 adds\nthe dev-only \"conditional use()\" warning that the lazyRouteComponent\nregression tests (#8487) assert against; on 19.2.9 they cannot fail.\n\nThe regeneration also re-resolved packages/router-plugin's\nvite-plugin-solid (^2.11.10 || ^3.0.0-0) from 2.11.11 to 2.11.16.\n\n* remove react 18 test\n\n* revert react 19.3 bump\n\n* docs(react-router): note why lazyRouteComponent doesn't use ReactPromise\n\n---------\n\nCo-authored-by: Manuel Schiller <6340397+schiller-manuel@users.noreply.github.com>",
+          "timestamp": "2026-12-11T09:32:39+01:00",
+          "tree_id": "0f161bdb4bb1efbdfd5bb99ca20da331d3f6cc16",
+          "url": "https://github.com/TanStack/router/commit/7c5faf24591be9a53c68c5c53b27d295a7286271"
+        },
+        "date": 1796978106493,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "react-router.minimal",
+            "value": 86080,
+            "unit": "bytes",
+            "extra": "raw=267828; brotli=75110; initial_gzip=85941"
+          },
+          {
+            "name": "react-router.full",
+            "value": 89722,
+            "unit": "bytes",
+            "extra": "raw=280011; brotli=78322; initial_gzip=89582"
+          },
+          {
+            "name": "solid-router.minimal",
+            "value": 34181,
+            "unit": "bytes",
+            "extra": "raw=97574; brotli=30911; initial_gzip=34055"
+          },
+          {
+            "name": "solid-router.full",
+            "value": 39196,
+            "unit": "bytes",
+            "extra": "raw=112736; brotli=35373; initial_gzip=39067"
+          },
+          {
+            "name": "vue-router.minimal",
+            "value": 50663,
+            "unit": "bytes",
+            "extra": "raw=139747; brotli=45854; initial_gzip=50536"
+          },
+          {
+            "name": "vue-router.full",
+            "value": 56385,
+            "unit": "bytes",
+            "extra": "raw=158358; brotli=50874; initial_gzip=56258"
+          },
+          {
+            "name": "react-start.minimal",
+            "value": 100518,
+            "unit": "bytes",
+            "extra": "raw=311886; brotli=87304; initial_gzip=100382"
+          },
+          {
+            "name": "react-start.query-integration",
+            "value": 108127,
+            "unit": "bytes",
+            "extra": "raw=339104; brotli=93893; initial_gzip=107987"
+          },
+          {
+            "name": "react-start.deferred-hydration",
+            "value": 101266,
+            "unit": "bytes",
+            "extra": "raw=313273; brotli=87954; initial_gzip=100404"
+          },
+          {
+            "name": "react-start.full",
+            "value": 103701,
+            "unit": "bytes",
+            "extra": "raw=321390; brotli=90042; initial_gzip=103562"
+          },
+          {
+            "name": "react-start.rsbuild.minimal",
+            "value": 100527,
+            "unit": "bytes",
+            "extra": "raw=308714; brotli=86815; initial_gzip=100368"
+          },
+          {
+            "name": "react-start.rsbuild.minimal-iife",
+            "value": 100937,
+            "unit": "bytes",
+            "extra": "raw=309701; brotli=87229; initial_gzip=100778"
+          },
+          {
+            "name": "react-start.rsbuild.full",
+            "value": 103902,
+            "unit": "bytes",
+            "extra": "raw=318586; brotli=89566; initial_gzip=103743"
           },
           {
             "name": "solid-start.minimal",
