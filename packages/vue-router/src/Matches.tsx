@@ -26,10 +26,11 @@ type ErrorRouteComponentType = (props: ErrorComponentProps) => Vue.VNode
 
 declare module '@tanstack/router-core' {
   export interface RouteMatchExtensions {
-    meta?: Array<Vue.ComponentOptions['meta'] | undefined>
-    links?: Array<Vue.ComponentOptions['link'] | undefined>
-    scripts?: Array<Vue.ComponentOptions['script'] | undefined>
-    headScripts?: Array<Vue.ComponentOptions['script'] | undefined>
+    meta?: Array<Vue.MetaHTMLAttributes | undefined>
+    links?: Array<Vue.LinkHTMLAttributes | undefined>
+    scripts?: Array<Vue.ScriptHTMLAttributes | undefined>
+    headScripts?: Array<Vue.ScriptHTMLAttributes | undefined>
+    styles?: Array<Vue.StyleHTMLAttributes | undefined>
   }
 }
 
