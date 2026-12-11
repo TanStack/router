@@ -19,6 +19,7 @@ afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  sessionStorage.clear()
 })
 
 test('a successful server component download is reused', async () => {
@@ -43,6 +44,38 @@ test('a component loads when rendered before preload', async () => {
 
   expect(await screen.findByText('Page content')).toBeInTheDocument()
   expect(importer).toHaveBeenCalledTimes(1)
+})
+
+test('a missing component module rendered before preload reloads the document once', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const reload = vi.fn()
+  vi.stubGlobal('location', { ...window.location, reload })
+  const Page = lazyRouteComponent(
+    (): Promise<{ default: () => null }> =>
+      Promise.reject(
+        new TypeError(
+          'Failed to fetch dynamically imported module: /assets/page.js',
+        ),
+      ),
+  )
+  const rootRoute = createRootRoute()
+  const pageRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/page',
+    component: () => <Page />,
+    errorComponent: (props: ErrorComponentProps) => (
+      <div data-testid="route-error">{props.error.message}</div>
+    ),
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([pageRoute]),
+    history: createMemoryHistory({ initialEntries: ['/page'] }),
+  })
+
+  render(() => <RouterProvider router={router} />)
+
+  await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+  expect(screen.queryByTestId('route-error')).not.toBeInTheDocument()
 })
 
 test('a resolved client component preload is reused', async () => {

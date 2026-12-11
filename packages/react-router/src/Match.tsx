@@ -2,7 +2,11 @@
 
 import * as React from 'react'
 import { useSelector } from '@tanstack/react-store'
-import { isNotFound, rootRouteId } from '@tanstack/router-core'
+import {
+  _reloadOnMissingModule,
+  isNotFound,
+  rootRouteId,
+} from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { CatchBoundary, ErrorComponent } from './CatchBoundary'
 import { useRouter } from './useRouter'
@@ -248,6 +252,9 @@ export const MatchInner = React.memo(function MatchInnerImpl({
       return process.env.NODE_ENV !== 'production'
         ? wrapInNonRouteComponentContext(errorElement, 'errorComponent')
         : errorElement
+    }
+    if (_reloadOnMissingModule(match.error)) {
+      return null
     }
     throw match.error
   }

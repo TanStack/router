@@ -2813,22 +2813,6 @@ function comparePaths(a: string, b: string) {
   return normalize(a) === normalize(b)
 }
 
-/**
- * Lazily import a module function and forward arguments to it, retaining
- * parameter and return types for the selected export key.
- */
-export function lazyFn<
-  T extends Record<string, (...args: Array<any>) => any>,
-  TKey extends keyof T = 'default',
->(fn: () => Promise<T>, key?: TKey) {
-  return async (
-    ...args: Parameters<T[TKey]>
-  ): Promise<Awaited<ReturnType<T[TKey]>>> => {
-    const imported = await fn()
-    return imported[key || 'default'](...args)
-  }
-}
-
 /** Create an initial RouterState from a parsed location. */
 export function getInitialRouterState(
   location: ParsedLocation,
