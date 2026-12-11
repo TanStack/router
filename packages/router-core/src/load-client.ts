@@ -1927,13 +1927,13 @@ async function runClientTransaction(
     router.batch(() => {
       router.stores.resolvedLocation.set(toLocation)
       router.stores.status.set('idle')
-      router._scroll.d = false
       if (router._tx === tx) {
         router.emit({ type: 'onResolved', ...changeInfo })
       }
       if (rendered && router._tx === tx) {
         router.emit({ type: 'onRendered', ...changeInfo })
       }
+      router._scroll.d = false
       router._scroll.u = undefined
     })
     if (router._tx !== tx) {

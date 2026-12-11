@@ -1145,7 +1145,6 @@ export class RouterCore<
     s?: boolean // Snapshot/lifecycle listeners installed.
     r?: boolean // Render listener installed.
     d?: boolean // True while pending UI owns the viewport before resolvedLocation advances.
-    q?: string // Href whose pending PUSH/REPLACE opted into resetScroll: false.
     u?: [tx: LoadTransaction, targets: Set<Window | Element>]
     t?: Set<Document | Element>
     p?: (toLocation: ParsedLocation) => void
@@ -2247,9 +2246,8 @@ export class RouterCore<
     }
 
     let historyAction: HistoryAction | undefined
-    const nextHref = trimPathRight(next.href)
     const isSameLocation =
-      trimPathRight(this.latestLocation.href) === nextHref &&
+      trimPathRight(this.latestLocation.href) === trimPathRight(next.href) &&
       deepEqual(
         _getUserHistoryState(next.state),
         _getUserHistoryState(this.latestLocation.state),
@@ -2268,7 +2266,6 @@ export class RouterCore<
 
     // Don't commit to history if nothing changed
     if (isSameLocation) {
-      this._scroll.q = undefined
       this._scroll.n = next.resetScroll ?? true
       this.load()
     } else {
@@ -2313,12 +2310,12 @@ export class RouterCore<
         ...nextHistory.state,
         __hashScrollIntoViewOptions:
           hashScrollIntoView ?? this.options.defaultHashScrollIntoView ?? true,
+        ...(next.resetScroll === false ? { __TSR_s: false } : undefined),
       }
 
       this.shouldViewTransition = viewTransition
 
       historyAction = next.replace ? 'REPLACE' : 'PUSH'
-      this._scroll.q = next.resetScroll === false ? nextHref : undefined
 
       this.history[historyAction === 'REPLACE' ? 'replace' : 'push'](
         nextHistory.publicHref,
@@ -2433,12 +2430,13 @@ export class RouterCore<
 
     this.updateLatestLocation()
     if (opts?.action) {
+      const state = this.history.location.state as ParsedHistoryState & {
+        __TSR_s?: false
+      }
       this._scroll.h =
         opts.action.type === 'PUSH' || opts.action.type === 'REPLACE'
-      this._scroll.n =
-        !this._scroll.h ||
-        this._scroll.q !== trimPathRight(this.latestLocation.href)
-      this._scroll.q = undefined
+      this._scroll.n = !this._scroll.h || (state.__TSR_s ?? true)
+      delete state.__TSR_s
     }
     await loadClientRoute(this, opts)
   }

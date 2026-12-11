@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test } from '@tanstack/router-e2e-utils'
 
 test('restore scroll positions by page, home pages top message should not display on navigating back', async ({
   page,
