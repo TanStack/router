@@ -1,0 +1,5 @@
+# NativeScript
+/.ns-vite-build/
+/hooks/
+/platforms/
+/src/routeTree.gen-native.ts

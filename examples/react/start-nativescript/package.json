@@ -1,0 +1,45 @@
+{
+  "name": "tanstack-start-example-nativescript",
+  "private": true,
+  "sideEffects": [
+    "./src/native/index.tsx"
+  ],
+  "type": "module",
+  "main": "src/native/index.tsx",
+  "scripts": {
+    "dev": "vite dev --host 0.0.0.0",
+    "build": "vite build && tsc --noEmit",
+    "preview": "vite preview",
+    "ios": "ns debug ios",
+    "android": "ns debug android",
+    "test:ios": "node e2e/run-ios.mjs",
+    "test:android": "node e2e/run-android.mjs"
+  },
+  "dependencies": {
+    "@nativescript-community/react": "^19.0.0",
+    "@nativescript/core": "~9.1.0",
+    "@tanstack/react-nativescript-router": "^0.0.1",
+    "@tanstack/react-router": "^1.170.15",
+    "@tanstack/react-start": "^1.168.25",
+    "@valor/nativescript-websockets": "^2.0.3",
+    "dominative": "^0.1.3",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "undom-ng": "^1.1.2"
+  },
+  "devDependencies": {
+    "@nativescript/android": "~9.1.0",
+    "@nativescript/ios": "~9.1.0",
+    "@nativescript/types": "~9.1.0",
+    "@nativescript/vite": "~8.0.0",
+    "@tanstack/router-cli": "^1.167.17",
+    "@types/node": "^22.5.4",
+    "@types/react": "^19.0.8",
+    "@types/react-dom": "^19.0.3",
+    "@vitejs/plugin-react": "^5.2.0",
+    "nativescript": "9.1.3-next.2026-12-04-47442134640",
+    "nitro": "^3.0.260311-beta",
+    "typescript": "^6.0.2",
+    "vite": "^8.0.14"
+  }
+}

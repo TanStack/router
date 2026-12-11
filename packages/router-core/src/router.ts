@@ -784,9 +784,37 @@ export type LoadFn = (opts?: {
   _skipLocationUpdate?: boolean
 }) => Promise<void>
 
+type BackCommonOptions = {
+  ifMissing?: 'push' | 'replace' | 'noop'
+  ignoreBlocker?: boolean
+}
+
+export type BackOptions<
+  TRouter extends AnyRouter = RegisteredRouter,
+  TFrom extends string = string,
+  TTo extends string | undefined = undefined,
+> =
+  | (BackCommonOptions & {
+      steps?: number
+      to?: never
+      entryId?: never
+    })
+  | (BackCommonOptions & {
+      to: 'root'
+      steps?: never
+      entryId?: never
+    })
+  | (BackCommonOptions &
+      ToOptions<TRouter, TFrom, TTo> & {
+        to: TTo extends 'root' ? never : TTo
+        entryId?: string
+        steps?: never
+      })
+
 export type CommitLocationFn = ({
   viewTransition,
   ignoreBlocker,
+  stackBehavior,
   ...next
 }: ParsedLocation & CommitLocationOptions) => Promise<void>
 
@@ -2227,6 +2255,7 @@ export class RouterCore<
   commitLocation: CommitLocationFn = async ({
     viewTransition,
     ignoreBlocker,
+    stackBehavior,
     ...next
   }) => {
     if (isServer ?? this.isServer) {
@@ -2243,6 +2272,7 @@ export class RouterCore<
 
     let historyAction: HistoryAction | undefined
     const isSameLocation =
+      stackBehavior !== 'push' &&
       trimPathRight(this.latestLocation.href) === trimPathRight(next.href) &&
       deepEqual(
         _getUserHistoryState(next.state),
@@ -2336,6 +2366,7 @@ export class RouterCore<
     hashScrollIntoView,
     viewTransition,
     ignoreBlocker,
+    stackBehavior,
     ...rest
   }: BuildNextOptions & CommitLocationOptions = {}): Promise<void> => {
     if (isServer ?? this.isServer) {
@@ -2358,6 +2389,7 @@ export class RouterCore<
       resetScroll,
       hashScrollIntoView,
       ignoreBlocker,
+      stackBehavior,
     })
 
     // Clear pending location after commit starts
@@ -2702,9 +2734,11 @@ export class RouterCore<
 
     const pending = opts?.pending ?? !isPending
 
-    const baseLocation = pending
-      ? this.latestLocation
-      : this.stores.resolvedLocation.get() || this.stores.location.get()
+    const baseLocation =
+      opts?._baseLocation ??
+      (pending
+        ? this.latestLocation
+        : this.stores.resolvedLocation.get() || this.stores.location.get())
 
     const match = findSingleMatch(
       next.pathname,

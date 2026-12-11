@@ -11,8 +11,13 @@ import {
 
 const decoder = new TextDecoder()
 const empty: Uint8Array = new Uint8Array()
-// With a zero high-water mark, `-desiredSize` is the unread byte count.
-const rawStreamQueue = new ByteLengthQueuingStrategy({ highWaterMark: 0 })
+// With a zero high-water mark, `-desiredSize` is the unread byte count. A
+// plain strategy object, because some clients (NativeScript) have no
+// `ByteLengthQueuingStrategy` global and this module loads with every RPC.
+const rawStreamQueue: QueuingStrategy<Uint8Array> = {
+  highWaterMark: 0,
+  size: (chunk) => chunk.byteLength,
+}
 
 type Closed = 1
 type Failed = readonly [unknown]

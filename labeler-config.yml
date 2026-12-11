@@ -10,6 +10,9 @@
 'package: history':
   - changed-files:
       - any-glob-to-any-file: 'packages/history/**/*'
+'package: react-nativescript-router':
+  - changed-files:
+      - any-glob-to-any-file: 'packages/react-nativescript-router/**/*'
 'package: react-router':
   - changed-files:
       - any-glob-to-any-file: 'packages/react-router/**/*'

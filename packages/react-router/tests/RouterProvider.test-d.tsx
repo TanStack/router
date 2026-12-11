@@ -5,6 +5,8 @@ import {
   createRoute,
   createRouter,
 } from '../src'
+import { RouterContextProviderBase } from '../src/native'
+import type { RouterProps } from '../src/native'
 
 const rootRoute = createRootRoute()
 
@@ -47,4 +49,13 @@ test('can pass default router to the provider', () => {
       router: DefaultRouter
       routeTree?: DefaultRouter['routeTree']
     }>()
+})
+
+test('initialization-only options are not provider props', () => {
+  expectTypeOf<RouterProps<DefaultRouter>>().not.toHaveProperty(
+    'pathParamsAllowedCharacters',
+  )
+  expectTypeOf(RouterContextProviderBase<DefaultRouter>)
+    .parameter(0)
+    .not.toHaveProperty('pathParamsAllowedCharacters')
 })
