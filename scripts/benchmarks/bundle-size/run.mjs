@@ -97,6 +97,12 @@ Arguments after -- go to the selected unit tests, not the measurement.`)
   ) {
     throw new Error('--scenario requires at least one scenario.')
   }
+  if (
+    values['build-projects'] !== undefined &&
+    !values['build-projects'].split(',').some((name) => name.trim())
+  ) {
+    throw new Error('--build-projects requires at least one project.')
+  }
 
   const resultsRoot = values['results-dir']
     ? path.resolve(values['results-dir'])

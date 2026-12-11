@@ -105,6 +105,18 @@ export const jsx = <div>{f(1)}</div>
   assert.deepEqual([...names].sort(), ['queueMicrotask', 'undeclared'])
 })
 
+test('treats values that only have a type-only import as unbound', () => {
+  const names = unboundValueNames(
+    'x.ts',
+    `import type { Foo } from './foo'
+import { type Bar } from './bar'
+type T = Foo | Bar
+export const value = [Foo, Bar]
+`,
+  )
+  assert.deepEqual([...names].sort(), ['Bar', 'Foo'])
+})
+
 test('flags names a revert leaves undeclared, but not globals already used', () => {
   const all = changes()
   const [declaration, use, global] = createUnits(all, { by: 'hunk' })

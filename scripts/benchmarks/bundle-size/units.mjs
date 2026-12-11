@@ -250,7 +250,9 @@ export function unboundValueNames(fileName, text) {
     const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, '')
     if (
       diagnostic.start === undefined ||
-      !/^(Cannot find name|No value exists in scope)/.test(message) ||
+      !/^(Cannot find name|No value exists in scope)|because it was imported using 'import type'/.test(
+        message,
+      ) ||
       inTypePosition(nodeAt(sourceFile, diagnostic.start))
     ) {
       continue

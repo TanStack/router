@@ -150,12 +150,12 @@ For a named run, pass `--current benchmarks/bundle-size/results/runs/<name>/curr
 
 Four tools support optimization work on any Vite scenario and any package under `packages/*/src`. Each one answers one question:
 
-| Command                             | Question                                                     |
-| ----------------------------------- | ------------------------------------------------------------ |
-| `benchmark:bundle-size:probe`       | How much does my working tree change gzip versus the base?   |
-| `benchmark:bundle-size:heatmap`     | Which files, functions, or lines cost the most gzip bytes?   |
-| `benchmark:bundle-size:branch-diff` | Which bytes in the bundle come from lines my branch changed? |
-| `benchmark:bundle-size:hunks`       | How much gzip does each changed hunk or file add on its own? |
+| Command                             | Question                                                      |
+| ----------------------------------- | ------------------------------------------------------------- |
+| `benchmark:bundle-size:probe`       | How much does my working tree change gzip versus the base?    |
+| `benchmark:bundle-size:heatmap`     | Which files, functions, or lines cost the most gzip bytes?    |
+| `benchmark:bundle-size:branch-diff` | Which bytes in the bundle come from lines my branch changed?  |
+| `benchmark:bundle-size:hunks`       | How much gzip would reverting each changed hunk or file save? |
 
 They are for investigation. Report final numbers from `benchmark:bundle-size:run`. Run `pnpm <command> --help` for the full option list. Logs go to stderr and results to stdout, and each tool accepts `--json`.
 
@@ -170,7 +170,7 @@ Shared options:
 
 The tools do not use Nx. They work like this:
 
-1. Diff `packages/` (or `--paths <pathspecs>`) between the working tree and the merge-base of `HEAD` and `--base` (default `origin/main`). Untracked files count as added. The changed file contents are read once at startup, so later edits do not mix into a run. The diff pins its own format (`a/` and `b/` prefixes, no color, no external diff driver, blank context lines kept), so user git settings such as `diff.mnemonicPrefix`, `diff.noprefix`, or `diff.suppressBlankEmpty` do not affect it.
+1. Diff `packages/` (or `--paths <pathspecs>`) between the working tree and the merge-base of `HEAD` and `--base` (default `origin/main`). Untracked files count as added. The changed file contents are read once at startup, so later edits to them do not mix into a run. Other files of a changed package are read from disk when it is built, so do not edit them during a run. The diff pins its own format (`a/` and `b/` prefixes, no color, no external diff driver, blank context lines kept), so user git settings such as `diff.mnemonicPrefix`, `diff.noprefix`, or `diff.suppressBlankEmpty` do not affect it.
 2. Keep only changed packages that the selected scenarios use: the scenario's package and its workspace `dependencies`, `peerDependencies`, and `optionalDependencies`, transitively. Other changed packages are listed as ignored and are not built.
 3. Build each remaining changed package with Vite from its own `vite.config.ts`, ES format only, without declarations or CommonJS. If the package's `build` script also runs `tsc -p <config>`, as the Solid packages do for `dist/source`, that output is replayed with per-file TypeScript transpilation.
 4. Cache each package build by a hash of `pnpm-lock.yaml` and the root `tsconfig.json` (which pin the build toolchain), the package's top-level files, `src/`, and the overlaid contents in `benchmarks/bundle-size/.work/packages/` (gitignored). Each package keeps its 40 newest builds; builds used in the last hour are never pruned. A cached package costs nothing, and a fresh one usually takes well under a second. A build is written to a private temporary directory and renamed into place when complete, so a cache entry is either complete or absent.
@@ -182,6 +182,7 @@ Limits:
 
 - Unchanged packages come from their existing `dist/`. Build them once after pulling or switching branches, for example with `pnpm benchmark:bundle-size:run --scenario <ids>`, or results mix old and new code.
 - Rsbuild scenarios are rejected. Use the matching Vite scenario.
+- Only changes under `packages/*/src` count. Package config files such as `vite.config.ts`, `tsconfig*.json`, and `package.json` are read from disk for both the base and the working tree, so changes to them need `benchmark:bundle-size:run`.
 - Build-time plugins such as `@tanstack/router-plugin` and the Start plugins are used as built. Changes to them need `benchmark:bundle-size:run`.
 - Only the package's main Vite build and its `tsc -p` step are replayed. Extra build steps in a package's `build` script are not.
 - `--paths` limits which changes count as the working tree. Other packages still use their `dist/`, so excluding a package that the included changes depend on can fail the build. To focus `hunks` on some files, use its `--files` option instead.

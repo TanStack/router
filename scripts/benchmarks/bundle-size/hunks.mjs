@@ -229,7 +229,12 @@ async function main() {
     log(
       `[${index + 1}/${units.length}] ${unit.label} ${error ? 'failed' : Object.values(contributions).map(signed).join(' ')} (${((performance.now() - unitStarted) / 1000).toFixed(1)}s)`,
     )
-    rows.push({ unit: unit.label, contributions, error })
+    // Drop scenarios measured before a failure, so the sum matches the table.
+    rows.push({
+      unit: unit.label,
+      contributions: error ? {} : contributions,
+      error,
+    })
   }
   log(`done in ${((performance.now() - started) / 1000).toFixed(1)}s`)
 

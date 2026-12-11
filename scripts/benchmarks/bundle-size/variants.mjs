@@ -19,7 +19,7 @@ import {
 
 export const workRoot = path.join(repoRoot, 'benchmarks/bundle-size/.work')
 // Bump when the variant build changes so cached package builds are rebuilt.
-const CACHE_VERSION = '2'
+const CACHE_VERSION = '3'
 const MAX_CACHED_BUILDS_PER_PACKAGE = 40
 // Builds used within the last hour are kept so long runs never prune their own inputs.
 const CACHE_GRACE_MS = 60 * 60 * 1000
@@ -33,10 +33,10 @@ const CACHE_GRACE_MS = 60 * 60 * 1000
  * @param {string | undefined} value
  */
 export function resolveVariantScenarios(value) {
-  if (!value) {
-    throw new Error('Missing required argument: --scenario')
+  const scenarios = value ? filterScenarios(value) : []
+  if (scenarios.length === 0) {
+    throw new Error('--scenario requires at least one scenario.')
   }
-  const scenarios = filterScenarios(value)
   const rsbuild = scenarios.filter(
     (scenario) => scenario.toolchain === 'rsbuild',
   )
@@ -194,14 +194,17 @@ function overlayPlugin(overlay) {
       if (!importer || !source.startsWith('.')) {
         return null
       }
-      const base = path.resolve(path.dirname(importer), source)
+      // Keep queries such as `?script-string` so their transforms still run.
+      const [file, query] = source.split('?')
+      const suffix = query === undefined ? '' : `?${query}`
+      const base = path.resolve(path.dirname(importer), file)
       for (const candidate of [
         base,
         ...SOURCE_EXTENSIONS.map((ext) => base + ext),
         ...SOURCE_EXTENSIONS.map((ext) => path.join(base, `index${ext}`)),
       ]) {
         if (typeof overlay.get(candidate) === 'string') {
-          return candidate
+          return candidate + suffix
         }
         if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
           return null
@@ -211,12 +214,13 @@ function overlayPlugin(overlay) {
     },
     /** @param {string} id */
     load(id) {
-      if (!overlay.has(id)) {
+      const [file] = id.split('?')
+      if (!overlay.has(file)) {
         return null
       }
       // A file removed by the overlay becomes an empty module; importing a
       // binding from it fails the build, which callers report.
-      return overlay.get(id) ?? ''
+      return overlay.get(file) ?? ''
     },
   }
 }
@@ -618,16 +622,17 @@ export function variantPlugin(packageOutDirs, { sourcemaps = false } = {}) {
         ...options,
         skipSelf: true,
       })
-      if (!resolved) {
-        return originalImporter && source.startsWith('.')
-          ? (resolveVariantOnly(source, originalImporter) ?? null)
-          : null
-      }
-      if (resolved.external || typeof resolved.id !== 'string') {
+      if (resolved && (resolved.external || typeof resolved.id !== 'string')) {
         return resolved
       }
-      const [file, query] = resolved.id.split('?')
-      const variant = toVariant(file)
+      const [file, query] = resolved ? resolved.id.split('?') : []
+      // A shared `dist/` file that the variant lacks is stale, for example
+      // after a `.tsx` source became `.ts`, so retry relative imports there.
+      const variant =
+        (file && toVariant(file)) ||
+        (originalImporter && source.startsWith('.')
+          ? resolveVariantOnly(source, originalImporter)
+          : undefined)
       if (!variant) {
         return resolved
       }

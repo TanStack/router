@@ -134,7 +134,8 @@ export function parseDiff(diff) {
       } else if (line.startsWith('deleted file mode')) {
         current.status = 'deleted'
       } else if (line.startsWith('--- a/') || line.startsWith('+++ b/')) {
-        current.file = line.slice(6)
+        // Git ends the path with a TAB when it contains a space.
+        current.file = line.slice(6).replace(/\t$/, '')
       }
     }
   }
@@ -182,8 +183,10 @@ export function describeHunk(hunk, content) {
 
 // Pin every setting that parseDiff and revertHunk depend on, so user git
 // config (mnemonicPrefix, noprefix, suppressBlankEmpty, relative, external
-// diff drivers, colors, ...) cannot change the output format.
+// diff drivers, colors, quoted paths, ...) cannot change the output format.
 export const DIFF_CONFIG = [
+  '-c',
+  'core.quotePath=false',
   '-c',
   'diff.suppressBlankEmpty=false',
   '-c',
@@ -276,17 +279,18 @@ export function collectChanges({ base, paths, unified = 3 }) {
   const changes = parseDiff(diff).map((change) => ({ ...change }))
   const untracked = git([
     'ls-files',
+    '-z',
     '--others',
     '--exclude-standard',
     '--',
     ...pathspecs,
   ])
-    .split('\n')
+    .split('\0')
     .filter(Boolean)
   for (const file of untracked) {
-    const lineCount = fs
-      .readFileSync(path.join(repoRoot, file), 'utf8')
-      .split('\n').length
+    const content = fs.readFileSync(path.join(repoRoot, file), 'utf8')
+    const lineCount =
+      content.split('\n').length - (content.endsWith('\n') ? 1 : 0)
     changes.push({
       file,
       status: 'added',

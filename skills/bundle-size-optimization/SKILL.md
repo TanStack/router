@@ -130,7 +130,7 @@ Before calling an optimization final, prove which exact production hunks should 
 
 1. Snapshot the unoptimized baseline and the full candidate metrics.
 2. Split the production diff into logical hunks or dependent hunk groups. Include syntax-only and readability-only edits if they can affect emitted code.
-3. Benchmark each independent hunk alone against the same baseline. `pnpm benchmark:bundle-size:hunks --scenario <ids> --files <specs>` does this automatically, and `--group <name=specs>` measures a dependent hunk group as one unit. Benchmark relevant combinations when hunks only matter together or interact, or when `remainder` is large.
+3. Benchmark each independent hunk alone against the same baseline. `pnpm benchmark:bundle-size:hunks --scenario <ids> --files <specs>` gives a fast leave-one-out estimate (the full candidate minus the candidate with that hunk reverted), and `--group <name=specs>` measures a dependent hunk group as one unit. Leave-one-out equals the standalone effect only when hunks do not interact, so when `remainder` is large or hunks interact, measure the hunk alone or the relevant combinations against the baseline with `probe`.
 4. For each hunk/group, record bundle metrics and focused performance results when runtime cost could change.
 5. Keep only changes that improve bundle size or performance, or are required for correctness/tests/style and do not regress measured results. Revert neutral or harmful optimization-only changes.
 6. Rebuild and remeasure the final composed version. It must not be larger or slower than the pre-attribution candidate unless the retained change is explicitly required for correctness or style.
@@ -141,7 +141,7 @@ Before calling an optimization final, prove which exact production hunks should 
 2. Inspect diff, emitted JS, and per-file sizes. Run `benchmark:bundle-size:heatmap` with `--files` for the package and `--marginal` to rank functions by gzip cost, and `benchmark:bundle-size:branch-diff` to see what the branch already added.
 3. Analyze the algorithm before syntax. Identify redundant loops, duplicate branches, repeated scans/slices/lowercasing, allocation-heavy paths, search order, and data-shape choices.
 4. Make the smallest behavior-preserving algorithmic edit that removes work or code shape first; use syntax-only edits only after algorithmic candidates are exhausted.
-5. Re-measure with `benchmark:bundle-size:probe --scenario <ids> --baseline baseline` after each edit, then confirm with `benchmark:bundle-size:run --baseline baseline`. Keep only proven wins.
+5. Re-measure with `benchmark:bundle-size:probe --scenario <ids> --baseline baseline` after each edit, then confirm with `benchmark:bundle-size:run --baseline baseline`. `probe` rejects Rsbuild scenarios, so measure them with `run` directly. Keep only proven wins.
 6. Run package unit/types, relevant e2e, and `git diff --check`.
 7. Run the attribution round, then the post-optimization coverage/perf workflow before finalizing.
 

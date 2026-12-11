@@ -434,6 +434,10 @@ test('rejects invalid inputs and protects saved results before running commands'
     [['--', 'tests/path.test.ts'], /require --test-projects/],
     [['--test-projects', ' , '], /at least one project/],
     [['--scenario', ' , '], /at least one scenario/],
+    [
+      ['--build-projects', ' , '],
+      /--build-projects requires at least one project/,
+    ],
     [['--name', '../escape'], /Run names/],
     [['--name', 'baseline'], /Named run already exists/],
     [['--overwrite'], /--overwrite requires --name/],

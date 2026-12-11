@@ -147,6 +147,37 @@ test('parses real git output under prefix and blank-line config overrides', (t) 
   assert.equal(revertHunk(after, change.hunks[0]), before)
 })
 
+test('parses real git paths with spaces and non-ASCII characters', (t) => {
+  const workDir = path.join(
+    import.meta.dirname,
+    '../../../benchmarks/bundle-size/.work',
+  )
+  fs.mkdirSync(workDir, { recursive: true })
+  const dir = fs.mkdtempSync(path.join(workDir, 'test-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  fs.writeFileSync(path.join(dir, 'old café.ts'), 'a\n')
+  fs.writeFileSync(path.join(dir, 'new café.ts'), 'b\n')
+  const result = spawnSync(
+    'git',
+    [
+      '-c',
+      'core.quotePath=true',
+      ...DIFF_CONFIG,
+      'diff',
+      '--no-index',
+      ...DIFF_FLAGS.filter((flag) => flag !== '--no-relative'),
+      'old café.ts',
+      'new café.ts',
+    ],
+    { cwd: dir, encoding: 'utf8' },
+  )
+  assert.equal(result.status, 1, result.stderr)
+  assert.deepEqual(
+    parseDiff(result.stdout).map((change) => change.file),
+    ['new café.ts'],
+  )
+})
+
 test('parses file specs with optional line ranges and matches hunk spans', () => {
   const specs = parseFileSpecs(
     'packages/a/src/**, packages/b/x.ts:10-20,c.ts:7',

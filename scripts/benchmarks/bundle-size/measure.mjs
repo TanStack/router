@@ -1013,7 +1013,7 @@ async function measure(args, timings) {
     measuredAt: measuredAtIso,
     status: {
       state: 'success',
-      command: `node ${path.relative(repoRoot, fileURLToPath(import.meta.url))}${args.scenario ? ` --scenario ${args.scenario}` : ''}${args.analysis ? ' --analysis' : ''}${args.sourcemap ? ' --sourcemap' : ''}${args.timings ? ' --timings' : ''}${args.skipPackageBuilds ? ' --skip-package-builds' : ''}${args.buildProjects ? ` --build-projects ${args.buildProjects}` : ''}`,
+      command: `node ${path.relative(repoRoot, fileURLToPath(import.meta.url))}${args.scenario ? ` --scenario ${args.scenario}` : ''}${args.analysis ? ' --analysis' : ''}${args.sourcemap ? ' --sourcemap' : ''}${args.timings ? ' --timings' : ''}${args.skipPackageBuilds ? ' --skip-package-builds' : ''}${args.buildProjects ? ` --build-projects ${packageBuildProjects.join(',')}` : ''}`,
       scenarioFilter: args.scenario || null,
       measuredScenarios: scenarios.map((scenario) => scenario.id),
       packageBuildProjects,
