@@ -10,7 +10,10 @@ let hydrationPromise: Promise<void> | undefined
 const Dummy = (props: { children?: JSXElement }) => <>{props.children}</>
 
 export function RouterClient(props: { router: AnyRouter }) {
-  hydrationPromise ??= hydrate(props.router).finally(() => window.$_TSR!.h())
+  if (!hydrationPromise) {
+    const tsr = window.$_TSR!
+    hydrationPromise = hydrate(props.router).finally(() => tsr.h())
+  }
 
   return (
     <Await
