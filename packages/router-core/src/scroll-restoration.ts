@@ -165,7 +165,7 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
 
   const getKey =
     router.options.getScrollRestorationKey || defaultGetScrollRestorationKey
-  const trackedScrollTargets = new Set<Document | Element>()
+  const trackedScrollTargets = (scroll.t ??= new Set())
 
   // Snapshot the current page's tracked scroll targets before navigation or unload.
   const snapshotCurrentScrollTargets = (restoreKey: string) => {
@@ -197,7 +197,7 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
     document.addEventListener(
       'scroll',
       (event) => {
-        if (ignoreScroll || scroll.d) {
+        if (ignoreScroll) {
           return
         }
         trackedScrollTargets.add(event.target as Document | Element)
@@ -262,10 +262,16 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
     const scrollToTopSelectors = router.options.scrollToTopSelectors
     const shouldResetScroll = scroll.n
     const hashNavigation = scroll.h
+    const tx = router._tx
+    const pendingResetTargets =
+      tx && scroll.u?.[0] === tx ? scroll.u[1] : undefined
     let scrollToTopElements: Set<Element> | undefined
-    trackedScrollTargets.clear()
+    if (!pendingResetTargets) {
+      trackedScrollTargets.clear()
+    }
     scroll.d = !!pending
     if (!pending) {
+      scroll.u = undefined
       scroll.n = true
       scroll.h = false
     }
@@ -323,6 +329,11 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
       const hash = toLocation.hash
       const hashScrollIntoViewOptions =
         toLocation.state.__hashScrollIntoViewOptions ?? true
+      const scrollOptions = {
+        top: 0,
+        left: 0,
+        behavior,
+      }
       let windowRestored = false
 
       if (shouldResetScroll) {
@@ -364,25 +375,39 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
         }
 
         if (!hash) {
-          const scrollOptions = {
-            top: 0,
-            left: 0,
-            behavior,
-          }
+          const recordReset =
+            pending && tx
+              ? (pendingResetTargets ?? (scroll.u = [tx, new Set()])[1])
+              : undefined
 
-          if (!windowRestored) {
+          if (!windowRestored && !pendingResetTargets?.has(window)) {
             scrollTo(scrollOptions)
+            recordReset?.add(window)
           }
           if (scrollToTopElements) {
             for (const element of scrollToTopElements) {
-              element.scrollTo(scrollOptions)
+              if (!pendingResetTargets?.has(element)) {
+                element.scrollTo(scrollOptions)
+                recordReset?.add(element)
+              }
             }
           }
         }
       }
 
       if (!windowRestored && hash && hashScrollIntoViewOptions) {
-        document.getElementById(hash)?.scrollIntoView(hashScrollIntoViewOptions)
+        const hashElement = document.getElementById(hash)
+        if (hashElement) {
+          hashElement.scrollIntoView(hashScrollIntoViewOptions)
+        } else if (pending && shouldResetScroll) {
+          const resolvedLocation = router.stores.resolvedLocation.get()
+          if (
+            resolvedLocation &&
+            resolvedLocation.pathname !== toLocation.pathname
+          ) {
+            scrollTo(scrollOptions)
+          }
+        }
       }
     } finally {
       ignoreScroll = false

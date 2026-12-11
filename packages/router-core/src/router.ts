@@ -1144,8 +1144,11 @@ export class RouterCore<
     e?: boolean // Restoration enabled.
     s?: boolean // Snapshot/lifecycle listeners installed.
     r?: boolean // Render listener installed.
-    d?: boolean // True while pending UI is displayed (suppresses scroll tracking for the previous location).
-    p?: (toLocation: ParsedLocation) => void // Restore scroll when pending UI renders.
+    d?: boolean // True while pending UI owns the viewport before resolvedLocation advances.
+    q?: string // Href whose pending PUSH/REPLACE opted into resetScroll: false.
+    u?: [tx: LoadTransaction, targets: Set<Window | Element>]
+    t?: Set<Document | Element>
+    p?: (toLocation: ParsedLocation) => void
   } = { n: true }
   subscribers = new Set<RouterListener<RouterEvent>>()
   /** Accepted off-screen loader generations keyed by match ID. */
@@ -2244,8 +2247,9 @@ export class RouterCore<
     }
 
     let historyAction: HistoryAction | undefined
+    const nextHref = trimPathRight(next.href)
     const isSameLocation =
-      trimPathRight(this.latestLocation.href) === trimPathRight(next.href) &&
+      trimPathRight(this.latestLocation.href) === nextHref &&
       deepEqual(
         _getUserHistoryState(next.state),
         _getUserHistoryState(this.latestLocation.state),
@@ -2264,6 +2268,8 @@ export class RouterCore<
 
     // Don't commit to history if nothing changed
     if (isSameLocation) {
+      this._scroll.q = undefined
+      this._scroll.n = next.resetScroll ?? true
       this.load()
     } else {
       let {
@@ -2312,6 +2318,7 @@ export class RouterCore<
       this.shouldViewTransition = viewTransition
 
       historyAction = next.replace ? 'REPLACE' : 'PUSH'
+      this._scroll.q = next.resetScroll === false ? nextHref : undefined
 
       this.history[historyAction === 'REPLACE' ? 'replace' : 'push'](
         nextHistory.publicHref,
@@ -2325,8 +2332,6 @@ export class RouterCore<
         this.load({ action: { type: historyAction } })
       }
     }
-
-    this._scroll.n = next.resetScroll ?? true
 
     return this._commitPromise
   }
@@ -2430,9 +2435,10 @@ export class RouterCore<
     if (opts?.action) {
       this._scroll.h =
         opts.action.type === 'PUSH' || opts.action.type === 'REPLACE'
-      if (!this._scroll.h) {
-        this._scroll.n = true
-      }
+      this._scroll.n =
+        !this._scroll.h ||
+        this._scroll.q !== trimPathRight(this.latestLocation.href)
+      this._scroll.q = undefined
     }
     await loadClientRoute(this, opts)
   }

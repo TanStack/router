@@ -607,6 +607,12 @@ describe('pending component scroll restoration (#7749)', () => {
     })
 
     expect(screen.getByText('Doc skeleton')).toBeInTheDocument()
+    // Cross-page pending skeleton without #details resets window to top first
+    expect(windowScrollTo).toHaveBeenCalledWith({
+      top: 0,
+      left: 0,
+      behavior: undefined,
+    })
     expect(scrollIntoView).not.toHaveBeenCalled()
 
     await act(async () => {
@@ -820,5 +826,334 @@ describe('pending component scroll restoration (#7749)', () => {
     })
 
     expect(screen.getByText('Smooth content')).toBeInTheDocument()
+  })
+
+  test('preserves manual user scrolling during pending skeleton instead of yanking back to top on final render', async () => {
+    let currentScrollY = 0
+    const windowScrollTo = vi.fn((options?: ScrollToOptions | number) => {
+      if (typeof options === 'object' && options.top !== undefined) {
+        currentScrollY = options.top
+        vi.stubGlobal('scrollY', currentScrollY)
+      }
+    })
+    vi.stubGlobal('scrollX', 0)
+    vi.stubGlobal('scrollY', currentScrollY)
+    vi.stubGlobal('scrollTo', windowScrollTo)
+
+    const slowGate = createDeferred()
+    onTestFinished(() => slowGate.resolve())
+
+    const rootRoute = createRootRoute({ component: Outlet })
+    const homeRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: () => <div>Home page</div>,
+    })
+    const articleRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/article',
+      loader: () => slowGate.promise,
+      pendingMs: 0,
+      pendingMinMs: 0,
+      pendingComponent: () => <div>Article skeleton</div>,
+      component: () => <div>Article content</div>,
+    })
+    const nextRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/next',
+      component: () => <div>Next page</div>,
+    })
+
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([homeRoute, articleRoute, nextRoute]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      scrollRestoration: true,
+    })
+
+    render(<RouterProvider router={router} />)
+    expect(await screen.findByText('Home page')).toBeInTheDocument()
+    await waitFor(() => expect(router.state.status).toBe('idle'))
+
+    currentScrollY = 1200
+    vi.stubGlobal('scrollY', currentScrollY)
+    document.dispatchEvent(new Event('scroll'))
+    windowScrollTo.mockClear()
+
+    let navigation!: Promise<void>
+    await act(async () => {
+      navigation = router.navigate({ to: '/article' })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    expect(screen.getByText('Article skeleton')).toBeInTheDocument()
+    expect(currentScrollY).toBe(0)
+    windowScrollTo.mockClear()
+
+    // User scrolls down while the skeleton is displayed
+    currentScrollY = 350
+    vi.stubGlobal('scrollY', currentScrollY)
+    document.dispatchEvent(new Event('scroll'))
+
+    await act(async () => {
+      slowGate.resolve()
+      await navigation
+    })
+
+    expect(screen.getByText('Article content')).toBeInTheDocument()
+    // Must not yank the user back to top: 0
+    expect(windowScrollTo).not.toHaveBeenCalled()
+    expect(currentScrollY).toBe(350)
+
+    // Navigating away and coming back must remember the 350 offset from /article
+    await act(async () => {
+      await router.navigate({ to: '/next' })
+    })
+    expect(screen.getByText('Next page')).toBeInTheDocument()
+    expect(currentScrollY).toBe(0)
+    windowScrollTo.mockClear()
+
+    await act(async () => {
+      router.history.back()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    await waitFor(() => {
+      expect(screen.getByText('Article content')).toBeInTheDocument()
+    })
+    expect(windowScrollTo).toHaveBeenCalledWith({
+      top: 350,
+      left: 0,
+      behavior: undefined,
+    })
+  })
+
+  test('unmounting RouterProvider before pending resolves does not leave scroll tracking stuck disabled', async () => {
+    let currentScrollY = 0
+    const windowScrollTo = vi.fn((options?: ScrollToOptions | number) => {
+      if (typeof options === 'object' && options.top !== undefined) {
+        currentScrollY = options.top
+        vi.stubGlobal('scrollY', currentScrollY)
+      }
+    })
+    vi.stubGlobal('scrollX', 0)
+    vi.stubGlobal('scrollY', currentScrollY)
+    vi.stubGlobal('scrollTo', windowScrollTo)
+
+    const slowGate = createDeferred()
+    onTestFinished(() => slowGate.resolve())
+
+    const rootRoute = createRootRoute({ component: Outlet })
+    const homeRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: () => <div>Home page</div>,
+    })
+    const slowRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/unmount-mid-pending',
+      loader: () => slowGate.promise,
+      pendingMs: 0,
+      pendingMinMs: 0,
+      pendingComponent: () => <div>Unmounting skeleton</div>,
+      component: () => <div>Resolved after unmount</div>,
+    })
+
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([homeRoute, slowRoute]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      scrollRestoration: true,
+      getScrollRestorationKey: (location) => location.pathname,
+    })
+
+    const view = render(<RouterProvider router={router} />)
+    expect(await screen.findByText('Home page')).toBeInTheDocument()
+    await waitFor(() => expect(router.state.status).toBe('idle'))
+
+    let navigation!: Promise<void>
+    await act(async () => {
+      navigation = router.navigate({ to: '/unmount-mid-pending' })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(screen.getByText('Unmounting skeleton')).toBeInTheDocument()
+
+    // Unmount before commit so startTransition cannot emit onRendered
+    view.unmount()
+    router.startTransition = async (fn) => {
+      fn()
+      return false
+    }
+
+    await act(async () => {
+      slowGate.resolve()
+      await navigation
+    })
+    expect(router.state.status).toBe('idle')
+    expect(router.state.resolvedLocation?.pathname).toBe('/unmount-mid-pending')
+
+    // Subsequent scrolling on the resolved page must still be tracked and saved
+    currentScrollY = 640
+    vi.stubGlobal('scrollY', currentScrollY)
+    document.dispatchEvent(new Event('scroll'))
+    dispatchEvent(new PageTransitionEvent('pagehide'))
+
+    const saved = JSON.parse(
+      window.sessionStorage.getItem('tsr-scroll-restoration-v1_3') ?? '{}',
+    )
+    expect(saved['/unmount-mid-pending']?.window).toEqual({
+      scrollX: 0,
+      scrollY: 640,
+    })
+  })
+
+  test('a blocked resetScroll: false navigation does not leak onto a subsequent navigation', async () => {
+    let currentScrollY = 0
+    const windowScrollTo = vi.fn((options?: ScrollToOptions | number) => {
+      if (typeof options === 'object' && options.top !== undefined) {
+        currentScrollY = options.top
+        vi.stubGlobal('scrollY', currentScrollY)
+      }
+    })
+    vi.stubGlobal('scrollX', 0)
+    vi.stubGlobal('scrollY', currentScrollY)
+    vi.stubGlobal('scrollTo', windowScrollTo)
+
+    const rootRoute = createRootRoute({ component: Outlet })
+    const homeRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: () => <div>Home page</div>,
+    })
+    const otherRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/other',
+      component: () => <div>Other page</div>,
+    })
+
+    const history = createMemoryHistory({ initialEntries: ['/'] })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([homeRoute, otherRoute]),
+      history,
+    })
+
+    render(<RouterProvider router={router} />)
+    expect(await screen.findByText('Home page')).toBeInTheDocument()
+    await waitFor(() => expect(router.state.status).toBe('idle'))
+
+    currentScrollY = 500
+    vi.stubGlobal('scrollY', currentScrollY)
+    windowScrollTo.mockClear()
+
+    const unblock = history.block({
+      blockerFn: () => true,
+      enableBeforeUnload: false,
+    })
+
+    await act(async () => {
+      void router.navigate({ to: '/other', resetScroll: false })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(router.state.location.pathname).toBe('/')
+
+    unblock()
+
+    // A subsequent invalidate (which loads without a history action) must still reset scroll
+    await act(async () => {
+      await router.invalidate()
+    })
+
+    expect(windowScrollTo).toHaveBeenCalledWith({
+      top: 0,
+      left: 0,
+      behavior: undefined,
+    })
+  })
+
+  test('same-pathname hash navigation and hashScrollIntoView: false do not reset pending scroll to top', async () => {
+    const windowScrollTo = vi.fn()
+    vi.stubGlobal('scrollX', 0)
+    vi.stubGlobal('scrollY', 700)
+    vi.stubGlobal('scrollTo', windowScrollTo)
+
+    const docGate = createDeferred()
+    const noHashScrollGate = createDeferred()
+    onTestFinished(() => {
+      docGate.resolve()
+      noHashScrollGate.resolve()
+    })
+
+    const rootRoute = createRootRoute({ component: Outlet })
+    const docRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/doc',
+      validateSearch: (search: Record<string, unknown>) => ({
+        v: Number(search.v ?? 1),
+      }),
+      loaderDeps: ({ search }) => search,
+      loader: async ({ deps }) => {
+        if (deps.v === 2) {
+          await docGate.promise
+        }
+      },
+      pendingMs: 0,
+      pendingMinMs: 0,
+      pendingComponent: () => <div>Doc reload skeleton</div>,
+      component: () => <div>Doc page</div>,
+    })
+    const otherDocRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/other-doc',
+      loader: () => noHashScrollGate.promise,
+      pendingMs: 0,
+      pendingMinMs: 0,
+      pendingComponent: () => <div>Other doc skeleton</div>,
+      component: () => <div>Other doc page</div>,
+    })
+
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([docRoute, otherDocRoute]),
+      history: createMemoryHistory({ initialEntries: ['/doc?v=1#intro'] }),
+      scrollRestoration: true,
+    })
+
+    render(<RouterProvider router={router} />)
+    expect(await screen.findByText('Doc page')).toBeInTheDocument()
+    await waitFor(() => expect(router.state.status).toBe('idle'))
+    windowScrollTo.mockClear()
+
+    // Same-pathname reload with new hash: pending skeleton must not jump to top
+    let samePathNav!: Promise<void>
+    await act(async () => {
+      samePathNav = router.navigate({
+        to: '/doc',
+        search: { v: 2 },
+        hash: 'section-2',
+      })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(screen.getByText('Doc reload skeleton')).toBeInTheDocument()
+    expect(windowScrollTo).not.toHaveBeenCalled()
+
+    await act(async () => {
+      docGate.resolve()
+      await samePathNav
+    })
+
+    // Cross-pathname hash navigation with hashScrollIntoView: false must not scroll
+    windowScrollTo.mockClear()
+    let crossPathOptOut!: Promise<void>
+    await act(async () => {
+      crossPathOptOut = router.navigate({
+        to: '/other-doc',
+        hash: 'target',
+        hashScrollIntoView: false,
+      })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(screen.getByText('Other doc skeleton')).toBeInTheDocument()
+    expect(windowScrollTo).not.toHaveBeenCalled()
+
+    await act(async () => {
+      noHashScrollGate.resolve()
+      await crossPathOptOut
+    })
   })
 })

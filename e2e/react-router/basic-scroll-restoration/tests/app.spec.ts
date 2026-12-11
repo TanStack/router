@@ -155,12 +155,24 @@ test('resets scroll to top when pendingComponent renders and preserves previous 
     .poll(() => page.evaluate(() => window.scrollY))
     .toBe(targetScrollPosition)
 
-  // Navigate to /pending again, confirm pending scrolls to top, then finish load
+  // Navigate to /pending again, confirm pending scrolls to top, then scroll
+  // during the skeleton and confirm finishing load does not yank back to top
   await page.getByRole('link', { name: 'Pending', exact: true }).click()
   await expect(page.getByTestId('pending-skeleton')).toBeVisible()
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
 
+  const pendingUserScroll = 320
+  await page.evaluate(
+    (scrollPos: number) => window.scrollTo(0, scrollPos),
+    pendingUserScroll,
+  )
+  await expect
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBe(pendingUserScroll)
+
   await page.evaluate(() => window.__resolvePendingLoader?.())
   await expect(page.getByTestId('pending-loaded')).toBeVisible()
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
+  await expect
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBe(pendingUserScroll)
 })
