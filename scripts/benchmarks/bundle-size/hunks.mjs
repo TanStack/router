@@ -1,0 +1,300 @@
+#!/usr/bin/env node
+
+import path from 'node:path'
+import { parseArgs } from 'node:util'
+
+import { formatTable, loadChunks, signed } from './attribution.mjs'
+import {
+  baseOverlay,
+  currentOverlay,
+  parseFileSpecs,
+  repoRoot,
+} from './git-diff.mjs'
+import {
+  createUnits,
+  parseGroup,
+  unboundValueNames,
+  undeclaredAfterRevert,
+} from './units.mjs'
+import {
+  buildPackageVariant,
+  buildPackageVariants,
+  buildWorkingTreeVariants,
+  measureScenarioVariant,
+  resolveVariantScenarios,
+} from './variants.mjs'
+
+const usage = `Usage: pnpm benchmark:bundle-size:hunks --scenario <ids> [options]
+
+Leave-one-out attribution: reverts each changed hunk (or file) on its own,
+rebuilds the affected package and the scenarios, and reports how many gzip
+bytes the change adds. Contributions do not sum to the total delta because
+changes interact through minification and compression.
+
+  --scenario <ids>      Comma-separated Vite scenarios (required)
+  --base <ref>          Base ref; the merge-base with HEAD is used (default: origin/main)
+  --paths <pathspecs>   Comma-separated git pathspecs to diff (default: packages)
+  --files <specs>       Comma-separated glob[:from[-to]] specs selecting which
+                        changes to test, e.g. 'packages/router-core/src/**' or
+                        'packages/react-router/src/link.tsx:100-180' (lines in
+                        the working tree file). Alias: --source (default: all)
+  --group <name=specs>  Revert every hunk selected by specs together as one
+                        unit, e.g. --group 'rename=packages/a/src/x.ts:10-12,packages/a/src/y.ts'.
+                        Repeatable. Grouped hunks are not tested on their own.
+  --by <unit>           hunk or file: unit for the ungrouped changes (default: hunk)
+  --unified <n>         Diff context lines; adjacent hunks closer than this
+                        merge into one unit (default: 3)
+  --include-unbundled   Also test changes to files absent from every scenario's
+                        source map (normally skipped as zero)
+  --json                Print JSON
+`
+
+/**
+ * First meaningful line of a build error.
+ * @param {unknown} caught
+ */
+function errorSummary(caught) {
+  const lines = (caught instanceof Error ? caught.message : String(caught))
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+  return (
+    lines.find((line) => !/^Build failed/.test(line)) ||
+    lines[0] ||
+    'build failed'
+  ).slice(0, 200)
+}
+
+async function main() {
+  const { values } = parseArgs({
+    allowPositionals: false,
+    options: {
+      scenario: { type: 'string' },
+      base: { type: 'string', default: 'origin/main' },
+      paths: { type: 'string' },
+      files: { type: 'string' },
+      source: { type: 'string' },
+      group: { type: 'string', multiple: true },
+      by: { type: 'string', default: 'hunk' },
+      unified: { type: 'string', default: '3' },
+      'include-unbundled': { type: 'boolean' },
+      json: { type: 'boolean' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  })
+  if (values.help) {
+    console.log(usage)
+    return
+  }
+  const by = values.by
+  if (by !== 'hunk' && by !== 'file') {
+    throw new Error('--by must be hunk or file')
+  }
+  const unified = Number(values.unified)
+  if (!Number.isInteger(unified) || unified < 0) {
+    throw new Error('--unified must be a non-negative integer')
+  }
+  const files = parseFileSpecs(values.files ?? values.source)
+  const groups = (values.group || []).map(parseGroup)
+  const scenarios = resolveVariantScenarios(values.scenario)
+  const log = (/** @type {string} */ message) => console.error(message)
+  const started = performance.now()
+
+  const { base, changes, packageDirs, currentDirs } =
+    await buildWorkingTreeVariants({
+      ref: values.base,
+      scenarios,
+      paths: values.paths,
+      unified,
+      log,
+    })
+  log('base packages:')
+  const baseDirs = await buildPackageVariants(
+    packageDirs,
+    baseOverlay(changes),
+    log,
+  )
+
+  /** @type {Map<string, {base: number, current: number}>} */
+  const totals = new Map()
+  /** @type {Set<string>} */
+  const bundledSources = new Set()
+  for (const scenario of scenarios) {
+    const before = await measureScenarioVariant({
+      scenario,
+      packageOutDirs: baseDirs,
+      label: 'hunks',
+    })
+    const current = await measureScenarioVariant({
+      scenario,
+      packageOutDirs: currentDirs,
+      label: 'hunks',
+      sourcemaps: true,
+    })
+    for (const chunk of loadChunks(current.manifestOutDir, current.jsFiles)) {
+      for (const range of chunk.ranges) {
+        if (range.source !== undefined) {
+          bundledSources.add(range.source)
+        }
+      }
+    }
+    totals.set(scenario.id, {
+      base: before.gzipBytes,
+      current: current.gzipBytes,
+    })
+  }
+
+  const allUnits = createUnits(changes, { by, files, groups })
+  const changeByFile = new Map(changes.map((change) => [change.file, change]))
+  const units = values['include-unbundled']
+    ? allUnits
+    : allUnits.filter((unit) =>
+        [...unit.reverts.keys()].some(
+          (file) =>
+            bundledSources.has(file) ||
+            changeByFile.get(file)?.status === 'deleted',
+        ),
+      )
+  const skipped = allUnits.length - units.length
+  log(
+    `testing ${units.length} units${skipped ? ` (${skipped} skipped: not in any scenario bundle)` : ''}`,
+  )
+
+  const overlay = currentOverlay(changes)
+  /** @type {Map<string, Set<string>>} */
+  const unboundCache = new Map()
+  const unbound = (/** @type {string} */ file, /** @type {string} */ text) => {
+    const key = `${file}\0${text}`
+    let names = unboundCache.get(key)
+    if (!names) {
+      names = unboundValueNames(file, text)
+      unboundCache.set(key, names)
+    }
+    return names
+  }
+  /**
+   * Builds every package the unit touches with the unit reverted.
+   * @param {import('./units.mjs').Unit} unit
+   */
+  async function buildUnit(unit) {
+    const dirs = new Map(currentDirs)
+    const unitPackages = new Set(
+      [...unit.reverts.keys()].map(
+        (file) => /** @type {any} */ (changeByFile.get(file)).packageDir,
+      ),
+    )
+    for (const packageDir of unitPackages) {
+      const prefix = path.join(repoRoot, packageDir) + path.sep
+      const slice = new Map(
+        [...overlay].filter(([file]) => file.startsWith(prefix)),
+      )
+      for (const [file, reverted] of unit.reverts) {
+        if (changeByFile.get(file)?.packageDir === packageDir) {
+          slice.set(path.join(repoRoot, file), reverted)
+        }
+      }
+      const { outDir } = await buildPackageVariant(packageDir, slice)
+      dirs.set(packageDir, outDir)
+    }
+    return dirs
+  }
+
+  /** @type {Array<{unit: string, contributions: Record<string, number>, error?: string}>} */
+  const rows = []
+  for (const [index, unit] of units.entries()) {
+    const unitStarted = performance.now()
+    /** @type {Record<string, number>} */
+    const contributions = {}
+    let error
+    const undeclared = undeclaredAfterRevert(unit, changes, unbound)
+    if (undeclared.length > 0) {
+      error = `undeclared after revert: ${undeclared.join(', ')}; declared by another change, so --group them or use --by file`
+    } else {
+      try {
+        const dirs = await buildUnit(unit)
+        for (const scenario of scenarios) {
+          const without = await measureScenarioVariant({
+            scenario,
+            packageOutDirs: dirs,
+            label: 'hunks',
+          })
+          contributions[scenario.id] =
+            /** @type {{current: number}} */ (totals.get(scenario.id)).current -
+            without.gzipBytes
+        }
+      } catch (caught) {
+        error = errorSummary(caught)
+      }
+    }
+    log(
+      `[${index + 1}/${units.length}] ${unit.label} ${error ? 'failed' : Object.values(contributions).map(signed).join(' ')} (${((performance.now() - unitStarted) / 1000).toFixed(1)}s)`,
+    )
+    rows.push({ unit: unit.label, contributions, error })
+  }
+  log(`done in ${((performance.now() - started) / 1000).toFixed(1)}s`)
+
+  const firstId = scenarios[0].id
+  rows.sort(
+    (a, b) =>
+      (b.contributions[firstId] ?? -Infinity) -
+      (a.contributions[firstId] ?? -Infinity),
+  )
+  const summary = scenarios.map((scenario) => {
+    const total = /** @type {{base: number, current: number}} */ (
+      totals.get(scenario.id)
+    )
+    const sum = rows.reduce(
+      (acc, row) => acc + (row.contributions[scenario.id] ?? 0),
+      0,
+    )
+    return {
+      id: scenario.id,
+      base: total.base,
+      current: total.current,
+      delta: total.current - total.base,
+      sumOfContributions: sum,
+      remainder: total.current - total.base - sum,
+    }
+  })
+
+  if (values.json) {
+    process.stdout.write(
+      JSON.stringify({ base, by, unified, skipped, summary, rows }, null, 2) +
+        '\n',
+    )
+    return
+  }
+  process.stdout.write(
+    '\n' +
+      formatTable(
+        ['scenario', 'base', 'current', 'delta', 'sum of units', 'remainder'],
+        summary.map((row) => [
+          row.id,
+          row.base,
+          row.current,
+          signed(row.delta),
+          signed(row.sumOfContributions),
+          signed(row.remainder),
+        ]),
+        new Set([1, 2, 3, 4, 5]),
+      ) +
+      '\n\n',
+  )
+  process.stdout.write(
+    formatTable(
+      [...scenarios.map((scenario) => scenario.id), 'unit'],
+      rows.map((row) => [
+        ...scenarios.map((scenario) =>
+          row.error ? 'failed' : signed(row.contributions[scenario.id]),
+        ),
+        row.error ? `${row.unit} (${row.error})` : row.unit,
+      ]),
+      new Set(scenarios.map((_, index) => index)),
+    ) + '\n',
+  )
+}
+
+main().catch((error) => {
+  console.error(error instanceof Error ? error.message : error)
+  process.exitCode = 1
+})
