@@ -86,10 +86,15 @@ export function _reloadOnMissingModule(error: any): boolean {
 export function lazyFn<
   T extends Record<string, (...args: Array<any>) => any>,
   TKey extends keyof T = 'default',
->(fn: () => Promise<T>, key?: TKey) {
+>(
+  fn: () => Promise<T>,
+  key?: TKey,
+): (...args: Parameters<T[TKey]>) => Promise<Awaited<ReturnType<T[TKey]>>> {
   const load = _lazyImport(fn)
-  return async (
-    ...args: Parameters<T[TKey]>
-  ): Promise<Awaited<ReturnType<T[TKey]>>> =>
-    (load.value ?? (await load()))[key || 'default'](...args)
+  // The router calls `preload` to import a split loader before it runs.
+  return Object.assign(
+    async (...args: Parameters<T[TKey]>) =>
+      (load.value ?? (await load()))[key || 'default'](...args),
+    { preload: load },
+  )
 }

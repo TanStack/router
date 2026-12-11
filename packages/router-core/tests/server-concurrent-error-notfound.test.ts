@@ -234,7 +234,9 @@ describe('concurrent route failure ordering', () => {
     async (isServer, phase) => {
       const lazyError = new Error('lazy boundary lookup failed')
       const notFoundError = notFound()
-      const resolveAt = phase === 'beforeLoad' ? 2 : 3
+      // Every request up to the boundary lookup fails. The client also
+      // requests the chunk while beforeLoad runs.
+      const failures = isServer ? 1 : 2
       let lazyCalls = 0
       const rootRoute = new BaseRootRoute({
         notFoundComponent: () => null,
@@ -244,7 +246,7 @@ describe('concurrent route failure ordering', () => {
         path: '/intermediate',
       }).lazy(() => {
         lazyCalls++
-        if (lazyCalls < resolveAt) {
+        if (lazyCalls <= failures) {
           return Promise.reject(lazyError)
         }
         return Promise.resolve({
@@ -277,7 +279,7 @@ describe('concurrent route failure ordering', () => {
       if (isServer) {
         expect(response?.status).toBe(404)
       }
-      expect(lazyCalls).toBe(!isServer && phase === 'loader' ? 2 : 1)
+      expect(lazyCalls).toBe(failures)
       expect(
         router.state.matches.find((match) => match.error === notFoundError)
           ?.routeId,
