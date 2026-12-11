@@ -154,6 +154,41 @@ test('compares a named baseline against current results without changing the bas
   )
 })
 
+test('replaces a named run only with --overwrite', (t) => {
+  const { root, calls, execute } = fixture(t)
+  const saved = path.join(root, 'runs/baseline/current.json')
+  writeCurrent(saved)
+  fs.writeFileSync(path.join(root, 'runs/baseline/stale.log'), 'old')
+
+  assert.equal(
+    run(
+      [
+        '--results-dir',
+        root,
+        '--name',
+        'baseline',
+        '--overwrite',
+        '--build-projects',
+        '@tanstack/router-core',
+      ],
+      execute,
+    ),
+    0,
+  )
+  assert.equal(
+    JSON.parse(fs.readFileSync(saved, 'utf8')).metrics[0].gzipBytes,
+    90,
+  )
+  assert.ok(!fs.existsSync(path.join(root, 'runs/baseline/stale.log')))
+  const measure = calls.find((call) => call.args[0] === measurePath)
+  assert.ok(measure)
+  const index = measure.args.indexOf('--build-projects')
+  assert.deepEqual(measure.args.slice(index, index + 2), [
+    '--build-projects',
+    '@tanstack/router-core',
+  ])
+})
+
 test('accepts an external baseline and forwards measurement options', (t) => {
   const { root, calls, reports, execute } = fixture(t)
   const baseline = path.join(root, 'external baseline.json')
@@ -399,8 +434,17 @@ test('rejects invalid inputs and protects saved results before running commands'
     [['--', 'tests/path.test.ts'], /require --test-projects/],
     [['--test-projects', ' , '], /at least one project/],
     [['--scenario', ' , '], /at least one scenario/],
+    [
+      ['--build-projects', ' , '],
+      /--build-projects requires at least one project/,
+    ],
     [['--name', '../escape'], /Run names/],
     [['--name', 'baseline'], /Named run already exists/],
+    [['--overwrite'], /--overwrite requires --name/],
+    [
+      ['--build-projects', '@tanstack/router-core', '--skip-package-builds'],
+      /cannot be combined/,
+    ],
     [['--baseline', 'missing'], /ENOENT/],
     [['--baseline', current], /baseline cannot be the current output/],
     [['--baseline', path.join(root, 'empty.json')], /no metrics/],
