@@ -24,12 +24,28 @@ import type {
 // Define a type for the error component function
 type ErrorRouteComponentType = (props: ErrorComponentProps) => Vue.VNode
 
+type DataAttributes = {
+  [K in `data-${string}`]?: unknown
+}
+
 declare module '@tanstack/router-core' {
   export interface RouteMatchExtensions {
-    meta?: Array<Vue.ComponentOptions['meta'] | undefined>
-    links?: Array<Vue.ComponentOptions['link'] | undefined>
-    scripts?: Array<Vue.ComponentOptions['script'] | undefined>
-    headScripts?: Array<Vue.ComponentOptions['script'] | undefined>
+    meta?: Array<
+      | (Vue.MetaHTMLAttributes &
+          DataAttributes & {
+            'script:ld+json'?: Record<string, unknown>
+          })
+      | undefined
+    >
+    links?: Array<(Vue.LinkHTMLAttributes & DataAttributes) | undefined>
+    scripts?: Array<
+      | (Vue.ScriptHTMLAttributes & DataAttributes & { children?: string })
+      | undefined
+    >
+    headScripts?: Array<
+      | (Vue.ScriptHTMLAttributes & DataAttributes & { children?: string })
+      | undefined
+    >
   }
 }
 
