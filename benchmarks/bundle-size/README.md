@@ -14,7 +14,7 @@ Each package has `minimal` and `full` scenarios:
 - `full`: Same route shape plus a broad root-level harness that imports/uses the full hooks/components surface
 - Start `full` scenarios also exercise `createServerFn`, `createMiddleware`, and `useServerFn`
 - Start `deferred-hydration` scenarios match the minimal route shape and wrap the index route content in `Hydrate`
-- `react-router.activity` matches the minimal route shape and enables `@tanstack/react-router/activity` route caching (`createActivityOutlet` + `activityPrerender`)
+- `react-router.view-cache` matches the minimal route shape and enables `@tanstack/react-router/view-cache` route caching (`createViewCacheOutlet` + `viewCachePrerender`)
 
 ## Design Notes
 

@@ -32,7 +32,7 @@ export default mergeConfig(
       './src/index.dev.tsx',
       './src/ssr/client.ts',
       './src/ssr/server.ts',
-      './src/activity.tsx',
+      './src/viewCache.tsx',
     ],
     srcDir: './src',
   }),

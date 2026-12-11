@@ -4,8 +4,6 @@ title: Router API
 ---
 
 - Functions
-  - [`activityPrerender` (experimental)](./router/activityPrerenderFunction.md)
-  - [`createActivityOutlet` (experimental)](./router/createActivityOutletFunction.md)
   - [`createFileRoute`](./router/createFileRouteFunction.md)
   - [`createLazyFileRoute`](./router/createLazyFileRouteFunction.md)
   - [`createRootRoute`](./router/createRootRouteFunction.md)
@@ -14,6 +12,7 @@ title: Router API
   - [`createLazyRoute`](./router/createLazyRouteFunction.md)
   - [`createRouteMask`](./router/createRouteMaskFunction.md)
   - [`createRouter`](./router/createRouterFunction.md)
+  - [`createViewCacheOutlet` (experimental)](./router/createViewCacheOutletFunction.md)
   - [`defer`](./router/deferFunction.md)
   - [`getRouteApi`](./router/getRouteApiFunction.md)
   - [`isNotFound`](./router/isNotFoundFunction.md)
@@ -25,8 +24,8 @@ title: Router API
   - [`retainByCount` (experimental)](./router/retainByCountFunction.md)
   - [`retainSearchParams`](./router/retainSearchParamsFunction.md)
   - [`stripSearchParams`](./router/stripSearchParamsFunction.md)
+  - [`viewCachePrerender` (experimental)](./router/viewCachePrerenderFunction.md)
 - Components
-  - [`<ActivityOutlet>` (experimental)](./router/activityOutletComponent.md)
   - [`<Await>`](./router/awaitComponent.md)
   - [`<CatchBoundary>`](./router/catchBoundaryComponent.md)
   - [`<CatchNotFound>`](./router/catchNotFoundComponent.md)
@@ -38,6 +37,7 @@ title: Router API
   - [`<Navigate>`](./router/navigateComponent.md)
   - [`<NotFoundComponent>`](./router/notFoundComponentComponent.md)
   - [`<Outlet>`](./router/outletComponent.md)
+  - [`<ViewCacheOutlet>` (experimental)](./router/viewCacheOutletComponent.md)
 - Hooks
   - [`useAwaited`](./router/useAwaitedHook.md)
   - [`useBlocker`](./router/useBlockerHook.md)

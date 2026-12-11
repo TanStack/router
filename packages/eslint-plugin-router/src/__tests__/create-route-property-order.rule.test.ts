@@ -178,8 +178,8 @@ invalidTestMatrix.push({
 invalidTestMatrix.push({
   createRouteFunction: 'createFileRoute',
   properties: {
-    invalid: ['activity', 'loader'],
-    valid: ['loader', 'activity'],
+    invalid: ['viewCache', 'loader'],
+    valid: ['loader', 'viewCache'],
   },
 })
 

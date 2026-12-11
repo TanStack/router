@@ -19,7 +19,7 @@ declare module '@tanstack/router-core' {
   export interface RouterOptionsExtensions {
     /**
      * Renders in place of every `<Outlet />`. UI caching adapters such as
-     * `createActivityOutlet` from `@tanstack/react-router/activity` use this.
+     * `createViewCacheOutlet` from `@tanstack/react-router/view-cache` use this.
      */
     outlet?: ComponentType
     /**

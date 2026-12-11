@@ -32,7 +32,7 @@ export const sortRules = [
       'scripts',
       'headers',
       'remountDeps',
-      'activity',
+      'viewCache',
     ],
   ],
 ] as const

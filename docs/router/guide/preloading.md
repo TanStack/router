@@ -203,7 +203,7 @@ The function runs after each navigation commits and after each preload. There ar
 
 ### Separate data and UI prerender triggers in React (experimental)
 
-With React 19.3+ [Activity Caching](./activity-caching.md) and `activityPrerender()`, importing `@tanstack/react-router/activity` lets `defaultPreload` and `<Link preload>` also accept `{ data?: PreloadTrigger; prerender?: false | PreloadTrigger }`. This lets you load data early and render the hidden UI only when a click is likely. Hidden UI is only rendered into outlets that have prerendering enabled. This example loads data on hover and renders the UI when the pointer is pressed:
+With React 19.3+ [View Caching](./view-caching.md) and `viewCachePrerender()`, importing `@tanstack/react-router/view-cache` lets `defaultPreload` and `<Link preload>` also accept `{ data?: PreloadTrigger; prerender?: false | PreloadTrigger }`. This lets you load data early and render the hidden UI only when a click is likely. Hidden UI is only rendered into outlets that have prerendering enabled. This example loads data on hover and renders the UI when the pointer is pressed:
 
 ```tsx
 const router = createRouter({
@@ -212,7 +212,7 @@ const router = createRouter({
 })
 ```
 
-A single trigger on a `<Link>`, such as `preload="viewport"`, sets only `data`. When `defaultPreload` is an object, keys a `<Link>` omits (`data` or `prerender`) come from it. When `defaultPreload` is a single trigger, an omitted `data` uses that trigger. See the [Activity Caching guide](./activity-caching.md#prerendering-ahead-of-navigation) for details.
+A single trigger on a `<Link>`, such as `preload="viewport"`, sets only `data`. When `defaultPreload` is an object, keys a `<Link>` omits (`data` or `prerender`) come from it. When `defaultPreload` is a single trigger, an omitted `data` uses that trigger. See the [View Caching guide](./view-caching.md#prerendering-ahead-of-navigation) for details.
 
 ## Preloading with External Libraries
 
@@ -263,7 +263,7 @@ speculative match lane. An ordinary error or not-found thrown while loading is
 represented in that returned lane; cancellation or control flow that produces
 no reusable lane can return `undefined`. In React, `preloadRoute` also accepts
 an experimental `prerender?: boolean` option when using
-[`activityPrerender()`](./activity-caching.md#prerendering-ahead-of-navigation).
+[`viewCachePrerender()`](./view-caching.md#prerendering-ahead-of-navigation).
 
 <!-- ::start:framework -->
 

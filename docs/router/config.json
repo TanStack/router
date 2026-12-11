@@ -250,8 +250,8 @@
           "label": "react",
           "children": [
             {
-              "label": "Activity Caching (Experimental)",
-              "to": "guide/activity-caching"
+              "label": "View Caching (Experimental)",
+              "to": "guide/view-caching"
             }
           ]
         },

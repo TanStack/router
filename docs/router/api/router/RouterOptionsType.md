@@ -54,7 +54,7 @@ The `RouterOptions` type accepts an object with the following properties and met
 - If `'viewport'`, routes will be preloaded by default when they are within the viewport of the browser.
 - If `'render'`, routes will be preloaded by default as soon as they are rendered in the DOM.
 - If `'pointerdown'` (experimental), routes will be preloaded as soon as a mouse button, finger, or pen is pressed on a `<Link>`, without waiting for `defaultPreloadDelay`.
-- In React, once your app imports `@tanstack/react-router/activity`, the object form `{ data?: PreloadTrigger; prerender?: false | PreloadTrigger }` (experimental) sets one trigger for preloading loader data and another for rendering the route's hidden UI with [`activityPrerender`](./activityPrerenderFunction.md). `PreloadTrigger` is `'intent' | 'viewport' | 'render' | 'pointerdown'` (see [`LinkOptions`](./LinkOptionsType.md)). A link takes the keys it omits from this object, and a single trigger on a link only replaces `data`. See the [Activity Caching guide](../../guide/activity-caching.md#choosing-when-to-load-data-and-when-to-render).
+- In React, once your app imports `@tanstack/react-router/view-cache`, the object form `{ data?: PreloadTrigger; prerender?: false | PreloadTrigger }` (experimental) sets one trigger for preloading loader data and another for rendering the route's hidden UI with [`viewCachePrerender`](./viewCachePrerenderFunction.md). `PreloadTrigger` is `'intent' | 'viewport' | 'render' | 'pointerdown'` (see [`LinkOptions`](./LinkOptionsType.md)). A link takes the keys it omits from this object, and a single trigger on a link only replaces `data`. See the [View Caching guide](../../guide/view-caching.md#choosing-when-to-load-data-and-when-to-render).
 
 ### `defaultPreloadDelay` property
 
@@ -163,7 +163,7 @@ The `RouterOptions` type accepts an object with the following properties and met
 - Type: `React.ComponentType` (React only, `@tanstack/react-router`)
 - Optional
 - Every `<Outlet />` in the router renders this component instead of the default outlet.
-- [`createActivityOutlet`](./createActivityOutletFunction.md) from `@tanstack/react-router/activity` creates a component for this option.
+- [`createViewCacheOutlet`](./createViewCacheOutletFunction.md) from `@tanstack/react-router/view-cache` creates a component for this option.
 
 ### `defaultOnCatch` property
 

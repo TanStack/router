@@ -15,7 +15,7 @@ import {
   useBlocker,
   useNavigate,
 } from '../src'
-import { createActivityOutlet } from '../src/activity'
+import { createViewCacheOutlet } from '../src/viewCache'
 import type { RouterHistory } from '../src'
 
 let history: RouterHistory
@@ -656,9 +656,9 @@ describe('useBlocker under <Activity>', () => {
 
   test.each([
     ['without', undefined],
-    ['with', createActivityOutlet()],
+    ['with', createViewCacheOutlet()],
   ])(
-    'a departing route blocker never blocks the destination <Navigate> (%s Activity outlet)',
+    'a departing route blocker never blocks the destination <Navigate> (%s view cache outlet)',
     async (_, outlet) => {
       let resolver!: BlockerResolver
       const rootRoute = createRootRoute()

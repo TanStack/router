@@ -169,19 +169,19 @@ type loader =
 
 > 🚧 `opts.navigate` has been deprecated and will be removed in the next major release. Use `throw redirect({ to: '/somewhere' })` instead. Read more about the `redirect` function [here](./redirectFunction.md).
 
-### `activity` property (experimental)
+### `viewCache` property (experimental)
 
 > [!WARNING]
-> `activity` is experimental and may change in minor releases. It is available in React (`@tanstack/react-router/activity`) with React 19.3+.
+> `viewCache` is experimental and may change in minor releases. It is available in React (`@tanstack/react-router/view-cache`) with React 19.3+.
 
-- Type: `boolean | RouteActivity | ((match: RouteMatch<TRouteId, TFullPath, TAllParams, TFullSearchSchema, TLoaderData, TAllContext, TLoaderDeps>) => boolean | RouteActivity)`, where `RouteActivity` is `{ enabled?: boolean; restore?: 'always' | 'history'; prerender?: boolean }`
+- Type: `boolean | RouteViewCache | ((match: RouteMatch<TRouteId, TFullPath, TAllParams, TFullSearchSchema, TLoaderData, TAllContext, TLoaderDeps>) => boolean | RouteViewCache)`, where `RouteViewCache` is `{ enabled?: boolean; restore?: 'always' | 'history'; prerender?: boolean }`
 - Optional
-- Whether [activity caching](../../guide/activity-caching.md) keeps this route's UI mounted inside a hidden React `<Activity>` after the user navigates away.
+- Whether [view caching](../../guide/view-caching.md) keeps this route's UI mounted inside a hidden React `<Activity>` after the user navigates away.
 - `false` never keeps the route's UI hidden and never prerenders it.
-- `true` keeps it, even when [`createActivityOutlet`](./createActivityOutletFunction.md) sets `defaultActivity: false`.
-- An object `{ enabled?, restore?, prerender? }` sets more than one thing. `enabled` is `true` or `false`; without it, the outlet's `defaultActivity` decides. `restore` replaces the outlet's `restore` mode for this route.
+- `true` keeps it, even when [`createViewCacheOutlet`](./createViewCacheOutletFunction.md) sets `defaultViewCache: false`.
+- An object `{ enabled?, restore?, prerender? }` sets more than one thing. `enabled` is `true` or `false`; without it, the outlet's `defaultViewCache` decides. `restore` replaces the outlet's `restore` mode for this route.
 - A function decides for each match and returns a boolean or an object as above. It receives the route's typed match, including `params`, `search`, `context`, and `loaderData`. It runs each time the option is read, possibly several times per navigation, so keep it free of side effects.
-- `prerender: true` asks for the route to be [prerendered](./activityPrerenderFunction.md) even under `activityPrerender({ mode: 'opt-in' })`, unless the link has a `prerender` value (its own or one inherited from a `defaultPreload` object) or the `preloadRoute` call passes `prerender`. `prerender: false` never prerenders the route, whatever the link, call, or default says. Neither changes whether the route is cached after a visit; `enabled` or `defaultActivity` decides that. Both apply to any prerender that mounts this route, including one started for a child route while this route is not yet on screen or hidden. See [Precedence](./activityPrerenderFunction.md#precedence).
+- `prerender: true` asks for the route to be [prerendered](./viewCachePrerenderFunction.md) even under `viewCachePrerender({ mode: 'opt-in' })`, unless the link has a `prerender` value (its own or one inherited from a `defaultPreload` object) or the `preloadRoute` call passes `prerender`. `prerender: false` never prerenders the route, whatever the link, call, or default says. Neither changes whether the route is cached after a visit; `enabled` or `defaultViewCache` decides that. Both apply to any prerender that mounts this route, including one started for a child route while this route is not yet on screen or hidden. See [Precedence](./viewCachePrerenderFunction.md#precedence).
 
 ### `loaderDeps` method
 

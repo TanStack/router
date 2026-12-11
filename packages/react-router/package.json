@@ -81,14 +81,14 @@
         "default": "./dist/cjs/ssr/client.cjs"
       }
     },
-    "./activity": {
+    "./view-cache": {
       "import": {
-        "types": "./dist/esm/activity.d.ts",
-        "default": "./dist/esm/activity.js"
+        "types": "./dist/esm/viewCache.d.ts",
+        "default": "./dist/esm/viewCache.js"
       },
       "require": {
-        "types": "./dist/cjs/activity.d.cts",
-        "default": "./dist/cjs/activity.cjs"
+        "types": "./dist/cjs/viewCache.d.cts",
+        "default": "./dist/cjs/viewCache.cjs"
       }
     },
     "./package.json": "./package.json"
