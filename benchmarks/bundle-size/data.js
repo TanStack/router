@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796978108368,
+  "lastUpdate": 1796986177183,
   "repoUrl": "https://github.com/TanStack/router",
   "entries": {
     "Benchmark": [
@@ -89,132 +89,6 @@ window.BENCHMARK_DATA = {
       }
     ],
     "Bundle Size (gzip)": [
-      {
-        "commit": {
-          "author": {
-            "email": "me@florianpellet.com",
-            "name": "Flo",
-            "username": "Sheraff"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "0ad38a710c94b218005221dad5ff0b1b8b5fd2b7",
-          "message": "fix(router): reject superseded Solid and Vue render acknowledgements (#8065)\n\n* fix(router): reject superseded render acknowledgements\n\n* ci: apply automated fixes\n\n---------\n\nCo-authored-by: autofix-ci[bot] <114827586+autofix-ci[bot]@users.noreply.github.com>",
-          "timestamp": "2026-08-14T09:38:09+02:00",
-          "tree_id": "dfe1cee835a41f990933c27031f5052c2496ba89",
-          "url": "https://github.com/TanStack/router/commit/0ad38a710c94b218005221dad5ff0b1b8b5fd2b7"
-        },
-        "date": 1786693260389,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "react-router.minimal",
-            "value": 85854,
-            "unit": "bytes",
-            "extra": "raw=268782; brotli=74725; initial_gzip=85712"
-          },
-          {
-            "name": "react-router.full",
-            "value": 89447,
-            "unit": "bytes",
-            "extra": "raw=280772; brotli=77795; initial_gzip=89309"
-          },
-          {
-            "name": "solid-router.minimal",
-            "value": 33978,
-            "unit": "bytes",
-            "extra": "raw=98594; brotli=30615; initial_gzip=33850"
-          },
-          {
-            "name": "solid-router.full",
-            "value": 38910,
-            "unit": "bytes",
-            "extra": "raw=113578; brotli=35006; initial_gzip=38784"
-          },
-          {
-            "name": "vue-router.minimal",
-            "value": 50767,
-            "unit": "bytes",
-            "extra": "raw=141754; brotli=45841; initial_gzip=50644"
-          },
-          {
-            "name": "vue-router.full",
-            "value": 56523,
-            "unit": "bytes",
-            "extra": "raw=160399; brotli=50862; initial_gzip=56395"
-          },
-          {
-            "name": "react-start.minimal",
-            "value": 98980,
-            "unit": "bytes",
-            "extra": "raw=312007; brotli=85805; initial_gzip=98839"
-          },
-          {
-            "name": "react-start.deferred-hydration",
-            "value": 99715,
-            "unit": "bytes",
-            "extra": "raw=313396; brotli=86535; initial_gzip=98858"
-          },
-          {
-            "name": "react-start.full",
-            "value": 102230,
-            "unit": "bytes",
-            "extra": "raw=321960; brotli=88603; initial_gzip=102090"
-          },
-          {
-            "name": "react-start.rsbuild.minimal",
-            "value": 102365,
-            "unit": "bytes",
-            "extra": "raw=322672; brotli=88256; initial_gzip=102190"
-          },
-          {
-            "name": "react-start.rsbuild.minimal-iife",
-            "value": 102779,
-            "unit": "bytes",
-            "extra": "raw=323631; brotli=88629; initial_gzip=102610"
-          },
-          {
-            "name": "react-start.rsbuild.full",
-            "value": 105765,
-            "unit": "bytes",
-            "extra": "raw=333006; brotli=91115; initial_gzip=105590"
-          },
-          {
-            "name": "solid-start.minimal",
-            "value": 47057,
-            "unit": "bytes",
-            "extra": "raw=140635; brotli=41899; initial_gzip=46928"
-          },
-          {
-            "name": "solid-start.deferred-hydration",
-            "value": 50207,
-            "unit": "bytes",
-            "extra": "raw=148273; brotli=44683; initial_gzip=46993"
-          },
-          {
-            "name": "solid-start.full",
-            "value": 52256,
-            "unit": "bytes",
-            "extra": "raw=156393; brotli=46282; initial_gzip=52128"
-          },
-          {
-            "name": "vue-start.minimal",
-            "value": 67206,
-            "unit": "bytes",
-            "extra": "raw=193797; brotli=59812; initial_gzip=67077"
-          },
-          {
-            "name": "vue-start.full",
-            "value": 71106,
-            "unit": "bytes",
-            "extra": "raw=206396; brotli=63183; initial_gzip=70979"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26239,6 +26113,138 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/TanStack/router/commit/7c5faf24591be9a53c68c5c53b27d295a7286271"
         },
         "date": 1796978106493,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "react-router.minimal",
+            "value": 86080,
+            "unit": "bytes",
+            "extra": "raw=267828; brotli=75110; initial_gzip=85941"
+          },
+          {
+            "name": "react-router.full",
+            "value": 89722,
+            "unit": "bytes",
+            "extra": "raw=280011; brotli=78322; initial_gzip=89582"
+          },
+          {
+            "name": "solid-router.minimal",
+            "value": 34181,
+            "unit": "bytes",
+            "extra": "raw=97574; brotli=30911; initial_gzip=34055"
+          },
+          {
+            "name": "solid-router.full",
+            "value": 39196,
+            "unit": "bytes",
+            "extra": "raw=112736; brotli=35373; initial_gzip=39067"
+          },
+          {
+            "name": "vue-router.minimal",
+            "value": 50663,
+            "unit": "bytes",
+            "extra": "raw=139747; brotli=45854; initial_gzip=50536"
+          },
+          {
+            "name": "vue-router.full",
+            "value": 56385,
+            "unit": "bytes",
+            "extra": "raw=158358; brotli=50874; initial_gzip=56258"
+          },
+          {
+            "name": "react-start.minimal",
+            "value": 100518,
+            "unit": "bytes",
+            "extra": "raw=311886; brotli=87304; initial_gzip=100382"
+          },
+          {
+            "name": "react-start.query-integration",
+            "value": 108127,
+            "unit": "bytes",
+            "extra": "raw=339104; brotli=93893; initial_gzip=107987"
+          },
+          {
+            "name": "react-start.deferred-hydration",
+            "value": 101266,
+            "unit": "bytes",
+            "extra": "raw=313273; brotli=87954; initial_gzip=100404"
+          },
+          {
+            "name": "react-start.full",
+            "value": 103701,
+            "unit": "bytes",
+            "extra": "raw=321390; brotli=90042; initial_gzip=103562"
+          },
+          {
+            "name": "react-start.rsbuild.minimal",
+            "value": 100527,
+            "unit": "bytes",
+            "extra": "raw=308714; brotli=86815; initial_gzip=100368"
+          },
+          {
+            "name": "react-start.rsbuild.minimal-iife",
+            "value": 100937,
+            "unit": "bytes",
+            "extra": "raw=309701; brotli=87229; initial_gzip=100778"
+          },
+          {
+            "name": "react-start.rsbuild.full",
+            "value": 103902,
+            "unit": "bytes",
+            "extra": "raw=318586; brotli=89566; initial_gzip=103743"
+          },
+          {
+            "name": "solid-start.minimal",
+            "value": 48813,
+            "unit": "bytes",
+            "extra": "raw=140549; brotli=43398; initial_gzip=48681"
+          },
+          {
+            "name": "solid-start.deferred-hydration",
+            "value": 51906,
+            "unit": "bytes",
+            "extra": "raw=148045; brotli=46222; initial_gzip=48733"
+          },
+          {
+            "name": "solid-start.full",
+            "value": 53983,
+            "unit": "bytes",
+            "extra": "raw=155871; brotli=47865; initial_gzip=53856"
+          },
+          {
+            "name": "vue-start.minimal",
+            "value": 68446,
+            "unit": "bytes",
+            "extra": "raw=192351; brotli=61049; initial_gzip=68319"
+          },
+          {
+            "name": "vue-start.full",
+            "value": 72328,
+            "unit": "bytes",
+            "extra": "raw=204500; brotli=64331; initial_gzip=72200"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6340397+schiller-manuel@users.noreply.github.com",
+            "name": "Manuel Schiller",
+            "username": "schiller-manuel"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "6c6e2daee39ffe9517d3055763fe290d1e33ba0c",
+          "message": "chore(benchmarks): add bundle-size attribution and probe tooling (#9146)\n\n* chore(benchmarks): add generic bundle-size attribution and probe tooling\n\n- probe: fast working tree vs base (or saved baseline) measurement that matches benchmark:bundle-size:run\n- heatmap: per-source gzip attribution with --emit, --match and line ranges\n- branch-diff and hunks: per-file, per-hunk and grouped revert attribution, flags hunks that leave names undeclared\n- variant builds rebuild only changed packages in the scenario dependency closure, keep sideEffects, are safe to run concurrently and are keyed by lockfile and root tsconfig\n- git diff parsing is independent of user git config\n- document all tools in the README and the bundle-size-optimization skill\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* chore(benchmarks): address bundle-size tooling review feedback\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* perf(benchmarks): speed up bundle-size investigation tools\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* fix(benchmarks): keep hunks source maps for TanStack Start scenarios\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n---------\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>",
+          "timestamp": "2026-12-11T11:47:19+01:00",
+          "tree_id": "7fb15b854c66e81a70ce0b6c7ad6b585e5718a39",
+          "url": "https://github.com/TanStack/router/commit/6c6e2daee39ffe9517d3055763fe290d1e33ba0c"
+        },
+        "date": 1796986174885,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
