@@ -1,6 +1,6 @@
 import { realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { crawlFrameworkPkgs } from 'vitefu'
+import { crawlFrameworkPkgs, findDepPkgJsonPath } from 'vitefu'
 import {
   applyResolvedBaseAndOutput,
   applyResolvedRouterBasepath,
@@ -147,12 +147,13 @@ export function tanStackStartVite(
         // this is currently uncached; could be implemented similarly as vite handles lock file changes
         // see https://github.com/vitejs/vite/blob/557f797d29422027e8c451ca50dd84bf8c41b5f0/packages/vite/src/node/optimizer/index.ts#L1282
 
+        // (the configured root, which can be relative: resolved as Vite does,
+        // then physical, as Vite resolves the app's imports from there)
+        const appRoot = realpathSync(
+          viteConfig.root ? resolve(viteConfig.root) : process.cwd(),
+        )
         const crawlFrameworkPkgsResult = await crawlFrameworkPkgs({
-          // (the configured root, which can be relative: resolved as Vite does,
-          // then physical, as Vite resolves the app's imports from there)
-          root: realpathSync(
-            viteConfig.root ? resolve(viteConfig.root) : process.cwd(),
-          ),
+          root: appRoot,
           isBuild: command === 'build',
           isFrameworkPkgByJson(pkgJson) {
             const peerDependencies = pkgJson['peerDependencies']
@@ -169,6 +170,10 @@ export function tanStackStartVite(
             return false
           },
         })
+        const optimizeDepsExclude = await withoutLinkedPackages(
+          crawlFrameworkPkgsResult.optimizeDeps.exclude,
+          appRoot,
+        )
 
         const define = createViteDefineConfig({
           command,
@@ -192,7 +197,7 @@ export function tanStackStartVite(
           const testConfigPlan = createViteTestConfigPlan({
             framework: corePluginOpts.framework,
             entryPaths: configContext.resolveEntries().entryPaths,
-            optimizeDepsExclude: crawlFrameworkPkgsResult.optimizeDeps.exclude,
+            optimizeDepsExclude,
             noExternal: crawlFrameworkPkgsResult.ssr.noExternal.sort(),
           })
 
@@ -217,7 +222,7 @@ export function tanStackStartVite(
           clientOutputDirectory: resolvedStartConfig.outputDirectories.client,
           serverOutputDirectory: resolvedStartConfig.outputDirectories.server,
           serverFnProviderEnv,
-          optimizeDepsExclude: crawlFrameworkPkgsResult.optimizeDeps.exclude,
+          optimizeDepsExclude,
           noExternal: crawlFrameworkPkgsResult.ssr.noExternal.sort(),
         })
 
@@ -317,4 +322,22 @@ function createViteRscForwarder(strategy: ViteRscForwardSsrResolverStrategy) {
   const m = await import.meta.viteRsc.loadModule(${JSON.stringify(strategy.sourceEnvironmentName)}, ${JSON.stringify(strategy.sourceEntry)})
   return m[${JSON.stringify(strategy.exportName)}](id, access)
 }`
+}
+
+/**
+ * Vite never pre-bundles a linked package (its real path is outside
+ * `node_modules`), so excluding one would only stop the dependency scan from
+ * following its imports: their dependencies would then be found mid-run.
+ */
+async function withoutLinkedPackages(packages: Array<string>, root: string) {
+  const isLinked = await Promise.all(
+    packages.map(async (name) => {
+      const packageJsonPath = await findDepPkgJsonPath(name, root)
+      return (
+        packageJsonPath !== undefined &&
+        !/[\\/]node_modules[\\/]/.test(packageJsonPath)
+      )
+    }),
+  )
+  return packages.filter((_, index) => !isLinked[index])
 }

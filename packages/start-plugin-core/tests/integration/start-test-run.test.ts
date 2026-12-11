@@ -5,6 +5,7 @@
  * compile-time APIs needs neither a router entry nor routes, and a test run
  * leaves the project's route files alone.
  */
+import { mkdir, symlink } from 'node:fs/promises'
 import path from 'node:path'
 import { isRunnableDevEnvironment } from 'vite'
 import { afterEach, describe, expect, test, vi } from 'vitest'
@@ -242,6 +243,54 @@ export const Route = createFileRoute('/widget')({
       expect(ssr).toContain('MARK_HANDLER')
       expect(ssr).toContain('MARK_HEADERS')
       expect(ssr).toContain('server-only')
+    },
+    timeout,
+  )
+})
+
+describe('a workspace package built on Start', () => {
+  const startPeer = { '@tanstack/react-start': '*' }
+  const files = {
+    'package.json': JSON.stringify({
+      name: 'app',
+      type: 'module',
+      dependencies: { '@acme/ui': 'workspace:*', 'installed-lib': '1.0.0' },
+    }),
+    'packages/ui/package.json': JSON.stringify({
+      name: '@acme/ui',
+      type: 'module',
+      exports: { '.': './src/index.ts' },
+      peerDependencies: startPeer,
+    }),
+    'packages/ui/src/index.ts': `export const ui = 'MARK_UI'\n`,
+    'node_modules/installed-lib/package.json': JSON.stringify({
+      name: 'installed-lib',
+      type: 'module',
+      exports: { '.': './index.js' },
+      peerDependencies: startPeer,
+    }),
+    'node_modules/installed-lib/index.js': `export const lib = 'MARK_LIB'\n`,
+  }
+
+  // Vite never pre-bundles a linked package, so excluding one only stopped
+  // its dependency scan from following the package's imports. Dependencies
+  // imported only from it were found mid-run, and Vite reloaded the browser.
+  test(
+    'is linked: Vite may scan it; an installed one stays out of pre-bundling',
+    async () => {
+      const app = await createStartApp(files, {
+        dependencies: ['react', 'react-dom'],
+      })
+      const link = path.join(app.root, 'node_modules/@acme/ui')
+      await mkdir(path.dirname(link), { recursive: true })
+      await symlink(path.join(app.root, 'packages/ui'), link, 'junction')
+
+      const { server } = await startViteTestServer(app, { browser: true })
+
+      const exclude = server.environments.client.config.optimizeDeps.exclude
+      expect(exclude).toContain('installed-lib')
+      expect(exclude).not.toContain('@acme/ui')
+      expect(server.config.resolve.noExternal).toContain('@acme/ui')
     },
     timeout,
   )
