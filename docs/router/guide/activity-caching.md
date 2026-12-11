@@ -42,7 +42,7 @@ Layouts are cached as well, together with their hidden child routes. Say `/foo` 
 
 ## Per-route overrides
 
-By default, every route can be cached (`defaultActivity: true`). Use the `activity` route option to change that for a single route. It accepts `false`, `true`, a function, or an object. A function receives the route's typed match (`params`, `search`, `context`, and `loaderData`) and returns whether that match may be cached. It runs when the user leaves the route, with the match as it was on screen, and when a prerender would mount the route, with the preloaded match:
+By default, every route can be cached (`defaultActivity: true`). Use the `activity` route option to change that for a single route. It accepts `false`, `true`, an object, or a function. A function receives the route's typed match (`params`, `search`, `context`, and `loaderData`) and returns `true`, `false`, or an object for that match. It runs whenever TanStack Router reads the option: when the user leaves the route, with the match as it was on screen, when a hidden view would be shown again, with the incoming match, and when a prerender would mount the route, with the preloaded match. It can run several times per navigation, so keep it free of side effects:
 
 ```tsx
 import { createFileRoute } from '@tanstack/react-router'
@@ -66,15 +66,23 @@ export const DashboardRoute = createFileRoute('/dashboard')({
   activity: { restore: 'history', prerender: true },
   component: DashboardPage,
 })
+
+// Decide per match: drafts are shown again only on back/forward
+export const DocRoute = createFileRoute('/docs/$docId')({
+  activity: (match) => ({
+    restore: match.params.docId.startsWith('draft-') ? 'history' : 'always',
+  }),
+  component: DocPage,
+})
 ```
 
-The object form has these keys:
+The object has these keys, all plain values (use the function form to compute them per match):
 
-- `enabled` is `true`, `false`, or a function like the ones above. `activity: true` and `activity: (match) => ...` are short for `activity: { enabled: true }` and `activity: { enabled: (match) => ... }`. Without `enabled`, the outlet's `defaultActivity` decides whether the route is cached.
+- `enabled` is `true` or `false`. `activity: true` is short for `activity: { enabled: true }`, and a function returning `true` is short for one returning `{ enabled: true }`. Without `enabled`, the outlet's `defaultActivity` decides whether the route is cached.
 - `restore` overrides the outlet's [restore mode](#restore-modes) for this route.
 - `prerender: true` asks for the route to be [prerendered](#prerendering-ahead-of-navigation), and `prerender: false` never prerenders it (see [Which setting wins](#which-setting-wins)). Neither changes whether the route is cached after a visit.
 
-To cache only the routes that ask for it, set `defaultActivity: false` on `createActivityOutlet`. Then only routes with `activity: true`, a function that returns `true`, or an object with such an `enabled` are cached:
+To cache only the routes that ask for it, set `defaultActivity: false` on `createActivityOutlet`. Then only routes whose `activity` is or returns `true` or an object with `enabled: true` are cached:
 
 ```tsx
 const router = createRouter({
@@ -121,7 +129,7 @@ const router = createRouter({
 })
 ```
 
-For example, with `restore: 'history'`, a user scrolls down `/inbox`, opens a message, and presses the browser's Back button: the inbox is shown exactly as they left it. If they click the "Inbox" link in the sidebar instead, they get a fresh inbox at the top.
+Choose `'history'` over `'always'` when clicking a navigation link should start over, while pressing Back should return the user to where they were. For example, suppose a user types a filter into a local input on `/inbox` and checks a few messages before opening one to read it. Pressing the browser's Back button reveals the same mounted inbox component with their filter text and checked messages intact, while clicking "Inbox" in the sidebar mounts a fresh inbox with an empty filter and no selection.
 
 You can override `restore` on a single route with `activity: { restore: 'always' }` or `activity: { restore: 'history' }`.
 
@@ -293,7 +301,7 @@ await router.preloadRoute({
 
 Several settings can turn prerendering on or off. Inside an outlet that has prerendering enabled, TanStack Router checks them in this order, and the first one that applies decides:
 
-1. The routes saying no. If any route the prerender would mount cannot be cached (`activity: false`, a function that returns `false`, or no `activity` or `enabled` under `defaultActivity: false`) or has `activity: { prerender: false }`, nothing is prerendered. This includes child routes below a preloaded layout.
+1. The routes saying no. If any route the prerender would mount cannot be cached (`activity: false`, a function that returns `false`, or no `enabled` under `defaultActivity: false`) or its `activity` is or returns `{ prerender: false }`, nothing is prerendered. This includes child routes below a preloaded layout.
 2. The link or call, if it has a `prerender` value. For a link with a `prerender` trigger (its own or one inherited from a `defaultPreload` object), a preload started by that trigger prerenders and any other preload does not. `prerender: false` never prerenders. For `router.preloadRoute({ prerender })`, `true` prerenders and `false` does not.
 3. The routes saying yes: `activity: { prerender: true }` on any route the prerender would mount, for example on a layout whose child routes leave `prerender` unset.
 4. The mode: `activityPrerender({ mode })`. With `'opt-out'` (the default), the preload prerenders. With `'opt-in'`, it does not, so only routes with `activity: { prerender: true }`, links with a `prerender` trigger, and `router.preloadRoute({ prerender: true })` calls prerender.

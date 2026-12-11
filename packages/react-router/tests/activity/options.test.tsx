@@ -77,6 +77,27 @@ describe('restore', () => {
     expect(screen.getByText(/^foo#\d+ count=1/)).toBeVisible()
   })
 
+  test('a function can pick restore per match', async () => {
+    const app = setup({
+      initial: '/users/1',
+      configure: (routes) => {
+        routes.usersRoute.update({
+          activity: (match: any) => ({
+            restore: match.params.id === '1' ? 'history' : 'always',
+          }),
+        })
+      },
+    })
+    fireEvent.click(await screen.findByText('inc-1'))
+    await app.go('/users/2')
+    fireEvent.click(screen.getByText('inc-2'))
+    await app.go('/xyz')
+    await app.go('/users/1')
+    expect(screen.getByText(/id=1 data=1 count=0/)).toBeVisible()
+    await app.go('/users/2')
+    expect(screen.getByText(/id=2 data=2 count=1/)).toBeVisible()
+  })
+
   test('a consumed traversal does not leak into the next push', async () => {
     const app = setup({ initial: '/users/1', cache: { restore: 'history' } })
     fireEvent.click(await screen.findByText('inc-1'))
@@ -118,10 +139,10 @@ describe('opting out', () => {
       cache: { defaultActivity: false },
       configure: (routes) => {
         routes.usersRoute.update({
-          activity: {
-            enabled: (match: any) => match.params.id === '1',
+          activity: (match: any) => ({
+            enabled: match.params.id === '1',
             restore: 'history',
-          },
+          }),
         })
         routes.fooRoute.update({ activity: { prerender: false } })
       },

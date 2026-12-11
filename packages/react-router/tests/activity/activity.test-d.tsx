@@ -25,17 +25,13 @@ test('the activity predicate receives the typed route match', () => {
   })
 })
 
-test('the enabled predicate receives the typed route match', () => {
+test('the activity function can return the object form', () => {
   createRoute({
     getParentRoute: () => rootRoute,
     path: '/posts/$id',
-    activity: {
-      enabled: (match) => {
-        expectTypeOf(match.params.id).toEqualTypeOf<string>()
-        return true
-      },
-      restore: 'history',
-      prerender: false,
+    activity: (match) => {
+      expectTypeOf(match.params.id).toEqualTypeOf<string>()
+      return { restore: 'history', prerender: match.params.id === '1' }
     },
   })
 })

@@ -53,7 +53,7 @@ interface ActivityOutletOptions {
 - Type: `boolean`
 - Optional
 - Defaults to `true`
-- Whether routes without an [`activity`](./RouteOptionsType.md#activity-property-experimental) option keep their UI mounted after the user navigates away. Set it to `false` to cache only the routes that opt in with `activity: true`, a function that returns `true`, or an object whose `enabled` is one of those. An object without `enabled`, such as `{ prerender: true }`, uses this default.
+- Whether routes without an [`activity`](./RouteOptionsType.md#activity-property-experimental) option keep their UI mounted after the user navigates away. Set it to `false` to cache only the routes whose `activity` is or returns `true` or an object with `enabled: true`. An object without `enabled`, such as `{ prerender: true }`, uses this default.
 
 ### `prerender` option
 

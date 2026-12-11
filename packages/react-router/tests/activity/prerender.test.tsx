@@ -155,6 +155,23 @@ describe('activityPrerender', () => {
     expect(count(/^asdf#/)).toBe(1)
   })
 
+  test('a function can decide prerender per match', async () => {
+    const app = setup({
+      initial: '/xyz',
+      cache: { prerender: activityPrerender({ mode: 'opt-in' }) },
+      configure: (routes) => {
+        routes.usersRoute.update({
+          activity: (match: any) => ({ prerender: match.params.id === '1' }),
+        })
+      },
+    })
+    await screen.findByText('xyz')
+    await preload(app, '/users/2')
+    expect(count(/^user#/)).toBe(0)
+    await preload(app, '/users/1')
+    expect(screen.getByText(/id=1 data=1/)).not.toBeVisible()
+  })
+
   test('a layout on screen that vetoes prerendering does not block its children', async () => {
     const app = setup({
       initial: '/users/1',

@@ -41,7 +41,7 @@ function activityPrerender(options?: {
 
 Inside an outlet that has prerendering enabled, TanStack Router checks these settings in order, and the first one that applies decides:
 
-1. The routes saying no. If any route the prerender would mount cannot be cached (`activity: false`, a function that returns `false`, or no `activity` or `enabled` under `defaultActivity: false`) or has `activity: { prerender: false }`, nothing is prerendered. This includes child routes below a preloaded layout.
+1. The routes saying no. If any route the prerender would mount cannot be cached (`activity: false`, a function that returns `false`, or no `enabled` under `defaultActivity: false`) or its `activity` is or returns `{ prerender: false }`, nothing is prerendered. This includes child routes below a preloaded layout.
 2. The link or call: the link's `prerender` trigger (its own or one inherited from a `defaultPreload` object), or `router.preloadRoute({ prerender })`.
 3. The routes saying yes: `activity: { prerender: true }` on any route the prerender would mount.
 4. The mode: `activityPrerender({ mode })`. With `'opt-out'` (the default), the preload prerenders. With `'opt-in'`, it does not, so only routes with `activity: { prerender: true }`, links with a `prerender` trigger, and `router.preloadRoute({ prerender: true })` calls prerender.

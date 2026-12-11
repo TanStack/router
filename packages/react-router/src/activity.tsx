@@ -25,20 +25,17 @@ declare module '@tanstack/router-core' {
   interface UpdatableRouteOptionsMatchExtensions<TMatch> {
     /**
      * Whether `@tanstack/react-router/activity` keeps this route's UI mounted
-     * in a hidden `<Activity>` after navigating away. A boolean or predicate
-     * is short for `{ enabled }`. Omitted `enabled` uses the outlet's
-     * `defaultActivity`. `restore` overrides the outlet's `restore`.
-     * `prerender: false` never prerenders the route and `prerender: true`
-     * prerenders it when the link or call does not decide.
+     * in a hidden `<Activity>` after navigating away. A boolean is short for
+     * `{ enabled }`. A function receives the match and returns either form;
+     * it can run several times per navigation, so keep it pure. Omitted
+     * `enabled` uses the outlet's `defaultActivity`. `restore` overrides the
+     * outlet's `restore`. `prerender: false` never prerenders the route and
+     * `prerender: true` prerenders it when the link or call does not decide.
      */
     activity?:
       | boolean
-      | ((match: TMatch) => boolean)
-      | {
-          enabled?: boolean | ((match: TMatch) => boolean)
-          restore?: ActivityRestore
-          prerender?: boolean
-        }
+      | RouteActivity
+      | ((match: TMatch) => boolean | RouteActivity)
   }
   interface PreloadOptionExtensions {
     /**
@@ -61,6 +58,13 @@ declare module '@tanstack/router-core' {
  * it was hidden at.
  */
 export type ActivityRestore = 'always' | 'history'
+
+/** The object form of a route's `activity` option. */
+export interface RouteActivity {
+  enabled?: boolean
+  restore?: ActivityRestore
+  prerender?: boolean
+}
 
 /** Speculative hidden rendering of preloaded routes, see `activityPrerender`. */
 export interface ActivityPrerender {
@@ -202,12 +206,29 @@ const createLane = (
   ids: matches.map((match) => match.routeId),
 })
 
-function eligible(registry: Registry, match: AnyRouteMatch) {
-  const option = registry.r.routesById[match.routeId].options.activity
-  const enabled = typeof option === 'object' ? option.enabled : option
-  return typeof enabled === 'function'
-    ? enabled(match)
-    : (enabled ?? registry.o!.defaultActivity) !== false
+/** Resolves a route's `activity` option for `match` to its object form. */
+function opt(
+  registry: Registry,
+  match: AnyRouteMatch,
+): RouteActivity | undefined {
+  let option = registry.r.routesById[match.routeId].options.activity
+  if (typeof option === 'function') {
+    option = option(match)
+  }
+  return typeof option === 'boolean' ? { enabled: option } : option
+}
+
+/**
+ * `option` is the result of `opt()`, resolved once per match by callers that
+ * also read its other keys. `fallback` is a scoped
+ * `<ActivityOutlet defaultActivity>`.
+ */
+function eligible(
+  registry: Registry,
+  option: RouteActivity | undefined,
+  fallback?: boolean,
+) {
+  return (option?.enabled ?? fallback ?? registry.o?.defaultActivity) !== false
 }
 
 /**
@@ -386,8 +407,7 @@ function publish(registry: Registry, next: Array<AnyRouteMatch>) {
           sync(slot)
         } else if (
           slot.L.location.state.__TSR_key !== traverseKey &&
-          (router.routesById[match.routeId].options.activity?.restore ??
-            registry.o!.restore) === 'history'
+          (opt(registry, match)?.restore ?? registry.o!.restore) === 'history'
         ) {
           // 'history' restores a view only on back/forward to the history
           // entry it was hidden at.
@@ -430,7 +450,7 @@ function publish(registry: Registry, next: Array<AnyRouteMatch>) {
         slot.e ||
         match?.status !== 'success' ||
         match.invalid ||
-        !eligible(registry, match)
+        !eligible(registry, opt(registry, match))
       ) {
         // Removing a slot disposes its descendants too.
         remove(slot)
@@ -635,12 +655,11 @@ function prerenderInto(registry: Registry, event: PreloadEvent) {
   // them opts in when the link or call does not decide.
   let allow = registry.o!.prerender!.d
   for (const match of tail) {
-    const routePrerender =
-      router.routesById[match.routeId].options.activity?.prerender
-    if (!eligible(registry, match) || routePrerender === false) {
+    const option = opt(registry, match)
+    if (!eligible(registry, option) || option?.prerender === false) {
       return
     }
-    allow ||= routePrerender
+    allow ||= option?.prerender === true
   }
   if (!(event.options.prerender ?? allow)) {
     return
@@ -665,23 +684,8 @@ function prerenderInto(registry: Registry, event: PreloadEvent) {
 
 // Local `<ActivityOutlet>` support below is tree-shaken when unused.
 
-const opt = (registry: Registry, match: AnyRouteMatch) =>
-  registry.r.routesById[match.routeId].options.activity
-
 const childOf = (node: Node, match: AnyRouteMatch) =>
   node.c.find((child) => child.k === match.id && !child.g)
-
-function eligibleScoped(
-  registry: Registry,
-  match: AnyRouteMatch,
-  fallback?: boolean,
-) {
-  const option = opt(registry, match)
-  const enabled = typeof option === 'object' ? option.enabled : option
-  return typeof enabled === 'function'
-    ? enabled(match)
-    : (enabled ?? fallback ?? registry.o?.defaultActivity) !== false
-}
 
 function applyEvict(slots: Array<Slot>, policy?: CacheEvictFn) {
   const evicted =
@@ -798,7 +802,7 @@ function publishScoped(registry: Registry, next: Array<AnyRouteMatch>) {
           slot.e ||
           match?.status !== 'success' ||
           match.invalid ||
-          !eligibleScoped(registry, match, slot.o!.D)
+          !eligible(registry, opt(registry, match), slot.o!.D)
         ) {
           remove(slot)
           break
@@ -840,15 +844,14 @@ function prerenderScoped(registry: Registry, event: PreloadEvent) {
         }
         let allow = prerender.d
         for (let j = i; j < matches.length; j++) {
-          const mounted = matches[j]!
-          const routePrerender = opt(registry, mounted)?.prerender
+          const option = opt(registry, matches[j]!)
           if (
-            !eligibleScoped(registry, mounted, j === i ? node.D : undefined) ||
-            routePrerender === false
+            !eligible(registry, option, j === i ? node.D : undefined) ||
+            option?.prerender === false
           ) {
             return
           }
-          allow ||= routePrerender === true
+          allow ||= option?.prerender === true
         }
         if (!(event.options.prerender ?? allow)) {
           return
