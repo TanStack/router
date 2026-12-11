@@ -2,7 +2,8 @@ name: Compiler Platforms
 
 # The main PR workflow only runs on Linux x64 (glibc). The compilers load a
 # native Yuku binary per platform and handle platform-specific paths, so run
-# their unit tests and a Vite and Rsbuild production build on the other
+# their unit tests, the Start integration tests that build real apps from a
+# platform path, and a Vite and Rsbuild production build on the other
 # platforms we ship to.
 
 on:
@@ -89,12 +90,24 @@ jobs:
           --filter "@tanstack/router-generator..."
           --filter "@tanstack/router-plugin..."
           --filter "@tanstack/start-plugin-core..."
+          --filter "@tanstack/vue-start..."
           --filter "tanstack-react-start-e2e-basic..."
       - name: Unit tests
         run: >-
           pnpm nx run-many --targets=test:unit
           --projects=@tanstack/router-utils,@tanstack/router-generator,@tanstack/router-plugin,@tanstack/start-plugin-core
           --skip-nx-cache --outputStyle=static
+      - name: Start integration tests
+        # Real Vite and Rsbuild builds of Start apps under the platform's
+        # temporary directory, where Windows paths use backslashes
+        run: >-
+          pnpm nx run-many --targets=test:integration
+          --projects=@tanstack/start-plugin-core
+          --skip-nx-cache --outputStyle=static
+          --
+          tests/integration/start-rsbuild-root.test.ts
+          tests/integration/start-rsbuild-ssr-only-server-fn.test.ts
+          tests/integration/start-vite-root.test.ts
       - name: Production builds
         run: >-
           pnpm nx run-many --targets=build:vite:ssr,build:rsbuild:ssr
