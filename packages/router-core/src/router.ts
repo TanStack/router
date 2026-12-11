@@ -1117,6 +1117,8 @@ export type HydrationHandoff = [
   finish: (matches?: Array<AnyRouteMatch>) => number | undefined,
 ]
 
+const noResetScrollKey = Symbol()
+
 /**
  * Core, framework-agnostic router engine that powers TanStack Router.
  *
@@ -1144,8 +1146,8 @@ export class RouterCore<
     e?: boolean // Restoration enabled.
     s?: boolean // Snapshot/lifecycle listeners installed.
     r?: boolean // Render listener installed.
-    d?: boolean // True while pending UI owns the viewport before resolvedLocation advances.
-    u?: [tx: LoadTransaction, targets: Set<Window | Element>]
+    d?: 0 | 1 | 2 // 1 while pending UI owns viewport before resolvedLocation advances; 2 through onRendered.
+    u?: [tx: LoadTransaction, targets: Map<Window | Element, [number, number]>]
     t?: Set<Document | Element>
     p?: (toLocation: ParsedLocation) => void
   } = { n: true }
@@ -2310,7 +2312,9 @@ export class RouterCore<
         ...nextHistory.state,
         __hashScrollIntoViewOptions:
           hashScrollIntoView ?? this.options.defaultHashScrollIntoView ?? true,
-        ...(next.resetScroll === false ? { __TSR_s: false } : undefined),
+      }
+      if (next.resetScroll === false) {
+        ;(nextHistory.state as any)[noResetScrollKey] = false
       }
 
       this.shouldViewTransition = viewTransition
@@ -2431,12 +2435,12 @@ export class RouterCore<
     this.updateLatestLocation()
     if (opts?.action) {
       const state = this.history.location.state as ParsedHistoryState & {
-        __TSR_s?: false
+        [noResetScrollKey]?: false
       }
       this._scroll.h =
         opts.action.type === 'PUSH' || opts.action.type === 'REPLACE'
-      this._scroll.n = !this._scroll.h || (state.__TSR_s ?? true)
-      delete state.__TSR_s
+      this._scroll.n = !this._scroll.h || (state[noResetScrollKey] ?? true)
+      delete state[noResetScrollKey]
     }
     await loadClientRoute(this, opts)
   }

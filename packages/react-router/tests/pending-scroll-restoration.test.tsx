@@ -1534,4 +1534,363 @@ describe('pending component scroll restoration (#7749)', () => {
     expect(windowScrollTo).not.toHaveBeenCalled()
     expect(currentScrollY).toBe(350)
   })
+
+  test('preserves manual window scroll after a clamped pending restore', async () => {
+    let currentScrollY = 0
+    let maxScrollY = Infinity
+    const windowScrollTo = vi.fn((options?: ScrollToOptions | number) => {
+      if (typeof options === 'object' && options.top !== undefined) {
+        currentScrollY = Math.min(options.top, maxScrollY)
+        vi.stubGlobal('scrollY', currentScrollY)
+      }
+    })
+    vi.stubGlobal('scrollX', 0)
+    vi.stubGlobal('scrollY', currentScrollY)
+    vi.stubGlobal('scrollTo', windowScrollTo)
+
+    let gateFirst = false
+    const firstGate = createDeferred()
+    onTestFinished(() => firstGate.resolve())
+
+    const rootRoute = createRootRoute({ component: Outlet })
+    const firstRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/first',
+      gcTime: 0,
+      staleTime: 0,
+      loader: async () => {
+        if (gateFirst) {
+          await firstGate.promise
+        }
+      },
+      pendingMs: 0,
+      pendingMinMs: 0,
+      pendingComponent: () => <div>Short first skeleton</div>,
+      component: () => <div>First page</div>,
+    })
+    const secondRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/second',
+      component: () => <div>Second page</div>,
+    })
+
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([firstRoute, secondRoute]),
+      history: createMemoryHistory({ initialEntries: ['/first'] }),
+      scrollRestoration: true,
+    })
+
+    render(<RouterProvider router={router} />)
+    expect(await screen.findByText('First page')).toBeInTheDocument()
+    await waitFor(() => expect(router.state.status).toBe('idle'))
+
+    currentScrollY = 950
+    vi.stubGlobal('scrollY', currentScrollY)
+    document.dispatchEvent(new Event('scroll'))
+
+    await act(async () => {
+      await router.navigate({ to: '/second' })
+    })
+    expect(screen.getByText('Second page')).toBeInTheDocument()
+
+    // Short skeleton clamps 950 -> 200 during pending
+    maxScrollY = 200
+    gateFirst = true
+    await act(async () => {
+      router.history.back()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(screen.getByText('Short first skeleton')).toBeInTheDocument()
+    expect(currentScrollY).toBe(200)
+
+    // User manually scrolls from clamped 200 -> 100 while skeleton is visible
+    currentScrollY = 100
+    vi.stubGlobal('scrollY', currentScrollY)
+    document.dispatchEvent(new Event('scroll'))
+
+    maxScrollY = Infinity
+    windowScrollTo.mockClear()
+
+    await act(async () => {
+      firstGate.resolve()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    await waitFor(() => {
+      expect(screen.getByText('First page')).toBeInTheDocument()
+    })
+    expect(windowScrollTo).not.toHaveBeenCalled()
+    expect(currentScrollY).toBe(100)
+  })
+
+  test('retries a clamped nested element restore after async CSSOM scroll event unless user scrolled it', async () => {
+    vi.stubGlobal('scrollTo', vi.fn())
+
+    let gateFirst = false
+    let firstGate = createDeferred()
+    onTestFinished(() => firstGate.resolve())
+
+    let maxElementScroll = Infinity
+    let backingScrollTop = 0
+
+    const rootRoute = createRootRoute({
+      component: () => (
+        <div>
+          <div
+            id="clamped-scroller"
+            data-scroll-restoration-id="clamped-scroller"
+            ref={(el) => {
+              if (el && !Object.getOwnPropertyDescriptor(el, 'scrollTop')) {
+                Object.defineProperty(el, 'scrollTop', {
+                  configurable: true,
+                  get: () => backingScrollTop,
+                  set: (val: number) => {
+                    backingScrollTop = Math.min(val, maxElementScroll)
+                  },
+                })
+                el.scrollTo = ((options?: ScrollToOptions | number) => {
+                  if (
+                    typeof options === 'object' &&
+                    options.top !== undefined
+                  ) {
+                    backingScrollTop = Math.min(options.top, maxElementScroll)
+                  }
+                }) as typeof el.scrollTo
+              }
+            }}
+          >
+            <Outlet />
+          </div>
+        </div>
+      ),
+    })
+    const firstRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/first',
+      gcTime: 0,
+      staleTime: 0,
+      loader: async () => {
+        if (gateFirst) {
+          await firstGate.promise
+        }
+      },
+      pendingMs: 0,
+      pendingMinMs: 0,
+      pendingComponent: () => <div>Short nested skeleton</div>,
+      component: () => <div>First nested page</div>,
+    })
+    const secondRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/second',
+      component: () => <div>Second nested page</div>,
+    })
+
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([firstRoute, secondRoute]),
+      history: createMemoryHistory({ initialEntries: ['/first'] }),
+      scrollRestoration: true,
+      scrollToTopSelectors: ['#clamped-scroller'],
+    })
+
+    render(<RouterProvider router={router} />)
+    expect(await screen.findByText('First nested page')).toBeInTheDocument()
+    await waitFor(() => expect(router.state.status).toBe('idle'))
+
+    const scroller = document.getElementById('clamped-scroller')!
+    scroller.scrollTop = 950
+    scroller.dispatchEvent(new Event('scroll', { bubbles: true }))
+
+    await act(async () => {
+      await router.navigate({ to: '/second' })
+    })
+    expect(screen.getByText('Second nested page')).toBeInTheDocument()
+    expect(scroller.scrollTop).toBe(0)
+
+    // Back #1: short skeleton clamps 950 -> 200 and queues an async CSSOM scroll event
+    maxElementScroll = 200
+    gateFirst = true
+    await act(async () => {
+      router.history.back()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(screen.getByText('Short nested skeleton')).toBeInTheDocument()
+    expect(scroller.scrollTop).toBe(200)
+
+    // Async CSSOM scroll event arrives while pending without any user scroll
+    scroller.dispatchEvent(new Event('scroll', { bubbles: true }))
+
+    maxElementScroll = Infinity
+    await act(async () => {
+      firstGate.resolve()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    await waitFor(() => {
+      expect(screen.getByText('First nested page')).toBeInTheDocument()
+    })
+    expect(scroller.scrollTop).toBe(950)
+
+    // Back #2: clamped 950 -> 200, then user manually scrolls to 110 -> preserve 110
+    await act(async () => {
+      await router.navigate({ to: '/second' })
+    })
+    firstGate = createDeferred()
+    maxElementScroll = 200
+    await act(async () => {
+      router.history.back()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(screen.getByText('Short nested skeleton')).toBeInTheDocument()
+    expect(scroller.scrollTop).toBe(200)
+    scroller.dispatchEvent(new Event('scroll', { bubbles: true }))
+
+    scroller.scrollTop = 110
+    scroller.dispatchEvent(new Event('scroll', { bubbles: true }))
+
+    maxElementScroll = Infinity
+    await act(async () => {
+      firstGate.resolve()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    await waitFor(() => {
+      expect(screen.getByText('First nested page')).toBeInTheDocument()
+    })
+    expect(scroller.scrollTop).toBe(110)
+  })
+
+  test('does not interpret or delete application state fields on raw history.push', async () => {
+    const windowScrollTo = vi.fn()
+    vi.stubGlobal('scrollX', 0)
+    vi.stubGlobal('scrollY', 500)
+    vi.stubGlobal('scrollTo', windowScrollTo)
+
+    const rootRoute = createRootRoute({ component: Outlet })
+    const homeRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: () => <div>Home page</div>,
+    })
+    const otherRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/other',
+      component: () => <div>Other page</div>,
+    })
+
+    const history = createMemoryHistory({ initialEntries: ['/'] })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([homeRoute, otherRoute]),
+      history,
+    })
+
+    render(<RouterProvider router={router} />)
+    expect(await screen.findByText('Home page')).toBeInTheDocument()
+    await waitFor(() => expect(router.state.status).toBe('idle'))
+    windowScrollTo.mockClear()
+
+    await act(async () => {
+      history.push('/other', { __TSR_s: false })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    await waitFor(() => {
+      expect(screen.getByText('Other page')).toBeInTheDocument()
+    })
+    expect((router.state.location.state as any).__TSR_s).toBe(false)
+    expect(windowScrollTo).toHaveBeenCalledWith({
+      top: 0,
+      left: 0,
+      behavior: undefined,
+    })
+  })
+
+  test('saves pending scroll offset when a navigation starts inside onResolved', async () => {
+    let currentScrollY = 0
+    const windowScrollTo = vi.fn((options?: ScrollToOptions | number) => {
+      if (typeof options === 'object' && options.top !== undefined) {
+        currentScrollY = options.top
+        vi.stubGlobal('scrollY', currentScrollY)
+      }
+    })
+    vi.stubGlobal('scrollX', 0)
+    vi.stubGlobal('scrollY', currentScrollY)
+    vi.stubGlobal('scrollTo', windowScrollTo)
+
+    const gateB = createDeferred()
+    onTestFinished(() => gateB.resolve())
+    let forwardedFromB = false
+
+    const rootRoute = createRootRoute({ component: Outlet })
+    const routeA = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/a',
+      component: () => <div>Route A</div>,
+    })
+    const routeB = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/b',
+      loader: () => gateB.promise,
+      pendingMs: 0,
+      pendingMinMs: 0,
+      pendingComponent: () => <div>Route B skeleton</div>,
+      component: () => <div>Route B</div>,
+    })
+    const routeC = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/c',
+      component: () => <div>Route C</div>,
+    })
+
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([routeA, routeB, routeC]),
+      history: createMemoryHistory({ initialEntries: ['/a'] }),
+      scrollRestoration: true,
+    })
+
+    const unsub = router.subscribe('onResolved', (event) => {
+      if (!forwardedFromB && event.toLocation.pathname === '/b') {
+        forwardedFromB = true
+        void router.navigate({ to: '/c' })
+      }
+    })
+    onTestFinished(() => unsub())
+
+    render(<RouterProvider router={router} />)
+    expect(await screen.findByText('Route A')).toBeInTheDocument()
+    await waitFor(() => expect(router.state.status).toBe('idle'))
+
+    let navB!: Promise<void>
+    await act(async () => {
+      navB = router.navigate({ to: '/b' })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(screen.getByText('Route B skeleton')).toBeInTheDocument()
+
+    // User scrolls Route B's pending skeleton to 320 before Route B resolves
+    currentScrollY = 320
+    vi.stubGlobal('scrollY', currentScrollY)
+    document.dispatchEvent(new Event('scroll'))
+
+    await act(async () => {
+      gateB.resolve()
+      await navB
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    await waitFor(() => {
+      expect(screen.getByText('Route C')).toBeInTheDocument()
+    })
+    expect(currentScrollY).toBe(0)
+    windowScrollTo.mockClear()
+
+    // Going back to Route B must restore 320
+    await act(async () => {
+      router.history.back()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    await waitFor(() => {
+      expect(screen.getByText('Route B')).toBeInTheDocument()
+    })
+    expect(windowScrollTo).toHaveBeenCalledWith({
+      top: 320,
+      left: 0,
+      behavior: undefined,
+    })
+  })
 })
