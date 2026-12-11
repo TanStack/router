@@ -10,7 +10,7 @@ import { useStructuralSharing } from './useMatch'
 import { useLayoutEffect } from './utils'
 import { Transitioner, settleOwner } from './Transitioner'
 import { matchContext } from './matchContext'
-import { Match, renderPending } from './Match'
+import { Match, renderPending, useMatchView } from './Match'
 import type {
   StructuralSharingOption,
   ValidateSelected,
@@ -82,22 +82,29 @@ export function Matches() {
 function MatchesInner() {
   const router = useRouter()
   const acknowledgement = router._rendered!
-  const matches =
-    (isServer ?? router.isServer)
-      ? router.stores.matches.get()
-      : // eslint-disable-next-line react-hooks/rules-of-hooks
-        useSelector(
-          router.stores.matches,
-          (value) => acknowledgement[0 /* offered */] ?? value,
-        )
-  const match = matches[0]
-  const routeId = match?.routeId
+  const rootStore = router.stores.getMatchStore(rootRouteId)
+  let match = rootStore.get()
 
-  useLayoutEffect(() => {
-    if (acknowledgement[0 /* offered */] === matches) {
-      settleOwner(acknowledgement, true)
-    }
-  }, [acknowledgement, matches])
+  if (!(isServer ?? router.isServer)) {
+    // Only an offered publication needs a render here; the root view
+    // subscription below handles root match updates.
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    const matches = useSelector(
+      router.stores.matches,
+      (value) => acknowledgement[0 /* offered */] ?? value,
+      { compare: (_, next) => next !== acknowledgement[0 /* offered */] },
+    )
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    match = useMatchView(rootStore)
+
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    useLayoutEffect(() => {
+      if (acknowledgement[0 /* offered */] === matches) {
+        settleOwner(acknowledgement, true)
+      }
+    }, [acknowledgement, matches])
+  }
+  const routeId = match?.routeId
 
   const matchComponent = routeId ? <Match routeId={routeId} /> : null
 
