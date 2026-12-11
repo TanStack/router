@@ -653,6 +653,138 @@ describe('Hydrate', () => {
     expect(signals[0]!.aborted).toBe(true)
   })
 
+  it('hydrates a closed visible boundary when a context above it changes', async () => {
+    // `hydrateFromServer` unstubs globals, so install the observer directly.
+    const globals = globalThis as { IntersectionObserver?: unknown }
+    const previousIntersectionObserver = globals.IntersectionObserver
+    // Never reports an intersection: the boundary stays below the fold.
+    globals.IntersectionObserver = class {
+      observe() {}
+      disconnect() {}
+    }
+    const ValueContext = React.createContext(0)
+
+    function Provider(props: { children: React.ReactNode }) {
+      const [value, setValue] = React.useState(0)
+
+      React.useEffect(() => {
+        setValue(1)
+      }, [])
+
+      return (
+        <ValueContext.Provider value={value}>
+          {props.children}
+        </ValueContext.Provider>
+      )
+    }
+
+    function ContextChild() {
+      const value = React.useContext(ValueContext)
+      const [hydrated, setHydrated] = React.useState(false)
+
+      React.useEffect(() => {
+        setHydrated(true)
+      }, [])
+
+      return (
+        <p data-testid="child" data-hydrated={hydrated ? 'true' : 'false'}>
+          value {value}
+        </p>
+      )
+    }
+
+    const { container, root } = await hydrateFromServer(
+      <Provider>
+        <Hydrate when={visible()} fallback={<p>fallback</p>}>
+          <ContextChild />
+        </Hydrate>
+      </Provider>,
+    )
+
+    try {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      })
+
+      expect(screen.queryByText('fallback')).toBeNull()
+      expect(screen.getByTestId('child').getAttribute('data-hydrated')).toBe(
+        'true',
+      )
+      expect(screen.getByTestId('child').textContent).toBe('value 1')
+    } finally {
+      await unmountHydratedRoot(root, container)
+      globals.IntersectionObserver = previousIntersectionObserver
+    }
+  })
+
+  it('keeps a closed visible boundary dehydrated without outside updates', async () => {
+    const globals = globalThis as { IntersectionObserver?: unknown }
+    const previousIntersectionObserver = globals.IntersectionObserver
+    globals.IntersectionObserver = class {
+      observe() {}
+      disconnect() {}
+    }
+
+    const { container, root } = await hydrateFromServer(
+      <Hydrate when={visible()} fallback={<p>fallback</p>}>
+        <InteractiveChild />
+      </Hydrate>,
+    )
+
+    try {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      })
+
+      expect(screen.queryByText('fallback')).toBeNull()
+      expect(screen.getByTestId('child').getAttribute('data-hydrated')).toBe(
+        'false',
+      )
+    } finally {
+      await unmountHydratedRoot(root, container)
+      globals.IntersectionObserver = previousIntersectionObserver
+    }
+  })
+
+  it('keeps the fallback of a client-mounted visible boundary when its parent re-renders', async () => {
+    const globals = globalThis as { IntersectionObserver?: unknown }
+    const previousIntersectionObserver = globals.IntersectionObserver
+    globals.IntersectionObserver = class {
+      observe() {}
+      disconnect() {}
+    }
+
+    function Parent() {
+      const [count, setCount] = React.useState(0)
+
+      return (
+        <>
+          <button data-testid="rerender" onClick={() => setCount(count + 1)}>
+            {count}
+          </button>
+          <Hydrate when={visible()} fallback={<p>fallback</p>}>
+            <InteractiveChild />
+          </Hydrate>
+        </>
+      )
+    }
+
+    try {
+      await renderAsync(<Parent />)
+      expect(screen.getByText('fallback')).toBeTruthy()
+
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('rerender'))
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      })
+
+      expect(screen.getByText('fallback')).toBeTruthy()
+      expect(screen.queryByTestId('child')).toBeNull()
+    } finally {
+      globals.IntersectionObserver = previousIntersectionObserver
+    }
+  })
+
   it('delegates nested interaction boundaries at runtime', async () => {
     const { container, root } = await hydrateFromServer(
       <Hydrate when={idle({ timeout: 1000 })}>
