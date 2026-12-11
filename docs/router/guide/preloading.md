@@ -203,7 +203,7 @@ The function runs after each navigation commits and after each preload. There ar
 
 ### Separate data and UI prerender triggers in React (experimental)
 
-With React 19.3+ [Activity Caching](./activity-caching.md) and `activityPrerender()`, `defaultPreload` and `<Link preload>` also accept `{ data?: PreloadTrigger; prerender?: false | PreloadTrigger }`. This lets you load data early and render the hidden UI only when a click is likely. Hidden UI is only rendered into outlets that have prerendering enabled. This example loads data on hover and renders the UI when the pointer is pressed:
+With React 19.3+ [Activity Caching](./activity-caching.md) and `activityPrerender()`, importing `@tanstack/react-router/activity` lets `defaultPreload` and `<Link preload>` also accept `{ data?: PreloadTrigger; prerender?: false | PreloadTrigger }`. This lets you load data early and render the hidden UI only when a click is likely. Hidden UI is only rendered into outlets that have prerendering enabled. This example loads data on hover and renders the UI when the pointer is pressed:
 
 ```tsx
 const router = createRouter({

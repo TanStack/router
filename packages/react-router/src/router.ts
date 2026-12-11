@@ -5,7 +5,6 @@ import type { RouterHistory } from '@tanstack/history'
 import type {
   AnyRoute,
   CreateRouterFn,
-  PreloadTrigger,
   RouterConstructorOptions,
   TrailingSlashOption,
 } from '@tanstack/router-core'
@@ -17,21 +16,6 @@ import type {
 } from './route'
 
 declare module '@tanstack/router-core' {
-  export interface PreloadOptionExtensions {
-    /**
-     * Separate triggers for loader data and UI prerendering by
-     * `@tanstack/react-router/activity`. An omitted `data` trigger inherits
-     * `defaultPreload`.
-     */
-    split: {
-      data?: PreloadTrigger
-      prerender?: false | PreloadTrigger
-    }
-  }
-  export interface PreloadRouteOptionsExtensions {
-    /** Explicitly enables or disables UI prerendering for this preload. */
-    prerender?: boolean
-  }
   export interface RouterOptionsExtensions {
     /**
      * Renders in place of every `<Outlet />`. UI caching adapters such as

@@ -34,14 +34,14 @@ const leaves = () =>
 const configs: Array<[string, ActivityOutletOptions, number, number]> = [
   ['default', {}, 1, 7],
   [
-    'small retention',
-    { retention: retainByCount({ maxVisited: 2, maxPreloaded: 1 }) },
+    'small evict',
+    { evict: retainByCount({ maxVisited: 2, maxPreloaded: 1 }) },
     2,
     3,
   ],
   [
-    'traverse + prerender',
-    { restore: 'traverse', prerender: activityPrerender() },
+    'history + prerender',
+    { restore: 'history', prerender: activityPrerender() },
     3,
     7,
   ],
@@ -49,7 +49,7 @@ const configs: Array<[string, ActivityOutletOptions, number, number]> = [
     'prerender',
     {
       prerender: activityPrerender(),
-      retention: retainByCount({ maxVisited: 3 }),
+      evict: retainByCount({ maxVisited: 3, maxPreloaded: Infinity }),
     },
     4,
     5,

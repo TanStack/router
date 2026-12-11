@@ -19,7 +19,6 @@ import type {
   Constrain,
   LinkOptions,
   ParsedLocation,
-  PreloadOption,
   PreloadTrigger,
   RegisteredRouter,
   RoutePaths,
@@ -59,12 +58,6 @@ function useStableValues<T extends ReadonlyArray<unknown>>(...values: T): T {
   })
   return ref.current as T
 }
-
-const wants = (
-  trigger: PreloadTrigger,
-  preload: PreloadOption | undefined,
-  prerender: false | PreloadTrigger | undefined,
-) => trigger === preload || trigger === prerender
 
 function resolveExternalLink(
   to: string | undefined,
@@ -362,25 +355,24 @@ export function useLinkProps<
   const prerender: false | PreloadTrigger | undefined =
     preload && ((preload as any).prerender ?? (fallback as any)?.prerender)
   if (typeof preload === 'object') {
-    preload =
-      preload.data ?? (typeof fallback === 'object' ? fallback.data : fallback)
+    preload = preload.data ?? (fallback as any)?.data ?? fallback
   }
   const preloadDelay =
     userPreloadDelay ?? router.options.defaultPreloadDelay ?? 0
 
+  const wants = (trigger: PreloadTrigger) =>
+    trigger === preload || trigger === prerender
+
   // Preloads when `trigger` schedules data or prerendering. An explicit
   // prerender trigger marks each preload as prerendering or not.
-  // eslint-disable-next-line react-hooks/rules-of-hooks
-  const preloadOn = React.useCallback(
-    (trigger: PreloadTrigger, delay?: number) => {
-      if (wants(trigger, preload, prerender)) {
-        if (delay) {
-          innerRef.t ??= setTimeout(() => {
-            innerRef.t = undefined
-            preloadOn(trigger)
-          }, delay)
-          return
-        }
+  const preloadOn = (trigger: PreloadTrigger, delay?: number) => {
+    if (wants(trigger)) {
+      if (delay) {
+        innerRef.t ??= setTimeout(() => {
+          innerRef.t = undefined
+          preloadOn(trigger)
+        }, delay)
+      } else {
         router
           .preloadRoute(
             prerender === undefined
@@ -392,9 +384,8 @@ export function useLinkProps<
             console.warn(preloadWarning)
           })
       }
-    },
-    [router, dest, innerRef, preload, prerender],
-  )
+    }
+  }
 
   // Preload side effects: `render` preloads once per link, `viewport` watches
   // the element. The cleanup also cancels a pending intent timer.
@@ -404,14 +395,14 @@ export function useLinkProps<
     if (!preload && !prerender) {
       return
     }
-    if (wants('render', preload, prerender) && !hasRenderFetched.current) {
+    if (wants('render') && !hasRenderFetched.current) {
       hasRenderFetched.current = true
       preloadOn('render')
     }
     let active = true
     let observer: IntersectionObserver | undefined
     if (
-      wants('viewport', preload, prerender) &&
+      wants('viewport') &&
       innerRef.current &&
       typeof IntersectionObserver === 'function'
     ) {
@@ -435,7 +426,9 @@ export function useLinkProps<
       observer?.disconnect()
       cancelPreload(innerRef)
     }
-  }, [preload, prerender, preloadDelay, preloadOn, innerRef])
+    // `wants` and `preloadOn` close over the listed dependencies.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router, dest, preload, prerender, preloadDelay, innerRef])
 
   const props = collectElementProps(options, host)
   props.ref = forwardedRef ? mergedRef : innerRef
@@ -474,12 +467,12 @@ export function useLinkProps<
   const handleEnter = () => preloadOn('intent', preloadDelay)
 
   const handleLeave = () => {
-    if (wants('intent', preload, prerender)) {
+    if (wants('intent')) {
       cancelPreload(innerRef)
     }
   }
 
-  if (wants('pointerdown', preload, prerender)) {
+  if (wants('pointerdown')) {
     props.onPointerDown = composeHandlers(
       props.onPointerDown as React.PointerEventHandler | undefined,
       () => preloadOn('pointerdown'),

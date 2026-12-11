@@ -112,10 +112,26 @@ describe('activityPrerender', () => {
     expect(screen.getByText(/^foo#1 count=0 at=\/foo\/asdf$/)).toBeVisible()
   })
 
+  test('prerenders a sibling below a layout that was only prerendered', async () => {
+    const app = setup({
+      initial: '/xyz',
+      cache: { prerender: activityPrerender() },
+    })
+    await screen.findByText('xyz')
+    await preload(app, '/foo/bar')
+    await preload(app, '/foo/asdf')
+    const node = screen.getByText(/^asdf#/)
+    expect(node).not.toBeVisible()
+    await app.go('/foo/asdf')
+    expect(screen.getByText(/^asdf#/)).toBe(node)
+    expect(node).toBeVisible()
+    expect(count(/^foo#/)).toBe(1)
+  })
+
   test('precedence: route false > call prerender > route true > default', async () => {
     const app = setup({
       initial: '/xyz',
-      cache: { prerender: activityPrerender({ default: false }) },
+      cache: { prerender: activityPrerender({ mode: 'opt-in' }) },
       configure: (routes) => {
         routes.indexRoute.update({ activity: false })
         routes.fooRoute.update({ activity: { prerender: true } })
@@ -175,7 +191,7 @@ describe('activityPrerender', () => {
   test('the default applies without a link or route preference', async () => {
     const app = setup({
       initial: '/xyz',
-      cache: { prerender: activityPrerender({ default: false }) },
+      cache: { prerender: activityPrerender({ mode: 'opt-in' }) },
     })
     await screen.findByText('xyz')
     await preload(app, '/users/1')
@@ -185,7 +201,7 @@ describe('activityPrerender', () => {
   test('a link prerender trigger prerenders on intent', async () => {
     setup({
       initial: '/',
-      cache: { prerender: activityPrerender({ default: false }) },
+      cache: { prerender: activityPrerender({ mode: 'opt-in' }) },
       router: {
         defaultPreload: { data: 'intent', prerender: 'intent' },
         defaultPreloadDelay: 0,
@@ -222,7 +238,7 @@ describe('activityPrerender', () => {
       initial: '/xyz',
       cache: {
         prerender: activityPrerender(),
-        retention: retainByCount({ maxPreloaded: 1 }),
+        evict: retainByCount({ maxVisited: Infinity, maxPreloaded: 1 }),
       },
     })
     await screen.findByText('xyz')
@@ -242,7 +258,7 @@ describe('activityPrerender', () => {
       initial: '/foo/bar',
       cache: {
         prerender: activityPrerender(),
-        retention: retainByCount({ maxPreloaded: 1 }),
+        evict: retainByCount({ maxVisited: Infinity, maxPreloaded: 1 }),
       },
       configure: (routes) => {
         routes.asdfRoute.update({
@@ -303,7 +319,7 @@ describe('activityPrerender', () => {
   test.each([
     [
       'eviction',
-      { retention: retainByCount({ maxPreloaded: 1 }) },
+      { evict: retainByCount({ maxVisited: Infinity, maxPreloaded: 1 }) },
       (app: ReturnType<typeof setup>) => preload(app, '/users/1'),
     ],
     [

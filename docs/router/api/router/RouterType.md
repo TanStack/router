@@ -183,7 +183,7 @@ terminal outcome, all current consumers of that flight observe it.
     - Type: `NavigateOptions & { prerender?: boolean }`
     - Required.
     - The options that will be used to determine which route matches to preload.
-    - `prerender` (experimental, React only): `boolean`. Whether this preload also renders the route's hidden UI. It only has an effect where [`activityPrerender`](./activityPrerenderFunction.md) is passed to [`createActivityOutlet`](./createActivityOutletFunction.md) or [`<ActivityOutlet>`](./activityOutletComponent.md), and it cannot prerender a route with `activity: false`. See the [Activity Caching guide](../../guide/activity-caching.md#prerendering-ahead-of-navigation).
+    - `prerender` (experimental, React only, available once your app imports `@tanstack/react-router/activity`): `boolean`. Whether this preload also renders the route's hidden UI. It only has an effect where [`activityPrerender`](./activityPrerenderFunction.md) is passed to [`createActivityOutlet`](./createActivityOutletFunction.md) or [`<ActivityOutlet>`](./activityOutletComponent.md), and it cannot prerender a route with `activity: false`. See the [Activity Caching guide](../../guide/activity-caching.md#prerendering-ahead-of-navigation).
 - Returns
   - A promise that resolves with the speculative route-match lane. An ordinary error or not-found is represented by a terminal match array rather than a rejected promise.
   - It resolves with `undefined` when cancellation or control flow does not produce a reusable lane.

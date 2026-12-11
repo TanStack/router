@@ -6,7 +6,7 @@ export const Route = createFileRoute('/heavy-prerender')({
   loader: () => {
     count('loader:heavy-prerender')
   },
-  activity: { prerender: true },
+  activity: { enabled: true, prerender: true },
   component: Page,
 })
 

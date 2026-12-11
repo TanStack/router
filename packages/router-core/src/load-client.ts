@@ -794,16 +794,16 @@ function evictCache(
  * visited and `maxPreloaded` preloaded matches.
  */
 export function retainByCount(caps: {
-  maxVisited?: number
-  maxPreloaded?: number
+  maxVisited: number
+  maxPreloaded: number
 }): CacheEvictFn {
   return (matches) => {
     let visited = 0
     let preloaded = 0
     return matches.filter((match) =>
       match.preload
-        ? ++preloaded > (caps.maxPreloaded ?? Infinity)
-        : ++visited > (caps.maxVisited ?? Infinity),
+        ? ++preloaded > caps.maxPreloaded
+        : ++visited > caps.maxVisited,
     )
   }
 }

@@ -7,7 +7,7 @@ export const activity = variant !== 'cold'
 /** Routes without an `activity` option are kept alive. */
 export const cachesByDefault = activity && variant !== 'opt-in'
 /** Push navigations reveal kept-alive views (vs. Back/Forward only). */
-export const restoresOnPush = activity && variant !== 'traverse'
+export const restoresOnPush = activity && variant !== 'history'
 /** `activityPrerender()` prerenders routes without an explicit opt-in. */
 export const prerendersByDefault = cachesByDefault
 

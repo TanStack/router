@@ -174,14 +174,14 @@ type loader =
 > [!WARNING]
 > `activity` is experimental and may change in minor releases. It is available in React (`@tanstack/react-router/activity`) with React 19.3+.
 
-- Type: `boolean | ((match: RouteMatch<TRouteId, TFullPath, TAllParams, TFullSearchSchema, TLoaderData, TAllContext, TLoaderDeps>) => boolean) | { restore?: 'always' | 'traverse'; prerender?: boolean }`
+- Type: `boolean | ((match: RouteMatch<TRouteId, TFullPath, TAllParams, TFullSearchSchema, TLoaderData, TAllContext, TLoaderDeps>) => boolean) | { enabled?: boolean | ((match) => boolean); restore?: 'always' | 'history'; prerender?: boolean }`
 - Optional
 - Whether [activity caching](../../guide/activity-caching.md) keeps this route's UI mounted inside a hidden React `<Activity>` after the user navigates away.
 - `false` never keeps the route's UI hidden and never prerenders it.
 - `true` keeps it, even when [`createActivityOutlet`](./createActivityOutletFunction.md) sets `defaultActivity: false`.
 - A function `(match) => boolean` decides for each match. It receives the route's typed match, including `params`, `search`, `context`, and `loaderData`.
-- An object `{ restore?, prerender? }` keeps the route's UI, like `true`. An empty object `{}` is the same as `true`. `restore` replaces the outlet's `restore` mode for this route.
-- `prerender: true` asks for the route to be [prerendered](./activityPrerenderFunction.md) even when `activityPrerender({ default: false })` is set, unless the link has a `prerender` value (its own or one inherited from a `defaultPreload` object) or the `preloadRoute` call passes `prerender`. `prerender: false` keeps the route cacheable after a visit but never prerenders it, whatever the link, call, or default says. Both apply to any prerender that mounts this route, including one started for a child route while this route is not yet on screen or hidden. See [Precedence](./activityPrerenderFunction.md#precedence).
+- An object `{ enabled?, restore?, prerender? }` sets more than one thing. `enabled` is `true`, `false`, or a function as above; without it, the outlet's `defaultActivity` decides. `restore` replaces the outlet's `restore` mode for this route.
+- `prerender: true` asks for the route to be [prerendered](./activityPrerenderFunction.md) even under `activityPrerender({ mode: 'opt-in' })`, unless the link has a `prerender` value (its own or one inherited from a `defaultPreload` object) or the `preloadRoute` call passes `prerender`. `prerender: false` never prerenders the route, whatever the link, call, or default says. Neither changes whether the route is cached after a visit; `enabled` or `defaultActivity` decides that. Both apply to any prerender that mounts this route, including one started for a child route while this route is not yet on screen or hidden. See [Precedence](./activityPrerenderFunction.md#precedence).
 
 ### `loaderDeps` method
 

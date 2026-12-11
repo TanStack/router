@@ -330,7 +330,8 @@ export interface RouterOptions<
   defaultGcTime?: number
   /**
    * @experimental Bounds the off-screen loader cache in addition to `gcTime`
-   * and `preloadGcTime`, e.g. `retainByCount({ maxVisited: 5 })`. Eviction
+   * and `preloadGcTime`, e.g.
+   * `retainByCount({ maxVisited: 5, maxPreloaded: 10 })`. Eviction
    * runs lazily when matches are committed or preloaded.
    *
    * @default undefined (only `gcTime` and `preloadGcTime` apply)

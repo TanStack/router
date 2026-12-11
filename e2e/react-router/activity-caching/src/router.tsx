@@ -17,21 +17,21 @@ function createOutlet() {
   switch (variant) {
     case 'cold':
       return undefined
-    case 'traverse':
+    case 'history':
       return createActivityOutlet({
-        restore: 'traverse',
+        restore: 'history',
         prerender: activityPrerender(),
       })
     case 'opt-in':
       return createActivityOutlet({
         defaultActivity: false,
-        prerender: activityPrerender({ default: false }),
+        prerender: activityPrerender({ mode: 'opt-in' }),
       })
     case 'custom-evict':
       return createActivityOutlet({
         // Keep 2 visited views, drop prerendered views whose data is older
         // than 10 s and never keep the heavy benchmark route hidden.
-        retention: (matches) => {
+        evict: (matches) => {
           let visited = 0
           return matches.filter((match) =>
             match.preload

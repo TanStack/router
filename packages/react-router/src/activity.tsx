@@ -17,6 +17,7 @@ import type {
   CacheEvictFn,
   CacheLifecycleEvent,
   ParsedLocation,
+  PreloadTrigger,
   RouterState,
 } from '@tanstack/router-core'
 
@@ -24,36 +25,60 @@ declare module '@tanstack/router-core' {
   interface UpdatableRouteOptionsMatchExtensions<TMatch> {
     /**
      * Whether `@tanstack/react-router/activity` keeps this route's UI mounted
-     * in a hidden `<Activity>` after navigating away. `restore` overrides the
-     * outlet's `restore`. `prerender: false` never prerenders the route and
-     * `prerender: true` prerenders it when the link or call does not decide.
+     * in a hidden `<Activity>` after navigating away. A boolean or predicate
+     * is short for `{ enabled }`. Omitted `enabled` uses the outlet's
+     * `defaultActivity`. `restore` overrides the outlet's `restore`.
+     * `prerender: false` never prerenders the route and `prerender: true`
+     * prerenders it when the link or call does not decide.
      */
     activity?:
       | boolean
       | ((match: TMatch) => boolean)
-      | { restore?: ActivityRestore; prerender?: boolean }
+      | {
+          enabled?: boolean | ((match: TMatch) => boolean)
+          restore?: ActivityRestore
+          prerender?: boolean
+        }
+  }
+  interface PreloadOptionExtensions {
+    /**
+     * Separate triggers for loader data and UI prerendering. An omitted
+     * `data` trigger inherits `defaultPreload`.
+     */
+    split: {
+      data?: PreloadTrigger
+      prerender?: false | PreloadTrigger
+    }
+  }
+  interface PreloadRouteOptionsExtensions {
+    /** Explicitly enables or disables UI prerendering for this preload. */
+    prerender?: boolean
   }
 }
 
-/** `'traverse'` reveals cached UI only for back/forward/go navigations. */
-export type ActivityRestore = 'always' | 'traverse'
+/**
+ * `'history'` reveals cached UI only on back/forward/go to the history entry
+ * it was hidden at.
+ */
+export type ActivityRestore = 'always' | 'history'
 
 /** Speculative hidden rendering of preloaded routes, see `activityPrerender`. */
 export interface ActivityPrerender {
   /** @internal renders a preload into the outlet that would present it */
   w: (registry: any, event: any) => void
-  /** @internal `activityPrerender`'s `default` */
+  /** @internal whether undecided preloads prerender (`mode: 'opt-out'`) */
   d: boolean
 }
 
 export interface ActivityOutletOptions {
   /**
-   * Bounds the hidden route trees. Receives each tree's top match, newest
-   * first, with `preload` marking prerendered trees.
+   * Returns the hidden route trees to unmount. Receives each tree's top match,
+   * most recently used first, with `preload` marking prerendered trees that
+   * were not visited since.
    *
    * @default retainByCount({ maxVisited: 5, maxPreloaded: 2 })
    */
-  retention?: CacheEvictFn
+  evict?: CacheEvictFn
   /** @default 'always' */
   restore?: ActivityRestore
   /**
@@ -64,6 +89,14 @@ export interface ActivityOutletOptions {
   defaultActivity?: boolean
   /** Prerenders preloaded routes hidden, created by `activityPrerender`. */
   prerender?: ActivityPrerender
+}
+
+export interface ActivityOutletProps extends Omit<
+  ActivityOutletOptions,
+  'prerender'
+> {
+  /** Overrides the router-wide `prerender`; `false` turns it off. */
+  prerender?: ActivityPrerender | false
 }
 
 type Listener = (value?: any) => void
@@ -90,8 +123,12 @@ type Node = {
   v?: Source<number>
   /** the child outlet's parent route id */
   P?: string
-  /** the child outlet's own `retention` */
+  /** the child outlet's own `evict` */
   p?: CacheEvictFn
+  /** the child outlet's own `restore` */
+  R?: ActivityRestore
+  /** the child outlet's own `defaultActivity` */
+  D?: boolean
   /** the child outlet's own `prerender` */
   f?: ActivityPrerender | false
   /** dormant: the lane a slot is pinned to, never set on the registry */
@@ -101,7 +138,6 @@ type Node = {
 }
 
 type Slot = Node & {
-  d: Array<Listener>
   /** id of its match: one view per cached match, like the data cache */
   k: string
   /** React key: a re-created slot never reuses an evicted fiber */
@@ -167,10 +203,11 @@ const createLane = (
 })
 
 function eligible(registry: Registry, match: AnyRouteMatch) {
-  const activity =
-    registry.r.routesById[match.routeId].options.activity ??
-    registry.o?.defaultActivity
-  return typeof activity === 'function' ? activity(match) : activity !== false
+  const option = registry.r.routesById[match.routeId].options.activity
+  const enabled = typeof option === 'object' ? option.enabled : option
+  return typeof enabled === 'function'
+    ? enabled(match)
+    : (enabled ?? registry.o!.defaultActivity) !== false
 }
 
 /**
@@ -191,7 +228,7 @@ function view<T>(
         unsubscribe: () => {
           subscription.unsubscribe()
           if (node.L) {
-            node.d!.push(listener)
+            ;(node.d ??= []).push(listener)
           }
         },
       }
@@ -202,9 +239,17 @@ function view<T>(
 const sync = (node: Node) => {
   node.a?.set(++seq)
   if (node.L) {
-    // A dormant owner's outlet listener is parked: wake it so its hidden tree
-    // updates without consuming replay.
-    node.d!.forEach((listener) => listener())
+    if ((node as Slot).match?.preload) {
+      // A prerender never subscribed, so re-lens it and wake its owner up to
+      // the nearest subscribed outlet.
+      ;(node as Slot).lens = Object.create((node as Slot).lens)
+      ;(node as Slot).b = undefined
+      sync((node as Slot).o!)
+    } else {
+      // A dormant owner's outlet listener is parked: wake it so its hidden tree
+      // updates without consuming replay.
+      node.d?.forEach((listener) => listener())
+    }
   }
 }
 
@@ -212,16 +257,14 @@ const sync = (node: Node) => {
  * Creates a slot in `owner`'s outlet. An `active` slot renders visible in its
  * hidden owner, so the hidden tree commits as one unit.
  */
-function createSlot(registry: Registry, owner: Node, match: AnyRouteMatch) {
+function createSlot(router: AnyRouter, owner: Node, match: AnyRouteMatch) {
   const slot = {
     c: [],
-    d: [],
     k: match.id,
     n: ++seq,
     r: match.routeId,
     o: owner,
   } as unknown as Slot
-  const router = registry.r
   const stores = router.stores
   // Wrap every reactive store on `router.stores`; non-reactive fields
   // (`byRoute`, `setMatches`) are inherited.
@@ -263,7 +306,7 @@ function dispose(slot: Slot) {
   slot.c.forEach(dispose)
 }
 
-function remove(slot: Slot) {
+function remove(slot: Slot): undefined {
   const owner = slot.o
   if (owner) {
     // React bug react/react#37965: deleting a hidden `<Activity>` tree that
@@ -291,26 +334,28 @@ function remove(slot: Slot) {
   }
 }
 
-function evict(registry: Registry) {
+function evictHidden(registry: Registry) {
   // Newest first. Only the top of each hidden tree is an entry; its
   // descendants go with it.
   const slots = [...registry.l].filter((slot) => !slot.o!.L).reverse()
-  let visited = 0
-  let preloaded = 0
-  const evicted = new Set(
-    slots[0] &&
-      (
-        registry.o!.retention ??
-        ((matches) =>
-          matches.filter((match) =>
-            match.preload ? ++preloaded > 2 : ++visited > 5,
-          ))
-      )(slots.map((slot) => slot.match!)),
-  )
+  const policy = registry.o!.evict
+  const evicted =
+    policy && slots[0] && new Set(policy(slots.map((slot) => slot.match!)))
+  let visited = 5
+  let preloaded = 2
   for (const slot of slots) {
-    if (evicted.has(slot.match!)) {
+    if (
+      evicted
+        ? evicted.delete(slot.match!)
+        : (slot.match!.preload ? --preloaded : --visited) < 0
+    ) {
       remove(slot)
     }
+  }
+  if (process.env.NODE_ENV !== 'production' && evicted) {
+    evicted.forEach((match) =>
+      console.warn(`evict returned "${match.id}", a match it was not given.`),
+    )
   }
 }
 
@@ -338,20 +383,18 @@ function publish(registry: Registry, next: Array<AnyRouteMatch>) {
         if (slot.match!.preload) {
           // A prerender never subscribed, so nothing parked to replay: a
           // new lens identity re-renders its consumers with the fresh matches.
-          slot.lens = Object.create(slot.lens)
-          slot.b = undefined
+          sync(slot)
         } else if (
           slot.L.location.state.__TSR_key !== traverseKey &&
           (router.routesById[match.routeId].options.activity?.restore ??
-            registry.o!.restore) === 'traverse'
+            registry.o!.restore) === 'history'
         ) {
-          // 'traverse' restores a view only on back/forward to the history
+          // 'history' restores a view only on back/forward to the history
           // entry it was hidden at.
-          remove(slot)
-          slot = undefined
+          slot = remove(slot)
         }
         if (slot) {
-          slot.L = slot.match = undefined
+          slot.L = undefined
           registry.l.delete(slot)
         }
       } else if (
@@ -361,7 +404,7 @@ function publish(registry: Registry, next: Array<AnyRouteMatch>) {
       ) {
         slot.e = undefined
       }
-      slot ??= createSlot(registry, node, match)
+      slot ??= createSlot(router, node, match)
     }
     if (node.A !== slot) {
       departing ??= node.A || false
@@ -396,7 +439,7 @@ function publish(registry: Registry, next: Array<AnyRouteMatch>) {
       registry.l.add(slot)
     }
   }
-  evict(registry)
+  evictHidden(registry)
 }
 
 const SlotBody = ({ s: slot }: { s: Slot }) => {
@@ -408,10 +451,10 @@ const SlotBody = ({ s: slot }: { s: Slot }) => {
     if (slot.g) {
       queueMicrotask(() => remove(slot))
     }
-  }, [slot])
+  })
   React.useLayoutEffect(() => {
     slot.y = true
-  }, [slot])
+  })
   return <Match routeId={slot.r} />
 }
 
@@ -472,20 +515,20 @@ export function createActivityOutlet(
         o: options,
       }
       router._lifecycle = (event: any) => {
+        const { matches, filter } = event
         if (event.location) {
           registry!.o!.prerender?.w(registry, event)
-        } else if (event.matches) {
-          publish(registry!, event.matches)
+        } else if (matches) {
+          publish(registry!, matches)
           // Parked listeners compare snapshots when called: replay those of the
           // revealed slots once the matches publish, which makes TanStack
           // Router's own write a no-op. Only revealed slots have parked any.
-          router.stores.setMatches(event.matches)
+          router.stores.setMatches(matches)
           for (let slot = registry!.A; slot; slot = slot.A) {
-            slot.d.forEach((listener) => listener())
-            slot.d = []
+            slot.d?.forEach((listener) => listener())
+            slot.d = undefined
           }
         } else {
-          const filter = event.filter
           for (const slot of registry!.l) {
             if (!filter || filter(slot.match)) {
               remove(slot)
@@ -552,17 +595,18 @@ export function createActivityOutlet(
 
 /**
  * Renders preloaded routes ahead of navigation in a hidden `<Activity>`,
- * bounded by the outlet's `retention` as `preloaded` entries. Any route it
- * would mount with `activity: false` or `activity: { prerender: false }`
- * blocks it. Otherwise a link's or `preloadRoute`'s `prerender` wins over a
- * route's `activity: { prerender: true }`, which wins over `default`.
+ * bounded by the outlet's `evict` as `preload` entries. Any route it would
+ * mount that is not cached or has `activity: { prerender: false }` blocks it.
+ * Otherwise a link's or `preloadRoute`'s `prerender` wins over a route's
+ * `activity: { prerender: true }`, which wins over `mode`: with `'opt-out'`
+ * every other preload prerenders, with `'opt-in'` none does.
  *
  * @experimental
  */
 export function activityPrerender(
-  options: { default?: boolean } = {},
+  options: { mode?: 'opt-in' | 'opt-out' } = {},
 ): ActivityPrerender {
-  return { w: prerenderInto, d: options.default !== false }
+  return { w: prerenderInto, d: options.mode !== 'opt-in' }
 }
 
 function prerenderInto(registry: Registry, event: PreloadEvent) {
@@ -601,21 +645,22 @@ function prerenderInto(registry: Registry, event: PreloadEvent) {
   if (!(event.options.prerender ?? allow)) {
     return
   }
+  const top = node
   const lane = createLane(event.location, matches)
   // The prerender creates every level below the outlet that presents it,
   // active below the top so a suspended level holds back the top's commit.
   for (const match of tail) {
-    const slot = createSlot(registry, node, match)
-    if (node.L === lane) {
+    const slot = createSlot(router, node, match)
+    if (node !== top) {
       node.A = slot
     }
     slot.L = lane
     slot.match = { ...match, preload: true }
     registry.l.add(slot)
-    sync(node)
     node = slot
   }
-  evict(registry)
+  sync(top)
+  evictHidden(registry)
 }
 
 // Local `<ActivityOutlet>` support below is tree-shaken when unused.
@@ -626,19 +671,44 @@ const opt = (registry: Registry, match: AnyRouteMatch) =>
 const childOf = (node: Node, match: AnyRouteMatch) =>
   node.c.find((child) => child.k === match.id && !child.g)
 
-const defaultRetention: CacheEvictFn = (matches) => {
-  let visited = 0
-  let preloaded = 0
-  return matches.filter((match) =>
-    match.preload ? ++preloaded > 2 : ++visited > 5,
-  )
+function eligibleScoped(
+  registry: Registry,
+  match: AnyRouteMatch,
+  fallback?: boolean,
+) {
+  const option = opt(registry, match)
+  const enabled = typeof option === 'object' ? option.enabled : option
+  return typeof enabled === 'function'
+    ? enabled(match)
+    : (enabled ?? fallback ?? registry.o?.defaultActivity) !== false
+}
+
+function applyEvict(slots: Array<Slot>, policy?: CacheEvictFn) {
+  const evicted =
+    policy && slots[0] && new Set(policy(slots.map((slot) => slot.match!)))
+  let visited = 5
+  let preloaded = 2
+  for (const slot of slots) {
+    if (
+      evicted
+        ? evicted.delete(slot.match!)
+        : (slot.match!.preload ? --preloaded : --visited) < 0
+    ) {
+      remove(slot)
+    }
+  }
+  if (process.env.NODE_ENV !== 'production' && evicted) {
+    evicted.forEach((match) =>
+      console.warn(`evict returned "${match.id}", a match it was not given.`),
+    )
+  }
 }
 
 function evictGrouped(registry: Registry) {
-  const groups = new Map<CacheEvictFn, Array<Slot>>()
+  const groups = new Map<CacheEvictFn | undefined, Array<Slot>>()
   for (const slot of [...registry.l].reverse()) {
     if (!slot.o!.L) {
-      const policy = slot.o!.p ?? registry.o?.retention ?? defaultRetention
+      const policy = slot.o!.p ?? registry.o?.evict
       const group = groups.get(policy)
       if (group) {
         group.push(slot)
@@ -647,25 +717,17 @@ function evictGrouped(registry: Registry) {
       }
     }
   }
-  groups.forEach((slots, policy) => {
-    const evicted = new Set(policy(slots.map((slot) => slot.match!)))
-    for (const slot of slots) {
-      if (evicted.has(slot.match!)) {
-        remove(slot)
-      }
-    }
-  })
+  groups.forEach(applyEvict)
 }
 
 function mountInLane(registry: Registry, owner: Slot, routeId: string) {
   const lane = owner.L!
   const match = lane.matches[lane.ids.indexOf(routeId) + 1]
   if (match && !childOf(owner, match)) {
-    const slot = (owner.A = createSlot(registry, owner, match))
+    const slot = (owner.A = createSlot(registry.r, owner, match))
     slot.L = lane
     slot.match = { ...match, preload: owner.match!.preload }
     registry.l.add(slot)
-    sync(owner)
   }
 }
 
@@ -684,10 +746,10 @@ function publishScoped(registry: Registry, next: Array<AnyRouteMatch>) {
         slot?.L &&
         !slot.match!.preload &&
         slot.L.location.state.__TSR_key !== traverseKey &&
-        (opt(registry, match)?.restore ?? registry.o?.restore) === 'traverse'
+        (opt(registry, match)?.restore ?? node.R ?? registry.o?.restore) ===
+          'history'
       ) {
-        remove(slot)
-        slot = undefined
+        slot = remove(slot)
       }
       if (slot) {
         if (slot.e === 1 && match.status === 'success' && !match.invalid) {
@@ -695,14 +757,13 @@ function publishScoped(registry: Registry, next: Array<AnyRouteMatch>) {
         }
         if (slot.L) {
           if (slot.match!.preload) {
-            slot.lens = Object.create(slot.lens)
-            slot.b = undefined
+            sync(slot)
           }
-          slot.L = slot.match = undefined
+          slot.L = undefined
           registry.l.delete(slot)
         }
       } else {
-        slot = createSlot(registry, node, match)
+        slot = createSlot(router, node, match)
       }
       if (node.A !== slot) {
         departing ??= node.A || false
@@ -737,7 +798,7 @@ function publishScoped(registry: Registry, next: Array<AnyRouteMatch>) {
           slot.e ||
           match?.status !== 'success' ||
           match.invalid ||
-          !eligible(registry, match)
+          !eligibleScoped(registry, match, slot.o!.D)
         ) {
           remove(slot)
           break
@@ -762,6 +823,7 @@ function prerenderScoped(registry: Registry, event: PreloadEvent) {
     return
   }
   let node: Node = registry
+  let top: Node | undefined
   let lane: Lane | undefined
   for (let i = 1; i < matches.length; i++) {
     const match = matches[i]!
@@ -780,7 +842,10 @@ function prerenderScoped(registry: Registry, event: PreloadEvent) {
         for (let j = i; j < matches.length; j++) {
           const mounted = matches[j]!
           const routePrerender = opt(registry, mounted)?.prerender
-          if (!eligible(registry, mounted) || routePrerender === false) {
+          if (
+            !eligibleScoped(registry, mounted, j === i ? node.D : undefined) ||
+            routePrerender === false
+          ) {
             return
           }
           allow ||= routePrerender === true
@@ -788,20 +853,21 @@ function prerenderScoped(registry: Registry, event: PreloadEvent) {
         if (!(event.options.prerender ?? allow)) {
           return
         }
+        top = node
         lane = createLane(event.location, matches)
       }
-      const slot = createSlot(registry, node, match)
+      const slot = createSlot(router, node, match)
       if (node.L === lane) {
         node.A = slot
       }
       slot.L = lane
       slot.match = { ...match, preload: true }
       registry.l.add(slot)
-      sync(node)
       node = slot
     }
   }
   if (lane) {
+    sync(top!)
     evictGrouped(registry)
   }
 }
@@ -809,16 +875,13 @@ function prerenderScoped(registry: Registry, event: PreloadEvent) {
 /**
  * An `<Outlet />` that keeps the UI of the child routes it leaves mounted in
  * a hidden React `<Activity>`, for layouts that cache without the router-wide
- * `outlet` option or that need their own `retention` or `prerender`. Its
- * `prerender` overrides the router-wide one, `false` turns it off. Requires
- * React 19.3+.
+ * `outlet` option or that need their own options. Each prop overrides the
+ * router-wide one for the routes this outlet renders; `prerender={false}`
+ * turns prerendering off. Requires React 19.3+.
  *
  * @experimental
  */
-export function ActivityOutlet(props: {
-  retention?: CacheEvictFn
-  prerender?: ActivityPrerender | false
-}) {
+export function ActivityOutlet(props: ActivityOutletProps) {
   const router: ActivityRouter = useRouter()
   const routeId = React.useContext(matchContext)!
   if (isServer ?? router.isServer) {
@@ -848,8 +911,8 @@ export function ActivityOutlet(props: {
         publishScoped(target, event.matches)
         baseRouter.stores.setMatches(event.matches)
         for (let slot = target.A; slot; slot = slot.A) {
-          slot.d.forEach((listener) => listener())
-          slot.d = []
+          slot.d?.forEach((listener) => listener())
+          slot.d = undefined
         }
       } else if (event.type === 'preload') {
         prerenderScoped(target, event)
@@ -883,7 +946,9 @@ export function ActivityOutlet(props: {
     node.P = routeId
     registry.m!(owner, routeId)
   }
-  node.p = props.retention
+  node.p = props.evict
+  node.R = props.restore
+  node.D = props.defaultActivity
   node.f = props.prerender
   registry.s ||= props.prerender || registry.o?.prerender
 

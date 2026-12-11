@@ -1,7 +1,7 @@
 export const variants = [
   'cold',
   'default',
-  'traverse',
+  'history',
   'opt-in',
   'custom-evict',
 ] as const
@@ -10,9 +10,9 @@ export type Variant = (typeof variants)[number]
 export const variantDescriptions: Record<Variant, string> = {
   cold: 'No <Activity> (classic Outlet) — A/B baseline',
   default: 'createActivityOutlet() + activityPrerender(), restore: always',
-  traverse: "restore: 'traverse' (Back/Forward only)",
-  'opt-in': 'defaultActivity: false + activityPrerender({ default: false })',
-  'custom-evict': 'custom retention callback + matchCache caps + gcTime: 0',
+  history: "restore: 'history' (Back/Forward only)",
+  'opt-in': "defaultActivity: false + activityPrerender({ mode: 'opt-in' })",
+  'custom-evict': 'custom evict callback + matchCache caps + gcTime: 0',
 }
 
 const VARIANT_STORAGE_KEY = 'tanstack-router-activity-variant'

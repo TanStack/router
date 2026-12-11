@@ -169,7 +169,7 @@ describe('gate 5: no stale effects on reveal', () => {
 
 describe('gate 6: monotonic slot keys', () => {
   test('re-creating an evicted slot in one navigation mounts fresh state', async () => {
-    const app = setup({ initial: '/users/1', cache: { restore: 'traverse' } })
+    const app = setup({ initial: '/users/1', cache: { restore: 'history' } })
     fireEvent.click(await screen.findByText('inc-1'))
     await app.go('/xyz')
     await app.go('/users/1')

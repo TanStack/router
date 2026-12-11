@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const dir = path.join(import.meta.dirname, '../benchmark-results')
-const variants = ['cold', 'default', 'traverse', 'opt-in', 'custom-evict']
+const variants = ['cold', 'default', 'history', 'opt-in', 'custom-evict']
 const results = Object.fromEntries(
   variants
     .filter((v) => fs.existsSync(path.join(dir, `${v}.json`)))

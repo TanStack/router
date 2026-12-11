@@ -90,7 +90,9 @@ describe('matchCache', () => {
   })
 
   test('reloads an evicted match on revisit', async () => {
-    const { router } = setup(retainByCount({ maxVisited: 0 }))
+    const { router } = setup(
+      retainByCount({ maxVisited: 0, maxPreloaded: Infinity }),
+    )
     await router.load()
     await visit(router, '/b')
     expect(router._cache.size).toBe(0)

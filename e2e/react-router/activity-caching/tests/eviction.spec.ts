@@ -53,7 +53,7 @@ test('least recently used views are evicted beyond the visited cap', async ({
   await expect(visible(page, 'user-view')).toHaveAttribute('data-loaded', '1|')
 })
 
-test('custom retention never keeps the heavy route', async ({ page }) => {
+test('custom evict never keeps the heavy route', async ({ page }) => {
   const kept = cachesByDefault && variant !== 'custom-evict'
   await gotoApp(page)
   await nav(page, 'Heavy 500')
