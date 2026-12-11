@@ -1,14 +1,22 @@
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
+import { availableParallelism } from 'node:os'
 import path from 'node:path'
-import { deflateRawSync, gzipSync } from 'node:zlib'
+import { promisify } from 'node:util'
+import { deflateRawSync, gzip, gzipSync } from 'node:zlib'
 
 import { repoRoot } from './git-diff.mjs'
+
+const gzipAsync = promisify(gzip)
 
 // gzip adds a 10-byte header and an 8-byte trailer around the deflate stream.
 const GZIP_FRAMING_BYTES = 18
 const BASE64 =
   'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+const BASE64_CODES = new Int8Array(128).fill(-1)
+for (let i = 0; i < BASE64.length; i++) {
+  BASE64_CODES[BASE64.charCodeAt(i)] = i
+}
 
 /**
  * @param {string} segment
@@ -19,8 +27,9 @@ export function decodeVlq(segment) {
   let value = 0
   let shift = 0
 
-  for (const char of segment) {
-    let digit = BASE64.indexOf(char)
+  for (let i = 0; i < segment.length; i++) {
+    const code = segment.charCodeAt(i)
+    let digit = code < 128 ? BASE64_CODES[code] : -1
     if (digit < 0) {
       continue
     }
@@ -175,26 +184,18 @@ function displaySource(source) {
 }
 
 /**
- * Reads a generated file and its hidden source map, normalizing sources to
- * repo-relative paths (dependencies shortened to `node_modules/<name>/...`).
- * @param {string} file absolute path of the emitted JS
+ * Normalizes a source map's `sources` array to repo-relative paths
+ * (dependencies shortened to `node_modules/<name>/...`).
+ * @param {any} map
+ * @param {string} mapDir directory the source map's relative sources resolve against
+ * @returns {{sources: string[], contents: Map<string, string>}}
  */
-export function readMappedFile(file) {
-  const code = fs.readFileSync(file, 'utf8')
-  const mapPath = `${file}.map`
-  if (!fs.existsSync(mapPath)) {
-    throw new Error(`Missing source map: ${mapPath}`)
-  }
-  const map = JSON.parse(fs.readFileSync(mapPath, 'utf8'))
+export function normalizeMapSources(map, mapDir) {
   /** @type {Map<string, string>} */
   const contents = new Map()
   const sources = (map.sources || []).map(
     (/** @type {string} */ source, /** @type {number} */ index) => {
-      const absolute = path.resolve(
-        path.dirname(mapPath),
-        map.sourceRoot || '',
-        source,
-      )
+      const absolute = path.resolve(mapDir, map.sourceRoot || '', source)
       const normalized = displaySource(
         source.startsWith('\0') || /^[a-z-]+:/.test(source)
           ? source
@@ -207,11 +208,51 @@ export function readMappedFile(file) {
       return normalized
     },
   )
+  return { sources, contents }
+}
+
+/**
+ * Reads a generated file and its hidden source map, normalizing sources to
+ * repo-relative paths (dependencies shortened to `node_modules/<name>/...`).
+ * @param {string} file absolute path of the emitted JS
+ */
+export function readMappedFile(file) {
+  const code = fs.readFileSync(file, 'utf8')
+  const mapPath = `${file}.map`
+  if (!fs.existsSync(mapPath)) {
+    throw new Error(`Missing source map: ${mapPath}`)
+  }
+  const map = JSON.parse(fs.readFileSync(mapPath, 'utf8'))
+  const { sources, contents } = normalizeMapSources(map, path.dirname(mapPath))
   return {
     code,
     ranges: mapRanges(code, { mappings: map.mappings || '', sources }),
     contents,
   }
+}
+
+/**
+ * Reads only the normalized source paths from `.map` files on disk, without
+ * decoding mappings or running deflate.
+ * @param {string} baseDir
+ * @param {string[]} files
+ * @returns {Set<string>}
+ */
+export function readMappedSources(baseDir, files) {
+  /** @type {Set<string>} */
+  const result = new Set()
+  for (const file of files) {
+    const mapPath = path.join(baseDir, `${file}.map`)
+    if (!fs.existsSync(mapPath)) {
+      throw new Error(`Missing source map: ${mapPath}`)
+    }
+    const map = JSON.parse(fs.readFileSync(mapPath, 'utf8'))
+    const { sources } = normalizeMapSources(map, path.dirname(mapPath))
+    for (const source of sources) {
+      result.add(source)
+    }
+  }
+  return result
 }
 
 const LENGTH_BASE = [
@@ -390,11 +431,44 @@ export function gzipByteCosts(input) {
   const gzipBytes = stream.length + GZIP_FRAMING_BYTES
   // Final-byte padding and gzip framing are spread over the whole file.
   spread(0, input.length, gzipBytes * 8 - bitPos)
-  const costs = new Float64Array(input.length)
   for (let i = 0; i < input.length; i++) {
-    costs[i] = bits[i] / 8
+    bits[i] /= 8
   }
-  return { costs, gzipBytes }
+  return { costs: bits, gzipBytes }
+}
+
+/**
+ * Builds a buffer with `ranges` deleted from `input`.
+ * @param {Buffer} input
+ * @param {Array<{start: number, end: number}>} ranges
+ */
+function sliceWithoutRanges(input, ranges) {
+  if (ranges.length === 0) {
+    return input
+  }
+  const sorted = [...ranges].sort((a, b) => a.start - b.start)
+  let total = 0
+  let cursor = 0
+  for (const range of sorted) {
+    if (range.start > cursor) {
+      total += range.start - cursor
+    }
+    cursor = Math.max(cursor, range.end)
+  }
+  total += input.length - cursor
+  const out = Buffer.allocUnsafe(total)
+  let outPos = 0
+  cursor = 0
+  for (const range of sorted) {
+    if (range.start > cursor) {
+      outPos += input.copy(out, outPos, cursor, range.start)
+    }
+    cursor = Math.max(cursor, range.end)
+  }
+  if (cursor < input.length) {
+    input.copy(out, outPos, cursor)
+  }
+  return out
 }
 
 /**
@@ -404,17 +478,10 @@ export function gzipByteCosts(input) {
  * @param {Array<{start: number, end: number}>} ranges
  */
 export function marginalGzipBytes(input, gzipBytes, ranges) {
-  const sorted = [...ranges].sort((a, b) => a.start - b.start)
-  const parts = []
-  let cursor = 0
-  for (const range of sorted) {
-    if (range.start > cursor) {
-      parts.push(input.subarray(cursor, range.start))
-    }
-    cursor = Math.max(cursor, range.end)
+  if (ranges.length === 0) {
+    return 0
   }
-  parts.push(input.subarray(cursor))
-  return gzipBytes - gzipSync(Buffer.concat(parts)).length
+  return gzipBytes - gzipSync(sliceWithoutRanges(input, ranges)).length
 }
 
 /**
@@ -433,6 +500,9 @@ function loadTypeScript() {
   )
   return typescript
 }
+
+/** @type {WeakMap<Region[], Uint32Array>} */
+const prefixMaxEnds = new WeakMap()
 
 /**
  * Finds named functions, methods, classes, and top-level declarations, so a
@@ -454,14 +524,17 @@ export function findRegions(fileName, text) {
     fileName,
     text,
     ts.ScriptTarget.Latest,
-    true,
+    false,
     kind,
   )
   /** @type {Region[]} */
   const regions = []
 
-  /** @param {any} node */
-  function nameOf(node) {
+  /**
+   * @param {any} node
+   * @param {number} depth
+   */
+  function nameOf(node, depth) {
     const isFunctionValue =
       node.initializer &&
       (ts.isArrowFunction(node.initializer) ||
@@ -480,8 +553,7 @@ export function findRegions(fileName, text) {
       return 'constructor'
     }
     if (ts.isVariableDeclaration(node)) {
-      const topLevel = node.parent?.parent?.parent === sourceFile
-      return isFunctionValue || topLevel
+      return isFunctionValue || depth === 3
         ? node.name.getText(sourceFile)
         : undefined
     }
@@ -494,9 +566,10 @@ export function findRegions(fileName, text) {
   /**
    * @param {any} node
    * @param {string | undefined} parent
+   * @param {number} depth
    */
-  function visit(node, parent) {
-    const name = nameOf(node)
+  function visit(node, parent, depth) {
+    const name = nameOf(node, depth)
     let qualified = parent
     if (name !== undefined) {
       const start = node.getStart(sourceFile)
@@ -509,9 +582,22 @@ export function findRegions(fileName, text) {
         line: sourceFile.getLineAndCharacterOfPosition(start).line + 1,
       })
     }
-    ts.forEachChild(node, (/** @type {any} */ child) => visit(child, qualified))
+    ts.forEachChild(node, (/** @type {any} */ child) =>
+      visit(child, qualified, depth + 1),
+    )
   }
-  visit(sourceFile, undefined)
+  visit(sourceFile, undefined, 0)
+
+  // `regions` is in AST pre-order (sorted by `start`, properly nested).
+  const maxEnd = new Uint32Array(regions.length)
+  let runningMax = 0
+  for (let i = 0; i < regions.length; i++) {
+    if (regions[i].end > runningMax) {
+      runningMax = regions[i].end
+    }
+    maxEnd[i] = runningMax
+  }
+  prefixMaxEnds.set(regions, maxEnd)
 
   return { regions, lineStarts: sourceFile.getLineStarts() }
 }
@@ -521,6 +607,43 @@ export function findRegions(fileName, text) {
  * @param {number} offset
  */
 export function innermostRegion(regions, offset) {
+  const maxEnd = prefixMaxEnds.get(regions)
+  if (maxEnd && regions.length > 0) {
+    // Binary search for the last region with region.start <= offset.
+    let lo = 0
+    let hi = regions.length - 1
+    let idx = -1
+    while (lo <= hi) {
+      const mid = (lo + hi) >>> 1
+      if (regions[mid].start <= offset) {
+        idx = mid
+        lo = mid + 1
+      } else {
+        hi = mid - 1
+      }
+    }
+    /** @type {Region | undefined} */
+    let best
+    for (let i = idx; i >= 0; i--) {
+      if (maxEnd[i] <= offset) {
+        break
+      }
+      const region = regions[i]
+      if (
+        offset < region.end &&
+        (!best || region.end - region.start < best.end - best.start)
+      ) {
+        best = region
+        // In nested pre-order, once we've moved past equal-start siblings,
+        // earlier regions can only be strictly larger enclosing ancestors.
+        if (i === 0 || regions[i - 1].start < region.start) {
+          break
+        }
+      }
+    }
+    return best
+  }
+
   /** @type {Region | undefined} */
   let best
   for (const region of regions) {
@@ -544,6 +667,22 @@ export function innermostRegion(regions, offset) {
  * @property {Float64Array} costs
  * @property {number} gzipBytes
  */
+
+/**
+ * Builds a `Chunk` directly from in-memory JS code and a source map object.
+ * @param {string} file relative chunk path
+ * @param {string} code
+ * @param {any} map
+ * @param {string} mapDir directory the source map's relative sources resolve against
+ * @returns {Chunk}
+ */
+export function buildChunk(file, code, map, mapDir) {
+  const { sources, contents } = normalizeMapSources(map, mapDir)
+  const ranges = mapRanges(code, { mappings: map.mappings || '', sources })
+  const bytes = Buffer.from(code)
+  const { costs, gzipBytes } = gzipByteCosts(bytes)
+  return { file, bytes, ranges, contents, costs, gzipBytes }
+}
 
 /**
  * Loads emitted JS files with source maps and per-byte gzip costs.
@@ -615,6 +754,33 @@ export function addMarginal(group) {
     total += marginalGzipBytes(chunk.bytes, chunk.gzipBytes, ranges)
   }
   group.marginalGzip = total
+}
+
+/**
+ * Computes `marginalGzip` for all `groups` on the libuv threadpool. A fixed
+ * number of workers keeps only that many chunk copies in memory at once.
+ * @param {Group[]} groups
+ */
+export async function addMarginalAll(groups) {
+  const jobs = groups.flatMap((group) => {
+    group.marginalGzip = 0
+    return [...group.ranges].map(([chunk, ranges]) => ({
+      group,
+      chunk,
+      ranges,
+    }))
+  })
+  let next = 0
+  async function worker() {
+    while (next < jobs.length) {
+      const { group, chunk, ranges } = jobs[next++]
+      const compressed = await gzipAsync(
+        sliceWithoutRanges(chunk.bytes, ranges),
+      )
+      group.marginalGzip += chunk.gzipBytes - compressed.length
+    }
+  }
+  await Promise.all(Array.from({ length: availableParallelism() }, worker))
 }
 
 /**

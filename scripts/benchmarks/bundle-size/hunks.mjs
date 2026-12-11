@@ -3,7 +3,12 @@
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 
-import { formatTable, loadChunks, signed } from './attribution.mjs'
+import {
+  formatTable,
+  normalizeMapSources,
+  readMappedSources,
+  signed,
+} from './attribution.mjs'
 import {
   baseOverlay,
   currentOverlay,
@@ -22,6 +27,7 @@ import {
   buildWorkingTreeVariants,
   measureScenarioVariant,
   resolveVariantScenarios,
+  sameScenarioPackageDirs,
 } from './variants.mjs'
 
 const usage = `Usage: pnpm benchmark:bundle-size:hunks --scenario <ids> [options]
@@ -120,22 +126,41 @@ async function main() {
   /** @type {Set<string>} */
   const bundledSources = new Set()
   for (const scenario of scenarios) {
-    const before = await measureScenarioVariant({
-      scenario,
-      packageOutDirs: baseDirs,
-      label: 'hunks',
-    })
     const current = await measureScenarioVariant({
       scenario,
       packageOutDirs: currentDirs,
       label: 'hunks',
       sourcemaps: true,
+      brotli: false,
     })
-    for (const chunk of loadChunks(current.manifestOutDir, current.jsFiles)) {
-      for (const range of chunk.ranges) {
-        if (range.source !== undefined) {
-          bundledSources.add(range.source)
+    const before = sameScenarioPackageDirs(scenario, currentDirs, baseDirs)
+      ? current
+      : await measureScenarioVariant({
+          scenario,
+          packageOutDirs: baseDirs,
+          label: 'hunks',
+          brotli: false,
+        })
+    if (current.inMemoryChunks) {
+      for (const file of current.jsFiles) {
+        const entry = current.inMemoryChunks.get(file)
+        if (!entry) {
+          continue
         }
+        const { sources } = normalizeMapSources(
+          entry.map,
+          path.dirname(path.join(current.manifestOutDir, file)),
+        )
+        for (const source of sources) {
+          bundledSources.add(source)
+        }
+      }
+    } else {
+      for (const source of readMappedSources(
+        current.manifestOutDir,
+        current.jsFiles,
+      )) {
+        bundledSources.add(source)
       }
     }
     totals.set(scenario.id, {
@@ -217,6 +242,7 @@ async function main() {
             scenario,
             packageOutDirs: dirs,
             label: 'hunks',
+            brotli: false,
           })
           contributions[scenario.id] =
             /** @type {{current: number}} */ (totals.get(scenario.id)).current -

@@ -310,21 +310,51 @@ export function collectChanges({ base, paths, unified = 3 }) {
     })
   }
 
+  const packageChanges = changes
+    .map((change) => ({ ...change, packageDir: packageDirOf(change.file) }))
+    .filter((change) => change.packageDir !== undefined)
+
+  // Read all base file contents in a single `git cat-file --batch` call.
+  const baseFiles = packageChanges
+    .filter((change) => change.status !== 'added')
+    .map((change) => change.file)
+  /** @type {Map<string, string>} */
+  const baseContents = new Map()
+  if (baseFiles.length > 0) {
+    const output = execFileSync('git', ['cat-file', '--batch'], {
+      cwd: repoRoot,
+      input: baseFiles.map((file) => `${base}:${file}\n`).join(''),
+      maxBuffer: 256 * 1024 * 1024,
+    })
+    let offset = 0
+    for (const file of baseFiles) {
+      const headerEnd = output.indexOf(0x0a, offset)
+      const header = output.subarray(offset, headerEnd).toString('utf8')
+      const parts = header.split(' ')
+      if (parts[1] === 'missing') {
+        throw new Error(`Missing git object: ${base}:${file}`)
+      }
+      const size = Number(parts[2])
+      const contentStart = headerEnd + 1
+      baseContents.set(
+        file,
+        output.subarray(contentStart, contentStart + size).toString('utf8'),
+      )
+      offset = contentStart + size + 1
+    }
+  }
+
   /** @type {FileChange[]} */
   const result = []
-  for (const change of changes) {
-    const packageDir = packageDirOf(change.file)
-    if (!packageDir) {
-      continue
-    }
+  for (const change of packageChanges) {
     const filePath = path.join(repoRoot, change.file)
     result.push({
       ...change,
-      packageDir,
+      packageDir: /** @type {string} */ (change.packageDir),
       baseContent:
         change.status === 'added'
           ? null
-          : git(['show', `${base}:${change.file}`]),
+          : /** @type {string} */ (baseContents.get(change.file)),
       currentContent:
         change.status === 'deleted' || !fs.existsSync(filePath)
           ? null

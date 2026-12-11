@@ -174,9 +174,9 @@ The tools do not use Nx. They work like this:
 2. Keep only changed packages that the selected scenarios use: the scenario's package and its workspace `dependencies`, `peerDependencies`, and `optionalDependencies`, transitively. Other changed packages are listed as ignored and are not built.
 3. Build each remaining changed package with Vite from its own `vite.config.ts`, ES format only, without declarations or CommonJS. If the package's `build` script also runs `tsc -p <config>`, as the Solid packages do for `dist/source`, that output is replayed with per-file TypeScript transpilation.
 4. Cache each package build by a hash of `pnpm-lock.yaml` and the root `tsconfig.json` (which pin the build toolchain), the package's top-level files, `src/`, and the overlaid contents in `benchmarks/bundle-size/.work/packages/` (gitignored). Each package keeps its 40 newest builds; builds used in the last hour are never pruned. A cached package costs nothing, and a fresh one usually takes well under a second. A build is written to a private temporary directory and renamed into place when complete, so a cache entry is either complete or absent.
-5. Build the scenario with a plugin that redirects imports of a changed package's `dist/` files to its variant build. Files that exist only in the variant build, such as new source files, resolve there too. Modules from a variant build get the `sideEffects` setting of their package's `package.json`, as they would from `dist/`. Output goes to `benchmarks/bundle-size/.work/dist/run-<pid>/`, never to the shared `dist/`, and is deleted when the process exits.
+5. Build the scenario with a plugin that redirects imports of a changed package's `dist/` files to its variant build. Files that exist only in the variant build, such as new source files, resolve there too. Modules from a variant build get the `sideEffects` setting of their package's `package.json`, as they would from `dist/`. Standalone router scenarios build in memory, and their measurements (plus emitted JS and source maps for the attribution tools) are cached under `benchmarks/bundle-size/.work/scenarios/` by toolchain, Node zlib/brotli versions, scenario files, variant package hashes, and the `dist/` metadata of unchanged dependencies, so repeated runs of `probe`, `heatmap`, `branch-diff`, and `hunks` skip Vite entirely. TanStack Start scenarios are not cached: they always build, writing to `benchmarks/bundle-size/.work/dist/run-<pid>/`, never to the shared `dist/`, and that output is deleted when the process exits.
 
-Source files and working tree edits are never modified. Reverts and base contents exist only in memory and in `.work/`. Several tools can run at the same time, including on a cold cache; they share package builds and write scenario output to separate directories.
+Source files and working tree edits are never modified. Reverts and base contents exist only in memory and in `.work/`. Several tools can run at the same time, including on a cold cache; they share package and scenario caches atomically and never touch the shared `dist/`.
 
 Limits:
 
@@ -212,7 +212,7 @@ The numbers are total gzip bytes for the base and the working tree, followed by 
 
 A typical loop saves the current state with `probe --name before --overwrite`, edits, and then runs `probe --baseline before`. A snapshot holds metrics only, without the logs and metadata that `run` saves.
 
-Use it in the edit loop instead of `benchmark:bundle-size:run`. With warm caches, one scenario takes about 3 seconds and each extra scenario adds about 1 second. A cold first run that builds several packages takes about 7 seconds. A comparable `run` with Nx takes 15 seconds or more.
+Use it in the edit loop instead of `benchmark:bundle-size:run`. With warm caches, one standalone router scenario finishes in about 0.2 seconds (TanStack Start scenarios always rebuild); a fresh single-file edit with the base cached takes a few seconds, and a comparable `run` with Nx takes 15 seconds or more.
 
 ### Heatmap: where the gzip bytes go
 
@@ -334,7 +334,7 @@ Options:
 - With `--by file`, each file's selected hunks that no group claims are reverted together, and the label shows `(k of n hunks)` when that is not the whole file.
 - Files that are absent from every selected scenario's source map, such as type-only modules, are skipped because reverting them cannot change the output. `--include-unbundled` tests them anyway.
 
-Each unit typically takes 1 to 2 seconds for one or two scenarios, so 20 hunks take under a minute. Progress goes to stderr.
+Each uncached unit typically takes under a second for one standalone router scenario, and cached units take about 0.1 to 0.3 seconds. TanStack Start scenarios are not cached and take longer. Progress goes to stderr.
 
 Caveats:
 

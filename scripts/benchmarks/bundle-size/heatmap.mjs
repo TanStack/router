@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 
+import path from 'node:path'
 import { parseArgs } from 'node:util'
 
 import {
-  addMarginal,
+  addMarginalAll,
+  buildChunk,
   emittedSnippets,
   findRegions,
   formatTable,
@@ -155,16 +157,27 @@ async function main() {
       packageOutDirs: currentDirs,
       label: 'heatmap',
       sourcemaps: true,
+      brotli: false,
     })
-    const chunks = loadChunks(measured.manifestOutDir, measured.jsFiles)
+    const chunks = measured.inMemoryChunks
+      ? measured.jsFiles.map((file) => {
+          const entry = /** @type {{code: string, map: any}} */ (
+            measured.inMemoryChunks.get(file)
+          )
+          return buildChunk(
+            file,
+            entry.code,
+            entry.map,
+            path.dirname(path.join(measured.manifestOutDir, file)),
+          )
+        })
+      : loadChunks(measured.manifestOutDir, measured.jsFiles)
     const groups = [...groupChunks(chunks, groupBy, specs).values()]
       .filter((group) => !match || match.test(group.key))
       .sort((a, b) => b.gzipCost - a.gzipCost)
     const shown = top === 0 ? groups : groups.slice(0, top)
     if (values.marginal) {
-      for (const group of shown) {
-        addMarginal(group)
-      }
+      await addMarginalAll(shown)
     }
     const attributedGzip = groups.reduce(
       (sum, group) => sum + group.gzipCost,

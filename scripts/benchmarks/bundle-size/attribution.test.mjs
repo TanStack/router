@@ -4,6 +4,7 @@ import test from 'node:test'
 import { gzipSync } from 'node:zlib'
 
 import {
+  addMarginalAll,
   emittedSnippets,
   findRegions,
   formatTable,
@@ -125,4 +126,29 @@ test('emitted snippets join adjacent ranges and mark gaps', () => {
     { file: 'assets/index.js', offset: 0, text: 'let a=1;…let c=3;' },
   ])
   assert.equal(emittedSnippets(group, 5)[0].text, 'let a…')
+})
+
+test('addMarginalAll matches marginalGzipBytes across groups', async () => {
+  const bytes = Buffer.from(
+    'function keep(){return 1}\nfunction dropA(){return "unique-a-payload"}\nfunction dropB(){return "unique-b-payload"}\n'.repeat(
+      20,
+    ),
+  )
+  const gzipBytes = gzipSync(bytes).length
+  const chunk = /** @type {any} */ ({ file: 'a.js', bytes, gzipBytes })
+  const rangesA = [{ start: 26, end: 69 }]
+  const rangesB = [{ start: 70, end: 113 }]
+  const groups = /** @type {any} */ ([
+    { ranges: new Map([[chunk, rangesA]]) },
+    { ranges: new Map([[chunk, rangesB]]) },
+  ])
+  await addMarginalAll(groups)
+  assert.equal(
+    groups[0].marginalGzip,
+    marginalGzipBytes(bytes, gzipBytes, rangesA),
+  )
+  assert.equal(
+    groups[1].marginalGzip,
+    marginalGzipBytes(bytes, gzipBytes, rangesB),
+  )
 })

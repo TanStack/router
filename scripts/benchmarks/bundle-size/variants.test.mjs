@@ -8,6 +8,7 @@ import { filterScenarios } from './measure.mjs'
 import {
   buildPackageVariant,
   resolveVariantScenarios,
+  scenarioCachePackageDirs,
   scenarioPackageDirs,
   sideEffectsMatcher,
   variantPlugin,
@@ -33,6 +34,21 @@ test('limits rebuilt packages to the scenario dependency closure', () => {
   assert.ok(dirs.has('packages/history'))
   assert.ok(!dirs.has('packages/solid-router'))
   assert.ok(!dirs.has('packages/eslint-plugin-router'))
+})
+
+test('hashes the full build-plugin closure for scenario caching', () => {
+  const [routerScenario] = filterScenarios('react-router.minimal')
+  const routerDirs = scenarioCachePackageDirs(routerScenario)
+  assert.ok(routerDirs.has('packages/router-plugin'))
+  assert.ok(routerDirs.has('packages/router-utils'))
+  assert.ok(routerDirs.has('packages/router-generator'))
+  assert.ok(routerDirs.has('packages/virtual-file-routes'))
+
+  const [startScenario] = filterScenarios('react-start.minimal')
+  const startDirs = scenarioCachePackageDirs(startScenario)
+  assert.ok(startDirs.has('packages/start-plugin-core'))
+  assert.ok(startDirs.has('packages/router-plugin'))
+  assert.ok(startDirs.has('packages/router-utils'))
 })
 
 test('rejects a scenario list without ids', () => {

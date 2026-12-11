@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 
+import path from 'node:path'
 import { parseArgs } from 'node:util'
 
 import {
-  addMarginal,
+  addMarginalAll,
+  buildChunk,
   formatTable,
   groupRanges,
   loadChunks,
@@ -100,8 +102,21 @@ async function main() {
       packageOutDirs: currentDirs,
       label: 'branch-diff',
       sourcemaps: true,
+      brotli: false,
     })
-    const chunks = loadChunks(measured.manifestOutDir, measured.jsFiles)
+    const chunks = measured.inMemoryChunks
+      ? measured.jsFiles.map((file) => {
+          const entry = /** @type {{code: string, map: any}} */ (
+            measured.inMemoryChunks.get(file)
+          )
+          return buildChunk(
+            file,
+            entry.code,
+            entry.map,
+            path.dirname(path.join(measured.manifestOutDir, file)),
+          )
+        })
+      : loadChunks(measured.manifestOutDir, measured.jsFiles)
     const hunks = groupRanges(chunks, (range) =>
       range.source === undefined
         ? undefined
@@ -113,9 +128,6 @@ async function main() {
         ? 'branch'
         : undefined,
     ).get('branch')
-    if (branch) {
-      addMarginal(branch)
-    }
 
     /** @type {Map<string, {file: string, rawBytes: number, gzipCost: number, hunks: number}>} */
     const files = new Map()
@@ -134,9 +146,7 @@ async function main() {
     }
     const hunkRows = [...hunks.values()].sort((a, b) => b.gzipCost - a.gzipCost)
     const shown = top === 0 ? hunkRows : hunkRows.slice(0, top)
-    for (const group of shown) {
-      addMarginal(group)
-    }
+    await addMarginalAll(branch ? [branch, ...shown] : shown)
     const chunkGzip = chunks.reduce((sum, chunk) => sum + chunk.gzipBytes, 0)
     reports.push({
       id: scenario.id,

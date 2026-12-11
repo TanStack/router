@@ -9,10 +9,17 @@ import { parseArgs as parseNodeArgs } from 'node:util'
 import vm from 'node:vm'
 import { execFileSync } from 'node:child_process'
 
-import { build } from 'vite'
 import { writeReport } from './report.mjs'
 import { measureFileSizes } from './compress.mjs'
 import { createTimings } from './timings.mjs'
+
+let viteModulePromise
+function loadVite() {
+  viteModulePromise ??= import('vite')
+  return viteModulePromise
+}
+
+const loadedScenarioConfigs = new Map()
 
 const BENCHMARK_NAME = 'Bundle Size (gzip)'
 
@@ -516,23 +523,45 @@ function buildRequiredPackages({
   return projects
 }
 
-async function buildViteScenario({ root, outDir, sourcemap, plugins }) {
+async function buildViteScenario({
+  root,
+  outDir,
+  sourcemap,
+  plugins,
+  write = true,
+}) {
+  const { build, loadConfigFromFile } = await loadVite()
   const configFile = path.join(root, 'vite.config.ts')
+  let loaded = loadedScenarioConfigs.get(configFile)
+  if (!loaded) {
+    loaded = await loadConfigFromFile(
+      { command: 'build', mode: 'production' },
+      configFile,
+      root,
+      'silent',
+    )
+    loadedScenarioConfigs.set(configFile, loaded)
+  }
+  const baseConfig = loaded?.config || {}
 
-  await build({
+  return build({
+    ...baseConfig,
+    configFile: false,
     root,
-    configFile,
     logLevel: 'silent',
-    plugins,
+    plugins: [...(baseConfig.plugins || []), ...(plugins || [])],
     define: {
+      ...baseConfig.define,
       'process.env.NODE_ENV': '"production"',
     },
     build: {
+      ...baseConfig.build,
       outDir,
-      emptyOutDir: true,
+      emptyOutDir: write,
       sourcemap: sourcemap ? 'hidden' : false,
       reportCompressedSize: false,
       manifest: true,
+      write,
     },
   })
 }
@@ -599,6 +628,7 @@ export async function buildScenario({
   scenario,
   sourcemap,
   plugins,
+  write = true,
 }) {
   const previousCwd = process.cwd()
   process.chdir(root)
@@ -611,10 +641,10 @@ export async function buildScenario({
         )
       }
       await buildRsbuildScenario({ root, outDir, scenario, sourcemap })
-      return
+      return undefined
     }
 
-    await buildViteScenario({ root, outDir, sourcemap, plugins })
+    return await buildViteScenario({ root, outDir, sourcemap, plugins, write })
   } finally {
     process.chdir(previousCwd)
   }
@@ -794,6 +824,21 @@ function sourceAttributionForFiles(baseDir, fileList) {
       ),
     }
   })
+}
+
+export function resolveManifestBundleFiles(manifest, scenarioId) {
+  const entryKey = pickManifestEntryKey(manifest)
+  if (!entryKey) {
+    throw new Error(
+      `Could not determine manifest entry for scenario: ${scenarioId}`,
+    )
+  }
+  return {
+    manifest,
+    entryKey,
+    initialJsFiles: collectInitialJsFiles(manifest, entryKey),
+    jsFiles: collectAllViteJsFiles(manifest),
+  }
 }
 
 export async function resolveBundleFiles({ outDir, scenario }) {

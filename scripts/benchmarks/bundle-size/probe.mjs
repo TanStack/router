@@ -11,6 +11,7 @@ import {
   buildWorkingTreeVariants,
   measureScenarioVariant,
   resolveVariantScenarios,
+  sameScenarioPackageDirs,
 } from './variants.mjs'
 
 const usage = `Usage: pnpm benchmark:bundle-size:probe --scenario <ids> [options]
@@ -127,11 +128,17 @@ async function main() {
     })
     const before = baseline
       ? baseline.get(scenario.id)
-      : await measureScenarioVariant({
-          scenario,
-          packageOutDirs: /** @type {Map<string, string>} */ (baseDirs),
-          label: 'probe-base',
-        })
+      : sameScenarioPackageDirs(
+            scenario,
+            currentDirs,
+            /** @type {Map<string, string>} */ (baseDirs),
+          )
+        ? current
+        : await measureScenarioVariant({
+            scenario,
+            packageOutDirs: /** @type {Map<string, string>} */ (baseDirs),
+            label: 'probe-base',
+          })
     metrics.push({
       id: scenario.id,
       rawBytes: current.rawBytes,
