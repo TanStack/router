@@ -40,7 +40,12 @@ import {
 import { createSieveCache } from './sieve-cache'
 import { isNotFound } from './not-found'
 import { setupScrollRestoration } from './scroll-restoration'
-import { defaultParseSearch, defaultStringifySearch } from './searchParams'
+import {
+  defaultParseSearch,
+  defaultStringifySearch,
+  plainParseSearch,
+  plainStringifySearch,
+} from './searchParams'
 import { rootRouteId } from './root'
 import { isRedirect } from './redirect'
 import {
@@ -447,6 +452,20 @@ export interface RouterOptions<
      * @link [API Docs](https://tanstack.com/router/latest/docs/framework/react/api/router/RouterOptionsType#search.strict-property)
      */
     strict?: boolean
+    /**
+     * How search param values are read from and written to the URL.
+     *
+     * - `'json'`: values are JSON-parsed and numbers/booleans are inferred (default).
+     * - `'plain'`: values are kept as plain strings. Shorthand for
+     *   `parseSearch: parseSearchWith(null, { inferTypes: false })` and
+     *   `stringifySearch: stringifySearchWith(null, null)`.
+     *
+     * This is read only during initialization. Create a new router to change it.
+     *
+     * @default 'json'
+     * @link [API Docs](https://tanstack.com/router/latest/docs/framework/react/api/router/RouterOptionsType#search.format-property)
+     */
+    readonly format?: 'json' | 'plain'
   }
 
   /**
@@ -1210,6 +1229,17 @@ export class RouterCore<
       )
     }
 
+    const plainSearch = options.search?.format === 'plain'
+    if (
+      process.env.NODE_ENV !== 'production' &&
+      plainSearch &&
+      (options.parseSearch || options.stringifySearch)
+    ) {
+      console.warn(
+        "`search.format` is `'plain'`, custom `parseSearch`/`stringifySearch` are ignored. Remove them or set `search.format` to `'json'`.",
+      )
+    }
+
     this.update({
       defaultPreloadDelay: 50,
       defaultPendingMs: 1000,
@@ -1218,8 +1248,12 @@ export class RouterCore<
       ...options,
       caseSensitive: options.caseSensitive ?? false,
       notFoundMode: options.notFoundMode ?? 'fuzzy',
-      stringifySearch: options.stringifySearch ?? defaultStringifySearch,
-      parseSearch: options.parseSearch ?? defaultParseSearch,
+      parseSearch: plainSearch
+        ? plainParseSearch
+        : (options.parseSearch ?? defaultParseSearch),
+      stringifySearch: plainSearch
+        ? plainStringifySearch
+        : (options.stringifySearch ?? defaultStringifySearch),
       protocolAllowlist:
         options.protocolAllowlist ?? DEFAULT_PROTOCOL_ALLOWLIST,
     })
