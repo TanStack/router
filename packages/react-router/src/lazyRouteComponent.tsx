@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { isModuleNotFoundError } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
-import { reactUse } from './utils'
+import { readPromise } from './utils'
 import type { AsyncRouteComponent } from './route'
 
 /**
@@ -80,16 +80,7 @@ export function lazyRouteComponent<
       throw error
     }
 
-    // Call `use()` on every render, even once loaded, as React's pitfall
-    // "Don't skip calling `use` based on whether a Promise is already settled"
-    // requires (https://react.dev/reference/react/use#conditional-use). React
-    // 19.3+ warns in development when a render that suspended in `use()`
-    // finishes without calling it.
-    if (reactUse) {
-      reactUse(load())
-    } else if (!comp) {
-      throw load()
-    }
+    readPromise(load())
 
     return React.createElement(comp, props)
   }

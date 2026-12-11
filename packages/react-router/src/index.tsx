@@ -127,7 +127,7 @@ export type { AwaitOptions } from './awaited'
 
 export { CatchBoundary, ErrorComponent } from './CatchBoundary'
 export { ClientOnly, useHydrated } from './ClientOnly'
-export { reactUse, useLayoutEffect } from './utils'
+export { reactUse, useLayoutEffect, readPromise } from './utils'
 
 export {
   FileRoute,

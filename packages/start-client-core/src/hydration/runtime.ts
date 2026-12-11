@@ -41,47 +41,63 @@ export function getOrCreateGate(
 ): HydrationGateRecord {
   const existing = gateRegistry.get(id)
   if (existing?.when === when) {
-    existing.consumers++
     return existing
   }
 
   let resolvePromise!: () => void
-  const promise = new Promise<void>((resolve) => {
-    resolvePromise = resolve
-  })
+  const promise: Promise<void> & { status?: string } = new Promise(
+    (resolve) => {
+      resolvePromise = resolve
+    },
+  )
 
   const gate: HydrationGateRecord = {
     id,
     promise,
     resolved: false,
-    consumers: 1,
+    consumers: 0,
     when,
     resolveListeners: new Set(),
     resolve: () => {
       if (gate.resolved) return
       gate.resolved = true
+      // Lets React's use() read the open gate without suspending
+      promise.status = 'fulfilled'
       resolvePromise()
       gate.resolveListeners.forEach((listener) => listener())
       gate.resolveListeners.clear()
     },
   }
 
-  gateRegistry.set(id, gate)
-  if (when !== 'never' && resolvedGateIds.has(id)) {
-    resolvedGateIds.delete(id)
+  registerGate(gate)
+  return gate
+}
+
+function registerGate(gate: HydrationGateRecord) {
+  gateRegistry.set(gate.id, gate)
+  if (gate.when !== 'never' && resolvedGateIds.delete(gate.id)) {
     gate.resolve()
+  }
+}
+
+/**
+ * Counts a mounted consumer of a gate from `getOrCreateGate`. Pair each call
+ * with `releaseGate`. Re-registers a gate whose last consumer released it, so
+ * a consumer that unmounts and remounts with the same gate stays resolvable.
+ */
+export function retainGate(gate: HydrationGateRecord) {
+  if (!gate.consumers++) {
+    registerGate(gate)
   }
   return gate
 }
 
 export function releaseGate(gate: HydrationGateRecord) {
   resolvedGateIds.delete(gate.id)
-  gate.consumers--
-  if (gate.consumers > 0) return
+  if (--gate.consumers > 0) return
   if (gateRegistry.get(gate.id) === gate) {
     gateRegistry.delete(gate.id)
     fallbackHtmlByGateId.delete(gate.id)
-    gate.resolveListeners.clear()
   }
 }
 

@@ -13,6 +13,7 @@ import {
   getOrCreateGate,
   onGateResolve,
   releaseGate,
+  retainGate,
   runHydrationStrategyCleanup,
   saveFallbackHtml,
   waitForHydrationPrefetchStrategy,
@@ -165,6 +166,7 @@ export function GenericHydrate(props: InternalHydrateProps) {
   const resolveGate = gate.resolve
 
   Solid.onMount(() => {
+    retainGate(gate)
     const currentHydrateStrategy = initialHydrateStrategy
     const currentPrefetchStrategy = prefetchStrategy()
     const currentHydrateType = currentHydrateStrategy._t!

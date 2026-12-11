@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 
-import { reactUse } from '@tanstack/react-router'
+import { readPromise } from '@tanstack/react-router'
 import { isServer } from '@tanstack/router-core/isServer'
 import type {
   HydrationPrefetchStrategy,
@@ -15,8 +15,7 @@ import type {
 } from '../Hydrate'
 
 type VisibleGate = {
-  p: Promise<void>
-  r: boolean
+  p: Promise<void> & { status?: string }
   s: () => void
 }
 
@@ -34,13 +33,7 @@ function HydrationBoundary(props: {
     o?.()
   }, [o])
 
-  if (!props.g.r) {
-    if (!reactUse) {
-      throw props.g.p
-    }
-
-    reactUse(props.g.p)
-  }
+  readPromise(props.g.p)
 
   return props.children as React.JSX.Element
 }
@@ -60,9 +53,8 @@ export function VisibleHydrate(
       p: new Promise<void>((resolve) => {
         resolvePromise = resolve
       }),
-      r: false,
       s: () => {
-        nextGate.r = true
+        nextGate.p.status = 'fulfilled'
         resolvePromise()
       },
     }
@@ -89,7 +81,7 @@ export function VisibleHydrate(
   }, [prefetchStrategy, preload])
 
   React.useEffect(() => {
-    if (gate.r) return
+    if (gate.p.status === 'fulfilled') return
 
     return strategy._s?.({
       element: markerRef.current,

@@ -554,6 +554,70 @@ describe('Hydrate', () => {
     }
   })
 
+  it('hydrates on interaction after StrictMode reconnects its effects', async () => {
+    const { container, root } = await hydrateFromServer(
+      <React.StrictMode>
+        <Hydrate when={interaction()}>
+          <InteractiveChild />
+        </Hydrate>
+      </React.StrictMode>,
+    )
+
+    try {
+      expect(screen.getByTestId('child').getAttribute('data-hydrated')).toBe(
+        'false',
+      )
+
+      await fireIntent(() => fireEvent.pointerEnter(getMarker()))
+
+      await waitFor(() =>
+        expect(screen.getByTestId('child').getAttribute('data-hydrated')).toBe(
+          'true',
+        ),
+      )
+    } finally {
+      await unmountHydratedRoot(root, container)
+    }
+  })
+
+  it('restarts procedural prefetch after StrictMode reconnects its effects', async () => {
+    const waitReasons: Array<string> = []
+    const neverPrefetches = {
+      _t: 'idle',
+      _s: () => () => {},
+    } as HydrationPrefetchStrategy<'idle'>
+
+    const { container, root } = await hydrateFromServer(
+      <React.StrictMode>
+        <Hydrate
+          when={interaction()}
+          prefetch={async ({ waitFor }) => {
+            waitReasons.push(await waitFor(neverPrefetches))
+          }}
+        >
+          <InteractiveChild />
+        </Hydrate>
+      </React.StrictMode>,
+    )
+
+    try {
+      await fireIntent(() =>
+        getMarker().dispatchEvent(
+          new MouseEvent('click', { bubbles: true, cancelable: true }),
+        ),
+      )
+
+      await waitFor(() => expect(waitReasons.at(-1)).toBe('hydrate'))
+      await waitFor(() =>
+        expect(screen.getByTestId('child').getAttribute('data-hydrated')).toBe(
+          'true',
+        ),
+      )
+    } finally {
+      await unmountHydratedRoot(root, container)
+    }
+  })
+
   it('hydrates when a condition strategy changes after the initial render', async () => {
     function ConditionHarness() {
       const [ready, setReady] = React.useState(false)
