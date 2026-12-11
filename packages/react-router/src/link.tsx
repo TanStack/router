@@ -329,6 +329,7 @@ export function useLinkProps<
     options.state,
     options.mask,
     options.unsafeRelative,
+    options.viewCache,
     stableActiveOptions,
     disabled,
   ])
@@ -355,6 +356,8 @@ export function useLinkProps<
   const prerender: false | PreloadTrigger | undefined =
     preload && ((preload as any).prerender ?? (fallback as any)?.prerender)
   if (typeof preload === 'object') {
+    // A `defaultPreload` object without `data` stays an object, which matches
+    // no trigger and so preloads no data.
     preload = preload.data ?? (fallback as any)?.data ?? fallback
   }
   const preloadDelay =
@@ -509,6 +512,7 @@ const ROUTER_OPTION_KEYS = /* @__PURE__ */ new Set([
   'startTransition',
   'resetScroll',
   'viewTransition',
+  'viewCache',
   'ignoreBlocker',
   'activeProps',
   'inactiveProps',

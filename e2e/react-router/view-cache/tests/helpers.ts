@@ -6,8 +6,8 @@ export const variant = process.env.VITE_VIEW_CACHE_VARIANT ?? 'default'
 export const viewCache = variant !== 'cold'
 /** Routes without a `viewCache` option are kept alive. */
 export const cachesByDefault = viewCache && variant !== 'opt-in'
-/** Push navigations reveal kept-alive views (vs. Back/Forward only). */
-export const restoresOnPush = viewCache && variant !== 'history'
+/** Push navigations reveal kept-alive views (`revisit: 'reuse'`). */
+export const reusesOnPush = viewCache && variant !== 'fresh'
 /** `viewCachePrerender()` prerenders routes without an explicit opt-in. */
 export const prerendersByDefault = cachesByDefault
 

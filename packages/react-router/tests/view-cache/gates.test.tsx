@@ -168,13 +168,13 @@ describe('gate 5: no stale effects on reveal', () => {
 })
 
 describe('gate 6: monotonic slot keys', () => {
-  test('re-creating an evicted slot in one navigation mounts fresh state', async () => {
-    const app = setup({ initial: '/users/1', cache: { restore: 'history' } })
+  test('a second view of the same match mounts fresh state', async () => {
+    const app = setup({ initial: '/users/1', cache: { revisit: 'fresh' } })
     fireEvent.click(await screen.findByText('inc-1'))
     await app.go('/xyz')
     await app.go('/users/1')
     expect(screen.getByText(/id=1 data=1 count=0/)).toBeVisible()
-    expect(count(/^user#/)).toBe(1)
+    expect(screen.getByText(/id=1 data=1 count=1/)).not.toBeVisible()
   })
 })
 

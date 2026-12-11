@@ -8,7 +8,7 @@ import {
   nav,
   printTimings,
   recordFrames,
-  restoresOnPush,
+  reusesOnPush,
   visible,
 } from './helpers'
 
@@ -26,7 +26,7 @@ function expectNoStaleFrames(frames: Array<Array<Record<string, string>>>) {
 
 // `/users/$userId` opts in with `viewCache: true`, so it is cached in every
 // Activity variant (including `opt-in`).
-const kept = viewCache && restoresOnPush
+const kept = viewCache && reusesOnPush
 
 test('each $userId keeps its own state and never shows stale data', async ({
   page,

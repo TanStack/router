@@ -17,7 +17,7 @@ const rates = smoke
   : (process.env.BENCH_CPU_RATES ?? '1,4').split(',').map(Number)
 const replicas = smoke ? 1 : Number(process.env.BENCH_ROUNDS ?? 10)
 const variants = (
-  process.env.BENCH_VARIANTS ?? 'cold,default,history,opt-in,custom-evict'
+  process.env.BENCH_VARIANTS ?? 'cold,default,fresh,opt-in,custom-evict'
 ).split(',')
 const resultsDir = path.join(import.meta.dirname, '../benchmark-results')
 

@@ -6,13 +6,13 @@ import {
   mounts,
   nav,
   printTimings,
-  restoresOnPush,
+  reusesOnPush,
   sidebarLink,
 } from './helpers'
 
 test.afterAll(() => printTimings('Blockers & redirects'))
 
-const kept = cachesByDefault && restoresOnPush
+const kept = cachesByDefault && reusesOnPush
 
 test('a kept-alive blocker prompts again after reveal and its Stay keeps the page', async ({
   page,
@@ -28,11 +28,13 @@ test('a kept-alive blocker prompts again after reveal and its Stay keeps the pag
 
   await nav(page, 'Guarded form', 'return to guarded form')
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
-  await expect(page.getByLabel('Unsaved text')).toHaveValue(kept ? 'draft' : '')
+  // Under `revisit: 'fresh'`, the first view stays hidden beside the new one.
+  const input = page.getByLabel('Unsaved text').filter({ visible: true })
+  await expect(input).toHaveValue(kept ? 'draft' : '')
   expect(await mounts(page, 'guarded')).toBe(kept ? 1 : 2)
 
   if (!kept) {
-    await page.getByLabel('Unsaved text').fill('draft')
+    await input.fill('draft')
   }
   await sidebarLink(page, '/xyz').click()
   await prompt.getByRole('button', { name: 'Stay' }).click()

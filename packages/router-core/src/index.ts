@@ -26,6 +26,7 @@ export type {
   AbsoluteToPath,
   RelativeToPathAutoComplete,
   NavigateOptions,
+  NavigateOptionsExtensions,
   ToOptions,
   ToMaskOptions,
   ToSubOptions,

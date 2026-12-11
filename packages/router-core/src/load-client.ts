@@ -1821,6 +1821,7 @@ function followRedirect(
   ;(location as ParsedLocation & { _redirects?: number })._redirects =
     tx[1 /* redirects */] + 1
   router._pendingLocation = location
+  router._nav = options
   const committed = router.commitLocation({
     ...location,
     viewTransition: options.viewTransition,

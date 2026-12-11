@@ -25,12 +25,13 @@ declare module '@tanstack/router-core' {
   interface UpdatableRouteOptionsMatchExtensions<TMatch> {
     /**
      * Whether `@tanstack/react-router/view-cache` keeps this route's UI mounted
-     * in a hidden `<Activity>` after navigating away. A boolean is short for
-     * `{ enabled }`. A function receives the match and returns either form;
-     * it can run several times per navigation, so keep it pure. Omitted
-     * `enabled` uses the outlet's `defaultViewCache`. `restore` overrides the
-     * outlet's `restore`. `prerender: false` never prerenders the route and
+     * in a hidden `<Activity>` after navigating away. `false` never caches or
+     * prerenders it, `true` or an object caches it, and omitting it uses the
+     * outlet's `defaultViewCache`. The object's `revisit` overrides the
+     * outlet's. Its `prerender: false` never prerenders the route and
      * `prerender: true` prerenders it when the link or call does not decide.
+     * A function receives the match and returns either form; it can run
+     * several times per navigation, so keep it pure.
      */
     viewCache?:
       | boolean
@@ -51,18 +52,27 @@ declare module '@tanstack/router-core' {
     /** Explicitly enables or disables UI prerendering for this preload. */
     prerender?: boolean
   }
+  interface NavigateOptionsExtensions {
+    /**
+     * How this navigation revisits a route whose view is cached, overriding
+     * the route's and the outlet's `revisit`. Back and forward ignore it.
+     *
+     * @experimental
+     */
+    viewCache?: ViewCacheRevisit
+  }
 }
 
 /**
- * `'history'` reveals cached UI only on back/forward/go to the history entry
- * it was hidden at.
+ * How a navigation that is not back or forward revisits a route whose view
+ * is cached: `'reuse'` reveals the most recently hidden view, `'fresh'`
+ * mounts a new one and keeps the hidden views for back and forward.
  */
-export type ViewCacheRestore = 'always' | 'history'
+export type ViewCacheRevisit = 'reuse' | 'fresh'
 
-/** The object form of a route's `viewCache` option. */
+/** The object form of a route's `viewCache` option, which caches the route. */
 export interface RouteViewCache {
-  enabled?: boolean
-  restore?: ViewCacheRestore
+  revisit?: ViewCacheRevisit
   prerender?: boolean
 }
 
@@ -83,8 +93,8 @@ export interface ViewCacheOptions {
    * @default retainByCount({ maxVisited: 5, maxPreloaded: 2 })
    */
   evict?: CacheEvictFn
-  /** @default 'always' */
-  restore?: ViewCacheRestore
+  /** @default 'reuse' */
+  revisit?: ViewCacheRevisit
   /**
    * Whether routes without a `viewCache` option keep their UI.
    *
@@ -129,8 +139,8 @@ type Node = {
   P?: string
   /** the child outlet's own `evict` */
   p?: CacheEvictFn
-  /** the child outlet's own `restore` */
-  R?: ViewCacheRestore
+  /** the child outlet's own `revisit` */
+  R?: ViewCacheRevisit
   /** the child outlet's own `defaultViewCache` */
   D?: boolean
   /** the child outlet's own `prerender` */
@@ -142,12 +152,14 @@ type Node = {
 }
 
 type Slot = Node & {
-  /** id of its match: one view per cached match, like the data cache */
+  /** id of its match; `'fresh'` revisits can hide several views per match */
   k: string
   /** React key: a re-created slot never reuses an evicted fiber */
   n: number
   /** route id */
   r: string
+  /** history entries it was visible at */
+  h: Set<unknown>
   /** owner: the node whose child outlet presents this slot; cleared on dispose */
   o?: Node
   /** committed visible */
@@ -181,6 +193,12 @@ type Registry = Node & {
   s?: ViewCachePrerender
   /** local `<ViewCacheOutlet>` mount hook, set only when `<ViewCacheOutlet>` is used */
   m?: (owner: Slot | undefined, routeId: string) => void
+  /** history entry of the last commit */
+  K?: unknown
+  /** history index of entry `K` */
+  I?: number
+  /** the `viewCache` option of the navigation that created entry `K` */
+  N?: ViewCacheRevisit
 }
 
 type PreloadEvent = Extract<CacheLifecycleEvent, { type: 'preload' }>
@@ -206,16 +224,16 @@ const createLane = (
   ids: matches.map((match) => match.routeId),
 })
 
-/** Resolves a route's `viewCache` option for `match` to its object form. */
+/** Resolves a route's `viewCache` option for `match`, `true` to `{}`. */
 function opt(
   registry: Registry,
   match: AnyRouteMatch,
-): RouteViewCache | undefined {
+): RouteViewCache | false | undefined {
   let option = registry.r.routesById[match.routeId].options.viewCache
   if (typeof option === 'function') {
     option = option(match)
   }
-  return typeof option === 'boolean' ? { enabled: option } : option
+  return option === true ? {} : option
 }
 
 /**
@@ -225,10 +243,51 @@ function opt(
  */
 function eligible(
   registry: Registry,
-  option: RouteViewCache | undefined,
+  option: RouteViewCache | false | undefined,
   fallback?: boolean,
 ) {
-  return (option?.enabled ?? fallback ?? registry.o?.defaultViewCache) !== false
+  return (option ?? fallback ?? registry.o?.defaultViewCache) !== false
+}
+
+/**
+ * Finds the view `node`'s outlet reveals for `match`: the one shown at the
+ * history entry `key` that a traversal returns to, else the visible one, else
+ * the most recently hidden visited one unless revisiting `'fresh'`, else a
+ * prerender.
+ * `nav` is the navigation's own `viewCache` option.
+ */
+function pick(
+  registry: Registry,
+  node: Node,
+  match: AnyRouteMatch,
+  key: unknown,
+  nav?: ViewCacheRevisit | false,
+): Slot | undefined {
+  let tied: Slot | undefined
+  let last: Slot | undefined
+  let pre: Slot | undefined
+  for (const slot of registry.l) {
+    if (slot.o === node && slot.k === match.id) {
+      if (slot.h.has(key)) {
+        tied = slot
+      } else if (slot.match!.preload) {
+        pre = slot
+      } else {
+        last = slot
+      }
+    }
+  }
+  const active = node.A
+  if (tied || (active?.k === match.id && !active.L)) {
+    return tied || active
+  }
+  return last &&
+    (nav ||
+      (opt(registry, match) || {}).revisit ||
+      node.R ||
+      registry.o?.revisit) !== 'fresh'
+    ? last
+    : pre
 }
 
 /**
@@ -282,6 +341,7 @@ function createSlot(router: AnyRouter, owner: Node, match: AnyRouteMatch) {
   const slot = {
     c: [],
     k: match.id,
+    h: new Set(),
     n: ++seq,
     r: match.routeId,
     o: owner,
@@ -327,7 +387,7 @@ function dispose(slot: Slot) {
   slot.c.forEach(dispose)
 }
 
-function remove(slot: Slot): undefined {
+function remove(slot: Slot) {
   const owner = slot.o
   if (owner) {
     // React bug react/react#37965: deleting a hidden `<Activity>` tree that
@@ -340,7 +400,7 @@ function remove(slot: Slot): undefined {
     // removes, mechanically:
     // - this branch, so `remove` always disposes;
     // - the `w` and `g` slot fields;
-    // - the `!child.g` check when matching children;
+    // - the `!child.g` check in `mountInLane`;
     // - pinning failing slots in `publish`'s departing loop, so it pins only
     //   the slots it keeps;
     // - the `useInsertionEffect` in `SlotBody` (keep its layout effect).
@@ -381,15 +441,43 @@ function evictHidden(registry: Registry) {
 }
 
 /**
+ * Returns the history entry a traversal returns to, else `false` and the
+ * `viewCache` option of the navigation that created the entry. The option is
+ * taken on the entry's first commit, so commits at an older entry, like a
+ * revalidation while a blocker waits, neither use nor drop it.
+ */
+function entry(registry: Registry): [unknown, ViewCacheRevisit?] {
+  const router = registry.r
+  const location = router.stores.location.get()
+  const key = location.state.__TSR_key
+  // A masked location keeps the history entry's state on `maskedLocation`.
+  const index = (location.maskedLocation ?? location).state.__TSR_index
+  // `_scroll.h` is `false` for traversals until the commit renders.
+  const traversal = router._scroll.h === false
+  if (key !== registry.K) {
+    if (!traversal && index === registry.I) {
+      // A replaced entry can't be returned to, and only the visible views
+      // were shown at it.
+      for (let slot = registry.A; slot; slot = slot.A) {
+        slot.h.delete(registry.K)
+      }
+    }
+    registry.K = key
+    registry.I = index
+    registry.N = traversal ? undefined : router._nav?.viewCache
+    router._nav = undefined
+  }
+  return traversal ? [key] : [false, registry.N]
+}
+
+/**
  * Presents `next`: walks its matches down the router-wide view cache outlets,
  * revealing or creating their slots, then pins or drops departing slots.
  */
 function publish(registry: Registry, next: Array<AnyRouteMatch>) {
   const router = registry.r
   const stores = router.stores
-  // `_scroll.h` is `false` for traversals until the commit renders.
-  const traverseKey =
-    router._scroll.h === false && stores.location.get().state.__TSR_key
+  const [key, nav] = entry(registry)
   let node: Node = registry
   // First departing slot on the previously active chain; `false` marks a
   // divergence with no prior child so deeper divergences do not overwrite it.
@@ -398,25 +486,15 @@ function publish(registry: Registry, next: Array<AnyRouteMatch>) {
     const match = next[i]
     let slot: Slot | undefined
     if (match) {
-      // TODO(react/react#37965): drop `!child.g` with the deferral in `remove`.
-      slot = node.c.find((child) => child.k === match.id && !child.g)
+      slot = pick(registry, node, match, key, nav)
       if (slot?.L) {
         if (slot.match!.preload) {
           // A prerender never subscribed, so nothing parked to replay: a
           // new lens identity re-renders its consumers with the fresh matches.
           sync(slot)
-        } else if (
-          slot.L.location.state.__TSR_key !== traverseKey &&
-          (opt(registry, match)?.restore ?? registry.o!.restore) === 'history'
-        ) {
-          // 'history' restores a view only on back/forward to the history
-          // entry it was hidden at.
-          slot = remove(slot)
         }
-        if (slot) {
-          slot.L = undefined
-          registry.l.delete(slot)
-        }
+        slot.L = undefined
+        registry.l.delete(slot)
       } else if (
         slot?.e === 1 &&
         match.status === 'success' &&
@@ -425,9 +503,11 @@ function publish(registry: Registry, next: Array<AnyRouteMatch>) {
         slot.e = undefined
       }
       slot ??= createSlot(router, node, match)
+      slot.h.add(registry.K)
     }
     if (node.A !== slot) {
-      departing ??= node.A || false
+      // A revealed dormant view's dormant child stays on its own lane.
+      departing ??= (!node.A?.L && node.A) || false
       node.A = slot
       sync(node)
     }
@@ -643,7 +723,7 @@ function prerenderInto(registry: Registry, event: PreloadEvent) {
   for (
     let existing;
     tail[0] &&
-    (existing = node.c.find((child) => child.k === tail[0]!.id && !child.g));
+    (existing = pick(registry, node, tail[0], false, event.options.viewCache));
     tail.shift()
   ) {
     node = existing
@@ -656,10 +736,10 @@ function prerenderInto(registry: Registry, event: PreloadEvent) {
   let allow = registry.o!.prerender!.d
   for (const match of tail) {
     const option = opt(registry, match)
-    if (!eligible(registry, option) || option?.prerender === false) {
+    if (!eligible(registry, option) || (option && option.prerender) === false) {
       return
     }
-    allow ||= option?.prerender === true
+    allow ||= (option && option.prerender) === true
   }
   if (!(event.options.prerender ?? allow)) {
     return
@@ -683,9 +763,6 @@ function prerenderInto(registry: Registry, event: PreloadEvent) {
 }
 
 // Local `<ViewCacheOutlet>` support below is tree-shaken when unused.
-
-const childOf = (node: Node, match: AnyRouteMatch) =>
-  node.c.find((child) => child.k === match.id && !child.g)
 
 function applyEvict(slots: Array<Slot>, policy?: CacheEvictFn) {
   const evicted =
@@ -727,7 +804,7 @@ function evictGrouped(registry: Registry) {
 function mountInLane(registry: Registry, owner: Slot, routeId: string) {
   const lane = owner.L!
   const match = lane.matches[lane.ids.indexOf(routeId) + 1]
-  if (match && !childOf(owner, match)) {
+  if (match && !owner.c.some((child) => child.k === match.id && !child.g)) {
     const slot = (owner.A = createSlot(registry.r, owner, match))
     slot.L = lane
     slot.match = { ...match, preload: owner.match!.preload }
@@ -738,23 +815,13 @@ function mountInLane(registry: Registry, owner: Slot, routeId: string) {
 function publishScoped(registry: Registry, next: Array<AnyRouteMatch>) {
   const router = registry.r
   const stores = router.stores
-  const traverseKey =
-    router._scroll.h === false && stores.location.get().state.__TSR_key
+  const [key, nav] = entry(registry)
   let node: Node = registry
   let departing: Slot | false | undefined
   for (let i = 1; i < next.length; i++) {
     const match = next[i]!
     if (registry.o || node.P === next[i - 1]!.routeId) {
-      let slot = childOf(node, match)
-      if (
-        slot?.L &&
-        !slot.match!.preload &&
-        slot.L.location.state.__TSR_key !== traverseKey &&
-        (opt(registry, match)?.restore ?? node.R ?? registry.o?.restore) ===
-          'history'
-      ) {
-        slot = remove(slot)
-      }
+      let slot = pick(registry, node, match, key, nav)
       if (slot) {
         if (slot.e === 1 && match.status === 'success' && !match.invalid) {
           slot.e = undefined
@@ -769,8 +836,9 @@ function publishScoped(registry: Registry, next: Array<AnyRouteMatch>) {
       } else {
         slot = createSlot(router, node, match)
       }
+      slot.h.add(registry.K)
       if (node.A !== slot) {
-        departing ??= node.A || false
+        departing ??= (!node.A?.L && node.A) || false
         node.A = slot
         sync(node)
       }
@@ -778,7 +846,7 @@ function publishScoped(registry: Registry, next: Array<AnyRouteMatch>) {
     }
   }
   if (node.A) {
-    departing ??= node.A
+    departing ??= !node.A.L && node.A
     node.A = undefined
     sync(node)
   }
@@ -833,7 +901,13 @@ function prerenderScoped(registry: Registry, event: PreloadEvent) {
     const match = matches[i]!
     if (registry.o || node.P === matches[i - 1]!.routeId) {
       if (!lane) {
-        const existing = childOf(node, match)
+        const existing = pick(
+          registry,
+          node,
+          match,
+          false,
+          event.options.viewCache,
+        )
         if (existing) {
           node = existing
           continue
@@ -847,11 +921,11 @@ function prerenderScoped(registry: Registry, event: PreloadEvent) {
           const option = opt(registry, matches[j]!)
           if (
             !eligible(registry, option, j === i ? node.D : undefined) ||
-            option?.prerender === false
+            (option && option.prerender) === false
           ) {
             return
           }
-          allow ||= option?.prerender === true
+          allow ||= (option && option.prerender) === true
         }
         if (!(event.options.prerender ?? allow)) {
           return
@@ -950,7 +1024,7 @@ export function ViewCacheOutlet(props: ViewCacheOutletProps) {
     registry.m!(owner, routeId)
   }
   node.p = props.evict
-  node.R = props.restore
+  node.R = props.revisit
   node.D = props.defaultViewCache
   node.f = props.prerender
   registry.s ||= props.prerender || registry.o?.prerender

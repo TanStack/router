@@ -3,11 +3,14 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createMemoryHistory } from '@tanstack/history'
 import {
+  Link,
+  Navigate,
   Outlet,
   RouterProvider,
   createRootRoute,
   createRoute,
   createRouter,
+  redirect,
   retainByCount,
 } from '../../src'
 import {
@@ -15,7 +18,7 @@ import {
   createViewCacheOutlet,
   viewCachePrerender,
 } from '../../src/viewCache'
-import { count, setup } from './fixture'
+import { count, searchOnly, setup } from './fixture'
 import type { CacheEvictFn } from '@tanstack/router-core'
 
 afterEach(() => {
@@ -23,8 +26,8 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('restore', () => {
-  test("'always' reveals cached UI for pushes and traversals", async () => {
+describe('revisit', () => {
+  test("'reuse' reveals cached UI for pushes and traversals", async () => {
     const app = setup({ initial: '/users/1' })
     fireEvent.click(await screen.findByText('inc-1'))
     await app.go('/xyz')
@@ -32,40 +35,166 @@ describe('restore', () => {
     expect(screen.getByText('user#1 id=1 data=1 count=1')).toBeVisible()
   })
 
-  test("'history' mounts fresh on push and reveals on back/forward", async () => {
-    const app = setup({ initial: '/users/1', cache: { restore: 'history' } })
-    await screen.findByText(/^user#1/)
-    await app.go('/xyz')
-    await app.go('/users/1')
-    fireEvent.click(screen.getByText('inc-1'))
-    expect(screen.getByText(/id=1 data=1 count=1/)).toBeVisible()
-    expect(count(/^user#/)).toBe(1)
-    await act(() => app.router.history.back())
-    expect(await screen.findByText('xyz')).toBeVisible()
-    await act(() => app.router.history.forward())
-    expect(await screen.findByText(/id=1 data=1 count=1/)).toBeVisible()
-  })
-
-  test("'history' never restores a view another history entry left behind", async () => {
-    const app = setup({ initial: '/users/1', cache: { restore: 'history' } })
+  test("'fresh' mounts a new view on push and back/forward reveal each entry's own", async () => {
+    const app = setup({ initial: '/users/1', cache: { revisit: 'fresh' } })
     fireEvent.click(await screen.findByText('inc-1'))
     await app.go('/xyz')
     await app.go('/users/1')
-    fireEvent.click(screen.getByText('inc-1'))
-    fireEvent.click(screen.getByText('inc-1'))
+    fireEvent.click(screen.getByRole('button', { name: 'inc-1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'inc-1' }))
     expect(screen.getByText(/id=1 data=1 count=2/)).toBeVisible()
+    expect(count(/^user#/)).toBe(2)
     await act(() => app.router.history.back())
     expect(await screen.findByText('xyz')).toBeVisible()
     await act(() => app.router.history.back())
-    expect(await screen.findByText(/id=1 data=1 count=0/)).toBeVisible()
+    expect(await screen.findByText(/id=1 data=1 count=1/)).toBeVisible()
+    await act(() => app.router.history.go(2))
+    expect(await screen.findByText(/id=1 data=1 count=2/)).toBeVisible()
+    expect(count(/^user#/)).toBe(2)
+  })
+
+  test('back/forward jumps reveal a view at any entry it was shown at', async () => {
+    const app = setup({
+      initial: '/users/1',
+      cache: { revisit: 'fresh' },
+      configure: searchOnly,
+    })
+    fireEvent.click(await screen.findByText('inc-1'))
+    // The same view covers both entries.
+    await app.go('/users/1', { q: 'x' })
+    await app.go('/xyz')
+    await app.go('/users/1')
+    await app.go('/xyz')
+    await act(() => app.router.history.go(-4))
+    expect(await screen.findByText(/id=1 data=\d+ count=1/)).toBeVisible()
+    await act(() => app.router.history.go(3))
+    expect(await screen.findByText(/id=1 data=\d+ count=0/)).toBeVisible()
+    await act(() => app.router.history.go(-2))
+    expect(await screen.findByText(/id=1 data=\d+ count=1/)).toBeVisible()
+    expect(count(/^user#/)).toBe(2)
+  })
+
+  test('replaced history entries are forgotten', async () => {
+    const app = setup({ initial: '/users/1', configure: searchOnly })
+    await screen.findByText('inc-1')
+    for (let i = 0; i < 5; i++) {
+      await app.go('/users/1', { q: String(i) }, { replace: true })
+    }
+    expect((app.router as any)._a.A.h.size).toBe(1)
+  })
+
+  test('back reveals the view of a masked entry', async () => {
+    const app = setup({ initial: '/xyz', cache: { revisit: 'fresh' } })
+    await screen.findByText('xyz')
+    await app.go('/users/1', undefined, {
+      mask: { to: '/xyz', search: { m: 1 } },
+    })
+    fireEvent.click(await screen.findByText('inc-1'))
+    await app.go('/foo/bar', undefined, {
+      mask: { to: '/xyz', search: { m: 2 } },
+    })
+    await act(() => app.router.history.back())
+    expect(await screen.findByText(/id=1 data=\d+ count=1/)).toBeVisible()
+  })
+
+  test.each([
+    ['', undefined],
+    [
+      ' with a mounted <ViewCacheOutlet>',
+      (routes: Record<string, any>) =>
+        routes.xyzRoute.update({
+          component: () => (
+            <div>
+              xyz
+              <ViewCacheOutlet />
+            </div>
+          ),
+        }),
+    ],
+  ])(
+    'back/forward across several entries reveal the views of a nested layout tied to each%s',
+    async (_, configure) => {
+      const app = setup({
+        initial: '/foo/bar',
+        cache: { revisit: 'fresh' },
+        configure,
+      })
+      fireEvent.click(await screen.findByText('foo-inc'))
+      await app.go('/foo/asdf')
+      await app.go('/xyz')
+      await act(() => app.router.history.go(-2))
+      expect(await screen.findByText('bar#2')).toBeVisible()
+      expect(screen.getByText(/foo#1 count=1/)).toBeVisible()
+      await act(() => app.router.history.go(1))
+      expect(await screen.findByText('asdf#3')).toBeVisible()
+      expect(screen.getByText(/foo#1 count=1/)).toBeVisible()
+      expect(count(/^foo#/)).toBe(1)
+      expect(count(/^bar#/)).toBe(1)
+      expect(count(/^asdf#/)).toBe(1)
+    },
+  )
+
+  test("a revalidation while a blocker waits keeps the navigation's 'fresh'", async () => {
+    const app = setup({ initial: '/users/1' })
+    fireEvent.click(await screen.findByText('inc-1'))
+    await app.go('/xyz')
+    // Resolving `false` lets the navigation through.
+    let proceed!: (block: boolean) => void
+    const unblock = app.router.history.block({
+      blockerFn: () => new Promise<boolean>((resolve) => (proceed = resolve)),
+      enableBeforeUnload: false,
+    })
+    let navigation!: Promise<void>
+    act(() => {
+      navigation = app.router.navigate({
+        to: '/users/$id',
+        params: { id: '1' },
+        viewCache: 'fresh',
+      } as any)
+    })
+    // Revalidates the current entry without dropping the hidden user view.
+    await act(() =>
+      app.router.invalidate({ filter: (match) => match.routeId === '/xyz' }),
+    )
+    unblock()
+    await act(async () => {
+      proceed(false)
+      await navigation
+    })
+    expect(await screen.findByText(/id=1 data=\d+ count=0/)).toBeVisible()
+    expect(count(/^user#/)).toBe(2)
+  })
+
+  test("a 'fresh' navigation keeps the older view, which 'reuse' reveals most recent first", async () => {
+    const app = setup({ initial: '/users/1' })
+    fireEvent.click(await screen.findByText('inc-1'))
+    await app.go('/xyz')
+    await app.go('/users/1', undefined, { viewCache: 'fresh' })
+    fireEvent.click(screen.getByRole('button', { name: 'inc-1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'inc-1' }))
+    await app.go('/xyz')
+    await app.go('/users/1')
+    expect(screen.getByText(/id=1 data=1 count=2/)).toBeVisible()
+    for (let i = 0; i < 4; i++) {
+      await act(() => app.router.history.back())
+    }
+    expect(await screen.findByText(/id=1 data=1 count=1/)).toBeVisible()
+  })
+
+  test("a 'reuse' navigation reveals the hidden view under a 'fresh' outlet", async () => {
+    const app = setup({ initial: '/users/1', cache: { revisit: 'fresh' } })
+    fireEvent.click(await screen.findByText('inc-1'))
+    await app.go('/xyz')
+    await app.go('/users/1', undefined, { viewCache: 'reuse' })
+    expect(screen.getByText(/id=1 data=1 count=1/)).toBeVisible()
     expect(count(/^user#/)).toBe(1)
   })
 
-  test('a route restore overrides the outlet restore', async () => {
+  test('a route revisit overrides the outlet revisit', async () => {
     const app = setup({
       initial: '/users/1',
       configure: (routes) => {
-        routes.usersRoute.update({ viewCache: { restore: 'history' } })
+        routes.usersRoute.update({ viewCache: { revisit: 'fresh' } })
       },
     })
     fireEvent.click(await screen.findByText('inc-1'))
@@ -75,15 +204,17 @@ describe('restore', () => {
     expect(screen.getByText(/id=1 data=1 count=0/)).toBeVisible()
     await app.go('/foo/bar')
     expect(screen.getByText(/^foo#\d+ count=1/)).toBeVisible()
+    await app.go('/users/1', undefined, { viewCache: 'reuse' })
+    expect(screen.getByText(/id=1 data=1 count=0/)).toBeVisible()
   })
 
-  test('a function can pick restore per match', async () => {
+  test('a function can pick revisit per match', async () => {
     const app = setup({
       initial: '/users/1',
       configure: (routes) => {
         routes.usersRoute.update({
           viewCache: (match: any) => ({
-            restore: match.params.id === '1' ? 'history' : 'always',
+            revisit: match.params.id === '1' ? 'fresh' : 'reuse',
           }),
         })
       },
@@ -99,7 +230,7 @@ describe('restore', () => {
   })
 
   test('a consumed traversal does not leak into the next push', async () => {
-    const app = setup({ initial: '/users/1', cache: { restore: 'history' } })
+    const app = setup({ initial: '/users/1', cache: { revisit: 'fresh' } })
     fireEvent.click(await screen.findByText('inc-1'))
     await app.go('/xyz')
     await act(() => app.router.history.back())
@@ -107,6 +238,86 @@ describe('restore', () => {
     await app.go('/xyz')
     await app.go('/users/1')
     expect(screen.getByText(/id=1 data=1 count=0/)).toBeVisible()
+  })
+
+  test("a superseded navigation's viewCache does not apply to the next one", async () => {
+    const app = setup({ initial: '/users/1' })
+    fireEvent.click(await screen.findByText('inc-1'))
+    await app.go('/xyz')
+    await act(async () => {
+      app.router.navigate({ to: '/users/2', viewCache: 'fresh' } as any)
+      await app.router.navigate({ to: '/users/1' } as any)
+    })
+    expect(screen.getByText(/id=1 data=1 count=1/)).toBeVisible()
+    expect(count(/^user#/)).toBe(1)
+  })
+
+  test.each([
+    [
+      '<Link>',
+      {
+        component: () => (
+          <Link to="/users/$id" params={{ id: '1' }} viewCache="fresh">
+            go
+          </Link>
+        ),
+      },
+    ],
+    [
+      '<Navigate>',
+      {
+        component: () => (
+          <Navigate to="/users/$id" params={{ id: '1' }} viewCache="fresh" />
+        ),
+      },
+    ],
+    [
+      'redirect()',
+      {
+        beforeLoad: () => {
+          throw redirect({
+            to: '/users/$id',
+            params: { id: '1' },
+            viewCache: 'fresh',
+          })
+        },
+      },
+    ],
+  ])('%s carries viewCache', async (_, options) => {
+    const error = vi.spyOn(console, 'error')
+    const app = setup({
+      initial: '/users/1',
+      configure: (routes) => {
+        routes.asdfRoute.update(options)
+      },
+    })
+    fireEvent.click(await screen.findByText('inc-1'))
+    await app.go('/xyz')
+    await app.go('/foo/asdf')
+    const link = screen.queryByText('go')
+    if (link) {
+      fireEvent.click(link)
+    }
+    expect(await screen.findByText(/id=1 data=1 count=0/)).toBeVisible()
+    expect(count(/id=1 data=1 count=1/)).toBe(1)
+    expect(error).not.toHaveBeenCalled()
+  })
+
+  test("a redirect's own viewCache decides", async () => {
+    const app = setup({
+      initial: '/users/1',
+      configure: (routes) => {
+        routes.asdfRoute.update({
+          beforeLoad: () => {
+            throw redirect({ to: '/users/$id', params: { id: '1' } })
+          },
+        })
+      },
+    })
+    fireEvent.click(await screen.findByText('inc-1'))
+    await app.go('/xyz')
+    await app.go('/foo/asdf', undefined, { viewCache: 'fresh' })
+    expect(screen.getByText(/id=1 data=1 count=1/)).toBeVisible()
   })
 })
 
@@ -133,16 +344,14 @@ describe('opting out', () => {
     expect(count(/^bar#/)).toBe(0)
   })
 
-  test('the object form uses defaultViewCache unless enabled decides', async () => {
+  test('the object form caches under defaultViewCache false', async () => {
     const app = setup({
       initial: '/users/1',
       cache: { defaultViewCache: false },
       configure: (routes) => {
         routes.usersRoute.update({
-          viewCache: (match: any) => ({
-            enabled: match.params.id === '1',
-            restore: 'history',
-          }),
+          viewCache: (match: any) =>
+            match.params.id === '1' && { revisit: 'fresh' },
         })
         routes.fooRoute.update({ viewCache: { prerender: false } })
       },
@@ -153,7 +362,7 @@ describe('opting out', () => {
     await app.go('/xyz')
     expect(count(/id=1 data=1 count=1/)).toBe(1)
     expect(count(/id=2 data=2/)).toBe(0)
-    expect(count(/^foo#/)).toBe(0)
+    expect(count(/^foo#/)).toBe(1)
     await app.go('/users/1')
     expect(screen.getByText(/id=1 data=1 count=0/)).toBeVisible()
   })
@@ -174,6 +383,24 @@ describe('evict', () => {
     expect(count(/^user#/)).toBe(2)
     expect(screen.getByText(/id=4/)).not.toBeVisible()
     expect(screen.getByText(/id=3/)).not.toBeVisible()
+  })
+
+  test('each hidden view of a match counts toward maxVisited', async () => {
+    const app = setup({
+      initial: '/users/1',
+      cache: { evict: retainByCount({ maxVisited: 3, maxPreloaded: 0 }) },
+      configure: (routes) => {
+        routes.usersRoute.update({ viewCache: { revisit: 'fresh' } })
+      },
+    })
+    await screen.findByText(/^user#/)
+    for (let i = 0; i < 3; i++) {
+      await app.go('/xyz')
+      await app.go('/users/1')
+    }
+    // The visible view and the two newest hidden ones, plus one hidden /xyz.
+    expect(count(/^user#/)).toBe(3)
+    expect(count(/^xyz$/)).toBe(1)
   })
 
   test('a custom evict callback receives MRU-first top-level matches', async () => {
@@ -386,9 +613,9 @@ describe('<ViewCacheOutlet />', () => {
     expect(node).toBeVisible()
   })
 
-  test('restore and defaultViewCache override the router-wide outlet', async () => {
+  test('revisit and defaultViewCache override the router-wide outlet', async () => {
     let router = layoutApp(
-      <ViewCacheOutlet restore="history" />,
+      <ViewCacheOutlet revisit="fresh" />,
       createViewCacheOutlet(),
     )
     fireEvent.click(await screen.findByText('a=0'))
@@ -397,7 +624,12 @@ describe('<ViewCacheOutlet />', () => {
     expect(await screen.findByText('a=1')).toBeVisible()
     await act(() => router.navigate({ to: '/b' }))
     await act(() => router.navigate({ to: '/a' }))
-    expect(screen.getByText('a=0')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'a=0' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'a=0' }))
+    fireEvent.click(screen.getByRole('button', { name: 'a=1' }))
+    await act(() => router.navigate({ to: '/b' }))
+    await act(() => router.navigate({ to: '/a', viewCache: 'reuse' }))
+    expect(screen.getByRole('button', { name: 'a=2' })).toBeVisible()
     cleanup()
 
     router = layoutApp(

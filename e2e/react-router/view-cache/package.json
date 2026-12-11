@@ -7,7 +7,7 @@
     "dev:e2e": "vite",
     "dev:cold": "VITE_VIEW_CACHE_VARIANT=cold vite --port 3000",
     "dev:default": "VITE_VIEW_CACHE_VARIANT=default vite --port 3000",
-    "dev:history": "VITE_VIEW_CACHE_VARIANT=history vite --port 3000",
+    "dev:fresh": "VITE_VIEW_CACHE_VARIANT=fresh vite --port 3000",
     "dev:opt-in": "VITE_VIEW_CACHE_VARIANT=opt-in vite --port 3000",
     "dev:custom-evict": "VITE_VIEW_CACHE_VARIANT=custom-evict vite --port 3000",
     "bench": "vite build && vite preview --port 3000",
@@ -38,9 +38,9 @@
         {
           "toolchain": "vite",
           "mode": "preview",
-          "name": "history",
+          "name": "fresh",
           "env": {
-            "VITE_VIEW_CACHE_VARIANT": "history"
+            "VITE_VIEW_CACHE_VARIANT": "fresh"
           }
         },
         {

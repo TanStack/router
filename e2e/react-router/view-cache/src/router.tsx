@@ -17,9 +17,9 @@ function createOutlet() {
   switch (variant) {
     case 'cold':
       return undefined
-    case 'history':
+    case 'fresh':
       return createViewCacheOutlet({
-        restore: 'history',
+        revisit: 'fresh',
         prerender: viewCachePrerender(),
       })
     case 'opt-in':

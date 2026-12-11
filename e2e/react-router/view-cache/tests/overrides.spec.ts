@@ -6,7 +6,7 @@ import {
   mounts,
   nav,
   printTimings,
-  restoresOnPush,
+  reusesOnPush,
   visible,
 } from './helpers'
 
@@ -45,9 +45,11 @@ test('a dynamic `viewCache` predicate decides per match', async ({ page }) => {
   await expect(page.getByLabel('Editor 2')).toHaveCount(0)
 
   // The predicate opts in explicitly, so this also applies to `opt-in`.
-  const kept = viewCache && restoresOnPush
+  const kept = viewCache && reusesOnPush
   await nav(page, 'Editor 1', 'return to editor 1')
-  await expect(page.getByLabel('Editor 1')).toHaveValue(kept ? 'kept text' : '')
+  await expect(
+    page.getByLabel('Editor 1').filter({ visible: true }),
+  ).toHaveValue(kept ? 'kept text' : '')
   expect(await mounts(page, 'editor:1')).toBe(kept ? 1 : 2)
 
   await nav(page, 'Editor 2 (ephemeral)', 'return to editor 2')

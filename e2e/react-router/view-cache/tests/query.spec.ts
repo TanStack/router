@@ -8,7 +8,7 @@ import {
   nav,
   printTimings,
   recordFrames,
-  restoresOnPush,
+  reusesOnPush,
   visible,
 } from './helpers'
 import type { Page } from '@playwright/test'
@@ -16,7 +16,7 @@ import type { Page } from '@playwright/test'
 test.afterAll(() => printTimings('TanStack Query'))
 
 // `/query` has no `viewCache` option, so it follows the variant's defaults.
-const kept = cachesByDefault && restoresOnPush
+const kept = cachesByDefault && reusesOnPush
 
 const goQuery = (page: Page, todoId: string) =>
   measure(page, `/query?id=${todoId}`, () =>

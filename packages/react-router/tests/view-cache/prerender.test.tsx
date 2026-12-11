@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { act, cleanup, fireEvent, screen } from '@testing-library/react'
-import { retainByCount } from '../../src'
+import { Link, retainByCount } from '../../src'
 import { viewCachePrerender } from '../../src/viewCache'
 import { count, pick, searchOnly, setup } from './fixture'
 
@@ -153,6 +153,51 @@ describe('viewCachePrerender', () => {
     expect(count(/^asdf#/)).toBe(0)
     await preload(app, '/foo/asdf', true)
     expect(count(/^asdf#/)).toBe(1)
+    // `prerender: false` still keeps the view after a visit.
+    await app.go('/users/1')
+    await app.go('/xyz')
+    expect(screen.getByText(/id=1 data=1/)).not.toBeVisible()
+  })
+
+  test("a 'fresh' preload prerenders beside a visited view", async () => {
+    const app = setup({
+      initial: '/users/1',
+      cache: { prerender: viewCachePrerender() },
+    })
+    fireEvent.click(await screen.findByText('inc-1'))
+    await app.go('/xyz')
+    await preload(app, '/users/1')
+    expect(count(/^user#/)).toBe(1)
+    const fresh = () =>
+      act(() =>
+        app.router.preloadRoute({ to: '/users/1', viewCache: 'fresh' } as any),
+      )
+    await fresh()
+    await fresh()
+    const node = screen.getByText(/id=1 data=1 count=0/)
+    expect(node).not.toBeVisible()
+    expect(count(/^user#/)).toBe(2)
+    await app.go('/users/1', undefined, { viewCache: 'fresh' })
+    expect(screen.getByText(/id=1 data=1 count=0/)).toBe(node)
+    expect(node).toBeVisible()
+    await act(() => app.router.history.back())
+    await act(() => app.router.history.back())
+    expect(await screen.findByText(/id=1 data=1 count=1/)).toBeVisible()
+  })
+
+  test("a 'reuse' navigation reveals the visited view over a 'fresh' prerender", async () => {
+    const app = setup({
+      initial: '/users/1',
+      cache: { prerender: viewCachePrerender() },
+    })
+    fireEvent.click(await screen.findByText('inc-1'))
+    await app.go('/xyz')
+    await act(() =>
+      app.router.preloadRoute({ to: '/users/1', viewCache: 'fresh' } as any),
+    )
+    expect(count(/^user#/)).toBe(2)
+    await app.go('/users/1')
+    expect(screen.getByText(/id=1 data=1 count=1/)).toBeVisible()
   })
 
   test('a function can decide prerender per match', async () => {
@@ -230,6 +275,40 @@ describe('viewCachePrerender', () => {
       await new Promise((resolve) => setTimeout(resolve, 10))
     })
     expect(screen.getByText('xyz')).not.toBeVisible()
+  })
+
+  test("a link prerenders with its current 'viewCache'", async () => {
+    const app = setup({
+      initial: '/users/1',
+      cache: { prerender: viewCachePrerender() },
+      router: { defaultPreload: 'intent', defaultPreloadDelay: 0 },
+      configure: (routes) =>
+        routes.xyzRoute.update({
+          component: function Xyz() {
+            const [fresh, setFresh] = React.useState(false)
+            return (
+              <div>
+                <button onClick={() => setFresh(true)}>make-fresh</button>
+                <Link
+                  to="/users/$id"
+                  params={{ id: '1' }}
+                  viewCache={fresh ? 'fresh' : 'reuse'}
+                >
+                  link-user-1
+                </Link>
+              </div>
+            )
+          },
+        }),
+    })
+    fireEvent.click(await screen.findByText('inc-1'))
+    await app.go('/xyz')
+    fireEvent.click(screen.getByText('make-fresh'))
+    await act(async () => {
+      fireEvent.mouseEnter(screen.getByText('link-user-1'))
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+    expect(count(/^user#/)).toBe(2)
   })
 
   test('skips failed preloads', async () => {

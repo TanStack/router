@@ -11,12 +11,12 @@ title: viewCachePrerender function (experimental)
 This is unrelated to [static prerendering](../../../start/framework/react/guide/static-prerendering.md) in TanStack Start, which renders pages to HTML at build time.
 
 - A prerender only starts when the router is not in the middle of a navigation and every preloaded route loaded successfully.
-- Only routes that are not already on screen or hidden are rendered. Preloading `/foo/asdf` while `/foo/bar` is on screen renders just `/foo/asdf` inside the existing `/foo` layout.
+- Only routes that are not already on screen or hidden are rendered. Preloading `/foo/asdf` while `/foo/bar` is on screen renders just `/foo/asdf` inside the existing `/foo` layout. When a click would mount a new view because its [`revisit`](./createViewCacheOutletFunction.md#revisit-option) setting is `'fresh'`, a route that the user visited and left is rendered again beside its hidden view.
 - Prerendered views count as preloaded entries (`match.preload === true`) for the outlet's `evict`. By default, an outlet keeps up to 2 of them.
 
 When the user navigates to the same match that was prerendered (same `match.id`: route, path params, and `loaderDeps`), TanStack Router shows the hidden tree instead of mounting a new one. In the same commit that makes it visible, the tree re-renders with the navigation's params, search params, and loader data, so its effects only run with the new values. Loader data is not compared. A navigation to a different match, such as `/users/2` after prerendering `/users/1`, mounts normally and leaves the prerender hidden.
 
-Prerendered views are shown even when `restore: 'history'` is set, because they have not been shown in any history entry yet. `router.invalidate()` and `router.clearCache()` unmount them like any other hidden view.
+Prerendered views are shown under `revisit: 'fresh'` too, because the user has not seen them yet. `router.invalidate()` and `router.clearCache()` unmount them like any other hidden view.
 
 See the [View Caching guide](../../guide/view-caching.md#prerendering-ahead-of-navigation) for trigger configuration and behavior details.
 
@@ -41,7 +41,7 @@ function viewCachePrerender(options?: {
 
 Inside an outlet that has prerendering enabled, TanStack Router checks these settings in order, and the first one that applies decides:
 
-1. The routes saying no. If any route the prerender would mount cannot be cached (`viewCache: false`, a function that returns `false`, or no `enabled` under `defaultViewCache: false`) or its `viewCache` is or returns `{ prerender: false }`, nothing is prerendered. This includes child routes below a preloaded layout.
+1. The routes saying no. If any route the prerender would mount cannot be cached (`viewCache: false`, a function that returns `false`, or no `viewCache` under `defaultViewCache: false`) or its `viewCache` is or returns `{ prerender: false }`, nothing is prerendered. This includes child routes below a preloaded layout.
 2. The link or call: the link's `prerender` trigger (its own or one inherited from a `defaultPreload` object), or `router.preloadRoute({ prerender })`.
 3. The routes saying yes: `viewCache: { prerender: true }` on any route the prerender would mount.
 4. The mode: `viewCachePrerender({ mode })`. With `'opt-out'` (the default), the preload prerenders. With `'opt-in'`, it does not, so only routes with `viewCache: { prerender: true }`, links with a `prerender` trigger, and `router.preloadRoute({ prerender: true })` calls prerender.
@@ -73,6 +73,8 @@ const router = createRouter({
 ```
 
 ```tsx
+import { createFileRoute } from '@tanstack/react-router'
+
 export const Route = createFileRoute('/dashboard')({
   viewCache: { prerender: true },
   component: Dashboard,

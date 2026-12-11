@@ -8,14 +8,14 @@ import {
   nav,
   printTimings,
   recordFrames,
-  restoresOnPush,
+  reusesOnPush,
   visible,
 } from './helpers'
 
 test.afterAll(() => printTimings('Expensive dashboard'))
 
 // `/expensive` has no `viewCache` option, so it follows the variant's defaults.
-const kept = cachesByDefault && restoresOnPush
+const kept = cachesByDefault && reusesOnPush
 
 test('revisits keep dashboard UI state only when the view is kept alive', async ({
   page,

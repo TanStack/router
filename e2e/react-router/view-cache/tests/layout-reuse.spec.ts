@@ -9,7 +9,7 @@ import {
   nav,
   pinNode,
   printTimings,
-  restoresOnPush,
+  reusesOnPush,
   visible,
 } from './helpers'
 
@@ -41,7 +41,7 @@ test('nested layout state survives /foo/bar → /xyz → /foo/asdf', async ({
   await expect(visible(page, 'foo-asdf')).toBeVisible()
   await expect(visible(page, 'foo-bar')).toHaveCount(0)
 
-  const kept = cachesByDefault && restoresOnPush
+  const kept = cachesByDefault && reusesOnPush
   expect(await isSameNode(page, 'foo', '[data-testid="foo-layout"]')).toBe(kept)
   expect(await mounts(page, 'foo-layout')).toBe(kept ? 1 : 2)
   await expect(

@@ -40,8 +40,8 @@ const configs: Array<[string, ViewCacheOptions, number, number]> = [
     3,
   ],
   [
-    'history + prerender',
-    { restore: 'history', prerender: viewCachePrerender() },
+    'fresh + prerender, mixed navigations',
+    { revisit: 'fresh', prerender: viewCachePrerender() },
     3,
     7,
   ],
@@ -83,6 +83,9 @@ test.each(configs)(
         await app.go(
           to,
           to.startsWith('/users') ? { q: pickOne(['', 'a', 'b']) } : undefined,
+          cache.revisit && {
+            viewCache: pickOne(['reuse', 'fresh', undefined]),
+          },
         )
       } else if (r < 0.7) {
         act(() => app.router.history.back())

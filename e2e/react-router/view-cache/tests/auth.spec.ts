@@ -7,7 +7,7 @@ import {
   mounts,
   nav,
   printTimings,
-  restoresOnPush,
+  reusesOnPush,
   visible,
 } from './helpers'
 import type { Page } from '@playwright/test'
@@ -54,7 +54,7 @@ test('logout via clearCache() drops every hidden account view', async ({
   await expect(visible(page, 'account-secret')).toHaveText('secret of bob')
   // A kept-alive view (revealed by the push back to Account) never remounts.
   expect(await mounts(page, 'account')).toBe(
-    cachesByDefault && restoresOnPush ? 2 : 3,
+    cachesByDefault && reusesOnPush ? 2 : 3,
   )
 })
 

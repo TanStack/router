@@ -30,6 +30,13 @@ function RootComponent() {
         <Link to="/users/$userId" params={{ userId: '2' }}>
           User 2
         </Link>
+        <h2>Revisit</h2>
+        <Link to="/users/$userId" params={{ userId: '1' }} viewCache="fresh">
+          User 1 (fresh)
+        </Link>
+        <Link to="/users/$userId" params={{ userId: '1' }} viewCache="reuse">
+          User 1 (reuse)
+        </Link>
         <h2>Benchmark</h2>
         <Link to="/heavy" search={{ nodes: 500 }}>
           Heavy 500

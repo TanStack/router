@@ -8,14 +8,14 @@ import {
   mounts,
   nav,
   printTimings,
-  restoresOnPush,
+  reusesOnPush,
   variant,
   visible,
 } from './helpers'
 import type { Page } from '@playwright/test'
 
 test.afterAll(() => printTimings('Eviction'))
-test.skip(!viewCache || !restoresOnPush, 'needs push-reveal of cached views')
+test.skip(!viewCache || !reusesOnPush, 'needs push-reveal of cached views')
 
 const goUser = (page: Page, userId: number) =>
   measure(page, `/users/${userId}`, () =>

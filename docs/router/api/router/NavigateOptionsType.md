@@ -11,6 +11,7 @@ type NavigateOptions = ToOptions & {
   resetScroll?: boolean
   hashScrollIntoView?: boolean | ScrollIntoViewOptions
   viewTransition?: boolean | ViewTransitionOptions
+  viewCache?: 'reuse' | 'fresh'
   ignoreBlocker?: boolean
   reloadDocument?: boolean
   href?: string
@@ -54,6 +55,20 @@ The `NavigateOptions` object accepts the following properties:
 - If the browser does not support this api, this option will be ignored.
 - See [MDN](https://developer.mozilla.org/en-US/docs/Web/API/Document/startViewTransition) for more information on how this function works.
 - See [Google](https://developer.chrome.com/docs/web-platform/view-transitions/same-document#view-transition-types) for more information on viewTransition types
+
+### `viewCache`
+
+> [!WARNING]
+> The `viewCache` navigation option is experimental and may change in minor releases. It is only available in React (`@tanstack/react-router`), and only typed once your app imports `@tanstack/react-router/view-cache`.
+
+- Type: `'reuse' | 'fresh'`
+- Optional
+- Whether this navigation shows the route's most recently hidden [view cache](../../guide/view-caching.md) view that the user visited (`'reuse'`) or shows a prerendered view if one exists and otherwise mounts a new one while keeping existing hidden views for Back (`'fresh'`).
+- Overrides the route's `viewCache: { revisit }`, a scoped [`<ViewCacheOutlet revisit>`](./viewCacheOutletComponent.md#revisit-prop), and [`createViewCacheOutlet({ revisit })`](./createViewCacheOutletFunction.md#revisit-option). Back and forward navigations ignore it.
+- If the target match is already visible in that outlet (for example, changing a search param outside `loaderDeps`), the visible view stays mounted in place even with `viewCache: 'fresh'`.
+- A [`redirect()`](./redirectFunction.md) uses its own `viewCache` option; the `viewCache` option from the navigation that triggered the redirect does not carry over.
+- On [`router.preloadRoute()`](./RouterType.md#preloadroute-method), `viewCache: 'fresh'` also tells prerendering to render a new hidden view beside any existing visited hidden view.
+- See [Revisiting a route](../../guide/view-caching.md#revisiting-a-route).
 
 ### `ignoreBlocker`
 

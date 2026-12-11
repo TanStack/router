@@ -172,16 +172,17 @@ type loader =
 ### `viewCache` property (experimental)
 
 > [!WARNING]
-> `viewCache` is experimental and may change in minor releases. It is available in React (`@tanstack/react-router/view-cache`) with React 19.3+.
+> `viewCache` is experimental and may change in minor releases. It is only available in React (`@tanstack/react-router`) with React 19.3+, and only typed once your app imports `@tanstack/react-router/view-cache`.
 
-- Type: `boolean | RouteViewCache | ((match: RouteMatch<TRouteId, TFullPath, TAllParams, TFullSearchSchema, TLoaderData, TAllContext, TLoaderDeps>) => boolean | RouteViewCache)`, where `RouteViewCache` is `{ enabled?: boolean; restore?: 'always' | 'history'; prerender?: boolean }`
+- Type: `boolean | RouteViewCache | ((match: RouteMatch<TRouteId, TFullPath, TAllParams, TFullSearchSchema, TLoaderData, TAllContext, TLoaderDeps>) => boolean | RouteViewCache)`, where `RouteViewCache` is `{ revisit?: 'reuse' | 'fresh'; prerender?: boolean }`
 - Optional
 - Whether [view caching](../../guide/view-caching.md) keeps this route's UI mounted inside a hidden React `<Activity>` after the user navigates away.
 - `false` never keeps the route's UI hidden and never prerenders it.
 - `true` keeps it, even when [`createViewCacheOutlet`](./createViewCacheOutletFunction.md) sets `defaultViewCache: false`.
-- An object `{ enabled?, restore?, prerender? }` sets more than one thing. `enabled` is `true` or `false`; without it, the outlet's `defaultViewCache` decides. `restore` replaces the outlet's `restore` mode for this route.
+- An object `{ revisit?, prerender? }` holds plain values (use the function form to compute them per match). It keeps the route cached like `true`, even under `defaultViewCache: false`, and changes its settings. `revisit` replaces the [`<ViewCacheOutlet revisit>`](./viewCacheOutletComponent.md#revisit-prop) and [`createViewCacheOutlet({ revisit })`](./createViewCacheOutletFunction.md#revisit-option) settings for this route. A navigation's [`viewCache`](./NavigateOptionsType.md#viewcache) option still wins.
+- Without `viewCache`, the outlet's `defaultViewCache` decides.
 - A function decides for each match and returns a boolean or an object as above. It receives the route's typed match, including `params`, `search`, `context`, and `loaderData`. It runs each time the option is read, possibly several times per navigation, so keep it free of side effects.
-- `prerender: true` asks for the route to be [prerendered](./viewCachePrerenderFunction.md) even under `viewCachePrerender({ mode: 'opt-in' })`, unless the link has a `prerender` value (its own or one inherited from a `defaultPreload` object) or the `preloadRoute` call passes `prerender`. `prerender: false` never prerenders the route, whatever the link, call, or default says. Neither changes whether the route is cached after a visit; `enabled` or `defaultViewCache` decides that. Both apply to any prerender that mounts this route, including one started for a child route while this route is not yet on screen or hidden. See [Precedence](./viewCachePrerenderFunction.md#precedence).
+- `prerender: true` asks for the route to be [prerendered](./viewCachePrerenderFunction.md) even under `viewCachePrerender({ mode: 'opt-in' })`, unless the link has a `prerender` value (its own or one inherited from a `defaultPreload` object) or the `preloadRoute` call passes `prerender`. `prerender: false` never prerenders the route, whatever the link, call, or default says. With either value, the route is still cached after a visit. Both apply to any prerender that mounts this route, including one started for a child route while this route is not yet on screen or hidden. See [Precedence](./viewCachePrerenderFunction.md#precedence).
 
 ### `loaderDeps` method
 

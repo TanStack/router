@@ -119,6 +119,7 @@ import type { Manifest, ManifestRouteAssets } from './manifest'
 import type { AnySchema, AnyValidator } from './validators'
 import type {
   NavigateOptions,
+  NavigateOptionsExtensions,
   PreloadOption,
   ResolveRelativePath,
   ToOptions,
@@ -669,7 +670,7 @@ export type CacheLifecycleEvent =
       type: 'preload'
       matches: Array<AnyRouteMatch>
       location: ParsedLocation
-      options: PreloadRouteOptionsExtensions
+      options: PreloadRouteOptionsExtensions & NavigateOptionsExtensions
     }
   | {
       type: 'invalidate' | 'clearCache'
@@ -1202,6 +1203,8 @@ export class RouterCore<
   _cache = new Map<string, AnyRouteMatch>()
   /** Internal: UI adapters observe the cache lifecycle here instead of patching router methods. */
   _lifecycle?: (event: CacheLifecycleEvent) => void
+  /** Internal: the options of the latest client navigation, for UI adapters. */
+  _nav?: NavigateOptionsExtensions
   /** Internal: called when a route error boundary catches a render error. */
   _onRenderError?: () => void
   /** Accepted semantic lane, excluding temporary pending presentation. */
@@ -2398,6 +2401,7 @@ export class RouterCore<
       return Promise.resolve()
     }
 
+    this._nav = rest
     const location = this.buildLocation({
       ...(rest as any),
       _includeValidateSearch: true,
