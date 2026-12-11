@@ -47,8 +47,8 @@ catalog:
   '@vitejs/plugin-vue-jsx': ^4.1.2
   '@vitest/browser-playwright': ^5.1.1
   '@vitest/ui': ^5.1.1
-  react: ~19.2.9
-  react-dom: ~19.2.9
+  react: ~19.3.1
+  react-dom: ~19.3.1
   '@types/react': ^19.2.8
   '@types/react-dom': ^19.2.3
   eslint: ^9.22.0

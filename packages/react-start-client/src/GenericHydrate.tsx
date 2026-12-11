@@ -2,7 +2,11 @@
 
 import * as React from 'react'
 
-import { reactUse, useHydrated, useLayoutEffect } from '@tanstack/react-router'
+import {
+  readPromise,
+  useHydrated,
+  useLayoutEffect,
+} from '@tanstack/react-router'
 import { isServer } from '@tanstack/router-core/isServer'
 import {
   hydrateIdAttribute,
@@ -14,6 +18,7 @@ import {
   getOrCreateGate,
   onGateResolve,
   releaseGate,
+  retainGate,
   runHydrationStrategyCleanup,
   saveFallbackHtml,
   waitForHydrationPrefetchStrategy,
@@ -46,6 +51,16 @@ const dynamicHydrateStrategy = {
 
 function shouldDeferHydration(strategy: HydrationStrategy) {
   return strategy._d ? strategy._d() : strategy._t !== 'load'
+}
+
+function createPrefetchController(): PrefetchController {
+  return {
+    abortController: new AbortController(),
+    hydrationRequested: false,
+    hydrationListeners: new Set(),
+    hydrationResolvePending: false,
+    started: false,
+  }
 }
 
 function useLatest<T>(value: T) {
@@ -94,13 +109,7 @@ function useHydrationGate(props: InternalHydrateProps) {
     undefined,
   )
 
-  prefetchControllerRef.current ??= {
-    abortController: new AbortController(),
-    hydrationRequested: false,
-    hydrationListeners: new Set<() => void>(),
-    hydrationResolvePending: false,
-    started: false,
-  }
+  prefetchControllerRef.current ??= createPrefetchController()
 
   shouldPreserveServerHTMLRef.current ??=
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
@@ -144,13 +153,22 @@ function useHydrationGate(props: InternalHydrateProps) {
     [hydrateStrategy._t, id],
   )
 
+  // Effects can disconnect and reconnect without a new render (StrictMode,
+  // a hidden Activity or Suspense boundary), so the gate and the prefetch
+  // controller are retained and replaced here rather than during render.
   React.useEffect(() => {
-    const gate = gateRef.current!
+    const gate = retainGate(gateRef.current!)
+    // Releasing drops the fallback HTML, and React 18 doesn't rerun the
+    // marker ref on reconnect.
+    if (markerElementRef.current) {
+      saveFallbackHtml(gate.id, markerElementRef.current)
+    }
     return () => {
-      const controller = prefetchControllerRef.current
-      controller?.abortController.abort()
-      controller?.cleanup?.()
-      controller?.hydrationListeners.clear()
+      const controller = prefetchControllerRef.current!
+      prefetchControllerRef.current = createPrefetchController()
+      controller.abortController.abort()
+      controller.cleanup?.()
+      controller.hydrationListeners.clear()
       releaseGate(gate)
     }
   }, [])
@@ -332,15 +350,7 @@ function HydrationGate(props: { gate: Gate; children: React.ReactNode }) {
     return props.children as React.JSX.Element
   }
 
-  if (props.gate.resolved) {
-    return props.children as React.JSX.Element
-  }
-
-  if (!reactUse) {
-    throw props.gate.promise
-  }
-
-  reactUse(props.gate.promise)
+  readPromise(props.gate.promise)
 
   return props.children as React.JSX.Element
 }
