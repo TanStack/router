@@ -1,6 +1,7 @@
 node_modules
 dist
 dist-debug
+.work
 scenarios/*/src/routeTree.gen.ts
 
 results/*.json
