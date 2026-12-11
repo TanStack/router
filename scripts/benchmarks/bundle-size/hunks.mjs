@@ -138,7 +138,7 @@ async function main() {
       : await measureScenarioVariant({
           scenario,
           packageOutDirs: baseDirs,
-          label: 'hunks',
+          label: 'hunks-base',
           brotli: false,
         })
     if (current.inMemoryChunks) {
