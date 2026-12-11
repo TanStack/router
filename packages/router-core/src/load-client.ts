@@ -954,7 +954,25 @@ function createLoaderTask(
   })()
   tasks.push([index, outcome, chunkFailure])
   if (!background) {
-    return outcome.then((result) => getParentSnapshot(match, result))
+    const flight = match._flight
+    return outcome.then((result) =>
+      result[0 /* kind */] === CANCELED &&
+      flight &&
+      !flight[1 /* controller */].signal.aborted &&
+      (router._flights?.get(match.id) === flight || flight[2 /* leases */])
+        ? waitFor(
+            flight[0 /* outcome */],
+            flight[1 /* controller */].signal,
+          ).then(
+            (settled) => {
+              const snapshot = { ...match }
+              settleInto(snapshot, settled, preload)
+              return getParentSnapshot(snapshot, settled)
+            },
+            () => getParentSnapshot(match, result),
+          )
+        : getParentSnapshot(match, result),
+    )
   }
   const candidate: WorkMatch = {
     ...match,
