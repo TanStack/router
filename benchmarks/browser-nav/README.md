@@ -23,6 +23,9 @@ frame after a click, so the route paints one frame late.
 Only paired deltas from one machine and one run are meaningful. Only the type
 check and the unit tests of the harness are CI targets.
 
+For agents: the [browser navigation skill](../../skills/browser-nav-benchmark/SKILL.md)
+has the short runbook. For a saved report, start with [Reading a run](#reading-a-run).
+
 ## Requirements
 
 - Node ≥ 24. The harness is TypeScript run directly by Node's type stripping,
@@ -34,7 +37,7 @@ check and the unit tests of the harness are CI targets.
 ## Quick start
 
 ```sh
-# A/B: this checkout (built) vs its merge-base with origin/main, all scenarios
+# A/B: this checkout vs its merge-base with origin/main, default scenarios
 pnpm -s benchmark:browser-nav
 
 # Faster inner loop for one scenario, machine-readable summary on stdout
@@ -45,8 +48,8 @@ pnpm -s benchmark:browser-nav pin before          # snapshot the built packages
 # … edit packages/router-core …
 pnpm -s benchmark:browser-nav --baseline pinned:before --scenario split-matrix
 
-# Prove the harness detects known effects on this machine
-pnpm -s benchmark:browser-nav selftest
+# Calibrate click, frame and renderer-work measurements on this machine
+pnpm -s benchmark:browser-nav selftest --trace
 
 # Explore by hand in Chrome DevTools
 pnpm -s benchmark:browser-nav manual
@@ -58,6 +61,92 @@ still prints `$ node …` on stderr. With `--json`, stdout
 carries only a JSON summary: primary metrics, aggregate and per-step
 comparisons, within-build deltas, regressions, and invariant issues. The
 Markdown tables go to stderr.
+
+## Run a controlled comparison
+
+Start with the question, not the fastest row. For example, to find out whether
+guards in staying layouts delay the destination, alternate between a list and
+detail view under the same guards. The `layouts` scenario does that;
+`links-heavy` instead changes the active state of 500 links. Neither counts
+React commits. Use a separate profiler or behavioral test for a render count.
+
+Run **one measurement at a time**. Coordinate with other sessions on the
+machine: the CLI lock cannot keep a separate CPU, memory or bundle benchmark
+from competing for resources. Use the same mode, browser, CPU, network and
+harness revision for both variants.
+
+```sh
+# Run separately, from the repo root.
+node benchmarks/browser-nav/src/cli.ts selftest --trace
+node benchmarks/browser-nav/src/cli.ts --scenario layouts --cpu 1,4 --trace --dry-run
+node benchmarks/browser-nav/src/cli.ts --scenario layouts --cpu 1,4 --trace --fail-on-regression
+```
+
+### What calibration proves
+
+Run `selftest --trace` on a new host or browser, after changing the collector,
+or before investigating a surprising result. The harness uses the same build
+in both arms and changes just one thing at a time. On the warm unsplit `none`
+step:
+
+| Control        | Expected observation                                                                  | What a failure calls into question                           |
+| -------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| A/A            | Equivalent commit time and no significant per-step wins or losses across the scenario | Noise, machine load or systematic differences between arms   |
+| Wait one frame | Paint shifts by about one measured frame; renderer busy time does not grow by a frame | Marker attribution, scheduling or counting waits as CPU work |
+| Spin for 3 ms  | Commit and traced busy time increase by about 3 ms; the same frame can still paint    | Clock alignment or missing main-thread tasks                 |
+
+See [Statistics and verdicts](#statistics-and-verdicts) for the tolerances.
+Calibration does **not** subtract overhead, adjust the thresholds, or prove
+that an application is faster. If it fails, inspect the control that failed,
+machine load and trace coverage before interpreting an A/B. Don't widen the
+noise band to obtain a pass.
+
+## Reading a run
+
+1. **Verify the comparison.** In the report header and notes, check the actual
+   commits or pins, mode, frame interval and CPU busy range. In `result.json`
+   check `stoppedEarly`, the per-scenario `builds` hashes, and each cell's
+   `issues`. An identical JS hash is an A/A. A fetch invariant warning on a
+   historical build means the two arms may not represent the same cache state.
+2. **Read the starred rows first.** Each `*` marks a regression gate. Keep CPU,
+   network and cache state fixed. The aggregate is a mean across steps, not
+   the time of a typical click. A fast step can hide a slow one. Within-build
+   comparisons use `none` in that same build, not the other variant.
+3. **Use the verdict for the claim.** Delta means candidate minus baseline.
+   Report the absolute change and its paired 95% interval. A negative delta
+   alone is not a win. `same` is equivalence within the configured noise
+   band. `INCONCLUSIVE` is neither equivalence nor a win, even if the
+   unadjusted interval excludes zero. Exit 0 alone never proves equivalence.
+4. **Check what was observed.** A diagnostic row labeled `50%/50% of clicks,
+1/2 steps` used half of each variant's clicks and only one paired step.
+   It cannot explain the other step. An absent row or a dash means there was
+   no comparable observation, not a duration of zero. Use `cells[].arms[].records`
+   for individual clicks. Do not treat those clicks as independent replicas.
+5. **Explain the timing.** In the same step's timeline, follow loader start,
+   chunk request, loader end, marker commit, first rAF and marker paint.
+   For a one-frame shift with little change in `busy`, inspect the saved
+   trace for a scheduling gap. Use `--quick` for exploration, then repeat
+   the planned comparison without it. If needed, increase `--replicas` to
+   an even number on a quieter machine rather than picking the best run.
+
+**Worked example (illustrative).** Suppose `commit` is 16 → 14 ms
+(`FASTER`) but `paint` is 25 → 25 ms (`same`). The marker committed 2 ms
+earlier; measured paint latency was equivalent within the noise band. That
+doesn't establish same-frame delivery for every click: a minority of delayed
+paints can leave the median unchanged. If `processing` falls while
+`presentationDelay` rises, handlers may simply finish further ahead of the
+same presentation. Check `present` before attributing the delay to rendering.
+
+For a review, include the command, both revisions, scenario and step, cache
+state, browser mode, CPU/network settings, frame interval, replicas × laps,
+CPU busy range, `commit` and `paint` deltas with intervals and verdicts,
+and any contrary results or coverage limits. Cite `result.md`, not a
+headline copied from the progress log. Keep generated reports out of Git.
+
+**Older reports:** `inp` was the duration of the click event, now called
+`clickDuration`, not a page INP score. Older `frame` values used callback
+execution times; `workToCommit` could include earlier pointer events. Re-run
+both revisions with the same collector instead of comparing old and new logs.
 
 ## Commands
 
@@ -121,6 +210,7 @@ Opt-in scenarios (`extra: true`) run only when named, e.g.
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------- |
 | `probe`       | One route per mechanism: async loader, sync and async `beforeLoad`, `head`, search params, deep nesting, a 50 ms guard over split chunks         | 1x          |
 | `swr`         | Default caching: warm revisits render cached data while 20 ms loaders reload in the background. Markers are keyed to the mounting click          | 1x          |
+| `layouts`     | Sibling list/detail visits under staying layouts with sync and async guards, route data readers, active navigation and head tags                 | 4x          |
 | `traverse`    | History back/forward (`popstate`) versus `<Link>` navigation                                                                                     | 1x          |
 | `links-fetch` | `links-heavy` with list loaders that resolve after 20 ms, so the active-link re-render competes with a pending loader                            | 4x          |
 | `search`      | Search and hash changes that keep the route: on a route without a loader, and on one whose `loaderDeps` include one search param but not another | 1x          |
@@ -197,7 +287,7 @@ both arms):
 - **Presentation time.** Headless `present` is the compositor commit, about
   1 ms after `paint`. Headed `present` is an estimated display time 11 or
   19 ms after `paint`, and which one depends on the browser launch. Headed
-  `present`, `inp`, and `presentationDelay` therefore read higher than
+  `present`, `clickDuration`, and `presentationDelay` therefore read higher than
   headless and shift between launches. Don't compare them across modes.
 - **Raster path.** New headless and headed composite on the GPU (ANGLE
   Metal) and agree on main-thread metrics. `headless-shell` renders in
@@ -216,26 +306,34 @@ frames. Don't use `headless-shell` for results.
 
 ## Metrics
 
-All metrics are milliseconds after the trusted click's `event.timeStamp`.
+The origin for route timings is the trusted click's `event.timeStamp`.
+`commit`, `paint` and `present` refer to the destination heading, not to every
+component on the page. A marker can commit before the page's other layout
+effects finish. Painting that marker does not mean the compositor presented it.
 
-| Metric                                          | Definition                                                                                                                                        |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `paint`                                         | Element Timing `paintTime` of the new route's marker heading: click → route painted                                                               |
-| `commit`                                        | The marker's `useLayoutEffect`: DOM committed (continuous, not frame-quantized)                                                                   |
-| `present`                                       | Element Timing `presentationTime` (includes compositor and display)                                                                               |
-| `loaderStart`                                   | When the route loader started                                                                                                                     |
-| `loaderAfterFrame`                              | % of clicks where a frame (rAF) ran before the loader started (the #9064 detector)                                                                |
-| `chunkStart`                                    | When the first JS chunk request of the click started (cold and cached states). A late start exposes a waterfall, e.g. behind `beforeLoad`         |
-| `chunkEnd`                                      | When the last JS chunk response of the click finished                                                                                             |
-| `staleFrame`                                    | % of clicks where a frame ran before the new route committed                                                                                      |
-| `softNav`                                       | `soft-navigation` entry paint − start (browser-native cross-check)                                                                                |
-| `inp`                                           | JS Event Timing duration. Reported only for interactions ≥ 16 ms, in 8 ms steps                                                                   |
-| `inputDelay`, `processing`, `presentationDelay` | The same Event Timing entry, split into click → handlers, handlers, and handlers → presented frame. `presentationDelay` carries the 8 ms rounding |
-| `frame`                                         | The frame interval right after the click (between the first two frames). It should be `same` in a code A/B                                        |
-| `busy`                                          | With `--trace`: renderer main-thread busy time from click to paint, in every asset state                                                          |
-| `workToCommit`                                  | With `--trace`: input delay + processing + rendering until the interaction's first frame commits (adapted from e18e/framework-performance, MIT)   |
+| Metric                                          | Definition                                                                                                                                            |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `paint`                                         | Element Timing `paintTime` of the new route's marker heading: click → route painted                                                                   |
+| `commit`                                        | The marker's `useLayoutEffect`: DOM committed (continuous, not frame-quantized)                                                                       |
+| `present`                                       | Element Timing `presentationTime` (includes compositor and display)                                                                                   |
+| `loaderStart`                                   | When the route loader started                                                                                                                         |
+| `loaderAfterFrame`                              | % of clicks where a frame (rAF) ran before the loader started (the #9064 detector)                                                                    |
+| `chunkStart`                                    | When the first JS chunk request of the click started (cold and cached states). A late start exposes a waterfall, e.g. behind `beforeLoad`             |
+| `chunkEnd`                                      | When the last JS chunk response of the click finished                                                                                                 |
+| `staleFrame`                                    | % of clicks where a frame ran before the new route committed                                                                                          |
+| `softNav`                                       | `soft-navigation` entry paint − start (browser-native cross-check)                                                                                    |
+| `clickDuration`                                 | Event Timing duration of the click event only, reported at ≥ 16 ms in 8 ms steps. Not the longest event in the interaction or page-level INP          |
+| `inputDelay`, `processing`, `presentationDelay` | The same Event Timing entry, split into click → handlers, handlers, and handlers → presented frame. `presentationDelay` carries the 8 ms rounding     |
+| `frame`                                         | Difference between the first two rAF timestamp arguments after the click. Ordering flags use callback execution time, not those timestamps            |
+| `busy`                                          | With `--trace`: renderer main-thread busy time from click to paint, in every asset state                                                              |
+| `workToCommit`                                  | With `--trace`: click input delay + click processing + main-thread work until the click's frame commit (adapted from e18e/framework-performance, MIT) |
 
-INP and soft-navigation paint both miss #9064. Soft-navigation paint is the first contentful paint after the click, often the active-link change. The interaction's first frame is presented quickly;
+The diagnostic `workToCommit` ends at Chrome's `commitFinishTime`, **not** the
+marker's DOM commit. It can exceed `paint` if the browser is still rendering
+that frame, or finish before the destination loads. A trace must contain a
+unique matching click and renderer tasks. A missing timestamp is not zero work.
+
+Click duration and soft-navigation paint both miss #9064. Soft-navigation paint is the first contentful paint after the click, often the active-link change. The interaction's first frame is presented quickly;
 the new route then paints one frame later. Compare `paint` with
 `workToCommit` and `busy` to see whether extra latency is work or waiting.
 
@@ -250,8 +348,11 @@ continuous counterpart.
 The independent samples are replicas, not clicks. Each replica runs four arms
 in ABBA order (BAAB on odd replicas).
 
-1. For each arm, take the median of each step's clicks, then the mean over
-   steps.
+1. For each arm, take the median of each step's clicks (mean for rates), then
+   the mean over steps. A diagnostic step with no observation in any one arm
+   is excluded from both variants. Coverage reports the retained step count
+   and the fraction of all clicks used on each side. For thresholded Event
+   Timing, this is a conditional distribution, not all clicks.
 2. For each replica, take the mean of the two arms for each variant, then the
    difference candidate − baseline.
 3. Across replicas, the result is the mean difference with a Student-t 95% CI.
@@ -268,7 +369,7 @@ Each scenario × CPU × network section has these tables:
 
 1. **Aggregate**: every metric and state, as a mean over steps.
 2. **Per step**: candidate value, Δ, and verdict for `paint`, `commit`,
-   `loaderAfterFrame`, and `chunkStart`, per state.
+   `loaderAfterFrame`, `busy` (with tracing), and `chunkStart`, per state.
 3. **Within build** (split-matrix): each kind minus the `none` kind, for each
    variant. This shows what splitting itself costs, independent of the A/B
    comparison.
@@ -287,24 +388,33 @@ Each scenario × CPU × network section has these tables:
 
 A section compares dozens of metrics, so some would look significant by
 chance. Verdicts are therefore Holm-adjusted within three families per
-section: the aggregate table, the per-step rows that gate
-`--fail-on-regression` (warm primary metrics, marked `*`), and the other
-per-step rows. A `FASTER`/`SLOWER` whose paired t-test does not survive the
+section: gating rows (marked `*`), other aggregate rows, and other per-step
+rows. A `FASTER`/`SLOWER` whose paired t-test does not survive the
 Holm step-down at 5% becomes `INCONCLUSIVE`. Keeping the gating rows in
 their own family keeps the diagnostic rows from costing the gate power. Large
 effects such as #9064 survive easily; a small real effect may need more
 `--replicas`. Cold and cached per-step rows have one click per arm, so they
 are the noisiest rows.
 
-`selftest` judges its A/A on warm `commit` (must be `same`) and requires no
+When every paired difference is identical and nonzero the t-statistic is
+undefined. The displayed interval then describes the observed spread only.
+The two-sided exact sign test requires enough independent replicas to
+distinguish that agreement from chance. Identical zero differences are `same`.
+
+`selftest` judges its A/A on warm `none.commit` (must be `same`) and requires no
 `FASTER`/`SLOWER` per-step verdict. Warm `paint` may be `INCONCLUSIVE` there,
-because it is frame-quantized.
+because it is frame-quantized. The known injections check calibration, not
+regression significance: the reference step's paint difference interval must
+fit within 0.5–1.5 frames for a one-frame wait, and its commit difference
+interval within 2–4.5 ms for a 3 ms spin. `selftest --trace` also requires complete
+warm `busy` coverage, checks the 3 ms spin against renderer task time and
+rejects a frame wait counted as more than half a frame of extra work.
 
 `--fail-on-regression` exits 3 when one of the scenario's primary warm
 metrics is `SLOWER` for any step. At 1x those are `paint` and `commit`; with
 CPU throttling, and always for `links-heavy`, only `commit`, because `paint`
 can flip by a whole frame near a vsync boundary. Network runs gate on the
-aggregate `cold.paint`.
+aggregate `cold.paint` alone, independently of `--trace` diagnostics.
 
 ## Machine load
 
@@ -350,11 +460,20 @@ A run fails rather than reporting misleading numbers in these cases:
 
 - page errors or console errors;
 - a wrong marker or wrong variant;
-- a click that never paints, or more than 2% of clicks without an Element
-  Timing entry;
+- a missing, out-of-order or invalid marker paint on **any** destination
+  click. Each step waits up to 10 s for its own Element Timing `paintTime`;
+  `renderTime` is not a substitute;
+- an interruption without a pending loader at the second click, or an
+  interrupted navigation that commits a marker;
 - a violated fetch invariant on the worktree build. For example, a cold first
   visit that does not fetch the expected chunks, a warm click that fetches,
   or network emulation that is not active.
+
+The fetch check counts completed Resource Timing `.js` entries started from
+the click up to the next click (or collection for the last step). Expected
+chunks must have finished by the marker commit. In-flight requests with no
+Resource Timing entry yet cannot be counted. The manual overlay only knows
+about requests completed when it updates.
 
 Measuring commands take a machine-wide lock, so concurrent runs cannot skew
 each other.

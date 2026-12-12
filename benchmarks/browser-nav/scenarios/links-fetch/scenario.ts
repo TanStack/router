@@ -7,6 +7,7 @@ export const scenario: Scenario = {
   ...linksHeavy,
   extra: true,
   name: 'links-fetch',
+  primary: ['paint', 'commit'],
   description:
     '500 mounted <Link>s, list loaders that resolve after 20 ms (fetch-like)',
 }
