@@ -805,4 +805,46 @@ describe('hydration script completion and failure', () => {
       vi.useRealTimers()
     }
   })
+
+  test('direct-encodes up to 21,845 code units in one <= 64 KiB chunk even for 3-byte UTF-8', async () => {
+    const maxDirectCodeUnits = Math.floor(MAX_HYDRATION_OUTPUT_CHUNK_BYTES / 3)
+    const wrapperLength =
+      '<script>'.length + ';document.currentScript.remove()</script>'.length
+
+    // Exact direct threshold with 3-byte UTF-8 characters (`€` = 3 UTF-8 bytes)
+    // stays within 64 KiB in a single direct-encoded chunk.
+    const { scripts: directScripts, output: directOutput } = createReadyOutput()
+    const directSource = '€'.repeat(maxDirectCodeUnits - wrapperLength)
+    directScripts.pushSource(directSource)
+    await flushMicrotasks()
+
+    const directChunk = directOutput.pullChunk()
+    expect(directOutput.state).toBe(HydrationScriptOutputState.Waiting)
+    expect(directChunk.byteLength).toBeLessThanOrEqual(
+      MAX_HYDRATION_OUTPUT_CHUNK_BYTES,
+    )
+    expect(decoder.decode(directChunk)).toBe(
+      `<script>${directSource};document.currentScript.remove()</script>`,
+    )
+    directScripts.cleanup()
+
+    // One code unit over the threshold takes the bounded segmented path and
+    // still caps every emitted chunk to 64 KiB.
+    const { scripts: segScripts, output: segOutput } = createReadyOutput()
+    const segSource = '€'.repeat(maxDirectCodeUnits - wrapperLength + 1)
+    segScripts.pushSource(segSource)
+    await flushMicrotasks()
+
+    const chunks = drainChunks(segOutput)
+    expect(chunks.length).toBeGreaterThan(1)
+    for (const chunk of chunks) {
+      expect(chunk.byteLength).toBeLessThanOrEqual(
+        MAX_HYDRATION_OUTPUT_CHUNK_BYTES,
+      )
+    }
+    expect(decodeChunks(chunks)).toBe(
+      `<script>${segSource};document.currentScript.remove()</script>`,
+    )
+    segScripts.cleanup()
+  })
 })

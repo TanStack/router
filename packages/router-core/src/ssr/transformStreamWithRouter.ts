@@ -1,16 +1,21 @@
 import { Readable } from 'node:stream'
 import {
   DOCUMENT_CLOSE_ANCHOR_INDEX,
+  DOCUMENT_CLOSE_ANCHOR_NEEDLE,
   DOCUMENT_CLOSE_BYTES,
   SCRIPT_CLOSE_ANCHOR_INDEX,
+  SCRIPT_CLOSE_ANCHOR_NEEDLE,
   SCRIPT_CLOSE_BYTES,
   advanceByteMatcher,
+  advanceScriptCloseTail,
   encodeIntoBoundedChunk,
+  encodeUtf8,
   findExactBytes,
   getExactBytesPrefixAtEnd,
 } from './htmlBoundaryScanner'
 import {
   HYDRATION_SCRIPT_BOUNDARY_ANCHOR_INDEX,
+  HYDRATION_SCRIPT_BOUNDARY_ANCHOR_NEEDLE,
   HYDRATION_SCRIPT_BOUNDARY_BYTES,
   HydrationScriptOutputState,
 } from './hydrationScripts'
@@ -121,8 +126,29 @@ async function readUtf8Stream(stream: ReadableStream<Uint8Array>) {
 }
 
 const DEFAULT_SERIALIZATION_TIMEOUT_MS = 60_000
-const MIN_APPLICATION_STRING_CHUNK_BYTES = 256
 const MAX_APPLICATION_STRING_CHUNK_BYTES = 64 * 1024
+// Every UTF-16 code unit encodes to at most 3 UTF-8 bytes, so up to 21,845
+// code units fits inside one 64 KiB application string chunk directly.
+const MAX_DIRECT_APPLICATION_STRING_CODE_UNITS = Math.floor(
+  MAX_APPLICATION_STRING_CHUNK_BYTES / 3,
+)
+
+function noop() {}
+
+// Always allocate a fresh Uint8Array copy so retained bytes never share an
+// ArrayBuffer with emitted chunks and Node Buffer.prototype.slice never
+// retains a multi-MiB slab behind a tiny carry buffer.
+function copyBytes(value: Uint8Array, start = 0, end = value.length) {
+  const copy = new Uint8Array(end - start)
+  copy.set(
+    start === 0 && end === value.length ? value : value.subarray(start, end),
+  )
+  return copy
+}
+
+function isEmptyAppValue(value: AppStreamValue) {
+  return typeof value === 'string' ? value.length === 0 : value.byteLength === 0
+}
 
 const ApplicationPhase = {
   BeforeBoundary: 0,
@@ -302,14 +328,15 @@ function cleanupFailedStreamCreation(
 
 function encodeStringSource(value: string, offset: number) {
   const remaining = value.length - offset
-  const capacity = Math.min(
-    MAX_APPLICATION_STRING_CHUNK_BYTES,
-    Math.max(
-      MIN_APPLICATION_STRING_CHUNK_BYTES,
-      Math.min(value.length, remaining * 3),
-    ),
+  if (remaining <= MAX_DIRECT_APPLICATION_STRING_CODE_UNITS) {
+    return {
+      bytes: encodeUtf8(offset === 0 ? value : value.slice(offset)),
+      read: remaining,
+    }
+  }
+  const output = new Uint8Array(
+    Math.min(MAX_APPLICATION_STRING_CHUNK_BYTES, remaining),
   )
-  const output = new Uint8Array(capacity)
   const { read, written } = encodeIntoBoundedChunk(value, offset, output)
   return {
     bytes: written === output.length ? output : output.subarray(0, written),
@@ -357,7 +384,11 @@ export function transformReadableStreamWithRouter(
 }
 
 // The merge path searches only router- and renderer-owned ASCII delimiters.
-// Application bytes otherwise leave through zero-copy subarray views.
+// Whole and final application chunks leave zero-copy (each enqueued Uint8Array
+// chunk must own an exclusive backing ArrayBuffer — never sharing a backing
+// buffer across chunks or requests, including disjoint subarrays of a shared
+// buffer or a reused module-level buffer), while mid-chunk splits copy the
+// smaller side so emitted and retained slices never share a backing buffer.
 // Without a hydration output the stream starts in pass-through.
 function makeMergeStream(
   serverSsr: NonNullable<AnyRouter['serverSsr']>,
@@ -395,27 +426,57 @@ function makeMergeStream(
   // because `</body></html>` repeats its first byte (`<` at 0 and 7), which
   // violates the matcher's unique-first-byte resync precondition.
   let closeCarry: Uint8Array | undefined
+  let closeCarryAtRecordEnd = false
 
-  let wakeResolve: (() => void) | undefined
+  let pendingPullResolve: (() => void) | undefined
+  let wakePending = false
+  let yieldAfterBarrier = false
   // Assigned after the stream exists; `terminate` can run before that when an
   // already-cleaned owner fires its cleanup listener synchronously.
   let disarmLifecycle = (): void => {}
 
-  function waitForWake() {
-    return new Promise<void>((resolve) => {
-      wakeResolve = resolve
-    })
+  function capturePullResolve(resolve: () => void) {
+    pendingPullResolve = resolve
   }
 
-  function wakePump() {
-    const resolve = wakeResolve
-    wakeResolve = undefined
-    resolve?.()
+  function parkPull() {
+    return new Promise<void>(capturePullResolve)
+  }
+
+  function resolveParkedPull() {
+    const resolve = pendingPullResolve
+    if (!resolve) {
+      return
+    }
+    pendingPullResolve = undefined
+    resolve()
+  }
+
+  function onHydrationWake() {
+    if (wakePending) {
+      finishParkedPull()
+    }
+  }
+
+  function finishParkedPull() {
+    wakePending = false
+    if (!pendingPullResolve) {
+      return
+    }
+    if (terminal) {
+      resolveParkedPull()
+      return
+    }
+    if (applicationPhase === ApplicationPhase.PassThrough) {
+      pullPassThrough()
+    } else {
+      pullMerge()
+    }
   }
 
   // Returns true when a chunk was enqueued. Every process* function
-  // propagates this boolean so pump() emits at most one chunk per downstream
-  // pull — the backpressure contract of this transform.
+  // propagates this boolean so pullMerge() emits at most one chunk per
+  // downstream pull — the backpressure contract of this transform.
   function enqueueAppBytes(value: Uint8Array) {
     if (value.length === 0) {
       return false
@@ -442,13 +503,29 @@ function makeMergeStream(
     finishCurrentChunk = end === appBytes!.length,
   ) {
     const value = appBytes!
-    const output =
-      appOffset === 0 && end === value.length
-        ? value
-        : value.subarray(appOffset, end)
-    appOffset = end
-    if (safePoint) {
-      insertionBoundary = true
+    let output: Uint8Array
+    if (finishCurrentChunk) {
+      output =
+        appOffset === 0 && end === value.length
+          ? value
+          : value.subarray(appOffset, end)
+      appOffset = end
+    } else if (end - appOffset > value.length - end) {
+      // Mid-chunk split with a smaller retained tail: copy the retained bytes
+      // into a fresh buffer and emit the larger prefix zero-copy.
+      output = value.subarray(appOffset, end)
+      appBytes = copyBytes(value, end)
+      if (documentCloseIndex !== undefined && documentCloseIndex >= 0) {
+        documentCloseIndex =
+          documentCloseIndex >= end ? documentCloseIndex - end : undefined
+      }
+      appOffset = 0
+    } else {
+      output = copyBytes(value, appOffset, end)
+      appOffset = end
+    }
+    if (output.length > 0) {
+      insertionBoundary = safePoint
     }
     if (finishCurrentChunk) {
       finishAppChunk()
@@ -467,6 +544,21 @@ function makeMergeStream(
     }
   }
 
+  function getSafePointMatcher() {
+    return (safePointMatcher ??= {
+      pattern: SCRIPT_CLOSE_BYTES,
+      anchorIndex: SCRIPT_CLOSE_ANCHOR_INDEX,
+      anchorNeedle: SCRIPT_CLOSE_ANCHOR_NEEDLE,
+      matched: 0,
+    })
+  }
+
+  function enterPassThrough() {
+    applicationPhase = ApplicationPhase.PassThrough
+    stopHydrationOutputListener?.()
+    stopHydrationOutputListener = undefined
+  }
+
   function processUntilBarrier() {
     const value = appBytes!
     if (!hydrationScripts.isInitialTaken()) {
@@ -481,6 +573,7 @@ function makeMergeStream(
       (barrierMatcher ??= {
         pattern: HYDRATION_SCRIPT_BOUNDARY_BYTES,
         anchorIndex: HYDRATION_SCRIPT_BOUNDARY_ANCHOR_INDEX,
+        anchorNeedle: HYDRATION_SCRIPT_BOUNDARY_ANCHOR_NEEDLE,
         matched: 0,
       }),
       value,
@@ -492,6 +585,12 @@ function makeMergeStream(
 
     applicationPhase = ApplicationPhase.Merge
     hydrationScripts.liftBarrier()
+    if (hydrationOutput!.state === HydrationScriptOutputState.Waiting) {
+      // Yield one microtask even when the barrier sits at the end of a chunk so
+      // barrier-released hydration scripts and the consumer's next read settle
+      // before an eager background pull advances the renderer stream.
+      yieldAfterBarrier = true
+    }
     return emitAppRange(matchEnd, true)
   }
 
@@ -499,6 +598,7 @@ function makeMergeStream(
   // chunk and hold it until the transform completes.
   function enterHeldClose(consumed: number, prefix: Uint8Array | undefined) {
     appOffset = consumed
+    documentCloseIndex = undefined
     applicationPhase = ApplicationPhase.HeldClose
     if (safePointMatcher) {
       // The removed close breaks byte continuity with later renderer bytes.
@@ -513,127 +613,110 @@ function makeMergeStream(
 
   function holdDocumentClose(matchStart: number) {
     const value = appBytes!
-    return enterHeldClose(
-      matchStart + DOCUMENT_CLOSE_BYTES.length,
-      matchStart === appOffset
-        ? undefined
-        : value.subarray(appOffset, matchStart),
-    )
+    const consumed = matchStart + DOCUMENT_CLOSE_BYTES.length
+    if (matchStart === appOffset) {
+      return enterHeldClose(consumed, undefined)
+    }
+    if (consumed === value.length) {
+      return enterHeldClose(consumed, value.subarray(appOffset, matchStart))
+    }
+    if (matchStart - appOffset > value.length - consumed) {
+      const prefix = value.subarray(appOffset, matchStart)
+      appBytes = copyBytes(value, consumed)
+      return enterHeldClose(0, prefix)
+    }
+    return enterHeldClose(consumed, copyBytes(value, appOffset, matchStart))
   }
 
+  // Called only when `useScriptCloseSafePoints` is enabled and a hydration
+  // script is actually queued (`Ready`), so waiting chunks never scan their
+  // interior or split mid-chunk for `</script>`.
   function processUntilSafePoint(endIndex: number) {
-    const value = appBytes!
-    const matchEnd = findSafePointEnd(value, appOffset, endIndex)
+    if (endIndex === appOffset) {
+      return false
+    }
+    const matchEnd = advanceByteMatcher(
+      getSafePointMatcher(),
+      appBytes!,
+      appOffset,
+      endIndex,
+    )
     if (matchEnd === undefined) {
       return false
     }
-
     return emitAppRange(matchEnd, true)
-  }
-
-  function findSafePointEnd(
-    value: Uint8Array,
-    startIndex: number,
-    endIndex: number,
-  ) {
-    // Merge-only: pass-through never scans for safe points.
-    const hydrationState = hydrationOutput!.state
-    if (
-      endIndex === startIndex ||
-      hydrationState === HydrationScriptOutputState.Done
-    ) {
-      return undefined
-    }
-
-    const scanValue =
-      endIndex === value.length ? value : value.subarray(0, endIndex)
-    const matcher = (safePointMatcher ??= {
-      pattern: SCRIPT_CLOSE_BYTES,
-      anchorIndex: SCRIPT_CLOSE_ANCHOR_INDEX,
-      matched: 0,
-    })
-    // Active drains before app bytes, Done is excluded above, and Failed
-    // terminates through the subscriber; only Ready and Waiting reach here.
-    const waiting = hydrationState === HydrationScriptOutputState.Waiting
-    const matchEnd = advanceByteMatcher(matcher, scanValue, startIndex, waiting)
-    if (matchEnd === undefined) {
-      return undefined
-    }
-    if (waiting) {
-      // Bytes after the last match are processed again on the next pull.
-      matcher.matched = 0
-    }
-    return matchEnd
   }
 
   function processCloseCarry() {
     const value = appBytes!
     const carry = closeCarry!
-    const headLength = Math.min(
-      value.length - appOffset,
-      DOCUMENT_CLOSE_BYTES.length,
-    )
-    const combined = new Uint8Array(carry.length + headLength)
+    const carryLength = carry.length
+    const remaining = value.length - appOffset
+    const headLength = Math.min(remaining, DOCUMENT_CLOSE_BYTES.length - 1)
+    const combined = new Uint8Array(carryLength + headLength)
     combined.set(carry)
-    combined.set(
-      value.subarray(appOffset, appOffset + headLength),
-      carry.length,
-    )
+    combined.set(value.subarray(appOffset, appOffset + headLength), carryLength)
 
+    // Because headLength < DOCUMENT_CLOSE_BYTES.length, any complete match in
+    // combined must start inside the carried prefix (matchStart < carryLength).
     const matchStart = findExactBytes(
       combined,
       DOCUMENT_CLOSE_BYTES,
       0,
       DOCUMENT_CLOSE_ANCHOR_INDEX,
+      combined.length,
+      DOCUMENT_CLOSE_ANCHOR_NEEDLE,
     )
-    const partial =
-      matchStart < 0
-        ? getExactBytesPrefixAtEnd(combined, DOCUMENT_CLOSE_BYTES)
-        : undefined
-    const safeEnd = matchStart >= 0 ? matchStart : (partial ?? combined.length)
-
-    if (useScriptCloseSafePoints) {
-      const safePointEnd = findSafePointEnd(combined, 0, safeEnd)
-      if (safePointEnd !== undefined) {
-        appOffset += safePointEnd - carry.length
-        closeCarry = undefined
-        insertionBoundary = true
-        if (appOffset === value.length) {
-          finishAppChunk()
-        }
-        return enqueueAppBytes(combined.subarray(0, safePointEnd))
-      }
-    }
-
     if (matchStart >= 0) {
       closeCarry = undefined
+      closeCarryAtRecordEnd = false
       return enterHeldClose(
-        appOffset + matchStart + DOCUMENT_CLOSE_BYTES.length - carry.length,
+        appOffset + matchStart + DOCUMENT_CLOSE_BYTES.length - carryLength,
         matchStart === 0 ? undefined : combined.subarray(0, matchStart),
       )
     }
 
-    closeCarry = partial === undefined ? undefined : combined.slice(partial)
-    appOffset += headLength
-    return enqueueAppBytes(
-      safeEnd === combined.length ? combined : combined.subarray(0, safeEnd),
-    )
+    const partial = getExactBytesPrefixAtEnd(combined, DOCUMENT_CLOSE_BYTES)
+    if (partial !== undefined && partial < carryLength) {
+      // A candidate starting inside carry still spans to the end of combined,
+      // which only happens when all remaining bytes of `value` were consumed.
+      closeCarry = partial === 0 ? combined : copyBytes(combined, partial)
+      closeCarryAtRecordEnd = appString === undefined
+      finishAppChunk()
+      if (partial === 0) {
+        // Carry-only chunk: no bytes emitted, preserve insertionBoundary.
+        return false
+      }
+      if (
+        useScriptCloseSafePoints &&
+        hydrationOutput!.state !== HydrationScriptOutputState.Done
+      ) {
+        advanceScriptCloseTail(getSafePointMatcher(), combined, 0, partial)
+      }
+      insertionBoundary = false
+      return enqueueAppBytes(combined.subarray(0, partial))
+    }
+
+    // No candidate starting inside carry can complete `</body></html>`, so
+    // flush only the carried prefix and leave `value` intact for the main scan.
+    const atRecordEnd = closeCarryAtRecordEnd
+    closeCarry = undefined
+    closeCarryAtRecordEnd = false
+    if (
+      useScriptCloseSafePoints &&
+      hydrationOutput!.state !== HydrationScriptOutputState.Done
+    ) {
+      advanceScriptCloseTail(getSafePointMatcher(), carry, 0, carryLength)
+    }
+    insertionBoundary = useRecordEndSafePoints && atRecordEnd
+    return enqueueAppBytes(carry)
   }
 
   function processUntilDocumentClose() {
     const value = appBytes!
 
     if (closeCarry) {
-      if (processCloseCarry()) {
-        return true
-      }
-      if (applicationPhase === ApplicationPhase.HeldClose) {
-        return false
-      }
-      if (appOffset >= value.length) {
-        finishAppChunk()
-        return false
-      }
+      return processCloseCarry()
     }
 
     // Safe points only advance within this chunk, so keep its close or miss.
@@ -642,9 +725,16 @@ function makeMergeStream(
       DOCUMENT_CLOSE_BYTES,
       appOffset,
       DOCUMENT_CLOSE_ANCHOR_INDEX,
+      value.length,
+      DOCUMENT_CLOSE_ANCHOR_NEEDLE,
     ))
+    const hydrationState = hydrationOutput!.state
+    const readyForScriptClose =
+      useScriptCloseSafePoints &&
+      hydrationState === HydrationScriptOutputState.Ready
+
     if (matchStart >= 0) {
-      if (useScriptCloseSafePoints && processUntilSafePoint(matchStart)) {
+      if (readyForScriptClose && processUntilSafePoint(matchStart)) {
         return true
       }
       return holdDocumentClose(matchStart)
@@ -656,11 +746,16 @@ function makeMergeStream(
       appOffset,
     )
     const safeEnd = partial ?? value.length
-    if (useScriptCloseSafePoints && processUntilSafePoint(safeEnd)) {
+    if (readyForScriptClose && processUntilSafePoint(safeEnd)) {
       return true
     }
-    closeCarry = partial === undefined ? undefined : value.slice(partial)
-    return emitAppRange(safeEnd, false, true)
+    const endedAtScriptClose =
+      useScriptCloseSafePoints &&
+      hydrationState === HydrationScriptOutputState.Waiting &&
+      advanceScriptCloseTail(getSafePointMatcher(), value, appOffset, safeEnd)
+    closeCarry = partial === undefined ? undefined : copyBytes(value, partial)
+    closeCarryAtRecordEnd = partial !== undefined && appString === undefined
+    return emitAppRange(safeEnd, endedAtScriptClose, true)
   }
 
   function processAppChunk() {
@@ -668,7 +763,6 @@ function makeMergeStream(
       finishAppChunk()
       return false
     }
-    insertionBoundary = false
     if (applicationPhase === ApplicationPhase.BeforeBoundary) {
       return processUntilBarrier()
     }
@@ -676,8 +770,21 @@ function makeMergeStream(
       return processUntilDocumentClose()
     }
     const value = appBytes!
-    if (useScriptCloseSafePoints && processUntilSafePoint(value.length)) {
-      return true
+    if (useScriptCloseSafePoints) {
+      const hydrationState = hydrationOutput!.state
+      if (hydrationState === HydrationScriptOutputState.Ready) {
+        if (processUntilSafePoint(value.length)) {
+          return true
+        }
+      } else if (hydrationState === HydrationScriptOutputState.Waiting) {
+        const endedAtScriptClose = advanceScriptCloseTail(
+          getSafePointMatcher(),
+          value,
+          appOffset,
+          value.length,
+        )
+        return emitAppRange(value.length, endedAtScriptClose)
+      }
     }
 
     return emitAppRange(value.length, false)
@@ -698,7 +805,9 @@ function makeMergeStream(
     documentCloseIndex = undefined
     appString = undefined
     closeCarry = undefined
-    wakePump()
+    closeCarryAtRecordEnd = false
+    wakePending = false
+    resolveParkedPull()
 
     return finalizeSsrStream(
       kind,
@@ -710,30 +819,47 @@ function makeMergeStream(
     )
   }
 
+  function onPrefetchFulfilled(
+    result: ReadableStreamReadResult<AppStreamValue>,
+  ) {
+    appReadPending = false
+    if (terminal) {
+      return
+    }
+    try {
+      if (result.done) {
+        acceptAppRead(result)
+      } else if (isEmptyAppValue(result.value)) {
+        // Keep draining consecutive empty records iteratively only while a
+        // consumer pull is waiting; idle prefetch stops after one empty read.
+        if (pendingPullResolve) {
+          startAppRead()
+        }
+        return
+      } else {
+        settledAppRead = result
+      }
+      if (pendingPullResolve) {
+        finishParkedPull()
+      }
+    } catch (error) {
+      handlePumpError(error)
+    }
+  }
+
+  function onPrefetchRejected(error: unknown) {
+    appReadPending = false
+    if (!terminal) {
+      handlePumpError(error)
+    }
+  }
+
   function startAppRead() {
     if (appReadPending || settledAppRead || terminal) {
       return
     }
     appReadPending = true
-    void reader.read().then(
-      (result) => {
-        appReadPending = false
-        if (!terminal) {
-          if (result.done) {
-            acceptAppRead(result)
-          } else {
-            settledAppRead = result
-          }
-          wakePump()
-        }
-      },
-      (error) => {
-        appReadPending = false
-        if (!terminal) {
-          handlePumpError(error)
-        }
-      },
-    )
+    void reader.read().then(onPrefetchFulfilled, onPrefetchRejected)
   }
 
   function acceptAppRead(result: ReadableStreamReadResult<AppStreamValue>) {
@@ -755,7 +881,6 @@ function makeMergeStream(
       }
       appString = value
       appStringOffset = 0
-      insertionBoundary = false
       loadNextAppStringChunk()
       return
     }
@@ -764,49 +889,61 @@ function makeMergeStream(
     }
     appBytes = value
     appOffset = 0
-    insertionBoundary = false
   }
 
-  async function loadNextAppChunk() {
-    if (appString !== undefined) {
-      loadNextAppStringChunk()
+  function onPassThroughRead(
+    result: ReadableStreamReadResult<AppStreamValue>,
+  ): Promise<void> | undefined {
+    if (terminal) {
       return
     }
-    if (settledAppRead) {
-      const settled = settledAppRead
-      settledAppRead = undefined
-      acceptAppRead(settled)
-      return
-    }
-
-    const scriptsCanInterruptRead =
-      applicationPhase !== ApplicationPhase.BeforeBoundary &&
-      insertionBoundary &&
-      hydrationOutput!.state !== HydrationScriptOutputState.Done
-    if (!scriptsCanInterruptRead && !appReadPending) {
-      const result = await reader.read()
-      if (terminal) {
+    try {
+      if (result.done) {
+        acceptAppRead(result)
+        terminate('complete')
         return
       }
-      acceptAppRead(result)
+      const value = result.value
+      if (isEmptyAppValue(value)) {
+        const parked = parkPull()
+        startAppRead()
+        return parked
+      }
+      if (typeof value === 'string') {
+        appString = value
+        appStringOffset = 0
+        loadNextAppStringChunk()
+        return pullPassThrough()
+      }
+      controller.enqueue(value)
+      return
+    } catch (error) {
+      handlePumpError(error)
       return
     }
-
-    const wake = waitForWake()
-    startAppRead()
-    await wake
   }
 
   // Pass-through forwards application records unchanged and only encodes
-  // string records; it skips the merge bookkeeping entirely.
-  async function pumpPassThrough() {
+  // string records; it skips merge bookkeeping and avoids async wrapper frames.
+  function pullPassThrough(): Promise<void> | undefined {
     try {
       for (;;) {
+        if (closeCarry) {
+          const carry = closeCarry
+          closeCarry = undefined
+          closeCarryAtRecordEnd = false
+          if (enqueueAppBytes(carry)) {
+            resolveParkedPull()
+            return
+          }
+          continue
+        }
         if (appBytes) {
           const remainder =
             appOffset === 0 ? appBytes : appBytes.subarray(appOffset)
           appBytes = undefined
           if (enqueueAppBytes(remainder)) {
+            resolveParkedPull()
             return
           }
           continue
@@ -819,108 +956,171 @@ function makeMergeStream(
           terminate('complete')
           return
         }
-        if (appReadPending) {
-          // A merge-phase prefetch is still in flight; it wakes the pump.
-          await waitForWake()
-          continue
-        }
-        let result: ReadableStreamReadResult<AppStreamValue> | undefined =
-          settledAppRead
-        if (result) {
+        if (settledAppRead) {
+          const settled = settledAppRead
           settledAppRead = undefined
-        } else {
-          result = await reader.read()
-          if (terminal) {
-            return
+          const value = settled.value
+          if (typeof value === 'string') {
+            appString = value
+            appStringOffset = 0
+            loadNextAppStringChunk()
+            continue
           }
-        }
-        if (result.done || typeof result.value === 'string') {
-          acceptAppRead(result)
-          continue
-        }
-        if (result.value.byteLength > 0) {
-          controller.enqueue(result.value)
+          controller.enqueue(value)
+          resolveParkedPull()
           return
         }
+        if (pendingPullResolve) {
+          startAppRead()
+          return
+        }
+        if (appReadPending) {
+          // A merge-phase prefetch is still in flight; it wakes the pull.
+          return parkPull()
+        }
+        return reader.read().then(onPassThroughRead, handlePumpError)
+      }
+    } catch (error) {
+      handlePumpError(error)
+      return
+    }
+  }
+
+  function onDirectAppRead(
+    result: ReadableStreamReadResult<AppStreamValue>,
+  ): Promise<void> | undefined {
+    if (terminal) {
+      return
+    }
+    try {
+      if (!result.done && isEmptyAppValue(result.value)) {
+        const parked = parkPull()
+        startAppRead()
+        return parked
+      }
+      acceptAppRead(result)
+      return pullMerge()
+    } catch (error) {
+      handlePumpError(error)
+      return
+    }
+  }
+
+  function pullMerge(): Promise<void> | undefined {
+    const output = hydrationOutput!
+    try {
+      while (!terminal) {
+        const hydrationState = output.state
+        if (hydrationState === HydrationScriptOutputState.Active) {
+          controller.enqueue(output.pullChunk())
+          resolveParkedPull()
+          return
+        }
+        if (
+          applicationPhase !== ApplicationPhase.BeforeBoundary &&
+          insertionBoundary &&
+          hydrationState === HydrationScriptOutputState.Ready
+        ) {
+          controller.enqueue(output.pullChunk())
+          if (!appDone && !appBytes && appString === undefined) {
+            startAppRead()
+          }
+          resolveParkedPull()
+          return
+        }
+        if (
+          applicationPhase !== ApplicationPhase.HeldClose &&
+          hydrationState === HydrationScriptOutputState.Done &&
+          hydrationScripts.reserveFastPath(output)
+        ) {
+          enterPassThrough()
+          return pullPassThrough()
+        }
+        if (appBytes) {
+          if (processAppChunk()) {
+            if (yieldAfterBarrier) {
+              yieldAfterBarrier = false
+              if (pendingPullResolve) {
+                const resolve = pendingPullResolve
+                pendingPullResolve = undefined
+                queueMicrotask(resolve)
+                return
+              }
+              return Promise.resolve().then(noop)
+            }
+            resolveParkedPull()
+            return
+          }
+          continue
+        }
+        if (appString !== undefined) {
+          loadNextAppStringChunk()
+          continue
+        }
+        if (settledAppRead) {
+          const settled = settledAppRead
+          settledAppRead = undefined
+          acceptAppRead(settled)
+          continue
+        }
+
+        if (appDone) {
+          if (applicationPhase === ApplicationPhase.BeforeBoundary) {
+            // No <Scripts> boundary was rendered. The document is already
+            // delivered, so emit the hydration sources after it instead of
+            // failing the response.
+            hydrationScripts.skipInitialTake()
+            applicationPhase = ApplicationPhase.Merge
+            insertionBoundary = true
+            continue
+          }
+          if (closeCarry) {
+            // A close prefix that never completed is ordinary content, exactly
+            // like a document without a canonical close.
+            const carry = closeCarry
+            closeCarry = undefined
+            closeCarryAtRecordEnd = false
+            insertionBoundary = true
+            if (enqueueAppBytes(carry)) {
+              resolveParkedPull()
+              return
+            }
+            continue
+          }
+          if (hydrationState === HydrationScriptOutputState.Waiting) {
+            return pendingPullResolve ? undefined : parkPull()
+          }
+          if (applicationPhase === ApplicationPhase.HeldClose) {
+            controller.enqueue(DOCUMENT_CLOSE_BYTES.slice())
+            terminate('complete')
+            return
+          }
+          terminate('complete')
+          return
+        }
+
+        const scriptsCanInterruptRead =
+          applicationPhase !== ApplicationPhase.BeforeBoundary &&
+          insertionBoundary &&
+          hydrationState !== HydrationScriptOutputState.Done
+        if (pendingPullResolve) {
+          startAppRead()
+          return
+        }
+        if (!scriptsCanInterruptRead && !appReadPending) {
+          return reader.read().then(onDirectAppRead, handlePumpError)
+        }
+
+        // Install pendingPullResolve before startAppRead() so a synchronous
+        // upstream pull that flips hydration to Ready cannot lose its wake.
+        const parked = parkPull()
+        startAppRead()
+        return parked
       }
     } catch (error) {
       handlePumpError(error)
     }
-  }
-
-  async function pump() {
-    const output = hydrationOutput!
-    while (!terminal) {
-      const hydrationState = output.state
-      if (hydrationState === HydrationScriptOutputState.Active) {
-        controller.enqueue(output.pullChunk())
-        return
-      }
-      if (
-        applicationPhase !== ApplicationPhase.BeforeBoundary &&
-        insertionBoundary &&
-        hydrationState === HydrationScriptOutputState.Ready
-      ) {
-        if (!appDone && !appBytes && appString === undefined) {
-          startAppRead()
-        }
-        controller.enqueue(output.pullChunk())
-        return
-      }
-      if (
-        applicationPhase === ApplicationPhase.Merge &&
-        hydrationState === HydrationScriptOutputState.Done &&
-        closeCarry === undefined &&
-        hydrationScripts.reserveFastPath(output)
-      ) {
-        applicationPhase = ApplicationPhase.PassThrough
-        stopHydrationOutputListener?.()
-        stopHydrationOutputListener = undefined
-        return pumpPassThrough()
-      }
-      if (appBytes) {
-        if (processAppChunk()) {
-          return
-        }
-        continue
-      }
-
-      if (appDone) {
-        if (applicationPhase === ApplicationPhase.BeforeBoundary) {
-          // No <Scripts> boundary was rendered. The document is already
-          // delivered, so emit the hydration sources after it instead of
-          // failing the response.
-          hydrationScripts.skipInitialTake()
-          applicationPhase = ApplicationPhase.Merge
-          insertionBoundary = true
-          continue
-        }
-        if (closeCarry) {
-          // A close prefix that never completed is ordinary content, exactly
-          // like a document without a canonical close.
-          const carry = closeCarry
-          closeCarry = undefined
-          insertionBoundary = true
-          if (enqueueAppBytes(carry)) {
-            return
-          }
-          continue
-        }
-        if (hydrationState === HydrationScriptOutputState.Waiting) {
-          await waitForWake()
-          continue
-        }
-        if (applicationPhase === ApplicationPhase.HeldClose) {
-          controller.enqueue(DOCUMENT_CLOSE_BYTES.slice())
-          terminate('complete')
-          return
-        }
-        terminate('complete')
-        return
-      }
-
-      await loadNextAppChunk()
-    }
+    return
   }
 
   function handlePumpError(error: unknown) {
@@ -936,11 +1136,9 @@ function makeMergeStream(
       controller = c
     },
     pull() {
-      // One async frame per pull: pass-through must stay as cheap as a plain
-      // read-and-forward loop.
       return applicationPhase === ApplicationPhase.PassThrough
-        ? pumpPassThrough()
-        : pump().catch(handlePumpError)
+        ? pullPassThrough()
+        : pullMerge()
     },
     cancel(reason) {
       return terminate('cancel', reason)
@@ -953,7 +1151,10 @@ function makeMergeStream(
         terminate('failure', hydrationOutput.error)
         return
       }
-      wakePump()
+      if (pendingPullResolve && !wakePending) {
+        wakePending = true
+        queueMicrotask(onHydrationWake)
+      }
     })
   }
   disarmLifecycle = armStreamLifecycle(
