@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
 import { isServer } from '@tanstack/router-core/isServer'
 import { useRouter } from './useRouter'
 import { useHydrated } from './ClientOnly'
@@ -32,39 +33,100 @@ export function renderServerScript(
   children: string | undefined,
   preventScriptHoist?: boolean,
   key?: React.Key,
+  reuseAttrs?: boolean,
 ): React.ReactElement | null {
   if (process.env.NODE_ENV !== 'production') {
     warnScriptSrcAndChildren(attrs, children)
   }
 
   if (attrs?.src) {
-    if (!preventScriptHoist) {
-      return <script key={key} {...attrs} />
+    const props: Record<string, any> = reuseAttrs ? attrs : { ...attrs }
+    if (preventScriptHoist) {
+      // React hoists async src scripts into <head> during SSR unless they
+      // have an event handler. TanStack Start's client entry must stay after
+      // router dehydration.
+      props.onLoad = noopScriptHandler
     }
-
-    return (
-      <script
-        key={key}
-        {...attrs}
-        // React hoists async src scripts into <head> during SSR unless they
-        // have an event handler. TanStack Start's client entry must stay after
-        // router dehydration.
-        onLoad={noopScriptHandler}
-      />
-    )
+    return jsx('script', props, key)
   }
 
   if (typeof children === 'string') {
-    return (
-      <script
-        key={key}
-        {...attrs}
-        dangerouslySetInnerHTML={{ __html: children }}
-      />
-    )
+    const props: Record<string, any> =
+      reuseAttrs && attrs ? attrs : attrs ? { ...attrs } : {}
+    props.dangerouslySetInnerHTML = { __html: children }
+    return jsx('script', props, key)
   }
 
   return null
+}
+
+function renderServerAsset(
+  asset: RouterManagedTag & {
+    preventScriptHoist?: boolean
+  },
+  nonce: string | undefined,
+  reuseAttrs?: boolean,
+): React.ReactElement | null {
+  const { attrs, children } = asset
+
+  if (asset.tag === 'script') {
+    return renderServerScript(
+      attrs,
+      children,
+      asset.preventScriptHoist,
+      undefined,
+      reuseAttrs,
+    )
+  }
+
+  const props: Record<string, any> =
+    reuseAttrs && attrs ? attrs : attrs ? { ...attrs } : {}
+
+  switch (asset.tag) {
+    case 'title':
+      props.children = children
+      return jsx('title', props)
+    case 'meta':
+      return jsx('meta', props)
+    case 'link':
+      if (props.precedence == null && props.rel === 'stylesheet') {
+        props.precedence = 'default'
+      }
+      props.nonce = nonce
+      return jsx('link', props)
+    case 'style':
+      if (
+        asset.inlineCss &&
+        (process.env.TSS_INLINE_CSS_ENABLED === 'true' ||
+          (process.env.TSS_INLINE_CSS_ENABLED === undefined && isServer))
+      ) {
+        props[INLINE_CSS_HYDRATION_ATTR] = ''
+        props.dangerouslySetInnerHTML = { __html: children ?? '' }
+      } else {
+        props.dangerouslySetInnerHTML =
+          children === undefined ? undefined : { __html: children }
+      }
+      props.nonce = nonce
+      return jsx('style', props)
+    default:
+      return null
+  }
+}
+
+/**
+ * Internal helper used by `HeadContent` SSR. Expects freshly allocated tags
+ * from `buildTagsFromMatches` so `attrs` can be passed to `jsx()` without cloning.
+ */
+export function renderServerAssets(
+  assets: Array<RouterManagedTag>,
+  nonce?: string,
+): React.JSX.Element {
+  const children = new Array<React.ReactElement | null>(assets.length)
+  for (let i = 0; i < assets.length; i++) {
+    children[i] = renderServerAsset(assets[i]!, nonce, true)
+  }
+  // jsxs marks static children so React skips per-element key validation/getters in dev.
+  return jsxs(Fragment, { children })
 }
 
 function setScriptAttrs(
@@ -92,8 +154,20 @@ export function Asset(
     preventScriptHoist?: boolean
   },
 ): React.ReactElement | null {
+  // --- Server rendering ---
+  if (
+    isServer ??
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+    useRouter({ warn: false })?.isServer ??
+    typeof document === 'undefined'
+  ) {
+    return renderServerAsset(asset, asset.nonce)
+  }
+
+  // --- Client rendering ---
   const { attrs, children, nonce } = asset
   // React 19 compares this object by reference before assigning innerHTML.
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
   const innerHTML = React.useMemo(
     () => (children === undefined ? undefined : { __html: children }),
     [children],
