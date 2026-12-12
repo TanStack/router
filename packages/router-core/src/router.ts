@@ -2960,7 +2960,7 @@ function getSearchMiddlewares(
 
           if (meta && validated) {
             for (const key in validated) {
-              if (!(key in result)) {
+              if (hasOwn.call(validated, key) && !hasOwn.call(result, key)) {
                 ;(meta.defaulted ||= new Map()).set(key, validated[key])
               }
             }
