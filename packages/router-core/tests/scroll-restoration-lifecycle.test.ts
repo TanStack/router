@@ -185,3 +185,45 @@ test('does not take over browser restoration or register listeners on the server
     ),
   ).toEqual([])
 })
+
+test('clears tracked targets on render even when restoration was enabled after initial setup', () => {
+  vi.stubGlobal('scrollTo', vi.fn())
+  const router = createRouter({
+    routeTree: new BaseRootRoute({}),
+    scrollRestoration: false,
+    getScrollRestorationKey: (location) => location.pathname,
+  })
+  setupScrollRestoration(router, true)
+
+  const element = document.createElement('div')
+  element.dataset.scrollRestorationId = 'late-enabled-target'
+  document.body.append(element)
+  element.scrollTop = 90
+  element.dispatchEvent(new Event('scroll', { bubbles: true }))
+
+  // Rendering a new location clears pre-render scroll targets so a subsequent
+  // pagehide without scrolling on the destination does not snapshot stale targets.
+  const destination = {
+    ...router.latestLocation,
+    href: '/late-destination',
+    pathname: '/late-destination',
+  }
+  router.stores.resolvedLocation.set(destination)
+  router.latestLocation = destination
+  router.emit({
+    type: 'onRendered',
+    fromLocation: undefined,
+    toLocation: destination,
+    pathChanged: true,
+    hrefChanged: true,
+    hashChanged: false,
+  })
+
+  dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+  expect(
+    getElementScrollRestorationEntry(router, {
+      id: 'late-enabled-target',
+      getKey: router.options.getScrollRestorationKey,
+    }),
+  ).toBeUndefined()
+})

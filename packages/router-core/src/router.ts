@@ -1117,6 +1117,8 @@ export type HydrationHandoff = [
   finish: (matches?: Array<AnyRouteMatch>) => number | undefined,
 ]
 
+const noResetScrollKey = Symbol()
+
 /**
  * Core, framework-agnostic router engine that powers TanStack Router.
  *
@@ -1144,6 +1146,10 @@ export class RouterCore<
     e?: boolean // Restoration enabled.
     s?: boolean // Snapshot/lifecycle listeners installed.
     r?: boolean // Render listener installed.
+    d?: 0 | 1 | 2 // 1 while pending UI owns viewport before resolvedLocation advances; 2 through onRendered.
+    u?: [tx: LoadTransaction, targets: Map<Window | Element, [number, number]>]
+    t?: Set<Document | Element>
+    p?: (toLocation: ParsedLocation) => void
   } = { n: true }
   subscribers = new Set<RouterListener<RouterEvent>>()
   /** Accepted off-screen loader generations keyed by match ID. */
@@ -2262,6 +2268,7 @@ export class RouterCore<
 
     // Don't commit to history if nothing changed
     if (isSameLocation) {
+      this._scroll.n = next.resetScroll ?? true
       this.load()
     } else {
       let {
@@ -2306,6 +2313,9 @@ export class RouterCore<
         __hashScrollIntoViewOptions:
           hashScrollIntoView ?? this.options.defaultHashScrollIntoView ?? true,
       }
+      if (next.resetScroll === false) {
+        ;(nextHistory.state as any)[noResetScrollKey] = false
+      }
 
       this.shouldViewTransition = viewTransition
 
@@ -2323,8 +2333,6 @@ export class RouterCore<
         this.load({ action: { type: historyAction } })
       }
     }
-
-    this._scroll.n = next.resetScroll ?? true
 
     return this._commitPromise
   }
@@ -2426,8 +2434,13 @@ export class RouterCore<
 
     this.updateLatestLocation()
     if (opts?.action) {
+      const state = this.history.location.state as ParsedHistoryState & {
+        [noResetScrollKey]?: false
+      }
       this._scroll.h =
         opts.action.type === 'PUSH' || opts.action.type === 'REPLACE'
+      this._scroll.n = !this._scroll.h || (state[noResetScrollKey] ?? true)
+      delete state[noResetScrollKey]
     }
     await loadClientRoute(this, opts)
   }
