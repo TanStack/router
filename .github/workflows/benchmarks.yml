@@ -41,9 +41,7 @@ concurrency:
   group: benchmarks-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-permissions:
-  contents: read # required for actions/checkout
-  id-token: write # required for OIDC authentication with CodSpeed
+permissions: {}
 
 env:
   NX_CLOUD_ACCESS_TOKEN: ${{ secrets.NX_CLOUD_ACCESS_TOKEN }}
@@ -54,6 +52,9 @@ jobs:
   # Pin the OS and architecture for comparable simulation and memory baselines.
   benchmarks:
     name: Run ${{ matrix.suite.name }}:${{ matrix.framework }} CodSpeed benchmark
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-24.04-arm
     strategy:
       fail-fast: false
@@ -93,6 +94,9 @@ jobs:
 
   router-core:
     name: Run router-core CodSpeed simulation benchmark
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-24.04-arm
     steps:
       - *checkout
@@ -116,6 +120,9 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.run_walltime &&
       github.ref_type == 'branch' && github.ref_name != github.event.repository.default_branch
+    permissions:
+      contents: read
+      id-token: write
     runs-on: codspeed-macro-x64-ryzen-9950x-ubuntu-24-04
     timeout-minutes: 25
     steps:
