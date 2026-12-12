@@ -1,5 +1,6 @@
 import * as Solid from 'solid-js'
 import { invariant, replaceEqualDeep } from '@tanstack/router-core'
+import { isServer } from '@tanstack/router-core/isServer'
 import { nearestMatchContext } from './matchContext'
 import { useRouter } from './useRouter'
 import type {
@@ -77,11 +78,12 @@ export function useMatch<
   const nearestMatch = opts.from ? undefined : contextMatch
 
   const match = () => {
-    if (opts.from) {
-      return router.stores.getMatchStore(opts.from).get()
-    }
-
-    return nearestMatch?.[1 /* match */]()
+    const routeId = opts.from ?? nearestMatch?.[0 /* routeId */]()
+    return routeId
+      ? router.stores
+          .getMatchStore(routeId, !(isServer ?? router.isServer))
+          .get()
+      : undefined
   }
 
   Solid.createEffect(() => {

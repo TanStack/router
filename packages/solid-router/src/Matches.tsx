@@ -214,9 +214,11 @@ export function useMatches<
 ): Solid.Accessor<UseMatchesResult<TRouter, TSelected>> {
   const router = useRouter<TRouter>()
   return Solid.createMemo((prev: TSelected | undefined) => {
-    const matches = router.stores.matches.get() as Array<
-      MakeRouteMatchUnion<TRouter>
-    >
+    const matches = (
+      (isServer ?? router.isServer)
+        ? router.stores.matches.get()
+        : router.stores.liveMatches.get()
+    ) as Array<MakeRouteMatchUnion<TRouter>>
     const res = opts?.select ? opts.select(matches) : matches
     if (prev === undefined) return res
     return replaceEqualDeep(prev, res) as any

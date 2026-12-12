@@ -765,4 +765,65 @@ describe('public client loading contracts', () => {
       status: 'success',
     })
   })
+
+  test('synchronous beforeLoad on a staying route does not expose transient beforeLoad fetching state', async () => {
+    const asyncGate = createControlledPromise<void>()
+    let mode: 'sync' | 'async' = 'sync'
+    let observedInSyncBeforeLoad: unknown
+
+    const rootRoute = new BaseRootRoute({})
+    const layoutRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      id: '_layout',
+      beforeLoad: () => {
+        if (mode === 'sync') {
+          observedInSyncBeforeLoad = router.state.matches.find(
+            (match) => match.routeId === layoutRoute.id,
+          )?.isFetching
+          return { synced: true }
+        }
+        return asyncGate
+      },
+    })
+    const aRoute = new BaseRoute({
+      getParentRoute: () => layoutRoute,
+      path: '/a',
+    })
+    const bRoute = new BaseRoute({
+      getParentRoute: () => layoutRoute,
+      path: '/b',
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([
+        layoutRoute.addChildren([aRoute, bRoute]),
+      ]),
+      history: createMemoryHistory({ initialEntries: ['/a'] }),
+    })
+
+    await router.load()
+
+    const syncNavigation = router.navigate({ to: '/b' })
+    expect(
+      router.state.matches.find((match) => match.routeId === layoutRoute.id)
+        ?.isFetching,
+    ).toBe(false)
+    await syncNavigation
+    expect(observedInSyncBeforeLoad).toBe(false)
+    expect(router.state.location.pathname).toBe('/b')
+
+    mode = 'async'
+    const asyncNavigation = router.navigate({ to: '/a' })
+    await vi.waitFor(() =>
+      expect(
+        router.state.matches.find((match) => match.routeId === layoutRoute.id)
+          ?.isFetching,
+      ).toBe('beforeLoad'),
+    )
+    asyncGate.resolve()
+    await asyncNavigation
+    expect(
+      router.state.matches.find((match) => match.routeId === layoutRoute.id)
+        ?.isFetching,
+    ).toBe(false)
+  })
 })

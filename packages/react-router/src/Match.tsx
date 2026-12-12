@@ -19,7 +19,6 @@ import type {
   AnyRoute,
   AnyRouteMatch,
   RootRouteOptions,
-  RouterReadableStore,
 } from '@tanstack/router-core'
 
 export function renderPending(
@@ -48,37 +47,6 @@ const outletMatchSelectionEqual = (
   b: OutletMatchSelection,
 ) => a[0] === b[0] && a[1] === b[1]
 
-// `setFetching` republishes a match with only `isFetching` changed. Rendering
-// and boundary resets keep the previous view; `isFetching` subscribers select
-// it directly. Any other new object, even an unchanged clone, is a new view.
-export function useMatchView(
-  store: RouterReadableStore<AnyRouteMatch | undefined>,
-) {
-  const [select] = React.useState(() => {
-    let last: AnyRouteMatch | undefined
-    let view: AnyRouteMatch | undefined
-    return (next: AnyRouteMatch | undefined) => {
-      if (
-        next !== last &&
-        (!last ||
-          !next ||
-          // New view unless only `isFetching` differs
-          Object.keys(next).some(
-            (key) =>
-              (key === 'isFetching') ===
-              (last![key as keyof AnyRouteMatch] ===
-                next[key as keyof AnyRouteMatch]),
-          ))
-      ) {
-        view = next
-      }
-      last = next
-      return view
-    }
-  })
-  return useSelector(store, select)
-}
-
 const canWrapInSuspense = (
   router: ReturnType<typeof useRouter>,
   route: AnyRoute,
@@ -103,8 +71,9 @@ export const Match = React.memo(function MatchImpl({
     return matchView(router, match)
   }
 
+  const matchStore = router.stores.getMatchStore(routeId)
   // eslint-disable-next-line react-hooks/rules-of-hooks
-  const match = useMatchView(router.stores.getMatchStore(routeId))!
+  const match = useSelector(matchStore)!
   return matchView(router, match)
 })
 

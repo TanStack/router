@@ -448,19 +448,22 @@ async function contextualize(
       match.status = 'pending'
       options[7 /* onReady */]?.()
     }
+    let fetching = false
     try {
-      setFetching(router, match, 'beforeLoad', options[0 /* controller */])
+      match.isFetching = 'beforeLoad'
       const value = beforeLoad({
         ...common,
         search: match.search,
         context: match.context,
         ...router.options.additionalContext,
       })
+      if (typeof value?.then === 'function') {
+        fetching = true
+        setFetching(router, match, 'beforeLoad', options[0 /* controller */])
+      }
       // Always await to give a queued replacement navigation one microtask to
       // kick in before checking cancellation, even for synchronous context.
-      const result = await (typeof value?.then === 'function'
-        ? waitFor(value, signal)
-        : value)
+      const result = await (fetching ? waitFor(value, signal) : value)
       if (signal.aborted) {
         return [index, CANCELED_OUTCOME]
       }
@@ -484,7 +487,11 @@ async function contextualize(
       return [index, normalizeLaneError(router, lane, route, cause, options)]
     } finally {
       match.status = previousStatus
-      setFetching(router, match, false, options[0 /* controller */])
+      if (fetching) {
+        setFetching(router, match, false, options[0 /* controller */])
+      } else {
+        match.isFetching = false
+      }
     }
   }
 
@@ -581,10 +588,11 @@ function setFetching(
   if (owner && router._tx?.[0 /* controller */] !== owner) {
     return
   }
-  const store = router.stores.byRoute.get(match.routeId)
-  const presented = store?.get()
+  const presented = router.stores.byRoute.get(match.routeId)?.get()
   if (presented?.id === match.id) {
-    store!.set({ ...presented, isFetching: value })
+    router.stores
+      .getMatchStore(match.routeId, true)
+      .set({ ...presented, isFetching: value })
   }
 }
 
@@ -2033,7 +2041,7 @@ export async function loadClientRoute(
   }
   router._tx = tx
   if (previousOwner) {
-    for (const match of router.stores.matches.get() as Array<WorkMatch>) {
+    for (const match of router.stores.liveMatches.get() as Array<WorkMatch>) {
       if (router._tx !== tx) {
         break
       }
