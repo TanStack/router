@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "test:perf": "NODE_ENV=production vitest bench --run --mode benchmark",
-    "test:unit": "NODE_ENV=production node --conditions=browser --test navigation.test.ts",
+    "test:unit": "NODE_ENV=production node --conditions=browser --test *.test.ts",
     "test:types": "tsc --noEmit"
   },
   "dependencies": {
@@ -13,7 +13,7 @@
     "@tanstack/store": "^0.11.2"
   },
   "devDependencies": {
-    "@codspeed/vitest-plugin": "^6.0.1",
+    "@codspeed/vitest-plugin": "^6.1.1",
     "@types/node": "catalog:",
     "@typescript/native": "npm:typescript@^7.0.2",
     "jsdom": "^31.0.1",
@@ -34,6 +34,12 @@
         "cache": false,
         "dependsOn": [
           "build"
+        ]
+      },
+      "test:unit": {
+        "inputs": [
+          "...",
+          "{workspaceRoot}/benchmarks/cpu-simulation.ts"
         ]
       },
       "test:types": {

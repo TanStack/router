@@ -1,9 +1,5 @@
-import { test } from 'vitest'
-import {
-  assertAssetsScenario,
-  assetsBenchOptions,
-  runAssetsInlineLoop,
-} from '../shared'
+import { ssrBench } from '../../../bench'
+import { assertAssetsScenario, runAssetsInlineLoop } from '../shared'
 import type { StartRequestHandler } from '../shared'
 
 const appModuleUrl = new URL('./dist/server/server.js', import.meta.url).href
@@ -16,8 +12,6 @@ const { default: handler } = (await import(
 
 await assertAssetsScenario(handler)
 
-test('ssr', async ({ bench }) => {
-  await bench('ssr assets inline-css cdn (solid)', async () =>
-    runAssetsInlineLoop(handler),
-  ).run(assetsBenchOptions)
-})
+ssrBench('ssr assets inline-css cdn (solid)', () =>
+  runAssetsInlineLoop(handler),
+)

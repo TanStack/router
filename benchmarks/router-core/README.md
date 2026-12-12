@@ -14,6 +14,12 @@ isolated Node workers. Both Vite and Node select the `browser` condition; Node
 loads the built ESM packages directly. Setup supplies `self` and fails unless
 `isServer === false` and `NODE_ENV === 'production'`.
 
+Use `coreBench` for synchronous cases and `navigationBench` for the two
+async workloads. The [CodSpeed registration policy](../README.md#manual-walltime-profiling)
+keeps the original test name in both modes. Only manual walltime profiles
+add a suffix to the benchmark label. Navigation and preload keep their
+per-invocation hooks in every mode.
+
 | File                          | Work per invocation                                                                                                                                                      |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `route-tree.bench.ts`         | Construct eight fresh 100-route trees and routers, either mixed or nested.                                                                                               |
