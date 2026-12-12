@@ -12,6 +12,7 @@ import { createMemoryHistory } from '@tanstack/history'
 import { createControlledPromise } from '@tanstack/router-core'
 import {
   Link,
+  MatchRoute,
   Outlet,
   RouterContextProvider,
   RouterProvider,
@@ -285,6 +286,62 @@ test('useMatchRoute callback identity tracks route matching state', async () => 
   })
   rerender()
   expect(result.current).toBe(previous)
+})
+
+test('MatchRoute function children do not rerender a departing match', async () => {
+  const renders: Array<string> = []
+
+  function Post1() {
+    renders.push('post1')
+    return <div>Post 1 content</div>
+  }
+
+  function Post2() {
+    renders.push('post2')
+    return <div>Post 2 content</div>
+  }
+
+  const root = createRootRoute()
+  const posts = createRoute({
+    getParentRoute: () => root,
+    path: '/posts',
+    component: () => (
+      <div>
+        <Link to="/posts/$postId" params={{ postId: '1' }}>
+          Post 1
+        </Link>
+        <Link to="/posts/$postId" params={{ postId: '2' }}>
+          Post 2
+        </Link>
+        <MatchRoute to="/posts/$postId" params={{ postId: '1' }}>
+          {(match) => match && <Post1 />}
+        </MatchRoute>
+        <MatchRoute to="/posts/$postId" params={{ postId: '2' }}>
+          <Post2 />
+        </MatchRoute>
+        <Outlet />
+      </div>
+    ),
+  })
+  const post = createRoute({
+    getParentRoute: () => posts,
+    path: '$postId',
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([posts.addChildren([post])]),
+    history: createMemoryHistory({ initialEntries: ['/posts'] }),
+  })
+
+  render(<RouterProvider router={router} />)
+
+  fireEvent.click(await screen.findByRole('link', { name: 'Post 1' }))
+  expect(await screen.findByText('Post 1 content')).toBeInTheDocument()
+  expect(renders).toEqual(['post1'])
+
+  fireEvent.click(screen.getByRole('link', { name: 'Post 2' }))
+  expect(await screen.findByText('Post 2 content')).toBeInTheDocument()
+  expect(screen.queryByText('Post 1 content')).not.toBeInTheDocument()
+  expect(renders).toEqual(['post1', 'post2'])
 })
 
 test('legacy notFoundRoute drops a stale parent layout after navigation', async () => {
