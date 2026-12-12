@@ -1,5 +1,6 @@
 import {
   HeadContent,
+  Link,
   Outlet,
   Scripts,
   createRootRoute,
@@ -23,6 +24,9 @@ function RootComponent() {
         <HeadContent />
       </head>
       <body>
+        <nav>
+          <Link to="/server-fn-zod">Server Fn Zod</Link>
+        </nav>
         <Outlet />
         <Scripts />
       </body>
