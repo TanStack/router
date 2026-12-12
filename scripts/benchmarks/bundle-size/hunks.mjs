@@ -24,7 +24,7 @@ import {
 import {
   buildPackageVariant,
   buildPackageVariants,
-  buildWorkingTreeVariants,
+  collectVariantChanges,
   measureScenarioVariant,
   resolveVariantScenarios,
   sameScenarioPackageDirs,
@@ -46,10 +46,14 @@ changes interact through minification and compression.
                         the working tree file). Alias: --source (default: all)
   --group <name=specs>  Revert every hunk selected by specs together as one
                         unit, e.g. --group 'rename=packages/a/src/x.ts:10-12,packages/a/src/y.ts'.
-                        Repeatable. Grouped hunks are not tested on their own.
+                        Repeatable. Each group must select at least one hunk
+                        and cannot share a hunk with another group. Groups
+                        ignore --files and are checked before any builds.
+                        Only ungrouped hunks are tested separately.
   --by <unit>           hunk or file: unit for the ungrouped changes (default: hunk)
-  --unified <n>         Diff context lines; adjacent hunks closer than this
-                        merge into one unit (default: 3)
+  --unified <n>         Diff context lines (default: 3). Git joins edits with
+                        up to 2n unchanged lines between them. Use --unified 0
+                        to separate edits with at least one unchanged line.
   --include-unbundled   Also test changes to files absent from every scenario's
                         source map (normally skipped as zero)
   --json                Print JSON
@@ -106,14 +110,17 @@ async function main() {
   const log = (/** @type {string} */ message) => console.error(message)
   const started = performance.now()
 
-  const { base, changes, packageDirs, currentDirs } =
-    await buildWorkingTreeVariants({
-      ref: values.base,
-      scenarios,
-      paths: values.paths,
-      unified,
-      log,
-    })
+  const { base, changes, packageDirs } = collectVariantChanges({
+    ref: values.base,
+    scenarios,
+    paths: values.paths,
+    unified,
+    log,
+  })
+  const allUnits = createUnits(changes, { by, files, groups })
+  const overlay = currentOverlay(changes)
+  log('working tree packages:')
+  const currentDirs = await buildPackageVariants(packageDirs, overlay, log)
   log('base packages:')
   const baseDirs = await buildPackageVariants(
     packageDirs,
@@ -169,7 +176,6 @@ async function main() {
     })
   }
 
-  const allUnits = createUnits(changes, { by, files, groups })
   const changeByFile = new Map(changes.map((change) => [change.file, change]))
   const units = values['include-unbundled']
     ? allUnits
@@ -185,7 +191,6 @@ async function main() {
     `testing ${units.length} units${skipped ? ` (${skipped} skipped: not in any scenario bundle)` : ''}`,
   )
 
-  const overlay = currentOverlay(changes)
   /** @type {Map<string, Set<string>>} */
   const unboundCache = new Map()
   const unbound = (/** @type {string} */ file, /** @type {string} */ text) => {
