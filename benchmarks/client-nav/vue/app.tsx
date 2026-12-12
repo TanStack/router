@@ -3,13 +3,13 @@ import {
   Link,
   Outlet,
   RouterProvider,
-  createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
   useParams,
   useSearch,
 } from '@tanstack/vue-router'
+import type { RouterHistory } from '@tanstack/history'
 
 function runPerfSelectorComputation(seed: number) {
   let value = Math.trunc(seed) | 0
@@ -404,12 +404,11 @@ const contextRoute = createRoute({
   component: ContextPage,
 })
 
-export function mountTestApp(container: Element) {
+export function mountTestApp(container: Element, history: RouterHistory) {
   const router = createRouter({
-    history: createMemoryHistory({
-      initialEntries: ['/items/0'],
-    }),
+    history,
     scrollRestoration: true,
+    getScrollRestorationKey: (location) => location.pathname,
     routeTree: rootRoute.addChildren([
       itemsRoute.addChildren([itemDetailsRoute]),
       searchRoute,
