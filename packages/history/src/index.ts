@@ -465,8 +465,10 @@ export function createBrowserHistory(opts?: {
             action,
           })
           if (isBlocked) {
-            ignoreNextPop = true
-            win.history.go(-delta)
+            if (Number.isFinite(delta) && delta !== 0) {
+              ignoreNextPop = true
+              win.history.go(-delta)
+            }
             history.notify(notify)
             return
           }
