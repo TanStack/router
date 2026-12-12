@@ -22,7 +22,7 @@ function RootSearchSubscriber() {
     select: (search) => computeChecksum(Number(search.page ?? 0)),
   })
 
-  void computeChecksum(value)
+  void value
   return null
 }
 

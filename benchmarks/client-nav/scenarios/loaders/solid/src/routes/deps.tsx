@@ -37,7 +37,7 @@ function SumSubscriber() {
     select: (data) => computeChecksum(data.checksum),
   })
 
-  return <PerfValue value={() => computeChecksum(value())} />
+  return <PerfValue value={value} />
 }
 
 function DepsSubscriber() {
@@ -45,7 +45,7 @@ function DepsSubscriber() {
     select: (deps) => computeChecksum(deps.page * 17),
   })
 
-  return <PerfValue value={() => computeChecksum(value())} />
+  return <PerfValue value={value} />
 }
 
 function DepsPage() {

@@ -1,6 +1,9 @@
 import { expect } from 'vitest'
+import { benchName, benchRunOptions } from '../../../cpu-simulation'
 import { randomSegment, runRequestLoop } from '../../bench-utils'
 import type { StartRequestHandler } from '../../bench-utils'
+
+export { benchName }
 
 export type { StartRequestHandler }
 
@@ -25,11 +28,11 @@ const requestInit = {
   },
 } satisfies RequestInit
 
-export const controlFlowBenchOptions = {
+export const controlFlowBenchOptions = benchRunOptions({
   warmupIterations: 100,
   time: 10_000,
   throws: true,
-}
+})
 
 function buildRedirectRequest(random: () => number) {
   return new Request(

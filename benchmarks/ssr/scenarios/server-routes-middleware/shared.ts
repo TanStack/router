@@ -1,5 +1,8 @@
+import { benchName, benchRunOptions } from '../../../cpu-simulation'
 import { randomSegment, runRequestLoop } from '../../bench-utils'
 import type { StartRequestHandler } from '../../bench-utils'
+
+export { benchName }
 
 export type { StartRequestHandler }
 
@@ -13,11 +16,11 @@ const apiRequestInit = {
   },
 } satisfies RequestInit
 
-export const serverRouteMiddlewareBenchOptions = {
+export const serverRouteMiddlewareBenchOptions = benchRunOptions({
   warmupIterations: 100,
   time: 10_000,
   throws: true,
-}
+})
 
 export function runServerRouteMiddlewareLoop(handler: StartRequestHandler) {
   return runRequestLoop(handler, {

@@ -1,6 +1,7 @@
 import { test } from 'vitest'
 import {
   assertRewriteScenario,
+  benchName,
   rewriteBenchOptions,
   runRewriteLocalizedLoop,
 } from '../shared'
@@ -17,7 +18,7 @@ const { default: handler } = (await import(
 await assertRewriteScenario(handler)
 
 test('ssr', async ({ bench }) => {
-  await bench('ssr rewrite localized (react)', async () =>
+  await bench(benchName('ssr rewrite localized (react)'), async () =>
     runRewriteLocalizedLoop(handler),
   ).run(rewriteBenchOptions)
 })

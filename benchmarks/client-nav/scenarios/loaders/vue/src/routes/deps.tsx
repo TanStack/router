@@ -17,7 +17,7 @@ const SumSubscriber = Vue.defineComponent({
     })
 
     return () => {
-      void computeChecksum(value.value)
+      void value.value
       return null
     }
   },
@@ -30,7 +30,7 @@ const DepsSubscriber = Vue.defineComponent({
     })
 
     return () => {
-      void computeChecksum(value.value)
+      void value.value
       return null
     }
   },

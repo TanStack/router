@@ -49,16 +49,28 @@ function makeChunk(seed: number) {
   return { state, value }
 }
 
+const chunkTemplates: ReadonlyArray<string> = (() => {
+  let state = 2166136261
+  const templates: Array<string> = []
+
+  for (let index = 0; index < streamChunkCount; index++) {
+    const chunk = makeChunk((state + index) >>> 0)
+    state = chunk.state
+    templates.push(chunk.value)
+  }
+
+  return templates
+})()
+
 export function makeBigPayload(id: string): BigPayload {
-  let state = hashId(id)
+  const offset = hashId(id) % streamChunkCount
   const chunks: BigPayload['chunks'] = []
 
   for (let index = 0; index < streamChunkCount; index++) {
-    const chunk = makeChunk(state + index)
-    state = chunk.state
+    const template = chunkTemplates[(index + offset) % streamChunkCount]!
     chunks.push({
       index,
-      value: `${id}:${index}:${chunk.value}`,
+      value: `${id}:${index}:${template}`,
     })
   }
 

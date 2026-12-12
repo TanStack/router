@@ -4,19 +4,10 @@ import { Link, useParams, useSearch } from '@tanstack/vue-router'
 const probes = Array.from({ length: 10 }, (_, index) => index)
 
 function runSelectorWork(input: string, salt: number) {
-  let value = salt
-
-  for (let index = 0; index < input.length; index++) {
-    value = (value * 33 + input.charCodeAt(index) + index) >>> 0
-  }
-
-  for (let index = 0; index < 16; index++) {
-    value = (value ^ (value << 13)) >>> 0
-    value = (value ^ (value >> 17)) >>> 0
-    value = (value ^ (value << 5)) >>> 0
-  }
-
-  return value
+  const len = input.length
+  const head = len > 0 ? input.charCodeAt(0) : 0
+  const tail = len > 1 ? input.charCodeAt(len - 1) : head
+  return (Math.imul((salt | 0) ^ (len * 31 + head), 2654435761) ^ tail) >>> 0
 }
 
 const ParamsProbe = Vue.defineComponent({

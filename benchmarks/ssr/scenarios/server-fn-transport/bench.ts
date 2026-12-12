@@ -1,10 +1,13 @@
 import { toJSONAsync } from 'seroval'
+import { benchName, benchRunOptions } from '../../../cpu-simulation'
 import {
   createDeterministicRandom,
   randomSegment,
   runRequestLoop,
 } from '../../bench-utils'
 import type { StartRequestHandler } from '../../bench-utils'
+
+export { benchName }
 
 export type { StartRequestHandler }
 
@@ -71,11 +74,11 @@ const serverFnMultipartLoopTotalRequests = 128
 const serverFnRawResponseLoopTotalRequests = 176
 const serverFnRawStreamLoopTotalRequests = 112
 
-export const serverFnTransportBenchOptions = {
+export const serverFnTransportBenchOptions = benchRunOptions({
   warmupIterations: 100,
   time: 10_000,
   throws: true,
-} as const
+})
 
 function makeFixedSizeString(seed: string, size: number) {
   let value = ''

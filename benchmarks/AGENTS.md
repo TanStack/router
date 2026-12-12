@@ -4,12 +4,13 @@ Read the relevant README before running benchmarks. Compare baseline and candida
 
 | Changed behavior                           | Guide                                | Nx project                                               |
 | ------------------------------------------ | ------------------------------------ | -------------------------------------------------------- |
-| Standalone Router navigation/rendering CPU | [client-nav](client-nav/README.md)   | `@benchmarks/client-nav`                                 |
-| Start request/SSR CPU                      | [ssr](ssr/README.md)                 | `@benchmarks/ssr`                                        |
+| Headless TanStack Router core hot paths    | [router-core](router-core/README.md) | `@benchmarks/router-core`                                |
+| Standalone TanStack Router nav/render CPU  | [client-nav](client-nav/README.md)   | `@benchmarks/client-nav`                                 |
+| TanStack Start request/SSR CPU             | [ssr](ssr/README.md)                 | `@benchmarks/ssr`                                        |
 | Client/server retention and allocations    | [memory](memory/README.md)           | `@benchmarks/memory-client`, `@benchmarks/memory-server` |
 | Real-browser click → paint, frames, chunks | [browser-nav](browser-nav/README.md) | local only: `pnpm -s benchmark:browser-nav` (never CI)   |
 
-Use `test:perf:<react|solid|vue>` through Nx. Plain memory runs only smoke-test; memory metrics require CodSpeed. Client navigation benchmarks do not cover Start hydration or client server-function calls.
+Use `test:perf` (`@benchmarks/router-core`) or `test:perf:<react|solid|vue>` through Nx. Plain memory runs only smoke-test; memory metrics require CodSpeed. Client navigation benchmarks do not cover TanStack Start hydration or client server-function calls.
 
 Run `vitest bench` directly only with `--mode benchmark`, as the Nx targets do. Vitest 5 otherwise uses Vite's `test` mode, where vite-plugin-solid injects a jest-dom setup file that benchmark packages cannot resolve.
 

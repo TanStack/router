@@ -23,7 +23,7 @@ function ViewSubscriber() {
       computeChecksum(search.view.length * 5 + search.page * 11),
   })
 
-  void computeChecksum(value)
+  void value
   return null
 }
 

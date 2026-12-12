@@ -25,16 +25,25 @@ on:
       # The real-browser harness is local-only; CodSpeed never runs it.
       - '!benchmarks/browser-nav/**'
       - '.nvmrc'
+      - '.github/workflows/benchmarks.yml'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
   workflow_dispatch:
+    inputs:
+      run_walltime:
+        description: 'Run manual CodSpeed walltime profiling on bare-metal Macro Runners (non-default branches only)'
+        required: false
+        type: boolean
+        default: false
 
+# Per-SHA concurrency on `push` ensures rapid merges to `main` never cancel or
+# replace pending baseline runs; `pull_request` still cancels stale runs per PR.
 concurrency:
-  group: benchmarks-${{ github.ref }}
-  cancel-in-progress: false
-  queue: single
+  group: benchmarks-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-permissions:
-  contents: read # required for actions/checkout
-  id-token: write # required for OIDC authentication with CodSpeed
+permissions: {}
 
 env:
   NX_CLOUD_ACCESS_TOKEN: ${{ secrets.NX_CLOUD_ACCESS_TOKEN }}
@@ -42,8 +51,34 @@ env:
   NX_NO_CLOUD: true
 
 jobs:
-  benchmarks:
-    name: Run ${{ matrix.benchmark }}:${{ matrix.framework }} CodSpeed benchmark
+  # Fast preflight running in parallel with the free simulation/memory suites:
+  # enforces `benchName(...)` across all dual-series router-core and SSR
+  # benchmarks so `simulation` and manual `[walltime]` URIs can never collide.
+  benchmarks-preflight:
+    name: Benchmark preflight
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Validate dual-series benchmark names
+        run: node benchmarks/check-bench-names.mjs
+
+  # Homogeneous ARM64 runners (`ubuntu-24.04-arm`, Azure Cobalt 100) eliminate
+  # GitHub's mixed AWS/Azure hardware variance (`hardware_change` warnings) on
+  # simulation and memory jobs while staying pinned to Ubuntu 24.04 so OS
+  # upgrades remain deliberate one-time baseline shifts.
+  benchmarks-client-nav:
+    name: Run client-nav:${{ matrix.framework }} CodSpeed benchmark
+    permissions:
+      contents: read # required for actions/checkout
+      id-token: write # required for OIDC authentication with CodSpeed
     strategy:
       fail-fast: false
       matrix:
@@ -51,36 +86,7 @@ jobs:
           - react
           - solid
           - vue
-        benchmark:
-          - client-nav
-          - ssr
-          - memory-server
-          - memory-client
-        include:
-          - benchmark: client-nav
-            mode: simulation
-          - benchmark: ssr
-            mode: simulation
-          - benchmark: memory-server
-            mode: memory
-          - benchmark: memory-client
-            mode: memory
-    # Pinned to ubuntu-24.04 (not ubuntu-latest) because:
-    # - `mode: simulation` (client-nav, ssr) runs under CodSpeed's own valgrind
-    #   build, which only exists for specific Ubuntu releases. ubuntu-latest moved
-    #   to 26.04 in Nov 2026, and the runner bundled with CodSpeedHQ/action v5.2.1
-    #   (runner 5.2.1) fails there with a bare "Unsupported system" error.
-    #   `mode: memory` doesn't use valgrind, so only the CPU jobs broke.
-    # - An OS change silently shifts every CodSpeed baseline, so OS upgrades
-    #   should be deliberate, not whenever GitHub moves ubuntu-latest.
-    #
-    # Blocker for moving to 26.04 / ubuntu-latest: Ubuntu 26.04 support landed in
-    # CodSpeedHQ/runner v5.7.0, but no CodSpeedHQ/action release bundles it yet
-    # (v5.6.3 ships runner 5.6.3). Check the `.codspeed-runner-version` file at
-    # https://github.com/CodSpeedHQ/action. Once an action release ships runner
-    # >= 5.7.0, bump the action pin below and this `runs-on` in the same PR,
-    # and expect a one-time jump in every baseline.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     steps:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -90,20 +96,181 @@ jobs:
       - name: Setup Tools
         uses: TanStack/config/.github/setup@e3cc8e6ec57318842dd54ffba909c99357530f67 # v1.0.0
 
-      # Run the build outside of the CodSpeed action to avoid being slowed by intrumentation overhead.
-      # (and then run the task itself with --excludeTaskDependencies)
+      # Build outside the CodSpeed action to avoid instrumentation overhead
+      # during bundling, then run the benchmark with --excludeTaskDependencies.
+      - name: Prepare client-nav:${{ matrix.framework }} benchmark
+        run: >-
+          pnpm nx run
+          @benchmarks/client-nav:build:${{ matrix.framework }}
+
+      - name: Run client-nav:${{ matrix.framework }} CodSpeed benchmark
+        uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
+        timeout-minutes: 25
+        with:
+          mode: simulation
+          run: >-
+            WITH_INSTRUMENTATION=1
+            pnpm nx run
+            @benchmarks/client-nav:test:perf:${{ matrix.framework }}
+            --excludeTaskDependencies
+
+  benchmarks-memory:
+    name: Run ${{ matrix.benchmark }}:${{ matrix.framework }} CodSpeed benchmark
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        framework:
+          - react
+          - solid
+          - vue
+        benchmark:
+          - memory-server
+          - memory-client
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Setup Tools
+        uses: TanStack/config/.github/setup@e3cc8e6ec57318842dd54ffba909c99357530f67 # v1.0.0
+
       - name: Prepare ${{ matrix.benchmark }}:${{ matrix.framework }} benchmark
         run: >-
           pnpm nx run
           @benchmarks/${{ matrix.benchmark }}:build:${{ matrix.framework }}
 
       - name: Run ${{ matrix.benchmark }}:${{ matrix.framework }} CodSpeed benchmark
-        uses: CodSpeedHQ/action@373d6868929f444bc08d901fd0eb0ad52a8875ea # v5.2.1
-        timeout-minutes: 20
+        uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
+        timeout-minutes: 25
         with:
-          mode: ${{ matrix.mode }}
+          mode: memory
           run: >-
             WITH_INSTRUMENTATION=1
             pnpm nx run
             @benchmarks/${{ matrix.benchmark }}:test:perf:${{ matrix.framework }}
             --excludeTaskDependencies
+
+  # Always-on free CPU simulation baseline for `@benchmarks/router-core` on
+  # every triggered `main` push and PR (including draft and fork PRs). Manual
+  # walltime runs use a separate `[walltime]` URI series (`benchName()`), so
+  # simulation and walltime never collide on the same CodSpeed series.
+  benchmarks-router-core-simulation:
+    name: Run router-core CodSpeed simulation benchmark
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Setup Tools
+        uses: TanStack/config/.github/setup@e3cc8e6ec57318842dd54ffba909c99357530f67 # v1.0.0
+
+      - name: Prepare router-core benchmark
+        run: pnpm nx run @benchmarks/router-core:build
+
+      - name: Run router-core CodSpeed simulation benchmark
+        uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
+        timeout-minutes: 20
+        with:
+          mode: simulation
+          run: >-
+            WITH_INSTRUMENTATION=1
+            pnpm nx run
+            @benchmarks/router-core:test:perf
+            --excludeTaskDependencies
+
+  # Always-on free CPU simulation baseline for `@benchmarks/ssr` on every
+  # triggered `main` push and PR (including draft and fork PRs). Manual walltime
+  # runs use a separate `[walltime]` URI series (`benchName()`).
+  benchmarks-ssr-simulation:
+    name: Run ssr:${{ matrix.framework }} CodSpeed simulation benchmark
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        framework:
+          - react
+          - solid
+          - vue
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Setup Tools
+        uses: TanStack/config/.github/setup@e3cc8e6ec57318842dd54ffba909c99357530f67 # v1.0.0
+
+      - name: Prepare ssr:${{ matrix.framework }} benchmark
+        run: >-
+          pnpm nx run
+          @benchmarks/ssr:build:${{ matrix.framework }}
+
+      - name: Run ssr:${{ matrix.framework }} CodSpeed simulation benchmark
+        uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
+        timeout-minutes: 40
+        with:
+          mode: simulation
+          run: >-
+            WITH_INSTRUMENTATION=1
+            pnpm nx run
+            @benchmarks/ssr:test:perf:${{ matrix.framework }}
+            --excludeTaskDependencies
+
+  # Manual-only bare-metal walltime profiling (`[walltime]` URI series) for
+  # `@benchmarks/router-core` + `@benchmarks/ssr` (React/Solid/Vue) on a Ryzen
+  # 9950X Macro Runner for ad-hoc V8 TurboFan/Maglev JIT, syscall, and CPU
+  # flamegraph investigation. Restricted to non-default branches via
+  # `workflow_dispatch` so manual runs never seed `[walltime]` baselines onto
+  # `main` (which would otherwise show 121 `skipped` entries on every PR).
+  benchmarks-walltime:
+    name: Run router-core + ssr CodSpeed walltime benchmarks
+    needs: benchmarks-preflight
+    if: github.event_name == 'workflow_dispatch' && inputs.run_walltime == true && github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: codspeed-macro-x64-ryzen-9950x-ubuntu-24-04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Setup Tools
+        uses: TanStack/config/.github/setup@e3cc8e6ec57318842dd54ffba909c99357530f67 # v1.0.0
+
+      - name: Prepare router-core + ssr benchmarks
+        run: >-
+          pnpm nx run-many
+          -t build build:react build:solid build:vue
+          -p @benchmarks/router-core @benchmarks/ssr
+          --parallel=16
+          --skipRemoteCache
+
+      - name: Run router-core + ssr CodSpeed walltime benchmarks
+        uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
+        timeout-minutes: 20
+        with:
+          mode: walltime
+          run: |
+            export WITH_INSTRUMENTATION=1
+            status=0
+            pnpm nx run @benchmarks/router-core:test:perf --excludeTaskDependencies --outputStyle=static || status=1
+            pnpm nx run @benchmarks/ssr:test:perf:react --excludeTaskDependencies --outputStyle=static || status=1
+            pnpm nx run @benchmarks/ssr:test:perf:solid --excludeTaskDependencies --outputStyle=static || status=1
+            pnpm nx run @benchmarks/ssr:test:perf:vue --excludeTaskDependencies --outputStyle=static || status=1
+            exit "$status"

@@ -14,19 +14,15 @@ export interface LevelData {
 }
 
 function hashLevelInput(input: string, salt: number) {
-  let value = salt >>> 0
-
-  for (let index = 0; index < input.length; index++) {
-    value = (value * 33 + input.charCodeAt(index) + index) >>> 0
-  }
-
-  for (let index = 0; index < 16; index++) {
-    value = (value ^ (value << 13)) >>> 0
-    value = (value ^ (value >> 17)) >>> 0
-    value = (value ^ (value << 5)) >>> 0
-  }
-
-  return value
+  const len = input.length
+  const head = len > 0 ? input.charCodeAt(0) : 0
+  const mid = len > 2 ? input.charCodeAt(len >> 1) : head
+  const tail = len > 1 ? input.charCodeAt(len - 1) : head
+  return (
+    (Math.imul((salt >>> 0) ^ (len * 31 + head), 2654435761) ^
+      Math.imul(mid * 131 + tail, 2246822519)) >>>
+    0
+  )
 }
 
 export function makeLevelData(source: string, page: number): LevelData {

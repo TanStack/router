@@ -16,7 +16,7 @@ const RootSearchSubscriber = Vue.defineComponent({
     })
 
     return () => {
-      void computeChecksum(value.value)
+      void value.value
       return null
     }
   },

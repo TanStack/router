@@ -9,6 +9,7 @@
   "include": [
     "speed.bench.ts",
     "speed.flame.ts",
+    "../baseline-setup.ts",
     "../jsdom.ts",
     "setup.ts",
     "vite.config.ts",

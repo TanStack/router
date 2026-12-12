@@ -1,4 +1,5 @@
 import { fromCrossJSON, toJSONAsync } from 'seroval'
+import { benchName, benchRunOptions } from '../../../cpu-simulation'
 import {
   createDeterministicRandom,
   randomSegment,
@@ -6,6 +7,8 @@ import {
 } from '../../bench-utils'
 import type { StartRequestHandler } from '../../bench-utils'
 import type { SerovalNode } from 'seroval'
+
+export { benchName }
 
 export type { StartRequestHandler }
 
@@ -60,11 +63,11 @@ const serverFnNotFoundLoopTotalRequests = 208
 const serverFnSendContextLoopTotalRequests = 176
 const serverFnDocumentSsrLoopTotalRequests = 48
 
-export const serverFnBenchOptions = {
+export const serverFnBenchOptions = benchRunOptions({
   warmupIterations: 100,
   time: 10_000,
   throws: true,
-} as const
+})
 
 function createPayloads() {
   const random = createDeterministicRandom(benchmarkSeed)

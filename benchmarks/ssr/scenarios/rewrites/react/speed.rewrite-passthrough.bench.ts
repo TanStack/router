@@ -1,6 +1,7 @@
 import { test } from 'vitest'
 import {
   assertRewriteScenario,
+  benchName,
   rewriteBenchOptions,
   runRewritePassthroughLoop,
 } from '../shared'
@@ -17,7 +18,7 @@ const { default: handler } = (await import(
 await assertRewriteScenario(handler)
 
 test('ssr', async ({ bench }) => {
-  await bench('ssr rewrite passthrough (react)', async () =>
+  await bench(benchName('ssr rewrite passthrough (react)'), async () =>
     runRewritePassthroughLoop(handler),
   ).run(rewriteBenchOptions)
 })

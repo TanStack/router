@@ -1,6 +1,7 @@
 import { test } from 'vitest'
 import {
   assertServerFnScenario,
+  benchName,
   runServerFnRedirectRequestLoop,
   serverFnBenchOptions,
   setupServerFnBench,
@@ -17,7 +18,7 @@ const context = await setupServerFnBench(handler)
 await assertServerFnScenario(handler, context)
 
 test('ssr', async ({ bench }) => {
-  await bench('ssr server-fn redirect (solid)', async () =>
+  await bench(benchName('ssr server-fn redirect (solid)'), async () =>
     runServerFnRedirectRequestLoop(handler, context),
   ).run(serverFnBenchOptions)
 })

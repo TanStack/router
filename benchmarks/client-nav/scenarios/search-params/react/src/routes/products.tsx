@@ -40,7 +40,7 @@ function PageSubscriber() {
     select: (search) => computeChecksum(search.page * 31 + search.perPage),
   })
 
-  void computeChecksum(value)
+  void value
   return null
 }
 
@@ -54,7 +54,7 @@ function FiltersSubscriber() {
       ),
   })
 
-  void computeChecksum(value)
+  void value
   return null
 }
 
@@ -64,7 +64,7 @@ function QuerySubscriber() {
       computeChecksum(search.q.length * 13 + search.sort.length),
   })
 
-  void computeChecksum(value)
+  void value
   return null
 }
 

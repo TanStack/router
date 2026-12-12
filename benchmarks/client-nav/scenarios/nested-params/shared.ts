@@ -57,11 +57,16 @@ export function normalizeParam(value: unknown) {
 
 export function smallHash(value: string | number) {
   const input = `${value}`
-  let hash = 5381
-  for (let index = 0; index < input.length; index++) {
-    hash = ((hash * 33) ^ input.charCodeAt(index)) >>> 0
+  const len = input.length
+  if (len === 0) {
+    return 0
   }
-  return hash
+  let hash = Math.imul(len, 2654435761) >>> 0
+  hash = Math.imul(hash ^ input.charCodeAt(0), 2246822519) >>> 0
+  hash = Math.imul(hash ^ input.charCodeAt(len > 1 ? 1 : 0), 3266489917) >>> 0
+  hash = Math.imul(hash ^ input.charCodeAt(len >> 1), 668265263) >>> 0
+  hash = Math.imul(hash ^ input.charCodeAt(len - 1), 374761393) >>> 0
+  return (hash ^ (hash >>> 15)) >>> 0
 }
 
 export function leafMarker(params: LeafParams) {

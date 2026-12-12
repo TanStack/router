@@ -1,6 +1,7 @@
 import { test } from 'vitest'
 import {
   assertSerializationScenario,
+  benchName,
   runPlainSerializationLoop,
   serializationBenchOptions,
 } from '../shared-bench'
@@ -17,7 +18,7 @@ const { default: handler } = (await import(
 await assertSerializationScenario(handler)
 
 test('ssr', async ({ bench }) => {
-  await bench('ssr dehydrate plain control (react)', async () =>
+  await bench(benchName('ssr dehydrate plain control (react)'), async () =>
     runPlainSerializationLoop(handler),
   ).run(serializationBenchOptions)
 })

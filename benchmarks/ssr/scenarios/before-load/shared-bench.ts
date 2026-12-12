@@ -1,6 +1,9 @@
+import { benchName, benchRunOptions } from '../../../cpu-simulation'
 import { makeBeforeLoadMarker } from './shared'
 import { randomSegment, runRequestLoop } from '../../bench-utils'
 import type { StartRequestHandler } from '../../bench-utils'
+
+export { benchName }
 
 export type { StartRequestHandler }
 
@@ -48,11 +51,11 @@ export async function assertBeforeLoadScenario(handler: StartRequestHandler) {
   }
 }
 
-export const beforeLoadBenchOptions = {
+export const beforeLoadBenchOptions = benchRunOptions({
   warmupIterations: 100,
   time: 10_000,
   throws: true,
-}
+})
 
 export function runBeforeLoadLoop(handler: StartRequestHandler) {
   return runRequestLoop(handler, {

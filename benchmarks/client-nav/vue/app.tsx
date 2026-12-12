@@ -12,13 +12,7 @@ import {
 } from '@tanstack/vue-router'
 
 function runPerfSelectorComputation(seed: number) {
-  let value = Math.trunc(seed) | 0
-
-  for (let index = 0; index < 40; index++) {
-    value = (value * 1664525 + 1013904223 + index) >>> 0
-  }
-
-  return value
+  return (Math.imul(Math.trunc(seed) | 0, 2654435761) ^ 0x9e3779b9) >>> 0
 }
 
 function normalizePage(value: unknown) {
@@ -43,7 +37,7 @@ const RootParamsSubscriber = Vue.defineComponent({
     })
 
     return () => {
-      void runPerfSelectorComputation(params.value)
+      void params.value
       return null
     }
   },
@@ -57,7 +51,7 @@ const RootSearchSubscriber = Vue.defineComponent({
     })
 
     return () => {
-      void runPerfSelectorComputation(search.value)
+      void search.value
       return null
     }
   },
@@ -166,7 +160,7 @@ const ItemParamsSubscriber = Vue.defineComponent({
     })
 
     return () => {
-      void runPerfSelectorComputation(params.value)
+      void params.value
       return null
     }
   },
@@ -180,7 +174,7 @@ const SearchStateSubscriber = Vue.defineComponent({
     })
 
     return () => {
-      void runPerfSelectorComputation(search.value)
+      void search.value
       return null
     }
   },
@@ -194,7 +188,7 @@ const SearchLoaderDepsSubscriber = Vue.defineComponent({
     })
 
     return () => {
-      void runPerfSelectorComputation(loaderDeps.value)
+      void loaderDeps.value
       return null
     }
   },
@@ -208,7 +202,7 @@ const SearchLoaderDataSubscriber = Vue.defineComponent({
     })
 
     return () => {
-      void runPerfSelectorComputation(loaderData.value)
+      void loaderData.value
       return null
     }
   },
@@ -221,7 +215,7 @@ const ContextParamsSubscriber = Vue.defineComponent({
     })
 
     return () => {
-      void runPerfSelectorComputation(params.value)
+      void params.value
       return null
     }
   },
@@ -234,7 +228,7 @@ const ContextRouteSubscriber = Vue.defineComponent({
     })
 
     return () => {
-      void runPerfSelectorComputation(context.value)
+      void context.value
       return null
     }
   },
@@ -410,6 +404,7 @@ export function mountTestApp(container: Element) {
       initialEntries: ['/items/0'],
     }),
     scrollRestoration: true,
+    getScrollRestorationKey: (location) => location.pathname,
     routeTree: rootRoute.addChildren([
       itemsRoute.addChildren([itemDetailsRoute]),
       searchRoute,

@@ -2,6 +2,7 @@ import { test } from 'vitest'
 import {
   assertAssetsScenario,
   assetsBenchOptions,
+  benchName,
   runAssetsInlineLoop,
 } from '../shared'
 import type { StartRequestHandler } from '../shared'
@@ -17,7 +18,7 @@ const { default: handler } = (await import(
 await assertAssetsScenario(handler)
 
 test('ssr', async ({ bench }) => {
-  await bench('ssr assets inline-css cdn (vue)', async () =>
+  await bench(benchName('ssr assets inline-css cdn (vue)'), async () =>
     runAssetsInlineLoop(handler),
   ).run(assetsBenchOptions)
 })

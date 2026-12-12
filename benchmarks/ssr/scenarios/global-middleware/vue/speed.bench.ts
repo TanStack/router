@@ -1,6 +1,7 @@
 import { test } from 'vitest'
 import {
   assertGlobalMiddlewareScenario,
+  benchName,
   globalMiddlewareBenchOptions,
   runGlobalMiddlewareDocumentLoop,
   setupGlobalMiddlewareBench,
@@ -19,7 +20,7 @@ const context = await setupGlobalMiddlewareBench(handler)
 await assertGlobalMiddlewareScenario(handler, context)
 
 test('ssr', async ({ bench }) => {
-  await bench('ssr global-mw document (vue)', async () =>
+  await bench(benchName('ssr global-mw document (vue)'), async () =>
     runGlobalMiddlewareDocumentLoop(handler),
   ).run(globalMiddlewareBenchOptions)
 })

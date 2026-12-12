@@ -1,4 +1,5 @@
 import { test } from 'vitest'
+import { benchName, benchRunOptions } from '../../cpu-simulation'
 import { runSsrRequestLoop } from '../bench-utils'
 import type { StartRequestHandler } from '../bench-utils'
 
@@ -12,11 +13,13 @@ const { default: handler } = (await import(
 }
 
 test('ssr', async ({ bench }) => {
-  await bench('ssr request loop (vue)', async () =>
+  await bench(benchName('ssr request loop (vue)'), async () =>
     runSsrRequestLoop(handler, { seed: benchmarkSeed }),
-  ).run({
-    warmupIterations: 100,
-    time: 10_000,
-    throws: true,
-  })
+  ).run(
+    benchRunOptions({
+      warmupIterations: 100,
+      time: 10_000,
+      throws: true,
+    }),
+  )
 })

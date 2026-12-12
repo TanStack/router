@@ -1,6 +1,7 @@
 import { test } from 'vitest'
 import {
   assertLoadersSanity,
+  benchName,
   benchOptions,
   runLoadersLoop,
   type StartRequestHandler,
@@ -17,7 +18,7 @@ const { default: handler } = (await import(
 await assertLoadersSanity(handler)
 
 test('ssr', async ({ bench }) => {
-  await bench('ssr loaders (react)', async () => runLoadersLoop(handler)).run(
-    benchOptions,
-  )
+  await bench(benchName('ssr loaders (react)'), async () =>
+    runLoadersLoop(handler),
+  ).run(benchOptions)
 })

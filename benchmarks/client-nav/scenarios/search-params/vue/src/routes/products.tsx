@@ -21,7 +21,7 @@ const PageSubscriber = Vue.defineComponent({
     })
 
     return () => {
-      void computeChecksum(value.value)
+      void value.value
       return null
     }
   },
@@ -39,7 +39,7 @@ const FiltersSubscriber = Vue.defineComponent({
     })
 
     return () => {
-      void computeChecksum(value.value)
+      void value.value
       return null
     }
   },
@@ -53,7 +53,7 @@ const QuerySubscriber = Vue.defineComponent({
     })
 
     return () => {
-      void computeChecksum(value.value)
+      void value.value
       return null
     }
   },

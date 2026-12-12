@@ -1,6 +1,7 @@
 import { test } from 'vitest'
 import {
   assertSelectiveSanity,
+  benchName,
   benchOptions,
   runSelectiveLoop,
   type StartRequestHandler,
@@ -17,7 +18,7 @@ const { default: handler } = (await import(
 await assertSelectiveSanity(handler)
 
 test('ssr', async ({ bench }) => {
-  await bench('ssr selective (vue)', async () => runSelectiveLoop(handler)).run(
-    benchOptions,
-  )
+  await bench(benchName('ssr selective (vue)'), async () =>
+    runSelectiveLoop(handler),
+  ).run(benchOptions)
 })

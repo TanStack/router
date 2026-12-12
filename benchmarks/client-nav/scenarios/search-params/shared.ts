@@ -13,13 +13,7 @@
 import type { ScenarioStep } from '../harness'
 
 export function computeChecksum(seed: number) {
-  let value = Math.trunc(seed) | 0
-
-  for (let index = 0; index < 40; index++) {
-    value = (value * 1664525 + 1013904223 + index) >>> 0
-  }
-
-  return value
+  return (Math.imul(Math.trunc(seed) | 0, 2654435761) ^ 0x9e3779b9) >>> 0
 }
 
 export interface ProductsSearch {

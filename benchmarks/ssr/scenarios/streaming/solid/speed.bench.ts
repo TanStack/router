@@ -1,6 +1,7 @@
 import { test } from 'vitest'
 import {
   assertStreamingSanity,
+  benchName,
   benchOptions,
   runStreamingLoop,
   type StartRequestHandler,
@@ -17,7 +18,7 @@ const { default: handler } = (await import(
 await assertStreamingSanity(handler)
 
 test('ssr', async ({ bench }) => {
-  await bench('ssr streaming deferred (solid)', async () =>
+  await bench(benchName('ssr streaming deferred (solid)'), async () =>
     runStreamingLoop(handler),
   ).run(benchOptions)
 })

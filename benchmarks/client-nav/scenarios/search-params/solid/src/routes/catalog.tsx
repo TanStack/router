@@ -32,7 +32,7 @@ function ViewSubscriber() {
       computeChecksum(search.view.length * 5 + search.page * 11),
   })
 
-  return <PerfValue value={() => computeChecksum(value())} />
+  return <PerfValue value={value} />
 }
 
 function CatalogPage() {
