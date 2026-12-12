@@ -10,9 +10,12 @@ import {
   Outlet,
   RouterProvider,
   createLazyRoute,
+  createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
+  useMatch,
+  useMatches,
 } from '../src'
 import type { ErrorComponentProps } from '../src'
 
@@ -386,3 +389,102 @@ test.each([false, 0, -0, 0n, '', null, undefined, NaN, { message: 'object' }])(
     expect(onCatch).toHaveBeenLastCalledWith(thrown)
   },
 )
+
+test('staying beforeLoad does not prematurely reset CatchBoundary while useMatch and useMatches observe isFetching', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const rootGate = createControlledPromise<void>()
+  const layoutGate = createControlledPromise<void>()
+  let gateBeforeLoad = false
+  const onCatch = vi.fn()
+
+  const rootRoute = createRootRoute({
+    beforeLoad: () => (gateBeforeLoad ? rootGate : undefined),
+    component: defineComponent({
+      setup() {
+        const rootFetching = useMatch({
+          strict: false,
+          select: (match) => match.isFetching,
+        })
+        const layoutFetching = useMatch({
+          from: layoutRoute.id,
+          select: (match) => match.isFetching,
+        })
+        const matchesFetching = useMatches({
+          select: (matches) =>
+            matches.find((match) => match.routeId === layoutRoute.id)
+              ?.isFetching,
+        })
+        return () => (
+          <>
+            <div data-testid="root-fetching">{String(rootFetching.value)}</div>
+            <div data-testid="layout-fetching">
+              {String(layoutFetching.value)}
+            </div>
+            <div data-testid="matches-fetching">
+              {String(matchesFetching.value)}
+            </div>
+            <Outlet />
+          </>
+        )
+      },
+    }),
+  })
+  const layoutRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    id: '_layout',
+    beforeLoad: () => (gateBeforeLoad ? layoutGate : undefined),
+    errorComponent: () => <div>Layout failed</div>,
+    onCatch,
+    component: Outlet,
+  })
+  const aRoute = createRoute({
+    getParentRoute: () => layoutRoute,
+    path: '/a',
+    component: () => {
+      throw new Error('page a failed')
+    },
+  })
+  const bRoute = createRoute({
+    getParentRoute: () => layoutRoute,
+    path: '/b',
+    component: () => <div>Page B</div>,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([
+      layoutRoute.addChildren([aRoute, bRoute]),
+    ]),
+    history: createMemoryHistory({ initialEntries: ['/a'] }),
+  })
+
+  render(<RouterProvider router={router} />)
+  expect(await screen.findByText('Layout failed')).toBeInTheDocument()
+  expect(onCatch).toHaveBeenCalledTimes(1)
+
+  gateBeforeLoad = true
+  const navigation = router.navigate({ to: '/b' })
+  await vi.waitFor(() => {
+    expect(screen.getByTestId('root-fetching')).toHaveTextContent('beforeLoad')
+  })
+  expect(screen.getByText('Layout failed')).toBeInTheDocument()
+  expect(onCatch).toHaveBeenCalledTimes(1)
+
+  rootGate.resolve()
+  await vi.waitFor(() => {
+    expect(screen.getByTestId('layout-fetching')).toHaveTextContent(
+      'beforeLoad',
+    )
+    expect(screen.getByTestId('matches-fetching')).toHaveTextContent(
+      'beforeLoad',
+    )
+  })
+  expect(screen.getByText('Layout failed')).toBeInTheDocument()
+  expect(onCatch).toHaveBeenCalledTimes(1)
+
+  layoutGate.resolve()
+  await navigation
+  expect(await screen.findByText('Page B')).toBeInTheDocument()
+  expect(screen.getByTestId('root-fetching')).toHaveTextContent('false')
+  expect(screen.getByTestId('layout-fetching')).toHaveTextContent('false')
+  expect(screen.getByTestId('matches-fetching')).toHaveTextContent('false')
+})

@@ -148,7 +148,10 @@ export function useMatch<
   )
 
   const routeId = opts.from ?? nearestRouteId
-  const matchStore = router.stores.getMatchStore(routeId!)
+  const matchStore = router.stores.getMatchStore(
+    routeId!,
+    !(isServer ?? router.isServer),
+  )
 
   if (isServer ?? router.isServer) {
     const match = matchStore.get()

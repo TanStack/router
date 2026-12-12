@@ -157,19 +157,18 @@ speculative route-tree hints emitted before loading selects a terminal boundary,
 and an already-sent 103 response cannot be retracted.
 
 The presentation pool is keyed by route ID, not match ID. `stores.ids` defines
-active membership and order, while `stores.getMatchStore` obtains the one stable
-mutable atom in `stores.byRoute` for a route. That atom contains the route's
-presented match or `undefined`. An active route branch contains a route at most
-once, so this shape cannot alias two visible matches. When params, search, or
-loader dependencies produce a new semantic match ID for the same route,
-reconciliation replaces the value in that route's existing atom. Leaving a
-route tombstones that atom with `undefined`; re-entering fills the same atom
-again. Route components and `useMatch({ from })` therefore keep one subscription
-across match generations and A-to-B-to-A membership changes. `ids` is published
-before departure tombstones so framework trees stop reading a leaving route
-before its atom is cleared. The pool retains atoms for route IDs encountered
-during the router's lifetime; it is not an LRU or a cache of match generations.
-Semantic caches and loader flights remain keyed by match ID and must not use the
+active membership and order, while `stores.getMatchStore(routeId)` obtains the
+one stable published atom in `stores.byRoute` for a route (written only by
+`setMatches`) and `stores.matches` holds the exact published lane array.
+`stores.getMatchStore(routeId, true)` lazily maintains the matching live atom
+(and derived `stores.liveMatches` / `stores.__store`) that overlays out-of-band
+`isFetching` updates without notifying route renderers, boundaries, asset
+collectors, or route data hooks. Leaving a route tombstones both pools with
+`undefined`; re-entering fills the same atoms again. `ids` is published before
+departure tombstones so framework trees stop reading a leaving route before its
+atom is cleared. The pool retains atoms for route IDs encountered during the
+router's lifetime; it is not an LRU or a cache of match generations. Semantic
+caches and loader flights remain keyed by match ID and must not use the
 presentation pool as their authority.
 
 This distinction matters for user code. Once the destination is presented, a
@@ -867,11 +866,10 @@ for its initial `onRendered` event. It therefore emits only after the exact matc
 tree and its descendant layout effects have committed, rather than from the
 earlier history-subscription effect.
 
-While a receipt is pending, the aggregate match subscription selects the exact
-offered array instead of reconstructing an equivalent presentation. The layout
-effect acknowledges only that reference. A suspended older render can therefore
-never satisfy a newer receipt merely because its IDs or statuses look the same.
-No generation counter or structural signature is needed.
+`stores.matches` stores the exact offered array reference from `setMatches`, and
+the layout effect acknowledges only that reference. A suspended older render can
+therefore never satisfy a newer receipt merely because its IDs or statuses look
+the same. No generation counter or structural signature is needed.
 
 Solid awaits its transition, and Vue awaits its render tick. For an
 already-settled Solid mount, history subscription remains before the route tree

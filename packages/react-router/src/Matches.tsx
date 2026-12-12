@@ -10,7 +10,7 @@ import { useStructuralSharing } from './useMatch'
 import { useLayoutEffect } from './utils'
 import { Transitioner, settleOwner } from './Transitioner'
 import { matchContext } from './matchContext'
-import { Match, renderPending, useMatchView } from './Match'
+import { Match, renderPending } from './Match'
 import type {
   StructuralSharingOption,
   ValidateSelected,
@@ -82,29 +82,19 @@ export function Matches() {
 function MatchesInner() {
   const router = useRouter()
   const acknowledgement = router._rendered!
-  const rootStore = router.stores.getMatchStore(rootRouteId)
-  let match = rootStore.get()
-
-  if (!(isServer ?? router.isServer)) {
-    // Only an offered publication needs a render here; the root view
-    // subscription below handles root match updates.
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    const matches = useSelector(
-      router.stores.matches,
-      (value) => acknowledgement[0 /* offered */] ?? value,
-      { compare: (_, next) => next !== acknowledgement[0 /* offered */] },
-    )
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    match = useMatchView(rootStore)
-
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    useLayoutEffect(() => {
-      if (acknowledgement[0 /* offered */] === matches) {
-        settleOwner(acknowledgement, true)
-      }
-    }, [acknowledgement, matches])
-  }
+  const matches =
+    (isServer ?? router.isServer)
+      ? router.stores.matches.get()
+      : // eslint-disable-next-line react-hooks/rules-of-hooks
+        useSelector(router.stores.matches)
+  const match = matches[0]
   const routeId = match?.routeId
+
+  useLayoutEffect(() => {
+    if (acknowledgement[0 /* offered */] === matches) {
+      settleOwner(acknowledgement, true)
+    }
+  }, [acknowledgement, matches])
 
   const matchComponent = routeId ? <Match routeId={routeId} /> : null
 
@@ -281,7 +271,7 @@ export function useMatches<
 
   // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
   return useSelector(
-    router.stores.matches,
+    router.stores.liveMatches,
     // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
     useStructuralSharing(opts, router),
   ) as UseMatchesResult<TRouter, TSelected>
