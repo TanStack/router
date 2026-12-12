@@ -11,8 +11,13 @@ Pinning the OS and architecture keeps the runner environment consistent.
 | [ssr](./ssr/README.md)                                | TanStack Start requests against built server handlers | Simulation |
 | [memory-client and memory-server](./memory/README.md) | Client and server allocations and retention           | Memory     |
 
-The framework suites run separately for React, Solid and Vue. Each main push
-gets its own baseline run; a new commit to a PR cancels its superseded run.
+The framework suites run separately for React, Solid and Vue. For each
+framework, two [Vitest shards](https://codspeed.io/docs/benchmarks/nodejs/vitest#running-benchmarks-in-parallel-ci-jobs)
+split the SSR simulation files across separate runners. Each shard builds
+the apps independently, then runs its files serially. CodSpeed combines
+their results in the same workflow. Local and walltime runs are unsharded.
+Each eligible main push gets its own baseline run; a new commit to a PR
+cancels its superseded run.
 
 ## Manual walltime profiling
 
@@ -46,6 +51,18 @@ promise-returning loops in an async function. Synchronous core cases stay
 synchronous.
 
 ## Worker runtime
+
+In CI, Nx builds each suite's production dependencies and apps before
+CodSpeed starts. The ARM jobs then launch the package's Vitest binary
+directly so the simulator doesn't run pnpm or rebuild the Nx project graph.
+Keep the working directory, config and flags in sync with `test:perf`.
+
+Simulation sets `NODE_OPTIONS=--disable-wasm-trap-handler` for Vitest and
+its workers. Under Valgrind, reserving a large virtual address range for
+each WebAssembly memory can fail during startup, before worker settings
+apply. [Node's inline bounds checks](https://nodejs.org/api/cli.html#--disable-wasm-trap-handler)
+avoid those guard regions. This setting does not apply to production builds,
+memory benchmarks or walltime profiles.
 
 In simulation (including legacy `instrumentation` mode), the
 [CodSpeed 6.1.1 integration](https://github.com/CodSpeedHQ/codspeed-node/blob/v6.1.1/packages/core/src/introspection.ts)
