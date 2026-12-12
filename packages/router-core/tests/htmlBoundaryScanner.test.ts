@@ -30,7 +30,7 @@ const HYDRATION_SCRIPT_BOUNDARY_SUFFIX = decoder.decode(
 const HYDRATION_SCRIPT_BOUNDARY_SOURCE = createHydrationScripts(
   undefined,
   [],
-).takeInitialHydrationScriptTags()!.boundary.children!
+).takeInitialHydrationScriptTags()!.boundary!.children!
 
 function chunksAtEverySplit(value: Uint8Array) {
   return Array.from({ length: value.length + 1 }, (_, split) => [
@@ -345,6 +345,66 @@ describe('SSR exact byte helpers', () => {
         encoder.encode('application'),
         SCRIPT_CLOSE_BYTES,
       ),
+    ).toBeUndefined()
+  })
+
+  test('getExactBytesPrefixAtEnd handles every prefix length, repeated bytes, non-matching tails, and custom bounds', () => {
+    // Every proper prefix (1..pattern.length - 1) of the 34-byte router boundary
+    for (
+      let length = 1;
+      length < HYDRATION_SCRIPT_BOUNDARY_BYTES.length;
+      length++
+    ) {
+      const prefix = encoder.encode('<div>content</div>')
+      const value = new Uint8Array(prefix.length + length)
+      value.set(prefix)
+      value.set(
+        HYDRATION_SCRIPT_BOUNDARY_BYTES.subarray(0, length),
+        prefix.length,
+      )
+      expect(
+        getExactBytesPrefixAtEnd(value, HYDRATION_SCRIPT_BOUNDARY_BYTES),
+      ).toBe(prefix.length)
+    }
+
+    // Trailing byte '>' appears only as the final byte of the boundary (not in
+    // any proper prefix) and non-ASCII bytes are rejected immediately.
+    expect(
+      getExactBytesPrefixAtEnd(
+        encoder.encode('<div>html</div>'),
+        HYDRATION_SCRIPT_BOUNDARY_BYTES,
+      ),
+    ).toBeUndefined()
+    expect(
+      getExactBytesPrefixAtEnd(
+        encoder.encode('<div>emoji😀'),
+        HYDRATION_SCRIPT_BOUNDARY_BYTES,
+      ),
+    ).toBeUndefined()
+
+    // Repeated bytes inside the pattern still match shorter prefixes when a
+    // longer candidate with the same last byte fails.
+    const repeated = encoder.encode('abacabad')
+    expect(
+      getExactBytesPrefixAtEnd(encoder.encode('xxabacaba'), repeated),
+    ).toBe(2)
+    expect(getExactBytesPrefixAtEnd(encoder.encode('xxzzaba'), repeated)).toBe(
+      4,
+    )
+    expect(getExactBytesPrefixAtEnd(encoder.encode('xxzzzza'), repeated)).toBe(
+      6,
+    )
+    expect(getExactBytesPrefixAtEnd(encoder.encode('xxzzzzb'), repeated)).toBe(
+      undefined,
+    )
+
+    // Explicit startIndex and endIndex clamp candidate search cleanly.
+    const bounded = encoder.encode('xxabacabaZZ')
+    expect(getExactBytesPrefixAtEnd(bounded, repeated, 0, 9)).toBe(2)
+    expect(getExactBytesPrefixAtEnd(bounded, repeated, 3, 9)).toBe(6)
+    expect(getExactBytesPrefixAtEnd(bounded, repeated, 9, 9)).toBeUndefined()
+    expect(
+      getExactBytesPrefixAtEnd(encoder.encode('a'), encoder.encode('a')),
     ).toBeUndefined()
   })
 })

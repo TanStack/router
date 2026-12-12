@@ -385,9 +385,12 @@ function renderManagedScripts(tags: Array<RouterManagedTag>) {
 
 function renderInitialScripts(scripts: {
   before: Array<RouterManagedTag>
-  boundary: RouterManagedTag
+  boundary?: RouterManagedTag
 }) {
-  return renderManagedScripts([...scripts.before, scripts.boundary])
+  return renderManagedScripts([
+    ...scripts.before,
+    ...(scripts.boundary ? [scripts.boundary] : []),
+  ])
 }
 
 function renderScriptBatch(parts: ReadonlyArray<string>) {
@@ -421,6 +424,7 @@ describe('transformReadableStreamWithRouter — real SSR scripts', () => {
     // This is the server-side work performed by <Scripts> during rendering.
     const initialScripts = router.serverSsr!.takeInitialHydrationScriptTags()
     expect(initialScripts).toBeDefined()
+    expect(initialScripts!.boundary).toBeUndefined()
 
     const serverSsr = router.serverSsr!
     const setRenderFinished = vi.spyOn(serverSsr, 'setRenderFinished')
@@ -428,6 +432,7 @@ describe('transformReadableStreamWithRouter — real SSR scripts', () => {
     const html = `<html><body><main>app</main>${renderInitialScripts(
       initialScripts!,
     )}</body></html>`
+    expect(html).not.toContain('$tsr-stream-boundary')
 
     const output = transformReadableStreamWithRouter(router, upstream.stream)
 
@@ -452,8 +457,8 @@ describe('transformReadableStreamWithRouter — real SSR scripts', () => {
     const initialScripts = router.serverSsr!.takeInitialHydrationScriptTags()
     expect(initialScripts).toBeDefined()
     const barrierScript = initialScripts!.boundary
-    expect(barrierScript.attrs).not.toHaveProperty('id')
     expect(barrierScript).toBeDefined()
+    expect(barrierScript!.attrs).not.toHaveProperty('id')
     const initialHtml = renderInitialScripts(initialScripts!)
     expect(initialHtml).toContain(`${GLOBAL_TSR}.router=`)
     expect(initialHtml).not.toContain(`${GLOBAL_TSR}.e()`)
@@ -3951,5 +3956,119 @@ describe('transformReadableStreamWithRouter — hydration output ordering', () =
     expect(decoder.decode((await reader.read()).value!)).toBe(DOCUMENT_CLOSE)
     expect((await reader.read()).done).toBe(true)
     expect(cleanupCalls.count).toBe(1)
+  })
+
+  test('skips allocating a serialization timeout when setRenderFinished finishes serialization synchronously', async () => {
+    const encoder = new TextEncoder()
+    const hydrationScripts = createHydrationScripts(undefined, ['boot()'])
+    const initialScripts = hydrationScripts.takeInitialHydrationScriptTags()!
+    expect(initialScripts.boundary).toBeDefined()
+    const cleanup = vi.fn(() => hydrationScripts.cleanup())
+    const router = {
+      options: {},
+      serverSsr: {
+        hydrationScripts,
+        setRenderFinished: () => {
+          hydrationScripts.finish()
+        },
+        onCleanup: () => () => {},
+        cleanup,
+      },
+    }
+
+    const upstream = createControlledStream<Uint8Array>()
+    const out = transformReadableStreamWithRouter(
+      router as any,
+      upstream.stream as any,
+      { timeoutMs: 12_345 },
+    )
+    const reader = out.getReader()
+
+    upstream.controller.enqueue(
+      encoder.encode(`<html><body>${SCRIPT_BARRIER_HTML}<main>app</main>`),
+    )
+    expect(decoder.decode((await reader.read()).value!)).toBe(
+      `<html><body>${SCRIPT_BARRIER_HTML}`,
+    )
+    expect(decoder.decode((await reader.read()).value!)).toBe(
+      '<main>app</main>',
+    )
+
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout')
+    try {
+      upstream.controller.enqueue(encoder.encode(DOCUMENT_CLOSE))
+      upstream.controller.close()
+
+      const rest: Array<string> = []
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) {
+          break
+        }
+        rest.push(decoder.decode(value))
+      }
+
+      expect(setTimeoutSpy).not.toHaveBeenCalled()
+      expect(rest).toEqual([
+        '<script>$_TSR.e();document.currentScript.remove()</script>',
+        DOCUMENT_CLOSE,
+      ])
+      expect(cleanup).toHaveBeenCalledTimes(1)
+    } finally {
+      setTimeoutSpy.mockRestore()
+    }
+  })
+
+  test('still arms the serialization timeout when serialization remains pending after setRenderFinished', async () => {
+    const encoder = new TextEncoder()
+    const hydrationScripts = createHydrationScripts(undefined, ['boot()'])
+    hydrationScripts.takeInitialHydrationScriptTags()
+    const cleanup = vi.fn(() => hydrationScripts.cleanup())
+    const setRenderFinished = vi.fn()
+    const router = {
+      options: {},
+      serverSsr: {
+        hydrationScripts,
+        setRenderFinished,
+        onCleanup: () => () => {},
+        cleanup,
+      },
+    }
+
+    const upstream = createControlledStream<Uint8Array>()
+    const out = transformReadableStreamWithRouter(
+      router as any,
+      upstream.stream as any,
+      { timeoutMs: 25 },
+    )
+    const reader = out.getReader()
+
+    upstream.controller.enqueue(
+      encoder.encode(`<html><body>${SCRIPT_BARRIER_HTML}<main>app</main>`),
+    )
+    expect(decoder.decode((await reader.read()).value!)).toBe(
+      `<html><body>${SCRIPT_BARRIER_HTML}`,
+    )
+    expect(decoder.decode((await reader.read()).value!)).toBe(
+      '<main>app</main>',
+    )
+
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout')
+    try {
+      upstream.controller.close()
+
+      await expect(reader.read()).rejects.toThrow(
+        'Serialization timeout after app render finished',
+      )
+      expect(setRenderFinished).toHaveBeenCalledOnce()
+      expect(setTimeoutSpy).toHaveBeenCalledOnce()
+      expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 25)
+      expect(errorSpy).toHaveBeenCalledOnce()
+      expect(cleanup).toHaveBeenCalledTimes(1)
+    } finally {
+      setTimeoutSpy.mockRestore()
+      errorSpy.mockRestore()
+    }
   })
 })

@@ -196,8 +196,7 @@ export async function dehydrateToBootstrap(
 
     const scripts = router.serverSsr!.takeInitialHydrationScriptTags()
     expect(scripts?.before.length).toBeGreaterThan(0)
-    expect(scripts?.boundary.children).toContain('$tsr-stream-boundary')
-    expect(scripts?.boundary.attrs).not.toHaveProperty('id')
+    expect(scripts?.boundary).toBeUndefined()
 
     const context: Record<string, any> = {
       document: {

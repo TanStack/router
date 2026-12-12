@@ -247,6 +247,20 @@ export function findExactBytes(
   return -1
 }
 
+const prefixTailMaxLengths = new WeakMap<Uint8Array, Uint32Array>()
+
+function getPrefixTailMaxLengths(pattern: Uint8Array) {
+  let table = prefixTailMaxLengths.get(pattern)
+  if (!table) {
+    table = new Uint32Array(256)
+    for (let index = 0; index < pattern.length - 1; index++) {
+      table[pattern[index]!] = index + 1
+    }
+    prefixTailMaxLengths.set(pattern, table)
+  }
+  return table
+}
+
 /**
  * Find the longest suffix that can become the fixed sequence in the next
  * chunk. The returned index starts that suffix.
@@ -257,17 +271,31 @@ export function getExactBytesPrefixAtEnd(
   startIndex = 0,
   endIndex = value.length,
 ) {
-  const maxLength = Math.min(pattern.length - 1, endIndex - startIndex)
+  let maxLength = Math.min(pattern.length - 1, endIndex - startIndex)
+  if (maxLength <= 0) {
+    return undefined
+  }
+  const lastByte = value[endIndex - 1]!
+  const maxMatchingLength = getPrefixTailMaxLengths(pattern)[lastByte]!
+  if (maxMatchingLength === 0) {
+    return undefined
+  }
+  if (maxMatchingLength < maxLength) {
+    maxLength = maxMatchingLength
+  }
   const firstByte = pattern[0]!
   for (
     let candidateStart = endIndex - maxLength;
     candidateStart < endIndex;
     candidateStart++
   ) {
-    if (value[candidateStart] !== firstByte) {
+    const length = endIndex - candidateStart
+    if (
+      pattern[length - 1] !== lastByte ||
+      value[candidateStart] !== firstByte
+    ) {
       continue
     }
-    const length = endIndex - candidateStart
     let index = 1
     while (index < length && value[candidateStart + index] === pattern[index]) {
       index++
