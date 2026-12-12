@@ -7,6 +7,7 @@ import {
   waitFor,
 } from '@testing-library/vue'
 import * as Vue from 'vue'
+import { renderToString } from 'vue/server-renderer'
 import {
   Link,
   Outlet,
@@ -16,12 +17,44 @@ import {
   createRoute,
   createRouter,
   useMatch,
+  useMatches,
 } from '../src'
 import type { AnyRoute, RouterHistory } from '../src'
 
 afterEach(() => {
   window.history.replaceState(null, 'root', '/')
   cleanup()
+})
+
+test('SSR and client match readers unwrap nested context refs consistently', async () => {
+  const root = createRootRoute({
+    beforeLoad: () => ({ enabled: Vue.ref(false) }),
+    component: Vue.defineComponent({
+      setup() {
+        const context = root.useRouteContext()
+        const matches = useMatches()
+        return () => (
+          <div>{`${context.value.enabled ? 'on' : 'off'}/${matches.value[0]?.context.enabled ? 'on' : 'off'}`}</div>
+        )
+      },
+    }),
+  })
+  const server = createRouter({
+    routeTree: root,
+    history: createMemoryHistory(),
+    isServer: true,
+  })
+  await server.load()
+  const html = await renderToString(
+    Vue.createSSRApp(() => Vue.h(RouterProvider, { router: server })),
+  )
+  expect(html).toContain('off/off')
+  const client = createRouter({
+    routeTree: root,
+    history: createMemoryHistory(),
+  })
+  render(<RouterProvider router={client} />)
+  expect(await screen.findByText('off/off')).toBeVisible()
 })
 
 describe('useMatch', () => {
