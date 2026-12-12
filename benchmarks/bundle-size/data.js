@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797093655564,
+  "lastUpdate": 1797100067784,
   "repoUrl": "https://github.com/TanStack/router",
   "entries": {
     "Benchmark": [
@@ -89,132 +89,6 @@ window.BENCHMARK_DATA = {
       }
     ],
     "Bundle Size (gzip)": [
-      {
-        "commit": {
-          "author": {
-            "email": "me@florianpellet.com",
-            "name": "Flo",
-            "username": "Sheraff"
-          },
-          "committer": {
-            "email": "noreply@github.com",
-            "name": "GitHub",
-            "username": "web-flow"
-          },
-          "distinct": true,
-          "id": "cf6ab178b39e7628bf784759f384e0f4230e6d9e",
-          "message": "perf(router-core): inline isFunction utility (#8069)",
-          "timestamp": "2026-08-14T21:03:47+02:00",
-          "tree_id": "0b0f177eaab4a8bb59a6173b315d1102dfe5c35f",
-          "url": "https://github.com/TanStack/router/commit/cf6ab178b39e7628bf784759f384e0f4230e6d9e"
-        },
-        "date": 1786734639524,
-        "tool": "customSmallerIsBetter",
-        "benches": [
-          {
-            "name": "react-router.minimal",
-            "value": 85887,
-            "unit": "bytes",
-            "extra": "raw=268820; brotli=74761; initial_gzip=85748"
-          },
-          {
-            "name": "react-router.full",
-            "value": 89461,
-            "unit": "bytes",
-            "extra": "raw=280806; brotli=77940; initial_gzip=89321"
-          },
-          {
-            "name": "solid-router.minimal",
-            "value": 33948,
-            "unit": "bytes",
-            "extra": "raw=98480; brotli=30638; initial_gzip=33822"
-          },
-          {
-            "name": "solid-router.full",
-            "value": 38887,
-            "unit": "bytes",
-            "extra": "raw=113468; brotli=35029; initial_gzip=38759"
-          },
-          {
-            "name": "vue-router.minimal",
-            "value": 50731,
-            "unit": "bytes",
-            "extra": "raw=141665; brotli=45785; initial_gzip=50603"
-          },
-          {
-            "name": "vue-router.full",
-            "value": 56474,
-            "unit": "bytes",
-            "extra": "raw=160307; brotli=50864; initial_gzip=56344"
-          },
-          {
-            "name": "react-start.minimal",
-            "value": 98994,
-            "unit": "bytes",
-            "extra": "raw=312055; brotli=85829; initial_gzip=98855"
-          },
-          {
-            "name": "react-start.deferred-hydration",
-            "value": 99744,
-            "unit": "bytes",
-            "extra": "raw=313443; brotli=86480; initial_gzip=98882"
-          },
-          {
-            "name": "react-start.full",
-            "value": 102232,
-            "unit": "bytes",
-            "extra": "raw=322014; brotli=88544; initial_gzip=102094"
-          },
-          {
-            "name": "react-start.rsbuild.minimal",
-            "value": 102427,
-            "unit": "bytes",
-            "extra": "raw=322777; brotli=88414; initial_gzip=102252"
-          },
-          {
-            "name": "react-start.rsbuild.minimal-iife",
-            "value": 102844,
-            "unit": "bytes",
-            "extra": "raw=323736; brotli=88679; initial_gzip=102675"
-          },
-          {
-            "name": "react-start.rsbuild.full",
-            "value": 105829,
-            "unit": "bytes",
-            "extra": "raw=333111; brotli=91208; initial_gzip=105654"
-          },
-          {
-            "name": "solid-start.minimal",
-            "value": 47004,
-            "unit": "bytes",
-            "extra": "raw=140524; brotli=41885; initial_gzip=46873"
-          },
-          {
-            "name": "solid-start.deferred-hydration",
-            "value": 50165,
-            "unit": "bytes",
-            "extra": "raw=148162; brotli=44709; initial_gzip=46951"
-          },
-          {
-            "name": "solid-start.full",
-            "value": 52223,
-            "unit": "bytes",
-            "extra": "raw=156282; brotli=46264; initial_gzip=52095"
-          },
-          {
-            "name": "vue-start.minimal",
-            "value": 67176,
-            "unit": "bytes",
-            "extra": "raw=193705; brotli=59788; initial_gzip=67047"
-          },
-          {
-            "name": "vue-start.full",
-            "value": 71077,
-            "unit": "bytes",
-            "extra": "raw=206304; brotli=63100; initial_gzip=70948"
-          }
-        ]
-      },
       {
         "commit": {
           "author": {
@@ -26263,6 +26137,138 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/TanStack/router/commit/8532d8bcb8802f590ac8186b84b8d01c0f14439c"
         },
         "date": 1797093651788,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "react-router.minimal",
+            "value": 94659,
+            "unit": "bytes",
+            "extra": "raw=297106; brotli=82406; initial_gzip=94521"
+          },
+          {
+            "name": "react-router.full",
+            "value": 98334,
+            "unit": "bytes",
+            "extra": "raw=309308; brotli=85607; initial_gzip=98197"
+          },
+          {
+            "name": "solid-router.minimal",
+            "value": 34181,
+            "unit": "bytes",
+            "extra": "raw=97574; brotli=30911; initial_gzip=34055"
+          },
+          {
+            "name": "solid-router.full",
+            "value": 39196,
+            "unit": "bytes",
+            "extra": "raw=112736; brotli=35373; initial_gzip=39067"
+          },
+          {
+            "name": "vue-router.minimal",
+            "value": 50663,
+            "unit": "bytes",
+            "extra": "raw=139747; brotli=45854; initial_gzip=50536"
+          },
+          {
+            "name": "vue-router.full",
+            "value": 56385,
+            "unit": "bytes",
+            "extra": "raw=158358; brotli=50874; initial_gzip=56258"
+          },
+          {
+            "name": "react-start.minimal",
+            "value": 109106,
+            "unit": "bytes",
+            "extra": "raw=341175; brotli=94642; initial_gzip=108965"
+          },
+          {
+            "name": "react-start.query-integration",
+            "value": 116668,
+            "unit": "bytes",
+            "extra": "raw=368402; brotli=101128; initial_gzip=116527"
+          },
+          {
+            "name": "react-start.deferred-hydration",
+            "value": 109834,
+            "unit": "bytes",
+            "extra": "raw=342564; brotli=95309; initial_gzip=108985"
+          },
+          {
+            "name": "react-start.full",
+            "value": 112265,
+            "unit": "bytes",
+            "extra": "raw=350701; brotli=97234; initial_gzip=112131"
+          },
+          {
+            "name": "react-start.rsbuild.minimal",
+            "value": 109582,
+            "unit": "bytes",
+            "extra": "raw=337931; brotli=94218; initial_gzip=109423"
+          },
+          {
+            "name": "react-start.rsbuild.minimal-iife",
+            "value": 109983,
+            "unit": "bytes",
+            "extra": "raw=338918; brotli=94543; initial_gzip=109823"
+          },
+          {
+            "name": "react-start.rsbuild.full",
+            "value": 112942,
+            "unit": "bytes",
+            "extra": "raw=347803; brotli=96932; initial_gzip=112783"
+          },
+          {
+            "name": "solid-start.minimal",
+            "value": 48813,
+            "unit": "bytes",
+            "extra": "raw=140549; brotli=43398; initial_gzip=48681"
+          },
+          {
+            "name": "solid-start.deferred-hydration",
+            "value": 51940,
+            "unit": "bytes",
+            "extra": "raw=148088; brotli=46287; initial_gzip=48733"
+          },
+          {
+            "name": "solid-start.full",
+            "value": 53983,
+            "unit": "bytes",
+            "extra": "raw=155871; brotli=47865; initial_gzip=53856"
+          },
+          {
+            "name": "vue-start.minimal",
+            "value": 68446,
+            "unit": "bytes",
+            "extra": "raw=192351; brotli=61049; initial_gzip=68319"
+          },
+          {
+            "name": "vue-start.full",
+            "value": 72328,
+            "unit": "bytes",
+            "extra": "raw=204500; brotli=64331; initial_gzip=72200"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6340397+schiller-manuel@users.noreply.github.com",
+            "name": "Manuel Schiller",
+            "username": "schiller-manuel"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "6e856094f533c6746cae4562e45394be96d94bd8",
+          "message": "ci(benchmarks): prevent Wasm startup failures and shard CodSpeed SSR runs (#9166)\n\n* ci(benchmarks): bound Wasm reservations and launch Vitest directly under CodSpeed\n\nUse Node’s inline Wasm bounds checks in Valgrind simulation, including during Vitest startup before any worker config loads. Keep production builds in Nx and avoid instrumenting a second pnpm and Nx launch. Leave memory settings and manual walltime profiles unchanged.\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* ci(benchmarks): split serial SSR simulation across two Vitest shards\n\nDistribute the 34 isolated files per framework across two ARM runners in one workflow. Preserve the same file paths, workloads and isolated serial workers within each shard.\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n---------\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>",
+          "timestamp": "2026-12-12T19:25:36+01:00",
+          "tree_id": "85e096eeec1f1442a0f03f784b91952061401f68",
+          "url": "https://github.com/TanStack/router/commit/6e856094f533c6746cae4562e45394be96d94bd8"
+        },
+        "date": 1797100065574,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
