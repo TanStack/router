@@ -8,6 +8,7 @@ import {
   setResponseStatus,
 } from '@tanstack/start-server-core'
 import { createSolidStartHandler } from '../src/createSolidStartHandler'
+import { handleSolidServerFunctionRequest } from '../src/server-functions-handler'
 import type { AnyRequestMiddleware } from '@tanstack/start-client-core'
 
 const app = vi.hoisted(() => ({
@@ -26,7 +27,7 @@ vi.mock('#tanstack-start-plugin-adapters', () => ({
 }))
 
 vi.mock('#tanstack-router-entry', () => ({
-  getRouter: () => ({ options: {}, update() {} }),
+  getRouter: () => ({ options: { serializationAdapters: [{}] }, update() {} }),
 }))
 
 // Their built output is compiled for the browser and cannot load in Node.
@@ -37,7 +38,9 @@ vi.mock('@tanstack/solid-start-server', async () => {
   return await import('@tanstack/start-server-core')
 })
 vi.mock('../src/server-functions-handler', () => ({
-  handleSolidServerFunctionRequest: () => new Response('server function'),
+  handleSolidServerFunctionRequest: vi.fn(
+    () => new Response('server function'),
+  ),
 }))
 
 function serverFnRequest() {
@@ -50,6 +53,30 @@ describe('createSolidStartHandler server-function requests', () => {
   beforeEach(() => {
     vi.stubEnv('TSS_SERVER_FN_BASE', '/_serverFn/')
     app.requestMiddleware = []
+    vi.mocked(handleSolidServerFunctionRequest).mockClear()
+  })
+
+  test('keeps routers, adapters and middleware request-local after warmup', async () => {
+    await handler(serverFnRequest())
+    const middleware = createMiddleware().server(({ next }) => next())
+    app.requestMiddleware = [middleware]
+    await Promise.all([handler(serverFnRequest()), handler(serverFnRequest())])
+
+    const contexts = vi
+      .mocked(handleSolidServerFunctionRequest)
+      .mock.calls.map(([, options]) => options!.startContext!)
+    const routers = await Promise.all(contexts.map((ctx) => ctx.getRouter!()))
+    expect(new Set(routers).size).toBe(3)
+    for (const [index, context] of contexts.entries()) {
+      const router = routers[index]!
+      expect(await context.getRouter!()).toBe(router)
+      expect(context.startOptions.serializationAdapters[0]).toBe(
+        router.options.serializationAdapters![0],
+      )
+      expect(context.executedRequestMiddlewares!.has(middleware)).toBe(
+        index > 0,
+      )
+    }
   })
 
   test('applies response helper writes to the response', async () => {

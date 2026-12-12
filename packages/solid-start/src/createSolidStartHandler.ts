@@ -12,7 +12,7 @@ import {
 } from '@tanstack/start-server-core/request-response'
 import { handleSolidServerFunctionRequest } from './server-functions-handler'
 import type { RequestHandler } from '@tanstack/solid-start-server'
-import type { AnyRouter, Register } from '@tanstack/solid-router'
+import type { Register } from '@tanstack/solid-router'
 import type {
   AnyRequestMiddleware,
   AnyStartInstanceOptions,
@@ -29,25 +29,52 @@ export function createSolidStartHandler<TRegister = Register>(
   cbOrOptions: Parameters<typeof createStartHandler>[0],
 ): RequestHandler<TRegister> {
   const startHandler = createStartHandler<TRegister>(cbOrOptions)
+  let entries: Awaited<ReturnType<typeof loadEntries>> | undefined
   const handleServerFn = async (
     request: Request,
     requestOptions?: { context?: object },
   ) => {
-    const getRouter = createRequestRouterGetter(request)
-    const startOptions = await getRequestStartOptions(getRouter)
+    // Only the entry modules are reusable. The router and Start options can
+    // depend on the current request, even when the function needs no middleware.
+    if (!entries || process.env.TSS_DEV_SERVER === 'true') {
+      entries = await loadEntries()
+    }
+    const [{ getRouter }, startEntry, pluginAdapters] = entries
+    const router = await getRouter()
+    const url = new URL(request.url)
+    router.update({
+      history: createMemoryHistory({
+        initialEntries: [url.pathname + url.search + url.hash],
+      }),
+      origin: url.origin,
+    })
+    const options =
+      (await startEntry.startInstance?.getOptions()) ??
+      ({} as AnyStartInstanceOptions)
+    const startOptions = {
+      ...options,
+      serializationAdapters: [
+        ...(options.serializationAdapters ?? []),
+        ...(pluginAdapters.hasPluginAdapters
+          ? pluginAdapters.pluginSerializationAdapters
+          : []),
+        ...(router.options.serializationAdapters ?? []),
+      ],
+    }
     const requestMiddlewares = flattenMiddlewares(
       (startOptions.requestMiddleware ?? []) as Array<AnyRequestMiddleware>,
     )
     const response = await executeRequestMiddleware(
       request,
+      url.pathname,
       requestMiddlewares,
       requestOptions?.context,
-      async (context) => {
-        return await handleSolidServerFunctionRequest(request, {
+      (context) => {
+        return handleSolidServerFunctionRequest(request, {
           startContext: {
             contextAfterGlobalMiddlewares: context,
             executedRequestMiddlewares: new Set(requestMiddlewares),
-            getRouter,
+            getRouter: () => router,
             request,
             startOptions,
           },
@@ -96,12 +123,11 @@ export function createSolidStartHandler<TRegister = Register>(
 
 async function executeRequestMiddleware(
   request: Request,
+  pathname: string,
   middlewares: Array<AnyRequestMiddleware>,
   initialContext: object | undefined,
   handler: (context: Record<string, unknown>) => Promise<Response>,
 ) {
-  const pathname = new URL(request.url).pathname
-
   const dispatch = async (
     index: number,
     context: Record<string, unknown>,
@@ -163,47 +189,10 @@ async function executeRequestMiddleware(
   return (await dispatch(0, context)).response
 }
 
-async function getRequestStartOptions(
-  getRouter: () => Promise<AnyRouter>,
-): Promise<AnyStartInstanceOptions> {
-  const [startEntry, pluginAdapters, router] = await Promise.all([
+function loadEntries() {
+  return Promise.all([
+    import('#tanstack-router-entry'),
     import('#tanstack-start-entry'),
     import('#tanstack-start-plugin-adapters'),
-    getRouter(),
   ])
-  const startOptions =
-    (await startEntry.startInstance?.getOptions()) ??
-    ({} as AnyStartInstanceOptions)
-
-  return {
-    ...startOptions,
-    serializationAdapters: [
-      ...(startOptions.serializationAdapters ?? []),
-      ...(pluginAdapters.hasPluginAdapters
-        ? pluginAdapters.pluginSerializationAdapters
-        : []),
-      ...(router.options.serializationAdapters ?? []),
-    ],
-  }
-}
-
-function createRequestRouterGetter(request: Request) {
-  let routerPromise: Promise<AnyRouter> | undefined
-
-  return async () => {
-    routerPromise ??= import('#tanstack-router-entry').then(
-      async ({ getRouter }) => {
-        const router = await getRouter()
-        const url = new URL(request.url)
-        router.update({
-          history: createMemoryHistory({
-            initialEntries: [url.pathname + url.search + url.hash],
-          }),
-          origin: url.origin,
-        })
-        return router
-      },
-    )
-    return await routerPromise
-  }
 }
