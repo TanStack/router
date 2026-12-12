@@ -1,0 +1,45 @@
+# Headless TanStack Router benchmarks
+
+These 19 cases isolate CPU work in `@tanstack/router-core`. They use memory
+history and reactive `@tanstack/store` atoms, without a DOM or framework adapter.
+Use [client-nav](../client-nav/README.md) for rendering workloads.
+
+```sh
+pnpm benchmark:router-core
+CI=1 NX_DAEMON=false pnpm nx run-many -p @benchmarks/router-core -t test:unit test:types --skipRemoteCache
+```
+
+Nx builds the workspace dependencies first. Vitest runs one file at a time in
+isolated Node workers. Both Vite and Node select the `browser` condition; Node
+loads the built ESM packages directly. Setup supplies `self` and fails unless
+`isServer === false` and `NODE_ENV === 'production'`.
+
+| File                          | Work per invocation                                                                                                                                                      |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `route-tree.bench.ts`         | Construct eight fresh 100-route trees and routers, either mixed or nested.                                                                                               |
+| `match-routes.bench.ts`       | Match 64 warm paths or 64 cold paths with nested params, optional and affixed params, or encoded splats and misses.                                                      |
+| `build-location.bench.ts`     | Build 32 links four times: half static and half dynamic, search middleware, or basepath and output rewrites. Each build gets fresh options to avoid identity-cache hits. |
+| `search-params.bench.ts`      | Parse or stringify 256 mixed inputs, or run 128 round trips.                                                                                                             |
+| `structural-sharing.bench.ts` | Run 512 unchanged or partially changed `replaceEqualDeep` calls, or 512 mixed `deepEqual` calls.                                                                         |
+| `rewrites.bench.ts`           | Apply 512 composed input rewrites or parse 256 locations with a basepath and rewrite.                                                                                    |
+| `navigation.bench.ts`         | Await 16 replace navigations or 16 preloads.                                                                                                                             |
+
+## Cache and loader behavior
+
+Warm matching uses a separate router. The cold router starts with a full
+1,000-entry SIEVE cache of throwaway paths. Each cold case rotates through
+32 batches of 64 distinct paths, so entries are evicted before reuse.
+
+Navigation visits all eight destinations before timing. Each lap starts and
+ends at `/orgs/globex/projects/delta` and visits every destination twice.
+Cached matches are immediately stale (`defaultStaleTime: 0`), and reloads
+block navigation (`defaultStaleReloadMode: 'blocking'`). Each lap must finish
+with one history entry, 16 loader calls and the last project's successful
+loader result. No background reload carries into the next sample.
+
+Preload starts on a separate item. The `beforeEach` hook clears the route
+cache **before every invocation**, including warmups and repeated Tinybench
+samples. Preloaded results stay fresh indefinitely. After each invocation,
+the hook checks both passes: eight successful loads in order, then the same
+eight results with no additional loader calls. Neither validation nor history
+cleanup is timed.
