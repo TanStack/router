@@ -4,7 +4,7 @@ import { isServer } from '@tanstack/router-core/isServer'
 import { Dynamic } from 'solid-js/web'
 import { CatchBoundary, ErrorComponent } from './CatchBoundary'
 import { useRouter } from './useRouter'
-import { CatchNotFound, getNotFound } from './not-found'
+import { getNotFound } from './not-found'
 import { nearestMatchContext } from './matchContext'
 import { SafeFragment } from './SafeFragment'
 import { renderRouteNotFound } from './renderRouteNotFound'
@@ -134,16 +134,21 @@ export const Match = (props: { routeId: string }) => {
           >
             <Dynamic
               component={
-                routeNotFoundComponent() ? CatchNotFound : SafeFragment
+                routeNotFoundComponent() ? CatchBoundary : SafeFragment
               }
-              fallback={(error: any) => {
-                const notFoundError = getNotFound(error) ?? error
-
-                notFoundError.routeId ??= currentMatch().routeId
-
-                if (notFoundError.routeId !== currentMatch().routeId) {
-                  throw notFoundError
+              getResetKey={currentMatch}
+              onCatch={(error: Error) => {
+                const notFoundError = getNotFound(error)
+                if (
+                  !notFoundError ||
+                  (notFoundError.routeId ??= currentMatch().routeId) !==
+                    currentMatch().routeId
+                ) {
+                  throw error
                 }
+              }}
+              errorComponent={({ error }: any) => {
+                const notFoundError = getNotFound(error) as any
 
                 return process.env.NODE_ENV !== 'production' ? (
                   renderInNonRouteComponentContext(

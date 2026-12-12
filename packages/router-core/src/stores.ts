@@ -173,6 +173,10 @@ export function createRouterStores<TRouteTree extends AnyRoute>(
   function setMatches(nextMatches: Array<AnyRouteMatch>) {
     const previousIds = ids.get()
     const nextIds = nextMatches.map((match) => match.routeId)
+    const setRoute = (id: string, value: any) => {
+      getMatchStore(id).set(value)
+      liveByRoute.get(id)?.set(value)
+    }
 
     batch(() => {
       // Publish lane membership first so framework trees reconcile departures
@@ -185,14 +189,12 @@ export function createRouterStores<TRouteTree extends AnyRoute>(
 
       for (const id of previousIds) {
         if (!nextIds.includes(id)) {
-          byRoute.get(id)!.set(() => undefined)
-          liveByRoute.get(id)?.set(() => undefined)
+          setRoute(id, () => undefined)
         }
       }
 
       for (const nextMatch of nextMatches) {
-        getMatchStore(nextMatch.routeId).set(nextMatch)
-        liveByRoute.get(nextMatch.routeId)?.set(nextMatch)
+        setRoute(nextMatch.routeId, nextMatch)
       }
     })
   }

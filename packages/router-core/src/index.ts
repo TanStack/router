@@ -317,6 +317,7 @@ export type { OptionalStructuralSharing } from './structuralSharing'
 export {
   functionalUpdate,
   hasKeys,
+  arraysEqual,
   replaceEqualDeep,
   deepEqual,
   createControlledPromise,

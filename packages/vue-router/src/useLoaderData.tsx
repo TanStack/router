@@ -40,11 +40,5 @@ export function useLoaderData<
 >(
   opts: UseLoaderDataOptions<TRouter, TFrom, TStrict, TSelected>,
 ): Vue.Ref<UseLoaderDataResult<TRouter, TFrom, TStrict, TSelected>> {
-  return useMatch({
-    from: opts.from!,
-    strict: opts.strict,
-    select: (match) => {
-      return opts.select ? opts.select(match.loaderData) : match.loaderData
-    },
-  }) as any
+  return useMatch(opts, 'loaderData')
 }

@@ -3,7 +3,6 @@
 import * as React from 'react'
 import { DEV_STYLES_ATTR } from '@tanstack/router-core'
 import { Asset } from './Asset'
-import { useRouter } from './useRouter'
 import { useHydrated } from './ClientOnly'
 import { useTags } from './headContentUtils'
 import type { HeadContentProps } from './HeadContent'
@@ -19,8 +18,6 @@ import type { HeadContentProps } from './HeadContent'
  */
 export function HeadContent(props: HeadContentProps) {
   const tags = useTags(props.assetCrossOrigin)
-  const router = useRouter()
-  const nonce = router.options.ssr?.nonce
   const hydrated = useHydrated()
 
   // Fallback cleanup for hydration mismatch cases
@@ -43,7 +40,7 @@ export function HeadContent(props: HeadContentProps) {
   return (
     <>
       {filteredTags.map((tag) => (
-        <Asset {...tag} key={`tsr-meta-${JSON.stringify(tag)}`} nonce={nonce} />
+        <Asset {...tag} key={`tsr-meta-${JSON.stringify(tag)}`} />
       ))}
     </>
   )

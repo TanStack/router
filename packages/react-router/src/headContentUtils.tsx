@@ -3,10 +3,10 @@ import { useSelector } from '@tanstack/react-store'
 import {
   _getAssetMatches,
   appendUniqueUserTags,
-  deepEqual,
   escapeHtml,
   getAssetCrossOrigin,
   getScriptPreloadAttrs,
+  replaceEqualDeep,
   resolveManifestCssLink,
 } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
@@ -24,15 +24,14 @@ function buildTagsFromMatches(
   assetCrossOrigin?: AssetCrossOriginConfig,
 ): Array<RouterManagedTag> {
   matches = _getAssetMatches(matches)
-  const routeMeta = matches
-    .map((match) => match.meta)
-    .filter((meta) => meta !== undefined)
-
   const resultMeta: Array<RouterManagedTag> = []
   const metaByAttribute: Record<string, true> = {}
   let title: RouterManagedTag | undefined
-  for (let i = routeMeta.length - 1; i >= 0; i--) {
-    const metas = routeMeta[i]!
+  for (let i = matches.length - 1; i >= 0; i--) {
+    const metas = matches[i]!.meta
+    if (!metas) {
+      continue
+    }
     for (let j = metas.length - 1; j >= 0; j--) {
       const m = metas[j]
       if (!m) continue
@@ -106,10 +105,11 @@ function buildTagsFromMatches(
 
   const manifest = router.ssr?.manifest
   const manifestCssTags: Array<RouterManagedTag> = []
+  const preloadLinks: Array<RouterManagedTag> = []
   if (manifest) {
     matches.forEach((match) => {
-      const css = manifest.routes[match.routeId]?.css
-      css?.forEach((link) => {
+      const routeManifest = manifest.routes[match.routeId]
+      routeManifest?.css?.forEach((link) => {
         const resolvedLink = resolveManifestCssLink(link)
         manifestCssTags.push({
           tag: 'link',
@@ -120,6 +120,15 @@ function buildTagsFromMatches(
               getAssetCrossOrigin(assetCrossOrigin, 'stylesheet') ??
               resolvedLink.crossOrigin,
             suppressHydrationWarning: true,
+            nonce,
+          },
+        })
+      })
+      routeManifest?.preloads?.forEach((preload) => {
+        preloadLinks.push({
+          tag: 'link',
+          attrs: {
+            ...getScriptPreloadAttrs(manifest, preload, assetCrossOrigin),
             nonce,
           },
         })
@@ -137,21 +146,6 @@ function buildTagsFromMatches(
         inlineCss: true,
       })
     }
-  }
-
-  const preloadLinks: Array<RouterManagedTag> = []
-  if (manifest) {
-    matches.forEach((match) => {
-      manifest.routes[match.routeId]?.preloads?.forEach((preload) => {
-        preloadLinks.push({
-          tag: 'link',
-          attrs: {
-            ...getScriptPreloadAttrs(manifest, preload, assetCrossOrigin),
-            nonce,
-          },
-        })
-      })
-    })
   }
 
   const styles = matches
@@ -205,12 +199,19 @@ export const useTags = (assetCrossOrigin?: AssetCrossOriginConfig) => {
     )
   }
 
+  const prevRef =
+    // @ts-expect-error -- init to undefined without writing `undefined` to shave bytes
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+    React.useRef<Array<RouterManagedTag>>()
   // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
   const selectTags = React.useCallback(
     (matches: Array<AnyRouteMatch>) =>
-      buildTagsFromMatches(router, nonce, matches, assetCrossOrigin),
+      (prevRef.current = replaceEqualDeep(
+        prevRef.current,
+        buildTagsFromMatches(router, nonce, matches, assetCrossOrigin),
+      )),
     [assetCrossOrigin, nonce, router],
   )
   // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-  return useSelector(router.stores.matches, selectTags, { compare: deepEqual })
+  return useSelector(router.stores.matches, selectTags)
 }

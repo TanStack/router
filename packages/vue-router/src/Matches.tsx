@@ -155,20 +155,12 @@ export function useMatchRoute<TRouter extends AnyRouter = RegisteredRouter>() {
   ): Vue.Ref<
     false | ResolveRoute<TRouter, TFrom, TTo>['types']['allParams']
   > => {
-    const matchRoute = Vue.computed(() => {
+    return Vue.computed(() => {
       location.value
       resolvedLocation.value
       status.value
-      const { pending, caseSensitive, fuzzy, includeSearch, ...rest } = opts
-      return router.matchRoute(rest as any, {
-        pending,
-        caseSensitive,
-        fuzzy,
-        includeSearch,
-      })
+      return router.matchRoute(opts as any, opts)
     })
-
-    return matchRoute
   }
 }
 

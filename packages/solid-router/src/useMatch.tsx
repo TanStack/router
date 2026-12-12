@@ -72,16 +72,35 @@ export function useMatch<
   >,
 ): Solid.Accessor<
   ThrowOrOptional<UseMatchResult<TRouter, TFrom, TStrict, TSelected>, TThrow>
+>
+/** @internal Used by route data hooks that read a published match field without subscribing to `isFetching`. */
+export function useMatch(opts: any, field: string): any
+export function useMatch<
+  TRouter extends AnyRouter = RegisteredRouter,
+  const TFrom extends string | undefined = undefined,
+  TStrict extends boolean = true,
+  TThrow extends boolean = true,
+  TSelected = unknown,
+>(
+  opts: UseMatchOptions<
+    TRouter,
+    TFrom,
+    TStrict,
+    ThrowConstraint<TStrict, TThrow>,
+    TSelected
+  >,
+  field?: string,
+): Solid.Accessor<
+  ThrowOrOptional<UseMatchResult<TRouter, TFrom, TStrict, TSelected>, TThrow>
 > {
   const router = useRouter<TRouter>()
   const contextMatch = Solid.useContext(nearestMatchContext)
-  const nearestMatch = opts.from ? undefined : contextMatch
 
   const match = () => {
-    const routeId = opts.from ?? nearestMatch?.[0 /* routeId */]()
+    const routeId = opts.from ?? contextMatch[0 /* routeId */]()
     return routeId
       ? router.stores
-          .getMatchStore(routeId, !(isServer ?? router.isServer))
+          .getMatchStore(routeId, !field && !(isServer ?? router.isServer))
           .get()
       : undefined
   }
@@ -109,7 +128,8 @@ export function useMatch<
       return undefined
     }
 
-    const res = opts.select ? opts.select(selectedMatch) : selectedMatch
+    const value = field ? (selectedMatch as any)[field] : selectedMatch
+    const res = opts.select ? opts.select(value) : value
     if (prev === undefined) return res as TSelected
     return replaceEqualDeep(prev, res) as TSelected
   }) as any

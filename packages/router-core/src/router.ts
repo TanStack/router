@@ -1144,6 +1144,7 @@ export class RouterCore<
     e?: boolean // Restoration enabled.
     s?: boolean // Snapshot/lifecycle listeners installed.
     r?: boolean // Render listener installed.
+    t?: Set<Document | Element> // Shared tracked scroll targets.
   } = { n: true }
   subscribers = new Set<RouterListener<RouterEvent>>()
   /** Accepted off-screen loader generations keyed by match ID. */
@@ -1596,18 +1597,17 @@ export class RouterCore<
 
       const parentMatch = matches[index - 1]
 
-      let preMatchSearch: Record<string, any>
-      let strictMatchSearch: Record<string, any>
+      const parentSearch = parentMatch?.search ?? next.search
+      const parentStrictSearch = parentMatch?._strictSearch
+      const validator = route.options.validateSearch
+      let preMatchSearch: Record<string, any> = parentSearch
+      let strictMatchSearch: Record<string, any> =
+        parentStrictSearch ?? EMPTY_RECORD
       let searchError: any
-      {
-        // Validate the search params and stabilize them
-        const parentSearch = parentMatch?.search ?? next.search
-        const parentStrictSearch = parentMatch?._strictSearch ?? undefined
-
+      if (validator) {
         try {
           const strictSearch =
-            validateSearch(route.options.validateSearch, { ...parentSearch }) ??
-            undefined
+            validateSearch(validator, { ...parentSearch }) ?? undefined
 
           preMatchSearch = {
             ...parentSearch,
@@ -1626,8 +1626,7 @@ export class RouterCore<
             throw searchParamError
           }
 
-          preMatchSearch = parentSearch
-          strictMatchSearch = {}
+          strictMatchSearch = EMPTY_RECORD
           searchError = searchParamError
         }
       }
@@ -2842,9 +2841,10 @@ export function getInitialRouterState(
   }
 }
 
-function validateSearch(validateSearch: AnyValidator, input: unknown): unknown {
-  if (validateSearch == null) return {}
-
+function validateSearch(
+  validateSearch: NonNullable<AnyValidator>,
+  input: unknown,
+): unknown {
   if ('~standard' in validateSearch) {
     const result = validateSearch['~standard'].validate(input)
 

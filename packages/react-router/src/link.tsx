@@ -234,19 +234,23 @@ export function useLinkProps<
     disabled,
     target,
     onClick,
-    onBlur,
-    onFocus,
-    onMouseEnter,
-    onMouseLeave,
-    onTouchStart,
   } = options as typeof options & { to?: string }
 
-  // eslint-disable-next-line react-hooks/rules-of-hooks
-  const [stableSearch, stableParams, stableActiveOptions] = useStableValues(
-    options.search,
-    options.params,
-    activeOptions,
-  )
+  const [
+    stableSearch,
+    stableParams,
+    stableActiveOptions,
+    stableState,
+    stableMask,
+  ] =
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    useStableValues(
+      options.search,
+      options.params,
+      activeOptions,
+      options.state,
+      options.mask,
+    )
   // The links of a route share its location source. Links outside every
   // match share one that never departs.
   // eslint-disable-next-line react-hooks/rules-of-hooks
@@ -332,8 +336,8 @@ export function useLinkProps<
     to,
     stableSearch,
     stableParams,
-    options.state,
-    options.mask,
+    stableState,
+    stableMask,
     options.unsafeRelative,
     stableActiveOptions,
     disabled,
@@ -348,9 +352,6 @@ export function useLinkProps<
   const externalLink = isActive === undefined && href
   const linkDisabled = disabled || href === undefined
 
-  // eslint-disable-next-line react-hooks/rules-of-hooks
-  const hasRenderFetched = React.useRef(false)
-
   const preload =
     options.reloadDocument || externalLink || linkDisabled
       ? false
@@ -360,67 +361,58 @@ export function useLinkProps<
 
   // `preloadRoute` builds the location itself and only reads the options, so
   // `dest` goes through as-is.
-  // eslint-disable-next-line react-hooks/rules-of-hooks
-  const enqueuePreload = React.useCallback(
-    (e?: React.MouseEvent | React.FocusEvent | IntersectionObserverEntry) => {
-      const isIntersecting = (e as IntersectionObserverEntry | undefined)
-        ?.isIntersecting
-      if (!(isIntersecting ?? preload === 'intent')) {
-        if (isIntersecting === false) {
-          cancelPreload(innerRef)
-        }
-        return
-      }
-
-      if (!preloadDelay) {
-        preloadLink(router, dest)
-        return
-      }
-
-      innerRef.t ??= setTimeout(() => {
-        innerRef.t = undefined
-        preloadLink(router, dest)
-      }, preloadDelay)
-    },
-    [router, dest, innerRef, preload, preloadDelay],
-  )
+  const startPreload = () => {
+    if (!preloadDelay) {
+      preloadLink(router, dest)
+      return
+    }
+    innerRef.t ??= setTimeout(() => {
+      innerRef.t = undefined
+      preloadLink(router, dest)
+    }, preloadDelay)
+  }
 
   // Preload side effects: `render` preloads once per link, `viewport` watches
   // the element. The cleanup also cancels a pending intent timer.
   // eslint-disable-next-line react-hooks/rules-of-hooks
   React.useEffect(() => {
-    // Disabled preloading creates neither an observer nor an intent timer.
-    if (!preload) {
+    if (preload === 'render' && !innerRef.r) {
+      innerRef.r = true
+      preloadLink(router, dest)
       return
     }
-    if (preload === 'render' && !hasRenderFetched.current) {
-      hasRenderFetched.current = true
-      preloadLink(router, dest)
-    }
-    let active = true
-    let observer: IntersectionObserver | undefined
     if (
       preload === 'viewport' &&
       innerRef.current &&
       typeof IntersectionObserver === 'function'
     ) {
-      observer = new IntersectionObserver(
+      let active = true
+      const observer = new IntersectionObserver(
         (entries) => {
           // A queued observer notification can arrive after disconnect().
           if (active) {
-            enqueuePreload(entries.pop())
+            const isIntersecting = entries.pop()?.isIntersecting
+            if (isIntersecting) {
+              startPreload()
+            } else if (isIntersecting === false) {
+              cancelPreload(innerRef)
+            }
           }
         },
         { rootMargin: '100px' },
       )
       observer.observe(innerRef.current)
+      return () => {
+        active = false
+        observer.disconnect()
+        cancelPreload(innerRef)
+      }
     }
-    return () => {
-      active = false
-      observer?.disconnect()
-      cancelPreload(innerRef)
-    }
-  }, [router, dest, preload, enqueuePreload, innerRef])
+    return preload === 'intent' && preloadDelay
+      ? () => cancelPreload(innerRef)
+      : undefined
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router, dest, preload, preloadDelay])
 
   const props = collectElementProps(options, host)
   props.ref = forwardedRef ? mergedRef : innerRef
@@ -456,24 +448,17 @@ export function useLinkProps<
     }
   }
 
-  const handleTouchStart = () => {
-    if (preload === 'intent') {
-      preloadLink(router, dest)
-    }
-  }
-
-  const handleLeave = () => {
-    if (preload === 'intent') {
-      cancelPreload(innerRef)
-    }
-  }
-
   props.onClick = composeHandlers(onClick, handleClick)
-  props.onBlur = composeHandlers(onBlur, handleLeave)
-  props.onFocus = composeHandlers(onFocus, enqueuePreload)
-  props.onMouseEnter = composeHandlers(onMouseEnter, enqueuePreload)
-  props.onMouseLeave = composeHandlers(onMouseLeave, handleLeave)
-  props.onTouchStart = composeHandlers(onTouchStart, handleTouchStart)
+  if (preload === 'intent') {
+    const handleLeave = () => cancelPreload(innerRef)
+    props.onBlur = composeHandlers(options.onBlur, handleLeave)
+    props.onFocus = composeHandlers(options.onFocus, startPreload)
+    props.onMouseEnter = composeHandlers(options.onMouseEnter, startPreload)
+    props.onMouseLeave = composeHandlers(options.onMouseLeave, handleLeave)
+    props.onTouchStart = composeHandlers(options.onTouchStart, () =>
+      preloadLink(router, dest),
+    )
+  }
   return applyLinkState(props, options, isActive, href, linkDisabled, host)
 }
 
@@ -639,9 +624,10 @@ function getServerLinkProps(
   )
 }
 
-// A Link's own ref also holds its pending intent preload timer.
+// A Link's own ref also holds its pending intent preload timer and render-preload flag.
 type LinkRef = React.RefObject<Element | null> & {
   t?: ReturnType<typeof setTimeout>
+  r?: boolean
 }
 const cancelPreload = (ref: LinkRef) => {
   clearTimeout(ref.t)

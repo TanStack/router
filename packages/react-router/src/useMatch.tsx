@@ -38,27 +38,36 @@ export function useStructuralSharing<
       }
     | undefined,
   router: TRouter,
+  empty?: unknown,
+  field?: string,
 ): (
   slice: TStoreSlice,
 ) => ValidateSelected<TRouter, TSelected, TStructuralSharing> {
   const previousResult =
     // @ts-expect-error -- init to undefined, but without writing `undefined` to shave bytes
     React.useRef<ValidateSelected<TRouter, TSelected, TStructuralSharing>>()
+  const select = opts?.select
+  const structuralSharing =
+    opts?.structuralSharing ?? router.options.defaultStructuralSharing
 
-  return (slice) => {
-    const selected = opts?.select
-      ? opts.select(slice as unknown as TSelectSlice)
-      : (slice as ValidateSelected<TRouter, TSelected, TStructuralSharing>)
+  return React.useCallback(
+    (slice) => {
+      if (empty && !slice) {
+        return empty as any
+      }
+      const value = field ? (slice as any)[field] : slice
+      const selected = select ? select(value) : value
 
-    if (opts?.structuralSharing ?? router.options.defaultStructuralSharing) {
-      return (previousResult.current = replaceEqualDeep(
-        previousResult.current,
-        selected,
-      ))
-    }
-
-    return selected
-  }
+      return structuralSharing
+        ? (previousResult.current = replaceEqualDeep(
+            previousResult.current,
+            selected,
+          ))
+        : selected
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `empty` is a static sentinel per call site
+    [select, structuralSharing, field],
+  )
 }
 
 export interface UseMatchBaseOptions<
@@ -141,6 +150,26 @@ export function useMatch<
     TSelected,
     TStructuralSharing
   >,
+): ThrowOrOptional<UseMatchResult<TRouter, TFrom, TStrict, TSelected>, TThrow>
+/** @internal Used by route data hooks that read a published match field without subscribing to `isFetching`. */
+export function useMatch(opts: any, field: string): any
+export function useMatch<
+  TRouter extends AnyRouter = RegisteredRouter,
+  const TFrom extends string | undefined = undefined,
+  TStrict extends boolean = true,
+  TThrow extends boolean = true,
+  TSelected = unknown,
+  TStructuralSharing extends boolean = boolean,
+>(
+  opts: UseMatchOptions<
+    TRouter,
+    TFrom,
+    TStrict,
+    ThrowConstraint<TStrict, TThrow>,
+    TSelected,
+    TStructuralSharing
+  >,
+  field?: string,
 ): ThrowOrOptional<UseMatchResult<TRouter, TFrom, TStrict, TSelected>, TThrow> {
   const router = useRouter<TRouter>()
   const nearestRouteId = React.useContext(
@@ -150,7 +179,7 @@ export function useMatch<
   const routeId = opts.from ?? nearestRouteId
   const matchStore = router.stores.getMatchStore(
     routeId!,
-    !(isServer ?? router.isServer),
+    (isServer ?? router.isServer) ? false : !field,
   )
 
   if (isServer ?? router.isServer) {
@@ -169,17 +198,18 @@ export function useMatch<
       return undefined as any
     }
 
-    return (opts.select ? opts.select(match as any) : match) as any
+    const value = field ? (match as any)[field] : match
+    return (opts.select ? opts.select(value) : value) as ThrowOrOptional<
+      UseMatchResult<TRouter, TFrom, TStrict, TSelected>,
+      TThrow
+    >
   }
 
-  const selector =
-    // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-    useStructuralSharing(opts, router)
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+  const selector = useStructuralSharing(opts, router, dummyMatch, field)
 
   // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-  const matchSelection = useSelector(matchStore, (match) =>
-    match ? selector(match as any) : dummyMatch,
-  )
+  const matchSelection = useSelector(matchStore, selector)
 
   if (matchSelection !== dummyMatch) {
     return matchSelection as any
