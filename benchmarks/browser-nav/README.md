@@ -448,6 +448,18 @@ Results go to `results/<timestamp>/` (gitignored, override with `--out`):
 - `failure-*.png`: a screenshot of the page when a page or click fails
   (fetch invariants are checked after the arm, without a screenshot).
 
+`run --json` prints `resultDir` and the absolute path to the full report
+(`resultJson`). For both `baseline` and `candidate`, `variants` gives the
+requested `spec`, resolved `id` and `description`, and `browsers` gives the
+actual `version` and `mode`. Compare `builds.layouts.baseline.jsHash` with
+`builds.layouts.candidate.jsHash`, for example, to see whether the two
+`layouts` builds emitted identical JavaScript.
+
+If the load gate stops a run during measurement, `stoppedEarly` gives the
+reason. `builds` lists all prepared scenarios, but `cells` and `regressions`
+cover only finished sections, possibly none. A stop before building writes
+no report or summary.
+
 | Exit | Meaning                                                                                   |
 | ---- | ----------------------------------------------------------------------------------------- |
 | 0    | Completed                                                                                 |

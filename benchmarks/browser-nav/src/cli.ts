@@ -15,7 +15,7 @@ import {
   prepare,
   selectScenarios,
 } from './prepare.ts'
-import { formatCell } from './report.ts'
+import { formatCell, summarizeRun } from './report.ts'
 import { NETWORK, runCell } from './run.ts'
 import {
   BusyMachineError,
@@ -36,6 +36,7 @@ import {
   resolveVariant,
 } from './variants.ts'
 import type { CellResult } from './analyze.ts'
+import type { BrowserInfo } from './browser.ts'
 import type { Arm, Cell, NetPreset } from './run.ts'
 
 const USAGE = `TanStack Router browser navigation benchmark (local only, real Chromium)
@@ -223,7 +224,7 @@ function minutes(seconds: number) {
   return `${(seconds / 60).toFixed(1)} min`
 }
 
-function environment(browsers: Record<string, unknown>) {
+function environment<T extends Record<string, BrowserInfo>>(browsers: T) {
   const cpus = os.cpus()
   return {
     browsers,
@@ -265,39 +266,11 @@ function writeResults(
   markdown: string,
 ) {
   fs.mkdirSync(outDir, { recursive: true })
-  fs.writeFileSync(
-    path.join(outDir, 'result.json'),
-    JSON.stringify(report, null, 2),
-  )
+  const resultJson = path.join(outDir, 'result.json')
+  fs.writeFileSync(resultJson, JSON.stringify(report, null, 2))
   fs.writeFileSync(path.join(outDir, 'result.md'), `${markdown}\n`)
   log(`Results: ${path.join(outDir, 'result.md')} and result.json`)
-}
-
-/** Compact machine-readable summary for `--json` (result.json has everything). */
-function summaryOf(cells: Array<{ result: CellResult }>) {
-  return cells.map(({ result }) => ({
-    scenario: result.scenario,
-    cpu: result.cpu,
-    net: result.net,
-    primary: result.primary,
-    regressions: result.regressions,
-    aggregate: result.aggregate.map((row) => ({
-      metric: `${row.state}.${row.metric}`,
-      ...row.comparison,
-      coverage: row.coverage,
-    })),
-    perStep: result.perStep.map((row) => ({
-      step: row.step,
-      metric: `${row.state}.${row.metric}`,
-      ...row.comparison,
-    })),
-    withinBuild: result.withinBuild,
-    timeline: result.timeline,
-    replicaBusy: result.replicaBusy,
-    comparisons: result.comparisons,
-    issues: result.issues,
-    outliers: result.outliers,
-  }))
+  return resultJson
 }
 
 /** One-line progress summary of a cell's primary metrics. */
@@ -458,11 +431,11 @@ async function runCommand(values: Values) {
     regressions,
     cells: done.map(({ result, arms }) => ({ ...result, arms })),
   }
-  writeResults(outDir, report, markdown)
+  const resultJson = writeResults(outDir, report, markdown)
   if (values.json) {
     log(`\n${markdown}\n`)
     process.stdout.write(
-      `${JSON.stringify({ resultDir: outDir, stoppedEarly: busy?.message, regressions, cells: summaryOf(done) }, null, 2)}\n`,
+      `${JSON.stringify(summarizeRun(resultJson, report), null, 2)}\n`,
     )
   } else {
     process.stdout.write(`${markdown}\n`)
