@@ -11,12 +11,9 @@ export const CatchNotFound = Vue.defineComponent({
   props: {
     fallback: Function as Vue.PropType<(error: NotFoundError) => Vue.VNode>,
     onCatch: Function as Vue.PropType<(error: NotFoundError) => void>,
-    children: {
-      type: Object as Vue.PropType<Vue.VNode>,
-      required: true,
-    },
+    children: Object as Vue.PropType<Vue.VNode>,
   },
-  setup(props) {
+  setup(props, { slots }) {
     const router = useRouter()
     // TODO: Some way for the user to programmatically reset the not-found boundary?
     const pathname = useSelector(
@@ -25,38 +22,26 @@ export const CatchNotFound = Vue.defineComponent({
     )
     const status = useSelector(router.stores.status)
 
-    // Create a function that returns a VNode to match the SyncRouteComponent signature
-    const errorComponentFn = (componentProps: ErrorComponentProps) => {
-      const error = componentProps.error
-
-      if (isNotFound(error)) {
-        // If a fallback is provided, use it
-        if (props.fallback) {
-          return props.fallback(error)
-        }
-        // Otherwise return a default not found message
-        return Vue.h('p', null, 'Not Found')
-      } else {
-        // Re-throw non-NotFound errors
-        throw error
-      }
-    }
+    // `onCatch` already filters non-not-found errors before rendering fallback.
+    const errorComponentFn = ({ error }: ErrorComponentProps) =>
+      props.fallback?.(error as NotFoundError) ?? Vue.h('p', null, 'Not Found')
 
     return () =>
-      Vue.h(CatchBoundary, {
-        getResetKey: () => `not-found-${pathname.value}-${status.value}`,
-        onCatch: (error: unknown) => {
-          if (isNotFound(error)) {
-            if (props.onCatch) {
-              props.onCatch(error)
+      Vue.h(
+        CatchBoundary,
+        {
+          getResetKey: () => `${pathname.value}\0${status.value}`,
+          onCatch: (error: unknown) => {
+            if (!isNotFound(error)) {
+              throw error
             }
-          } else {
-            throw error
-          }
+            props.onCatch?.(error)
+          },
+          errorComponent: errorComponentFn,
+          children: props.children,
         },
-        errorComponent: errorComponentFn,
-        children: props.children,
-      })
+        slots,
+      )
   },
 })
 

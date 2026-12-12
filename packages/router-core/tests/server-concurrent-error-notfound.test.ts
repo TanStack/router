@@ -278,10 +278,15 @@ describe('concurrent route failure ordering', () => {
         expect(response?.status).toBe(404)
       }
       expect(lazyCalls).toBe(!isServer && phase === 'loader' ? 2 : 1)
-      expect(
-        router.state.matches.find((match) => match.error === notFoundError)
-          ?.routeId,
-      ).toBe(rootRoute.id)
+      const boundaryMatch = router.state.matches.find(
+        (match) => match.status === 'notFound' || match._notFound,
+      )
+      expect(boundaryMatch?.routeId).toBe(rootRoute.id)
+      expect(boundaryMatch?.error).toMatchObject({
+        ...notFoundError,
+        routeId: rootRoute.id,
+      })
+      expect(notFoundError.routeId).toBeUndefined()
     },
   )
 

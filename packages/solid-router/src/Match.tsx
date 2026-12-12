@@ -2,7 +2,8 @@ import * as Solid from 'solid-js'
 import { rootRouteId } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { Dynamic } from 'solid-js/web'
-import { CatchBoundary, ErrorComponent } from './CatchBoundary'
+import { CatchBoundary } from './CatchBoundary'
+import { markSsrBoundaryError } from './ssrBoundaryErrors'
 import { useRouter } from './useRouter'
 import { CatchNotFound, getNotFound } from './not-found'
 import { nearestMatchContext } from './matchContext'
@@ -20,6 +21,72 @@ import type {
   RootRouteOptions,
 } from '@tanstack/router-core'
 
+function renderPending(getComponent: () => any) {
+  return process.env.NODE_ENV !== 'production' ? (
+    renderInNonRouteComponentContext(
+      () => <Dynamic component={getComponent()} />,
+      'pendingComponent',
+    )
+  ) : (
+    <Dynamic component={getComponent()} />
+  )
+}
+
+function wrapNotFound(
+  router: AnyRouter,
+  route: AnyRoute,
+  track: () => unknown,
+  children: () => Solid.JSX.Element,
+  isOutlet?: boolean,
+) {
+  const getNotFoundComponent = () => {
+    track()
+    return route.isRoot
+      ? (route.options.notFoundComponent ??
+          router.options.notFoundRoute?.options.component)
+      : route.options.notFoundComponent
+  }
+  return (
+    <Dynamic
+      component={getNotFoundComponent() ? CatchNotFound : SafeFragment}
+      fallback={(notFoundError: any) => {
+        let ids
+        if (
+          notFoundError.routeId &&
+          (isOutlet
+            ? !route.isRoot &&
+              (ids = router.stores.ids.get()).indexOf(notFoundError.routeId) <=
+                ids.indexOf(route.id)
+            : notFoundError.routeId !== route.id)
+        ) {
+          throw notFoundError
+        }
+        const component = getNotFoundComponent()
+        return process.env.NODE_ENV !== 'production' ? (
+          renderInNonRouteComponentContext(
+            () => (
+              <Dynamic
+                component={component}
+                {...notFoundError}
+                routeId={route.id}
+              />
+            ),
+            'notFoundComponent',
+          )
+        ) : (
+          <Dynamic
+            component={component}
+            {...notFoundError}
+            routeId={route.id}
+          />
+        )
+      }}
+    >
+      {children()}
+    </Dynamic>
+  )
+}
+
 // Keep the client constant undefined so the server-only script can be dropped.
 const renderScrollRestoration =
   isServer === false
@@ -30,6 +97,51 @@ const renderScrollRestoration =
         router.options.scrollRestoration ? (
           <ScrollRestoration />
         ) : null
+
+function hasErrorBoundary(router: AnyRouter, routeId: string) {
+  return Boolean(
+    router.routesById[routeId]?.options.errorComponent ??
+    router.options.defaultErrorComponent,
+  )
+}
+
+function resolveHydratedError(
+  router: AnyRouter,
+  start: number,
+  error: Error,
+): Error {
+  if (!Solid.sharedConfig.context || getNotFound(error)) {
+    return error
+  }
+  const matches = router.stores.matches.get()
+  for (let i = start; i < matches.length; i++) {
+    const m = matches[i]!
+    if (
+      m.ssr === false ||
+      m.ssr === 'data-only' ||
+      (i > start && hasErrorBoundary(router, m.routeId))
+    ) {
+      break
+    }
+    if (m.status === 'error') {
+      const thrown = m.error
+      const normalized =
+        thrown instanceof Error
+          ? thrown
+          : new Error(typeof thrown === 'string' ? thrown : 'Unknown error', {
+              cause: thrown,
+            })
+      return normalized.message === error.message &&
+        normalized.name === error.name
+        ? normalized
+        : error
+    }
+    if (m.status !== 'success' || m._notFound) {
+      break
+    }
+  }
+  return error
+}
 
 export const Match = (props: { routeId: string }) => {
   const router = useRouter()
@@ -58,20 +170,8 @@ export const Match = (props: { routeId: string }) => {
   const routeErrorComponent = () =>
     routeOptions().errorComponent ?? router.options.defaultErrorComponent
 
-  const routeNotFoundComponent = () =>
-    route.isRoot
-      ? // If it's the root route, use the _notFound option, with fallback to the notFoundRoute's component
-        (routeOptions().notFoundComponent ??
-        router.options.notFoundRoute?.options.component)
-      : routeOptions().notFoundComponent
-
   const resolvedNoSsr = () =>
     currentMatch().ssr === false || currentMatch().ssr === 'data-only'
-
-  const shouldSkipSuspenseFallback = () =>
-    (isServer ?? router.isServer)
-      ? resolvedNoSsr()
-      : currentMatch().ssr === 'data-only'
 
   const ShellComponent = route.isRoot
     ? ((route.options as RootRouteOptions).shellComponent ?? SafeFragment)
@@ -80,112 +180,76 @@ export const Match = (props: { routeId: string }) => {
   const MatchContent = () => (
     <Solid.Show
       when={currentMatch().status !== 'pending'}
-      fallback={(() => {
-        if (process.env.NODE_ENV !== 'production') {
-          return renderInNonRouteComponentContext(
-            () => <Dynamic component={resolvePendingComponent()} />,
-            'pendingComponent',
-          )
-        }
-        return <Dynamic component={resolvePendingComponent()} />
-      })()}
+      fallback={renderPending(resolvePendingComponent)}
     >
       <MatchInner />
     </Solid.Show>
   )
 
+  const resolveError =
+    (isServer ?? router.isServer)
+      ? undefined
+      : (error: Error) =>
+          resolveHydratedError(router, currentMatch().index, error)
+
+  const useCatchBoundary = () =>
+    Boolean(
+      routeErrorComponent() ||
+      (!router.options.disableGlobalCatchBoundary &&
+        currentMatch().status === 'error' &&
+        !((isServer ?? router.isServer) && resolvedNoSsr()) &&
+        !router.stores.ids
+          .get()
+          .slice(0, currentMatch().index)
+          .some((id) => hasErrorBoundary(router, id))),
+    )
+
   return (
     <ShellComponent>
       <nearestMatchContext.Provider value={nearestMatch}>
         <Solid.Suspense
-          fallback={(() => {
+          fallback={
             // Data-only SSR renders the inner fallback on the server, so
             // avoid adding an extra suspense fallback on the client.
-            if (shouldSkipSuspenseFallback()) {
-              return undefined
-            }
-            if (process.env.NODE_ENV !== 'production') {
-              return renderInNonRouteComponentContext(
-                () => <Dynamic component={resolvePendingComponent()} />,
-                'pendingComponent',
-              )
-            }
-            return <Dynamic component={resolvePendingComponent()} />
-          })()}
+            (
+              (isServer ?? router.isServer)
+                ? resolvedNoSsr()
+                : currentMatch().ssr === 'data-only'
+            )
+              ? undefined
+              : renderPending(resolvePendingComponent)
+          }
         >
           <Dynamic
-            component={routeErrorComponent() ? CatchBoundary : SafeFragment}
+            component={useCatchBoundary() ? CatchBoundary : SafeFragment}
             getResetKey={currentMatch}
-            errorComponent={routeErrorComponent() as any}
+            errorComponent={(routeErrorComponent() || undefined) as any}
+            resolveError={resolveError}
             onCatch={(error: Error) => {
               // Forward not found errors (we don't want to show the error component for these)
               const notFoundError = getNotFound(error)
               if (notFoundError) {
-                notFoundError.routeId ??= currentMatch().routeId
                 throw notFoundError
               }
-              if (process.env.NODE_ENV !== 'production') {
-                console.warn(
-                  `Warning: Error in route match: ${currentMatch().routeId}`,
+              if (!(isServer ?? router.isServer)) {
+                if (process.env.NODE_ENV !== 'production') {
+                  console.warn(
+                    `Warning: Error in route match: ${currentMatch().routeId}`,
+                  )
+                }
+                ;(route.options.onCatch ?? router.options.defaultOnCatch)?.(
+                  error,
                 )
               }
-              ;(route.options.onCatch ?? router.options.defaultOnCatch)?.(error)
             }}
           >
-            <Dynamic
-              component={
-                routeNotFoundComponent() ? CatchNotFound : SafeFragment
-              }
-              fallback={(error: any) => {
-                const notFoundError = getNotFound(error) ?? error
-
-                notFoundError.routeId ??= currentMatch().routeId
-
-                if (notFoundError.routeId !== currentMatch().routeId) {
-                  throw notFoundError
-                }
-
-                return process.env.NODE_ENV !== 'production' ? (
-                  renderInNonRouteComponentContext(
-                    () => (
-                      <Dynamic
-                        component={routeNotFoundComponent()}
-                        {...notFoundError}
-                      />
-                    ),
-                    'notFoundComponent',
-                  )
-                ) : (
-                  <Dynamic
-                    component={routeNotFoundComponent()}
-                    {...notFoundError}
-                  />
-                )
-              }}
-            >
-              <Solid.Switch>
-                <Solid.Match when={resolvedNoSsr()}>
-                  <ClientOnly
-                    fallback={(() => {
-                      if (process.env.NODE_ENV !== 'production') {
-                        return renderInNonRouteComponentContext(
-                          () => (
-                            <Dynamic component={resolvePendingComponent()} />
-                          ),
-                          'pendingComponent',
-                        )
-                      }
-                      return <Dynamic component={resolvePendingComponent()} />
-                    })()}
-                  >
-                    <MatchContent />
-                  </ClientOnly>
-                </Solid.Match>
-                <Solid.Match when={!resolvedNoSsr()}>
+            {wrapNotFound(router, route, routeOptions, () => (
+              <Solid.Show when={resolvedNoSsr()} fallback={<MatchContent />}>
+                <ClientOnly fallback={renderPending(resolvePendingComponent)}>
                   <MatchContent />
-                </Solid.Match>
-              </Solid.Switch>
-            </Dynamic>
+                </ClientOnly>
+              </Solid.Show>
+            ))}
           </Dynamic>
         </Solid.Suspense>
       </nearestMatchContext.Provider>
@@ -197,93 +261,51 @@ export const Match = (props: { routeId: string }) => {
 
 export const MatchInner = (): any => {
   const router = useRouter()
-  const nearestMatch = Solid.useContext(nearestMatchContext)
-  const match = nearestMatch[1 /* match */]
-  const routeId = nearestMatch[0 /* route id */]
+  const [routeId, match] = Solid.useContext(nearestMatchContext)
   const route = router.routesById[routeId()!]!
-  const currentMatch = () => match()!
 
   const componentKey = () => {
-    const current = currentMatch()
+    const current = match()!
     const remount =
       route.options.remountDeps ?? router.options.defaultRemountDeps
     if (!remount) {
       return routeId()
     }
-    const deps = remount({
-      routeId: routeId()!,
-      loaderDeps: current.loaderDeps,
-      params: current._strictParams,
-      search: current._strictSearch,
-    })
-    return JSON.stringify(deps) ?? routeId()
+    return (
+      JSON.stringify(
+        remount({
+          routeId: routeId()!,
+          loaderDeps: current.loaderDeps,
+          params: current._strictParams,
+          search: current._strictSearch,
+        }),
+      ) ?? routeId()
+    )
   }
-
-  const out = () => {
-    const Comp = route.options.component ?? router.options.defaultComponent
-    if (Comp) {
-      return <Comp />
-    }
-    return <Outlet />
-  }
-
-  const keyedOut = () => (
-    <Solid.Show when={componentKey()} keyed>
-      {(_key) => out()}
-    </Solid.Show>
-  )
 
   return (
-    <Solid.Switch>
-      <Solid.Match when={currentMatch().status === 'notFound'}>
-        {(_) => renderRouteNotFound(router, route, currentMatch().error)}
+    <Solid.Switch
+      fallback={
+        <Solid.Show when={componentKey()} keyed>
+          {(_key) => {
+            const Comp =
+              route.options.component ?? router.options.defaultComponent
+            return Comp ? <Comp /> : <Outlet />
+          }}
+        </Solid.Show>
+      }
+    >
+      <Solid.Match when={match()!.status === 'notFound'}>
+        {(_) => renderRouteNotFound(router, route, match()!.error)}
       </Solid.Match>
-      <Solid.Match when={currentMatch().status === 'error'}>
+      <Solid.Match when={match()!.status === 'error'}>
         {(_) => {
+          const error = match()!.error
           if (isServer ?? router.isServer) {
-            // Match Solid.ErrorBoundary's normalization without changing router state.
-            const thrown = currentMatch().error
-            const error =
-              thrown instanceof Error
-                ? thrown
-                : new Error(
-                    typeof thrown === 'string' ? thrown : 'Unknown error',
-                    {
-                      cause: thrown,
-                    },
-                  )
-            const RouteErrorComponent =
-              (route.options.errorComponent ??
-                router.options.defaultErrorComponent) ||
-              ErrorComponent
-
-            return process.env.NODE_ENV !== 'production' ? (
-              renderInNonRouteComponentContext(
-                () => (
-                  <RouteErrorComponent
-                    error={error}
-                    info={{
-                      componentStack: '',
-                    }}
-                  />
-                ),
-                'errorComponent',
-              )
-            ) : (
-              <RouteErrorComponent
-                error={error}
-                info={{
-                  componentStack: '',
-                }}
-              />
-            )
+            markSsrBoundaryError(error)
           }
-
-          throw currentMatch().error
+          throw error
         }}
-      </Solid.Match>
-      <Solid.Match when={currentMatch().status === 'success'}>
-        {keyedOut()}
       </Solid.Match>
     </Solid.Switch>
   )
@@ -300,10 +322,10 @@ export const Outlet = () => {
   }
 
   const router = useRouter()
-  const nearestParentMatch = Solid.useContext(nearestMatchContext)
-  const parentMatch = nearestParentMatch[1 /* match */]
-  const routeId = nearestParentMatch[0 /* route id */]
+  const [routeId, parentMatch] = Solid.useContext(nearestMatchContext)
   const route = router.routesById[routeId()!]!
+
+  const trackParent = (isServer ?? router.isServer) ? () => {} : parentMatch
 
   const childRouteId = () => {
     if (parentMatch()!._notFound) {
@@ -324,31 +346,23 @@ export const Outlet = () => {
       }
     >
       {(_routeKey: string) => {
-        return (
-          <Solid.Show
-            when={routeId() === rootRouteId}
-            fallback={<Match routeId={childRouteId()!} />}
+        const child = wrapNotFound(
+          router,
+          route,
+          trackParent,
+          () => <Match routeId={childRouteId()!} />,
+          true,
+        )
+        return route.isRoot ? (
+          <Solid.Suspense
+            fallback={renderPending(
+              () => router.options.defaultPendingComponent,
+            )}
           >
-            <Solid.Suspense
-              fallback={(() => {
-                if (process.env.NODE_ENV !== 'production') {
-                  return renderInNonRouteComponentContext(
-                    () => (
-                      <Dynamic
-                        component={router.options.defaultPendingComponent}
-                      />
-                    ),
-                    'pendingComponent',
-                  )
-                }
-                return (
-                  <Dynamic component={router.options.defaultPendingComponent} />
-                )
-              })()}
-            >
-              <Match routeId={childRouteId()!} />
-            </Solid.Suspense>
-          </Solid.Show>
+            {child}
+          </Solid.Suspense>
+        ) : (
+          child
         )
       }}
     </Solid.Show>

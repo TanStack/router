@@ -16,28 +16,16 @@ export function renderRouteNotFound(
   route: AnyRoute,
   data: any,
 ) {
-  if (!route.options.notFoundComponent) {
-    if (router.options.defaultNotFoundComponent) {
-      const notFoundElement = (
-        <router.options.defaultNotFoundComponent {...data} />
-      )
-      return process.env.NODE_ENV !== 'production'
-        ? wrapInNonRouteComponentContext(notFoundElement, 'notFoundComponent')
-        : notFoundElement
-    }
-
-    if (process.env.NODE_ENV !== 'production') {
-      if (!route.options.notFoundComponent) {
-        console.warn(
-          `Warning: A notFoundError was encountered on the route with ID "${route.id}", but a notFoundComponent option was not configured, nor was a router level defaultNotFoundComponent configured. Consider configuring at least one of these to avoid TanStack Router's overly generic defaultNotFoundComponent (<p>Not Found</p>)`,
-        )
-      }
-    }
-
-    return <DefaultGlobalNotFound />
+  const NotFoundComponent =
+    route.options.notFoundComponent ?? router.options.defaultNotFoundComponent
+  if (process.env.NODE_ENV !== 'production' && !NotFoundComponent) {
+    console.warn(
+      `Warning: A notFoundError was encountered on the route with ID "${route.id}", but a notFoundComponent option was not configured, nor was a router level defaultNotFoundComponent configured. Consider configuring at least one of these to avoid TanStack Router's overly generic defaultNotFoundComponent (<p>Not Found</p>)`,
+    )
   }
 
-  const notFoundElement = <route.options.notFoundComponent {...data} />
+  const Comp = NotFoundComponent ?? DefaultGlobalNotFound
+  const notFoundElement = <Comp {...data} />
   return process.env.NODE_ENV !== 'production'
     ? wrapInNonRouteComponentContext(notFoundElement, 'notFoundComponent')
     : notFoundElement
