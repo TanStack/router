@@ -102,7 +102,10 @@ test('pairs workloads by name and shows growth, not efficiency', (t) => {
   const [pins, header, ...rows] = stdout.trim().split('\n')
   assert.equal(pins, `baseline ${base} -> head ${head}`)
   assert.equal(header, 'workload\tpeak B\tallocated B\tallocation calls')
-  assert.deepEqual(rows.map((row) => row.split('\t')[0]), workloads)
+  assert.deepEqual(
+    rows.map((row) => row.split('\t')[0]),
+    workloads,
+  )
   assert.equal(
     rows[0],
     `${workloads[0]}\t1024 -> 2048 (+100.00%)\t4096 -> 3072 (-25.00%)\t24 -> 24 (0.00%)`,
