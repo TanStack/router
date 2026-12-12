@@ -39,6 +39,7 @@
       "test:unit": {
         "inputs": [
           "...",
+          "{workspaceRoot}/benchmarks/local-cpu*.mjs",
           "{workspaceRoot}/benchmarks/cpu-simulation.ts"
         ]
       },

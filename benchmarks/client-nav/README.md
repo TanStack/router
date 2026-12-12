@@ -88,25 +88,13 @@ scenarios follow these navigation/mount conventions:
 
 ## Run
 
-Run all benchmarks through Nx so dependency builds are part of the graph:
+The [local CPU runner](../README.md#local-cpu-benchmarks) builds through Nx
+before running all apps, one framework or a single benchmark file:
 
 ```bash
-CI=1 NX_DAEMON=false pnpm nx run @benchmarks/client-nav:test:perf --outputStyle=stream --skipRemoteCache
-```
-
-Run framework-specific benchmarks (baseline + all scenarios):
-
-```bash
-CI=1 NX_DAEMON=false pnpm nx run @benchmarks/client-nav:test:perf:react --outputStyle=stream --skipRemoteCache
-CI=1 NX_DAEMON=false pnpm nx run @benchmarks/client-nav:test:perf:solid --outputStyle=stream --skipRemoteCache
-CI=1 NX_DAEMON=false pnpm nx run @benchmarks/client-nav:test:perf:vue --outputStyle=stream --skipRemoteCache
-```
-
-Run a single scenario app manually (after building it through Nx):
-
-```bash
-CI=1 NX_DAEMON=false pnpm nx run @benchmarks/client-nav-<scenario>-<framework>:build:client --outputStyle=stream --skipRemoteCache
-cd benchmarks/client-nav && NODE_ENV=production vitest bench --mode benchmark --config ./scenarios/<scenario>/<framework>/vite.config.ts
+pnpm benchmark:client-nav
+pnpm benchmark:client-nav --framework react
+pnpm benchmark:client-nav scenarios/loaders/solid/speed.bench.ts
 ```
 
 Run framework-specific flame benchmarks (10 second loop, profiled with `@platformatic/flame`, forced to `NODE_ENV=production`):
@@ -134,7 +122,7 @@ routes with three `beforeLoad` contexts and two loader results. The server URL
 has no fragment; the client URL has `#details`, matching half of the hash-sensitive Links.
 
 ```bash
-CI=1 NX_DAEMON=false pnpm nx run @benchmarks/client-nav-hydration-react:test:perf --outputStyle=stream --skipRemoteCache
+pnpm benchmark:client-nav scenarios/hydration/react/speed.bench.ts
 CI=1 NX_DAEMON=false pnpm nx run @benchmarks/client-nav-hydration-react:test:unit --outputStyle=stream --skipRemoteCache
 CI=1 NX_DAEMON=false pnpm nx run @benchmarks/client-nav-hydration-react:test:types:client --outputStyle=stream --skipRemoteCache
 ```

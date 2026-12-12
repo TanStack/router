@@ -19,6 +19,35 @@ their results in the same workflow. Local and walltime runs are unsharded.
 Each eligible main push gets its own baseline run; a new commit to a PR
 cancels its superseded run.
 
+## Local CPU benchmarks
+
+Run from the repository root. Omit filters to run a whole suite. These suites
+use production builds. Don't compare their timings with package-local source
+benchmarks, where Vitest's module export getters can add overhead.
+
+```sh
+pnpm benchmark:router-core benchmarks/router-core/navigation.bench.ts -t 'blocking reload \(16 navigations\)'
+pnpm benchmark:client-nav --framework solid
+pnpm benchmark:ssr scenarios/loaders/react/speed.bench.ts --outputFile /tmp/ssr.json
+```
+
+Pass one exact `.bench.ts` file relative to the repository or suite root.
+For client-nav and SSR, the file selects the app; `--framework react|solid|vue`
+selects a framework across all apps. `-t` (`--testNamePattern`) matches the
+Vitest **test name**, not the benchmark label. SSR tests are all named `ssr`,
+so use the file to select an SSR workload.
+
+The scripts run the production builds through Nx, then invoke the suite's
+Vitest directly. This keeps regex arguments out of Nx's shell commands and
+measurements out of its summary logs. A failed command or empty selection
+exits nonzero. `--outputFile` also saves Vitest 5's JSON report, including
+`testResults[].assertionResults[].benchmarks[].tasks[]`, relative to the
+repository root. Vitest 5 does not support `--outputJson`.
+
+Each row shows mean and maximum latency per invocation, relative margin of
+error (RME) and sample count. A large maximum or RME can mask a small
+difference. Repeat noisy runs on an idle machine before drawing conclusions.
+
 ## Manual walltime profiling
 
 For JIT and CPU profiles, opt in on a **non-default branch**:

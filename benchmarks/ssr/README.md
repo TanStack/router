@@ -59,18 +59,13 @@ Each scenario isolates one Start server-side responsibility so benchmark changes
 
 ## Run
 
-Run all benchmarks through Nx so dependency builds are part of the graph:
+The [local CPU runner](../README.md#local-cpu-benchmarks) builds through Nx
+before running all apps, one framework or a single benchmark file:
 
 ```bash
-pnpm nx run @benchmarks/ssr:test:perf --outputStyle=stream --skipRemoteCache
-```
-
-Run framework-specific benchmarks:
-
-```bash
-pnpm nx run @benchmarks/ssr:test:perf:react --outputStyle=stream --skipRemoteCache
-pnpm nx run @benchmarks/ssr:test:perf:solid --outputStyle=stream --skipRemoteCache
-pnpm nx run @benchmarks/ssr:test:perf:vue --outputStyle=stream --skipRemoteCache
+pnpm benchmark:ssr
+pnpm benchmark:ssr --framework react
+pnpm benchmark:ssr scenarios/loaders/vue/speed.bench.ts
 ```
 
 Build framework-specific benchmark apps:
