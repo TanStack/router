@@ -7,8 +7,47 @@ import {
   createMemoryHistory,
   createRootRoute,
   createRouter,
+  useLinkProps,
 } from '../../src'
 import type { JSX } from '@solidjs/web'
+
+test('SSR forwards children and handlers from useLinkProps but renders only anchor attributes on Link', async () => {
+  const router = createRouter({
+    routeTree: createRootRoute(),
+    history: createMemoryHistory(),
+    isServer: true,
+  })
+  await router.load()
+  const onFocus = vi.fn()
+  const renderChild = vi.fn(({ isActive }: { isActive: boolean }) =>
+    isActive ? 'Current' : 'Other',
+  )
+  const html = renderToString(() => (
+    <RouterContextProvider router={router}>
+      {() => {
+        const props = useLinkProps({
+          to: '/',
+          preload: false,
+          onFocus,
+          children: 'Child',
+        })
+        expect(props.onFocus).toBe(onFocus)
+        expect(props.onClick).toBeTypeOf('function')
+        expect(props.children).toBe('Child')
+        return (
+          <Link to="/" title="Home" preload="intent" onFocus={onFocus}>
+            {renderChild}
+          </Link>
+        )
+      }}
+    </RouterContextProvider>
+  ))
+  expect(renderChild).toHaveBeenCalledTimes(1)
+  expect(html).toContain('Current')
+  expect(html).toContain('title="Home"')
+  expect(html).toContain('href="/"')
+  expect(html).not.toMatch(/\s(?:onfocus|onclick|preload|to|children)=/i)
+})
 
 test.each([
   { to: '/', href: '/' },
