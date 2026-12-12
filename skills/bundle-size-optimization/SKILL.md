@@ -5,6 +5,14 @@ description: Use when working in this repository on JS bundle size, gzip regress
 
 # Bundle Size Optimization
 
+## Applicability Gate
+
+Skip this skill immediately when all changed runtime files are server-only and unreachable from emitted client bundles:
+
+- Examples that do not affect client JS: server-only modules under `packages/*-router/src/ssr/*` (e.g., `server.ts`, `RouterServer.tsx`, `renderRouterTo*`), `packages/start-server-core/*`, `packages/*-start-server/*`, and server-only `packages/router-core/src/ssr/*` files not reachable from client entrypoints.
+- Do **not** skip files under `ssr/` that are still imported by client entrypoints or client modules (e.g., `ssr/client.ts`, `RouterClient.tsx`, shared `<Scripts>` helpers in `packages/router-core/src/ssr/bodyScripts.ts`, `ssr-match-id.ts`, or client serializer modules).
+- If client reachability is uncertain, check imports/entrypoints first or run one targeted `pnpm benchmark:bundle-size:run --scenario <scenario>` check before running the full optimization loop.
+
 ## Overview
 
 Optimize measured client bundles, not source text. The source of truth is `@benchmarks/bundle-size:measure`, `benchmarks/bundle-size/results/current.json`, and emitted JS in `benchmarks/bundle-size/dist/`.
