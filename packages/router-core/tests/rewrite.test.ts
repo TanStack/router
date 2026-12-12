@@ -134,6 +134,49 @@ describe('rewrite helpers', () => {
     expect(executeRewriteInput(rewrite, url)).toBe(url)
     expect(executeRewriteOutput(rewrite, url)).toBe(url)
   })
+
+  test('executeRewrite falls back to the original URL on empty string or non-URL return values', () => {
+    const url = new URL('https://example.com/posts')
+    const emptyRewrite: LocationRewrite = {
+      input: () => '',
+      output: () => '',
+    }
+    const invalidRewrite: LocationRewrite = {
+      input: () => ({}) as any,
+      output: () => null as any,
+    }
+
+    expect(executeRewriteInput(emptyRewrite, url)).toBe(url)
+    expect(executeRewriteOutput(emptyRewrite, url)).toBe(url)
+    expect(executeRewriteInput(invalidRewrite, url)).toBe(url)
+    expect(executeRewriteOutput(invalidRewrite, url)).toBe(url)
+  })
+
+  test('executeRewrite preserves `this` binding on LocationRewrite methods', () => {
+    class PrefixRewrite implements LocationRewrite {
+      prefix = '/en'
+      input({ url }: { url: URL }) {
+        if (url.pathname.startsWith(this.prefix)) {
+          url.pathname = url.pathname.slice(this.prefix.length) || '/'
+        }
+        return url
+      }
+      output({ url }: { url: URL }) {
+        url.pathname = `${this.prefix}${url.pathname}`
+        return url
+      }
+    }
+
+    const rewrite = new PrefixRewrite()
+    expect(
+      executeRewriteInput(rewrite, new URL('https://example.com/en/posts'))
+        .pathname,
+    ).toBe('/posts')
+    expect(
+      executeRewriteOutput(rewrite, new URL('https://example.com/posts'))
+        .pathname,
+    ).toBe('/en/posts')
+  })
 })
 
 describe('router rewrites', () => {
