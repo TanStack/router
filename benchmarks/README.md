@@ -4,6 +4,9 @@
 Node/jsdom; `ssr` measures server requests.
 Both suites run through the CodSpeed Vitest integration in CPU simulation mode.
 
+For headless TanStack Router hot paths without rendering, run the
+[router-core microbenchmarks](./router-core/README.md) locally.
+
 ## Worker runtime
 
 Every CPU benchmark project includes `cpuSimulationExecArgv()` from
