@@ -98,6 +98,7 @@ Use `react`, `solid`, or `vue` for `<framework>`. The baseline projects use `@be
 - Server-function loops must include `sec-fetch-site: same-origin` so the default CSRF middleware accepts the request.
 - Loops that expect non-200 responses pass a custom `validateResponse` to `runRequestLoop`.
 - Bench loops must build deterministic requests from the seeded random helper and consume response bodies through `runRequestLoop` or `runSsrRequestLoop`.
+- Keep payload construction out of the way of serialization. The streaming fixture prepares 96 templates of 192 characters once, then builds fresh chunks with the request ID and index. Compare runs with the same fixtures: removing data-generation work changes the baseline, not the speed of TanStack Start.
 
 ## Optional React Link workloads
 

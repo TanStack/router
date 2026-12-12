@@ -1,6 +1,41 @@
 import { describe, expect, it } from 'vitest'
 import { buildRequestSequences, runRequestLoop } from './bench-utils'
+import { makeLevelData } from './scenarios/loaders/shared-data'
+import { makeBigPayload } from './scenarios/streaming/shared-data'
 import type { StartRequestHandler } from './bench-utils'
+
+it('creates distinct loader rows per level and page', () => {
+  const first = makeLevelData('8k4ro5-c', 5)
+  const second = makeLevelData('8klzmz-c', 5)
+  const next = makeLevelData('8k4ro5-c', 6)
+  const rows = [...first.items, ...second.items, ...next.items]
+
+  expect(new Set(rows.map((item) => item.id)).size).toBe(150)
+  expect(first.items[0]!.name).toBe('8k4ro5-c:5:item-0')
+  expect(makeLevelData('8k4ro5-c', 5).items[0]).not.toBe(first.items[0])
+})
+
+it('streams a full, deterministic set of request-local chunks', () => {
+  const payload = makeBigPayload('first')
+  const other = makeBigPayload('second')
+  const repeat = makeBigPayload('first')
+
+  expect(repeat).toEqual(payload)
+  expect(repeat.chunks[0]).not.toBe(payload.chunks[0])
+  for (const [id, data] of [
+    ['first', payload],
+    ['second', other],
+  ] as const) {
+    expect(data.label).toBe(`slow-big-${id}`)
+    expect(data.chunks).toHaveLength(96)
+    for (const [index, chunk] of data.chunks.entries()) {
+      const prefix = `${id}:${index}:`
+      expect(chunk.index).toBe(index)
+      expect(chunk.value.startsWith(prefix)).toBe(true)
+      expect(chunk.value).toHaveLength(prefix.length + 192)
+    }
+  }
+})
 
 function deferred() {
   let resolve = () => {}

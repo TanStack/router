@@ -1,10 +1,6 @@
 import * as Vue from 'vue'
 import { Link, Outlet, createRootRoute, useSearch } from '@tanstack/vue-router'
-import {
-  changedCategories,
-  computeChecksum,
-  initialProductsSearch,
-} from '../../../shared'
+import { changedCategories, initialProductsSearch } from '../../../shared'
 
 const rootSubscribers = Array.from({ length: 4 }, (_, index) => index)
 
@@ -12,11 +8,11 @@ const RootSearchSubscriber = Vue.defineComponent({
   setup() {
     const value = useSearch({
       strict: false,
-      select: (search) => computeChecksum(Number(search.page ?? 0)),
+      select: (search) => Number(search.page ?? 0),
     })
 
     return () => {
-      void computeChecksum(value.value)
+      void value.value
       return null
     }
   },
