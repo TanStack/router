@@ -12,16 +12,6 @@ import {
 } from '@tanstack/solid-router'
 import type { RouterHistory } from '@tanstack/history'
 
-function runPerfSelectorComputation(seed: number) {
-  let value = Math.trunc(seed) | 0
-
-  for (let index = 0; index < 40; index++) {
-    value = (value * 1664525 + 1013904223 + index) >>> 0
-  }
-
-  return value
-}
-
 function normalizePage(value: unknown) {
   const page = Number(value)
   return Number.isFinite(page) && page > 0 ? Math.trunc(page) : 1
@@ -47,19 +37,19 @@ function PerfValue(props: { value: () => number }) {
 function RootParamsSubscriber() {
   const params = useParams({
     strict: false,
-    select: (params) => runPerfSelectorComputation(Number(params.id ?? 0)),
+    select: (params) => Number(params.id ?? 0),
   })
 
-  return <PerfValue value={() => runPerfSelectorComputation(params())} />
+  return <PerfValue value={params} />
 }
 
 function RootSearchSubscriber() {
   const search = useSearch({
     strict: false,
-    select: (search) => runPerfSelectorComputation(Number(search.page ?? 0)),
+    select: (search) => Number(search.page ?? 0),
   })
 
-  return <PerfValue value={() => runPerfSelectorComputation(search())} />
+  return <PerfValue value={search} />
 }
 
 function LinkPanel() {
@@ -219,53 +209,50 @@ const contextRoute = createRoute({
 
 function ItemParamsSubscriber() {
   const params = itemsRoute.useParams({
-    select: (params) => runPerfSelectorComputation(params.id),
+    select: (params) => params.id,
   })
 
-  return <PerfValue value={() => runPerfSelectorComputation(params())} />
+  return <PerfValue value={params} />
 }
 
 function SearchStateSubscriber() {
   const search = searchRoute.useSearch({
-    select: (search) =>
-      runPerfSelectorComputation(search.page + search.filter.length),
+    select: (search) => search.page + search.filter.length,
   })
 
-  return <PerfValue value={() => runPerfSelectorComputation(search())} />
+  return <PerfValue value={search} />
 }
 
 function SearchLoaderDepsSubscriber() {
   const loaderDeps = searchRoute.useLoaderDeps({
-    select: (loaderDeps) =>
-      runPerfSelectorComputation(loaderDeps.page + loaderDeps.filter.length),
+    select: (loaderDeps) => loaderDeps.page + loaderDeps.filter.length,
   })
 
-  return <PerfValue value={() => runPerfSelectorComputation(loaderDeps())} />
+  return <PerfValue value={loaderDeps} />
 }
 
 function SearchLoaderDataSubscriber() {
   const loaderData = searchRoute.useLoaderData({
-    select: (loaderData) =>
-      runPerfSelectorComputation(loaderData.seed + loaderData.checksum),
+    select: (loaderData) => loaderData.seed + loaderData.checksum,
   })
 
-  return <PerfValue value={() => runPerfSelectorComputation(loaderData())} />
+  return <PerfValue value={loaderData} />
 }
 
 function ContextParamsSubscriber() {
   const params = contextRoute.useParams({
-    select: (params) => runPerfSelectorComputation(Number(params.id)),
+    select: (params) => Number(params.id),
   })
 
-  return <PerfValue value={() => runPerfSelectorComputation(params())} />
+  return <PerfValue value={params} />
 }
 
 function ContextRouteSubscriber() {
   const context = contextRoute.useRouteContext({
-    select: (context) => runPerfSelectorComputation(context.sectionSeed),
+    select: (context) => context.sectionSeed,
   })
 
-  return <PerfValue value={() => runPerfSelectorComputation(context())} />
+  return <PerfValue value={context} />
 }
 
 function ItemsPage() {

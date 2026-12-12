@@ -1,17 +1,17 @@
 import * as Vue from 'vue'
 import { createFileRoute } from '@tanstack/vue-router'
-import { computeChecksum, itemsChecksum, makeItems } from '../../../shared'
+import { makeLoaderData } from '../../../shared'
 
 const subscriberIndexes = Array.from({ length: 2 }, (_, index) => index)
 
 const SumSubscriber = Vue.defineComponent({
   setup() {
     const value = Route.useLoaderData({
-      select: (data) => computeChecksum(data.checksum),
+      select: (data) => data.checksum,
     })
 
     return () => {
-      void computeChecksum(value.value)
+      void value.value
       return null
     }
   },
@@ -20,11 +20,11 @@ const SumSubscriber = Vue.defineComponent({
 const FirstItemSubscriber = Vue.defineComponent({
   setup() {
     const value = Route.useLoaderData({
-      select: (data) => computeChecksum(data.items[0]?.value ?? 0),
+      select: (data) => data.items[0]?.value ?? 0,
     })
 
     return () => {
-      void computeChecksum(value.value)
+      void value.value
       return null
     }
   },
@@ -58,10 +58,7 @@ const FreshPage = Vue.defineComponent({
 })
 
 export const Route = createFileRoute('/fresh/$id')({
-  loader: ({ params }) => {
-    const items = makeItems(`fresh-${params.id}`)
-    return { items, checksum: itemsChecksum(items) }
-  },
+  loader: ({ params }) => makeLoaderData('fresh', params.id),
   staleTime: 0,
   gcTime: 0,
   component: FreshPage,

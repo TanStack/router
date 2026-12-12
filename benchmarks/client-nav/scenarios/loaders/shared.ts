@@ -11,16 +11,6 @@
 
 import type { ScenarioStep } from '../harness'
 
-export function computeChecksum(seed: number) {
-  let value = Math.trunc(seed) | 0
-
-  for (let index = 0; index < 40; index++) {
-    value = (value * 1664525 + 1013904223 + index) >>> 0
-  }
-
-  return value
-}
-
 export interface LoaderItem {
   id: string
   name: string
@@ -28,34 +18,31 @@ export interface LoaderItem {
   flag: boolean
 }
 
-export function makeItems(seedText: string): Array<LoaderItem> {
-  let seed = 0
-  for (let index = 0; index < seedText.length; index++) {
-    seed = (seed * 31 + seedText.charCodeAt(index)) >>> 0
-  }
+const offsets = { fresh: 20_000, cached: 40_000, deps: 60_000 }
+const itemCount = 50
 
+export function makeLoaderData(
+  kind: keyof typeof offsets,
+  id: string | number,
+) {
+  const label = `${kind}-${id}`
+  const start = offsets[kind] + Number(id) * itemCount
   const items: Array<LoaderItem> = []
-  let value = seed
+  let checksum = 0
 
-  for (let index = 0; index < 50; index++) {
-    value = (value * 1664525 + 1013904223) >>> 0
+  for (let index = 0; index < itemCount; index++) {
+    const value = start + index
+    const flag = value % 3 === 0
+    checksum += value + Number(flag)
     items.push({
-      id: `${seedText}-${index}`,
-      name: `Item ${index} of ${seedText}`,
-      value: value % 100000,
-      flag: value % 3 === 0,
+      id: `${label}-${index}`,
+      name: `Item ${index} of ${label}`,
+      value,
+      flag,
     })
   }
 
-  return items
-}
-
-export function itemsChecksum(items: Array<LoaderItem>) {
-  let sum = 0
-  for (const item of items) {
-    sum = (sum + item.value + (item.flag ? 1 : 0)) >>> 0
-  }
-  return sum
+  return { items, checksum }
 }
 
 export function normalizePage(value: unknown) {
@@ -64,15 +51,15 @@ export function normalizePage(value: unknown) {
 }
 
 export function freshMarkerText(id: string) {
-  return `f-${id}-${itemsChecksum(makeItems(`fresh-${id}`))}`
+  return `f-${id}-${makeLoaderData('fresh', id).checksum}`
 }
 
 export function cachedMarkerText(id: string) {
-  return `c-${id}-${itemsChecksum(makeItems(`cached-${id}`))}`
+  return `c-${id}-${makeLoaderData('cached', id).checksum}`
 }
 
 export function depsMarkerText(page: number) {
-  return `d-${page}-${itemsChecksum(makeItems(`deps-${page}`))}`
+  return `d-${page}-${makeLoaderData('deps', page).checksum}`
 }
 
 export const steps: ReadonlyArray<ScenarioStep> = [

@@ -1,6 +1,32 @@
 import { createRootRoute, createRouter } from '@tanstack/react-router'
 import { expect, test, vi } from 'vitest'
 import { createScenarioSetup } from './scenarios/harness'
+import { makeLoaderData } from './scenarios/loaders/shared'
+import { leafParamSets, smallHash } from './scenarios/nested-params/shared'
+
+test('loader revisits produce fresh data and changing destinations update both selectors', () => {
+  for (const kind of ['fresh', 'cached', 'deps'] as const) {
+    const first = makeLoaderData(kind, 1)
+    const next = makeLoaderData(kind, 2)
+    const revisit = makeLoaderData(kind, 1)
+
+    expect(first.items).toHaveLength(50)
+    expect(next.items[0]!.value).not.toBe(first.items[0]!.value)
+    expect(next.checksum).not.toBe(first.checksum)
+    expect(revisit).toEqual(first)
+    expect(revisit.items[0]).not.toBe(first.items[0])
+  }
+})
+
+test('both nested params selectors distinguish changes at each depth', () => {
+  for (const key of ['a', 'd', 'h'] as const) {
+    const values = new Set(leafParamSets.map((params) => params[key]))
+    for (const suffix of ['', ':2']) {
+      const selected = [...values].map((value) => smallHash(value + suffix))
+      expect(new Set(selected).size).toBe(values.size)
+    }
+  }
+})
 
 test('each invocation releases its scroll listeners and navigation steps', async () => {
   const add = globalThis.addEventListener
