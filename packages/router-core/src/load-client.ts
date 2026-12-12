@@ -1,5 +1,6 @@
 // Keep this filename free of a secondary extension so declaration generation
 // can rewrite relative imports for both ESM and CJS.
+import { parseHref } from '@tanstack/history'
 import { isNotFound } from './not-found'
 import { isRedirect } from './redirect'
 import {
@@ -2243,6 +2244,7 @@ export async function hydrate(router: AnyRouter): Promise<void> {
   let candidates!: Array<AnyRouteMatch>
   let handoffHistoryHref!: string
   let handoffHistoryState: unknown
+  let servedElsewhere = false
   try {
     await waitFor(
       router.options.hydrate?.(dehydratedRouter!.dehydratedData),
@@ -2258,6 +2260,22 @@ export async function hydrate(router: AnyRouter): Promise<void> {
     handoffHistoryState = historyLocation.state
     router.updateLatestLocation()
     location = router.latestLocation
+    // A prerendered page can be served at another URL (e.g. 404.html).
+    // Hydrate as the rendered URL, then load the document URL.
+    const renderedHref = dehydratedRouter!.h
+    if (
+      renderedHref !== undefined &&
+      renderedHref !==
+        dehydrateSsrMatchId(historyLocation.pathname + historyLocation.search)
+    ) {
+      location = router.parseLocation(
+        parseHref(
+          renderedHref.replaceAll('#', '/') + historyLocation.hash,
+          historyLocation.state,
+        ),
+      )
+      servedElsewhere = true
+    }
     router.stores.location.set(location)
     candidates = router.matchRoutes(location, {
       _controller: controller,
@@ -2480,7 +2498,9 @@ export async function hydrate(router: AnyRouter): Promise<void> {
     return
   }
   const needsClientLoad =
-    pendingBoundary !== undefined || committed.length < shared
+    servedElsewhere ||
+    pendingBoundary !== undefined ||
+    committed.length < shared
   const committedMatches =
     isTerminal && committed.length === shared ? candidates : committed
   let presented = needsClientLoad ? candidates : committedMatches
@@ -2504,6 +2524,7 @@ export async function hydrate(router: AnyRouter): Promise<void> {
   const claim = () => {
     const historyLocation = router.history.location
     return needsClientLoad &&
+      !servedElsewhere &&
       !router._tx &&
       historyLocation.href === handoffHistoryHref &&
       historyLocation.state === handoffHistoryState &&
