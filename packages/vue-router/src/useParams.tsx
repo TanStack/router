@@ -63,12 +63,5 @@ export function useParams<
 ): Vue.Ref<
   ThrowOrOptional<UseParamsResult<TRouter, TFrom, TStrict, TSelected>, TThrow>
 > {
-  return useMatch({
-    from: opts.from!,
-    strict: opts.strict,
-    shouldThrow: opts.shouldThrow,
-    select: (match) => {
-      return opts.select ? opts.select(match.params) : match.params
-    },
-  }) as any
+  return useMatch(opts, 'params')
 }

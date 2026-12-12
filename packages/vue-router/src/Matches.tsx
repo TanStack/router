@@ -155,20 +155,12 @@ export function useMatchRoute<TRouter extends AnyRouter = RegisteredRouter>() {
   ): Vue.Ref<
     false | ResolveRoute<TRouter, TFrom, TTo>['types']['allParams']
   > => {
-    const matchRoute = Vue.computed(() => {
+    return Vue.computed(() => {
       location.value
       resolvedLocation.value
       status.value
-      const { pending, caseSensitive, fuzzy, includeSearch, ...rest } = opts
-      return router.matchRoute(rest as any, {
-        pending,
-        caseSensitive,
-        fuzzy,
-        includeSearch,
-      })
+      return router.matchRoute(opts as any, opts)
     })
-
-    return matchRoute
   }
 }
 
@@ -276,7 +268,15 @@ export function useMatches<
   opts?: UseMatchesBaseOptions<TRouter, TSelected>,
 ): Vue.Ref<UseMatchesResult<TRouter, TSelected>> {
   const router = useRouter<TRouter>()
-  return useSelector(router.stores.matches, (matches) => {
+  if (isServer ?? router.isServer) {
+    const matches = router.stores.matches.get() as Array<
+      MakeRouteMatchUnion<TRouter>
+    >
+    return Vue.ref(opts?.select ? opts.select(matches) : matches) as Vue.Ref<
+      UseMatchesResult<TRouter, TSelected>
+    >
+  }
+  return useSelector(router.stores.liveMatches, (matches) => {
     return opts?.select
       ? opts.select(matches as Array<MakeRouteMatchUnion<TRouter>>)
       : (matches as any)

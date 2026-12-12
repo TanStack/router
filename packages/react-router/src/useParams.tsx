@@ -94,15 +94,5 @@ export function useParams<
   UseParamsResult<TRouter, TFrom, TStrict, TSelected>,
   TThrow
 > {
-  return useMatch({
-    from: opts.from!,
-    shouldThrow: opts.shouldThrow,
-    structuralSharing: opts.structuralSharing,
-    strict: opts.strict,
-    select: (match) => {
-      const params = opts.strict === false ? match.params : match._strictParams
-
-      return opts.select ? opts.select(params) : params
-    },
-  }) as any
+  return useMatch(opts, opts.strict === false ? 'params' : '_strictParams')
 }

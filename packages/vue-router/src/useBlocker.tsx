@@ -81,6 +81,15 @@ type LegacyBlockerOpts = {
   condition?: boolean | any
 }
 
+const IDLE_RESOLVER: BlockerResolver = {
+  status: 'idle',
+  current: undefined,
+  next: undefined,
+  action: undefined,
+  proceed: undefined,
+  reset: undefined,
+}
+
 function _resolveBlockerOpts(
   opts?: UseBlockerOpts | LegacyBlockerOpts | LegacyBlockerFn,
   condition?: boolean | any,
@@ -92,40 +101,102 @@ function _resolveBlockerOpts(
     }
   }
 
-  if ('shouldBlockFn' in opts) {
+  if (typeof opts === 'function') {
+    opts = { blockerFn: opts, condition }
+  }
+
+  if ('shouldBlockFn' in opts && typeof opts.shouldBlockFn === 'function') {
     return opts
   }
 
-  if (typeof opts === 'function') {
-    const shouldBlock = Boolean(condition ?? true)
-
-    const _customBlockerFn = async () => {
-      if (shouldBlock) return await opts()
-      return false
-    }
-
-    return {
-      shouldBlockFn: _customBlockerFn,
-      enableBeforeUnload: shouldBlock,
-      withResolver: false,
-    }
-  }
-
-  const shouldBlock = Boolean(opts.condition ?? true)
-  const fn = opts.blockerFn
-
-  const _customBlockerFn = async () => {
-    if (shouldBlock && fn !== undefined) {
-      return await fn()
-    }
-    return shouldBlock
-  }
+  const legacy = opts as LegacyBlockerOpts & { disabled?: boolean }
+  const shouldBlock = Boolean(legacy.condition ?? true)
+  const fn = legacy.blockerFn
 
   return {
-    shouldBlockFn: _customBlockerFn,
+    shouldBlockFn: async () =>
+      shouldBlock && fn !== undefined ? await fn() : shouldBlock,
     enableBeforeUnload: shouldBlock,
+    disabled: legacy.disabled,
     withResolver: fn === undefined,
   }
+}
+
+function useBlockerEffect(getArgs: () => UseBlockerOpts) {
+  const router = useRouter()
+  const resolver = Vue.ref<BlockerResolver>(IDLE_RESOLVER)
+
+  Vue.watchEffect((onCleanup) => {
+    const args = getArgs()
+    if (args.disabled) {
+      return
+    }
+
+    const blockerFnComposed = async (blockerFnArgs: BlockerFnArgs) => {
+      function getLocation(
+        location: HistoryLocation,
+      ): AnyShouldBlockFnLocation {
+        const parsedLocation = router.parseLocation(location)
+        const [, rawParams, foundRoute] = router.getMatchedRoutes(
+          parsedLocation.pathname,
+        )
+        return {
+          routeId: foundRoute ? foundRoute.id : '__notFound__',
+          fullPath: foundRoute ? foundRoute.fullPath : parsedLocation.pathname,
+          pathname: parsedLocation.pathname,
+          params: rawParams,
+          search: parsedLocation.search,
+        }
+      }
+
+      const current = getLocation(blockerFnArgs.currentLocation)
+      const next = getLocation(blockerFnArgs.nextLocation)
+
+      // Allow navigation away from 404 pages to valid routes
+      if (
+        current.routeId === '__notFound__' &&
+        next.routeId !== '__notFound__'
+      ) {
+        return false
+      }
+
+      const shouldBlock = await args.shouldBlockFn({
+        action: blockerFnArgs.action,
+        current,
+        next,
+      })
+      if (!args.withResolver) {
+        return shouldBlock
+      }
+
+      if (!shouldBlock) {
+        return false
+      }
+
+      const canNavigateAsync = await new Promise<boolean>((resolve) => {
+        resolver.value = {
+          status: 'blocked',
+          current,
+          next,
+          action: blockerFnArgs.action,
+          proceed: () => resolve(false),
+          reset: () => resolve(true),
+        }
+      })
+      resolver.value = IDLE_RESOLVER
+
+      return canNavigateAsync
+    }
+
+    const unsubscribe = router.history.block({
+      blockerFn: blockerFnComposed,
+      enableBeforeUnload: args.enableBeforeUnload ?? true,
+    })
+
+    onCleanup(() => unsubscribe())
+  })
+
+  return resolver
 }
 
 export function useBlocker<
@@ -154,139 +225,10 @@ export function useBlocker(
   opts?: UseBlockerOpts | LegacyBlockerOpts | LegacyBlockerFn,
   condition?: boolean | any,
 ): Vue.Ref<BlockerResolver> | void {
-  const {
-    shouldBlockFn,
-    enableBeforeUnload = true,
-    disabled = false,
-    withResolver = false,
-  } = _resolveBlockerOpts(opts, condition)
+  const args = _resolveBlockerOpts(opts, condition)
+  const resolver = useBlockerEffect(() => args)
 
-  const router = useRouter()
-  const { history } = router
-
-  const resolver = Vue.ref<BlockerResolver>({
-    status: 'idle',
-    current: undefined,
-    next: undefined,
-    action: undefined,
-    proceed: undefined,
-    reset: undefined,
-  })
-
-  Vue.watchEffect((onCleanup) => {
-    const blockerFnComposed = async (blockerFnArgs: BlockerFnArgs) => {
-      function getLocation(
-        location: HistoryLocation,
-      ): AnyShouldBlockFnLocation {
-        const parsedLocation = router.parseLocation(location)
-        const [, rawParams, foundRoute] = router.getMatchedRoutes(
-          parsedLocation.pathname,
-        )
-        if (foundRoute === undefined) {
-          return {
-            routeId: '__notFound__',
-            fullPath: parsedLocation.pathname,
-            pathname: parsedLocation.pathname,
-            params: rawParams,
-            search: parsedLocation.search,
-          }
-        }
-        return {
-          routeId: foundRoute.id,
-          fullPath: foundRoute.fullPath,
-          pathname: parsedLocation.pathname,
-          params: rawParams,
-          search: parsedLocation.search,
-        }
-      }
-
-      const current = getLocation(blockerFnArgs.currentLocation)
-      const next = getLocation(blockerFnArgs.nextLocation)
-
-      // Allow navigation away from 404 pages to valid routes
-      if (
-        current.routeId === '__notFound__' &&
-        next.routeId !== '__notFound__'
-      ) {
-        return false
-      }
-
-      const shouldBlock = await shouldBlockFn({
-        action: blockerFnArgs.action,
-        current,
-        next,
-      })
-      if (!withResolver) {
-        return shouldBlock
-      }
-
-      if (!shouldBlock) {
-        return false
-      }
-
-      const promise = new Promise<boolean>((resolve) => {
-        resolver.value = {
-          status: 'blocked',
-          current,
-          next,
-          action: blockerFnArgs.action,
-          proceed: () => resolve(false),
-          reset: () => resolve(true),
-        }
-      })
-
-      const canNavigateAsync = await promise
-      resolver.value = {
-        status: 'idle',
-        current: undefined,
-        next: undefined,
-        action: undefined,
-        proceed: undefined,
-        reset: undefined,
-      }
-
-      return canNavigateAsync
-    }
-
-    if (disabled) {
-      return
-    }
-
-    const unsubscribe = history.block({
-      blockerFn: blockerFnComposed,
-      enableBeforeUnload,
-    })
-
-    onCleanup(() => {
-      if (unsubscribe) unsubscribe()
-    })
-  })
-
-  return withResolver ? resolver : undefined
-}
-
-const _resolvePromptBlockerArgs = (
-  props: PromptProps | LegacyPromptProps,
-): UseBlockerOpts => {
-  if ('shouldBlockFn' in props) {
-    return { ...props }
-  }
-
-  const shouldBlock = Boolean(props.condition ?? true)
-  const fn = props.blockerFn
-
-  const _customBlockerFn = async () => {
-    if (shouldBlock && fn !== undefined) {
-      return await fn()
-    }
-    return shouldBlock
-  }
-
-  return {
-    shouldBlockFn: _customBlockerFn,
-    enableBeforeUnload: shouldBlock,
-    withResolver: fn === undefined,
-  }
+  return args.withResolver ? resolver : undefined
 }
 
 // Internal Block implementation as a proper Vue component for reactivity
@@ -320,139 +262,7 @@ const BlockImpl = Vue.defineComponent({
     },
   },
   setup(props, { slots }) {
-    // Create a computed that resolves the blocker args reactively
-    const blockerArgs = Vue.computed<UseBlockerOpts>(() => {
-      if (props.shouldBlockFn) {
-        return {
-          shouldBlockFn: props.shouldBlockFn,
-          enableBeforeUnload: props.enableBeforeUnload,
-          disabled: props.disabled,
-          withResolver: props.withResolver,
-        }
-      }
-
-      // Legacy handling
-      const shouldBlock = Boolean(props.condition ?? true)
-      const fn = props.blockerFn
-
-      const _customBlockerFn = async () => {
-        if (shouldBlock && fn !== undefined) {
-          return await fn()
-        }
-        return shouldBlock
-      }
-
-      return {
-        shouldBlockFn: _customBlockerFn,
-        enableBeforeUnload: shouldBlock,
-        disabled: props.disabled,
-        withResolver: fn === undefined,
-      }
-    })
-
-    // Use a reactive useBlocker that re-subscribes when args change
-    const router = useRouter()
-    const { history } = router
-
-    const resolver = Vue.ref<BlockerResolver>({
-      status: 'idle',
-      current: undefined,
-      next: undefined,
-      action: undefined,
-      proceed: undefined,
-      reset: undefined,
-    })
-
-    Vue.watchEffect((onCleanup) => {
-      const args = blockerArgs.value
-
-      if (args.disabled) {
-        return
-      }
-
-      const blockerFnComposed = async (blockerFnArgs: BlockerFnArgs) => {
-        function getLocation(
-          location: HistoryLocation,
-        ): AnyShouldBlockFnLocation {
-          const parsedLocation = router.parseLocation(location)
-          const [, rawParams, foundRoute] = router.getMatchedRoutes(
-            parsedLocation.pathname,
-          )
-          if (foundRoute === undefined) {
-            return {
-              routeId: '__notFound__',
-              fullPath: parsedLocation.pathname,
-              pathname: parsedLocation.pathname,
-              params: rawParams,
-              search: parsedLocation.search,
-            }
-          }
-          return {
-            routeId: foundRoute.id,
-            fullPath: foundRoute.fullPath,
-            pathname: parsedLocation.pathname,
-            params: rawParams,
-            search: parsedLocation.search,
-          }
-        }
-
-        const current = getLocation(blockerFnArgs.currentLocation)
-        const next = getLocation(blockerFnArgs.nextLocation)
-
-        // Allow navigation away from 404 pages to valid routes
-        if (
-          current.routeId === '__notFound__' &&
-          next.routeId !== '__notFound__'
-        ) {
-          return false
-        }
-
-        const shouldBlock = await args.shouldBlockFn({
-          action: blockerFnArgs.action,
-          current,
-          next,
-        })
-        if (!args.withResolver) {
-          return shouldBlock
-        }
-
-        if (!shouldBlock) {
-          return false
-        }
-
-        const promise = new Promise<boolean>((resolve) => {
-          resolver.value = {
-            status: 'blocked',
-            current,
-            next,
-            action: blockerFnArgs.action,
-            proceed: () => resolve(false),
-            reset: () => resolve(true),
-          }
-        })
-
-        const canNavigateAsync = await promise
-        resolver.value = {
-          status: 'idle',
-          current: undefined,
-          next: undefined,
-          action: undefined,
-          proceed: undefined,
-          reset: undefined,
-        }
-
-        return canNavigateAsync
-      }
-
-      const unsubscribe = history.block({
-        blockerFn: blockerFnComposed,
-        enableBeforeUnload: args.enableBeforeUnload,
-      })
-
-      onCleanup(() => {
-        if (unsubscribe) unsubscribe()
-      })
-    })
+    const resolver = useBlockerEffect(() => _resolveBlockerOpts(props as any))
 
     return () => {
       const defaultSlot = slots.default

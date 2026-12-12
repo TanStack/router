@@ -71,18 +71,29 @@ export interface RouterStores<in out TRouteTree extends AnyRoute> {
     ParsedLocation<FullSearchSchema<TRouteTree>> | undefined
   >
   ids: RouterWritableStore<Array<string>>
+  /**
+   * Published lane array — updates only on `setMatches`, never on `setFetching`.
+   * Holds the exact array reference passed to `setMatches`.
+   */
   matches: ReadableStore<Array<AnyRouteMatch>>
+  /** Public live matches array including transient `isFetching` updates. */
+  liveMatches: ReadableStore<Array<AnyRouteMatch>>
   __store: RouterReadableStore<RouterState<TRouteTree>>
 
+  /**
+   * Published per-route match atoms — update only on `setMatches`, never on
+   * `setFetching`.
+   */
   byRoute: Map<string, MatchStore>
 
   /**
-   * Get the stable atom for a route's presented match. The atom remains in the
-   * pool when the route leaves and contains `undefined` until it re-enters.
+   * Get the stable atom for a route's match. By default returns the published
+   * atom (`byRoute`, excluding out-of-band `isFetching` flips); pass
+   * `live = true` for the lazy live atom that includes `isFetching` updates.
+   * The atom remains in the pool when the route leaves and contains `undefined`
+   * until it re-enters.
    */
-  getMatchStore: (
-    routeId: string,
-  ) => RouterReadableStore<AnyRouteMatch | undefined>
+  getMatchStore: (routeId: string, live?: boolean) => MatchStore
 
   setMatches: (nextMatches: Array<AnyRouteMatch>) => void
 }
@@ -93,8 +104,12 @@ export function createRouterStores<TRouteTree extends AnyRoute>(
 ): RouterStores<TRouteTree> {
   const { createMutableStore, createReadonlyStore, batch } = config
 
-  // non reactive utilities
+  // Published per-route match atoms — written only by `setMatches`.
   const byRoute = new Map<string, MatchStore>()
+  // TODO(v2): Move `isFetching` off `RouteMatch` into a dedicated fetching
+  // store/hook in TanStack Router v2 so `liveByRoute` and `liveMatches` can
+  // be removed completely.
+  const liveByRoute = new Map<string, MatchStore>()
 
   // atoms
   const status = createMutableStore<RouterState<TRouteTree>['status']>('idle')
@@ -102,29 +117,33 @@ export function createRouterStores<TRouteTree extends AnyRoute>(
   const resolvedLocation =
     createMutableStore<RouterState<TRouteTree>['resolvedLocation']>(undefined)
   const ids = createMutableStore<Array<string>>([])
+  const matches = createMutableStore<Array<AnyRouteMatch>>([])
 
-  // 1st order derived stores
-  const matches = createReadonlyStore(() =>
-    ids.get().map((id) => byRoute.get(id)!.get()!),
+  function getMatchStore(routeId: string, live?: boolean): MatchStore {
+    const pool = live ? liveByRoute : byRoute
+    let matchStore = pool.get(routeId)
+    if (!matchStore) {
+      matchStore = createMutableStore<AnyRouteMatch | undefined>(
+        live ? byRoute.get(routeId)?.get() : undefined,
+      )
+      pool.set(routeId, matchStore)
+    }
+    return matchStore
+  }
+
+  // 1st order derived live matches (includes transient `isFetching` updates)
+  const liveMatches = createReadonlyStore(() =>
+    ids.get().map((id) => getMatchStore(id, true).get()!),
   )
 
   // compatibility "big" state store
   const __store = createReadonlyStore(() => ({
     status: status.get(),
     isLoading: status.get() === 'pending',
-    matches: matches.get(),
+    matches: liveMatches.get(),
     location: location.get(),
     resolvedLocation: resolvedLocation.get(),
   }))
-
-  function getMatchStore(routeId: string): MatchStore {
-    let matchStore = byRoute.get(routeId)
-    if (!matchStore) {
-      matchStore = createMutableStore<AnyRouteMatch | undefined>(undefined)
-      byRoute.set(routeId, matchStore)
-    }
-    return matchStore
-  }
 
   const store = {
     // atoms
@@ -132,9 +151,10 @@ export function createRouterStores<TRouteTree extends AnyRoute>(
     location,
     resolvedLocation,
     ids,
+    matches,
 
     // derived
-    matches,
+    liveMatches,
 
     // non-reactive state
     byRoute,
@@ -153,6 +173,10 @@ export function createRouterStores<TRouteTree extends AnyRoute>(
   function setMatches(nextMatches: Array<AnyRouteMatch>) {
     const previousIds = ids.get()
     const nextIds = nextMatches.map((match) => match.routeId)
+    const setRoute = (id: string, value: any) => {
+      getMatchStore(id).set(value)
+      liveByRoute.get(id)?.set(value)
+    }
 
     batch(() => {
       // Publish lane membership first so framework trees reconcile departures
@@ -161,17 +185,16 @@ export function createRouterStores<TRouteTree extends AnyRoute>(
         ids.set(nextIds)
       }
 
+      matches.set(nextMatches)
+
       for (const id of previousIds) {
         if (!nextIds.includes(id)) {
-          byRoute.get(id)!.set(() => undefined)
+          setRoute(id, () => undefined)
         }
       }
 
       for (const nextMatch of nextMatches) {
-        const matchStore = getMatchStore(nextMatch.routeId)
-        if (matchStore.get() !== nextMatch) {
-          matchStore.set(nextMatch)
-        }
+        setRoute(nextMatch.routeId, nextMatch)
       }
     })
   }

@@ -141,17 +141,10 @@ export function useMatchRoute<TRouter extends AnyRouter = RegisteredRouter>() {
     false | Expand<ResolveRoute<TRouter, TFrom, TTo>['types']['allParams']>
   > => {
     return Solid.createMemo(() => {
-      const { pending, caseSensitive, fuzzy, includeSearch, ...rest } = opts
-
       router.stores.location.get()
       router.stores.resolvedLocation.get()
       router.stores.status.get()
-      return router.matchRoute(rest as any, {
-        pending,
-        caseSensitive,
-        fuzzy,
-        includeSearch,
-      })
+      return router.matchRoute(opts as any, opts)
     })
   }
 }
@@ -214,9 +207,11 @@ export function useMatches<
 ): Solid.Accessor<UseMatchesResult<TRouter, TSelected>> {
   const router = useRouter<TRouter>()
   return Solid.createMemo((prev: TSelected | undefined) => {
-    const matches = router.stores.matches.get() as Array<
-      MakeRouteMatchUnion<TRouter>
-    >
+    const matches = (
+      (isServer ?? router.isServer)
+        ? router.stores.matches.get()
+        : router.stores.liveMatches.get()
+    ) as Array<MakeRouteMatchUnion<TRouter>>
     const res = opts?.select ? opts.select(matches) : matches
     if (prev === undefined) return res
     return replaceEqualDeep(prev, res) as any

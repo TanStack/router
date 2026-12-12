@@ -20,20 +20,20 @@ export function RouterContextProvider<
 >({
   router,
   children,
+  context,
   ...rest
 }: RouterProps<TRouter, TDehydrated> & {
   children: React.ReactNode
 }) {
   if (hasKeys(rest)) {
     // Allow the router to update options on the router instance
-    router.update({
-      ...router.options,
-      ...rest,
-      context: {
-        ...router.options.context,
-        ...rest.context,
-      },
-    })
+    router.update(rest)
+  }
+  if (context) {
+    router.options.context = {
+      ...router.options.context,
+      ...context,
+    }
   }
 
   const provider = (

@@ -1,5 +1,6 @@
 import * as Solid from 'solid-js'
 import { invariant, replaceEqualDeep } from '@tanstack/router-core'
+import { isServer } from '@tanstack/router-core/isServer'
 import { nearestMatchContext } from './matchContext'
 import { useRouter } from './useRouter'
 import type {
@@ -71,17 +72,37 @@ export function useMatch<
   >,
 ): Solid.Accessor<
   ThrowOrOptional<UseMatchResult<TRouter, TFrom, TStrict, TSelected>, TThrow>
+>
+/** @internal Used by route data hooks that read a published match field without subscribing to `isFetching`. */
+export function useMatch(opts: any, field: string): any
+export function useMatch<
+  TRouter extends AnyRouter = RegisteredRouter,
+  const TFrom extends string | undefined = undefined,
+  TStrict extends boolean = true,
+  TThrow extends boolean = true,
+  TSelected = unknown,
+>(
+  opts: UseMatchOptions<
+    TRouter,
+    TFrom,
+    TStrict,
+    ThrowConstraint<TStrict, TThrow>,
+    TSelected
+  >,
+  field?: string,
+): Solid.Accessor<
+  ThrowOrOptional<UseMatchResult<TRouter, TFrom, TStrict, TSelected>, TThrow>
 > {
   const router = useRouter<TRouter>()
   const contextMatch = Solid.useContext(nearestMatchContext)
-  const nearestMatch = opts.from ? undefined : contextMatch
 
   const match = () => {
-    if (opts.from) {
-      return router.stores.getMatchStore(opts.from).get()
-    }
-
-    return nearestMatch?.[1 /* match */]()
+    const routeId = opts.from ?? contextMatch[0 /* routeId */]()
+    return routeId
+      ? router.stores
+          .getMatchStore(routeId, !field && !(isServer ?? router.isServer))
+          .get()
+      : undefined
   }
 
   Solid.createEffect(() => {
@@ -107,7 +128,8 @@ export function useMatch<
       return undefined
     }
 
-    const res = opts.select ? opts.select(selectedMatch) : selectedMatch
+    const value = field ? (selectedMatch as any)[field] : selectedMatch
+    const res = opts.select ? opts.select(value) : value
     if (prev === undefined) return res as TSelected
     return replaceEqualDeep(prev, res) as TSelected
   }) as any

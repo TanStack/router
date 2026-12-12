@@ -439,52 +439,58 @@ async function contextualize(
       ]
     }
     const beforeLoad = route.options.beforeLoad
-    if (!beforeLoad) {
-      continue
-    }
-
-    const previousStatus = match.status
-    if (index >= retainedEnd) {
-      match.status = 'pending'
-      options[7 /* onReady */]?.()
-    }
-    try {
-      setFetching(router, match, 'beforeLoad', options[0 /* controller */])
-      const value = beforeLoad({
-        ...common,
-        search: match.search,
-        context: match.context,
-        ...router.options.additionalContext,
-      })
-      // Always await to give a queued replacement navigation one microtask to
-      // kick in before checking cancellation, even for synchronous context.
-      const result = await (typeof value?.then === 'function'
-        ? waitFor(value, signal)
-        : value)
-      if (signal.aborted) {
-        return [index, CANCELED_OUTCOME]
+    if (beforeLoad) {
+      const previousStatus = match.status
+      if (index >= retainedEnd) {
+        match.status = 'pending'
+        options[7 /* onReady */]?.()
       }
-      const outcome = materializeRedirect(
-        router,
-        lane,
-        route,
-        normalize(result, false, route.id),
-        options,
-      )
-      if (outcome[0 /* kind */] !== SUCCESS) {
+      let fetching = false
+      try {
+        match.isFetching = 'beforeLoad'
+        const value = beforeLoad({
+          ...common,
+          search: match.search,
+          context: match.context,
+          ...router.options.additionalContext,
+        })
+        if ((fetching = typeof value?.then === 'function')) {
+          setFetching(router, match, 'beforeLoad', options[0 /* controller */])
+        }
+        // Always await to give a queued replacement navigation one microtask to
+        // kick in before checking cancellation, even for synchronous context.
+        const result = await (fetching ? waitFor(value, signal) : value)
+        if (signal.aborted) {
+          return [index, CANCELED_OUTCOME]
+        }
+        const outcome = materializeRedirect(
+          router,
+          lane,
+          route,
+          normalize(result, false, route.id),
+          options,
+        )
+        if (outcome[0 /* kind */] !== SUCCESS) {
+          releaseFlight(router, match)
+          return [index, outcome]
+        }
+        match.context = {
+          ...match.context,
+          ...result,
+        }
+      } catch (cause) {
         releaseFlight(router, match)
-        return [index, outcome]
+        return [index, normalizeLaneError(router, lane, route, cause, options)]
+      } finally {
+        match.status = previousStatus
+        match.isFetching = false
+        if (fetching) {
+          setFetching(router, match, false, options[0 /* controller */])
+        }
       }
-      match.context = {
-        ...match.context,
-        ...result,
-      }
-    } catch (cause) {
-      releaseFlight(router, match)
-      return [index, normalizeLaneError(router, lane, route, cause, options)]
-    } finally {
-      match.status = previousStatus
-      setFetching(router, match, false, options[0 /* controller */])
+    }
+    if (process.env.NODE_ENV !== 'production') {
+      Object.freeze(match.context)
     }
   }
 
@@ -581,10 +587,11 @@ function setFetching(
   if (owner && router._tx?.[0 /* controller */] !== owner) {
     return
   }
-  const store = router.stores.byRoute.get(match.routeId)
-  const presented = store?.get()
+  const presented = router.stores.byRoute.get(match.routeId)?.get()
   if (presented?.id === match.id) {
-    store!.set({ ...presented, isFetching: value })
+    router.stores
+      .getMatchStore(match.routeId, true)
+      .set({ ...presented, isFetching: value })
   }
 }
 
@@ -2033,7 +2040,7 @@ export async function loadClientRoute(
   }
   router._tx = tx
   if (previousOwner) {
-    for (const match of router.stores.matches.get() as Array<WorkMatch>) {
+    for (const match of router.stores.liveMatches.get() as Array<WorkMatch>) {
       if (router._tx !== tx) {
         break
       }
@@ -2466,6 +2473,9 @@ export async function hydrate(router: AnyRouter): Promise<void> {
       ...parentContext,
       ...routeContext,
       ...(committed[index] && dehydratedMatches[index]!.b),
+    }
+    if (process.env.NODE_ENV !== 'production') {
+      Object.freeze(match.context)
     }
   }
 
