@@ -1,5 +1,6 @@
 import { describe, expectTypeOf, test } from 'vitest'
 import { createRootRoute, createRoute, createRouter, useParams } from '../src'
+import type { JSONValidationError } from '@tanstack/router-core'
 
 describe('useParams', () => {
   test('when there are no params', () => {
@@ -250,7 +251,7 @@ describe('useParams', () => {
       .toHaveProperty('select')
       .toEqualTypeOf<
         | ((search: {}) => {
-            func: 'Function is not serializable'
+            func: JSONValidationError<'Function is not JSON-serializable; set structuralSharing: false'>
           })
         | undefined
       >()
@@ -291,7 +292,7 @@ describe('useParams', () => {
       .toHaveProperty('select')
       .toEqualTypeOf<
         | ((search: {}) => {
-            func: 'Function is not serializable'
+            func: JSONValidationError<'Function is not JSON-serializable; set structuralSharing: false'>
           })
         | undefined
       >()

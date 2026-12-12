@@ -1,5 +1,6 @@
 import { describe, expectTypeOf, test } from 'vitest'
 import { createRootRoute, createRoute, createRouter, useSearch } from '../src'
+import type { JSONValidationError } from '@tanstack/router-core'
 import type { SearchSchemaInput } from '../src'
 
 describe('useSearch', () => {
@@ -178,7 +179,7 @@ describe('useSearch', () => {
       .toHaveProperty('select')
       .toEqualTypeOf<
         | ((search: { page?: number }) => {
-            func: 'Function is not serializable'
+            func: JSONValidationError<'Function is not JSON-serializable; set structuralSharing: false'>
           })
         | undefined
       >()
@@ -203,6 +204,39 @@ describe('useSearch', () => {
         '/invoices',
         /* strict */ false,
         /* shouldThrow */ true,
+        { hi: unknown },
+        true
+      >,
+    )
+      .parameter(0)
+      .toHaveProperty('select')
+      .toEqualTypeOf<
+        | ((search: { page?: number }) => {
+            hi: JSONValidationError<'Type may not be JSON-serializable; set structuralSharing: false'>
+          })
+        | undefined
+      >()
+
+    expectTypeOf(
+      useSearch<
+        DefaultRouter,
+        '/invoices',
+        /* strict */ false,
+        /* shouldThrow */ true,
+        { hi: unknown },
+        true
+      >,
+    )
+      .parameter(0)
+      .toHaveProperty('structuralSharing')
+      .toEqualTypeOf<false | undefined>()
+
+    expectTypeOf(
+      useSearch<
+        DefaultRouter,
+        '/invoices',
+        /* strict */ false,
+        /* shouldThrow */ true,
         { hi: any },
         true
       >,
@@ -211,7 +245,7 @@ describe('useSearch', () => {
       .toHaveProperty('select')
       .toEqualTypeOf<
         | ((search: { page?: number }) => {
-            hi: never
+            hi: any
           })
         | undefined
       >()
@@ -228,7 +262,7 @@ describe('useSearch', () => {
     )
       .parameter(0)
       .toHaveProperty('structuralSharing')
-      .toEqualTypeOf<false | undefined>()
+      .toEqualTypeOf<boolean | undefined>()
 
     // eslint-disable-next-line unused-imports/no-unused-vars
     const routerWithStructuralSharing = createRouter({
@@ -249,7 +283,7 @@ describe('useSearch', () => {
       .toHaveProperty('select')
       .toEqualTypeOf<
         | ((search: { page?: number }) => {
-            func: 'Function is not serializable'
+            func: JSONValidationError<'Function is not JSON-serializable; set structuralSharing: false'>
           })
         | undefined
       >()
@@ -274,6 +308,39 @@ describe('useSearch', () => {
         '/invoices',
         /* strict */ false,
         /* shouldThrow */ true,
+        { hi: unknown },
+        true
+      >,
+    )
+      .parameter(0)
+      .toHaveProperty('select')
+      .toEqualTypeOf<
+        | ((search: { page?: number }) => {
+            hi: JSONValidationError<'Type may not be JSON-serializable; set structuralSharing: false'>
+          })
+        | undefined
+      >()
+
+    expectTypeOf(
+      useSearch<
+        typeof routerWithStructuralSharing,
+        '/invoices',
+        /* strict */ false,
+        /* shouldThrow */ true,
+        { hi: unknown },
+        true
+      >,
+    )
+      .parameter(0)
+      .toHaveProperty('structuralSharing')
+      .toEqualTypeOf<false>()
+
+    expectTypeOf(
+      useSearch<
+        typeof routerWithStructuralSharing,
+        '/invoices',
+        /* strict */ false,
+        /* shouldThrow */ true,
         { hi: any },
         true
       >,
@@ -282,7 +349,7 @@ describe('useSearch', () => {
       .toHaveProperty('select')
       .toEqualTypeOf<
         | ((search: { page?: number }) => {
-            hi: never
+            hi: any
           })
         | undefined
       >()
@@ -299,7 +366,7 @@ describe('useSearch', () => {
     )
       .parameter(0)
       .toHaveProperty('structuralSharing')
-      .toEqualTypeOf<false>()
+      .toEqualTypeOf<boolean | undefined>()
   })
 
   test('when there are multiple search params', () => {
