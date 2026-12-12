@@ -1,9 +1,5 @@
-import { test } from 'vitest'
-import {
-  assertControlFlowSanity,
-  controlFlowBenchOptions,
-  runNotFoundLoop,
-} from '../shared'
+import { ssrBench } from '../../../bench'
+import { assertControlFlowSanity, runNotFoundLoop } from '../shared'
 import type { StartRequestHandler } from '../shared'
 
 const appModuleUrl = new URL('./dist/server/server.js', import.meta.url).href
@@ -16,8 +12,4 @@ const { default: handler } = (await import(
 
 await assertControlFlowSanity(handler)
 
-test('ssr', async ({ bench }) => {
-  await bench('ssr not-found (react)', async () =>
-    runNotFoundLoop(handler),
-  ).run(controlFlowBenchOptions)
-})
+ssrBench('ssr not-found (react)', () => runNotFoundLoop(handler))

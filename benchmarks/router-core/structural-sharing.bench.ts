@@ -1,6 +1,7 @@
-import { expect, test } from 'vitest'
+import { expect } from 'vitest'
 import { deepEqual, replaceEqualDeep } from '@tanstack/router-core'
-import { consumeBenchValue, coreBenchOptions } from './helpers'
+import { coreBench } from './bench'
+import { consumeBenchValue } from './helpers'
 
 const CALLS_PER_ITERATION = 512
 
@@ -50,58 +51,46 @@ const partialUpdate = createSnapshot(2)
   expect(deepEqual(baseline, partialUpdate)).toBe(false)
 }
 
-test('structuralSharing: replaceEqualDeep unchanged tree (512 calls)', async ({
-  bench,
-}) => {
-  await bench(
-    'structuralSharing: replaceEqualDeep unchanged tree (512 calls)',
-    () => {
-      let reused = 0
-      for (let i = 0; i < CALLS_PER_ITERATION; i++) {
-        const result = replaceEqualDeep(baseline, identicalClone)
-        if (result === baseline) {
-          reused++
-        }
+coreBench(
+  'structuralSharing: replaceEqualDeep unchanged tree (512 calls)',
+  () => {
+    let reused = 0
+    for (let i = 0; i < CALLS_PER_ITERATION; i++) {
+      const result = replaceEqualDeep(baseline, identicalClone)
+      if (result === baseline) {
+        reused++
       }
-      consumeBenchValue(reused)
-    },
-  ).run(coreBenchOptions)
-})
+    }
+    consumeBenchValue(reused)
+  },
+)
 
-test('structuralSharing: replaceEqualDeep partial leaf update (512 calls)', async ({
-  bench,
-}) => {
-  await bench(
-    'structuralSharing: replaceEqualDeep partial leaf update (512 calls)',
-    () => {
-      let sharedCount = 0
-      for (let i = 0; i < CALLS_PER_ITERATION; i++) {
-        const result = replaceEqualDeep(baseline, partialUpdate)
-        if (result.matches === baseline.matches) {
-          sharedCount += result.search.page
-        }
+coreBench(
+  'structuralSharing: replaceEqualDeep partial leaf update (512 calls)',
+  () => {
+    let sharedCount = 0
+    for (let i = 0; i < CALLS_PER_ITERATION; i++) {
+      const result = replaceEqualDeep(baseline, partialUpdate)
+      if (result.matches === baseline.matches) {
+        sharedCount += result.search.page
       }
-      consumeBenchValue(sharedCount)
-    },
-  ).run(coreBenchOptions)
-})
+    }
+    consumeBenchValue(sharedCount)
+  },
+)
 
-test('structuralSharing: deepEqual equal + unequal trees (512 calls)', async ({
-  bench,
-}) => {
-  await bench(
-    'structuralSharing: deepEqual equal + unequal trees (512 calls)',
-    () => {
-      let equalCount = 0
-      for (let i = 0; i < CALLS_PER_ITERATION / 2; i++) {
-        if (deepEqual(baseline, identicalClone)) {
-          equalCount++
-        }
-        if (deepEqual(baseline, partialUpdate)) {
-          equalCount++
-        }
+coreBench(
+  'structuralSharing: deepEqual equal + unequal trees (512 calls)',
+  () => {
+    let equalCount = 0
+    for (let i = 0; i < CALLS_PER_ITERATION / 2; i++) {
+      if (deepEqual(baseline, identicalClone)) {
+        equalCount++
       }
-      consumeBenchValue(equalCount)
-    },
-  ).run(coreBenchOptions)
-})
+      if (deepEqual(baseline, partialUpdate)) {
+        equalCount++
+      }
+    }
+    consumeBenchValue(equalCount)
+  },
+)

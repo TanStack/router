@@ -81,8 +81,10 @@ continuity). Never grow an existing scenario for a new case — add a scenario.
 
 ## Worker settings
 
-All scenarios use [`memoryConfig`](./runtime.ts). It adds these flags only in
-memory mode:
+CI runs the memory suites on `ubuntu-24.04-arm`. In memory mode, CodSpeed
+6.1.1 supplies `--always-sparkplug`, `--no-maglev` and `--no-minor-gc-task`
+on Node 26. Together with [`memoryConfig`](./runtime.ts), the effective
+profile includes the following flags:
 
 - `--minor-ms`
 - `--no-maglev`

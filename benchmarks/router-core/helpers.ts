@@ -33,12 +33,6 @@ export function createCoreBenchRouter<TRouteTree extends AnyRoute>(
   )
 }
 
-export const coreBenchOptions = {
-  warmupTime: 250,
-  time: 1_500,
-  throws: true,
-}
-
 // Module-scoped sink prevents V8/TurboFan dead-code elimination of pure calls.
 let benchmarkSink = 0
 

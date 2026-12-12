@@ -1,13 +1,13 @@
-import { expect, test } from 'vitest'
+import { expect } from 'vitest'
 import {
   BaseRootRoute,
   BaseRoute,
   composeRewrites,
   executeRewriteInput,
 } from '@tanstack/router-core'
+import { coreBench } from './bench'
 import {
   consumeBenchValue,
-  coreBenchOptions,
   createBenchHistory,
   createCoreBenchRouter,
 } from './helpers'
@@ -97,39 +97,31 @@ const rawLocations = sampleUrls.map((raw) => {
   expect(parsedLocation.search).toEqual({ filter: 'active' })
 }
 
-test('rewrites: executeRewriteInput composed locale + alias (512 calls)', async ({
-  bench,
-}) => {
-  await bench(
-    'rewrites: executeRewriteInput composed locale + alias (512 calls)',
-    () => {
-      let pathLength = 0
-      for (let round = 0; round < REWRITE_ROUNDS; round++) {
-        for (const pathname of samplePathnames) {
-          reusableUrl.pathname = pathname
-          const result = executeRewriteInput(composedRewrite, reusableUrl)
-          pathLength += result.pathname.length
-        }
+coreBench(
+  'rewrites: executeRewriteInput composed locale + alias (512 calls)',
+  () => {
+    let pathLength = 0
+    for (let round = 0; round < REWRITE_ROUNDS; round++) {
+      for (const pathname of samplePathnames) {
+        reusableUrl.pathname = pathname
+        const result = executeRewriteInput(composedRewrite, reusableUrl)
+        pathLength += result.pathname.length
       }
-      consumeBenchValue(pathLength)
-    },
-  ).run(coreBenchOptions)
-})
+    }
+    consumeBenchValue(pathLength)
+  },
+)
 
-test('rewrites: router.parseLocation with basepath + rewrite (256 calls)', async ({
-  bench,
-}) => {
-  await bench(
-    'rewrites: router.parseLocation with basepath + rewrite (256 calls)',
-    () => {
-      let pathLength = 0
-      for (let round = 0; round < PARSE_ROUNDS; round++) {
-        for (const rawLocation of rawLocations) {
-          const parsed = router.parseLocation(rawLocation)
-          pathLength += parsed.pathname.length
-        }
+coreBench(
+  'rewrites: router.parseLocation with basepath + rewrite (256 calls)',
+  () => {
+    let pathLength = 0
+    for (let round = 0; round < PARSE_ROUNDS; round++) {
+      for (const rawLocation of rawLocations) {
+        const parsed = router.parseLocation(rawLocation)
+        pathLength += parsed.pathname.length
       }
-      consumeBenchValue(pathLength)
-    },
-  ).run(coreBenchOptions)
-})
+    }
+    consumeBenchValue(pathLength)
+  },
+)

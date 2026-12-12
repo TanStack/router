@@ -1,7 +1,7 @@
-import { expect, test } from 'vitest'
+import { expect } from 'vitest'
+import { coreBench } from './bench'
 import {
   consumeBenchValue,
-  coreBenchOptions,
   createBenchHistory,
   createCoreBenchRouter,
   createMixedRouteTree,
@@ -142,62 +142,50 @@ let nestedBatchCursor = 0
 let optionalBatchCursor = 0
 let splatBatchCursor = 0
 
-test('matchRoutes: warm cache hits (64 paths)', async ({ bench }) => {
-  await bench('matchRoutes: warm cache hits (64 paths)', () => {
-    let matchedCount = 0
-    for (const path of warmPaths) {
-      const matches = warmRouter.matchRoutes(path, emptySearch)
-      matchedCount += matches.length
-    }
-    consumeBenchValue(matchedCount)
-  }).run(coreBenchOptions)
+coreBench('matchRoutes: warm cache hits (64 paths)', () => {
+  let matchedCount = 0
+  for (const path of warmPaths) {
+    const matches = warmRouter.matchRoutes(path, emptySearch)
+    matchedCount += matches.length
+  }
+  consumeBenchValue(matchedCount)
 })
 
-test('matchRoutes: cold nested params (64 paths)', async ({ bench }) => {
-  await bench('matchRoutes: cold nested params (64 paths)', () => {
-    const batch = coldNestedBatches[nestedBatchCursor]!
-    nestedBatchCursor = (nestedBatchCursor + 1) % COLD_POOL_BATCHES
+coreBench('matchRoutes: cold nested params (64 paths)', () => {
+  const batch = coldNestedBatches[nestedBatchCursor]!
+  nestedBatchCursor = (nestedBatchCursor + 1) % COLD_POOL_BATCHES
+  let matchedCount = 0
+  for (const path of batch) {
+    const matches = coldRouter.matchRoutes(path, emptySearch)
+    matchedCount += matches.length
+  }
+  consumeBenchValue(matchedCount)
+})
+
+coreBench(
+  'matchRoutes: cold optional + prefixed/suffixed params (64 paths)',
+  () => {
+    const batch = coldOptionalAndAffixBatches[optionalBatchCursor]!
+    optionalBatchCursor = (optionalBatchCursor + 1) % COLD_POOL_BATCHES
     let matchedCount = 0
     for (const path of batch) {
       const matches = coldRouter.matchRoutes(path, emptySearch)
       matchedCount += matches.length
     }
     consumeBenchValue(matchedCount)
-  }).run(coreBenchOptions)
-})
+  },
+)
 
-test('matchRoutes: cold optional + prefixed/suffixed params (64 paths)', async ({
-  bench,
-}) => {
-  await bench(
-    'matchRoutes: cold optional + prefixed/suffixed params (64 paths)',
-    () => {
-      const batch = coldOptionalAndAffixBatches[optionalBatchCursor]!
-      optionalBatchCursor = (optionalBatchCursor + 1) % COLD_POOL_BATCHES
-      let matchedCount = 0
-      for (const path of batch) {
-        const matches = coldRouter.matchRoutes(path, emptySearch)
-        matchedCount += matches.length
-      }
-      consumeBenchValue(matchedCount)
-    },
-  ).run(coreBenchOptions)
-})
-
-test('matchRoutes: cold encoded splats + not-found fallback (64 paths)', async ({
-  bench,
-}) => {
-  await bench(
-    'matchRoutes: cold encoded splats + not-found fallback (64 paths)',
-    () => {
-      const batch = coldSplatAndNotFoundBatches[splatBatchCursor]!
-      splatBatchCursor = (splatBatchCursor + 1) % COLD_POOL_BATCHES
-      let matchedCount = 0
-      for (const path of batch) {
-        const matches = coldRouter.matchRoutes(path, emptySearch)
-        matchedCount += matches.length
-      }
-      consumeBenchValue(matchedCount)
-    },
-  ).run(coreBenchOptions)
-})
+coreBench(
+  'matchRoutes: cold encoded splats + not-found fallback (64 paths)',
+  () => {
+    const batch = coldSplatAndNotFoundBatches[splatBatchCursor]!
+    splatBatchCursor = (splatBatchCursor + 1) % COLD_POOL_BATCHES
+    let matchedCount = 0
+    for (const path of batch) {
+      const matches = coldRouter.matchRoutes(path, emptySearch)
+      matchedCount += matches.length
+    }
+    consumeBenchValue(matchedCount)
+  },
+)

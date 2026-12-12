@@ -1,13 +1,13 @@
-import { expect, test } from 'vitest'
+import { expect } from 'vitest'
 import {
   BaseRootRoute,
   BaseRoute,
   composeRewrites,
   retainSearchParams,
 } from '@tanstack/router-core'
+import { coreBench } from './bench'
 import {
   consumeBenchValue,
-  coreBenchOptions,
   createBenchHistory,
   createCoreBenchRouter,
 } from './helpers'
@@ -131,32 +131,17 @@ expect(rewriteRouter.buildLocation(rewriteDests[0]!).publicHref).toBe(
   '/app/en/posts/item-0/edit?page=1&sort=desc',
 )
 
-test('buildLocation: static + dynamic params (32 links x 4)', async ({
-  bench,
-}) => {
-  await bench('buildLocation: static + dynamic params (32 links x 4)', () => {
-    consumeBenchValue(runPublications(plainRouter, plainDests))
-  }).run(coreBenchOptions)
+coreBench('buildLocation: static + dynamic params (32 links x 4)', () => {
+  consumeBenchValue(runPublications(plainRouter, plainDests))
 })
 
-test('buildLocation: retainSearchParams middleware (32 links x 4)', async ({
-  bench,
-}) => {
-  await bench(
-    'buildLocation: retainSearchParams middleware (32 links x 4)',
-    () => {
-      consumeBenchValue(runPublications(middlewareRouter, middlewareDests))
-    },
-  ).run(coreBenchOptions)
+coreBench('buildLocation: retainSearchParams middleware (32 links x 4)', () => {
+  consumeBenchValue(runPublications(middlewareRouter, middlewareDests))
 })
 
-test('buildLocation: basepath + composed output rewrite (32 links x 4)', async ({
-  bench,
-}) => {
-  await bench(
-    'buildLocation: basepath + composed output rewrite (32 links x 4)',
-    () => {
-      consumeBenchValue(runPublications(rewriteRouter, rewriteDests))
-    },
-  ).run(coreBenchOptions)
-})
+coreBench(
+  'buildLocation: basepath + composed output rewrite (32 links x 4)',
+  () => {
+    consumeBenchValue(runPublications(rewriteRouter, rewriteDests))
+  },
+)

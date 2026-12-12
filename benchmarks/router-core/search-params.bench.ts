@@ -1,9 +1,10 @@
-import { expect, test } from 'vitest'
+import { expect } from 'vitest'
 import {
   defaultParseSearch,
   defaultStringifySearch,
 } from '@tanstack/router-core'
-import { consumeBenchValue, coreBenchOptions } from './helpers'
+import { coreBench } from './bench'
+import { consumeBenchValue } from './helpers'
 
 const PARSE_ROUNDS = 32
 const STRINGIFY_ROUNDS = 32
@@ -65,53 +66,38 @@ for (let i = 0; i < sampleSearchObjects.length; i++) {
   )
 }
 
-test('searchParams: defaultParseSearch mixed queries (256 calls)', async ({
-  bench,
-}) => {
-  await bench(
-    'searchParams: defaultParseSearch mixed queries (256 calls)',
-    () => {
-      let keyCount = 0
-      for (let round = 0; round < PARSE_ROUNDS; round++) {
-        for (const queryString of sampleQueryStrings) {
-          const parsed = defaultParseSearch(queryString)
-          keyCount += Object.keys(parsed).length
-        }
-      }
-      consumeBenchValue(keyCount)
-    },
-  ).run(coreBenchOptions)
+coreBench('searchParams: defaultParseSearch mixed queries (256 calls)', () => {
+  let keyCount = 0
+  for (let round = 0; round < PARSE_ROUNDS; round++) {
+    for (const queryString of sampleQueryStrings) {
+      const parsed = defaultParseSearch(queryString)
+      keyCount += Object.keys(parsed).length
+    }
+  }
+  consumeBenchValue(keyCount)
 })
 
-test('searchParams: defaultStringifySearch mixed objects (256 calls)', async ({
-  bench,
-}) => {
-  await bench(
-    'searchParams: defaultStringifySearch mixed objects (256 calls)',
-    () => {
-      let totalLength = 0
-      for (let round = 0; round < STRINGIFY_ROUNDS; round++) {
-        for (const searchObject of sampleSearchObjects) {
-          totalLength += defaultStringifySearch(searchObject).length
-        }
-      }
-      consumeBenchValue(totalLength)
-    },
-  ).run(coreBenchOptions)
-})
-
-test('searchParams: parse + stringify round trip (128 calls)', async ({
-  bench,
-}) => {
-  await bench('searchParams: parse + stringify round trip (128 calls)', () => {
+coreBench(
+  'searchParams: defaultStringifySearch mixed objects (256 calls)',
+  () => {
     let totalLength = 0
-    for (let round = 0; round < ROUND_TRIP_ROUNDS; round++) {
+    for (let round = 0; round < STRINGIFY_ROUNDS; round++) {
       for (const searchObject of sampleSearchObjects) {
-        const serialized = defaultStringifySearch(searchObject)
-        const parsed = defaultParseSearch(serialized)
-        totalLength += serialized.length + Object.keys(parsed).length
+        totalLength += defaultStringifySearch(searchObject).length
       }
     }
     consumeBenchValue(totalLength)
-  }).run(coreBenchOptions)
+  },
+)
+
+coreBench('searchParams: parse + stringify round trip (128 calls)', () => {
+  let totalLength = 0
+  for (let round = 0; round < ROUND_TRIP_ROUNDS; round++) {
+    for (const searchObject of sampleSearchObjects) {
+      const serialized = defaultStringifySearch(searchObject)
+      const parsed = defaultParseSearch(serialized)
+      totalLength += serialized.length + Object.keys(parsed).length
+    }
+  }
+  consumeBenchValue(totalLength)
 })
