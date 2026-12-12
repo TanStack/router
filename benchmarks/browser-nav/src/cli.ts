@@ -286,15 +286,11 @@ function summaryOf(cells: Array<{ result: CellResult }>) {
       ...row.comparison,
       coverage: row.coverage,
     })),
-    perStep: result.perStep
-      .filter((row) =>
-        ['paint', 'commit', 'loaderAfterFrame'].includes(row.metric),
-      )
-      .map((row) => ({
-        step: row.step,
-        metric: `${row.state}.${row.metric}`,
-        ...row.comparison,
-      })),
+    perStep: result.perStep.map((row) => ({
+      step: row.step,
+      metric: `${row.state}.${row.metric}`,
+      ...row.comparison,
+    })),
     withinBuild: result.withinBuild,
     timeline: result.timeline,
     replicaBusy: result.replicaBusy,
@@ -318,7 +314,7 @@ function headline(result: CellResult) {
     )
     .concat(
       result.regressions.length
-        ? [`${result.regressions.length} per-step regressions`]
+        ? [`${result.regressions.length} regressions`]
         : [],
     )
     .join(' · ')
@@ -543,11 +539,11 @@ async function selftest(values: Values) {
       verify: (result: CellResult) => {
         const paint = none(result, 'paint')
         const frame = result.frameInterval
-        return paint.verdict === 'slower' &&
-          paint.delta >= 0.5 * frame &&
-          paint.delta <= 1.5 * frame
+        // Calibration checks accuracy against a known input, not the power
+        // of a regression test with only four paired replicas.
+        return paint.low >= 0.5 * frame && paint.high <= 1.5 * frame
           ? null
-          : `expected none.paint slower by 0.5–1.5 × ${frame.toFixed(1)} ms, got ${paint.verdict} ${paint.delta.toFixed(2)} ms`
+          : `expected none.paint within 0.5–1.5 × ${frame.toFixed(1)} ms, got [${paint.low.toFixed(2)}, ${paint.high.toFixed(2)}] ms`
       },
     },
     {
@@ -555,11 +551,9 @@ async function selftest(values: Values) {
       inject: 'spin',
       verify: (result: CellResult) => {
         const commit = none(result, 'commit')
-        return commit.verdict === 'slower' &&
-          commit.delta >= 2 &&
-          commit.delta <= 4.5
+        return commit.low >= 2 && commit.high <= 4.5
           ? null
-          : `expected none.commit slower by 2–4.5 ms, got ${commit.verdict} ${commit.delta.toFixed(2)} ms`
+          : `expected none.commit within 2–4.5 ms, got [${commit.low.toFixed(2)}, ${commit.high.toFixed(2)}] ms`
       },
     },
   ]
@@ -578,14 +572,36 @@ async function selftest(values: Values) {
       {
         replicas,
         laps,
-        trace: false,
-        outDir,
+        trace: values.trace,
+        outDir: path.join(outDir, check.inject ?? 'control'),
         inject: check.inject,
         beforeReplica: gate.beforeReplica,
       },
     )
     const result = analyzeCell(cell, run, replicas, band)
-    const error = check.verify(result)
+    let error = check.verify(result)
+    if (!error && values.trace) {
+      const work = result.aggregate.find(
+        (row) => row.state === 'warm' && row.metric === 'busy',
+      )
+      if (
+        !work ||
+        work.coverage?.baseline !== 1 ||
+        work.coverage.candidate !== 1
+      ) {
+        error = 'missing warm renderer tasks for traced clicks'
+      } else {
+        const busy = none(result, 'busy').delta
+        if (
+          check.inject === 'frame' &&
+          Math.abs(busy) > 0.5 * result.frameInterval
+        ) {
+          error = `frame wait counted as ${busy.toFixed(2)} ms of renderer work`
+        } else if (check.inject === 'spin' && (busy < 2 || busy > 4.5)) {
+          error = `expected 2–4.5 ms more renderer work, got ${busy.toFixed(2)} ms`
+        }
+      }
+    }
     outcomes.push({ check: check.name, error, result })
     const section = `## Selftest: ${check.name} — ${error ? `FAIL: ${error}` : 'PASS'}\n\n${formatCell(result, { replicas, laps })}`
     sections.push(section)

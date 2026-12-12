@@ -1,4 +1,4 @@
-import { TIMELINE, isRate } from './analyze.ts'
+import { STEP_METRICS, TIMELINE, isRate } from './analyze.ts'
 import type { CellResult, MetricName, Row } from './analyze.ts'
 import type { CacheState } from './protocol.ts'
 import type { Comparison } from './stats.ts'
@@ -58,9 +58,10 @@ function verdict(comparison: Comparison) {
 }
 
 function label(row: Row, primary: boolean) {
-  const coverage = row.coverage
-    ? ` (${Math.round(row.coverage.baseline * 100)}%/${Math.round(row.coverage.candidate * 100)}% of clicks)`
-    : ''
+  const coverage =
+    row.coverage && (row.coverage.baseline < 1 || row.coverage.candidate < 1)
+      ? ` (${Math.round(row.coverage.baseline * 100)}%/${Math.round(row.coverage.candidate * 100)}% of clicks, ${row.coverage.steps}/${row.coverage.totalSteps} steps)`
+      : ''
   return `${row.state}.${row.metric}${primary ? ' *' : ''}${coverage}`
 }
 
@@ -74,7 +75,7 @@ export function formatCell(
     '',
     `${options.replicas} replicas (ABBA) × ${result.net === 'none' ? `${options.laps} warm laps` : 'cold lap only'} · frame interval ${frames(result)} · CPU busy per replica ${busyRange(result.replicaBusy)} · \`*\` = gates --fail-on-regression (${result.net === 'none' ? 'per step' : 'aggregate'})`,
     '',
-    `FASTER/SLOWER verdicts are Holm-adjusted within each family of this section: ${result.comparisons.aggregate} aggregate, ${result.comparisons.gating} gating (\`*\`) per-step, and ${result.comparisons.perStep} other per-step comparisons.`,
+    `FASTER/SLOWER verdicts are Holm-adjusted within each family of this section: ${result.comparisons.gating} gating (\`*\`), ${result.comparisons.aggregate} other aggregate and ${result.comparisons.perStep} other per-step comparisons.`,
     '',
   )
   const isPrimary = (row: Row) =>
@@ -109,16 +110,10 @@ export function formatCell(
   )
 
   const steps = [...new Set(result.perStep.map((row) => row.step))]
-  if (steps.length > 1) {
-    const metrics: Array<MetricName> = [
-      'paint',
-      'commit',
-      'loaderAfterFrame',
-      'chunkStart',
-    ]
+  if (steps.length) {
     const stepRows: Array<Array<string>> = []
     for (const step of steps) {
-      for (const metric of metrics) {
+      for (const metric of STEP_METRICS) {
         const cells = result.states.map((state) => {
           const row = result.perStep.find(
             (entry) =>

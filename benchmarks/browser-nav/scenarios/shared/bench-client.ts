@@ -7,8 +7,7 @@ import type { ClickRecord } from '../../src/protocol.ts'
 
 interface PaintEntry extends PerformanceEntry {
   identifier: string
-  renderTime: number
-  paintTime?: number
+  paintTime: number
   presentationTime?: number
 }
 
@@ -16,7 +15,7 @@ interface Pending {
   seq: number
   click: number
   firstRaf: number | null
-  secondRaf: number | null
+  frame: number | null
   beforeNavigate: number | null
   loaderStart: number | null
   loaderEnd: number | null
@@ -27,9 +26,7 @@ interface Pending {
   commit: number | null
   paint: number | null
   present: number | null
-  markerId: string | null
-  missingElement: boolean
-  done: boolean
+  marker: { id: string; nonce: number } | null
 }
 
 interface Preload {
@@ -49,8 +46,10 @@ const records: Array<Pending> = []
 /** Preload loader runs since the last click. */
 let preloads: Array<Preload> = []
 const byNonce = new Map<number, Pending>()
-const softNavs: Array<{ start: number; paint: number }> = []
+const softNavs: Array<{ start: number; paint: number; interactionId: number }> =
+  []
 const clickEvents: Array<{
+  interactionId: number
   start: number
   duration: number
   processingStart: number
@@ -79,23 +78,21 @@ function observe(
   callback: (entries: Array<any>) => void,
   options: { durationThreshold?: number } = {},
 ) {
-  new PerformanceObserver((list) => callback(list.getEntries())).observe({
+  if (!PerformanceObserver.supportedEntryTypes.includes(type)) {
+    return
+  }
+  const observer = new PerformanceObserver((list) =>
+    callback(list.getEntries()),
+  )
+  observer.observe({
     type,
     buffered: true,
     ...options,
   } as PerformanceObserverInit)
+  drain.push(() => callback(observer.takeRecords()))
 }
 
-function finish(record: Pending) {
-  if (record.done) {
-    return
-  }
-  record.done = true
-  if (overlay) {
-    showInOverlay(record)
-  }
-  window.__tsrBenchSignal?.({ type: 'done', seq: record.seq })
-}
+const drain: Array<() => void> = []
 
 function signalReady() {
   const frames: Array<number> = []
@@ -123,25 +120,31 @@ function signalReady() {
   requestAnimationFrame(tick)
 }
 
-function nearest<T extends { start: number }>(entries: Array<T>, time: number) {
-  return entries.find((entry) => Math.abs(entry.start - time) <= 0.5)
+function matchingTime<T extends { start: number }>(
+  entries: Array<T>,
+  time: number,
+) {
+  const matches = entries.filter((entry) => Math.abs(entry.start - time) <= 0.5)
+  return matches.length === 1 ? matches[0] : undefined
 }
 
 function collect(): Array<ClickRecord> {
+  for (const flush of drain) {
+    flush()
+  }
   const resources = performance.getEntriesByType(
     'resource',
   ) as Array<PerformanceResourceTiming>
-  return records.splice(0).map((record) => {
+  return records.splice(0).map((record, index, page) => {
     const since = (time: number | null) =>
       time === null ? null : time - record.click
-    const commit = record.commit
+    const until = page[index + 1]?.click ?? Infinity
     const js = resources
       .filter(
         (entry) =>
           new URL(entry.name).pathname.endsWith('.js') &&
-          commit !== null &&
           entry.startTime >= record.click &&
-          entry.startTime <= commit,
+          entry.startTime < until,
       )
       .map((entry) => ({
         name: new URL(entry.name).pathname,
@@ -150,11 +153,13 @@ function collect(): Array<ClickRecord> {
         start: entry.startTime - record.click,
         end: entry.responseEnd - record.click,
       }))
-    const softNav = nearest(softNavs, record.click)
-    const event = nearest(clickEvents, record.click)
+    const event = matchingTime(clickEvents, record.click)
+    const softNav = event
+      ? softNavs.find((entry) => entry.interactionId === event.interactionId)
+      : matchingTime(softNavs, record.click)
     return {
       seq: record.seq,
-      markerId: record.markerId,
+      markerId: record.marker?.id ?? null,
       paint: since(record.paint),
       present: since(record.present),
       commit: since(record.commit),
@@ -164,15 +169,12 @@ function collect(): Array<ClickRecord> {
       preloadStart: since(record.preload?.start ?? null),
       preloadEnd: since(record.preload?.end ?? null),
       firstRaf: since(record.firstRaf),
-      frame:
-        record.firstRaf === null || record.secondRaf === null
-          ? null
-          : record.secondRaf - record.firstRaf,
+      frame: record.frame,
       beforeNavigate: since(record.beforeNavigate),
       resolved: since(record.resolved),
       rendered: since(record.rendered),
       softNav: softNav ? softNav.paint - softNav.start : null,
-      inp: event?.duration ?? null,
+      clickDuration: event?.duration ?? null,
       inputDelay: event ? event.processingStart - event.start : null,
       processing: event ? event.processingEnd - event.processingStart : null,
       presentationDelay: event
@@ -180,7 +182,6 @@ function collect(): Array<ClickRecord> {
         : null,
       clickAt: record.click,
       js,
-      missingElement: record.missingElement,
     }
   })
 }
@@ -206,6 +207,9 @@ export function delay(ms: number, signal?: AbortSignal) {
 
 export const bench = {
   install(router: AnyRouter) {
+    if (!PerformanceObserver.supportedEntryTypes.includes('element')) {
+      throw new Error('The benchmark requires Element Timing')
+    }
     performance.setResourceTimingBufferSize(10_000)
     window.__tsrBench = { collect }
 
@@ -227,7 +231,7 @@ export const bench = {
           seq: ++seq,
           click: event.timeStamp,
           firstRaf: null,
-          secondRaf: null,
+          frame: null,
           beforeNavigate: null,
           loaderStart: null,
           loaderEnd: null,
@@ -238,16 +242,15 @@ export const bench = {
           commit: null,
           paint: null,
           present: null,
-          markerId: null,
-          missingElement: false,
-          done: false,
+          marker: null,
         }
         pending = record
         records.push(record)
-        requestAnimationFrame(() => {
-          record.firstRaf ??= now()
-          requestAnimationFrame(() => {
-            record.secondRaf ??= now()
+        requestAnimationFrame((first) => {
+          // Use execution time for ordering, but the frame clock for cadence.
+          record.firstRaf = now()
+          requestAnimationFrame((second) => {
+            record.frame = second - first
           })
         })
       },
@@ -275,21 +278,37 @@ export const bench = {
 
     observe('element', (entries: Array<PaintEntry>) => {
       for (const entry of entries) {
-        const record = byNonce.get(Number(entry.identifier.split('#')[1]))
-        if (!record || record.paint !== null) {
+        const nonce = Number(entry.identifier.split('#')[1])
+        const record = byNonce.get(nonce)
+        if (
+          !record?.marker ||
+          entry.identifier !== `${record.marker.id}#${record.marker.nonce}`
+        ) {
           continue
         }
-        record.paint = entry.paintTime ?? entry.renderTime
-        record.present = entry.presentationTime ?? entry.renderTime
-        finish(record)
+        byNonce.delete(nonce)
+        if (!Number.isFinite(entry.paintTime)) {
+          throw new Error(
+            'Element Timing paintTime is unavailable; renderTime is not a paint timestamp',
+          )
+        }
+        record.paint = entry.paintTime
+        record.present = entry.presentationTime ?? null
+        if (overlay) {
+          showInOverlay(record)
+        }
+        window.__tsrBenchSignal?.({ type: 'done', seq: record.seq })
       }
     })
     observe('soft-navigation', (entries) => {
       for (const entry of entries) {
-        softNavs.push({
-          start: entry.startTime,
-          paint: entry.paintTime ?? entry.startTime + entry.duration,
-        })
+        if (Number.isFinite(entry.paintTime)) {
+          softNavs.push({
+            interactionId: entry.interactionId,
+            start: entry.startTime,
+            paint: entry.paintTime,
+          })
+        }
       }
     })
     // 16 ms is the minimum threshold; the default (104 ms) would drop
@@ -300,6 +319,7 @@ export const bench = {
         for (const entry of entries) {
           if (entry.name === 'click' && entry.interactionId) {
             clickEvents.push({
+              interactionId: entry.interactionId,
               start: entry.startTime,
               duration: entry.duration,
               processingStart: entry.processingStart,
@@ -402,13 +422,7 @@ export const bench = {
       return
     }
     record.commit = now()
-    record.markerId = markerId
-    setTimeout(() => {
-      if (record.paint === null) {
-        record.missingElement = true
-        finish(record)
-      }
-    }, 1000)
+    record.marker = { id: markerId, nonce }
   },
 }
 
@@ -448,7 +462,7 @@ function showInOverlay(record: Pending) {
   add('commit', record.commit)
   add('paint', record.paint)
   add('present', record.present)
-  const route = record.markerId ?? '?'
+  const route = record.marker!.id
   const routeHistory = [...(history.get(route) ?? []), metrics]
   history.set(route, routeHistory)
   const frameBeforeCommit =
@@ -460,7 +474,7 @@ function showInOverlay(record: Pending) {
     record.loaderStart !== null &&
     record.firstRaf < record.loaderStart
   console.table({
-    route: record.markerId,
+    route,
     ...metrics,
     frameBeforeLoader,
     frameBeforeCommit,

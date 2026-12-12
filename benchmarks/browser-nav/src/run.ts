@@ -160,8 +160,9 @@ function checkFetches(record: ArmRecord, cell: Cell): string | null {
   if (record.state === 'warm' || chunks === 0) {
     return count ? `${where} fetched ${count} JS files, expected none` : null
   }
-  if (count < chunks) {
-    return `${where} fetched ${count} JS files, expected at least ${chunks}`
+  const byCommit = record.js.filter((file) => file.end <= record.commit!).length
+  if (byCommit < chunks) {
+    return `${where} fetched ${byCommit} JS files by commit, expected at least ${chunks}`
   }
   if (record.state === 'cold' && record.js.some((f) => f.transferSize === 0)) {
     return `${where} was served from the HTTP cache`
@@ -179,6 +180,53 @@ function checkFetches(record: ArmRecord, cell: Cell): string | null {
   return null
 }
 
+/** A warm lap is not a substitute for a missing or wrongly attributed click. */
+export function validateClick(
+  record: ClickRecord,
+  step: Step,
+  interruptedAfter?: number,
+) {
+  if (interruptedAfter !== undefined) {
+    if (record.markerId !== null) {
+      throw new Error(
+        `${step.name}: interrupted navigation rendered "${record.markerId}"`,
+      )
+    }
+    if (
+      record.beforeNavigate === null ||
+      record.beforeNavigate >= interruptedAfter ||
+      record.loaderStart === null ||
+      record.loaderStart >= interruptedAfter ||
+      (record.loaderEnd !== null && record.loaderEnd < interruptedAfter) ||
+      (record.aborted !== null && record.aborted < interruptedAfter)
+    ) {
+      throw new Error(
+        `${step.name}: ${step.interrupts} had no pending loader at the second click`,
+      )
+    }
+    return
+  }
+  if (record.markerId !== step.expect) {
+    throw new Error(
+      `${step.name}: expected marker "${step.expect}", got "${record.markerId}"`,
+    )
+  }
+  const { commit, paint, present } = record
+  if (
+    commit === null ||
+    !Number.isFinite(commit) ||
+    commit < 0 ||
+    paint === null ||
+    !Number.isFinite(paint) ||
+    paint < commit ||
+    (present !== null && (!Number.isFinite(present) || present < paint))
+  ) {
+    throw new Error(
+      `${step.name}: invalid marker timing (commit ${commit}, paint ${paint}, present ${present})`,
+    )
+  }
+}
+
 async function runArm(
   browser: Browser,
   target: Target,
@@ -192,9 +240,7 @@ async function runArm(
     deviceScaleFactor: 1,
   })
   const signals = createSignals()
-  await context.exposeBinding('__tsrBenchSignal', (_source, signal: Signal) =>
-    signals.push(signal),
-  )
+  let seq = 0
   const errors: Array<string> = []
   const records: Array<ArmRecord> = []
   let frameInterval = 0
@@ -207,6 +253,10 @@ async function runArm(
   async function openPage() {
     const opened = await context.newPage()
     page = opened
+    seq = 0
+    await opened.exposeBinding('__tsrBenchSignal', (_source, signal: Signal) =>
+      signals.push(signal),
+    )
     opened.on('pageerror', (error) =>
       errors.push(`pageerror: ${error.message}`),
     )
@@ -252,6 +302,7 @@ async function runArm(
       const link = current.getByTestId(step.click)
       if (step.interrupts) {
         await current.getByTestId(step.interrupts).click({ timeout: 10_000 })
+        seq++
         plan.push({ step, state: null, interrupted: true })
       }
       if (step.hoverMs !== undefined) {
@@ -260,7 +311,13 @@ async function runArm(
       }
       const done = signals.next('done', 10_000, `${step.name} to paint`)
       await link.click({ timeout: 10_000 })
-      await done
+      const signal = await done
+      seq++
+      if (signal.seq !== seq) {
+        throw new Error(
+          `${step.name}: expected paint for click ${seq}, received ${signal.seq}`,
+        )
+      }
       if (errors.length) {
         throw new Error(errors.join('\n'))
       }
@@ -297,24 +354,13 @@ async function runArm(
       : undefined
     collected.forEach((record, i) => {
       const { step, state, interrupted } = plan[i]!
+      validateClick(
+        record,
+        step,
+        interrupted ? collected[i + 1]!.clickAt - record.clickAt : undefined,
+      )
       if (interrupted) {
-        if (record.markerId !== null) {
-          throw new Error(
-            `${step.name}: the interrupted navigation (${step.interrupts}) rendered "${record.markerId}"`,
-          )
-        }
-        const gap = collected[i + 1]!.clickAt - record.clickAt
-        if (record.beforeNavigate === null || record.beforeNavigate > gap) {
-          throw new Error(
-            `${step.name}: the interrupted navigation (${step.interrupts}) had not started before the second click`,
-          )
-        }
         return
-      }
-      if (record.markerId !== step.expect) {
-        throw new Error(
-          `${step.name}: expected marker "${step.expect}", got "${record.markerId}"`,
-        )
       }
       if (state) {
         const before = plan[i - 1]?.interrupted ? collected[i - 1] : undefined
@@ -407,26 +453,16 @@ async function runArm(
       await page.screenshot({ path: file }).catch(() => {})
       log(`Saved a screenshot of the failing page: ${file}`)
     }
+    if (errors.length) {
+      throw new Error(errors.join('\n'), { cause: error })
+    }
     throw error
   } finally {
     await context.close()
   }
 
-  // Cold and cached laps have one click per step: a missing paint must fail
-  // here, not after the whole cell has been measured.
-  for (const record of records) {
-    if (
-      !records.some(
-        (other) =>
-          other.state === record.state &&
-          other.step === record.step &&
-          other.paint !== null,
-      )
-    ) {
-      throw new Error(
-        `${target.label}: ${record.step} (${record.state}) has no Element Timing paint`,
-      )
-    }
+  if (errors.length) {
+    throw new Error(errors.join('\n'))
   }
   const issues = records
     .map((record) => checkFetches(record, cell))
@@ -434,12 +470,6 @@ async function runArm(
   if (issues.length && target.strict) {
     throw new Error(
       `Fetch invariants failed for ${target.label}:\n${issues.join('\n')}`,
-    )
-  }
-  const missing = records.filter((record) => record.missingElement).length
-  if (missing > 0.02 * records.length) {
-    throw new Error(
-      `${missing} of ${records.length} clicks produced no Element Timing entry`,
     )
   }
   return {

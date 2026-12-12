@@ -82,15 +82,15 @@ export interface ClickRecord {
   rendered: number | null
   softNav: number | null
   /** Event Timing of the click (only interactions ≥ 16 ms are reported). */
-  inp: number | null
+  /** Rounded Event Timing duration of the click alone, not page-level INP. */
+  clickDuration: number | null
   inputDelay: number | null
   processing: number | null
   presentationDelay: number | null
   /** performance.now() of the click (for trace matching). */
   clickAt: number
-  /** `.js` resources fetched between the click and the commit. */
+  /** Completed `.js` resources started between this click and the next. */
   js: Array<JsFetch>
-  missingElement: boolean
 }
 
 export type Signal =
