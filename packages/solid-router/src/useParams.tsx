@@ -63,13 +63,5 @@ export function useParams<
 ): Accessor<
   ThrowOrOptional<UseParamsResult<TRouter, TFrom, TStrict, TSelected>, TThrow>
 > {
-  return useMatch({
-    from: opts.from!,
-    strict: opts.strict,
-    shouldThrow: opts.shouldThrow,
-    select: (match) => {
-      const params = opts.strict === false ? match.params : match._strictParams
-      return opts.select ? opts.select(params) : params
-    },
-  }) as Accessor<any>
+  return useMatch(opts, opts.strict === false ? 'params' : '_strictParams')
 }

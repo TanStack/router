@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { useSelector } from '@tanstack/react-store'
-import { rootRouteId } from '@tanstack/router-core'
+import { createAtom, useSelector } from '@tanstack/react-store'
+import { deepEqual, rootRouteId } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { CatchBoundary } from './CatchBoundary'
 import { useRouter } from './useRouter'
@@ -85,10 +85,9 @@ function MatchesInner() {
   const matches =
     (isServer ?? router.isServer)
       ? router.stores.matches.get()
-      : // eslint-disable-next-line react-hooks/rules-of-hooks
+      : // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
         useSelector(router.stores.matches)
-  const match = matches[0]
-  const routeId = match?.routeId
+  const routeId = matches[0]?.routeId
 
   useLayoutEffect(() => {
     if (acknowledgement[0 /* offered */] === matches) {
@@ -102,7 +101,7 @@ function MatchesInner() {
     matchComponent
   ) : (
     <CatchBoundary
-      getResetKey={() => match}
+      getResetKey={() => matches}
       onCatch={
         process.env.NODE_ENV !== 'production'
           ? (error) => {
@@ -147,6 +146,14 @@ export type UseMatchRouteOptions<
  * @returns A `matchRoute(options)` function that returns `false` or params.
  * @link https://tanstack.com/router/latest/docs/framework/react/api/router/useMatchRouteHook
  */
+function getMatchRouteStore(router: AnyRouter) {
+  const stores = router.stores
+  return ((stores as any)._matchRoute ??= createAtom(
+    () =>
+      `${stores.location.get().href}\0${stores.resolvedLocation.get()?.href}\0${stores.status.get()}`,
+  ))
+}
+
 export function useMatchRoute<TRouter extends AnyRouter = RegisteredRouter>(): <
   const TFrom extends string = string,
   const TTo extends string | undefined = undefined,
@@ -156,41 +163,15 @@ export function useMatchRoute<TRouter extends AnyRouter = RegisteredRouter>(): <
   opts: UseMatchRouteOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>,
 ) => false | Expand<ResolveRoute<TRouter, TFrom, TTo>['types']['allParams']> {
   const router = useRouter()
+  const matchRoute = (opts: any) => router.matchRoute(opts, opts)
   if (isServer ?? router.isServer) {
-    return (opts) => {
-      const { pending, caseSensitive, fuzzy, includeSearch, ...rest } = opts
-
-      return router.matchRoute(rest as any, {
-        pending,
-        caseSensitive,
-        fuzzy,
-        includeSearch,
-      })
-    }
+    return matchRoute
   }
 
-  // eslint-disable-next-line react-hooks/rules-of-hooks
-  return React.useCallback(
-    (opts) => {
-      const { pending, caseSensitive, fuzzy, includeSearch, ...rest } = opts
-
-      return router.matchRoute(rest as any, {
-        pending,
-        caseSensitive,
-        fuzzy,
-        includeSearch,
-      })
-    },
-    [
-      router,
-      // eslint-disable-next-line react-hooks/rules-of-hooks, react-hooks/exhaustive-deps
-      useSelector(router.stores.location, (location) => location.href),
-      // eslint-disable-next-line react-hooks/rules-of-hooks, react-hooks/exhaustive-deps
-      useSelector(router.stores.resolvedLocation, (location) => location?.href),
-      // eslint-disable-next-line react-hooks/rules-of-hooks, react-hooks/exhaustive-deps
-      useSelector(router.stores.status),
-    ],
-  )
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+  const key = useSelector(getMatchRouteStore(router))
+  // eslint-disable-next-line react-hooks/rules-of-hooks, react-hooks/exhaustive-deps -- condition is static
+  return React.useCallback(matchRoute, [router, key])
 }
 
 export type MakeMatchRouteOptions<
@@ -210,6 +191,8 @@ export type MakeMatchRouteOptions<
     | React.ReactNode
 }
 
+const matchRouteCompare = { compare: deepEqual }
+
 /**
  * Component that conditionally renders its children based on whether a route
  * matches the provided `from`/`to` options. If `children` is a function, it
@@ -224,8 +207,13 @@ export function MatchRoute<
   const TMaskFrom extends string = TFrom,
   const TMaskTo extends string = '',
 >(props: MakeMatchRouteOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>): any {
-  const matchRoute = useMatchRoute()
-  const params = matchRoute(props as any) as boolean
+  const router = useRouter()
+  const select = () => router.matchRoute(props as any, props)
+  const params =
+    (isServer ?? router.isServer)
+      ? select()
+      : // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+        useSelector(getMatchRouteStore(router), select, matchRouteCompare)
 
   if (typeof props.children === 'function') {
     return (props.children as any)(params)

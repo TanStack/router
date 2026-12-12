@@ -1,8 +1,9 @@
+import * as React from 'react'
 import { useSelector } from '@tanstack/react-store'
 import {
   composeSsrBodyScripts,
-  deepEqual,
   getSsrBodyScriptParts,
+  replaceEqualDeep,
 } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { Asset } from './Asset'
@@ -23,10 +24,11 @@ const routeScriptAttrs = { suppressHydrationWarning: true }
 export const Scripts = () => {
   const router = useRouter()
   const nonce = router.options.ssr?.nonce
+  let scripts: Array<ScriptRenderAsset>
 
-  const getParts = (matches: Array<any>) => {
+  if (isServer ?? router.isServer) {
     const parts = getSsrBodyScriptParts(
-      matches,
+      router.stores.matches.get(),
       router.ssr?.manifest,
       nonce,
       routeScriptAttrs,
@@ -37,32 +39,35 @@ export const Scripts = () => {
         scriptWithHoist.preventScriptHoist = true
       }
     }
-    return parts
-  }
-
-  const getScripts = (matches: Array<any>) => {
-    return composeSsrBodyScripts(getParts(matches))
-  }
-
-  if (isServer ?? router.isServer) {
-    const activeMatches = router.stores.matches.get()
-    return renderScripts(
-      composeSsrBodyScripts(
-        getParts(activeMatches),
-        router.serverSsr?.takeInitialHydrationScriptTags(),
-      ),
+    scripts = composeSsrBodyScripts(
+      parts,
+      router.serverSsr?.takeInitialHydrationScriptTags(),
     )
+  } else {
+    const prevRef =
+      // @ts-expect-error -- init to undefined without writing `undefined` to shave bytes
+      // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+      React.useRef<Array<ScriptRenderAsset>>()
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+    const selectScripts = React.useCallback(
+      (matches: Array<any>) =>
+        (prevRef.current = replaceEqualDeep(
+          prevRef.current,
+          composeSsrBodyScripts(
+            getSsrBodyScriptParts(
+              matches,
+              router.ssr?.manifest,
+              nonce,
+              routeScriptAttrs,
+            ),
+          ),
+        )),
+      [nonce, router],
+    )
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+    scripts = useSelector(router.stores.matches, selectScripts)
   }
 
-  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-  const scripts = useSelector(router.stores.matches, getScripts, {
-    compare: deepEqual,
-  })
-
-  return renderScripts(scripts)
-}
-
-function renderScripts(scripts: Array<ScriptRenderAsset>) {
   return (
     <>
       {scripts.map((asset, i) => (

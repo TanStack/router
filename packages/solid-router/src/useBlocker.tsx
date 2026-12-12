@@ -82,6 +82,15 @@ type LegacyBlockerOpts = {
   condition?: boolean | any
 }
 
+const IDLE_RESOLVER: BlockerResolver = {
+  status: 'idle',
+  current: undefined,
+  next: undefined,
+  action: undefined,
+  proceed: undefined,
+  reset: undefined,
+}
+
 function _resolveBlockerOpts(
   opts?: UseBlockerOpts | LegacyBlockerOpts | LegacyBlockerFn,
   condition?: boolean | any,
@@ -93,38 +102,23 @@ function _resolveBlockerOpts(
     }
   }
 
+  if (typeof opts === 'function') {
+    opts = { blockerFn: opts, condition }
+  }
+
   if ('shouldBlockFn' in opts) {
     return opts
   }
 
-  if (typeof opts === 'function') {
-    const shouldBlock = Boolean(condition ?? true)
-
-    const _customBlockerFn = async () => {
-      if (shouldBlock) return await opts()
-      return false
-    }
-
-    return {
-      shouldBlockFn: _customBlockerFn,
-      enableBeforeUnload: shouldBlock,
-      withResolver: false,
-    }
-  }
-
   const shouldBlock = Solid.createMemo(() => Boolean(opts.condition ?? true))
 
-  const _customBlockerFn = async () => {
-    if (shouldBlock() && opts.blockerFn !== undefined) {
-      return await opts.blockerFn()
-    }
-    return shouldBlock()
-  }
+  const _customBlockerFn = async () =>
+    shouldBlock() && opts.blockerFn !== undefined
+      ? await opts.blockerFn()
+      : shouldBlock()
 
   return {
-    get shouldBlockFn() {
-      return _customBlockerFn
-    },
+    shouldBlockFn: _customBlockerFn,
     get enableBeforeUnload() {
       return shouldBlock()
     },
@@ -171,14 +165,8 @@ export function useBlocker(
 
   const router = useRouter()
 
-  const [resolver, setResolver] = Solid.createSignal<BlockerResolver>({
-    status: 'idle',
-    current: undefined,
-    next: undefined,
-    action: undefined,
-    proceed: undefined,
-    reset: undefined,
-  })
+  const [resolver, setResolver] =
+    Solid.createSignal<BlockerResolver>(IDLE_RESOLVER)
 
   Solid.createEffect(() => {
     const blockerFnComposed = async (blockerFnArgs: BlockerFnArgs) => {
@@ -189,18 +177,9 @@ export function useBlocker(
         const [, rawParams, foundRoute] = router.getMatchedRoutes(
           parsedLocation.pathname,
         )
-        if (foundRoute === undefined) {
-          return {
-            routeId: '__notFound__',
-            fullPath: parsedLocation.pathname,
-            pathname: parsedLocation.pathname,
-            params: rawParams,
-            search: parsedLocation.search,
-          }
-        }
         return {
-          routeId: foundRoute.id,
-          fullPath: foundRoute.fullPath,
+          routeId: foundRoute ? foundRoute.id : '__notFound__',
+          fullPath: foundRoute ? foundRoute.fullPath : parsedLocation.pathname,
           pathname: parsedLocation.pathname,
           params: rawParams,
           search: parsedLocation.search,
@@ -230,7 +209,7 @@ export function useBlocker(
         return false
       }
 
-      const promise = new Promise<boolean>((resolve) => {
+      const canNavigateAsync = await new Promise<boolean>((resolve) => {
         setResolver({
           status: 'blocked',
           current,
@@ -240,16 +219,7 @@ export function useBlocker(
           reset: () => resolve(true),
         })
       })
-
-      const canNavigateAsync = await promise
-      setResolver({
-        status: 'idle',
-        current: undefined,
-        next: undefined,
-        action: undefined,
-        proceed: undefined,
-        reset: undefined,
-      })
+      setResolver(IDLE_RESOLVER)
 
       return canNavigateAsync
     }
@@ -265,33 +235,6 @@ export function useBlocker(
   })
 
   return resolver
-}
-
-const _resolvePromptBlockerArgs = (
-  props: PromptProps | LegacyPromptProps,
-): UseBlockerOpts => {
-  if ('shouldBlockFn' in props) {
-    return props
-  }
-
-  const shouldBlock = Solid.createMemo(() => Boolean(props.condition ?? true))
-
-  const _customBlockerFn = async () => {
-    if (shouldBlock() && props.blockerFn !== undefined) {
-      return await props.blockerFn()
-    }
-    return shouldBlock
-  }
-
-  return {
-    shouldBlockFn: _customBlockerFn,
-    get enableBeforeUnload() {
-      return shouldBlock()
-    },
-    get withResolver() {
-      return props.blockerFn === undefined
-    },
-  }
 }
 
 interface BlockComponent {
@@ -311,9 +254,10 @@ export const Block: BlockComponent = function Block(
   opts: PromptProps | LegacyPromptProps,
 ): SolidNode {
   const [propsWithChildren, rest] = Solid.splitProps(opts, ['children'])
-  const args = _resolvePromptBlockerArgs(rest)
 
-  const resolver = useBlocker(args)
+  const resolver = useBlocker(rest as any) as
+    | Solid.Accessor<BlockerResolver>
+    | undefined
   const children = Solid.createMemo(() => {
     const child = propsWithChildren.children
     if (resolver && typeof child === 'function') return child(resolver())

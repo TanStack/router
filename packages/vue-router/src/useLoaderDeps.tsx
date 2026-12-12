@@ -37,11 +37,5 @@ export function useLoaderDeps<
 >(
   opts: UseLoaderDepsOptions<TRouter, TFrom, TSelected>,
 ): Vue.Ref<UseLoaderDepsResult<TRouter, TFrom, TSelected>> {
-  const { select, ...rest } = opts
-  return useMatch({
-    ...rest,
-    select: (match) => {
-      return select ? select(match.loaderDeps) : match.loaderDeps
-    },
-  }) as Vue.Ref<UseLoaderDepsResult<TRouter, TFrom, TSelected>>
+  return useMatch(opts, 'loaderDeps')
 }

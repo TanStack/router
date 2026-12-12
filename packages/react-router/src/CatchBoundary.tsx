@@ -11,20 +11,23 @@ export class CatchBoundary extends React.Component<{
   errorComponent?: ErrorRouteComponent
   onCatch?: (error: unknown, errorInfo: ErrorInfo) => void
 }> {
+  // 0 = healthy; [error] = caught, awaiting key capture; [error, resetKey] = faulted.
   // Wrapping caught values keeps every possible thrown value truthy.
-  state = { error: 0 } as { error: [unknown] | 0; resetKey?: unknown }
+  state = { error: 0 } as { error: [unknown] | [unknown, unknown] | 0 }
 
   static getDerivedStateFromProps(
     props: { getResetKey: () => unknown },
-    state: { resetKey?: unknown; error: [unknown] | 0 },
+    state: { error: [unknown] | [unknown, unknown] | 0 },
   ) {
-    const resetKey = props.getResetKey()
-
-    if (state.error && state.resetKey !== resetKey) {
-      return { resetKey, error: 0 }
+    const error = state.error
+    if (!error) {
+      return null
     }
-
-    return { resetKey }
+    const resetKey = props.getResetKey()
+    if (error.length < 2) {
+      return { error: [error[0], resetKey] }
+    }
+    return error[1] !== resetKey ? { error: 0 } : null
   }
   static getDerivedStateFromError(error: unknown) {
     return { error: [error] }

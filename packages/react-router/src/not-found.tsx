@@ -1,7 +1,7 @@
 import * as React from 'react'
+import { useSelector } from '@tanstack/react-store'
 import { isNotFound } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
-import { useSelector } from '@tanstack/react-store'
 import { CatchBoundary } from './CatchBoundary'
 import { useRouter } from './useRouter'
 import type { ErrorInfo } from 'react'
@@ -13,61 +13,29 @@ export function CatchNotFound(props: {
   children: React.ReactNode
 }) {
   const router = useRouter()
+  const matchesStore = router.stores.matches
+  let ref: React.RefObject<CatchBoundary | null> | undefined
 
-  if (isServer ?? router.isServer) {
-    const pathname = router.stores.location.get().pathname
-    const status = router.stores.status.get()
-    const resetKey = `not-found-${pathname}-${status}`
-
-    return (
-      <CatchBoundary
-        getResetKey={() => resetKey}
-        onCatch={(error, errorInfo) => {
-          if (isNotFound(error)) {
-            props.onCatch?.(error, errorInfo)
-          } else {
-            throw error
-          }
-        }}
-        errorComponent={({ error }) => {
-          if (isNotFound(error)) {
-            return props.fallback?.(error)
-          } else {
-            throw error
-          }
-        }}
-      >
-        {props.children}
-      </CatchBoundary>
+  if (!(isServer ?? router.isServer)) {
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+    const boundaryRef = React.useRef<CatchBoundary>(null)
+    ref = boundaryRef
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+    useSelector(matchesStore, (matches) =>
+      boundaryRef.current?.state.error ? matches : 0,
     )
   }
 
-  // TODO: Some way for the user to programmatically reset the not-found boundary?
-  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-  const pathname = useSelector(
-    router.stores.location,
-    (location) => location.pathname,
-  )
-  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-  const status = useSelector(router.stores.status)
-  const resetKey = `not-found-${pathname}-${status}`
-
   return (
     <CatchBoundary
-      getResetKey={() => resetKey}
-      onCatch={(error, errorInfo) => {
-        if (isNotFound(error)) {
-          props.onCatch?.(error, errorInfo)
-        } else {
-          throw error
-        }
-      }}
+      ref={ref}
+      getResetKey={() => matchesStore.get()}
+      onCatch={props.onCatch as any}
       errorComponent={({ error }) => {
-        if (isNotFound(error)) {
-          return props.fallback?.(error)
-        } else {
+        if (!isNotFound(error)) {
           throw error
         }
+        return props.fallback?.(error)
       }}
     >
       {props.children}

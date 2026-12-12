@@ -1,5 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { cleanup, render } from '@testing-library/react'
+import { act, cleanup, render } from '@testing-library/react'
+import { hydrateRoot } from 'react-dom/client'
+import { renderToString } from 'react-dom/server'
 import {
   Asset,
   RouterContextProvider,
@@ -164,3 +166,63 @@ test.each([undefined, '', '/asset.js'])(
     }
   },
 )
+
+test('hydrates data scripts with src without mismatch and ignores children when src is set', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const serverRouter = createRouter({
+    routeTree: createRootRoute(),
+    history: createMemoryHistory(),
+    isServer: true,
+  })
+  const clientRouter = createRouter({
+    routeTree: createRootRoute(),
+    history: createMemoryHistory(),
+    isServer: false,
+  })
+
+  const html = renderToString(
+    <RouterContextProvider router={serverRouter}>
+      <Asset
+        tag="script"
+        attrs={{ type: 'application/json', src: '/config.json' }}
+      >
+        {'{"ignored":true}'}
+      </Asset>
+    </RouterContextProvider>,
+  )
+  expect(html).toBe(
+    '<script type="application/json" src="/config.json"></script>',
+  )
+
+  const container = document.createElement('div')
+  container.innerHTML = html
+  document.body.appendChild(container)
+  const onRecoverableError = vi.fn()
+  let root: ReturnType<typeof hydrateRoot> | undefined
+  try {
+    await act(async () => {
+      root = hydrateRoot(
+        container,
+        <RouterContextProvider router={clientRouter}>
+          <Asset
+            tag="script"
+            attrs={{ type: 'application/json', src: '/config.json' }}
+          >
+            {'{"ignored":true}'}
+          </Asset>
+        </RouterContextProvider>,
+        { onRecoverableError },
+      )
+    })
+    expect(onRecoverableError).not.toHaveBeenCalled()
+    const script = container.querySelector('script')
+    expect(script?.getAttribute('type')).toBe('application/json')
+    expect(script?.getAttribute('src')).toBe('/config.json')
+    expect(script?.textContent).toBe('')
+  } finally {
+    await act(async () => {
+      root?.unmount()
+    })
+    container.remove()
+  }
+})

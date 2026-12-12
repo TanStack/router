@@ -5,7 +5,6 @@ import { useSelector } from '@tanstack/vue-store'
 import { CatchBoundary } from './CatchBoundary'
 import { ClientOnly } from './ClientOnly'
 import { useRouter } from './useRouter'
-import { CatchNotFound } from './not-found'
 import { provideLinkLocation, routeIdContext } from './matchContext'
 import { renderRouteNotFound } from './renderRouteNotFound'
 import { ScrollRestoration } from './scroll-restoration'
@@ -88,21 +87,28 @@ export const Match = Vue.defineComponent({
 
         // Wrap in NotFound boundary if needed
         if (routeNotFoundComponent) {
-          content = Vue.h(CatchNotFound, {
-            fallback: (error: any) => {
-              error.routeId ??= routeId
-
-              if (error.routeId !== routeId) {
+          content = CatchBoundary({
+            getResetKey: () => activeMatch.value,
+            onCatch: (error: unknown) => {
+              if (
+                !isNotFound(error) ||
+                (error.routeId ??= routeId) !== routeId
+              ) {
+                throw error
+              }
+            },
+            errorComponent: ({ error }: any) => {
+              if (!isNotFound(error) || error.routeId !== routeId) {
                 throw error
               }
 
               return process.env.NODE_ENV !== 'production'
                 ? renderInNonRouteComponentContext(
                     routeNotFoundComponent,
-                    error,
+                    error as any,
                     'notFoundComponent',
                   )
-                : Vue.h(routeNotFoundComponent, error)
+                : Vue.h(routeNotFoundComponent, error as any)
             },
             children: content,
           })

@@ -59,11 +59,5 @@ export function useLoaderDeps<
 >(
   opts: UseLoaderDepsOptions<TRouter, TFrom, TSelected, TStructuralSharing>,
 ): UseLoaderDepsResult<TRouter, TFrom, TSelected> {
-  const { select, ...rest } = opts
-  return useMatch({
-    ...rest,
-    select: (match) => {
-      return select ? select(match.loaderDeps) : match.loaderDeps
-    },
-  }) as UseLoaderDepsResult<TRouter, TFrom, TSelected>
+  return useMatch(opts, 'loaderDeps')
 }

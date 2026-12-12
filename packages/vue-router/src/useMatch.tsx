@@ -73,6 +73,26 @@ export function useMatch<
   >,
 ): Vue.Ref<
   ThrowOrOptional<UseMatchResult<TRouter, TFrom, TStrict, TSelected>, TThrow>
+>
+/** @internal Used by route data hooks that read a published match field without subscribing to `isFetching`. */
+export function useMatch(opts: any, field: string): any
+export function useMatch<
+  TRouter extends AnyRouter = RegisteredRouter,
+  const TFrom extends string | undefined = undefined,
+  TStrict extends boolean = true,
+  TThrow extends boolean = true,
+  TSelected = unknown,
+>(
+  opts: UseMatchOptions<
+    TRouter,
+    TFrom,
+    TStrict,
+    ThrowConstraint<TStrict, TThrow>,
+    TSelected
+  >,
+  field?: string,
+): Vue.Ref<
+  ThrowOrOptional<UseMatchResult<TRouter, TFrom, TStrict, TSelected>, TThrow>
 > {
   const router = useRouter<TRouter>()
 
@@ -105,7 +125,8 @@ export function useMatch<
       >
     }
 
-    return Vue.ref(opts.select ? opts.select(match) : match) as Vue.Ref<
+    const value = field ? (match as any)[field] : match
+    return Vue.ref(opts.select ? opts.select(value) : value) as Vue.Ref<
       ThrowOrOptional<
         UseMatchResult<TRouter, TFrom, TStrict, TSelected>,
         TThrow
@@ -117,20 +138,12 @@ export function useMatch<
   let match: Readonly<Vue.Ref<any>>
   const nearestRouteId = Vue.inject(routeIdContext)
 
-  if (opts.from) {
-    // routeId case: subscribe to the stable per-route presentation atom.
-    const matchStore = router.stores.getMatchStore(opts.from, true)
-    match = useSelector(matchStore)
+  const targetRouteId = opts.from ?? nearestRouteId
+  if (targetRouteId) {
+    match = useSelector(router.stores.getMatchStore(targetRouteId, !field))
   } else {
-    // Nearest-match case: use the routeId from context for stable lookup.
-    // The routeId is provided by the nearest Match component and doesn't
-    // change for the component's lifetime, so the store is stable.
-    if (nearestRouteId) {
-      match = useSelector(router.stores.getMatchStore(nearestRouteId, true))
-    } else {
-      // No route context — will fall through to error handling below
-      match = Vue.ref(undefined) as Readonly<Vue.Ref<undefined>>
-    }
+    // No route context — will fall through to error handling below
+    match = Vue.ref(undefined) as Readonly<Vue.Ref<undefined>>
   }
 
   const ownsMatch =
@@ -156,7 +169,8 @@ export function useMatch<
       return undefined
     }
 
-    return opts.select ? opts.select(selectedMatch) : selectedMatch
+    const value = field ? selectedMatch[field] : selectedMatch
+    return opts.select ? opts.select(value) : value
   })
 
   // Keep eager throw behavior for setups that call useMatch for side effects only.

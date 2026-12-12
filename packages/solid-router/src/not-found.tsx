@@ -1,7 +1,7 @@
 import { isNotFound } from '@tanstack/router-core'
-import * as Solid from 'solid-js'
 import { CatchBoundary } from './CatchBoundary'
 import { useRouter } from './useRouter'
+import type * as Solid from 'solid-js'
 import type { NotFoundError } from '@tanstack/router-core'
 
 // Solid wraps non-Error throws in an Error and stores the original thrown value
@@ -26,13 +26,10 @@ export function CatchNotFound(props: {
   children: Solid.JSX.Element
 }) {
   const router = useRouter()
-  // TODO: Some way for the user to programmatically reset the not-found boundary?
-  const pathname = Solid.createMemo(() => router.stores.location.get().pathname)
-  const status = Solid.createMemo(() => router.stores.status.get())
 
   return (
     <CatchBoundary
-      getResetKey={() => `not-found-${pathname()}-${status()}`}
+      getResetKey={() => router.stores.matches.get()}
       onCatch={(error) => {
         const notFoundError = getNotFound(error)
 
