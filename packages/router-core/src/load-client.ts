@@ -638,23 +638,13 @@ async function loadResource(
   let flight = match._flight
   setFetching(router, match, 'loader', owner)
   try {
-    if (!flight) {
+    if (flight) {
+      match.abortController = flight[1 /* controller */]
+    } else {
       const controller = new AbortController()
+      let start!: (value: unknown) => void
       flight = [
-        Promise.resolve()
-          .then(() =>
-            loader(
-              getLoaderContext(
-                router,
-                lane,
-                match,
-                route,
-                controller,
-                parentMatchPromise,
-                !!options[3 /* preload */],
-              ),
-            ),
-          )
+        new Promise((resolve) => (start = resolve))
           .then(
             (value) => normalize(value, false, route.id),
             (cause) => normalize(cause, true, route.id),
@@ -678,10 +668,31 @@ async function loadResource(
         controller,
         1,
       ]
+      // Loaders can navigate or preload synchronously, so the flight is owned
+      // and discoverable before it starts.
       ;(router._flights ??= new Map()).set(match.id, flight)
+      match._flight = flight
+      match.abortController = controller
+      // Start before yielding so loader I/O overlaps the framework render
+      // already queued for the pending location.
+      try {
+        start(
+          loader(
+            getLoaderContext(
+              router,
+              lane,
+              match,
+              route,
+              controller,
+              parentMatchPromise,
+              !!options[3 /* preload */],
+            ),
+          ),
+        )
+      } catch (cause) {
+        start(Promise.reject(cause))
+      }
     }
-    match._flight = flight
-    match.abortController = flight[1 /* controller */]
     return materializeRedirect(
       router,
       lane,
