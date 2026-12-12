@@ -1141,8 +1141,7 @@ export class RouterCore<
     n: boolean // Reset scroll on the next render.
     // True until the current PUSH/REPLACE renders, so its hash owns window scroll.
     h?: boolean
-    e?: boolean // Restoration enabled.
-    s?: boolean // Snapshot/lifecycle listeners installed.
+    s?: Set<Document | Element> // Targets tracked once snapshot listeners are installed.
     r?: boolean // Render listener installed.
   } = { n: true }
   subscribers = new Set<RouterListener<RouterEvent>>()
