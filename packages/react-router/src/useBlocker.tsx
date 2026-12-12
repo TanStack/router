@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { notFoundRouteId } from '@tanstack/router-core'
 import { useRouter } from './useRouter'
 import type {
   BlockerFnArgs,
@@ -130,6 +131,15 @@ function _resolveBlockerOpts(
   }
 }
 
+const IDLE_RESOLVER: BlockerResolver = {
+  status: 'idle',
+  current: undefined,
+  next: undefined,
+  action: undefined,
+  proceed: undefined,
+  reset: undefined,
+}
+
 export function useBlocker<
   TRouter extends AnyRouter = RegisteredRouter,
   TWithResolver extends boolean = false,
@@ -164,14 +174,7 @@ export function useBlocker(
   const router = useRouter()
   const { history } = router
 
-  const [resolver, setResolver] = React.useState<BlockerResolver>({
-    status: 'idle',
-    current: undefined,
-    next: undefined,
-    action: undefined,
-    proceed: undefined,
-    reset: undefined,
-  })
+  const [resolver, setResolver] = React.useState<BlockerResolver>(IDLE_RESOLVER)
 
   React.useEffect(() => {
     const blockerFnComposed = async (blockerFnArgs: BlockerFnArgs) => {
@@ -182,19 +185,9 @@ export function useBlocker(
         const [, rawParams, foundRoute] = router.getMatchedRoutes(
           parsedLocation.pathname,
         )
-        if (foundRoute === undefined) {
-          return {
-            routeId: '__notFound__',
-            fullPath: parsedLocation.pathname,
-            pathname: parsedLocation.pathname,
-            params: rawParams,
-            search: router.options.parseSearch(location.search),
-          }
-        }
-
         return {
-          routeId: foundRoute.id,
-          fullPath: foundRoute.fullPath,
+          routeId: foundRoute?.id ?? notFoundRouteId,
+          fullPath: foundRoute?.fullPath ?? parsedLocation.pathname,
           pathname: parsedLocation.pathname,
           params: rawParams,
           search: router.options.parseSearch(location.search),
@@ -205,8 +198,8 @@ export function useBlocker(
       const next = getLocation(blockerFnArgs.nextLocation)
 
       if (
-        current.routeId === '__notFound__' &&
-        next.routeId !== '__notFound__'
+        current.routeId === notFoundRouteId &&
+        next.routeId !== notFoundRouteId
       ) {
         return false
       }
@@ -236,14 +229,7 @@ export function useBlocker(
       })
 
       const canNavigateAsync = await promise
-      setResolver({
-        status: 'idle',
-        current: undefined,
-        next: undefined,
-        action: undefined,
-        proceed: undefined,
-        reset: undefined,
-      })
+      setResolver(IDLE_RESOLVER)
 
       return canNavigateAsync
     }
@@ -263,30 +249,6 @@ export function useBlocker(
   return resolver
 }
 
-const _resolvePromptBlockerArgs = (
-  props: PromptProps | LegacyPromptProps,
-): UseBlockerOpts => {
-  if ('shouldBlockFn' in props) {
-    return { ...props }
-  }
-
-  const shouldBlock = Boolean(props.condition ?? true)
-  const fn = props.blockerFn
-
-  const _customBlockerFn = async () => {
-    if (shouldBlock && fn !== undefined) {
-      return await fn()
-    }
-    return shouldBlock
-  }
-
-  return {
-    shouldBlockFn: _customBlockerFn,
-    enableBeforeUnload: shouldBlock,
-    withResolver: fn === undefined,
-  }
-}
-
 export function Block<
   TRouter extends AnyRouter = RegisteredRouter,
   TWithResolver extends boolean = boolean,
@@ -299,9 +261,7 @@ export function Block(opts: LegacyPromptProps): React.ReactNode
 
 export function Block(opts: PromptProps | LegacyPromptProps): React.ReactNode {
   const { children, ...rest } = opts
-  const args = _resolvePromptBlockerArgs(rest)
-
-  const resolver = useBlocker(args)
+  const resolver = useBlocker(rest as any)
   return children
     ? typeof children === 'function'
       ? children(resolver as any)

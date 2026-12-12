@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/vue'
 
 import * as Vue from 'vue'
+import { notFoundRouteId } from '@tanstack/router-core'
 import { z } from 'zod'
 import {
   Block,
@@ -653,5 +654,230 @@ describe('useBlocker', () => {
         to: 'https://example.com',
       }),
     ).resolves.toBeUndefined()
+  })
+
+  test('withResolver transitions idle -> blocked -> idle on reset and proceed', async () => {
+    const rootRoute = createRootRoute()
+
+    const IndexComponent = Vue.defineComponent({
+      setup() {
+        const navigate = useNavigate()
+        const resolver = useBlocker({
+          shouldBlockFn: () => true,
+          withResolver: true,
+        })
+
+        return () => (
+          <>
+            <h1>Index</h1>
+            <div data-testid="status">{resolver.value.status}</div>
+            <button onClick={() => navigate({ to: '/posts' })}>Posts</button>
+            {resolver.value.status === 'blocked' ? (
+              <>
+                <button onClick={() => resolver.value.reset?.()}>Reset</button>
+                <button onClick={() => resolver.value.proceed?.()}>
+                  Proceed
+                </button>
+              </>
+            ) : null}
+          </>
+        )
+      },
+    })
+
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: IndexComponent as any,
+    })
+
+    const postsRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/posts',
+      component: () => <h1>Posts</h1>,
+    })
+
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute, postsRoute]),
+    })
+
+    render(<RouterProvider router={router} />)
+
+    expect(await screen.findByText('idle')).toBeInTheDocument()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Posts' }))
+    expect(await screen.findByText('blocked')).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset' }))
+    expect(await screen.findByText('idle')).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Posts' }))
+    expect(await screen.findByText('blocked')).toBeInTheDocument()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Proceed' }))
+    expect(
+      await screen.findByRole('heading', { name: 'Posts' }),
+    ).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/posts')
+  })
+
+  test('<Block /> supports withResolver render prop, legacy props, and reactive disabled toggling', async () => {
+    const rootRoute = createRootRoute()
+    const legacyBlockerFn = vi.fn(() => true)
+    const disabled = Vue.ref(true)
+    const legacyCondition = Vue.ref<boolean | undefined>(undefined)
+
+    const IndexComponent = Vue.defineComponent({
+      setup() {
+        const navigate = useNavigate()
+
+        return () => (
+          <>
+            <Block
+              shouldBlockFn={() => true}
+              withResolver
+              disabled={disabled.value}
+              children={(resolver) => (
+                <>
+                  <div data-testid="block-status">{resolver.status}</div>
+                  {resolver.status === 'blocked' ? (
+                    <button onClick={() => resolver.proceed()}>Proceed</button>
+                  ) : null}
+                </>
+              )}
+            />
+            <h1>Index</h1>
+            <button onClick={() => navigate({ to: '/posts' })}>Posts</button>
+          </>
+        )
+      },
+    })
+
+    const PostsComponent = Vue.defineComponent({
+      setup() {
+        const navigate = useNavigate()
+
+        return () => (
+          <>
+            {legacyCondition.value === undefined ? (
+              <Block blockerFn={legacyBlockerFn} />
+            ) : (
+              <Block
+                blockerFn={legacyBlockerFn}
+                condition={legacyCondition.value}
+              />
+            )}
+            <h1>Posts</h1>
+            <button onClick={() => navigate({ to: '/' })}>Index</button>
+          </>
+        )
+      },
+    })
+
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: IndexComponent as any,
+    })
+
+    const postsRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/posts',
+      component: PostsComponent as any,
+    })
+
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute, postsRoute]),
+    })
+
+    render(<RouterProvider router={router} />)
+
+    expect(await screen.findByText('idle')).toBeInTheDocument()
+
+    // Enable blocker from initially disabled state
+    disabled.value = false
+    await Vue.nextTick()
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'Posts' }))
+    expect(await screen.findByText('blocked')).toBeInTheDocument()
+
+    await fireEvent.click(
+      await screen.findByRole('button', { name: 'Proceed' }),
+    )
+    expect(
+      await screen.findByRole('heading', { name: 'Posts' }),
+    ).toBeInTheDocument()
+
+    // Legacy <Block blockerFn /> with omitted/undefined condition blocks by default
+    await fireEvent.click(await screen.findByRole('button', { name: 'Index' }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(legacyBlockerFn).toHaveBeenCalledTimes(1)
+    expect(window.location.pathname).toBe('/posts')
+    expect(screen.getByRole('heading', { name: 'Posts' })).toBeInTheDocument()
+
+    // Negative control: setting condition to false allows navigation without calling blockerFn
+    legacyCondition.value = false
+    await Vue.nextTick()
+    await fireEvent.click(screen.getByRole('button', { name: 'Index' }))
+    expect(
+      await screen.findByRole('heading', { name: 'Index' }),
+    ).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/')
+    expect(legacyBlockerFn).toHaveBeenCalledTimes(1)
+  })
+
+  test('passes notFoundRouteId when navigating to an unmatched route', async () => {
+    const shouldBlockFn = vi.fn().mockReturnValue(true)
+    const rootRoute = createRootRoute()
+
+    const IndexComponent = Vue.defineComponent({
+      setup() {
+        const navigate = useNavigate()
+        useBlocker({ shouldBlockFn })
+
+        return () => (
+          <>
+            <h1>Index</h1>
+            <button onClick={() => navigate({ to: '/missing-page' as any })}>
+              Missing
+            </button>
+          </>
+        )
+      },
+    })
+
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: IndexComponent as any,
+    })
+
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute]),
+    })
+
+    render(<RouterProvider router={router} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Missing' }))
+
+    expect(shouldBlockFn).toHaveBeenCalledWith({
+      action: 'PUSH',
+      current: {
+        routeId: indexRoute.id,
+        fullPath: indexRoute.fullPath,
+        pathname: '/',
+        params: {},
+        search: {},
+      },
+      next: {
+        routeId: notFoundRouteId,
+        fullPath: '/missing-page',
+        pathname: '/missing-page',
+        params: {},
+        search: {},
+      },
+    })
   })
 })

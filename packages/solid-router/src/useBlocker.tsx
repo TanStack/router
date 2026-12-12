@@ -1,4 +1,5 @@
 import * as Solid from 'solid-js'
+import { notFoundRouteId } from '@tanstack/router-core'
 import { useRouter } from './useRouter'
 import type {
   BlockerFnArgs,
@@ -134,6 +135,15 @@ function _resolveBlockerOpts(
   }
 }
 
+const IDLE_RESOLVER: BlockerResolver = {
+  status: 'idle',
+  current: undefined,
+  next: undefined,
+  action: undefined,
+  proceed: undefined,
+  reset: undefined,
+}
+
 export function useBlocker<
   TRouter extends AnyRouter = RegisteredRouter,
   TWithResolver extends boolean = false,
@@ -171,16 +181,14 @@ export function useBlocker(
 
   const router = useRouter()
 
-  const [resolver, setResolver] = Solid.createSignal<BlockerResolver>({
-    status: 'idle',
-    current: undefined,
-    next: undefined,
-    action: undefined,
-    proceed: undefined,
-    reset: undefined,
-  })
+  const [resolver, setResolver] =
+    Solid.createSignal<BlockerResolver>(IDLE_RESOLVER)
 
   Solid.createEffect(() => {
+    if (props.disabled) {
+      return
+    }
+
     const blockerFnComposed = async (blockerFnArgs: BlockerFnArgs) => {
       function getLocation(
         location: HistoryLocation,
@@ -189,18 +197,9 @@ export function useBlocker(
         const [, rawParams, foundRoute] = router.getMatchedRoutes(
           parsedLocation.pathname,
         )
-        if (foundRoute === undefined) {
-          return {
-            routeId: '__notFound__',
-            fullPath: parsedLocation.pathname,
-            pathname: parsedLocation.pathname,
-            params: rawParams,
-            search: parsedLocation.search,
-          }
-        }
         return {
-          routeId: foundRoute.id,
-          fullPath: foundRoute.fullPath,
+          routeId: foundRoute?.id ?? notFoundRouteId,
+          fullPath: foundRoute?.fullPath ?? parsedLocation.pathname,
           pathname: parsedLocation.pathname,
           params: rawParams,
           search: parsedLocation.search,
@@ -211,8 +210,8 @@ export function useBlocker(
       const next = getLocation(blockerFnArgs.nextLocation)
 
       if (
-        current.routeId === '__notFound__' &&
-        next.routeId !== '__notFound__'
+        current.routeId === notFoundRouteId &&
+        next.routeId !== notFoundRouteId
       ) {
         return false
       }
@@ -242,56 +241,20 @@ export function useBlocker(
       })
 
       const canNavigateAsync = await promise
-      setResolver({
-        status: 'idle',
-        current: undefined,
-        next: undefined,
-        action: undefined,
-        proceed: undefined,
-        reset: undefined,
-      })
+      setResolver(IDLE_RESOLVER)
 
       return canNavigateAsync
     }
 
-    const disposeBlock = props.disabled
-      ? undefined
-      : router.history.block({
-          blockerFn: blockerFnComposed,
-          enableBeforeUnload: props.enableBeforeUnload,
-        })
-
-    Solid.onCleanup(() => disposeBlock?.())
+    Solid.onCleanup(
+      router.history.block({
+        blockerFn: blockerFnComposed,
+        enableBeforeUnload: props.enableBeforeUnload,
+      }),
+    )
   })
 
   return resolver
-}
-
-const _resolvePromptBlockerArgs = (
-  props: PromptProps | LegacyPromptProps,
-): UseBlockerOpts => {
-  if ('shouldBlockFn' in props) {
-    return props
-  }
-
-  const shouldBlock = Solid.createMemo(() => Boolean(props.condition ?? true))
-
-  const _customBlockerFn = async () => {
-    if (shouldBlock() && props.blockerFn !== undefined) {
-      return await props.blockerFn()
-    }
-    return shouldBlock
-  }
-
-  return {
-    shouldBlockFn: _customBlockerFn,
-    get enableBeforeUnload() {
-      return shouldBlock()
-    },
-    get withResolver() {
-      return props.blockerFn === undefined
-    },
-  }
 }
 
 interface BlockComponent {
@@ -311,12 +274,15 @@ export const Block: BlockComponent = function Block(
   opts: PromptProps | LegacyPromptProps,
 ): SolidNode {
   const [propsWithChildren, rest] = Solid.splitProps(opts, ['children'])
-  const args = _resolvePromptBlockerArgs(rest)
 
-  const resolver = useBlocker(args)
+  const resolver = useBlocker(
+    rest as UseBlockerOpts,
+  ) as Solid.Accessor<BlockerResolver>
   const children = Solid.createMemo(() => {
     const child = propsWithChildren.children
-    if (resolver && typeof child === 'function') return child(resolver())
+    if (typeof child === 'function') {
+      return child(resolver())
+    }
     return child
   })
 

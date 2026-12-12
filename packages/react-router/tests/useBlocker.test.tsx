@@ -2,8 +2,10 @@ import React from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 
+import { notFoundRouteId } from '@tanstack/router-core'
 import { z } from 'zod'
 import {
+  Block,
   RouterProvider,
   createBrowserHistory,
   createMemoryHistory,
@@ -591,5 +593,207 @@ describe('useBlocker', () => {
         to: 'https://example.com',
       }),
     ).resolves.toBeUndefined()
+  })
+
+  test('withResolver transitions idle -> blocked -> idle on reset and proceed', async () => {
+    const rootRoute = createRootRoute()
+
+    const IndexComponent = () => {
+      const navigate = useNavigate()
+      const resolver = useBlocker({
+        shouldBlockFn: () => true,
+        withResolver: true,
+      })
+
+      return (
+        <>
+          <h1>Index</h1>
+          <div data-testid="status">{resolver.status}</div>
+          <button onClick={() => navigate({ to: '/posts' })}>Posts</button>
+          {resolver.status === 'blocked' ? (
+            <>
+              <button onClick={() => resolver.reset()}>Reset</button>
+              <button onClick={() => resolver.proceed()}>Proceed</button>
+            </>
+          ) : null}
+        </>
+      )
+    }
+
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: IndexComponent,
+    })
+
+    const postsRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/posts',
+      component: () => <h1>Posts</h1>,
+    })
+
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute, postsRoute]),
+      history,
+    })
+
+    render(<RouterProvider router={router} />)
+
+    expect(await screen.findByText('idle')).toBeInTheDocument()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Posts' }))
+    expect(await screen.findByText('blocked')).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset' }))
+    expect(await screen.findByText('idle')).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Posts' }))
+    expect(await screen.findByText('blocked')).toBeInTheDocument()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Proceed' }))
+    expect(
+      await screen.findByRole('heading', { name: 'Posts' }),
+    ).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/posts')
+  })
+
+  test('<Block /> supports modern render-prop and legacy props', async () => {
+    const rootRoute = createRootRoute()
+    const legacyBlockerFn = vi.fn(() => true)
+
+    const IndexComponent = () => {
+      const navigate = useNavigate()
+
+      return (
+        <>
+          <Block shouldBlockFn={() => true} withResolver>
+            {(resolver) => (
+              <>
+                <div data-testid="block-status">{resolver.status}</div>
+                {resolver.status === 'blocked' ? (
+                  <button onClick={() => resolver.proceed()}>Proceed</button>
+                ) : null}
+              </>
+            )}
+          </Block>
+          <h1>Index</h1>
+          <button onClick={() => navigate({ to: '/posts' })}>Posts</button>
+        </>
+      )
+    }
+
+    const PostsComponent = () => {
+      const navigate = useNavigate()
+      const [condition, setCondition] = React.useState<boolean | undefined>(
+        undefined,
+      )
+
+      return (
+        <>
+          <Block blockerFn={legacyBlockerFn} condition={condition} />
+          <h1>Posts</h1>
+          <button onClick={() => setCondition(false)}>Allow</button>
+          <button onClick={() => navigate({ to: '/' })}>Index</button>
+        </>
+      )
+    }
+
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: IndexComponent,
+    })
+
+    const postsRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/posts',
+      component: PostsComponent,
+    })
+
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute, postsRoute]),
+      history,
+    })
+
+    render(<RouterProvider router={router} />)
+
+    expect(await screen.findByText('idle')).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: 'Posts' }))
+    expect(await screen.findByText('blocked')).toBeInTheDocument()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Proceed' }))
+    expect(
+      await screen.findByRole('heading', { name: 'Posts' }),
+    ).toBeInTheDocument()
+
+    // Legacy <Block blockerFn /> without condition blocks by default
+    fireEvent.click(await screen.findByRole('button', { name: 'Index' }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(legacyBlockerFn).toHaveBeenCalledTimes(1)
+    expect(window.location.pathname).toBe('/posts')
+    expect(screen.getByRole('heading', { name: 'Posts' })).toBeInTheDocument()
+
+    // Negative control: setting condition={false} allows navigation without calling blockerFn
+    fireEvent.click(screen.getByRole('button', { name: 'Allow' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Index' }))
+    expect(
+      await screen.findByRole('heading', { name: 'Index' }),
+    ).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/')
+    expect(legacyBlockerFn).toHaveBeenCalledTimes(1)
+  })
+
+  test('passes notFoundRouteId when navigating to an unmatched route', async () => {
+    const shouldBlockFn = vi.fn().mockReturnValue(true)
+    const rootRoute = createRootRoute()
+
+    const IndexComponent = () => {
+      const navigate = useNavigate()
+      useBlocker({ shouldBlockFn })
+
+      return (
+        <>
+          <h1>Index</h1>
+          <button onClick={() => navigate({ to: '/missing-page' as any })}>
+            Missing
+          </button>
+        </>
+      )
+    }
+
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: IndexComponent,
+    })
+
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute]),
+      history,
+    })
+
+    render(<RouterProvider router={router} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Missing' }))
+
+    expect(shouldBlockFn).toHaveBeenCalledWith({
+      action: 'PUSH',
+      current: {
+        routeId: indexRoute.id,
+        fullPath: indexRoute.fullPath,
+        pathname: '/',
+        params: {},
+        search: {},
+      },
+      next: {
+        routeId: notFoundRouteId,
+        fullPath: '/missing-page',
+        pathname: '/missing-page',
+        params: {},
+        search: {},
+      },
+    })
   })
 })
