@@ -15,6 +15,7 @@ import { handleCreateMiddleware } from './handleCreateMiddleware'
 import { handleCreateIsomorphicFn } from './handleCreateIsomorphicFn'
 import { handleEnvOnlyFn } from './handleEnvOnly'
 import { handleClientOnlyJSX } from './handleClientOnlyJSX'
+import { stripRequestMiddleware } from './handleCreateStart'
 import { cleanId } from './utils'
 import {
   customIdCheck,
@@ -154,6 +155,9 @@ export const KindDetectionPatterns: Record<BuiltInLookupKind, RegExp> = {
   ClientOnlyFn: /createClientOnlyFn/,
   ClientOnlyJSX: /<ClientOnly|import\s*\{[^}]*\bClientOnly\b/,
 }
+
+// Client builds strip `requestMiddleware` from `createStart()` options
+export const CreateStartDetectionPattern = /\bcreateStart\b/
 
 // Which kinds are valid for each environment
 export const LookupKindsPerEnv: Record<
@@ -1051,7 +1055,10 @@ export class StartCompiler {
     // This ensures the module is cached for import resolution even if no candidates are found.
     const ast = this.ingestModule({ code, id, parserFilename }).ast
     const warnFn = warn ?? this.options.warn
-    let astHasChanges = false
+    let astHasChanges =
+      this.options.env === 'client' &&
+      CreateStartDetectionPattern.test(code) &&
+      this.stripClientRequestMiddleware(ast)
 
     builtInTransforms: {
       // Early exit if no built-in or import transforms need this file.
@@ -1481,6 +1488,67 @@ export class StartCompiler {
     }
 
     return astHasChanges ? this.generateResultFromAst(ast, code, id) : null
+  }
+
+  private stripClientRequestMiddleware(ast: ParsedAst): boolean {
+    const createStartNames = new Set<string>()
+    const namespaceNames = new Set<string>()
+    for (const node of ast.program.body) {
+      if (
+        !t.isImportDeclaration(node) ||
+        node.importKind === 'type' ||
+        !this.knownRootImports.get(node.source.value)?.has('createStart')
+      ) {
+        continue
+      }
+      for (const specifier of node.specifiers) {
+        if (t.isImportNamespaceSpecifier(specifier)) {
+          namespaceNames.add(specifier.local.name)
+        } else if (
+          t.isImportSpecifier(specifier) &&
+          specifier.importKind !== 'type' &&
+          t.isIdentifier(specifier.imported, { name: 'createStart' })
+        ) {
+          createStartNames.add(specifier.local.name)
+        }
+      }
+    }
+    if (createStartNames.size === 0 && namespaceNames.size === 0) {
+      return false
+    }
+
+    const calls: Array<babel.NodePath<t.CallExpression>> = []
+    babel.traverse(ast, {
+      CallExpression(path) {
+        const callee = path.node.callee
+        if (
+          t.isIdentifier(callee)
+            ? createStartNames.has(callee.name)
+            : t.isMemberExpression(callee) &&
+              t.isIdentifier(callee.object) &&
+              namespaceNames.has(callee.object.name) &&
+              t.isIdentifier(callee.property, { name: 'createStart' })
+        ) {
+          calls.push(path)
+        }
+      },
+    })
+
+    if (calls.length === 0) {
+      return false
+    }
+
+    const refIdents = findReferencedIdentifiers(ast)
+    let stripped = false
+    for (const call of calls) {
+      if (stripRequestMiddleware(call)) {
+        stripped = true
+      }
+    }
+    if (stripped) {
+      deadCodeElimination(ast, refIdents)
+    }
+    return stripped
   }
 
   private generateResultFromAst(
