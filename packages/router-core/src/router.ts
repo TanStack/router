@@ -1455,51 +1455,44 @@ export class RouterCore<
       { pathname, search, hash, href }: HistoryLocation,
       state: HistoryLocation['state'],
     ): ParsedLocation<FullSearchSchema<TRouteTree>> => {
-      // Fast path: no rewrite configured and pathname doesn't need encoding
-      // Characters that need encoding: space, high unicode, control chars
-      // eslint-disable-next-line no-control-regex
-      if (!this.rewrite && !/[ \x00-\x1f\x7f\u0080-\uffff]/.test(pathname)) {
-        const parsedSearch = this.options.parseSearch(search)
-        const searchStr = this.options.stringifySearch(parsedSearch)
+      // Fast path: no rewrite configured and pathname doesn't need encoding.
+      // Characters that need encoding: space, high unicode, control chars.
+      const url =
+        // eslint-disable-next-line no-control-regex
+        !this.rewrite && !/[ \x00-\x1f\x7f\u0080-\uffff]/.test(pathname)
+          ? undefined
+          : // The URL constructor normalizes the encoding of the history href; an
+            // input rewrite may then change the URL before it is parsed.
+            executeRewriteInput(this.rewrite, new URL(href, this.origin))
 
-        return {
-          href: pathname + searchStr + hash,
-          publicHref: pathname + searchStr + hash,
-          pathname: decodePath(pathname),
-          external: false,
-          searchStr,
-          search: nullReplaceEqualDeep(
-            previousLocation?.search,
-            parsedSearch,
-          ) as any,
-          hash: decodePath(hash.slice(1)),
-          state: replaceEqualDeep(previousLocation?.state, state),
-        }
-      }
-
-      // The URL constructor normalizes the encoding of the history href; an
-      // input rewrite may then change the URL before it is parsed.
-      const url = executeRewriteInput(this.rewrite, new URL(href, this.origin))
-
-      const parsedSearch = this.options.parseSearch(url.search)
+      const parsedSearch = this.options.parseSearch(url ? url.search : search)
       const searchStr = this.options.stringifySearch(parsedSearch)
-      // Make sure our final url uses the re-stringified pathname, search, and has for consistency
-      // (We were already doing this, so just keeping it for now)
-      url.search = searchStr
-
-      return {
-        href: url.href.replace(url.origin, ''),
-        publicHref: href,
+      let nextHref: string
+      let nextPublicHref: string
+      let nextPathname: string
+      if (url) {
+        url.search = searchStr
+        nextHref = url.href.replace(url.origin, '')
+        nextPublicHref = href
         // An input rewrite can expose a path like "//evil.example".
         // Normalize it to "/evil.example" to keep it on the current origin.
-        pathname: decodePath(normalizeProtocolRelative(url.pathname)),
-        external: !!this.rewrite && isExternalUrl(url, this.origin),
+        nextPathname = normalizeProtocolRelative(url.pathname)
+      } else {
+        nextHref = nextPublicHref = pathname + searchStr + hash
+        nextPathname = pathname
+      }
+
+      return {
+        href: nextHref,
+        publicHref: nextPublicHref,
+        pathname: decodePath(nextPathname),
+        external: !!this.rewrite && isExternalUrl(url!, this.origin),
         searchStr,
         search: nullReplaceEqualDeep(
           previousLocation?.search,
           parsedSearch,
         ) as any,
-        hash: decodePath(url.hash.slice(1)),
+        hash: decodePath((url ? url.hash : hash).slice(1)),
         state: replaceEqualDeep(previousLocation?.state, state),
       }
     }
@@ -1705,6 +1698,11 @@ export class RouterCore<
       }
 
       const cause = previousMatch ? 'stay' : 'enter'
+      const search = previousMatch
+        ? nullReplaceEqualDeep(previousMatch.search, preMatchSearch)
+        : existingMatch
+          ? nullReplaceEqualDeep(existingMatch.search, preMatchSearch)
+          : preMatchSearch
 
       let match: AnyRouteMatch
 
@@ -1712,9 +1710,7 @@ export class RouterCore<
         match = {
           ...existingMatch,
           cause,
-          search: previousMatch
-            ? nullReplaceEqualDeep(previousMatch.search, preMatchSearch)
-            : nullReplaceEqualDeep(existingMatch.search, preMatchSearch),
+          search,
           _strictSearch: strictMatchSearch,
           searchError,
         }
@@ -1730,9 +1726,7 @@ export class RouterCore<
           _strictParams: strictParams,
           pathname: interpolatedPath,
           updatedAt: Date.now(),
-          search: previousMatch
-            ? nullReplaceEqualDeep(previousMatch.search, preMatchSearch)
-            : preMatchSearch,
+          search,
           _strictSearch: strictMatchSearch,
           searchError,
           status,
@@ -1777,7 +1771,7 @@ export class RouterCore<
   }
 
   getMatchedRoutes: GetMatchRoutesFn = (pathname) => {
-    const rawParams: Record<string, string> = Object.create(null)
+    const rawParams: Record<string, string> = createNull()
     const match = findRouteMatch(
       trimPathRight(pathname),
       this.processedTree,
@@ -2099,40 +2093,42 @@ export class RouterCore<
         }
         return search
       }
+      const resolveField = (
+        value: any,
+        key?: 'hash' | 'state',
+        fallback?: any,
+      ) =>
+        value === true
+          ? key
+            ? current()[key]
+            : fromSearch()
+          : typeof value === 'function'
+            ? value(key ? current()[key] : fromSearch())
+            : value || fallback
+
       // A literal search never reads the current one. The result is not
       // structurally shared with the current search: `parseLocation` keeps
       // equal nested values stable once the location is committed.
       const nextSearch: Record<string, unknown> = middlewares.length
         ? applySearchMiddleware(middlewares, fromSearch(), dest)
-        : dest.search === true
-          ? fromSearch()
-          : typeof dest.search === 'function'
-            ? dest.search(fromSearch())
-            : (dest.search as Record<string, unknown>) || EMPTY_RECORD
+        : resolveField(dest.search, undefined, EMPTY_RECORD)
 
       // Stringify the next search
       const searchStr = this.options.stringifySearch(nextSearch)
 
       // Resolve the next hash
-      const hash =
-        dest.hash === true
-          ? current().hash
-          : typeof dest.hash === 'function'
-            ? dest.hash(current().hash)
-            : dest.hash || undefined
+      const hash = resolveField(dest.hash, 'hash')
 
       // Resolve the next hash string
       const hashStr = hash ? `#${hash}` : ''
 
       // Resolve the next state. A literal state never reads the current one
       // and, like the search, is not shared with it here.
-      const nextState: HistoryState = !dest.state
-        ? EMPTY_RECORD
-        : dest.state === true
-          ? current().state
-          : typeof dest.state === 'function'
-            ? dest.state(current().state)
-            : dest.state
+      const nextState: HistoryState = resolveField(
+        dest.state,
+        'state',
+        EMPTY_RECORD,
+      )
 
       // Create the full path of the location
       const fullPath = `${nextPathname}${searchStr}${hashStr}`
@@ -2877,7 +2873,7 @@ function resolveNextParams(
   if (spec === undefined || spec === true) {
     return base
   }
-  const next = Object.create(null)
+  const next = createNull()
   if (spec === false || spec === null) {
     return next
   }
