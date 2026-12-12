@@ -200,7 +200,7 @@ export const useTags = (assetCrossOrigin?: AssetCrossOriginConfig) => {
     return buildTagsFromMatches(
       router,
       nonce,
-      router.stores.matches.get(),
+      router.stores.published.get(),
       assetCrossOrigin,
     )
   }
@@ -212,5 +212,7 @@ export const useTags = (assetCrossOrigin?: AssetCrossOriginConfig) => {
     [assetCrossOrigin, nonce, router],
   )
   // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-  return useSelector(router.stores.matches, selectTags, { compare: deepEqual })
+  return useSelector(router.stores.published, selectTags, {
+    compare: deepEqual,
+  })
 }

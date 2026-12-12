@@ -235,6 +235,8 @@ declare const matchPhase: unique symbol
  */
 type SettledMatch = WorkMatch & { readonly [matchPhase]: 'settled' }
 
+type LoaderPlan = { plan?: () => void }
+
 export type LoadTransaction = [
   controller: AbortController,
   redirects: number,
@@ -248,7 +250,8 @@ export type LoadTransaction = [
    * retired when the refresh publishes.
    */
   refresh?: [handoff: NonNullable<AnyRouter['_handoff']> | undefined],
-]
+] &
+  LoaderPlan
 
 export type PendingSession = [
   generation: LoadTransaction,
@@ -449,18 +452,19 @@ async function contextualize(
       options[7 /* onReady */]?.()
     }
     try {
-      setFetching(router, match, 'beforeLoad', options[0 /* controller */])
-      const value = beforeLoad({
+      let value = beforeLoad({
         ...common,
         search: match.search,
         context: match.context,
         ...router.options.additionalContext,
       })
+      if (typeof value?.then === 'function') {
+        setFetching(router, match, 'beforeLoad', options[0 /* controller */])
+        value = waitFor(value, signal)
+      }
       // Always await to give a queued replacement navigation one microtask to
       // kick in before checking cancellation, even for synchronous context.
-      const result = await (typeof value?.then === 'function'
-        ? waitFor(value, signal)
-        : value)
+      const result = await value
       if (signal.aborted) {
         return [index, CANCELED_OUTCOME]
       }
@@ -484,7 +488,9 @@ async function contextualize(
       return [index, normalizeLaneError(router, lane, route, cause, options)]
     } finally {
       match.status = previousStatus
-      setFetching(router, match, false, options[0 /* controller */])
+      if (match.isFetching) {
+        setFetching(router, match, false, options[0 /* controller */])
+      }
     }
   }
 
@@ -497,6 +503,7 @@ function releaseOwnedFlight(
   router: AnyRouter,
   match: WorkMatch,
   flight?: LoaderFlight,
+  next?: Array<AnyRouteMatch>,
 ): AbortController | undefined {
   if (!flight || --flight[2 /* leases */]) {
     return
@@ -505,15 +512,14 @@ function releaseOwnedFlight(
     const current = router._tx
     if (
       current &&
+      (next === current[3 /* matches */] || current.plan) &&
       !current[0 /* controller */].signal.aborted &&
-      !current[3 /* matches */].includes(match) &&
-      current[3 /* matches */].some((candidate) => candidate.id === match.id) &&
       current[3 /* matches */].some(
-        (candidate) => candidate.isFetching === 'beforeLoad',
+        (candidate) => candidate !== match && candidate.id === match.id,
       )
     ) {
-      // Keep work discoverable only while the current lane is still running
-      // beforeLoad. Loader planning performs the matching zero-owner sweep.
+      // Reserve during direct handoff and until the successor consumes its
+      // loader plan. A synchronous guard can also yield for cancellation.
       return
     }
     router._flights.delete(match.id)
@@ -534,26 +540,15 @@ function transferMatchResources(
   router: AnyRouter,
   previous: Array<AnyRouteMatch>,
   next?: Array<AnyRouteMatch>,
-  deferSameIdFlight?: true,
 ): void {
   const abort: Array<AbortController> = []
   for (const match of previous as Array<WorkMatch>) {
     if (!next?.includes(match)) {
       const flight = match._flight
       match._flight = undefined
-      if (
-        deferSameIdFlight &&
-        flight?.[2 /* leases */] === 1 &&
-        router._flights?.get(match.id) === flight &&
-        next?.some((candidate) => candidate.id === match.id)
-      ) {
-        // The successor has not made its same-ID reload decision yet.
-        flight[2 /* leases */] = 0
-      } else {
-        const controller = releaseOwnedFlight(router, match, flight)
-        if (controller) {
-          abort.push(controller)
-        }
+      const controller = releaseOwnedFlight(router, match, flight, next)
+      if (controller) {
+        abort.push(controller)
       }
     }
   }
@@ -577,13 +572,22 @@ function setFetching(
   value: AnyRouteMatch['isFetching'],
   owner?: AbortController,
 ): void {
-  match.isFetching = value
-  if (owner && router._tx?.[0 /* controller */] !== owner) {
-    return
+  if (owner) {
+    match.isFetching = value
+    const tx = router._tx
+    if (tx?.[0 /* controller */] !== owner) {
+      return
+    }
+    // A background candidate and its still-private foreground match must
+    // change phase together. The transaction releases this array at commit.
+    const foreground = tx[3 /* matches */][match.index]
+    if (foreground && foreground !== match) {
+      foreground.isFetching = value
+    }
   }
   const store = router.stores.byRoute.get(match.routeId)
   const presented = store?.get()
-  if (presented?.id === match.id) {
+  if (presented?.id === match.id && presented.isFetching !== value) {
     store!.set({ ...presented, isFetching: value })
   }
 }
@@ -884,9 +888,6 @@ function createLoaderTask(
     }
     onReady?.()
   }
-  if (!loaded) {
-    match.isFetching = false
-  }
   const outcome =
     !reloadFailure && blocking
       ? loadResource(
@@ -963,7 +964,6 @@ function createLoaderTask(
     _flight: donor,
   }
   match.invalid = false
-  match.isFetching = 'loader'
   const backgroundOutcome = loadResource(
     router,
     lane,
@@ -973,7 +973,6 @@ function createLoaderTask(
     semanticParent,
     options,
   ).then((result) => {
-    match.isFetching = false
     settleInto(candidate, result, false)
     return result
   })
@@ -1322,12 +1321,13 @@ async function executeClientLane(
   location: ParsedLocation,
   matches: Array<AnyRouteMatch>,
   options: ExecuteLaneOptions,
+  planner: LoaderPlan = {},
 ): Promise<LaneResult> {
   const matched = [location, matches as Array<WorkMatch>] as MatchedLane
   const signal = options[0 /* controller */].signal
   let reduced: ReducedLane | ControlOutcome
   try {
-    const presented = router.stores.matches.get()
+    const presented = router.stores.published.get()
     let plannedBoundary = matches.findIndex((match) => match._notFound)
     if (router.options.notFoundMode !== 'root' && plannedBoundary >= 0) {
       const boundary = await getNotFoundBoundary(
@@ -1366,7 +1366,8 @@ async function executeClientLane(
     let semanticParent = start
       ? Promise.resolve(matches[start - 1] as WorkMatch)
       : undefined
-    const planSuccessfulLane = () => {
+    planner.plan = () => {
+      planner.plan = undefined
       for (let index = start; index < end; index++) {
         if (signal.aborted) {
           break
@@ -1390,7 +1391,7 @@ async function executeClientLane(
       matched,
       options,
       end,
-      planSuccessfulLane,
+      planner.plan,
       retainedEnd,
     )
     if (failure) {
@@ -1408,7 +1409,7 @@ async function executeClientLane(
       } else if (failure[1 /* outcome */][0 /* kind */] >= REDIRECTED) {
         end = 0
       }
-      planSuccessfulLane()
+      planner.plan()
     }
     if (!signal.aborted && !options[3 /* preload */]) {
       const abort: Array<AbortController> = []
@@ -1474,7 +1475,7 @@ function offerPending(router: CoordinatorRouter, tx: LoadTransaction): void {
     return
   }
   const matches = tx[3 /* matches */]
-  const presented = router.stores.matches.get()
+  const presented = router.stores.published.get()
   let session = router._pending
   for (let index = 0; index < matches.length; index++) {
     const match = matches[index]!
@@ -1543,16 +1544,24 @@ function offerPending(router: CoordinatorRouter, tx: LoadTransaction): void {
       }
       session[2 /* deadline */] = 0
     }
-    const offered = matches.map((match) => ({
-      ...match,
-      _flight: undefined,
-    }))
-    offered[index]!.status = 'pending'
+    // Adapters may defer the transition until after the guard or loader
+    // starts. Snapshot at publication, retaining the exact offered identity.
+    const offered: Array<WorkMatch> = []
     const ack = (session[4 /* ack */] = router
-      .startTransition(() => router.stores.setMatches(offered), offered)
+      .startTransition(() => {
+        if (router._tx !== tx) {
+          return
+        }
+        for (const candidate of matches) {
+          offered.push({ ...candidate, _flight: undefined })
+        }
+        offered[index]!.status = 'pending'
+        router.stores.setMatches(offered)
+      }, offered)
       .then((rendered) => {
         if (
           rendered &&
+          router.stores.published.get() === offered &&
           router._pending === session &&
           session![4 /* ack */] === ack &&
           !session![2 /* deadline */]
@@ -1839,6 +1848,7 @@ async function runClientTransaction(
       resolvedPrefix,
       onReady,
     ],
+    tx,
   )
 
   if (isControl(result)) {
@@ -2042,11 +2052,11 @@ export async function loadClientRoute(
       }
     }
     previousOwner[0 /* controller */].abort()
+    // An abort listener may have installed another same-ID successor.
     transferMatchResources(
       router,
       previousOwner[3 /* matches */],
-      tx[3 /* matches */],
-      true,
+      router._tx[3 /* matches */],
     )
   }
   if (router._tx !== tx) {

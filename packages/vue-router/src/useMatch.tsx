@@ -2,9 +2,11 @@ import * as Vue from 'vue'
 import { invariant } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { useSelector } from '@tanstack/vue-store'
+import { serverRef } from './routerStores'
 import { routeIdContext } from './matchContext'
 import { useRouter } from './useRouter'
 import type {
+  AnyRouteMatch,
   AnyRouter,
   MakeRouteMatch,
   MakeRouteMatchUnion,
@@ -74,89 +76,54 @@ export function useMatch<
 ): Vue.Ref<
   ThrowOrOptional<UseMatchResult<TRouter, TFrom, TStrict, TSelected>, TThrow>
 > {
-  const router = useRouter<TRouter>()
+  return useMatchField(opts)
+}
 
-  // During SSR we render exactly once and do not need reactivity.
-  // Avoid store subscriptions and pending/transition bookkeeping on the server.
-  if (isServer ?? router.isServer) {
-    const nearestRouteId = opts.from ? undefined : Vue.inject(routeIdContext)
-    const matchStore =
-      (opts.from ?? nearestRouteId)
-        ? router.stores.getMatchStore(opts.from ?? nearestRouteId!)
-        : undefined
-    const match = matchStore?.get()
-
-    if ((opts.shouldThrow ?? true) && !match) {
-      if (process.env.NODE_ENV !== 'production') {
-        throw new Error(
-          `Invariant failed: Could not find ${opts.from ? `an active match from "${opts.from}"` : 'a nearest match!'}`,
-        )
-      }
-
-      invariant()
-    }
-
-    if (match === undefined) {
-      return Vue.ref(undefined) as Vue.Ref<
-        ThrowOrOptional<
-          UseMatchResult<TRouter, TFrom, TStrict, TSelected>,
-          TThrow
-        >
-      >
-    }
-
-    return Vue.ref(opts.select ? opts.select(match) : match) as Vue.Ref<
-      ThrowOrOptional<
-        UseMatchResult<TRouter, TFrom, TStrict, TSelected>,
-        TThrow
-      >
-    >
-  }
-
-  // Set up reactive match value based on lookup strategy.
-  let match: Readonly<Vue.Ref<any>>
+export function useMatchField(
+  opts: { from?: string; shouldThrow?: boolean; select?: (value: any) => any },
+  field?: keyof AnyRouteMatch,
+) {
+  const router = useRouter()
   const nearestRouteId = Vue.inject(routeIdContext)
+  const routeId = opts.from ?? nearestRouteId
 
-  if (opts.from) {
-    // routeId case: subscribe to the stable per-route presentation atom.
-    const matchStore = router.stores.getMatchStore(opts.from)
-    match = useSelector(matchStore)
-  } else {
-    // Nearest-match case: use the routeId from context for stable lookup.
-    // The routeId is provided by the nearest Match component and doesn't
-    // change for the component's lifetime, so the store is stable.
-    if (nearestRouteId) {
-      match = useSelector(router.stores.getMatchStore(nearestRouteId))
-    } else {
-      // No route context — will fall through to error handling below
-      match = Vue.ref(undefined) as Readonly<Vue.Ref<undefined>>
-    }
-  }
-
-  const ownsMatch =
-    nearestRouteId !== undefined &&
-    (opts.from ?? nearestRouteId) === nearestRouteId
-  let lastOwnedMatch: any
-  const result = Vue.computed<any>(() => {
-    if (match.value !== undefined && ownsMatch) {
-      lastOwnedMatch = match.value
-    }
-    const selectedMatch = match.value ?? lastOwnedMatch
-    if (selectedMatch === undefined) {
+  const select = (match: AnyRouteMatch | undefined) => {
+    if (!match) {
       if (opts.shouldThrow ?? true) {
         if (process.env.NODE_ENV !== 'production') {
           throw new Error(
             `Invariant failed: Could not find ${opts.from ? `an active match from "${opts.from}"` : 'a nearest match!'}`,
           )
         }
-
         invariant()
       }
-
       return undefined
     }
+    const value = field ? match[field] : match
+    return opts.select ? opts.select(value) : value
+  }
 
-    return opts.select ? opts.select(selectedMatch) : selectedMatch
+  if (isServer ?? router.isServer) {
+    const value = select(
+      routeId ? router.stores.byRoute.get(routeId)?.get() : undefined,
+    )
+    return serverRef(value)
+  }
+
+  const match = field
+    ? useSelector(router.stores.published, (matches) =>
+        matches.find((match) => match.routeId === routeId),
+      )
+    : routeId
+      ? useSelector(router.stores.getMatchStore(routeId))
+      : undefined
+  let lastOwnedMatch: AnyRouteMatch | undefined
+  const result = Vue.computed(() => {
+    const current = match?.value
+    if (current && routeId === nearestRouteId) {
+      lastOwnedMatch = current
+    }
+    return select(current ?? lastOwnedMatch)
   })
 
   // Keep eager throw behavior for setups that call useMatch for side effects only.

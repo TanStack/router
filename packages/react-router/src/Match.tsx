@@ -6,7 +6,6 @@ import { isNotFound, rootRouteId } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { CatchBoundary, ErrorComponent } from './CatchBoundary'
 import { useRouter } from './useRouter'
-import { CatchNotFound } from './not-found'
 import { matchContext } from './matchContext'
 import { renderRouteNotFound } from './renderRouteNotFound'
 import { ScrollRestoration } from './scroll-restoration'
@@ -37,16 +36,6 @@ export function renderPending(
     : pendingElement
 }
 
-type OutletMatchSelection = [
-  parentGlobalNotFound: boolean,
-  parentNotFoundError: unknown,
-]
-
-const outletMatchSelectionEqual = (
-  a: OutletMatchSelection,
-  b: OutletMatchSelection,
-) => a[0] === b[0] && a[1] === b[1]
-
 const canWrapInSuspense = (
   router: ReturnType<typeof useRouter>,
   route: AnyRoute,
@@ -65,33 +54,31 @@ export const Match = React.memo(function MatchImpl({
   routeId: string
 }) {
   const router = useRouter()
-
-  if (isServer ?? router.isServer) {
-    const match = router.stores.byRoute.get(routeId)!.get()!
-    return matchView(router, match)
-  }
-
-  const matchStore = router.stores.getMatchStore(routeId)
-  // eslint-disable-next-line react-hooks/rules-of-hooks
-  const match = useSelector(matchStore)!
-  return matchView(router, match)
+  const select = (matches: Array<AnyRouteMatch>) =>
+    matches.find((match) => match.routeId === routeId)
+  const match =
+    (isServer ?? router.isServer)
+      ? select(router.stores.published.get())
+      : // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+        useSelector(router.stores.published, select)
+  return match ? matchView(router, match) : null
 })
 
-function matchView(router: ReturnType<typeof useRouter>, match: AnyRouteMatch) {
-  const route: AnyRoute = router.routesById[match.routeId]
+export function matchView(
+  router: ReturnType<typeof useRouter>,
+  match: AnyRouteMatch,
+) {
+  const routeId = match.routeId
+  const route: AnyRoute = router.routesById[routeId]
 
   const pendingElement = renderPending(router, route)
 
   const routeErrorComponent =
     route.options.errorComponent ?? router.options.defaultErrorComponent
 
-  const routeOnCatch = route.options.onCatch ?? router.options.defaultOnCatch
-
-  const routeNotFoundComponent = route.isRoot
-    ? // If it's the root route, use the _notFound option, with fallback to the notFoundRoute's component
-      (route.options.notFoundComponent ??
-      router.options.notFoundRoute?.options.component)
-    : route.options.notFoundComponent
+  const routeNotFoundComponent =
+    route.options.notFoundComponent ??
+    (route.isRoot && router.options.notFoundRoute?.options.component)
 
   const resolvedNoSsr = match.ssr === false || match.ssr === 'data-only'
   // A root component may render the document itself. Only place its Suspense
@@ -102,16 +89,17 @@ function matchView(router: ReturnType<typeof useRouter>, match: AnyRouteMatch) {
       pendingElement ??
       ((route.options.errorComponent as any)?.preload || resolvedNoSsr))
 
+  const getResetKey = () => match
   let content = <MatchInner match={match} />
   if (resolvedNoSsr) {
     content = <ClientOnly fallback={pendingElement}>{content}</ClientOnly>
   }
   if (routeNotFoundComponent) {
     content = (
-      <CatchNotFound
-        fallback={(error) => {
-          error.routeId ??= match.routeId
-          if (error.routeId !== match.routeId) {
+      <CatchBoundary
+        getResetKey={getResetKey}
+        errorComponent={({ error }) => {
+          if (!isNotFound(error) || (error.routeId ??= routeId) !== routeId) {
             throw error
           }
           const notFoundElement = React.createElement(
@@ -127,24 +115,27 @@ function matchView(router: ReturnType<typeof useRouter>, match: AnyRouteMatch) {
         }}
       >
         {content}
-      </CatchNotFound>
+      </CatchBoundary>
     )
   }
   if (routeErrorComponent) {
     content = (
       <CatchBoundary
-        getResetKey={() => match}
+        getResetKey={getResetKey}
         errorComponent={routeErrorComponent as any}
         onCatch={(error, errorInfo) => {
           // Not-found errors belong to the enclosing not-found boundary.
           if (isNotFound(error)) {
-            error.routeId ??= match.routeId
+            error.routeId ??= routeId
             throw error
           }
           if (process.env.NODE_ENV !== 'production') {
             console.warn(`Warning: Error in route match: ${match.id}`)
           }
-          routeOnCatch?.(error, errorInfo)
+          ;(route.options.onCatch ?? router.options.defaultOnCatch)?.(
+            error,
+            errorInfo,
+          )
         }}
       >
         {content}
@@ -164,19 +155,17 @@ function matchView(router: ReturnType<typeof useRouter>, match: AnyRouteMatch) {
       <ScrollRestoration />
     ) : null
 
-  const ShellComponent =
+  const Shell =
     route.isRoot && (route.options as RootRouteOptions).shellComponent
-
-  return ShellComponent ? (
-    // The shell and route boundaries must share this match's context.
-    <matchContext.Provider value={match.routeId}>
-      <ShellComponent>
+  return Shell ? (
+    <matchContext.Provider value={routeId}>
+      <Shell>
         {content}
         {scrollRestoration}
-      </ShellComponent>
+      </Shell>
     </matchContext.Provider>
   ) : (
-    <matchContext.Provider value={match.routeId}>
+    <matchContext.Provider value={routeId}>
       {content}
       {scrollRestoration}
     </matchContext.Provider>
@@ -275,46 +264,26 @@ export const Outlet = React.memo(function OutletImpl() {
   const router = useRouter()
   const routeId = React.useContext(matchContext)!
 
-  let parentGlobalNotFound: boolean
-  let parentNotFoundError: unknown
-  let childRouteId: string | undefined
-
-  if (isServer ?? router.isServer) {
-    const matches = router.stores.matches.get()
-    const parentIndex = matches.findIndex((match) => match.routeId === routeId)
-    const parentMatch = matches[parentIndex]!
-    parentGlobalNotFound = !!parentMatch._notFound
-    parentNotFoundError = parentMatch.error
-    childRouteId = matches[parentIndex + 1]?.routeId
-  } else {
-    const parentMatchStore = router.stores.getMatchStore(routeId)
-
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    ;[parentGlobalNotFound, parentNotFoundError] = useSelector(
-      parentMatchStore,
-      (match): OutletMatchSelection => [!!match!._notFound, match!.error],
-      { compare: outletMatchSelectionEqual },
-    )
-
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    childRouteId = useSelector(router.stores.ids, (ids) => {
-      return ids[ids.indexOf(routeId) + 1]
-    })
+  const select = (matches: Array<AnyRouteMatch>) => {
+    const parent = matches.find((match) => match.routeId === routeId)
+    return parent && (parent._notFound ? parent : matches[parent.index + 1])
   }
+  const child =
+    (isServer ?? router.isServer)
+      ? select(router.stores.published.get())
+      : // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+        useSelector(router.stores.published, select)
 
-  if (parentGlobalNotFound) {
-    return renderRouteNotFound(
-      router,
-      router.routesById[routeId],
-      parentNotFoundError,
-    )
-  }
-
-  if (!childRouteId) {
+  if (!child) {
     return null
   }
+  if (child.routeId === routeId) {
+    return renderRouteNotFound(router, router.routesById[routeId], child.error)
+  }
 
-  const nextMatch = <Match routeId={childRouteId} />
+  // The owner of Suspense must observe the publication even if the child
+  // suspended before it could subscribe.
+  const nextMatch = matchView(router, child)
 
   if (routeId === rootRouteId) {
     return (

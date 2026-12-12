@@ -10,7 +10,7 @@ import { useStructuralSharing } from './useMatch'
 import { useLayoutEffect } from './utils'
 import { Transitioner, settleOwner } from './Transitioner'
 import { matchContext } from './matchContext'
-import { Match, renderPending } from './Match'
+import { matchView, renderPending } from './Match'
 import type {
   StructuralSharingOption,
   ValidateSelected,
@@ -84,22 +84,21 @@ function MatchesInner() {
   const acknowledgement = router._rendered!
   const matches =
     (isServer ?? router.isServer)
-      ? router.stores.matches.get()
+      ? router.stores.published.get()
       : // eslint-disable-next-line react-hooks/rules-of-hooks
-        useSelector(
-          router.stores.matches,
-          (value) => acknowledgement[0 /* offered */] ?? value,
-        )
+        useSelector(router.stores.published)
   const match = matches[0]
-  const routeId = match?.routeId
-
   useLayoutEffect(() => {
-    if (acknowledgement[0 /* offered */] === matches) {
+    if (
+      acknowledgement[1 /* settle */] &&
+      (acknowledgement[0 /* offered */] ?? router.stores.published.get()) ===
+        matches
+    ) {
       settleOwner(acknowledgement, true)
     }
-  }, [acknowledgement, matches])
+  }, [acknowledgement, matches, router])
 
-  const matchComponent = routeId ? <Match routeId={routeId} /> : null
+  const matchComponent = match && matchView(router, match)
 
   return router.options.disableGlobalCatchBoundary ? (
     matchComponent

@@ -1,8 +1,10 @@
 import * as Solid from 'solid-js'
 import { invariant, replaceEqualDeep } from '@tanstack/router-core'
+import { isServer } from '@tanstack/router-core/isServer'
 import { nearestMatchContext } from './matchContext'
 import { useRouter } from './useRouter'
 import type {
+  AnyRouteMatch,
   AnyRouter,
   MakeRouteMatch,
   MakeRouteMatchUnion,
@@ -72,24 +74,32 @@ export function useMatch<
 ): Solid.Accessor<
   ThrowOrOptional<UseMatchResult<TRouter, TFrom, TStrict, TSelected>, TThrow>
 > {
-  const router = useRouter<TRouter>()
+  return useMatchField(opts)
+}
+
+export function useMatchField(
+  opts: {
+    from?: string
+    strict?: boolean
+    shouldThrow?: boolean
+    select?: (value: any) => any
+  },
+  field?: keyof AnyRouteMatch,
+) {
+  const router = useRouter()
   const contextMatch = Solid.useContext(nearestMatchContext)
-  const nearestMatch = opts.from ? undefined : contextMatch
-
   const match = () => {
-    if (opts.from) {
-      return router.stores.getMatchStore(opts.from).get()
+    const id = opts.from ?? contextMatch[0 /* routeId */]()
+    if (field) {
+      return opts.from
+        ? router.stores.published.get().find((match) => match.routeId === id)
+        : contextMatch[1 /* match */]()
     }
-
-    return nearestMatch?.[1 /* match */]()
+    return id ? router.stores.getMatchStore(id).get() : undefined
   }
 
-  Solid.createEffect(() => {
-    if (match() !== undefined) {
-      return
-    }
-
-    if (opts.shouldThrow ?? true) {
+  const check = () => {
+    if (match() === undefined && (opts.shouldThrow ?? true)) {
       if (process.env.NODE_ENV !== 'production') {
         throw new Error(
           `Invariant failed: Could not find ${opts.from ? `an active match from "${opts.from}"` : 'a nearest match!'}`,
@@ -98,17 +108,25 @@ export function useMatch<
 
       invariant()
     }
-  })
+  }
 
-  return Solid.createMemo((prev: TSelected | undefined) => {
+  const select = () => {
     const selectedMatch = match()
-
     if (selectedMatch === undefined) {
       return undefined
     }
-
-    const res = opts.select ? opts.select(selectedMatch) : selectedMatch
-    if (prev === undefined) return res as TSelected
-    return replaceEqualDeep(prev, res) as TSelected
-  }) as any
+    const value = field
+      ? selectedMatch[
+          field === 'params' && opts.strict !== false ? '_strictParams' : field
+        ]
+      : selectedMatch
+    return opts.select ? opts.select(value) : value
+  }
+  if (isServer ?? router.isServer) {
+    check()
+    const value = select()
+    return () => value
+  }
+  Solid.createEffect(check)
+  return Solid.createMemo((prev) => replaceEqualDeep(prev, select()))
 }

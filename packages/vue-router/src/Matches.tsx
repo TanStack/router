@@ -1,6 +1,6 @@
 import * as Vue from 'vue'
 import { isServer } from '@tanstack/router-core/isServer'
-import { useSelector } from '@tanstack/vue-store'
+import { useRouterStore } from './routerStores'
 import { CatchBoundary } from './CatchBoundary'
 import { useRouter } from './useRouter'
 import { useTransitionerSetup } from './Transitioner'
@@ -91,7 +91,7 @@ const MatchesInner = Vue.defineComponent({
   setup() {
     const router = useRouter()
 
-    const matches = useSelector(router.stores.matches)
+    const matches = useRouterStore(router, router.stores.published)
     const routeId = Vue.computed(() => matches.value[0]?.routeId)
 
     return () => {
@@ -138,12 +138,17 @@ export type UseMatchRouteOptions<
 export function useMatchRoute<TRouter extends AnyRouter = RegisteredRouter>() {
   const router = useRouter()
 
-  const location = useSelector(router.stores.location, (value) => value.href)
-  const resolvedLocation = useSelector(
+  const location = useRouterStore(
+    router,
+    router.stores.location,
+    (value) => value.href,
+  )
+  const resolvedLocation = useRouterStore(
+    router,
     router.stores.resolvedLocation,
     (value) => value?.href,
   )
-  const status = useSelector(router.stores.status)
+  const status = useRouterStore(router, router.stores.status)
 
   return <
     const TFrom extends string = string,
@@ -276,7 +281,7 @@ export function useMatches<
   opts?: UseMatchesBaseOptions<TRouter, TSelected>,
 ): Vue.Ref<UseMatchesResult<TRouter, TSelected>> {
   const router = useRouter<TRouter>()
-  return useSelector(router.stores.matches, (matches) => {
+  return useRouterStore(router, router.stores.matches, (matches) => {
     return opts?.select
       ? opts.select(matches as Array<MakeRouteMatchUnion<TRouter>>)
       : (matches as any)

@@ -989,6 +989,17 @@ export function lifecycleEnd(matches: Array<AnyRouteMatch>) {
   )
 }
 
+// A stored background phase is only a snapshot. Read the live phase while
+// this exact generation is displayed and report idle after it leaves.
+function committedView(router: AnyRouter, match: AnyRouteMatch): AnyRouteMatch {
+  if (!match.isFetching) {
+    return match
+  }
+  return router.stores.published.get()[match.index] === match
+    ? router.stores.matches.get()[match.index]!
+    : { ...match, isFetching: false }
+}
+
 /** Run route lifecycle callbacks in leave/enter/stay phases. */
 export function runRouteLifecycle(
   router: AnyRouter,
@@ -1012,7 +1023,7 @@ export function runRouteLifecycle(
     if (!matches.some((candidate) => candidate.routeId === match.routeId)) {
       ;(router.routesById as Record<string, AnyRoute>)[
         match.routeId
-      ]!.options.onLeave?.(match)
+      ]!.options.onLeave?.(committedView(router, match))
     }
   }
   for (const match of matches) {
@@ -1722,6 +1733,8 @@ export class RouterCore<
       if (existingMatch) {
         match = {
           ...existingMatch,
+          index,
+          isFetching: false,
           cause,
           search: previousMatch
             ? nullReplaceEqualDeep(previousMatch.search, preMatchSearch)
@@ -1812,10 +1825,7 @@ export class RouterCore<
   private matchRoutesLightweight(
     location: ParsedLocation,
   ): LightweightRouteMatchResult {
-    const lastRouteId = last(this.stores.ids.get())
-    const lastStateMatch = lastRouteId
-      ? this.stores.byRoute.get(lastRouteId)!.get()
-      : undefined
+    const lastStateMatch = last(this.stores.published.get())
     const lastStateMatchId = lastStateMatch?.id
     const cached = this.lightweightCache.get(location)
     if (cached && cached[0 /* lastMatchId */] === lastStateMatchId) {
@@ -2522,7 +2532,9 @@ export class RouterCore<
         invalidIds.add(match.id)
       }
     }
-    committedMatches.forEach(consider)
+    for (const match of committedMatches) {
+      consider(filter ? committedView(this, match) : match)
+    }
     this._cache.forEach(consider)
     preloads?.forEach((matches) => matches.forEach(consider))
     this._tx?.[3 /* matches */].forEach(consider)

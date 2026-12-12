@@ -74,7 +74,8 @@ The main authorities are:
 | `_preflight`                 | The current client plan or asynchronous hydration reconstruction    |
 | `_handoff`                   | The temporary right to transfer one reconstructed SSR prefix        |
 | `_committed`                 | The accepted current lane and lifecycle/background identity base    |
-| `stores.matches`             | The current match presentation exposed to renderers and users       |
+| `stores.published`           | The exact match array offered to the renderer                       |
+| `stores.matches`             | The same presentation with live fetching progress for users         |
 | `router._cache`              | Off-screen loader generations preferred during same-ID planning     |
 | Active preload entry         | Cancellation, cache clearing, and private redirect-chain ownership  |
 | Loader flight registry entry | The latest same-ID loader generation available to new consumers     |
@@ -132,7 +133,10 @@ transactions or by pending presentation.
 
 ### Presented matches
 
-`stores.matches` is the array visible to router state and framework stores.
+`stores.published` holds the exact array offered to the framework. Route
+renderers, field-only hooks, head tags, scripts and boundary reset keys follow
+this snapshot. `stores.matches` is the live view for `router.state`, full-match
+hooks and devtools. Both views have the same membership and order.
 Before `pendingMs` expires it can still contain the source presentation. Once
 pending presentation is published, it contains the whole destination lane,
 including descendants that are still loading. Terminal publication follows the
@@ -164,10 +168,12 @@ once, so this shape cannot alias two visible matches. When params, search, or
 loader dependencies produce a new semantic match ID for the same route,
 reconciliation replaces the value in that route's existing atom. Leaving a
 route tombstones that atom with `undefined`; re-entering fills the same atom
-again. Route components and `useMatch({ from })` therefore keep one subscription
+again. `useMatch({ from })` therefore keeps one subscription
 across match generations and A-to-B-to-A membership changes. `ids` is published
 before departure tombstones so framework trees stop reading a leaving route
-before its atom is cleared. The pool retains atoms for route IDs encountered
+before its atom is cleared. The renderer is notified last in the same batch:
+a synchronous state or match observer can supersede an offer before Vue queues
+its render tick. The pool retains atoms for route IDs encountered
 during the router's lifetime; it is not an LRU or a cache of match generations.
 Semantic caches and loader flights remain keyed by match ID and must not use the
 presentation pool as their authority.
@@ -342,7 +348,8 @@ uses the active preload entry as its additional authority.
 
 `beforeLoad` context is not a cache.
 
-Client `beforeLoad` only installs a cancellable wait for Promise results.
+Client `beforeLoad` only publishes a fetching phase and installs a cancellable
+wait for thenables. A synchronous return or throw has no observable busy interval.
 Synchronous context still crosses an `await` before the cancellation check:
 a hook can queue a replacement navigation before its loader is planned.
 Promise detection assumes ordinary Promise behavior.
@@ -497,13 +504,13 @@ must acquire a lease, and every discarded match must release one exactly once.
 There is one short exception to normal zero-lease cleanup. When one navigation
 replaces another with the same match ID, the predecessor's loader flight can
 reach zero leases before the successor finishes `beforeLoad` and decides whether
-to reuse it. While the current transaction is visibly running `beforeLoad` for
-that same-ID successor, the flight remains discoverable. The same grace period
-applies if any other same-ID flight loses its final lease during that phase.
-Outside this phase, merely having a current `_tx` is not enough to retain a
-zero-lease flight.
+to reuse it. The direct transfer into the successor's private matches and its
+unconsumed loader plan both allow the flight to remain discoverable. The same
+grace period applies if another same-ID flight loses its final lease while the
+plan waits for a guard. This decision does not depend on public `isFetching`.
+Merely having a current `_tx` is not enough to retain a zero-lease flight.
 
-Loader planning ends the grace period synchronously. The successor either
+Calling the plan consumes it synchronously. The successor either
 acquires the discoverable flight or one sweep removes and aborts it. A lane with
 no `beforeLoad` reaches loader planning before contextualization yields; an
 asynchronous `beforeLoad` keeps the grace period visible until it settles.
@@ -793,8 +800,9 @@ blocking work.
 
 When pending is offered:
 
-- `stores.matches` receives a flight-free snapshot of the complete destination
-  lane;
+- the owning transition takes a flight-free snapshot of the complete
+  destination lane when its callback runs, so a deferred callback includes
+  guard or loader work that started after scheduling;
 - the selected boundary is marked pending;
 - descendants remain observable in state; and
 - the renderer stops at the boundary.
@@ -818,8 +826,8 @@ already past when a pending component becomes eligible, core publishes it in
 the current turn instead of introducing a `setTimeout(0)` race.
 
 `pendingMinMs` starts only after the framework confirms that the pending
-publication rendered. A superseded publication that never rendered creates no
-minimum-visible obligation.
+publication rendered. A deferred callback that lost ownership cannot install
+its snapshot or start a minimum, even if the adapter settles as rendered.
 
 Core considers actual non-success matches and an exact pending presentation in
 route order. An earlier ineligible successor boundary therefore retires the old
@@ -863,12 +871,12 @@ Installing the expectation after the callback would let the superseded
 publication replace the successor's receipt.
 
 An already-settled router mounted into React uses the same acknowledgement slot
-for its initial `onRendered` event. It therefore emits only after the exact match
-tree and its descendant layout effects have committed, rather than from the
-earlier history-subscription effect.
+for its initial `onRendered` event. There is no outstanding navigation offer:
+the layout effect checks the current published array instead. This lets a
+background refresh replace a suspended initial render without losing that event.
 
-While a receipt is pending, the aggregate match subscription selects the exact
-offered array instead of reconstructing an equivalent presentation. The layout
+While a navigation receipt is pending, `stores.published` holds the exact
+offered array without reconstructing an equivalent presentation. The layout
 effect acknowledges only that reference. A suspended older render can therefore
 never satisfy a newer receipt merely because its IDs or statuses look the same.
 No generation counter or structural signature is needed.
@@ -882,14 +890,18 @@ React assumes one provider and one router. Keeping the tuple on that router lets
 the render tree and core share the exact same receipt without component-local
 generation state, structural signatures, or router-swap machinery.
 
-Every core write passed to `startTransition` must notify the aggregate matches
+Every core write passed to `startTransition` must notify the published matches
 store even if much of the lane is structurally reused. Suppressing the write can
 strand the acknowledgement promise.
 
 ## `isFetching` and background reloads
 
-`isFetching` is public presentation state. It is observable during normal
-`beforeLoad`, normal loaders, and background loader refreshes.
+`isFetching` is public presentation state. It is observable during asynchronous
+`beforeLoad`, normal loaders, and background loader refreshes. A phase change
+replaces only the matching live route atom, not a previous snapshot or the
+renderer's publication. New plans start with no inherited fetching phase.
+When filtering an invalidation of the displayed committed lane, use its live
+progress, not the phase captured when it was offered.
 
 For a foreground navigation this means the destination match exposes its phase
 once the destination lane is presented. Before pending publication, a
