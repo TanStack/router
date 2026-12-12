@@ -107,7 +107,11 @@ function useLinkPropsImpl(
 
   // Ensure router is defined before proceeding
   if (!router) {
-    console.warn('useRouter must be used inside a <RouterProvider> component!')
+    if (process.env.NODE_ENV !== 'production') {
+      console.warn(
+        'useRouter must be used inside a <RouterProvider> component!',
+      )
+    }
     return {}
   }
 
@@ -245,8 +249,10 @@ function useLinkPropsImpl(
 
   const doPreload = () => {
     return router.preloadRoute(navigateOptions()).catch((err: any) => {
-      console.warn(err)
-      console.warn(preloadWarning)
+      if (process.env.NODE_ENV !== 'production') {
+        console.warn(err)
+        console.warn(preloadWarning)
+      }
     })
   }
 
@@ -361,41 +367,30 @@ function useLinkPropsImpl(
     }
   }
 
-  function composeEventHandlers<T extends Event>(
-    getUserHandler: () => EventHandler<T> | undefined,
-    handler: EventHandler<T>,
+  function compose<T extends Event>(
+    key: keyof LinkEventOptions,
+    handler: (e: any) => void,
+    alt?: keyof LinkEventOptions,
   ): (e: T) => void {
     return (event: T) => {
-      getUserHandler()?.(event)
+      const opts = getOptions()
+      ;((opts[key] ?? (alt && opts[alt])) as EventHandler<T> | undefined)?.(
+        event,
+      )
       handler(event)
     }
   }
 
   // Create static event handlers that don't change between renders
   const staticEventHandlers: LinkEventHandlers = {
-    onClick: composeEventHandlers(() => getOptions().onClick, handleClick),
-    onBlur: composeEventHandlers(() => getOptions().onBlur, handleLeave),
-    onFocus: composeEventHandlers(() => getOptions().onFocus, enqueuePreload),
-    onMouseenter: composeEventHandlers(
-      () => getLinkEventHandlers(getOptions() as LinkEventOptions).onMouseenter,
-      enqueuePreload,
-    ),
-    onMouseover: composeEventHandlers(
-      () => getLinkEventHandlers(getOptions() as LinkEventOptions).onMouseover,
-      enqueuePreload,
-    ),
-    onMouseleave: composeEventHandlers(
-      () => getLinkEventHandlers(getOptions() as LinkEventOptions).onMouseleave,
-      handleLeave,
-    ),
-    onMouseout: composeEventHandlers(
-      () => getLinkEventHandlers(getOptions() as LinkEventOptions).onMouseout,
-      handleLeave,
-    ),
-    onTouchstart: composeEventHandlers(
-      () => getLinkEventHandlers(getOptions() as LinkEventOptions).onTouchstart,
-      handleTouchStart,
-    ),
+    onClick: compose('onClick', handleClick),
+    onBlur: compose('onBlur', handleLeave),
+    onFocus: compose('onFocus', enqueuePreload),
+    onMouseenter: compose('onMouseEnter', enqueuePreload, 'onMouseenter'),
+    onMouseover: compose('onMouseOver', enqueuePreload, 'onMouseover'),
+    onMouseleave: compose('onMouseLeave', handleLeave, 'onMouseleave'),
+    onMouseout: compose('onMouseOut', handleLeave, 'onMouseout'),
+    onTouchstart: compose('onTouchStart', handleTouchStart, 'onTouchstart'),
   }
 
   // Compute all props synchronously to avoid hydration mismatches
@@ -430,8 +425,8 @@ function useLinkPropsImpl(
 // [href, active] of an internal Link.
 type LinkState = [href: string | undefined, isActive: boolean]
 
-// Options that decide where and how a Link navigates.
-const NAVIGATION_KEYS = [
+// Options shared by Link props and destination navigation keys.
+const SHARED_NAV_KEYS = [
   'to',
   'replace',
   'resetScroll',
@@ -444,10 +439,11 @@ const NAVIGATION_KEYS = [
   'hash',
   'state',
   'mask',
-  'unsafeRelative',
   'from',
-  'href',
 ] as const
+
+// Options that decide where and how a Link navigates.
+const NAVIGATION_KEYS = [...SHARED_NAV_KEYS, 'unsafeRelative', 'href'] as const
 
 function resolveStyleProps(options: AnyLinkPropsOptions, isActive: boolean) {
   const props =
@@ -462,8 +458,6 @@ function resolveStyleProps(options: AnyLinkPropsOptions, isActive: boolean) {
       ? [baseClass, stateClass]
       : baseClass
     : stateClass
-      ? stateClass
-      : undefined
 
   const baseStyle = options.style
   const stateStyle = resolvedProps.style
@@ -558,7 +552,6 @@ function getExternalLinkProps(
     console.warn(`Blocked Link with dangerous protocol: ${options.to}`)
   }
 
-  const eventHandlers = getLinkEventHandlers(options as LinkEventOptions)
   const result: Record<string, unknown> = {
     ...getPropsSafeToSpread(options),
     ref,
@@ -567,17 +560,15 @@ function getExternalLinkProps(
     disabled: options._asChild ? disabled : undefined,
     style: options.style,
     class: options.class,
-    onClick: staticEventHandlers?.onClick ?? options.onClick,
-    onBlur: staticEventHandlers?.onBlur ?? options.onBlur,
-    onFocus: staticEventHandlers?.onFocus ?? options.onFocus,
-    onMouseenter:
-      staticEventHandlers?.onMouseenter ?? eventHandlers.onMouseenter,
-    onMouseleave:
-      staticEventHandlers?.onMouseleave ?? eventHandlers.onMouseleave,
-    onMouseover: staticEventHandlers?.onMouseover ?? eventHandlers.onMouseover,
-    onMouseout: staticEventHandlers?.onMouseout ?? eventHandlers.onMouseout,
-    onTouchstart:
-      staticEventHandlers?.onTouchstart ?? eventHandlers.onTouchstart,
+    ...(staticEventHandlers ??
+      ((isServer ?? router.isServer)
+        ? {
+            onClick: options.onClick,
+            onBlur: options.onBlur,
+            onFocus: options.onFocus,
+            ...getLinkEventHandlers(options),
+          }
+        : undefined)),
   }
 
   if (disabled) {
@@ -606,17 +597,26 @@ function getLinkEventHandlers(
   }
 }
 
-// Options the Link consumes; every other option is an element prop.
-const LINK_OPTION_KEYS = new Set<string>([
-  ...NAVIGATION_KEYS,
+const LINK_PROPS = [
+  ...SHARED_NAV_KEYS,
+  '_asChild',
+  'preload',
+  'preloadDelay',
   'activeProps',
   'inactiveProps',
   'activeOptions',
-  'preload',
-  'preloadDelay',
-  'children',
-  'target',
+  'reloadDocument',
   'disabled',
+  'additionalProps',
+  'target',
+] as const
+
+// Options the Link consumes; every other option is an element prop.
+const LINK_OPTION_KEYS = new Set<string>([
+  ...LINK_PROPS,
+  'unsafeRelative',
+  'href',
+  'children',
   'style',
   'class',
   'onClick',
@@ -632,9 +632,6 @@ const LINK_OPTION_KEYS = new Set<string>([
   'onMouseout',
   'onTouchStart',
   'onTouchstart',
-  'reloadDocument',
-  '_asChild',
-  'additionalProps',
 ])
 
 const getPropsSafeToSpread = (options: AnyLinkPropsOptions) => {
@@ -883,31 +880,7 @@ function useLinkPropsSnapshot(
 const LinkImpl = Vue.defineComponent({
   name: 'Link',
   inheritAttrs: false,
-  props: [
-    '_asChild',
-    'to',
-    'preload',
-    'preloadDelay',
-    'activeProps',
-    'inactiveProps',
-    'activeOptions',
-    'from',
-    'search',
-    'params',
-    'hash',
-    'state',
-    'mask',
-    'reloadDocument',
-    'disabled',
-    'additionalProps',
-    'viewTransition',
-    'resetScroll',
-    'startTransition',
-    'hashScrollIntoView',
-    'replace',
-    'ignoreBlocker',
-    'target',
-  ],
+  props: LINK_PROPS as unknown as Array<(typeof LINK_PROPS)[number]>,
   setup(props, { attrs, slots }) {
     // The server renders once: read the props directly.
     const linkPropsSource = useLinkPropsImpl(

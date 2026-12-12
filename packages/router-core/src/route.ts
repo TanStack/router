@@ -1746,7 +1746,10 @@ export class BaseRoute<
     this.isRoot = !options?.getParentRoute as any
 
     if ((options as any)?.id && (options as any)?.path) {
-      throw new Error(`Route cannot have both an 'id' and a 'path' option.`)
+      if (process.env.NODE_ENV !== 'production') {
+        throw new Error(`Route cannot have both an 'id' and a 'path' option.`)
+      }
+      invariant()
     }
   }
 
@@ -1801,9 +1804,7 @@ export class BaseRoute<
 
     this.parentRoute = this.options.getParentRoute?.()
 
-    if (isRoot) {
-      this._path = rootRouteId as TPath
-    } else if (!this.parentRoute) {
+    if (!isRoot && !this.parentRoute) {
       if (process.env.NODE_ENV !== 'production') {
         throw new Error(
           `Invariant failed: Child Route instances must pass a 'getParentRoute: () => ParentRoute' option that returns a Route instance.`,
@@ -1848,28 +1849,6 @@ export class BaseRoute<
     this._to = trimPathRight(fullPath) as TrimPathRight<TFullPath>
   }
 
-  addChildren: RouteAddChildrenFn<
-    TRegister,
-    TParentRoute,
-    TPath,
-    TFullPath,
-    TCustomId,
-    TId,
-    TSearchValidator,
-    TParams,
-    TRouterContext,
-    TRouteContextFn,
-    TBeforeLoadFn,
-    TLoaderDeps,
-    TLoaderFn,
-    TFileRouteTypes,
-    TSSR,
-    TServerMiddlewares,
-    THandlers
-  > = (children) => {
-    return this._addFileChildren(children) as any
-  }
-
   _addFileChildren: RouteAddFileChildrenFn<
     TRegister,
     TParentRoute,
@@ -1889,16 +1868,32 @@ export class BaseRoute<
     TServerMiddlewares,
     THandlers
   > = (children) => {
-    if (Array.isArray(children)) {
-      this.children = children as TChildren
-    }
-
     if (typeof children === 'object' && children !== null) {
       this.children = Object.values(children) as TChildren
     }
 
     return this as any
   }
+
+  addChildren: RouteAddChildrenFn<
+    TRegister,
+    TParentRoute,
+    TPath,
+    TFullPath,
+    TCustomId,
+    TId,
+    TSearchValidator,
+    TParams,
+    TRouterContext,
+    TRouteContextFn,
+    TBeforeLoadFn,
+    TLoaderDeps,
+    TLoaderFn,
+    TFileRouteTypes,
+    TSSR,
+    TServerMiddlewares,
+    THandlers
+  > = this._addFileChildren as any
 
   _addFileTypes: RouteAddFileTypesFn<
     TRegister,
@@ -1922,44 +1917,6 @@ export class BaseRoute<
     return this as any
   }
 
-  updateLoader = <TNewLoaderFn>(options: {
-    loader: Constrain<
-      TNewLoaderFn,
-      RouteLoaderFn<
-        TRegister,
-        TParentRoute,
-        TCustomId,
-        TParams,
-        TLoaderDeps,
-        TRouterContext,
-        TRouteContextFn,
-        TBeforeLoadFn
-      >
-    >
-  }) => {
-    Object.assign(this.options, options)
-    return this as unknown as BaseRoute<
-      TRegister,
-      TParentRoute,
-      TPath,
-      TFullPath,
-      TCustomId,
-      TId,
-      TSearchValidator,
-      TParams,
-      TRouterContext,
-      TRouteContextFn,
-      TBeforeLoadFn,
-      TLoaderDeps,
-      TNewLoaderFn,
-      TChildren,
-      TFileRouteTypes,
-      TSSR,
-      TServerMiddlewares,
-      THandlers
-    >
-  }
-
   update = (
     options: UpdatableRouteOptions<
       TParentRoute,
@@ -1977,6 +1934,41 @@ export class BaseRoute<
     Object.assign(this.options, options)
     return this
   }
+
+  updateLoader: <TNewLoaderFn>(options: {
+    loader: Constrain<
+      TNewLoaderFn,
+      RouteLoaderFn<
+        TRegister,
+        TParentRoute,
+        TCustomId,
+        TParams,
+        TLoaderDeps,
+        TRouterContext,
+        TRouteContextFn,
+        TBeforeLoadFn
+      >
+    >
+  }) => BaseRoute<
+    TRegister,
+    TParentRoute,
+    TPath,
+    TFullPath,
+    TCustomId,
+    TId,
+    TSearchValidator,
+    TParams,
+    TRouterContext,
+    TRouteContextFn,
+    TBeforeLoadFn,
+    TLoaderDeps,
+    TNewLoaderFn,
+    TChildren,
+    TFileRouteTypes,
+    TSSR,
+    TServerMiddlewares,
+    THandlers
+  > = this.update as any
 
   lazy: RouteLazyFn<
     Route<
