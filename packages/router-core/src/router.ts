@@ -1187,6 +1187,10 @@ export class RouterCore<
   // bundles fold `isServer` and drop the cache entirely.
   private staticLocations: WeakMap<object, ParsedLocation> | undefined
   isServer!: boolean
+  // Cached per router so externalized production SSR skips repeated
+  // process.env.NODE_ENV getter reads in buildLocation while client bundles
+  // (`isServer === false`) fold the guards away completely.
+  private readonly isDev?: boolean
   readonly pathParamsDecoder?: (encoded: string) => string
   protocolAllowlist!: Set<string>
 
@@ -1203,6 +1207,9 @@ export class RouterCore<
     >,
     getStoreConfig: GetStoreConfig,
   ) {
+    if (isServer !== false && process.env.NODE_ENV !== 'production') {
+      this.isDev = true
+    }
     this.getStoreConfig = getStoreConfig
     if (options.pathParamsAllowedCharacters?.length) {
       this.pathParamsDecoder = compileDecodeCharMap(
@@ -1935,6 +1942,7 @@ export class RouterCore<
       // check that from path exists in the current route tree
       // do this check only on navigations during test or development
       if (
+        (isServer === false || this.isDev) &&
         process.env.NODE_ENV !== 'production' &&
         dest.from &&
         dest._isNavigate
@@ -2053,6 +2061,7 @@ export class RouterCore<
           )
 
       if (
+        (isServer === false || this.isDev) &&
         process.env.NODE_ENV !== 'production' &&
         destRoute &&
         !opts.leaveParams
