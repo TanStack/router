@@ -1,5 +1,8 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { cleanup, render } from '@testing-library/react'
+import { act, cleanup, render } from '@testing-library/react'
+import { Profiler } from 'react'
+import { hydrateRoot } from 'react-dom/client'
+import { renderToString } from 'react-dom/server'
 import {
   Asset,
   RouterContextProvider,
@@ -12,6 +15,126 @@ import type { RouterManagedTag } from '@tanstack/router-core'
 afterEach(() => {
   cleanup()
   vi.unstubAllEnvs()
+})
+
+test.each([
+  { type: 'application/json', src: undefined },
+  { type: 'application/ld+json', src: undefined },
+  { type: 'application/json', src: '/config.json' },
+])(
+  'hydrates $type scripts without replaying them (src=$src)',
+  async ({ type, src }) => {
+    const onRender = vi.fn()
+    const content = '{"value":1}'
+    const makeRouter = (isServer: boolean) =>
+      createRouter({
+        routeTree: createRootRoute(),
+        history: createMemoryHistory(),
+        isServer,
+      })
+    const client = makeRouter(false)
+    const app = (router: typeof client, source?: string) => (
+      <RouterContextProvider router={router}>
+        <Profiler id="data" onRender={onRender}>
+          <Asset tag="script" attrs={{ type, src: source }}>
+            {source ? undefined : content}
+          </Asset>
+        </Profiler>
+      </RouterContextProvider>
+    )
+    const container = document.createElement('div')
+    container.innerHTML = renderToString(app(makeRouter(true), src))
+    const initial = container.querySelector('script')
+    expect(initial).not.toBeNull()
+    document.body.append(container)
+    const onRecoverableError = vi.fn()
+    let root: ReturnType<typeof hydrateRoot> | undefined
+    try {
+      await act(() => {
+        root = hydrateRoot(container, app(client, src), { onRecoverableError })
+      })
+      expect(onRecoverableError).not.toHaveBeenCalled()
+      if (src) {
+        expect(initial).toHaveAttribute('src', src)
+        expect(document.querySelector(`script[src="${src}"]`)).toBeNull()
+        await act(() => root!.render(app(client)))
+      } else {
+        expect(container.querySelector('script')).toBe(initial)
+        expect(onRender).toHaveBeenCalledTimes(1)
+      }
+      expect(container.querySelector('script')?.textContent).toBe(content)
+    } finally {
+      await act(() => root?.unmount())
+      container.remove()
+    }
+  },
+)
+
+test('ignores inline data when a script specifies a source', () => {
+  const router = createRouter({
+    routeTree: createRootRoute(),
+    history: createMemoryHistory(),
+  })
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    const { container } = render(
+      <RouterContextProvider router={router}>
+        <Asset
+          tag="script"
+          attrs={{ src: '/config.json', type: 'application/json' }}
+        >
+          {'{"ignored":true}'}
+        </Asset>
+      </RouterContextProvider>,
+    )
+    const script = container.querySelector('script')
+    expect(script).toHaveAttribute('src', '/config.json')
+    expect(script?.textContent).toBe('')
+  } finally {
+    warn.mockRestore()
+  }
+})
+
+test('preserves explicit script HTML attributes on the server', () => {
+  const router = createRouter({
+    routeTree: createRootRoute(),
+    history: createMemoryHistory(),
+    isServer: true,
+  })
+  const html = renderToString(
+    <RouterContextProvider router={router}>
+      <Asset
+        tag="script"
+        attrs={{
+          src: '/script.js',
+          dangerouslySetInnerHTML: { __html: '/* supplied */' },
+        }}
+      />
+    </RouterContextProvider>,
+  )
+  expect(html).toContain('/* supplied */')
+})
+
+test('reuses an inline script with omitted conditional attributes', () => {
+  const existing = document.createElement('script')
+  existing.textContent = 'void 1'
+  document.head.append(existing)
+  const router = createRouter({
+    routeTree: createRootRoute(),
+    history: createMemoryHistory(),
+  })
+  try {
+    render(
+      <RouterContextProvider router={router}>
+        <Asset tag="script" attrs={{ type: false, nonce: false }}>
+          void 1
+        </Asset>
+      </RouterContextProvider>,
+    )
+    expect(Array.from(document.scripts)).toEqual([existing])
+  } finally {
+    existing.remove()
+  }
 })
 
 test.each([
@@ -108,11 +231,19 @@ test.each([undefined, '/asset.js'])(
   },
 )
 
-test.each(['/asset.js', '//cdn.example.com/asset.js', 'http://['])(
-  'reuses existing executable scripts with src=%s',
-  (src) => {
+test.each([
+  ['/asset.js', ''],
+  ['/asset.js', 'application/javascript'],
+  ['//cdn.example.com/asset.js', 'module'],
+  ['http://[', ''],
+])(
+  'reuses existing executable scripts with src=%s and type=%s',
+  (src, type) => {
     const existing = document.createElement('script')
     existing.src = src
+    if (type) {
+      existing.type = type
+    }
     document.head.appendChild(existing)
     const router = createRouter({
       routeTree: createRootRoute(),
