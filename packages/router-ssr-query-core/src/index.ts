@@ -9,12 +9,39 @@ import type {
   DehydrateOptions,
   HydrateOptions,
   Query,
+  QueryCache,
   QueryClient,
 } from '@tanstack/query-core'
 
 type DehydratedQuery = ReturnType<typeof dehydrateQuery>
 
 const shouldDehydrateAllQueries = () => true
+
+function clearDisposedQueryClient(
+  queryClient: QueryClient,
+  queryCache: QueryCache,
+) {
+  // Disarm finite gcTime timers on existing queries (including in-flight
+  // fetches that settle after teardown) before queryClient.clear() calls
+  // query.destroy() once per query.
+  for (const query of queryCache.getAll()) {
+    query.gcTime = Infinity
+  }
+  // Clearing destroys queries, aborts in-flight work, and cancels gcTime
+  // handles that would otherwise retain request state for up to 5 minutes.
+  queryClient.clear()
+}
+
+// Module-scoped so the callback captures only queryCache (no TanStack Router
+// state). Stored only in queryCache.listeners, so V8 collects the cycle with queryCache.
+function evictQueriesAfterTeardown(queryCache: QueryCache) {
+  queryCache.subscribe((event) => {
+    if (event.type === 'added') {
+      event.query.gcTime = Infinity
+      queryCache.remove(event.query)
+    }
+  })
+}
 
 type QueryStreamState = {
   controller: ReadableStreamDefaultController<Array<DehydratedQuery>>
@@ -53,6 +80,7 @@ export function setupCoreRouterSsrQueryIntegration<TRouter extends AnyRouter>({
   handleRedirects = true,
 }: RouterSsrQueryOptions<TRouter>) {
   if (isServer ?? router.isServer) {
+    const queryCache = queryClient.getQueryCache()
     const originalDehydrate = router.options.dehydrate
     let streamState: QueryStreamState | undefined
     let cleanedUp = false
@@ -80,9 +108,10 @@ export function setupCoreRouterSsrQueryIntegration<TRouter extends AnyRouter>({
     const teardown = () => {
       cleanedUp = true
       finalizeQueryStream()
-      // Clearing destroys queries, aborts in-flight work, and cancels gcTime
-      // handles that would otherwise retain request state for up to 5 minutes.
-      queryClient.clear()
+      // Keep late queries added during abort callbacks or after teardown from
+      // sticking in the cache or arming finite gcTime timers.
+      evictQueriesAfterTeardown(queryCache)
+      clearDisposedQueryClient(queryClient, queryCache)
     }
 
     // Register teardown as soon as SSR attaches. attachRouterServerSsrUtils()
@@ -104,13 +133,19 @@ export function setupCoreRouterSsrQueryIntegration<TRouter extends AnyRouter>({
       >
       try {
         originalDehydrated = await originalDehydrate?.()
-      } finally {
+      } catch (error) {
         if (cleanedUp) {
-          queryClient.clear()
+          try {
+            clearDisposedQueryClient(queryClient, queryCache)
+          } catch {
+            // Preserve the original dehydration error.
+          }
         }
+        throw error
       }
 
       if (cleanedUp) {
+        clearDisposedQueryClient(queryClient, queryCache)
         return
       }
 
@@ -128,7 +163,7 @@ export function setupCoreRouterSsrQueryIntegration<TRouter extends AnyRouter>({
       const initialQueries = new Array<DehydratedQuery>()
       const sentQueries = new Set<string>()
 
-      for (const query of queryClient.getQueryCache().getAll()) {
+      for (const query of queryCache.getAll()) {
         if (shouldDehydrateQuery(query)) {
           initialQueries.push(
             dehydrateQuery(query, serializeData, shouldRedactErrors),
@@ -171,7 +206,7 @@ export function setupCoreRouterSsrQueryIntegration<TRouter extends AnyRouter>({
           state.controller.enqueue(dehydratedQueries)
         }
       }
-      const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+      const unsubscribe = queryCache.subscribe((event) => {
         const state = streamState
         if (!state) {
           return
