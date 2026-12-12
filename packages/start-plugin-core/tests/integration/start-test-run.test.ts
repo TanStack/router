@@ -5,6 +5,7 @@
  * compile-time APIs needs neither a router entry nor routes, and a test run
  * leaves the project's route files alone.
  */
+import { mkdir, symlink } from 'node:fs/promises'
 import path from 'node:path'
 import { isRunnableDevEnvironment } from 'vite'
 import { afterEach, describe, expect, test, vi } from 'vitest'
@@ -17,6 +18,7 @@ import {
   until,
   watcherReady,
 } from './start-app'
+import type { StartApp } from './start-app'
 import type { ViteDevServer } from 'vite'
 
 const timeout = 60_000
@@ -242,6 +244,135 @@ export const Route = createFileRoute('/widget')({
       expect(ssr).toContain('MARK_HANDLER')
       expect(ssr).toContain('MARK_HEADERS')
       expect(ssr).toContain('server-only')
+    },
+    timeout,
+  )
+})
+
+describe('a workspace package built on Start', () => {
+  const startPeer = { '@tanstack/react-start': '*' }
+  const files = {
+    'package.json': JSON.stringify({
+      name: 'app',
+      type: 'module',
+      dependencies: { '@acme/ui': 'workspace:*', 'installed-lib': '1.0.0' },
+    }),
+    'packages/ui/package.json': JSON.stringify({
+      name: '@acme/ui',
+      type: 'module',
+      exports: { '.': './src/index.ts' },
+      peerDependencies: startPeer,
+    }),
+    'packages/ui/src/index.ts': `export const ui = 'MARK_UI'\n`,
+    'node_modules/installed-lib/package.json': JSON.stringify({
+      name: 'installed-lib',
+      type: 'module',
+      exports: { '.': './index.js' },
+      peerDependencies: startPeer,
+    }),
+    'node_modules/installed-lib/index.js': `export const lib = 'MARK_LIB'\n`,
+  }
+
+  /** Links `target` (of the app) at `link`, as a workspace install does. */
+  async function link(app: StartApp, at: string, target: string) {
+    const linkPath = path.join(app.root, at)
+    await mkdir(path.dirname(linkPath), { recursive: true })
+    await symlink(path.join(app.root, target), linkPath, 'junction')
+  }
+
+  /** A package built on Start that depends on `dependencies`. */
+  function startPackage(name: string, dependencies: Array<string> = []) {
+    return JSON.stringify({
+      name,
+      type: 'module',
+      exports: { '.': './index.js' },
+      dependencies: Object.fromEntries(dependencies.map((dep) => [dep, '*'])),
+      peerDependencies: startPeer,
+    })
+  }
+
+  async function clientExclude(app: StartApp) {
+    const { server } = await startViteTestServer(app, { browser: true })
+    return {
+      exclude: server.environments.client.config.optimizeDeps.exclude,
+      noExternal: server.config.resolve.noExternal,
+    }
+  }
+
+  // Vite never pre-bundles a linked package, so excluding one only stopped
+  // its dependency scan from following the package's imports. Dependencies
+  // imported only from it were found mid-run, and Vite reloaded the browser.
+  test(
+    'is linked: Vite may scan it; an installed one stays out of pre-bundling',
+    async () => {
+      const app = await createStartApp(files, {
+        dependencies: ['react', 'react-dom'],
+      })
+      await link(app, 'node_modules/@acme/ui', 'packages/ui')
+
+      const { exclude, noExternal } = await clientExclude(app)
+      expect(exclude).toContain('installed-lib')
+      expect(exclude).not.toContain('@acme/ui')
+      expect(noExternal).toContain('@acme/ui')
+    },
+    timeout,
+  )
+
+  // (pnpm links a workspace package only into the packages that depend on it)
+  test(
+    'is linked only into another linked package: Vite may scan it too',
+    async () => {
+      const app = await createStartApp(
+        {
+          'package.json': JSON.stringify({
+            name: 'app',
+            type: 'module',
+            dependencies: { '@acme/ui': 'workspace:*' },
+          }),
+          'packages/ui/package.json': startPackage('@acme/ui', ['@acme/base']),
+          'packages/base/package.json': startPackage('@acme/base'),
+        },
+        { dependencies: ['react', 'react-dom'] },
+      )
+      await link(app, 'node_modules/@acme/ui', 'packages/ui')
+      await link(app, 'packages/ui/node_modules/@acme/base', 'packages/base')
+
+      const { exclude } = await clientExclude(app)
+      expect(exclude).not.toContain('@acme/ui')
+      expect(exclude).not.toContain('@acme/base')
+    },
+    timeout,
+  )
+
+  // The exclusion is by name, so it must stay while an installed copy exists.
+  test(
+    'is also installed elsewhere: that copy stays out of pre-bundling',
+    async () => {
+      const app = await createStartApp(
+        {
+          'package.json': JSON.stringify({
+            name: 'app',
+            type: 'module',
+            dependencies: {
+              '@acme/shared': 'workspace:*',
+              'installed-lib': '1.0.0',
+            },
+          }),
+          'packages/shared/package.json': startPackage('@acme/shared'),
+          'node_modules/installed-lib/package.json': startPackage(
+            'installed-lib',
+            ['@acme/shared'],
+          ),
+          'node_modules/installed-lib/node_modules/@acme/shared/package.json':
+            startPackage('@acme/shared'),
+        },
+        { dependencies: ['react', 'react-dom'] },
+      )
+      await link(app, 'node_modules/@acme/shared', 'packages/shared')
+
+      const { exclude } = await clientExclude(app)
+      expect(exclude).toContain('installed-lib')
+      expect(exclude).toContain('@acme/shared')
     },
     timeout,
   )
