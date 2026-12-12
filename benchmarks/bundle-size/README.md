@@ -330,7 +330,8 @@ Options:
 - `--by hunk` (default) reverts one hunk. `--by file` restores a whole file to the base.
 - `--unified <n>` (default 3) sets the diff context, so changes at most 2n unchanged lines apart form one hunk.
 - `--files <specs>` tests only the changes the specs select. A line range selects the hunks that touch those lines. All changes still count toward the base and working tree builds.
-- `--group <name=specs>` reverts every hunk that the specs select as one unit, so one logical change that spans non-adjacent hunks or files gets one number. Repeat the option for several groups. Grouped hunks are not tested alone, and the remaining selected changes are tested as usual. A group that selects nothing, or that overlaps another group, is an error. Groups are matched against all changes, not only those selected by `--files`.
+- `--group <name=specs>` reverts every hunk that the specs select as one unit, so one logical change that spans non-adjacent hunks or files gets one number. Repeat the option for several groups. Grouped hunks are not tested alone, and the remaining selected changes are tested as usual. Before building, the tool rejects groups that select nothing or share a hunk. Groups match all changes in packages used by the selected scenarios, regardless of `--files`.
+- Distinct line ranges can select the same hunk. For example, edits on lines 10 and 14 with three unchanged lines between them form one hunk by default. Use `--unified 0` to put them in separate groups. Edits with no unchanged line between them still need to be in the same group.
 - With `--by file`, each file's selected hunks that no group claims are reverted together, and the label shows `(k of n hunks)` when that is not the whole file.
 - Files that are absent from every selected scenario's source map, such as type-only modules, are skipped because reverting them cannot change the output. `--include-unbundled` tests them anyway.
 

@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
 
 import { parseDiff, parseFileSpecs } from './git-diff.mjs'
@@ -74,6 +78,95 @@ test('--by file reverts only the selected, ungrouped hunks of a file', () => {
   ])
 })
 
+test('hunks rejects invalid groups before building packages', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-hunks-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const scripts = path.join(root, 'scripts/benchmarks/bundle-size')
+  fs.cpSync(import.meta.dirname, scripts, { recursive: true })
+  const pkg = 'packages/react-router'
+  const file = `${pkg}/src/a.ts`
+  fs.mkdirSync(path.join(root, pkg, 'src'), { recursive: true })
+  fs.writeFileSync(
+    path.join(root, pkg, 'package.json'),
+    JSON.stringify({ name: '@tanstack/react-router' }),
+  )
+  fs.writeFileSync(path.join(root, file), aBase)
+  /** @param {string[]} args */
+  const git = (...args) => execFileSync('git', args, { cwd: root })
+  git('init', '-q', '--template=')
+  git('add', file)
+  git(
+    '-c',
+    'user.name=test',
+    '-c',
+    'user.email=test@example.com',
+    'commit',
+    '--no-gpg-sign',
+    '-qm',
+    'base',
+  )
+  fs.writeFileSync(path.join(root, file), aCurrent)
+
+  /** @param {string[]} args */
+  function groupError(...args) {
+    const { status, stderr } = spawnSync(
+      process.execPath,
+      [
+        path.join(scripts, 'hunks.mjs'),
+        '--scenario=react-router.minimal',
+        '--base=HEAD',
+        ...args,
+      ],
+      { cwd: root, encoding: 'utf8' },
+    )
+    assert.equal(status, 1, stderr)
+    assert.doesNotMatch(stderr, /working tree packages:|base packages:/)
+    return stderr
+  }
+
+  const groups = [`--group=declaration=${file}:1`, `--group=use=${file}:3`]
+  const conflict = groupError(...groups)
+  assert.match(conflict, /packages\/react-router\/src\/a\.ts:1-3/)
+  assert.match(conflict, /declaration and use/)
+  assert.match(conflict, /--unified 0/)
+  assert.match(
+    groupError(...groups, '--unified', '0', `--group=missing=${file}:2`),
+    /--group missing selects no changed hunks/,
+  )
+
+  const overlap = groupError(
+    `--group=both=${file}:1-3`,
+    `--group=use=${file}:3`,
+  )
+  assert.match(overlap, /both and use/)
+  assert.doesNotMatch(overlap, /--unified 0/)
+
+  fs.unlinkSync(path.join(root, file))
+  assert.match(
+    groupError(`--group=all=${pkg}/src/**`, `--group=one=${file}`),
+    /a\.ts \(deleted\).*all and one/,
+  )
+})
+
+test('separate groups can select nearby hunks outside --files', () => {
+  const units = createUnits(changes(), {
+    by: 'hunk',
+    files: parseFileSpecs('p/b.ts'),
+    groups: [parseGroup('declaration=p/a.ts:1'), parseGroup('use=p/a.ts:3')],
+  })
+  assert.deepEqual(summarize(units), [
+    [
+      'group declaration (1 hunk in 1 file)',
+      { 'p/a.ts': 'const x = 1\nkeep()\nuse(X)\n' },
+    ],
+    [
+      'group use (1 hunk in 1 file)',
+      { 'p/a.ts': 'const X = 1\nkeep()\nuse(x)\n' },
+    ],
+    ['p/b.ts:1 queueMicrotask(run)', { 'p/b.ts': bBase }],
+  ])
+})
+
 test('rejects groups that select nothing or overlap', () => {
   assert.throws(
     () =>
@@ -86,7 +179,7 @@ test('rejects groups that select nothing or overlap', () => {
         by: 'hunk',
         groups: [parseGroup('one=p/a.ts'), parseGroup('two=p/a.ts:3')],
       }),
-    /more than one --group/,
+    { message: 'p/a.ts:3 is in more than one --group (one and two).' },
   )
   assert.throws(() => parseGroup('p/a.ts'), /Invalid --group/)
 })

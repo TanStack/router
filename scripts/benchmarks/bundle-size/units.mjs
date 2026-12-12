@@ -12,6 +12,7 @@ import {
 /**
  * @typedef {import('./git-diff.mjs').FileChange} FileChange
  * @typedef {import('./git-diff.mjs').FileSpec} FileSpec
+ * @typedef {import('./git-diff.mjs').Hunk} Hunk
  *
  * @typedef {object} Unit
  * @property {string} label
@@ -47,43 +48,69 @@ export function parseGroup(value) {
 const plural = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`
 
 /**
- * Content of `change` with the hunks at `indexes` reverted. Reverting every
+ * Content of `change` with the selected hunks reverted. Reverting every
  * hunk restores the base exactly, including absent files.
  * @param {FileChange} change
- * @param {number[]} indexes
+ * @param {Hunk[]} hunks
  */
-function revertHunks(change, indexes) {
-  if (
-    change.currentContent === null ||
-    indexes.length === change.hunks.length
-  ) {
+function revertHunks(change, hunks) {
+  if (change.currentContent === null || hunks.length === change.hunks.length) {
     return change.baseContent
   }
   // Bottom-up, so earlier hunks keep their line numbers.
-  return [...indexes]
-    .sort((a, b) => change.hunks[b].newStart - change.hunks[a].newStart)
-    .reduce(
-      (content, index) => revertHunk(content, change.hunks[index]),
-      change.currentContent,
-    )
+  return [...hunks]
+    .sort((a, b) => b.newStart - a.newStart)
+    .reduce(revertHunk, change.currentContent)
 }
 
 /**
- * Indexes of the hunks of `change` selected by any of `specs`. Files without
+ * Hunks of `change` selected by any of `specs`. Files without
  * working tree content (deleted) can only be selected as a whole.
  * @param {FileChange} change
  * @param {FileSpec[]} specs
  */
 function selectHunks(change, specs) {
-  return change.hunks
-    .map((_, index) => index)
-    .filter((index) =>
-      specs.some((spec) =>
-        change.currentContent === null
-          ? matchesFileSpec(spec, change.file)
-          : matchesFileSpec(spec, change.file, ...change.hunks[index].span),
+  return change.hunks.filter((hunk) =>
+    specs.some((spec) =>
+      change.currentContent === null
+        ? matchesFileSpec(spec, change.file)
+        : matchesFileSpec(spec, change.file, ...hunk.span),
+    ),
+  )
+}
+
+/**
+ * @param {FileChange} change
+ * @param {Hunk} hunk
+ * @param {GroupSpec} first
+ * @param {GroupSpec} second
+ */
+function groupConflict({ file, status }, hunk, first, second) {
+  const [from, to] = hunk.span
+  const range = from === to ? from : `${from}-${to}`
+  const location =
+    status === 'deleted' ? `${file} (deleted)` : `${file}:${range}`
+  const message = `${location} is in more than one --group (${first.name} and ${second.name}).`
+
+  // Less context can separate nearby edits, but not overlapping selections.
+  if (from >= to || hunk.addedLines.length === to - from + 1) {
+    return message
+  }
+  const overlap = first.specs.some(
+    (spec) =>
+      matchesFileSpec(spec, file, from, to) &&
+      second.specs.some((other) =>
+        matchesFileSpec(
+          other,
+          file,
+          Math.max(from, spec.from ?? from),
+          Math.min(to, spec.to ?? to),
+        ),
       ),
-    )
+  )
+  return overlap
+    ? message
+    : `${message} Try --unified 0 if unchanged lines separate the edits.`
 }
 
 /**
@@ -99,7 +126,7 @@ function selectHunks(change, specs) {
  * @returns {Unit[]}
  */
 export function createUnits(changes, { by, files = [], groups = [] }) {
-  /** @type {Map<FileChange, Set<number>>} */
+  /** @type {Map<Hunk, GroupSpec>} */
   const claimed = new Map()
   /** @type {Unit[]} */
   const units = []
@@ -108,22 +135,19 @@ export function createUnits(changes, { by, files = [], groups = [] }) {
     const reverts = new Map()
     let hunkCount = 0
     for (const change of changes) {
-      const indexes = selectHunks(change, group.specs)
-      if (indexes.length === 0) {
+      const hunks = selectHunks(change, group.specs)
+      if (hunks.length === 0) {
         continue
       }
-      const taken = claimed.get(change) || new Set()
-      for (const index of indexes) {
-        if (taken.has(index)) {
-          throw new Error(
-            `${change.file}:${describeHunk(change.hunks[index], change.currentContent)} is in more than one --group`,
-          )
+      for (const hunk of hunks) {
+        const owner = claimed.get(hunk)
+        if (owner) {
+          throw new Error(groupConflict(change, hunk, owner, group))
         }
-        taken.add(index)
+        claimed.set(hunk, group)
       }
-      claimed.set(change, taken)
-      reverts.set(change.file, revertHunks(change, indexes))
-      hunkCount += indexes.length
+      reverts.set(change.file, revertHunks(change, hunks))
+      hunkCount += hunks.length
     }
     if (reverts.size === 0) {
       throw new Error(`--group ${group.name} selects no changed hunks`)
@@ -135,27 +159,24 @@ export function createUnits(changes, { by, files = [], groups = [] }) {
   }
 
   for (const change of changes) {
-    const taken = claimed.get(change)
-    const indexes = (
-      files.length === 0
-        ? change.hunks.map((_, index) => index)
-        : selectHunks(change, files)
-    ).filter((index) => !taken?.has(index))
-    if (indexes.length === 0) {
+    const hunks = (
+      files.length === 0 ? change.hunks : selectHunks(change, files)
+    ).filter((hunk) => !claimed.has(hunk))
+    if (hunks.length === 0) {
       continue
     }
     if (by === 'file' || change.currentContent === null) {
-      const partial = indexes.length < change.hunks.length
+      const partial = hunks.length < change.hunks.length
       units.push({
-        label: `${change.file} (${partial ? `${indexes.length} of ${change.hunks.length} hunks` : change.status})`,
-        reverts: new Map([[change.file, revertHunks(change, indexes)]]),
+        label: `${change.file} (${partial ? `${hunks.length} of ${change.hunks.length} hunks` : change.status})`,
+        reverts: new Map([[change.file, revertHunks(change, hunks)]]),
       })
       continue
     }
-    for (const index of indexes) {
+    for (const hunk of hunks) {
       units.push({
-        label: `${change.file}:${describeHunk(change.hunks[index], change.currentContent)}`,
-        reverts: new Map([[change.file, revertHunks(change, [index])]]),
+        label: `${change.file}:${describeHunk(hunk, change.currentContent)}`,
+        reverts: new Map([[change.file, revertHunks(change, [hunk])]]),
       })
     }
   }

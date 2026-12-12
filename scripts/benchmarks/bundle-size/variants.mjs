@@ -493,9 +493,8 @@ export async function buildPackageVariants(packageDirs, overlay, log) {
 }
 
 /**
- * Diffs package sources against the merge-base of HEAD and `ref`, and builds
- * the changed packages from the working tree. Changes to packages that none of
- * the scenarios depend on are dropped.
+ * Diffs package sources against the merge-base of HEAD and `ref`, dropping
+ * changes to packages that none of the scenarios depend on.
  * @param {object} options
  * @param {string} options.ref
  * @param {any[]} options.scenarios entries from SCENARIOS
@@ -503,13 +502,7 @@ export async function buildPackageVariants(packageDirs, overlay, log) {
  * @param {number} [options.unified] diff context lines
  * @param {(message: string) => void} options.log
  */
-export async function buildWorkingTreeVariants({
-  ref,
-  scenarios,
-  paths,
-  unified,
-  log,
-}) {
+export function collectVariantChanges({ ref, scenarios, paths, unified, log }) {
   const base = resolveMergeBase(ref)
   const used = scenarioPackageDirs(scenarios)
   const allChanges = collectChanges({ base, paths, unified })
@@ -529,13 +522,19 @@ export async function buildWorkingTreeVariants({
   if (ignored.length > 0) {
     log(`ignored (not used by the scenarios): ${ignored.join(', ')}`)
   }
-  log('working tree packages:')
+  return { base, changes, packageDirs }
+}
+
+/** @param {Parameters<typeof collectVariantChanges>[0]} options */
+export async function buildWorkingTreeVariants(options) {
+  const tree = collectVariantChanges(options)
+  options.log('working tree packages:')
   const currentDirs = await buildPackageVariants(
-    packageDirs,
-    currentOverlay(changes),
-    log,
+    tree.packageDirs,
+    currentOverlay(tree.changes),
+    options.log,
   )
-  return { base, changes, packageDirs, currentDirs }
+  return { ...tree, currentDirs }
 }
 
 const PACKAGE_DIST = new RegExp(
