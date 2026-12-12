@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import {
   BaseRootRoute,
   getElementScrollRestorationEntry,
+  getLocationChangeInfo,
   setupScrollRestoration,
 } from '../src'
 import { createTestRouter } from './routerTestUtils'
@@ -169,6 +170,32 @@ test('can enable restoration after disabled setup without duplicate lifecycle li
   ).toEqual({ scrollX: 0, scrollY: 40 })
   dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
   expect(history.scrollRestoration).toBe('manual')
+})
+
+test('late activation discards scrolls from the old page during a pending navigation', () => {
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  const getKey = () => 'lifecycle-pending'
+  const router = createRouter({
+    routeTree: new BaseRootRoute(),
+    scrollRestoration: false,
+    getScrollRestorationKey: getKey,
+  })
+  setupScrollRestoration(router, true)
+  const element = document.createElement('div')
+  element.dataset.scrollRestorationId = 'sidebar'
+  document.body.append(element)
+  const change = getLocationChangeInfo(
+    router.buildLocation({ to: '/next' }),
+    router.latestLocation,
+  )
+  router.emit({ type: 'onBeforeLoad', ...change })
+  element.scrollTop = 80
+  element.dispatchEvent(new Event('scroll', { bubbles: true }))
+  router.emit({ type: 'onRendered', ...change })
+  dispatchEvent(new PageTransitionEvent('pagehide'))
+  expect(
+    getElementScrollRestorationEntry(router, { id: 'sidebar', getKey }),
+  ).toBeUndefined()
 })
 
 test('does not take over browser restoration or register listeners on the server', () => {
