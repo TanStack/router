@@ -1,5 +1,16 @@
 # @tanstack/react-start-rsc
 
+## 0.1.71
+
+### Patch Changes
+
+- Updated dependencies [[`0040662`](https://github.com/TanStack/router/commit/00406620b20b0cbce778da6bedda6bf2421d6bb3), [`1d19681`](https://github.com/TanStack/router/commit/1d19681b89bbbcfcf21d58e32051f9e0ee523faa), [`7c5faf2`](https://github.com/TanStack/router/commit/7c5faf24591be9a53c68c5c53b27d295a7286271), [`cf64f1f`](https://github.com/TanStack/router/commit/cf64f1f379040f538526fc582363ac52db935076), [`ec04b1f`](https://github.com/TanStack/router/commit/ec04b1f65bb3b28ae033d6d8232ec4de90d26eb1)]:
+  - @tanstack/router-core@1.172.1
+  - @tanstack/start-client-core@1.170.41
+  - @tanstack/start-plugin-core@1.173.2
+  - @tanstack/react-router@1.171.1
+  - @tanstack/start-storage-context@1.167.43
+
 ## 0.1.70
 
 ### Patch Changes
