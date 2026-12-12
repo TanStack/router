@@ -90,6 +90,14 @@ jobs:
       - name: Setup Tools
         uses: TanStack/config/.github/setup@e3cc8e6ec57318842dd54ffba909c99357530f67 # v1.0.0
 
+      # Every bench file gets a fresh Vitest worker, which recompiles jsdom,
+      # Vitest and their dependencies. Under valgrind that dominates worker
+      # startup. Node's compile cache lets later workers reuse the V8 code cache.
+      # The cache lives only for this job and is never restored from another run,
+      # so results cannot depend on cache state left by earlier runs.
+      - name: Enable Node compile cache
+        run: echo "NODE_COMPILE_CACHE=$RUNNER_TEMP/node-compile-cache" >> "$GITHUB_ENV"
+
       # Run the build outside of the CodSpeed action to avoid being slowed by intrumentation overhead.
       # (and then run the task itself with --excludeTaskDependencies)
       - name: Prepare ${{ matrix.benchmark }}:${{ matrix.framework }} benchmark
@@ -107,3 +115,9 @@ jobs:
             pnpm nx run
             @benchmarks/${{ matrix.benchmark }}:test:perf:${{ matrix.framework }}
             --excludeTaskDependencies
+
+      - name: Report Node compile cache usage
+        run: |
+          for dir in "$NODE_COMPILE_CACHE"/*/; do
+            echo "$(basename "$dir"): $(du -sh "$dir" | cut -f1), $(find "$dir" -type f | wc -l) files"
+          done
