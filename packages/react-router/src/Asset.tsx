@@ -30,7 +30,7 @@ function setScriptAttrs(
       value !== undefined &&
       value !== false
     ) {
-      script.setAttribute(key, typeof value === 'boolean' ? '' : String(value))
+      script.setAttribute(key, value === true ? '' : value)
     }
   }
 }
@@ -41,7 +41,7 @@ export function Asset(
     preventScriptHoist?: boolean
   },
 ): React.ReactElement | null {
-  const { attrs, children, nonce, preventScriptHoist } = asset
+  const { attrs, children, nonce } = asset
   // React 19 compares this object by reference before assigning innerHTML.
   const innerHTML = React.useMemo(
     () => (children === undefined ? undefined : { __html: children }),
@@ -86,11 +86,7 @@ export function Asset(
         <style {...attrs} dangerouslySetInnerHTML={innerHTML} nonce={nonce} />
       )
     case 'script':
-      return (
-        <Script attrs={attrs} preventScriptHoist={preventScriptHoist}>
-          {children}
-        </Script>
-      )
+      return <Script asset={asset} innerHTML={innerHTML} />
     default:
       return null
   }
@@ -134,26 +130,17 @@ function InlineCssStyle({
 }
 
 function Script({
-  attrs,
-  children,
-  preventScriptHoist,
+  asset,
+  innerHTML,
 }: {
-  attrs?: ScriptAttrs
-  children?: string
-  preventScriptHoist?: boolean
+  asset: {
+    attrs?: ScriptAttrs
+    children?: string
+    preventScriptHoist?: boolean
+  }
+  innerHTML?: { __html: string }
 }) {
-  const router = useRouter()
-  const hydrated = useHydrated()
-  const innerHTML = React.useMemo(
-    () => (children === undefined ? undefined : { __html: children }),
-    [children],
-  )
-  const dataScript =
-    typeof attrs?.type === 'string' &&
-    attrs.type !== '' &&
-    attrs.type !== 'text/javascript' &&
-    attrs.type !== 'module'
-
+  const { attrs, children } = asset
   if (
     process.env.NODE_ENV !== 'production' &&
     attrs?.src &&
@@ -165,128 +152,88 @@ function Script({
     )
   }
 
-  React.useEffect(() => {
-    if (dataScript) {
-      return
-    }
-
-    if (attrs?.src) {
-      // Anchors resolve relative URLs and preserve invalid URLs without throwing.
-      const link = document.createElement('a')
-      link.href = attrs.src
-      const normSrc = link.href
-      for (const el of document.scripts) {
-        if (el.src === normSrc) {
-          return
-        }
-      }
-
-      const script = document.createElement('script')
-
-      setScriptAttrs(script, attrs)
-
-      document.head.appendChild(script)
-
-      return () => script.remove()
-    }
-
-    if (typeof children === 'string') {
-      const typeAttr =
-        typeof attrs?.type === 'string' ? attrs.type : 'text/javascript'
-      const nonceAttr =
-        typeof attrs?.nonce === 'string' ? attrs.nonce : undefined
-      for (const el of document.scripts) {
-        if (el.hasAttribute('src')) {
-          continue
-        }
-
-        const sType = el.getAttribute('type') ?? 'text/javascript'
-        const sNonce = el.getAttribute('nonce') ?? undefined
-        if (
-          el.textContent === children &&
-          sType === typeAttr &&
-          sNonce === nonceAttr
-        ) {
-          return
-        }
-      }
-
-      const script = document.createElement('script')
-      script.textContent = children
-      setScriptAttrs(script, attrs)
-
-      document.head.appendChild(script)
-
-      return () => script.remove()
-    }
-
-    return undefined
-  }, [attrs, children, dataScript])
-
-  // --- Server rendering ---
-  if (isServer ?? router.isServer) {
-    if (attrs?.src) {
-      if (!preventScriptHoist) {
-        return <script {...attrs} suppressHydrationWarning />
-      }
-
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+  if (isServer ?? useRouter().isServer) {
+    if (attrs?.src && asset.preventScriptHoist) {
+      // Keep the client entry after dehydration instead of letting React hoist it.
       return (
         <script
           {...attrs}
-          // React hoists async src scripts into <head> during SSR unless they
-          // have an event handler. Start's client entry must stay after router
-          // dehydration.
           onLoad={noopScriptHandler}
           suppressHydrationWarning
         />
       )
     }
-
-    if (typeof children === 'string') {
-      return (
-        <script
-          {...attrs}
-          dangerouslySetInnerHTML={innerHTML}
-          suppressHydrationWarning
-        />
-      )
-    }
-
-    return null
-  }
-
-  // --- Client rendering ---
-
-  // Data scripts (e.g. application/ld+json) are rendered in the tree;
-  // the useEffect intentionally skips them.
-  if (dataScript && typeof children === 'string') {
-    return (
-      <script
-        {...attrs}
-        suppressHydrationWarning
-        dangerouslySetInnerHTML={innerHTML}
-      />
+  } else {
+    const type = attrs?.type
+    const dataScript =
+      typeof type === 'string' &&
+      type !== '' &&
+      type !== 'text/javascript' &&
+      type !== 'module'
+    // Only inline data stays in the tree after hydration.
+    const keepMarkup = dataScript && typeof children === 'string'
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+    const hydrated = useHydrated(!keepMarkup)
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+    React.useEffect(
+      () => (dataScript ? undefined : injectScript(attrs, children)),
+      [attrs, children, dataScript],
     )
-  }
-
-  // During hydration (before useEffect has fired), render the script element
-  // to match the server-rendered HTML and avoid structural hydration mismatches.
-  // After hydration, return null — the useEffect handles imperative injection.
-  if (!hydrated) {
-    if (attrs?.src) {
-      return <script {...attrs} suppressHydrationWarning />
-    }
-
-    if (typeof children === 'string') {
-      return (
-        <script
-          {...attrs}
-          dangerouslySetInnerHTML={innerHTML}
-          suppressHydrationWarning
-        />
-      )
+    if (hydrated && !keepMarkup) {
+      return null
     }
   }
 
-  return null
+  if (attrs?.src) {
+    return <script {...attrs} suppressHydrationWarning />
+  }
+  return typeof children === 'string' ? (
+    <script
+      {...attrs}
+      suppressHydrationWarning
+      dangerouslySetInnerHTML={innerHTML}
+    />
+  ) : null
+}
+
+function injectScript(
+  attrs: ScriptAttrs | undefined,
+  children: string | undefined,
+) {
+  if (attrs?.src) {
+    // Anchors resolve relative URLs and preserve invalid URLs without throwing.
+    const link = document.createElement('a')
+    link.href = attrs.src
+    const normSrc = link.href
+    for (const el of document.scripts) {
+      if (el.src === normSrc) {
+        return
+      }
+    }
+  } else if (typeof children === 'string') {
+    const typeAttr =
+      typeof attrs?.type === 'string' ? attrs.type : 'text/javascript'
+    const nonceAttr = typeof attrs?.nonce === 'string' ? attrs.nonce : undefined
+    for (const el of document.scripts) {
+      if (
+        !el.hasAttribute('src') &&
+        el.textContent === children &&
+        (el.getAttribute('type') ?? 'text/javascript') === typeAttr &&
+        (el.getAttribute('nonce') ?? undefined) === nonceAttr
+      ) {
+        return
+      }
+    }
+  } else {
+    return
+  }
+
+  const script = document.createElement('script')
+  if (!attrs?.src) {
+    script.textContent = children!
+  }
+  setScriptAttrs(script, attrs)
+  document.head.appendChild(script)
+  return () => script.remove()
 }
