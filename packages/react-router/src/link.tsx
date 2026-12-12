@@ -60,8 +60,10 @@ function useStableValues<T extends ReadonlyArray<unknown>>(...values: T): T {
 
 function preloadLink(router: AnyRouter, options: unknown) {
   router.preloadRoute(options as any).catch((err) => {
-    console.warn(err)
-    console.warn(preloadWarning)
+    if (process.env.NODE_ENV !== 'production') {
+      console.warn(err)
+      console.warn(preloadWarning)
+    }
   })
 }
 
