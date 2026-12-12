@@ -51,19 +51,6 @@ function mergeRefs<T>(...refs: Array<unknown>): (el: T) => void {
   }
 }
 
-function splitProps<T extends Record<string, any>, TKey extends keyof T>(
-  props: T,
-  keys: ReadonlyArray<TKey>,
-): [Pick<T, TKey>, Omit<T, TKey>] {
-  const _local = {} as Pick<T, TKey>
-  const _rest = {} as Omit<T, TKey>
-
-  // A safe way to polyfill splitProps if native getter copy is too complex
-  // is just to return [props, Solid.omit(props, keys)] but it modifies typing.
-  // Actually, Solid.omit exists!
-  // Note: Solid.omit uses rest params (...keys), so we must spread the array.
-  return [props as any, Solid.omit(props, ...(keys as any)) as any]
-}
 export function useLinkProps<
   TRouter extends AnyRouter = RegisteredRouter,
   TFrom extends RoutePaths<TRouter['routeTree']> | string = string,
@@ -72,6 +59,20 @@ export function useLinkProps<
   TMaskTo extends string = '',
 >(
   options: UseLinkPropsOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>,
+): ComponentProps<'a'> {
+  return createLinkProps(options, LINK_OPTION_KEYS, false)
+}
+
+function createLinkProps<
+  TRouter extends AnyRouter,
+  TFrom extends string,
+  TTo extends string,
+  TMaskFrom extends string,
+  TMaskTo extends string,
+>(
+  options: UseLinkPropsOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>,
+  omitKeys: Array<string>,
+  nativeAnchor: boolean,
 ): ComponentProps<'a'> {
   const router = useRouter()
   const shouldHydrateHash = !isServer && !!router.options.ssr
@@ -83,7 +84,7 @@ export function useLinkProps<
 
   const propsSafeToSpread: Record<string, any> = Solid.omit(
     options as Record<string, any>,
-    ...LINK_OPTION_KEYS,
+    ...omitKeys,
   )
 
   // A live match never changes route, so read it once without tracking.
@@ -94,11 +95,14 @@ export function useLinkProps<
   // when that navigation commits, and any other outcome publishes a newer
   // location. Compare by identity: a same-href navigation can change state.
   let holding = false
-  const currentLocation = Solid.createMemo((prev?: ParsedLocation) => {
-    const location = router.stores.location.get()
-    holding = !!prev && !!_isRouteDeparting(router, routeId, location)
-    return holding ? prev! : location
-  })
+  const currentLocation = Solid.createMemo(
+    (prev?: ParsedLocation) => {
+      const location = router.stores.location.get()
+      holding = !!prev && !!_isRouteDeparting(router, routeId, location)
+      return holding ? prev! : location
+    },
+    { sync: true },
+  )
 
   // The Link's own destination options, replaced only when a destination prop
   // changes: the router reuses a location built from the same object without
@@ -120,7 +124,7 @@ export function useLinkProps<
       }
       return dest
     },
-    { lazy: true },
+    { lazy: true, sync: true },
   )
 
   // Everything the Link derives from its destination and the location, in
@@ -212,7 +216,7 @@ export function useLinkProps<
         ? prev
         : [href, external, active]
     },
-    { lazy: true },
+    { lazy: true, sync: true },
   )
 
   const preload = Solid.createMemo(
@@ -226,7 +230,7 @@ export function useLinkProps<
       }
       return local.preload ?? router.options.defaultPreload
     },
-    { lazy: true },
+    { lazy: true, sync: true },
   )
   const preloadDelay = () =>
     local.preloadDelay ?? router.options.defaultPreloadDelay ?? 0
@@ -339,26 +343,36 @@ export function useLinkProps<
     }
   }
 
-  const onClick = createComposedHandler(() => local.onClick, handleClick)
-  const onBlur = createComposedHandler(() => local.onBlur, handleLeave)
-  const onFocus = createComposedHandler(() => local.onFocus, enqueuePreload)
-  const onMouseEnter = createComposedHandler(
-    () => local.onMouseEnter,
-    enqueuePreload,
-  )
-  const onMouseOver = createComposedHandler(
-    () => local.onMouseOver,
-    enqueuePreload,
-  )
-  const onMouseLeave = createComposedHandler(
-    () => local.onMouseLeave,
-    handleLeave,
-  )
-  const onMouseOut = createComposedHandler(() => local.onMouseOut, handleLeave)
-  const onTouchStart = createComposedHandler(
-    () => local.onTouchStart,
-    handleTouchStart,
-  )
+  // Native SSR anchors never serialize handlers. Custom components and
+  // callers of useLinkProps can inspect them even on the server.
+  const handlers =
+    (isServer ?? router.isServer) && nativeAnchor
+      ? null
+      : {
+          onClick: createComposedHandler(() => local.onClick, handleClick),
+          onBlur: createComposedHandler(() => local.onBlur, handleLeave),
+          onFocus: createComposedHandler(() => local.onFocus, enqueuePreload),
+          onMouseEnter: createComposedHandler(
+            () => local.onMouseEnter,
+            enqueuePreload,
+          ),
+          onMouseOver: createComposedHandler(
+            () => local.onMouseOver,
+            enqueuePreload,
+          ),
+          onMouseLeave: createComposedHandler(
+            () => local.onMouseLeave,
+            handleLeave,
+          ),
+          onMouseOut: createComposedHandler(
+            () => local.onMouseOut,
+            handleLeave,
+          ),
+          onTouchStart: createComposedHandler(
+            () => local.onTouchStart,
+            handleTouchStart,
+          ),
+        }
 
   type ResolvedLinkStateProps = Omit<ComponentProps<'a'>, 'style'> & {
     style?: JSX.CSSProperties
@@ -370,20 +384,22 @@ export function useLinkProps<
     // Solid does not delegate mouseenter/mouseleave/focus/blur, so composed
     // intent handlers would install real listeners on every anchor. Without
     // intent preloading they only forward, so the user's handler goes as is.
-    const intent = preload() === 'intent'
-    const base: Record<string, any> = {
-      onClick,
-      onBlur: intent ? onBlur : local.onBlur,
-      onFocus: intent ? onFocus : local.onFocus,
-      onMouseEnter: intent ? onMouseEnter : local.onMouseEnter,
-      onMouseOver: intent ? onMouseOver : local.onMouseOver,
-      onMouseLeave: intent ? onMouseLeave : local.onMouseLeave,
-      onMouseOut: intent ? onMouseOut : local.onMouseOut,
-      onTouchStart: intent ? onTouchStart : local.onTouchStart,
-      href,
-      disabled,
-      target: local.target,
-    }
+    const events = handlers && preload() === 'intent' ? handlers : local
+    const base: Record<string, any> = handlers
+      ? {
+          onClick: handlers.onClick,
+          onBlur: events.onBlur,
+          onFocus: events.onFocus,
+          onMouseEnter: events.onMouseEnter,
+          onMouseOver: events.onMouseOver,
+          onMouseLeave: events.onMouseLeave,
+          onMouseOut: events.onMouseOut,
+          onTouchStart: events.onTouchStart,
+          href,
+          disabled,
+          target: local.target,
+        }
+      : { href, disabled, target: local.target }
     if (disabled) {
       Object.assign(base, STATIC_DISABLED_PROPS)
     }
@@ -496,6 +512,7 @@ const LINK_OPTION_KEYS = [
   'onMouseOut',
   'onTouchStart',
 ]
+const LINK_PROP_KEYS = [...LINK_OPTION_KEYS, '_asChild', 'children']
 
 const STATIC_ACTIVE_PROPS = { class: 'active' }
 const EMPTY_OBJECT = {}
@@ -652,18 +669,17 @@ export function createLink<const TComp>(
 }
 
 export const Link: LinkComponent<'a'> = (props) => {
-  const [local, rest] = splitProps(props as typeof props & { _asChild: any }, [
-    '_asChild',
-    'children',
-  ])
-  const [_, linkProps] = splitProps(useLinkProps(rest as unknown as any), [
+  const asChild = Solid.untrack(() => (props as any)._asChild)
+  // Read navigation options directly; only the element spread needs a filtered view.
+  const linkProps = Solid.omit(
+    createLinkProps(props as any, LINK_PROP_KEYS, !asChild),
     'type',
-  ])
+  )
 
   // Resolve children once using Solid.children to avoid
   // re-accessing the children getter (which in Solid 2.0 would
   // re-invoke createComponent each time for JSX children).
-  const resolvedChildren = Solid.children(() => local.children as JSX.Element)
+  const resolvedChildren = Solid.children(() => props.children as JSX.Element)
   const children = () => {
     const ch = resolvedChildren()
     if (typeof ch === 'function') {
@@ -677,11 +693,8 @@ export const Link: LinkComponent<'a'> = (props) => {
     return ch
   }
 
-  // `createLink` sets the component once; a spread props source makes the read reactive.
-  const asChild = Solid.untrack(() => local._asChild)
-
   if (asChild === 'svg') {
-    const [_, svgLinkProps] = splitProps(linkProps as any, ['class'])
+    const svgLinkProps = Solid.omit(linkProps, 'class')
     return (
       <svg>
         <a {...svgLinkProps}>{children()}</a>
