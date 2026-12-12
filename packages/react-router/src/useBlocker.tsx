@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import { useRouter } from './useRouter'
+import { useLayoutEffect } from './utils'
 import type {
   BlockerFnArgs,
   HistoryAction,
@@ -173,7 +174,21 @@ export function useBlocker(
     reset: undefined,
   })
 
-  React.useEffect(() => {
+  // Hiding (<Activity>) or unmounting cancels a pending prompt, and a blocker
+  // that was released while `shouldBlockFn` ran no longer blocks.
+  const connected = React.useRef(false)
+  const pending = React.useRef<(blocked: boolean) => void>(undefined)
+  useLayoutEffect(() => {
+    connected.current = true
+    return () => {
+      connected.current = false
+      pending.current?.(true)
+    }
+  }, [])
+
+  // A layout effect releases a departing route's blocker before the
+  // destination's layout effects (e.g. `<Navigate>`) navigate.
+  useLayoutEffect(() => {
     const blockerFnComposed = async (blockerFnArgs: BlockerFnArgs) => {
       function getLocation(
         location: HistoryLocation,
@@ -216,6 +231,9 @@ export function useBlocker(
         current,
         next,
       })
+      if (!connected.current) {
+        return false
+      }
       if (!withResolver) {
         return shouldBlock
       }
@@ -225,6 +243,7 @@ export function useBlocker(
       }
 
       const promise = new Promise<boolean>((resolve) => {
+        pending.current = resolve
         setResolver({
           status: 'blocked',
           current,

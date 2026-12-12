@@ -39,6 +39,13 @@ export const SCENARIOS = [
     case: 'full',
   },
   {
+    id: 'react-router.view-cache',
+    dir: 'react-router-view-cache',
+    framework: 'react',
+    packageName: '@tanstack/react-router',
+    case: 'view-cache',
+  },
+  {
     id: 'solid-router.minimal',
     dir: 'solid-router-minimal',
     framework: 'solid',

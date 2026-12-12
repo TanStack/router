@@ -248,7 +248,12 @@
       "frameworks": [
         {
           "label": "react",
-          "children": []
+          "children": [
+            {
+              "label": "View Caching (Experimental)",
+              "to": "guide/view-caching"
+            }
+          ]
         },
         {
           "label": "solid",

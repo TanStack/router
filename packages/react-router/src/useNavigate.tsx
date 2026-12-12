@@ -63,17 +63,15 @@ export function Navigate<
   const router = useRouter()
   const navigate = useNavigate()
 
-  const previousPropsRef = React.useRef<NavigateOptions<
-    TRouter,
-    TFrom,
-    TTo,
-    TMaskFrom,
-    TMaskTo
-  > | null>(null)
+  // Keyed by props and the location it navigated from: StrictMode's effect
+  // re-run sees the same location and skips, while an <Activity> reveal sees a
+  // newer one and navigates again.
+  const previousRef = React.useRef<[unknown, unknown]>(undefined)
   useLayoutEffect(() => {
-    if (previousPropsRef.current !== props) {
+    const previous = previousRef.current
+    if (previous?.[0] !== props || previous[1] !== router.latestLocation) {
       navigate(props)
-      previousPropsRef.current = props
+      previousRef.current = [props, router.latestLocation]
     }
   }, [router, props, navigate])
   return null

@@ -22,29 +22,40 @@ export function Transitioner({
 }) {
   const router = useRouter()
   const acknowledgement = (router._rendered ??= [])
-  const mounted =
-    process.env.NODE_ENV !== 'production'
-      ? // eslint-disable-next-line react-hooks/rules-of-hooks
-        React.useRef(false)
-      : undefined
+  const hidden = React.useRef<AnyRouter | null>(null)
 
+  // A hidden tree (<Activity>) never acknowledges renders: commit without waiting.
   router.startTransition = (fn, expected) =>
     new Promise((resolve) => {
-      settleOwner(acknowledgement, false)
-      acknowledgement.push(expected, resolve)
-      t(router)
+      if (hidden.current) {
+        resolve(false)
+      } else {
+        settleOwner(acknowledgement, false)
+        acknowledgement.push(expected, resolve)
+        t(router)
+      }
       React.startTransition(fn)
     })
 
   // Subscribe before canonicalizing so the initial URL has exactly one load.
   useLayoutEffect(() => {
-    const unsub = router.history.subscribe(router.load)
-
-    if (mounted?.current) {
-      return unsub
+    const previous = hidden.current
+    hidden.current = null
+    const unsubscribe = router.history.subscribe(router.load)
+    const unsub = () => {
+      unsubscribe()
+      hidden.current = router
     }
-    if (mounted) {
-      mounted.current = true
+
+    if (previous === router) {
+      // Re-subscribed (StrictMode or <Activity> reveal): load what history did meanwhile.
+      if (
+        router.history.location.state.__TSR_key !==
+        router.latestLocation.state.__TSR_key
+      ) {
+        router.load()
+      }
+      return unsub
     }
 
     router.updateLatestLocation()
@@ -91,7 +102,7 @@ export function Transitioner({
     }
 
     return unsub
-    // `mounted` exists only in development and is a stable ref when present.
+    // `acknowledgement` is the router's stable `_rendered` queue.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router, router.history])
 

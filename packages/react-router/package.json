@@ -81,6 +81,16 @@
         "default": "./dist/cjs/ssr/client.cjs"
       }
     },
+    "./view-cache": {
+      "import": {
+        "types": "./dist/esm/viewCache.d.ts",
+        "default": "./dist/esm/viewCache.js"
+      },
+      "require": {
+        "types": "./dist/cjs/viewCache.d.cts",
+        "default": "./dist/cjs/viewCache.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "sideEffects": false,

@@ -46,13 +46,15 @@ The `RouterOptions` type accepts an object with the following properties and met
 
 ### `defaultPreload` property
 
-- Type: `undefined | false | 'intent' | 'viewport' | 'render'`
+- Type: `undefined | false | 'intent' | 'viewport' | 'render' | 'pointerdown' | { data?: PreloadTrigger; prerender?: false | PreloadTrigger }`
 - Optional
 - Defaults to `false`
 - If `false`, routes will not be preloaded by default in any way.
 - If `'intent'`, routes will be preloaded by default when the user hovers over a link or a `touchstart` event is detected on a `<Link>`.
 - If `'viewport'`, routes will be preloaded by default when they are within the viewport of the browser.
 - If `'render'`, routes will be preloaded by default as soon as they are rendered in the DOM.
+- If `'pointerdown'` (experimental), routes will be preloaded as soon as a mouse button, finger, or pen is pressed on a `<Link>`, without waiting for `defaultPreloadDelay`.
+- In React, once your app imports `@tanstack/react-router/view-cache`, the object form `{ data?: PreloadTrigger; prerender?: false | PreloadTrigger }` (experimental) sets one trigger for preloading loader data and another for rendering the route's hidden UI with [`viewCachePrerender`](./viewCachePrerenderFunction.md). `PreloadTrigger` is `'intent' | 'viewport' | 'render' | 'pointerdown'` (see [`LinkOptions`](./LinkOptionsType.md)). A link takes the keys it omits from this object, and a single trigger on a link only replaces `data`. See the [View Caching guide](../../guide/view-caching.md#choosing-when-to-load-data-and-when-to-render).
 
 ### `defaultPreloadDelay` property
 
@@ -138,6 +140,30 @@ The `RouterOptions` type accepts an object with the following properties and met
 - Optional
 - Defaults to 5 minutes.
 - The default `gcTime` a route should use if no gcTime is provided.
+
+### `matchCache` property (experimental)
+
+> [!WARNING]
+> `matchCache` is experimental and may change in minor releases.
+
+- Type: `CacheEvictFn` (`(matches: ReadonlyArray<AnyRouteMatch>) => Iterable<AnyRouteMatch>`)
+- Optional
+- Defaults to `undefined`, so only `gcTime` and `preloadGcTime` remove off-screen matches.
+- Limits how many off-screen matches keep their loader data cached, on top of `gcTime` and `preloadGcTime`.
+- The function runs after each navigation commits and after each preload. There are no background timers.
+- It receives the off-screen matches, newest first, with `match.preload` set to `true` for preloaded matches. Matches on screen are never passed. It returns the matches to remove from the cache. A match becomes the newest when the user leaves it and when a preload loads its data. A preload that reuses fresh cached data does not make it newer.
+- In development, TanStack Router logs a warning when the function returns a match twice or returns a match it was not given.
+- Use [`retainByCount`](./retainByCountFunction.md) to limit visited and preloaded matches by count, or write your own function.
+
+### `outlet` property (experimental)
+
+> [!WARNING]
+> `outlet` is experimental and may change in minor releases.
+
+- Type: `React.ComponentType` (React only, `@tanstack/react-router`)
+- Optional
+- Every `<Outlet />` in the router renders this component instead of the default outlet.
+- [`createViewCacheOutlet`](./createViewCacheOutletFunction.md) from `@tanstack/react-router/view-cache` creates a component for this option.
 
 ### `defaultOnCatch` property
 

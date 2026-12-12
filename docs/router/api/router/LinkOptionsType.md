@@ -6,10 +6,15 @@ title: LinkOptions type
 The `LinkOptions` type extends the [`NavigateOptions`](./NavigateOptionsType.md) type and contains additional options that can be used by TanStack Router when handling actual anchor element attributes.
 
 ```tsx
+type PreloadTrigger = 'intent' | 'viewport' | 'render' | 'pointerdown'
+
 type LinkOptions = NavigateOptions & {
   target?: HTMLAnchorElement['target']
   activeOptions?: ActiveOptions
-  preload?: false | 'intent' | 'viewport' | 'render'
+  preload?:
+    | false
+    | PreloadTrigger
+    | { data?: PreloadTrigger; prerender?: false | PreloadTrigger }
   preloadDelay?: number
   disabled?: boolean
 }
@@ -33,10 +38,12 @@ The `LinkOptions` object accepts/contains the following properties:
 
 ### `preload`
 
-- Type: `false | 'intent' | 'viewport' | 'render'`
+- Type: `false | 'intent' | 'viewport' | 'render' | 'pointerdown' | { data?: PreloadTrigger; prerender?: false | PreloadTrigger }`
 - Optional
 - If set, the link's preloading strategy will be set to this value.
-- See the [Preloading guide](../../guide/preloading.md) for more information.
+- `'pointerdown'` (experimental) preloads as soon as a mouse button, finger, or pen is pressed on the link, without waiting for `preloadDelay`. The `click` event only fires when the pointer is released.
+- In React, once your app imports `@tanstack/react-router/view-cache`, the object form `{ data?: PreloadTrigger; prerender?: false | PreloadTrigger }` (experimental) sets one trigger for preloading loader data and another for rendering the route's hidden UI with [`viewCachePrerender`](./viewCachePrerenderFunction.md). The `prerender` trigger also loads data. A single trigger on a link, such as `preload="intent"`, is short for `{ data: 'intent' }`. When `defaultPreload` is an object, keys the link omits come from it. When `defaultPreload` is a single trigger, an omitted `data` uses that trigger.
+- See the [Preloading guide](../../guide/preloading.md) and the [View Caching guide](../../guide/view-caching.md) for more information.
 
 ### `preloadDelay`
 

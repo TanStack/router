@@ -140,6 +140,7 @@ protocol.
 - Invalidation reruns `beforeLoad`; reusable loader data is marked stale and reloads through the normal loading protocol. Route-level `context` remains reusable while the match ID is unchanged.
 - If `sync` is `true`, stale loader work is blocking and the returned promise resolves after it finishes instead of leaving a background refresh detached.
 - If `forcePending` is `true`, selected routes that need loading enter the normal pending protocol even when successful data was already available.
+- When [View Caching](../../guide/view-caching.md#invalidation-and-logout) is enabled, this also unmounts matching hidden views immediately and prevents matching views on screen from being cached if the user leaves before revalidation finishes.
 - You might also want to invalidate the Router if you imperatively `reset` the router's `CatchBoundary` to trigger loaders again.
 
 ### `.clearCache` method
@@ -150,6 +151,7 @@ Remove cached route matches and matching active preloads.
 - If `filter` is not supplied, all cached matches and active preload lanes are removed.
 - If `filter` is supplied, matching cached matches are removed. An active preload lane is canceled when any match in that lane passes the filter.
 - Current committed and presented matches are not removed.
+- When [View Caching](../../guide/view-caching.md#invalidation-and-logout) is enabled, this also unmounts matching hidden views immediately and marks matching views on screen so they are not cached when the user leaves them.
 
 ### `.load` method
 
@@ -177,12 +179,13 @@ flight, but it never reuses `beforeLoad` context or an already-settled
 redirect, error, or not-found result. If joined loader work later produces a
 terminal outcome, all current consumers of that flight observe it.
 
-- Type: `(opts: NavigateOptions) => Promise<RouteMatch[] | undefined>`
+- Type: `(opts: NavigateOptions & { prerender?: boolean }) => Promise<RouteMatch[] | undefined>`
 - Properties
   - `opts`
-    - Type: `NavigateOptions`
+    - Type: `NavigateOptions & { prerender?: boolean }`
     - Required.
     - The options that will be used to determine which route matches to preload.
+    - `prerender` (experimental, React only, available once your app imports `@tanstack/react-router/view-cache`): `boolean`. Whether this preload also renders the route's hidden UI. It only has an effect where [`viewCachePrerender`](./viewCachePrerenderFunction.md) is passed to [`createViewCacheOutlet`](./createViewCacheOutletFunction.md) or [`<ViewCacheOutlet>`](./viewCacheOutletComponent.md), and it skips routes that are ineligible for caching (`viewCache: false`, a function returning `false`, or no `viewCache` under `defaultViewCache: false`) or set `viewCache: { prerender: false }`. See the [View Caching guide](../../guide/view-caching.md#prerendering-ahead-of-navigation).
 - Returns
   - A promise that resolves with the speculative route-match lane. An ordinary error or not-found is represented by a terminal match array rather than a rejected promise.
   - It resolves with `undefined` when cancellation or control flow does not produce a reusable lane.

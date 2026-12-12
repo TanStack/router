@@ -21,7 +21,13 @@ import type {
   RouteLoaderFn,
 } from './route'
 import type { AnyRedirect } from './redirect'
-import type { AnyRouter, RouterCore, TrailingSlashOption } from './router'
+import type {
+  AnyRouter,
+  CacheEvictFn,
+  PreloadRouteOptionsExtensions,
+  RouterCore,
+  TrailingSlashOption,
+} from './router'
 import type { RoutePaths } from './routeInfo'
 import type { RouterHistory } from '@tanstack/history'
 
@@ -746,9 +752,59 @@ export function cacheLoaderMatch(
   if (cached._flight) {
     cached._flight[2 /* leases */]++
   }
+  // Reinsert so the map stays ordered from least to most recently cached.
+  router._cache.delete(match.id)
   router._cache.set(match.id, cached)
   if (current) {
     releaseFlight(router, current)
+  }
+  evictCache(router, router._cache, true)
+}
+
+/**
+ * Applies `matchCache` to a cache ordered from least to most recently cached
+ * and optionally transfers resources of evicted matches.
+ */
+function evictCache(
+  router: AnyRouter,
+  cache: Map<string, AnyRouteMatch>,
+  transfer?: boolean,
+) {
+  const policy = router.options.matchCache
+  if (policy) {
+    const evicted: Array<AnyRouteMatch> = []
+    for (const match of policy([...cache.values()].reverse())) {
+      if (!cache.delete(match.id) && process.env.NODE_ENV !== 'production') {
+        console.warn(
+          `matchCache returned "${match.id}" more than once or a match it was not given.`,
+        )
+      }
+      if (transfer) {
+        evicted.push(match)
+      }
+    }
+    if (transfer) {
+      transferMatchResources(router, evicted)
+    }
+  }
+}
+
+/**
+ * @experimental Creates a `matchCache` policy that keeps at most `maxVisited`
+ * visited and `maxPreloaded` preloaded matches.
+ */
+export function retainByCount(caps: {
+  maxVisited: number
+  maxPreloaded: number
+}): CacheEvictFn {
+  return (matches) => {
+    let visited = 0
+    let preloaded = 0
+    return matches.filter((match) =>
+      match.preload
+        ? ++preloaded > caps.maxPreloaded
+        : ++visited > caps.maxVisited,
+    )
   }
 }
 
@@ -1549,7 +1605,7 @@ function offerPending(router: CoordinatorRouter, tx: LoadTransaction): void {
     }))
     offered[index]!.status = 'pending'
     const ack = (session[4 /* ack */] = router
-      .startTransition(() => router.stores.setMatches(offered), offered)
+      .startTransition(() => presentMatches(router, offered), offered)
       .then((rendered) => {
         if (
           rendered &&
@@ -1613,12 +1669,23 @@ async function awaitPendingMinimum(
   clearTimeout(timer)
 }
 
+function presentMatches(
+  router: AnyRouter,
+  matches: Array<AnyRouteMatch>,
+): void {
+  // Store writes by commit listeners publish together with the matches.
+  router.batch(() => {
+    router._lifecycle?.({ type: 'commit', matches })
+    router.stores.setMatches(matches)
+  })
+}
+
 function publishMatches(
   router: CoordinatorRouter,
   matches: Array<AnyRouteMatch>,
 ): void {
   router._committed = matches
-  router.stores.setMatches(matches)
+  presentMatches(router, matches)
 }
 
 export function commitMatches(
@@ -1649,8 +1716,16 @@ export function commitMatches(
         superseded.add(match.id)
       }
     }
-    for (const match of [...previous, ...previousCached.values()]) {
-      if (match.status !== 'success' || superseded.has(match.id)) {
+    // Order from least to most recently cached, with departing parents last.
+    for (const match of [
+      ...previousCached.values(),
+      ...[...previous].reverse(),
+    ]) {
+      if (
+        match.status !== 'success' ||
+        superseded.has(match.id) ||
+        cached.has(match.id)
+      ) {
         continue
       }
       const work = match as WorkMatch
@@ -1679,6 +1754,7 @@ export function commitMatches(
       )
     }
   }
+  evictCache(router, cached)
   // The lane becomes committed before publication can synchronously reenter.
   tx[3 /* matches */] = []
   router._cache = cached
@@ -1745,6 +1821,7 @@ function followRedirect(
   ;(location as ParsedLocation & { _redirects?: number })._redirects =
     tx[1 /* redirects */] + 1
   router._pendingLocation = location
+  router._nav = options
   const committed = router.commitLocation({
     ...location,
     viewTransition: options.viewTransition,
@@ -2126,7 +2203,8 @@ export async function preloadClientRoute<
     TTo,
     TMaskFrom,
     TMaskTo
-  >,
+  > &
+    PreloadRouteOptionsExtensions,
 ): Promise<Array<AnyRouteMatch> | undefined> {
   if (
     process.env.NODE_ENV !== 'production' &&
@@ -2167,7 +2245,14 @@ export async function preloadClientRoute<
         controller.abort()
       }
       if (!isControl(result)) {
-        return result[1 /* matches */]
+        matches = result[1 /* matches */]
+        router._lifecycle?.({
+          type: 'preload',
+          matches,
+          location,
+          options: opts,
+        })
+        return matches
       }
       // Only a materialized redirect has a third tuple item.
       if (
@@ -2561,7 +2646,7 @@ export async function hydrate(router: AnyRouter): Promise<void> {
   router._handoff = handoff
   router._preflight = undefined
   router.batch(() => {
-    router.stores.setMatches(presented)
+    presentMatches(router, presented)
     router.stores.status.set('idle')
     if (!needsClientLoad) {
       router.stores.resolvedLocation.set(router.stores.location.get())

@@ -402,6 +402,12 @@ function createLinkProps(
     () => options.onTouchStart,
     handleTouchStart,
   )
+  // Attached only for `pointerdown` preloading; otherwise a user handler
+  // passes through untouched.
+  const onPointerDown = createComposedHandler(
+    () => options.onPointerDown,
+    () => preload() && doPreload(),
+  )
 
   // One ref callback per element. The selected state props' ref, else the
   // Link's own, receives the element once; a state change does not re-call it.
@@ -415,8 +421,8 @@ function createLinkProps(
 
   // `mergeProps` memoizes this itself; the ref reads its latest result.
   let resolved: Solid.ComponentProps<'a'>
-  const resolvedProps = () =>
-    (resolved = resolveLinkStateProps(linkState(), {
+  const resolvedProps = () => {
+    const handlers: Solid.ComponentProps<'a'> = {
       onClick,
       onBlur,
       onFocus,
@@ -425,7 +431,12 @@ function createLinkProps(
       onMouseLeave,
       onMouseOut,
       onTouchStart,
-    }))
+    }
+    if ((options.preload ?? router.options.defaultPreload) === 'pointerdown') {
+      handlers.onPointerDown = onPointerDown
+    }
+    return (resolved = resolveLinkStateProps(linkState(), handlers))
+  }
 
   // The ref sits after the memo so reading it does not track the memo: the
   // element's ref effect then runs once.

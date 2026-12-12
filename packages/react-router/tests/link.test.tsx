@@ -8600,3 +8600,113 @@ test('reuses unmodified Link styles and merges active styles', async () => {
   expect(renderedStyle).toBe(baseStyle)
   expect(link).toHaveClass('base', 'unselected')
 })
+
+describe('Link preload triggers', () => {
+  async function setup(
+    preload: React.ComponentProps<typeof Link>['preload'],
+    defaultPreload?: React.ComponentProps<typeof Link>['preload'],
+  ) {
+    const onPointerDown = vi.fn()
+    const rootRoute = createRootRoute()
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: () => (
+        <Link to="/about" preload={preload} onPointerDown={onPointerDown}>
+          About
+        </Link>
+      ),
+    })
+    const aboutRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/about',
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute, aboutRoute]),
+      defaultPreload,
+      defaultPreloadDelay: 0,
+      history,
+    })
+    const preloadRoute = vi.spyOn(router, 'preloadRoute')
+    render(<RouterProvider router={router} />)
+    const link = await screen.findByRole('link', { name: 'About' })
+    const calls = () =>
+      preloadRoute.mock.calls.map(([options]) => options.prerender)
+    return { link, calls, onPointerDown }
+  }
+
+  test('preload="pointerdown" preloads on pointerdown only', async () => {
+    const { link, calls, onPointerDown } = await setup('pointerdown')
+    fireEvent.focus(link)
+    fireEvent.mouseEnter(link)
+    expect(calls()).toEqual([])
+
+    fireEvent.pointerDown(link)
+    expect(calls()).toEqual([undefined])
+    expect(onPointerDown).toHaveBeenCalledTimes(1)
+  })
+
+  test('separate data and prerender triggers mark each preload', async () => {
+    const { link, calls } = await setup({
+      data: 'intent',
+      prerender: 'pointerdown',
+    })
+    fireEvent.focus(link)
+    expect(calls()).toEqual([false])
+
+    fireEvent.pointerDown(link)
+    expect(calls()).toEqual([false, true])
+  })
+
+  test('a shared data and prerender trigger preloads once', async () => {
+    const { calls } = await setup({ data: 'render', prerender: 'render' })
+    await waitFor(() => expect(calls()).toEqual([true]))
+  })
+
+  test('prerender: false disables prerendering for data preloads', async () => {
+    const { link, calls } = await setup({ data: 'intent', prerender: false })
+    fireEvent.focus(link)
+    fireEvent.pointerDown(link)
+    expect(calls()).toEqual([false])
+  })
+
+  test('an omitted data trigger inherits defaultPreload', async () => {
+    const { link, calls } = await setup({ prerender: 'intent' }, 'render')
+    await waitFor(() => expect(calls()).toEqual([false]))
+
+    fireEvent.focus(link)
+    expect(calls()).toEqual([false, true])
+  })
+
+  test('an omitted prerender trigger inherits a defaultPreload object', async () => {
+    const { link, calls } = await setup(
+      { data: 'intent' },
+      { data: 'render', prerender: 'pointerdown' },
+    )
+    fireEvent.focus(link)
+    expect(calls()).toEqual([false])
+
+    fireEvent.pointerDown(link)
+    expect(calls()).toEqual([false, true])
+  })
+
+  test('a trigger string inherits the prerender trigger of a defaultPreload object', async () => {
+    const { link, calls } = await setup('intent', {
+      data: 'render',
+      prerender: 'pointerdown',
+    })
+    fireEvent.focus(link)
+    expect(calls()).toEqual([false])
+
+    fireEvent.pointerDown(link)
+    expect(calls()).toEqual([false, true])
+  })
+
+  test('preload={false} attaches no preload triggers', async () => {
+    const { link, calls, onPointerDown } = await setup(false, 'intent')
+    fireEvent.focus(link)
+    fireEvent.pointerDown(link)
+    expect(calls()).toEqual([])
+    expect(onPointerDown).toHaveBeenCalledTimes(1)
+  })
+})

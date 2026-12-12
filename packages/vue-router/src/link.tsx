@@ -43,6 +43,7 @@ type LinkHTMLAttributes = AnchorHTMLAttributes &
     onMouseOver?: EventHandler<MouseEvent>
     onMouseOut?: EventHandler<MouseEvent>
     onTouchStart?: EventHandler<TouchEvent>
+    onPointerDown?: EventHandler<PointerEvent>
 
     // `disabled` is not a valid <a> attribute, but is useful when using `asChild`.
     disabled?: boolean
@@ -397,6 +398,13 @@ function useLinkPropsImpl(
       handleTouchStart,
     ),
   }
+  const onPointerdown = composeEventHandlers(
+    () => {
+      const options = getOptions() as LinkEventOptions
+      return options.onPointerDown ?? options.onPointerdown
+    },
+    () => preload() && doPreload(),
+  )
 
   // Compute all props synchronously to avoid hydration mismatches
   // Using Vue.computed ensures props are calculated at render time, not after
@@ -411,7 +419,7 @@ function useLinkPropsImpl(
       options,
       isActive,
     )
-    return combineResultProps({
+    const result = combineResultProps({
       href,
       options,
       ref,
@@ -421,6 +429,11 @@ function useLinkPropsImpl(
       resolvedClass,
       resolvedStyle,
     })
+    // Other preload modes leave a user `onPointerdown` untouched.
+    if ((options.preload ?? router.options.defaultPreload) === 'pointerdown') {
+      result.onPointerdown = onPointerdown
+    }
+    return result
   })
 
   // Return the computed ref itself - callers should access .value

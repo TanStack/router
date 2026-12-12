@@ -55,6 +55,7 @@ function setup(
         },
       },
     },
+    batch: (fn: () => void) => fn(),
     stores: { setMatches: publish },
   } as unknown as AnyRouter
   return {

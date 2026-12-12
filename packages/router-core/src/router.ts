@@ -117,7 +117,13 @@ import type {
 } from './RouterProvider'
 import type { Manifest, ManifestRouteAssets } from './manifest'
 import type { AnySchema, AnyValidator } from './validators'
-import type { NavigateOptions, ResolveRelativePath, ToOptions } from './link'
+import type {
+  NavigateOptions,
+  NavigateOptionsExtensions,
+  PreloadOption,
+  ResolveRelativePath,
+  ToOptions,
+} from './link'
 import type {
   AnySerializationAdapter,
   ValidateSerializableInput,
@@ -226,11 +232,13 @@ export interface RouterOptions<
    *
    * If `'viewport'`, routes will be preloaded by default when they are within the viewport.
    *
+   * If `'pointerdown'`, routes will be preloaded by default when a pointer is pressed on a `<Link>`.
+   *
    * @default false
    * @link [API Docs](https://tanstack.com/router/latest/docs/framework/react/api/router/RouterOptionsType#defaultpreload-property)
    * @link [Guide](https://tanstack.com/router/latest/docs/framework/react/guide/preloading)
    */
-  defaultPreload?: false | 'intent' | 'viewport' | 'render'
+  defaultPreload?: PreloadOption
   /**
    * The delay in milliseconds before intent focus/hover and viewport preloading.
    * Touch intent preloads immediately.
@@ -321,6 +329,15 @@ export interface RouterOptions<
    * @link [Guide](https://tanstack.com/router/latest/docs/framework/react/guide/data-loading#key-options)
    */
   defaultGcTime?: number
+  /**
+   * @experimental Bounds the off-screen loader cache in addition to `gcTime`
+   * and `preloadGcTime`, e.g.
+   * `retainByCount({ maxVisited: 5, maxPreloaded: 10 })`. Eviction
+   * runs lazily when matches are committed or preloaded.
+   *
+   * @default undefined (only `gcTime` and `preloadGcTime` apply)
+   */
+  matchCache?: CacheEvictFn
   /**
    * If `true`, all routes will be matched as case-sensitive.
    *
@@ -627,6 +644,39 @@ export interface RouterEvents {
 
 export type RouterEvent = RouterEvents[keyof RouterEvents]
 
+/**
+ * Receives off-screen matches, most recently used first, and returns the
+ * matches to evict. `match.preload` marks preloaded matches. Active matches
+ * are never passed.
+ */
+export type CacheEvictFn = (
+  matches: ReadonlyArray<AnyRouteMatch>,
+) => Iterable<AnyRouteMatch>
+
+/** Framework adapters register additional `preloadRoute` options here. */
+export interface PreloadRouteOptionsExtensions {}
+
+/** Internal: framework-agnostic signals for UI caches layered on the router. */
+export type CacheLifecycleEvent =
+  | {
+      /**
+       * Fires synchronously before the router presents `matches`, inside the
+       * same store batch.
+       */
+      type: 'commit'
+      matches: Array<AnyRouteMatch>
+    }
+  | {
+      type: 'preload'
+      matches: Array<AnyRouteMatch>
+      location: ParsedLocation
+      options: PreloadRouteOptionsExtensions & NavigateOptionsExtensions
+    }
+  | {
+      type: 'invalidate' | 'clearCache'
+      filter?: (match: any) => boolean
+    }
+
 export type ListenerFn<TEvent extends RouterEvent> = (event: TEvent) => void
 
 export type RouterListener<TRouterEvent extends RouterEvent> = {
@@ -711,7 +761,8 @@ export type PreloadRouteFn<
     TTo,
     TMaskFrom,
     TMaskTo
-  >,
+  > &
+    PreloadRouteOptionsExtensions,
 ) => Promise<Array<AnyRouteMatch> | undefined>
 
 export type MatchRouteFn<
@@ -1144,10 +1195,18 @@ export class RouterCore<
     e?: boolean // Restoration enabled.
     s?: boolean // Snapshot/lifecycle listeners installed.
     r?: boolean // Render listener installed.
+    // Resolves a hash's scroll target when the DOM can hold hidden duplicates.
+    t?: (hash: string) => Element | undefined
   } = { n: true }
   subscribers = new Set<RouterListener<RouterEvent>>()
   /** Accepted off-screen loader generations keyed by match ID. */
   _cache = new Map<string, AnyRouteMatch>()
+  /** Internal: UI adapters observe the cache lifecycle here instead of patching router methods. */
+  _lifecycle?: (event: CacheLifecycleEvent) => void
+  /** Internal: the options of the latest client navigation, for UI adapters. */
+  _nav?: NavigateOptionsExtensions
+  /** Internal: called when a route error boundary catches a render error. */
+  _onRenderError?: () => void
   /** Accepted semantic lane, excluding temporary pending presentation. */
   _committed: Array<AnyRouteMatch> = []
 
@@ -2342,6 +2401,7 @@ export class RouterCore<
       return Promise.resolve()
     }
 
+    this._nav = rest
     const location = this.buildLocation({
       ...(rest as any),
       _includeValidateSearch: true,
@@ -2566,6 +2626,7 @@ export class RouterCore<
     for (const controller of abort) {
       controller.abort()
     }
+    this._lifecycle?.({ type: 'invalidate', filter })
 
     this.shouldViewTransition = false
     return this.load({ sync: opts?.sync })
@@ -2659,6 +2720,7 @@ export class RouterCore<
     for (const controller of abort) {
       controller.abort()
     }
+    this._lifecycle?.({ type: 'clearCache', filter })
   }
 
   loadRouteChunk: (

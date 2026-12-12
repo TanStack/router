@@ -9,6 +9,8 @@ import {
 } from '../src'
 import type {
   CreateLinkProps,
+  PreloadOption,
+  PreloadTrigger,
   ResolveRelativePath,
   SearchSchemaInput,
 } from '../src'
@@ -4582,4 +4584,8 @@ test('when navigating to a route with conflicting validateSearch', () => {
       page?: number | undefined
       rootPage?: number | undefined
     }>()
+})
+
+test('Link preload accepts the Vue PreloadOption forms', () => {
+  expectTypeOf<PreloadOption>().toEqualTypeOf<false | PreloadTrigger>()
 })

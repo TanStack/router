@@ -1,5 +1,6 @@
 import { RouterCore } from '@tanstack/router-core'
 import { getStoreFactory } from './routerStores'
+import type { ComponentType } from 'react'
 import type { RouterHistory } from '@tanstack/history'
 import type {
   AnyRoute,
@@ -16,6 +17,11 @@ import type {
 
 declare module '@tanstack/router-core' {
   export interface RouterOptionsExtensions {
+    /**
+     * Renders in place of every `<Outlet />`. UI caching adapters such as
+     * `createViewCacheOutlet` from `@tanstack/react-router/view-cache` use this.
+     */
+    outlet?: ComponentType
     /**
      * The default `component` a route should use if no component is provided.
      *

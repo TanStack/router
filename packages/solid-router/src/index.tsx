@@ -19,6 +19,7 @@ export {
   createControlledPromise,
   retainSearchParams,
   stripSearchParams,
+  retainByCount,
   createSerializationAdapter,
 } from '@tanstack/router-core'
 
@@ -39,6 +40,9 @@ export type {
   AnyContext,
   RouteContext,
   PreloadableObj,
+  PreloadOption,
+  CacheEvictFn,
+  PreloadTrigger,
   RoutePathOptions,
   StaticDataRouteOption,
   RoutePathOptionsIntersection,

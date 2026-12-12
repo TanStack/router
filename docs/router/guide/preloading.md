@@ -15,6 +15,12 @@ Preloading in TanStack Router is a way to load a route before the user actually 
 - Render
   - Preloading by **"render"** works by preloading the dependencies for the destination route as soon as the `<Link>` component is rendered in the DOM.
   - This strategy is useful for preloading routes that are always needed.
+- Pointer Down (experimental)
+  - Preloading by **`"pointerdown"`** starts as soon as a mouse button, finger, or pen is pressed on the `<Link>` element. The `click` event only fires when the pointer is released, so the preload gets a head start. It ignores `preloadDelay` and does not preload when the pointer only hovers over the link.
+  - Supported in React, Solid, and Vue (`@tanstack/react-router`, `@tanstack/solid-router`, and `@tanstack/vue-router`).
+
+> [!WARNING]
+> The `'pointerdown'` preload trigger, split `{ data, prerender }` preload options, `matchCache`, and `retainByCount` are experimental and may change in minor releases.
 
 ## How long does preloaded data stay in memory?
 
@@ -157,6 +163,57 @@ If a route has `preload: false`, its speculative lane still runs `beforeLoad`,
 but skips that route's loader. Navigation runs `beforeLoad` again and performs
 the skipped loader work.
 
+### Bounding the off-screen match cache (experimental)
+
+By default, only `gcTime` and `preloadGcTime` remove off-screen matches from the cache. To also limit how many stay in memory, pass a function to the `matchCache` option of `createRouter`. `retainByCount` creates one with separate limits for visited and preloaded matches:
+
+<!-- ::start:framework -->
+
+# React
+
+```tsx
+import { createRouter, retainByCount } from '@tanstack/react-router'
+
+const router = createRouter({
+  // ...
+  matchCache: retainByCount({
+    maxVisited: 50,
+    maxPreloaded: 20,
+  }),
+})
+```
+
+# Solid
+
+```tsx
+import { createRouter, retainByCount } from '@tanstack/solid-router'
+
+const router = createRouter({
+  // ...
+  matchCache: retainByCount({
+    maxVisited: 50,
+    maxPreloaded: 20,
+  }),
+})
+```
+
+<!-- ::end:framework -->
+
+The function runs after each navigation commits and after each preload. There are no background timers. It receives the off-screen matches, most recently used first, with `match.preload` set to `true` for preloaded matches, and returns the matches to remove. Matches on screen are never passed.
+
+### Separate data and UI prerender triggers in React (experimental)
+
+With React 19.3+ [View Caching](./view-caching.md) and `viewCachePrerender()`, importing `@tanstack/react-router/view-cache` lets `defaultPreload` and `<Link preload>` also accept `{ data?: PreloadTrigger; prerender?: false | PreloadTrigger }`. This lets you load data early and render the hidden UI only when a click is likely. Hidden UI is only rendered into outlets that have prerendering enabled. This example loads data on hover and renders the UI when the pointer is pressed:
+
+```tsx
+const router = createRouter({
+  // ...
+  defaultPreload: { data: 'intent', prerender: 'pointerdown' },
+})
+```
+
+A single trigger on a `<Link>`, such as `preload="viewport"`, sets only `data`. When `defaultPreload` is an object, keys a `<Link>` omits (`data` or `prerender`) come from it. When `defaultPreload` is a single trigger, an omitted `data` uses that trigger. See the [View Caching guide](./view-caching.md#prerendering-ahead-of-navigation) for details.
+
 ## Preloading with External Libraries
 
 When integrating external caching libraries like React Query, which have their own mechanisms for determining stale data, you may want to override the default preloading and stale-while-revalidate logic of TanStack Router. These libraries often use options like staleTime to control the freshness of data.
@@ -201,10 +258,12 @@ This would then allow you, for instance, to use an option like React Query's `st
 ## Preloading Manually
 
 If you need to manually preload a route, use the router's `preloadRoute` method.
-It accepts a standard TanStack `NavigateOptions` object and returns the
+It accepts a standard TanStack Router `NavigateOptions` object and returns the
 speculative match lane. An ordinary error or not-found thrown while loading is
 represented in that returned lane; cancellation or control flow that produces
-no reusable lane can return `undefined`.
+no reusable lane can return `undefined`. In React, `preloadRoute` also accepts
+an experimental `prerender?: boolean` option when using
+[`viewCachePrerender()`](./view-caching.md#prerendering-ahead-of-navigation).
 
 <!-- ::start:framework -->
 

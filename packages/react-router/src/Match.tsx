@@ -144,6 +144,7 @@ function matchView(router: ReturnType<typeof useRouter>, match: AnyRouteMatch) {
           if (process.env.NODE_ENV !== 'production') {
             console.warn(`Warning: Error in route match: ${match.id}`)
           }
+          router._onRenderError?.()
           routeOnCatch?.(error, errorInfo)
         }}
       >
@@ -274,6 +275,10 @@ export const Outlet = React.memo(function OutletImpl() {
 
   const router = useRouter()
   const routeId = React.useContext(matchContext)!
+  const CustomOutlet = router.options.outlet
+  if (CustomOutlet) {
+    return <CustomOutlet />
+  }
 
   let parentGlobalNotFound: boolean
   let parentNotFoundError: unknown

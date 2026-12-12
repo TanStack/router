@@ -294,11 +294,14 @@ export type NavigateOptions<
   TMaskTo extends string = '.',
 > = ToOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo> & NavigateOptionProps
 
+/** Framework adapters register additional navigation options here. */
+export interface NavigateOptionsExtensions {}
+
 /**
  * The NavigateOptions type is used to describe the options that can be used when describing a navigation action in TanStack Router.
  * @link [API Docs](https://tanstack.com/router/latest/docs/framework/react/api/router/NavigateOptionsType)
  */
-export interface NavigateOptionProps {
+export interface NavigateOptionProps extends NavigateOptionsExtensions {
   /**
    * If set to `true`, the router will scroll the element with an id matching the hash into view with default `ScrollIntoViewOptions`.
    * If set to `false`, the router will not scroll the element with an id matching the hash into view.
@@ -658,6 +661,16 @@ export interface ActiveOptions {
   explicitUndefined?: boolean
 }
 
+export type PreloadTrigger = 'intent' | 'viewport' | 'render' | 'pointerdown'
+
+/** Framework adapters register additional `preload` option forms here. */
+export interface PreloadOptionExtensions {}
+
+export type PreloadOption =
+  | false
+  | PreloadTrigger
+  | PreloadOptionExtensions[keyof PreloadOptionExtensions]
+
 export interface LinkOptionsProps {
   /**
    * The standard anchor tag target attribute
@@ -674,8 +687,9 @@ export interface LinkOptionsProps {
    * - `'intent'` - Preload the linked route when the user focuses, hovers over, or touches the link
    * - `'viewport'` - Preload the linked route when it enters the viewport
    * - `'render'` - Preload the linked route as soon as it renders
+   * - `'pointerdown'` - Preload the linked route when a pointer is pressed on the link
    */
-  preload?: false | 'intent' | 'viewport' | 'render'
+  preload?: PreloadOption
   /**
    * Delays focus, hover, and viewport preloading by this many milliseconds.
    * Touch intent preloads immediately. If focus or hover ends, or the link

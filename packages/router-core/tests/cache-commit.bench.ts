@@ -74,6 +74,7 @@ for (const family of ['snapshots', 'mixed flights', 'preload flights']) {
             retained: { options: { loader: () => {}, gcTime: Infinity } },
             expired: { options: { loader: () => {}, gcTime: 0 } },
           },
+          batch: (fn: () => void) => fn(),
           stores: { setMatches: () => {} },
         } as unknown as AnyRouter
         const run = () => {
