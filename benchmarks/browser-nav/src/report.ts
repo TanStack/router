@@ -1,10 +1,83 @@
+import path from 'node:path'
 import { STEP_METRICS, TIMELINE, isRate } from './analyze.ts'
 import type { CellResult, MetricName, Row } from './analyze.ts'
+import type { BrowserInfo } from './browser.ts'
+import type { Prepared } from './prepare.ts'
 import type { CacheState } from './protocol.ts'
 import type { Comparison } from './stats.ts'
+import type { Variant } from './variants.ts'
 
 /** A replica with more busy CPU than this ran under contention. */
 export const HOT_REPLICA = 0.75
+
+/** Compact machine-readable summary for `run --json` (result.json has everything). */
+export function summarizeRun(
+  resultJson: string,
+  report: Pick<Prepared, 'variants' | 'builds'> & {
+    environment: { browsers: Record<Variant['label'], BrowserInfo> }
+    stoppedEarly?: string
+    regressions: Array<string>
+    cells: Array<CellResult>
+  },
+) {
+  const variant = ({ id, spec, description }: Variant) => ({
+    id,
+    spec,
+    description,
+  })
+  const browser = ({ mode, version }: BrowserInfo) => ({ mode, version })
+  const { browsers } = report.environment
+  return {
+    resultDir: path.dirname(resultJson),
+    resultJson,
+    stoppedEarly: report.stoppedEarly,
+    variants: {
+      baseline: variant(report.variants.baseline),
+      candidate: variant(report.variants.candidate),
+    },
+    builds: Object.fromEntries(
+      Object.entries(report.builds).map(([scenario, build]) => [
+        scenario,
+        {
+          baseline: { jsHash: build.baseline.jsHash },
+          candidate: { jsHash: build.candidate.jsHash },
+        },
+      ]),
+    ),
+    browsers: {
+      baseline: browser(browsers.baseline),
+      candidate: browser(browsers.candidate),
+    },
+    regressions: report.regressions,
+    cells: report.cells.map(summarizeCell),
+  }
+}
+
+function summarizeCell(result: CellResult) {
+  return {
+    scenario: result.scenario,
+    cpu: result.cpu,
+    net: result.net,
+    primary: result.primary,
+    regressions: result.regressions,
+    aggregate: result.aggregate.map((row) => ({
+      metric: `${row.state}.${row.metric}`,
+      ...row.comparison,
+      coverage: row.coverage,
+    })),
+    perStep: result.perStep.map((row) => ({
+      step: row.step,
+      metric: `${row.state}.${row.metric}`,
+      ...row.comparison,
+    })),
+    withinBuild: result.withinBuild,
+    timeline: result.timeline,
+    replicaBusy: result.replicaBusy,
+    comparisons: result.comparisons,
+    issues: result.issues,
+    outliers: result.outliers,
+  }
+}
 
 function frames({ frameIntervals: { baseline, candidate } }: CellResult) {
   return Math.abs(baseline - candidate) < 0.5

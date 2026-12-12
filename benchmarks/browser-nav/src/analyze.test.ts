@@ -2,7 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { scenario as linksFetch } from '../scenarios/links-fetch/scenario.ts'
 import { analyzeCell } from './analyze.ts'
+import { summarizeRun } from './report.ts'
 import { validateClick } from './run.ts'
+import type { BrowserInfo } from './browser.ts'
+import type { Prepared } from './prepare.ts'
 import type { Arm, ArmRecord, Cell } from './run.ts'
 
 const band = { ms: 1, percent: 3 }
@@ -59,6 +62,102 @@ function samples(state: 'warm' | 'cold' = 'warm') {
 }
 
 const cell: Cell = { scenario: linksFetch, cpu: 1, net: 'none' }
+
+function report() {
+  const run = samples()
+  run.arms[0]!.records[1]!.softNav = null
+  const result = analyzeCell(cell, run, 4, band)
+  const variants: Prepared['variants'] = {
+    baseline: {
+      label: 'baseline',
+      spec: 'main',
+      id: 'ref-123456789abc',
+      description: 'main: 1234567 baseline',
+      root: '/cache/tree',
+      worktree: false,
+    },
+    candidate: {
+      label: 'candidate',
+      spec: 'worktree',
+      id: 'worktree',
+      description: 'worktree (HEAD 7654321 candidate)',
+      root: '/checkout',
+      worktree: true,
+    },
+  }
+  const baseline: BrowserInfo = {
+    mode: 'headless',
+    version: '159.0.1',
+    commandLine: 'chrome --headless',
+    gpu: { devices: [], featureStatus: {} },
+  }
+  const candidate: BrowserInfo = {
+    ...baseline,
+    mode: 'headed',
+    version: '159.0.2',
+  }
+  return {
+    variants,
+    builds: {
+      [result.scenario]: {
+        baseline: { dir: '/build/a', jsBytes: 123, jsHash: 'a'.repeat(64) },
+        candidate: { dir: '/build/b', jsBytes: 456, jsHash: 'b'.repeat(64) },
+      },
+    },
+    environment: { browsers: { baseline, candidate } },
+    regressions: result.regressions,
+    cells: [{ ...result, arms: run.arms }],
+  }
+}
+
+test('run --json identifies both builds and browsers alongside the paired comparisons', () => {
+  const full = report()
+  const summary = summarizeRun('/custom output/result.json', full)
+  assert.equal(summary.resultDir, '/custom output')
+  assert.equal(summary.resultJson, '/custom output/result.json')
+  assert.deepEqual(summary.browsers, {
+    baseline: { mode: 'headless', version: '159.0.1' },
+    candidate: { mode: 'headed', version: '159.0.2' },
+  })
+  for (const arm of ['baseline', 'candidate'] as const) {
+    const { id, spec, description } = full.variants[arm]
+    assert.deepEqual(summary.variants[arm], { id, spec, description })
+    assert.deepEqual(summary.builds[linksFetch.name]![arm], {
+      jsHash: full.builds[linksFetch.name]![arm].jsHash,
+    })
+  }
+  assert.deepEqual(summary.regressions, full.regressions)
+  const [result] = summary.cells
+  assert.ok(result && !('arms' in result))
+  const nav = result.aggregate.find((row) => row.metric === 'warm.softNav')
+  assert.equal(nav?.coverage?.steps, 1)
+  const paint = result.perStep.find((row) => row.metric === 'warm.paint')
+  assert.ok(paint)
+  assert.equal(paint.replicas, 4)
+  assert.ok(paint.low < paint.delta && paint.delta < paint.high)
+  assert.ok(!('stoppedEarly' in JSON.parse(JSON.stringify(summary))))
+})
+
+test('run --json keeps only finished cells when the load gate stops a run', () => {
+  const full = report()
+  const stoppedEarly = 'Machine too busy before replica 2'
+  for (const cells of [[], full.cells]) {
+    const regressions = cells.flatMap((cell) => cell.regressions)
+    const summary = summarizeRun('/run/result.json', {
+      ...full,
+      stoppedEarly,
+      cells,
+      regressions,
+    })
+    assert.equal(summary.stoppedEarly, stoppedEarly)
+    assert.equal(summary.resultJson, '/run/result.json')
+    assert.equal(summary.cells.length, cells.length)
+    assert.deepEqual(summary.regressions, regressions)
+    assert.equal(summary.variants.baseline.id, full.variants.baseline.id)
+    assert.equal(summary.browsers.candidate.mode, 'headed')
+    assert.ok(summary.builds[linksFetch.name])
+  }
+})
 
 test('unthrottled fetch links gate on destination paint even when commit is unchanged', () => {
   const run = samples()
