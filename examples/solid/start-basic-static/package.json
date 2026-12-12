@@ -10,10 +10,10 @@
     "start": "pnpx srvx --prod -s ../client dist/server/server.js"
   },
   "dependencies": {
-    "@tanstack/solid-router": "^1.170.44",
+    "@tanstack/solid-router": "^1.170.45",
     "@tanstack/solid-router-devtools": "^1.167.5",
-    "@tanstack/solid-start": "^1.170.1",
-    "@tanstack/start-static-server-functions": "^1.167.45",
+    "@tanstack/solid-start": "^1.170.2",
+    "@tanstack/start-static-server-functions": "^1.167.46",
     "redaxios": "^0.5.1",
     "solid-js": "^1.9.10",
     "tailwind-merge": "^3.6.0"

@@ -1,5 +1,14 @@
 # @tanstack/vue-start-client
 
+## 1.167.47
+
+### Patch Changes
+
+- Updated dependencies [[`0040662`](https://github.com/TanStack/router/commit/00406620b20b0cbce778da6bedda6bf2421d6bb3), [`1d19681`](https://github.com/TanStack/router/commit/1d19681b89bbbcfcf21d58e32051f9e0ee523faa), [`cf64f1f`](https://github.com/TanStack/router/commit/cf64f1f379040f538526fc582363ac52db935076), [`ec04b1f`](https://github.com/TanStack/router/commit/ec04b1f65bb3b28ae033d6d8232ec4de90d26eb1)]:
+  - @tanstack/router-core@1.172.1
+  - @tanstack/start-client-core@1.170.41
+  - @tanstack/vue-router@1.170.44
+
 ## 1.167.46
 
 ### Patch Changes

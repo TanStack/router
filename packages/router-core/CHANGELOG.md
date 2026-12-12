@@ -1,5 +1,15 @@
 # @tanstack/router-core
 
+## 1.172.1
+
+### Patch Changes
+
+- [#9120](https://github.com/TanStack/router/pull/9120) [`0040662`](https://github.com/TanStack/router/commit/00406620b20b0cbce778da6bedda6bf2421d6bb3) - Update `seroval` to `^1.8.3` and `seroval-plugins` to `^1.8.0`.
+
+- [#9092](https://github.com/TanStack/router/pull/9092) [`1d19681`](https://github.com/TanStack/router/commit/1d19681b89bbbcfcf21d58e32051f9e0ee523faa) - Prevent `__proto__` prototype hijacking when accumulating `validateSearch` results during location matching and building.
+
+- [#8500](https://github.com/TanStack/router/pull/8500) [`cf64f1f`](https://github.com/TanStack/router/commit/cf64f1f379040f538526fc582363ac52db935076) - Keep custom scroll-restoration keys isolated from object prototypes.
+
 ## 1.172.0
 
 ### Minor Changes

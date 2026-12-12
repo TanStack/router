@@ -1,5 +1,12 @@
 # @tanstack/router-vite-plugin
 
+## 1.167.52
+
+### Patch Changes
+
+- Updated dependencies [[`c9e7b4c`](https://github.com/TanStack/router/commit/c9e7b4c52dd0b889d92378cf6db7e34bdcb0edb0)]:
+  - @tanstack/router-plugin@1.170.2
+
 ## 1.167.51
 
 ### Patch Changes
