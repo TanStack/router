@@ -51,7 +51,7 @@ env:
 jobs:
   # Pin the OS and architecture for comparable simulation and memory baselines.
   benchmarks:
-    name: Run ${{ matrix.suite.name }}:${{ matrix.framework }} CodSpeed benchmark
+    name: Run ${{ matrix.suite.name }}:${{ matrix.framework }} CodSpeed benchmark${{ matrix.suite.shard && format(' ({0})', matrix.suite.shard) || '' }}
     permissions:
       contents: read
       id-token: write
@@ -59,22 +59,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        framework: [react, solid, vue]
         suite:
+          # Queue the longest suites first. Each SSR file still runs in its
+          # own worker, once, with no competing worker on the same runner.
+          - { name: ssr, mode: simulation, timeout: 40, shard: '1/2' }
+          - { name: ssr, mode: simulation, timeout: 40, shard: '2/2' }
           - { name: client-nav, mode: simulation, timeout: 25 }
-          - { name: ssr, mode: simulation, timeout: 40 }
           - {
               name: memory-server,
-              directory: memory/server,
+              dir: memory/server,
               mode: memory,
               timeout: 25,
             }
           - {
               name: memory-client,
-              directory: memory/client,
+              dir: memory/client,
               mode: memory,
               timeout: 25,
             }
+        framework: [react, solid, vue]
     steps:
       - &checkout
         name: Checkout
@@ -101,13 +104,13 @@ jobs:
           NODE_OPTIONS: ${{ matrix.suite.mode == 'simulation' && '--disable-wasm-trap-handler' || '' }}
         with:
           mode: ${{ matrix.suite.mode }}
-          working-directory: benchmarks/${{ matrix.suite.directory || matrix.suite.name }}
+          working-directory: benchmarks/${{ matrix.suite.dir || matrix.suite.name }}
           # Launch Vitest directly so CodSpeed doesn't instrument pnpm and Nx.
           run: >-
             NODE_ENV=production WITH_INSTRUMENTATION=1
             ./node_modules/.bin/vitest bench --run --mode benchmark
             --config ./vitest.${{ matrix.framework }}.config.ts
-            ${{ matrix.suite.name == 'ssr' && '--no-file-parallelism' || '' }}
+            ${{ matrix.suite.shard && format('--no-file-parallelism --shard={0}', matrix.suite.shard) || '' }}
 
   router-core:
     name: Run router-core CodSpeed simulation benchmark

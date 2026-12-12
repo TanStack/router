@@ -11,8 +11,13 @@ Pinning the OS and architecture keeps the runner environment consistent.
 | [ssr](./ssr/README.md)                                | TanStack Start requests against built server handlers | Simulation |
 | [memory-client and memory-server](./memory/README.md) | Client and server allocations and retention           | Memory     |
 
-The framework suites run separately for React, Solid and Vue. Each main push
-gets its own baseline run; a new commit to a PR cancels its superseded run.
+The framework suites run separately for React, Solid and Vue. For each
+framework, two [Vitest shards](https://codspeed.io/docs/benchmarks/nodejs/vitest#running-benchmarks-in-parallel-ci-jobs)
+split the SSR simulation files across separate runners. Each shard builds
+the apps independently, then runs its files serially. CodSpeed combines
+their results in the same workflow. Local and walltime runs are unsharded.
+Each eligible main push gets its own baseline run; a new commit to a PR
+cancels its superseded run.
 
 ## Manual walltime profiling
 
