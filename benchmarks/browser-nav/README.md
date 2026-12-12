@@ -23,6 +23,9 @@ frame after a click, so the route paints one frame late.
 Only paired deltas from one machine and one run are meaningful. Only the type
 check and the unit tests of the harness are CI targets.
 
+For agents: the [browser navigation skill](../../skills/browser-nav-benchmark/SKILL.md)
+has the short runbook. For a saved report, start with [Reading a run](#reading-a-run).
+
 ## Requirements
 
 - Node ≥ 24. The harness is TypeScript run directly by Node's type stripping,
@@ -34,7 +37,7 @@ check and the unit tests of the harness are CI targets.
 ## Quick start
 
 ```sh
-# A/B: this checkout (built) vs its merge-base with origin/main, all scenarios
+# A/B: this checkout vs its merge-base with origin/main, default scenarios
 pnpm -s benchmark:browser-nav
 
 # Faster inner loop for one scenario, machine-readable summary on stdout
@@ -45,8 +48,8 @@ pnpm -s benchmark:browser-nav pin before          # snapshot the built packages
 # … edit packages/router-core …
 pnpm -s benchmark:browser-nav --baseline pinned:before --scenario split-matrix
 
-# Prove the harness detects known effects on this machine
-pnpm -s benchmark:browser-nav selftest
+# Calibrate click, frame and renderer-work measurements on this machine
+pnpm -s benchmark:browser-nav selftest --trace
 
 # Explore by hand in Chrome DevTools
 pnpm -s benchmark:browser-nav manual
@@ -58,6 +61,92 @@ still prints `$ node …` on stderr. With `--json`, stdout
 carries only a JSON summary: primary metrics, aggregate and per-step
 comparisons, within-build deltas, regressions, and invariant issues. The
 Markdown tables go to stderr.
+
+## Run a controlled comparison
+
+Start with the question, not the fastest row. For example, to find out whether
+guards in staying layouts delay the destination, alternate between a list and
+detail view under the same guards. The `layouts` scenario does that;
+`links-heavy` instead changes the active state of 500 links. Neither counts
+React commits. Use a separate profiler or behavioral test for a render count.
+
+Run **one measurement at a time**. Coordinate with other sessions on the
+machine: the CLI lock cannot keep a separate CPU, memory or bundle benchmark
+from competing for resources. Use the same mode, browser, CPU, network and
+harness revision for both variants.
+
+```sh
+# Run separately, from the repo root.
+node benchmarks/browser-nav/src/cli.ts selftest --trace
+node benchmarks/browser-nav/src/cli.ts --scenario layouts --cpu 1,4 --trace --dry-run
+node benchmarks/browser-nav/src/cli.ts --scenario layouts --cpu 1,4 --trace --fail-on-regression
+```
+
+### What calibration proves
+
+Run `selftest --trace` on a new host or browser, after changing the collector,
+or before investigating a surprising result. The harness uses the same build
+in both arms and changes just one thing at a time. On the warm unsplit `none`
+step:
+
+| Control        | Expected observation                                                                  | What a failure calls into question                           |
+| -------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| A/A            | Equivalent commit time and no significant per-step wins or losses across the scenario | Noise, machine load or systematic differences between arms   |
+| Wait one frame | Paint shifts by about one measured frame; renderer busy time does not grow by a frame | Marker attribution, scheduling or counting waits as CPU work |
+| Spin for 3 ms  | Commit and traced busy time increase by about 3 ms; the same frame can still paint    | Clock alignment or missing main-thread tasks                 |
+
+See [Statistics and verdicts](#statistics-and-verdicts) for the tolerances.
+Calibration does **not** subtract overhead, adjust the thresholds, or prove
+that an application is faster. If it fails, inspect the control that failed,
+machine load and trace coverage before interpreting an A/B. Don't widen the
+noise band to obtain a pass.
+
+## Reading a run
+
+1. **Verify the comparison.** In the report header and notes, check the actual
+   commits or pins, mode, frame interval and CPU busy range. In `result.json`
+   check `stoppedEarly`, the per-scenario `builds` hashes, and each cell's
+   `issues`. An identical JS hash is an A/A. A fetch invariant warning on a
+   historical build means the two arms may not represent the same cache state.
+2. **Read the starred rows first.** Each `*` marks a regression gate. Keep CPU,
+   network and cache state fixed. The aggregate is a mean across steps, not
+   the time of a typical click. A fast step can hide a slow one. Within-build
+   comparisons use `none` in that same build, not the other variant.
+3. **Use the verdict for the claim.** Delta means candidate minus baseline.
+   Report the absolute change and its paired 95% interval. A negative delta
+   alone is not a win. `same` is equivalence within the configured noise
+   band. `INCONCLUSIVE` is neither equivalence nor a win, even if the
+   unadjusted interval excludes zero. Exit 0 alone never proves equivalence.
+4. **Check what was observed.** A diagnostic row labeled `50%/50% of clicks,
+1/2 steps` used half of each variant's clicks and only one paired step.
+   It cannot explain the other step. An absent row or a dash means there was
+   no comparable observation, not a duration of zero. Use `cells[].arms[].records`
+   for individual clicks. Do not treat those clicks as independent replicas.
+5. **Explain the timing.** In the same step's timeline, follow loader start,
+   chunk request, loader end, marker commit, first rAF and marker paint.
+   For a one-frame shift with little change in `busy`, inspect the saved
+   trace for a scheduling gap. Use `--quick` for exploration, then repeat
+   the planned comparison without it. If needed, increase `--replicas` to
+   an even number on a quieter machine rather than picking the best run.
+
+**Worked example (illustrative).** Suppose `commit` is 16 → 14 ms
+(`FASTER`) but `paint` is 25 → 25 ms (`same`). The marker committed 2 ms
+earlier; measured paint latency was equivalent within the noise band. That
+doesn't establish same-frame delivery for every click: a minority of delayed
+paints can leave the median unchanged. If `processing` falls while
+`presentationDelay` rises, handlers may simply finish further ahead of the
+same presentation. Check `present` before attributing the delay to rendering.
+
+For a review, include the command, both revisions, scenario and step, cache
+state, browser mode, CPU/network settings, frame interval, replicas × laps,
+CPU busy range, `commit` and `paint` deltas with intervals and verdicts,
+and any contrary results or coverage limits. Cite `result.md`, not a
+headline copied from the progress log. Keep generated reports out of Git.
+
+**Older reports:** `inp` was the duration of the click event, now called
+`clickDuration`, not a page INP score. Older `frame` values used callback
+execution times; `workToCommit` could include earlier pointer events. Re-run
+both revisions with the same collector instead of comparing old and new logs.
 
 ## Commands
 
@@ -312,7 +401,7 @@ undefined. The displayed interval then describes the observed spread only.
 The two-sided exact sign test requires enough independent replicas to
 distinguish that agreement from chance. Identical zero differences are `same`.
 
-`selftest` judges its A/A on warm `commit` (must be `same`) and requires no
+`selftest` judges its A/A on warm `none.commit` (must be `same`) and requires no
 `FASTER`/`SLOWER` per-step verdict. Warm `paint` may be `INCONCLUSIVE` there,
 because it is frame-quantized. The known injections check calibration, not
 regression significance: the reference step's paint difference interval must
