@@ -10,6 +10,7 @@ import {
 import { createPortal } from 'react-dom'
 import ReactDOMServer from 'react-dom/server'
 import { hydrate } from '@tanstack/router-core/ssr/client'
+import { attachRouterServerSsrUtils } from '@tanstack/router-core/ssr/server'
 import { dehydrateSsrMatchId } from '../../router-core/src/ssr/ssr-match-id'
 
 import {
@@ -334,6 +335,144 @@ describe('scripts with async/defer attributes', () => {
     expect(script?.getAttribute('src')).toBe('script.js')
     expect(script?.hasAttribute('async')).toBe(true)
     expect(script?.getAttribute('crossorigin')).toBe('anonymous')
+  })
+
+  test('server composes initial hydration scripts around route and manifest scripts in order', async () => {
+    const rootRoute = createRootRoute({
+      scripts: () => [{ src: '/root-route.js' }],
+      component: () => (
+        <html>
+          <head />
+          <body>
+            <Outlet />
+            <Scripts />
+          </body>
+        </html>
+      ),
+    })
+
+    const indexRoute = createRoute({
+      path: '/',
+      getParentRoute: () => rootRoute,
+      scripts: () => [{ src: '/index-route.js' }],
+      component: () => <main>home</main>,
+    })
+
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      routeTree: rootRoute.addChildren([indexRoute]),
+      isServer: true,
+      ssr: { nonce: 'ssr-nonce' },
+    })
+
+    const manifest: Manifest = {
+      routes: {
+        [rootRoute.id]: {
+          scripts: [{ attrs: { src: '/root-manifest.js', async: true } }],
+        },
+        [indexRoute.id]: {
+          scripts: [{ attrs: { src: '/index-manifest.js' } }],
+        },
+      },
+    }
+
+    attachRouterServerSsrUtils({ router, manifest })
+
+    try {
+      await router.load()
+      await router.serverSsr!.dehydrate()
+
+      const html = ReactDOMServer.renderToString(
+        <RouterProvider router={router} />,
+      )
+
+      const hydrationIdx = html.indexOf('$_TSR')
+      const rootRouteIdx = html.indexOf('src="/root-route.js"')
+      const indexRouteIdx = html.indexOf('src="/index-route.js"')
+      const rootManifestIdx = html.indexOf('src="/root-manifest.js"')
+      const indexManifestIdx = html.indexOf('src="/index-manifest.js"')
+      const boundaryIdx = html.indexOf('$tsr-stream-boundary')
+
+      expect(hydrationIdx).toBeGreaterThan(-1)
+      expect(rootRouteIdx).toBeGreaterThan(hydrationIdx)
+      expect(indexRouteIdx).toBeGreaterThan(rootRouteIdx)
+      expect(rootManifestIdx).toBeGreaterThan(indexRouteIdx)
+      expect(indexManifestIdx).toBeGreaterThan(rootManifestIdx)
+      expect(boundaryIdx).toBeGreaterThan(indexManifestIdx)
+    } finally {
+      router.serverSsr?.cleanup()
+    }
+  })
+
+  test('client renders route scripts before manifest scripts across matches', async () => {
+    const rootRoute = createRootRoute({
+      scripts: () => [
+        { id: 'root-route-script', type: 'application/json', children: 'r1' },
+      ],
+      component: () => (
+        <div>
+          <Outlet />
+          <Scripts />
+        </div>
+      ),
+    })
+
+    const indexRoute = createRoute({
+      path: '/',
+      getParentRoute: () => rootRoute,
+      scripts: () => [
+        { id: 'index-route-script', type: 'application/json', children: 'r2' },
+      ],
+      component: () => <div data-testid="client-order-index">index</div>,
+    })
+
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      routeTree: rootRoute.addChildren([indexRoute]),
+      isServer: false,
+    })
+    router.ssr = {
+      manifest: {
+        routes: {
+          [rootRoute.id]: {
+            scripts: [
+              {
+                attrs: { id: 'root-manifest-script', type: 'application/json' },
+                children: 'm1',
+              },
+            ],
+          },
+          [indexRoute.id]: {
+            scripts: [
+              {
+                attrs: {
+                  id: 'index-manifest-script',
+                  type: 'application/json',
+                },
+                children: 'm2',
+              },
+            ],
+          },
+        },
+      },
+    }
+
+    await router.load()
+
+    const { container } = await act(() =>
+      render(<RouterProvider router={router} />),
+    )
+    expect(await screen.findByTestId('client-order-index')).toBeInTheDocument()
+
+    const ids = Array.from(container.querySelectorAll('script[id]')).map(
+      (el) => el.id,
+    )
+    expect(ids).toEqual([
+      'root-route-script',
+      'index-route-script',
+      'root-manifest-script',
+      'index-manifest-script',
+    ])
   })
 })
 
