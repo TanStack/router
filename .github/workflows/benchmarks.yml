@@ -63,8 +63,18 @@ jobs:
         suite:
           - { name: client-nav, mode: simulation, timeout: 25 }
           - { name: ssr, mode: simulation, timeout: 40 }
-          - { name: memory-server, mode: memory, timeout: 25 }
-          - { name: memory-client, mode: memory, timeout: 25 }
+          - {
+              name: memory-server,
+              directory: memory/server,
+              mode: memory,
+              timeout: 25,
+            }
+          - {
+              name: memory-client,
+              directory: memory/client,
+              mode: memory,
+              timeout: 25,
+            }
     steps:
       - &checkout
         name: Checkout
@@ -76,7 +86,7 @@ jobs:
         name: Setup Tools
         uses: TanStack/config/.github/setup@e3cc8e6ec57318842dd54ffba909c99357530f67 # v1.0.0
 
-      # Build outside instrumentation, then run only the benchmark target.
+      # Let Nx build the workspace and apps once, outside instrumentation.
       - name: Prepare benchmark
         run: >-
           pnpm nx run-many -p @benchmarks/${{ matrix.suite.name }}
@@ -85,12 +95,19 @@ jobs:
       - name: Run CodSpeed benchmark
         uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
         timeout-minutes: ${{ matrix.suite.timeout }}
+        env:
+          # Vitest itself loads Wasm before it can set worker flags. Use inline
+          # bounds checks instead of reserving 8 GiB per memory under Valgrind.
+          NODE_OPTIONS: ${{ matrix.suite.mode == 'simulation' && '--disable-wasm-trap-handler' || '' }}
         with:
           mode: ${{ matrix.suite.mode }}
+          working-directory: benchmarks/${{ matrix.suite.directory || matrix.suite.name }}
+          # Launch Vitest directly so CodSpeed doesn't instrument pnpm and Nx.
           run: >-
-            WITH_INSTRUMENTATION=1
-            pnpm nx run-many -p @benchmarks/${{ matrix.suite.name }}
-            -t test:perf:${{ matrix.framework }} --excludeTaskDependencies
+            NODE_ENV=production WITH_INSTRUMENTATION=1
+            ./node_modules/.bin/vitest bench --run --mode benchmark
+            --config ./vitest.${{ matrix.framework }}.config.ts
+            ${{ matrix.suite.name == 'ssr' && '--no-file-parallelism' || '' }}
 
   router-core:
     name: Run router-core CodSpeed simulation benchmark
@@ -107,12 +124,14 @@ jobs:
       - name: Run CodSpeed benchmark
         uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
         timeout-minutes: 20
+        env:
+          NODE_OPTIONS: --disable-wasm-trap-handler
         with:
           mode: simulation
+          working-directory: benchmarks/router-core
           run: >-
-            WITH_INSTRUMENTATION=1
-            pnpm nx run-many -p @benchmarks/router-core
-            -t test:perf --excludeTaskDependencies
+            NODE_ENV=production WITH_INSTRUMENTATION=1
+            ./node_modules/.bin/vitest bench --run --mode benchmark
 
   # Keep [walltime] out of the default baseline and ordinary PR comparisons.
   walltime:

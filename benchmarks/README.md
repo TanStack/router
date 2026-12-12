@@ -47,6 +47,18 @@ synchronous.
 
 ## Worker runtime
 
+In CI, Nx builds each suite's production dependencies and apps before
+CodSpeed starts. The ARM jobs then launch the package's Vitest binary
+directly so the simulator doesn't run pnpm or rebuild the Nx project graph.
+Keep the working directory, config and flags in sync with `test:perf`.
+
+Simulation sets `NODE_OPTIONS=--disable-wasm-trap-handler` for Vitest and
+its workers. Under Valgrind, reserving a large virtual address range for
+each WebAssembly memory can fail during startup, before worker settings
+apply. [Node's inline bounds checks](https://nodejs.org/api/cli.html#--disable-wasm-trap-handler)
+avoid those guard regions. This setting does not apply to production builds,
+memory benchmarks or walltime profiles.
+
 In simulation (including legacy `instrumentation` mode), the
 [CodSpeed 6.1.1 integration](https://github.com/CodSpeedHQ/codspeed-node/blob/v6.1.1/packages/core/src/introspection.ts)
 supplies `--no-opt`, `--no-maglev`, `--always-sparkplug` and `--no-minor-gc-task`
