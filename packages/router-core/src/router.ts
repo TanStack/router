@@ -22,10 +22,10 @@ import {
   replaceEqualDeep,
 } from './utils'
 import {
-  buildRouteBranch,
   findFlatMatch,
   findRouteMatch,
   findSingleMatch,
+  getRouteBranch,
   parseSegments,
   processRouteMasks,
   processRouteTree,
@@ -1572,7 +1572,7 @@ export class RouterCore<
     next: ParsedLocation,
     opts?: MatchRoutesOpts,
   ): Array<AnyRouteMatch> {
-    const [initialMatchedRoutes, rawParams, foundRoute] = this.getMatchedRoutes(
+    const [initialMatchedRoutes, rawParams, foundRoute] = this.matchPathname(
       next.pathname,
     )
     let matchedRoutes = initialMatchedRoutes
@@ -1805,21 +1805,26 @@ export class RouterCore<
     return matches
   }
 
-  getMatchedRoutes: GetMatchRoutesFn = (pathname) => {
-    const rawParams: Record<string, string> = createNull()
+  // Internal readers borrow cached URL params. Copy before exposing or parsing them.
+  private matchPathname(pathname: string): ReturnType<GetMatchRoutesFn> {
     const match = findRouteMatch(
       trimPathRight(pathname),
       this.processedTree,
       true,
     )
-    if (match) {
-      Object.assign(rawParams, match.rawParams)
-    }
     return [
       match?.branch || [this.routesById[rootRouteId]!],
-      rawParams,
+      match?.rawParams ?? createNull(),
       match?.route,
     ]
+  }
+
+  getMatchedRoutes: GetMatchRoutesFn = (pathname) => {
+    const result = this.matchPathname(pathname)
+    if (result[2 /* foundRoute */]) {
+      result[1 /* rawParams */] = copyRawParams(result[1 /* rawParams */])
+    }
+    return result
   }
 
   /**
@@ -1837,7 +1842,7 @@ export class RouterCore<
       return cached[1 /* result */]
     }
 
-    const [matchedRoutes, rawParams] = this.getMatchedRoutes(location.pathname)
+    const [matchedRoutes, rawParams] = this.matchPathname(location.pathname)
     const lastRoute = last(matchedRoutes)!
 
     // I don't know if we should run the full search middleware chain, or just validateSearch
@@ -1881,8 +1886,7 @@ export class RouterCore<
       params = lastStateMatch.params
     } else {
       // Parse params through the route chain
-      // getMatchedRoutes already copied the cached raw params.
-      const strictParams: Record<string, unknown> = rawParams
+      const strictParams: Record<string, unknown> = copyRawParams(rawParams)
       for (const route of matchedRoutes) {
         try {
           extractStrictParams(route, strictParams)
@@ -2003,14 +2007,13 @@ export class RouterCore<
       const isTemplate = nextTo.includes('$')
       let destRoutes: ReadonlyArray<AnyRoute>
       if (destRoute) {
-        destRoutes = destRoute._branch ??= buildRouteBranch(destRoute)
+        destRoutes = getRouteBranch(destRoute)
       } else if (isTemplate) {
         // Route templates must match routesByPath exactly. A miss here is a
         // typed destination mismatch, not a concrete URL to route-match.
         destRoutes = []
       } else {
-        const [matchedRoutes, rawParams, foundRoute] =
-          this.getMatchedRoutes(nextTo)
+        const [matchedRoutes, rawParams, foundRoute] = this.matchPathname(nextTo)
         destRoutes = matchedRoutes
 
         if (
@@ -2898,6 +2901,15 @@ function validateSearch(validateSearch: AnyValidator, input: unknown): unknown {
   }
 
   return {}
+}
+
+function copyRawParams(source: Record<PropertyKey, string>) {
+  const copy: Record<PropertyKey, string> = createNull()
+  // Extracted params contain only enumerable own data, including parser symbols.
+  for (const key of Reflect.ownKeys(source)) {
+    copy[key] = source[key]!
+  }
+  return copy
 }
 
 function resolveNextParams(
