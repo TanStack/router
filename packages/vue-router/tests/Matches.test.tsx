@@ -1206,12 +1206,14 @@ describe('useMatchRoute and MatchRoute reactive execution', () => {
     const tick = Vue.ref(0)
     let nestedScope: Vue.EffectScope | undefined
     let retainedNestedRef: Vue.Ref<any> | undefined
+    let parentOwnedNestedRef: Vue.Ref<any> | undefined
     let retainedMatchRouteFn: ReturnType<typeof useMatchRoute> | undefined
     const reactiveNestedOpts = Vue.reactive<{ to: string; pending?: boolean }>({
       to: '/b',
     })
     const nestedObserved: Array<boolean> = []
     const parentObserved: Array<boolean> = []
+    const parentWatchedNestedObserved: Array<boolean> = []
     const syncPairs: Array<[boolean, boolean]> = []
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
@@ -1254,6 +1256,7 @@ describe('useMatchRoute and MatchRoute reactive execution', () => {
           retainedMatchRouteFn = nestedMatchRoute
           const nestedPending = nestedMatchRoute({ to: '/b', pending: true })
           retainedNestedRef = nestedMatchRoute(reactiveNestedOpts)
+          parentOwnedNestedRef = matchRoute({ to: '/b' })
           // Eagerly evaluate before scope stops to verify post-stop reads don't stay stale.
           expect(retainedNestedRef.value).toBe(false)
           Vue.watchEffect(
@@ -1264,11 +1267,18 @@ describe('useMatchRoute and MatchRoute reactive execution', () => {
           )
         })
 
-        // Outer watcher observing a ref created in nestedScope must not throw
-        // if reactive options mutate after nestedScope stops.
+        // Outer watchers observing refs created in nestedScope must stay safe/live
+        // after nestedScope stops.
         Vue.watch(
           () => retainedNestedRef?.value,
           () => {},
+          { flush: 'sync' },
+        )
+        Vue.watch(
+          () => parentOwnedNestedRef?.value,
+          (matched) => {
+            parentWatchedNestedObserved.push(Boolean(matched))
+          },
           { flush: 'sync' },
         )
 
@@ -1408,6 +1418,7 @@ describe('useMatchRoute and MatchRoute reactive execution', () => {
       [true, false],
       [false, true],
     ])
+    expect(parentWatchedNestedObserved).toEqual([true])
     // A retained ref and a ref created after scope disposal both read live state.
     expect(retainedNestedRef?.value).toBeTruthy()
     const postStopRef = retainedMatchRouteFn!({ to: '/c' })
@@ -1484,6 +1495,8 @@ describe('useMatchRoute and MatchRoute reactive execution', () => {
     const bGate = createControlledPromise<void>()
     const cGate = createControlledPromise<void>()
     let supersedingNav: Promise<void> | undefined
+    let immediatePendingBAfterSupersede: unknown
+    let immediateDirectPendingB: unknown
 
     const Layout = Vue.defineComponent({
       setup() {
@@ -1499,6 +1512,11 @@ describe('useMatchRoute and MatchRoute reactive execution', () => {
           (matched) => {
             if (matched && !supersedingNav) {
               supersedingNav = router.navigate({ to: '/c' })
+              immediatePendingBAfterSupersede = pendingB.value
+              immediateDirectPendingB = router.matchRoute(
+                { to: '/b' },
+                { pending: true },
+              )
             }
           },
           { flush: 'sync' },
@@ -1576,6 +1594,8 @@ describe('useMatchRoute and MatchRoute reactive execution', () => {
     const navB = router.navigate({ to: '/b' })
     await waitFor(() => {
       expect(supersedingNav).toBeDefined()
+      expect(immediatePendingBAfterSupersede).toBe(false)
+      expect(immediateDirectPendingB).toBe(false)
       expect(screen.getByTestId('reentrant-pending-b')).toHaveTextContent(
         'false',
       )

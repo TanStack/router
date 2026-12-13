@@ -149,6 +149,7 @@ type RouterSnap = readonly [
 interface RouterSnapStore {
   ref: Vue.ShallowRef<RouterSnap>
   subscribe: (scope: Vue.EffectScope) => void
+  isStale: () => boolean
 }
 
 const routerSnapStores = new WeakMap<object, RouterSnapStore>()
@@ -209,7 +210,8 @@ function getRouterSnapStore(router: AnyRouter): RouterSnapStore {
       router.routesById,
       router.options.trailingSlash,
     ]
-    const ref = Vue.shallowRef(read())
+    let published = read()
+    const ref = Vue.shallowRef(published)
     const scopes = new WeakSet<object>()
     let count = 0
     let syncing = false
@@ -223,10 +225,10 @@ function getRouterSnapStore(router: AnyRouter): RouterSnapStore {
       try {
         while (count > 0) {
           const next = read()
-          const prev = ref.value
-          if (next.every((v, i) => prev[i] === v)) {
+          if (next.every((v, i) => published[i] === v)) {
             break
           }
+          published = next
           ref.value = next
         }
       } finally {
@@ -236,17 +238,18 @@ function getRouterSnapStore(router: AnyRouter): RouterSnapStore {
 
     entry = {
       ref,
+      isStale: () => syncing && !read().every((v, i) => published[i] === v),
       subscribe(scope) {
         if (!scopes.has(scope)) {
           scope.run(() => {
             scopes.add(scope)
-            if (count++ === 0) {
+            const first = count++ === 0
+            if (first) {
               unsubs = [
                 status.subscribe(sync).unsubscribe,
                 location.subscribe(sync).unsubscribe,
                 resolvedLocation.subscribe(sync).unsubscribe,
               ]
-              sync()
             }
             Vue.onScopeDispose(() => {
               if (--count === 0) {
@@ -254,6 +257,9 @@ function getRouterSnapStore(router: AnyRouter): RouterSnapStore {
                 unsubs = undefined
               }
             })
+            if (first) {
+              sync()
+            }
           })
         }
       },
@@ -316,6 +322,14 @@ export function useMatchRoute<TRouter extends AnyRouter = RegisteredRouter>() {
     const activeScope = Vue.getCurrentScope()
     if (activeScope?.active) {
       snapStore.subscribe(activeScope)
+      let disposed: Vue.ShallowRef<boolean> | undefined
+      if (hookScope && hookScope !== activeScope && hookScope.active) {
+        snapStore.subscribe(hookScope)
+        disposed = Vue.shallowRef(false)
+        Vue.onScopeDispose(() => {
+          disposed!.value = true
+        })
+      }
       let prevBase: ParsedLocation | undefined
       let prevLive: ParsedLocation | undefined
       let prevRoutes: object | undefined
@@ -325,11 +339,11 @@ export function useMatchRoute<TRouter extends AnyRouter = RegisteredRouter>() {
       let effectiveVer = 0
 
       const effective = Vue.computed(() => {
-        if (!activeScope.active) {
-          return 0
-        }
         const [status, location, resolvedLocation, routes, trailingSlash] =
           snapStore.ref.value
+        if (!activeScope.active) {
+          return ++effectiveVer
+        }
         const pending = opts.pending
         const isPending = status === 'pending'
         if (pending && !isPending) {
@@ -376,20 +390,31 @@ export function useMatchRoute<TRouter extends AnyRouter = RegisteredRouter>() {
       })
 
       let prevResult: any
-      const computed = Vue.computed(() => {
-        if (!activeScope.active) {
-          return runMatchRoute(router, opts)
-        }
-        const next = effective.value ? runMatchRoute(router, opts) : false
-        return prevResult !== undefined &&
-          deepEqual(prevResult, next, false, true)
+      const stabilize = (next: any) =>
+        prevResult !== undefined && deepEqual(prevResult, next, false, true)
           ? prevResult
           : (prevResult = next)
+      const computed = Vue.computed(() => {
+        const ver = effective.value
+        if (!activeScope.active) {
+          return stabilize(runMatchRoute(router, opts))
+        }
+        return stabilize(ver ? runMatchRoute(router, opts) : false)
       })
 
-      return readonlyRef(() =>
-        activeScope.active ? computed.value : runMatchRoute(router, opts),
-      )
+      return readonlyRef(() => {
+        if (
+          (!disposed || !disposed.value) &&
+          activeScope.active &&
+          !snapStore.isStale()
+        ) {
+          return computed.value
+        }
+        if (activeScope.active || hookScope?.active) {
+          snapStore.ref.value
+        }
+        return stabilize(runMatchRoute(router, opts))
+      })
     }
 
     if (hookScope?.active) {
