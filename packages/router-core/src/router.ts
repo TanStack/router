@@ -1742,6 +1742,9 @@ export class RouterCore<
           _strictSearch: strictMatchSearch,
           searchError,
         }
+        if (opts?._controller) {
+          match.context = {}
+        }
       } else {
         const status = routeNeedsLoad(route) ? 'pending' : 'success'
 
@@ -1792,9 +1795,6 @@ export class RouterCore<
         match.cause === 'stay'
           ? nullReplaceEqualDeep(match.params, strictParams)
           : strictParams!
-      if (opts?._controller) {
-        match.context = {}
-      }
     }
 
     return matches
