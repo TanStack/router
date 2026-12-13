@@ -100,6 +100,50 @@ sample CPU use before building and again before measuring. Above `--max-busy`
 then exit 4. `--allow-load` reports the load but permits noisy measurements;
 it does not bypass the lock. Progress and load messages go to stderr.
 
+### Comparing two revisions locally
+
+```sh
+pnpm benchmark:compare router-core --baseline origin/main --candidate HEAD --filter navigation --replicas 6
+pnpm benchmark:compare client-nav --framework solid -t '^client-loaders$'
+pnpm -s benchmark:compare ssr scenarios/loaders/react/speed.bench.ts --outputFile /tmp/ssr-pair.json --json
+```
+
+Use trusted Git refs (defaults: `origin/main` and `HEAD`) with the same
+lockfile and toolchain. The **committed HEAD** supplies the workload for
+both builds; uncommitted changes aren't measured. `--filter` is an alias for
+`-t` / `--testNamePattern`, not a file or benchmark label filter. Select a
+file first for expensive suites: six replicas launch **24 Vitest processes**,
+each running the whole selection. This command is local only.
+
+One [reservation](#coordinating-local-work) covers preparation and every
+measurement. The same load options apply before building and before each
+process. Each replica runs baseline, candidate, candidate, baseline (ABBA),
+reversing to BAAB on alternate replicas. Use an even `--replicas` count
+of at least two (default six). The runner matches the suite-relative file,
+test, benchmark group and task across all processes. Missing, duplicate,
+unmatched or invalid measurements fail the run without publishing a comparison.
+
+Each row compares **latency per invocation** in ms, not CodSpeed instructions
+or browser paint time. Average the two process means for each revision in
+each replica. The reported change and paired 95% Student-t interval use
+the replica differences (candidate minus baseline). Inner sample counts
+and relative margins of error are diagnostics, never weights or replicas.
+
+- `same`: the whole interval fits within 3% of the baseline mean. There is
+  no absolute 1 ms floor for small CPU workloads.
+- `faster` / `slower`: the interval excludes zero, the mean change reaches
+  3%, and the result survives Holm correction across the selected cases at
+  5%. Identical nonzero differences use an exact sign test.
+- `inconclusive`: neither a direction nor equivalence was established.
+  Repeat with more replicas on a quiet machine; keep the original result.
+
+Exit 0 means the comparison completed, not that the candidate improved.
+The JSON report under `artifacts/benchmarks/` includes refs, commit and
+build identities, selectors, host and run metadata, process order, pre-run
+CPU busy fractions, raw task latencies and comparisons (unadjusted `p`,
+adjusted verdict). `--outputFile` selects a new path; `--json` also prints
+the report on stdout. Progress and warnings go to stderr.
+
 ### Preparing two revisions locally
 
 `withCpuRevisions` is a preparation API, not a comparison command. Run the
