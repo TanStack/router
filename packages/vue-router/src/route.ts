@@ -26,6 +26,7 @@ import type {
   RootRouteOptions,
   RouteConstraints,
   Route as RouteCore,
+  RouteExtensions,
   RouteIds,
   RouteMask,
   RouteOptions,
@@ -77,8 +78,96 @@ declare module '@tanstack/router-core' {
 export function getRouteApi<
   const TId,
   TRouter extends AnyRouter = RegisteredRouter,
->(id: ConstrainLiteral<TId, RouteIds<TRouter['routeTree']>>) {
-  return new RouteApi<TId, TRouter>({ id })
+>(
+  id: ConstrainLiteral<TId, RouteIds<TRouter['routeTree']>>,
+): RouteApi<TId, TRouter> {
+  return bindApi(new BaseRouteApi<TId, TRouter>({ id }))
+}
+
+function bindApi<TId, TRouter extends AnyRouter>(
+  base: BaseRouteApi<TId, TRouter>,
+) {
+  const route = base as RouteApi<TId, TRouter>
+  route.useMatch = (opts) => {
+    return useMatch({ ...opts, from: route.id } as any) as any
+  }
+
+  route.useRouteContext = (opts?) => {
+    return useRouteContext({ ...(opts as any), from: route.id })
+  }
+
+  route.useSearch = (opts) => {
+    return useSearch({ ...opts, from: route.id } as any)
+  }
+
+  route.useParams = (opts) => {
+    return useParams({ ...opts, from: route.id } as any)
+  }
+
+  route.useLoaderDeps = (opts) => {
+    return useLoaderDeps({ ...opts, from: route.id, strict: false } as any)
+  }
+
+  route.useLoaderData = (opts) => {
+    return useLoaderData({ ...opts, from: route.id, strict: false } as any)
+  }
+
+  route.useNavigate = () => {
+    const router = useRouter()
+    return useNavigate({ from: router.routesById[route.id as string].fullPath })
+  }
+
+  route.Link = ((props, ctx?: Vue.SetupContext) => {
+    const router = useRouter()
+    const fullPath = router.routesById[route.id as string].fullPath
+    return Vue.h(
+      Link as any,
+      { from: fullPath as never, ...(props as any) },
+      ctx?.slots,
+    )
+  }) as LinkComponentRoute<RouteTypesById<TRouter, TId>['fullPath']>
+  return route
+}
+
+function bindRoute<T extends { id: string; fullPath: string }>(base: T) {
+  type TFullPath = T['fullPath']
+  const route = base as T & RouteExtensions<T['id'], TFullPath>
+  route.useMatch = (opts) => {
+    return useMatch({ ...opts, from: route.id } as any) as any
+  }
+
+  route.useRouteContext = (opts?) => {
+    return useRouteContext({ ...(opts as any), from: route.id })
+  }
+
+  route.useSearch = (opts) => {
+    return useSearch({ ...opts, from: route.id } as any)
+  }
+
+  route.useParams = (opts) => {
+    return useParams({ ...opts, from: route.id } as any)
+  }
+
+  route.useLoaderDeps = (opts) => {
+    return useLoaderDeps({ ...opts, from: route.id } as any)
+  }
+
+  route.useLoaderData = (opts) => {
+    return useLoaderData({ ...opts, from: route.id } as any)
+  }
+
+  route.useNavigate = () => {
+    return useNavigate({ from: route.fullPath })
+  }
+
+  route.Link = ((props, ctx?: Vue.SetupContext) => {
+    return Vue.h(
+      Link as any,
+      { from: route.fullPath as never, ...(props as any) },
+      ctx?.slots,
+    )
+  }) as LinkComponentRoute<TFullPath>
+  return route
 }
 
 export class RouteApi<
@@ -90,51 +179,19 @@ export class RouteApi<
    */
   constructor({ id }: { id: TId }) {
     super({ id })
+    bindApi(this)
   }
 
-  useMatch: UseMatchRoute<TId> = (opts) => {
-    return useMatch({ ...opts, from: this.id } as any) as any
-  }
-
-  useRouteContext: UseRouteContextRoute<TId> = (opts) => {
-    return useRouteContext({ ...(opts as any), from: this.id })
-  }
-
-  useSearch: UseSearchRoute<TId> = (opts) => {
-    return useSearch({ ...opts, from: this.id } as any)
-  }
-
-  useParams: UseParamsRoute<TId> = (opts) => {
-    return useParams({ ...opts, from: this.id } as any)
-  }
-
-  useLoaderDeps: UseLoaderDepsRoute<TId> = (opts) => {
-    return useLoaderDeps({ ...opts, from: this.id, strict: false } as any)
-  }
-
-  useLoaderData: UseLoaderDataRoute<TId> = (opts) => {
-    return useLoaderData({ ...opts, from: this.id, strict: false } as any)
-  }
-
-  useNavigate = (): UseNavigateResult<
+  declare useMatch: UseMatchRoute<TId>
+  declare useRouteContext: UseRouteContextRoute<TId>
+  declare useSearch: UseSearchRoute<TId>
+  declare useParams: UseParamsRoute<TId>
+  declare useLoaderDeps: UseLoaderDepsRoute<TId>
+  declare useLoaderData: UseLoaderDataRoute<TId>
+  declare useNavigate: () => UseNavigateResult<
     RouteTypesById<TRouter, TId>['fullPath']
-  > => {
-    const router = useRouter()
-    return useNavigate({ from: router.routesById[this.id as string].fullPath })
-  }
-
-  Link: LinkComponentRoute<RouteTypesById<TRouter, TId>['fullPath']> = ((
-    props,
-    ctx?: Vue.SetupContext,
-  ) => {
-    const router = useRouter()
-    const fullPath = router.routesById[this.id as string].fullPath
-    return Vue.h(
-      Link as any,
-      { from: fullPath as never, ...(props as any) },
-      ctx?.slots,
-    )
-  }) as LinkComponentRoute<RouteTypesById<TRouter, TId>['fullPath']>
+  >
+  declare Link: LinkComponentRoute<RouteTypesById<TRouter, TId>['fullPath']>
 }
 
 export class Route<
@@ -230,43 +287,17 @@ export class Route<
     >,
   ) {
     super(options)
+    bindRoute(this)
   }
 
-  useMatch: UseMatchRoute<TId> = (opts) => {
-    return useMatch({ ...opts, from: this.id } as any) as any
-  }
-
-  useRouteContext: UseRouteContextRoute<TId> = (opts?) => {
-    return useRouteContext({ ...(opts as any), from: this.id })
-  }
-
-  useSearch: UseSearchRoute<TId> = (opts) => {
-    return useSearch({ ...opts, from: this.id } as any)
-  }
-
-  useParams: UseParamsRoute<TId> = (opts) => {
-    return useParams({ ...opts, from: this.id } as any)
-  }
-
-  useLoaderDeps: UseLoaderDepsRoute<TId> = (opts) => {
-    return useLoaderDeps({ ...opts, from: this.id } as any)
-  }
-
-  useLoaderData: UseLoaderDataRoute<TId> = (opts) => {
-    return useLoaderData({ ...opts, from: this.id } as any)
-  }
-
-  useNavigate = (): UseNavigateResult<TFullPath> => {
-    return useNavigate({ from: this.fullPath })
-  }
-
-  Link: LinkComponentRoute<TFullPath> = ((props, ctx?: Vue.SetupContext) => {
-    return Vue.h(
-      Link as any,
-      { from: this.fullPath as never, ...(props as any) },
-      ctx?.slots,
-    )
-  }) as LinkComponentRoute<TFullPath>
+  declare useMatch: UseMatchRoute<TId>
+  declare useRouteContext: UseRouteContextRoute<TId>
+  declare useSearch: UseSearchRoute<TId>
+  declare useParams: UseParamsRoute<TId>
+  declare useLoaderDeps: UseLoaderDepsRoute<TId>
+  declare useLoaderData: UseLoaderDataRoute<TId>
+  declare useNavigate: () => UseNavigateResult<TFullPath>
+  declare Link: LinkComponentRoute<TFullPath>
 }
 
 export function createRoute<
@@ -329,25 +360,7 @@ export function createRoute<
   TSSR,
   THandlers
 > {
-  return new Route<
-    TRegister,
-    TParentRoute,
-    TPath,
-    TFullPath,
-    TCustomId,
-    TId,
-    TSearchValidator,
-    TParams,
-    AnyContext,
-    TRouteContextFn,
-    TBeforeLoadFn,
-    TLoaderDeps,
-    TLoaderFn,
-    TChildren,
-    unknown,
-    TSSR,
-    THandlers
-  >(options)
+  return bindRoute(new BaseRoute(options))
 }
 
 export type AnyRootRoute = RootRoute<
@@ -562,7 +575,7 @@ export class NotFoundRoute<
   }
 }
 
-export function createRootRoute<
+export const createRootRoute: <
   TRegister = Register,
   TSearchValidator = undefined,
   TRouterContext = {},
@@ -584,7 +597,7 @@ export function createRootRoute<
     TSSR,
     THandlers
   >,
-): RootRoute<
+) => RootRoute<
   TRegister,
   TSearchValidator,
   TRouterContext,
@@ -596,18 +609,4 @@ export function createRootRoute<
   unknown,
   TSSR,
   THandlers
-> {
-  return new RootRoute<
-    TRegister,
-    TSearchValidator,
-    TRouterContext,
-    TRouteContextFn,
-    TBeforeLoadFn,
-    TLoaderDeps,
-    TLoaderFn,
-    unknown,
-    unknown,
-    TSSR,
-    THandlers
-  >(options)
-}
+> = createRoute as typeof createRootRoute
