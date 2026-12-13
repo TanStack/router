@@ -16,6 +16,8 @@ Check `node benchmarks/with-machine.ts status` before heavy local work. Browser-
 
 For [paired CPU comparisons](README.md#comparing-two-revisions-locally), use `pnpm benchmark:compare router-core --baseline origin/main --candidate HEAD --filter navigation --replicas 6` or select a `client-nav` or `ssr` workload. Both revisions run the committed HEAD harness. Report paired intervals and verdicts, including inconclusive cases.
 
+Use `node benchmarks/local-cpu-doctor.ts` for read-only diagnostics before installing or measuring. [Calibrate](README.md#calibrating-local-cpu-comparisons) with `pnpm benchmark:compare router-core --selftest` on a new machine or after changing the runner. Don't use a failed or inconclusive calibration as evidence of equivalence.
+
 Use `coreBench`, `navigationBench` or `ssrBench` for [dual-series benchmarks](README.md#manual-walltime-profiling). Keep walltime manual-only on non-default branches.
 
 Run `vitest bench` directly only with `--mode benchmark`, as the Nx targets do. Vitest 5 otherwise uses Vite's `test` mode, where vite-plugin-solid injects a jest-dom setup file that benchmark packages cannot resolve.

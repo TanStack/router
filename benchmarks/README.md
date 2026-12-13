@@ -21,6 +21,22 @@ cancels its superseded run.
 
 ## Coordinating local work
 
+Run a **read-only preflight** from the repository root:
+
+```sh
+node benchmarks/local-cpu-doctor.ts   # works without node_modules
+pnpm benchmark:doctor                 # with a workspace install
+```
+
+The doctor checks Node and pnpm pins, install records, manifests and links
+for the CPU suites and browser-nav, tool paths, bundled Chromium, free
+space and contention. Use `--json` for individual results. A failed check
+exits 1. The 1 GiB disk floor and short CPU sample are warnings about
+readiness, not guarantees. A missing browser affects browser-nav only.
+The doctor never runs pnpm, starts Nx or Chromium, stages builds or takes
+the lock. If it cannot identify a pnpm shim from local metadata, run it
+through the pinned pnpm after installation.
+
 Check the machine from any checkout, even before installing dependencies:
 
 ```sh
@@ -143,6 +159,28 @@ build identities, selectors, host and run metadata, process order, pre-run
 CPU busy fractions, raw task latencies and comparisons (unadjusted `p`,
 adjusted verdict). `--outputFile` selects a new path; `--json` also prints
 the report on stdout. Progress and warnings go to stderr.
+
+### Calibrating local CPU comparisons
+
+```sh
+pnpm benchmark:compare router-core --selftest
+```
+
+Use this on a new host or after changing the runner. Both arms use the
+same committed HEAD production build in separate workspaces. Each Vitest
+process measures two local-only controls: the same search parsing batch
+on both arms (A/A), then a batch with **twice the work** on the candidate.
+The usual paired intervals, 3% band and Holm correction apply. Calibration
+passes only for `same` and `slower`, respectively. A failed or inconclusive
+calibration exits nonzero and keeps the measured report. Check contention
+and the intervals before repeating with more even `--replicas`; keep all
+results. Calibration neither adjusts timings nor proves a speedup.
+
+Separate **synthetic** checks present a verified archive under the wrong
+build key, pair mismatched cases, and inject alternating differences that
+must remain inconclusive. They do not measure the host or change the cache.
+Use the usual `--json` and `--outputFile` options. Workload and revision
+overrides, `--allow-load` and CPU limits above 50% are not accepted.
 
 ### Preparing two revisions locally
 

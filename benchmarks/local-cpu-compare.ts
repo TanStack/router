@@ -6,6 +6,7 @@ import { validateReplicas } from './local-cpu-results.ts'
 import { main, runJobs } from './with-machine.ts'
 
 const usage = `Usage: pnpm benchmark:compare <router-core|client-nav|ssr> [file.bench.ts]
+  pnpm benchmark:compare router-core --selftest   Calibrate with two HEAD builds
   --baseline ref --candidate ref    Git revisions (default origin/main and HEAD)
   --framework react|solid|vue       Select a client-nav or SSR framework
   --filter pattern                  Vitest test name regex (also -t, --testNamePattern)
@@ -19,8 +20,9 @@ export function comparisonOptions(args: Array<string>) {
     args,
     allowPositionals: true,
     options: {
-      baseline: { type: 'string', default: 'origin/main' },
-      candidate: { type: 'string', default: 'HEAD' },
+      selftest: { type: 'boolean' },
+      baseline: { type: 'string' },
+      candidate: { type: 'string' },
       framework: { type: 'string' },
       filter: { type: 'string' },
       testNamePattern: { type: 'string', short: 't' },
@@ -34,7 +36,24 @@ export function comparisonOptions(args: Array<string>) {
     },
   })
   const [suite, file] = positionals
-  const { baseline, candidate, framework, outputFile } = values
+  const { selftest, framework, outputFile } = values
+  const testNamePattern = values.filter ?? values.testNamePattern
+  if (
+    selftest &&
+    (suite !== 'router-core' ||
+      file !== undefined ||
+      testNamePattern !== undefined ||
+      values.baseline !== undefined ||
+      values.candidate !== undefined ||
+      values['allow-load'] ||
+      Number(values['max-busy']) > 50)
+  ) {
+    throw new Error(
+      '--selftest requires router-core, unfiltered HEAD builds and a CPU limit of at most 50%',
+    )
+  }
+  const baseline = values.baseline ?? (selftest ? 'HEAD' : 'origin/main')
+  const candidate = values.candidate ?? 'HEAD'
   if (
     !suite ||
     positionals.length > 2 ||
@@ -45,10 +64,10 @@ export function comparisonOptions(args: Array<string>) {
   ) {
     throw new Error(usage)
   }
-  const testNamePattern = values.filter ?? values.testNamePattern
   const selection = {
     suite,
-    file,
+    file: selftest ? 'calibration.bench.ts' : file,
+    selftest,
     framework,
     testNamePattern,
     baseline,
@@ -63,7 +82,7 @@ export function comparisonOptions(args: Array<string>) {
   if (outputFile && existsSync(outputFile)) {
     throw new Error(`Output already exists: ${outputFile}`)
   }
-  return { selection, replicas, values }
+  return { selection, replicas, values: { ...values, baseline, candidate } }
 }
 
 if (import.meta.main) {

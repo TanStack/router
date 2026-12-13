@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { comparisonOptions } from '../local-cpu-compare.ts'
 import { pairedCpu, readCpuReport } from '../local-cpu-results.ts'
+import { calibrationResult } from '../local-cpu-selftest.ts'
 import type { TestContext } from 'node:test'
 
 function fixture(t: TestContext) {
@@ -103,6 +104,47 @@ test('comparison accepts the local selectors and requires balanced replicas', ()
   for (const count of ['0', '3', '2.5', 'NaN']) {
     assert.throws(() => comparisonOptions(['ssr', '--replicas', count]), /even/)
   }
+})
+
+test('selftest fixes both revisions, the selection and the upper load limit', () => {
+  const args = ['router-core', '--selftest']
+  const { selection } = comparisonOptions(args)
+  assert.equal(selection.baseline, 'HEAD')
+  assert.equal(selection.candidate, 'HEAD')
+  for (const extra of [
+    ['navigation.bench.ts'],
+    ['--baseline', 'HEAD^'],
+    ['--candidate', 'main'],
+    ['-t', 'A/A'],
+    ['--allow-load'],
+    ['--max-busy', '51'],
+  ]) {
+    assert.throws(() => comparisonOptions([...args, ...extra]), /selftest/)
+  }
+  assert.throws(() => comparisonOptions(['ssr', '--selftest']), /selftest/)
+})
+
+test('calibration requires equivalence and a measured slowdown, not just lack of significance', async (t) => {
+  const run = fixture(t)
+  async function calibrate(same: Array<number>, extra: number) {
+    const { comparisons } = await pairedCpu(6, async (variant, replica) => {
+      const arm = run(
+        variant,
+        variant === 'baseline'
+          ? [1, 1]
+          : [same[replica % 2]!, extra + replica / 1000],
+      )
+      const [a, b] = arm.report.testResults
+      a!.assertionResults[0]!.title = 'A/A'
+      b!.assertionResults[0]!.title = 'injected work'
+      return arm.read()
+    })
+    return calibrationResult(comparisons)
+  }
+  assert.equal(await calibrate([1, 1], 2), 'passed')
+  assert.match(await calibrate([0.5, 1.5], 2), /inconclusive/)
+  assert.match(await calibrate([1, 1], 1), /failed/)
+  assert.match(await calibrate([0.5, 1.5], 1), /failed/)
 })
 
 test('pair by file and case, weighting processes equally regardless of order or sample count', async (t) => {

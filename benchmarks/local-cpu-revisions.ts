@@ -123,6 +123,25 @@ function checkOutputs(
   }
 }
 
+export const cpuCache = join(os.homedir(), '.cache/tanstack-router/cpu')
+
+function checksum(key: string, tar: string) {
+  return createHash('sha256')
+    .update(key)
+    .update(fs.readFileSync(tar))
+    .digest('hex')
+}
+
+export function verifyCpuBuild(entry: string, key: string) {
+  const tar = join(entry, 'dist.tar')
+  const stamp = join(entry, 'sha256')
+  const digest = fs.existsSync(stamp) && fs.readFileSync(stamp, 'utf8')
+  if (!digest || !fs.existsSync(tar) || checksum(key, tar) !== digest) {
+    throw new Error(`Invalid CPU benchmark cache; remove ${entry} and retry`)
+  }
+  return { tar, digest }
+}
+
 // Publish only completed outputs, never a writable workspace or a Vite cache.
 function productionBuild(
   cache: string,
@@ -133,8 +152,6 @@ function productionBuild(
   projects: Array<string>,
 ) {
   const entry = join(cache, key)
-  const checksum = (tar: string) =>
-    createHash('sha256').update(key).update(fs.readFileSync(tar)).digest('hex')
   const hit = fs.existsSync(entry)
   if (!hit) {
     build(root, workload, packages, projects)
@@ -149,7 +166,7 @@ function productionBuild(
         root,
         ...[...packages, ...projects].map((project) => `${project}/dist`),
       ])
-      const digest = checksum(tar)
+      const digest = checksum(key, tar)
       fs.writeFileSync(join(staging, 'sha256'), digest)
       try {
         fs.renameSync(staging, entry)
@@ -164,12 +181,7 @@ function productionBuild(
       fs.rmSync(staging, { recursive: true, force: true })
     }
   }
-  const tar = join(entry, 'dist.tar')
-  const stamp = join(entry, 'sha256')
-  const digest = fs.existsSync(stamp) && fs.readFileSync(stamp, 'utf8')
-  if (!digest || !fs.existsSync(tar) || checksum(tar) !== digest) {
-    throw new Error(`Invalid CPU benchmark cache; remove ${entry} and retry`)
-  }
+  const { tar, digest } = verifyCpuBuild(entry, key)
   execFileSync('tar', ['-xf', tar, '-C', root])
   checkOutputs(root, packages, projects)
   return { key, hit, digest }
@@ -234,9 +246,13 @@ function workspace(cache: string) {
 
 /** Call inside the comparison's machine reservation. Consume reports before returning. */
 export async function withCpuRevisions<T>(
-  options: CpuSelection & { baseline: string; candidate: string },
+  options: CpuSelection & {
+    baseline: string
+    candidate: string
+    selftest?: boolean
+  },
   run: (prepared: PreparedCpu) => Promise<T>,
-  cache = join(os.homedir(), '.cache/tanstack-router/cpu'),
+  cache = cpuCache,
 ) {
   const repo = process.cwd()
   validateCpu(options)
@@ -269,6 +285,14 @@ export async function withCpuRevisions<T>(
     if (process.versions.node !== node) {
       throw new Error(
         `CPU benchmarks require Node ${node} (.nvmrc), got ${process.version}`,
+      )
+    }
+    if (options.selftest) {
+      // Only the private harness should ever discover the calibration cases.
+      const dir = join(source, 'benchmarks/router-core')
+      fs.renameSync(
+        join(dir, 'calibration.ts'),
+        join(dir, 'calibration.bench.ts'),
       )
     }
     const workload = selectCpu(options, source)

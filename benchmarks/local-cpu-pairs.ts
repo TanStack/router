@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { comparisonOptions } from './local-cpu-compare.ts'
 import { pairedCpu, readCpuReport } from './local-cpu-results.ts'
 import { withCpuRevisions } from './local-cpu-revisions.ts'
+import { calibrationResult, checkControls } from './local-cpu-selftest.ts'
 import { main, runJobs } from './with-machine.ts'
 
 await main(async () => {
@@ -21,6 +22,9 @@ await main(async () => {
     join('artifacts', 'benchmarks', `${selection.suite}-${startedAt}.json`)
   const report = await withCpuRevisions(selection, async (prepared) => {
     const { harness, workload, baseline, candidate } = prepared
+    const synthetic = values.selftest
+      ? await checkControls(prepared)
+      : undefined
     const result = await pairedCpu(replicas, async (variant, replica) => {
       const job = prepared[variant].measurement()
       // Don't let durations from one revision reorder subsequent files.
@@ -33,7 +37,16 @@ await main(async () => {
       try {
         const code = await runJobs(
           workload.suite,
-          [{ ...job, phase, stdout }],
+          [
+            {
+              ...job,
+              phase,
+              stdout,
+              env: values.selftest
+                ? { ...job.env, TSR_CPU_ARM: variant }
+                : job.env,
+            },
+          ],
           '0',
           {
             ...values,
@@ -74,6 +87,10 @@ await main(async () => {
         build: candidate.build,
       },
       options: values,
+      selftest: synthetic && {
+        synthetic,
+        calibration: calibrationResult(result.comparisons),
+      },
       ...result,
     }
   })
@@ -98,5 +115,12 @@ await main(async () => {
     }
   }
   console.error(`Report: ${output}`)
+  if (report.selftest) {
+    console.error(
+      'Synthetic checks: stale build and mismatched workload rejected; noise inconclusive',
+    )
+    console.error(`Measured calibration: ${report.selftest.calibration}`)
+    return report.selftest.calibration === 'passed' ? 0 : 1
+  }
   return 0
 })
