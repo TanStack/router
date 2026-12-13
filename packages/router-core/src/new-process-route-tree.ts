@@ -896,7 +896,8 @@ function getNodeMatch<T extends RouteLike>(
       (node.kind === SEGMENT_TYPE_WILDCARD && node.route
         ? !isFrameMoreSpecific(bestMatch, frame)
         : bestMatch.statics > statics &&
-          bestMatch.statics > statics + (2 ** (partsLength - index) - 1))
+          bestMatch.statics >
+            statics + (segmentScore(partsLength, index - 1) - 1))
     ) {
       continue
     }
@@ -905,8 +906,9 @@ function getNodeMatch<T extends RouteLike>(
       continue
     }
 
-    // In fuzzy mode, track the best partial match we've found so far
+    // A full match always wins over a fuzzy fallback.
     if (
+      !bestMatch &&
       fuzzy &&
       node.route &&
       node.kind !== SEGMENT_TYPE_INDEX &&
@@ -1161,7 +1163,8 @@ function segmentScore(partsLength: number, index: number): number {
   // first real segment gets the highest bit and the last gets bit 0. Since
   // `parts[0]` is the empty string before the leading slash, real URL segments
   // are [1, partsLength), making this segment's bit `partsLength - index - 1`.
-  return 2 ** (partsLength - index - 1)
+  const bit = partsLength - index - 1
+  return bit < 31 ? 1 << bit : 2 ** bit
 }
 
 function isPerfectStaticMatch(statics: number, partsLength: number): boolean {
@@ -1194,18 +1197,13 @@ function isFrameMoreSpecific(
   // the candidate stack frame
   next: MatchStackFrame<any>,
 ): boolean {
-  if (!prev) return true
   return (
-    next.statics > prev.statics ||
-    (next.statics === prev.statics &&
-      (next.dynamics > prev.dynamics ||
-        (next.dynamics === prev.dynamics &&
-          (next.optionals > prev.optionals ||
-            (next.optionals === prev.optionals &&
-              ((next.node.kind === SEGMENT_TYPE_INDEX) >
-                (prev.node.kind === SEGMENT_TYPE_INDEX) ||
-                ((next.node.kind === SEGMENT_TYPE_INDEX) ===
-                  (prev.node.kind === SEGMENT_TYPE_INDEX) &&
-                  next.node.depth > prev.node.depth)))))))
+    !prev ||
+    (next.statics - prev.statics ||
+      next.dynamics - prev.dynamics ||
+      next.optionals - prev.optionals ||
+      Number(next.node.kind === SEGMENT_TYPE_INDEX) -
+        Number(prev.node.kind === SEGMENT_TYPE_INDEX) ||
+      next.node.depth - prev.node.depth) > 0
   )
 }

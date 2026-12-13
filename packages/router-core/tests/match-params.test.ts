@@ -331,34 +331,39 @@ describe('params.parse route selection', () => {
       expect(parse).toHaveBeenCalledWith({ category: 'books' })
     })
 
-    it('keeps a later index that can tie on statics after skipping an optional', () => {
-      const rootRoute = new BaseRootRoute({})
-      const fallback = new BaseRoute({
-        getParentRoute: () => rootRoute,
-        path: '/catalog/$slug/featured',
-      })
-      const item = new BaseRoute({
-        getParentRoute: () => rootRoute,
-        path: '/catalog/{-$lang}/item-{$id}/featured/',
-        params: {
-          parse: ({ id }: { id: string }) =>
-            Number.isInteger(Number(id)) ? { id: Number(id) } : false,
-        },
-      })
-      const router = createTestRouter({
-        routeTree: rootRoute.addChildren([fallback, item]),
-        history: createMemoryHistory(),
-      })
+    it.each([1, 31, 32])(
+      'keeps a later index that can tie on %i statics after skipping an optional',
+      (length) => {
+        const rootRoute = new BaseRootRoute({})
+        const suffix = '/featured'.repeat(length)
+        const fallback = new BaseRoute({
+          getParentRoute: () => rootRoute,
+          path: `/catalog/$slug${suffix}`,
+        })
+        const item = new BaseRoute({
+          getParentRoute: () => rootRoute,
+          path: `/catalog/{-$lang}/item-{$id}${suffix}/`,
+          params: {
+            parse: ({ id }: { id: string }) =>
+              Number.isInteger(Number(id)) ? { id: Number(id) } : false,
+          },
+        })
+        const router = createTestRouter({
+          routeTree: rootRoute.addChildren([fallback, item]),
+          history: createMemoryHistory(),
+        })
 
-      const match = router.matchRoutes('/catalog/item-42/featured', {}).at(-1)
-      expect(match).toMatchObject({
-        routeId: item.id,
-        params: { id: 42 },
-      })
-      expect(
-        router.matchRoutes('/catalog/item-other/featured', {}).at(-1)?.routeId,
-      ).toBe(fallback.id)
-    })
+        const match = router.matchRoutes(`/catalog/item-42${suffix}`, {}).at(-1)
+        expect(match).toMatchObject({
+          routeId: item.id,
+          params: { id: 42 },
+        })
+        expect(
+          router.matchRoutes(`/catalog/item-other${suffix}`, {}).at(-1)
+            ?.routeId,
+        ).toBe(fallback.id)
+      },
+    )
 
     it('deep params.parse routes can fall back to a sibling route', () => {
       const { processedTree } = processRouteTree(
