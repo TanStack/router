@@ -61,7 +61,10 @@ for (const server of [false, true]) {
     const suite = `matching interpolation (server: ${server}, Link-primed: ${primeLinks})`
     describe(suite, async () => {
       for (const scenario of cases) {
-        if (primeLinks && !scenario.segments.some((path) => path.includes('$'))) {
+        if (
+          primeLinks &&
+          !scenario.segments.some((path) => path.includes('$'))
+        ) {
           continue
         }
         const root = new BaseRootRoute({})
