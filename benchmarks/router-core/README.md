@@ -6,10 +6,12 @@ Use [client-nav](../client-nav/README.md) for rendering workloads.
 
 ```sh
 pnpm benchmark:router-core
+pnpm benchmark:router-core navigation.bench.ts -t 'blocking reload \(16 navigations\)'
 CI=1 NX_DAEMON=false pnpm nx run-many -p @benchmarks/router-core -t test:unit test:types --skipRemoteCache
 ```
 
-Nx builds the workspace dependencies first. Vitest runs one file at a time in
+The [local CPU runner](../README.md#local-cpu-benchmarks) builds the workspace
+dependencies through Nx first. Vitest runs one file at a time in
 isolated Node workers. Both Vite and Node select the `browser` condition; Node
 loads the built ESM packages directly. Setup supplies `self` and fails unless
 `isServer === false` and `NODE_ENV === 'production'`.

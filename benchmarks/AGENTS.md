@@ -10,7 +10,7 @@ Read the relevant README before running benchmarks. Compare baseline and candida
 | Client/server retention and allocations    | [memory](memory/README.md)           | `@benchmarks/memory-client`, `@benchmarks/memory-server` |
 | Real-browser click → paint, frames, chunks | [browser-nav](browser-nav/README.md) | local only: `pnpm -s benchmark:browser-nav` (never CI)   |
 
-Use `test:perf` for `@benchmarks/router-core` or `test:perf:<react|solid|vue>` for framework benchmarks through Nx. Plain memory runs only smoke-test; memory metrics require CodSpeed. Client navigation benchmarks do not cover TanStack Start hydration or client server-function calls.
+For [local CPU results](README.md#local-cpu-benchmarks), use `pnpm benchmark:router-core`, `pnpm benchmark:client-nav` or `pnpm benchmark:ssr` from the repo root. Pass an exact benchmark file and/or `-t 'test name regex'` to these scripts, not through Nx. They build through Nx and print Vitest measurements even with summary output. Plain memory runs only smoke-test; memory metrics require CodSpeed. Client navigation benchmarks do not cover TanStack Start hydration or client server-function calls.
 
 Use `coreBench`, `navigationBench` or `ssrBench` for [dual-series benchmarks](README.md#manual-walltime-profiling). Keep walltime manual-only on non-default branches.
 
