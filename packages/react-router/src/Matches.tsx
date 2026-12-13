@@ -4,7 +4,7 @@ import * as React from 'react'
 import { useSelector } from '@tanstack/react-store'
 import { rootRouteId } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
-import { RouteBoundary } from './CatchBoundary'
+import { CatchBoundary } from './CatchBoundary'
 import { useRouter } from './useRouter'
 import { useStructuralSharing } from './useMatch'
 import { useLayoutEffect } from './utils'
@@ -103,8 +103,8 @@ function MatchesInner() {
   return router.options.disableGlobalCatchBoundary ? (
     matchComponent
   ) : (
-    <RouteBoundary
-      resetKey={match}
+    <CatchBoundary
+      getResetKey={() => match}
       onCatch={
         process.env.NODE_ENV !== 'production'
           ? (error) => {
@@ -117,7 +117,7 @@ function MatchesInner() {
       }
     >
       {matchComponent}
-    </RouteBoundary>
+    </CatchBoundary>
   )
 }
 

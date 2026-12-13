@@ -4,9 +4,9 @@ import * as React from 'react'
 import { useSelector } from '@tanstack/react-store'
 import { isNotFound, rootRouteId } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
-import { ErrorComponent, RouteBoundary } from './CatchBoundary'
+import { CatchBoundary, ErrorComponent } from './CatchBoundary'
 import { useRouter } from './useRouter'
-import { matchByRouteId, matchContext } from './matchContext'
+import { matchContext } from './matchContext'
 import { renderRouteNotFound } from './renderRouteNotFound'
 import { ScrollRestoration } from './scroll-restoration'
 import { ClientOnly } from './ClientOnly'
@@ -55,7 +55,7 @@ export const Match = React.memo(function MatchImpl({
 }) {
   const router = useRouter()
   const select = (matches: Array<AnyRouteMatch>) =>
-    matchByRouteId(matches, routeId)
+    matches.find((match) => match.routeId === routeId)
   const match =
     (isServer ?? router.isServer)
       ? select(router.stores.published.get())
@@ -89,14 +89,15 @@ export function matchView(
       pendingElement ??
       ((route.options.errorComponent as any)?.preload || resolvedNoSsr))
 
+  const getResetKey = () => match
   let content = <MatchInner match={match} />
   if (resolvedNoSsr) {
     content = <ClientOnly fallback={pendingElement}>{content}</ClientOnly>
   }
   if (routeNotFoundComponent) {
     content = (
-      <RouteBoundary
-        resetKey={match}
+      <CatchBoundary
+        getResetKey={getResetKey}
         errorComponent={({ error }) => {
           if (!isNotFound(error) || (error.routeId ??= routeId) !== routeId) {
             throw error
@@ -114,13 +115,13 @@ export function matchView(
         }}
       >
         {content}
-      </RouteBoundary>
+      </CatchBoundary>
     )
   }
   if (routeErrorComponent) {
     content = (
-      <RouteBoundary
-        resetKey={match}
+      <CatchBoundary
+        getResetKey={getResetKey}
         errorComponent={routeErrorComponent as any}
         onCatch={(error, errorInfo) => {
           // Not-found errors belong to the enclosing not-found boundary.
@@ -138,7 +139,7 @@ export function matchView(
         }}
       >
         {content}
-      </RouteBoundary>
+      </CatchBoundary>
     )
   }
   if (wrapInSuspense) {
@@ -179,9 +180,10 @@ export const MatchInner = React.memo(function MatchInnerImpl({
   const router = useRouter()
   const routeId = match.routeId
   const route = router.routesById[routeId] as AnyRoute
-  const remount = route.options.remountDeps ?? router.options.defaultRemountDeps
   const key = React.useMemo(() => {
-    const remountDeps = remount?.({
+    const remountFn =
+      route.options.remountDeps ?? router.options.defaultRemountDeps
+    const remountDeps = remountFn?.({
       routeId,
       loaderDeps: match.loaderDeps,
       params: match._strictParams,
@@ -193,13 +195,13 @@ export const MatchInner = React.memo(function MatchInnerImpl({
     match.loaderDeps,
     match._strictParams,
     match._strictSearch,
-    remount,
+    route.options.remountDeps,
+    router.options.defaultRemountDeps,
   ])
-  const Comp = route.options.component ?? router.options.defaultComponent
-  const out = React.useMemo(
-    () => (Comp ? <Comp key={key} /> : <Outlet />),
-    [key, Comp],
-  )
+  const out = React.useMemo(() => {
+    const Comp = route.options.component ?? router.options.defaultComponent
+    return Comp ? <Comp key={key} /> : <Outlet />
+  }, [key, route.options.component, router.options.defaultComponent])
 
   if (match.status === 'pending') {
     if (router.ssr && !canWrapInSuspense(router, route, match.ssr)) {
@@ -263,7 +265,7 @@ export const Outlet = React.memo(function OutletImpl() {
   const routeId = React.useContext(matchContext)!
 
   const select = (matches: Array<AnyRouteMatch>) => {
-    const parent = matchByRouteId(matches, routeId)
+    const parent = matches.find((match) => match.routeId === routeId)
     return parent && (parent._notFound ? parent : matches[parent.index + 1])
   }
   const child =

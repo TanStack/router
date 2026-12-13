@@ -4,7 +4,7 @@ import * as React from 'react'
 import { useSelector } from '@tanstack/react-store'
 import { invariant, replaceEqualDeep } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
-import { dummyMatchContext, matchByRouteId, matchContext } from './matchContext'
+import { dummyMatchContext, matchContext } from './matchContext'
 import { useRouter } from './useRouter'
 import type {
   StructuralSharingOption,
@@ -177,7 +177,7 @@ export function useMatchField(
     // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
     const result = useSelector(store, (value) => {
       const match = Array.isArray(value)
-        ? matchByRouteId(value, routeId)
+        ? value.find((match) => match.routeId === routeId)
         : value
       return match ? select(field ? match[field] : match) : dummyMatch
     })

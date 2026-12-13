@@ -2,7 +2,7 @@ import * as React from 'react'
 import { isNotFound } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { useSelector } from '@tanstack/react-store'
-import { RouteBoundary } from './CatchBoundary'
+import { CatchBoundary } from './CatchBoundary'
 import { useRouter } from './useRouter'
 import type { ErrorInfo } from 'react'
 import type { NotFoundError } from '@tanstack/router-core'
@@ -21,8 +21,8 @@ export function CatchNotFound(props: {
         useSelector(router.stores.published)
 
   return (
-    <RouteBoundary
-      resetKey={matches}
+    <CatchBoundary
+      getResetKey={() => matches}
       onCatch={(error, errorInfo) => {
         if (isNotFound(error)) {
           props.onCatch?.(error, errorInfo)
@@ -39,7 +39,7 @@ export function CatchNotFound(props: {
       }}
     >
       {props.children}
-    </RouteBoundary>
+    </CatchBoundary>
   )
 }
 
