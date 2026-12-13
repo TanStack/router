@@ -111,3 +111,60 @@ test('preserves routing options, selected state props, and styling during SSR', 
     dom.window.close()
   }
 })
+
+test('merges Solid 2 array and object classes during SSR', async () => {
+  const root = createRootRoute({
+    component: () => (
+      <>
+        <Link
+          to="/"
+          activeOptions={{ exact: true }}
+          class={['a b', 'c d']}
+          activeProps={{ class: 'active' }}
+        >
+          ArrayActive
+        </Link>
+        <Link
+          to="/other"
+          class={{ base: true, off: false }}
+          inactiveProps={{ class: ['idle', { muted: true, hidden: false }] }}
+        >
+          ObjectInactive
+        </Link>
+        <Link
+          to="/"
+          activeOptions={{ exact: true }}
+          class={0}
+          activeProps={{ class: 'active' }}
+        >
+          ZeroBase
+        </Link>
+      </>
+    ),
+  })
+  const routeTree = root.addChildren([
+    createRoute({ getParentRoute: () => root, path: '/' }),
+    createRoute({ getParentRoute: () => root, path: '/other' }),
+  ])
+  const handler = createRequestHandler({
+    request: new Request('http://localhost/'),
+    createRouter: () => createRouter({ routeTree, isServer: true }),
+  })
+  const response = await handler(({ router, responseHeaders }) =>
+    renderRouterToString({
+      router,
+      responseHeaders,
+      children: () => <RouterServer router={router} />,
+    }),
+  )
+  const dom = new JSDOM(await response.text())
+  try {
+    const links = dom.window.document.querySelectorAll('a')
+    expect(links).toHaveLength(3)
+    expect([...links[0]!.classList]).toEqual(['a', 'b', 'c', 'd', 'active'])
+    expect([...links[1]!.classList]).toEqual(['base', 'idle', 'muted'])
+    expect([...links[2]!.classList]).toEqual(['0', 'active'])
+  } finally {
+    dom.window.close()
+  }
+})

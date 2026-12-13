@@ -412,9 +412,13 @@ export function useLinkProps<
       baseStyle || stateStyle ? { ...baseStyle, ...stateStyle } : undefined
     const baseClass = local.class
     const stateClass = stateProps.class
-    const className = baseClass
-      ? stateClass
-        ? `${baseClass} ${stateClass}`
+    const hasBaseClass = Boolean(baseClass) || baseClass === 0
+    const hasStateClass = Boolean(stateClass) || stateClass === 0
+    const className = hasBaseClass
+      ? hasStateClass
+        ? typeof baseClass === 'string' && typeof stateClass === 'string'
+          ? `${baseClass} ${stateClass}`
+          : [baseClass, stateClass]
         : baseClass
       : stateClass
 
@@ -426,7 +430,7 @@ export function useLinkProps<
       disabled,
       target: base.target,
       ...(style && hasKeys(style) && { style }),
-      ...(className && { class: className }),
+      ...((hasBaseClass || hasStateClass) && { class: className }),
       ...(active && STATIC_ACTIVE_ATTRIBUTES),
     } as ResolvedLinkStateProps
   }
