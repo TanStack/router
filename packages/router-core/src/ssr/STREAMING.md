@@ -325,6 +325,13 @@ The safe point occurs only after the complete source record drains.
 The Vue adapter does not treat renderer record ends as safe points.
 It uses only the boundary, the canonical close, and eligible EOF.
 
+For a held render (including the default for detected bots), Vue finishes
+`renderToString` before returning the response. If there is pending hydration
+output, the transform streams the completed markup and then merges late data.
+The response owns cleanup in this case. A later serialization failure errors
+the body, even if the response status and first bytes have already been sent.
+With hydration already drained, the adapter uses the eager string fast path.
+
 The Vue application output must have one `<html>` element as its outer root.
 An outer Vue Fragment or root array is not supported.
 Its closing marker follows `</html>`, and the transform does not preserve that position.
@@ -524,10 +531,10 @@ The implementation does not cut sources at estimated UTF-16 offsets.
 
 ### Eager string output
 
-The eager helper uses the same merge path when initial pass-through is unavailable.
+Completed renderer HTML uses the same merge path when initial pass-through is unavailable.
 It encodes `<!DOCTYPE html>` and the HTML string in bounded parts.
 
-It decodes merged output incrementally with `TextDecoder`.
+Only the string-only handler drains the merged output with `TextDecoder`.
 It does not first collect one complete byte buffer or call `Response.text()`.
 
 When initial pass-through is available, the helper returns `<!DOCTYPE html>` plus the original HTML string.

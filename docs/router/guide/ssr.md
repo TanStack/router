@@ -386,6 +386,8 @@ The callback runs once after loaders and boundary selection, before `head`. Redi
 
 `true` permits an early shell but does not guarantee a fallback. `false` waits for rendered content without disabling hydration, buffering the entire response or waiting for unrelated deferred data. This option does not change string rendering.
 
+For example, when Vue waits for the page to render, the streaming handler can still send that HTML before unrelated hydration data settles. If serialization then fails, the response body errors rather than changing the status of a response already sent.
+
 If a loader starts a promise that can reject before rendering, return it as `defer(promise)` from the loader. This observes an early rejection even if an asynchronous policy is still pending or the request ends before serialization.
 
 ## Streaming Dehydration/Hydration

@@ -73,6 +73,16 @@ export async function transformHtmlStringWithRouter(
   html: string,
   opts?: TransformStreamWithRouterOptions,
 ) {
+  const output = transformRenderedHtmlWithRouter(router, html, opts)
+  return typeof output === 'string' ? output : readUtf8Stream(output)
+}
+
+/** @private Keep pending hydration streamed even when the renderer produced a string. */
+export function transformRenderedHtmlWithRouter(
+  router: AnyRouter,
+  html: string,
+  opts?: TransformStreamWithRouterOptions,
+) {
   const serverSsr = router.serverSsr
   if (!serverSsr) {
     throw new Error('Invariant failed: router.serverSsr is required')
@@ -103,8 +113,7 @@ export async function transformHtmlStringWithRouter(
       controller.close()
     },
   })
-  const output = transformReadableStreamWithRouter(router, appStream, opts)
-  return readUtf8Stream(output)
+  return transformReadableStreamWithRouter(router, appStream, opts)
 }
 
 async function readUtf8Stream(stream: ReadableStream<Uint8Array>) {

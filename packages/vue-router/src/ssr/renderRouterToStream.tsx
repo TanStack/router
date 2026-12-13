@@ -4,8 +4,8 @@ import {
   createSsrStreamResponse,
   getSsrStatus,
   shouldStreamRender,
-  transformHtmlStringWithRouter,
   transformReadableStreamWithRouter,
+  transformRenderedHtmlWithRouter,
   waitForRequest,
 } from '@tanstack/router-core/ssr/server'
 import type { AnyRouter } from '@tanstack/router-core'
@@ -43,15 +43,16 @@ export const renderRouterToStream = async ({
     const app = Vue.createSSRApp(App, { router })
 
     if (!shouldStreamRender(router, request)) {
-      let fullHtml = await waitForRequest(renderToString(app), signal)
-      warnUnlessHtmlRoot(fullHtml)
-      fullHtml = await transformHtmlStringWithRouter(router, fullHtml, {
-        signal,
-      })
-      return new Response(fullHtml, {
+      const html = await waitForRequest(renderToString(app), signal)
+      warnUnlessHtmlRoot(html)
+      const body = transformRenderedHtmlWithRouter(router, html, { signal })
+      const response = new Response(body, {
         status: getSsrStatus(router),
         headers: responseHeaders,
       })
+      return typeof body === 'string'
+        ? response
+        : createSsrStreamResponse(router, response)
     }
 
     const readable = renderToWebStream(app).pipeThrough(

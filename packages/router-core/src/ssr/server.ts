@@ -21,6 +21,7 @@ export type {
 export {
   transformPipeableStreamWithRouter,
   transformHtmlStringWithRouter,
+  transformRenderedHtmlWithRouter,
   transformReadableStreamWithRouter,
 } from './transformStreamWithRouter'
 export type { TransformStreamWithRouterOptions } from './transformStreamWithRouter'

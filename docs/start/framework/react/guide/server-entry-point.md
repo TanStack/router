@@ -133,6 +133,8 @@ An explicit request option skips the handler policy, including its callback. For
 
 `render: false` waits for the framework to render the page. It does not disable SSR, hydration or deferred data serialization, and the HTTP response can still arrive in multiple chunks. A custom renderer can read the effective decision synchronously with `router.serverSsr!.shouldStream('render')` from route `head` onwards.
 
+The streaming handler can send completed HTML before unrelated deferred data settles. A serialization failure after the response starts errors the body; it cannot change an HTTP status that was already sent.
+
 If deferred loader work can reject before rendering, wrap its promise in `defer` from `@tanstack/react-router` when starting the work. That way a rejection is observed even if the policy is pending or fails before serialization.
 
 ## Error Handling

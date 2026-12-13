@@ -115,14 +115,18 @@ function renderScript(tag: RouterManagedTag) {
   return `<script${id}${nonce}${streamPart}>${tag.children ?? ''}</script>`
 }
 
+const browser =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+
 test.each([
-  { userAgent: 'Googlebot', render: true },
+  { userAgent: 'Googlebot', streaming: { render: true }, progressive: true },
+  { userAgent: 'Googlebot', streaming: undefined, progressive: false },
   {
-    userAgent:
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-    render: false,
+    userAgent: browser,
+    streaming: { render: false },
+    progressive: false,
   },
-])('render: $render overrides bot detection', async ({ userAgent, render }) => {
+])('render $streaming for $userAgent streams independent hydration after Vue finishes', async ({ userAgent, streaming, progressive }) => {
   rendererMocks.renderToWebStream.mockImplementationOnce(
     actualVueServerRenderer.renderToWebStream,
   )
@@ -130,8 +134,11 @@ test.each([
     actualVueServerRenderer.renderToString,
   )
   const content = createControlledPromise<string>()
+  const unrelated = createControlledPromise<string>()
+  const started = createControlledPromise<void>()
   const Deferred = defineComponent({
     async setup() {
+      started.resolve()
       const value = await content
       return () => <span>{value}</span>
     },
@@ -139,7 +146,7 @@ test.each([
   const router = createRouter({
     routeTree: createRootRoute(),
     isServer: true,
-    dehydrate: () => ({ content }),
+    dehydrate: () => ({ content, unrelated }),
   })
   const pending = createRequestHandler({
     createRouter: () => router,
@@ -147,7 +154,7 @@ test.each([
       headers: { 'User-Agent': userAgent },
       signal: AbortSignal.timeout(5000),
     }),
-    ssr: { streaming: { render } },
+    ssr: { streaming },
   })((ctx) =>
     renderRouterToStream({
       ...ctx,
@@ -169,12 +176,18 @@ test.each([
   )
 
   try {
+    await Promise.race([started, pending])
     const shell = await Promise.race([pending, setImmediate()])
-    expect(shell instanceof Response).toBe(render)
-    if (!render) {
+    expect(shell instanceof Response).toBe(progressive)
+    if (!progressive) {
       content.resolve('vue-resolved')
     }
-    const response = await pending
+    // The held path can finish Vue without first draining unrelated hydration.
+    const response = await Promise.race([pending, setImmediate()])
+    expect(response).toBeInstanceOf(Response)
+    if (!response) {
+      throw new Error('Vue did not release the completed document')
+    }
     const decoder = new TextDecoder()
     let html = ''
     await response.body!.pipeTo(
@@ -185,20 +198,94 @@ test.each([
             expect(html).not.toContain('vue-resolved')
             content.resolve('vue-resolved')
           }
+          if (unrelated.status === 'pending' && html.includes('<span>vue-resolved</span>')) {
+            expect(html).not.toContain('$_TSR.e()')
+            unrelated.resolve('late-vue-router-value')
+          }
         },
       }),
     )
     html += decoder.decode()
+    expect(html.match(/<!DOCTYPE html>/g)).toHaveLength(1)
+    expect(html.startsWith('<!DOCTYPE html><html')).toBe(true)
     expect(html).toContain('<p>vue-shell</p>')
     expect(html).toContain('<span>vue-resolved</span>')
+    expect(html).toContain('late-vue-router-value')
     expect(html).toContain('$_TSR.e()')
     expect(html.endsWith('</body></html>')).toBe(true)
     expect(router.serverSsr).toBeUndefined()
   } finally {
     content.resolve('vue-resolved')
+    unrelated.resolve('late-vue-router-value')
     router.serverSsr?.cleanup()
   }
 })
+
+test.each(['abort', 'cancel', 'serialization failure'] as const)(
+  'releases a held Vue document on %s after the initial HTML',
+  async (outcome) => {
+    const data = createControlledPromise<string>()
+    const controller = new AbortController()
+    const cleanup = vi.fn()
+    const router = createRouter({
+      routeTree: createRootRoute(),
+      isServer: true,
+      dehydrate: () => ({ data }),
+    })
+    const pending = createRequestHandler({
+      createRouter: () => router,
+      request: new Request('http://localhost/', {
+        headers: { 'User-Agent': browser },
+        signal: controller.signal,
+      }),
+      ssr: { streaming: { render: false } },
+    })((ctx) => {
+      router.serverSsr!.onCleanup(cleanup)
+      const scripts = router.serverSsr!.takeInitialHydrationScriptTags()!
+      const tags = [...scripts.before, scripts.boundary!].map(renderScript).join('')
+      rendererMocks.renderToString.mockResolvedValueOnce(
+        `<html><body><main>ready</main>${tags}</body></html>`,
+      )
+      return renderRouterToStream({ ...ctx, App: { render: () => null } })
+    })
+    try {
+      const response = await Promise.race([pending, setImmediate()])
+      if (!response) {
+        throw new Error('The handler waited for unrelated hydration')
+      }
+      const reader = response.body!.getReader()
+      const decoder = new TextDecoder()
+      let html = ''
+      while (!html.includes('<main>ready</main>')) {
+        const chunk = await reader.read()
+        expect(chunk.done).toBe(false)
+        html += decoder.decode(chunk.value, { stream: true })
+      }
+      expect(cleanup).not.toHaveBeenCalled()
+      if (outcome === 'cancel') {
+        await reader.cancel('consumer gone')
+      } else {
+        const error = new Error('request gone')
+        if (outcome === 'abort') {
+          controller.abort(error)
+        } else {
+          vi.spyOn(console, 'error').mockImplementation(() => {})
+          // @ts-expect-error Simulate an untyped producer returning a non-serializable value.
+          data.resolve(() => {})
+        }
+        await expect(reader.closed).rejects.toEqual(
+          outcome === 'abort' ? error : expect.any(Error),
+        )
+      }
+      reader.releaseLock()
+      expect(cleanup).toHaveBeenCalledExactlyOnceWith(false)
+      expect(router.serverSsr).toBeUndefined()
+    } finally {
+      data.resolve('late')
+      router.serverSsr?.cleanup()
+    }
+  },
+)
 
 describe('renderRouterToStream - sync setup failures', () => {
   test('bot string response preserves hydration scripts and cleans up', async () => {
