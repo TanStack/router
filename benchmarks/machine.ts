@@ -1,0 +1,246 @@
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+
+// Worktrees and agent shells can have different working and temporary directories.
+const lock = path.join(
+  os.homedir(),
+  '.cache',
+  'tanstack-router',
+  'benchmark.lock',
+)
+
+interface Owner {
+  pid: number
+  started: number
+  workload: string
+  revision: string | null
+  progress?: string
+  group?: number
+}
+
+function alive(pid: number) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'EPERM') {
+      return true
+    }
+    if (code === 'ESRCH') {
+      return false
+    }
+    throw error
+  }
+}
+
+function readOwner() {
+  try {
+    const [id] = fs.readdirSync(lock)
+    if (id) {
+      const owner: Owner = JSON.parse(
+        fs.readFileSync(path.join(lock, id), 'utf8'),
+      )
+      const running = alive(owner.pid) || (owner.group && alive(-owner.group))
+      return { id, owner, running }
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw error
+    }
+  }
+  return undefined
+}
+
+export async function machineStatus() {
+  const cpuBusy = await sampleBusy(250)
+  const current = readOwner()
+  if (!current) {
+    return { state: 'idle', cpuBusy }
+  }
+  const { pid, workload, revision, started, progress } = current.owner
+  return {
+    state: current.running ? 'running' : 'stale',
+    pid,
+    workload,
+    revision,
+    progress,
+    elapsedSeconds: Math.floor((Date.now() - started) / 1000),
+    cpuBusy,
+  }
+}
+
+// Never unlink by a shared name: another waiter may already have replaced
+// the dead owner. rmdir can only remove an empty directory.
+function release(id: string) {
+  fs.rmSync(path.join(lock, id), { force: true })
+  try {
+    fs.rmdirSync(lock)
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code !== 'ENOENT' && code !== 'ENOTEMPTY' && code !== 'EEXIST') {
+      throw error
+    }
+  }
+}
+
+export async function acquireLock(workload: string, timeoutMs = 600_000) {
+  const deadline = performance.now() + timeoutMs
+  const id = crypto.randomUUID()
+  const { status, stdout } = spawnSync(
+    'git',
+    ['rev-parse', '--verify', 'HEAD'],
+    {
+      encoding: 'utf8',
+    },
+  )
+  const owner: Owner = {
+    pid: process.pid,
+    started: Date.now(),
+    workload,
+    revision: status === 0 ? stdout.trim() : null,
+  }
+  const staging = `${lock}.${id}`
+  let announced = false
+  for (;;) {
+    const current = readOwner()
+    if (current) {
+      if (!current.running) {
+        release(current.id)
+        continue
+      }
+      if (current.id === process.env.TSR_BENCHMARK_OWNER) {
+        return { release() {}, progress() {}, id: current.id, nested: true }
+      }
+      const label = `${current.owner.workload} (pid ${current.owner.pid})`
+      const remaining = deadline - performance.now()
+      if (remaining <= 0) {
+        throw new Error(`${label} still holds the benchmark lock`)
+      }
+      if (!announced) {
+        console.error(`Waiting for ${label} to finish…`)
+        announced = true
+      }
+      await sleep(Math.min(remaining, 1000))
+      continue
+    }
+    // Atomically publish an already populated directory. POSIX rename
+    // cannot replace a nonempty directory, even during stale recovery.
+    fs.mkdirSync(staging, { recursive: true, mode: 0o700 })
+    try {
+      owner.started = Date.now()
+      fs.writeFileSync(path.join(staging, id), JSON.stringify(owner))
+      fs.renameSync(staging, lock)
+      break
+    } catch (error) {
+      fs.rmSync(staging, { recursive: true, force: true })
+      const code = (error as NodeJS.ErrnoException).code
+      if (code !== 'ENOTEMPTY' && code !== 'EEXIST') {
+        throw error
+      }
+    }
+  }
+  return {
+    id,
+    nested: false,
+    release: () => release(id),
+    progress(progress: string, group?: number) {
+      fs.writeFileSync(staging, JSON.stringify({ ...owner, progress, group }), {
+        mode: 0o600,
+      })
+      fs.renameSync(staging, path.join(lock, id))
+    },
+  }
+}
+
+/** A negative target stops the whole group, including workers whose parent exited first. */
+export async function stopJob(
+  target: number,
+  signal: NodeJS.Signals = 'SIGTERM',
+) {
+  for (const next of [signal, 'SIGKILL'] as const) {
+    try {
+      process.kill(target, next)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ESRCH') {
+        return
+      }
+      throw error
+    }
+    const deadline = performance.now() + 2000
+    while (performance.now() < deadline) {
+      if (!alive(target)) {
+        return
+      }
+      await sleep(25)
+    }
+  }
+}
+
+/** The machine is too busy to measure reliably (exit code 4). */
+export class BusyMachineError extends Error {}
+
+/** Cumulative CPU time over all cores (ms), for busy-fraction deltas. */
+export function cpuTimes() {
+  let busy = 0
+  let total = 0
+  for (const { times } of os.cpus()) {
+    const work = times.user + times.nice + times.sys + times.irq
+    busy += work
+    total += work + times.idle
+  }
+  return { busy, total }
+}
+
+/** Share of all CPU cores that was busy between two `cpuTimes()` snapshots. */
+export function busyBetween(
+  from: ReturnType<typeof cpuTimes>,
+  to: ReturnType<typeof cpuTimes>,
+) {
+  const total = to.total - from.total
+  return total > 0 ? (to.busy - from.busy) / total : 0
+}
+
+async function sampleBusy(ms: number, signal?: AbortSignal) {
+  const from = cpuTimes()
+  await sleep(ms, undefined, { signal })
+  return busyBetween(from, cpuTimes())
+}
+
+export async function waitForQuietMachine(options: {
+  maxBusy: number
+  graceSeconds: number
+  allowLoad: boolean
+  label: string
+  signal?: AbortSignal
+}) {
+  const deadline = performance.now() + options.graceSeconds * 1000
+  let announced = false
+  for (;;) {
+    const busy = await sampleBusy(1000, options.signal)
+    if (busy <= options.maxBusy || options.allowLoad) {
+      return busy
+    }
+    if (performance.now() >= deadline) {
+      throw new BusyMachineError(
+        `The CPUs are ${Math.round(busy * 100)}% busy (limit ${Math.round(options.maxBusy * 100)}%, load average ${os.loadavg()[0]!.toFixed(1)} on ${os.cpus().length} cores) ${options.label}. Measurements would be noise; retry when the machine is quieter, raise --max-busy, or pass --allow-load to measure anyway.`,
+      )
+    }
+    if (!announced) {
+      console.error(
+        `Waiting for the CPUs to calm down (${Math.round(busy * 100)}% busy, limit ${Math.round(options.maxBusy * 100)}%) ${options.label}…`,
+      )
+      announced = true
+    }
+    await sleep(
+      Math.min(4000, Math.max(0, deadline - performance.now())),
+      undefined,
+      {
+        signal: options.signal,
+      },
+    )
+  }
+}

@@ -70,10 +70,10 @@ detail view under the same guards. The `layouts` scenario does that;
 `links-heavy` instead changes the active state of 500 links. Neither counts
 React commits. Use a separate profiler or behavioral test for a render count.
 
-Run **one measurement at a time**. Coordinate with other sessions on the
-machine: the CLI lock cannot keep a separate CPU, memory or bundle benchmark
-from competing for resources. Use the same mode, browser, CPU, network and
-harness revision for both variants.
+Run **one measurement at a time**. The CLI [shares a reservation](../README.md#coordinating-local-work)
+with local CPU, memory flame and bundle scripts. Check `pnpm -s benchmark:status`
+and wrap competing installs or builds. Use the same mode, browser, CPU,
+network and harness revision for both variants.
 
 ```sh
 # Run separately, from the repo root.

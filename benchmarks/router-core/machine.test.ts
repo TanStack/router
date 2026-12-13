@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import fs from 'node:fs'
+import os from 'node:os'
+import { join, resolve } from 'node:path'
+import { test } from 'node:test'
+import type { TestContext } from 'node:test'
+
+const cli = resolve(import.meta.dirname, '../with-machine.ts')
+const cpu = resolve(import.meta.dirname, '../local-cpu.mjs')
+const machine = new URL('../machine.ts', import.meta.url).href
+const node = process.execPath
+
+function fixture(t: TestContext) {
+  const home = fs.mkdtempSync(join(os.tmpdir(), 'benchmark-'))
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+  function options() {
+    const cwd = fs.mkdtempSync(join(home, 'checkout-'))
+    return {
+      cwd,
+      env: {
+        ...process.env,
+        HOME: home,
+        TMPDIR: cwd,
+        CI: '',
+        TSR_BENCHMARK_OWNER: '',
+      },
+      timeout: 15_000,
+    }
+  }
+  function start(...args: Array<string>) {
+    const child = spawn(node, args, options())
+    const done = once(child, 'close')
+    t.after(async () => {
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill()
+      }
+      await done
+    })
+    return { child, done }
+  }
+  function run(...args: Array<string>) {
+    return spawnSync(node, args, { ...options(), encoding: 'utf8' })
+  }
+  function status() {
+    const result = run(cli, 'status')
+    assert.equal(result.status, 0, result.stderr)
+    return JSON.parse(result.stdout)
+  }
+  return { home, start, run, status }
+}
+
+test('only one checkout can replace a stale owner; status never takes the lock', async (t) => {
+  const { home, start, run, status } = fixture(t)
+  assert.equal(status().state, 'idle')
+  assert.equal(fs.existsSync(join(home, '.cache')), false)
+  const abandoned = run(
+    '--input-type=module',
+    '-e',
+    `import { acquireLock } from '${machine}'; await acquireLock('browser-nav:run')`,
+  )
+  assert.equal(abandoned.status, 0, abandoned.stderr)
+  assert.equal(status().state, 'stale')
+  assert.equal(status().state, 'stale')
+
+  const contenders = ['install', 'memory'].map((workload) =>
+    start(
+      cli,
+      workload,
+      '--lock-timeout',
+      '0',
+      '--',
+      node,
+      '-e',
+      `console.log('ready'); process.stdin.resume()`,
+      'private-argument',
+    ),
+  )
+  const loser = await Promise.race(
+    contenders.map(async (job) => {
+      const [code] = await job.done
+      assert.equal(code, 1)
+      return job
+    }),
+  )
+  const winner = contenders.find((job) => job !== loser)!
+  const current = status()
+  assert.equal(current.state, 'running')
+  assert.equal(current.pid, winner.child.pid)
+  assert.equal(current.progress, 'running')
+  assert.ok(current.elapsedSeconds >= 0)
+  assert.ok(current.cpuBusy >= 0 && current.cpuBusy <= 1)
+  assert.doesNotMatch(JSON.stringify(current), /private-argument/)
+  const blocked = run(cpu, 'router-core', '--lock-timeout', '0')
+  assert.equal(blocked.status, 1)
+  assert.match(blocked.stderr, /still holds the benchmark lock/)
+  const waiter = start(cli, 'build', '--', node, '-e', 'process.exit(9)')
+  const [message] = await once(waiter.child.stderr, 'data')
+  assert.match(String(message), /Waiting for/)
+  winner.child.stdin.end()
+  assert.equal((await winner.done)[0], 0)
+  assert.equal((await waiter.done)[0], 9)
+  assert.equal(status().state, 'idle')
+})
+
+test('cancelling a waiter leaves the owner intact; cancelling the owner stops its workers', async (t) => {
+  const { start, status } = fixture(t)
+  const owner = start(
+    cli,
+    'build',
+    '--',
+    node,
+    cli,
+    'memory',
+    '--',
+    node,
+    '-e',
+    `
+    const worker = require('node:child_process').spawn(process.execPath, ['-e',
+      "process.on('SIGTERM', () => {}); console.log(process.pid); setInterval(() => {}, 1000)"], { stdio: 'inherit' })
+  `,
+  )
+  const [worker] = await once(owner.child.stdout, 'data')
+  const waiter = start(cli, 'install', '--', node, '-e', 'process.exit(0)')
+  await once(waiter.child.stderr, 'data')
+  waiter.child.kill('SIGINT')
+  await waiter.done
+  assert.equal(status().pid, owner.child.pid)
+  owner.child.kill('SIGTERM')
+  assert.equal((await owner.done)[0], 143)
+  assert.throws(() => process.kill(Number(worker), 0), { code: 'ESRCH' })
+  assert.equal(status().state, 'idle')
+})
+
+test('nested wrappers pass literal arguments, exit codes and spawn failures through', (t) => {
+  const { run, status } = fixture(t)
+  const args = ['a b', '$(echo shell)', '--lock-timeout', '', 'a|b']
+  const result = run(
+    cli,
+    'build',
+    '--',
+    node,
+    cli,
+    'memory',
+    '--lock-timeout',
+    '0',
+    '--',
+    node,
+    '-e',
+    `console.log(JSON.stringify(process.argv.slice(1))); process.exitCode = 7`,
+    '--',
+    ...args,
+  )
+  assert.equal(result.status, 7, result.stderr)
+  assert.deepEqual(JSON.parse(result.stdout), args)
+  const missing = run(cli, 'install', '--', './missing-command')
+  assert.equal(missing.status, 1)
+  assert.match(missing.stderr, /ENOENT/)
+  assert.equal(status().state, 'idle')
+})
+
+test('the CPU gate rejects sustained load before starting a build and releases the lock', (t) => {
+  const { run, status } = fixture(t)
+  const mock = `import os from 'node:os'
+    let ticks = 0
+    os.cpus = () => [{ times: { user: ++ticks, nice: 0, sys: 0, irq: 0, idle: 0 } }]`
+  const args = [
+    '--import',
+    `data:text/javascript,${encodeURIComponent(mock)}`,
+    cpu,
+    'router-core',
+    '--load-wait',
+    '0',
+  ]
+  const busy = run(...args)
+  assert.equal(busy.status, 4, busy.stderr)
+  assert.match(busy.stderr, /100% busy.*before build/)
+  assert.equal(status().state, 'idle')
+  const allowed = run(...args, '--allow-load')
+  assert.equal(allowed.status, 1)
+  assert.match(allowed.stderr, /spawn node_modules\/\.bin\/nx ENOENT/)
+})

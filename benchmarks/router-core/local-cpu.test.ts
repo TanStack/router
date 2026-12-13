@@ -58,7 +58,11 @@ test('local CPU benchmarks select a project file and test without shell expansio
         pattern,
         ...args,
       ],
-      { cwd: root, encoding: 'utf8' },
+      {
+        cwd: root,
+        encoding: 'utf8',
+        env: { ...process.env, CI: '1', TSR_BENCHMARK_OWNER: '' },
+      },
     )
 
   const selected = run('^run \\(one\\)$', '--outputFile', 'results.json')

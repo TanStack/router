@@ -201,6 +201,10 @@ benchmark-specific V8 settings; compare identical harness versions.
 
 ## Run
 
+The local flame scripts [reserve the machine](../README.md#coordinating-local-work).
+On a shared machine, prefix direct Nx smoke tests and profiles with
+`node benchmarks/with-machine.ts memory --` from the repository root.
+
 Smoke-test the CodSpeed/Vitest benchmark entrypoints and typecheck the
 scenarios:
 

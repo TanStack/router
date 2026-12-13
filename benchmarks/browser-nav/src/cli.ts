@@ -2,6 +2,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
+import {
+  BusyMachineError,
+  acquireLock,
+  waitForQuietMachine,
+} from '../../machine.ts'
 import { scenario as splitMatrix } from '../scenarios/split-matrix/scenario.ts'
 import { analyzeCell, statesOf } from './analyze.ts'
 import { browserModes, describeBrowser, launchBrowsers } from './browser.ts'
@@ -18,15 +23,12 @@ import {
 import { formatCell, summarizeRun } from './report.ts'
 import { NETWORK, runCell } from './run.ts'
 import {
-  BusyMachineError,
   UsageError,
-  acquireLock,
   cacheDir,
   log,
   onCleanup,
   resultsDir,
   runCleanups,
-  waitForQuietMachine,
 } from './util.ts'
 import {
   buildWorktreePackages,
@@ -146,6 +148,15 @@ function number(
     )
   }
   return parsed
+}
+
+async function reserve(values: Values, command: string) {
+  const lock = await acquireLock(
+    `browser-nav:${command}`,
+    number(values, 'lock-timeout', 10) * 60_000,
+  )
+  onCleanup(lock.release)
+  return lock.progress
 }
 
 function planCells(values: Values) {
@@ -336,8 +347,10 @@ async function runCommand(values: Values) {
     return 0
   }
   setGlobalTimeout(timeoutMinutes)
-  await acquireLock(number(values, 'lock-timeout', 10) * 60_000)
+  const progress = await reserve(values, 'run')
+  progress('checking CPU before building')
   const busyBefore = await gate.wait('before building')
+  progress('building')
   const started = Date.now()
   const outDir = path.resolve(
     values.out ??
@@ -383,7 +396,12 @@ async function runCommand(values: Values) {
           laps,
           trace: values.trace,
           outDir,
-          beforeReplica: gate.beforeReplica,
+          beforeReplica: (replica) => {
+            progress(
+              `${cell.scenario.name} ${done.length + 1}/${cells.length}, replica ${replica + 1}/${replicas}`,
+            )
+            return gate.beforeReplica(replica)
+          },
         },
       )
     } catch (error) {
@@ -459,8 +477,10 @@ async function selftest(values: Values) {
     number(values, 'timeout', 30, { min: 0.1, max: MAX_TIMEOUT_MINUTES }),
   )
   const gate = loadGate(values)
-  await acquireLock(number(values, 'lock-timeout', 10) * 60_000)
+  const progress = await reserve(values, 'selftest')
+  progress('checking CPU before building')
   await gate.wait('before building')
+  progress('building')
   const outDir = path.resolve(
     values.out ??
       path.join(
@@ -548,7 +568,10 @@ async function selftest(values: Values) {
         trace: values.trace,
         outDir: path.join(outDir, check.inject ?? 'control'),
         inject: check.inject,
-        beforeReplica: gate.beforeReplica,
+        beforeReplica: (replica) => {
+          progress(`${check.name}, replica ${replica + 1}/${replicas}`)
+          return gate.beforeReplica(replica)
+        },
       },
     )
     const result = analyzeCell(cell, run, replicas, band)
@@ -636,7 +659,7 @@ async function main(): Promise<number> {
       if (!name) {
         throw new UsageError('Usage: pin <name>')
       }
-      await acquireLock(number(values, 'lock-timeout', 10) * 60_000)
+      await reserve(values, command)
       await pin(name, { build: !values['no-build'] })
       return 0
     }
@@ -659,6 +682,7 @@ async function main(): Promise<number> {
       return 0
     }
     case 'generate': {
+      await reserve(values, command)
       process.env.NODE_ENV = 'production'
       if (!values['no-build']) {
         await buildWorktreePackages()
@@ -676,7 +700,7 @@ async function main(): Promise<number> {
     }
     case 'clean':
       // A running benchmark may still load cached builds.
-      await acquireLock(number(values, 'lock-timeout', 10) * 60_000)
+      await reserve(values, command)
       cleanCache({ pins: values.pins })
       return 0
     default:

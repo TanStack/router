@@ -12,6 +12,8 @@ Read the relevant README before running benchmarks. Compare baseline and candida
 
 For [local CPU results](README.md#local-cpu-benchmarks), use `pnpm benchmark:router-core`, `pnpm benchmark:client-nav` or `pnpm benchmark:ssr` from the repo root. Pass an exact benchmark file and/or `-t 'test name regex'` to these scripts, not through Nx. They build through Nx and print Vitest measurements even with summary output. Plain memory runs only smoke-test; memory metrics require CodSpeed. Client navigation benchmarks do not cover TanStack Start hydration or client server-function calls.
 
+Check `node benchmarks/with-machine.ts status` before heavy local work. Browser-nav, local CPU, bundle builds/variant tools and memory flame scripts [coordinate automatically](README.md#coordinating-local-work). Wrap competing raw installs, builds and direct memory runs with `node benchmarks/with-machine.ts <install|build|memory> -- …` (put `env CI=1` after `--`). Leave ordinary development and read-only commands unwrapped.
+
 Use `coreBench`, `navigationBench` or `ssrBench` for [dual-series benchmarks](README.md#manual-walltime-profiling). Keep walltime manual-only on non-default branches.
 
 Run `vitest bench` directly only with `--mode benchmark`, as the Nx targets do. Vitest 5 otherwise uses Vite's `test` mode, where vite-plugin-solid injects a jest-dom setup file that benchmark packages cannot resolve.

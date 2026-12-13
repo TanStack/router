@@ -1,7 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { busyBetween, cpuTimes } from '../../machine.ts'
 import { analyzeTrace } from './trace.ts'
-import { busyBetween, cpuTimes, log, sleep } from './util.ts'
+import { log, sleep } from './util.ts'
 import type { Browser, BrowserContext, Page } from '@playwright/test'
 import type {
   CacheState,
