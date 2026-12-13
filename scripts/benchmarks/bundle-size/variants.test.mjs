@@ -55,6 +55,15 @@ test('rejects a scenario list without ids', () => {
   assert.throws(() => resolveVariantScenarios(' , '), /at least one scenario/)
 })
 
+test('keeps the requested ranking scenario first, including aliases', () => {
+  assert.deepEqual(
+    resolveVariantScenarios(
+      ' solid-router-minimal,react-router.full,solid-router.minimal ',
+    ).map((scenario) => scenario.id),
+    ['solid-router.minimal', 'react-router.full'],
+  )
+})
+
 test('resolves relative imports to the variant before stale shared dist files', async (t) => {
   fs.mkdirSync(workRoot, { recursive: true })
   const outDir = fs.mkdtempSync(path.join(workRoot, 'test-'))

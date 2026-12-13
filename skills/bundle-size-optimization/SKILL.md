@@ -1,6 +1,6 @@
 ---
 name: bundle-size-optimization
-description: Use when working in this repository on JS bundle size, gzip regressions, benchmark scenarios, source attribution, treeshaking, dead code elimination, or Rolldown annotations.
+description: Use when working in this repository on emitted JS size, bundle regressions, Brotli or gzip transfer sizes, benchmark scenarios, source attribution, treeshaking, dead code elimination, or Rolldown annotations.
 ---
 
 # Bundle Size Optimization
@@ -10,6 +10,14 @@ description: Use when working in this repository on JS bundle size, gzip regress
 Optimize measured client bundles, not source text. The source of truth is `@benchmarks/bundle-size:measure`, `benchmarks/bundle-size/results/current.json`, and emitted JS in `benchmarks/bundle-size/dist/`.
 Use `benchmark:bundle-size:run` for snapshots you report. It uses the same measurement script and builds the selected packages through Nx.
 For the inner edit loop and for attribution, use the variant tools below (`probe`, `heatmap`, `branch-diff`, `hunks`). They rebuild only changed packages with Vite, cache the builds, and finish in seconds. `benchmarks/bundle-size/README.md` under "Fast Iteration and Attribution Tools" explains how they work, their output, and their accuracy caveats.
+
+## Choosing a candidate
+
+Preserve correctness, security, runtime performance and maintainability first. Then prefer removing emitted minified JS before compression. Check the initial entry/import graph first (`initialRawBytes`) and all emitted chunks separately (`rawBytes`). Moving code to a lazy chunk can reduce the initial load without deleting any JS. Bytes do not measure CPU time.
+
+Report before/after deltas per affected scenario for both graphs: raw JS, then Brotli (`initialBrotliBytes`, `brotliBytes`) as the leading transfer estimate, then gzip (`initialGzipBytes`, `gzipBytes`). Mark missing measurements `n/a`. Explain tradeoffs without a combined score or a byte threshold.
+
+Consumer code, chunk boundaries, minifiers and compression settings vary. A real JS reduction can be worth keeping when small transfer changes vary in sign. Investigate meaningful, consistent transfer growth across scenarios. A compression-only improvement is not JS removal. Never shuffle code, rename identifiers, adjust codecs or change fixtures just to win a compression comparison, especially at the expense of raw size or clarity.
 
 ## Commands
 
@@ -30,11 +38,11 @@ For the inner edit loop and for attribution, use the variant tools below (`probe
 | Quick working tree delta   | `pnpm benchmark:bundle-size:probe --scenario react-router.minimal`                                                                                                                          |
 | Snapshot without Nx        | `pnpm benchmark:bundle-size:probe --scenario react-router.minimal --name before --overwrite`                                                                                                |
 | Delta versus a snapshot    | `pnpm benchmark:bundle-size:probe --scenario react-router.minimal --baseline before`                                                                                                        |
-| Gzip cost per function     | `pnpm benchmark:bundle-size:heatmap --scenario react-router.minimal --files 'packages/router-core/src/**' --marginal`                                                                       |
+| Emitted JS per function    | `pnpm benchmark:bundle-size:heatmap --scenario react-router.minimal --files 'packages/router-core/src/**'`                                                                                  |
 | Minified output of code    | `pnpm benchmark:bundle-size:heatmap --scenario react-router.minimal --files packages/router-core/src/router.ts --match buildLocation --emit`                                                |
 | Bytes the branch added     | `pnpm benchmark:bundle-size:branch-diff --scenario react-router.minimal`                                                                                                                    |
-| Gzip per hunk (leave out)  | `pnpm benchmark:bundle-size:hunks --scenario react-router.minimal --files 'packages/router-core/src/**'`                                                                                    |
-| Gzip per logical change    | `pnpm benchmark:bundle-size:hunks --scenario react-router.minimal --group 'rename=packages/a/src/x.ts:10-12,packages/a/src/y.ts'`                                                           |
+| JS per hunk (leave out)    | `pnpm benchmark:bundle-size:hunks --scenario react-router.minimal --files 'packages/router-core/src/**'`                                                                                    |
+| JS per logical change      | `pnpm benchmark:bundle-size:hunks --scenario react-router.minimal --group 'helper=packages/a/src/x.ts:10-12,packages/a/src/y.ts' --brotli`                                                  |
 | Symbol refs                | `pnpm ts:symbol-references -- --project packages/router-core/tsconfig.json --file packages/router-core/src/utils.ts --symbol last`                                                          |
 
 Named runs save metrics and logs in `benchmarks/bundle-size/results/runs/<name>/`. Replacing one requires `--overwrite`.
@@ -51,19 +59,19 @@ All four diff the working tree against the merge-base of `HEAD` and `--base` (de
 
 Which tool to use:
 
-| Question                                                      | Tool                                           |
-| ------------------------------------------------------------- | ---------------------------------------------- |
-| Did my last edit help, and by how much?                       | `probe` (with `--baseline <snapshot>`)         |
-| Where are the gzip bytes, and which function should I shrink? | `heatmap --marginal`                           |
-| What did the minifier emit for this function or line range?   | `heatmap --emit` with `--match`/`--files`      |
-| What does the branch's added code cost?                       | `branch-diff`                                  |
-| Which hunks or logical changes earn their bytes?              | `hunks`, with `--group` for multi-hunk changes |
-| Final, reportable numbers                                     | `run --baseline`                               |
+| Question                                                    | Tool                                           |
+| ----------------------------------------------------------- | ---------------------------------------------- |
+| Did my last edit help, and by how much?                     | `probe` (with `--baseline <snapshot>`)         |
+| Which functions contribute the most minified JS?            | `heatmap`                                      |
+| What did the minifier emit for this function or line range? | `heatmap --emit` with `--match`/`--files`      |
+| What does the branch's added code cost?                     | `branch-diff`                                  |
+| Which hunks or logical changes earn their bytes?            | `hunks`, with `--group` for multi-hunk changes |
+| Final, reportable numbers                                   | `run --baseline`                               |
 
-- `probe`: prints `base -> current (delta)` gzip per scenario, plus initial, raw, and brotli deltas. `--baseline <name|file>` compares against a saved run or probe snapshot instead of building the base. `--name <name>` (with `--overwrite`) saves the working tree as a snapshot in the same format as `run`, without Nx. Use it after every edit.
-- `heatmap`: attributes every gzip byte to a source file, function, or line through source maps (`--group-by file|function|line`, `--files <specs>`, `--match <regex>`, `--top <n>`). The `gzip` column comes from decoding the deflate stream and sums to the measured size. `--marginal` adds the gzip saved by deleting each printed group, which shows the real cost of repeated code. `--emit` prints the minified code emitted for each printed row. Use it to pick targets and to see how Rolldown and Oxc rewrote a construct.
+- `probe`: prints raw `base->current (delta)` and Brotli and gzip deltas for initial and total JS per scenario. `--baseline <name|file>` compares against a saved run or probe snapshot instead of building the base. `--name <name>` (with `--overwrite`) saves the working tree as a snapshot in the same format as `run`, without Nx. Use it after every edit.
+- `heatmap`: ranks source files, functions or lines by initial then total minified JS (`--group-by file|function|line`, `--files <specs>`, `--match <regex>`, `--top <n>`). Use `--emit` to inspect what Rolldown and Oxc retained. The gzip estimate and optional `--marginal` recompression are diagnostics only. Deleting mapped byte ranges does not simulate a rebuild.
 - `branch-diff`: splits emitted bytes into lines the branch added or modified versus pre-existing code, per file and per hunk. `--files` limits which changed lines count. It cannot see deleted code, so use the probe for the net delta. Use it to review what a branch costs.
-- `hunks`: reverts each hunk (`--by hunk`) or file (`--by file`) alone, rebuilds, and reports its gzip contribution. `--files <specs>` restricts which changes are tested. `--group <name=specs>` (repeatable) reverts one logical change that spans non-adjacent hunks or files as one unit. Contributions do not sum to the total because of interactions; `remainder` shows the gap. A unit that leaves a name undeclared after revert (`undeclared after revert: x`, for example half of a rename) or that fails to build is marked `failed`. Put its dependent hunks into one `--group`, or use `--by file` or a larger `--unified`.
+- `hunks`: reverts each hunk (`--by hunk`) or file (`--by file`) alone, rebuilds, and reports initial and total raw and gzip contributions. Add `--brotli` for transfer comparisons across reverts. `--files <specs>` restricts which changes are tested. `--group <name=specs>` (repeatable) reverts one logical change that spans non-adjacent hunks or files as one unit. Contributions may not sum to the total because of interactions; `remainder` shows the gap for each metric. A unit that leaves a name undeclared after revert (`undeclared after revert: x`, for example half of a rename) or that fails to build is marked `failed`. Put its dependent hunks into one `--group`, or use `--by file` or a larger `--unified`.
 
 Accuracy rules:
 
@@ -90,9 +98,8 @@ The tools measure bytes only. Pair a size change that touches runtime code with 
 - The runner does not select tests automatically. Keep type tests, performance benchmarks, and e2e tests separate.
 - Keep baseline and candidate scenario selections and measurement flags identical. Use a new `--name` for each retained snapshot, or `--overwrite` to replace a scratch snapshot.
 - Do not add `--skip-package-builds` after package source changes. The default rebuilds through Nx and preserves valid package caches.
-- Track `gzipBytes` first; also inspect `initialGzipBytes`, `rawBytes`, `brotliBytes`, `jsFiles`, and per-file `files`.
+- Inspect `initialJsFiles`, `jsFiles`, and per-file `files` to distinguish JS removal from chunk movement.
 - Dist paths use `scenarioDir`/`outDir`, not metric ids: `react-router.minimal` maps to `dist/react-router-minimal/`.
-- For tiny changes, measure after each candidate; gzip can move opposite raw bytes.
 - To compare against the base branch, use `benchmark:bundle-size:probe`; it builds the base contents of changed packages itself. For a base that differs in build plugins or unpublished build steps, measure the same scenario in a separate worktree and pass its saved `current.json` path to `--baseline`.
 - Use history for prior patterns and baselines, not source attribution. It is commit-level data.
 - Runtime performance and security may never be sacrificed for bundle size.
@@ -102,7 +109,6 @@ The tools measure bytes only. Pair a size change that touches runtime code with 
 - After deleting the helper, rerun the same command with `--expect-absent` instead of any `--line` and `--column` arguments. Exit 0 confirms that no matching identifier remains in the specified project file. Remaining matches and lookup errors both fail. This does not check other files for dangling references.
 - Run unit/types tests for the package being modified plus relevant e2e tests under `e2e/`.
 - Continue optimizing until further reductions would make code unreadable/unmaintainable, or no more reductions remain. A user-provided byte target is not required.
-- Be willing to make large, risky architectural or algorithmic changes, but only within the runtime, security, readability, maintainability, and test constraints above.
 - If you are unsure whether to land a passing change because runtime semantics might change, add unit/e2e tests and/or ask clarifying questions. If codebase exploration can answer the question, explore instead. For each question, provide your recommended answer.
 - If runtime performance implications are unclear, add a focused Vitest benchmark (`*.bench.ts`) comparing candidate implementations across realistic and edge-case inputs, like `packages/router-core/tests/closing-tag-detection.bench.ts`; verify implementations produce identical results before `bench()` cases.
 - Do not write ad hoc scripts that slice bundles, patch emitted code, or revert hunks by hand. Use `heatmap`, `branch-diff`, and `hunks`, and extend them if they lack a capability.
@@ -131,17 +137,17 @@ Before calling an optimization final, prove which exact production hunks should 
 
 1. Snapshot the unoptimized baseline and the full candidate metrics.
 2. Split the production diff into logical hunks or dependent hunk groups. Include syntax-only and readability-only edits if they can affect emitted code.
-3. Benchmark each independent hunk alone against the same baseline. `pnpm benchmark:bundle-size:hunks --scenario <ids> --files <specs>` gives a fast leave-one-out estimate (the full candidate minus the candidate with that hunk reverted), and `--group <name=specs>` measures a dependent hunk group as one unit. Leave-one-out equals the standalone effect only when hunks do not interact, so when `remainder` is large or hunks interact, measure the hunk alone or the relevant combinations against the baseline with `probe`.
+3. Benchmark each independent hunk alone against the same baseline. `pnpm benchmark:bundle-size:hunks --scenario <ids> --files <specs> --include-unbundled` gives a leave-one-out estimate (the full candidate minus the candidate with that hunk reverted), including changes that affect tree shaking without appearing in source maps. Use `--group <name=specs>` for dependent hunks. When `remainder` is large or hunks interact, measure the hunk alone or the relevant combinations against the baseline with `probe`.
 4. For each hunk/group, record bundle metrics and focused performance results when runtime cost could change.
-5. Keep only changes that improve bundle size or performance, or are required for correctness/tests/style and do not regress measured results. Revert neutral or harmful optimization-only changes.
-6. Rebuild and remeasure the final composed version. It must not be larger or slower than the pre-attribution candidate unless the retained change is explicitly required for correctness or style.
+5. Revert optimization-only changes that neither remove emitted JS nor improve measured performance. Keep required correctness and maintainability changes and explain their costs.
+6. Rebuild and remeasure the final composed version. Compare both graphs against the baseline and full candidate using the priorities above. Explain any remaining growth.
 
 ## Optimization Loop
 
 1. Measure the baseline scenario with `--name baseline`.
-2. Inspect diff, emitted JS, and per-file sizes. Run `benchmark:bundle-size:heatmap` with `--files` for the package and `--marginal` to rank functions by gzip cost, and `benchmark:bundle-size:branch-diff` to see what the branch already added.
+2. Inspect the diff, emitted JS and per-file sizes. Use `benchmark:bundle-size:heatmap` with `--files` and `--emit` to find large retained functions, and `benchmark:bundle-size:branch-diff` to see what the branch added.
 3. Analyze the algorithm before syntax. Identify redundant loops, duplicate branches, repeated scans/slices/lowercasing, allocation-heavy paths, search order, and data-shape choices.
-4. Make the smallest behavior-preserving algorithmic edit that removes work or code shape first; use syntax-only edits only after algorithmic candidates are exhausted.
+4. Make the simplest behavior-preserving edit that removes work or emitted code.
 5. Re-measure with `benchmark:bundle-size:probe --scenario <ids> --baseline baseline` after each edit, then confirm with `benchmark:bundle-size:run --baseline baseline`. `probe` rejects Rsbuild scenarios, so measure them with `run` directly. Keep only proven wins.
 6. Run package unit/types, relevant e2e, and `git diff --check`.
 7. Run the attribution round, then the post-optimization coverage/perf workflow before finalizing.
@@ -172,7 +178,7 @@ When done optimizing:
 7. Pop the implementation changes.
 8. Run the same tests, performance benchmarks, and bundle-size measurement, then append AFTER results to the same file.
 9. When reviewing benchmark output, consider statistical quality: standard deviation, margin of error, variance/noise, sample count, and percentiles. Re-run or narrow conclusions when results are noisy.
-10. Compare BEFORE and AFTER. If anything regressed, iterate until green or revert the regression.
+10. Compare BEFORE and AFTER using the candidate priorities above. Investigate regressions and report mixed deltas, including increases.
 
 Useful patterns: remove prod-only strings, remove unused exports, flatten wrappers, inline one-use helpers, avoid duplicate literals, improve treeshaking boundaries, simplify branches after preserving behavior.
 
@@ -189,7 +195,7 @@ Rolldown removes code only when unused and side-effect-free. Property reads may 
 ## Red Flags
 
 - Using package `test:build` as a size proxy.
-- Trusting source bytes or raw bytes instead of measured `gzipBytes`.
+- Counting source characters, compression gains or code moved between chunks as JS removed.
 - Inspecting `dist/<metric-id>` instead of `dist/<scenarioDir>`.
 - Adding DCE annotations to effectful code because the byte target is small.
 - Skipping behavior or benchmark tests because the change is “only bundle size.”

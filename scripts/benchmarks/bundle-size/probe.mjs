@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 
-import { signed } from './attribution.mjs'
+import { compareMetrics, formatComparison } from './metrics.mjs'
 import { baseOverlay, repoRoot } from './git-diff.mjs'
 import {
   buildPackageVariants,
@@ -151,19 +151,7 @@ async function main() {
       initialJsFiles: current.initialJsFiles,
       files: current.files,
     })
-    rows.push({
-      id: scenario.id,
-      baseline: before?.gzipBytes,
-      current: current.gzipBytes,
-      delta: before ? current.gzipBytes - before.gzipBytes : undefined,
-      initialDelta: before
-        ? current.initialGzipBytes - before.initialGzipBytes
-        : undefined,
-      rawDelta: before ? current.rawBytes - before.rawBytes : undefined,
-      brotliDelta: before
-        ? current.brotliBytes - before.brotliBytes
-        : undefined,
-    })
+    rows.push(compareMetrics(scenario.id, before, current))
   }
   log(`done in ${((performance.now() - started) / 1000).toFixed(1)}s`)
   if (savePath) {
@@ -192,9 +180,7 @@ async function main() {
     return
   }
   for (const row of rows) {
-    process.stdout.write(
-      `${row.id} ${row.baseline ?? 'n/a'} -> ${row.current} (${signed(row.delta)}) initial=${signed(row.initialDelta)} raw=${signed(row.rawDelta)} brotli=${signed(row.brotliDelta)}\n`,
-    )
+    process.stdout.write(`${formatComparison(row)}\n`)
   }
 }
 

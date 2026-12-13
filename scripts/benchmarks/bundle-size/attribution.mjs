@@ -702,6 +702,7 @@ export function loadChunks(baseDir, files) {
 /**
  * @typedef {object} Group
  * @property {string} key
+ * @property {number} initialRawBytes
  * @property {number} rawBytes
  * @property {number} gzipCost
  * @property {Map<Chunk, Array<{start: number, end: number}>>} ranges
@@ -711,14 +712,16 @@ export function loadChunks(baseDir, files) {
 /**
  * Groups mapped ranges by `keyOf` and sums raw bytes and gzip cost.
  * @param {Chunk[]} chunks
+ * @param {string[]} initialJsFiles
  * @param {(range: MappedRange, chunk: Chunk) => string | undefined} keyOf
  *   return undefined to skip a range
  * @returns {Map<string, Group>}
  */
-export function groupRanges(chunks, keyOf) {
+export function groupRanges(chunks, initialJsFiles, keyOf) {
   /** @type {Map<string, Group>} */
   const groups = new Map()
   for (const chunk of chunks) {
+    const initial = initialJsFiles.includes(chunk.file)
     for (const range of chunk.ranges) {
       const key = keyOf(range, chunk)
       if (key === undefined) {
@@ -726,7 +729,13 @@ export function groupRanges(chunks, keyOf) {
       }
       let group = groups.get(key)
       if (!group) {
-        group = { key, rawBytes: 0, gzipCost: 0, ranges: new Map() }
+        group = {
+          key,
+          initialRawBytes: 0,
+          rawBytes: 0,
+          gzipCost: 0,
+          ranges: new Map(),
+        }
         groups.set(key, group)
       }
       let cost = 0
@@ -734,6 +743,9 @@ export function groupRanges(chunks, keyOf) {
         cost += chunk.costs[i]
       }
       group.rawBytes += range.end - range.start
+      if (initial) {
+        group.initialRawBytes += range.end - range.start
+      }
       group.gzipCost += cost
       const list = group.ranges.get(chunk) || []
       list.push(range)
@@ -808,15 +820,6 @@ export function emittedSnippets(group, maxChars) {
       text: text.length > maxChars ? `${text.slice(0, maxChars)}…` : text,
     }
   })
-}
-
-/** @param {number | undefined} value */
-export function signed(value) {
-  if (value === undefined || !Number.isFinite(value)) {
-    return 'n/a'
-  }
-  const rounded = Math.round(value * 10) / 10
-  return `${rounded >= 0 ? '+' : ''}${rounded}`
 }
 
 /**

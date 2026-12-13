@@ -14,6 +14,7 @@ import {
   loadChunks,
 } from './attribution.mjs'
 import { matchesFileSpec, parseFileSpecs } from './git-diff.mjs'
+import { byRawSize } from './metrics.mjs'
 import {
   buildWorkingTreeVariants,
   measureScenarioVariant,
@@ -22,8 +23,8 @@ import {
 
 const usage = `Usage: pnpm benchmark:bundle-size:heatmap --scenario <ids> [options]
 
-Attributes every gzip byte of a scenario's JS to source files, functions, or
-lines through source maps. Packages changed against the base are rebuilt from
+Ranks source files, functions, or lines by initial then total minified JS
+bytes, with gzip estimates. Packages changed against the base are rebuilt from
 the working tree; others use their existing dist/.
 
   --scenario <ids>      Comma-separated Vite scenarios (required)
@@ -46,8 +47,9 @@ the working tree; others use their existing dist/.
  * @param {import('./attribution.mjs').Chunk[]} chunks
  * @param {'file' | 'function' | 'line'} groupBy
  * @param {import('./git-diff.mjs').FileSpec[]} specs
+ * @param {string[]} initialJsFiles
  */
-function groupChunks(chunks, groupBy, specs) {
+function groupChunks(chunks, groupBy, specs, initialJsFiles) {
   /** @type {Map<string, ReturnType<typeof findRegions> | undefined>} */
   const regionsBySource = new Map()
 
@@ -66,7 +68,7 @@ function groupChunks(chunks, groupBy, specs) {
     return regionsBySource.get(source)
   }
 
-  return groupRanges(chunks, (range, chunk) => {
+  return groupRanges(chunks, initialJsFiles, (range, chunk) => {
     if (range.source === undefined) {
       return specs.length === 0 ? '(unmapped)' : undefined
     }
@@ -172,9 +174,11 @@ async function main() {
           )
         })
       : loadChunks(measured.manifestOutDir, measured.jsFiles)
-    const groups = [...groupChunks(chunks, groupBy, specs).values()]
+    const groups = [
+      ...groupChunks(chunks, groupBy, specs, measured.initialJsFiles).values(),
+    ]
       .filter((group) => !match || match.test(group.key))
-      .sort((a, b) => b.gzipCost - a.gzipCost)
+      .sort(byRawSize)
     const shown = top === 0 ? groups : groups.slice(0, top)
     if (values.marginal) {
       await addMarginalAll(shown)
@@ -184,17 +188,25 @@ async function main() {
       0,
     )
     const attributedRaw = groups.reduce((sum, group) => sum + group.rawBytes, 0)
+    const attributedInitialRaw = groups.reduce(
+      (sum, group) => sum + group.initialRawBytes,
+      0,
+    )
     const chunkGzip = chunks.reduce((sum, chunk) => sum + chunk.gzipBytes, 0)
     reports.push({
       id: scenario.id,
+      initialRawBytes: measured.initialRawBytes,
+      initialGzipBytes: measured.initialGzipBytes,
       measuredGzipBytes: measured.gzipBytes,
       chunkGzipBytes: chunkGzip,
       rawBytes: measured.rawBytes,
       attributedGzip,
       attributedRaw,
+      attributedInitialRaw,
       groupCount: groups.length,
       rows: shown.map((group) => ({
         key: group.key,
+        initialRawBytes: group.initialRawBytes,
         rawBytes: group.rawBytes,
         gzipCost: Math.round(group.gzipCost * 10) / 10,
         marginalGzip: group.marginalGzip,
@@ -211,33 +223,34 @@ async function main() {
   }
   for (const report of reports) {
     const share = (/** @type {number} */ value) =>
-      `${((value / report.chunkGzipBytes) * 100).toFixed(1)}%`
+      `${((value / report.rawBytes) * 100).toFixed(1)}%`
     process.stdout.write(
-      `\n${report.id}: gzip=${report.measuredGzipBytes} (sum of per-file gzip=${report.chunkGzipBytes})\n` +
-        `${filterLabel}: gzip cost=${report.attributedGzip.toFixed(1)} (${share(report.attributedGzip)}) raw=${report.attributedRaw} in ${report.groupCount} groups\n\n`,
+      `\n${report.id}: initial raw=${report.initialRawBytes} gzip=${report.initialGzipBytes} | total raw=${report.rawBytes} gzip=${report.measuredGzipBytes}\n` +
+        `${filterLabel}: initial raw=${report.attributedInitialRaw} total raw=${report.attributedRaw} (${share(report.attributedRaw)}) gzip estimate=${report.attributedGzip.toFixed(1)} in ${report.groupCount} groups\n\n`,
     )
-    const headers = ['gzip', 'share', 'raw']
+    const headers = ['initial raw', 'total raw', 'share', 'gzip est.']
     if (values.marginal) {
-      headers.push('marginal')
+      headers.push('gzip marginal')
     }
     headers.push(groupBy)
     process.stdout.write(
       formatTable(
         headers,
         report.rows.map((row) => [
-          row.gzipCost.toFixed(1),
-          share(row.gzipCost),
+          row.initialRawBytes,
           row.rawBytes,
+          share(row.rawBytes),
+          row.gzipCost.toFixed(1),
           ...(values.marginal ? [row.marginalGzip ?? ''] : []),
           row.key,
         ]),
-        new Set([0, 1, 2, 3]),
+        new Set([0, 1, 2, 3, 4]),
       ) + '\n',
     )
     if (values.emit) {
       for (const row of report.rows) {
         process.stdout.write(
-          `\n== ${row.key} (gzip ${row.gzipCost.toFixed(1)}, raw ${row.rawBytes})\n`,
+          `\n== ${row.key} (initial raw ${row.initialRawBytes}, total raw ${row.rawBytes}, gzip est. ${row.gzipCost.toFixed(1)})\n`,
         )
         for (const snippet of row.emitted || []) {
           process.stdout.write(

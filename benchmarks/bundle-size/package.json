@@ -15,6 +15,7 @@
           "^buildProduction",
           "dependentTaskOutputs",
           "{workspaceRoot}/scripts/benchmarks/bundle-size/measure.mjs",
+          "{workspaceRoot}/scripts/benchmarks/bundle-size/history-data.mjs",
           "{workspaceRoot}/scripts/benchmarks/bundle-size/compress.mjs",
           "{workspaceRoot}/scripts/benchmarks/bundle-size/timings.mjs",
           "{workspaceRoot}/scripts/benchmarks/bundle-size/report.mjs",
