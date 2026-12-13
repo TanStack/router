@@ -27,6 +27,11 @@ function wrapNotFound(
   children: React.ReactElement,
   isOutlet?: boolean,
 ): React.ReactElement {
+  // React doesn't invoke error boundaries during SSR. MatchInner handles
+  // loader outcomes directly; render-time catches are client-only.
+  if (isServer ?? router.isServer) {
+    return children
+  }
   const NotFound = route.isRoot
     ? (route.options.notFoundComponent ??
       router.options.notFoundRoute?.options.component)
@@ -133,7 +138,7 @@ export const Match = React.memo(function MatchImpl({
     content = <ClientOnly fallback={pendingElement}>{content}</ClientOnly>
   }
   content = wrapNotFound(router, route, content)
-  if (routeErrorComponent) {
+  if (!(isServer ?? router.isServer) && routeErrorComponent) {
     content = (
       <CatchBoundary
         getResetKey={() => match}
@@ -168,15 +173,18 @@ export const Match = React.memo(function MatchImpl({
   const ShellComponent =
     route.isRoot && (route.options as RootRouteOptions).shellComponent
 
-  return (
-    // The shell and route boundaries must share this match's context.
+  // Keep scroll restoration in its own child slot for stable hydration IDs.
+  return ShellComponent ? (
     <matchContext.Provider value={match.routeId}>
-      {React.createElement(
-        ShellComponent || React.Fragment,
-        null,
-        content,
-        scrollRestoration,
-      )}
+      <ShellComponent>
+        {content}
+        {scrollRestoration}
+      </ShellComponent>
+    </matchContext.Provider>
+  ) : (
+    <matchContext.Provider value={match.routeId}>
+      {content}
+      {scrollRestoration}
     </matchContext.Provider>
   )
 })

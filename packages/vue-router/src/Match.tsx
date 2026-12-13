@@ -320,27 +320,43 @@ export const MatchInner = Vue.defineComponent({
 export const Outlet = Vue.defineComponent({
   name: 'Outlet',
   setup() {
+    const router = useRouter()
+    const parentRouteId = Vue.inject(routeIdContext)!
+    const route = router.routesById[parentRouteId]!
+
     if (process.env.NODE_ENV !== 'production') {
-      const nonRouteComponent = Vue.inject(nonRouteComponentContext!, undefined)
-      if (nonRouteComponent) {
-        Vue.watch(
-          nonRouteComponent,
-          (component) => {
-            console.warn(
-              `Warning: An <Outlet /> was rendered inside a ${component}. <Outlet /> should only be rendered inside a route component.`,
-            )
-          },
-          { immediate: true },
-        )
+      const context = Vue.inject(nonRouteComponentContext!, undefined)
+      if (context) {
+        const warn = () => {
+          console.warn(
+            `Warning: An <Outlet /> was rendered inside a ${context.value}. <Outlet /> should only be rendered inside a route component.`,
+          )
+        }
+        if (isServer ?? router.isServer) {
+          warn()
+        } else {
+          Vue.watch(context, warn, { immediate: true })
+        }
       }
     }
 
-    const router = useRouter()
-    const parentRouteId = Vue.inject(routeIdContext)!
+    if (isServer ?? router.isServer) {
+      const parent = router.stores.byRoute.get(parentRouteId)!.get()!
+      if (parent._notFound) {
+        return () => renderRouteNotFound(router, route, parent.error)
+      }
+      const child = router.stores.ids.get()[parent.index + 1]
+      return child
+        ? wrapNotFound(
+            router,
+            route,
+            () => Vue.h(Match, { routeId: child }),
+            true,
+          )
+        : () => null
+    }
 
     const parentMatch = useSelector(router.stores.getMatchStore(parentRouteId))
-
-    const route = router.routesById[parentRouteId]!
 
     const childRouteId = useSelector(
       router.stores.ids,

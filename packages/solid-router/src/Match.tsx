@@ -108,9 +108,9 @@ function hasErrorBoundary(router: AnyRouter, routeId: string) {
 export const Match = (props: { routeId: string }) => {
   const router = useRouter()
 
-  const currentMatch = Solid.createMemo(
-    () => router.stores.byRoute.get(props.routeId)!.get()!,
-  )
+  const readMatch = () => router.stores.byRoute.get(props.routeId)!.get()!
+  const currentMatch =
+    (isServer ?? router.isServer) ? readMatch : Solid.createMemo(readMatch)
 
   const nearestMatch = [() => props.routeId, currentMatch] as const
 
@@ -302,12 +302,12 @@ export const Outlet = () => {
           : undefined
       }
     >
-      {(_routeKey: string) => {
+      {(childId: string) => {
         const child = wrapNotFound(
           router,
           route,
           trackParent,
-          () => <Match routeId={childRouteId()!} />,
+          () => <Match routeId={childId} />,
           true,
         )
         return route.isRoot ? (

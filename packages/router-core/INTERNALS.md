@@ -451,11 +451,11 @@ client loader tasks. There, `loaderData` membership together with
 terminal boundary state is attached to the match. Hydration normalizes that copy
 before passing it through the same cache identity and lease rules.
 
-The dehydrated payload omits `loaderData` both when no loader result exists and
-when the accepted result is `undefined`. This deliberately keeps the HTML
-payload smaller at the cost of making those states indistinguishable after
-transport. Reconstruction preserves the absence and does not treat an omitted
-value as reusable loader success during hydration retry.
+A successful loader normally omits `undefined` from the payload. Hydration
+can infer the accepted result from the route and match status. An invalid
+ancestor above a targeted not-found fallback is different: its loader may
+never have succeeded. Only in that case the payload explicitly carries any
+previous result, even `undefined`, so a retry preserves the same boundary.
 
 The cache may deliberately contain a successful generation with the same match
 ID as a committed match. For example, a navigation can finish an ancestor
@@ -655,8 +655,8 @@ prefix is checked root-to-leaf. The first failed ancestor without its own accept
 `loaderData` property replaces a deeper failure because that deeper boundary is
 not reachable. Locally retained loader data, including an accepted `undefined`,
 keeps the ancestor renderable with stale data and preserves settlement
-chronology. An `undefined` result reconstructed from SSR is intentionally absent
-under the transport policy above.
+chronology. Hydration restores this distinction using the transport policy
+above.
 
 A redirect is control flow and wins even after an ancestor loader has already
 failed. Reduction therefore waits for started descendant loader work to reveal

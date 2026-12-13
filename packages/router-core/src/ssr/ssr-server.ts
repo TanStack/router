@@ -53,6 +53,10 @@ export function dehydrateMatch(match: AnyRouteMatch): DehydratedMatch {
     dehydratedMatch.g = true
   } else if (match.invalid && match.status === 'success') {
     dehydratedMatch.invalid = true
+    // An invalid ancestor may have an accepted result, even undefined.
+    if ('loaderData' in match) {
+      dehydratedMatch.l = match.loaderData
+    }
   }
   return dehydratedMatch
 }

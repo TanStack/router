@@ -1,5 +1,6 @@
 import * as Vue from 'vue'
 import { isNotFound } from '@tanstack/router-core'
+import { isServer } from '@tanstack/router-core/isServer'
 import { useSelector } from '@tanstack/vue-store'
 import { CatchBoundary } from './CatchBoundary'
 import { useRouter } from './useRouter'
@@ -15,12 +16,17 @@ export const CatchNotFound = Vue.defineComponent({
   },
   setup(props, { slots }) {
     const router = useRouter()
-    // TODO: Some way for the user to programmatically reset the not-found boundary?
-    const pathname = useSelector(
-      router.stores.location,
-      (location) => location.pathname,
-    )
-    const status = useSelector(router.stores.status)
+    let getResetKey: () => string
+    if (isServer ?? router.isServer) {
+      getResetKey = () => router.stores.location.get().pathname
+    } else {
+      const pathname = useSelector(
+        router.stores.location,
+        (location) => location.pathname,
+      )
+      const status = useSelector(router.stores.status)
+      getResetKey = () => `${pathname.value}\0${status.value}`
+    }
 
     // `onCatch` already filters non-not-found errors before rendering fallback.
     const errorComponentFn = ({ error }: ErrorComponentProps) =>
@@ -30,7 +36,7 @@ export const CatchNotFound = Vue.defineComponent({
       Vue.h(
         CatchBoundary,
         {
-          getResetKey: () => `${pathname.value}\0${status.value}`,
+          getResetKey,
           onCatch: (error: unknown) => {
             if (!isNotFound(error)) {
               throw error

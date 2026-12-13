@@ -53,13 +53,15 @@ describe('hydration route chunks below a server boundary', () => {
     expect(router.state.matches[0]?.error).toBeUndefined()
   })
 
-  test.each([false, true])('retries parent (stale: %s)', async (retained) => {
-    let missingPost = !retained
+  const priorResults = ['none', 'undefined', 'value'] as const
+  test.each(priorResults)('retries parent (prior: %s)', async (prior) => {
+    const previous = prior === 'value' ? 'previous' : undefined
+    let missingPost = prior === 'none'
     const loader = vi.fn(({ location }: { location: { pathname: string } }) => {
       if (missingPost && location.pathname === '/posts/missing') {
         throw notFound({ routeId: '/posts/missing' })
       }
-      return missingPost ? 'loaded' : 'previous'
+      return missingPost ? 'loaded' : previous
     })
     const makeRouter = (isServer: boolean) => {
       const root = new BaseRootRoute({})
@@ -85,18 +87,18 @@ describe('hydration route chunks below a server boundary', () => {
       })
     }
     const server = makeRouter(true)
-    if (retained) {
+    if (prior !== 'none') {
       await server.load()
       missingPost = true
       loader.mockClear()
     }
     mockWindow.$_TSR = await dehydrateToBootstrap(server, testManifest)
-    const expected = retained ? 'previous' : undefined
-    expect(server.state.matches[1]?.loaderData).toBe(expected)
+    expect(server.state.matches[1]?.loaderData).toBe(previous)
     const router = makeRouter(false)
     await hydrate(router)
     expect(router.state.matches[2]?.status).toBe('notFound')
-    expect(router.state.matches[1]?.loaderData).toBe(expected)
+    expect(router.state.matches[1]?.loaderData).toBe(previous)
+    expect('loaderData' in router.state.matches[1]!).toBe(prior !== 'none')
     expect(loader).toHaveBeenCalledOnce()
 
     await router.navigate({ to: '/posts/valid' })

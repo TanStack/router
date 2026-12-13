@@ -1433,6 +1433,8 @@ test.each([
 test('hydrates useId under a root child route with scrollRestoration enabled without mismatch', async () => {
   const makeRouteTree = () => {
     const rootRoute = createRootRoute({
+      notFoundComponent: () => <div>Missing route</div>,
+      errorComponent: () => <div>Root error</div>,
       component: () => (
         <div data-testid="root-shell">
           <Outlet />
