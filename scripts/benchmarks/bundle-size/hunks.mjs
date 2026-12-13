@@ -7,8 +7,8 @@ import {
   formatTable,
   normalizeMapSources,
   readMappedSources,
-  signed,
 } from './attribution.mjs'
+import { byRawSize, metricKeys, metricLabels, signed } from './metrics.mjs'
 import {
   baseOverlay,
   currentOverlay,
@@ -33,8 +33,8 @@ import {
 const usage = `Usage: pnpm benchmark:bundle-size:hunks --scenario <ids> [options]
 
 Leave-one-out attribution: reverts each changed hunk (or file) on its own,
-rebuilds the affected package and the scenarios, and reports how many gzip
-bytes the change adds. Contributions do not sum to the total delta because
+rebuilds the affected package and the scenarios, and ranks changes by initial
+then total raw bytes. Contributions may not sum to the total delta because
 changes interact through minification and compression.
 
   --scenario <ids>      Comma-separated Vite scenarios (required)
@@ -54,8 +54,9 @@ changes interact through minification and compression.
   --unified <n>         Diff context lines (default: 3). Git joins edits with
                         up to 2n unchanged lines between them. Use --unified 0
                         to separate edits with at least one unchanged line.
-  --include-unbundled   Also test changes to files absent from every scenario's
-                        source map (normally skipped as zero)
+  --include-unbundled   Also test files absent from both base and current
+                        source maps (e.g. re-exports)
+  --brotli              Measure Brotli for each rebuild as well as raw and gzip
   --json                Print JSON
 `
 
@@ -75,6 +76,39 @@ function errorSummary(caught) {
   ).slice(0, 200)
 }
 
+export function summarizeHunks(totals, rows) {
+  const firstId = totals.keys().next().value
+  rows.sort((a, b) => {
+    if (a.error || b.error) {
+      return Number(!!a.error) - Number(!!b.error)
+    }
+    return byRawSize(a.metrics[firstId], b.metrics[firstId])
+  })
+  return Array.from(totals, ([id, { base, current }]) => {
+    const metrics = Object.fromEntries(
+      Object.keys(current).map((key) => {
+        const sumOfContributions = rows.reduce(
+          (sum, row) => sum + (row.metrics[id]?.[key] ?? 0),
+          0,
+        )
+        const delta = current[key] - base[key]
+        return [
+          key,
+          {
+            base: base[key],
+            current: current[key],
+            delta,
+            sumOfContributions,
+            remainder: delta - sumOfContributions,
+          },
+        ]
+      }),
+    )
+    // Keep the original top-level summary fields in total gzip bytes.
+    return { id, metrics, ...metrics.gzipBytes }
+  })
+}
+
 async function main() {
   const { values } = parseArgs({
     allowPositionals: false,
@@ -88,6 +122,7 @@ async function main() {
       by: { type: 'string', default: 'hunk' },
       unified: { type: 'string', default: '3' },
       'include-unbundled': { type: 'boolean' },
+      brotli: { type: 'boolean', default: false },
       json: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -128,8 +163,11 @@ async function main() {
     log,
   )
 
-  /** @type {Map<string, {base: number, current: number}>} */
+  const keys = metricKeys.filter((key) => values.brotli || !/brotli/i.test(key))
+  const sizes = (build) =>
+    Object.fromEntries(keys.map((key) => [key, build[key]]))
   const totals = new Map()
+  const sourcemaps = !values['include-unbundled']
   /** @type {Set<string>} */
   const bundledSources = new Set()
   for (const scenario of scenarios) {
@@ -137,8 +175,8 @@ async function main() {
       scenario,
       packageOutDirs: currentDirs,
       label: 'hunks',
-      sourcemaps: true,
-      brotli: false,
+      sourcemaps,
+      brotli: values.brotli,
     })
     const before = sameScenarioPackageDirs(scenario, currentDirs, baseDirs)
       ? current
@@ -146,34 +184,35 @@ async function main() {
           scenario,
           packageOutDirs: baseDirs,
           label: 'hunks-base',
-          brotli: false,
+          sourcemaps,
+          brotli: values.brotli,
         })
-    if (current.inMemoryChunks) {
-      for (const file of current.jsFiles) {
-        const entry = current.inMemoryChunks.get(file)
+    // Removed code may appear only in the base maps.
+    for (const build of sourcemaps ? new Set([before, current]) : []) {
+      if (!build.inMemoryChunks) {
+        for (const source of readMappedSources(
+          build.manifestOutDir,
+          build.jsFiles,
+        )) {
+          bundledSources.add(source)
+        }
+        continue
+      }
+      for (const file of build.jsFiles) {
+        const entry = build.inMemoryChunks.get(file)
         if (!entry) {
           continue
         }
         const { sources } = normalizeMapSources(
           entry.map,
-          path.dirname(path.join(current.manifestOutDir, file)),
+          path.dirname(path.join(build.manifestOutDir, file)),
         )
         for (const source of sources) {
           bundledSources.add(source)
         }
       }
-    } else {
-      for (const source of readMappedSources(
-        current.manifestOutDir,
-        current.jsFiles,
-      )) {
-        bundledSources.add(source)
-      }
     }
-    totals.set(scenario.id, {
-      base: before.gzipBytes,
-      current: current.gzipBytes,
-    })
+    totals.set(scenario.id, { base: sizes(before), current: sizes(current) })
   }
 
   const changeByFile = new Map(changes.map((change) => [change.file, change]))
@@ -229,12 +268,11 @@ async function main() {
     return dirs
   }
 
-  /** @type {Array<{unit: string, contributions: Record<string, number>, error?: string}>} */
   const rows = []
   for (const [index, unit] of units.entries()) {
     const unitStarted = performance.now()
-    /** @type {Record<string, number>} */
-    const contributions = {}
+    /** @type {Record<string, Record<string, number>>} */
+    const metrics = {}
     let error
     const undeclared = undeclaredAfterRevert(unit, changes, unbound)
     if (undeclared.length > 0) {
@@ -243,55 +281,52 @@ async function main() {
       try {
         const dirs = await buildUnit(unit)
         for (const scenario of scenarios) {
-          const without = await measureScenarioVariant({
-            scenario,
-            packageOutDirs: dirs,
-            label: 'hunks',
-            brotli: false,
-          })
-          contributions[scenario.id] =
-            /** @type {{current: number}} */ (totals.get(scenario.id)).current -
-            without.gzipBytes
+          const { base, current } = totals.get(scenario.id)
+          const without = sameScenarioPackageDirs(scenario, dirs, baseDirs)
+            ? base
+            : sameScenarioPackageDirs(scenario, dirs, currentDirs)
+              ? current
+              : await measureScenarioVariant({
+                  scenario,
+                  packageOutDirs: dirs,
+                  label: 'hunks',
+                  brotli: values.brotli,
+                })
+          metrics[scenario.id] = Object.fromEntries(
+            keys.map((key) => [key, current[key] - without[key]]),
+          )
         }
       } catch (caught) {
         error = errorSummary(caught)
       }
     }
     log(
-      `[${index + 1}/${units.length}] ${unit.label} ${error ? 'failed' : Object.values(contributions).map(signed).join(' ')} (${((performance.now() - unitStarted) / 1000).toFixed(1)}s)`,
+      `[${index + 1}/${units.length}] ${unit.label} ${
+        error
+          ? 'failed'
+          : Object.values(metrics)
+              .map(
+                (m) =>
+                  `initial raw=${signed(m.initialRawBytes)} total raw=${signed(m.rawBytes)}`,
+              )
+              .join(' | ')
+      } (${((performance.now() - unitStarted) / 1000).toFixed(1)}s)`,
     )
     // Drop scenarios measured before a failure, so the sum matches the table.
     rows.push({
       unit: unit.label,
-      contributions: error ? {} : contributions,
+      metrics: error ? {} : metrics,
+      contributions: error
+        ? {}
+        : Object.fromEntries(
+            Object.entries(metrics).map(([id, m]) => [id, m.gzipBytes]),
+          ),
       error,
     })
   }
   log(`done in ${((performance.now() - started) / 1000).toFixed(1)}s`)
 
-  const firstId = scenarios[0].id
-  rows.sort(
-    (a, b) =>
-      (b.contributions[firstId] ?? -Infinity) -
-      (a.contributions[firstId] ?? -Infinity),
-  )
-  const summary = scenarios.map((scenario) => {
-    const total = /** @type {{base: number, current: number}} */ (
-      totals.get(scenario.id)
-    )
-    const sum = rows.reduce(
-      (acc, row) => acc + (row.contributions[scenario.id] ?? 0),
-      0,
-    )
-    return {
-      id: scenario.id,
-      base: total.base,
-      current: total.current,
-      delta: total.current - total.base,
-      sumOfContributions: sum,
-      remainder: total.current - total.base - sum,
-    }
-  })
+  const summary = summarizeHunks(totals, rows)
 
   if (values.json) {
     process.stdout.write(
@@ -303,34 +338,52 @@ async function main() {
   process.stdout.write(
     '\n' +
       formatTable(
-        ['scenario', 'base', 'current', 'delta', 'sum of units', 'remainder'],
-        summary.map((row) => [
-          row.id,
-          row.base,
-          row.current,
-          signed(row.delta),
-          signed(row.sumOfContributions),
-          signed(row.remainder),
-        ]),
-        new Set([1, 2, 3, 4, 5]),
+        [
+          'scenario',
+          'bytes',
+          'base',
+          'current',
+          'delta',
+          'sum of units',
+          'remainder',
+        ],
+        summary.flatMap(({ id, metrics }) =>
+          keys.map((key, index) => {
+            const row = metrics[key]
+            return [
+              index === 0 ? id : '',
+              metricLabels[key],
+              row.base,
+              row.current,
+              signed(row.delta),
+              signed(row.sumOfContributions),
+              signed(row.remainder),
+            ]
+          }),
+        ),
+        new Set([2, 3, 4, 5, 6]),
       ) +
       '\n\n',
   )
-  process.stdout.write(
-    formatTable(
-      [...scenarios.map((scenario) => scenario.id), 'unit'],
-      rows.map((row) => [
-        ...scenarios.map((scenario) =>
-          row.error ? 'failed' : signed(row.contributions[scenario.id]),
-        ),
-        row.error ? `${row.unit} (${row.error})` : row.unit,
-      ]),
-      new Set(scenarios.map((_, index) => index)),
-    ) + '\n',
-  )
+  for (const { id } of scenarios) {
+    process.stdout.write(
+      formatTable(
+        [...keys.map((key) => metricLabels[key]), `${id} unit`],
+        rows.map((row) => [
+          ...keys.map((key) =>
+            row.error ? 'failed' : signed(row.metrics[id][key]),
+          ),
+          row.error ? `${row.unit} (${row.error})` : row.unit,
+        ]),
+        new Set(keys.keys()),
+      ) + '\n\n',
+    )
+  }
 }
 
-main().catch((error) => {
-  console.error(error instanceof Error ? error.message : error)
-  process.exitCode = 1
-})
+if (import.meta.main) {
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.message : error)
+    process.exitCode = 1
+  })
+}

@@ -39,3 +39,4 @@ CI=1 NX_DAEMON=false pnpm nx run-many -p <project> -t <target> --skipRemoteCache
 
 - For runtime/memory changes, compare identical baseline/candidate workloads using the relevant [benchmark guide](benchmarks/AGENTS.md): client navigation, Start SSR, or memory. Add coverage for unmeasured mechanisms.
 - **Last phase for every change affecting emitted client JavaScript**, including core/build transforms: complete the full [bundle-size-optimization skill](.agents/skills/bundle-size-optimization/SKILL.md) after correctness and performance validation. The full workflow is mandatory.
+- Preserve correctness, runtime performance and maintainability first. Remove minified client JS, prioritizing the initial graph and tracking all chunks separately. Report raw, Brotli and gzip deltas for both. Never tune code or fixtures just to improve compression.

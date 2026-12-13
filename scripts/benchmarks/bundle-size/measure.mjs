@@ -6,12 +6,16 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs as parseNodeArgs } from 'node:util'
-import vm from 'node:vm'
 import { execFileSync } from 'node:child_process'
 
 import { writeReport } from './report.mjs'
 import { measureFileSizes } from './compress.mjs'
 import { createTimings } from './timings.mjs'
+import {
+  BENCHMARK_NAME,
+  benchmarkRow,
+  parseMaybeDataJs,
+} from './history-data.mjs'
 
 let viteModulePromise
 function loadVite() {
@@ -20,8 +24,6 @@ function loadVite() {
 }
 
 const loadedScenarioConfigs = new Map()
-
-const BENCHMARK_NAME = 'Bundle Size (gzip)'
 
 export const SCENARIOS = [
   {
@@ -206,26 +208,23 @@ export function filterScenarios(filter) {
     .split(',')
     .map((value) => value.trim())
     .filter(Boolean)
-  const scenarios = SCENARIOS.filter((scenario) => {
-    return requested.some(
-      (value) =>
+  const scenarios = new Set()
+  const missing = []
+  for (const value of requested) {
+    const matches = SCENARIOS.filter(
+      (scenario) =>
         value === scenario.id ||
         value === scenario.dir ||
         value === scenario.outDir ||
         value === `${scenario.framework}-${scenario.case}`,
     )
-  })
-
-  const missing = requested.filter(
-    (value) =>
-      !SCENARIOS.some(
-        (scenario) =>
-          value === scenario.id ||
-          value === scenario.dir ||
-          value === scenario.outDir ||
-          value === `${scenario.framework}-${scenario.case}`,
-      ),
-  )
+    if (!matches.length) {
+      missing.push(value)
+    }
+    for (const scenario of matches) {
+      scenarios.add(scenario)
+    }
+  }
 
   if (missing.length > 0) {
     throw new Error(
@@ -233,7 +232,7 @@ export function filterScenarios(filter) {
     )
   }
 
-  return scenarios
+  return [...scenarios]
 }
 
 function toIsoDate(value) {
@@ -248,18 +247,6 @@ function toIsoDate(value) {
 
 function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, 'utf8'))
-}
-
-function parseMaybeDataJs(raw) {
-  const trimmed = raw.trim()
-
-  if (trimmed.startsWith('window.BENCHMARK_DATA')) {
-    const sandbox = { window: {} }
-    vm.runInNewContext(trimmed, sandbox, { timeout: 1000 })
-    return sandbox.window.BENCHMARK_DATA
-  }
-
-  return JSON.parse(trimmed)
 }
 
 function resolveManifestChunkKey(manifest, keyOrFile) {
@@ -681,13 +668,13 @@ async function resolveRsbuildManifest(outDir, scenarioId) {
 function collectRsbuildInitialJsFiles(manifest, entryKey) {
   const files = manifest.entries?.[entryKey]?.initial?.js
 
-  if (!Array.isArray(files)) {
-    return []
+  if (!Array.isArray(files) || files.some((file) => typeof file !== 'string')) {
+    throw new Error(
+      `Missing or invalid Rsbuild initial.js list for entry: ${entryKey}`,
+    )
   }
 
-  return files
-    .filter((file) => typeof file === 'string' && isJsFile(file))
-    .sort()
+  return files.filter(isJsFile).sort()
 }
 
 function collectRsbuildAllJsFiles(manifest) {
@@ -1068,12 +1055,7 @@ async function measure(args, timings) {
     metrics,
   }
 
-  const benchmarkActionRows = metrics.map((metric) => ({
-    name: metric.id,
-    unit: 'bytes',
-    value: metric.gzipBytes,
-    extra: `raw=${metric.rawBytes}; brotli=${metric.brotliBytes}; initial_gzip=${metric.initialGzipBytes}`,
-  }))
+  const benchmarkActionRows = metrics.map(benchmarkRow)
 
   const measurementsPath = path.join(resultsDir, 'measurements.json')
   const benchmarkActionPath = path.join(resultsDir, 'benchmark-action.json')

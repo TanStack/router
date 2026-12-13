@@ -8,11 +8,35 @@ import {
   emittedSnippets,
   findRegions,
   formatTable,
+  groupRanges,
   gzipByteCosts,
   innermostRegion,
   mapRanges,
   marginalGzipBytes,
 } from './attribution.mjs'
+import { byRawSize } from './metrics.mjs'
+
+test('ranks initial JS before larger lazy code and totals shared sources across chunks', () => {
+  const chunks = ['entry.js', 'lazy.js'].map((file, i) => ({
+    file,
+    costs: new Float64Array(50).fill(i ? 1 : 0.1),
+    ranges: [
+      { start: 0, end: 5, source: 'shared' },
+      { start: 5, end: i ? 50 : 10, source: file },
+    ],
+  }))
+  const groups = groupRanges(chunks, ['entry.js'], (range) => range.source)
+  assert.deepEqual(
+    [...groups.values()]
+      .sort(byRawSize)
+      .map((group) => [group.key, group.initialRawBytes, group.rawBytes]),
+    [
+      ['shared', 5, 10],
+      ['entry.js', 5, 5],
+      ['lazy.js', 0, 45],
+    ],
+  )
+})
 
 test('per-byte gzip costs sum to the gzip size for compressible and random input', () => {
   const text = Buffer.from(

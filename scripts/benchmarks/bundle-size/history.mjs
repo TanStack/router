@@ -2,8 +2,9 @@
 
 import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import vm from 'node:vm'
 import { parseArgs } from 'node:util'
+import { historyEntries, parseMaybeDataJs } from './history-data.mjs'
+import { compareMetrics, formatComparison, metricKeys } from './metrics.mjs'
 
 const HISTORY_PATH = 'benchmarks/bundle-size/data.js'
 
@@ -17,21 +18,12 @@ const { values } = parseArgs({
   },
 })
 
-function parseHistory(raw) {
-  const trimmed = raw.trim()
-  if (trimmed.startsWith('window.BENCHMARK_DATA')) {
-    const sandbox = { window: {} }
-    vm.runInNewContext(trimmed, sandbox, { timeout: 1000 })
-    return sandbox.window.BENCHMARK_DATA
-  }
-  return JSON.parse(trimmed)
-}
-
 function readHistoryFromGit() {
   for (const ref of ['origin/gh-pages', 'gh-pages']) {
     try {
       return execFileSync('git', ['show', `${ref}:${HISTORY_PATH}`], {
         encoding: 'utf8',
+        maxBuffer: 16 * 1024 * 1024,
       })
     } catch {}
   }
@@ -44,34 +36,56 @@ function readHistoryFromGit() {
 const raw = values.history
   ? fs.readFileSync(values.history, 'utf8')
   : readHistoryFromGit()
-const history = parseHistory(raw)
-const entries = history.entries?.['Bundle Size (gzip)'] || []
+const entries = historyEntries(parseMaybeDataJs(raw))
 const previous = new Map()
 const deltas = []
 
 for (const entry of entries) {
-  for (const bench of entry.benches || []) {
-    if (values.id && bench.name !== values.id) {
+  for (const metric of entry.metrics.values()) {
+    if (values.id && metric.id !== values.id) {
       continue
     }
 
-    const prior = previous.get(bench.name)
-    if (prior !== undefined && prior !== bench.value) {
+    const prior = previous.get(metric.id)
+    if (
+      prior &&
+      metricKeys.some(
+        (key) =>
+          Number.isFinite(prior[key]) &&
+          Number.isFinite(metric[key]) &&
+          prior[key] !== metric[key],
+      )
+    ) {
       deltas.push({
-        id: bench.name,
-        delta: bench.value - prior,
-        value: bench.value,
+        ...compareMetrics(metric.id, prior, metric),
+        value: metric.gzipBytes,
         sha: entry.commit?.id,
         message: String(entry.commit?.message || '').split('\n')[0],
         timestamp: entry.commit?.timestamp,
       })
     }
 
-    previous.set(bench.name, bench.value)
+    previous.set(metric.id, metric)
   }
 }
 
-deltas.sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
+const rank = [
+  'initialRawDelta',
+  'rawDelta',
+  'initialBrotliDelta',
+  'brotliDelta',
+  'initialDelta',
+  'delta',
+]
+deltas.sort((a, b) => {
+  for (const key of rank) {
+    const difference = Math.abs(b[key] ?? 0) - Math.abs(a[key] ?? 0)
+    if (difference) {
+      return difference
+    }
+  }
+  return 0
+})
 const rows = deltas.slice(0, Number.parseInt(values['top-deltas'], 10))
 
 if (values.json) {
@@ -79,7 +93,7 @@ if (values.json) {
 } else {
   for (const row of rows) {
     process.stdout.write(
-      `${row.id} ${row.delta >= 0 ? '+' : ''}${row.delta} => ${row.value} ${row.sha?.slice(0, 12)} ${row.message}\n`,
+      `${formatComparison(row)} ${row.sha?.slice(0, 12) ?? 'unknown'} ${row.message}\n`,
     )
   }
 }

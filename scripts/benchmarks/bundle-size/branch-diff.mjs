@@ -11,6 +11,7 @@ import {
   loadChunks,
 } from './attribution.mjs'
 import { describeHunk, matchesFileSpec, parseFileSpecs } from './git-diff.mjs'
+import { byRawSize } from './metrics.mjs'
 import {
   buildWorkingTreeVariants,
   measureScenarioVariant,
@@ -21,7 +22,7 @@ const usage = `Usage: pnpm benchmark:bundle-size:branch-diff --scenario <ids> [o
 
 Splits a scenario's JS into bytes that map to lines added or modified since the
 base (branch code) and bytes that map to unchanged lines (pre-existing code),
-with totals per changed file and per hunk.
+ranked by initial then total minified bytes per changed file and hunk.
 
   --scenario <ids>      Comma-separated Vite scenarios (required)
   --base <ref>          Base ref; the merge-base with HEAD is used (default: origin/main)
@@ -117,58 +118,64 @@ async function main() {
           )
         })
       : loadChunks(measured.manifestOutDir, measured.jsFiles)
-    const hunks = groupRanges(chunks, (range) =>
+    const hunks = groupRanges(chunks, measured.initialJsFiles, (range) =>
       range.source === undefined
         ? undefined
         : hunkByLine.get(range.source)?.get(range.line + 1),
     )
-    const branch = groupRanges(chunks, (range) =>
+    const branch = groupRanges(chunks, measured.initialJsFiles, (range) =>
       range.source !== undefined &&
       hunkByLine.get(range.source)?.has(range.line + 1)
         ? 'branch'
         : undefined,
     ).get('branch')
 
-    /** @type {Map<string, {file: string, rawBytes: number, gzipCost: number, hunks: number}>} */
+    /** @type {Map<string, {file: string, initialRawBytes: number, rawBytes: number, gzipCost: number, hunks: number}>} */
     const files = new Map()
     for (const group of hunks.values()) {
       const file = group.key.slice(0, group.key.lastIndexOf('#'))
       const entry = files.get(file) || {
         file,
+        initialRawBytes: 0,
         rawBytes: 0,
         gzipCost: 0,
         hunks: 0,
       }
+      entry.initialRawBytes += group.initialRawBytes
       entry.rawBytes += group.rawBytes
       entry.gzipCost += group.gzipCost
       entry.hunks++
       files.set(file, entry)
     }
-    const hunkRows = [...hunks.values()].sort((a, b) => b.gzipCost - a.gzipCost)
+    const hunkRows = [...hunks.values()].sort(byRawSize)
     const shown = top === 0 ? hunkRows : hunkRows.slice(0, top)
     await addMarginalAll(branch ? [branch, ...shown] : shown)
     const chunkGzip = chunks.reduce((sum, chunk) => sum + chunk.gzipBytes, 0)
     reports.push({
       id: scenario.id,
+      initialRawBytes: measured.initialRawBytes,
+      initialGzipBytes: measured.initialGzipBytes,
       gzipBytes: measured.gzipBytes,
       rawBytes: measured.rawBytes,
       branch: {
+        initialRawBytes: branch?.initialRawBytes ?? 0,
         rawBytes: branch?.rawBytes ?? 0,
         gzipCost: Math.round((branch?.gzipCost ?? 0) * 10) / 10,
         marginalGzip: branch?.marginalGzip ?? 0,
       },
       preExisting: {
+        initialRawBytes:
+          measured.initialRawBytes - (branch?.initialRawBytes ?? 0),
         rawBytes: measured.rawBytes - (branch?.rawBytes ?? 0),
         gzipCost: Math.round((chunkGzip - (branch?.gzipCost ?? 0)) * 10) / 10,
       },
-      files: [...files.values()]
-        .sort((a, b) => b.gzipCost - a.gzipCost)
-        .map((file) => ({
-          ...file,
-          gzipCost: Math.round(file.gzipCost * 10) / 10,
-        })),
+      files: [...files.values()].sort(byRawSize).map((file) => ({
+        ...file,
+        gzipCost: Math.round(file.gzipCost * 10) / 10,
+      })),
       hunks: shown.map((group) => ({
         hunk: `${group.key.slice(0, group.key.lastIndexOf('#'))}:${hunkLabels.get(group.key)}`,
+        initialRawBytes: group.initialRawBytes,
         rawBytes: group.rawBytes,
         gzipCost: Math.round(group.gzipCost * 10) / 10,
         marginalGzip: group.marginalGzip,
@@ -193,9 +200,9 @@ async function main() {
   }
   for (const report of reports) {
     process.stdout.write(
-      `\n${report.id}: gzip=${report.gzipBytes} raw=${report.rawBytes}\n` +
-        `branch code:       gzip cost=${report.branch.gzipCost.toFixed(1)} marginal=${report.branch.marginalGzip} raw=${report.branch.rawBytes}\n` +
-        `${specs.length ? 'everything else:  ' : 'pre-existing code:'} gzip cost=${report.preExisting.gzipCost.toFixed(1)} raw=${report.preExisting.rawBytes}\n\n`,
+      `\n${report.id}: initial raw=${report.initialRawBytes} gzip=${report.initialGzipBytes} | total raw=${report.rawBytes} gzip=${report.gzipBytes}\n` +
+        `branch code:       initial raw=${report.branch.initialRawBytes} total raw=${report.branch.rawBytes} gzip estimate=${report.branch.gzipCost.toFixed(1)} marginal=${report.branch.marginalGzip}\n` +
+        `${specs.length ? 'everything else:  ' : 'pre-existing code:'} initial raw=${report.preExisting.initialRawBytes} total raw=${report.preExisting.rawBytes} gzip estimate=${report.preExisting.gzipCost.toFixed(1)}\n\n`,
     )
     if (report.files.length === 0) {
       process.stdout.write('No changed lines reach this bundle.\n')
@@ -203,26 +210,34 @@ async function main() {
     }
     process.stdout.write(
       formatTable(
-        ['gzip', 'raw', 'hunks', 'file'],
+        ['initial raw', 'total raw', 'gzip est.', 'hunks', 'file'],
         report.files.map((file) => [
-          file.gzipCost.toFixed(1),
+          file.initialRawBytes,
           file.rawBytes,
+          file.gzipCost.toFixed(1),
           file.hunks,
           file.file,
         ]),
-        new Set([0, 1, 2]),
+        new Set([0, 1, 2, 3]),
       ) + '\n\n',
     )
     process.stdout.write(
       formatTable(
-        ['gzip', 'marginal', 'raw', 'hunk (file:new lines first added line)'],
+        [
+          'initial raw',
+          'total raw',
+          'gzip est.',
+          'gzip marginal',
+          'hunk (file:new lines first added line)',
+        ],
         report.hunks.map((hunk) => [
+          hunk.initialRawBytes,
+          hunk.rawBytes,
           hunk.gzipCost.toFixed(1),
           hunk.marginalGzip ?? '',
-          hunk.rawBytes,
           hunk.hunk,
         ]),
-        new Set([0, 1, 2]),
+        new Set([0, 1, 2, 3]),
       ) + '\n',
     )
     if (report.hunksInBundle > report.hunks.length) {

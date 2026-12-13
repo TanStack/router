@@ -18,4 +18,6 @@ Run `vitest bench` directly only with `--mode benchmark`, as the Nx targets do. 
 
 For real-browser navigation timing (frame scheduling, chunk loading, paint), use the [browser-nav-benchmark skill](../.agents/skills/browser-nav-benchmark/SKILL.md).
 
-For bundle-size work, follow the full optimization skill required by the root guide. Full API fixtures are maintained manually: when public hooks/components change, update matching `bundle-size/scenarios/*-full/src/routes/__root.tsx` fixtures. Save baseline results separately because each run overwrites `bundle-size/results/current.json`; report final gzip deltas and explain remaining growth.
+For bundle-size work, follow the full optimization skill required by the root guide. Full API fixtures are maintained manually: when public hooks/components change, update matching `bundle-size/scenarios/*-full/src/routes/__root.tsx` fixtures. Save baseline results separately because each run overwrites `bundle-size/results/current.json`.
+
+Report [minified client JS](bundle-size/README.md#interpreting-results) on initial load and across all chunks, with Brotli then gzip transfer deltas for each. Explain growth and mixed results. Small compression shifts can depend on the fixture; investigate consistent, meaningful transfer regressions instead of tuning for a compressor.

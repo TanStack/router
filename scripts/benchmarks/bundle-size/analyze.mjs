@@ -38,23 +38,35 @@ if (!metric.sources) {
 
 const sourceBytes = new Map()
 for (const chunk of metric.sources) {
+  const initial = metric.initialJsFiles?.includes(chunk.file)
   for (const source of chunk.sources || []) {
-    sourceBytes.set(
-      source.source,
-      (sourceBytes.get(source.source) || 0) + source.estimatedBytes,
-    )
+    const row = sourceBytes.get(source.source) ?? {
+      source: source.source,
+      initialEstimatedBytes: initial === undefined ? undefined : 0,
+      estimatedBytes: 0,
+    }
+    if (initial) {
+      row.initialEstimatedBytes += source.estimatedBytes
+    }
+    row.estimatedBytes += source.estimatedBytes
+    sourceBytes.set(source.source, row)
   }
 }
 
-const rows = [...sourceBytes]
-  .map(([source, estimatedBytes]) => ({ source, estimatedBytes }))
-  .sort((a, b) => b.estimatedBytes - a.estimatedBytes)
+const rows = [...sourceBytes.values()]
+  .sort(
+    (a, b) =>
+      b.initialEstimatedBytes - a.initialEstimatedBytes ||
+      b.estimatedBytes - a.estimatedBytes,
+  )
   .slice(0, Number.parseInt(values['top-sources'], 10))
 
 if (values.json) {
   process.stdout.write(JSON.stringify(rows, null, 2) + '\n')
 } else {
   for (const row of rows) {
-    process.stdout.write(`${row.estimatedBytes} ${row.source}\n`)
+    process.stdout.write(
+      `initial=${row.initialEstimatedBytes ?? 'n/a'} total=${row.estimatedBytes} ${row.source}\n`,
+    )
   }
 }

@@ -6,12 +6,50 @@ import path from 'node:path'
 import test from 'node:test'
 
 import { parseDiff, parseFileSpecs } from './git-diff.mjs'
+import { summarizeHunks } from './hunks.mjs'
 import {
   createUnits,
   parseGroup,
   unboundValueNames,
   undeclaredAfterRevert,
 } from './units.mjs'
+
+test('hunks rank initial then total JS and account for each metric separately', () => {
+  const totals = new Map([
+    [
+      'app',
+      {
+        base: { initialRawBytes: 800, rawBytes: 1000, gzipBytes: 400 },
+        current: { initialRawBytes: 780, rawBytes: 862, gzipBytes: 402 },
+      },
+    ],
+  ])
+  const rows = [
+    { unit: 'failed', error: 'build failed', metrics: {} },
+    {
+      unit: 'removed JS',
+      metrics: { app: { initialRawBytes: -20, rawBytes: -138, gzipBytes: 2 } },
+    },
+    {
+      unit: 'compression only',
+      metrics: { app: { initialRawBytes: 0, rawBytes: 0, gzipBytes: -8 } },
+    },
+    {
+      unit: 'lazy growth',
+      metrics: { app: { initialRawBytes: 0, rawBytes: 10, gzipBytes: -9 } },
+    },
+  ]
+  const [summary] = summarizeHunks(totals, rows)
+  assert.deepEqual(
+    rows.map((row) => row.unit),
+    ['lazy growth', 'compression only', 'removed JS', 'failed'],
+  )
+  assert.equal(summary.metrics.initialRawBytes.remainder, 0)
+  assert.equal(summary.metrics.rawBytes.remainder, -10)
+  assert.equal(summary.metrics.gzipBytes.remainder, 17)
+  assert.equal(summary.delta, 2)
+  assert.equal(summary.metrics.brotliBytes, undefined)
+})
 
 // A rename in a.ts (declaration and use in separate hunks) and a new global
 // call in b.ts.
