@@ -108,7 +108,11 @@ export {
   _getRenderedMatches,
   _isRouteDeparting,
 } from './load-client'
-export { composeSsrBodyScripts, getSsrBodyScriptParts } from './ssr/bodyScripts'
+export {
+  composeSsrBodyScripts,
+  getClientBodyScripts,
+  getSsrBodyScriptParts,
+} from './ssr/bodyScripts'
 export type {
   AnyMatchAndValue,
   FindValueByIndex,

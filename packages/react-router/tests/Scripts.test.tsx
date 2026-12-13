@@ -1,3 +1,4 @@
+import * as React from 'react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import {
   act,
@@ -1603,5 +1604,254 @@ describe('data script rendering', () => {
     const scriptEl = document.head.querySelector('script[type=""]')
     expect(scriptEl).not.toBeNull()
     expect(scriptEl!.textContent).toBe('console.log("empty type")')
+  })
+})
+
+describe('client Scripts navigation work and updates', () => {
+  test('avoids re-running Scripts selector on parent re-renders, skips re-renders on unchanged navigations, and updates on script or nonce changes', async () => {
+    const onRender = vi.fn()
+    let manifestReads = 0
+    const rootRoute = createRootRoute({
+      scripts: () => [
+        {
+          id: 'root-route-data',
+          type: 'application/json',
+          children: '{"root":true}',
+        },
+        {
+          src: '/unchanged-root-script.js',
+        },
+      ],
+      component: function Root() {
+        const [count, setCount] = React.useState(0)
+        return (
+          <div>
+            <button type="button" onClick={() => setCount((c) => c + 1)}>
+              Bump {count}
+            </button>
+            <Outlet />
+            <React.Profiler id="scripts" onRender={onRender}>
+              <Scripts />
+            </React.Profiler>
+          </div>
+        )
+      },
+    })
+
+    const firstRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/first',
+      component: () => (
+        <div>
+          <Link to="/second">Second</Link>
+          <Link to="/third">Third</Link>
+        </div>
+      ),
+    })
+
+    const secondRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/second',
+      component: () => <Link to="/first">First</Link>,
+    })
+
+    const thirdRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/third',
+      scripts: () => [
+        {
+          id: 'third-route-data',
+          type: 'application/json',
+          children: '{"third":true}',
+        },
+      ],
+      component: () => <div>Third route</div>,
+    })
+
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ['/first'] }),
+      routeTree: rootRoute.addChildren([firstRoute, secondRoute, thirdRoute]),
+      ssr: { nonce: 'initial-nonce' },
+    })
+    const manifestRoutes: Manifest['routes'] = {
+      [rootRoute.id]: {
+        scripts: [
+          {
+            attrs: {
+              id: 'root-manifest-data',
+              type: 'application/json',
+            },
+            children: '{"manifest":true}',
+          },
+        ],
+      },
+    }
+    const manifest = {} as Manifest
+    Object.defineProperty(manifest, 'routes', {
+      enumerable: true,
+      get: () => {
+        manifestReads++
+        return manifestRoutes
+      },
+    })
+    router.ssr = { manifest }
+
+    await router.load()
+    const { container, rerender } = await act(() =>
+      render(<RouterProvider router={router} />),
+    )
+
+    expect(
+      container.querySelector('#root-route-data')?.getAttribute('nonce'),
+    ).toBe('initial-nonce')
+    expect(
+      container.querySelector('#root-manifest-data')?.getAttribute('nonce'),
+    ).toBe('initial-nonce')
+    const initialRootScriptEl = document.head.querySelector(
+      'script[src="/unchanged-root-script.js"]',
+    )
+    expect(initialRootScriptEl).not.toBeNull()
+
+    const manifestReadsBeforeParentRerender = manifestReads
+    fireEvent.click(screen.getByRole('button', { name: 'Bump 0' }))
+    await screen.findByRole('button', { name: 'Bump 1' })
+    expect(manifestReads).toBe(manifestReadsBeforeParentRerender)
+
+    const rendersBeforeNav = onRender.mock.calls.length
+    fireEvent.click(screen.getByRole('link', { name: 'Second' }))
+    await screen.findByRole('link', { name: 'First' })
+    expect(onRender.mock.calls.length).toBe(rendersBeforeNav)
+    expect(
+      document.head.querySelector('script[src="/unchanged-root-script.js"]'),
+    ).toBe(initialRootScriptEl)
+
+    router.update({
+      ...router.options,
+      ssr: { nonce: 'nav-nonce' },
+    })
+    fireEvent.click(screen.getByRole('link', { name: 'First' }))
+    await screen.findByRole('link', { name: 'Third' })
+    await waitFor(() => {
+      expect(
+        container.querySelector('#root-route-data')?.getAttribute('nonce'),
+      ).toBe('nav-nonce')
+      expect(
+        container.querySelector('#root-manifest-data')?.getAttribute('nonce'),
+      ).toBe('nav-nonce')
+    })
+
+    fireEvent.click(screen.getByRole('link', { name: 'Third' }))
+    await screen.findByText('Third route')
+    await waitFor(() => {
+      expect(container.querySelector('#third-route-data')?.textContent).toBe(
+        '{"third":true}',
+      )
+      expect(
+        container.querySelector('#third-route-data')?.getAttribute('nonce'),
+      ).toBe('nav-nonce')
+    })
+
+    await act(() =>
+      rerender(
+        <RouterProvider router={router} ssr={{ nonce: 'updated-nonce' }} />,
+      ),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Bump 1' }))
+    await screen.findByRole('button', { name: 'Bump 2' })
+    expect(
+      container.querySelector('#root-route-data')?.getAttribute('nonce'),
+    ).toBe('updated-nonce')
+    expect(
+      container.querySelector('#third-route-data')?.getAttribute('nonce'),
+    ).toBe('updated-nonce')
+    expect(
+      container.querySelector('#root-manifest-data')?.getAttribute('nonce'),
+    ).toBe('updated-nonce')
+  })
+
+  test('preserves duplicate executable script ownership and ignores undefined script attributes across navigations', async () => {
+    const onRender = vi.fn()
+    const rootRoute = createRootRoute({
+      component: () => (
+        <div>
+          <Outlet />
+          <React.Profiler id="scripts" onRender={onRender}>
+            <Scripts />
+          </React.Profiler>
+        </div>
+      ),
+    })
+
+    const dupARoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/dup-a',
+      scripts: () => [{ src: '/dup-script-a.js' }, { src: '/dup-script-a.js' }],
+      component: () => <Link to="/dup-b">Dup B</Link>,
+    })
+
+    const dupBRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/dup-b',
+      scripts: () => [{ src: '/dup-script-b.js' }, { src: '/dup-script-a.js' }],
+      component: () => <Link to="/opt-1">Opt 1</Link>,
+    })
+
+    const opt1Route = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/opt-1',
+      scripts: () => [{ src: '/opt-script.js' }],
+      component: () => <Link to="/opt-2">Opt 2</Link>,
+    })
+
+    const opt2Route = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/opt-2',
+      scripts: () => [{ src: '/opt-script.js', async: undefined }],
+      component: () => <div>Opt 2 route</div>,
+    })
+
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ['/dup-a'] }),
+      routeTree: rootRoute.addChildren([
+        dupARoute,
+        dupBRoute,
+        opt1Route,
+        opt2Route,
+      ]),
+    })
+
+    await router.load()
+    await act(() => render(<RouterProvider router={router} />))
+
+    expect(
+      document.head.querySelector('script[src="/dup-script-a.js"]'),
+    ).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('link', { name: 'Dup B' }))
+    await screen.findByRole('link', { name: 'Opt 1' })
+    await waitFor(() => {
+      expect(
+        document.head.querySelector('script[src="/dup-script-b.js"]'),
+      ).not.toBeNull()
+      expect(
+        document.head.querySelector('script[src="/dup-script-a.js"]'),
+      ).not.toBeNull()
+    })
+
+    fireEvent.click(screen.getByRole('link', { name: 'Opt 1' }))
+    await screen.findByRole('link', { name: 'Opt 2' })
+    const initialOptScriptEl = await waitFor(() => {
+      const el = document.head.querySelector('script[src="/opt-script.js"]')
+      expect(el).not.toBeNull()
+      return el
+    })
+
+    const rendersBeforeOptNav = onRender.mock.calls.length
+    fireEvent.click(screen.getByRole('link', { name: 'Opt 2' }))
+    await screen.findByText('Opt 2 route')
+    expect(onRender.mock.calls.length).toBe(rendersBeforeOptNav)
+    expect(document.head.querySelector('script[src="/opt-script.js"]')).toBe(
+      initialOptScriptEl,
+    )
   })
 })

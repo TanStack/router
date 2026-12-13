@@ -1,13 +1,15 @@
+import * as React from 'react'
 import { useSelector } from '@tanstack/react-store'
 import {
   composeSsrBodyScripts,
   deepEqual,
+  getClientBodyScripts,
   getSsrBodyScriptParts,
 } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { Asset } from './Asset'
 import { useRouter } from './useRouter'
-import type { RouterManagedTag } from '@tanstack/router-core'
+import type { AnyRouteMatch, RouterManagedTag } from '@tanstack/router-core'
 
 type ScriptRenderAsset = RouterManagedTag & {
   preventScriptHoist?: boolean
@@ -22,14 +24,13 @@ const routeScriptAttrs = { suppressHydrationWarning: true }
  */
 export const Scripts = () => {
   const router = useRouter()
-  const nonce = router.options.ssr?.nonce
-  let scripts: Array<ScriptRenderAsset>
+  let scripts: ReadonlyArray<ScriptRenderAsset>
 
   if (isServer ?? router.isServer) {
     const parts = getSsrBodyScriptParts(
       router.stores.matches.get(),
       router.ssr?.manifest,
-      nonce,
+      router.options.ssr?.nonce,
       routeScriptAttrs,
     )
     for (const script of parts[1]) {
@@ -44,19 +45,23 @@ export const Scripts = () => {
     )
   } else {
     // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-    scripts = useSelector(
-      router.stores.matches,
-      (matches) =>
-        getSsrBodyScriptParts(
+    const selectScripts = React.useCallback(
+      (matches: Array<AnyRouteMatch>) =>
+        getClientBodyScripts(
           matches,
           router.ssr?.manifest,
-          nonce,
+          router.options.ssr?.nonce,
           routeScriptAttrs,
-        ).flat(),
-      {
-        compare: deepEqual,
-      },
+        ),
+      // `router.options.ssr?.nonce` invalidates the selector when a re-render
+      // observes a `router.update` nonce change without a new `matches` snapshot.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      [router, router.options.ssr?.nonce],
     )
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+    scripts = useSelector(router.stores.matches, selectScripts, {
+      compare: deepEqual,
+    })
   }
 
   return (

@@ -142,6 +142,106 @@ describe('ssr scripts', () => {
     })
   })
 
+  test('keeps unchanged root scripts mounted across navigations and applies updated router nonce', async () => {
+    const rootRoute = createRootRoute({
+      scripts: () => [
+        {
+          id: 'solid-root-data',
+          type: 'application/json',
+          children: '{"root":true}',
+        },
+        {
+          src: '/solid-unchanged-root.js',
+        },
+      ],
+      component: () => (
+        <>
+          <Outlet />
+          <Scripts />
+        </>
+      ),
+    })
+    const firstRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/first',
+      component: () => <Link to="/second">Second</Link>,
+    })
+    const secondRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/second',
+      component: () => <Link to="/third">Third</Link>,
+    })
+    const thirdRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/third',
+      scripts: () => [
+        {
+          id: 'solid-third-data',
+          type: 'application/json',
+          children: '{"third":true}',
+        },
+      ],
+      component: () => <div>Third route</div>,
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([firstRoute, secondRoute, thirdRoute]),
+      history: createMemoryHistory({ initialEntries: ['/first'] }),
+      ssr: { nonce: 'initial-nonce' },
+    })
+    router.ssr = {
+      manifest: {
+        routes: {
+          [rootRoute.id]: {
+            scripts: [
+              {
+                attrs: {
+                  id: 'solid-root-manifest',
+                  type: 'application/json',
+                },
+                children: '{"manifest":true}',
+              },
+            ],
+          },
+        },
+      },
+    }
+
+    const { container } = render(() => <RouterProvider router={router} />)
+    await screen.findByRole('link', { name: 'Second' })
+
+    const rootDataEl = container.querySelector('#solid-root-data')
+    expect(rootDataEl?.getAttribute('nonce')).toBe('initial-nonce')
+    expect(
+      container.querySelector('#solid-root-manifest')?.getAttribute('nonce'),
+    ).toBe('initial-nonce')
+    const rootScriptEl = document.head.querySelector(
+      'script[src="/solid-unchanged-root.js"]',
+    )
+    expect(rootScriptEl).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('link', { name: 'Second' }))
+    await screen.findByRole('link', { name: 'Third' })
+    expect(container.querySelector('#solid-root-data')).toBe(rootDataEl)
+    expect(
+      document.head.querySelector('script[src="/solid-unchanged-root.js"]'),
+    ).toBe(rootScriptEl)
+
+    router.update({ ...router.options, ssr: { nonce: 'updated-nonce' } })
+    fireEvent.click(screen.getByRole('link', { name: 'Third' }))
+    expect(await screen.findByText('Third route')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(
+        container.querySelector('#solid-third-data')?.getAttribute('nonce'),
+      ).toBe('updated-nonce')
+      expect(
+        container.querySelector('#solid-root-data')?.getAttribute('nonce'),
+      ).toBe('updated-nonce')
+      expect(
+        container.querySelector('#solid-root-manifest')?.getAttribute('nonce'),
+      ).toBe('updated-nonce')
+    })
+  })
+
   test('it works', async () => {
     const rootRoute = createRootRoute({
       // loader: () => new Promise((r) => setTimeout(r, 1)),

@@ -1,6 +1,7 @@
 import * as Solid from 'solid-js'
 import {
   composeSsrBodyScripts,
+  getClientBodyScripts,
   getSsrBodyScriptParts,
   replaceEqualDeep,
 } from '@tanstack/router-core'
@@ -15,14 +16,13 @@ import type { RouterManagedTag } from '@tanstack/router-core'
  */
 export const Scripts = () => {
   const router = useRouter()
-  const nonce = router.options.ssr?.nonce
 
   if (isServer ?? router.isServer) {
     const tags = composeSsrBodyScripts(
       getSsrBodyScriptParts(
         router.stores.matches.get(),
         router.ssr?.manifest,
-        nonce,
+        router.options.ssr?.nonce,
       ),
       router.serverSsr?.takeInitialHydrationScriptTags(),
     )
@@ -30,14 +30,15 @@ export const Scripts = () => {
   }
 
   const scripts = Solid.createMemo(
-    (previous: Array<RouterManagedTag> | undefined) => {
-      const next = getSsrBodyScriptParts(
-        router.stores.matches.get(),
-        router.ssr?.manifest,
-        nonce,
-      ).flat()
-      return previous ? replaceEqualDeep(previous, next) : next
-    },
+    (previous: ReadonlyArray<RouterManagedTag> | undefined) =>
+      replaceEqualDeep(
+        previous,
+        getClientBodyScripts(
+          router.stores.matches.get(),
+          router.ssr?.manifest,
+          router.options.ssr?.nonce,
+        ),
+      ),
   )
 
   return (
