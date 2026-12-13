@@ -226,9 +226,7 @@ describe('assertQueryStreamingSanity', () => {
       .join('')
     const html = [
       `<!doctype html><html><body><h1>${summary.title}</h1>`,
-      ...sectionTurnDelays.map(
-        (_, index) => `<p>loading-section-${index}</p>`,
-      ),
+      ...sectionTurnDelays.map((_, index) => `<p>loading-section-${index}</p>`),
       `<script>self.$_TSR=${JSON.stringify({ summary })}</script>`,
       sections,
       hydrationScripts,
