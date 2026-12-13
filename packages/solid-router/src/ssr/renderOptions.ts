@@ -17,20 +17,24 @@ type Adapters = ReadonlyArray<AnySerializationAdapter>
 function isPlainData(
   value: unknown,
   adapters: Adapters,
-  seen = new Set<object>(),
+  seen = new Map<object, boolean>(),
 ): boolean {
   if (value === null || typeof value !== 'object') {
     return typeof value !== 'function' && typeof value !== 'symbol'
   }
+  // A second visit on the active path is a cycle; completed subtrees are safe.
+  const valid = seen.get(value)
+  if (valid !== undefined) {
+    return valid
+  }
   const proto = Object.getPrototypeOf(value)
   if (
     (proto !== Object.prototype && proto !== null && !Array.isArray(value)) ||
-    seen.has(value) ||
     adapters.some((adapter) => adapter.test(value))
   ) {
     return false
   }
-  seen.add(value)
+  seen.set(value, false)
   for (const key of Object.keys(value)) {
     const descriptor = Object.getOwnPropertyDescriptor(value, key)!
     if (
@@ -40,7 +44,7 @@ function isPlainData(
       return false
     }
   }
-  seen.delete(value)
+  seen.set(value, true)
   return true
 }
 

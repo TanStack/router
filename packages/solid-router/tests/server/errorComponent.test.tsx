@@ -437,6 +437,41 @@ describe('errorComponent (server)', () => {
     )
   })
 
+  it('validates shared cause data without revisiting each path', async () => {
+    const leaf = { code: 'shared-leaf' }
+    let cause: object = leaf
+    for (let i = 0; i < 8; i++) {
+      cause = { left: cause, right: cause }
+    }
+    let visits = 0
+    const adapter = createSerializationAdapter({
+      key: 'date',
+      test: (value): value is Date => {
+        if (value === leaf) {
+          visits++
+        }
+        return value instanceof Date
+      },
+      toSerializable: (value) => value.toISOString(),
+      fromSerializable: (value) => new Date(value),
+    })
+    const root = createRootRoute({ errorComponent: () => 'Caught' })
+    const child = createRoute({
+      getParentRoute: () => root,
+      path: '/parent/child',
+      component: () => {
+        throw new Error('failed', { cause })
+      },
+    })
+    const { html } = await render('string', {
+      routeTree: root.addChildren([child]),
+      serializationAdapters: [adapter],
+    })
+    expect(html).toContain('shared-leaf')
+    // Allow the serializer its own pass after validation.
+    expect(visits).toBeLessThanOrEqual(2)
+  })
+
   it('uses the resource adapter even when the same error was thrown on an earlier request', async () => {
     class AppError extends Error {}
     const shared = new AppError('reused error')

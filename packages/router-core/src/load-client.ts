@@ -2415,11 +2415,11 @@ export async function hydrate(router: AnyRouter): Promise<void> {
     }
     verifiedAssetEnd = index + 1
     const route = getRoute(router, candidate)
-    if (dehydrated.invalid) {
-      candidate.invalid = true
-    } else if (
+    candidate.invalid = !!dehydrated.invalid
+    if (
       'l' in dehydrated ||
-      (dehydrated.s === 'success' &&
+      (!candidate.invalid &&
+        dehydrated.s === 'success' &&
         dehydrated.e === undefined &&
         route.options.loader)
     ) {

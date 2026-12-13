@@ -53,12 +53,13 @@ describe('hydration route chunks below a server boundary', () => {
     expect(router.state.matches[0]?.error).toBeUndefined()
   })
 
-  test('retries the loader that targeted a child after hydrating its fallback', async () => {
+  test.each([false, true])('retries parent (stale: %s)', async (retained) => {
+    let missingPost = !retained
     const loader = vi.fn(({ location }: { location: { pathname: string } }) => {
-      if (location.pathname === '/posts/missing') {
+      if (missingPost && location.pathname === '/posts/missing') {
         throw notFound({ routeId: '/posts/missing' })
       }
-      return 'loaded'
+      return missingPost ? 'loaded' : 'previous'
     })
     const makeRouter = (isServer: boolean) => {
       const root = new BaseRootRoute({})
@@ -84,10 +85,18 @@ describe('hydration route chunks below a server boundary', () => {
       })
     }
     const server = makeRouter(true)
+    if (retained) {
+      await server.load()
+      missingPost = true
+      loader.mockClear()
+    }
     mockWindow.$_TSR = await dehydrateToBootstrap(server, testManifest)
+    const expected = retained ? 'previous' : undefined
+    expect(server.state.matches[1]?.loaderData).toBe(expected)
     const router = makeRouter(false)
     await hydrate(router)
     expect(router.state.matches[2]?.status).toBe('notFound')
+    expect(router.state.matches[1]?.loaderData).toBe(expected)
     expect(loader).toHaveBeenCalledOnce()
 
     await router.navigate({ to: '/posts/valid' })
