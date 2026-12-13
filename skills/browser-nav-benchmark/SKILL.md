@@ -39,8 +39,9 @@ Read [the guide and worked example](../../benchmarks/browser-nav/README.md#readi
    with a loader, `split-matrix` for chunk scheduling, and `swr` for cached
    revisits. A link count is not a proxy for layout commits. If no scenario
    exercises the mechanism, add an opt-in one.
-2. Reserve the machine. Run only one benchmark at a time, including CPU,
-   memory and size runs in other sessions. Stop competing builds. Pin the
+2. Check `node benchmarks/with-machine.ts status`. The CLI shares the
+   [local benchmark lock](../../benchmarks/README.md#coordinating-local-work)
+   with CPU, memory flame and size scripts. Wrap competing installs and builds. Pin the
    baseline before editing if it isn't a Git revision. Use the same harness,
    workload, browser mode, CPU and network settings for both arms.
 3. On a new host/browser, after instrumentation changes, or if results look

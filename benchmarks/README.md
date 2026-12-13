@@ -19,6 +19,52 @@ their results in the same workflow. Local and walltime runs are unsharded.
 Each eligible main push gets its own baseline run; a new commit to a PR
 cancels its superseded run.
 
+## Coordinating local work
+
+Check the machine from any checkout, even before installing dependencies:
+
+```sh
+node benchmarks/with-machine.ts status
+# With dependencies installed:
+pnpm -s benchmark:status
+```
+
+Status prints one JSON object without acquiring or repairing the lock.
+`cpuBusy` is the fraction of all cores busy over a short sample. `state` is
+`idle`, `running` or `stale`. For an owner, check `workload`, `pid`,
+`elapsedSeconds`, the checkout's `revision` (HEAD, or `null` outside Git)
+and `progress` when available. The wrapper never records the command line.
+If CPU counters are missing or don't advance, status and measurements exit
+4 with a diagnostic instead of reporting an idle CPU. `--allow-load` only
+relaxes the limit for valid samples.
+
+On macOS and Linux, local browser-nav runs, CPU suites, bundle builds and
+variant tools, and memory flame scripts share one reservation across
+checkouts under the same home directory. The owner holds it through build
+and measurement. Bundle queries, diffs, history, analysis of existing files,
+and browser `list` and `--dry-run` don't wait. Interactive `manual` and
+`serve` sessions don't reserve the machine. CI and CodSpeed jobs do not
+need a reservation.
+
+Raw install, build, Nx and direct measurement commands don't participate
+automatically. On a shared machine, wrap heavy work explicitly. Pass an
+executable and separate arguments after `--`, not a shell command string.
+For example, with GitHub CFS:
+
+```sh
+node benchmarks/with-machine.ts install -- env CI=1 gh cfs -- pnpm install --frozen-lockfile
+node benchmarks/with-machine.ts build -- env CI=1 NX_DAEMON=false gh cfs -- pnpm nx run-many -p @tanstack/router-core -t build --skipRemoteCache
+node benchmarks/with-machine.ts memory -- gh cfs -- pnpm nx run-many -p @benchmarks/memory-client -t test:perf:react --skipRemoteCache
+```
+
+Without CFS omit `gh cfs --`. Set `CI=1` on the **child**, as above:
+the wrapper skips coordination when it runs in CI. Nested commands reuse
+the outer reservation. Use one foreground job at a time, not a shell that
+launches parallel or background tasks. Waits default to 10 minutes; pass
+`--lock-timeout 0` before `--` to fail immediately. The next run reclaims
+a stale reservation in `~/.cache/tanstack-router/benchmark.lock` once the
+owner and its tracked process group are gone.
+
 ## Local CPU benchmarks
 
 Run from the repository root. Omit filters to run a whole suite. These suites
@@ -47,6 +93,12 @@ repository root. Vitest 5 does not support `--outputJson`.
 Each row shows mean and maximum latency per invocation, relative margin of
 error (RME) and sample count. A large maximum or RME can mask a small
 difference. Repeat noisy runs on an idle machine before drawing conclusions.
+
+Like browser-nav, these commands accept `--lock-timeout` in minutes and
+sample CPU use before building and again before measuring. Above `--max-busy`
+(default 50 percent) they wait up to `--load-wait` seconds (default 120),
+then exit 4. `--allow-load` reports the load but permits noisy measurements;
+it does not bypass the lock. Progress and load messages go to stderr.
 
 ## Manual walltime profiling
 

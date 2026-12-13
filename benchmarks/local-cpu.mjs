@@ -1,7 +1,7 @@
-import { spawnSync } from 'node:child_process'
 import { statSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
+import { main, runJobs } from './with-machine.ts'
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -9,15 +9,19 @@ const { positionals, values } = parseArgs({
     framework: { type: 'string' },
     testNamePattern: { type: 'string', short: 't' },
     outputFile: { type: 'string' },
+    'lock-timeout': { type: 'string' },
+    'max-busy': { type: 'string' },
+    'load-wait': { type: 'string' },
+    'allow-load': { type: 'boolean' },
   },
 })
 const [suite, input] = positionals
 const frameworks = ['react', 'solid', 'vue']
 const { framework, testNamePattern, outputFile } = values
 
-function fail(message, code = 1) {
+function fail(message) {
   console.error(message)
-  process.exit(code)
+  process.exit(1)
 }
 
 if (
@@ -29,7 +33,7 @@ if (
     (suite === 'router-core' || !frameworks.includes(framework)))
 ) {
   fail(
-    'Usage: pnpm benchmark:<router-core|client-nav|ssr> [file.bench.ts] [--framework react|solid|vue] [-t pattern] [--outputFile results.json]',
+    'Usage: pnpm benchmark:<router-core|client-nav|ssr> [file.bench.ts] [--framework react|solid|vue] [-t pattern] [--outputFile results.json] [--lock-timeout minutes] [--max-busy percent] [--load-wait seconds] [--allow-load]',
   )
 }
 
@@ -68,64 +72,53 @@ if (input !== undefined) {
   }
 }
 
-function run(command, args, directory, env) {
-  const { error, status, signal } = spawnSync(
-    `node_modules/.bin/${command}`,
-    args,
-    {
-      cwd: directory,
-      env,
-      stdio: 'inherit',
-    },
-  )
-  if (error) {
-    throw error
-  }
-  if (status !== 0) {
-    fail(`${command} failed (${signal ?? status})`, status ?? 1)
-  }
-}
-
 // Only pass build targets to Nx. Keep the benchmark filters out of shell commands.
-run(
-  'nx',
-  [
-    'run-many',
-    '-p',
-    project,
-    '-t',
-    ...targets,
-    '--skipRemoteCache',
-    '--outputStyle=summary',
-  ],
-  process.cwd(),
-  {
-    ...process.env,
-    NX_DAEMON: 'false',
-  },
-)
-run(
-  'vitest',
-  [
-    'bench',
-    '--run',
-    '--mode',
-    'benchmark',
-    '--no-file-parallelism',
-    '--config',
-    config,
-    '--reporter=minimal',
-    // The minimal reporter otherwise hides Vitest's warnings from passing benchmarks.
-    '--disableConsoleIntercept',
-    `--reporter=${join(import.meta.dirname, 'local-cpu-reporter.mjs')}`,
-    ...filters,
-    ...(testNamePattern !== undefined
-      ? [`--testNamePattern=${testNamePattern}`]
-      : []),
-    ...(outputFile
-      ? ['--reporter=json', `--outputFile.json=${resolve(outputFile)}`]
-      : []),
-  ],
-  cwd,
-  { ...process.env, NODE_ENV: 'production' },
+await main(() =>
+  runJobs(
+    suite,
+    [
+      {
+        phase: 'build',
+        command: 'node_modules/.bin/nx',
+        env: { NX_DAEMON: 'false' },
+        args: [
+          'run-many',
+          '-p',
+          project,
+          '-t',
+          ...targets,
+          '--skipRemoteCache',
+          '--outputStyle=summary',
+        ],
+      },
+      {
+        phase: 'measurement',
+        command: 'node_modules/.bin/vitest',
+        cwd,
+        env: { NODE_ENV: 'production' },
+        args: [
+          'bench',
+          '--run',
+          '--mode',
+          'benchmark',
+          '--no-file-parallelism',
+          '--config',
+          config,
+          '--reporter=minimal',
+          // The minimal reporter otherwise hides Vitest's warnings from passing benchmarks.
+          '--disableConsoleIntercept',
+          `--reporter=${join(import.meta.dirname, 'local-cpu-reporter.mjs')}`,
+          ...filters,
+          ...(testNamePattern !== undefined
+            ? [`--testNamePattern=${testNamePattern}`]
+            : []),
+          ...(outputFile
+            ? ['--reporter=json', `--outputFile.json=${resolve(outputFile)}`]
+            : []),
+        ],
+      },
+    ],
+    values['lock-timeout'],
+    values,
+  ),
 )

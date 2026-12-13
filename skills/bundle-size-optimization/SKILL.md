@@ -53,7 +53,7 @@ For named results, pass `--current benchmarks/bundle-size/results/runs/<name>/cu
 
 ## Variant Tools
 
-All four diff the working tree against the merge-base of `HEAD` and `--base` (default `origin/main`). They rebuild only the changed packages that the selected scenarios depend on, under `benchmarks/bundle-size/.work/`, and leave source files, `dist/`, and `results/` alone. New untracked source files are included. They support Vite scenarios only. Several can run at the same time.
+All four diff the working tree against the merge-base of `HEAD` and `--base` (default `origin/main`). They rebuild only the changed packages that the selected scenarios depend on, under `benchmarks/bundle-size/.work/`, and leave source files, `dist/`, and `results/` alone. New untracked source files are included. They support Vite scenarios only. The root scripts share the local benchmark lock; check `pnpm -s benchmark:status` before starting another heavy job.
 
 `--files <specs>` (alias `--source`) is shared by `heatmap`, `branch-diff`, and `hunks`. It takes comma-separated `glob[:from[-to]]` specs, such as `'packages/router-core/src/**'` or `packages/router-core/src/router.ts:900-960`, where the line range refers to the working tree file.
 
