@@ -1,0 +1,375 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { test } from 'node:test'
+import { withCpuRevisions } from '../local-cpu-revisions.ts'
+import type { TestContext } from 'node:test'
+
+function write(file: string, data: string | object) {
+  fs.mkdirSync(dirname(file), { recursive: true })
+  fs.writeFileSync(file, typeof data === 'string' ? data : JSON.stringify(data))
+}
+
+function link(file: string, target: string) {
+  fs.mkdirSync(dirname(file), { recursive: true })
+  fs.symlinkSync(target, file)
+}
+
+const core = 'packages/router-core'
+const plugin = '@codspeed/vitest-plugin'
+const store = 'node_modules/.pnpm'
+const options = { suite: 'router-core', baseline: 'HEAD^', candidate: 'HEAD' }
+
+// A tiny Git repository and pnpm graph. The stand-in CLIs exercise real Node
+// resolution from the disposable workspace without running a timed workload.
+function fixture(t: TestContext) {
+  const original = process.cwd()
+  const temp = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'cpu-revisions-')))
+  const cache = join(temp, 'cache')
+  const repo = join(temp, 'repo')
+  fs.mkdirSync(repo)
+  process.chdir(repo)
+  t.after(() => {
+    process.chdir(original)
+    fs.rmSync(temp, { recursive: true, force: true })
+  })
+  const git = (...args: Array<string>) =>
+    execFileSync('git', args, { encoding: 'utf8' }).trim()
+  git('init', '--quiet')
+  function commit() {
+    git(
+      'add',
+      '--',
+      'benchmarks',
+      'packages',
+      'package.json',
+      'pnpm-lock.yaml',
+      'tsconfig.json',
+      '.nvmrc',
+      '.gitignore',
+    )
+    git(
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=fixture@example.org',
+      'commit',
+      '--no-gpg-sign',
+      '-qm',
+      'fixture',
+    )
+    return git('rev-parse', 'HEAD')
+  }
+  write('.gitignore', 'node_modules\ndist\n')
+  write('.nvmrc', process.versions.node)
+  write('tsconfig.json', {})
+  const packageManager = 'pnpm@12.18.0'
+  write('package.json', { packageManager, devDependencies: { vite: '1' } })
+  write('benchmarks/local-cpu-reporter.mjs', '')
+  write('benchmarks/cpu-simulation.ts', '')
+  write(`${core}/package.json`, {
+    name: '@tanstack/router-core',
+    type: 'module',
+    scripts: { build: 'vite build', postinstall: 'exit 9' },
+    exports: {
+      '.': './dist/esm/index.js',
+      './isServer': { browser: './dist/esm/isServer/client.js' },
+    },
+  })
+  const importers: Record<string, object> = {
+    '.': { devDependencies: { vite: { version: '1', specifier: '1' } } },
+    [core]: {},
+  }
+  const versions: Record<string, string> = {
+    vite: '1',
+    vitest: '1',
+    [plugin]: '6.1.1',
+    axios: '1.21.1',
+  }
+  function installed(name: string) {
+    return join(repo, store, name.replace('/', '+'), 'node_modules', name)
+  }
+  for (const [name, version] of Object.entries(versions)) {
+    write(join(installed(name), 'package.json'), {
+      name,
+      version,
+      type: 'module',
+    })
+  }
+  link('node_modules/vite', installed('vite'))
+  link(join(installed(plugin), '../../axios'), installed('axios'))
+  for (const suite of ['router-core', 'client-nav', 'ssr']) {
+    const dir = `benchmarks/${suite}`
+    const dependencies = {
+      '@tanstack/router-core': 'workspace:*',
+      vite: '1',
+      vitest: '1',
+      [plugin]: '6.1.1',
+    }
+    write(`${dir}/package.json`, { type: 'module', dependencies })
+    importers[dir] = {
+      dependencies: Object.fromEntries(
+        Object.entries(dependencies).map(([name, specifier]) => {
+          const workspace = name === '@tanstack/router-core'
+          link(
+            `${dir}/node_modules/${name}`,
+            workspace ? join(repo, core) : installed(name),
+          )
+          return [
+            name,
+            {
+              specifier,
+              version: workspace ? `link:../../${core}` : specifier,
+            },
+          ]
+        }),
+      ),
+    }
+    write(`${dir}/vitest.config.ts`, 'export default {}')
+  }
+  const lock = {
+    importers,
+    packages: Object.fromEntries(
+      Object.entries(versions).map(([name, version]) => [
+        `${name}@${version}`,
+        { resolution: { integrity: 'fixture' } },
+      ]),
+    ),
+    snapshots: {
+      'vite@1': {},
+      'vitest@1': {},
+      [`${plugin}@6.1.1`]: { dependencies: { axios: '1.21.1' } },
+      'axios@1.21.1': {},
+    },
+  }
+  write(
+    'pnpm-lock.yaml',
+    `---\nimporters: { .: { packageManagerDependencies: { pnpm: { version: 12.18.0 } } } }\n---\n${JSON.stringify(lock)}\n`,
+  )
+  write('node_modules/.modules.yaml', {
+    packageManager,
+    nodeLinker: 'isolated',
+  })
+  write(`${store}/lock.yaml`, lock)
+  const vite = join(installed('vite'), 'bin/vite.js')
+  write(
+    vite,
+    `
+    import fs from 'node:fs'
+    import { dirname, join } from 'node:path'
+    if (process.env.NODE_ENV !== 'production') throw Error('not production')
+    if (process.argv.includes('--config')) {
+      const app = dirname(process.argv.at(-1))
+      const out = join(app, app.includes('/ssr/') ? 'dist/server/server.js' : 'dist/app.js')
+      fs.mkdirSync(dirname(out), { recursive: true })
+      fs.writeFileSync(out, 'built ' + process.argv.at(-1))
+    } else {
+      fs.mkdirSync('dist/esm/isServer', { recursive: true })
+      fs.copyFileSync('src/index.js', 'dist/esm/index.js')
+      fs.writeFileSync('dist/esm/isServer/client.js', 'export const isServer = false')
+    }
+  `,
+  )
+  write(
+    join(installed('vitest'), 'vitest.mjs'),
+    `
+    import { execFileSync } from 'node:child_process'
+    import { writeFileSync } from 'node:fs'
+    import assert from 'node:assert/strict'
+    assert.throws(() => import.meta.resolve('ambient'), { code: 'ERR_MODULE_NOT_FOUND' })
+    const file = process.argv.find(arg => arg.endsWith('.bench.ts'))
+    const data = execFileSync(process.execPath, ['--conditions=browser', file])
+    writeFileSync(process.argv.at(-1).split('=')[1], data)
+  `,
+  )
+  write('node_modules/ambient/package.json', {
+    name: 'ambient',
+    exports: './index.js',
+  })
+  write(join(installed(plugin), 'package.json'), {
+    name: plugin,
+    version: '6.1.1',
+    type: 'module',
+    exports: './index.js',
+  })
+  write(join(installed(plugin), 'index.js'), `import 'axios/index.js'`)
+  write(join(installed('axios'), 'index.js'), 'export default 1')
+  const file = 'benchmarks/router-core/navigation.bench.ts'
+  write(file, `throw Error('historical harness')`)
+  write(`${core}/src/index.js`, `export default 'before'`)
+  const before = commit()
+  write(
+    file,
+    `
+    import '${plugin}'
+    import revision from '@tanstack/router-core'
+    import { isServer } from '@tanstack/router-core/isServer'
+    console.log(revision, isServer, process.env.NODE_ENV)
+  `,
+  )
+  write(`${core}/src/index.js`, `export default 'after'`)
+  for (const project of [
+    'client-nav/scenarios/links/solid',
+    'client-nav/react',
+    'ssr/vue',
+    'ssr/react',
+  ]) {
+    write(`benchmarks/${project}/vite.config.ts`, 'export default {}')
+    write(`benchmarks/${project}/speed.bench.ts`, '')
+  }
+  write('benchmarks/ssr/vitest.vue.config.ts', 'export default {}')
+  const after = commit()
+  return { cache, file, before, after, vite, installed, lock, git, commit }
+}
+
+test('both revisions run the committed harness against their own production packages', async (t) => {
+  const { cache, file, before, after, git, commit } = fixture(t)
+  write(file, `throw Error('dirty harness')`)
+  write(`${core}/src/index.js`, `throw Error('dirty package')`)
+  write(`${core}/dist/esm/index.js`, `throw Error('stale dist')`)
+  write('benchmarks/router-core/other.bench.ts', 'untracked')
+  const status = git('status', '--porcelain')
+  const selection = { ...options, file, testNamePattern: 'run (one)' }
+  await withCpuRevisions(
+    selection,
+    async ({ baseline, candidate, harness }) => {
+      assert.deepEqual(
+        [baseline.sha, candidate.sha, harness],
+        [before, after, after],
+      )
+      assert.notEqual(baseline.build.key, candidate.build.key)
+      const reports = new Set<string>()
+      for (const arm of [baseline, candidate, baseline]) {
+        const job = arm.measurement()
+        assert.ok(job.args.includes('--testNamePattern=run (one)'))
+        execFileSync(job.command, job.args, { cwd: job.cwd, env: job.env })
+        reports.add(job.outputFile)
+        assert.equal(
+          fs.readFileSync(job.outputFile, 'utf8'),
+          `${arm === baseline ? 'before' : 'after'} false production\n`,
+        )
+      }
+      assert.equal(reports.size, 3)
+    },
+    cache,
+  )
+  assert.equal(git('status', '--porcelain'), status)
+  assert.equal(
+    fs.readFileSync(`${core}/dist/esm/index.js`, 'utf8'),
+    `throw Error('stale dist')`,
+  )
+  write(file, 'export {}')
+  commit()
+  await withCpuRevisions(
+    { ...selection, baseline: before, candidate: after },
+    async ({ baseline, candidate }) => {
+      assert.ok(baseline.build.hit && candidate.build.hit)
+    },
+    cache,
+  )
+})
+
+test('same revision reuses a completed build, not an arm or its writable caches', async (t) => {
+  const { cache, installed } = fixture(t)
+  const pair = { ...options, baseline: 'HEAD' }
+  const key = await withCpuRevisions(
+    pair,
+    async ({ baseline, candidate }) => {
+      assert.ok(!baseline.build.hit && candidate.build.hit)
+      const a = baseline.measurement()
+      const b = candidate.measurement()
+      write(join(a.cwd, 'node_modules/.vite/cache'), 'private')
+      assert.equal(
+        fs.existsSync(join(b.cwd, 'node_modules/.vite/cache')),
+        false,
+      )
+      assert.notEqual(
+        fs.realpathSync(join(a.cwd, 'node_modules/@tanstack/router-core')),
+        fs.realpathSync(join(b.cwd, 'node_modules/@tanstack/router-core')),
+      )
+      return candidate.build.key
+    },
+    cache,
+  )
+  write(join(installed('axios'), 'index.js'), 'export default 2')
+  await withCpuRevisions(
+    pair,
+    async ({ baseline }) => {
+      assert.notEqual(baseline.build.key, key)
+    },
+    cache,
+  )
+  write(join(installed('axios'), 'index.js'), 'export default 1')
+  write(join(cache, key, 'dist.tar'), 'truncated')
+  await assert.rejects(
+    withCpuRevisions(pair, async () => {}, cache),
+    /Invalid CPU benchmark cache/,
+  )
+  write(join(cache, '../node_modules/ambient/package.json'), {})
+  await assert.rejects(
+    withCpuRevisions(pair, async () => {}, cache),
+    /ambient .*node_modules/,
+  )
+})
+
+test('rejects incomplete builds, unsafe refs and stale direct or transitive inputs', async (t) => {
+  const { cache, vite, installed, lock } = fixture(t)
+  const run = () => withCpuRevisions(options, async () => {}, cache)
+  await assert.rejects(
+    withCpuRevisions(
+      { ...options, candidate: '--help' },
+      async () => {},
+      cache,
+    ),
+    /git rev-parse/,
+  )
+  write(vite, 'process.exit(7)')
+  await assert.rejects(run(), /Command failed/)
+  assert.deepEqual(fs.readdirSync(cache), [])
+  write(vite, '')
+  await assert.rejects(run(), /Incomplete production build/)
+  write(join(installed(plugin), 'package.json'), {
+    name: plugin,
+    version: '6.0.1',
+  })
+  await assert.rejects(run(), /6.0.1.*expected .*6.1.1/)
+  write(join(installed(plugin), 'package.json'), {
+    name: plugin,
+    version: '6.1.1',
+  })
+  write(join(installed('axios'), 'package.json'), {
+    name: 'axios',
+    version: '1.0.0',
+  })
+  await assert.rejects(run(), /expected axios@1.21.1/)
+  delete lock.importers['benchmarks/router-core']
+  write(`${store}/lock.yaml`, lock)
+  await assert.rejects(run(), /missing importer benchmarks\/router-core/)
+})
+
+test('client file and SSR framework selections only build their requested apps', async (t) => {
+  const { cache } = fixture(t)
+  const file = 'scenarios/links/solid/speed.bench.ts'
+  await withCpuRevisions(
+    { ...options, suite: 'client-nav', file },
+    async ({ candidate }) => {
+      const { cwd, args } = candidate.measurement()
+      assert.ok(args.includes(join(cwd, dirname(file), 'vite.config.ts')))
+      assert.ok(fs.existsSync(join(cwd, dirname(file), 'dist/app.js')))
+      assert.equal(fs.existsSync(join(cwd, 'react/dist')), false)
+    },
+    cache,
+  )
+  await withCpuRevisions(
+    { ...options, suite: 'ssr', framework: 'vue' },
+    async ({ baseline }) => {
+      const { cwd, args } = baseline.measurement()
+      assert.ok(args.includes('vitest.vue.config.ts'))
+      assert.ok(fs.existsSync(join(cwd, 'vue/dist/server/server.js')))
+      assert.equal(fs.existsSync(join(cwd, 'react/dist')), false)
+    },
+    cache,
+  )
+})

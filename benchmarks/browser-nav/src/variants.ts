@@ -1,6 +1,6 @@
-import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { archiveRevision, resolveCommit } from '../../revision.ts'
 import {
   UsageError,
   cacheDir,
@@ -200,19 +200,12 @@ async function ensureTree(sha: string) {
   fs.rmSync(temp, { recursive: true, force: true })
   fs.mkdirSync(temp, { recursive: true })
   onCleanup(() => fs.rmSync(temp, { recursive: true, force: true }))
-  const archive = execFileSync(
-    'git',
-    [
-      'archive',
-      '--format=tar',
-      sha,
-      '--',
-      'tsconfig.json',
-      ...PACKAGES.map((name) => `packages/${name}`),
-    ],
-    { cwd: repoRoot, maxBuffer: 1024 * 1024 * 1024 },
+  archiveRevision(
+    repoRoot,
+    sha,
+    ['tsconfig.json', ...PACKAGES.map((name) => `packages/${name}`)],
+    temp,
   )
-  execFileSync('tar', ['-x', '-C', temp], { input: archive })
   overlayNodeModules(temp, PACKAGES)
   for (const name of PACKAGES) {
     const ref = readPackageJson(
@@ -354,7 +347,7 @@ export async function resolveVariant(
     description = `merge-base with ${base.ref}: ${describeCommit(sha)}`
   } else {
     try {
-      sha = git(['rev-parse', '--verify', `${spec}^{commit}`])
+      sha = resolveCommit(repoRoot, spec)
     } catch {
       throw new UsageError(`Unknown git ref: ${spec}`)
     }

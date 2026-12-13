@@ -14,7 +14,8 @@
       "test:types": {
         "inputs": [
           "...",
-          "{workspaceRoot}/benchmarks/machine.ts"
+          "{workspaceRoot}/benchmarks/machine.ts",
+          "{workspaceRoot}/benchmarks/revision.ts"
         ],
         "dependsOn": [
           "^build"
@@ -23,7 +24,8 @@
       "test:unit": {
         "inputs": [
           "...",
-          "{workspaceRoot}/benchmarks/machine.ts"
+          "{workspaceRoot}/benchmarks/machine.ts",
+          "{workspaceRoot}/benchmarks/revision.ts"
         ],
         "dependsOn": []
       }

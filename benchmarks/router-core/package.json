@@ -40,6 +40,8 @@
         "inputs": [
           "...",
           "{workspaceRoot}/benchmarks/local-cpu*.mjs",
+          "{workspaceRoot}/benchmarks/local-cpu*.ts",
+          "{workspaceRoot}/benchmarks/revision.ts",
           "{workspaceRoot}/benchmarks/*machine.ts",
           "{workspaceRoot}/benchmarks/cpu-simulation.ts"
         ]
@@ -50,6 +52,8 @@
           "^production",
           "{workspaceRoot}/eslint.config.js",
           "dependentTaskOutputs",
+          "{workspaceRoot}/benchmarks/local-cpu*.ts",
+          "{workspaceRoot}/benchmarks/revision.ts",
           "{workspaceRoot}/benchmarks/*machine.ts",
           "{workspaceRoot}/benchmarks/cpu-simulation.ts"
         ]

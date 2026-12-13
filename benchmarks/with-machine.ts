@@ -16,6 +16,7 @@ interface Job {
   args: Array<string>
   cwd?: string
   env?: NodeJS.ProcessEnv
+  inheritEnv?: boolean
 }
 
 interface LoadOptions {
@@ -79,7 +80,7 @@ export async function runJobs(
       const child = spawn(job.command, job.args, {
         cwd: job.cwd,
         env: {
-          ...process.env,
+          ...(job.inheritEnv !== false && process.env),
           ...job.env,
           ...(lock && { TSR_BENCHMARK_OWNER: lock.id }),
         },
