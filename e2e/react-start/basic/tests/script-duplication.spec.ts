@@ -21,8 +21,8 @@ test.describe('Async Script Hydration', () => {
 
     // script.js (async) sets window.SCRIPT_1 = true
     // script2.js (defer) sets window.SCRIPT_2 = true
-    expect(await page.evaluate('window.SCRIPT_1')).toBe(true)
-    expect(await page.evaluate('window.SCRIPT_2')).toBe(true)
+    await expect.poll(() => page.evaluate('window.SCRIPT_1')).toBe(true)
+    await expect.poll(() => page.evaluate('window.SCRIPT_2')).toBe(true)
   })
 })
 
