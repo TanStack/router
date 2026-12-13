@@ -22,10 +22,10 @@ import {
   replaceEqualDeep,
 } from './utils'
 import {
+  buildRouteBranch,
   findFlatMatch,
   findRouteMatch,
   findSingleMatch,
-  getRouteBranch,
   parseSegments,
   processRouteMasks,
   processRouteTree,
@@ -2007,7 +2007,7 @@ export class RouterCore<
       const isTemplate = nextTo.includes('$')
       let destRoutes: ReadonlyArray<AnyRoute>
       if (destRoute) {
-        destRoutes = getRouteBranch(destRoute)
+        destRoutes = destRoute._branch ??= buildRouteBranch(destRoute)
       } else if (isTemplate) {
         // Route templates must match routesByPath exactly. A miss here is a
         // typed destination mismatch, not a concrete URL to route-match.

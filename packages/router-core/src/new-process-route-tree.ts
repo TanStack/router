@@ -577,7 +577,8 @@ export function findRouteMatch<
   }
 
   if (result) {
-    result.branch = getRouteBranch(result.route)
+    const route: T & { _branch?: ReadonlyArray<T> } = result.route
+    result.branch = route._branch ??= buildRouteBranch(route)
   }
   cache.set(key, result)
   return result
@@ -648,19 +649,14 @@ export function processRouteTree<
   }
 }
 
-export function getRouteBranch<T extends RouteLike>(
-  route: T & { _branch?: ReadonlyArray<T> },
-) {
-  if (route._branch) {
-    return route._branch
+export function buildRouteBranch<T extends RouteLike>(route: T) {
+  const list = [route]
+  while (route.parentRoute) {
+    route = route.parentRoute as T
+    list.push(route)
   }
-  const list: Array<T> = [route]
-  let parent = route.parentRoute
-  while (parent) {
-    list.push(parent as T)
-    parent = parent.parentRoute
-  }
-  return (route._branch = list.reverse())
+  list.reverse()
+  return list
 }
 
 type Capture = {
