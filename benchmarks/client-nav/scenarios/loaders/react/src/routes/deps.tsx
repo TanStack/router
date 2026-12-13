@@ -1,21 +1,13 @@
 import { createFileRoute } from '@tanstack/react-router'
 import type { SearchSchemaInput } from '@tanstack/react-router'
-import {
-  computeChecksum,
-  itemsChecksum,
-  makeItems,
-  normalizePage,
-} from '../../../shared'
+import { makeLoaderData, normalizePage } from '../../../shared'
 
 export const Route = createFileRoute('/deps')({
   validateSearch: (search: Record<string, unknown> & SearchSchemaInput) => ({
     page: normalizePage(search.page),
   }),
   loaderDeps: ({ search }) => ({ page: search.page }),
-  loader: ({ deps }) => {
-    const items = makeItems(`deps-${deps.page}`)
-    return { items, checksum: itemsChecksum(items) }
-  },
+  loader: ({ deps }) => makeLoaderData('deps', deps.page),
   staleTime: 1e9,
   gcTime: 1e9,
   component: DepsPage,
@@ -25,19 +17,19 @@ const subscriberIndexes = Array.from({ length: 2 }, (_, index) => index)
 
 function SumSubscriber() {
   const value = Route.useLoaderData({
-    select: (data) => computeChecksum(data.checksum),
+    select: (data) => data.checksum,
   })
 
-  void computeChecksum(value)
+  void value
   return null
 }
 
 function DepsSubscriber() {
   const value = Route.useLoaderDeps({
-    select: (deps) => computeChecksum(deps.page * 17),
+    select: (deps) => deps.page,
   })
 
-  void computeChecksum(value)
+  void value
   return null
 }
 

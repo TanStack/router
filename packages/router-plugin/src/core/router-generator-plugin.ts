@@ -21,6 +21,7 @@ export function createRouterGeneratorPlugin(
   let userConfig: Config
   let host: ReturnType<RouterGeneratorHostOptions> = {}
   let generator: Generator | undefined
+  let watchRouteFiles: (() => void) | undefined
 
   const getRoutesDirectoryPath = () => {
     return isAbsolute(userConfig.routesDirectory)
@@ -61,6 +62,7 @@ export function createRouterGeneratorPlugin(
       const filePath = normalize(opts.file)
       if (filePath === resolveConfigPath({ configDirectory: ROOT })) {
         initConfigAndGenerator()
+        watchRouteFiles?.()
         return
       }
       generatorEvent = { path: filePath, type: opts.event }
@@ -91,6 +93,24 @@ export function createRouterGeneratorPlugin(
       async configResolved(config) {
         initConfigAndGenerator({ root: config.root })
         await generate()
+      },
+      configureServer(server) {
+        // Bundled dev does not watch the root, so a new route file would
+        // reach no watcher. Plain dev watches the root already, and on macOS
+        // adding the folder again makes chokidar report a new file twice.
+        if (!server.config.experimental.bundledDev) {
+          return
+        }
+        watchRouteFiles = () => {
+          if (!generator || host.watch === false) {
+            return
+          }
+          server.watcher.add([
+            getRoutesDirectoryPath(),
+            resolveConfigPath({ configDirectory: ROOT }),
+          ])
+        }
+        watchRouteFiles()
       },
     },
     rspack(compiler) {

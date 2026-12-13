@@ -1,5 +1,14 @@
 # @tanstack/vue-start-server
 
+## 1.167.51
+
+### Patch Changes
+
+- Updated dependencies [[`53169f5`](https://github.com/TanStack/router/commit/53169f5942f6b8d4461a95dd34d0f4a73851d078), [`7d3d3ca`](https://github.com/TanStack/router/commit/7d3d3cac8c8d89a117a2c9eb879593e0b73c3fbe)]:
+  - @tanstack/router-core@1.172.0
+  - @tanstack/vue-router@1.170.43
+  - @tanstack/start-server-core@1.169.46
+
 ## 1.167.50
 
 ### Patch Changes

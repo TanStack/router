@@ -3,23 +3,13 @@ import {
   Link,
   Outlet,
   RouterProvider,
-  createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
   useParams,
   useSearch,
 } from '@tanstack/vue-router'
-
-function runPerfSelectorComputation(seed: number) {
-  let value = Math.trunc(seed) | 0
-
-  for (let index = 0; index < 40; index++) {
-    value = (value * 1664525 + 1013904223 + index) >>> 0
-  }
-
-  return value
-}
+import type { RouterHistory } from '@tanstack/history'
 
 function normalizePage(value: unknown) {
   const page = Number(value)
@@ -39,11 +29,11 @@ const RootParamsSubscriber = Vue.defineComponent({
   setup() {
     const params = useParams({
       strict: false,
-      select: (params) => runPerfSelectorComputation(Number(params.id ?? 0)),
+      select: (params) => Number(params.id ?? 0),
     })
 
     return () => {
-      void runPerfSelectorComputation(params.value)
+      void params.value
       return null
     }
   },
@@ -53,11 +43,11 @@ const RootSearchSubscriber = Vue.defineComponent({
   setup() {
     const search = useSearch({
       strict: false,
-      select: (search) => runPerfSelectorComputation(Number(search.page ?? 0)),
+      select: (search) => Number(search.page ?? 0),
     })
 
     return () => {
-      void runPerfSelectorComputation(search.value)
+      void search.value
       return null
     }
   },
@@ -162,11 +152,11 @@ const rootRoute = createRootRoute({
 const ItemParamsSubscriber = Vue.defineComponent({
   setup() {
     const params = itemsRoute.useParams({
-      select: (params) => runPerfSelectorComputation(params.id),
+      select: (params) => params.id,
     })
 
     return () => {
-      void runPerfSelectorComputation(params.value)
+      void params.value
       return null
     }
   },
@@ -175,12 +165,11 @@ const ItemParamsSubscriber = Vue.defineComponent({
 const SearchStateSubscriber = Vue.defineComponent({
   setup() {
     const search = searchRoute.useSearch({
-      select: (search) =>
-        runPerfSelectorComputation(search.page + search.filter.length),
+      select: (search) => search.page + search.filter.length,
     })
 
     return () => {
-      void runPerfSelectorComputation(search.value)
+      void search.value
       return null
     }
   },
@@ -189,12 +178,11 @@ const SearchStateSubscriber = Vue.defineComponent({
 const SearchLoaderDepsSubscriber = Vue.defineComponent({
   setup() {
     const loaderDeps = searchRoute.useLoaderDeps({
-      select: (loaderDeps) =>
-        runPerfSelectorComputation(loaderDeps.page + loaderDeps.filter.length),
+      select: (loaderDeps) => loaderDeps.page + loaderDeps.filter.length,
     })
 
     return () => {
-      void runPerfSelectorComputation(loaderDeps.value)
+      void loaderDeps.value
       return null
     }
   },
@@ -203,12 +191,11 @@ const SearchLoaderDepsSubscriber = Vue.defineComponent({
 const SearchLoaderDataSubscriber = Vue.defineComponent({
   setup() {
     const loaderData = searchRoute.useLoaderData({
-      select: (loaderData) =>
-        runPerfSelectorComputation(loaderData.seed + loaderData.checksum),
+      select: (loaderData) => loaderData.seed + loaderData.checksum,
     })
 
     return () => {
-      void runPerfSelectorComputation(loaderData.value)
+      void loaderData.value
       return null
     }
   },
@@ -217,11 +204,11 @@ const SearchLoaderDataSubscriber = Vue.defineComponent({
 const ContextParamsSubscriber = Vue.defineComponent({
   setup() {
     const params = contextRoute.useParams({
-      select: (params) => runPerfSelectorComputation(Number(params.id)),
+      select: (params) => Number(params.id),
     })
 
     return () => {
-      void runPerfSelectorComputation(params.value)
+      void params.value
       return null
     }
   },
@@ -230,11 +217,11 @@ const ContextParamsSubscriber = Vue.defineComponent({
 const ContextRouteSubscriber = Vue.defineComponent({
   setup() {
     const context = contextRoute.useRouteContext({
-      select: (context) => runPerfSelectorComputation(context.sectionSeed),
+      select: (context) => context.sectionSeed,
     })
 
     return () => {
-      void runPerfSelectorComputation(context.value)
+      void context.value
       return null
     }
   },
@@ -404,12 +391,11 @@ const contextRoute = createRoute({
   component: ContextPage,
 })
 
-export function mountTestApp(container: Element) {
+export function mountTestApp(container: Element, history: RouterHistory) {
   const router = createRouter({
-    history: createMemoryHistory({
-      initialEntries: ['/items/0'],
-    }),
+    history,
     scrollRestoration: true,
+    getScrollRestorationKey: (location) => location.pathname,
     routeTree: rootRoute.addChildren([
       itemsRoute.addChildren([itemDetailsRoute]),
       searchRoute,

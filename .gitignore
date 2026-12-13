@@ -54,6 +54,7 @@ stats.html
 .cache
 .pnpm-store
 ts-perf
+/benchmarks/browser-nav/results
 
 /examples/*/*/yarn.lock
 /examples/*/*/package-lock.json

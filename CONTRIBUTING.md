@@ -10,14 +10,16 @@ TanStack Router is a community project. Contributions to both TanStack Router an
    gh repo clone TanStack/router
    ```
 
-2. Install [Node.js](https://nodejs.org/en/) and [pnpm](https://pnpm.io/installation). This repository requires pnpm `11.x.x` or newer.
-3. Install dependencies:
+2. Install [Node.js](https://nodejs.org/en/) and [pnpm](https://pnpm.io/installation) using the versions in `.nvmrc` and the root `package.json`, respectively.
+3. Install dependencies from the repository root:
 
    ```sh
-   pnpm install
+   pnpm install --frozen-lockfile
    ```
 
    This installs dependencies for the entire monorepo, including examples. Workspace dependencies are linked automatically.
+
+   `pnpm run` and `pnpm exec` report `ERR_PNPM_VERIFY_DEPS_BEFORE_RUN` instead of installing dependencies automatically. If you see this after a pull, branch switch, or version bump, rerun the install above. If you edited dependencies, run `pnpm install --no-frozen-lockfile` to update the lockfile.
 
 4. Install the Playwright browsers if you will run end-to-end tests:
 

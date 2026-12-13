@@ -1,5 +1,5 @@
-import { test } from 'vitest'
-import { assertHeadSanity, headBenchOptions, runHeadLoop } from '../shared'
+import { ssrBench } from '../../../bench'
+import { assertHeadSanity, runHeadLoop } from '../shared'
 import type { StartRequestHandler } from '../shared'
 
 const appModuleUrl = new URL('./dist/server/server.js', import.meta.url).href
@@ -12,8 +12,4 @@ const { default: handler } = (await import(
 
 await assertHeadSanity(handler)
 
-test('ssr', async ({ bench }) => {
-  await bench('ssr head (react)', async () => runHeadLoop(handler)).run(
-    headBenchOptions,
-  )
-})
+ssrBench('ssr head (react)', () => runHeadLoop(handler))

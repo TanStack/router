@@ -1,26 +1,75 @@
-# CPU simulation benchmarks
+# CodSpeed benchmarks
 
-`client-nav` measures navigation, mounting, and React/Solid hydration in
-Node/jsdom; `ssr` measures server requests.
-Both suites run through the CodSpeed Vitest integration in CPU simulation mode.
+The [Benchmarks workflow](../.github/workflows/benchmarks.yml) runs these
+checks on `ubuntu-24.04-arm` for eligible main pushes, PRs and manual runs.
+Pinning the OS and architecture keeps the runner environment consistent.
+
+| Suite                                                 | Workload                                              | Instrument |
+| ----------------------------------------------------- | ----------------------------------------------------- | ---------- |
+| [router-core](./router-core/README.md)                | Headless TanStack Router hot paths                    | Simulation |
+| [client-nav](./client-nav/README.md)                  | Navigation, mounting and hydration in Node/jsdom      | Simulation |
+| [ssr](./ssr/README.md)                                | TanStack Start requests against built server handlers | Simulation |
+| [memory-client and memory-server](./memory/README.md) | Client and server allocations and retention           | Memory     |
+
+The framework suites run separately for React, Solid and Vue. For each
+framework, two [Vitest shards](https://codspeed.io/docs/benchmarks/nodejs/vitest#running-benchmarks-in-parallel-ci-jobs)
+split the SSR simulation files across separate runners. Each shard builds
+the apps independently, then runs its files serially. CodSpeed combines
+their results in the same workflow. Local and walltime runs are unsharded.
+Each eligible main push gets its own baseline run; a new commit to a PR
+cancels its superseded run.
+
+## Manual walltime profiling
+
+For JIT and CPU profiles, opt in on a **non-default branch**:
+
+```sh
+gh workflow run benchmarks.yml --ref <branch> -f run_walltime=true
+```
+
+This adds a paid Ryzen 9950X Macro Runner job for router-core and SSR. It runs
+the two suites serially, with all three frameworks in the aggregate SSR target.
+Walltime varies across runs, so it is not a PR gate. The workflow excludes
+tags and the default branch to avoid seeding walltime baselines that ordinary
+PRs would report as skipped.
+
+Register cases with `coreBench`, `navigationBench` or `ssrBench`. They use
+[`cpuBenchmark`](./cpu-simulation.ts) to append ` [walltime]` only to the
+benchmark label in walltime mode. The file path, enclosing Vitest test name
+(`ssr` for SSR) and label together identify a CodSpeed series. Keep all three
+stable when editing a workload.
+
+| Suite       | Local Tinybench budget          | Walltime warmup                | Walltime sampling             |
+| ----------- | ------------------------------- | ------------------------------ | ----------------------------- |
+| router-core | 250 ms warmup, 1.5 s run        | 500 ms, at least 10 iterations | 1.5 s, at least 30 iterations |
+| ssr         | 100 warmup iterations, 10 s run | 1.5 s, at least 10 iterations  | 3.5 s, at least 40 iterations |
+
+Tinybench must meet both the time and iteration minimums. Simulation and
+memory instead measure a single invocation after warmups. CodSpeed awaits
+only `AsyncFunction` callbacks in those modes, so SSR registration wraps
+promise-returning loops in an async function. Synchronous core cases stay
+synchronous.
 
 ## Worker runtime
 
-Every CPU benchmark project includes `cpuSimulationExecArgv()` from
-[`cpu-simulation.ts`](./cpu-simulation.ts). It augments CodSpeed's worker flags
-only during CPU simulation, including the legacy `instrumentation` mode.
+In CI, Nx builds each suite's production dependencies and apps before
+CodSpeed starts. The ARM jobs then launch the package's Vitest binary
+directly so the simulator doesn't run pnpm or rebuild the Nx project graph.
+Keep the working directory, config and flags in sync with `test:perf`.
 
-The pinned CodSpeed integration supplies `--no-opt`. In Node 24 this is an alias
-for `--no-turbofan`, so Maglev can still optimize and inline hot functions. The
-additional `--no-maglev` keeps the optimizing compiler out of the simulation.
-`--always-sparkplug` compiles baseline code on first use, so warmup does not leave
-functions approaching a later tier-up or batch-compilation threshold. The worker
-regression test checks that even a once-called function receives baseline code.
-The integration also omits the old `--no-scavenge-task` flag on Node 20 and
-newer, where V8 renamed it to `--no-minor-gc-task`. Supplying the renamed flag
-keeps minor GC tied to allocation pressure instead of scheduled foreground
-tasks. Both flags follow the fixes in
-[CodSpeed's Node 24 support](https://github.com/CodSpeedHQ/codspeed-node/commit/e3224e7872).
+Simulation sets `NODE_OPTIONS=--disable-wasm-trap-handler` for Vitest and
+its workers. Under Valgrind, reserving a large virtual address range for
+each WebAssembly memory can fail during startup, before worker settings
+apply. [Node's inline bounds checks](https://nodejs.org/api/cli.html#--disable-wasm-trap-handler)
+avoid those guard regions. This setting does not apply to production builds,
+memory benchmarks or walltime profiles.
+
+In simulation (including legacy `instrumentation` mode), the
+[CodSpeed 6.1.1 integration](https://github.com/CodSpeedHQ/codspeed-node/blob/v6.1.1/packages/core/src/introspection.ts)
+supplies `--no-opt`, `--no-maglev`, `--always-sparkplug` and `--no-minor-gc-task`
+on Node 26. These disable optimizing compilers, compile baseline code on first
+use and keep minor GC tied to allocation pressure. `cpuSimulationExecArgv()`
+adds the old-generation budget below.
 
 `--initial-old-space-size=512` fixes the initial/minimum old-generation
 allocation budget at 512 MiB. Removing only this override after worker isolation
@@ -37,11 +86,9 @@ retention. Repeatability does not establish representative production GC
 frequency. The flag does not preallocate 512 MiB; the existing 4096 MiB maximum
 remains. See [V8's initial/minimum heap configuration](https://github.com/nodejs/node/blob/v24.8.0/deps/v8/src/heap/heap.cc#L5071).
 
-The configuration preserves CodSpeed's incremental-marking task settings; the
-additional `--no-incremental-marking-task` from the initial stabilization proposal
-has been removed.
-
-The flags are intentionally absent from ordinary Vitest timing and walltime runs.
+Walltime workers instead use `--invocation-count-for-turbofan=1000` so hot
+functions can tier up in short-lived workers. Ordinary local runs get neither
+override.
 
 Changing simulation compiler settings changes the measurement baseline. Compare
 repeatability within each configuration before interpreting performance changes
@@ -50,8 +97,8 @@ between configurations as router improvements or regressions.
 ## Worker isolation
 
 Keep one SSR workload in each `speed*.bench.ts` file. These projects explicitly
-enable Vitest isolation; CodSpeed uses the forks pool, so every file receives a
-fresh worker. Multiple workloads in one file share the worker's runtime state,
+enable Vitest isolation and run one file at a time. CodSpeed uses the forks
+pool, so every file receives a fresh worker. Multiple workloads in one file share the worker's runtime state,
 even though CodSpeed collects before each measurement. Later control cases
 remained noisy after the runtime flag corrections. Running the React plain
 dehydration and linked-CSS controls alone reduced their observed three-run spreads
@@ -82,7 +129,8 @@ gh workflow run benchmarks.yml --ref <branch>
 Wait for each workflow run to finish before dispatching the next repetition at
 the same commit. The workflow also runs memory benchmarks; exclude those results
 when assessing CPU repeatability. Check that every repetition has all expected
-CPU results (currently 134), rather than inherited results from an earlier run.
+CPU results (19 router-core, 50 client-nav and 102 SSR), rather than inherited
+results from an earlier run.
 Compare each benchmark's minimum and maximum across repetitions; keep input data,
 navigation/request counts, builds, dependencies and Node version fixed when
 testing runtime configuration changes.

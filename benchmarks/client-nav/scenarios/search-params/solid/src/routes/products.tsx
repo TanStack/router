@@ -6,7 +6,6 @@ import {
 } from '@tanstack/solid-router'
 import type { SearchSchemaInput } from '@tanstack/solid-router'
 import {
-  computeChecksum,
   normalizeProductsSearch,
   productsLoaderChecksum,
   productsMarkerText,
@@ -46,32 +45,29 @@ function PerfValue(props: { value: () => number }) {
 
 function PageSubscriber() {
   const value = Route.useSearch({
-    select: (search) => computeChecksum(search.page * 31 + search.perPage),
+    select: (search) => search.page * search.perPage,
   })
 
-  return <PerfValue value={() => computeChecksum(value())} />
+  return <PerfValue value={value} />
 }
 
 function FiltersSubscriber() {
   const value = Route.useSearch({
     select: (search) =>
-      computeChecksum(
-        search.filters.categories.length * 7 +
-          (search.filters.price.max - search.filters.price.min) +
-          search.filters.tags.length * 3,
-      ),
+      search.filters.categories.length +
+      (search.filters.price.max - search.filters.price.min) +
+      search.filters.tags.length,
   })
 
-  return <PerfValue value={() => computeChecksum(value())} />
+  return <PerfValue value={value} />
 }
 
 function QuerySubscriber() {
   const value = Route.useSearch({
-    select: (search) =>
-      computeChecksum(search.q.length * 13 + search.sort.length),
+    select: (search) => search.q.length + search.sort.length,
   })
 
-  return <PerfValue value={() => computeChecksum(value())} />
+  return <PerfValue value={value} />
 }
 
 function ProductsPage() {

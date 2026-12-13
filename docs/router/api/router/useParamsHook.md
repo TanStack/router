@@ -26,13 +26,13 @@ The `useParams` hook accepts an optional `options` object.
 
 - Optional
 - `(params: AllParams) => TSelected`
-- If supplied, this function will be called with the params object and the return value will be returned from `useParams`. This value will also be used to determine if the hook should re-render its parent component using shallow equality checks.
+- If supplied, this function will be called with the params object and the return value will be returned from `useParams`. In React, the returned value is compared using referential equality (`===`) to determine if the hook should re-render its parent component; when structural sharing is enabled, `replaceEqualDeep` runs first so deeply equal values reuse the previous reference.
 
 ### `opts.structuralSharing` option
 
 - Type: `boolean`
 - Optional
-- Configures whether structural sharing is enabled for the value returned by `select`.
+- In React, configures whether structural sharing (`replaceEqualDeep`) is enabled for the value returned by `useParams`, both when `select` is provided and when it is omitted.
 - See the [Render Optimizations guide](../../guide/render-optimizations.md) for more information.
 
 ## useParams returns

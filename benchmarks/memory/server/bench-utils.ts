@@ -4,7 +4,7 @@ export interface StartRequestHandler {
   fetch: (request: Request) => Promise<Response> | Response
 }
 
-type RunSequentialRequestLoopRandomOptions =
+type RequestLoopRandomOptions =
   | {
       seed: number
       random?: never
@@ -14,12 +14,11 @@ type RunSequentialRequestLoopRandomOptions =
       seed?: never
     }
 
-export type RunSequentialRequestLoopOptions =
-  RunSequentialRequestLoopRandomOptions & {
-    iterations?: number
-    buildRequest: (random: () => number, index: number) => Request
-    validateResponse?: (response: Response, request: Request) => void
-  }
+export type RequestLoopOptions = RequestLoopRandomOptions & {
+  iterations?: number
+  buildRequest: (random: () => number, index: number) => Request
+  validateResponse?: (response: Response, request: Request) => void
+}
 
 export const memoryBenchOptions = {
   iterations: 1,
@@ -62,10 +61,7 @@ export async function drainResponse(response: Response) {
   }
 }
 
-export async function runSequentialRequestLoop(
-  handler: StartRequestHandler,
-  options: RunSequentialRequestLoopOptions,
-) {
+function resolveRequestLoopOptions(options: RequestLoopOptions) {
   const { iterations = 10, buildRequest, validateResponse } = options
   const random =
     options.seed !== undefined
@@ -81,6 +77,16 @@ export async function runSequentialRequestLoop(
       }
     })
 
+  return { iterations, buildRequest, random, validate }
+}
+
+export async function runSequentialRequestLoop(
+  handler: StartRequestHandler,
+  options: RequestLoopOptions,
+) {
+  const { iterations, buildRequest, random, validate } =
+    resolveRequestLoopOptions(options)
+
   for (let index = 0; index < iterations; index++) {
     const request = buildRequest(random, index)
     const response = await handler.fetch(request)
@@ -88,6 +94,25 @@ export async function runSequentialRequestLoop(
     validate(response, request)
 
     await drainResponse(response)
+  }
+}
+
+export async function runConcurrentRequestBatch(
+  handler: StartRequestHandler,
+  options: RequestLoopOptions,
+) {
+  const { iterations, buildRequest, random, validate } =
+    resolveRequestLoopOptions(options)
+  const requests = Array.from({ length: iterations }, (_, index) =>
+    buildRequest(random, index),
+  )
+  const responses = await Promise.all(
+    requests.map((request) => handler.fetch(request)),
+  )
+
+  for (let index = 0; index < iterations; index++) {
+    validate(responses[index]!, requests[index]!)
+    await drainResponse(responses[index]!)
   }
 }
 

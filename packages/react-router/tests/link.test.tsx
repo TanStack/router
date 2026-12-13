@@ -77,6 +77,169 @@ afterEach(() => {
 
 const WAIT_TIME = 300
 
+declare module '@tanstack/history' {
+  interface HistoryState {
+    payload?: { self?: unknown }
+  }
+}
+
+test('link destinations accept cyclic history state across renders', () => {
+  const router = createRouter({ routeTree: createRootRoute(), history })
+  function CustomLink() {
+    const payload: { self?: unknown } = {}
+    payload.self = payload
+    const state = { payload }
+    return (
+      <>
+        <a {...useLinkProps({ to: '/next', state })}>Custom</a>
+        <Link to="/next" state={state}>
+          Standard
+        </Link>
+      </>
+    )
+  }
+  const app = () => (
+    <RouterContextProvider router={router}>
+      <CustomLink />
+    </RouterContextProvider>
+  )
+  const { rerender } = render(app())
+  rerender(app())
+  for (const link of screen.getAllByRole('link')) {
+    expect(link).toHaveAttribute('href', '/next')
+  }
+})
+
+test('a fresh history state object does not drop a pending hover for the same destination', async () => {
+  const root = createRootRoute()
+  const loader = vi.fn(() => 'ready')
+  const target = createRoute({
+    getParentRoute: () => root,
+    path: '/next',
+    loader,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([target]),
+    history,
+  })
+  const app = () => (
+    <RouterContextProvider router={router}>
+      <Link
+        to="/next"
+        state={{ payload: {} }}
+        preload="intent"
+        preloadDelay={50}
+      >
+        Next
+      </Link>
+    </RouterContextProvider>
+  )
+  vi.useFakeTimers()
+  const { rerender } = render(app())
+  fireEvent.mouseOver(screen.getByRole('link'))
+  await act(() => vi.advanceTimersByTimeAsync(20))
+  rerender(app())
+  await act(() => vi.advanceTimersByTimeAsync(30))
+  expect(loader).toHaveBeenCalledOnce()
+})
+
+test.each(['params', 'hash', 'search'])(
+  'changing %s behind a fixed mask cancels the old hover',
+  async (change) => {
+    const root = createRootRoute()
+    const loader = vi.fn(() => 'ready')
+    const post = createRoute({
+      getParentRoute: () => root,
+      path: '/posts/$id',
+      loader,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([post]),
+      history,
+    })
+    const app = (id: string) => (
+      <RouterContextProvider router={router}>
+        <Link
+          to="/posts/$id"
+          params={{ id: change === 'params' ? id : 'fixed' }}
+          hash={change === 'hash' ? id : undefined}
+          search={change === 'search' ? { id } : undefined}
+          mask={{ to: '/posts' }}
+          preload="intent"
+          preloadDelay={50}
+        >
+          Post
+        </Link>
+      </RouterContextProvider>
+    )
+    vi.useFakeTimers()
+    const { rerender } = render(app('a'))
+    fireEvent.mouseOver(screen.getByRole('link'))
+    rerender(app('b'))
+    await act(() => vi.advanceTimersByTimeAsync(50))
+    expect(loader).not.toHaveBeenCalled()
+  },
+)
+
+test('focusing a retargeted link in its ref preloads the new page', async () => {
+  const root = createRootRoute()
+  const first = vi.fn(() => 'first')
+  const second = vi.fn(() => 'second')
+  const router = createRouter({
+    routeTree: root.addChildren([
+      createRoute({
+        getParentRoute: () => root,
+        path: '/first',
+        loader: first,
+      }),
+      createRoute({
+        getParentRoute: () => root,
+        path: '/second',
+        loader: second,
+      }),
+    ]),
+    history,
+  })
+  const app = (to: string) => (
+    <RouterContextProvider router={router}>
+      <Link
+        to={to}
+        preload="intent"
+        preloadDelay={0}
+        ref={(node) => {
+          if (to === '/second') {
+            node?.focus()
+          }
+        }}
+      >
+        Post
+      </Link>
+    </RouterContextProvider>
+  )
+  const { rerender } = render(app('/first'))
+  rerender(app('/second'))
+  await waitFor(() =>
+    expect(first.mock.calls.length + second.mock.calls.length).toBe(1),
+  )
+  expect(second).toHaveBeenCalledOnce()
+})
+
+test('non-preloading links respect cancelled mouse events', () => {
+  const router = createRouter({ routeTree: createRootRoute(), history })
+  const onMouseEnter = vi.fn()
+  render(
+    <RouterContextProvider router={router}>
+      <div onMouseOverCapture={(event) => event.preventDefault()}>
+        <Link to="/next" preload={false} onMouseEnter={onMouseEnter}>
+          Next
+        </Link>
+      </div>
+    </RouterContextProvider>,
+  )
+  fireEvent.mouseOver(screen.getByRole('link'))
+  expect(onMouseEnter).not.toHaveBeenCalled()
+})
+
 describe('composeHandlers', () => {
   const createEvent = (defaultPrevented = false) => {
     const event = {

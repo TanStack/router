@@ -12,16 +12,6 @@
 
 import type { ScenarioStep } from '../harness'
 
-export function computeChecksum(seed: number) {
-  let value = Math.trunc(seed) | 0
-
-  for (let index = 0; index < 40; index++) {
-    value = (value * 1664525 + 1013904223 + index) >>> 0
-  }
-
-  return value
-}
-
 export interface ProductsSearch {
   page: number
   perPage: number
@@ -127,12 +117,12 @@ export function productsLoaderChecksum(deps: {
   sort: string
   filters: ProductsSearch['filters']
 }) {
-  return computeChecksum(
-    deps.page * 31 +
-      deps.sort.length * 7 +
-      deps.filters.categories.join('').length * 13 +
-      deps.filters.tags.length * 3 +
-      (deps.filters.price.max - deps.filters.price.min),
+  return (
+    deps.page +
+    deps.sort.length +
+    deps.filters.categories.join('').length +
+    deps.filters.tags.length +
+    (deps.filters.price.max - deps.filters.price.min)
   )
 }
 

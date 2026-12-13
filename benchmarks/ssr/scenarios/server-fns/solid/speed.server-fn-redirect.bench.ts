@@ -1,8 +1,7 @@
-import { test } from 'vitest'
+import { ssrBench } from '../../../bench'
 import {
   assertServerFnScenario,
   runServerFnRedirectRequestLoop,
-  serverFnBenchOptions,
   setupServerFnBench,
 } from '../bench'
 import type { StartRequestHandler } from '../bench'
@@ -16,8 +15,6 @@ const context = await setupServerFnBench(handler)
 
 await assertServerFnScenario(handler, context)
 
-test('ssr', async ({ bench }) => {
-  await bench('ssr server-fn redirect (solid)', async () =>
-    runServerFnRedirectRequestLoop(handler, context),
-  ).run(serverFnBenchOptions)
-})
+ssrBench('ssr server-fn redirect (solid)', () =>
+  runServerFnRedirectRequestLoop(handler, context),
+)

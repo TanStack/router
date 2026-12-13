@@ -6,7 +6,11 @@ Cross-framework SSR request-loop benchmarks for:
 - `@tanstack/solid-start`
 - `@tanstack/vue-start`
 
-Each benchmark builds a Start app with file-based routes and runs Vitest benches against the built server handler.
+Each benchmark builds a TanStack Start app with file-based routes and runs Vitest against the built server handler.
+Keep one `ssrBench(name, () => runRequestLoop(...))` per `speed*.bench.ts`
+file, with sanity checks outside the callback. The [registration helper](./bench.ts)
+preserves `test('ssr', ...)` and applies the [CodSpeed naming and timing policy](../README.md#manual-walltime-profiling).
+Both aggregate and framework-specific targets run isolated files serially.
 
 ## Layout
 
@@ -98,6 +102,7 @@ Use `react`, `solid`, or `vue` for `<framework>`. The baseline projects use `@be
 - Server-function loops must include `sec-fetch-site: same-origin` so the default CSRF middleware accepts the request.
 - Loops that expect non-200 responses pass a custom `validateResponse` to `runRequestLoop`.
 - Bench loops must build deterministic requests from the seeded random helper and consume response bodies through `runRequestLoop` or `runSsrRequestLoop`.
+- Keep payload construction out of the way of serialization. The streaming fixture prepares 96 templates of 192 characters once, then builds fresh chunks with the request ID and index. Compare runs with the same fixtures: removing data-generation work changes the baseline, not the speed of TanStack Start.
 
 ## Optional React Link workloads
 

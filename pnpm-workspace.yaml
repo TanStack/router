@@ -2,6 +2,7 @@ cleanupUnusedCatalogs: true
 minimumReleaseAge: 1440
 linkWorkspacePackages: true
 preferWorkspacePackages: true
+verifyDepsBeforeRun: error
 blockExoticSubdeps: true
 trustPolicy: 'no-downgrade'
 
@@ -47,8 +48,8 @@ catalog:
   '@vitejs/plugin-vue-jsx': ^4.1.2
   '@vitest/browser-playwright': ^5.1.1
   '@vitest/ui': ^5.1.1
-  react: ~19.2.9
-  react-dom: ~19.2.9
+  react: ~19.3.1
+  react-dom: ~19.3.1
   '@types/react': ^19.2.8
   '@types/react-dom': ^19.2.3
   eslint: ^9.22.0
@@ -69,7 +70,7 @@ catalog:
   vue: ^3.5.25
   zod: ^4.5.4
   '@types/node': 25.0.9
-  '@playwright/test': ^1.63.0
+  '@playwright/test': ^1.65.1
   '@tanstack/query-core': ^5.102.0
   '@tanstack/react-query': ^5.102.0
   '@tanstack/solid-query': ^5.102.0

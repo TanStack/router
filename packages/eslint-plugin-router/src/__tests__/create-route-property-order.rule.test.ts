@@ -27,7 +27,7 @@ const testedCheckedProperties = [
   checkedProperties[3]!,
 ]
 type TestedCheckedProperties = (typeof testedCheckedProperties)[number]
-const orderIndependentProps = ['gcTime', '...foo'] as const
+const orderIndependentProps = ['gcTime'] as const
 type OrderIndependentProps = (typeof orderIndependentProps)[number]
 
 // reduce the number of test cases by only testing the first function of createRouteFunctionsDirect
@@ -144,9 +144,6 @@ function getCode({ createRouteFunction, properties }: TestCase) {
   function getPropertyCode(
     property: TestedCheckedProperties | OrderIndependentProps,
   ) {
-    if (property.startsWith('...')) {
-      return property
-    }
     return `${property}: () => null`
   }
   return `
@@ -194,6 +191,112 @@ const invalidTestCases = invalidTestMatrix.map(
 )
 
 ruleTester.run(name, rule, {
-  valid: validTestCases,
-  invalid: invalidTestCases,
+  valid: [
+    ...validTestCases,
+    {
+      name: 'accepts correctly ordered properties after spread, quoted and computed properties',
+      code: `
+        import { createRoute } from '@tanstack/react-router'
+
+        const Route = createRoute({
+          ...(cond ? { path: '/a' } : { id: 'a' }),
+          ...createRegisteredRoute(config),
+          'custom-key': true,
+          [loader]: () => null,
+          beforeLoad: () => null,
+          loader: () => null,
+        })
+      `,
+    },
+  ],
+  invalid: [
+    ...invalidTestCases,
+    {
+      name: 'reports but withholds autofix when reordering crosses conditional spread element',
+      code: `
+        import { createRoute } from '@tanstack/react-router'
+
+        const Route = createRoute({
+          loader: () => null,
+          ...(cond ? { path: '/a' } : { id: 'a' }),
+          beforeLoad: () => null,
+        })
+      `,
+      errors: [{ messageId: 'invalidOrder' }],
+      output: null,
+    },
+    {
+      name: 'autofixes property order when call-expression spread element is not crossed',
+      code: `
+        import { createRoute } from '@tanstack/react-router'
+
+        const Route = createRoute({
+          ...createRegisteredRoute(config),
+          loader: () => null,
+          beforeLoad: () => null,
+        })
+      `,
+      errors: [{ messageId: 'invalidOrder' }],
+      output: `
+        import { createRoute } from '@tanstack/react-router'
+
+        const Route = createRoute({
+          ...createRegisteredRoute(config),
+          beforeLoad: () => null,
+          loader: () => null,
+        })
+      `,
+    },
+    {
+      name: 'reports but withholds autofix when reordering crosses computed property',
+      code: `
+        import { createRoute } from '@tanstack/react-router'
+
+        const Route = createRoute({
+          loader: () => null,
+          'custom-key': true,
+          [loader]: () => null,
+          beforeLoad: () => null,
+        })
+      `,
+      errors: [{ messageId: 'invalidOrder' }],
+      output: null,
+    },
+    {
+      name: 'autofixes property order across non-checked quoted string property',
+      code: `
+        import { createRoute } from '@tanstack/react-router'
+
+        const Route = createRoute({
+          loader: () => null,
+          'custom-key': true,
+          beforeLoad: () => null,
+        })
+      `,
+      errors: [{ messageId: 'invalidOrder' }],
+      output: `
+        import { createRoute } from '@tanstack/react-router'
+
+        const Route = createRoute({
+          beforeLoad: () => null,
+          'custom-key': true,
+          loader: () => null,
+        })
+      `,
+    },
+    {
+      name: 'reports but withholds autofix when reordering crosses quoted checked property',
+      code: `
+        import { createRoute } from '@tanstack/react-router'
+
+        const Route = createRoute({
+          loader: () => null,
+          'beforeLoad': () => null,
+          loaderDeps: () => null,
+        })
+      `,
+      errors: [{ messageId: 'invalidOrder' }],
+      output: null,
+    },
+  ],
 })

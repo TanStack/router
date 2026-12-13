@@ -1,8 +1,7 @@
-import { test } from 'vitest'
+import { ssrBench } from '../../../bench'
 import {
   assertServerFnTransportScenario,
   runServerFnRawResponseRequestLoop,
-  serverFnTransportBenchOptions,
   setupServerFnTransportBench,
 } from '../bench'
 import type { StartRequestHandler } from '../bench'
@@ -16,8 +15,6 @@ const context = await setupServerFnTransportBench(handler)
 
 await assertServerFnTransportScenario(handler, context)
 
-test('ssr', async ({ bench }) => {
-  await bench('ssr server-fn raw-response (solid)', async () =>
-    runServerFnRawResponseRequestLoop(handler, context),
-  ).run(serverFnTransportBenchOptions)
-})
+ssrBench('ssr server-fn raw-response (solid)', () =>
+  runServerFnRawResponseRequestLoop(handler, context),
+)
