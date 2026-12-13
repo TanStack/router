@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { defaultParseSearch, parseSearchWith } from '../src'
+import { decode, defaultParseSearch, parseSearchWith } from '../src'
 
 const iterations = 1_000
 
@@ -72,7 +72,7 @@ function toSearchString(search: Record<string, string>): string {
   return new URLSearchParams(search).toString()
 }
 
-let benchmarkSink = 0
+let benchmarkSink: unknown
 
 // Correctness expectations for the parse side.
 expect(defaultParseSearch(toSearchString(ordinaryStrings))).toEqual(
@@ -322,6 +322,60 @@ expect(defaultParseSearch(encodedMixed)).toEqual({
 test('encoded mixed search with repeated keys', async ({ bench }) => {
   await bench('encoded mixed search with repeated keys', () => {
     parseBatch(encodedMixed)
+  }).run()
+})
+
+const wideSearch = Array.from({ length: 30 }, (_, i) => `key${i}=v`).join('&')
+const rotatingSearches = Array.from(
+  { length: iterations },
+  (_, i) => `filter${i}=active&page=2&sort=newest`,
+)
+expect(defaultParseSearch('')).toEqual({})
+expect(Object.keys(defaultParseSearch(wideSearch))).toHaveLength(30)
+expect(defaultParseSearch(rotatingSearches[0]!)).toEqual({
+  filter0: 'active',
+  page: 2,
+  sort: 'newest',
+})
+
+test('empty query', async ({ bench }) => {
+  await bench('empty query', () => {
+    parseBatch('')
+  }).run()
+})
+
+const decoded = decode(searches.ordinaryStrings)
+expect(decoded).toEqual(ordinaryStrings)
+
+test('decode without enumeration', async ({ bench }) => {
+  await bench('decode without enumeration', () => {
+    for (let i = 0; i < iterations; i++) {
+      benchmarkSink = decode(searches.ordinaryStrings)
+    }
+  }).run()
+})
+
+test('spread decoded search', async ({ bench }) => {
+  await bench('spread decoded search', () => {
+    for (let i = 0; i < iterations; i++) {
+      benchmarkSink = { ...decoded }
+    }
+  }).run()
+})
+
+test('rotating filter keys', async ({ bench }) => {
+  await bench('rotating filter keys', () => {
+    let size = 0
+    for (const query of rotatingSearches) {
+      size += Object.keys(defaultParseSearch(query)).length
+    }
+    benchmarkSink = size
+  }).run()
+})
+
+test('wide query', async ({ bench }) => {
+  await bench('wide query', () => {
+    parseBatch(wideSearch)
   }).run()
 })
 

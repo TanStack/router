@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
+import { decode, encode } from '../src/qss'
 import {
-  createNull,
   deepEqual,
   isPlainObject,
   nullReplaceEqualDeep,
@@ -9,27 +9,20 @@ import {
 
 // Shapes the router feeds these helpers on every Link build / navigation.
 const empty = {}
-const emptyNull = createNull()
+const emptyNull = Object.create(null)
 const search = { tab: 'specs', page: 2, sort: 'newest', filter: 'available' }
 const searchCopy = { ...search }
 const searchChanged = { ...search, page: 3 }
-// parseSearch and path extraction produce null-prototype records. Exercise
-// these separately from ordinary selector objects: their property storage differs.
-const nullSearch = Object.assign(createNull(), search)
-const nullSearchCopy = Object.assign(createNull(), searchCopy)
-const nullSearchChanged = Object.assign(createNull(), searchChanged)
+// Use the decoder's actual property storage without timing the parse.
+const nullSearch = decode(encode(search))
+const nullSearchCopy = decode(encode(searchCopy))
+const nullSearchChanged = decode(encode(searchChanged))
 const decimalRecord = { x: 0.5, y: 1.5, width: 640.5, height: 480.5 }
 const decimalRecordCopy = { ...decimalRecord }
 const decimalRecordChanged = { ...decimalRecord, x: 1.5 }
 // `?constructor=foo` decodes to an own `constructor` key on a null-proto record.
-const searchWithConstructorKey = Object.assign(createNull(), {
-  constructor: 'foo',
-  page: 2,
-})
-const searchWithConstructorKeyCopy = Object.assign(createNull(), {
-  constructor: 'foo',
-  page: 2,
-})
+const searchWithConstructorKey = decode('constructor=foo&page=2')
+const searchWithConstructorKeyCopy = decode('constructor=foo&page=2')
 class Instance {
   a = 1
 }
@@ -124,7 +117,7 @@ const mixedPairs: Array<[unknown, unknown]> = [
   [list, listChanged],
   [list, listShared],
   [smallNumbers, smallNumbersChanged],
-  [emptyNull, createNull()],
+  [emptyNull, Object.create(null)],
   [searchWithConstructorKey, searchWithConstructorKeyCopy],
 ]
 
@@ -244,7 +237,7 @@ describe('replaceEqualDeep', () => {
   test('equal empty null-proto objects', async ({ bench }) => {
     await bench('equal empty null-proto objects', () => {
       for (let i = 0; i < iterations; i++) {
-        sink = nullReplaceEqualDeep(emptyNull, createNull())
+        sink = nullReplaceEqualDeep(emptyNull, Object.create(null))
       }
     }).run()
   })

@@ -197,12 +197,35 @@ describe('decode function', () => {
     expect(decodedObj.hasOwnProperty).toBe('d')
   })
 
+  it('accumulates repeated entries even when the first value is falsy', () => {
+    const params = new URLSearchParams('a=0&a=1&b=false&b=true&c=&c=x&c=2')
+    const decodedObj = decode(params.entries())
+    expect(Object.getPrototypeOf(decodedObj)).toBeNull()
+    expect(decodedObj).toEqual({
+      a: [0, 1],
+      b: [false, true],
+      c: ['', 'x', 2],
+    })
+  })
+
   it.each(['', '?', undefined])(
-    'returns an empty null-prototype object for %j',
+    'returns a fresh empty null-prototype object for %j',
     (input) => {
       const decodedObj = decode(input)
       expect(Object.getPrototypeOf(decodedObj)).toBeNull()
       expect(Object.keys(decodedObj)).toEqual([])
+      expect(decode(input)).not.toBe(decodedObj)
     },
   )
+
+  it('skips the native parser for an empty search string', () => {
+    const constructor = vi.fn()
+    vi.stubGlobal('URLSearchParams', constructor)
+    expect(decode('')).toEqual({})
+    expect(constructor).not.toHaveBeenCalled()
+  })
+
+  it.each([0, false])('preserves native coercion for %j', (input) => {
+    expect(decode(input)).toEqual({ [String(input)]: '' })
+  })
 })
