@@ -1238,7 +1238,10 @@ async function reduceLane(
         // The selected fallback may itself be below a failed guard.
         const limit = Math.min(readinessEnd, failure[0 /* index */])
         failure = [task[0 /* index */], outcome]
-        readinessEnd = failure[2 /* boundary */] = await boundaryOf(failure, limit)
+        readinessEnd = failure[2 /* boundary */] = await boundaryOf(
+          failure,
+          limit,
+        )
         break
       }
     }

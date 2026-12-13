@@ -214,8 +214,10 @@ export const MatchInner = Vue.defineComponent({
     // gains an error component. Only those subtrees need a lane subscription.
     const errorBoundaryMatch =
       (isServer ?? router.isServer) ||
-      !(router.routesById[routeId]?.options.errorComponent ??
-        router.options.defaultErrorComponent)
+      !(
+        router.routesById[routeId]?.options.errorComponent ??
+        router.options.defaultErrorComponent
+      )
         ? undefined
         : useSelector(router.stores.matches, (matches) => {
             const match = matchStore.get()

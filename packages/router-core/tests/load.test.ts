@@ -2591,47 +2591,50 @@ describe('isNotFoundMatch and unified notFound bubbling', () => {
   )
 
   describe.each(['client', 'server'] as const)('%s targeting', (env) => {
-    test.each(['error', 'notFound'])('cannot promote past a %s guard', async (kind) => {
-      const root = new BaseRootRoute({})
-      const parent = new BaseRoute({
-        getParentRoute: () => root,
-        path: '/posts',
-        loader: () => {
-          throw notFound({ routeId: '/posts/private/post' })
-        },
-      })
-      const guard = new BaseRoute({
-        getParentRoute: () => parent,
-        path: 'private',
-        beforeLoad: () => {
-          if (kind === 'notFound') {
+    test.each(['error', 'notFound'])(
+      'cannot promote past a %s guard',
+      async (kind) => {
+        const root = new BaseRootRoute({})
+        const parent = new BaseRoute({
+          getParentRoute: () => root,
+          path: '/posts',
+          loader: () => {
             throw notFound({ routeId: '/posts/private/post' })
-          }
-          throw new Error('guard failed')
-        },
-      })
-      const childLoader = vi.fn()
-      const child = new BaseRoute({
-        getParentRoute: () => guard,
-        path: 'post',
-        loader: childLoader,
-        notFoundComponent: kind === 'notFound' ? () => null : undefined,
-      })
-      const path = '/posts/private/post'
-      const router = createTestRouter({
-        routeTree: root.addChildren([
-          parent.addChildren([guard.addChildren([child])]),
-        ]),
-        history: createMemoryHistory({ initialEntries: [path] }),
-        isServer: env === 'server',
-      })
-      await router.load()
-      expect(childLoader).not.toHaveBeenCalled()
-      expect(router.state.matches[2]).toMatchObject({
-        routeId: guard.id,
-        status: 'notFound',
-      })
-    })
+          },
+        })
+        const guard = new BaseRoute({
+          getParentRoute: () => parent,
+          path: 'private',
+          beforeLoad: () => {
+            if (kind === 'notFound') {
+              throw notFound({ routeId: '/posts/private/post' })
+            }
+            throw new Error('guard failed')
+          },
+        })
+        const childLoader = vi.fn()
+        const child = new BaseRoute({
+          getParentRoute: () => guard,
+          path: 'post',
+          loader: childLoader,
+          notFoundComponent: kind === 'notFound' ? () => null : undefined,
+        })
+        const path = '/posts/private/post'
+        const router = createTestRouter({
+          routeTree: root.addChildren([
+            parent.addChildren([guard.addChildren([child])]),
+          ]),
+          history: createMemoryHistory({ initialEntries: [path] }),
+          isServer: env === 'server',
+        })
+        await router.load()
+        expect(childLoader).not.toHaveBeenCalled()
+        expect(router.state.matches[2]).toMatchObject({
+          routeId: guard.id,
+          status: 'notFound',
+        })
+      },
+    )
 
     test.each([
       ['loader', 'none', '/posts/$postId'],

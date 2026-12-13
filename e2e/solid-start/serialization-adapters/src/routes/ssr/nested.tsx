@@ -23,14 +23,13 @@ export const Route = createFileRoute('/ssr/nested')({
   component: () => {
     const loaderData = Route.useLoaderData()
     const [type, setType] = createSignal('')
-    createResource(
-      async () => ({ result: new TypeError('bad input') }),
-      {
-        deferStream: true,
-        onHydrated: (_, { value }) =>
-          setType(value?.result instanceof TypeError ? 'TypeError' : 'wrong type'),
-      },
-    )
+    createResource(async () => ({ result: new TypeError('bad input') }), {
+      deferStream: true,
+      onHydrated: (_, { value }) =>
+        setType(
+          value?.result instanceof TypeError ? 'TypeError' : 'wrong type',
+        ),
+    })
     return (
       <>
         <RenderNestedData nested={loaderData().nested} />

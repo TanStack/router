@@ -90,12 +90,17 @@ test.describe('SSR error boundaries', () => {
     ['dom', 'DOMException:TimeoutError'],
     ['plain', 'failed:plain'],
   ] as const) {
-    test(`hydrates the root fallback for a ${failure} error`, async ({ page }) => {
+    test(`hydrates the root fallback for a ${failure} error`, async ({
+      page,
+    }) => {
       const response = await page.goto(`/ssr/nested?failure=${failure}`)
       expect(response?.status()).toBe(500)
       expect(await response!.text()).toContain(`data-rendered="${expected}"`)
       await expect(page.getByTestId('boundary')).toHaveText(expected)
-      await expect(page.locator('html')).toHaveAttribute('data-caught', expected)
+      await expect(page.locator('html')).toHaveAttribute(
+        'data-caught',
+        expected,
+      )
     })
   }
 })
