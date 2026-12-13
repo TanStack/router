@@ -1,6 +1,6 @@
 # Headless TanStack Router benchmarks
 
-These 20 cases isolate CPU work in `@tanstack/router-core`. They use memory
+These 24 cases isolate CPU work in `@tanstack/router-core`. They use memory
 history and reactive `@tanstack/store` atoms, without a DOM or framework adapter.
 Use [client-nav](../client-nav/README.md) for rendering workloads.
 
@@ -26,6 +26,7 @@ per-invocation hooks in every mode.
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `route-tree.bench.ts`         | Construct eight fresh 100-route trees and routers, either mixed or nested.                                                                                               |
 | `match-routes.bench.ts`       | Match 64 warm paths or 64 cold paths with nested params, optional and affixed params, or encoded splats and misses.                                                      |
+| `optional-matching.bench.ts`  | Match 16 cold paths where a static route competes with a parsing sibling with eight optional segments. Cover static, mixed, optional and tied-suffix winners.            |
 | `build-location.bench.ts`     | Build 32 links four times: half static and half dynamic, search middleware, or basepath and output rewrites. Each build gets fresh options to avoid identity-cache hits. |
 | `search-params.bench.ts`      | Parse 256 empty queries, parse or stringify 256 mixed inputs, or run 128 round trips.                                                                                    |
 | `structural-sharing.bench.ts` | Run 512 unchanged or partially changed `replaceEqualDeep` calls, or 512 mixed `deepEqual` calls.                                                                         |
@@ -34,9 +35,13 @@ per-invocation hooks in every mode.
 
 ## Cache and loader behavior
 
-Warm matching uses a separate router. The cold router starts with a full
-1,000-entry SIEVE cache of throwaway paths. Each cold case rotates through
-32 batches of 64 distinct paths, so entries are evicted before reuse.
+Warm matching uses a separate router. Cold routers start with a full
+1,000-entry SIEVE cache of throwaway paths. The `matchRoutes` cases rotate
+through 32 batches of 64 paths. The optional competition cases rotate through
+128 batches of 16 paths, changing a shared store ID to keep the same route
+shapes cold. The mixed batch has 12 static and four optional winners. In the
+last case every successful optional combination can tie on the final static
+segment. All cases check the expected winners outside the measured loop.
 For retained heap across server requests, see the
 [local SSR route-cache diagnostic](../memory/README.md#local-ssr-route-cache-diagnostic).
 
