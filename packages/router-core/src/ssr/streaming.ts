@@ -29,7 +29,7 @@ type IncompleteContext<T extends AnyRoute['types']> = PartialMergeAllObject<
 >
 
 // A root not-found can have success status without completing beforeLoad.
-export type StreamingMatch<T extends AnyRoute> = T extends AnyRoute
+type StreamingMatch<T extends AnyRoute> = T extends AnyRoute
   ? StreamingMatchFields<MakeRouteMatchFromRoute<T>> & (
       | {
           readonly status: 'success'
@@ -41,16 +41,19 @@ export type StreamingMatch<T extends AnyRoute> = T extends AnyRoute
     )
   : never
 
+export type StreamingPolicy<TMatch> =
+  | SsrStreamingConfig
+  | ((ctx: {
+      request: Request
+      matches: ReadonlyArray<TMatch>
+    }) => Awaitable<SsrStreamingConfig | undefined>)
+
 /**
  * Evaluated after loaders and redirects, before head. Return undefined for bot detection.
  * @experimental
  */
 export type SsrStreamingOption<TRouter extends AnyRouter = RegisteredRouter> =
-  | SsrStreamingConfig
-  | ((ctx: {
-      request: Request
-      matches: ReadonlyArray<StreamingMatch<ParseRoute<TRouter['routeTree']>>>
-    }) => Awaitable<SsrStreamingConfig | undefined>)
+  StreamingPolicy<StreamingMatch<ParseRoute<TRouter['routeTree']>>>
 
 function defaultStreaming(request: Request) {
   return !isbot(request.headers.get('User-Agent'))

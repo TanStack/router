@@ -23,7 +23,7 @@ import type {
 } from './route'
 import type { AnyRedirect } from './redirect'
 import type { AnyRouter, SSROption } from './router'
-import type { StreamingMatch } from './ssr/streaming'
+import type { StreamingPolicy } from './ssr/streaming'
 
 declare const serverLanePhase: unique symbol
 
@@ -885,14 +885,14 @@ async function executeServerLane(
         throw MATCH_SETTLED_ABORT_REASON
       }
       const request = opts._request
-      let streaming = opts._streaming
+      // The handler typed this policy against this router's own route tree.
+      let streaming = opts._streaming as StreamingPolicy<AnyRouteMatch> | undefined
       if (typeof streaming === 'function') {
         const matches = lane.matches
         const end = router.isShell() ? 1 : matches.findIndex(isProjectionBoundary) + 1
         const pending = streaming({
           request,
-          // The reduced prefix has a resolved SSR mode and terminal boundary.
-          matches: (end && end < matches.length ? matches.slice(0, end) : matches) as ReadonlyArray<StreamingMatch<AnyRoute>>,
+          matches: end && end < matches.length ? matches.slice(0, end) : matches,
         })
         if (isPromise(pending)) {
           // The outer load already observes request abort. Middleware may also

@@ -70,7 +70,7 @@ import type {
   PendingSession,
 } from './load-client'
 import type { ServerLoadResult } from './load-server'
-import type { SsrStreamingOption } from './ssr/streaming'
+import type { StreamingPolicy } from './ssr/streaming'
 import type {
   HistoryAction,
   HistoryLocation,
@@ -783,8 +783,8 @@ export type LoadFn = (opts?: {
   _signal?: AbortSignal
   /** @private Document request and policy for the server load. */
   _request?: Request
-  /** @private */
-  _streaming?: SsrStreamingOption<AnyRouter>
+  /** @private Only the server lane supplies matches to the router-specific policy. */
+  _streaming?: StreamingPolicy<never>
   /** @private Reuse the location already prepared for this SSR request. */
   _skipLocationUpdate?: boolean
 }) => Promise<void>
