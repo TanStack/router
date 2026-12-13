@@ -64,6 +64,23 @@ Promises and streams in that data can produce hydration sources later.
 The request signal stops Router's wait for this hook, but is not passed into
 the application callback.
 
+### Render policy
+
+For a document request, the server load chooses `ssr.streaming` after loaders,
+redirects and error boundary selection, before projecting `head`, `scripts`
+and `headers`. A callback receives the current rendered branch, not the
+previously published matches. The load registers deferred work for cleanup
+before invoking that callback. Redirects skip it.
+
+`router.serverSsr.shouldStream('render')` is synchronous from route `head`
+onwards. When there is no explicit choice, the first read checks the request's
+user agent and caches the decision for this request. Direct calls to a renderer
+without a request handler retain their own request's bot-aware default.
+
+`render: false` selects the renderer's complete-page path. It does not buffer
+the transport or wait for unrelated hydration data. Both render modes use
+the same ordering, serialization and cleanup rules.
+
 ## Initial hydration tags
 
 The hydration state counts each retained source when the source arrives.
@@ -598,9 +615,9 @@ Neither renderer provides a disposal handle for unresolved component work.
 The adapters stop outgoing bytes and release router-owned state.
 An unresolved Solid or Vue resource can retain its renderer closure until that resource settles.
 
-React and Solid bot-readiness waits observe an adapter signal that the transform aborts on failure or cancellation, including request abort, lifetime expiry, and external SSR cleanup.
+For held renders (`render: false` or the default for bots), React and Solid wait for readiness using an adapter signal that the transform aborts on failure or cancellation, including request abort, lifetime expiry, and external SSR cleanup.
 These waits cannot keep the response promise pending after the transform terminates.
-The extra controller is allocated only for bot waits on the readable-stream paths.
+On the readable-stream paths, only held renders allocate the extra controller.
 Each wait removes its listener when the wait ends.
 
 ## Test coverage

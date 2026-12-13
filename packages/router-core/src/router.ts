@@ -70,6 +70,7 @@ import type {
   PendingSession,
 } from './load-client'
 import type { ServerLoadResult } from './load-server'
+import type { SsrStreamingOption } from './ssr/streaming'
 import type {
   HistoryAction,
   HistoryLocation,
@@ -780,6 +781,10 @@ export type LoadFn = (opts?: {
   sync?: boolean
   action?: { type: HistoryAction }
   _signal?: AbortSignal
+  /** @private Document request and policy for the server load. */
+  _request?: Request
+  /** @private */
+  _streaming?: SsrStreamingOption<AnyRouter>
   /** @private Reuse the location already prepared for this SSR request. */
   _skipLocationUpdate?: boolean
 }) => Promise<void>
@@ -828,6 +833,13 @@ export type ClearCacheFn<TRouter extends AnyRouter> = (opts?: {
  * New members must land on the matching tier.
  */
 export interface ServerSsr {
+  /**
+   * Whether to send a progressive render. Available from route head onwards.
+   * @experimental
+   */
+  shouldStream: (this: ServerSsr, channel: 'render') => boolean
+  /** @internal A request means bot detection is deferred until the first read. */
+  _streaming?: boolean | Request
   /** @internal Transport access for the core SSR stream merger. */
   readonly hydrationScripts: {
     /** Request signal already observed by the live response transform. */

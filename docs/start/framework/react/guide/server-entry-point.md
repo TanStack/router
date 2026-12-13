@@ -96,6 +96,45 @@ export default createServerEntry({
 })
 ```
 
+## Choosing when to stream the page
+
+> **Experimental:** The `ssr.streaming` policy, request override and `shouldStream` API are experimental and subject to change.
+
+By default, `defaultStreamHandler` can send the page shell to browsers while suspended content is loading. It waits for the rendered page for detected bots. Set `ssr: { streaming: { render: false } }` on `createStartHandler` to wait for every request, or use a callback to decide per page:
+
+```ts
+import {
+  createStartHandler,
+  defaultStreamHandler,
+} from '@tanstack/react-start/server'
+import { createServerEntry } from '@tanstack/react-start/server-entry'
+
+const handle = createStartHandler({
+  handler: defaultStreamHandler,
+  ssr: {
+    streaming: ({ request, matches }) => {
+      if (matches.some((match) => match.routeId === '/preview')) {
+        return { render: false }
+      }
+      if (request.headers.get('x-app-render') === 'progressive') {
+        return { render: true }
+      }
+      return undefined
+    },
+  },
+})
+
+export default createServerEntry({ fetch: handle })
+```
+
+The callback runs once per document, after loaders and redirects but before route `head`. It receives the read-only matches up to the render boundary, including loader data. It can return a promise. Returning `undefined` keeps bot detection; a thrown error or rejected promise goes through normal server error handling. Redirects, server functions and routes that return their own responses skip the callback.
+
+An explicit request option skips the handler policy, including its callback. For example, `handle(request, { ssr: { streaming: { render: true } } })` permits an early shell even for a bot. The default server entry's `handler.fetch(request, options)` accepts the same option.
+
+`render: false` waits for the framework to render the page. It does not disable SSR, hydration or deferred data serialization, and the HTTP response can still arrive in multiple chunks. A custom renderer can read the effective decision synchronously with `router.serverSsr!.shouldStream('render')` from route `head` onwards.
+
+If deferred loader work can reject before rendering, wrap its promise in `defer` from `@tanstack/react-router` when starting the work. That way a rejection is observed even if the policy is pending or fails before serialization.
+
 ## Error Handling
 
 The built-in entry uses `createServerEntry` to catch errors that escape the Start handler and call `handleStartError(error)` inside the active request context. This works without a custom `src/server.ts`. Response helpers such as `setResponseStatus`, `setResponseHeader`, and `setCookie` are applied to the error response.

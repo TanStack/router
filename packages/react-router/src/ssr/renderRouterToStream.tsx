@@ -1,9 +1,9 @@
 import { PassThrough, Readable } from 'node:stream'
 import ReactDOMServer from 'react-dom/server'
-import { isbot } from 'isbot'
 import {
   createSsrStreamResponse,
   getSsrStatus,
+  shouldStreamRender,
   transformReadableStreamWithRouter,
   waitForRequest,
 } from '@tanstack/router-core/ssr/server'
@@ -47,7 +47,7 @@ export const renderRouterToStream = async ({
   }
   let rendererTeardown = false
   let installingTransform = false
-  const bot = isbot(request.headers.get('User-Agent'))
+  const progressive = shouldStreamRender(router, request)
   const onError =
     (
       renderer: string,
@@ -67,7 +67,7 @@ export const renderRouterToStream = async ({
         onError: onError('renderToReadableStream'),
       })
 
-      if (!bot) {
+      if (progressive) {
         if (signal.aborted) {
           rendererTeardown = true
           void stream.cancel(signal.reason).catch(noop)
@@ -107,24 +107,24 @@ export const renderRouterToStream = async ({
         )
       }
 
-      // For bots, keep transformReadableStreamWithRouter as the sole lifecycle
+      // For held renders, keep the transform as the sole lifecycle
       // owner (request abort, single stream lifetime budget, external cleanup,
       // and hydration failures), while deferring the first React read until
       // stream.allReady settles so eager transform pulling does not flush
       // Suspense fallback templates or $RC patch scripts.
       const rendererAbort = new AbortController()
-      let releaseBotRead: (() => void) | undefined
-      const botReady = new Promise<void>((resolve) => {
-        releaseBotRead = resolve
+      let releaseRead: (() => void) | undefined
+      const readReady = new Promise<void>((resolve) => {
+        releaseRead = resolve
       })
-      const abortBot = (reason?: unknown) => {
+      const abortReadable = (reason?: unknown) => {
         if (rendererTeardown) {
           return
         }
         rendererTeardown = true
         rendererAbort.abort(reason)
-        releaseBotRead?.()
-        releaseBotRead = undefined
+        releaseRead?.()
+        releaseRead = undefined
       }
 
       let reactReader: ReadableStreamDefaultReader<Uint8Array> | undefined
@@ -135,7 +135,7 @@ export const renderRouterToStream = async ({
           async pull(controller) {
             try {
               if (!reactReader) {
-                await botReady
+                await readReady
                 if (rendererTeardown) {
                   return
                 }
@@ -169,7 +169,7 @@ export const renderRouterToStream = async ({
             }
           },
           cancel(reason) {
-            abortBot(reason)
+            abortReadable(reason)
             if (reactReader) {
               const reader = reactReader
               reactReader = undefined
@@ -202,13 +202,13 @@ export const renderRouterToStream = async ({
           {
             rendererSafePoint: 'script-close',
             signal,
-            onAbort: abortBot,
+            onAbort: abortReadable,
           },
         )
         await waitForRequest(stream.allReady, rendererAbort.signal)
         rendererAbort.signal.throwIfAborted()
-        releaseBotRead?.()
-        releaseBotRead = undefined
+        releaseRead?.()
+        releaseRead = undefined
         return createSsrStreamResponse(
           router,
           new Response(responseStream, {
@@ -217,7 +217,7 @@ export const renderRouterToStream = async ({
           }),
         )
       } catch (error) {
-        abortBot(error)
+        abortReadable(error)
         void stream.allReady.catch(noop)
         if (responseStream) {
           void responseStream.cancel(error).catch(noop)
@@ -255,9 +255,9 @@ export const renderRouterToStream = async ({
         pipeable = ReactDOMServer.renderToPipeableStream(children, {
           nonce: router.options.ssr?.nonce,
           progressiveChunkSize: Number.POSITIVE_INFINITY,
-          ...(bot
-            ? { onAllReady: resolveReady }
-            : { onShellReady: resolveReady }),
+          ...(progressive
+            ? { onShellReady: resolveReady }
+            : { onAllReady: resolveReady }),
           onError: onError('renderToPipeableStream'),
           onShellError: (error) => rendererAbort.abort(error),
         })

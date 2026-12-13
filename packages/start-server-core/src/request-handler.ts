@@ -1,4 +1,5 @@
 import type { OnEarlyHints, ResponseLinkHeaderOptions } from './early-hints'
+import type { SsrStreamingConfig } from '@tanstack/router-core/ssr/server'
 
 type BaseContext = {
   nonce?: string
@@ -59,6 +60,12 @@ type InlineCssOptions = {
 
 export type RequestOptions<TRegister> = EarlyHintsOptions &
   InlineCssOptions &
+  {
+    ssr?: {
+      /** @experimental Override the handler's streaming policy for this document only. */
+      streaming?: SsrStreamingConfig
+    }
+  } &
   (TRegister extends {
     server: { requestContext: infer TRequestContext }
   }

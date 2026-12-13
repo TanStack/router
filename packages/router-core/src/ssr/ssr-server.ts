@@ -15,6 +15,7 @@ import {
   createHydrationScripts,
 } from './hydrationScripts'
 import { dehydrateSsrMatchId } from './ssr-match-id'
+import { shouldStream } from './streaming'
 import { ssrSerovalPlugins } from './serializer/seroval-plugins.ssr'
 import { makeSsrSerovalPlugin } from './serializer/makeSsrSerovalPlugin'
 import type { SieveCache } from '../sieve-cache'
@@ -406,6 +407,8 @@ export function attachRouterServerSsrUtils({
   const hydrationScripts = createHydrationScripts(router.options.ssr?.nonce)
 
   const serverSsr: ServerSsr = {
+    shouldStream,
+    _streaming: undefined,
     hydrationScripts,
     dehydrate: async (opts?: {
       requestAssets?: ManifestRouteAssets
@@ -620,6 +623,7 @@ export function attachRouterServerSsrUtils({
         return
       }
       cleanupStarted = true
+      serverSsr._streaming = undefined
       hydrationScripts.cleanup()
       const dispose = disposeSerialization
       disposeSerialization = undefined

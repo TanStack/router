@@ -1,9 +1,19 @@
+import { setImmediate } from 'node:timers/promises'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import { defineComponent } from 'vue'
+import { createControlledPromise } from '@tanstack/router-core'
 import {
   attachRouterServerSsrUtils,
+  createRequestHandler,
   normalizeSsrResponse,
 } from '@tanstack/router-core/ssr/server'
-import { createMemoryHistory, createRootRoute, createRouter } from '../src'
+import {
+  RouterContextProvider,
+  Scripts,
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+} from '../src'
 import type { RouterManagedTag } from '@tanstack/router-core'
 import type * as RouterSsrServer from '@tanstack/router-core/ssr/server'
 import type * as VueServerRenderer from 'vue/server-renderer'
@@ -104,6 +114,91 @@ function renderScript(tag: RouterManagedTag) {
     'data-tsr-stream-part' in attrs ? ' data-tsr-stream-part=""' : ''
   return `<script${id}${nonce}${streamPart}>${tag.children ?? ''}</script>`
 }
+
+test.each([
+  { userAgent: 'Googlebot', render: true },
+  {
+    userAgent:
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    render: false,
+  },
+])('render: $render overrides bot detection', async ({ userAgent, render }) => {
+  rendererMocks.renderToWebStream.mockImplementationOnce(
+    actualVueServerRenderer.renderToWebStream,
+  )
+  rendererMocks.renderToString.mockImplementationOnce(
+    actualVueServerRenderer.renderToString,
+  )
+  const content = createControlledPromise<string>()
+  const Deferred = defineComponent({
+    async setup() {
+      const value = await content
+      return () => <span>{value}</span>
+    },
+  })
+  const router = createRouter({
+    routeTree: createRootRoute(),
+    isServer: true,
+    dehydrate: () => ({ content }),
+  })
+  const pending = createRequestHandler({
+    createRouter: () => router,
+    request: new Request('http://localhost/', {
+      headers: { 'User-Agent': userAgent },
+      signal: AbortSignal.timeout(5000),
+    }),
+    ssr: { streaming: { render } },
+  })((ctx) =>
+    renderRouterToStream({
+      ...ctx,
+      App: {
+        inheritAttrs: false,
+        render: () => (
+          <html>
+            <body>
+              <p>vue-shell</p>
+              <RouterContextProvider router={router}>
+                <Scripts />
+              </RouterContextProvider>
+              <Deferred />
+            </body>
+          </html>
+        ),
+      },
+    }),
+  )
+
+  try {
+    const shell = await Promise.race([pending, setImmediate()])
+    expect(shell instanceof Response).toBe(render)
+    if (!render) {
+      content.resolve('vue-resolved')
+    }
+    const response = await pending
+    const decoder = new TextDecoder()
+    let html = ''
+    await response.body!.pipeTo(
+      new WritableStream<Uint8Array>({
+        write(chunk) {
+          html += decoder.decode(chunk, { stream: true })
+          if (content.status === 'pending' && html.includes('vue-shell')) {
+            expect(html).not.toContain('vue-resolved')
+            content.resolve('vue-resolved')
+          }
+        },
+      }),
+    )
+    html += decoder.decode()
+    expect(html).toContain('<p>vue-shell</p>')
+    expect(html).toContain('<span>vue-resolved</span>')
+    expect(html).toContain('$_TSR.e()')
+    expect(html.endsWith('</body></html>')).toBe(true)
+    expect(router.serverSsr).toBeUndefined()
+  } finally {
+    content.resolve('vue-resolved')
+    router.serverSsr?.cleanup()
+  }
+})
 
 describe('renderRouterToStream - sync setup failures', () => {
   test('bot string response preserves hydration scripts and cleans up', async () => {

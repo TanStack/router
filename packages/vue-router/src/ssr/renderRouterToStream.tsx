@@ -1,9 +1,9 @@
 import * as Vue from 'vue'
 import { renderToString, renderToWebStream } from 'vue/server-renderer'
-import { isbot } from 'isbot'
 import {
   createSsrStreamResponse,
   getSsrStatus,
+  shouldStreamRender,
   transformHtmlStringWithRouter,
   transformReadableStreamWithRouter,
   waitForRequest,
@@ -42,7 +42,7 @@ export const renderRouterToStream = async ({
   try {
     const app = Vue.createSSRApp(App, { router })
 
-    if (isbot(request.headers.get('User-Agent'))) {
+    if (!shouldStreamRender(router, request)) {
       let fullHtml = await waitForRequest(renderToString(app), signal)
       warnUnlessHtmlRoot(fullHtml)
       fullHtml = await transformHtmlStringWithRouter(router, fullHtml, {
