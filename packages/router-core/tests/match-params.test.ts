@@ -790,3 +790,29 @@ describe('params.parse route selection', () => {
     })
   })
 })
+
+it('keeps __proto__ as an own param only when the optional segment is present', () => {
+  const rootRoute = new BaseRootRoute({})
+  const items = new BaseRoute({
+    getParentRoute: () => rootRoute,
+    path: '/items/{-$__proto__}',
+  })
+  const router = createTestRouter({
+    routeTree: rootRoute.addChildren([items]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  router.history.destroy()
+
+  const rootMatch = router.matchRoutes('/', {}).at(-1)!
+  const present = router.matchRoutes('/items/value', {}).at(-1)!
+  const omitted = router.matchRoutes('/items', {}).at(-1)!
+  expect(rootMatch.routeId).toBe(rootRoute.id)
+  expect(present.routeId).toBe(items.id)
+  expect(omitted.routeId).toBe(items.id)
+  for (const match of [rootMatch, present, omitted]) {
+    expect(Object.getPrototypeOf(match.params)).toBeNull()
+  }
+  expect(Object.entries(rootMatch.params)).toEqual([])
+  expect(Object.entries(present.params)).toEqual([['__proto__', 'value']])
+  expect(Object.entries(omitted.params)).toEqual([])
+})

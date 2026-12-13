@@ -4,7 +4,24 @@ import { BaseRootRoute, BaseRoute } from '../src'
 import { createTestRouter } from './routerTestUtils'
 import type { AnyRoute } from '../src'
 
+const itemPaths = Array.from({ length: 32 }, () => '/items')
 const cases = [
+  {
+    name: 'fresh static match',
+    segments: ['/items'],
+    paths: itemPaths,
+  },
+  {
+    name: 'reused static match',
+    segments: ['/items'],
+    paths: itemPaths,
+    committed: true,
+  },
+  {
+    name: 'all optional params omitted',
+    segments: ['/items/{-$lang}'],
+    paths: itemPaths,
+  },
   {
     name: 'nested required params',
     segments: ['/orgs/$org', '/items/$id'],
@@ -41,8 +58,12 @@ const cases = [
 
 for (const server of [false, true]) {
   for (const primeLinks of [false, true]) {
-    describe(`matching interpolation (server: ${server}, Link-primed: ${primeLinks})`, () => {
+    const suite = `matching interpolation (server: ${server}, Link-primed: ${primeLinks})`
+    describe(suite, async () => {
       for (const scenario of cases) {
+        if (primeLinks && !scenario.segments.some((path) => path.includes('$'))) {
+          continue
+        }
         const root = new BaseRootRoute({})
         let parent: AnyRoute = root
         for (const path of scenario.segments) {
@@ -54,13 +75,18 @@ for (const server of [false, true]) {
           parent.addChildren([route])
           parent = route
         }
-        const history = createMemoryHistory({ initialEntries: ['/'] })
+        const history = createMemoryHistory({
+          initialEntries: [scenario.committed ? scenario.paths[0]! : '/'],
+        })
         const router = createTestRouter({
           routeTree: root,
           history,
           isServer: server,
           scrollRestoration: false,
         })
+        if (scenario.committed) {
+          await router.load()
+        }
         history.destroy()
         const options = { _controller: new AbortController() }
 
@@ -88,6 +114,9 @@ for (const server of [false, true]) {
         for (const path of scenario.paths) {
           const matches = router.matchRoutes(path, {}, options)
           expect(matches.at(-1)?.routeId).toBe(parent.id)
+          if (scenario.committed) {
+            expect(matches.at(-1)?.cause).toBe('stay')
+          }
           for (const match of matches) {
             expect(match.paramsError).toBeUndefined()
             expected +=

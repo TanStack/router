@@ -7,6 +7,7 @@ import { isServer, loadServerRoute } from '@tanstack/router-core/isServer'
 import {
   DEFAULT_PROTOCOL_ALLOWLIST,
   createNullProtoRecord,
+  createShapedNullProtoRecord,
   decodePath,
   deepEqual,
   encodePathLikeUrl,
@@ -1651,16 +1652,19 @@ export class RouterCore<
         searchError ??= cause
       }
       // Match identity must only use the raw params captured from the URL.
-      const usedParams = createNullProtoRecord()
-      const interpolatedPath = route._interpolation
-        ? interpolatePath(
-            route.fullPath,
-            route._interpolation,
-            rawParams,
-            this.pathParamsDecoder,
-            usedParams,
-          )
-        : route.fullPath
+      const interpolation = route._interpolation
+      let interpolatedPath = route.fullPath
+      let usedParams: Record<string, unknown> | undefined
+      if (interpolation) {
+        usedParams = createShapedNullProtoRecord()
+        interpolatedPath = interpolatePath(
+          interpolatedPath,
+          interpolation,
+          rawParams,
+          this.pathParamsDecoder,
+          usedParams,
+        )
+      }
 
       // Seed planning from the accepted same-ID cache generation first, then
       // from the committed generation for this route. Presentation stores are
@@ -1682,7 +1686,8 @@ export class RouterCore<
 
       // Carry parsed ancestors forward without mutating the raw route params.
       strictParams =
-        existingMatch?._strictParams ?? Object.assign(usedParams, strictParams)
+        existingMatch?._strictParams ??
+        Object.assign(usedParams ?? createNullProtoRecord(), strictParams)
 
       let paramsError: unknown
 
