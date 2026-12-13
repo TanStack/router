@@ -203,6 +203,28 @@ describe('params.parse route selection', () => {
       ).toThrow(PathParamError)
     })
 
+    it('falls back when the guarded parameter cannot be decoded', () => {
+      const rootRoute = new BaseRootRoute({})
+      const guarded = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/$id',
+        params: { parse: ({ id }: { id: string }) => ({ id }) },
+      })
+      const literal = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/%{$slug}',
+      })
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([guarded, literal]),
+        history: createMemoryHistory(),
+      })
+
+      expect(router.matchRoutes('/%ZZ', {}).at(-1)).toMatchObject({
+        routeId: literal.id,
+        params: { slug: 'ZZ' },
+      })
+    })
+
     it('calls params.parse during matching', () => {
       const parse = vi.fn((params: Record<string, string>) => params)
       const { processedTree } = processRouteTree(
@@ -280,6 +302,62 @@ describe('params.parse route selection', () => {
       expect(findRouteMatch('/settings', processedTree)?.route.id).toBe(
         '/settings',
       )
+    })
+
+    it('skips losing optional combinations but still parses a real fallback', () => {
+      const rootRoute = new BaseRootRoute({})
+      const featured = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/catalog/featured/x0/x1/x2/x3',
+      })
+      const parse = vi.fn((params: { category: string }) => params)
+      const category = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/catalog/$category/{-$p0}/{-$p1}/{-$p2}/{-$p3}/{-$p4}/{-$p5}/{-$p6}/{-$p7}',
+        params: { parse },
+      })
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([category, featured]),
+        history: createMemoryHistory(),
+      })
+
+      expect(router.matchRoutes(featured.fullPath, {}).at(-1)?.routeId).toBe(
+        featured.id,
+      )
+      expect(parse).not.toHaveBeenCalled()
+
+      const fallback = router.matchRoutes('/catalog/books', {}).at(-1)
+      expect(fallback?.routeId).toBe(category.id)
+      expect(parse).toHaveBeenCalledWith({ category: 'books' })
+    })
+
+    it('keeps a later index that can tie on statics after skipping an optional', () => {
+      const rootRoute = new BaseRootRoute({})
+      const fallback = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/catalog/$slug/featured',
+      })
+      const item = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/catalog/{-$lang}/item-{$id}/featured/',
+        params: {
+          parse: ({ id }: { id: string }) =>
+            Number.isInteger(Number(id)) ? { id: Number(id) } : false,
+        },
+      })
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([fallback, item]),
+        history: createMemoryHistory(),
+      })
+
+      const match = router.matchRoutes('/catalog/item-42/featured', {}).at(-1)
+      expect(match).toMatchObject({
+        routeId: item.id,
+        params: { id: 42 },
+      })
+      expect(
+        router.matchRoutes('/catalog/item-other/featured', {}).at(-1)?.routeId,
+      ).toBe(fallback.id)
     })
 
     it('deep params.parse routes can fall back to a sibling route', () => {
