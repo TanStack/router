@@ -1366,7 +1366,7 @@ async function executeClientLane(
     let semanticParent = start
       ? Promise.resolve(matches[start - 1] as WorkMatch)
       : undefined
-    planner.plan = () => {
+    const plan = () => {
       planner.plan = undefined
       for (let index = start; index < end; index++) {
         if (signal.aborted) {
@@ -1383,6 +1383,7 @@ async function executeClientLane(
         )
       }
     }
+    planner.plan = plan
     // From here on `matched` is contextualized: `contextualize` communicates
     // through mutation plus a failure return, so the phase brand is asserted at
     // the two use sites below rather than granted by a (byte-costing) return.
@@ -1391,7 +1392,7 @@ async function executeClientLane(
       matched,
       options,
       end,
-      planner.plan,
+      plan,
       retainedEnd,
     )
     if (failure) {
@@ -1409,7 +1410,7 @@ async function executeClientLane(
       } else if (failure[1 /* outcome */][0 /* kind */] >= REDIRECTED) {
         end = 0
       }
-      planner.plan()
+      plan()
     }
     if (!signal.aborted && !options[3 /* preload */]) {
       const abort: Array<AbortController> = []
