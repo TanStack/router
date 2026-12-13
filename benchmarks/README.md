@@ -142,8 +142,10 @@ runner's selection rules. The refs supply the runtime packages and their
 production build configs. Use trusted commits: Vite plugins and runtime code
 execute locally. Dirty and untracked files aren't part of either arm.
 Preparation requires the pinned Node version and a matching frozen pnpm
-installation. It checks the workspace lock, selected importers, dependency
-snapshots and installed links. It copies verified third-party packages once
+installation. It checks the lockfile against the committed catalogs and
+overrides for the harness and both revisions, and verifies the selected
+importers, dependency snapshots and installed links. It copies verified
+third-party packages once
 per pair and links only their locked dependencies, not the checkout's hoists.
 It never installs packages or runs a revision's package scripts. Use compatible
 revisions with the same root TypeScript config and lockfile.

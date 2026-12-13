@@ -258,6 +258,7 @@ export async function withCpuRevisions<T>(
       harness,
       [
         ...inputs,
+        'pnpm-workspace.yaml',
         `benchmarks/${suite}`,
         'benchmarks/cpu-simulation.ts',
         'benchmarks/local-cpu-reporter.mjs',
@@ -275,42 +276,20 @@ export async function withCpuRevisions<T>(
     const deps = cpuDependencies(
       repo,
       source,
-      `benchmarks/${suite}`,
+      [`benchmarks/${suite}`],
       workload.framework,
     )
     const lock = fs.readFileSync(join(source, 'pnpm-lock.yaml'))
-    // Pin provenance to the commit, but let unchanged build inputs survive
-    // unrelated commits and changes to the measurement filter.
-    const recipe = createHash('sha256')
-      .update(fs.readFileSync(import.meta.filename))
-      .update(fs.readFileSync(join(import.meta.dirname, 'local-cpu-deps.ts')))
-      .update(
-        JSON.stringify([
-          node,
-          process.platform,
-          process.arch,
-          suite,
-          projects,
-          deps.identity,
-        ]),
-      )
-    if (projects.length) {
-      recipe.update(
-        execFileSync('git', [
-          'ls-tree',
-          '-z',
-          harness,
-          '--',
-          `benchmarks/${suite}`,
-          'benchmarks/cpu-simulation.ts',
-        ]),
-      )
-    }
     function stage(label: 'baseline' | 'candidate') {
       const sha = refs.get(options[label])!
       const root = join(temp, label)
       fs.mkdirSync(root)
-      archiveRevision(repo, sha, [...inputs, ...deps.packages], root)
+      archiveRevision(
+        repo,
+        sha,
+        [...inputs, 'pnpm-workspace.yaml', ...deps.packages],
+        root,
+      )
       if (
         !lock.equals(fs.readFileSync(join(root, 'pnpm-lock.yaml'))) ||
         fs.readFileSync(join(root, '.nvmrc'), 'utf8').trim() !== node ||
@@ -340,6 +319,40 @@ export async function withCpuRevisions<T>(
           )
         }
       }
+      deps.check(root)
+      return { root, sha }
+    }
+    const baseline = stage('baseline')
+    const candidate = stage('candidate')
+    const identity = deps.stage()
+    // Pin provenance to the commit, but let unchanged build inputs survive
+    // unrelated commits and changes to the measurement filter.
+    const recipe = createHash('sha256')
+      .update(fs.readFileSync(import.meta.filename))
+      .update(fs.readFileSync(join(import.meta.dirname, 'local-cpu-deps.ts')))
+      .update(
+        JSON.stringify([
+          node,
+          process.platform,
+          process.arch,
+          suite,
+          projects,
+          identity,
+        ]),
+      )
+    if (projects.length) {
+      recipe.update(
+        execFileSync('git', [
+          'ls-tree',
+          '-z',
+          harness,
+          '--',
+          `benchmarks/${suite}`,
+          'benchmarks/cpu-simulation.ts',
+        ]),
+      )
+    }
+    function prepare({ root, sha }: ReturnType<typeof stage>) {
       deps.link(root)
       const inputsHash = recipe
         .copy()
@@ -354,21 +367,18 @@ export async function withCpuRevisions<T>(
           ]),
         )
       const key = `build-${inputsHash.digest('hex')}`
-      return () =>
-        arm(
-          root,
-          sha,
-          workload,
-          productionBuild(cache, key, root, workload, deps.packages, projects),
-        )
+      return arm(
+        root,
+        sha,
+        workload,
+        productionBuild(cache, key, root, workload, deps.packages, projects),
+      )
     }
-    const baseline = stage('baseline')
-    const candidate = stage('candidate')
     return await run({
       harness,
       workload,
-      baseline: baseline(),
-      candidate: candidate(),
+      baseline: prepare(baseline),
+      candidate: prepare(candidate),
     })
   } finally {
     fs.rmSync(temp, { recursive: true, force: true })

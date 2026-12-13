@@ -19,6 +19,7 @@ interface Lock {
   >
   snapshots: Record<string, Edges<string>>
   packages: Record<string, { resolution: { integrity?: string } }>
+  catalogs?: Record<string, Record<string, { specifier: string }>>
   overrides?: Record<string, string>
 }
 
@@ -40,12 +41,14 @@ function mismatch(detail: string): never {
   )
 }
 
-function readLock(file: string, manager?: string): Lock {
+function yaml() {
   // Use the lockfile reader's YAML parser shipped with this workspace's Nx.
   const nx = createRequire(import.meta.resolve('nx/package.json'))
-  const docs: Array<Lock> = nx('@zkochan/js-yaml').loadAll(
-    fs.readFileSync(file, 'utf8'),
-  )
+  return nx('@zkochan/js-yaml')
+}
+
+function readLock(file: string, manager?: string): Lock {
+  const docs: Array<Lock> = yaml().loadAll(fs.readFileSync(file, 'utf8'))
   // pnpm 12's wanted lock starts with a separate package-manager document.
   if (
     manager &&
@@ -59,6 +62,47 @@ function readLock(file: string, manager?: string): Lock {
     mismatch(`missing workspace lock in ${file}`)
   }
   return lock
+}
+
+function checkWorkspace(root: string, lock: Lock) {
+  const file = join(root, 'pnpm-workspace.yaml')
+  const workspace: {
+    catalog?: Record<string, string>
+    catalogs?: Record<string, Record<string, string>>
+    overrides?: Record<string, string>
+  } = yaml().load(fs.readFileSync(file, 'utf8'))
+  const catalogs: Record<string, Record<string, string>> = {
+    default: workspace.catalog ?? {},
+    ...workspace.catalogs,
+  }
+  if (workspace.catalog && workspace.catalogs?.default) {
+    mismatch(`${file}: conflicting default catalogs`)
+  }
+  for (const [catalog, entries] of Object.entries(lock.catalogs ?? {})) {
+    for (const [name, { specifier }] of Object.entries(entries)) {
+      if (catalogs[catalog]?.[name] !== specifier) {
+        mismatch(`${file}: stale catalog ${catalog} for ${name}`)
+      }
+    }
+  }
+  // pnpm expands catalog references in overrides, not in importer specifiers.
+  const overrides = workspace.overrides ?? {}
+  for (const selector of new Set([
+    ...Object.keys(overrides),
+    ...Object.keys(lock.overrides ?? {}),
+  ])) {
+    let spec = overrides[selector]
+    if (spec?.startsWith('catalog:')) {
+      const target = selector
+        .split('>')
+        .at(-1)!
+        .replace(/^(.+?)@.*$/, '$1')
+      spec = catalogs[spec.slice(8) || 'default']?.[target]
+    }
+    if (!spec || spec !== lock.overrides?.[selector]) {
+      mismatch(`${file}: stale override for ${selector}`)
+    }
+  }
 }
 
 function link(file: string, target: string) {
@@ -97,7 +141,7 @@ function copyPackage(
 export function cpuDependencies(
   repo: string,
   harness: string,
-  entry: string,
+  entries: Array<string>,
   framework?: string,
 ) {
   const store = join(repo, 'node_modules/.pnpm')
@@ -117,6 +161,7 @@ export function cpuDependencies(
   }
   const skipped = new Set<string>(modules.skipped)
   const wanted = readLock(join(harness, 'pnpm-lock.yaml'), manager)
+  checkWorkspace(harness, wanted)
   const installed = readLock(join(store, 'lock.yaml'))
   const links = new Map<string, string>()
   const visited = new Map<string, string>()
@@ -218,7 +263,7 @@ export function cpuDependencies(
           name,
         )
         if (
-          project === entry &&
+          entries.includes(project) &&
           framework &&
           adapter &&
           adapter[1] !== framework
@@ -235,24 +280,21 @@ export function cpuDependencies(
     projects.add(project)
   }
   visit('.')
-  visit(entry)
+  for (const entry of entries) {
+    visit(entry)
+  }
 
   const vendor = (path: string) =>
     join(dirname(harness), 'vendor', relative(store, path))
-  const digest = createHash('sha256')
-  for (const [path, id] of visited) {
-    digest.update(id).update('\0')
-    copyPackage(path, vendor(path), digest)
-  }
-  for (const [path, target] of edges) {
-    link(vendor(path), vendor(target))
-  }
   return {
+    visited,
     packages: [...projects].filter((project) =>
       project.startsWith('packages/'),
     ),
-    identity: digest.digest('hex'),
-    link(root: string) {
+    check(root: string) {
+      if (root !== harness) {
+        checkWorkspace(root, wanted)
+      }
       for (const project of projects) {
         const pkg = readPackage(join(root, project))
         const importer = wanted.importers[project]!
@@ -271,12 +313,29 @@ export function cpuDependencies(
               wanted.overrides?.[`${pkg.name}>${name}`] ??
               wanted.overrides?.[name] ??
               spec
-            if (importer[group]?.[name]?.specifier !== expected) {
+            if (
+              importer[group]?.[name]?.specifier !== expected ||
+              (expected.startsWith('catalog:') &&
+                !wanted.catalogs?.[expected.slice(8) || 'default']?.[name])
+            ) {
               mismatch(`${project} ${name} at ${spec}`)
             }
           }
         }
       }
+    },
+    stage() {
+      const digest = createHash('sha256')
+      for (const [path, id] of visited) {
+        digest.update(id).update('\0')
+        copyPackage(path, vendor(path), digest)
+      }
+      for (const [path, target] of edges) {
+        link(vendor(path), vendor(target))
+      }
+      return digest.digest('hex')
+    },
+    link(root: string) {
       for (const [path, target] of links) {
         link(
           join(root, path),
@@ -285,4 +344,11 @@ export function cpuDependencies(
       }
     },
   }
+}
+
+/** Check current workspace files and installed links, without staging a build. */
+export function checkCpuInstallation(repo: string, entries: Array<string>) {
+  const graph = cpuDependencies(repo, repo, entries)
+  graph.check(repo)
+  return graph.visited
 }

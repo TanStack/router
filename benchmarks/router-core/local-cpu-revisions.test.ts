@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
+import { checkCpuInstallation } from '../local-cpu-deps.ts'
 import { withCpuRevisions } from '../local-cpu-revisions.ts'
 import type { TestContext } from 'node:test'
 
@@ -21,6 +22,10 @@ const core = 'packages/router-core'
 const plugin = '@codspeed/vitest-plugin'
 const store = 'node_modules/.pnpm'
 const options = { suite: 'router-core', baseline: 'HEAD^', candidate: 'HEAD' }
+const workspace = {
+  catalog: { vite: '1', vitest: '1' },
+  overrides: { vite: 'catalog:', [`${plugin}>axios`]: '1.21.1' },
+}
 
 // A tiny Git repository and pnpm graph. The stand-in CLIs exercise real Node
 // resolution from the disposable workspace without running a timed workload.
@@ -46,6 +51,7 @@ function fixture(t: TestContext) {
       'packages',
       'package.json',
       'pnpm-lock.yaml',
+      'pnpm-workspace.yaml',
       'tsconfig.json',
       '.nvmrc',
       '.gitignore',
@@ -65,6 +71,7 @@ function fixture(t: TestContext) {
   write('.gitignore', 'node_modules\ndist\n')
   write('.nvmrc', process.versions.node)
   write('tsconfig.json', {})
+  write('pnpm-workspace.yaml', workspace)
   const packageManager = 'pnpm@12.18.0'
   write('package.json', { packageManager, devDependencies: { vite: '1' } })
   write('benchmarks/local-cpu-reporter.mjs', '')
@@ -105,7 +112,7 @@ function fixture(t: TestContext) {
     const dependencies = {
       '@tanstack/router-core': 'workspace:*',
       vite: '1',
-      vitest: '1',
+      vitest: 'catalog:',
       [plugin]: '6.1.1',
     }
     write(`${dir}/package.json`, { type: 'module', dependencies })
@@ -121,7 +128,7 @@ function fixture(t: TestContext) {
             name,
             {
               specifier,
-              version: workspace ? `link:../../${core}` : specifier,
+              version: workspace ? `link:../../${core}` : versions[name],
             },
           ]
         }),
@@ -130,6 +137,8 @@ function fixture(t: TestContext) {
     write(`${dir}/vitest.config.ts`, 'export default {}')
   }
   const lock = {
+    catalogs: { default: { vitest: { specifier: '1', version: '1' } } },
+    overrides: { ...workspace.overrides, vite: '1' },
     importers,
     packages: Object.fromEntries(
       Object.entries(versions).map(([name, version]) => [
@@ -223,6 +232,57 @@ function fixture(t: TestContext) {
   const after = commit()
   return { cache, file, before, after, vite, installed, lock, git, commit }
 }
+
+test('checks committed workspace resolutions before reusing production builds', async (t) => {
+  const { cache, after, commit } = fixture(t)
+  const run = (baseline: string, candidate: string) =>
+    withCpuRevisions(
+      { ...options, baseline, candidate },
+      async ({ candidate }) => candidate.build.hit,
+      cache,
+    )
+  assert.ok(await run(after, after))
+  const file = 'pnpm-workspace.yaml'
+  write(file, { ...workspace, catalog: { vite: '1', vitest: '2' } })
+  const staleCatalog = commit()
+  await assert.rejects(run(after, after), /pnpm-workspace.yaml.*vitest/)
+
+  write(file, { ...workspace, catalog: { vite: '2', vitest: '1' } })
+  const staleOverride = commit()
+  write(file, { ...workspace, overrides: { vite: 'catalog:' } })
+  const removedOverride = commit()
+  write(
+    file,
+    `# harmless comment\nverifyDepsBeforeRun: error\ncatalog: { vitest: '1', vite: '1' }\noverrides: { '${plugin}>axios': '1.21.1', vite: 'catalog:' }\n`,
+  )
+  const compatible = commit()
+  write(file, 'catalog: {}')
+  assert.ok(await run(after, compatible))
+  await assert.rejects(run(staleCatalog, after), /pnpm-workspace.yaml.*vitest/)
+  await assert.rejects(run(after, staleOverride), /pnpm-workspace.yaml.*vite/)
+  await assert.rejects(
+    run(removedOverride, after),
+    /pnpm-workspace.yaml.*override/,
+  )
+})
+
+test('installation diagnostics check working files without staging dependencies', (t) => {
+  const { installed, git } = fixture(t)
+  const check = () =>
+    checkCpuInstallation(process.cwd(), [
+      'benchmarks/router-core',
+      'benchmarks/ssr',
+    ])
+  const status = git('status', '--porcelain')
+  assert.equal(check().get(installed('axios')), 'axios@1.21.1')
+  assert.equal(git('status', '--porcelain'), status)
+  assert.equal(fs.existsSync('../vendor'), false)
+  write('pnpm-workspace.yaml', { ...workspace, catalog: { vite: '1' } })
+  assert.throws(check, /pnpm-workspace.yaml.*vitest/)
+  write('pnpm-workspace.yaml', workspace)
+  write(`${core}/package.json`, { dependencies: { missing: '^1.0.0' } })
+  assert.throws(check, /packages\/router-core missing/)
+})
 
 test('both revisions run the committed harness against their own production packages', async (t) => {
   const { cache, file, before, after, git, commit } = fixture(t)
