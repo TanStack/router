@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import { join, resolve } from 'node:path'
+import { createInterface } from 'node:readline'
 import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 
@@ -118,10 +119,16 @@ test('cancelling a waiter leaves the owner intact; cancelling the owner stops it
     '-e',
     `
     const worker = require('node:child_process').spawn(process.execPath, ['-e',
-      "process.on('SIGTERM', () => {}); console.log(process.pid); setInterval(() => {}, 1000)"], { stdio: 'inherit' })
+      "process.on('SIGTERM', () => {}); console.log(String(process.pid)); setInterval(() => {}, 1000)"], { stdio: 'inherit' })
   `,
   )
-  const [worker] = await once(owner.child.stdout, 'data')
+  const [line] = await once(
+    createInterface({ input: owner.child.stdout }),
+    'line',
+  )
+  const worker = Number(line)
+  assert.ok(Number.isInteger(worker) && worker > 0)
+  process.kill(worker, 0)
   const waiter = start(cli, 'install', '--', node, '-e', 'process.exit(0)')
   await once(waiter.child.stderr, 'data')
   waiter.child.kill('SIGINT')
@@ -129,7 +136,7 @@ test('cancelling a waiter leaves the owner intact; cancelling the owner stops it
   assert.equal(status().pid, owner.child.pid)
   owner.child.kill('SIGTERM')
   assert.equal((await owner.done)[0], 143)
-  assert.throws(() => process.kill(Number(worker), 0), { code: 'ESRCH' })
+  assert.throws(() => process.kill(worker, 0), { code: 'ESRCH' })
   assert.equal(status().state, 'idle')
 })
 
