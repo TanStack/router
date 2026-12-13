@@ -200,13 +200,24 @@ export const Match = (props: { routeId: string }) => {
               }
             }}
           >
-            {wrapNotFound(router, route, routeOptions, () => (
-              <Solid.Show when={resolvedNoSsr()} fallback={<MatchContent />}>
-                <ClientOnly fallback={renderPending(resolvePendingComponent)}>
-                  <MatchContent />
-                </ClientOnly>
-              </Solid.Show>
-            ))}
+            {wrapNotFound(router, route, routeOptions, () => {
+              // Throw inside the native boundaries so Solid records the
+              // fallback for hydration, before building the failed subtree.
+              if (
+                (isServer ?? router.isServer) &&
+                currentMatch().status === 'error' &&
+                !resolvedNoSsr()
+              ) {
+                throwLoaderError(router, currentMatch())
+              }
+              return (
+                <Solid.Show when={resolvedNoSsr()} fallback={<MatchContent />}>
+                  <ClientOnly fallback={renderPending(resolvePendingComponent)}>
+                    <MatchContent />
+                  </ClientOnly>
+                </Solid.Show>
+              )
+            })}
           </Dynamic>
         </Solid.Suspense>
       </nearestMatchContext.Provider>
@@ -257,11 +268,7 @@ export const MatchInner = (): any => {
       </Solid.Match>
       <Solid.Match when={match()!.status === 'error'}>
         {(_) => {
-          const current = match()!
-          if (isServer ?? router.isServer) {
-            throwLoaderError(router, current)
-          }
-          throw current.error
+          throw match()!.error
         }}
       </Solid.Match>
     </Solid.Switch>

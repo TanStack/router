@@ -91,36 +91,38 @@ const MatchesInner = Vue.defineComponent({
   setup() {
     const router = useRouter()
 
-    const matches = useSelector(router.stores.matches)
-    const routeId = Vue.computed(() => matches.value[0]?.routeId)
+    const matches =
+      (isServer ?? router.isServer)
+        ? { value: router.stores.matches.get() }
+        : useSelector(router.stores.matches)
+    const routeId =
+      (isServer ?? router.isServer)
+        ? { value: matches.value[0]?.routeId }
+        : Vue.computed(() => matches.value[0]?.routeId)
 
     return () => {
-      // Generate a placeholder element if routeId.value is not present
-      const renderChild = () =>
-        routeId.value ? Vue.h(Match, { routeId: routeId.value }) : Vue.h('div')
+      const children = routeId.value
+        ? Vue.h(Match, { routeId: routeId.value })
+        : Vue.h('div')
 
-      // If disableGlobalCatchBoundary is true, don't wrap in CatchBoundary
       if (router.options.disableGlobalCatchBoundary) {
-        return renderChild()
+        return children
       }
 
-      return Vue.h(
-        CatchBoundary,
-        {
-          getResetKey: () => matches.value,
-          errorComponent: errorComponentFn,
-          onCatch:
-            process.env.NODE_ENV !== 'production'
-              ? (error: unknown) => {
-                  console.warn(
-                    `Warning: The following error wasn't caught by any route! At the very least, consider setting an 'errorComponent' in your RootRoute!`,
-                  )
-                  console.warn('Warning:', error)
-                }
-              : undefined,
-        },
-        { default: renderChild },
-      )
+      return Vue.h(CatchBoundary, {
+        getResetKey: () => matches.value,
+        errorComponent: errorComponentFn,
+        onCatch:
+          process.env.NODE_ENV !== 'production'
+            ? (error: unknown) => {
+                console.warn(
+                  `Warning: The following error wasn't caught by any route! At the very least, consider setting an 'errorComponent' in your RootRoute!`,
+                )
+                console.warn('Warning:', error)
+              }
+            : undefined,
+        children,
+      })
     }
   },
 })
