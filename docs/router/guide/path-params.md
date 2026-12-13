@@ -139,6 +139,7 @@ Higher `params.priority` values are tried first. The default priority is `0`, an
 
 `params.parse` runs during route planning and may be evaluated more than once.
 It must be deterministic and side-effect-free for the same raw params.
+For example, `/{-$a}/{-$b}/end` can match `/one/end` with either `a` or `b` set to `one`. If the parser rejects the first binding by returning `false`, TanStack Router can try the second. If the first binding wins, TanStack Router can skip the equally ranked alternative.
 
 ```tsx title="src/routes/posts.$postId.tsx"
 export const Route = createFileRoute('/posts/$postId')({
