@@ -1,8 +1,10 @@
 import { isbot } from 'isbot'
 import { invariant } from '../invariant'
 import type { AnyRouter, RegisteredRouter, ServerSsr } from '../router'
-import type { AnyRouteMatch, MakeRouteMatchUnion } from '../Matches'
-import type { Awaitable } from '../utils'
+import type { AnyRouteMatch, MakeRouteMatchFromRoute } from '../Matches'
+import type { AnyRoute, BeforeLoadContextParameter } from '../route'
+import type { ParseRoute } from '../routeInfo'
+import type { Awaitable, PartialMergeAllObject } from '../utils'
 
 /** @experimental */
 export interface SsrStreamingConfig {
@@ -21,16 +23,21 @@ type IncompleteMatch =
   | { readonly ssr: false }
   | { readonly _notFound: true }
 
+type IncompleteContext<T extends AnyRoute['types']> = PartialMergeAllObject<
+  | BeforeLoadContextParameter<T['parentRoute'], T['routerContext'], T['routeContextFn']>
+  | T['allContext']
+>
+
 // A root not-found can have success status without completing beforeLoad.
-type StreamingMatch<T extends AnyRouteMatch> = T extends AnyRouteMatch
-  ? StreamingMatchFields<T> & (
+export type StreamingMatch<T extends AnyRoute> = T extends AnyRoute
+  ? StreamingMatchFields<MakeRouteMatchFromRoute<T>> & (
       | {
           readonly status: 'success'
           readonly ssr: true | 'data-only'
           readonly _notFound?: false
-          readonly context: Readonly<T['context']>
+          readonly context: Readonly<T['types']['allContext']>
         }
-      | (IncompleteMatch & { readonly context: Readonly<Partial<T['context']>> })
+      | (IncompleteMatch & { readonly context: Readonly<IncompleteContext<T['types']>> })
     )
   : never
 
@@ -42,7 +49,7 @@ export type SsrStreamingOption<TRouter extends AnyRouter = RegisteredRouter> =
   | SsrStreamingConfig
   | ((ctx: {
       request: Request
-      matches: ReadonlyArray<StreamingMatch<MakeRouteMatchUnion<TRouter>>>
+      matches: ReadonlyArray<StreamingMatch<ParseRoute<TRouter['routeTree']>>>
     }) => Awaitable<SsrStreamingConfig | undefined>)
 
 function defaultStreaming(request: Request) {

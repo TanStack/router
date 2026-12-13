@@ -10,7 +10,8 @@ function checkStreamingInference() {
     getParentRoute: () => root,
     path: 'articles/$id',
     validateSearch: () => ({ page: 1 }),
-    beforeLoad: () => ({ preview: false }),
+    context: () => ({ user: 'anonymous' }),
+    beforeLoad: () => ({ preview: false, user: { name: 'Alice' } }),
     loader: () => ({ title: 'Article' }),
   })
   const routeTree = root.addChildren([article])
@@ -33,12 +34,14 @@ function checkStreamingInference() {
             expectTypeOf(match.search.page).toEqualTypeOf<number>()
             expectTypeOf(match.loaderData?.title).toEqualTypeOf<string | undefined>()
             expectTypeOf(match.context.preview).toEqualTypeOf<boolean | undefined>()
+            expectTypeOf(match.context.user).toEqualTypeOf<string | { name: string } | undefined>()
             if (match.status !== 'success' || match.ssr === false || match._notFound) {
               // @ts-expect-error Validation can fail or SSR can skip beforeLoad.
               const preview: boolean = match.context.preview
               return undefined
             }
             expectTypeOf(match.context.preview).toEqualTypeOf<boolean>()
+            expectTypeOf(match.context.user.name).toEqualTypeOf<string>()
             // @ts-expect-error The policy cannot rewrite route parameters.
             match.params.id = 'another'
             // @ts-expect-error The request policy cannot change the match.
