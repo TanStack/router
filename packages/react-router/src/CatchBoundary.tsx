@@ -5,23 +5,18 @@ import { wrapInNonRouteComponentContext } from './nonRouteComponentContext'
 import type { ErrorRouteComponent } from './route'
 import type { ErrorInfo } from 'react'
 
-export class CatchBoundary extends React.Component<{
-  getResetKey: () => unknown
-  children: React.ReactNode
-  errorComponent?: ErrorRouteComponent
-  onCatch?: (error: unknown, errorInfo: ErrorInfo) => void
-}> {
-  // Wrapping caught values keeps every possible thrown value truthy.
-  state = { error: 0 } as { error: [unknown] | 0; resetKey?: unknown }
+type BoundaryState = { error: [unknown] | 0; resetKey?: unknown }
 
-  static getDerivedStateFromProps(
-    props: { getResetKey: () => unknown },
-    state: { resetKey?: unknown; error: [unknown] | 0 },
-  ) {
-    const resetKey = props.getResetKey()
-
-    return state.resetKey === resetKey ? null : { resetKey, error: 0 }
+class Boundary<TKey> extends React.Component<
+  TKey & {
+    children: React.ReactNode
+    errorComponent?: ErrorRouteComponent
+    onCatch?: (error: unknown, errorInfo: ErrorInfo) => void
   }
+> {
+  // Wrapping caught values keeps every possible thrown value truthy.
+  state: BoundaryState = { error: 0 }
+
   static getDerivedStateFromError(error: unknown) {
     return { error: [error] }
   }
@@ -48,6 +43,28 @@ export class CatchBoundary extends React.Component<{
     }
 
     return this.props.children
+  }
+}
+
+function resetState(resetKey: unknown, state: BoundaryState) {
+  return state.resetKey === resetKey ? null : { resetKey, error: 0 }
+}
+
+export class RouteBoundary extends Boundary<{ resetKey: unknown }> {
+  static getDerivedStateFromProps(
+    props: { resetKey: unknown },
+    state: BoundaryState,
+  ) {
+    return resetState(props.resetKey, state)
+  }
+}
+
+export class CatchBoundary extends Boundary<{ getResetKey: () => unknown }> {
+  static getDerivedStateFromProps(
+    props: { getResetKey: () => unknown },
+    state: BoundaryState,
+  ) {
+    return resetState(props.getResetKey(), state)
   }
 }
 

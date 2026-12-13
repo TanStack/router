@@ -2,7 +2,12 @@
 
 import * as React from 'react'
 import { _isRouteDeparting } from '@tanstack/router-core'
-import type { AnyRoute, AnyRouter, ParsedLocation } from '@tanstack/router-core'
+import type {
+  AnyRoute,
+  AnyRouteMatch,
+  AnyRouter,
+  ParsedLocation,
+} from '@tanstack/router-core'
 
 declare module '@tanstack/router-core' {
   // Declaration merging requires the original type parameters.
@@ -67,6 +72,19 @@ export function createLinkScope(
 }
 
 export const matchContext = React.createContext<string | undefined>(undefined)
+
+export function matchByRouteId(
+  matches: Array<AnyRouteMatch>,
+  routeId: string | undefined,
+) {
+  for (let i = 0; i < matches.length; i++) {
+    const match = matches[i]!
+    if (match.routeId === routeId) {
+      return match
+    }
+  }
+  return undefined
+}
 
 // N.B. this only exists so we can conditionally call useContext on it when we are not interested in the nearest match
 export const dummyMatchContext = React.createContext<string | undefined>(
