@@ -1,4 +1,8 @@
-import { createRootRoute, createRouter } from '@tanstack/react-router'
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+} from '@tanstack/react-router'
 import { expect, test, vi } from 'vitest'
 import { createScenarioSetup } from './scenarios/harness'
 import { makeLoaderData } from './scenarios/loaders/shared'
@@ -27,6 +31,62 @@ test('both nested params selectors distinguish changes at each depth', () => {
     }
   }
 })
+
+test.each(['blocked', 'once', 'twice'])(
+  'hover waits for a single preload (mouseover handled %s)',
+  async (delivery) => {
+    const loader = vi.fn(async () => 'items loaded')
+    const scenario = createScenarioSetup({
+      frameworkLabel: 'React',
+      mount(container, history) {
+        const root = createRootRoute()
+        const items = createRoute({
+          getParentRoute: () => root,
+          path: '/items',
+          loader,
+        })
+        const router = createRouter({
+          history,
+          routeTree: root.addChildren([items]),
+          defaultPreloadStaleTime: 0,
+        })
+        const link = document.createElement('a')
+        link.dataset.testid = 'items'
+        container.append(link)
+        if (delivery === 'blocked') {
+          container.addEventListener(
+            'mouseover',
+            (e) => e.stopPropagation(),
+            true,
+          )
+        }
+        link.addEventListener('mouseover', () => {
+          void router.preloadRoute({ to: '/items' })
+          if (delivery === 'twice') {
+            void router.preloadRoute({ to: '/items' })
+          }
+        })
+        return { router, unmount() {} }
+      },
+      steps: [{ type: 'hover', testId: 'items' }],
+      assertAfterStep: (_index, _container, _history, preloaded) => {
+        expect(preloaded?.at(-1)?.loaderData).toBe('items loaded')
+      },
+    })
+
+    try {
+      if (delivery === 'once') {
+        await scenario.before()
+        await scenario.tick()
+        expect(loader).toHaveBeenCalledTimes(2)
+      } else {
+        await expect(scenario.before()).rejects.toThrow(/items.*preload/)
+      }
+    } finally {
+      scenario.after()
+    }
+  },
+)
 
 test('each invocation releases its scroll listeners and navigation steps', async () => {
   const add = globalThis.addEventListener
