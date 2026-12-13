@@ -1,5 +1,6 @@
 import * as Solid from 'solid-js'
 import { notFoundRouteId } from '@tanstack/router-core'
+import { isServer } from '@tanstack/router-core/isServer'
 import { useRouter } from './useRouter'
 import type {
   BlockerFnArgs,
@@ -87,50 +88,28 @@ function _resolveBlockerOpts(
   opts?: UseBlockerOpts | LegacyBlockerOpts | LegacyBlockerFn,
   condition?: boolean | any,
 ): UseBlockerOpts {
-  if (opts === undefined) {
-    return {
-      shouldBlockFn: () => true,
-      withResolver: false,
-    }
-  }
-
-  if ('shouldBlockFn' in opts) {
+  if (opts && 'shouldBlockFn' in opts) {
     return opts
   }
 
-  if (typeof opts === 'function') {
-    const shouldBlock = Boolean(condition ?? true)
-
-    const _customBlockerFn = async () => {
-      if (shouldBlock) return await opts()
-      return false
-    }
-
-    return {
-      shouldBlockFn: _customBlockerFn,
-      enableBeforeUnload: shouldBlock,
-      withResolver: false,
-    }
-  }
-
-  const shouldBlock = Solid.createMemo(() => Boolean(opts.condition ?? true))
-
-  const _customBlockerFn = async () => {
-    if (shouldBlock() && opts.blockerFn !== undefined) {
-      return await opts.blockerFn()
-    }
-    return shouldBlock()
-  }
+  const isFn = typeof opts === 'function'
+  const fn = isFn ? opts : undefined
+  const legacy = isFn ? undefined : opts
+  const shouldBlock = () =>
+    Boolean((fn ? condition : legacy?.condition) ?? true)
 
   return {
-    get shouldBlockFn() {
-      return _customBlockerFn
-    },
-    get enableBeforeUnload() {
-      return shouldBlock()
-    },
+    shouldBlockFn: () =>
+      shouldBlock()
+        ? fn
+          ? fn()
+          : legacy?.blockerFn
+            ? legacy.blockerFn()
+            : true
+        : false,
+    enableBeforeUnload: shouldBlock,
     get withResolver() {
-      return opts.blockerFn === undefined
+      return Boolean(legacy && !legacy.blockerFn)
     },
   }
 }
@@ -170,88 +149,102 @@ export function useBlocker(
   opts?: UseBlockerOpts | LegacyBlockerOpts | LegacyBlockerFn,
   condition?: boolean | any,
 ): Solid.Accessor<BlockerResolver> | void {
-  const props = Solid.mergeProps(
-    {
-      enableBeforeUnload: true,
-      disabled: false,
-      withResolver: false,
-    },
-    _resolveBlockerOpts(opts, condition),
-  )
-
   const router = useRouter()
+
+  if (isServer ?? router.isServer) {
+    return () => IDLE_RESOLVER
+  }
+
+  const props = _resolveBlockerOpts(opts, condition)
 
   const [resolver, setResolver] =
     Solid.createSignal<BlockerResolver>(IDLE_RESOLVER)
 
+  const isDisabled = Solid.createMemo(() => Boolean(props.disabled))
+
   Solid.createEffect(() => {
-    if (props.disabled) {
+    if (isDisabled()) {
       return
     }
 
-    const blockerFnComposed = async (blockerFnArgs: BlockerFnArgs) => {
-      function getLocation(
-        location: HistoryLocation,
-      ): AnyShouldBlockFnLocation {
-        const parsedLocation = router.parseLocation(location)
-        const [, rawParams, foundRoute] = router.getMatchedRoutes(
-          parsedLocation.pathname,
-        )
-        return {
-          routeId: foundRoute?.id ?? notFoundRouteId,
-          fullPath: foundRoute?.fullPath ?? parsedLocation.pathname,
-          pathname: parsedLocation.pathname,
-          params: rawParams,
-          search: parsedLocation.search,
-        }
+    let active = true
+
+    function getLocation(location: HistoryLocation): AnyShouldBlockFnLocation {
+      const parsedLocation = router.parseLocation(location)
+      const [, rawParams, foundRoute] = router.getMatchedRoutes(
+        parsedLocation.pathname,
+      )
+      return {
+        routeId: foundRoute?.id ?? notFoundRouteId,
+        fullPath: foundRoute?.fullPath ?? parsedLocation.pathname,
+        pathname: parsedLocation.pathname,
+        params: rawParams,
+        search: parsedLocation.search,
       }
-
-      const current = getLocation(blockerFnArgs.currentLocation)
-      const next = getLocation(blockerFnArgs.nextLocation)
-
-      if (
-        current.routeId === notFoundRouteId &&
-        next.routeId !== notFoundRouteId
-      ) {
-        return false
-      }
-
-      const shouldBlock = await props.shouldBlockFn({
-        action: blockerFnArgs.action,
-        current,
-        next,
-      })
-      if (!props.withResolver) {
-        return shouldBlock
-      }
-
-      if (!shouldBlock) {
-        return false
-      }
-
-      const promise = new Promise<boolean>((resolve) => {
-        setResolver({
-          status: 'blocked',
-          current,
-          next,
-          action: blockerFnArgs.action,
-          proceed: () => resolve(false),
-          reset: () => resolve(true),
-        })
-      })
-
-      const canNavigateAsync = await promise
-      setResolver(IDLE_RESOLVER)
-
-      return canNavigateAsync
     }
 
-    Solid.onCleanup(
-      router.history.block({
-        blockerFn: blockerFnComposed,
-        enableBeforeUnload: props.enableBeforeUnload,
-      }),
-    )
+    const unsubscribe = router.history.block({
+      blockerFn: async (blockerFnArgs: BlockerFnArgs) => {
+        if (!active) {
+          return false
+        }
+
+        const current = getLocation(blockerFnArgs.currentLocation)
+        const next = getLocation(blockerFnArgs.nextLocation)
+
+        if (
+          current.routeId === notFoundRouteId &&
+          next.routeId !== notFoundRouteId
+        ) {
+          return false
+        }
+
+        const { shouldBlockFn, withResolver } = props
+        const shouldBlock = await shouldBlockFn({
+          action: blockerFnArgs.action,
+          current,
+          next,
+        })
+        if (!withResolver || !shouldBlock || !active) {
+          return shouldBlock
+        }
+
+        const canNavigateAsync = await new Promise<boolean>((resolve) => {
+          setResolver({
+            status: 'blocked',
+            current,
+            next,
+            action: blockerFnArgs.action,
+            proceed: () => {
+              if (active) {
+                resolve(false)
+              }
+            },
+            reset: () => {
+              if (active) {
+                resolve(true)
+              }
+            },
+          })
+        })
+        if (active) {
+          setResolver(IDLE_RESOLVER)
+        }
+
+        return canNavigateAsync
+      },
+      // Read lazily so enableBeforeUnload/condition updates do not re-register the blocker.
+      enableBeforeUnload: () => {
+        const enable = active && (props.enableBeforeUnload ?? true)
+        return typeof enable === 'function' ? enable() : enable
+      },
+    })
+
+    Solid.onCleanup(() => {
+      active = false
+      setResolver(IDLE_RESOLVER)
+      unsubscribe()
+    })
   })
 
   return resolver

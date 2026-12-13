@@ -7,6 +7,7 @@ import { createSignal } from 'solid-js'
 import {
   Block,
   RouterProvider,
+  createBrowserHistory,
   createMemoryHistory,
   createRootRoute,
   createRoute,
@@ -871,5 +872,156 @@ describe('useBlocker', () => {
         search: {},
       },
     })
+  })
+
+  test('preserves committed blocker order when enableBeforeUnload or legacy condition updates', async () => {
+    const history = createBrowserHistory()
+    try {
+      const blockSpy = vi.spyOn(history, 'block')
+      const order: Array<string> = []
+      let setDirty!: Setter<boolean>
+      let setLegacyCond!: Setter<boolean>
+
+      const rootRoute = createRootRoute()
+      const indexRoute = createRoute({
+        getParentRoute: () => rootRoute,
+        path: '/',
+        component: () => {
+          const navigate = useNavigate()
+          const [dirty, _setDirty] = createSignal(false)
+          const [legacyCond, _setLegacyCond] = createSignal(false)
+          setDirty = _setDirty
+          setLegacyCond = _setLegacyCond
+
+          return (
+            <>
+              <Block
+                shouldBlockFn={() => {
+                  order.push(`first-${dirty()}`)
+                  return false
+                }}
+                enableBeforeUnload={dirty()}
+              />
+              <Block
+                condition={legacyCond()}
+                blockerFn={() => {
+                  order.push('legacy')
+                  return false
+                }}
+              />
+              <Block
+                shouldBlockFn={() => {
+                  order.push('later')
+                  return true
+                }}
+                enableBeforeUnload={false}
+              />
+              <h1>Index</h1>
+              <button onClick={() => navigate({ to: '/posts' })}>Posts</button>
+            </>
+          )
+        },
+      })
+      const postsRoute = createRoute({
+        getParentRoute: () => rootRoute,
+        path: '/posts',
+        component: () => <h1>Posts</h1>,
+      })
+
+      const router = createRouter({
+        routeTree: rootRoute.addChildren([indexRoute, postsRoute]),
+        history,
+      })
+
+      render(() => <RouterProvider router={router} />)
+
+      const postsButton = await screen.findByRole('button', { name: 'Posts' })
+      expect(blockSpy).toHaveBeenCalledTimes(3)
+
+      const beforeUnload1 = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(beforeUnload1)
+      expect(beforeUnload1.defaultPrevented).toBe(false)
+
+      // Updating enableBeforeUnload and legacy condition must not re-register or reorder blockers
+      setDirty(true)
+      setLegacyCond(true)
+      expect(blockSpy).toHaveBeenCalledTimes(3)
+
+      const beforeUnload2 = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(beforeUnload2)
+      expect(beforeUnload2.defaultPrevented).toBe(true)
+
+      fireEvent.click(postsButton)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(order).toEqual(['first-true', 'legacy', 'later'])
+
+      setDirty(false)
+      setLegacyCond(false)
+      expect(blockSpy).toHaveBeenCalledTimes(3)
+      const beforeUnload3 = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(beforeUnload3)
+      expect(beforeUnload3.defaultPrevented).toBe(false)
+    } finally {
+      history.destroy()
+    }
+  })
+
+  test('retired blocker does not execute when disabled while an earlier async blocker is pending', async () => {
+    const history = createMemoryHistory({ initialEntries: ['/'] })
+    let releaseGate!: () => void
+    const gate = new Promise<boolean>((resolve) => {
+      releaseGate = () => resolve(false)
+    })
+    const secondFn = vi.fn(() => true)
+    let setDisabled!: Setter<boolean>
+
+    const removeGate = history.block({
+      blockerFn: () => gate,
+      enableBeforeUnload: false,
+    })
+
+    const rootRoute = createRootRoute()
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: () => {
+        const [disabled, _setDisabled] = createSignal(false)
+        setDisabled = _setDisabled
+        return (
+          <>
+            <Block
+              shouldBlockFn={secondFn}
+              withResolver
+              disabled={disabled()}
+            />
+            <h1>Index</h1>
+          </>
+        )
+      },
+    })
+    const postsRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/posts',
+      component: () => <h1>Posts</h1>,
+    })
+
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute, postsRoute]),
+      history,
+    })
+
+    render(() => <RouterProvider router={router} />)
+    await screen.findByRole('heading', { name: 'Index' })
+
+    const nav = router.navigate({ to: '/posts' })
+    setDisabled(true)
+    releaseGate()
+    await nav
+
+    expect(
+      await screen.findByRole('heading', { name: 'Posts' }),
+    ).toBeInTheDocument()
+    expect(secondFn).not.toHaveBeenCalled()
+    removeGate()
   })
 })

@@ -3,6 +3,7 @@
 import * as React from 'react'
 import { notFoundRouteId } from '@tanstack/router-core'
 import { useRouter } from './useRouter'
+import { useLayoutEffect } from './utils'
 import type {
   BlockerFnArgs,
   HistoryAction,
@@ -88,46 +89,18 @@ function _resolveBlockerOpts(
   opts?: UseBlockerOpts | LegacyBlockerOpts | LegacyBlockerFn,
   condition?: boolean | any,
 ): UseBlockerOpts {
-  if (opts === undefined) {
-    return {
-      shouldBlockFn: () => true,
-      withResolver: false,
-    }
-  }
-
-  if ('shouldBlockFn' in opts) {
+  if (opts && 'shouldBlockFn' in opts) {
     return opts
   }
 
-  if (typeof opts === 'function') {
-    const shouldBlock = Boolean(condition ?? true)
-
-    const _customBlockerFn = async () => {
-      if (shouldBlock) return await opts()
-      return false
-    }
-
-    return {
-      shouldBlockFn: _customBlockerFn,
-      enableBeforeUnload: shouldBlock,
-      withResolver: false,
-    }
-  }
-
-  const shouldBlock = Boolean(opts.condition ?? true)
-  const fn = opts.blockerFn
-
-  const _customBlockerFn = async () => {
-    if (shouldBlock && fn !== undefined) {
-      return await fn()
-    }
-    return shouldBlock
-  }
+  const isFn = typeof opts === 'function'
+  const shouldBlock = Boolean((isFn ? condition : opts?.condition) ?? true)
+  const fn = isFn ? opts : opts?.blockerFn
 
   return {
-    shouldBlockFn: _customBlockerFn,
+    shouldBlockFn: () => (shouldBlock && fn ? fn() : shouldBlock),
     enableBeforeUnload: shouldBlock,
-    withResolver: fn === undefined,
+    withResolver: Boolean(opts && !fn),
   }
 }
 
@@ -164,87 +137,115 @@ export function useBlocker(
   opts?: UseBlockerOpts | LegacyBlockerOpts | LegacyBlockerFn,
   condition?: boolean | any,
 ): BlockerResolver | void {
-  const {
-    shouldBlockFn,
-    enableBeforeUnload = true,
-    disabled = false,
-    withResolver = false,
-  } = _resolveBlockerOpts(opts, condition)
+  const resolved = _resolveBlockerOpts(opts, condition)
+  const disabled = Boolean(resolved.disabled)
 
   const router = useRouter()
   const { history } = router
 
   const [resolver, setResolver] = React.useState<BlockerResolver>(IDLE_RESOLVER)
+  const optsRef = React.useRef(resolved)
+  const liveRef = React.useRef(false)
+
+  // Publish latest options on commit so suspended renders never leak early
+  // and callback/option updates preserve committed blocker order.
+  useLayoutEffect(() => {
+    optsRef.current = resolved
+  })
+
+  useLayoutEffect(() => {
+    liveRef.current = !disabled
+    return () => {
+      liveRef.current = false
+    }
+  }, [disabled])
 
   React.useEffect(() => {
-    const blockerFnComposed = async (blockerFnArgs: BlockerFnArgs) => {
-      function getLocation(
-        location: HistoryLocation,
-      ): AnyShouldBlockFnLocation {
-        const parsedLocation = router.parseLocation(location)
-        const [, rawParams, foundRoute] = router.getMatchedRoutes(
-          parsedLocation.pathname,
-        )
-        return {
-          routeId: foundRoute?.id ?? notFoundRouteId,
-          fullPath: foundRoute?.fullPath ?? parsedLocation.pathname,
-          pathname: parsedLocation.pathname,
-          params: rawParams,
-          search: router.options.parseSearch(location.search),
-        }
-      }
-
-      const current = getLocation(blockerFnArgs.currentLocation)
-      const next = getLocation(blockerFnArgs.nextLocation)
-
-      if (
-        current.routeId === notFoundRouteId &&
-        next.routeId !== notFoundRouteId
-      ) {
-        return false
-      }
-
-      const shouldBlock = await shouldBlockFn({
-        action: blockerFnArgs.action,
-        current,
-        next,
-      })
-      if (!withResolver) {
-        return shouldBlock
-      }
-
-      if (!shouldBlock) {
-        return false
-      }
-
-      const promise = new Promise<boolean>((resolve) => {
-        setResolver({
-          status: 'blocked',
-          current,
-          next,
-          action: blockerFnArgs.action,
-          proceed: () => resolve(false),
-          reset: () => resolve(true),
-        })
-      })
-
-      const canNavigateAsync = await promise
-      setResolver(IDLE_RESOLVER)
-
-      return canNavigateAsync
+    if (disabled) {
+      return
     }
 
-    return disabled
-      ? undefined
-      : history.block({ blockerFn: blockerFnComposed, enableBeforeUnload })
-  }, [
-    shouldBlockFn,
-    enableBeforeUnload,
-    disabled,
-    withResolver,
-    history,
-    router,
-  ])
+    let active = true
+
+    function getLocation(location: HistoryLocation): AnyShouldBlockFnLocation {
+      const parsedLocation = router.parseLocation(location)
+      const [, rawParams, foundRoute] = router.getMatchedRoutes(
+        parsedLocation.pathname,
+      )
+      return {
+        routeId: foundRoute?.id ?? notFoundRouteId,
+        fullPath: foundRoute?.fullPath ?? parsedLocation.pathname,
+        pathname: parsedLocation.pathname,
+        params: rawParams,
+        search: router.options.parseSearch(location.search),
+      }
+    }
+
+    const unsubscribe = history.block({
+      blockerFn: async (blockerFnArgs: BlockerFnArgs) => {
+        if (!active || optsRef.current.disabled) {
+          return false
+        }
+
+        const current = getLocation(blockerFnArgs.currentLocation)
+        const next = getLocation(blockerFnArgs.nextLocation)
+
+        if (
+          current.routeId === notFoundRouteId &&
+          next.routeId !== notFoundRouteId
+        ) {
+          return false
+        }
+
+        const { shouldBlockFn, withResolver } = optsRef.current
+        const shouldBlock = await shouldBlockFn({
+          action: blockerFnArgs.action,
+          current,
+          next,
+        })
+        if (!withResolver || !shouldBlock || !active || !liveRef.current) {
+          return shouldBlock
+        }
+
+        const canNavigateAsync = await new Promise<boolean>((resolve) => {
+          setResolver({
+            status: 'blocked',
+            current,
+            next,
+            action: blockerFnArgs.action,
+            proceed: () => {
+              if (active && liveRef.current) {
+                resolve(false)
+              }
+            },
+            reset: () => {
+              if (active && liveRef.current) {
+                resolve(true)
+              }
+            },
+          })
+        })
+        if (active) {
+          setResolver(IDLE_RESOLVER)
+        }
+
+        return canNavigateAsync
+      },
+      enableBeforeUnload: () => {
+        const enable =
+          active &&
+          !optsRef.current.disabled &&
+          (optsRef.current.enableBeforeUnload ?? true)
+        return typeof enable === 'function' ? enable() : enable
+      },
+    })
+
+    return () => {
+      active = false
+      setResolver(IDLE_RESOLVER)
+      unsubscribe()
+    }
+  }, [disabled, history, router])
 
   return resolver
 }
