@@ -166,7 +166,9 @@ function resolveBaseline(history, baseline, baseSha) {
   const sha = findCommit(ids, requested)
   const match = sha && snapshots.find((entry) => entry.commit.id === sha)
   const entry = match || (baseline ? undefined : snapshots.at(-1))
-  const metrics = baseline ? metricsById(baseline) : entry?.metrics ?? new Map()
+  const metrics = baseline
+    ? metricsById(baseline)
+    : (entry?.metrics ?? new Map())
   // Tied commit timestamps don't establish which commit came first.
   const trend = entry
     ? snapshots.filter((point) => point.date < entry.date)
