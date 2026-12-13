@@ -180,14 +180,20 @@ export async function stopJob(
   }
 }
 
-/** The machine is too busy to measure reliably (exit code 4). */
+/** CPU load is too high or unavailable for reliable measurements (exit code 4). */
 export class BusyMachineError extends Error {}
 
 /** Cumulative CPU time over all cores (ms), for busy-fraction deltas. */
 export function cpuTimes() {
+  const cpus = os.cpus()
+  if (!cpus.length) {
+    throw new BusyMachineError(
+      'CPU counters unavailable. Check that os.cpus() reports CPU times on this host.',
+    )
+  }
   let busy = 0
   let total = 0
-  for (const { times } of os.cpus()) {
+  for (const { times } of cpus) {
     const work = times.user + times.nice + times.sys + times.irq
     busy += work
     total += work + times.idle
@@ -201,7 +207,13 @@ export function busyBetween(
   to: ReturnType<typeof cpuTimes>,
 ) {
   const total = to.total - from.total
-  return total > 0 ? (to.busy - from.busy) / total : 0
+  const busy = to.busy - from.busy
+  if (!Number.isFinite(total) || total <= 0 || !(busy >= 0 && busy <= total)) {
+    throw new BusyMachineError(
+      'Invalid CPU sample. Check that os.cpus() counters advance on this host and retry.',
+    )
+  }
+  return busy / total
 }
 
 async function sampleBusy(ms: number, signal?: AbortSignal) {

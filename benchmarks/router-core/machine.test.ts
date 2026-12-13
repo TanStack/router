@@ -167,14 +167,45 @@ test('nested wrappers pass literal arguments, exit codes and spawn failures thro
   assert.equal(status().state, 'idle')
 })
 
-test('the CPU gate rejects sustained load before starting a build and releases the lock', (t) => {
-  const { run, status } = fixture(t)
+function cpuSample(reading: string) {
   const mock = `import os from 'node:os'
     let ticks = 0
-    os.cpus = () => [{ times: { user: ++ticks, nice: 0, sys: 0, irq: 0, idle: 0 } }]`
+    os.cpus = () => ${reading}`
+  return ['--import', `data:text/javascript,${encodeURIComponent(mock)}`]
+}
+
+test('the CPU gate rejects missing counters even with --allow-load', (t) => {
+  const { run, status } = fixture(t)
+  const result = run(...cpuSample('[]'), cpu, 'router-core', '--allow-load')
+  assert.equal(result.status, 4, result.stderr)
+  assert.match(result.stderr, /CPU.*os\.cpus/)
+  assert.equal(status().state, 'idle')
+})
+
+test('status distinguishes stalled CPU counters from genuine idle time', (t) => {
+  const { run } = fixture(t)
+  const sample = (idle: string) =>
+    run(
+      ...cpuSample(
+        `[{ times: { user: 1, nice: 0, sys: 0, irq: 0, idle: ${idle} } }]`,
+      ),
+      cli,
+      'status',
+    )
+  const stalled = sample('1')
+  assert.equal(stalled.status, 4, stalled.stderr)
+  assert.match(stalled.stderr, /CPU.*os\.cpus/)
+  const idle = sample('++ticks')
+  assert.equal(idle.status, 0, idle.stderr)
+  assert.equal(JSON.parse(idle.stdout).cpuBusy, 0)
+})
+
+test('the CPU gate rejects sustained load before starting a build and releases the lock', (t) => {
+  const { run, status } = fixture(t)
   const args = [
-    '--import',
-    `data:text/javascript,${encodeURIComponent(mock)}`,
+    ...cpuSample(
+      '[{ times: { user: ++ticks, nice: 0, sys: 0, irq: 0, idle: 0 } }]',
+    ),
     cpu,
     'router-core',
     '--load-wait',

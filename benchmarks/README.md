@@ -34,6 +34,9 @@ Status prints one JSON object without acquiring or repairing the lock.
 `idle`, `running` or `stale`. For an owner, check `workload`, `pid`,
 `elapsedSeconds`, the checkout's `revision` (HEAD, or `null` outside Git)
 and `progress` when available. The wrapper never records the command line.
+If CPU counters are missing or don't advance, status and measurements exit
+4 with a diagnostic instead of reporting an idle CPU. `--allow-load` only
+relaxes the limit for valid samples.
 
 On macOS and Linux, local browser-nav runs, CPU suites, bundle builds and
 variant tools, and memory flame scripts share one reservation across
