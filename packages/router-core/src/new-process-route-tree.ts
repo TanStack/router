@@ -870,13 +870,7 @@ function getNodeMatch<T extends RouteLike>(
 
   type Frame = MatchStackFrame<T>
 
-  // use a stack to explore all possible paths (params cause branching)
-  // iterate "backwards" (low priority first) so that we can push() each candidate, and pop() the highest priority candidate first
-  // - pros: it is depth-first, so we find full matches faster
-  // - cons: we cannot short-circuit, because highest priority matches are at the end of the loop (for loop with i--) (but we have no good short-circuiting anyway)
-  // other possible approaches:
-  // - shift instead of pop (measure performance difference), this allows iterating "forwards" (effectively breadth-first)
-  // - never remove from the stack, keep a cursor instead. Then we can push "forwards" and avoid reversing the order of candidates (effectively breadth-first)
+  // Push lower-priority candidates first so we explore stronger branches first.
   const stack: Array<Frame> = [
     {
       node: segmentTree,
@@ -894,25 +888,21 @@ function getNodeMatch<T extends RouteLike>(
   while (stack.length) {
     const frame = stack.pop()!
     const { node, index, skipped, statics, dynamics, optionals } = frame
-    let { extract, rawParams } = frame
 
-    // Wildcard candidates are pushed speculatively as fallbacks in case a
-    // higher-priority wildcard later fails params.parse. If a better wildcard
-    // has already validated and become bestMatch, lower-priority wildcard
-    // fallbacks cannot win anymore and should not run params.parse.
+    // A terminal wildcard has its final score. Other branches can set at most
+    // the remaining low bits of the static score. Keep ties for later ranking.
     if (
-      node.kind === SEGMENT_TYPE_WILDCARD &&
-      node.route &&
-      !isFrameMoreSpecific(bestMatch, frame)
+      bestMatch &&
+      (node.kind === SEGMENT_TYPE_WILDCARD && node.route
+        ? !isFrameMoreSpecific(bestMatch, frame)
+        : bestMatch.statics > statics &&
+          bestMatch.statics > statics + (2 ** (partsLength - index) - 1))
     ) {
       continue
     }
 
-    if (node.parse) {
-      const result = validateParseParams(path, parts, frame)
-      if (!result) continue
-      rawParams = frame.rawParams
-      extract = frame.extract
+    if (node.parse && !validateParseParams(path, parts, frame)) {
+      continue
     }
 
     // In fuzzy mode, track the best partial match we've found so far
@@ -941,6 +931,7 @@ function getNodeMatch<T extends RouteLike>(
         continue
     }
 
+    const { extract, rawParams } = frame
     const part = isBeyondPath ? undefined : parts[index]!
     let lowerPart: string
 
@@ -956,12 +947,7 @@ function getNodeMatch<T extends RouteLike>(
         extract,
         rawParams,
       }
-      let indexValid = true
-      if (node.index.parse) {
-        const result = validateParseParams(path, parts, indexFrame)
-        if (!result) indexValid = false
-      }
-      if (indexValid) {
+      if (!node.index.parse || validateParseParams(path, parts, indexFrame)) {
         // perfect match, no need to continue
         // this is an optimization, algorithm should work correctly without this block
         if (
@@ -1187,28 +1173,19 @@ function validateParseParams<T extends RouteLike>(
   parts: Array<string>,
   frame: MatchStackFrame<T>,
 ) {
-  let rawParams: Record<string, string>
-  let state: ParamExtractionState
-
   try {
-    ;[rawParams, state] = extractParams(path, parts, frame)
+    ;[frame.rawParams, frame.extract] = extractParams(path, parts, frame)
   } catch {
-    return null
+    return false
   }
 
-  frame.rawParams = rawParams
-  frame.extract = state
-
-  if (!frame.node.parse) return true
-
   try {
-    if (frame.node.parse(rawParams) === false) return null
+    return frame.node.parse!(frame.rawParams) !== false
   } catch {
     // Thrown parse errors should be surfaced on the selected match by
     // extractStrictParams, not used as fallback route selection.
+    return true
   }
-
-  return true
 }
 
 function isFrameMoreSpecific(
