@@ -40,6 +40,20 @@ const integerParse = (key: string) =>
     return Number.isInteger(value)
   })
 
+function createParsedRoute(path: string) {
+  const rootRoute = new BaseRootRoute({})
+  const route = new BaseRoute({
+    getParentRoute: () => rootRoute,
+    path,
+    params: { parse: (params) => params },
+  })
+  const router = createTestRouter({
+    routeTree: rootRoute.addChildren([route]),
+    history: createMemoryHistory(),
+  })
+  return { router, route }
+}
+
 describe('params.parse route selection', () => {
   describe('basic matching', () => {
     it('matches route when params.parse returns params', () => {
@@ -753,6 +767,108 @@ describe('params.parse route selection', () => {
   })
 
   describe('optional params', () => {
+    it('tries bindings in order until a parser accepts a tied suffix', () => {
+      const rootRoute = new BaseRootRoute({})
+      const seen: Array<Record<string, string | undefined>> = []
+      const route = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/{-$a}/{-$b}/{-$c}/end',
+        params: {
+          parse: (params) => {
+            seen.push({ ...params })
+            return params.c ? params : false
+          },
+        },
+      })
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([route]),
+        history: createMemoryHistory(),
+      })
+
+      const [, params, winner] = router.getMatchedRoutes('/one/two/end')
+      expect(winner).toBe(route)
+      expect(params).toEqual({ a: 'one', c: 'two' })
+      expect(seen).toEqual([
+        { a: 'one', b: 'two' },
+        { a: 'one', c: 'two' },
+      ])
+    })
+
+    it('keeps a stronger alignment across a required segment', () => {
+      const { router } = createParsedRoute('/{-$first}/x/{-$last}')
+      expect(router.getMatchedRoutes('/x/x')[1]).toEqual({ last: 'x' })
+    })
+
+    it('keeps an earlier optional open when the prefix has another exit', () => {
+      const rootRoute = new BaseRootRoute({})
+      const shorter = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/{-$a}/$id',
+      })
+      const longer = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/{-$a}/foo/$id',
+      })
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([shorter, longer]),
+        history: createMemoryHistory(),
+      })
+
+      const [, params, winner] = router.getMatchedRoutes('/foo/42')
+      expect(winner).toBe(longer)
+      expect(params).toEqual({ id: '42' })
+    })
+
+    it('can win an index after its first binding fails the parser', () => {
+      const rootRoute = new BaseRootRoute({})
+      const parent = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/docs/{-$a}/{-$b}/{-$c}',
+      })
+      const seen: Array<Array<string>> = []
+      const index = new BaseRoute({
+        getParentRoute: () => parent,
+        path: '/',
+        params: {
+          parse: (params) => {
+            seen.push(Object.keys(params))
+            return 'b' in params ? params : false
+          },
+        },
+      })
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([parent.addChildren([index])]),
+        history: createMemoryHistory(),
+      })
+
+      const [, params, winner] = router.getMatchedRoutes('/docs/one')
+      expect(winner).toBe(index)
+      expect(params).toEqual({ b: 'one' })
+      expect(seen).toEqual([['a'], ['b']])
+    })
+
+    it('can bind a different optional when decoding the first one fails', () => {
+      const { router } = createParsedRoute('/{-$first}/%{-$second}')
+      expect(router.getMatchedRoutes('/%ZZ')[1]).toEqual({ second: 'ZZ' })
+    })
+
+    it('preserves the shared skip bit for optional positions 32 levels apart', () => {
+      const rootRoute = new BaseRootRoute({})
+      const middle = '/s'.repeat(31)
+      const route = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: `/{-$first}${middle}/{-$last}`,
+      })
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([route]),
+        history: createMemoryHistory(),
+      })
+
+      const [, params, winner] = router.getMatchedRoutes(`/one${middle}`)
+      expect(winner).toBe(route)
+      expect(params).toEqual({})
+    })
+
     it('optional param with static fallback', () => {
       const validLangs = ['en', 'es', 'fr', 'de']
       const { processedTree } = processRouteTree(
@@ -811,7 +927,91 @@ describe('params.parse route selection', () => {
     })
   })
 
+  it('keeps the fuzzy parent intact while trying competing children', () => {
+    const rootRoute = new BaseRootRoute({})
+    const parent = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/$org',
+      params: { parse: (params) => params },
+    })
+    const tried: Array<string> = []
+    const children = ['EDIT', 'edit', '$id'].map(
+      (path) =>
+        new BaseRoute({
+          getParentRoute: () => parent,
+          path,
+          caseSensitive: path === 'EDIT',
+          params: {
+            parse: (): Record<string, string> | false => {
+              tried.push(path)
+              return false
+            },
+          },
+        }),
+    )
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([parent.addChildren(children)]),
+      history: createMemoryHistory(),
+    })
+
+    const [, params, winner] = router.getMatchedRoutes('/acme/EDIT/x%20y')
+    expect(winner).toBe(parent)
+    expect(tried).toEqual(['EDIT', 'edit', '$id'])
+    expect(Object.entries(params)).toEqual([
+      ['org', 'acme'],
+      ['**', 'EDIT/x y'],
+    ])
+  })
+
   describe('wildcard routes', () => {
+    it('slices the wildcard suffix before case folding can expand it', () => {
+      const rootRoute = new BaseRootRoute({})
+      const route = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/files/{$}i\u0307',
+      })
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([route]),
+        history: createMemoryHistory(),
+      })
+
+      expect(router.getMatchedRoutes('/files/ai\u0307')[1]._splat).toBe('a')
+      expect(router.getMatchedRoutes('/files/a\u0130')[2]).toBeUndefined()
+    })
+
+    it('preserves decoding errors when resuming an affixed parsed splat', () => {
+      const { router, route } = createParsedRoute('/ab{$}')
+      expect(router.getMatchedRoutes('/abx/plain')[2]).toBe(route)
+      expect(router.getMatchedRoutes('/abx/%C3%A9')[2]).toBeUndefined()
+    })
+
+    it('resumes at a parsed splat before copying the earlier bindings', () => {
+      const rootRoute = new BaseRootRoute({})
+      const keys: Array<Array<string>> = []
+      const route = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/$org/files/{$}.txt',
+        params: {
+          parse: (params) => {
+            keys.push(Object.keys(params))
+            return params
+          },
+        },
+      })
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([route]),
+        history: createMemoryHistory(),
+      })
+
+      const [, params] = router.getMatchedRoutes('/acme/files/a%20b/c.TXT')
+      expect(keys).toEqual([['org', '*', '_splat']])
+      expect(Object.entries(params)).toEqual([
+        ['*', 'a b/c'],
+        ['_splat', 'a b/c'],
+        ['org', 'acme'],
+      ])
+    })
+
     it('wildcard with params.parse falls back in fuzzy mode', () => {
       const { processedTree } = processRouteTree(
         root([
