@@ -34,6 +34,7 @@
     "benchmark:bundle-size:branch-diff": "node benchmarks/with-machine.ts bundle-size -- node scripts/benchmarks/bundle-size/branch-diff.mjs",
     "benchmark:bundle-size:hunks": "node benchmarks/with-machine.ts bundle-size -- node scripts/benchmarks/bundle-size/hunks.mjs",
     "benchmark:browser-nav": "node benchmarks/browser-nav/src/cli.ts",
+    "benchmark:compare": "node benchmarks/local-cpu-compare.ts",
     "benchmark:client-nav": "node benchmarks/local-cpu.mjs client-nav",
     "benchmark:router-core": "node benchmarks/local-cpu.mjs router-core",
     "benchmark:ssr": "node benchmarks/local-cpu.mjs ssr",

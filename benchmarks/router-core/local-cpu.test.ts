@@ -3,7 +3,6 @@ import { spawnSync } from 'node:child_process'
 import {
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -11,6 +10,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
+import { readCpuReport } from '../local-cpu-results.ts'
 
 test('local CPU benchmarks select a project file and test without shell expansion', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'local-cpu-'))
@@ -72,11 +72,17 @@ test('local CPU benchmarks select a project file and test without shell expansio
     selected.stdout,
     /selected workload.*mean .*ms.*max .*ms.*RME .*%.*5 samples/,
   )
-  const report = JSON.parse(readFileSync(join(root, 'results.json'), 'utf8'))
-  const [result] = report.testResults
-  assert.equal(
-    result.assertionResults[0].benchmarks[0].tasks[0].name,
-    'selected workload',
+  const cases = readCpuReport(
+    { cwd: suite, outputFile: join(root, 'results.json') },
+    {
+      suite: 'client-nav',
+      file: 'scenarios/loaders/react/speed.bench.ts',
+      testNamePattern: '^run \\(one\\)$',
+    },
+  )
+  assert.deepEqual(
+    [...cases.values()].map((row) => row.name),
+    ['selected workload'],
   )
 
   const empty = run('no such test')

@@ -17,12 +17,14 @@ interface Job {
   cwd?: string
   env?: NodeJS.ProcessEnv
   inheritEnv?: boolean
+  stdout?: number
 }
 
 interface LoadOptions {
   'max-busy'?: string
   'load-wait'?: string
   'allow-load'?: boolean
+  onBusy?: (busy: number) => void
 }
 
 function number(
@@ -72,6 +74,7 @@ export async function runJobs(
         const label = `before ${job.phase}`
         lock.progress(`checking CPU ${label}`)
         const busy = await waitForQuietMachine({ ...gate, label })
+        load?.onBusy?.(busy)
         console.error(`CPU ${Math.round(busy * 100)}% busy ${label}`)
       }
       // Only the outer wrapper starts a group. Its final SIGKILL must also
@@ -84,7 +87,7 @@ export async function runJobs(
           ...job.env,
           ...(lock && { TSR_BENCHMARK_OWNER: lock.id }),
         },
-        stdio: 'inherit',
+        stdio: ['inherit', job.stdout ?? 'inherit', 'inherit'],
         detached,
       })
       try {
