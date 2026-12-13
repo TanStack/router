@@ -2,4 +2,4 @@
 '@tanstack/router-core': patch
 ---
 
-Optimize query string decoding (`qss.decode`) by allocating fast-property null-prototype objects for populated results while keeping lightweight `Object.create(null)` objects for empty queries.
+Speed up common search parameter reads and copies on V8 and skip parsing empty search strings in TanStack Router.

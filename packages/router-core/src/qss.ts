@@ -1,4 +1,4 @@
-import { createFastNull, createNull } from './utils'
+import { createShapedNullProtoRecord } from './utils'
 
 /**
  * Program is a reimplementation of the `qss` package:
@@ -56,27 +56,31 @@ function toValue(str: unknown) {
   return +str * 0 === 0 && +str + '' === str ? +str : str
 }
 /**
- * Decodes a query string into an object.
+ * Decodes a query string into a null-prototype record.
  * @param str - The query string to decode.
- * @returns The decoded key-value pairs in an object format.
+ * @returns Decoded values, with repeated keys collected into arrays in order.
  * @example
  * // Example input: decode("token=foo&key=value")
  * // Expected output: { "token": "foo", "key": "value" }
  */
 export function decode(str: any): any {
-  let result: Record<string, unknown> | undefined
+  const result = createShapedNullProtoRecord()
 
-  for (const [key, value] of new URLSearchParams(str)) {
-    result ||= createFastNull()
+  if (str === '') {
+    return result
+  }
+
+  for (const [key, rawValue] of new URLSearchParams(str)) {
     const previousValue = result[key]
+    const value = toValue(rawValue)
     if (previousValue == null) {
-      result[key] = toValue(value)
+      result[key] = value
     } else if (Array.isArray(previousValue)) {
-      previousValue.push(toValue(value))
+      previousValue.push(value)
     } else {
-      result[key] = [previousValue, toValue(value)]
+      result[key] = [previousValue, value]
     }
   }
 
-  return result ?? createNull()
+  return result
 }

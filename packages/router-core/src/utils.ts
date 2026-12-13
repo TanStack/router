@@ -217,11 +217,17 @@ export function hasKeys(obj: Record<string, unknown>) {
   return false
 }
 
-export const createNull = () => Object.create(null)
-// Fast-property null-proto object for populated/reused objects (avoids V8
-// dictionary-mode overhead on iteration, spread, and Object.assign).
-export const createFastNull = (): Record<string, any> =>
+/** Cheap to create. Prefer for short-lived records or unpredictable keys. */
+export const createNullProtoRecord = <T = unknown>(): Record<string, T> =>
+  Object.create(null)
+
+/**
+ * Starts with fast properties on V8. Use for small, recurring sets of keys
+ * that are read, iterated or copied repeatedly.
+ */
+export const createShapedNullProtoRecord = <T = unknown>(): Record<string, T> =>
   Object.setPrototypeOf({}, null)
+
 // Search and params objects use null prototypes so keys like `__proto__` stay data.
 export const nullReplaceEqualDeep: typeof replaceEqualDeep = (prev, next) =>
   replaceEqualDeep(prev, next, true)
@@ -334,7 +340,11 @@ export function replaceEqualDeep(
   }
 
   // Reuse the validated array key list; it is private and has the right length.
-  const copy: any = array ? nextKeys.fill(0) : _nullProto ? createNull() : {}
+  const copy: any = array
+    ? nextKeys.fill(0)
+    : _nullProto
+      ? createNullProtoRecord()
+      : {}
   for (let j = 0; j < length; j++) {
     key = array ? j : nextKeys[j]!
     if (array) {

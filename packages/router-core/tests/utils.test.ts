@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  createFastNull,
-  createNull,
+  createNullProtoRecord,
+  createShapedNullProtoRecord,
   decodePath,
   deepEqual,
   encodePathLikeUrl,
@@ -1752,29 +1752,18 @@ describe('key handling (via replaceEqualDeep)', () => {
   })
 })
 
-describe('createNull and createFastNull', () => {
-  it('createNull returns a null-prototype record where __proto__ is own data', () => {
-    const record = createNull()
+it.each([createNullProtoRecord, createShapedNullProtoRecord])(
+  '%s stores __proto__ as own data without changing the null prototype',
+  (createRecord) => {
+    const record = createRecord()
+    const value = { isAdmin: true }
+    record.__proto__ = value
     expect(Object.getPrototypeOf(record)).toBeNull()
-    record.__proto__ = { isAdmin: true }
-    expect(Object.getPrototypeOf(record)).toBeNull()
-    expect(hasOwn.call(record, '__proto__')).toBe(true)
-    expect((record as any).isAdmin).toBeUndefined()
-  })
-
-  it('createFastNull returns a null-prototype record where __proto__ is own data', () => {
-    const record = createFastNull()
-    expect(Object.getPrototypeOf(record)).toBeNull()
-    record.__proto__ = { isAdmin: true }
-    record.a = 1
-    expect(Object.getPrototypeOf(record)).toBeNull()
-    expect(hasOwn.call(record, '__proto__')).toBe(true)
-    expect(record.__proto__).toEqual({ isAdmin: true })
+    expect(Object.keys(record)).toEqual(['__proto__'])
+    expect(record.__proto__).toBe(value)
     expect(record.isAdmin).toBeUndefined()
-    expect((Object.prototype as any).isAdmin).toBeUndefined()
-    expect(Object.keys(record)).toEqual(['__proto__', 'a'])
-  })
-})
+  },
+)
 
 describe('escapeHtml', () => {
   it('should escape less-than sign', () => {

@@ -219,7 +219,10 @@ describe('decode function', () => {
   )
 
   it('skips the native parser for an empty search string', () => {
-    const constructor = vi.fn()
+    const Original = URLSearchParams
+    const constructor = vi.fn(function () {
+      return new Original()
+    })
     vi.stubGlobal('URLSearchParams', constructor)
     expect(decode('')).toEqual({})
     expect(constructor).not.toHaveBeenCalled()

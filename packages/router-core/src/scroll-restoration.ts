@@ -1,5 +1,5 @@
 import { isServer } from '@tanstack/router-core/isServer'
-import { createNull } from './utils'
+import { createNullProtoRecord } from './utils'
 import type { AnyRouter } from './router'
 import type { ParsedLocation } from './location'
 
@@ -36,7 +36,7 @@ function createScrollRestorationCache() {
     ) as ScrollRestorationByKey
   } catch {
     // ignore invalid session storage payloads
-    return createNull() as ScrollRestorationByKey
+    return createNullProtoRecord<ScrollRestorationByElement>()
   }
 }
 
