@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/vue'
-import { Teleport, createSSRApp } from 'vue'
+import { Teleport, createSSRApp, defineComponent } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { hydrate } from '@tanstack/router-core/ssr/client'
 import { dehydrateSsrMatchId } from '../../router-core/src/ssr/ssr-match-id'
@@ -1029,6 +1029,96 @@ describe('ssr HeadContent', () => {
       expect(document.querySelectorAll('#root-icon')).toHaveLength(1)
       expect(consoleWarn).not.toHaveBeenCalled()
       expect(consoleError).not.toHaveBeenCalled()
+    },
+  )
+
+  test.each([
+    ['production', HeadContent],
+    ['development', DevHeadContent],
+  ])(
+    'does not re-render when navigation leaves head tags unchanged (%s)',
+    async (_, Head) => {
+      const history = createTestBrowserHistory()
+      let headUpdates = 0
+
+      const rootRoute = createRootRoute({
+        head: () => ({
+          meta: [{ title: 'Root' }, { name: 'description', content: 'Root' }],
+          links: [{ rel: 'icon', href: '/stable-icon.png' }],
+        }),
+        component: () => (
+          <>
+            <Head />
+            <Outlet />
+          </>
+        ),
+      })
+
+      const indexRoute = createRoute({
+        path: '/',
+        getParentRoute: () => rootRoute,
+        component: () => (
+          <Link to="/about" search={{ page: 1 }}>
+            Go to about page
+          </Link>
+        ),
+      })
+
+      const aboutRoute = createRoute({
+        path: '/about',
+        getParentRoute: () => rootRoute,
+        validateSearch: (search: Record<string, unknown>) => ({
+          page: Number(search.page ?? 1),
+        }),
+        component: defineComponent({
+          setup() {
+            const search = aboutRoute.useSearch()
+            return () => (
+              <>
+                <p>{`Page ${search.value.page}`}</p>
+                <Link to="/about" search={{ page: 2 }}>
+                  Next page
+                </Link>
+              </>
+            )
+          },
+        }),
+      })
+
+      const router = createRouter({
+        history,
+        routeTree: rootRoute.addChildren([indexRoute, aboutRoute]),
+      })
+
+      await router.load()
+
+      render(<RouterProvider router={router} />, {
+        global: {
+          mixins: [
+            {
+              updated(this: { $options: { name?: string } }) {
+                if (this.$options.name === 'HeadContent') {
+                  headUpdates++
+                }
+              },
+            },
+          ],
+        },
+      })
+
+      await waitFor(() => {
+        expect(document.title).toBe('Root')
+      })
+      const initialHeadUpdates = headUpdates
+
+      await fireEvent.click(
+        await screen.findByRole('link', { name: 'Go to about page' }),
+      )
+      await screen.findByRole('link', { name: 'Next page' })
+      await fireEvent.click(screen.getByRole('link', { name: 'Next page' }))
+      await screen.findByText('Page 2')
+
+      expect(headUpdates).toBe(initialHeadUpdates)
     },
   )
 
