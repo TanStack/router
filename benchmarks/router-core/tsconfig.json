@@ -4,5 +4,10 @@
     "allowImportingTsExtensions": true,
     "types": ["node"]
   },
-  "include": ["./*.ts", "../cpu-simulation.ts", "../*machine.ts"]
+  "include": [
+    "./*.ts",
+    "../cpu-simulation.ts",
+    "../*machine.ts",
+    "../local-cpu*.ts"
+  ]
 }

@@ -100,6 +100,65 @@ sample CPU use before building and again before measuring. Above `--max-busy`
 then exit 4. `--allow-load` reports the load but permits noisy measurements;
 it does not bypass the lock. Progress and load messages go to stderr.
 
+### Preparing two revisions locally
+
+`withCpuRevisions` is a preparation API, not a comparison command. Run the
+caller from the repository root under **one** [machine reservation](#coordinating-local-work)
+covering both preparation and all measurements. For example, in a Node module
+started by `node benchmarks/with-machine.ts build -- node …`:
+
+```ts
+import { readFileSync } from 'node:fs'
+import { withCpuRevisions } from './benchmarks/local-cpu-revisions.ts'
+import { runJobs } from './benchmarks/with-machine.ts'
+
+await withCpuRevisions(
+  {
+    suite: 'router-core',
+    file: 'navigation.bench.ts',
+    baseline: 'origin/main',
+    candidate: 'HEAD',
+  },
+  async ({ harness, workload, baseline, candidate }) => {
+    console.log({
+      harness,
+      workload,
+      baseline: baseline.sha,
+      candidate: candidate.sha,
+    })
+    const job = candidate.measurement()
+    const code = await runJobs('router-core', [job])
+    if (code !== 0) {
+      throw new Error(`Measurement failed (${code})`)
+    }
+    return JSON.parse(readFileSync(job.outputFile, 'utf8'))
+  },
+)
+```
+
+Both arms use the **committed HEAD** suite, configs, reporter and timing
+helpers. `file`, `framework` and `testNamePattern` follow the local CPU
+runner's selection rules. The refs supply the runtime packages and their
+production build configs. Use trusted commits: Vite plugins and runtime code
+execute locally. Dirty and untracked files aren't part of either arm.
+Preparation requires the pinned Node version and a matching frozen pnpm
+installation. It checks the lockfile against the committed catalogs and
+overrides for the harness and both revisions, and verifies the selected
+importers, dependency snapshots and installed links. It copies verified
+third-party packages once
+per pair and links only their locked dependencies, not the checkout's hoists.
+It never installs packages or runs a revision's package scripts. Use compatible
+revisions with the same root TypeScript config and lockfile.
+
+Each call to `measurement()` returns a fresh Vitest job and JSON path, not
+a build. Read the report inside the callback. Each arm has its own workspace,
+including for identical refs; both are removed when the callback finishes.
+Only production outputs are cached under `~/.cache/tanstack-router/cpu`.
+`arm.build.key` identifies the inputs, `arm.build.digest` checks the cached
+archive and `arm.build.hit` reports reuse. Preparation clears abandoned
+workspaces and expires builds after seven days. Remove the named cache entry
+if verification reports corruption.
+
 ## Manual walltime profiling
 
 For JIT and CPU profiles, opt in on a **non-default branch**:
