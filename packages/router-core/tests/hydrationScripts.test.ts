@@ -359,6 +359,23 @@ describe('hydration script encoding', () => {
     scripts.cleanup()
   })
 
+  test.each([0, 1])(
+    'keeps the separator with %i bytes left in the chunk',
+    (remaining) => {
+      const { scripts, output } = createReadyOutput()
+      const source = 'x'.repeat(
+        MAX_HYDRATION_OUTPUT_CHUNK_BYTES - '<script>'.length - remaining,
+      )
+      scripts.pushSource(source)
+      scripts.pushSource('next()')
+      expect(decodeChunks(drainChunks(output))).toBe(
+        `<script>${source};document.currentScript.remove()</script>` +
+          '<script>next();document.currentScript.remove()</script>',
+      )
+      scripts.cleanup()
+    },
+  )
+
   test.each([
     ['CJK', '漢字語'.repeat(30_000)],
     ['emoji', '🦄🚀'.repeat(30_000)],

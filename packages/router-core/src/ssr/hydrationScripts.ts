@@ -432,6 +432,9 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
         this.advanceSource()
       } else if (offset === bytes.length) {
         break
+      } else if (this.source === SOURCE_SEPARATOR) {
+        bytes[offset++] = SOURCE_SEPARATOR.charCodeAt(0)
+        this.advanceSource()
       } else {
         const result = encodeIntoBoundedChunk(
           this.source,
