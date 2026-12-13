@@ -229,12 +229,14 @@ export const MatchInner = React.memo(function MatchInnerImpl({
   }
 
   if (isServer ?? router.isServer) {
-    const serverErrorMatch = _getServerErrorBoundary(router, routeId)
+    const errorComponent =
+      route.options.errorComponent ?? router.options.defaultErrorComponent
+    const serverErrorMatch =
+      match.status === 'error'
+        ? match
+        : errorComponent && _getServerErrorBoundary(router, match)
     if (serverErrorMatch) {
-      const RouteErrorComponent =
-        (route.options.errorComponent ??
-          router.options.defaultErrorComponent) ||
-        ErrorComponent
+      const RouteErrorComponent = errorComponent || ErrorComponent
       const errorElement = (
         <RouteErrorComponent
           error={serverErrorMatch.error}

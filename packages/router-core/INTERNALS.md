@@ -678,9 +678,11 @@ render. Every non-selected failed attempt stays invalid and must reload rather
 than becoming fresh cache data. Semantic `parentMatchPromise` snapshots still
 expose each loader's own outcome to its descendants.
 
-No error-over-not-found sort is performed. The selected not-found is moved to
-its effective not-found boundary; an untargeted not-found searches eligible
-ancestors, while a targeted not-found respects its target.
+No error-over-not-found sort is performed. The selected not-found searches
+from its target (or the throwing route) toward root. Without a configured
+boundary a loader uses the target's slot, even for a matched descendant.
+A serial failure caps the default fallback at the throwing route because
+the loaders below it never started.
 
 A boundary uses `status: 'notFound'` (replacing the route's component) when the
 route threw `notFound()` itself or was explicitly targeted via
@@ -696,13 +698,16 @@ response.
 For error outcomes (`status: 'error'`), client, hydration, and server preload
 the catching boundary's `errorComponent` chunk (walking ancestors when neither
 the failing route nor `defaultErrorComponent` handles it, or when the failing
-route sets `errorComponent: false`). During SSR, React's `MatchInner` mirrors
-client `CatchBoundary` bubbling via `_getServerErrorBoundary` strictly behind
-`isServer ?? router.isServer` (zero client bundle cost), Solid relies on
-`<Solid.ErrorBoundary>`'s native SSR catching with sanitized boundary error
-serialization and client hydration lookup of router-hydrated `match.error`, and
-Vue's `MatchInner` uses `_getServerErrorBoundary` on both server and client so
-Vue's eager hydration matches SSR without a DOM patch.
+route sets `errorComponent: false`). React uses `_getServerErrorBoundary` only
+during SSR. Vue also checks the same outlet chain on the client so hydration
+does not have to replace the server DOM. Only routes with an error component
+need to look for a descendant failure.
+
+Solid catches the error at the rendered boundary. Its inline hydration script
+runs before router serialization adapters are ready. A loader failure can
+therefore reference the source match by index and ID, while a render failure
+must carry its own error. Only the private boundary payload is serialized this
+way; a resource returning the same application error uses its usual adapter.
 
 For a fuzzy global miss, synchronous matching installs the best boundary visible
 from eager route options. Before contextualization, client and server feed that

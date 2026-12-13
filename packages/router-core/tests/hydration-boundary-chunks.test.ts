@@ -21,6 +21,80 @@ describe('hydration route chunks below a server boundary', () => {
     vi.unstubAllGlobals()
   })
 
+  test('keeps a hydrated root notFound payload only on the same unmatched URL', async () => {
+    const loader = vi.fn(() => {
+      throw notFound({ data: 'missing post' })
+    })
+    const makeRouter = (isServer: boolean) =>
+      createTestRouter({
+        routeTree: new BaseRootRoute({ loader, shouldReload: false }),
+        history: createMemoryHistory({ initialEntries: ['/missing'] }),
+        isServer,
+      })
+    mockWindow.$_TSR = await dehydrateToBootstrap(
+      makeRouter(true),
+      testManifest,
+    )
+    const router = makeRouter(false)
+    await hydrate(router)
+    expect(router.state.matches[0]?.error).toMatchObject({
+      data: 'missing post',
+    })
+
+    await router.load()
+    expect(loader).toHaveBeenCalledOnce()
+    expect(router.state.matches[0]?.error).toMatchObject({
+      data: 'missing post',
+    })
+
+    await router.navigate({ to: '/other' })
+    expect(loader).toHaveBeenCalledOnce()
+    expect(router.state.matches[0]?._notFound).toBe(true)
+    expect(router.state.matches[0]?.error).toBeUndefined()
+  })
+
+  test('retries the loader that targeted a child after hydrating its fallback', async () => {
+    const loader = vi.fn(({ location }: { location: { pathname: string } }) => {
+      if (location.pathname === '/posts/missing') {
+        throw notFound({ routeId: '/posts/missing' })
+      }
+      return 'loaded'
+    })
+    const makeRouter = (isServer: boolean) => {
+      const root = new BaseRootRoute({})
+      const posts = new BaseRoute({
+        getParentRoute: () => root,
+        path: '/posts',
+        loader,
+        shouldReload: false,
+      })
+      const missing = new BaseRoute({
+        getParentRoute: () => posts,
+        path: 'missing',
+      })
+      const valid = new BaseRoute({
+        getParentRoute: () => posts,
+        path: 'valid',
+      })
+      return createTestRouter({
+        routeTree: root.addChildren([posts.addChildren([missing, valid])]),
+        history: createMemoryHistory({ initialEntries: ['/posts/missing'] }),
+        defaultStaleReloadMode: 'blocking',
+        isServer,
+      })
+    }
+    const server = makeRouter(true)
+    mockWindow.$_TSR = await dehydrateToBootstrap(server, testManifest)
+    const router = makeRouter(false)
+    await hydrate(router)
+    expect(router.state.matches[2]?.status).toBe('notFound')
+    expect(loader).toHaveBeenCalledOnce()
+
+    await router.navigate({ to: '/posts/valid' })
+    expect(loader).toHaveBeenCalledTimes(2)
+    expect(router.state.matches[1]?.loaderData).toBe('loaded')
+  })
+
   test('hydrates an error boundary without requiring its normal component chunk', async () => {
     const serverError = new Error('server beforeLoad failed')
     const serverBeforeLoad = vi.fn(() => {

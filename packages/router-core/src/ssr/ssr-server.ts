@@ -51,6 +51,8 @@ export function dehydrateMatch(match: AnyRouteMatch): DehydratedMatch {
   }
   if (match._notFound) {
     dehydratedMatch.g = true
+  } else if (match.invalid && match.status === 'success') {
+    dehydratedMatch.invalid = true
   }
   return dehydratedMatch
 }

@@ -98,7 +98,11 @@ export const Match = Vue.defineComponent({
 
     const routeId = props.routeId
 
-    const activeMatch = useSelector(router.stores.getMatchStore(routeId))
+    const matchStore = router.stores.getMatchStore(routeId)
+    const activeMatch =
+      (isServer ?? router.isServer)
+        ? { value: matchStore.get() }
+        : useSelector(matchStore)
     // Provide routeId context (stable string) for children.
     // MatchInner, Outlet, and useMatch all consume this.
     Vue.provide(routeIdContext, routeId)
@@ -194,7 +198,6 @@ export const Match = Vue.defineComponent({
   },
 })
 
-// On Rendered can't happen above the root layout because it actually
 export const MatchInner = Vue.defineComponent({
   name: 'MatchInner',
   setup() {
@@ -202,17 +205,26 @@ export const MatchInner = Vue.defineComponent({
 
     // Use routeId from context (provided by parent Match) — stable string.
     const routeId = Vue.inject(routeIdContext)!
-    const activeMatch = useSelector(router.stores.getMatchStore(routeId))
-    const errorBoundaryMatch =
+    const matchStore = router.stores.getMatchStore(routeId)
+    const activeMatch =
       (isServer ?? router.isServer)
+        ? { value: matchStore.get() }
+        : useSelector(matchStore)
+    // Match mounts a CatchBoundary around this subtree when a lazy route
+    // gains an error component. Only those subtrees need a lane subscription.
+    const errorBoundaryMatch =
+      (isServer ?? router.isServer) ||
+      !(router.routesById[routeId]?.options.errorComponent ??
+        router.options.defaultErrorComponent)
         ? undefined
-        : useSelector(router.stores.matches, (matches) =>
-            _getServerErrorBoundary(router, routeId, matches),
-          )
+        : useSelector(router.stores.matches, (matches) => {
+            const match = matchStore.get()
+            return match && _getServerErrorBoundary(router, match, matches)
+          })
 
-    if (!(isServer ?? router.isServer)) {
+    if (errorBoundaryMatch) {
       Vue.watch(
-        errorBoundaryMatch!,
+        errorBoundaryMatch,
         (errMatch) => {
           if (errMatch && errMatch.routeId !== routeId) {
             if (process.env.NODE_ENV !== 'production') {
@@ -230,57 +242,27 @@ export const MatchInner = Vue.defineComponent({
       )
     }
 
-    // Combined selector for match state AND remount key
-    // This ensures both are computed in the same selector call with consistent data
-    const combinedState = Vue.computed(() => {
+    return (): VNode | null => {
       const match = activeMatch.value
       if (!match) {
         // Route no longer exists - truly navigating away
         return null
       }
-
-      // Compute remount key
-      const remountFn =
-        (router.routesById[routeId] as AnyRoute).options.remountDeps ??
-        router.options.defaultRemountDeps
-
-      const remountKey = remountFn
-        ? JSON.stringify(
-            remountFn({
-              routeId,
-              loaderDeps: match.loaderDeps,
-              params: match._strictParams,
-              search: match._strictSearch,
-            }),
-          )
-        : undefined
-
-      return [match, remountKey] as const
-    })
-
-    return (): VNode | null => {
-      // If match doesn't exist, return null (component is being unmounted or not ready)
-      const state = combinedState.value
-      if (!state) {
-        return null
-      }
-      const [match, remountKey] = state
       const route = router.routesById[match.routeId]!
 
-      // Handle different match statuses
       if (match.status === 'notFound') {
         return renderRouteNotFound(router, route, match.error)
       }
 
+      const Comp =
+        route.options.errorComponent ?? router.options.defaultErrorComponent
       const boundaryErrorMatch =
-        ((isServer ?? router.isServer)
-          ? _getServerErrorBoundary(router, routeId)
-          : errorBoundaryMatch!.value) ??
-        (match.status === 'error' ? match : undefined)
+        match.status === 'error'
+          ? match
+          : (isServer ?? router.isServer)
+            ? Comp && _getServerErrorBoundary(router, match)
+            : errorBoundaryMatch?.value
       if (boundaryErrorMatch) {
-        const Comp =
-          route.options.errorComponent ?? router.options.defaultErrorComponent
-
         // Render the catching error component directly so SSR and Vue's eager
         // hydration produce identical DOM without a mismatch patch.
         if (Comp) {
@@ -313,7 +295,18 @@ export const MatchInner = Vue.defineComponent({
         return renderPending(router, route)
       }
 
-      // Success status - render the component with remount key
+      const remount =
+        route.options.remountDeps ?? router.options.defaultRemountDeps
+      const remountKey = remount
+        ? JSON.stringify(
+            remount({
+              routeId,
+              loaderDeps: match.loaderDeps,
+              params: match._strictParams,
+              search: match._strictSearch,
+            }),
+          )
+        : undefined
       return Vue.h(
         (route.options.component ?? router.options.defaultComponent) || Outlet,
         remountKey !== undefined ? { key: remountKey } : undefined,

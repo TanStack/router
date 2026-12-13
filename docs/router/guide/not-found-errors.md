@@ -175,7 +175,7 @@ If neither the route nor any suitable parent route defines a `notFoundComponent`
 >
 > Render-time `throw notFound()` follows the same visual bubbling rules across explicit route `notFoundComponent` boundaries (`<CatchNotFound>`), leaving match `status: 'success'` (`isNotFoundMatch(match)` returns `false`). Unlike loader throws, render-time throws are only caught when the route or an ancestor defines a `notFoundComponent` (they do not fall back to `defaultNotFoundComponent` and otherwise reach error handling), and a root component that throws during render cannot stay mounted.
 >
-> For `beforeLoad`-thrown not-found errors, TanStack Router still runs required parent loaders so the selected not-found boundary can render with the loader data it depends on.
+> A loader can target a matched child. If no route defines a `notFoundComponent`, the default fallback replaces that child, leaving the parent layout in place. A `beforeLoad` failure stops loading before the child is reached, so the default fallback cannot render below the throwing route. TanStack Router still runs required parent loaders so the selected boundary has the data it depends on.
 
 ## Checking whether a match is a not-found boundary
 

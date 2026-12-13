@@ -73,7 +73,31 @@ test.describe('SSR serialization adapters', () => {
     await awaitPageLoaded(page)
 
     await checkNestedData(page)
+    await expect(page.getByTestId('resource-type')).toHaveText('TypeError')
   })
+})
+
+test.describe('SSR error boundaries', () => {
+  test.use({
+    whitelistErrors: [
+      'Failed to load resource: the server responded with a status of 500',
+    ],
+  })
+
+  for (const [failure, expected] of [
+    ['render', 'failed:render'],
+    ['custom', 'loader:42'],
+    ['dom', 'DOMException:TimeoutError'],
+    ['plain', 'failed:plain'],
+  ] as const) {
+    test(`hydrates the root fallback for a ${failure} error`, async ({ page }) => {
+      const response = await page.goto(`/ssr/nested?failure=${failure}`)
+      expect(response?.status()).toBe(500)
+      expect(await response!.text()).toContain(`data-rendered="${expected}"`)
+      await expect(page.getByTestId('boundary')).toHaveText(expected)
+      await expect(page.locator('html')).toHaveAttribute('data-caught', expected)
+    })
+  }
 })
 
 test.describe('server functions serialization adapters', () => {

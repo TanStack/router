@@ -74,4 +74,28 @@ describe('disableGlobalCatchBoundary option', () => {
     )
     expect(externalErrorElement).toBeInTheDocument()
   })
+
+  test('unhandled loader errors reach the application boundary when disabled', async () => {
+    const rootRoute = createRootRoute()
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      loader: () => {
+        throw new Error('Loader failed')
+      },
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute]),
+      disableGlobalCatchBoundary: true,
+    })
+    render(() => (
+      <TestErrorBoundary>
+        <RouterProvider router={router} />
+      </TestErrorBoundary>
+    ))
+
+    expect(
+      await screen.findByText('External Error Boundary Caught: Loader failed'),
+    ).toBeInTheDocument()
+  })
 })

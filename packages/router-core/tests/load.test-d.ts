@@ -1,5 +1,17 @@
 import { describe, expectTypeOf, test } from 'vitest'
+import { isNotFoundMatch } from '../src'
 import type { NotFoundRouteProps, RegisteredRouter, RouteIds } from '../src'
+
+test('isNotFoundMatch works with selected match fields without losing route types', () => {
+  const matches = [
+    { routeId: '/', status: 'success', _notFound: true },
+    { routeId: '/post', status: 'notFound' },
+  ] as const
+  expectTypeOf(matches.find(isNotFoundMatch)).toEqualTypeOf<
+    (typeof matches)[number] | undefined
+  >()
+  expectTypeOf(isNotFoundMatch(matches[0])).toEqualTypeOf<boolean>()
+})
 
 describe('NotFoundRouteProps', () => {
   test('should have correct basic property types', () => {

@@ -1752,9 +1752,12 @@ export class RouterCore<
         }
       }
 
-      // If we have a global not found, mark the right match as global not found
+      // A skipped loader can reuse its payload on a rematch, not on a new miss.
       const _notFound = _notFoundRouteId === route.id
-      if (match._notFound) {
+      if (
+        match._notFound &&
+        (!_notFound || next.href !== this.stores.resolvedLocation.get()?.href)
+      ) {
         match.error = undefined
       }
       match._notFound = _notFound

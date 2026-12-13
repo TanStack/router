@@ -11,6 +11,8 @@ export interface DehydratedMatch {
   s: MakeRouteMatch['status']
   ssr?: MakeRouteMatch['ssr']
   g?: true
+  /** A failed loader above the selected boundary must retry on reuse. */
+  invalid?: true
 }
 
 export interface DehydratedRouter {

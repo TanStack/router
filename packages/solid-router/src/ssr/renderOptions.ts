@@ -1,63 +1,152 @@
+import { isNotFound } from '@tanstack/router-core'
+import { makeSsrSerovalPlugin } from '@tanstack/router-core/ssr/server'
 import {
-  createSsrBoundaryErrorPlugin,
-  makeSsrSerovalPlugin,
-  ssrBoundaryErrorPlugin,
-} from '@tanstack/router-core/ssr/server'
-import { isMarkedSsrBoundaryError } from '../ssrBoundaryErrors'
+  SsrBoundaryError,
+  finishLoaderError,
+  getLoaderSource,
+} from '../ssrBoundaryErrors'
 import type { renderToStream } from 'solid-js/web'
 import type { AnyRouter, AnySerializationAdapter } from '@tanstack/router-core'
 
-// Adapters are module-level singletons, so their SSR plugins are cached per
-// adapter / adapter list rather than rebuilt for every request.
-const pluginCache = new WeakMap<
-  AnySerializationAdapter,
-  ReturnType<typeof makeSsrSerovalPlugin>
->()
-const adapterListCache = new WeakMap<
-  ReadonlyArray<AnySerializationAdapter>,
-  Array<
-    | ReturnType<typeof makeSsrSerovalPlugin>
-    | ReturnType<typeof createSsrBoundaryErrorPlugin>
-  >
->()
+type RenderPlugin = ReturnType<typeof makeSsrSerovalPlugin>
+type BoundaryNode = Parameters<RenderPlugin['serialize']>[0]
+type Adapters = ReadonlyArray<AnySerializationAdapter>
 
-const defaultRenderPlugins = [ssrBoundaryErrorPlugin]
-
-function getPlugin(adapter: AnySerializationAdapter) {
-  let plugin = pluginCache.get(adapter)
-  if (!plugin) {
-    plugin = makeSsrSerovalPlugin(adapter)
-    pluginCache.set(adapter, plugin)
+// Solid's inline hydration script runs before router hydration initializes
+// the adapter registry. Only plain data can accompany a render error here.
+function isPlainData(
+  value: unknown,
+  adapters: Adapters,
+  seen = new Set<object>(),
+): boolean {
+  if (value === null || typeof value !== 'object') {
+    return typeof value !== 'function' && typeof value !== 'symbol'
   }
-  return plugin
+  const proto = Object.getPrototypeOf(value)
+  if (
+    (proto !== Object.prototype && proto !== null && !Array.isArray(value)) ||
+    seen.has(value) ||
+    adapters.some((adapter) => adapter.test(value))
+  ) {
+    return false
+  }
+  seen.add(value)
+  for (const key of Object.keys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key)!
+    if (
+      !('value' in descriptor) ||
+      !isPlainData(descriptor.value, adapters, seen)
+    ) {
+      return false
+    }
+  }
+  seen.delete(value)
+  return true
 }
 
-function getPlugins(adapters: ReadonlyArray<AnySerializationAdapter>) {
-  let plugins = adapterListCache.get(adapters)
-  if (!plugins) {
-    // Marked loader errors are intercepted before custom adapters so Solid's
-    // synchronous inline `<head>` `_$HY` script never emits `$_TSR.t`
-    // references before client `hydrate()` initializes `$_TSR.t`. Deferred
-    // `<Await>` / resource data (including adapter-backed Error subclasses)
-    // still flows through the user adapters, with the unmarked boundary error
-    // sanitizer as fallback for render-time throws (ZodError, notFound, etc.).
-    plugins = [
-      createSsrBoundaryErrorPlugin(adapters, isMarkedSsrBoundaryError),
-      ...adapters.map(getPlugin),
-      createSsrBoundaryErrorPlugin(adapters),
-    ]
-    adapterListCache.set(adapters, plugins)
+function getCause(error: Error, adapters: Adapters) {
+  try {
+    const cause = error.cause
+    if (isNotFound(cause)) {
+      const { routeId, data, global, _global } = cause
+      return {
+        isNotFound: true,
+        routeId,
+        global,
+        _global,
+        data: isPlainData(data, adapters) ? data : undefined,
+      }
+    }
+    return isPlainData(cause, adapters) ? cause : undefined
+  } catch {
+    // A throwing getter or adapter must not replace the original error.
+    return undefined
   }
-  return plugins
 }
+
+function boundaryPlugin(router: AnyRouter): RenderPlugin {
+  const request = router.serverSsr
+  const adapters = router.options.serializationAdapters ?? []
+  return {
+    tag: '$TSR/SolidBoundary',
+    test: (value) =>
+      value instanceof Error &&
+      (value instanceof SsrBoundaryError ||
+        !!(request && getLoaderSource(request, value))),
+    parse: {
+      stream(caught: Error, ctx): BoundaryNode {
+        const boundary = caught instanceof SsrBoundaryError ? caught : undefined
+        const error = boundary?.original ?? caught
+        const source = boundary?.source
+        if (!boundary && request) {
+          // An application boundary consumes an Error, not a router match
+          // reference. Its server fallback still receives the original.
+          finishLoaderError(request)
+        }
+        // Router hydration already revives loader values, including adapters.
+        // Unadapted Error instances are message-only there, so preserve their
+        // name and safe cause inline when needed.
+        if (
+          source &&
+          (!(source.error instanceof Error) ||
+            (error.name === 'Error' && !('cause' in error)) ||
+            adapters.some((adapter) => adapter.test(error)))
+        ) {
+          return { v: ctx.parse(source.index), id: ctx.parse(source.id) }
+        }
+        const node: BoundaryNode = { v: ctx.parse(String(error.message)) }
+        if (
+          typeof DOMException !== 'undefined' &&
+          error instanceof DOMException
+        ) {
+          node.dom = ctx.parse(error.name)
+        } else if (error.name !== 'Error') {
+          node.name = ctx.parse(String(error.name))
+        }
+        if ('cause' in error) {
+          const cause = getCause(error, adapters)
+          if (cause !== undefined) {
+            node.cause = ctx.parse(cause)
+          }
+        }
+        return node
+      },
+    },
+    serialize(node, ctx) {
+      const value = ctx.serialize(node.v)
+      if (node.id) {
+        return `[${value},${ctx.serialize(node.id)}]`
+      }
+      if (node.dom) {
+        return `new DOMException(${value},${ctx.serialize(node.dom)})`
+      }
+      const cause = node.cause ? `,{cause:${ctx.serialize(node.cause)}}` : ''
+      const error = `new Error(${value}${cause})`
+      return node.name
+        ? `Object.assign(${error},{name:${ctx.serialize(node.name)}})`
+        : error
+    },
+    deserialize: undefined as never,
+  }
+}
+
+const pluginCache = new WeakMap<AnySerializationAdapter, RenderPlugin>()
 
 /** Solid renderer options shared by the stream and string paths. */
 export function getSolidRenderOptions(router: AnyRouter) {
-  const adapters = router.options.serializationAdapters
+  const plugins = [boundaryPlugin(router)]
+  for (const adapter of router.options.serializationAdapters ?? []) {
+    let plugin = pluginCache.get(adapter)
+    if (!plugin) {
+      plugin = makeSsrSerovalPlugin(adapter)
+      pluginCache.set(adapter, plugin)
+    }
+    plugins.push(plugin)
+  }
   return {
     nonce: router.options.ssr?.nonce,
     // `plugins` is honoured by Solid's server runtime but absent from its
     // public option type.
-    plugins: adapters?.length ? getPlugins(adapters) : defaultRenderPlugins,
+    plugins,
   } as Parameters<typeof renderToStream>[1]
 }

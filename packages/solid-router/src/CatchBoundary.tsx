@@ -1,6 +1,9 @@
 import * as Solid from 'solid-js'
+import { isServer } from '@tanstack/router-core/isServer'
 import { Dynamic } from 'solid-js/web'
 import { renderInNonRouteComponentContext } from './nonRouteComponentContext'
+import { routerContext } from './routerContext'
+import { SsrBoundaryError, normalizeError } from './ssrBoundaryErrors'
 import type { ErrorRouteComponent } from './route'
 
 export function CatchBoundary(
@@ -9,20 +12,40 @@ export function CatchBoundary(
     children: Solid.JSX.Element
     errorComponent?: ErrorRouteComponent
     onCatch?: (error: Error) => void
-    resolveError?: (error: Error) => Error
   } & Solid.ParentProps,
 ) {
   return (
     <Solid.ErrorBoundary
-      fallback={(error, reset) => {
-        const resolvedError = props.resolveError
-          ? props.resolveError(error)
-          : error
-        props.onCatch?.(resolvedError)
-
-        Solid.createEffect(
-          Solid.on(props.getResetKey, () => reset(), { defer: true }),
-        )
+      fallback={(caught, reset) => {
+        let error = caught
+        if (isServer ?? typeof window === 'undefined') {
+          if (caught instanceof SsrBoundaryError) {
+            error = caught.original
+          }
+          props.onCatch?.(error)
+          // Forwarding boundaries rethrow from onCatch. Keep the source
+          // available until the boundary that actually handles the error.
+          if (caught instanceof SsrBoundaryError) {
+            caught.handled()
+          }
+        } else {
+          // Only a serialized loader failure has a source match. A render
+          // error can have exactly the same name and message.
+          if (Solid.sharedConfig.context && Array.isArray(caught)) {
+            const [index, id] = caught
+            const router = Solid.useContext(routerContext)
+            const match = router.stores.matches.get()[index]
+            error = normalizeError(
+              match && match.id === id && match.status === 'error'
+                ? match.error
+                : undefined,
+            )
+          }
+          props.onCatch?.(error)
+          Solid.createEffect(
+            Solid.on(props.getResetKey, () => reset(), { defer: true }),
+          )
+        }
 
         // A lazy error component can suspend after the route enters its
         // error state. Keep that suspension here so it does not render the
@@ -34,7 +57,7 @@ export function CatchBoundary(
                 () => (
                   <Dynamic
                     component={props.errorComponent ?? ErrorComponent}
-                    error={resolvedError}
+                    error={error}
                     reset={reset}
                   />
                 ),
@@ -48,14 +71,25 @@ export function CatchBoundary(
           <Solid.Suspense>
             <Dynamic
               component={props.errorComponent ?? ErrorComponent}
-              error={resolvedError}
+              error={error}
               reset={reset}
             />
           </Solid.Suspense>
         )
       }}
     >
-      {props.children}
+      {(isServer ?? typeof window === 'undefined')
+        ? Solid.catchError(
+            () => props.children,
+            (error) => {
+              const request = Solid.useContext(routerContext)?.serverSsr
+              if (!request || error instanceof SsrBoundaryError) {
+                throw error
+              }
+              throw new SsrBoundaryError(error, request)
+            },
+          )
+        : props.children}
     </Solid.ErrorBoundary>
   )
 }

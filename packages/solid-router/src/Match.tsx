@@ -3,7 +3,7 @@ import { rootRouteId } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { Dynamic } from 'solid-js/web'
 import { CatchBoundary } from './CatchBoundary'
-import { markSsrBoundaryError } from './ssrBoundaryErrors'
+import { throwLoaderError } from './ssrBoundaryErrors'
 import { useRouter } from './useRouter'
 import { CatchNotFound, getNotFound } from './not-found'
 import { nearestMatchContext } from './matchContext'
@@ -105,44 +105,6 @@ function hasErrorBoundary(router: AnyRouter, routeId: string) {
   )
 }
 
-function resolveHydratedError(
-  router: AnyRouter,
-  start: number,
-  error: Error,
-): Error {
-  if (!Solid.sharedConfig.context || getNotFound(error)) {
-    return error
-  }
-  const matches = router.stores.matches.get()
-  for (let i = start; i < matches.length; i++) {
-    const m = matches[i]!
-    if (
-      m.ssr === false ||
-      m.ssr === 'data-only' ||
-      (i > start && hasErrorBoundary(router, m.routeId))
-    ) {
-      break
-    }
-    if (m.status === 'error') {
-      const thrown = m.error
-      const normalized =
-        thrown instanceof Error
-          ? thrown
-          : new Error(typeof thrown === 'string' ? thrown : 'Unknown error', {
-              cause: thrown,
-            })
-      return normalized.message === error.message &&
-        normalized.name === error.name
-        ? normalized
-        : error
-    }
-    if (m.status !== 'success' || m._notFound) {
-      break
-    }
-  }
-  return error
-}
-
 export const Match = (props: { routeId: string }) => {
   const router = useRouter()
 
@@ -186,18 +148,14 @@ export const Match = (props: { routeId: string }) => {
     </Solid.Show>
   )
 
-  const resolveError =
-    (isServer ?? router.isServer)
-      ? undefined
-      : (error: Error) =>
-          resolveHydratedError(router, currentMatch().index, error)
-
   const useCatchBoundary = () =>
     Boolean(
       routeErrorComponent() ||
-      (!router.options.disableGlobalCatchBoundary &&
-        currentMatch().status === 'error' &&
-        !((isServer ?? router.isServer) && resolvedNoSsr()) &&
+      (currentMatch().status === 'error' &&
+        ((isServer ?? router.isServer)
+          ? !resolvedNoSsr()
+          : !router.options.disableGlobalCatchBoundary ||
+            Solid.sharedConfig.context) &&
         !router.stores.ids
           .get()
           .slice(0, currentMatch().index)
@@ -224,7 +182,6 @@ export const Match = (props: { routeId: string }) => {
             component={useCatchBoundary() ? CatchBoundary : SafeFragment}
             getResetKey={currentMatch}
             errorComponent={(routeErrorComponent() || undefined) as any}
-            resolveError={resolveError}
             onCatch={(error: Error) => {
               // Forward not found errors (we don't want to show the error component for these)
               const notFoundError = getNotFound(error)
@@ -300,11 +257,11 @@ export const MatchInner = (): any => {
       </Solid.Match>
       <Solid.Match when={match()!.status === 'error'}>
         {(_) => {
-          const error = match()!.error
+          const current = match()!
           if (isServer ?? router.isServer) {
-            markSsrBoundaryError(error)
+            throwLoaderError(router, current)
           }
-          throw error
+          throw current.error
         }}
       </Solid.Match>
     </Solid.Switch>

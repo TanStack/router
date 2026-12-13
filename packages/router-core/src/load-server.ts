@@ -471,7 +471,8 @@ async function getNotFoundBoundary(
   matches: Array<AnyRouteMatch>,
   indexed: IndexedOutcome | undefined,
   signal?: AbortSignal,
-  fallback = 0,
+  fallbackLimit = matches.length - 1,
+  searchLimit = matches.length - 1,
 ): Promise<number> {
   const cause = indexed?.[1][1] as NotFoundError | undefined
   let index = cause?.routeId
@@ -480,7 +481,8 @@ async function getNotFoundBoundary(
   if (index < 0) {
     index = 0
   }
-  const limit = indexed && indexed[0] < index ? indexed[0] : index
+  index = Math.min(index, searchLimit)
+  let boundary = Math.min(index, fallbackLimit)
   for (let candidate = index; candidate >= 0; candidate--) {
     const route = getRoute(router, matches[candidate]!)
     try {
@@ -493,15 +495,12 @@ async function getNotFoundBoundary(
     }
     signal?.throwIfAborted()
     if (route.options.notFoundComponent) {
-      if (indexed) {
-        indexed[3] = !candidate || candidate < limit
-      }
-      return candidate
+      boundary = candidate
+      break
     }
   }
-  const boundary = indexed ? limit : fallback
   if (indexed) {
-    indexed[3] = !boundary || boundary < limit
+    indexed[3] = !boundary || (boundary < index && boundary < indexed[0])
   }
   return boundary
 }
@@ -710,6 +709,7 @@ async function executeServerLane(
         lane.matches,
         lane.failure,
         signal,
+        loaderEnd,
       )
       loaderEnd = Math.min(loaderEnd, lane.failure[2] + 1)
     }
@@ -782,6 +782,9 @@ async function executeServerLane(
         if (task.index >= taskEnd) {
           break
         }
+        if (task.index === failure[0]) {
+          continue
+        }
         const outcome = await task.outcome
         // Presence means a loader previously succeeded, even with `undefined`.
         if (
@@ -789,10 +792,18 @@ async function executeServerLane(
           outcome[0] < REDIRECTED &&
           !('loaderData' in lane.matches[task.index]!)
         ) {
+          const limit = Math.min(outcomeEnd, failure[0])
           failure = [task.index, outcome]
           failure[2] =
             outcome[0] === NOT_FOUND
-              ? await getNotFoundBoundary(router, lane.matches, failure, signal)
+              ? await getNotFoundBoundary(
+                  router,
+                  lane.matches,
+                  failure,
+                  signal,
+                  undefined,
+                  limit,
+                )
               : task.index
           break
         }
@@ -825,16 +836,21 @@ async function executeServerLane(
           if (terminal.kind === ERROR) {
             for (let i = terminal.boundary; i >= 0; i--) {
               const candidate = getRoute(router, lane.matches[i]!)
-              try {
-                await loadRouteChunk(candidate, false)
-              } catch {}
-              signal?.throwIfAborted()
+              if (candidate.lazyFn && candidate._lazy !== true) {
+                try {
+                  await loadRouteChunk(candidate, false)
+                } catch {}
+                signal?.throwIfAborted()
+              }
               if (
                 candidate.options.errorComponent ??
                 (router.options as any).defaultErrorComponent
               ) {
                 if (candidate.options.errorComponent) {
-                  await loadRouteChunk(candidate, 'errorComponent')
+                  const chunk = loadRouteChunk(candidate, 'errorComponent')
+                  if (chunk) {
+                    await chunk
+                  }
                 }
                 break
               }

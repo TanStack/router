@@ -2590,39 +2590,73 @@ describe('isNotFoundMatch and unified notFound bubbling', () => {
     },
   )
 
-  test.each([
-    { env: 'client' as const, hook: 'beforeLoad' as const, hasBoundary: true },
-    { env: 'client' as const, hook: 'loader' as const, hasBoundary: true },
-    { env: 'server' as const, hook: 'beforeLoad' as const, hasBoundary: true },
-    { env: 'server' as const, hook: 'loader' as const, hasBoundary: true },
-    { env: 'client' as const, hook: 'beforeLoad' as const, hasBoundary: false },
-    { env: 'client' as const, hook: 'loader' as const, hasBoundary: false },
-    { env: 'server' as const, hook: 'beforeLoad' as const, hasBoundary: false },
-    { env: 'server' as const, hook: 'loader' as const, hasBoundary: false },
-  ])(
-    'replaces throwing route (status notFound) when its $hook targets a descendant lacking notFoundComponent (hasBoundary=$hasBoundary, $env)',
-    async ({ env, hook, hasBoundary }) => {
+  describe.each(['client', 'server'] as const)('%s targeting', (env) => {
+    test.each(['error', 'notFound'])('cannot promote past a %s guard', async (kind) => {
+      const root = new BaseRootRoute({})
+      const parent = new BaseRoute({
+        getParentRoute: () => root,
+        path: '/posts',
+        loader: () => {
+          throw notFound({ routeId: '/posts/private/post' })
+        },
+      })
+      const guard = new BaseRoute({
+        getParentRoute: () => parent,
+        path: 'private',
+        beforeLoad: () => {
+          if (kind === 'notFound') {
+            throw notFound({ routeId: '/posts/private/post' })
+          }
+          throw new Error('guard failed')
+        },
+      })
+      const childLoader = vi.fn()
+      const child = new BaseRoute({
+        getParentRoute: () => guard,
+        path: 'post',
+        loader: childLoader,
+        notFoundComponent: kind === 'notFound' ? () => null : undefined,
+      })
+      const path = '/posts/private/post'
+      const router = createTestRouter({
+        routeTree: root.addChildren([
+          parent.addChildren([guard.addChildren([child])]),
+        ]),
+        history: createMemoryHistory({ initialEntries: [path] }),
+        isServer: env === 'server',
+      })
+      await router.load()
+      expect(childLoader).not.toHaveBeenCalled()
+      expect(router.state.matches[2]).toMatchObject({
+        routeId: guard.id,
+        status: 'notFound',
+      })
+    })
+
+    test.each([
+      ['loader', 'none', '/posts/$postId'],
+      ['loader', 'child', '/posts/$postId'],
+      ['loader', 'parent', '/posts'],
+      ['beforeLoad', 'none', '/posts'],
+      ['beforeLoad', 'parent', '/posts'],
+    ] as const)('%s with %s boundary', async (hook, boundary, expected) => {
+      const missing = () => {
+        throw notFound({ routeId: '/posts/$postId', data: 'missing post' })
+      }
+      const childLoader = vi.fn(() => 'post')
       const rootRoute = new BaseRootRoute({})
       const postsRoute = new BaseRoute({
         getParentRoute: () => rootRoute,
         path: '/posts',
-        notFoundComponent: hasBoundary ? () => null : undefined,
-        beforeLoad:
-          hook === 'beforeLoad'
-            ? () => {
-                throw notFound({ routeId: '/posts/$postId' as any })
-              }
-            : undefined,
-        loader:
-          hook === 'loader'
-            ? () => {
-                throw notFound({ routeId: '/posts/$postId' as any })
-              }
-            : undefined,
+        notFoundComponent: boundary === 'parent' ? () => null : undefined,
+        beforeLoad: hook === 'beforeLoad' ? missing : undefined,
+        loader: hook === 'loader' ? missing : undefined,
       })
       const postRoute = new BaseRoute({
         getParentRoute: () => postsRoute,
         path: '/$postId',
+        loader: childLoader,
+        notFoundComponent: boundary === 'child' ? () => null : undefined,
       })
       const router = createTestRouter({
         routeTree: rootRoute.addChildren([postsRoute.addChildren([postRoute])]),
@@ -2637,12 +2671,17 @@ describe('isNotFoundMatch and unified notFound bubbling', () => {
         await router.load()
       }
 
-      const postsMatch = router.state.matches[1]!
-      expect(postsMatch.routeId).toBe(postsRoute.id)
-      expect(postsMatch.status).toBe('notFound')
-      expect(postsMatch._notFound).toBeFalsy()
-    },
-  )
+      const terminal = router.state.matches.find(
+        (match) => match.status !== 'success' || isNotFoundMatch(match),
+      )
+      expect(terminal).toMatchObject({
+        routeId: expected,
+        status: 'notFound',
+        error: { routeId: expected, data: 'missing post' },
+      })
+      expect(childLoader).toHaveBeenCalledTimes(hook === 'loader' ? 1 : 0)
+    })
+  })
 
   test('navigating from a bubbled child notFound or failed parent error to a fuzzy URL miss clears stale error data and relocates onto lazy descendant', async () => {
     const makeTree = (shouldFailParent: () => boolean) => {

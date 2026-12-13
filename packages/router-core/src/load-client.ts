@@ -161,42 +161,25 @@ export function _getAssetMatches(
   return end < matches.length ? matches.slice(0, end) : matches
 }
 
-/**
- * Return the downstream error match caught by `routeId`'s error boundary
- * (replacing `routeId`), or `undefined` if `routeId` should render normally.
- * React calls this strictly inside an `isServer ?? router.isServer` branch so
- * client bundles drop it; Vue calls it on both server and client to match
- * Vue's eager hydration without mismatch. Solid uses `<Solid.ErrorBoundary>`
- * natively on both server and client.
- */
+/** Stop at the next boundary or a route whose outlet isn't rendered. */
 export function _getServerErrorBoundary(
   router: AnyRouter,
-  routeId: string,
+  owner: AnyRouteMatch,
   matches: Array<AnyRouteMatch> = router.stores.matches.get(),
 ): AnyRouteMatch | undefined {
-  let currentIndex = -1
-  let catcher = -1
-  for (let i = 0; i < matches.length; i++) {
+  for (let i = owner.index; i < matches.length; i++) {
     const match = matches[i]!
-    if (match.routeId === routeId) {
-      currentIndex = i
-    }
     if (
-      router.routesById[match.routeId]?.options.errorComponent ??
-      (router.options as any).defaultErrorComponent
+      match.ssr === false ||
+      match.ssr === 'data-only' ||
+      (i !== owner.index &&
+        (getRoute(router, match).options.errorComponent ??
+          (router.options as any).defaultErrorComponent))
     ) {
-      catcher = i
+      return
     }
-    if (currentIndex >= 0) {
-      if (match.ssr === false || match.ssr === 'data-only') {
-        return
-      }
-      if (match.status === 'error') {
-        return (catcher < 0 ? i : catcher) === currentIndex ? match : undefined
-      }
-      if (match.status !== 'success' || match._notFound) {
-        return
-      }
+    if (match.status !== 'success' || match._notFound) {
+      return match.status === 'error' ? match : undefined
     }
   }
   return undefined
@@ -1066,7 +1049,8 @@ function getNotFoundBoundary(
   matches: Array<WorkMatch>,
   indexed: IndexedOutcome | undefined,
   signal: AbortSignal,
-  fallback = 0,
+  fallbackLimit = matches.length - 1,
+  searchLimit = matches.length - 1,
 ): Promise<number> {
   const cause = indexed?.[1 /* outcome */][1 /* error or redirect */] as
     | NotFoundError
@@ -1077,18 +1061,18 @@ function getNotFoundBoundary(
   if (index < 0) {
     index = 0
   }
-  const limit =
-    indexed && indexed[0 /* index */] < index ? indexed[0 /* index */] : index
+  index = Math.min(index, searchLimit)
   return findBoundary(
     router,
     matches,
     index,
     'notFoundComponent',
     signal,
-    indexed ? limit : fallback,
+    Math.min(index, fallbackLimit),
   ).then((boundary) => {
     if (indexed) {
-      indexed[3 /* useOutlet */] = !boundary || boundary < limit
+      indexed[3 /* useOutlet */] =
+        !boundary || (boundary < index && boundary < indexed[0 /* index */])
     }
     return boundary
   })
@@ -1216,9 +1200,16 @@ async function reduceLane(
   let failure = await settlement
   let redirectLimitExceeded = false
   const plannedBoundary = matches.findIndex((match) => match._notFound)
-  const boundaryOf = (found: IndexedOutcome) =>
+  const boundaryOf = (found: IndexedOutcome, limit?: number) =>
     found[1 /* outcome */][0 /* kind */] === NOT_FOUND
-      ? getNotFoundBoundary(router, matches, found, controller.signal)
+      ? getNotFoundBoundary(
+          router,
+          matches,
+          found,
+          controller.signal,
+          undefined,
+          limit,
+        )
       : found[0 /* index */]
   let readinessEnd = plannedBoundary < 0 ? matches.length : plannedBoundary
 
@@ -1234,6 +1225,9 @@ async function reduceLane(
       if (task[0 /* index */] >= taskEnd) {
         break
       }
+      if (task[0 /* index */] === failure[0 /* index */]) {
+        continue
+      }
       const outcome = await task[1 /* outcome */]
       // Presence means a loader previously succeeded, even with `undefined`.
       if (
@@ -1241,8 +1235,10 @@ async function reduceLane(
         outcome[0 /* kind */] < REDIRECTED &&
         !('loaderData' in matches[task[0 /* index */]]!)
       ) {
+        // The selected fallback may itself be below a failed guard.
+        const limit = Math.min(readinessEnd, failure[0 /* index */])
         failure = [task[0 /* index */], outcome]
-        readinessEnd = failure[2 /* boundary */] = await boundaryOf(failure)
+        readinessEnd = failure[2 /* boundary */] = await boundaryOf(failure, limit)
         break
       }
     }
@@ -1488,11 +1484,14 @@ async function executeClientLane(
       options[4 /* sync */] = true
       end = failure[0 /* index */]
       if (failure[1 /* outcome */][0 /* kind */] === NOT_FOUND) {
+        // A guard stopped descent. Unlike a loader, it cannot leave the
+        // throwing route mounted to reach a default fallback below it.
         const boundary = await getNotFoundBoundary(
           router,
           matches as Array<WorkMatch>,
           failure,
           signal,
+          end,
         )
         failure[2 /* boundary */] = boundary
         end = Math.min(end, boundary + 1)
@@ -2413,7 +2412,9 @@ export async function hydrate(router: AnyRouter): Promise<void> {
     }
     verifiedAssetEnd = index + 1
     const route = getRoute(router, candidate)
-    if (
+    if (dehydrated.invalid) {
+      candidate.invalid = true
+    } else if (
       'l' in dehydrated ||
       (dehydrated.s === 'success' &&
         dehydrated.e === undefined &&
