@@ -159,26 +159,28 @@ function metricsById(result) {
   return new Map((result.metrics || []).map((metric) => [metric.id, metric]))
 }
 
-function resolveBaseline(snapshots, baseline, baseSha) {
+function resolveBaseline(history, baseline, baseSha) {
+  const requested = baseline?.sha ?? baseSha
+  const snapshots = historyEntries(history, requested)
   const ids = new Set(snapshots.map((entry) => entry.commit.id).filter(Boolean))
-  const sha = findCommit(ids, baseline?.sha ?? baseSha)
-  const index = sha
-    ? snapshots.findIndex((entry) => entry.commit.id === sha)
-    : -1
-  if (baseline) {
-    const metrics = metricsById(baseline)
-    const prior = index < 0 ? [] : snapshots.slice(0, index)
-    return {
-      source: `current:${formatShortSha(baseline.sha)}`,
-      metrics,
-      trend: [...prior, { metrics }],
-    }
+  const sha = findCommit(ids, requested)
+  const match = sha && snapshots.find((entry) => entry.commit.id === sha)
+  const entry = match || (baseline ? undefined : snapshots.at(-1))
+  const metrics = baseline ? metricsById(baseline) : entry?.metrics ?? new Map()
+  // Tied commit timestamps don't establish which commit came first.
+  const trend = entry
+    ? snapshots.filter((point) => point.date < entry.date)
+    : []
+  if (entry || baseline) {
+    trend.push({ metrics })
   }
-  const trend = index < 0 ? snapshots : snapshots.slice(0, index + 1)
-  const entry = trend.at(-1)
   return {
-    source: entry ? `history:${formatShortSha(entry.commit?.id)}` : 'none',
-    metrics: entry?.metrics ?? new Map(),
+    source: baseline
+      ? `current:${formatShortSha(baseline.sha)}`
+      : entry
+        ? `history:${formatShortSha(entry.commit.id)}`
+        : 'none',
+    metrics,
     trend,
   }
 }
@@ -202,11 +204,7 @@ async function main() {
   const history = readOptionalJsonMaybeData(historyPath)
   const baselineCurrent = readOptionalJsonMaybeData(baselinePath)
 
-  const baseline = resolveBaseline(
-    historyEntries(history),
-    baselineCurrent,
-    args.baseSha,
-  )
+  const baseline = resolveBaseline(history, baselineCurrent, args.baseSha)
   const metrics = metricsById(current)
   if (
     !current.status?.scenarioFilter &&

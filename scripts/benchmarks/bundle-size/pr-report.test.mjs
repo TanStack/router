@@ -3,12 +3,14 @@ import { execFile } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import test from 'node:test'
 import { BENCHMARK_NAME, benchmarkRow } from './history-data.mjs'
 
 const execFileAsync = promisify(execFile)
-const reportScript = new URL('./pr-report.mjs', import.meta.url)
+const reportScript = fileURLToPath(new URL('./pr-report.mjs', import.meta.url))
+const historyScript = fileURLToPath(new URL('./history.mjs', import.meta.url))
 
 function metric(id, gzipBytes, overrides = {}) {
   return {
@@ -40,7 +42,7 @@ async function generateReport({ current, baseline, history, baseSha }) {
     const currentPath = path.join(fixtureDir, 'current.json')
     const outputPath = path.join(fixtureDir, 'report.md')
     const args = [
-      reportScript.pathname,
+      reportScript,
       '--current',
       currentPath,
       '--output',
@@ -271,6 +273,11 @@ test('a full PR base SHA finds an abbreviated-only backfill before newer snapsho
           benches: [benchmarkRow(metric('app', 1000))],
         },
         {
+          date: 3,
+          commit: { id: baseSha.slice(0, 16) },
+          benches: [benchmarkRow(metric('app', 1000))],
+        },
+        {
           date: 2,
           commit: { id: 'newer' },
           benches: [benchmarkRow(metric('app', 1300))],
@@ -285,6 +292,57 @@ test('a full PR base SHA finds an abbreviated-only backfill before newer snapsho
   })
   assert.match(report, /history:0123456789ab/)
   assert.match(report, /Initial .*?\(\+3&nbsp;B\).*`▁█`/)
+
+  history.entries[BENCHMARK_NAME].push({
+    date: 4,
+    commit: { id: baseSha.slice(0, 12) + '0000' },
+    benches: [benchmarkRow(metric('app', 1200))],
+  })
+  await assert.rejects(
+    generateReport({ current: currentJson([]), history, baseSha }),
+    /Ambiguous bundle-size commit/,
+  )
+  history.entries[BENCHMARK_NAME].splice(1, 1)
+  await assert.rejects(
+    generateReport({ current: currentJson([]), history, baseSha }),
+    /Ambiguous bundle-size commit/,
+  )
+})
+
+test('trends stop at the base commit even when it was replayed after a newer commit', async () => {
+  const history = {
+    entries: {
+      [BENCHMARK_NAME]: [
+        {
+          date: Date.parse('2026-08-01'),
+          commit: { id: 'tied', timestamp: '2026-08-01' },
+          benches: [benchmarkRow(metric('app', 1450))],
+        },
+        {
+          date: Date.parse('2026-08-02'),
+          commit: { id: 'later', timestamp: '2026-08-02' },
+          benches: [benchmarkRow(metric('app', 1300))],
+        },
+        {
+          date: Date.parse('2026-08-03'),
+          commit: { id: 'base', timestamp: '2026-08-03' },
+          benches: [benchmarkRow(metric('app', 1000))],
+        },
+        {
+          date: Date.parse('2026-08-03'),
+          commit: { id: 'base', timestamp: '2026-08-01' },
+          benches: [benchmarkRow(metric('app', 1000))],
+        },
+      ],
+    },
+  }
+  const report = await generateReport({
+    current: currentJson([metric('app', 1001)]),
+    history,
+    baseSha: 'base',
+  })
+  assert.match(report, /Initial .*?\(\+3&nbsp;B\).*`▁█`/)
+  assert.match(report, /Total .*?\(\+3&nbsp;B\).*`▁█`/)
 })
 
 test('unrelated history, blank extras and absent current metrics do not invent deltas', async () => {
@@ -341,12 +399,8 @@ test('history ranks raw changes before transfer-only changes across the series t
     file,
     `window.BENCHMARK_DATA = ${JSON.stringify(history)};`,
   )
-  const { stdout } = await execFileAsync(process.execPath, [
-    new URL('./history.mjs', import.meta.url).pathname,
-    '--history',
-    file,
-    '--json',
-  ])
+  const args = [historyScript, '--history', file]
+  const { stdout } = await execFileAsync(process.execPath, [...args, '--json'])
   const rows = JSON.parse(stdout)
   assert.deepEqual(
     rows.map((row) => [
@@ -363,4 +417,20 @@ test('history ranks raw changes before transfer-only changes across the series t
     ],
   )
   assert.equal(rows[0].value, 1000)
+  const text = await execFileAsync(process.execPath, args)
+  assert.match(text.stdout, /total raw=.*gzip=\+246 => 1046 /)
+
+  await fs.writeFile(
+    file,
+    JSON.stringify({
+      entries: {
+        [BENCHMARK_NAME]: [
+          { benches: [{ name: 'app', value: 100 }] },
+          { benches: [{ name: 'app', value: 99 }] },
+        ],
+      },
+    }),
+  )
+  const missing = await execFileAsync(process.execPath, args)
+  assert.match(missing.stdout, /total raw=.*gzip=n\/a => n\/a /)
 })

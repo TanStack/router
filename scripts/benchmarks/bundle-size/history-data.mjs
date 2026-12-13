@@ -55,29 +55,44 @@ export function findCommit(ids, sha) {
 }
 
 // The action's `value` changes meaning only across explicitly named series.
-export function historyEntries(history) {
+export function historyEntries(history, baseSha) {
   const snapshots = new Map()
   const series = [LEGACY_NAME, BENCHMARK_NAME]
-  const fullIds = new Set(
-    series
-      .flatMap((name) => history?.entries?.[name] ?? [])
-      .map((entry) => entry.commit?.id)
-      .filter((id) => /^[a-f0-9]{40}$/i.test(id)),
+  const ids = [
+    ...new Set(
+      series
+        .flatMap((name) => history?.entries?.[name] ?? [])
+        .map((entry) => entry.commit?.id)
+        .concat(baseSha)
+        .filter((id) => /^[a-f0-9]+$/i.test(id)),
+    ),
+  ].sort()
+  // Sorted prefixes precede their extensions. Only distinct longest IDs
+  // count as matches, even when no snapshot stores a full SHA.
+  const commits = new Set(
+    ids.filter((id, index) => !ids[index + 1]?.startsWith(id)),
   )
   for (const name of series) {
     for (const entry of history?.entries?.[name] ?? []) {
-      // A backfill can add the same commit to both series. Keep its original
-      // position, replacing legacy measurements only where a backfill exists.
-      const sha = findCommit(fullIds, entry.commit?.id)
+      // Keep the earliest known time for a commit. A previous backfill may
+      // have stored its later replay time instead of the commit time.
+      const sha = findCommit(commits, entry.commit?.id)
       const key = sha || entry
+      const timestamp = Date.parse(entry.commit?.timestamp)
+      const date = Number.isFinite(timestamp) ? timestamp : entry.date
       if (!snapshots.has(key)) {
         snapshots.set(key, {
           commit: { ...entry.commit, id: sha },
-          date: entry.date ?? Date.parse(entry.commit?.timestamp),
+          date,
           metrics: new Map(),
         })
       }
-      const { metrics } = snapshots.get(key)
+      const snapshot = snapshots.get(key)
+      if (Number.isFinite(date) && date < (snapshot.date ?? Infinity)) {
+        snapshot.date = date
+        snapshot.commit.timestamp = entry.commit?.timestamp
+      }
+      const { metrics } = snapshot
       for (const bench of entry.benches ?? []) {
         if (
           typeof bench?.name !== 'string' ||

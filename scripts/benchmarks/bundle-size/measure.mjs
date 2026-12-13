@@ -868,7 +868,13 @@ function buildCommitUrl(sha) {
   return `https://github.com/${repo}/commit/${sha}`
 }
 
-async function appendHistoryFile({ historyPath, measuredAtIso, sha, benches }) {
+async function appendHistoryFile({
+  historyPath,
+  measuredAtIso,
+  timestamp,
+  sha,
+  benches,
+}) {
   const measuredAtMs = Date.parse(measuredAtIso)
   let writeAsDataJs = historyPath.endsWith('.js')
 
@@ -888,7 +894,7 @@ async function appendHistoryFile({ historyPath, measuredAtIso, sha, benches }) {
     commit: {
       id: sha,
       message: `bundle-size snapshot ${sha.slice(0, 12)}`,
-      timestamp: measuredAtIso,
+      timestamp,
       url: buildCommitUrl(sha),
     },
     date: measuredAtMs,
@@ -1074,9 +1080,24 @@ async function measure(args, timings) {
   if (!args.measurementsOnly) {
     const report = writeReport(resultsDir, { sha: args.sha })
     if (args.appendHistory) {
+      // A replay can run long after newer commits have been measured.
+      const timestamp = args.measuredAt
+        ? measuredAtIso
+        : execFileSync(
+            'git',
+            [
+              'show',
+              '-s',
+              '--format=%cI',
+              '--end-of-options',
+              `${report.sha}^{commit}`,
+            ],
+            { cwd: repoRoot, encoding: 'utf8' },
+          ).trim()
       await appendHistoryFile({
         historyPath: path.resolve(args.appendHistory),
         measuredAtIso,
+        timestamp,
         sha: report.sha,
         benches: benchmarkActionRows,
       })

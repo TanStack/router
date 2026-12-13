@@ -147,7 +147,7 @@ pnpm benchmark:bundle-size:history --id react-router.minimal --top-deltas 20
 
 Use `pnpm benchmark:bundle-size:diff --baseline /tmp/base-current.json --current-only` to compare only scenarios present in the current results. This applies to both text and `--json` output; an explicit `--id` takes precedence.
 
-`query` prints absolute bytes. `diff`, `probe` and `history` show raw before/after bytes and signed changes for all three metrics, initial then total. `n/a` means a measurement or comparison is unavailable. In JSON, `initialRawDelta`, `rawDelta`, `initialBrotliDelta` and `brotliDelta` name their metrics. The original `baseline`, `current`, `delta` and history `value` fields remain total gzip; `initialDelta` remains initial gzip. `history --top-deltas` ranks by absolute change in initial then total JS, then Brotli and gzip, retaining compression-only changes.
+`query` prints absolute bytes. `diff`, `probe` and `history` show raw before/after bytes and signed changes for all three metrics, initial then total. History also shows the resulting total gzip bytes (`gzip=+10 => 110`). `n/a` means a measurement or comparison is unavailable. In JSON, `initialRawDelta`, `rawDelta`, `initialBrotliDelta` and `brotliDelta` name their metrics. The original `baseline`, `current`, `delta` and history `value` fields remain total gzip; `initialDelta` remains initial gzip. `history --top-deltas` ranks by absolute change in initial then total JS, then Brotli and gzip, retaining compression-only changes.
 
 For source attribution, run an analysis build. This uses hidden source maps and writes source estimates into `current.json`. `analyze` ranks sources by estimated initial then total JS. These estimates are for investigation only, not tracking.
 
@@ -345,4 +345,5 @@ The measurement script supports optional interfaces for historical backfilling:
 - `--skip-package-builds`
 
 These are intended for one-off scripts that replay historical commits and append results to the same history dataset shape used for chart generation.
+When appending history, supply the historical time with `--measured-at` or make the measured commit available locally. Without that flag, the script reads the commit time from Git so a later replay does not move the baseline past newer commits. Readers combine unambiguous SHA abbreviations across series and reject ambiguous ones.
 If `--append-history` points at a `data.js` file, output is written as `window.BENCHMARK_DATA = ...` for direct GitHub Pages compatibility.

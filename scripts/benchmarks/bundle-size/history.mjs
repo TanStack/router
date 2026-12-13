@@ -93,7 +93,7 @@ if (values.json) {
 } else {
   for (const row of rows) {
     process.stdout.write(
-      `${formatComparison(row)} ${row.sha?.slice(0, 12) ?? 'unknown'} ${row.message}\n`,
+      `${formatComparison(row)} => ${row.value ?? 'n/a'} ${row.sha?.slice(0, 12) ?? 'unknown'} ${row.message}\n`,
     )
   }
 }
