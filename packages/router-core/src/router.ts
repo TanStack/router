@@ -2013,7 +2013,8 @@ export class RouterCore<
         // typed destination mismatch, not a concrete URL to route-match.
         destRoutes = []
       } else {
-        const [matchedRoutes, rawParams, foundRoute] = this.matchPathname(nextTo)
+        const [matchedRoutes, rawParams, foundRoute] =
+          this.matchPathname(nextTo)
         destRoutes = matchedRoutes
 
         if (
