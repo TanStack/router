@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { buildRequestSequences, runRequestLoop } from './bench-utils'
 import { makeLevelData } from './scenarios/loaders/shared-data'
+import { assertQueryStreamingSanity } from './scenarios/query-integration/shared-bench'
+import {
+  makeSectionPayload,
+  makeSummaryPayload,
+  sectionItemCount,
+  sectionTurnDelays,
+} from './scenarios/query-integration/shared-data'
 import { makeBigPayload } from './scenarios/streaming/shared-data'
 import type { StartRequestHandler } from './bench-utils'
 
@@ -178,3 +185,74 @@ describe('runRequestLoop', () => {
 function requestIndex(url: string) {
   return Number(new URL(url).pathname.split('/').at(-1))
 }
+
+describe('assertQueryStreamingSanity', () => {
+  const id = 'sanity-query-stream'
+  const summary = makeSummaryPayload(id)
+
+  function makeHandler(options?: {
+    renderSections?: boolean
+    skipSection1Item?: number
+    hydrateSections?: Array<number>
+  }): StartRequestHandler {
+    const renderSections = options?.renderSections ?? true
+    const hydrateSections = options?.hydrateSections ?? [0, 1, 2]
+    const sections = renderSections
+      ? sectionTurnDelays
+          .map((_, sectionIndex) => {
+            const payload = makeSectionPayload(
+              id,
+              sectionIndex,
+              sectionItemCount,
+            )
+            const skipItem =
+              sectionIndex === 1 ? options?.skipSection1Item : undefined
+            const articles = payload.items
+              .filter((item) => item.index !== skipItem)
+              .map(
+                (item) =>
+                  `<article class="query-item" data-id="${item.id}"><p>${item.summary}</p></article>`,
+              )
+              .join('')
+            return `<section data-section="${sectionIndex}"><h2>${payload.heading}</h2>${articles}</section>`
+          })
+          .join('')
+      : ''
+    const hydrationScripts = hydrateSections
+      .map((sectionIndex) =>
+        JSON.stringify(makeSectionPayload(id, sectionIndex, sectionItemCount)),
+      )
+      .map((json) => `<script>self.$_TSR.p(${json})</script>`)
+      .join('')
+    const html = [
+      `<!doctype html><html><body><h1>${summary.title}</h1>`,
+      ...sectionTurnDelays.map(
+        (_, index) => `<p>loading-section-${index}</p>`,
+      ),
+      `<script>self.$_TSR=${JSON.stringify({ summary })}</script>`,
+      sections,
+      hydrationScripts,
+      '</body></html>',
+    ].join('')
+
+    return {
+      fetch: () => new Response(html, { status: 200 }),
+    }
+  }
+
+  it('accepts late-streamed sections and rejects missing rendered articles', async () => {
+    await assertQueryStreamingSanity(makeHandler())
+    await expect(
+      assertQueryStreamingSanity(makeHandler({ renderSections: false })),
+    ).rejects.toThrow()
+    await expect(
+      assertQueryStreamingSanity(makeHandler({ skipSection1Item: 40 })),
+    ).rejects.toThrow()
+  })
+
+  it('rejects missing hydration scripts even when sections render after $_TSR', async () => {
+    await expect(
+      assertQueryStreamingSanity(makeHandler({ hydrateSections: [0, 1] })),
+    ).rejects.toThrow()
+  })
+})

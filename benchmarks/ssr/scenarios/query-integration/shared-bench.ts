@@ -48,6 +48,8 @@ function getMarkerIndexes(body: string, marker: string) {
   return indexes
 }
 
+const scriptElementPattern = /<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi
+
 export async function assertQueryStreamingSanity(handler: StartRequestHandler) {
   const id = 'sanity-query-stream'
   const response = await handler.fetch(
@@ -60,9 +62,23 @@ export async function assertQueryStreamingSanity(handler: StartRequestHandler) {
   expect(tsrIndex).toBeGreaterThan(-1)
   expect(body.trimEnd().endsWith('</body></html>')).toBe(true)
 
+  const scriptContents: Array<string> = []
+  const htmlWithoutScripts = body.replace(
+    scriptElementPattern,
+    (_match, content: string) => {
+      scriptContents.push(content)
+      return ''
+    },
+  )
+  const tsrScriptIndex = scriptContents.findIndex((content) =>
+    content.includes('$_TSR'),
+  )
+  expect(tsrScriptIndex).toBeGreaterThan(-1)
+  const hydrationScripts = scriptContents.slice(tsrScriptIndex).join('\n')
+
   const summaryMarker = `query-summary-${id}`
-  expect(body).toContain(summaryMarker)
-  expect(body.slice(tsrIndex)).toContain(summaryMarker)
+  expect(htmlWithoutScripts).toContain(summaryMarker)
+  expect(hydrationScripts).toContain(summaryMarker)
 
   let previousLoadingIndex = -1
   for (
@@ -79,10 +95,35 @@ export async function assertQueryStreamingSanity(handler: StartRequestHandler) {
     previousLoadingIndex = loadingIndexes[0]!
 
     const headingMarker = `query-section-${sectionIndex}-${id}`
-    expect(body).toContain(headingMarker)
-    expect(body.slice(tsrIndex)).toContain(headingMarker)
-    expect(body).toContain(`${id}:${sectionIndex}:0:`)
-    expect(body).toContain(`${id}:${sectionIndex}:${sectionItemCount - 1}:`)
+    const sectionMatches = [
+      ...htmlWithoutScripts.matchAll(
+        new RegExp(
+          `<section\\b[^>]*\\bdata-section=["']${sectionIndex}["'][^>]*>([\\s\\S]*?)<\\/section\\s*>`,
+          'gi',
+        ),
+      ),
+    ]
+    expect(sectionMatches).toHaveLength(1)
+
+    const sectionHtml = sectionMatches[0]![1]!
+    expect(sectionHtml).toContain(headingMarker)
+
+    const articleIds = [
+      ...sectionHtml.matchAll(
+        /<article\b[^>]*\bdata-id=["']([^"']+)["'][^>]*>/gi,
+      ),
+    ].map((match) => match[1])
+    const expectedArticleIds = Array.from(
+      { length: sectionItemCount },
+      (_, index) => `${id}:${sectionIndex}:${index}`,
+    )
+    expect(articleIds).toEqual(expectedArticleIds)
+
+    expect(hydrationScripts).toContain(headingMarker)
+    expect(hydrationScripts).toContain(`${id}:${sectionIndex}:0:`)
+    expect(hydrationScripts).toContain(
+      `${id}:${sectionIndex}:${sectionItemCount - 1}:`,
+    )
   }
 
   expect(tsrIndex).toBeGreaterThan(previousLoadingIndex)
