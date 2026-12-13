@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
+import { comparisonOptions } from '../local-cpu-compare.ts'
 import { checkCpuInstallation } from '../local-cpu-deps.ts'
 import { withCpuRevisions } from '../local-cpu-revisions.ts'
+import { checkControls } from '../local-cpu-selftest.ts'
 import type { TestContext } from 'node:test'
 
 function write(file: string, data: string | object) {
@@ -371,6 +373,74 @@ test('same revision reuses a completed build, not an arm or its writable caches'
   await assert.rejects(
     withCpuRevisions(pair, async () => {}, cache),
     /ambient .*node_modules/,
+  )
+})
+
+test('calibration uses the committed private harness and leaves a reusable build', async (t) => {
+  const { cache, commit, git } = fixture(t)
+  const file = 'benchmarks/router-core/calibration.ts'
+  write(file, 'export {}')
+  commit()
+  write(file, 'dirty')
+  const status = git('status', '--porcelain')
+  const { selection } = comparisonOptions(['router-core', '--selftest'])
+  await withCpuRevisions(
+    selection,
+    async (prepared) => {
+      for (const arm of [prepared.baseline, prepared.candidate]) {
+        const job = arm.measurement()
+        const path = join(job.cwd, 'calibration.bench.ts')
+        assert.ok(job.args.includes(path))
+        assert.equal(fs.readFileSync(path, 'utf8'), 'export {}')
+      }
+      await checkControls(prepared, cache)
+    },
+    cache,
+  )
+  await withCpuRevisions(
+    selection,
+    async ({ baseline }) => {
+      assert.ok(baseline.build.hit)
+    },
+    cache,
+  )
+  assert.equal(git('status', '--porcelain'), status)
+  assert.equal(fs.readFileSync(file, 'utf8'), 'dirty')
+})
+
+test('direct doctor reports independent failures without running tools or changing the lock', (t) => {
+  const { cache } = fixture(t)
+  fs.unlinkSync('node_modules/.modules.yaml')
+  const lock = join(cache, '.cache/tanstack-router/benchmark.lock/owner')
+  write(lock, { pid: process.pid, started: Date.now(), workload: 'build' })
+  const bin = join(cache, 'bin')
+  for (const name of ['git', 'tar', 'pnpm']) {
+    const tool = join(bin, name)
+    write(tool, '#!/bin/sh\n: > ran-tool\n')
+    fs.chmodSync(tool, 0o755)
+  }
+  write(join(cache, 'package.json'), { name: 'pnpm', version: '1.0.0' })
+  const before = fs.readdirSync(join(cache, '..'), { recursive: true })
+  const result = spawnSync(
+    process.execPath,
+    [join(import.meta.dirname, '../local-cpu-doctor.ts'), '--json'],
+    { env: { HOME: cache, PATH: bin }, encoding: 'utf8' },
+  )
+  assert.equal(result.status, 1, result.stderr)
+  const checks: Array<{ name: string; ok: boolean; detail: string }> =
+    JSON.parse(result.stdout)
+  const errors = checks
+    .filter((check) => !check.ok)
+    .map((check) => check.detail)
+    .join('\n')
+  assert.match(errors, /missing pnpm installation metadata/)
+  assert.match(errors, /pnpm@1\.0\.0/)
+  assert.match(errors, /vitest/)
+  assert.match(errors, /playwright install chromium/)
+  assert.match(errors, /build, .*CPU busy/)
+  assert.deepEqual(
+    fs.readdirSync(join(cache, '..'), { recursive: true }),
+    before,
   )
 })
 

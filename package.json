@@ -23,6 +23,7 @@
     "test:types": "nx affected --target=test:types --exclude=examples/**",
     "test:e2e": "nx run-many --target=test:e2e",
     "benchmark:status": "node benchmarks/with-machine.ts status",
+    "benchmark:doctor": "node benchmarks/local-cpu-doctor.ts",
     "benchmark:bundle-size": "node benchmarks/with-machine.ts bundle-size -- node scripts/benchmarks/bundle-size/build.mjs",
     "benchmark:bundle-size:run": "node benchmarks/with-machine.ts bundle-size -- node scripts/benchmarks/bundle-size/run.mjs",
     "benchmark:bundle-size:query": "node scripts/benchmarks/bundle-size/query.mjs",
