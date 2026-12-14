@@ -59,7 +59,7 @@ const html = await new Response(stream.transform()).text()
 const prefix = stream.shell + '<script>applyPatch()</script>'.repeat(64)
 expect(html.slice(0, prefix.length)).toBe(prefix)
 expect(html.slice(prefix.length)).toMatch(
-  /^<script>.*after-patches.*<\/script><\/body><\/html>$/,
+  /^<script>[^<]*after-patches[^<]*<\/script><\/body><\/html>$/,
 )
 
 export let benchmarkSink = 0
