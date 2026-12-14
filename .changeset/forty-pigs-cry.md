@@ -1,9 +1,9 @@
 ---
-"@tanstack/react-router": minor
-"@tanstack/router-core": minor
-"@tanstack/solid-router": minor
-"@tanstack/start-server-core": minor
-"@tanstack/vue-router": minor
+'@tanstack/react-router': minor
+'@tanstack/router-core': minor
+'@tanstack/solid-router': minor
+'@tanstack/start-server-core': minor
+'@tanstack/vue-router': minor
 ---
 
 Add an experimental `ssr.streaming` policy to TanStack Router and TanStack Start. Choose whether to send an early page shell or wait for the framework to finish rendering, using the request and loaded route matches. Requests without an explicit choice keep the bot-aware default.
