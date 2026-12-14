@@ -26,6 +26,8 @@ export type {
   SsrStreamingOption,
 } from '@tanstack/router-core/ssr/server'
 
+export type { ResolvedDeploymentMetadata } from '@tanstack/start-client-core'
+
 export * from './request-response'
 
 export * from './virtual-modules'
