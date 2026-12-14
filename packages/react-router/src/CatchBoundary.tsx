@@ -64,7 +64,6 @@ export function ErrorComponent({ error }: { error: unknown }) {
         <strong style={{ fontSize: '1rem' }}>Something went wrong!</strong>
         <button
           type="button"
-          aria-expanded={show}
           style={{
             appearance: 'none',
             fontSize: '.6em',

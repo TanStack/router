@@ -111,7 +111,6 @@ export const ErrorComponent = Vue.defineComponent({
               'button',
               {
                 type: 'button',
-                'aria-expanded': show.value,
                 style: {
                   appearance: 'none',
                   fontSize: '.6em',

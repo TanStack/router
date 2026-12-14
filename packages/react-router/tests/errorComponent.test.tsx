@@ -970,10 +970,8 @@ test('toggling error details does not submit an enclosing form', async () => {
   )
 
   const button = screen.getByRole('button', { name: 'Hide Error' })
-  expect(button).toHaveAttribute('aria-expanded', 'true')
   await fireEvent.click(button)
   expect(onSubmit).not.toHaveBeenCalled()
-  expect(button).toHaveAttribute('aria-expanded', 'false')
 })
 
 test.each([
