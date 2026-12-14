@@ -3,7 +3,6 @@ import {
   BaseRootRoute,
   BaseRoute,
   createControlledPromise,
-  defer,
   notFound,
   redirect,
 } from '../src'
@@ -237,14 +236,65 @@ describe('document streaming policy', () => {
     })
   })
 
+  test('a loader aborting its own work does not cancel the document policy', async () => {
+    const root = new BaseRootRoute({
+      loader: ({ abortController }) => {
+        abortController.abort()
+      },
+    })
+    const response = await createRequestHandler({
+      request: new Request('http://localhost/'),
+      createRouter: () => createTestRouter({ routeTree: root, isServer: true }),
+      ssr: { streaming: async () => ({ render: false }) },
+    })(({ router }) => Response.json(router.serverSsr!.shouldStream('render')))
+    expect(await response.json()).toBe(false)
+  })
+
+  test('a custom renderer reloading the router does not rerun the policy', async () => {
+    const router = createTestRouter({
+      routeTree: new BaseRootRoute({}),
+      isServer: true,
+    })
+    const streaming = vi.fn(() => ({ render: false }))
+    await createRequestHandler({
+      request: new Request('http://localhost/'),
+      createRouter: () => router,
+      ssr: { streaming },
+    })(async () => {
+      await router.load()
+      expect(router.serverSsr!.shouldStream('render')).toBe(false)
+      return new Response()
+    })
+    expect(streaming).toHaveBeenCalledOnce()
+  })
+
+  test('disposal during onBeforeLoad prevents projection', async () => {
+    const head = vi.fn(() => ({}))
+    const router = createTestRouter({
+      routeTree: new BaseRootRoute({ head }),
+      isServer: true,
+    })
+    router.subscribe('onBeforeLoad', () => router.serverSsr!.cleanup())
+    const handle = createRequestHandler({
+      request: new Request('http://localhost/'),
+      createRouter: () => router,
+    })
+    await expect(handle(() => new Response())).rejects.toMatchObject({
+      name: 'AbortError',
+    })
+    expect(head).not.toHaveBeenCalled()
+  })
+
   test.each([
     'throw',
     'reject',
     'abort then resolve',
     'abort then reject',
     'cleanup',
+    'cleanup before returning a promise',
+    'cleanup after policy resolution',
   ] as const)(
-    '%s: releases deferred loader work without running head or rendering',
+    '%s: aborts the loader signal without running head or rendering',
     async (mode) => {
       const controller = new AbortController()
       const started = createControlledPromise<void>()
@@ -256,15 +306,7 @@ describe('document streaming policy', () => {
       const render = vi.fn(() => new Response())
       const root = new BaseRootRoute({
         loader: ({ abortController }) => {
-          const deferred = defer(
-            new Promise<string>((_, reject) => {
-              abortController.signal.addEventListener('abort', () => {
-                aborted()
-                reject(abortController.signal.reason)
-              })
-            }),
-          )
-          return { deferred }
+          abortController.signal.addEventListener('abort', aborted)
         },
         head,
       })
@@ -284,6 +326,9 @@ describe('document streaming policy', () => {
             if (mode === 'throw') {
               throw failure
             }
+            if (mode === 'cleanup before returning a promise') {
+              router.serverSsr!.cleanup()
+            }
             return policy
           },
         },
@@ -295,14 +340,23 @@ describe('document streaming policy', () => {
       } else if (mode.startsWith('abort')) {
         controller.abort(failure)
       }
-      if (mode === 'cleanup') {
-        router.serverSsr!.cleanup()
+      if (mode.startsWith('cleanup')) {
+        if (mode === 'cleanup after policy resolution') {
+          policy.resolve(undefined)
+          // Allow the policy to settle before the load resumes projection.
+          await Promise.resolve()
+          await Promise.resolve()
+        }
+        router.serverSsr?.cleanup()
         await expect(response).rejects.toMatchObject({ name: 'AbortError' })
       } else {
         await expect(response).rejects.toBe(failure)
       }
       expect(aborted).toHaveBeenCalledTimes(1)
-      if (mode === 'abort then reject') {
+      if (
+        mode === 'abort then reject' ||
+        mode === 'cleanup before returning a promise'
+      ) {
         policy.reject(new Error('late'))
       } else if (mode === 'abort then resolve' || mode === 'cleanup') {
         policy.resolve(undefined)

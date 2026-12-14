@@ -44,21 +44,6 @@ test('loader redirects bypass the document policy', async ({ baseURL }) => {
   expect(response.headers.get('location')).toBe('/')
 })
 
-test.describe('deferred failure before serialization', () => {
-  test.use({ whitelistErrors: ['Early deferred rejection'] })
-
-  test('an async policy preserves the route error boundary', async ({
-    page,
-  }) => {
-    await page.goto('/page/reject/early')
-    await expect(page.getByTestId('error')).toHaveText(
-      'Early deferred rejection',
-    )
-    await page.goto('/')
-    await expect(page.getByRole('heading')).toHaveText('Home')
-  })
-})
-
 test('aborting a pending policy leaves the next request usable', async ({
   baseURL,
 }) => {

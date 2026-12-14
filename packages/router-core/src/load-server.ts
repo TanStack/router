@@ -5,7 +5,6 @@ import { isRedirect, redirect } from './redirect'
 import { rootRouteId } from './root'
 import { loadRouteChunk } from './load-client'
 import { waitForReason } from './await-signal'
-import { isPromise } from './utils'
 import {
   getLocationChangeInfo,
   lifecycleEnd,
@@ -23,7 +22,6 @@ import type {
 } from './route'
 import type { AnyRedirect } from './redirect'
 import type { AnyRouter, SSROption } from './router'
-import type { StreamingPolicy } from './ssr/streaming'
 
 declare const serverLanePhase: unique symbol
 
@@ -50,7 +48,7 @@ const NOT_FOUND = 2
 const REDIRECTED = 3
 const SKIPPED = 4
 
-const MATCH_SETTLED_ABORT_REASON = Object.freeze({
+export const MATCH_SETTLED_ABORT_REASON = Object.freeze({
   name: 'AbortError',
   message: 'TanStack Router aborted this server match because it settled.',
 })
@@ -643,7 +641,7 @@ async function loadNormalChunks(
   return undefined
 }
 
-function isProjectionBoundary(match: AnyRouteMatch) {
+export function isProjectionBoundary(match: AnyRouteMatch) {
   return match.ssr === false || match.status !== 'success' || match._notFound
 }
 
@@ -880,42 +878,13 @@ async function executeServerLane(
     }
 
     signal?.throwIfAborted()
-    if (opts?._request) {
-      if (!serverSsr || router.serverSsr !== serverSsr) {
+    const pending = opts?._document?._resolveStreaming?.(lane.matches)
+    if (pending) {
+      await pending
+      signal?.throwIfAborted()
+      if (router.serverSsr !== serverSsr) {
         throw MATCH_SETTLED_ABORT_REASON
       }
-      const request = opts._request
-      // The handler typed this policy against this router's own route tree.
-      let streaming = opts._streaming as
-        | StreamingPolicy<AnyRouteMatch>
-        | undefined
-      if (typeof streaming === 'function') {
-        const matches = lane.matches
-        const end = router.isShell()
-          ? 1
-          : matches.findIndex(isProjectionBoundary) + 1
-        const pending = streaming({
-          request,
-          matches:
-            end && end < matches.length ? matches.slice(0, end) : matches,
-        })
-        if (isPromise(pending)) {
-          // The outer load already observes request abort. Middleware may also
-          // dispose SSR independently while the policy is still pending.
-          const controller = new AbortController()
-          serverSsr.onCleanup(() =>
-            controller.abort(signal?.reason ?? MATCH_SETTLED_ABORT_REASON),
-          )
-          streaming = await waitForReason(pending, controller.signal)
-        } else {
-          streaming = pending
-        }
-        signal?.throwIfAborted()
-        if (router.serverSsr !== serverSsr) {
-          throw MATCH_SETTLED_ABORT_REASON
-        }
-      }
-      serverSsr._streaming = streaming?.render ?? request
     }
     await projectLane(
       router,
@@ -964,8 +933,12 @@ export async function loadServerRoute(
     router.emit({ type: 'onBeforeNavigate', ...changeInfo })
     router.emit({ type: 'onBeforeLoad', ...changeInfo })
     opts?._signal?.throwIfAborted()
+    const matches = router.matchRoutes(next)
+    if (opts?._document && router.serverSsr !== opts._document) {
+      throw MATCH_SETTLED_ABORT_REASON
+    }
     result = await waitFor(
-      executeServerLane(router, next, router.matchRoutes(next), opts),
+      executeServerLane(router, next, matches, opts),
       opts?._signal,
     )
     opts?._signal?.throwIfAborted()

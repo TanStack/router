@@ -57,8 +57,10 @@ export function createRequestHandler<TRouter extends AnyRouter>({
     let responseOwnsCleanup = false
 
     try {
-      attachRouterServerSsrUtils({
+      const documentSsr = attachRouterServerSsrUtils({
         router,
+        request,
+        streaming: ssr?.streaming,
         manifest,
       })
 
@@ -77,9 +79,8 @@ export function createRequestHandler<TRouter extends AnyRouter>({
       })
 
       await router.load({
+        _document: documentSsr,
         _signal: signal,
-        _request: request,
-        _streaming: ssr?.streaming,
         _skipLocationUpdate: true,
       })
       signal.throwIfAborted()

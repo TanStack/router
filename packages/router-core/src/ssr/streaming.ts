@@ -1,6 +1,5 @@
 import { isbot } from 'isbot'
-import { invariant } from '../invariant'
-import type { AnyRouter, RegisteredRouter, ServerSsr } from '../router'
+import type { AnyRouter, RegisteredRouter } from '../router'
 import type { AnyRouteMatch, MakeRouteMatchFromRoute } from '../Matches'
 import type {
   AnyRoute,
@@ -71,45 +70,29 @@ type StreamingMatch<T extends AnyRoute> = T extends AnyRoute
       )
   : never
 
-export type StreamingPolicy<TMatch> =
-  | SsrStreamingConfig
-  | ((ctx: {
-      request: Request
-      matches: ReadonlyArray<TMatch>
-    }) => Awaitable<SsrStreamingConfig | undefined>)
+export type SsrStreamingMatch<TRouter extends AnyRouter> = StreamingMatch<
+  ParseRoute<TRouter['routeTree']>
+>
 
 /**
  * Evaluated after loaders and redirects, before head. Return undefined for bot detection.
  * @experimental
  */
 export type SsrStreamingOption<TRouter extends AnyRouter = RegisteredRouter> =
-  StreamingPolicy<StreamingMatch<ParseRoute<TRouter['routeTree']>>>
+  | SsrStreamingConfig
+  | ((ctx: {
+      request: Request
+      matches: ReadonlyArray<SsrStreamingMatch<TRouter>>
+    }) => Awaitable<SsrStreamingConfig | undefined>)
 
-function defaultStreaming(request: Request) {
+export function defaultStreaming(request: Request) {
   return !isbot(request.headers.get('User-Agent'))
-}
-
-export function shouldStream(this: ServerSsr): boolean {
-  const streaming = this._streaming
-  if (streaming === undefined) {
-    if (process.env.NODE_ENV !== 'production') {
-      throw new Error(
-        'SSR streaming is not available until route loaders have finished.',
-      )
-    }
-    invariant()
-  }
-  if (typeof streaming === 'boolean') {
-    return streaming
-  }
-  this._streaming = defaultStreaming(streaming)
-  return this._streaming
 }
 
 /** @private Direct renderers can be used without a request handler. */
 export function shouldStreamRender(router: AnyRouter, request: Request) {
   const ssr = router.serverSsr
-  return ssr?._streaming === undefined
-    ? defaultStreaming(request)
-    : ssr.shouldStream('render')
+  return ssr?._resolveStreaming
+    ? ssr.shouldStream('render')
+    : defaultStreaming(request)
 }

@@ -390,8 +390,6 @@ The last match can be an error, a not-found page or a route that skipped SSR. It
 
 For example, when Vue waits for the page to render, the streaming handler can still send that HTML before unrelated hydration data settles. If serialization then fails, the response body errors rather than changing the status of a response already sent.
 
-If a loader starts a promise that can reject before rendering, return it as `defer(promise)` from the loader. This observes an early rejection even if an asynchronous policy is still pending or the request ends before serialization.
-
 ## Streaming Dehydration/Hydration
 
 Streaming dehydration/hydration is an advanced pattern that goes beyond markup and allows you to dehydrate and stream any supporting data from the server to the client and rehydrate it on arrival. This is useful for applications that may need to further use/manage the underlying data that was used to render the initial markup on the server.

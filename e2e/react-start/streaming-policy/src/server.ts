@@ -15,12 +15,6 @@ const handle = createStartHandler({
       const page = matches.find((match) => match.routeId === '/page/$mode/$id')
       if (page?.loaderData) {
         const { id, streaming, deferred } = page.loaderData
-        if (page.params.mode === 'reject') {
-          // Cross an event loop turn before serialization observes the rejection.
-          return new Promise<typeof streaming>((resolve) => {
-            setImmediate(() => resolve(streaming))
-          })
-        }
         record(id, 'policy')
         if (request.headers.has('x-pause-policy')) {
           return deferred.then(() => streaming)

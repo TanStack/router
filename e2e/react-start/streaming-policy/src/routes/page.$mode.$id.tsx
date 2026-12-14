@@ -1,4 +1,4 @@
-import { Await, createFileRoute, defer, redirect } from '@tanstack/react-router'
+import { Await, createFileRoute, redirect } from '@tanstack/react-router'
 import { loadDeferred, record } from '../gates'
 
 export const Route = createFileRoute('/page/$mode/$id')({
@@ -9,10 +9,7 @@ export const Route = createFileRoute('/page/$mode/$id')({
     return {
       id,
       streaming: mode === 'auto' ? undefined : { render: mode === 'stream' },
-      deferred:
-        mode === 'reject'
-          ? defer(Promise.reject<string>(new Error('Early deferred rejection')))
-          : loadDeferred(id),
+      deferred: loadDeferred(id),
     }
   },
   head: ({ params }) => {
@@ -20,11 +17,6 @@ export const Route = createFileRoute('/page/$mode/$id')({
     return {}
   },
   component: Page,
-  errorComponent: ({ error }) => (
-    <p data-testid="error">
-      {error instanceof Error ? error.message : String(error)}
-    </p>
-  ),
 })
 
 function Page() {

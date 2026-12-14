@@ -135,8 +135,6 @@ An explicit request option skips the handler policy, including its callback. For
 
 The streaming handler can send completed HTML before unrelated deferred data settles. A serialization failure after the response starts errors the body; it cannot change an HTTP status that was already sent.
 
-If deferred loader work can reject before rendering, wrap its promise in `defer` from `@tanstack/react-router` when starting the work. That way a rejection is observed even if the policy is pending or fails before serialization.
-
 ## Error Handling
 
 The built-in entry uses `createServerEntry` to catch errors that escape the Start handler and call `handleStartError(error)` inside the active request context. This works without a custom `src/server.ts`. Response helpers such as `setResponseStatus`, `setResponseHeader`, and `setCookie` are applied to the error response.

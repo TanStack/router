@@ -70,7 +70,6 @@ import type {
   PendingSession,
 } from './load-client'
 import type { ServerLoadResult } from './load-server'
-import type { StreamingPolicy } from './ssr/streaming'
 import type {
   HistoryAction,
   HistoryLocation,
@@ -781,10 +780,8 @@ export type LoadFn = (opts?: {
   sync?: boolean
   action?: { type: HistoryAction }
   _signal?: AbortSignal
-  /** @private Document request and policy for the server load. */
-  _request?: Request
-  /** @private Only the server lane supplies matches to the router-specific policy. */
-  _streaming?: StreamingPolicy<never>
+  /** @private Only the document load resolves its streaming policy. */
+  _document?: ServerSsr
   /** @private Reuse the location already prepared for this SSR request. */
   _skipLocationUpdate?: boolean
 }) => Promise<void>
@@ -837,9 +834,9 @@ export interface ServerSsr {
    * Whether to send a progressive render. Available from route head onwards.
    * @experimental
    */
-  shouldStream: (this: ServerSsr, channel: 'render') => boolean
-  /** @internal A request means bot detection is deferred until the first read. */
-  _streaming?: boolean | Request
+  shouldStream: (channel: 'render') => boolean
+  /** @internal Resolve the document policy before route head hooks. */
+  _resolveStreaming?: (matches: Array<AnyRouteMatch>) => void | Promise<void>
   /** @internal Transport access for the core SSR stream merger. */
   readonly hydrationScripts: {
     /** Request signal already observed by the live response transform. */

@@ -80,6 +80,7 @@ import type {
 import type { FinalManifestOptions } from './finalManifest'
 
 type TODO = any
+type StartRouter<TRegister> = Extract<RegisteredRouter<TRegister>, AnyRouter>
 
 type AnyMiddlewareServerFn =
   | AnyRequestMiddleware['options']['server']
@@ -91,9 +92,7 @@ export interface CreateStartHandlerOptions<
   handler: HandlerCallback<AnyRouter>
   ssr?: {
     /** @experimental Choose whether to send an early shell for each document. */
-    streaming?: SsrStreamingOption<
-      Extract<RegisteredRouter<TRegister>, AnyRouter>
-    >
+    streaming?: SsrStreamingOption<StartRouter<TRegister>>
   }
 }
 
@@ -858,8 +857,10 @@ export function createStartHandler<TRegister = Register>(
           // The request's stored context, not the resolver's template: RSC
           // adds request assets to it, so read them at call time.
           const storedStartContext = getStartContext({ throwIfNotFound: false })
-          attachRouterServerSsrUtils({
-            router: routerInstance,
+          const documentSsr = attachRouterServerSsrUtils({
+            router: routerInstance as StartRouter<TRegister>,
+            request,
+            streaming: requestOpts?.ssr?.streaming ?? ssr?.streaming,
             manifest,
             getRequestAssets: () => storedStartContext?.requestAssets,
           })
@@ -868,9 +869,8 @@ export function createStartHandler<TRegister = Register>(
           // during load; avoid a full router.update() and redundant location parse.
           routerInstance.options.additionalContext = { serverContext }
           await routerInstance.load({
+            _document: documentSsr,
             _signal: signal,
-            _request: request,
-            _streaming: requestOpts?.ssr?.streaming ?? ssr?.streaming,
             _skipLocationUpdate: true,
           })
           signal.throwIfAborted()
