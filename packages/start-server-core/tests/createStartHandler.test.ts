@@ -2065,7 +2065,7 @@ describe('createStartHandler SSR streaming', () => {
     return Response.json(router.serverSsr!.shouldStream('render'))
   }
 
-  it.each([
+  const policies = [
     ['default', undefined, true, false],
     ['static true', { render: true }, true, true],
     ['static false', { render: false }, false, false],
@@ -2075,7 +2075,9 @@ describe('createStartHandler SSR streaming', () => {
     ['async true', async () => ({ render: true }), true, true],
     ['async false', async () => ({ render: false }), false, false],
     ['async default', async () => undefined, true, false],
-  ] as const)(
+  ] as const
+
+  it.each(policies)(
     'applies the %s policy to browser and bot requests',
     async (_, policy, forBrowser, forBot) => {
       startMocks.routerFactory = makeRouter

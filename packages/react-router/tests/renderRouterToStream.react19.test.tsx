@@ -57,12 +57,12 @@ afterEach(() => {
 function buildRouter(dehydratedData: { routerData: Promise<string> }) {
   const rootRoute = createRootRoute({ component: () => null })
   const router = createRouter({
+    isServer: true,
     history: createMemoryHistory({ initialEntries: ['/'] }),
     routeTree: rootRoute,
     dehydrate: () => dehydratedData,
   })
   activeRouters.push(router)
-  router.isServer = true
   return router
 }
 
