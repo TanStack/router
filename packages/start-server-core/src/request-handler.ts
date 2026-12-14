@@ -59,14 +59,12 @@ type InlineCssOptions = {
 }
 
 export type RequestOptions<TRegister> = EarlyHintsOptions &
-  InlineCssOptions &
-  {
+  InlineCssOptions & {
     ssr?: {
       /** @experimental Override the handler's streaming policy for this document only. */
       streaming?: SsrStreamingConfig
     }
-  } &
-  (TRegister extends {
+  } & (TRegister extends {
     server: { requestContext: infer TRequestContext }
   }
     ? TRequestContext extends undefined

@@ -58,7 +58,10 @@ test.each([
       new WritableStream<Uint8Array>({
         write(chunk) {
           html += decoder.decode(chunk, { stream: true })
-          if (resource.status === 'pending' && html.includes('solid-fallback')) {
+          if (
+            resource.status === 'pending' &&
+            html.includes('solid-fallback')
+          ) {
             expect(html).not.toContain('solid-resolved')
             resource.resolve('solid-resolved')
           }

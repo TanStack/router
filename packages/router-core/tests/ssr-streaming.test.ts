@@ -11,7 +11,8 @@ import { createRequestHandler } from '../src/ssr/server'
 import { createTestRouter } from './routerTestUtils'
 import type { SsrStreamingOption } from '../src/ssr/server'
 
-const browser = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+const browser =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const bot = 'Googlebot/2.1 (+http://www.google.com/bot.html)'
 
 describe('document streaming policy', () => {
@@ -49,7 +50,10 @@ describe('document streaming policy', () => {
         streaming: (ctx) => {
           events.push('policy')
           expect(ctx.request).toBe(request)
-          expect(ctx.matches.map((match) => match.routeId)).toEqual([root.id, route.id])
+          expect(ctx.matches.map((match) => match.routeId)).toEqual([
+            root.id,
+            route.id,
+          ])
           expect(ctx.matches[1]).toMatchObject({
             staticData: { preview: true },
             status: 'success',
@@ -65,7 +69,13 @@ describe('document streaming policy', () => {
       return new Response()
     })
     deferred.resolve('done')
-    expect(events).toEqual(['loader', 'policy', 'head:false', 'dehydrate:false', 'render:false'])
+    expect(events).toEqual([
+      'loader',
+      'policy',
+      'head:false',
+      'dehydrate:false',
+      'render:false',
+    ])
   })
 
   test.each([
@@ -80,15 +90,25 @@ describe('document streaming policy', () => {
     ['async bot', bot, async () => ({ render: true }), true, 0],
     ['sync default', bot, () => undefined, false, 1],
     ['async default', browser, async () => undefined, true, 1],
-  ] satisfies Array<[string, string, SsrStreamingOption | undefined, boolean, number]>)(
+  ] satisfies Array<
+    [string, string, SsrStreamingOption | undefined, boolean, number]
+  >)(
     '%s: checks the user agent only on the first default read',
     async (_, userAgent, streaming, expected, reads) => {
-      const request = new Request('http://localhost/', { headers: { 'User-Agent': userAgent } })
+      const request = new Request('http://localhost/', {
+        headers: { 'User-Agent': userAgent },
+      })
       const get = vi.spyOn(request.headers, 'get')
-      const uaReads = () => get.mock.calls.filter(([key]) => key.toLowerCase() === 'user-agent').length
+      const uaReads = () =>
+        get.mock.calls.filter(([key]) => key.toLowerCase() === 'user-agent')
+          .length
       const handle = createRequestHandler({
         request,
-        createRouter: () => createTestRouter({ routeTree: new BaseRootRoute({}), isServer: true }),
+        createRouter: () =>
+          createTestRouter({
+            routeTree: new BaseRootRoute({}),
+            isServer: true,
+          }),
         ssr: { streaming },
       })
       await handle(({ router }) => {
@@ -101,51 +121,71 @@ describe('document streaming policy', () => {
     },
   )
 
-  test.each(['beforeLoad', 'loader'] as const)('skips the policy on %s redirects', async (hook) => {
-    const streaming = vi.fn()
-    const root = new BaseRootRoute({})
-    const source = new BaseRoute({
-      getParentRoute: () => root,
-      path: 'source',
-      [hook]: () => { throw redirect({ href: '/target' }) },
-    })
-    const response = await createRequestHandler({
-      createRouter: () => createTestRouter({ routeTree: root.addChildren([source]), isServer: true }),
-      request: new Request('http://localhost/source'),
-      ssr: { streaming },
-    })(() => new Response())
-    expect(response.status).toBe(307)
-    expect(streaming).not.toHaveBeenCalled()
-  })
+  test.each(['beforeLoad', 'loader'] as const)(
+    'skips the policy on %s redirects',
+    async (hook) => {
+      const streaming = vi.fn()
+      const root = new BaseRootRoute({})
+      const source = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'source',
+        [hook]: () => {
+          throw redirect({ href: '/target' })
+        },
+      })
+      const response = await createRequestHandler({
+        createRouter: () =>
+          createTestRouter({
+            routeTree: root.addChildren([source]),
+            isServer: true,
+          }),
+        request: new Request('http://localhost/source'),
+        ssr: { streaming },
+      })(() => new Response())
+      expect(response.status).toBe(307)
+      expect(streaming).not.toHaveBeenCalled()
+    },
+  )
 
-  test.each(['error', 'notFound', 'pending', 'success'] as const)('stops at the %s boundary', async (status) => {
-    const root = new BaseRootRoute({})
-    const parent = new BaseRoute({
-      getParentRoute: () => root,
-      path: 'parent',
-      ssr: status === 'error' || status === 'notFound',
-      notFoundComponent: () => null,
-      loader: status === 'success' ? undefined : () => { throw status === 'error' ? new Error('failed') : notFound() },
-    })
-    const child = new BaseRoute({ getParentRoute: () => parent, path: 'child' })
-    const router = createTestRouter({
-      routeTree: root.addChildren([parent.addChildren([child])]),
-      isServer: true,
-    })
-    const streaming = vi.fn(() => undefined)
-    await createRequestHandler({
-      request: new Request('http://localhost/parent/child'),
-      createRouter: () => router,
-      ssr: { streaming },
-    })(() => new Response())
-    expect(streaming).toHaveBeenCalledExactlyOnceWith({
-      request: expect.any(Request),
-      matches: [
-        expect.objectContaining({ routeId: root.id }),
-        expect.objectContaining({ routeId: parent.id, status }),
-      ],
-    })
-  })
+  test.each(['error', 'notFound', 'pending', 'success'] as const)(
+    'stops at the %s boundary',
+    async (status) => {
+      const root = new BaseRootRoute({})
+      const parent = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'parent',
+        ssr: status === 'error' || status === 'notFound',
+        notFoundComponent: () => null,
+        loader:
+          status === 'success'
+            ? undefined
+            : () => {
+                throw status === 'error' ? new Error('failed') : notFound()
+              },
+      })
+      const child = new BaseRoute({
+        getParentRoute: () => parent,
+        path: 'child',
+      })
+      const router = createTestRouter({
+        routeTree: root.addChildren([parent.addChildren([child])]),
+        isServer: true,
+      })
+      const streaming = vi.fn(() => undefined)
+      await createRequestHandler({
+        request: new Request('http://localhost/parent/child'),
+        createRouter: () => router,
+        ssr: { streaming },
+      })(() => new Response())
+      expect(streaming).toHaveBeenCalledExactlyOnceWith({
+        request: expect.any(Request),
+        matches: [
+          expect.objectContaining({ routeId: root.id }),
+          expect.objectContaining({ routeId: parent.id, status }),
+        ],
+      })
+    },
+  )
 
   test('cleanup during a pending loader prevents the policy from starting', async () => {
     const started = createControlledPromise<AbortSignal>()
@@ -187,12 +227,23 @@ describe('document streaming policy', () => {
     expect(streaming).toHaveBeenCalledExactlyOnceWith({
       request: expect.any(Request),
       matches: [
-        expect.objectContaining({ routeId: root.id, status: 'success', _notFound: true, context: {} }),
+        expect.objectContaining({
+          routeId: root.id,
+          status: 'success',
+          _notFound: true,
+          context: {},
+        }),
       ],
     })
   })
 
-  test.each(['throw', 'reject', 'abort then resolve', 'abort then reject', 'cleanup'] as const)(
+  test.each([
+    'throw',
+    'reject',
+    'abort then resolve',
+    'abort then reject',
+    'cleanup',
+  ] as const)(
     '%s: releases deferred loader work without running head or rendering',
     async (mode) => {
       const controller = new AbortController()
@@ -205,19 +256,27 @@ describe('document streaming policy', () => {
       const render = vi.fn(() => new Response())
       const root = new BaseRootRoute({
         loader: ({ abortController }) => {
-          const deferred = defer(new Promise<string>((_, reject) => {
-            abortController.signal.addEventListener('abort', () => {
-              aborted()
-              reject(abortController.signal.reason)
-            })
-          }))
+          const deferred = defer(
+            new Promise<string>((_, reject) => {
+              abortController.signal.addEventListener('abort', () => {
+                aborted()
+                reject(abortController.signal.reason)
+              })
+            }),
+          )
           return { deferred }
         },
         head,
       })
-      const router = createTestRouter({ routeTree: root, isServer: true, dehydrate })
+      const router = createTestRouter({
+        routeTree: root,
+        isServer: true,
+        dehydrate,
+      })
       const handle = createRequestHandler({
-        request: new Request('http://localhost/', { signal: controller.signal }),
+        request: new Request('http://localhost/', {
+          signal: controller.signal,
+        }),
         createRouter: () => router,
         ssr: {
           streaming: () => {

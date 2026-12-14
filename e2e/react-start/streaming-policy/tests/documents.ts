@@ -25,7 +25,9 @@ export function createDocument(
     async waitFor(events: string) {
       await expect
         .poll(async () => {
-          const response = await fetch(gate, { signal: AbortSignal.timeout(5000) })
+          const response = await fetch(gate, {
+            signal: AbortSignal.timeout(5000),
+          })
           return response.text()
         })
         .toBe(events)

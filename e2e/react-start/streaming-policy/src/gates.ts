@@ -21,6 +21,8 @@ export const loadDeferred = createIsomorphicFn()
   })
   .client((id) => Promise.resolve(`${sourceMarker()}:${id}`))
 
-export const record = createIsomorphicFn().server((id: string, event: string) => {
-  gates.get(id)?.events.push(event)
-})
+export const record = createIsomorphicFn().server(
+  (id: string, event: string) => {
+    gates.get(id)?.events.push(event)
+  },
+)

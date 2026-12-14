@@ -49,7 +49,11 @@
         ]
       },
       "test:e2e:preview": {
-        "inputs": ["default", "^production", "streamingSsrTests"]
+        "inputs": [
+          "default",
+          "^production",
+          "streamingSsrTests"
+        ]
       }
     }
   }

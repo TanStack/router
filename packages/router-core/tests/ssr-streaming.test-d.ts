@@ -26,16 +26,30 @@ function checkStreamingInference() {
         // @ts-expect-error The route order is read-only.
         matches.pop()
         for (const match of matches) {
-          if (match.routeId === '__root__' && match.status === 'success' && match._notFound) {
+          if (
+            match.routeId === '__root__' &&
+            match.status === 'success' &&
+            match._notFound
+          ) {
             expectTypeOf(match.context.site).toEqualTypeOf<string | undefined>()
           }
           if (match.routeId === '/articles/$id') {
             expectTypeOf(match.params.id).toEqualTypeOf<string>()
             expectTypeOf(match.search.page).toEqualTypeOf<number>()
-            expectTypeOf(match.loaderData?.title).toEqualTypeOf<string | undefined>()
-            expectTypeOf(match.context.preview).toEqualTypeOf<boolean | undefined>()
-            expectTypeOf(match.context.user).toEqualTypeOf<string | { name: string } | undefined>()
-            if (match.status !== 'success' || match.ssr === false || match._notFound) {
+            expectTypeOf(match.loaderData?.title).toEqualTypeOf<
+              string | undefined
+            >()
+            expectTypeOf(match.context.preview).toEqualTypeOf<
+              boolean | undefined
+            >()
+            expectTypeOf(match.context.user).toEqualTypeOf<
+              string | { name: string } | undefined
+            >()
+            if (
+              match.status !== 'success' ||
+              match.ssr === false ||
+              match._notFound
+            ) {
               // @ts-expect-error Validation can fail or SSR can skip beforeLoad.
               const preview: boolean = match.context.preview
               return undefined
@@ -53,7 +67,9 @@ function checkStreamingInference() {
       },
     },
   })(({ router }) => {
-    expectTypeOf(router.serverSsr!.shouldStream('render')).toEqualTypeOf<boolean>()
+    expectTypeOf(
+      router.serverSsr!.shouldStream('render'),
+    ).toEqualTypeOf<boolean>()
     // @ts-expect-error Only the render channel is supported.
     router.serverSsr!.shouldStream('head')
     return new Response()
@@ -61,7 +77,9 @@ function checkStreamingInference() {
 }
 
 test('the standalone policy narrows loaded matches by route id', () => {
-  expectTypeOf(checkStreamingInference).returns.toEqualTypeOf<Promise<Response>>()
+  expectTypeOf(checkStreamingInference).returns.toEqualTypeOf<
+    Promise<Response>
+  >()
 })
 
 test('streaming config and callback results require a render boolean', () => {

@@ -886,19 +886,26 @@ async function executeServerLane(
       }
       const request = opts._request
       // The handler typed this policy against this router's own route tree.
-      let streaming = opts._streaming as StreamingPolicy<AnyRouteMatch> | undefined
+      let streaming = opts._streaming as
+        | StreamingPolicy<AnyRouteMatch>
+        | undefined
       if (typeof streaming === 'function') {
         const matches = lane.matches
-        const end = router.isShell() ? 1 : matches.findIndex(isProjectionBoundary) + 1
+        const end = router.isShell()
+          ? 1
+          : matches.findIndex(isProjectionBoundary) + 1
         const pending = streaming({
           request,
-          matches: end && end < matches.length ? matches.slice(0, end) : matches,
+          matches:
+            end && end < matches.length ? matches.slice(0, end) : matches,
         })
         if (isPromise(pending)) {
           // The outer load already observes request abort. Middleware may also
           // dispose SSR independently while the policy is still pending.
           const controller = new AbortController()
-          serverSsr.onCleanup(() => controller.abort(signal?.reason ?? MATCH_SETTLED_ABORT_REASON))
+          serverSsr.onCleanup(() =>
+            controller.abort(signal?.reason ?? MATCH_SETTLED_ABORT_REASON),
+          )
           streaming = await waitForReason(pending, controller.signal)
         } else {
           streaming = pending

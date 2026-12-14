@@ -13,7 +13,10 @@ export interface SsrStreamingConfig {
 }
 
 type StreamingMatchFields<TMatch> = {
-  readonly [K in keyof TMatch as Exclude<K, 'context'>]: K extends 'staticData' | 'search' | 'params'
+  readonly [K in keyof TMatch as Exclude<K, 'context'>]: K extends
+    | 'staticData'
+    | 'search'
+    | 'params'
     ? Readonly<TMatch[K]>
     : TMatch[K]
 }
@@ -24,21 +27,28 @@ type IncompleteMatch =
   | { readonly _notFound: true }
 
 type IncompleteContext<T extends AnyRoute['types']> = PartialMergeAllObject<
-  | BeforeLoadContextParameter<T['parentRoute'], T['routerContext'], T['routeContextFn']>
+  | BeforeLoadContextParameter<
+      T['parentRoute'],
+      T['routerContext'],
+      T['routeContextFn']
+    >
   | T['allContext']
 >
 
 // A root not-found can have success status without completing beforeLoad.
 type StreamingMatch<T extends AnyRoute> = T extends AnyRoute
-  ? StreamingMatchFields<MakeRouteMatchFromRoute<T>> & (
-      | {
-          readonly status: 'success'
-          readonly ssr: true | 'data-only'
-          readonly _notFound?: false
-          readonly context: Readonly<T['types']['allContext']>
-        }
-      | (IncompleteMatch & { readonly context: Readonly<IncompleteContext<T['types']>> })
-    )
+  ? StreamingMatchFields<MakeRouteMatchFromRoute<T>> &
+      (
+        | {
+            readonly status: 'success'
+            readonly ssr: true | 'data-only'
+            readonly _notFound?: false
+            readonly context: Readonly<T['types']['allContext']>
+          }
+        | (IncompleteMatch & {
+            readonly context: Readonly<IncompleteContext<T['types']>>
+          })
+      )
   : never
 
 export type StreamingPolicy<TMatch> =
@@ -63,7 +73,9 @@ export function shouldStream(this: ServerSsr): boolean {
   const streaming = this._streaming
   if (streaming === undefined) {
     if (process.env.NODE_ENV !== 'production') {
-      throw new Error('SSR streaming is not available until route loaders have finished.')
+      throw new Error(
+        'SSR streaming is not available until route loaders have finished.',
+      )
     }
     invariant()
   }

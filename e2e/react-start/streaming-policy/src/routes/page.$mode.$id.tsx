@@ -9,9 +9,10 @@ export const Route = createFileRoute('/page/$mode/$id')({
     return {
       id,
       streaming: mode === 'auto' ? undefined : { render: mode === 'stream' },
-      deferred: mode === 'reject'
-        ? defer(Promise.reject<string>(new Error('Early deferred rejection')))
-        : loadDeferred(id),
+      deferred:
+        mode === 'reject'
+          ? defer(Promise.reject<string>(new Error('Early deferred rejection')))
+          : loadDeferred(id),
     }
   },
   head: ({ params }) => {

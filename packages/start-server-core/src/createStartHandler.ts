@@ -85,11 +85,15 @@ type AnyMiddlewareServerFn =
   | AnyRequestMiddleware['options']['server']
   | AnyFunctionMiddleware['options']['server']
 
-export interface CreateStartHandlerOptions<TRegister = Register> extends FinalManifestOptions {
+export interface CreateStartHandlerOptions<
+  TRegister = Register,
+> extends FinalManifestOptions {
   handler: HandlerCallback<AnyRouter>
   ssr?: {
     /** @experimental Choose whether to send an early shell for each document. */
-    streaming?: SsrStreamingOption<Extract<RegisteredRouter<TRegister>, AnyRouter>>
+    streaming?: SsrStreamingOption<
+      Extract<RegisteredRouter<TRegister>, AnyRouter>
+    >
   }
 }
 
@@ -624,10 +628,15 @@ async function executeMiddleware(
  * ```
  */
 export function createStartHandler<TRegister = Register>(
-  cbOrOptions: HandlerCallback<AnyRouter> | CreateStartHandlerOptions<TRegister>,
+  cbOrOptions:
+    | HandlerCallback<AnyRouter>
+    | CreateStartHandlerOptions<TRegister>,
 ): RequestHandler<TRegister> {
-  const { handler: cb, ssr, ...handlerOptions } =
-    typeof cbOrOptions === 'function' ? { handler: cbOrOptions } : cbOrOptions
+  const {
+    handler: cb,
+    ssr,
+    ...handlerOptions
+  } = typeof cbOrOptions === 'function' ? { handler: cbOrOptions } : cbOrOptions
   const finalManifestResolver = createFinalManifestResolver({
     ...handlerOptions,
     cacheCreateTransform: process.env.TSS_DEV_SERVER !== 'true',

@@ -126,100 +126,106 @@ test.each([
     streaming: { render: false },
     progressive: false,
   },
-])('render $streaming for $userAgent streams independent hydration after Vue finishes', async ({ userAgent, streaming, progressive }) => {
-  rendererMocks.renderToWebStream.mockImplementationOnce(
-    actualVueServerRenderer.renderToWebStream,
-  )
-  rendererMocks.renderToString.mockImplementationOnce(
-    actualVueServerRenderer.renderToString,
-  )
-  const content = createControlledPromise<string>()
-  const unrelated = createControlledPromise<string>()
-  const started = createControlledPromise<void>()
-  const Deferred = defineComponent({
-    async setup() {
-      started.resolve()
-      const value = await content
-      return () => <span>{value}</span>
-    },
-  })
-  const router = createRouter({
-    routeTree: createRootRoute(),
-    isServer: true,
-    dehydrate: () => ({ content, unrelated }),
-  })
-  const pending = createRequestHandler({
-    createRouter: () => router,
-    request: new Request('http://localhost/', {
-      headers: { 'User-Agent': userAgent },
-      signal: AbortSignal.timeout(5000),
-    }),
-    ssr: { streaming },
-  })((ctx) =>
-    renderRouterToStream({
-      ...ctx,
-      App: {
-        inheritAttrs: false,
-        render: () => (
-          <html>
-            <body>
-              <p>vue-shell</p>
-              <RouterContextProvider router={router}>
-                <Scripts />
-              </RouterContextProvider>
-              <Deferred />
-            </body>
-          </html>
-        ),
+])(
+  'render $streaming for $userAgent streams independent hydration after Vue finishes',
+  async ({ userAgent, streaming, progressive }) => {
+    rendererMocks.renderToWebStream.mockImplementationOnce(
+      actualVueServerRenderer.renderToWebStream,
+    )
+    rendererMocks.renderToString.mockImplementationOnce(
+      actualVueServerRenderer.renderToString,
+    )
+    const content = createControlledPromise<string>()
+    const unrelated = createControlledPromise<string>()
+    const started = createControlledPromise<void>()
+    const Deferred = defineComponent({
+      async setup() {
+        started.resolve()
+        const value = await content
+        return () => <span>{value}</span>
       },
-    }),
-  )
-
-  try {
-    await Promise.race([started, pending])
-    const shell = await Promise.race([pending, setImmediate()])
-    expect(shell instanceof Response).toBe(progressive)
-    if (!progressive) {
-      content.resolve('vue-resolved')
-    }
-    // The held path can finish Vue without first draining unrelated hydration.
-    const response = await Promise.race([pending, setImmediate()])
-    expect(response).toBeInstanceOf(Response)
-    if (!response) {
-      throw new Error('Vue did not release the completed document')
-    }
-    const decoder = new TextDecoder()
-    let html = ''
-    await response.body!.pipeTo(
-      new WritableStream<Uint8Array>({
-        write(chunk) {
-          html += decoder.decode(chunk, { stream: true })
-          if (content.status === 'pending' && html.includes('vue-shell')) {
-            expect(html).not.toContain('vue-resolved')
-            content.resolve('vue-resolved')
-          }
-          if (unrelated.status === 'pending' && html.includes('<span>vue-resolved</span>')) {
-            expect(html).not.toContain('$_TSR.e()')
-            unrelated.resolve('late-vue-router-value')
-          }
+    })
+    const router = createRouter({
+      routeTree: createRootRoute(),
+      isServer: true,
+      dehydrate: () => ({ content, unrelated }),
+    })
+    const pending = createRequestHandler({
+      createRouter: () => router,
+      request: new Request('http://localhost/', {
+        headers: { 'User-Agent': userAgent },
+        signal: AbortSignal.timeout(5000),
+      }),
+      ssr: { streaming },
+    })((ctx) =>
+      renderRouterToStream({
+        ...ctx,
+        App: {
+          inheritAttrs: false,
+          render: () => (
+            <html>
+              <body>
+                <p>vue-shell</p>
+                <RouterContextProvider router={router}>
+                  <Scripts />
+                </RouterContextProvider>
+                <Deferred />
+              </body>
+            </html>
+          ),
         },
       }),
     )
-    html += decoder.decode()
-    expect(html.match(/<!DOCTYPE html>/g)).toHaveLength(1)
-    expect(html.startsWith('<!DOCTYPE html><html')).toBe(true)
-    expect(html).toContain('<p>vue-shell</p>')
-    expect(html).toContain('<span>vue-resolved</span>')
-    expect(html).toContain('late-vue-router-value')
-    expect(html).toContain('$_TSR.e()')
-    expect(html.endsWith('</body></html>')).toBe(true)
-    expect(router.serverSsr).toBeUndefined()
-  } finally {
-    content.resolve('vue-resolved')
-    unrelated.resolve('late-vue-router-value')
-    router.serverSsr?.cleanup()
-  }
-})
+
+    try {
+      await Promise.race([started, pending])
+      const shell = await Promise.race([pending, setImmediate()])
+      expect(shell instanceof Response).toBe(progressive)
+      if (!progressive) {
+        content.resolve('vue-resolved')
+      }
+      // The held path can finish Vue without first draining unrelated hydration.
+      const response = await Promise.race([pending, setImmediate()])
+      expect(response).toBeInstanceOf(Response)
+      if (!response) {
+        throw new Error('Vue did not release the completed document')
+      }
+      const decoder = new TextDecoder()
+      let html = ''
+      await response.body!.pipeTo(
+        new WritableStream<Uint8Array>({
+          write(chunk) {
+            html += decoder.decode(chunk, { stream: true })
+            if (content.status === 'pending' && html.includes('vue-shell')) {
+              expect(html).not.toContain('vue-resolved')
+              content.resolve('vue-resolved')
+            }
+            if (
+              unrelated.status === 'pending' &&
+              html.includes('<span>vue-resolved</span>')
+            ) {
+              expect(html).not.toContain('$_TSR.e()')
+              unrelated.resolve('late-vue-router-value')
+            }
+          },
+        }),
+      )
+      html += decoder.decode()
+      expect(html.match(/<!DOCTYPE html>/g)).toHaveLength(1)
+      expect(html.startsWith('<!DOCTYPE html><html')).toBe(true)
+      expect(html).toContain('<p>vue-shell</p>')
+      expect(html).toContain('<span>vue-resolved</span>')
+      expect(html).toContain('late-vue-router-value')
+      expect(html).toContain('$_TSR.e()')
+      expect(html.endsWith('</body></html>')).toBe(true)
+      expect(router.serverSsr).toBeUndefined()
+    } finally {
+      content.resolve('vue-resolved')
+      unrelated.resolve('late-vue-router-value')
+      router.serverSsr?.cleanup()
+    }
+  },
+)
 
 test.each(['abort', 'cancel', 'serialization failure'] as const)(
   'releases a held Vue document on %s after the initial HTML',
@@ -242,7 +248,9 @@ test.each(['abort', 'cancel', 'serialization failure'] as const)(
     })((ctx) => {
       router.serverSsr!.onCleanup(cleanup)
       const scripts = router.serverSsr!.takeInitialHydrationScriptTags()!
-      const tags = [...scripts.before, scripts.boundary!].map(renderScript).join('')
+      const tags = [...scripts.before, scripts.boundary!]
+        .map(renderScript)
+        .join('')
       rendererMocks.renderToString.mockResolvedValueOnce(
         `<html><body><main>ready</main>${tags}</body></html>`,
       )
