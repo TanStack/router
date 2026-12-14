@@ -120,7 +120,9 @@ export async function prerender({
     return Array.from(prerendered)
 
     function addCrawlPageTask(page: Page) {
-      if (seen.has(page.path)) return
+      if (seen.has(page.path)) {
+        return
+      }
 
       seen.add(page.path)
 

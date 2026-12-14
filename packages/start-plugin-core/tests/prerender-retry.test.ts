@@ -1,17 +1,24 @@
+import { promises as fs } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { prerender } from '../src/prerender'
+import { parseStartConfig } from '../src/schema'
+import type { TanStackStartOutputConfig } from '../src/schema'
 
-vi.mock('../src/utils', async () => {
-  const actual = await vi.importActual<any>('../src/utils')
+vi.mock(import('../src/utils'), async (importOriginal) => {
+  const actual = await importOriginal()
   return {
     ...actual,
-    createLogger: () => ({ info: () => {}, warn: () => {}, error: () => {} }),
+    createLogger: () => ({
+      ...actual.createLogger('prerender'),
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+    }),
   }
 })
 
-// Mock fs to prevent actual file system operations
-vi.mock('node:fs', async () => {
-  const actual = await vi.importActual<any>('node:fs')
+vi.mock(import('node:fs'), async (importOriginal) => {
+  const actual = await importOriginal()
   return {
     ...actual,
     promises: {
@@ -35,29 +42,24 @@ function failResponse() {
 
 function makeStartConfig(
   pagePath: string,
-  prerenderOverrides: Record<string, unknown>,
-) {
-  return {
-    prerender: {
-      enabled: true,
-      autoStaticPathsDiscovery: false,
-      concurrency: 1,
-      crawlLinks: false,
-      retryDelay: 0,
-      ...prerenderOverrides,
-    },
-    pages: [{ path: pagePath }],
-    router: { basepath: '' },
-    spa: {
-      enabled: false,
+  prerenderOverrides: NonNullable<TanStackStartOutputConfig['prerender']>,
+): TanStackStartOutputConfig {
+  return parseStartConfig(
+    {
       prerender: {
-        outputPath: '/_shell',
-        crawlLinks: false,
-        retryCount: 0,
         enabled: true,
+        autoStaticPathsDiscovery: false,
+        concurrency: 1,
+        crawlLinks: false,
+        retryDelay: 0,
+        ...prerenderOverrides,
       },
+      pages: [{ path: pagePath }],
+      spa: { enabled: false },
     },
-  } as any
+    { framework: 'react' },
+    process.cwd(),
+  )
 }
 
 describe('prerender retry and failOnError', () => {
@@ -73,9 +75,13 @@ describe('prerender retry and failOnError', () => {
       failOnError: true,
     })
 
-    await expect(prerender({ startConfig, handler })).resolves.not.toThrow()
+    await expect(prerender({ startConfig, handler })).resolves.toBeUndefined()
     // 1 initial attempt + 2 retries, succeeding on the third
     expect(request).toHaveBeenCalledTimes(3)
+    expect(fs.writeFile).toHaveBeenCalledWith(
+      '/client/flaky/index.html',
+      '<html></html>',
+    )
   })
 
   it('fails the build when a page fails and failOnError is set', async () => {
@@ -115,7 +121,7 @@ describe('prerender retry and failOnError', () => {
       failOnError: false,
     })
 
-    await expect(prerender({ startConfig, handler })).resolves.not.toThrow()
+    await expect(prerender({ startConfig, handler })).resolves.toBeUndefined()
   })
 
   it('records a retried crawled page only once', async () => {
@@ -144,8 +150,9 @@ describe('prerender retry and failOnError', () => {
     await prerender({ startConfig, handler })
 
     // The crawled page fails once and is retried, but must be recorded once.
+    expect(childAttempts).toBe(2)
     const childEntries = startConfig.pages.filter(
-      (page: { path: string }) => page.path === '/child',
+      (page) => page.path === '/child',
     )
     expect(childEntries).toHaveLength(1)
   })
