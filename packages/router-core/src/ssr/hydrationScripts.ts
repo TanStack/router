@@ -389,8 +389,7 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
     return batch
   }
 
-  private release(batch: Array<string | undefined>) {
-    this.releaseAccounting(batch)
+  private release() {
     this.active = undefined
     this.source = ''
     this.sourceOffset = 0
@@ -419,7 +418,7 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
     } else if (this.segmentIndex === this.closingSegmentIndex) {
       this.source = DYNAMIC_CLOSE_SOURCE
     } else {
-      this.release(batch)
+      this.release()
     }
     this.sourceOffset = 0
   }
@@ -493,7 +492,8 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
       const bytes = encoder.encode(
         scriptOpening + joined + SOURCE_SEPARATOR + DYNAMIC_CLOSE_SOURCE,
       )
-      this.release(batch)
+      this.releaseAccounting(batch)
+      this.release()
       return bytes
     }
     this.active = batch
