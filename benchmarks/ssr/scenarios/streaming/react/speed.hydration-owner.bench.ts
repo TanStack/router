@@ -1,10 +1,16 @@
 import { createHash } from 'node:crypto'
+import { createRequire } from 'node:module'
 import { expect } from 'vitest'
-import {
+import { ssrBench } from '../../../bench'
+import type * as HydrationScripts from '../../../../../packages/router-core/dist/esm/ssr/hydrationScripts.js'
+
+// Load the production owner without Vitest transforms or changes to other cases.
+const {
   createHydrationScripts,
   HydrationScriptOutputState,
-} from '../../../../../packages/router-core/dist/esm/ssr/hydrationScripts.js'
-import { ssrBench } from '../../../bench'
+}: typeof HydrationScripts = createRequire(import.meta.url)(
+  '../../../../../packages/router-core/dist/esm/ssr/hydrationScripts.js',
+)
 
 function prepare() {
   const owner = createHydrationScripts(undefined, [])
