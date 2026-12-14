@@ -86,6 +86,9 @@ function notifyAndClearListeners<T>(
   errorMessage: string,
   arg: T,
 ) {
+  if (!listeners.length) {
+    return
+  }
   const pending = listeners.slice()
   listeners.length = 0
   for (const listener of pending) {
