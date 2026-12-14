@@ -1,13 +1,15 @@
+import * as React from 'react'
 import { useSelector } from '@tanstack/react-store'
 import {
   composeSsrBodyScripts,
   deepEqual,
+  getClientBodyScripts,
   getSsrBodyScriptParts,
 } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { Asset } from './Asset'
 import { useRouter } from './useRouter'
-import type { RouterManagedTag } from '@tanstack/router-core'
+import type { AnyRouteMatch, RouterManagedTag } from '@tanstack/router-core'
 
 type ScriptRenderAsset = RouterManagedTag & {
   preventScriptHoist?: boolean
@@ -22,13 +24,13 @@ const routeScriptAttrs = { suppressHydrationWarning: true }
  */
 export const Scripts = () => {
   const router = useRouter()
-  const nonce = router.options.ssr?.nonce
+  let scripts: ReadonlyArray<ScriptRenderAsset>
 
-  const getParts = (matches: Array<any>) => {
+  if (isServer ?? router.isServer) {
     const parts = getSsrBodyScriptParts(
-      matches,
+      router.stores.matches.get(),
       router.ssr?.manifest,
-      nonce,
+      router.options.ssr?.nonce,
       routeScriptAttrs,
     )
     for (const script of parts[1]) {
@@ -37,32 +39,31 @@ export const Scripts = () => {
         scriptWithHoist.preventScriptHoist = true
       }
     }
-    return parts
-  }
-
-  const getScripts = (matches: Array<any>) => {
-    return composeSsrBodyScripts(getParts(matches))
-  }
-
-  if (isServer ?? router.isServer) {
-    const activeMatches = router.stores.matches.get()
-    return renderScripts(
-      composeSsrBodyScripts(
-        getParts(activeMatches),
-        router.serverSsr?.takeInitialHydrationScriptTags(),
-      ),
+    scripts = composeSsrBodyScripts(
+      parts,
+      router.serverSsr?.takeInitialHydrationScriptTags(),
     )
+  } else {
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+    const selectScripts = React.useCallback(
+      (matches: Array<AnyRouteMatch>) =>
+        getClientBodyScripts(
+          matches,
+          router.ssr?.manifest,
+          router.options.ssr?.nonce,
+          routeScriptAttrs,
+        ),
+      // `router.options.ssr?.nonce` invalidates the selector when a re-render
+      // observes a `router.update` nonce change without a new `matches` snapshot.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      [router, router.options.ssr?.nonce],
+    )
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+    scripts = useSelector(router.stores.matches, selectScripts, {
+      compare: deepEqual,
+    })
   }
 
-  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-  const scripts = useSelector(router.stores.matches, getScripts, {
-    compare: deepEqual,
-  })
-
-  return renderScripts(scripts)
-}
-
-function renderScripts(scripts: Array<ScriptRenderAsset>) {
   return (
     <>
       {scripts.map((asset, i) => (

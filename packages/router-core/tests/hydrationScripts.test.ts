@@ -1,11 +1,22 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, test, vi } from 'vitest'
+import { createMemoryHistory } from '@tanstack/history'
+import {
+  BaseRootRoute,
+  BaseRoute,
+  composeSsrBodyScripts,
+  getClientBodyScripts,
+  getSsrBodyScriptParts,
+  notFound,
+} from '../src'
 import {
   HydrationScriptOutputState,
   MAX_HYDRATION_OUTPUT_CHUNK_BYTES,
   createHydrationScripts,
 } from '../src/ssr/hydrationScripts'
+import { createTestRouter } from './routerTestUtils'
 import type { HydrationScriptOutput } from '../src/ssr/hydrationScripts'
+import type { Manifest } from '../src'
 
 const decoder = new TextDecoder()
 const encoder = new TextEncoder()
@@ -804,5 +815,226 @@ describe('hydration script completion and failure', () => {
       scripts.cleanup()
       vi.useRealTimers()
     }
+  })
+})
+
+describe('body script composition', () => {
+  test('keeps all route scripts before all manifest scripts across matches and wraps hydration tags on server', async () => {
+    const rootRoute = new BaseRootRoute({
+      scripts: () => [{ src: '/root-route.js' }, undefined],
+    })
+    const childRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/child',
+      scripts: () => [{ src: '/child-route.js', defer: true }],
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([childRoute]),
+      history: createMemoryHistory({ initialEntries: ['/child'] }),
+      isServer: true,
+    })
+
+    await router.load()
+
+    const manifest: Manifest = {
+      routes: {
+        [rootRoute.id]: {
+          scripts: [{ attrs: { src: '/root-manifest.js' } }],
+        },
+        [childRoute.id]: {
+          scripts: [{ attrs: { src: '/child-manifest.js' } }],
+        },
+      },
+    }
+
+    const parts = getSsrBodyScriptParts(
+      router.state.matches,
+      manifest,
+      'test-nonce',
+      { suppressHydrationWarning: true },
+    )
+
+    expect(parts[0]).toEqual([
+      {
+        tag: 'script',
+        attrs: {
+          src: '/root-route.js',
+          suppressHydrationWarning: true,
+          nonce: 'test-nonce',
+        },
+        children: undefined,
+      },
+      {
+        tag: 'script',
+        attrs: {
+          src: '/child-route.js',
+          defer: true,
+          suppressHydrationWarning: true,
+          nonce: 'test-nonce',
+        },
+        children: undefined,
+      },
+    ])
+    expect(parts[1]).toEqual([
+      {
+        tag: 'script',
+        attrs: { src: '/root-manifest.js', nonce: 'test-nonce' },
+        children: undefined,
+      },
+      {
+        tag: 'script',
+        attrs: { src: '/child-manifest.js', nonce: 'test-nonce' },
+        children: undefined,
+      },
+    ])
+
+    expect(composeSsrBodyScripts(parts)).toEqual([...parts[0], ...parts[1]])
+
+    const hydration = createHydrationScripts('test-nonce', ['boot()'])
+    try {
+      const initial = hydration.takeInitialHydrationScriptTags()!
+      const composed = composeSsrBodyScripts(parts, initial)
+      expect(composed).toEqual([
+        ...initial.before,
+        ...parts[0],
+        ...parts[1],
+        initial.boundary,
+      ])
+    } finally {
+      hydration.cleanup()
+    }
+  })
+
+  test('getClientBodyScripts matches SSR ordering, clones manifest attrs, reuses shared empty array, and respects terminal boundaries', async () => {
+    const rootRoute = new BaseRootRoute({})
+    const emptyARoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/empty-a',
+      scripts: () => [undefined],
+    })
+    const emptyBRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/empty-b',
+    })
+    const scriptsParentRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/scripts',
+      scripts: () => [{ src: '/parent-route.js' }, undefined],
+    })
+    const scriptsChildRoute = new BaseRoute({
+      getParentRoute: () => scriptsParentRoute,
+      path: '/child',
+      scripts: () => [{ src: '/child-route.js', defer: true }],
+    })
+    const missingParentRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/missing',
+      loader: () => {
+        throw notFound()
+      },
+      scripts: () => [{ src: '/missing-parent.js' }],
+    })
+    const missingChildRoute = new BaseRoute({
+      getParentRoute: () => missingParentRoute,
+      path: '/child',
+      scripts: () => [{ src: '/missing-child.js' }],
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([
+        emptyARoute,
+        emptyBRoute,
+        scriptsParentRoute.addChildren([scriptsChildRoute]),
+        missingParentRoute.addChildren([missingChildRoute]),
+      ]),
+      history: createMemoryHistory({ initialEntries: ['/empty-a'] }),
+    })
+
+    const manifestAttrs = { src: '/root-manifest.js', type: 'module' }
+    const manifest: Manifest = {
+      routes: {
+        [rootRoute.id]: {
+          scripts: [{ attrs: manifestAttrs }],
+        },
+        [scriptsChildRoute.id]: {
+          scripts: [{ attrs: { src: '/child-manifest.js' } }],
+        },
+        [emptyARoute.id]: {
+          scripts: [],
+        },
+        [missingChildRoute.id]: {
+          scripts: [{ attrs: { src: '/missing-child-manifest.js' } }],
+        },
+      },
+    }
+
+    await router.load()
+    const emptyA = getClientBodyScripts(
+      router.state.matches,
+      undefined,
+      undefined,
+    )
+    expect(emptyA).toEqual([])
+    const emptyManifestOnly = getClientBodyScripts(
+      router.state.matches,
+      { routes: { [emptyARoute.id]: { scripts: [] } } },
+      'csp-nonce',
+    )
+    expect(emptyManifestOnly).toBe(emptyA)
+
+    await router.navigate({ to: '/empty-b' })
+    const emptyB = getClientBodyScripts(
+      router.state.matches,
+      undefined,
+      undefined,
+    )
+    expect(emptyB).toBe(emptyA)
+
+    await router.navigate({ to: '/scripts/child' })
+    const ssrComposed = composeSsrBodyScripts(
+      getSsrBodyScriptParts(router.state.matches, manifest, 'csp-nonce', {
+        suppressHydrationWarning: true,
+      }),
+    )
+    const clientTags = getClientBodyScripts(
+      router.state.matches,
+      manifest,
+      'csp-nonce',
+      { suppressHydrationWarning: true },
+    )
+    expect(clientTags).toStrictEqual(ssrComposed)
+    expect(clientTags[2]!.attrs).not.toBe(manifestAttrs)
+
+    const clientNoNonce = getClientBodyScripts(
+      router.state.matches,
+      manifest,
+      undefined,
+      { suppressHydrationWarning: true },
+    )
+    expect(clientNoNonce).toStrictEqual(
+      composeSsrBodyScripts(
+        getSsrBodyScriptParts(router.state.matches, manifest, undefined, {
+          suppressHydrationWarning: true,
+        }),
+      ),
+    )
+    expect(clientNoNonce[2]!.attrs).not.toBe(manifestAttrs)
+
+    await router.navigate({ to: '/missing/child' })
+    expect(
+      router.state.matches.some((m) => m.routeId === missingChildRoute.id),
+    ).toBe(true)
+    const missingTags = getClientBodyScripts(
+      router.state.matches,
+      manifest,
+      undefined,
+    )
+    expect(missingTags.map((tag) => tag.attrs?.src)).not.toContain(
+      '/missing-child-manifest.js',
+    )
+    expect(missingTags).toStrictEqual(
+      composeSsrBodyScripts(
+        getSsrBodyScriptParts(router.state.matches, manifest, undefined),
+      ),
+    )
   })
 })
