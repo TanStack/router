@@ -181,33 +181,38 @@ On the client during hydration, this fallback will be displayed for at least `mi
 
 ## How to disable SSR of the root route?
 
-You can disable server side rendering of the root route component, however the `<html>` shell still needs to be rendered on the server. This shell is configured via the `shellComponent` property and takes a single property `children`. The `shellComponent` is always SSRed and is wrapping around the root `component`, the root `errorComponent` or the root `notFound` component respectively.
-
-A minimal setup of a root route with disabled SSR for the route component looks like this:
+Set `ssr: false` on the root route to render its component only on the client. The server still renders the HTML document through `shellComponent`. Its `children` prop contains the root route's `component`, `errorComponent`, or `notFoundComponent`.
 
 ```tsx
-import * as Solid from 'solid-js'
-
 import {
   HeadContent,
   Outlet,
   Scripts,
   createRootRoute,
 } from '@tanstack/solid-router'
+import { HydrationScript } from 'solid-js/web'
+import type { JSX } from 'solid-js'
 
 export const Route = createRootRoute({
   shellComponent: RootShell,
   component: RootComponent,
   errorComponent: () => <div>Error</div>,
   notFoundComponent: () => <div>Not found</div>,
-  ssr: false, // or `defaultSsr: false` on the router
+  ssr: false,
 })
 
-function RootShell(props) {
+function RootShell(props: { children: JSX.Element }) {
   return (
-    <HeadContent />
-    {props.children}
-    <Scripts />
+    <html>
+      <head>
+        <HydrationScript />
+      </head>
+      <body>
+        <HeadContent />
+        {props.children}
+        <Scripts />
+      </body>
+    </html>
   )
 }
 
