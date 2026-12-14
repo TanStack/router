@@ -98,7 +98,23 @@ const slowDataPromise = defer(fetchSlowData())
 const fastData = await fetchFastData()
 ```
 
-`defer()` attaches a rejection handler immediately and returns the same promise without waiting for it. Neither approach changes the promise's result. If the server serializes the rejected promise for hydration, `<Await>` can still throw the error to the nearest error boundary on the client.
+`defer()` attaches a rejection handler immediately and returns the same promise without waiting for it. You can also attach a handler yourself in the loader:
+
+```ts
+const noop = () => undefined
+
+async function loader() {
+  const slowDataPromise = fetchSlowData()
+  void slowDataPromise.catch(noop)
+
+  const fastData = await fetchFastData()
+  return { fastData, deferredSlowData: slowDataPromise }
+}
+```
+
+The separate `.catch(noop)` observes the rejection without changing `slowDataPromise`. Return the original promise in your loader data because the one returned by `.catch(noop)` fulfills with `undefined` on error.
+
+If the server serializes the rejected promise for hydration, `<Await>` can still throw the error to the nearest error boundary on the client.
 
 ## Deferred Data Loading with External libraries
 
