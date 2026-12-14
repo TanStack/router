@@ -50,6 +50,30 @@ describe('resolveServerEntry', () => {
     expect(resolveServerEntry(build, dir)).toBe(join(dir, 'server.mjs'))
   })
 
+  test('prefers a matching hash over the default file', () => {
+    const dir = makeServerDir([
+      'server.js',
+      'server-Ab3_dE-2.mjs',
+      'server-old.mjs',
+    ])
+    const build: BuildEnvironmentOptions = {
+      rolldownOptions: { output: { entryFileNames: '[name]-[hash:8].mjs' } },
+    }
+    expect(resolveServerEntry(build, dir)).toBe(
+      join(dir, 'server-Ab3_dE-2.mjs'),
+    )
+  })
+
+  test('does not guess between two hashed builds', () => {
+    const dir = makeServerDir(['server-aaaa1111.mjs', 'server-bbbb2222.mjs'])
+    const build: BuildEnvironmentOptions = {
+      rolldownOptions: { output: { entryFileNames: '[name]-[hash].mjs' } },
+    }
+    expect(() => resolveServerEntry(build, dir)).toThrow(
+      /Multiple server entries/,
+    )
+  })
+
   test('falls back to alternate extensions when no output name is configured', () => {
     const dir = makeServerDir(['server.mjs'])
     expect(resolveServerEntry(undefined, dir)).toBe(join(dir, 'server.mjs'))

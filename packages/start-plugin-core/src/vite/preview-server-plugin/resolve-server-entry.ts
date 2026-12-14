@@ -1,6 +1,6 @@
 import { existsSync, readdirSync } from 'node:fs'
-import { basename, extname, join } from 'pathe'
-import { getBundlerOptions } from '../../utils'
+import { basename, dirname, extname, join } from 'pathe'
+import { escapeRegExp, getBundlerOptions } from '../../utils'
 import type * as vite from 'vite'
 
 const SERVER_ENTRY_EXTENSIONS = ['.js', '.mjs', '.cjs']
@@ -36,13 +36,8 @@ export function resolveServerEntry(
 
   const candidates = new Set<string>()
 
-  // Prefer the configured output name, resolving the `[name]` placeholder.
-  // Other placeholders (`[hash]` etc.) cannot be known here and are skipped.
   if (typeof entryFileNames === 'string') {
-    const resolved = entryFileNames.replaceAll('[name]', inputName)
-    if (!resolved.includes('[')) {
-      candidates.add(resolved)
-    }
+    candidates.add(entryFileNames.replaceAll('[name]', inputName))
   }
 
   // Fall back to the input basename with the common output extensions.
@@ -51,17 +46,46 @@ export function resolveServerEntry(
   }
 
   for (const candidate of candidates) {
-    const candidatePath = join(serverOutputDir, candidate)
-    if (existsSync(candidatePath)) {
-      return candidatePath
+    const entry = resolveCandidate(join(serverOutputDir, candidate))
+    if (entry) {
+      return entry
     }
   }
 
-  const present = existsSync(serverOutputDir) ? readdirSync(serverOutputDir) : []
+  const present = existsSync(serverOutputDir)
+    ? readdirSync(serverOutputDir)
+    : []
 
   throw new Error(
     `Could not find the server entry for prerendering in "${serverOutputDir}". ` +
       `Looked for: ${Array.from(candidates).join(', ')}. ` +
       `Files present: ${present.join(', ') || '(none)'}.`,
   )
+}
+
+function resolveCandidate(candidate: string): string | undefined {
+  const name = basename(candidate)
+  const hash = /\[hash(?::(\d+))?\]/.exec(name)
+  if (!hash) {
+    return existsSync(candidate) ? candidate : undefined
+  }
+
+  const dir = dirname(candidate)
+  if (!existsSync(dir)) {
+    return undefined
+  }
+
+  const prefix = escapeRegExp(name.slice(0, hash.index))
+  const suffix = escapeRegExp(name.slice(hash.index + hash[0].length))
+  const length = hash[1] ? `{${hash[1]}}` : '+'
+  const pattern = new RegExp(`^${prefix}[a-zA-Z0-9_-]${length}${suffix}$`)
+  const matches = readdirSync(dir, { withFileTypes: true }).filter(
+    (file) => file.isFile() && pattern.test(file.name),
+  )
+
+  // A previous build may have left another entry in the output directory.
+  if (matches.length > 1) {
+    throw new Error(`Multiple server entries match "${candidate}"`)
+  }
+  return matches[0] ? join(dir, matches[0].name) : undefined
 }
