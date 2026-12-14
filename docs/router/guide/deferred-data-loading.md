@@ -15,7 +15,7 @@ To defer slow or non-critical data, return an **unawaited/unresolved** promise a
 
 ```tsx
 // src/routes/posts.$postId.tsx
-import { createFileRoute, defer } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/posts/$postId')({
   loader: async () => {
@@ -76,6 +76,29 @@ If the promise is rejected, the `Await` component will throw the serialized erro
 > In React 19, you can use the `use()` hook instead of `Await`
 
 <!-- ::end:framework -->
+
+### Early promise rejections during SSR on Node.js
+
+TanStack Router handles rejections from promises your loader awaits or returns directly. The raw `slowDataPromise` above is nested in the returned object. It can reject while a parent loader is still running, before the serializer attaches a rejection handler. Node.js may treat the rejection as unhandled and exit.
+
+If you want to log all unhandled rejections, register a listener once in your Node.js server's startup code, not per request:
+
+```ts
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled rejection:', reason)
+})
+```
+
+In the [default `throw` mode](https://nodejs.org/api/cli.html#--unhandled-rejectionsmode), this process-wide listener stops Node.js from raising unhandled rejections as uncaught exceptions, even for unrelated code. With `--unhandled-rejections=strict`, Node.js raises the exception first, so the listener alone can't prevent the process from exiting.
+
+To handle just `slowDataPromise` without a global listener, import `defer` from the same package as `createFileRoute` and call it when you start the fetch, before awaiting anything else:
+
+```ts
+const slowDataPromise = defer(fetchSlowData())
+const fastData = await fetchFastData()
+```
+
+`defer()` attaches a rejection handler immediately and returns the same promise without waiting for it. Neither approach changes the promise's result. If the server serializes the rejected promise for hydration, `<Await>` can still throw the error to the nearest error boundary on the client.
 
 ## Deferred Data Loading with External libraries
 
@@ -214,8 +237,7 @@ Please read the entire [Streaming SSR Guide](./ssr.md#streaming-ssr) for step by
 The following is a high-level overview of how deferred data streaming works with TanStack Router:
 
 - Server
-  - Promises are marked and tracked as they are returned from route loaders
-  - All loaders resolve and any deferred promises are serialized and embedded into the html
+  - Once the matched loaders finish, TanStack Router serializes their data for hydration, including placeholders for deferred promises
   - The route begins to render
   - Deferred promises rendered with the `<Await>` component trigger suspense boundaries, allowing the server to stream html up to that point
 - Client
