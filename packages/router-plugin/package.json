@@ -143,6 +143,7 @@
     "@arethetypeswrong/cli": "catalog:",
     "publint": "catalog:",
     "rimraf": "catalog:",
+    "vite": "*",
     "webpack": "^5.104.1"
   },
   "peerDependencies": {
