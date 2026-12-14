@@ -2,7 +2,11 @@ import { isbot } from 'isbot'
 import { invariant } from '../invariant'
 import type { AnyRouter, RegisteredRouter, ServerSsr } from '../router'
 import type { AnyRouteMatch, MakeRouteMatchFromRoute } from '../Matches'
-import type { AnyRoute, BeforeLoadContextParameter } from '../route'
+import type {
+  AnyRoute,
+  BeforeLoadContextParameter,
+  InferAllParams,
+} from '../route'
 import type { ParseRoute } from '../routeInfo'
 import type { Awaitable, PartialMergeAllObject } from '../utils'
 
@@ -13,12 +17,15 @@ export interface SsrStreamingConfig {
 }
 
 type StreamingMatchFields<TMatch> = {
-  readonly [K in keyof TMatch as Exclude<K, 'context'>]: K extends
-    | 'staticData'
+  readonly [K in keyof TMatch as Exclude<
+    K,
+    | 'context'
     | 'search'
     | 'params'
-    ? Readonly<TMatch[K]>
-    : TMatch[K]
+    | 'loaderDeps'
+    | '_strictSearch'
+    | '_strictParams'
+  >]: K extends 'staticData' ? Readonly<TMatch[K]> : TMatch[K]
 }
 
 type IncompleteMatch =
@@ -35,6 +42,12 @@ type IncompleteContext<T extends AnyRoute['types']> = PartialMergeAllObject<
   | T['allContext']
 >
 
+// Descendants can override a shared parameter, but their own keys may be raw.
+type StreamingParams<
+  T extends AnyRoute,
+  TBranch = InferAllParams<ParseRoute<T>>,
+> = Readonly<Pick<TBranch, keyof T['types']['allParams'] & keyof TBranch>>
+
 // A root not-found can have success status without completing beforeLoad.
 type StreamingMatch<T extends AnyRoute> = T extends AnyRoute
   ? StreamingMatchFields<MakeRouteMatchFromRoute<T>> &
@@ -44,9 +57,16 @@ type StreamingMatch<T extends AnyRoute> = T extends AnyRoute
             readonly ssr: true | 'data-only'
             readonly _notFound?: false
             readonly context: Readonly<T['types']['allContext']>
+            readonly params: StreamingParams<T>
+            readonly search: Readonly<T['types']['fullSearchSchema']>
+            readonly loaderDeps: T['types']['loaderDeps']
           }
         | (IncompleteMatch & {
             readonly context: Readonly<IncompleteContext<T['types']>>
+            // Failed validation leaves the incoming values on the boundary.
+            readonly params: Readonly<Record<string, unknown>>
+            readonly search: Readonly<Record<string, unknown>>
+            readonly loaderDeps: unknown
           })
       )
   : never

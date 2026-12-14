@@ -384,6 +384,8 @@ return handler(defaultStreamHandler)
 
 The callback runs once after loaders and boundary selection, before `head`. Redirects skip it. `matches` is the read-only rendered branch, in route order. The callback can return a promise; `undefined` selects the default. An explicit `render` value takes precedence over bot detection. From `head` onwards, `router.serverSsr!.shouldStream('render')` returns the effective boolean synchronously.
 
+The last match can be an error, a not-found page or a route that skipped SSR. Its search and path parameters may still contain raw values. Check `match.status === 'success' && match.ssr !== false && !match._notFound` before relying on validated values or completed `beforeLoad` context.
+
 `true` permits an early shell but does not guarantee a fallback. `false` waits for rendered content without disabling hydration, buffering the entire response or waiting for unrelated deferred data. This option does not change string rendering.
 
 For example, when Vue waits for the page to render, the streaming handler can still send that HTML before unrelated hydration data settles. If serialization then fails, the response body errors rather than changing the status of a response already sent.

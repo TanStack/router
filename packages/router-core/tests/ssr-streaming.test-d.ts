@@ -5,16 +5,32 @@ import { createTestRouter } from './routerTestUtils'
 import type { SsrStreamingOption } from '../src/ssr/server'
 
 function checkStreamingInference() {
-  const root = new BaseRootRoute({ beforeLoad: () => ({ site: 'example' }) })
+  const root = new BaseRootRoute({
+    validateSearch: () => ({ tab: 1 }),
+    beforeLoad: () => ({ site: 'example' }),
+  })
   const article = new BaseRoute({
     getParentRoute: () => root,
     path: 'articles/$id',
+    params: {
+      parse: ({ id }) => ({ id: Number(id), section: id }),
+      stringify: ({ id }) => ({ id: String(id) }),
+    },
     validateSearch: () => ({ page: 1 }),
+    loaderDeps: ({ search }) => ({ page: search.page }),
     context: () => ({ user: 'anonymous' }),
     beforeLoad: () => ({ preview: false, user: { name: 'Alice' } }),
     loader: () => ({ title: 'Article' }),
   })
-  const routeTree = root.addChildren([article])
+  const revision = new BaseRoute({
+    getParentRoute: () => article,
+    path: 'revisions/$revision',
+    params: {
+      parse: ({ revision }) => ({ revision, section: Number(revision) }),
+      stringify: ({ revision }) => ({ revision }),
+    },
+  })
+  const routeTree = root.addChildren([article.addChildren([revision])])
   const createRouter = () => createTestRouter({ routeTree, isServer: true })
   const request = new Request('http://localhost/articles/42')
   return createRequestHandler({
@@ -32,10 +48,16 @@ function checkStreamingInference() {
             match._notFound
           ) {
             expectTypeOf(match.context.site).toEqualTypeOf<string | undefined>()
+            // @ts-expect-error A root validation failure can render a not-found page.
+            match.search.tab.toFixed()
           }
           if (match.routeId === '/articles/$id') {
-            expectTypeOf(match.params.id).toEqualTypeOf<string>()
-            expectTypeOf(match.search.page).toEqualTypeOf<number>()
+            // @ts-expect-error The failing route may retain the raw path parameter.
+            match.params.id.toFixed()
+            // @ts-expect-error Search validation may not have supplied a page.
+            match.search.page.toFixed()
+            // @ts-expect-error loaderDeps can throw before producing a value.
+            match.loaderDeps.page.toFixed()
             expectTypeOf(match.loaderData?.title).toEqualTypeOf<
               string | undefined
             >()
@@ -56,11 +78,30 @@ function checkStreamingInference() {
             }
             expectTypeOf(match.context.preview).toEqualTypeOf<boolean>()
             expectTypeOf(match.context.user.name).toEqualTypeOf<string>()
+            expectTypeOf(match.params.id).toEqualTypeOf<number>()
+            expectTypeOf(match.params.section).toEqualTypeOf<string | number>()
+            if ('revision' in match.params) {
+              // @ts-expect-error Raw child keys do not prove that parsing succeeded.
+              match.params.section.toFixed()
+            }
+            expectTypeOf(match.search.page).toEqualTypeOf<number>()
+            expectTypeOf(match.search.tab).toEqualTypeOf<number>()
+            expectTypeOf(match.loaderDeps.page).toEqualTypeOf<number>()
             // @ts-expect-error The policy cannot rewrite route parameters.
-            match.params.id = 'another'
+            match.params.id = 3
             // @ts-expect-error The request policy cannot change the match.
             match.status = 'pending'
             return { render: !match.context.preview }
+          }
+          if (
+            match.routeId === '/articles/$id/revisions/$revision' &&
+            match.status === 'success' &&
+            match.ssr !== false &&
+            !match._notFound
+          ) {
+            expectTypeOf(match.params.section).toEqualTypeOf<number>()
+            expectTypeOf(match.params.id).toEqualTypeOf<number>()
+            expectTypeOf(match.search.page).toEqualTypeOf<number>()
           }
         }
         return undefined

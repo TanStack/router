@@ -26,7 +26,12 @@ function checkStreamingPolicy(request: Request) {
         expectTypeOf<keyof typeof ctx>().toEqualTypeOf<'request' | 'matches'>()
         expectTypeOf(ctx.request).toEqualTypeOf<Request>()
         for (const match of ctx.matches) {
-          if (match.routeId === '/posts/$postId') {
+          if (
+            match.routeId === '/posts/$postId' &&
+            match.status === 'success' &&
+            match.ssr !== false &&
+            !match._notFound
+          ) {
             expectTypeOf(match.params.postId).toEqualTypeOf<string>()
             expectTypeOf(match.loaderData?.published).toEqualTypeOf<
               boolean | undefined
