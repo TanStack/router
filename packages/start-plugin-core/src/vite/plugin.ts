@@ -16,6 +16,7 @@ import {
 } from '../planning'
 import {
   generateDeploymentMetadataModule,
+  getDeploymentQuery,
   resolveDeploymentMetadata,
 } from '../deployment-metadata-module'
 import { importProtectionPlugin } from './import-protection-plugin/plugin'
@@ -47,6 +48,7 @@ import { serializationAdaptersPlugin } from './serialization-adapters-plugin'
 import { excludeFromTestRuns, testRunRouterEntryPlugin } from './test-run'
 import { createVirtualModule } from './createVirtualModule'
 import { discoverRequestMetadata } from './deployment-metadata'
+import { deploymentRenderBuiltUrlPlugin } from './deployment-render-built-url'
 import type {
   TanStackStartVitePluginCoreOptions,
   ViteRscForwardSsrResolverStrategy,
@@ -82,6 +84,7 @@ export function tanStackStartVite(
   let needsDevBaseRewrite = false
 
   let deploymentMetadata: ResolvedDeploymentMetadata | undefined
+  let deploymentQuery: string | undefined
 
   const environments: Array<{
     name: string
@@ -137,6 +140,10 @@ export function tanStackStartVite(
             deploymentMetadata = await resolveDeploymentMetadata(
               deploymentMetadataSource,
             )
+          }
+
+          if (deploymentMetadata) {
+            deploymentQuery = getDeploymentQuery(deploymentMetadata)
           }
         }
 
@@ -303,6 +310,10 @@ export function tanStackStartVite(
     }),
     startManifestPlugin({
       getConfig,
+      getDeploymentQuery: () => deploymentQuery,
+    }),
+    deploymentRenderBuiltUrlPlugin({
+      getDeploymentQuery: () => deploymentQuery,
     }),
     createVirtualModule({
       name: 'tanstack-start-core:deployment-metadata',

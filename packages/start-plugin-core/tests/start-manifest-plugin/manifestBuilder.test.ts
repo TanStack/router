@@ -295,6 +295,81 @@ describe('getChunkCssAssets', () => {
 })
 
 describe('buildStartManifest', () => {
+  test('appends assetQuery to every emitted asset url', () => {
+    const entryChunk = makeChunk({
+      fileName: 'entry.js',
+      isEntry: true,
+      imports: ['shared.js'],
+      importedCss: ['root.css'],
+    })
+    const sharedChunk = makeChunk({ fileName: 'shared.js' })
+    const routeChunk = makeChunk({
+      fileName: 'dashboard.js',
+      imports: ['shared.js'],
+      importedCss: ['dashboard.css'],
+      moduleIds: ['/routes/dashboard.tsx?tsr-split=component'],
+    })
+
+    const manifest = buildStartManifest({
+      clientBuild: normalizeTestBuild({
+        'entry.js': entryChunk,
+        'shared.js': sharedChunk,
+        'dashboard.js': routeChunk,
+      }),
+      routeTreeRoutes: {
+        __root__: {},
+        '/dashboard': { filePath: '/routes/dashboard.tsx' },
+      },
+      basePath: '/assets',
+      assetQuery: 'dpl=dpl_123',
+    })
+
+    expect(manifest.routes.__root__).toMatchObject({
+      preloads: [
+        '/assets/entry.js?dpl=dpl_123',
+        '/assets/shared.js?dpl=dpl_123',
+      ],
+      css: ['/assets/root.css?dpl=dpl_123'],
+      scripts: [{ attrs: { src: '/assets/entry.js?dpl=dpl_123' } }],
+    })
+    expect(manifest.routes['/dashboard']).toMatchObject({
+      preloads: [
+        '/assets/dashboard.js?dpl=dpl_123',
+        '/assets/shared.js?dpl=dpl_123',
+      ],
+      css: ['/assets/dashboard.css?dpl=dpl_123'],
+    })
+  })
+
+  test('keys inline CSS by the tagged stylesheet href', () => {
+    const entryChunk = makeChunk({
+      fileName: 'entry.js',
+      isEntry: true,
+      importedCss: ['root.css'],
+    })
+
+    const manifest = buildStartManifest({
+      clientBuild: normalizeTestBuild(
+        {
+          'entry.js': entryChunk,
+          'root.css': makeCssAsset('root.css', '.root{color:red}'),
+        },
+        true,
+      ),
+      routeTreeRoutes: { __root__: {} },
+      basePath: '/assets',
+      assetQuery: 'dpl=dpl_123',
+      inlineCss: { enabled: true, transformAssets: false },
+    })
+
+    expect(manifest.routes.__root__?.css).toEqual([
+      '/assets/root.css?dpl=dpl_123',
+    ])
+    expect(manifest.inlineCss?.styles).toEqual({
+      '/assets/root.css?dpl=dpl_123': '.root{color:red}',
+    })
+  })
+
   test('skips inline CSS transforms when no relative URLs need rebasing', () => {
     expect(shouldRebaseInlineCssUrls('.root {\n  color: red;\n}')).toBe(false)
     expect(shouldRebaseInlineCssUrls('.root{background:url(/dot.svg)}')).toBe(
