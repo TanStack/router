@@ -8,6 +8,7 @@ Cross-framework SSR request-loop benchmarks for:
 
 Each benchmark builds a TanStack Start app with file-based routes and runs Vitest against the built server handler.
 The [React split-close case](./scenarios/streaming/react/speed.split-close.bench.ts) instead feeds 64 patch scripts directly to the built TanStack Router SSR transform. Each `</script>` is split after `</`. The `beforeEach` hook prepares a fresh router and pending serializer outside timing; the timed drain finishes serialization at renderer EOF.
+The [hydration-owner case](./scenarios/streaming/react/speed.hydration-owner.bench.ts) runs once in the React suite. It times only the drain of 4,095 flat 4 KiB sources plus the completion marker from the built TanStack Router owner. An untimed preflight checks the output against the [streaming worker](../../packages/router-core/benchmarks/ssr-streaming/worker.ts).
 Keep one `ssrBench(name, () => runRequestLoop(...))` per `speed*.bench.ts`
 file, with sanity checks outside the callback. The [registration helper](./bench.ts)
 preserves `test('ssr', ...)` and applies the [CodSpeed naming and timing policy](../README.md#manual-walltime-profiling).

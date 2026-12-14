@@ -28,5 +28,11 @@ export default defineConfig({
     name: '@benchmarks/ssr streaming (react)',
     watch: false,
     environment: 'node',
+    server: {
+      deps: {
+        // Keep Vitest's module transforms out of the owner and its encoder.
+        external: [/\/router-core\/dist\/esm\/ssr\/hydrationScripts\.js$/],
+      },
+    },
   },
 })
