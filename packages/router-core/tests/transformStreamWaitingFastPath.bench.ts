@@ -35,6 +35,10 @@ const SCRIPT_TERMINATED_CHUNKS_10 = Array.from({ length: 10 }, () =>
 )
 const CLOSE_TEXT = '</body></html>'
 const CLOSE_BYTES = encoder.encode(CLOSE_TEXT)
+const SPLIT_PATCH_CHUNKS = Array.from({ length: 64 }, () => [
+  encoder.encode('<script>applyPatch()</'),
+  encoder.encode('script>'),
+]).flat()
 const LATE_SCRIPT_TEXT =
   '<script>$_TSR.p(()=>"late");document.currentScript.remove()</script>'
 const LATE_SCRIPT_BYTES = encoder.encode(LATE_SCRIPT_TEXT)
@@ -163,6 +167,15 @@ const expected64k =
   10 * HTML_CHUNK_BYTES.byteLength +
   CLOSE_BYTES.byteLength
 {
+  const split = await runWaitingStream(SPLIT_PATCH_CHUNKS, undefined, true)
+  if (
+    decodeChunks(split.chunks!, split.totalBytes) !==
+    SHELL_TEXT + '<script>applyPatch()</script>'.repeat(64) + CLOSE_TEXT
+  ) {
+    throw new Error('Split patch benchmark produced unexpected output')
+  }
+}
+{
   const waiting = await runWaitingStream(HTML_CHUNKS_10, undefined, true)
   if (
     waiting.totalBytes !== expected64k ||
@@ -216,6 +229,12 @@ const expected64k =
 let benchmarkSink = 0
 
 describe('transformReadableStreamWithRouter waiting fast path (Uint8Array Web Stream)', () => {
+  test('split closing tags while waiting', async ({ bench }) => {
+    await bench('64 React patch closes split after </', async () => {
+      benchmarkSink = (await runWaitingStream(SPLIT_PATCH_CHUNKS)).totalBytes
+    }).run()
+  })
+
   test('64 KiB HTML while waiting with zero late scripts', async ({
     bench,
   }) => {
