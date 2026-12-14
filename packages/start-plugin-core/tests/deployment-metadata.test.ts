@@ -6,6 +6,7 @@ import {
 } from '../src/vite/deployment-metadata'
 import {
   generateDeploymentMetadataModule,
+  getDeploymentQuery,
   resolveDeploymentMetadata,
 } from '../src/deployment-metadata-module'
 
@@ -260,5 +261,25 @@ describe('generateDeploymentMetadataModule', () => {
     expect(generateDeploymentMetadataModule(undefined)).toBe(
       'export const deploymentMetadata = null',
     )
+  })
+})
+
+describe('getDeploymentQuery', () => {
+  const headerCarrier = { type: 'header', name: 'x-deployment-id' } as const
+  const queryCarrier = { type: 'query', name: 'dpl' } as const
+
+  test('encodes the first query carrier like URLSearchParams', () => {
+    expect(
+      getDeploymentQuery({
+        value: 'dpl 123',
+        carriers: [headerCarrier, queryCarrier],
+      }),
+    ).toBe('dpl=dpl+123')
+  })
+
+  test('returns undefined without a query carrier', () => {
+    expect(
+      getDeploymentQuery({ value: 'dpl_123', carriers: [headerCarrier] }),
+    ).toBeUndefined()
   })
 })

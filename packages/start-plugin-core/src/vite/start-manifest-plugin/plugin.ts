@@ -20,6 +20,7 @@ type StartManifestEnvironment = {
 
 export function startManifestPlugin(opts: {
   getConfig: GetConfigFn
+  getDeploymentQuery: () => string | undefined
 }): PluginOption {
   let clientBuild: NormalizedClientBuild | undefined
   let cssCodeSplitDisabledFileName: string | undefined
@@ -87,10 +88,12 @@ export function startManifestPlugin(opts: {
           clientBuild,
           routeTreeRoutes,
           basePath: resolvedStartConfig.basePaths.publicBase,
+          assetQuery: opts.getDeploymentQuery(),
           inlineCss: startConfig.server.build.inlineCss,
           additionalRouteAssets: getViteAdditionalRouteAssets({
             cssCodeSplitDisabledFileName,
             basePath: resolvedStartConfig.basePaths.publicBase,
+            assetQuery: opts.getDeploymentQuery(),
             cssCodeSplit: this.environment.config.build.cssCodeSplit,
           }),
         })
@@ -104,6 +107,7 @@ export function startManifestPlugin(opts: {
 function getViteAdditionalRouteAssets(options: {
   cssCodeSplitDisabledFileName: string | undefined
   basePath: string
+  assetQuery: string | undefined
   cssCodeSplit: boolean | undefined
 }) {
   if (options.cssCodeSplit !== false) {
@@ -116,9 +120,11 @@ function getViteAdditionalRouteAssets(options: {
     )
   }
 
+  const href = joinURL(options.basePath, options.cssCodeSplitDisabledFileName)
+
   return {
     [rootRouteId]: [
-      joinURL(options.basePath, options.cssCodeSplitDisabledFileName),
+      options.assetQuery ? `${href}?${options.assetQuery}` : href,
     ],
   }
 }
