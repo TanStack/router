@@ -62,20 +62,19 @@ Create a `netlify.toml` file in your project root:
 
 Deploy your TanStack Router SPA to [Cloudflare Workers](https://developers.cloudflare.com/workers/static-assets/) with built-in [Single Page Application (SPA) routing](https://developers.cloudflare.com/workers/static-assets/routing/single-page-application/) using the [Cloudflare CLI (`cf`)](https://developers.cloudflare.com/cf/).
 
-### 1. Initialize with `cf`
+### 1. Install `cf`
 
-Install `cf` globally (or run it via `npx cf`) and run `cf init .` in your project root:
+In your project root, install the latest CLI as a dev dependency so your configuration can import `cf/config`:
 
 ```bash
-npm install --global cf
-cf init .
+npm install --save-dev cf@latest
 ```
 
-`cf init .` detects your project name and `dist` output directory, adds `cf` as a dev dependency, creates [`cloudflare.config.ts`](https://developers.cloudflare.com/cf/projects/cloudflare-config/), adds a `deploy` script to `package.json`, and updates `.gitignore` (including `.cloudflare/`). Ensure `"type": "module"` is set in `package.json`.
+Use `"type": "module"` in `package.json` and add `.cloudflare/` to `.gitignore`. For a standalone TanStack Router SPA, deploy the built directory directly instead of running `cf init .`.
 
 ### 2. Enable SPA Routing in `cloudflare.config.ts`
 
-Update the generated `cloudflare.config.ts` to add `assets.notFoundHandling` so unmatched routes serve `index.html` with a `200 OK` status, allowing TanStack Router to handle client-side navigation without a `_redirects` file:
+Create [`cloudflare.config.ts`](https://developers.cloudflare.com/cf/projects/cloudflare-config/) in the project root and set `assets.notFoundHandling` so unmatched navigation requests serve `index.html` with a `200 OK` status, allowing TanStack Router to handle client-side navigation without a `_redirects` file:
 
 ```ts
 import { defineConfig } from 'cf/config'
@@ -96,21 +95,21 @@ export default defineConfig({
 
 ### 3. Build, Preview, and Deploy
 
-Build your Vite application, preview it locally in the Workers runtime with `cf dev`, and deploy with `cf deploy`:
+Build your Vite application, preview the build locally with Vite, and deploy the `dist` directory with `cf`:
 
 ```bash
 # Build your application
 npm run build
 
 # Preview locally
-cf dev
+npx vite preview
 
 # Sign in (first time only) and deploy
-cf auth login
-cf deploy
+npx cf auth login
+npx cf deploy ./dist
 ```
 
-To build and deploy in a single command, update the `deploy` script in `package.json` to `"npm run build && cf deploy"`. You can also deploy a prebuilt output directory directly with `cf deploy ./dist`, or automate deployments in CI using the [`cf` CI guide](https://developers.cloudflare.com/cf/ci/).
+To build and deploy in a single command, set the `deploy` script in `package.json` to `"npm run build && cf deploy ./dist"`. You can also automate deployments in CI using the [`cf` CI guide](https://developers.cloudflare.com/cf/ci/).
 
 ### 4. Deploy via Git (Workers Builds)
 
@@ -119,7 +118,7 @@ Connect your repository to [Cloudflare Workers Builds](https://developers.cloudf
 1. In the Cloudflare dashboard, go to **Workers & Pages** → **Create application** → connect your GitHub or GitLab repository
 2. Set build settings:
    - **Build command:** `npm run build`
-   - **Deploy command:** `npx cf deploy`
+   - **Deploy command:** `npx cf deploy ./dist`
    - **Root directory:** (leave empty)
 3. Select **Save and Deploy**
 
