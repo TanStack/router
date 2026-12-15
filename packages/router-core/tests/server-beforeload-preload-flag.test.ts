@@ -104,8 +104,17 @@ test.each(['committed', 'preloaded'])(
       beforeLoad: () => ({ generation: ++generation }),
       loader: ({ context }) => context.generation,
     })
+    let clearCache: (() => void) | undefined
+    const indexRoute = new BaseRoute({
+      getParentRoute: () => childRoute,
+      path: '/',
+      loaderDeps: () => {
+        clearCache?.()
+        return {}
+      },
+    })
     const router = createTestRouter({
-      routeTree: rootRoute.addChildren([childRoute]),
+      routeTree: rootRoute.addChildren([childRoute.addChildren([indexRoute])]),
       history: createMemoryHistory({ initialEntries: ['/child'] }),
       isServer: true,
     })
@@ -116,13 +125,18 @@ test.each(['committed', 'preloaded'])(
       await router.load()
     }
     const previous = router.matchRoutes(router.latestLocation)[1]!
+    // Retire the preload after matching the child but before matching finishes.
+    clearCache = router.clearCache
     await router.load()
 
     const [root, child] = router.state.matches
     expect(previous.loaderData).toBe(1)
+    expect(previous.abortController.signal.aborted).toBe(seed === 'preloaded')
     expect(child!.loaderData).toBe(2)
+    expect(child!.abortController.signal.aborted).toBe(false)
     expect(child!.abortController).not.toBe(previous.abortController)
     expect(child!.abortController).not.toBe(root!.abortController)
-    expect(observeChild).toHaveBeenLastCalledWith({}, child!.abortController)
+    expect(observeChild.mock.lastCall?.[0]).toEqual({})
+    expect(observeChild.mock.lastCall?.[1]).toBe(child!.abortController)
   },
 )
