@@ -193,16 +193,22 @@ function resolveSsr(
     return false
   }
 
-  const defaultSsr = router.options.defaultSsr ?? true
+  // Reading or calling the override can fail. The error boundary needs the
+  // inherited policy in either case.
+  const match = lane.matches[index]!
+  const inheritedDefault = inheritSsr(
+    router.options.defaultSsr ?? true,
+    parentSsr,
+  )
+  match.ssr = inheritedDefault
   const option = route.options.ssr
+  if (option === undefined) {
+    return inheritedDefault
+  }
   if (typeof option !== 'function') {
-    return inheritSsr(option ?? defaultSsr, parentSsr)
+    return inheritSsr(option, parentSsr)
   }
 
-  // A functional override can fail. Establish the inherited policy first so
-  // the selected error boundary retains the route's actual renderability.
-  const match = lane.matches[index]!
-  match.ssr = inheritSsr(defaultSsr, parentSsr)
   const context: SsrContextOptions<any, any, any> = {
     search: maybe(match.search, match.searchError),
     params: maybe(match.params, match.paramsError),
@@ -211,7 +217,7 @@ function resolveSsr(
   }
   try {
     return Promise.resolve(option(context)).then((value) =>
-      inheritSsr(value ?? defaultSsr, parentSsr),
+      value == null ? inheritedDefault : inheritSsr(value, parentSsr),
     )
   } catch (cause) {
     // Functional failures keep their asynchronous cancellation checkpoint.
