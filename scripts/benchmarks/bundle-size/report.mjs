@@ -36,7 +36,6 @@ export function writeReport(resultsDir, { sha: providedSha } = {}) {
   )
   const sha =
     providedSha ||
-    process.env.GITHUB_SHA ||
     execFileSync('git', ['rev-parse', 'HEAD'], {
       cwd: repoRoot,
       encoding: 'utf8',

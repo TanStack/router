@@ -1,159 +1,79 @@
-#!/usr/bin/env node
+const marker = '<!-- bundle-size-benchmark -->\n'
 
-import { promises as fsp } from 'node:fs'
-import path from 'node:path'
-import { parseArgs as parseNodeArgs } from 'node:util'
-
-const DEFAULT_MARKER = '<!-- bundle-size-benchmark -->'
-
-function parseArgs(argv) {
-  const { values } = parseNodeArgs({
-    args: argv,
-    allowPositionals: false,
-    strict: true,
-    options: {
-      pr: { type: 'string' },
-      'body-file': { type: 'string' },
-      repo: { type: 'string' },
-      token: { type: 'string' },
-      marker: { type: 'string' },
-      'api-url': { type: 'string' },
+async function request(endpoint, method = 'GET', body) {
+  const response = await fetch(
+    `${process.env.GITHUB_API_URL}/repos/${process.env.GITHUB_REPOSITORY}/${endpoint}`,
+    {
+      method,
+      redirect: 'error',
+      headers: {
+        Authorization: `Bearer ${process.env.GH_TOKEN}`,
+        Accept: 'application/vnd.github+json',
+        'Content-Type': 'application/json',
+      },
+      body: body && JSON.stringify({ body }),
     },
-  })
-
-  const args = {
-    pr: values.pr ? Number.parseInt(values.pr, 10) : undefined,
-    bodyFile: values['body-file'],
-    repo: values.repo ?? process.env.GITHUB_REPOSITORY,
-    marker: values.marker ?? DEFAULT_MARKER,
-    token: values.token ?? (process.env.GITHUB_TOKEN || process.env.GH_TOKEN),
-    apiUrl:
-      values['api-url'] ??
-      (process.env.GITHUB_API_URL || 'https://api.github.com'),
-  }
-
-  if (!Number.isFinite(args.pr) || args.pr <= 0) {
-    throw new Error('Missing required argument: --pr')
-  }
-
-  if (!args.bodyFile) {
-    throw new Error('Missing required argument: --body-file')
-  }
-
-  if (!args.repo || !args.repo.includes('/')) {
-    throw new Error(
-      'Missing repository context. Provide --repo or GITHUB_REPOSITORY.',
-    )
-  }
-
-  if (!args.token) {
-    throw new Error('Missing token. Provide --token or GITHUB_TOKEN.')
-  }
-
-  return args
-}
-
-async function githubRequest({ apiUrl, token, method, endpoint, body }) {
-  const url = `${apiUrl.replace(/\/$/, '')}${endpoint}`
-  const response = await fetch(url, {
-    method,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/vnd.github+json',
-      'User-Agent': 'tanstack-router-bundle-size-bot',
-      'Content-Type': 'application/json',
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  })
-
+  )
   if (!response.ok) {
-    const text = await response.text()
-    throw new Error(
-      `${method} ${endpoint} failed (${response.status} ${response.statusText}): ${text}`,
-    )
+    throw new Error(`${method} ${endpoint} failed (${response.status})`)
   }
-
-  if (response.status === 204) {
-    return undefined
-  }
-
   return response.json()
 }
 
-async function listIssueComments({ apiUrl, token, repo, pr }) {
-  const comments = []
-  let page = 1
-  const perPage = 100
-
-  for (;;) {
-    const data = await githubRequest({
-      apiUrl,
-      token,
-      method: 'GET',
-      endpoint: `/repos/${repo}/issues/${pr}/comments?per_page=${perPage}&page=${page}`,
-    })
-
-    comments.push(...data)
-
-    if (!Array.isArray(data) || data.length < perPage) {
-      break
-    }
-
-    page += 1
-  }
-
-  return comments
+export async function isCurrent(pr, repository, candidate, api = request) {
+  const live = await api(`pulls/${pr.number}`)
+  return (
+    live.number === pr.number &&
+    live.state === 'open' &&
+    ['base', 'head'].every(
+      (side) =>
+        live[side].repo?.id === repository.id &&
+        live[side].ref === pr[side].ref &&
+        live[side].sha === pr[side].sha,
+    ) &&
+    candidate ===
+      (pr.base.ref === 'main' ? live.merge_commit_sha : live.head.sha)
+  )
 }
 
-async function main() {
-  const args = parseArgs(process.argv.slice(2))
-  const bodyPath = path.resolve(args.bodyFile)
-  const rawBody = await fsp.readFile(bodyPath, 'utf8')
-  const body = rawBody.includes(args.marker)
-    ? rawBody
-    : `${args.marker}\n${rawBody}`
+export async function upsert(pr, repository, candidate, body, api = request) {
+  const { number } = pr
+  if (
+    !Number.isSafeInteger(number) ||
+    number <= 0 ||
+    !Number.isSafeInteger(repository.id) ||
+    pr.head.repo?.id !== repository.id ||
+    pr.base.repo?.id !== repository.id ||
+    !body.startsWith(marker) ||
+    body.length > 65536
+  ) {
+    throw new Error('Expected a same-repository PR and a bundle-size report')
+  }
 
-  const comments = await listIssueComments({
-    apiUrl: args.apiUrl,
-    token: args.token,
-    repo: args.repo,
-    pr: args.pr,
-  })
-
-  const existing = comments.find(
-    (comment) =>
-      typeof comment?.body === 'string' && comment.body.includes(args.marker),
-  )
-
-  if (existing) {
-    await githubRequest({
-      apiUrl: args.apiUrl,
-      token: args.token,
-      method: 'PATCH',
-      endpoint: `/repos/${args.repo}/issues/comments/${existing.id}`,
-      body: { body },
-    })
-
-    process.stdout.write(
-      `Updated PR #${args.pr} bundle-size comment (${existing.id}).\n`,
+  const comments = `issues/${number}/comments`
+  let existing
+  for (let page = 1; ; page++) {
+    const batch = await api(`${comments}?per_page=100&page=${page}`)
+    existing = batch.find(
+      (comment) =>
+        comment.user?.id === 41898282 &&
+        comment.user.login === 'github-actions[bot]' &&
+        comment.body?.startsWith(marker),
     )
+    if (existing || batch.length < 100) {
+      break
+    }
+  }
+
+  // Re-read immediately before writing. A retarget can preserve both SHAs.
+  if (!(await isCurrent(pr, repository, candidate, api))) {
+    console.log('Skipping stale bundle-size comparison.')
     return
   }
 
-  const created = await githubRequest({
-    apiUrl: args.apiUrl,
-    token: args.token,
-    method: 'POST',
-    endpoint: `/repos/${args.repo}/issues/${args.pr}/comments`,
-    body: { body },
-  })
-
-  process.stdout.write(
-    `Created PR #${args.pr} bundle-size comment (${created?.id ?? 'unknown'}).\n`,
-  )
+  if (existing) {
+    await api(`issues/comments/${existing.id}`, 'PATCH', body)
+  } else {
+    await api(comments, 'POST', body)
+  }
 }
-
-main().catch((error) => {
-  console.error(error)
-  process.exit(1)
-})
