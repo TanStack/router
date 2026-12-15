@@ -6,6 +6,7 @@ import { rootRouteId } from './root'
 import { loadRouteChunk } from './load-client'
 import { waitForReason } from './await-signal'
 import { getLocationChangeInfo, lifecycleEnd } from './router'
+import { isPromise } from './utils'
 import type { ParsedLocation } from './location'
 import type { AnyRouteMatch } from './Matches'
 import type { NotFoundError } from './not-found'
@@ -645,22 +646,6 @@ export function isProjectionBoundary(match: AnyRouteMatch) {
   return match.ssr === false || match.status !== 'success' || match._notFound
 }
 
-// Leave the actual read of `then` to Promise.all, including for callable results.
-function hasThen(value: unknown): value is { then: unknown } {
-  if (
-    value === null ||
-    (typeof value !== 'object' && typeof value !== 'function')
-  ) {
-    return false
-  }
-  try {
-    return 'then' in value
-  } catch {
-    // A proxy can reject the probe. Promise.all still needs to observe siblings.
-    return true
-  }
-}
-
 async function executeServerLane(
   router: AnyRouter,
   matched: MatchedLane,
@@ -851,7 +836,7 @@ async function executeServerLane(
         let headers = signal?.aborted
           ? undefined
           : routeOptions.headers?.(context)
-        if (hasThen(head) || hasThen(scripts) || hasThen(headers)) {
+        if (isPromise(head) || isPromise(scripts) || isPromise(headers)) {
           ;[head, scripts, headers] = await Promise.all(
             headers !== undefined
               ? [head, scripts, headers]

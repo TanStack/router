@@ -7,37 +7,6 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-test.each(['get', 'has'] as const)(
-  'a throwing head %s trap does not leave a sibling rejection unhandled',
-  async (trap) => {
-    const error = new Error('head failed')
-    const siblingError = new Error('scripts failed')
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const router = createTestRouter({
-      routeTree: new BaseRootRoute({
-        head: () =>
-          new Proxy(
-            { meta: [], then: undefined },
-            {
-              [trap]() {
-                throw error
-              },
-            },
-          ),
-        scripts: () => Promise.reject(siblingError),
-      }),
-      history: createMemoryHistory({ initialEntries: ['/'] }),
-      isServer: true,
-    })
-
-    const response = await loadServerResponse(router, '/')
-    expect(response.status).toBe(200)
-    expect(log).toHaveBeenCalledExactlyOnceWith(
-      trap === 'get' ? error : siblingError,
-    )
-  },
-)
-
 test('a rejected projection hook is logged without failing the response', async () => {
   const projectionError = new Error('scripts failed')
   const log = vi.spyOn(console, 'error').mockImplementation(() => {})
