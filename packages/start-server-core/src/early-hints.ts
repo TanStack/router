@@ -1,6 +1,5 @@
 import {
   getScriptPreloadAttrs,
-  getStylesheetHref,
   resolveManifestCssLink,
 } from '@tanstack/router-core'
 import type {
@@ -186,29 +185,19 @@ export function collectStaticHintsFromManifest(
 
     for (const link of routeManifest.preloads ?? []) {
       const attrs = getScriptPreloadAttrs(manifest, link)
-      const hint: EarlyHint = {
-        href: attrs.href,
-        rel: attrs.rel,
-        as: 'script',
-      }
-      addEarlyHintFetchAttrs(hint, attrs)
-      hints.push(hint)
+      attrs.as = 'script'
+      hints.push(attrs)
     }
 
     for (const link of routeManifest.css ?? []) {
-      const stylesheetHref = getStylesheetHref(link)
-      if (manifest.inlineCss?.styles[stylesheetHref] !== undefined) {
+      const { href, crossOrigin } = resolveManifestCssLink(link)
+      if (manifest.inlineCss?.styles[href] !== undefined) {
         continue
       }
-      const resolvedLink = resolveManifestCssLink(link)
 
-      const hint: EarlyHint = {
-        href: stylesheetHref,
-        rel: 'preload',
-        as: 'style',
-      }
-      if (resolvedLink.crossOrigin !== undefined) {
-        hint.crossOrigin = resolvedLink.crossOrigin
+      const hint: EarlyHint = { href, rel: 'preload', as: 'style' }
+      if (crossOrigin !== undefined) {
+        hint.crossOrigin = crossOrigin
       }
       hints.push(hint)
     }
