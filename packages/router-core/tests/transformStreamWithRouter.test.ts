@@ -4207,33 +4207,40 @@ describe('transformReadableStreamWithRouter — hydration output ordering', () =
       },
     }
 
-    const upstream = createControlledStream<Uint8Array>()
-    const out = transformReadableStreamWithRouter(
-      router as any,
-      upstream.stream as any,
-      { timeoutMs: 25 },
-    )
-    const reader = out.getReader()
-
-    upstream.controller.enqueue(
-      encoder.encode(`<html><body>${SCRIPT_BARRIER_HTML}<main>app</main>`),
-    )
-    expect(decoder.decode((await reader.read()).value!)).toBe(
-      `<html><body>${SCRIPT_BARRIER_HTML}`,
-    )
-    expect(decoder.decode((await reader.read()).value!)).toBe(
-      '<main>app</main>',
-    )
-
+    vi.useFakeTimers()
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout')
     try {
-      upstream.controller.close()
-
-      await expect(reader.read()).rejects.toThrow(
-        'Serialization timeout after app render finished',
+      const upstream = createControlledStream<Uint8Array>()
+      const out = transformReadableStreamWithRouter(
+        router as any,
+        upstream.stream as any,
+        { timeoutMs: 25 },
       )
+      const reader = out.getReader()
+
+      upstream.controller.enqueue(
+        encoder.encode(`<html><body>${SCRIPT_BARRIER_HTML}<main>app</main>`),
+      )
+      expect(decoder.decode((await reader.read()).value!)).toBe(
+        `<html><body>${SCRIPT_BARRIER_HTML}`,
+      )
+      expect(decoder.decode((await reader.read()).value!)).toBe(
+        '<main>app</main>',
+      )
+
+      // Ignore the lifetime timer armed at stream creation.
+      setTimeoutSpy.mockClear()
+      upstream.controller.close()
+      const readError = expect(reader.read()).rejects.toThrow(
+        /^Serialization timeout after app render finished$/,
+      )
+      await flush(10)
+      await vi.advanceTimersByTimeAsync(25)
+      await readError
+
       expect(setRenderFinished).toHaveBeenCalledOnce()
+      expect(setRenderFinished).toHaveBeenCalledBefore(setTimeoutSpy)
       expect(setTimeoutSpy).toHaveBeenCalledOnce()
       expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 25)
       expect(errorSpy).toHaveBeenCalledOnce()
@@ -4241,6 +4248,7 @@ describe('transformReadableStreamWithRouter — hydration output ordering', () =
     } finally {
       setTimeoutSpy.mockRestore()
       errorSpy.mockRestore()
+      vi.useRealTimers()
     }
   })
 })
