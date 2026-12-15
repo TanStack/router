@@ -34,7 +34,8 @@ export function getTrackedItemLoaderCount(id: string) {
 
 function createPayloadChunk(id: string, index: number, seed: number) {
   const token = `${id}:${index.toString(36)}:${seed.toString(36)}:`
-  const repeatCount = Math.ceil(payloadChunkSize / token.length)
+  // Always take a real slice. An exact fit leaves V8's repeated string unflattened.
+  const repeatCount = Math.floor(payloadChunkSize / token.length) + 1
 
   return token.repeat(repeatCount).slice(0, payloadChunkSize)
 }
