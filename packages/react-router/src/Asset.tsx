@@ -30,7 +30,7 @@ function setScriptAttrs(
       value !== undefined &&
       value !== false
     ) {
-      script.setAttribute(key, typeof value === 'boolean' ? '' : String(value))
+      script.setAttribute(key, value === true ? '' : value)
     }
   }
 }
@@ -143,7 +143,6 @@ function Script({
   preventScriptHoist?: boolean
 }) {
   const router = useRouter()
-  const hydrated = useHydrated()
   const innerHTML = React.useMemo(
     () => (children === undefined ? undefined : { __html: children }),
     [children],
@@ -165,6 +164,26 @@ function Script({
     )
   }
 
+  if (isServer ?? router.isServer) {
+    if (attrs?.src && preventScriptHoist) {
+      // Keep the client entry after dehydration instead of letting React hoist it.
+      return (
+        <script
+          {...attrs}
+          onLoad={noopScriptHandler}
+          suppressHydrationWarning
+        />
+      )
+    }
+    return renderScript()
+  }
+
+  // Only inline data keeps its server markup after hydration.
+  const keepMarkup = dataScript && !attrs?.src
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- client only
+  const hydrated = useHydrated(!keepMarkup)
+
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- client only
   React.useEffect(() => {
     if (dataScript) {
       return
@@ -223,70 +242,18 @@ function Script({
     return undefined
   }, [attrs, children, dataScript])
 
-  // --- Server rendering ---
-  if (isServer ?? router.isServer) {
+  return hydrated && !keepMarkup ? null : renderScript()
+
+  function renderScript() {
     if (attrs?.src) {
-      if (!preventScriptHoist) {
-        return <script {...attrs} suppressHydrationWarning />
-      }
-
-      return (
-        <script
-          {...attrs}
-          // React hoists async src scripts into <head> during SSR unless they
-          // have an event handler. Start's client entry must stay after router
-          // dehydration.
-          onLoad={noopScriptHandler}
-          suppressHydrationWarning
-        />
-      )
+      return <script {...attrs} suppressHydrationWarning />
     }
-
-    if (typeof children === 'string') {
-      return (
-        <script
-          {...attrs}
-          dangerouslySetInnerHTML={innerHTML}
-          suppressHydrationWarning
-        />
-      )
-    }
-
-    return null
-  }
-
-  // --- Client rendering ---
-
-  // Data scripts (e.g. application/ld+json) are rendered in the tree;
-  // the useEffect intentionally skips them.
-  if (dataScript && typeof children === 'string') {
-    return (
+    return typeof children === 'string' ? (
       <script
         {...attrs}
         suppressHydrationWarning
         dangerouslySetInnerHTML={innerHTML}
       />
-    )
+    ) : null
   }
-
-  // During hydration (before useEffect has fired), render the script element
-  // to match the server-rendered HTML and avoid structural hydration mismatches.
-  // After hydration, return null — the useEffect handles imperative injection.
-  if (!hydrated) {
-    if (attrs?.src) {
-      return <script {...attrs} suppressHydrationWarning />
-    }
-
-    if (typeof children === 'string') {
-      return (
-        <script
-          {...attrs}
-          dangerouslySetInnerHTML={innerHTML}
-          suppressHydrationWarning
-        />
-      )
-    }
-  }
-
-  return null
 }
