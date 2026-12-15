@@ -86,15 +86,14 @@ test('remount errors belong to the route that computes the key', async () => {
 })
 
 test('client-only routes do not compute a remount key during SSR', async () => {
+  const remountDeps = vi.fn()
   const root = createRootRoute()
   const page = createRoute({
     getParentRoute: () => root,
     path: '/',
     ssr: false,
     pendingComponent: () => 'Loading',
-    remountDeps: () => {
-      throw new Error('Client-only key')
-    },
+    remountDeps,
   })
   const router = createRouter({
     routeTree: root.addChildren([page]),
@@ -105,6 +104,7 @@ test('client-only routes do not compute a remount key during SSR', async () => {
   expect(renderToString(<RouterProvider router={router} />)).toContain(
     'Loading',
   )
+  expect(remountDeps).not.toHaveBeenCalled()
 })
 
 function NearestMatch({ name }: { name: string }) {
