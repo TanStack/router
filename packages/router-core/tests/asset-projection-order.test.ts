@@ -118,4 +118,65 @@ describe('asset projection order', () => {
     expect(response.status).toBe(200)
     expectSequentialProjection(result)
   })
+
+  test('request cancellation after a synchronous head stops child projection', async () => {
+    const controller = new AbortController()
+    const cancellation = new Error('disconnected')
+    const root = new BaseRootRoute({
+      head: () => {
+        queueMicrotask(() =>
+          queueMicrotask(() => controller.abort(cancellation)),
+        )
+        return { meta: [{ title: 'Parent' }] }
+      },
+    })
+    const childHead = vi.fn(() => ({ meta: [{ title: 'Child' }] }))
+    const child = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/',
+      head: childHead,
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([child]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      isServer: true,
+    })
+
+    await expect(
+      loadServerResponse(router, '/', controller.signal),
+    ).rejects.toBe(cancellation)
+    expect(childHead).not.toHaveBeenCalled()
+  })
+
+  test('server resolves a head thenable once before child headers read it', async () => {
+    const head = { meta: [{ title: 'Resolved' }] }
+    let reads = 0
+    const root = new BaseRootRoute({
+      head: () => ({
+        meta: [],
+        get then() {
+          reads++
+          return (resolve: (value: typeof head) => void) => resolve(head)
+        },
+      }),
+    })
+    const child = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/',
+      headers: ({ matches }) => ({
+        'x-parent-meta': JSON.stringify(matches[0]!.meta),
+      }),
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([child]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      isServer: true,
+    })
+
+    const response = await loadServerResponse(router, '/')
+    expect(reads).toBe(1)
+    expect(response.headers.get('x-parent-meta')).toBe(
+      JSON.stringify(head.meta),
+    )
+  })
 })
