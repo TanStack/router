@@ -179,11 +179,11 @@ function escapeCssString(value: string) {
 
 type CssStep = (
   previous?: TransformAssetResult,
-) => Awaitable<TransformAssetResult> | undefined
+) => Awaitable<TransformAssetResult> | null
 
 async function resumeCss(next: CssStep, value: Promise<TransformAssetResult>) {
   let result = next(await value)
-  while (result !== undefined) {
+  while (result !== null) {
     result = next(isPromise(result) ? await result : result)
   }
 }
@@ -215,7 +215,7 @@ function transformInlineCss(
         }
         if (index === urls.length) {
           styles[stylesheetHref] = css
-          return
+          return null
         }
         return transformFn({
           kind: 'css-url',
@@ -234,7 +234,7 @@ function transformInlineCss(
         const value = sheet.next(sheet.previous)
         if (isPromise(value)) {
           ;(pending ??= []).push(resumeCss(sheet.next, value))
-        } else if (value !== undefined) {
+        } else if (value !== null) {
           sheet.previous = value
           sheets[active++] = sheet
         }
@@ -367,13 +367,7 @@ export async function transformManifestAssets(
   const manifest = structuredClone(source)
   const transform = (context: TransformAssetsContext) => {
     const value = transformFn(context)
-    if (typeof value === 'string') {
-      return value
-    }
-    // Normalize callable and object thenables before caching or chaining them.
-    return 'then' in value && typeof value.then === 'function'
-      ? Promise.resolve(value)
-      : value
+    return isPromise(value) ? Promise.resolve(value) : value
   }
   const scriptTransforms = new Map<string, Awaitable<TransformAssetResult>>()
   const transformScript = (url: string) => {
