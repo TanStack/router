@@ -86,7 +86,9 @@ test.each([
         }),
       ]),
     })
-    await router.load()
+    if (!isServer) {
+      await router.load()
+    }
 
     history[action]('/target')
     await router.load()

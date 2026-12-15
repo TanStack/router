@@ -5,11 +5,7 @@ import { isRedirect, redirect } from './redirect'
 import { rootRouteId } from './root'
 import { loadRouteChunk } from './load-client'
 import { waitForReason } from './await-signal'
-import {
-  getLocationChangeInfo,
-  lifecycleEnd,
-  runRouteLifecycle,
-} from './router'
+import { getLocationChangeInfo, lifecycleEnd } from './router'
 import type { ParsedLocation } from './location'
 import type { AnyRouteMatch } from './Matches'
 import type { NotFoundError } from './not-found'
@@ -268,7 +264,6 @@ async function contextualize(
       break
     }
 
-    match.__beforeLoadContext = undefined
     let context = parentContext
     try {
       let routeContext
@@ -687,20 +682,11 @@ async function projectLane(
 async function executeServerLane(
   router: AnyRouter,
   location: ParsedLocation,
-  matchedMatches: Array<AnyRouteMatch>,
+  matches: Array<AnyRouteMatch>,
   opts?: ServerLoadOptions,
 ): Promise<ServerLoadResult> {
   const signal = opts?._signal
-  let matched: MatchedLane | undefined = {
-    location,
-    matches: matchedMatches.map((match) => ({
-      ...match,
-      __beforeLoadContext: undefined,
-      context: {},
-      isFetching: false,
-      abortController: new AbortController(),
-    })),
-  } as MatchedLane
+  let matched: MatchedLane | undefined = { location, matches } as MatchedLane
   const abortLane = () => {
     // Redirects release the lane only after dispatch: an abort listener can
     // synchronously cancel the request while later matches are still active.
@@ -829,11 +815,10 @@ async function executeServerLane(
           break
         }
         const outcome = await task.outcome
-        // Presence means a loader previously succeeded, even with `undefined`.
+        // Only a successful preload can supply data here, even `undefined`.
         if (
-          outcome[0] !== SUCCESS &&
-          outcome[0] < REDIRECTED &&
-          !('loaderData' in lane.matches[task.index]!)
+          (outcome[0] === ERROR || outcome[0] === NOT_FOUND) &&
+          !lane.matches[task.index]!.preload
         ) {
           failure = [task.index, outcome]
           failure[2] =
@@ -918,8 +903,6 @@ export async function loadServerRoute(
     router.updateLatestLocation()
   }
   const next = router.latestLocation
-  const previous = router._committed
-  const previousEnd = router._lifecycleEnd
   let result: ServerLoadResult
   try {
     const canonical = router.buildLocation({
@@ -935,14 +918,24 @@ export async function loadServerRoute(
       throw redirect({ href })
     }
 
-    const fromLocation = router.stores.resolvedLocation.get()
-    const changeInfo = getLocationChangeInfo(next, fromLocation)
+    const changeInfo = getLocationChangeInfo(next)
     router.emit({ type: 'onBeforeNavigate', ...changeInfo })
     router.emit({ type: 'onBeforeLoad', ...changeInfo })
     opts?._signal?.throwIfAborted()
+    // Only a preload can seed a fresh request. A later route's loaderDeps
+    // can clear the cache while matching, after an earlier hit.
+    const hadPreloads = router._cache.size
     const matches = router.matchRoutes(next)
     if (opts?._document && router.serverSsr !== opts._document) {
       throw MATCH_SETTLED_ABORT_REASON
+    }
+    if (hadPreloads) {
+      for (const match of matches) {
+        if (match.preload) {
+          match.context = {}
+          match.abortController = new AbortController()
+        }
+      }
     }
     result = await waitFor(
       executeServerLane(router, next, matches, opts),
@@ -959,20 +952,21 @@ export async function loadServerRoute(
   }
 
   router._serverResult = result
-  let nextEnd = 0
   router.batch(() => {
     router.stores.location.set(next)
     router.stores.status.set('idle')
     if (result.type === 'render') {
       router._committed = result.matches
-      nextEnd = router._lifecycleEnd = lifecycleEnd(result.matches)
       router.stores.setMatches(result.matches)
       router.stores.resolvedLocation.set(next)
     }
   })
   if (result.type === 'render') {
-    runRouteLifecycle(router, previous, result.matches, previousEnd, nextEnd)
+    const { matches } = result
+    const end = lifecycleEnd(matches) || matches.length
+    for (let index = 0; index < end; index++) {
+      const match = matches[index]!
+      getRoute(router, match).options.onEnter?.(match)
+    }
   }
-  router._commitPromise?.resolve()
-  router._commitPromise = undefined
 }
