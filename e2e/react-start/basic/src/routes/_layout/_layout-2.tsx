@@ -1,6 +1,14 @@
 import { Link, Outlet, createFileRoute } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/_layout/_layout-2')({
+  head: () => ({
+    scripts: [
+      {
+        children:
+          'window.LAYOUT_SCRIPT_RUNS = (window.LAYOUT_SCRIPT_RUNS ?? 0) + 1;',
+      },
+    ],
+  }),
   component: LayoutComponent,
 })
 

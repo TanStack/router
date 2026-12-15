@@ -27,6 +27,51 @@ test.describe('Async Script Hydration', () => {
 })
 
 test.describe('Script Duplication Prevention', () => {
+  test('runs an inline head script once per layout mount across child title changes', async ({
+    page,
+  }) => {
+    const scriptRuns = () => page.evaluate('window.LAYOUT_SCRIPT_RUNS')
+
+    await page.goto('/layout-a')
+    await expect(page).toHaveTitle('Layout A')
+    await expect(page.getByTestId('router-status')).toHaveText('idle')
+    await expect.poll(scriptRuns).toBe(1)
+    const timeOrigin = await page.evaluate(() => performance.timeOrigin)
+
+    for (const name of ['Layout B', 'Layout A']) {
+      await page.getByRole('link', { name }).click()
+      await expect(page).toHaveTitle(name)
+      await expect(page.getByTestId('router-status')).toHaveText('idle')
+      expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin)
+      expect(await scriptRuns()).toBe(1)
+    }
+
+    await page.getByRole('link', { name: 'Home' }).click()
+    await expect(page.getByRole('heading')).toContainText('Welcome Home')
+    expect(await scriptRuns()).toBe(1)
+
+    await page.getByRole('link', { name: 'Layout', exact: true }).click()
+    await expect(page).toHaveTitle('Layout A')
+    await expect.poll(scriptRuns).toBe(2)
+
+    await page.getByRole('link', { name: 'Layout B' }).click()
+    await expect(page).toHaveTitle('Layout B')
+    await expect(page.getByTestId('router-status')).toHaveText('idle')
+    expect(await scriptRuns()).toBe(2)
+  })
+
+  test('a noModule declaration does not suppress matching inline code in either order', async ({
+    page,
+  }) => {
+    await page.goto('/')
+    await expect(page.getByTestId('router-status')).toHaveText('idle')
+    await page.getByRole('link', { name: 'Inline Scripts' }).click()
+    await expect(page.getByTestId('inline-scripts-test-heading')).toBeVisible()
+    await expect
+      .poll(() => page.evaluate('window.INLINE_SCRIPT_ORDER'))
+      .toEqual(['before', 'after'])
+  })
+
   test('should not create duplicate scripts on SSR route', async ({ page }) => {
     await page.goto('/scripts')
 
