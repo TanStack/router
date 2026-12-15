@@ -852,7 +852,7 @@ describe('params.parse route selection', () => {
       expect(router.getMatchedRoutes('/%ZZ')[1]).toEqual({ second: 'ZZ' })
     })
 
-    it('preserves the shared skip bit for optional positions 32 levels apart', () => {
+    function matchDistantOptionals() {
       const rootRoute = new BaseRootRoute({})
       const middle = '/s'.repeat(31)
       const route = new BaseRoute({
@@ -865,8 +865,17 @@ describe('params.parse route selection', () => {
       })
 
       const [, params, winner] = router.getMatchedRoutes(`/one${middle}`)
+      return { params, winner, route }
+    }
+
+    it('matches the route when optional positions are 32 levels apart', () => {
+      const { winner, route } = matchDistantOptionals()
       expect(winner).toBe(route)
-      expect(params).toEqual({})
+    })
+
+    it.fails('keeps the first binding when skipping 32 levels later', () => {
+      // The two positions currently share a bit in the skip mask.
+      expect(matchDistantOptionals().params).toEqual({ first: 'one' })
     })
 
     it('optional param with static fallback', () => {
@@ -964,26 +973,46 @@ describe('params.parse route selection', () => {
   })
 
   describe('wildcard routes', () => {
-    it('slices the wildcard suffix before case folding can expand it', () => {
+    function createWildcardSuffixRouter() {
       const rootRoute = new BaseRootRoute({})
       const route = new BaseRoute({
         getParentRoute: () => rootRoute,
         path: '/files/{$}i\u0307',
       })
-      const router = createTestRouter({
+      return createTestRouter({
         routeTree: rootRoute.addChildren([route]),
         history: createMemoryHistory(),
       })
+    }
 
+    it('matches the decomposed wildcard suffix', () => {
+      const router = createWildcardSuffixRouter()
       expect(router.getMatchedRoutes('/files/ai\u0307')[1]._splat).toBe('a')
-      expect(router.getMatchedRoutes('/files/a\u0130')[2]).toBeUndefined()
     })
 
-    it('preserves decoding errors when resuming an affixed parsed splat', () => {
-      const { router, route } = createParsedRoute('/ab{$}')
-      expect(router.getMatchedRoutes('/abx/plain')[2]).toBe(route)
-      expect(router.getMatchedRoutes('/abx/%C3%A9')[2]).toBeUndefined()
+    it.fails('matches U+0130 against its decomposed wildcard suffix', () => {
+      // Slicing by the folded length takes one character from the splat.
+      const router = createWildcardSuffixRouter()
+      expect(router.getMatchedRoutes('/files/a\u0130')[1]._splat).toBe('a')
     })
+
+    it('matches a plain parsed splat and rejects malformed escapes', () => {
+      const { router, route } = createParsedRoute('/ab{$}')
+      const [, params, winner] = router.getMatchedRoutes('/abx/plain')
+      expect(winner).toBe(route)
+      expect(params._splat).toBe('x/plain')
+      expect(router.getMatchedRoutes('/abx/%ZZ')[2]).toBeUndefined()
+    })
+
+    it.fails(
+      'decodes valid UTF-8 when resuming an affixed parsed splat',
+      () => {
+        // Replay currently reapplies the prefix inside the encoded character.
+        const { router, route } = createParsedRoute('/ab{$}')
+        const [, params, winner] = router.getMatchedRoutes('/abx/%C3%A9')
+        expect([winner?.id, params._splat]).toEqual([route.id, 'x/\u00e9'])
+      },
+    )
 
     it('resumes at a parsed splat before copying the earlier bindings', () => {
       const rootRoute = new BaseRootRoute({})
