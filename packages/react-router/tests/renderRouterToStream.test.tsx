@@ -686,8 +686,9 @@ describe('renderRouterToStream - renderer selection and pipeable errors', () => 
       })
       void responsePromise.then(settled, settled)
 
-      await new Promise<void>((resolve) => setTimeout(resolve, 10))
-      expect(routerTransformMocks.readableOptions).toHaveBeenCalledOnce()
+      await vi.waitFor(() =>
+        expect(routerTransformMocks.readableOptions).toHaveBeenCalledOnce(),
+      )
       expect(settled).not.toHaveBeenCalled()
       resolveAsync('resolved-bot-content')
 
@@ -738,6 +739,7 @@ describe('renderRouterToStream - renderer selection and pipeable errors', () => 
       throw neverResolving
     }
 
+    const settled = vi.fn()
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
       const responsePromise = renderRouterToStream({
@@ -756,8 +758,16 @@ describe('renderRouterToStream - renderer selection and pipeable errors', () => 
           </html>
         ),
       })
+      void responsePromise.then(settled, settled)
 
-      await new Promise<void>((resolve) => setTimeout(resolve, 10))
+      await vi.waitFor(() =>
+        expect(routerTransformMocks.readableOptions).toHaveBeenCalledOnce(),
+      )
+      expect(settled).not.toHaveBeenCalled()
+      expect(onCleanup).not.toHaveBeenCalled()
+      expect(loaderSignal?.aborted).toBe(false)
+      expect(router.serverSsr).toBe(owner)
+
       // Functions are unsupported by Seroval, triggering an asynchronous
       // hydration failure while React's allReady stays pending forever.
       resolveDeferred(() => {})
