@@ -254,6 +254,12 @@ The reader starts the next read after it hydrates the current chunk. The reader 
 
 The reader holds the stream lock for the lifetime of the read chain.
 
+With `onQueryHydrated`, the integration calls `hydrate` once per entry to scope synchronous `added`, `setState` and `fetch` events to that hash. It checks the live cache entry and write version before reporting a restore. Without the callback, each batch still uses one `hydrate` call and no listener.
+
+For a `fetch` event, the integration reads `query.promise` after `hydrate` returns. One shared cache listener tracks non-manual success writes by fetch promise. A `failed` event disqualifies the fetch because a client retry can succeed on the same promise. Settlement releases tracking even for silent cancellations. The listener detaches when no batch or pending candidate needs it, independently of the stream reader.
+
+This relies on the event order in Query Core 5.102.0 and 5.108.7. Neither exposes a hydration source. For example, a listener registered after the integration's listener can start a client fetch during `added`. Hydration then reuses that fetch. Both this case and a normal SSR restore can produce `added`, `fetch`, `success` with one new promise and identical data. Router cannot distinguish those histories from these events alone.
+
 If a read or chunk hydration fails, the reader stops. The integration writes `Error reading query stream:` and the error to the console.
 
 ## Pending Promise Hydration
