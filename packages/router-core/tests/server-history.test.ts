@@ -99,6 +99,27 @@ test.each([
   },
 )
 
+test('server routers keep shared constructor options separate from request updates', () => {
+  const options = Object.freeze({
+    routeTree: new BaseRootRoute(),
+    isServer: true,
+    origin: 'https://default.example',
+  })
+  const first = createTestRouter(options)
+  const second = createTestRouter(options)
+  const initial = first.options
+
+  first.options.origin = 'https://first.example'
+  first.update({ history: createServerHistory('/first') })
+  second.update({ history: createServerHistory('/second') })
+
+  expect(first.origin).toBe('https://first.example')
+  expect(second.origin).toBe('https://default.example')
+  expect(initial.history).toBeUndefined()
+  expect(first.latestLocation.pathname).toBe('/first')
+  expect(second.latestLocation.pathname).toBe('/second')
+})
+
 test('server loads reuse a location prepared with updated router options', async () => {
   const root = new BaseRootRoute()
   const input = vi.fn(({ url }: { url: URL }) => {

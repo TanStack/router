@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest'
+import { createServerHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute } from '../src'
 import { findRouteMatch, processRouteTree } from '../src/new-process-route-tree'
+import { createTestRouter } from './routerTestUtils'
 import type { AnyRoute } from '../src'
 
 type Shape = 'static' | 'dynamic' | 'nested' | 'mixed'
@@ -38,6 +40,25 @@ function createTree(count: number, shape: Shape) {
     }),
   )
 }
+
+test('fresh server router with a shared route tree', async ({ bench }) => {
+  const routeTree = createTree(100, 'mixed')
+  const create = () => {
+    const router = createTestRouter({ routeTree, isServer: true })
+    router.update({
+      history: createServerHistory('/mixed-0/one/items/two'),
+      origin: 'https://example.com',
+    })
+    return router
+  }
+  expect(create().latestLocation.pathname).toBe('/mixed-0/one/items/two')
+
+  await bench('constructor and request update', {}, () => {
+    for (let i = 0; i < 32; i++) {
+      create()
+    }
+  }).run({ time: 1500, warmupTime: 500, throws: true })
+})
 
 // Keep first-use interpolation and object allocation out of the processing-only case.
 for (const count of [100, 1000, 10000]) {
