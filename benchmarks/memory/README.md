@@ -153,6 +153,30 @@ regressions, but a flat graph does not establish that route data or JS objects
 are collectable. Absolute numbers include Node/framework/jsdom activity under
 benchmark-specific V8 settings; compare identical harness versions.
 
+## Local SSR route-cache diagnostic
+
+From the repository root, build the workspace packages and run the probe:
+
+```sh
+node benchmarks/with-machine.ts build -- env CI=1 NX_DAEMON=false pnpm nx run-many -p @benchmarks/router-core -t build --skipRemoteCache
+node benchmarks/with-machine.ts memory -- node benchmarks/router-core/ssr-cache.ts
+```
+
+Each row pair compares unique `/items/$id` paths with one repeated path in
+separate production Node processes. `load` uses a fresh server router per
+request, one shared route tree and the same changing query in both runs.
+`match` isolates the three pathname lookups on one router without loading
+or rendering.
+
+`difference` subtracts repeated-path growth from unique-path growth in
+post-GC `heapUsed` bytes during cache fill (480–800) and after multiple
+turnovers (3,000–8,000). After sampling, the paths from requests 1 and
+3,000 should miss only in the unique runs; the newest should still hit.
+Growth concentrated in the first window is consistent with bounded cache
+fill. Repeat noisy runs before investigating sustained late growth with
+heap snapshots. These are observations, not a leak test or CodSpeed native
+peak measurements.
+
 ## Scenarios
 
 ### Server

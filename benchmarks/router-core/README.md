@@ -37,6 +37,8 @@ per-invocation hooks in every mode.
 Warm matching uses a separate router. The cold router starts with a full
 1,000-entry SIEVE cache of throwaway paths. Each cold case rotates through
 32 batches of 64 distinct paths, so entries are evicted before reuse.
+For retained heap across server requests, see the
+[local SSR route-cache diagnostic](../memory/README.md#local-ssr-route-cache-diagnostic).
 
 Navigation visits all eight destinations before timing. Each lap starts and
 ends at `/orgs/globex/projects/delta` and visits every destination twice.
