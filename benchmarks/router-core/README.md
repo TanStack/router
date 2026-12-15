@@ -51,3 +51,24 @@ samples. Preloaded results stay fresh indefinitely. After each invocation,
 the hook checks both passes: eight successful loads in order, then the same
 eight results with no additional loader calls. Neither validation nor history
 cleanup is timed.
+
+## Local SSR promise counts
+
+From the repository root, build the dependencies on each revision, then run
+the probe in a fresh Node process without the `browser` or `development` condition:
+
+```sh
+node benchmarks/with-machine.ts build -- env CI=1 NX_DAEMON=false pnpm nx run-many -p @benchmarks/router-core -t build --skipRemoteCache
+NODE_ENV=production node benchmarks/router-core/ssr-promises.ts
+```
+
+The JSON reports V8 promise creations (`init`) and reaction jobs (`before`)
+per `router.load()`, **after subtracting** the reported `externalAwait`
+control (awaiting an already resolved promise). Depth counts routes below
+the root. Compare no loaders, a synchronous leaf loader and alternating
+sync/async loaders on the same Node version.
+
+Each case warms up once, then checks 100 fresh routers against one shared
+tree. Setup, validation and cleanup are outside the hooks. Counts must agree
+across requests; unrelated promise activity in the isolate can skew them.
+This is a diagnostic, not a timing benchmark or a CodSpeed series.
