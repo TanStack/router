@@ -132,3 +132,62 @@ test('a preload retired during matching cannot abort the server request', async 
   expect(observeChild.mock.lastCall?.[0]).not.toBe(previous.context)
   expect(observeChild.mock.lastCall?.[1]).toBe(child!.abortController)
 })
+
+type TestContext = { name: string }
+
+test('server loaders get separate snapshots of the router context taken before ssr', async () => {
+  const routerContext = { name: 'initial' }
+  const rootRoute = new BaseRootRoute<unknown, undefined, TestContext>({
+    ssr: () => {
+      routerContext.name = 'updated'
+      return true
+    },
+    loader: ({ context }) => {
+      context.name = 'root'
+    },
+  })
+  const childRoute = new BaseRoute({
+    getParentRoute: () => rootRoute,
+    path: '/child',
+    loader: ({ context }) => context.name,
+  })
+  const router = createTestRouter({
+    routeTree: rootRoute.addChildren([childRoute]),
+    history: createMemoryHistory({ initialEntries: ['/child'] }),
+    isServer: true,
+    context: routerContext,
+  })
+
+  await router.load()
+
+  expect(routerContext.name).toBe('updated')
+  expect(router.state.matches[0]?.context).toEqual({ name: 'root' })
+  expect(router.state.matches[1]?.loaderData).toBe('initial')
+})
+
+test('server root hooks can retain their inputs even when they return nothing', async () => {
+  const inputs: Array<TestContext> = []
+  const rootRoute = new BaseRootRoute<unknown, undefined, TestContext>({
+    context: ({ context }) => {
+      inputs.push(context)
+    },
+    beforeLoad: ({ context }) => {
+      inputs.push(context)
+      context.name = 'guard'
+    },
+    loader: ({ context }) => {
+      context.name = 'loader'
+    },
+  })
+  const router = createTestRouter({
+    routeTree: rootRoute,
+    history: createMemoryHistory(),
+    isServer: true,
+    context: { name: 'initial' },
+  })
+
+  await router.load()
+
+  expect(inputs).toEqual([{ name: 'initial' }, { name: 'guard' }])
+  expect(router.state.matches[0]?.context).toEqual({ name: 'loader' })
+})
