@@ -275,15 +275,23 @@ describe('SSR exact byte helpers', () => {
     )
 
     // Exercise the native Buffer-accelerated path (>= 128 bytes) including
-    // false anchor matches (<xml>), non-zero byteOffset subarrays, and explicit endIndex bounds.
+    // false anchor matches (<xml>) past DOCUMENT_CLOSE_ANCHOR_INDEX, non-zero
+    // byteOffset subarrays, and explicit endIndex bounds.
     const large = encoder.encode(
-      'HEADER<xml>' +
-        '<div class="body">ordinary</div>'.repeat(8) +
+      'HEADER' +
+        '<div class="body">ordinary</div>' +
+        '<xml>' +
+        '<div class="body">ordinary</div>'.repeat(7) +
         DOCUMENT_CLOSE +
         'TAIL',
     )
     const view = large.subarray(6)
     const expectedIndex = view.length - DOCUMENT_CLOSE_BYTES.length - 4
+    const falseAnchorIndex = decoder
+      .decode(view)
+      .indexOf('ml>', DOCUMENT_CLOSE_ANCHOR_INDEX)
+    expect(falseAnchorIndex).toBeGreaterThanOrEqual(DOCUMENT_CLOSE_ANCHOR_INDEX)
+    expect(falseAnchorIndex).toBeLessThan(expectedIndex)
     expect(
       findExactBytes(
         view,

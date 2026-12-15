@@ -335,11 +335,17 @@ function encodeStringSource(value: string, offset: number) {
     }
   }
   const output = new Uint8Array(
-    Math.min(MAX_APPLICATION_STRING_CHUNK_BYTES, remaining),
+    Math.min(MAX_APPLICATION_STRING_CHUNK_BYTES, value.length),
   )
   const { read, written } = encodeIntoBoundedChunk(value, offset, output)
+  if (written === output.length) {
+    return { bytes: output, read }
+  }
   return {
-    bytes: written === output.length ? output : output.subarray(0, written),
+    bytes:
+      written * 2 < output.length
+        ? output.slice(0, written)
+        : output.subarray(0, written),
     read,
   }
 }

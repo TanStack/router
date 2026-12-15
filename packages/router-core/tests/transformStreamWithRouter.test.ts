@@ -3727,6 +3727,9 @@ describe('transformReadableStreamWithRouter — hydration output ordering', () =
       await flush()
 
       await expect(reader.read()).rejects.toThrow('render-finished-boom')
+      // Node emits `unhandledRejection` after the current turn; keep the
+      // listener installed through an event-loop turn before asserting.
+      await new Promise<void>((resolve) => setImmediate(resolve))
       expect(unhandled).toEqual([])
       expect(onAbort).toHaveBeenCalledTimes(1)
       expect(cleanupCalls.count).toBe(1)
@@ -3951,5 +3954,85 @@ describe('transformReadableStreamWithRouter — hydration output ordering', () =
     expect(decoder.decode((await reader.read()).value!)).toBe(DOCUMENT_CLOSE)
     expect((await reader.read()).done).toBe(true)
     expect(cleanupCalls.count).toBe(1)
+  })
+
+  test('encodes multibyte UTF-8 string records without spilling 1-byte overflow chunks or pinning 64 KiB buffers', async () => {
+    const readStringChunks = async (source: string) => {
+      const { router } = makeRouter({ reserveFastPath: () => true })
+      const upstream = new ReadableStream<string>({
+        start(controller) {
+          controller.enqueue(source)
+          controller.close()
+        },
+      })
+      const out = transformReadableStreamWithRouter(router as any, upstream)
+      const reader = out.getReader()
+      const chunks: Array<Uint8Array> = []
+      for (;;) {
+        const result = await reader.read()
+        if (result.done) {
+          break
+        }
+        chunks.push(result.value)
+      }
+      return chunks
+    }
+
+    // 96 KiB string with a 2-byte UTF-8 character in the continuation slice:
+    // must emit 2 chunks (65,536 + 32,769) instead of spilling a 1-byte 3rd chunk.
+    const record96k =
+      'a'.repeat(MAX_HYDRATION_OUTPUT_CHUNK_BYTES) +
+      'b'.repeat(32 * 1024 - 1) +
+      'é'
+    const chunks96k = await readStringChunks(record96k)
+    expect(chunks96k.map((chunk) => chunk.byteLength)).toEqual([
+      MAX_HYDRATION_OUTPUT_CHUNK_BYTES,
+      32 * 1024 + 1,
+    ])
+    expect(Buffer.concat(chunks96k).toString('utf8')).toBe(record96k)
+
+    // Continuation slice under half of 64 KiB copies out of the scratch buffer
+    // instead of pinning 64 KiB.
+    const record90k =
+      'a'.repeat(MAX_HYDRATION_OUTPUT_CHUNK_BYTES) + 'b'.repeat(25_000)
+    const chunks90k = await readStringChunks(record90k)
+    expect(chunks90k.map((chunk) => chunk.byteLength)).toEqual([
+      MAX_HYDRATION_OUTPUT_CHUNK_BYTES,
+      25_000,
+    ])
+    expect(chunks90k[1]!.buffer.byteLength).toBe(25_000)
+    expect(Buffer.concat(chunks90k).toString('utf8')).toBe(record90k)
+
+    // Medium ASCII string above the direct threshold encodes into an
+    // exact-sized buffer instead of allocating a 64 KiB scratch buffer.
+    const record25k = 'a'.repeat(25_000)
+    const chunks25k = await readStringChunks(record25k)
+    expect(chunks25k).toHaveLength(1)
+    expect(chunks25k[0]!.byteLength).toBe(25_000)
+    expect(chunks25k[0]!.buffer.byteLength).toBe(25_000)
+    expect(decoder.decode(chunks25k[0])).toBe(record25k)
+
+    // Medium multibyte string (<= 64 KiB code units, > 64 KiB UTF-8 bytes)
+    // splits cleanly into bounded <= 64 KiB chunks.
+    const record40kUtf8 = 'é'.repeat(40_000)
+    const chunks40kUtf8 = await readStringChunks(record40kUtf8)
+    expect(chunks40kUtf8.map((chunk) => chunk.byteLength)).toEqual([
+      40_000, 40_000,
+    ])
+    expect(chunks40kUtf8[1]!.buffer.byteLength).toBe(40_000)
+    expect(Buffer.concat(chunks40kUtf8).toString('utf8')).toBe(record40kUtf8)
+
+    // Consecutive trailing lone high surrogates encode to 6 UTF-8 bytes
+    // (two U+FFFD replacements) and must stay within the 64 KiB chunk cap.
+    const recordTrailingSurrogates = 'a'.repeat(65_532) + '\uD800\uD800'
+    const chunksTrailingSurrogates = await readStringChunks(
+      recordTrailingSurrogates,
+    )
+    expect(chunksTrailingSurrogates.map((chunk) => chunk.byteLength)).toEqual([
+      65_532, 6,
+    ])
+    expect(Buffer.concat(chunksTrailingSurrogates).toString('utf8')).toBe(
+      'a'.repeat(65_532) + '\uFFFD\uFFFD',
+    )
   })
 })

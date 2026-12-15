@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer'
 
 const textEncoder = new TextEncoder()
 const MIN_BUFFER_SCAN_BYTES = 128
+const MAX_BUFFER_INDEX_OF_OFFSET = 0x7fffffff
 
 export function encodeUtf8(value: string) {
   return textEncoder.encode(value)
@@ -195,7 +196,10 @@ export function findExactBytes(
   }
 
   const maxAnchor = endIndex - (patternLength - anchorIndex)
-  if (scanLength >= MIN_BUFFER_SCAN_BYTES) {
+  if (
+    scanLength >= MIN_BUFFER_SCAN_BYTES &&
+    endIndex <= MAX_BUFFER_INDEX_OF_OFFSET
+  ) {
     const haystack =
       endIndex === value.length ? value : value.subarray(0, endIndex)
     const needle =
