@@ -1,6 +1,34 @@
 import { expect, test, vi } from 'vitest'
+import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute } from '../src'
 import { createTestRouter, loadServerResponse } from './routerTestUtils'
+
+test('server match readers share one snapshot per request', async () => {
+  const root = new BaseRootRoute({})
+  const page = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/$id',
+    loader: ({ params }) => params.id,
+  })
+  const routeTree = root.addChildren([page])
+  await Promise.all(
+    ['a', 'b'].map(async (id) => {
+      const router = createTestRouter({
+        routeTree,
+        history: createMemoryHistory({ initialEntries: [`/${id}`] }),
+        isServer: true,
+      })
+      const reader = router.stores.getMatchStore(page.id)
+      expect(reader.get()).toBeUndefined()
+      await router.load()
+      const { matches } = router.state
+      expect(router.stores.ids.get()).toEqual([root.id, page.id])
+      expect(matches[1]?.loaderData).toBe(id)
+      expect(reader.get()).toBe(matches[1])
+      expect(router.state.matches).toBe(matches)
+    }),
+  )
+})
 
 test('server onEnter runs after loaded matches are published', async () => {
   const events: Array<string> = []
