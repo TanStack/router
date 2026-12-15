@@ -1,7 +1,4 @@
-import {
-  resolveManifestAssetLink,
-  resolveManifestCssLink,
-} from '@tanstack/router-core'
+import { isPromise, resolveManifestAssetLink } from '@tanstack/router-core'
 
 import type {
   AssetCrossOrigin,
@@ -9,6 +6,7 @@ import type {
   ManifestAssetLink,
   ManifestCssLink,
   ServerManifest,
+  ServerManifestInlineCss,
 } from '@tanstack/router-core'
 
 export type { AssetCrossOrigin }
@@ -179,36 +177,74 @@ function escapeCssString(value: string) {
     .replace(/\f/g, '\\c ')
 }
 
-async function transformInlineCssTemplate(options: {
-  styles: Record<string, string>
-  stylesheetHref: string
-  template: { strings: Array<string>; urls: Array<string> }
-  transformFn: TransformAssetsFn
-}) {
-  const { strings, urls } = options.template
+type CssStep = (
+  previous?: TransformAssetResult,
+) => Awaitable<TransformAssetResult> | null
 
-  if (strings.length !== urls.length + 1) {
-    throw new Error(
-      `TanStack Start inlineCss template for ${options.stylesheetHref} is invalid`,
-    )
+async function resumeCss(next: CssStep, value: Promise<TransformAssetResult>) {
+  let result = next(await value)
+  while (result !== null) {
+    result = next(isPromise(result) ? await result : result)
+  }
+}
+
+function transformInlineCss(
+  { styles, templates }: ServerManifestInlineCss,
+  transformFn: TransformAssetsFn,
+) {
+  const sheets: Array<{ next: CssStep; previous?: TransformAssetResult }> = []
+  let pending: Array<Promise<void>> | undefined
+  for (const stylesheetHref of Object.keys(styles)) {
+    const template = templates?.[stylesheetHref]
+    if (!template) {
+      continue
+    }
+    const { strings, urls } = template
+    let css = strings[0]!
+    let index = 0
+    sheets.push({
+      next(previous) {
+        if (index > 0) {
+          css +=
+            escapeCssString(normalizeTransformAssetResult(previous!).href) +
+            strings[index]!
+        } else if (strings.length !== urls.length + 1) {
+          throw new Error(
+            `TanStack Start inlineCss template for ${stylesheetHref} is invalid`,
+          )
+        }
+        if (index === urls.length) {
+          styles[stylesheetHref] = css
+          return null
+        }
+        return transformFn({
+          kind: 'css-url',
+          url: urls[index++]!,
+          stylesheetHref,
+        })
+      },
+    })
   }
 
-  let css = strings[0]!
-
-  for (let index = 0; index < urls.length; index++) {
-    const transformed = normalizeTransformAssetResult(
-      await options.transformFn({
-        kind: 'css-url',
-        url: urls[index]!,
-        stylesheetHref: options.stylesheetHref,
-      }),
-    )
-
-    css += escapeCssString(transformed.href) + strings[index + 1]!
+  // One URL per sheet per round. A pending sheet resumes independently.
+  while (sheets.length) {
+    let active = 0
+    for (const sheet of sheets) {
+      try {
+        const value = sheet.next(sheet.previous)
+        if (isPromise(value)) {
+          ;(pending ??= []).push(resumeCss(sheet.next, value))
+        } else if (value !== null) {
+          sheet.previous = value
+          sheets[active++] = sheet
+        }
+      } catch (error) {
+        ;(pending ??= []).push(Promise.reject(error))
+      }
+    }
+    sheets.length = active
   }
-
-  // The request owns this clone. Replacing existing values preserves CSS order.
-  options.styles[options.stylesheetHref] = css
+  return pending
 }
 
 function resolveTransformAssetsCrossOrigin(
@@ -291,29 +327,24 @@ export function resolveTransformAssetsConfig(
 
 type AssignableManifestLink = ManifestAssetLink | ManifestCssLink
 
-function assignManifestLink(
-  link: ManifestAssetLink,
-  next: { href: string; crossOrigin?: AssetCrossOrigin },
-): ManifestAssetLink
-function assignManifestLink(
-  link: ManifestCssLink,
-  next: { href: string; crossOrigin?: AssetCrossOrigin },
-): ManifestCssLink
+const linkGroups = ['preloads', 'css'] as const
+
 function assignManifestLink(
   link: AssignableManifestLink,
-  next: { href: string; crossOrigin?: AssetCrossOrigin },
+  next: TransformAssetResult,
 ): AssignableManifestLink {
+  const { href, crossOrigin } = normalizeTransformAssetResult(next)
   if (typeof link === 'string') {
-    return next.crossOrigin ? next : next.href
+    return crossOrigin ? { href, crossOrigin } : href
   }
 
   const nextLink: Exclude<ManifestCssLink, string> = {
     ...link,
-    href: next.href,
+    href,
   }
 
-  if (next.crossOrigin) {
-    nextLink.crossOrigin = next.crossOrigin
+  if (crossOrigin) {
+    nextLink.crossOrigin = crossOrigin
   } else {
     delete nextLink.crossOrigin
   }
@@ -334,77 +365,85 @@ export async function transformManifestAssets(
     delete source.inlineCss
   }
   const manifest = structuredClone(source)
-  const scriptTransforms = new Map<
-    string,
-    Promise<Exclude<TransformAssetResult, string>>
-  >()
+  const transform = (context: TransformAssetsContext) => {
+    const value = transformFn(context)
+    return isPromise(value) ? Promise.resolve(value) : value
+  }
+  const scriptTransforms = new Map<string, Awaitable<TransformAssetResult>>()
   const transformScript = (url: string) => {
     const cached = scriptTransforms.get(url)
-    if (cached) {
+    if (cached !== undefined) {
       return cached
     }
 
-    const transformed = Promise.resolve(
-      transformFn({
-        url,
-        kind: 'script',
-      }),
-    ).then(normalizeTransformAssetResult)
-    scriptTransforms.set(url, transformed)
-    return transformed
+    const value = transform({ url, kind: 'script' })
+    scriptTransforms.set(url, value)
+    return value
+  }
+
+  const assignScript = (
+    link: ManifestAssetLink,
+    value: TransformAssetResult,
+  ) => {
+    const assigned = assignManifestLink(link, value)
+    // Reuse the URL and CORS value we emitted, not a mutable callback result.
+    if (typeof value !== 'string') {
+      scriptTransforms.set(resolveManifestAssetLink(link).href, assigned)
+    }
+    return assigned
   }
 
   if (manifest.inlineCss?.templates) {
-    const { styles, templates } = manifest.inlineCss
-    const pending: Array<Promise<void>> = []
-    for (const stylesheetHref of Object.keys(styles)) {
-      const template = templates[stylesheetHref]
-      if (template) {
-        pending.push(
-          transformInlineCssTemplate({
-            styles,
-            stylesheetHref,
-            template,
-            transformFn,
-          }),
-        )
-      }
+    const pending = transformInlineCss(manifest.inlineCss, transform)
+    if (pending) {
+      await Promise.all(pending)
     }
-    await Promise.all(pending)
   }
 
   for (const route of Object.values(manifest.routes)) {
-    if (route.preloads?.length) {
-      route.preloads = await Promise.all(
-        route.preloads.map(async (link) => {
-          const resolved = resolveManifestAssetLink(link)
-          const result = await transformScript(resolved.href)
-
-          return assignManifestLink(link, {
-            href: result.href,
-            crossOrigin: result.crossOrigin,
-          })
-        }),
-      )
-    }
-
-    if (route.css?.length && !manifest.inlineCss) {
-      route.css = await Promise.all(
-        route.css.map(async (link) => {
-          const resolved = resolveManifestCssLink(link)
-          const result = normalizeTransformAssetResult(
-            await transformFn({
-              url: resolved.href,
-              kind: 'stylesheet',
-            }),
-          )
-
-          return assignManifestLink(link, {
-            href: result.href,
-            crossOrigin: result.crossOrigin,
-          })
-        }),
-      )
+    for (const group of linkGroups) {
+      const links = route[group]
+      if (!links?.length || (group === 'css' && manifest.inlineCss)) {
+        continue
+      }
+      const assign = group === 'preloads' ? assignScript : assignManifestLink
+      const results = new Array<TransformAssetResult>(links.length)
+      let pending: Array<Promise<void>> | undefined
+      for (let i = 0; i < links.length; i++) {
+        try {
+          const link = links[i]!
+          const url = resolveManifestAssetLink(link).href
+          const value =
+            group === 'preloads'
+              ? transformScript(url)
+              : transform({ url, kind: 'stylesheet' })
+          if (isPromise(value)) {
+            ;(pending ??= []).push(
+              value.then((result) => {
+                results[i] = assign(link, result)
+              }),
+            )
+          } else {
+            results[i] = value
+          }
+        } catch (error) {
+          // A throw must not prevent later siblings from starting.
+          ;(pending ??= []).push(Promise.reject(error))
+        }
+      }
+      // Callbacks may reuse a result object. Read it after sibling dispatch,
+      // before unrelated async work can mutate it. forEach skips pending slots.
+      results.forEach((value, index) => {
+        try {
+          results[index] = assign(links[index]!, value)
+        } catch (error) {
+          ;(pending ??= []).push(Promise.reject(error))
+        }
+      })
+      if (pending) {
+        await Promise.all(pending)
+      }
+      route[group] = results
     }
 
     if (route.scripts?.length) {
@@ -414,7 +453,10 @@ export async function transformManifestAssets(
           continue
         }
 
-        const result = await transformScript(src)
+        const value = transformScript(src)
+        const result = normalizeTransformAssetResult(
+          assignScript(src, isPromise(value) ? await value : value),
+        )
 
         script.attrs = {
           ...script.attrs,
