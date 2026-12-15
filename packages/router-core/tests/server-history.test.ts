@@ -191,6 +191,47 @@ test('server navigation entry points resolve without building or loading', async
   expect(router._commitPromise).toBeUndefined()
 })
 
+test('server navigation listeners can subscribe to the upcoming load', async () => {
+  const events: Array<string> = []
+  const router = createTestRouter({
+    isServer: true,
+    routeTree: new BaseRootRoute({
+      beforeLoad: () => {
+        events.push('beforeLoad')
+      },
+    }),
+  })
+  const unsubscribe = router.subscribe('onBeforeNavigate', (event) => {
+    events.push(event.type)
+    unsubscribe()
+    router.subscribe('onBeforeLoad', (load) => events.push(load.type))
+  })
+
+  await loadServerResponse(router, '/')
+  expect(events).toEqual(['onBeforeNavigate', 'onBeforeLoad', 'beforeLoad'])
+})
+
+test('server loads without listeners still check cancellation before matching', async () => {
+  const controller = new AbortController()
+  const cancellation = new Error('disconnected')
+  const loaderDeps = vi.fn(() => ({}))
+  const router = createTestRouter({
+    isServer: true,
+    routeTree: new BaseRootRoute({
+      validateSearch: () => {
+        controller.abort(cancellation)
+        return {}
+      },
+      loaderDeps,
+    }),
+  })
+
+  await expect(
+    loadServerResponse(router, '/', controller.signal),
+  ).rejects.toBe(cancellation)
+  expect(loaderDeps).not.toHaveBeenCalled()
+})
+
 test.each(['beforeLoad', 'loader'] as const)(
   'navigation during %s leaves the request load intact',
   async (hook) => {

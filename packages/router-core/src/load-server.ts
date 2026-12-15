@@ -902,9 +902,11 @@ export async function loadServerRoute(
       throw redirect({ href })
     }
 
-    const changeInfo = getLocationChangeInfo(next)
-    router.emit({ type: 'onBeforeNavigate', ...changeInfo })
-    router.emit({ type: 'onBeforeLoad', ...changeInfo })
+    if (router.subscribers.size) {
+      const changeInfo = getLocationChangeInfo(next)
+      router.emit({ type: 'onBeforeNavigate', ...changeInfo })
+      router.emit({ type: 'onBeforeLoad', ...changeInfo })
+    }
     signal?.throwIfAborted()
     // Only a preload can seed a fresh request. A later route's loaderDeps
     // can clear the cache while matching, after an earlier hit.
