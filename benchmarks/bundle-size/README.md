@@ -324,7 +324,7 @@ Caveats:
 
 ## CI Reporting
 
-For PRs targeting `main`, CI compares the event's base commit with its pinned test merge. It uses a complete history snapshot for that exact base SHA or measures the base in a separate job. For dependent PRs targeting another branch, CI measures the parent branch tip and the PR head in parallel. This includes every commit in the layer, not earlier layers or the stack's synthetic merge. If the head does not contain the parent, restack or rebase and push again.
+For PRs targeting `main`, CI compares the pinned test merge against its first parent. This is the exact `main` revision used by the merge, even if the PR metadata still lists an older SHA. CI uses a complete history snapshot for that exact base SHA or measures the base in a separate job. For dependent PRs targeting another branch, CI measures the parent branch tip and the PR head in parallel. This includes every commit in the layer, not earlier layers or the stack's synthetic merge. If the head does not contain the parent, restack or rebase and push again.
 
 The sticky comment identifies both revisions even when no sizes changed. It shows initial and total JS, Brotli and gzip deltas. Raw trends end with the PR and include earlier `main` history only for an exact history hit. Missing values and trends without a prior measurement show `n/a`. Full runs include scenarios missing from either side. Targeted runs compare only the scenarios measured.
 

@@ -20,23 +20,51 @@ async function request(endpoint, method = 'GET', body) {
   return response.json()
 }
 
-export async function isCurrent(pr, repository, candidate, api = request) {
+export async function isCurrent(
+  pr,
+  repository,
+  { candidate, baseSha },
+  api = request,
+) {
   const live = await api(`pulls/${pr.number}`)
-  return (
-    live.number === pr.number &&
-    live.state === 'open' &&
-    ['base', 'head'].every(
+  if (
+    live.number !== pr.number ||
+    live.state !== 'open' ||
+    live.head.sha !== pr.head.sha ||
+    ['base', 'head'].some(
       (side) =>
-        live[side].repo?.id === repository.id &&
-        live[side].ref === pr[side].ref &&
-        live[side].sha === pr[side].sha,
-    ) &&
-    candidate ===
-      (pr.base.ref === 'main' ? live.merge_commit_sha : live.head.sha)
-  )
+        live[side].repo?.id !== repository.id ||
+        live[side].ref !== pr[side].ref,
+    )
+  ) {
+    return false
+  }
+  if (pr.base.ref === 'main') {
+    if (candidate !== live.merge_commit_sha) {
+      return false
+    }
+    const { parents } = await api(`git/commits/${candidate}`)
+    if (
+      parents.length !== 2 ||
+      parents[0].sha !== baseSha ||
+      parents[1].sha !== pr.head.sha
+    ) {
+      return false
+    }
+  } else if (
+    candidate !== live.head.sha ||
+    baseSha !== pr.base.sha ||
+    baseSha !== live.base.sha
+  ) {
+    return false
+  }
+  // The PR and workflow run can both report a stale base SHA.
+  const ref = pr.base.ref.split('/').map(encodeURIComponent).join('/')
+  const tip = await api(`git/ref/heads/${ref}`)
+  return tip.object.sha === baseSha
 }
 
-export async function upsert(pr, repository, candidate, body, api = request) {
+export async function upsert(pr, repository, comparison, body, api = request) {
   const { number } = pr
   if (
     !Number.isSafeInteger(number) ||
@@ -66,7 +94,7 @@ export async function upsert(pr, repository, candidate, body, api = request) {
   }
 
   // Re-read immediately before writing. A retarget can preserve both SHAs.
-  if (!(await isCurrent(pr, repository, candidate, api))) {
+  if (!(await isCurrent(pr, repository, comparison, api))) {
     console.log('Skipping stale bundle-size comparison.')
     return
   }

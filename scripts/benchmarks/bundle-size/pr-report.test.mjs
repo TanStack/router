@@ -264,15 +264,30 @@ test('only a current same-repository PR can update its own Actions comment', asy
   const body = '<!-- bundle-size-benchmark -->\n## Bundle Size Benchmarks'
   const bot = { id: 41898282, login: 'github-actions[bot]' }
   const calls = []
-  async function post(original, live, comments = []) {
+  async function post(
+    original,
+    live,
+    comments = [],
+    measuredBase = base.sha,
+    tip = live.base.sha,
+  ) {
     calls.length = 0
     await upsert(
       original,
       repo,
-      original.base.ref === 'main' ? 'merge' : 'head',
+      {
+        candidate: original.base.ref === 'main' ? 'merge' : 'head',
+        baseSha: measuredBase,
+      },
       body,
       async (path, method, text) => {
         calls.push([path, method, text])
+        if (path === 'git/commits/merge') {
+          return { parents: [{ sha: 'base' }, { sha: 'head' }] }
+        }
+        if (path === `git/ref/heads/${original.base.ref}`) {
+          return { object: { sha: tip } }
+        }
         return path === 'pulls/42' ? live : comments
       },
     )
@@ -328,7 +343,21 @@ test('only a current same-repository PR can update its own Actions comment', asy
   ]
   await post(pr, pr, unrelated)
   assert.deepEqual(calls.at(-1), ['issues/42/comments', 'POST', body])
+  // GitHub can retain the original base SHA on both the PR and run after main advances.
+  const stale = { ...pr, base: { ...base, sha: 'older' } }
+  await post(stale, stale, [], 'base', 'base')
+  assert.deepEqual(calls.at(-1), ['issues/42/comments', 'POST', body])
+  await post(stale, stale, [], 'older', 'older')
+  assert.equal(
+    calls.some(([, method]) => method),
+    false,
+  )
   const stack = { ...pr, base: { ...base, ref: 'parent' } }
+  await post(stack, stack, [], 'base', 'advanced')
+  assert.equal(
+    calls.some(([, method]) => method),
+    false,
+  )
   await post(stack, { ...stack, merge_commit_sha: 'new synthetic merge' }, [
     ...unrelated,
     { user: bot, body, id: 3 },

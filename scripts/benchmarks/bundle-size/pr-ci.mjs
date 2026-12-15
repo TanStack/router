@@ -178,7 +178,9 @@ export function readComparison(pr, raw) {
     data.number !== pr.number ||
     data.base !== base.ref ||
     data.head !== head.ref ||
-    data.baseSha !== base.sha ||
+    typeof data.baseSha !== 'string' ||
+    !/^[0-9a-f]{40}$/.test(data.baseSha) ||
+    (base.ref !== 'main' && data.baseSha !== base.sha) ||
     data.headSha !== head.sha ||
     typeof data.merge !== 'string'
   ) {
@@ -190,7 +192,7 @@ export function readComparison(pr, raw) {
       throw new Error('Invalid bundle-size history revision')
     }
   } else {
-    readSnapshot(data.baseline, base.sha)
+    readSnapshot(data.baseline, data.baseSha)
   }
   return data
 }
@@ -209,7 +211,7 @@ export function render({ base, head }, data, dir, cwd = process.cwd()) {
     '--current',
     currentPath,
     '--base-sha',
-    base.sha,
+    data.baseSha,
     '--head-sha',
     head.sha,
     '--baseline',
@@ -235,7 +237,7 @@ export function render({ base, head }, data, dir, cwd = process.cwd()) {
       )
     }
     const history = readHistory(data.baseline, cwd)
-    const baseline = exactBaseline(history, base.sha)
+    const baseline = exactBaseline(history, data.baseSha)
     if (!baseline) {
       throw new Error(
         'Exact main baseline no longer available; rerun the measurement',
@@ -265,7 +267,7 @@ if (
     const revision = execFileSync('git', ['rev-parse', '--verify', pages], {
       encoding: 'utf8',
     }).trim()
-    if (exactBaseline(readHistory(revision), event.pull_request.base.sha)) {
+    if (exactBaseline(readHistory(revision), process.argv[3])) {
       fs.appendFileSync(process.env.GITHUB_OUTPUT, `history=${revision}\n`)
     }
   } else if (process.argv[2] === 'summary') {
@@ -285,11 +287,16 @@ if (
     if (raw !== undefined) {
       const data = readComparison(pr, raw)
       const candidate = data.current.sha
-      if (await isCurrent(pr, event.repository, candidate)) {
+      if (
+        await isCurrent(pr, event.repository, {
+          candidate,
+          baseSha: data.baseSha,
+        })
+      ) {
         const body = render(pr, data, process.env.RUNNER_TEMP)
         fs.appendFileSync(
           process.env.GITHUB_OUTPUT,
-          `attempt=${process.env.GITHUB_RUN_ATTEMPT}\ncandidate=${candidate}\nreport=${Buffer.from(body).toString('base64')}\n`,
+          `attempt=${process.env.GITHUB_RUN_ATTEMPT}\ncandidate=${candidate}\nbase=${data.baseSha}\nreport=${Buffer.from(body).toString('base64')}\n`,
         )
       }
     }
@@ -298,7 +305,7 @@ if (
     await upsert(
       associatedPR(event),
       event.repository,
-      process.env.CANDIDATE,
+      { candidate: process.env.CANDIDATE, baseSha: process.env.BASE_SHA },
       body,
     )
   } else {
