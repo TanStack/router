@@ -47,6 +47,7 @@
     "benchmark:memory:server:flame:react": "node benchmarks/with-machine.ts memory -- nx run @benchmarks/memory-server:test:flame:react --parallel=1",
     "benchmark:memory:server:flame:solid": "node benchmarks/with-machine.ts memory -- nx run @benchmarks/memory-server:test:flame:solid --parallel=1",
     "benchmark:memory:server:flame:vue": "node benchmarks/with-machine.ts memory -- nx run @benchmarks/memory-server:test:flame:vue --parallel=1",
+    "benchmark:memory:server:retention": "node benchmarks/with-machine.ts memory -- nx run-many -p @benchmarks/memory-server -t diagnose:retention --skipRemoteCache --outputStyle=stream",
     "build": "nx affected --target=build --exclude=e2e/** --exclude=examples/**",
     "build:all": "nx run-many --target=build --exclude=examples/** --exclude=e2e/**",
     "watch": "pnpm run build:all && nx watch --all -- pnpm run build:all",

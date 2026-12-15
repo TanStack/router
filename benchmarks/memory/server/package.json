@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "clean:profiles": "rm -rf scenarios/*/*/.profiles"
+    "clean:profiles": "rm -rf scenarios/*/*/.profiles",
+    "test:unit": "node --test retention.test.ts"
   },
   "imports": {
     "#memory-server/benchmark": "./benchmark.ts",
@@ -38,6 +39,29 @@
   },
   "nx": {
     "targets": {
+      "test:unit": {
+        "dependsOn": [],
+        "inputs": [
+          "default",
+          "{workspaceRoot}/benchmarks/memory/turn.ts"
+        ]
+      },
+      "diagnose:retention": {
+        "executor": "nx:run-commands",
+        "cache": false,
+        "parallelism": false,
+        "dependsOn": [
+          {
+            "projects": [
+              "@benchmarks/memory-server-request-churn-react"
+            ],
+            "target": "build:ssr"
+          }
+        ],
+        "options": {
+          "command": "NODE_ENV=production node --expose-gc benchmarks/memory/server/retention.ts"
+        }
+      },
       "build:react": {
         "executor": "nx:noop",
         "cache": false,
