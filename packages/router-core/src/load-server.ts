@@ -48,7 +48,7 @@ const NOT_FOUND = 2
 const REDIRECTED = 3
 const SKIPPED = 4
 
-const MATCH_SETTLED_ABORT_REASON = Object.freeze({
+export const MATCH_SETTLED_ABORT_REASON = Object.freeze({
   name: 'AbortError',
   message: 'TanStack Router aborted this server match because it settled.',
 })
@@ -641,6 +641,10 @@ async function loadNormalChunks(
   return undefined
 }
 
+export function isProjectionBoundary(match: AnyRouteMatch) {
+  return match.ssr === false || match.status !== 'success' || match._notFound
+}
+
 async function projectLane(
   router: AnyRouter,
   lane: ReducedLane,
@@ -674,7 +678,7 @@ async function projectLane(
         console.error(cause)
       }
     }
-    if (match.ssr === false || match.status !== 'success' || match._notFound) {
+    if (isProjectionBoundary(match)) {
       break
     }
   }
@@ -684,8 +688,9 @@ async function executeServerLane(
   router: AnyRouter,
   location: ParsedLocation,
   matchedMatches: Array<AnyRouteMatch>,
-  signal?: AbortSignal,
+  opts?: ServerLoadOptions,
 ): Promise<ServerLoadResult> {
+  const signal = opts?._signal
   const matched = {
     location,
     matches: matchedMatches.map((match) => ({
@@ -707,6 +712,16 @@ async function executeServerLane(
     signal.throwIfAborted()
   }
   signal?.addEventListener('abort', abortLane, { once: true })
+
+  // Register before any loader can suspend. Cleanup can also come from
+  // middleware disposing SSR without aborting the incoming request. Only
+  // completed serialization guarantees that deferred loader work settled.
+  const serverSsr = router.serverSsr
+  serverSsr?.onCleanup((settled) => {
+    if (!settled) {
+      abortLane()
+    }
+  })
 
   try {
     const plannedGlobalBoundary = matched.matches.findIndex(
@@ -863,6 +878,14 @@ async function executeServerLane(
     }
 
     signal?.throwIfAborted()
+    const pending = opts?._document?._resolveStreaming?.(lane.matches)
+    if (pending) {
+      await pending
+      signal?.throwIfAborted()
+      if (router.serverSsr !== serverSsr) {
+        throw MATCH_SETTLED_ABORT_REASON
+      }
+    }
     await projectLane(
       router,
       {
@@ -872,33 +895,13 @@ async function executeServerLane(
       signal,
     )
     signal?.throwIfAborted()
-    // Deferred loader work can outlive this lane, and the request signal above
-    // only covers one way a response ends. SSR cleanup covers them all:
-    //
-    // - client disconnected                          -> abort (work may be pending)
-    // - serialization or lifetime timeout             -> abort (a deferred value hung)
-    // - body disposed server-side (HEAD strip,
-    //   middleware replaced the response)            -> abort (never delivered)
-    // - plain response / `hydrate: false`: the
-    //   loader data was never dehydrated              -> abort (never consumed)
-    // - stream completed: every dehydrated value
-    //   already settled                               -> nothing left to abort
-    //
-    // `settled` is false in exactly the first four cases.
-    router.serverSsr?.onCleanup((settled) => {
-      if (!settled) {
-        abortLane()
-      }
-    })
     return { type: 'render', status: terminal.status, matches: lane.matches }
   } finally {
     signal?.removeEventListener('abort', abortLane)
   }
 }
 
-type ServerLoadOptions = NonNullable<Parameters<AnyRouter['load']>[0]> & {
-  _signal?: AbortSignal
-}
+type ServerLoadOptions = NonNullable<Parameters<AnyRouter['load']>[0]>
 
 export async function loadServerRoute(
   router: AnyRouter,
@@ -930,8 +933,12 @@ export async function loadServerRoute(
     router.emit({ type: 'onBeforeNavigate', ...changeInfo })
     router.emit({ type: 'onBeforeLoad', ...changeInfo })
     opts?._signal?.throwIfAborted()
+    const matches = router.matchRoutes(next)
+    if (opts?._document && router.serverSsr !== opts._document) {
+      throw MATCH_SETTLED_ABORT_REASON
+    }
     result = await waitFor(
-      executeServerLane(router, next, router.matchRoutes(next), opts?._signal),
+      executeServerLane(router, next, matches, opts),
       opts?._signal,
     )
     opts?._signal?.throwIfAborted()

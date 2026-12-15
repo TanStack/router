@@ -780,6 +780,8 @@ export type LoadFn = (opts?: {
   sync?: boolean
   action?: { type: HistoryAction }
   _signal?: AbortSignal
+  /** @private Only the document load resolves its streaming policy. */
+  _document?: ServerSsr
   /** @private Reuse the location already prepared for this SSR request. */
   _skipLocationUpdate?: boolean
 }) => Promise<void>
@@ -828,6 +830,15 @@ export type ClearCacheFn<TRouter extends AnyRouter> = (opts?: {
  * New members must land on the matching tier.
  */
 export interface ServerSsr {
+  /**
+   * Whether to send a progressive render. Available from route head onwards.
+   * @experimental
+   */
+  shouldStream: (channel: 'render') => boolean
+  /** @internal Resolve the document policy before route head hooks. */
+  _resolveStreaming?: (matches: Array<AnyRouteMatch>) => void | Promise<void>
+  /** @internal Direct renderers can run without a document load. */
+  _streamingReady?: boolean
   /** @internal Transport access for the core SSR stream merger. */
   readonly hydrationScripts: {
     /** Request signal already observed by the live response transform. */

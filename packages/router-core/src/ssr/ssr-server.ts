@@ -5,22 +5,33 @@ import {
   createInlineCssStyleAsset,
   getStylesheetHref,
 } from '../manifest'
-import { decodePath } from '../utils'
+import { decodePath, isPromise } from '../utils'
 import { createSieveCache } from '../sieve-cache'
 import { rootRouteId } from '../root'
 import { _getRenderedMatches } from '../load-client'
+import {
+  MATCH_SETTLED_ABORT_REASON,
+  isProjectionBoundary,
+} from '../load-server'
 import { waitForReason } from '../await-signal'
 import {
   SSR_SERIALIZATION_SCOPE_ID,
   createHydrationScripts,
 } from './hydrationScripts'
 import { dehydrateSsrMatchId } from './ssr-match-id'
+import { disposeSsrResponse } from './handlerCallback'
+import { defaultStreaming } from './streaming'
 import { ssrSerovalPlugins } from './serializer/seroval-plugins.ssr'
 import { makeSsrSerovalPlugin } from './serializer/makeSsrSerovalPlugin'
 import type { SieveCache } from '../sieve-cache'
 import type { DehydratedMatch, DehydratedRouter } from './types'
 import type { AnyRouter, ServerSsr } from '../router'
 import type { AnyRouteMatch } from '../Matches'
+import type {
+  SsrStreamingConfig,
+  SsrStreamingMatch,
+  SsrStreamingOption,
+} from './streaming'
 import type {
   Manifest,
   ManifestRoute,
@@ -29,6 +40,30 @@ import type {
 } from '../manifest'
 
 type DehydrationPhase = 'idle' | 'started' | 'disabled'
+
+// Middleware can dispose SSR even if the request signal is still live.
+function waitForStreaming<T>(
+  serverSsr: ServerSsr,
+  result: Promise<T>,
+  signal: AbortSignal | undefined,
+) {
+  return new Promise<T>((resolve, reject) => {
+    serverSsr.onCleanup(() => {
+      signal = undefined
+      reject(MATCH_SETTLED_ABORT_REASON)
+    })
+    result.then(resolve, (error: unknown) => {
+      if (
+        (!signal || signal.aborted) &&
+        error instanceof Response &&
+        !error.body?.locked
+      ) {
+        disposeSsrResponse(error, signal?.reason ?? MATCH_SETTLED_ABORT_REASON)
+      }
+      reject(error)
+    })
+  })
+}
 
 export function dehydrateMatch(match: AnyRouteMatch): DehydratedMatch {
   const dehydratedMatch: DehydratedMatch = {
@@ -68,6 +103,9 @@ function notifyAndClearListeners<T>(
   errorMessage: string,
   arg: T,
 ) {
+  if (!listeners.length) {
+    return
+  }
   const pending = listeners.slice()
   listeners.length = 0
   for (const listener of pending) {
@@ -328,12 +366,16 @@ function composeManifest(
   }
 }
 
-export function attachRouterServerSsrUtils({
+export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
   router,
+  request,
+  streaming,
   manifest,
   getRequestAssets,
 }: {
-  router: AnyRouter
+  router: TRouter
+  request?: Request
+  streaming?: SsrStreamingOption<TRouter>
   manifest: ServerManifest | undefined
   getRequestAssets?: () => ManifestRouteAssets | undefined
 }) {
@@ -404,8 +446,54 @@ export function attachRouterServerSsrUtils({
   let settled = false
   let disposeSerialization: (() => void) | undefined
   const hydrationScripts = createHydrationScripts(router.options.ssr?.nonce)
+  let streamRender: boolean | undefined
+
+  function resolveStreaming(matches: Array<AnyRouteMatch>) {
+    if (typeof streaming !== 'function') {
+      return finishStreaming(streaming)
+    }
+    if (!request || router.serverSsr !== serverSsr) {
+      throw MATCH_SETTLED_ABORT_REASON
+    }
+
+    const end = router.isShell()
+      ? 1
+      : matches.findIndex(isProjectionBoundary) + 1
+    const rendered =
+      end && end < matches.length ? matches.slice(0, end) : matches
+    const signal = request.signal
+    const result = streaming({
+      request,
+      matches: rendered as Array<AnyRouteMatch & SsrStreamingMatch<TRouter>>,
+    })
+    return isPromise(result)
+      ? waitForStreaming(serverSsr, result, signal).then(finishStreaming)
+      : finishStreaming(result)
+  }
+
+  function finishStreaming(config: SsrStreamingConfig | undefined) {
+    if (!request || router.serverSsr !== serverSsr) {
+      throw MATCH_SETTLED_ABORT_REASON
+    }
+    request.signal.throwIfAborted()
+    streamRender = config?.render
+    serverSsr._streamingReady = true
+  }
 
   const serverSsr: ServerSsr = {
+    _resolveStreaming: request && resolveStreaming,
+    _streamingReady: false,
+    shouldStream() {
+      if (!serverSsr._streamingReady || !request) {
+        if (process.env.NODE_ENV !== 'production') {
+          throw new Error(
+            'SSR streaming is not available until route loaders have finished.',
+          )
+        }
+        invariant()
+      }
+      return (streamRender ??= defaultStreaming(request))
+    },
     hydrationScripts,
     dehydrate: async (opts?: {
       requestAssets?: ManifestRouteAssets
@@ -620,6 +708,8 @@ export function attachRouterServerSsrUtils({
         return
       }
       cleanupStarted = true
+      request = undefined
+      streaming = undefined
       hydrationScripts.cleanup()
       const dispose = disposeSerialization
       disposeSerialization = undefined
@@ -643,6 +733,7 @@ export function attachRouterServerSsrUtils({
       console.error('SSR attach listener error:', err)
     }
   }
+  return serverSsr
 }
 
 /**

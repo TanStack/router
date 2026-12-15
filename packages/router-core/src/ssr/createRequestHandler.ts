@@ -16,6 +16,7 @@ import type { HandlerCallback } from './handlerCallback'
 import type { AnyHeaders } from './headers'
 import type { AnyRouter } from '../router'
 import type { ServerManifest } from '../manifest'
+import type { SsrStreamingOption } from './streaming'
 
 export type RequestHandler<TRouter extends AnyRouter> = (
   cb: HandlerCallback<TRouter>,
@@ -35,10 +36,15 @@ export function createRequestHandler<TRouter extends AnyRouter>({
   createRouter,
   request,
   getRouterManifest,
+  ssr,
 }: {
   createRouter: () => TRouter
   request: Request
   getRouterManifest?: () => ServerManifest | Promise<ServerManifest>
+  ssr?: {
+    /** @experimental Choose whether to send an early shell for this document. */
+    streaming?: SsrStreamingOption<TRouter>
+  }
 }): RequestHandler<TRouter> {
   return async (cb) => {
     const signal = request.signal
@@ -51,8 +57,10 @@ export function createRequestHandler<TRouter extends AnyRouter>({
     let responseOwnsCleanup = false
 
     try {
-      attachRouterServerSsrUtils({
+      const documentSsr = attachRouterServerSsrUtils({
         router,
+        request,
+        streaming: ssr?.streaming,
         manifest,
       })
 
@@ -71,6 +79,7 @@ export function createRequestHandler<TRouter extends AnyRouter>({
       })
 
       await router.load({
+        _document: documentSsr,
         _signal: signal,
         _skipLocationUpdate: true,
       })

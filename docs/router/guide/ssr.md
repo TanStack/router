@@ -357,6 +357,39 @@ export function render({ request }: { request: Request }) {
 
 <!-- ::end:framework -->
 
+### Choosing when to send the shell
+
+> **Experimental:** The `ssr.streaming` policy and `shouldStream` API are experimental and subject to change.
+
+`defaultStreamHandler` and `renderRouterToStream` allow progressive rendering for browsers and wait for a complete render for detected bots. Pass `ssr: { streaming: { render: false } }` to `createRequestHandler` to always wait, or choose based on the request and its loaded routes:
+
+```ts
+const handler = createRequestHandler({
+  request,
+  createRouter,
+  ssr: {
+    streaming: ({ request, matches }) => {
+      if (matches.some((match) => match.status === 'error')) {
+        return { render: false }
+      }
+      if (request.headers.get('x-app-render') === 'progressive') {
+        return { render: true }
+      }
+      return undefined
+    },
+  },
+})
+return handler(defaultStreamHandler)
+```
+
+The callback runs once after loaders and boundary selection, before `head`. Redirects skip it. `matches` is the read-only rendered branch, in route order. The callback can return a promise; `undefined` selects the default. An explicit `render` value takes precedence over bot detection. From `head` onwards, `router.serverSsr!.shouldStream('render')` returns the effective boolean synchronously.
+
+The last match can be an error, a not-found page or a route that skipped SSR. Its search and path parameters may still contain raw values. Check `match.status === 'success' && match.ssr !== false && !match._notFound` before relying on validated values or completed `beforeLoad` context.
+
+`true` permits an early shell but does not guarantee a fallback. `false` waits for rendered content without disabling hydration, buffering the entire response or waiting for unrelated deferred data. This option does not change string rendering.
+
+For example, when Vue waits for the page to render, the streaming handler can still send that HTML before unrelated hydration data settles. If serialization then fails, the response body errors rather than changing the status of a response already sent.
+
 ## Streaming Dehydration/Hydration
 
 Streaming dehydration/hydration is an advanced pattern that goes beyond markup and allows you to dehydrate and stream any supporting data from the server to the client and rehydrate it on arrival. This is useful for applications that may need to further use/manage the underlying data that was used to render the initial markup on the server.

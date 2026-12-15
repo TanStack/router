@@ -69,22 +69,31 @@ import type {
   AnyRouter,
   AnySerializationAdapter,
   Register,
+  RegisteredRouter,
 } from '@tanstack/router-core'
 import type {
   HandlerCallback,
   HandlerCallbackResult,
   SsrResponse,
+  SsrStreamingOption,
 } from '@tanstack/router-core/ssr/server'
 import type { FinalManifestOptions } from './finalManifest'
 
 type TODO = any
+type StartRouter<TRegister> = Extract<RegisteredRouter<TRegister>, AnyRouter>
 
 type AnyMiddlewareServerFn =
   | AnyRequestMiddleware['options']['server']
   | AnyFunctionMiddleware['options']['server']
 
-export interface CreateStartHandlerOptions extends FinalManifestOptions {
+export interface CreateStartHandlerOptions<
+  TRegister = Register,
+> extends FinalManifestOptions {
   handler: HandlerCallback<AnyRouter>
+  ssr?: {
+    /** @experimental Choose whether to send an early shell for each document. */
+    streaming?: SsrStreamingOption<StartRouter<TRegister>>
+  }
 }
 
 function getStartResponseHeaders(router: AnyRouter) {
@@ -618,12 +627,15 @@ async function executeMiddleware(
  * ```
  */
 export function createStartHandler<TRegister = Register>(
-  cbOrOptions: HandlerCallback<AnyRouter> | CreateStartHandlerOptions,
+  cbOrOptions:
+    | HandlerCallback<AnyRouter>
+    | CreateStartHandlerOptions<TRegister>,
 ): RequestHandler<TRegister> {
-  const handlerOptions: FinalManifestOptions =
-    typeof cbOrOptions === 'function' ? {} : cbOrOptions
-  const cb: HandlerCallback<AnyRouter> =
-    typeof cbOrOptions === 'function' ? cbOrOptions : cbOrOptions.handler
+  const {
+    handler: cb,
+    ssr,
+    ...handlerOptions
+  } = typeof cbOrOptions === 'function' ? { handler: cbOrOptions } : cbOrOptions
   const finalManifestResolver = createFinalManifestResolver({
     ...handlerOptions,
     cacheCreateTransform: process.env.TSS_DEV_SERVER !== 'true',
@@ -647,7 +659,7 @@ export function createStartHandler<TRegister = Register>(
     const signal = request.signal
     let router: AnyRouter | undefined
     let routerPromise: Promise<AnyRouter> | undefined
-    let responseOwnsCleanup = false
+    let cleanupOwner: 'handler' | 'stream' | 'done' = 'handler'
     let response: Response | undefined
 
     try {
@@ -838,6 +850,11 @@ export function createStartHandler<TRegister = Register>(
             ? await waitForRequest(pendingManifest, signal)
             : pendingManifest
 
+          // Middleware may have returned a fallback while the manifest was pending.
+          if (cleanupOwner !== 'handler') {
+            throw new DOMException('Document request abandoned', 'AbortError')
+          }
+
           const earlyHints = createEarlyHintsForRequest(requestOpts)
 
           earlyHints?.collectStatic({ manifest, matchedRoutes })
@@ -845,8 +862,10 @@ export function createStartHandler<TRegister = Register>(
           // The request's stored context, not the resolver's template: RSC
           // adds request assets to it, so read them at call time.
           const storedStartContext = getStartContext({ throwIfNotFound: false })
-          attachRouterServerSsrUtils({
-            router: routerInstance,
+          const documentSsr = attachRouterServerSsrUtils({
+            router: routerInstance as StartRouter<TRegister>,
+            request,
+            streaming: requestOpts?.ssr?.streaming ?? ssr?.streaming,
             manifest,
             getRequestAssets: () => storedStartContext?.requestAssets,
           })
@@ -855,6 +874,7 @@ export function createStartHandler<TRegister = Register>(
           // during load; avoid a full router.update() and redundant location parse.
           routerInstance.options.additionalContext = { serverContext }
           await routerInstance.load({
+            _document: documentSsr,
             _signal: signal,
             _skipLocationUpdate: true,
           })
@@ -984,15 +1004,20 @@ export function createStartHandler<TRegister = Register>(
       }
       bindSsrResponseToRequest(router, result, signal)
       signal.throwIfAborted()
-      responseOwnsCleanup = result.serverSsrCleanup === 'stream'
+      if (result.serverSsrCleanup === 'stream') {
+        cleanupOwner = 'stream'
+      }
       response = result.response
     } finally {
-      if (router?.serverSsr && !responseOwnsCleanup) {
+      if (cleanupOwner === 'handler') {
+        cleanupOwner = 'done'
         // Stream disposal already publishes its cleanup writes at the pipeline
         // boundary. Only live eager SSR state can still add response helpers.
-        router.serverSsr.cleanup()
-        if (response) {
-          response = finalizeResponse(response, event)
+        if (router?.serverSsr) {
+          router.serverSsr.cleanup()
+          if (response) {
+            response = finalizeResponse(response, event)
+          }
         }
       }
       // `routerPromise` stays memoized: a streamed Suspense boundary or a late

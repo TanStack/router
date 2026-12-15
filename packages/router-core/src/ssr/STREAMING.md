@@ -64,6 +64,23 @@ Promises and streams in that data can produce hydration sources later.
 The request signal stops Router's wait for this hook, but is not passed into
 the application callback.
 
+### Render policy
+
+For a document request, the server load chooses `ssr.streaming` after loaders,
+redirects and error boundary selection, before projecting `head`, `scripts`
+and `headers`. A callback receives the current rendered branch, not the
+previously published matches. The load registers deferred work for cleanup
+before invoking that callback. Redirects skip it.
+
+`router.serverSsr.shouldStream('render')` is synchronous from route `head`
+onwards. When there is no explicit choice, the first read checks the request's
+user agent and caches the decision for this request. Direct calls to a renderer
+without a request handler retain their own request's bot-aware default.
+
+`render: false` selects the renderer's complete-page path. It does not buffer
+the transport or wait for unrelated hydration data. Both render modes use
+the same ordering, serialization and cleanup rules.
+
 ## Initial hydration tags
 
 The hydration state counts each retained source when the source arrives.
@@ -308,6 +325,13 @@ The safe point occurs only after the complete source record drains.
 The Vue adapter does not treat renderer record ends as safe points.
 It uses only the boundary, the canonical close, and eligible EOF.
 
+For a held render (including the default for detected bots), Vue finishes
+`renderToString` before returning the response. If there is pending hydration
+output, the transform streams the completed markup and then merges late data.
+The response owns cleanup in this case. A later serialization failure errors
+the body, even if the response status and first bytes have already been sent.
+With hydration already drained, the adapter uses the eager string fast path.
+
 The Vue application output must have one `<html>` element as its outer root.
 An outer Vue Fragment or root array is not supported.
 Its closing marker follows `</html>`, and the transform does not preserve that position.
@@ -507,10 +531,10 @@ The implementation does not cut sources at estimated UTF-16 offsets.
 
 ### Eager string output
 
-The eager helper uses the same merge path when initial pass-through is unavailable.
+Completed renderer HTML uses the same merge path when initial pass-through is unavailable.
 It encodes `<!DOCTYPE html>` and the HTML string in bounded parts.
 
-It decodes merged output incrementally with `TextDecoder`.
+Only the string-only handler drains the merged output with `TextDecoder`.
 It does not first collect one complete byte buffer or call `Response.text()`.
 
 When initial pass-through is available, the helper returns `<!DOCTYPE html>` plus the original HTML string.
@@ -598,9 +622,9 @@ Neither renderer provides a disposal handle for unresolved component work.
 The adapters stop outgoing bytes and release router-owned state.
 An unresolved Solid or Vue resource can retain its renderer closure until that resource settles.
 
-React and Solid bot-readiness waits observe an adapter signal that the transform aborts on failure or cancellation, including request abort, lifetime expiry, and external SSR cleanup.
+For held renders (`render: false` or the default for bots), React and Solid wait for readiness using an adapter signal that the transform aborts on failure or cancellation, including request abort, lifetime expiry, and external SSR cleanup.
 These waits cannot keep the response promise pending after the transform terminates.
-The extra controller is allocated only for bot waits on the readable-stream paths.
+On the readable-stream paths, only held renders allocate the extra controller.
 Each wait removes its listener when the wait ends.
 
 ## Test coverage
