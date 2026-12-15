@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, useHydrated } from '@tanstack/react-router'
 import { useState } from 'react'
 import { styled } from 'styled-components'
 
@@ -14,6 +14,11 @@ const Counter = styled.button`
 `
 
 function Home() {
+  const hydrated = useHydrated()
   const [count, setCount] = useState(0)
-  return <Counter onClick={() => setCount(count + 1)}>Count: {count}</Counter>
+  return (
+    <Counter disabled={!hydrated} onClick={() => setCount(count + 1)}>
+      Count: {count}
+    </Counter>
+  )
 }

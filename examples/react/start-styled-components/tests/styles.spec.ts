@@ -23,6 +23,7 @@ test('keeps the counter styled after hydration', async ({ page }) => {
 
   await page.goto('/')
   const counter = page.getByRole('button')
+  await expect(counter).toBeEnabled()
   await counter.click()
   await expect(counter).toHaveText('Count: 1')
   await expect(counter).toHaveCSS('background-color', purple)
