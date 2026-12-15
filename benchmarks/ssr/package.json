@@ -131,6 +131,13 @@
       },
       "test:unit": {
         "executor": "nx:run-commands",
+        "dependsOn": [],
+        "inputs": [
+          "default",
+          "{workspaceRoot}/benchmarks/ssr/**/*.bench.ts",
+          "{workspaceRoot}/benchmarks/ssr/**/project.json",
+          "{workspaceRoot}/benchmarks/ssr/**/tsconfig.json"
+        ],
         "options": {
           "command": "vitest run --config ./vitest.unit.config.ts",
           "cwd": "benchmarks/ssr"
