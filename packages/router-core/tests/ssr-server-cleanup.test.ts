@@ -68,7 +68,7 @@ afterEach(() => {
 })
 
 function renderInitialScripts(scripts: InitialHydrationScriptTags) {
-  return [...scripts.before, scripts.boundary]
+  return [...scripts.before, ...(scripts.boundary ? [scripts.boundary] : [])]
     .map((script) => {
       const id = script.attrs?.id ? ` id="${script.attrs.id}"` : ''
       return `<script${id}>${script.children ?? ''}</script>`
@@ -440,10 +440,7 @@ describe('serverSsr.cleanup', () => {
     await router.load()
     await router.serverSsr!.dehydrate()
     const initialScripts = router.serverSsr!.takeInitialHydrationScriptTags()
-    expect(initialScripts?.boundary.children).toBe(
-      HYDRATION_SCRIPT_BOUNDARY_SOURCE,
-    )
-    expect(initialScripts?.boundary.attrs).not.toHaveProperty('id')
+    expect(initialScripts?.boundary).toBeUndefined()
 
     expect(router.serverSsr!.hydrationScripts.reserveFastPath()).toBe(true)
     let renderFinishedCalls = 0
@@ -458,12 +455,14 @@ describe('serverSsr.cleanup', () => {
   })
 
   test('initial boundary ends with the exact scanner suffix', async () => {
-    const router = buildRouter()
+    const value = deferred<string>()
+    const router = buildRouter({ value: value.promise })
     attachRouterServerSsrUtils({ router, manifest: undefined })
 
     await router.load()
     await router.serverSsr!.dehydrate()
     const scripts = router.serverSsr!.takeInitialHydrationScriptTags()!
+    expect(scripts.boundary).toBeDefined()
     const boundaryHtml = renderInitialScripts({
       before: [],
       boundary: scripts.boundary,
@@ -554,7 +553,7 @@ describe('serverSsr.cleanup', () => {
     }
     nodes.push(boundary)
 
-    runInNewContext(scripts.boundary.children!, {
+    runInNewContext(scripts.boundary!.children!, {
       document: { currentScript: boundary },
     })
 
@@ -572,10 +571,10 @@ describe('serverSsr.cleanup', () => {
 
     expect(router.serverSsr!.hydrationScripts.reserveFastPath()).toBe(false)
     const initialScripts = router.serverSsr!.takeInitialHydrationScriptTags()
-    expect(initialScripts?.boundary.children).toBe(
+    expect(initialScripts?.boundary?.children).toBe(
       HYDRATION_SCRIPT_BOUNDARY_SOURCE,
     )
-    expect(initialScripts?.boundary.attrs).not.toHaveProperty('id')
+    expect(initialScripts?.boundary?.attrs).not.toHaveProperty('id')
     expect(router.serverSsr!.hydrationScripts.reserveFastPath()).toBe(false)
 
     value.resolve('done')
@@ -1028,10 +1027,7 @@ describe('serverSsr.cleanup', () => {
         cleanup()
       }
       const initialScripts = serverSsr.takeInitialHydrationScriptTags()
-      expect(initialScripts?.boundary.children).toBe(
-        HYDRATION_SCRIPT_BOUNDARY_SOURCE,
-      )
-      expect(initialScripts?.boundary.attrs).not.toHaveProperty('id')
+      expect(initialScripts?.boundary).toBeUndefined()
       initialScriptHtml = renderInitialScripts(initialScripts!)
       const appStream = new ReadableStream<Uint8Array>({
         start(c) {

@@ -75,10 +75,10 @@ type ConsumerOwnership =
   | 'cleaned'
   | undefined
 
-/** The one-time initial `<Scripts>` take: hydration tags plus the boundary. */
+/** The one-time initial `<Scripts>` take: hydration tags plus optional boundary. */
 export type InitialHydrationScriptTags = {
   before: Array<RouterManagedTag>
-  boundary: RouterManagedTag
+  boundary?: RouterManagedTag
 }
 
 function escapeAttribute(value: string) {
@@ -88,6 +88,7 @@ function escapeAttribute(value: string) {
 function createInitialTags(
   sources: ReadonlyArray<string>,
   nonce: string | undefined,
+  includeBoundary: boolean,
 ): InitialHydrationScriptTags {
   const before: Array<RouterManagedTag> = []
   for (const source of sources) {
@@ -129,14 +130,16 @@ function createInitialTags(
       })
     }
   }
-  return {
-    before,
-    boundary: {
-      tag: 'script',
-      attrs: { nonce },
-      children: HYDRATION_SCRIPT_BOUNDARY_SOURCE,
-    } satisfies RouterManagedTag,
-  }
+  return includeBoundary
+    ? {
+        before,
+        boundary: {
+          tag: 'script',
+          attrs: { nonce },
+          children: HYDRATION_SCRIPT_BOUNDARY_SOURCE,
+        } satisfies RouterManagedTag,
+      }
+    : { before }
 }
 
 type HydrationScripts = {
@@ -561,8 +564,11 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
     // cleared prefix. Once tags are composed, the same empty array can become
     // the dynamic queue without allocating a replacement.
     const sources = this.queuedSources as Array<string>
-    const tags = createInitialTags(sources, this.nonce)
+    const tags = createInitialTags(sources, this.nonce, !this.producerDone)
     this.initialTaken = true
+    if (this.producerDone) {
+      this.barrierLifted = true
+    }
     this.releaseAccounting(sources)
     sources.length = 0
     this.queuedSourceHead = 0
@@ -603,8 +609,10 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
     this.refresh()
   }
 
-  // The rendered boundary can only exist after the initial take. The merger
-  // uses this to skip barrier scanning for all earlier renderer bytes.
+  // The rendered boundary can only exist after the initial take. Renderers
+  // that flush pre-<Scripts> chunks before <Scripts> executes (such as Solid
+  // and Vue) skip barrier scanning for those earlier bytes; renderers like
+  // React Fizz execute <Scripts> during shell rendering before flushing byte 0.
   isInitialTaken() {
     return this.initialTaken
   }
