@@ -6,6 +6,7 @@ import { rootRouteId } from './root'
 import { loadRouteChunk } from './load-client'
 import { waitForReason } from './await-signal'
 import { getLocationChangeInfo, lifecycleEnd } from './router'
+import { isPromise } from './utils'
 import type { ParsedLocation } from './location'
 import type { AnyRouteMatch } from './Matches'
 import type { NotFoundError } from './not-found'
@@ -21,7 +22,7 @@ import type { AnyRouter, SSROption } from './router'
 
 declare const serverLanePhase: unique symbol
 
-type ServerLane<TPhase extends 'matched' | 'contextualized' | 'reduced'> = {
+type ServerLane<TPhase extends 'matched' | 'contextualized'> = {
   readonly [serverLanePhase]: TPhase
   location: ParsedLocation
   matches: Array<AnyRouteMatch>
@@ -35,8 +36,6 @@ type ContextualizedLane = ServerLane<'contextualized'> & {
   end: number
   failure?: IndexedOutcome
 }
-
-type ReducedLane = ServerLane<'reduced'>
 
 const SUCCESS = 0
 const ERROR = 1
@@ -647,52 +646,6 @@ export function isProjectionBoundary(match: AnyRouteMatch) {
   return match.ssr === false || match.status !== 'success' || match._notFound
 }
 
-async function projectLane(
-  router: AnyRouter,
-  lane: ReducedLane,
-  signal?: AbortSignal,
-): Promise<void> {
-  for (const match of lane.matches) {
-    const routeOptions = getRoute(router, match).options
-    if (routeOptions.head || routeOptions.scripts || routeOptions.headers) {
-      const context = {
-        ssr: router.options.ssr,
-        matches: lane.matches,
-        match,
-        params: match.params,
-        loaderData: match.loaderData,
-      }
-      try {
-        const headResult = routeOptions.head?.(context)
-        const scriptsResult = routeOptions.scripts?.(context)
-        const headersResult = routeOptions.headers?.(context)
-        // Keep Promise.all's cancellation timing even for a synchronous head,
-        // but don't schedule reactions for unused trailing slots.
-        const [head, scripts, headers] = await Promise.all(
-          headersResult !== undefined
-            ? [headResult, scriptsResult, headersResult]
-            : scriptsResult !== undefined
-              ? [headResult, scriptsResult]
-              : [headResult],
-        )
-        signal?.throwIfAborted()
-        match.meta = head?.meta
-        match.links = head?.links
-        match.headScripts = head?.scripts
-        match.styles = head?.styles
-        match.scripts = scripts
-        match.headers = headers
-      } catch (cause) {
-        signal?.throwIfAborted()
-        console.error(cause)
-      }
-    }
-    if (isProjectionBoundary(match)) {
-      break
-    }
-  }
-}
-
 async function executeServerLane(
   router: AnyRouter,
   location: ParsedLocation,
@@ -892,14 +845,52 @@ async function executeServerLane(
         throw MATCH_SETTLED_ABORT_REASON
       }
     }
-    await projectLane(
-      router,
-      {
-        location: lane.location,
-        matches: lane.matches,
-      } as ReducedLane,
-      signal,
-    )
+
+    for (const match of lane.matches) {
+      const routeOptions = getRoute(router, match).options
+      if (routeOptions.head || routeOptions.scripts || routeOptions.headers) {
+        signal?.throwIfAborted()
+        const context = {
+          ssr: router.options.ssr,
+          matches: lane.matches,
+          match,
+          params: match.params,
+          loaderData: match.loaderData,
+        }
+        try {
+          let head = routeOptions.head?.(context)
+          // Observe already-started promises even if a hook aborted the request.
+          let scripts = signal?.aborted
+            ? undefined
+            : routeOptions.scripts?.(context)
+          let headers = signal?.aborted
+            ? undefined
+            : routeOptions.headers?.(context)
+          if (isPromise(head) || isPromise(scripts) || isPromise(headers)) {
+            ;[head, scripts, headers] = await Promise.all(
+              headers !== undefined
+                ? [head, scripts, headers]
+                : scripts !== undefined
+                  ? [head, scripts]
+                  : [head],
+            )
+          }
+          signal?.throwIfAborted()
+          match.meta = head?.meta
+          match.links = head?.links
+          match.headScripts = head?.scripts
+          match.styles = head?.styles
+          match.scripts = scripts
+          match.headers = headers
+        } catch (cause) {
+          signal?.throwIfAborted()
+          console.error(cause)
+        }
+      }
+      if (isProjectionBoundary(match)) {
+        break
+      }
+    }
     signal?.throwIfAborted()
     return { type: 'render', status: terminal.status, matches: lane.matches }
   } finally {
