@@ -103,10 +103,12 @@ export function checkFixture(projectDir: string, fixtureDir: string) {
     throw new Error('Expected a single fixture importer without root peers')
   }
   const roots = new Set<string>()
+  // pnpm records a repeated name only in its highest-priority group.
+  const seen = new Set<string>()
   for (const group of [
+    'optionalDependencies',
     'dependencies',
     'devDependencies',
-    'optionalDependencies',
   ] as const) {
     const declared = manifest[group] ?? {}
     const locked = importer[group] ?? {}
@@ -114,6 +116,13 @@ export function checkFixture(projectDir: string, fixtureDir: string) {
       ...Object.keys(declared),
       ...Object.keys(locked),
     ])) {
+      if (seen.has(name)) {
+        if (Object.hasOwn(locked, name)) {
+          throw new Error(`Duplicate ${group} entry: ${name}`)
+        }
+        continue
+      }
+      seen.add(name)
       const pin = declared[name]
       const dep = locked[name]
       if (

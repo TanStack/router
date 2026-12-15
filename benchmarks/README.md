@@ -94,6 +94,8 @@ The script uses its own checkout's Nx YAML reader, not the fixture's
 `node_modules`. Use pnpm 12 two-document locks, the same `packageManager`
 pin and one fixture importer with exact registry versions or exact `npm:`
 aliases. Root peers, links, ranges and catalogs aren't supported.
+For repeated names, pnpm uses `optionalDependencies` before `dependencies`
+and `dependencies` before `devDependencies`.
 
 The manager documents must match. So must every reachable package and
 peer-specific snapshot, including SHA-1 or SHA-512 integrity and optional

@@ -107,6 +107,26 @@ test('rejects stale or floating direct pins', (t) => {
   assert.throws(check, /unpinned.*@scope\/plugin/)
 })
 
+test('checks only the effective pnpm pin when dependency groups overlap', (t) => {
+  const { manifest, pin, lock, check } = fixture(t)
+  Object.assign(manifest, {
+    dependencies: { '@scope/plugin': '1.0.0', peer: '1.0.0' },
+    optionalDependencies: { peer: '2.0.0' },
+  })
+  manifest.devDependencies['@scope/plugin'] = '0.9.0'
+  const peer = { specifier: '2.0.0', version: '2.0.0' }
+  lock.importers['.'] = {
+    dependencies: { '@scope/plugin': pin },
+    optionalDependencies: { peer },
+  }
+  assert.deepEqual(check(), { packages: 3, snapshots: 3 })
+  peer.specifier = '1.0.0'
+  assert.throws(check, /stale optionalDependencies.*peer/)
+  peer.specifier = '2.0.0'
+  lock.importers['.'].devDependencies = { '@scope/plugin': pin }
+  assert.throws(check, /Duplicate devDependencies.*plugin/)
+})
+
 test('matches an exact npm alias to its canonical peer-qualified snapshot', (t) => {
   const { manifest, pin, check } = fixture(t, 'alias')
   manifest.devDependencies.alias = 'npm:@scope/plugin@1.0.0'
