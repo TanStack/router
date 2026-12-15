@@ -65,11 +65,16 @@ test.describe('Script Duplication Prevention', () => {
   }) => {
     await page.goto('/')
     await expect(page.getByTestId('router-status')).toHaveText('idle')
+    const timeOrigin = await page.evaluate(() => performance.timeOrigin)
     await page.getByRole('link', { name: 'Inline Scripts' }).click()
     await expect(page.getByTestId('inline-scripts-test-heading')).toBeVisible()
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin)
+    await expect(page.locator('head script[nomodule]')).toHaveCount(2)
     await expect
       .poll(() => page.evaluate('window.INLINE_SCRIPT_ORDER'))
       .toEqual(['before', 'after'])
+    await page.getByRole('link', { name: 'Home' }).click()
+    await expect(page.locator('head script[nomodule]')).toHaveCount(0)
   })
 
   test('should not create duplicate scripts on SSR route', async ({ page }) => {

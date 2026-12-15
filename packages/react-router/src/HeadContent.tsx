@@ -1,8 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { Asset } from './Asset'
-import { useRouter } from './useRouter'
+import { useHeadElements } from './Asset'
 import { useTags } from './headContentUtils'
 import type { AssetCrossOriginConfig } from '@tanstack/router-core'
 
@@ -17,13 +16,5 @@ export interface HeadContentProps {
  */
 export function HeadContent(props: HeadContentProps) {
   const tags = useTags(props.assetCrossOrigin)
-  const router = useRouter()
-  const nonce = router.options.ssr?.nonce
-  return (
-    <>
-      {tags.map((tag) => (
-        <Asset {...tag} key={`tsr-meta-${JSON.stringify(tag)}`} nonce={nonce} />
-      ))}
-    </>
-  )
+  return <>{useHeadElements(tags)}</>
 }
