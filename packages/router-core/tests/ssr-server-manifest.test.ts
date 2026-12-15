@@ -389,19 +389,34 @@ describe('attachRouterServerSsrUtils manifest dehydration', () => {
 
     await router.load()
 
-    const first = router.ssr!.manifest
-    const second = router.ssr!.manifest
+    const first = router.ssr!.manifest!
+    requestAssets.css = ['/assets/rsc.css']
+    const second = router.ssr!.manifest!
     // The composed manifest is fresh because request assets are mutable, while
     // the immutable inline CSS preparation is reused for this route set.
-    expect(second).not.toBe(first)
-    expect(second?.inlineStyle).toBe(first?.inlineStyle)
-    expect(first?.inlineStyle).toMatchObject({
+    expect(second.routes).not.toBe(first.routes)
+    expect(second.inlineStyle).toBe(first.inlineStyle)
+    expect(first.inlineStyle).toMatchObject({
       children: '.shared{color:red}',
     })
-    expect(first?.routes.__root__?.preloads).toEqual([
+    expect(first.routes.__root__?.preloads).toEqual([
       '/assets/request.js',
       '/assets/root.js',
     ])
+    expect(first.routes.__root__?.css).toBeUndefined()
+    expect(second.routes.__root__?.css).toEqual(['/assets/rsc.css'])
+    expect(second.routes['/']?.css).toBeUndefined()
+    expect(Object.keys(second.routes)).toEqual(Object.keys(manifest.routes))
+    expect(second.routes['/posts']?.css).toEqual(['/assets/shared.css'])
+
+    requestAssets.preloads = []
+    requestAssets.css = []
+    const withoutAssets = router.ssr!.manifest!
+    expect(withoutAssets.routes.__root__).toEqual({
+      preloads: ['/assets/root.js'],
+    })
+    expect(router.ssr!.manifest!.routes).toBe(withoutAssets.routes)
+    expect(manifest.routes.__root__?.css).toEqual(['/assets/shared.css'])
   })
 
   test('refreshes the composed manifest when a stable request-assets object changes', async () => {
