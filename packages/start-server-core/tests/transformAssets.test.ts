@@ -379,6 +379,37 @@ describe('transformAssets', () => {
     })
   })
 
+  it('keeps inline and linked CSS transforms isolated across requests', async () => {
+    const source: ServerManifest = {
+      inlineCss: {
+        styles: { '/app.css': 'body{background:url(/bg.png)}' },
+        templates: {
+          '/app.css': {
+            strings: ['body{background:url("', '")}'],
+            urls: ['/bg.png'],
+          },
+        },
+      },
+      routes: { __root__: { css: ['/app.css'] } },
+    }
+
+    const [inline, linked] = await Promise.all([
+      transformManifestAssets(source, ({ url }) => `/inline${url}`),
+      transformManifestAssets(source, ({ url }) => `/linked${url}`, {
+        inlineCss: false,
+      }),
+    ])
+
+    expect(inline.inlineCss?.styles['/app.css']).toBe(
+      'body{background:url("/inline/bg.png")}',
+    )
+    expect(linked.inlineCss).toBeUndefined()
+    expect(linked.routes.__root__?.css).toEqual(['/linked/app.css'])
+    expect(source.inlineCss?.styles['/app.css']).toBe(
+      'body{background:url(/bg.png)}',
+    )
+  })
+
   it('preserves inline CSS style order when template transforms resolve out of order', async () => {
     const resolvers = new Map<string, (value: string) => void>()
     const transformFn = vi.fn((context) => {
