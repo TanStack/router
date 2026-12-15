@@ -54,24 +54,20 @@ jobs:
       - id: plan
         if: github.event.pull_request.head.repo.id == github.event.repository.id
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          if [[ -f scripts/benchmarks/bundle-size/pr-ci.mjs ]]; then
-            echo "reporter=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          fi
           if [[ "$GITHUB_BASE_REF" != main ]]; then
-            if ! git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"; then
-              echo "::error::The PR head does not contain its parent. Restack or rebase before comparing bundle sizes."
-              exit 1
-            fi
             echo "candidate=$HEAD_SHA" >> "$GITHUB_OUTPUT"
-          elif [[ -f scripts/benchmarks/bundle-size/pr-ci.mjs ]]; then
-            if ! node scripts/benchmarks/bundle-size/pr-ci.mjs history; then
-              echo "::warning::Cannot read bundle history; measuring the pinned base."
-            fi
-          else
+          fi
+          if [[ ! -f scripts/benchmarks/bundle-size/pr-ci.mjs ]]; then
             echo "::notice::Reporter not yet on main; measuring both revisions."
+            exit 0
+          fi
+          echo "reporter=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_BASE_REF" != main ]]; then
+            node scripts/benchmarks/bundle-size/pr-ci.mjs ancestry
+          elif ! node scripts/benchmarks/bundle-size/pr-ci.mjs history; then
+            echo "::warning::Cannot read bundle history; measuring the pinned base."
           fi
 
   benchmark-pr:
@@ -87,6 +83,10 @@ jobs:
           ref: ${{ needs.plan.outputs.candidate || github.sha }}
           fetch-depth: 2
           persist-credentials: false
+      - &checkout-error
+        name: Explain unavailable checkout
+        if: failure()
+        run: echo "::error::Could not check out the pinned revision. If it is no longer available, run the comparison on the updated PR."
       - name: Verify merge parents
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -124,6 +124,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
+      - *checkout-error
       - *setup
       - *measure
       - *capture
@@ -158,7 +159,7 @@ jobs:
           jq -ce '.pull_request | {
             number, base: .base.ref, head: .head.ref, baseSha: .base.sha, headSha: .head.sha,
             merge: env.GITHUB_SHA, current: (env.CURRENT | fromjson),
-            baseline: (if env.HISTORY == "true" then null else env.BASELINE | fromjson end)
+            baseline: (if env.HISTORY != "" then env.HISTORY else env.BASELINE | fromjson end)
           }' "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/bundle-size-$GITHUB_RUN_ATTEMPT.json"
       - name: Show comparison in the PR run
         run: node scripts/benchmarks/bundle-size/pr-ci.mjs summary

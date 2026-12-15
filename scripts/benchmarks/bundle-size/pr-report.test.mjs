@@ -133,14 +133,14 @@ test('CI compares adjacent heads through a two-commit layer and its reversal', a
       baseSha: base,
       headSha: head,
       merge,
-      baseline: before === null ? null : snapshot(base, before),
+      baseline: typeof before === 'number' ? snapshot(base, before) : before,
       current: snapshot(candidate, after),
     })
     return render(pr, readComparison(pr, raw), cwd, cwd)
   }
   assert.throws(
-    () => report('main', main, first, null, 1100, merge),
-    /no longer available/,
+    () => report('main', main, first, 'a'.repeat(40), 1100, merge),
+    /history revision/,
   )
   assert.match(report('main', main, first, 1000, 1100, merge), /main → merge/)
   assert.throws(() => report('main', main, first, 1000, 1100), /Invalid/)
@@ -154,6 +154,32 @@ test('CI compares adjacent heads through a two-commit layer and its reversal', a
   assert.throws(
     () => report('advanced', third, second, 1100, 1110),
     /Restack or rebase/,
+  )
+  assert.throws(
+    () => report('missing', first, 'b'.repeat(40), 1100, 1110),
+    /Pinned commit .* unavailable/,
+  )
+  const remote = path.join(cwd, 'remote.git')
+  git('clone', '-q', '--bare', '.', remote)
+  git('remote', 'add', 'origin', remote)
+  const remoteHead = git(
+    '--git-dir',
+    remote,
+    '-c',
+    'user.name=Test',
+    '-c',
+    'user.email=test@example.invalid',
+    'commit-tree',
+    `${second}^{tree}`,
+    '-p',
+    second,
+    '-m',
+    'remote only',
+  )
+  git('--git-dir', remote, 'update-ref', 'refs/heads/topic', remoteHead)
+  assert.match(
+    report('second', second, remoteHead, 1110, 1100),
+    /parent → head/,
   )
   assert.throws(
     () => report('first', first, second, 1100, 1110, merge),
@@ -182,11 +208,13 @@ test('CI compares adjacent heads through a two-commit layer and its reversal', a
   )
   git('add', '-f', data)
   const pages = commit('history')
-  git('update-ref', 'refs/remotes/origin/gh-pages', pages)
-  const exact = report('main', main, first, null, 1100, merge)
+  await fs.writeFile(path.join(cwd, data), '{"entries":{}}')
+  git('add', '-f', data)
+  git('update-ref', 'refs/remotes/origin/gh-pages', commit('chart evicts base'))
+  const exact = report('main', main, first, pages, 1100, merge)
   assert.match(exact, /history:.*\n.*Dashboard/)
   assert.match(exact, /Initial .*?\(\+300&nbsp;B\)/)
-  assert.throws(() => report('parent', main, second, null, 1100), /Invalid/)
+  assert.throws(() => report('parent', main, second, pages, 1100), /Invalid/)
 })
 
 test('CI requires complete exact history and bounded typed snapshot data', () => {

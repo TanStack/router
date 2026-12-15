@@ -11,21 +11,52 @@ import { metricKeys } from './metrics.mjs'
 import { SCENARIOS } from './measure.mjs'
 import { isCurrent, upsert } from '../common/upsert-pr-comment.mjs'
 
-const historyPath =
-  'refs/remotes/origin/gh-pages:benchmarks/bundle-size/data.js'
+const pages = 'refs/remotes/origin/gh-pages'
 const maxBytes = 64 * 1024
 
-function readHistory(cwd) {
-  if (spawnSync('git', ['cat-file', '-e', historyPath], { cwd }).status !== 0) {
-    return undefined
-  }
+function readHistory(revision, cwd) {
   return parseMaybeDataJs(
-    execFileSync('git', ['show', historyPath], {
-      cwd,
-      encoding: 'utf8',
-      maxBuffer: 16 * 1024 * 1024,
-    }),
+    execFileSync(
+      'git',
+      ['show', `${revision}:benchmarks/bundle-size/data.js`],
+      {
+        cwd,
+        encoding: 'utf8',
+        maxBuffer: 16 * 1024 * 1024,
+      },
+    ),
   )
+}
+
+function checkParent({ base, head }, cwd) {
+  for (const sha of [base.sha, head.sha]) {
+    if (
+      spawnSync('git', ['cat-file', '-e', `${sha}^{commit}`], { cwd })
+        .status !== 0 &&
+      spawnSync(
+        'git',
+        ['fetch', '--no-tags', '--no-recurse-submodules', 'origin', sha],
+        { cwd },
+      ).status !== 0
+    ) {
+      throw new Error(
+        `Pinned commit ${sha} unavailable. Run the comparison on the updated PR.`,
+      )
+    }
+  }
+  const { status } = spawnSync(
+    'git',
+    ['merge-base', '--is-ancestor', base.sha, head.sha],
+    { cwd },
+  )
+  if (status === 1) {
+    throw new Error(
+      'PR head does not contain its parent. Restack or rebase before comparing bundle sizes.',
+    )
+  }
+  if (status !== 0) {
+    throw new Error('Could not verify ancestry of the pinned PR commits.')
+  }
 }
 
 function validMetrics(metrics) {
@@ -154,7 +185,11 @@ export function readComparison(pr, raw) {
     throw new Error('Comparison does not match the triggering PR')
   }
   readSnapshot(data.current, base.ref === 'main' ? data.merge : head.sha)
-  if (base.ref !== 'main' || data.baseline !== null) {
+  if (base.ref === 'main' && typeof data.baseline === 'string') {
+    if (!/^[0-9a-f]{40}$/.test(data.baseline)) {
+      throw new Error('Invalid bundle-size history revision')
+    }
+  } else {
     readSnapshot(data.baseline, base.sha)
   }
   return data
@@ -162,15 +197,8 @@ export function readComparison(pr, raw) {
 
 export function render({ base, head }, data, dir, cwd = process.cwd()) {
   const main = base.ref === 'main'
-  if (
-    !main &&
-    spawnSync('git', ['merge-base', '--is-ancestor', base.sha, head.sha], {
-      cwd,
-    }).status !== 0
-  ) {
-    throw new Error(
-      'PR head does not contain its parent. Restack or rebase before comparing bundle sizes.',
-    )
+  if (!main) {
+    checkParent({ base, head }, cwd)
   }
   const currentPath = path.join(dir, 'current.json')
   const baselinePath = path.join(dir, 'baseline.json')
@@ -195,8 +223,18 @@ export function render({ base, head }, data, dir, cwd = process.cwd()) {
       'https://TanStack.github.io/router/benchmarks/bundle-size/',
     )
   }
-  if (main && data.baseline === null) {
-    const history = readHistory(cwd)
+  if (main && typeof data.baseline === 'string') {
+    // Only read a pinned chart revision reachable from the published history.
+    if (
+      spawnSync('git', ['merge-base', '--is-ancestor', data.baseline, pages], {
+        cwd,
+      }).status !== 0
+    ) {
+      throw new Error(
+        'Pinned history revision unavailable; rerun the measurement',
+      )
+    }
+    const history = readHistory(data.baseline, cwd)
     const baseline = exactBaseline(history, base.sha)
     if (!baseline) {
       throw new Error(
@@ -221,9 +259,14 @@ if (
   const event = JSON.parse(
     fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'),
   )
-  if (process.argv[2] === 'history') {
-    if (exactBaseline(readHistory(), event.pull_request.base.sha)) {
-      fs.appendFileSync(process.env.GITHUB_OUTPUT, 'history=true\n')
+  if (process.argv[2] === 'ancestry') {
+    checkParent(event.pull_request)
+  } else if (process.argv[2] === 'history') {
+    const revision = execFileSync('git', ['rev-parse', '--verify', pages], {
+      encoding: 'utf8',
+    }).trim()
+    if (exactBaseline(readHistory(revision), event.pull_request.base.sha)) {
+      fs.appendFileSync(process.env.GITHUB_OUTPUT, `history=${revision}\n`)
     }
   } else if (process.argv[2] === 'summary') {
     const file = path.join(
@@ -259,6 +302,6 @@ if (
       body,
     )
   } else {
-    throw new Error('Expected history, summary, verify or post')
+    throw new Error('Expected ancestry, history, summary, verify or post')
   }
 }
