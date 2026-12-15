@@ -38,7 +38,8 @@ then total raw bytes. Contributions may not sum to the total delta because
 changes interact through minification and compression.
 
   --scenario <ids>      Comma-separated Vite scenarios (required)
-  --base <ref>          Base ref; the merge-base with HEAD is used (default: origin/main)
+  --base <ref>          Use the merge-base with HEAD instead of automatic selection
+                        (stacked PR parent, otherwise merge-base with origin/main)
   --paths <pathspecs>   Comma-separated git pathspecs to diff (default: packages)
   --files <specs>       Comma-separated glob[:from[-to]] specs selecting which
                         changes to test, e.g. 'packages/router-core/src/**' or
@@ -114,7 +115,7 @@ async function main() {
     allowPositionals: false,
     options: {
       scenario: { type: 'string' },
-      base: { type: 'string', default: 'origin/main' },
+      base: { type: 'string' },
       paths: { type: 'string' },
       files: { type: 'string' },
       source: { type: 'string' },

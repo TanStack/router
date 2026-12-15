@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { pathToFileURL } from 'node:url'
 
 import {
   DIFF_CONFIG,
@@ -13,6 +15,165 @@ import {
   parseFileSpecs,
   revertHunk,
 } from './git-diff.mjs'
+
+test('variant tools isolate a multi-commit layer from its immediate PR parent', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-stack-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const scripts = path.join(root, 'scripts/benchmarks/bundle-size')
+  fs.cpSync(import.meta.dirname, scripts, { recursive: true })
+  const { collectVariantChanges } = await import(
+    pathToFileURL(path.join(scripts, 'variants.mjs')).href
+  )
+  const pkg = path.join(root, 'packages/react-router')
+  fs.mkdirSync(path.join(pkg, 'src'), { recursive: true })
+  fs.writeFileSync(
+    path.join(pkg, 'package.json'),
+    '{"name":"@tanstack/react-router"}',
+  )
+  const source = path.join(pkg, 'src/a.ts')
+  const git = (...args) =>
+    execFileSync(
+      'git',
+      ['-c', 'user.name=test', '-c', 'user.email=test@example.com', ...args],
+      { cwd: root, encoding: 'utf8' },
+    ).trim()
+  function commit(value) {
+    fs.writeFileSync(source, value)
+    git('add', 'packages')
+    git('commit', '--no-gpg-sign', '-qm', 'change')
+    return git('rev-parse', 'HEAD')
+  }
+  git('init', '-q', '--template=', '-b', 'main')
+  git('remote', 'add', 'origin', 'git@github.com:TanStack/router.git')
+  const main = commit('main\n')
+  git('update-ref', 'refs/remotes/origin/main', main)
+  git('switch', '-qc', 'bottom')
+  const bottom = commit('bottom\n')
+  git('switch', '-qc', 'middle')
+  const parent = commit('middle\n')
+  git('switch', '-qc', 'top')
+  commit('temporary\n')
+  const head = commit('bottom\n')
+  fs.appendFileSync(source, 'unstaged\n')
+  // Creating top from origin/middle can leave it tracking its parent.
+  git('update-ref', 'refs/remotes/origin/middle', parent)
+  git('branch', '--set-upstream-to=origin/middle', 'top')
+
+  const repo = { full_name: 'TanStack/router' }
+  const pr = {
+    number: 3,
+    state: 'open',
+    head: { repo, ref: 'top', sha: head },
+    base: { repo, ref: 'middle', sha: parent },
+  }
+  const gh = path.join(root, 'gh')
+  fs.writeFileSync(
+    gh,
+    `#!/bin/sh
+echo "$@" >> calls
+case "$*" in
+  *head=TanStack%3Apublished\\&*) cat published ;;
+  *) cat pulls ;;
+esac
+`,
+    { mode: 0o755 },
+  )
+  const originalPath = process.env.PATH
+  process.env.PATH = root + path.delimiter + originalPath
+  t.after(() => {
+    process.env.PATH = originalPath
+  })
+  const pulls = (...items) =>
+    fs.writeFileSync(path.join(root, 'pulls'), JSON.stringify(items))
+  const logs = []
+  const resolve = (ref) => {
+    logs.length = 0
+    return collectVariantChanges({
+      ref,
+      scenarios: [{ packageName: '@tanstack/react-router' }],
+      log: (line) => logs.push(line),
+    })
+  }
+  pulls(pr)
+  const cli = spawnSync(
+    process.execPath,
+    [
+      path.join(scripts, 'hunks.mjs'),
+      '--scenario=react-router.minimal',
+      '--group=missing=not-a-file',
+    ],
+    { cwd: root, encoding: 'utf8' },
+  )
+  assert.match(cli.stderr, new RegExp(parent))
+  assert.match(cli.stderr, /selects no changed hunks/)
+  const result = resolve()
+  assert.equal(result.base, parent)
+  assert.equal(result.changes[0].baseContent, 'middle\n')
+  assert.equal(result.changes[0].currentContent, 'bottom\nunstaged\n')
+  assert.match(logs[0], /middle/)
+  assert.match(logs[0], new RegExp(parent))
+
+  git(
+    'update-ref',
+    'refs/heads/other',
+    git('commit-tree', 'main^{tree}', '-p', bottom, '-m', 'other'),
+  )
+  assert.equal(resolve('other').base, bottom)
+  const calls = () =>
+    fs.readFileSync(path.join(root, 'calls'), 'utf8').trim().split('\n')
+  assert.equal(calls().length, 2)
+  assert.match(calls()[0], /head=TanStack%3Atop&/)
+
+  git('update-ref', 'refs/remotes/origin/published', head)
+  git('branch', '--set-upstream-to=origin/published', 'top')
+  const published = { ...pr, head: { ...pr.head, ref: 'published' } }
+  pulls()
+  const alias = path.join(root, 'published')
+  fs.writeFileSync(alias, JSON.stringify([published]))
+  assert.equal(resolve().base, parent)
+  fs.writeFileSync(
+    alias,
+    JSON.stringify([
+      { ...published, head: { ...published.head, sha: parent } },
+    ]),
+  )
+  assert.throws(() => resolve(), /--base/)
+  git('branch', '--unset-upstream')
+  assert.equal(resolve().base, main)
+  pulls({ ...pr, base: { repo, ref: 'main', sha: main } })
+  assert.equal(resolve().base, main)
+  pulls(pr, { ...pr, number: 4 })
+  assert.throws(() => resolve(), /--base/)
+  pulls({ ...pr, head: { ...pr.head, repo: { full_name: 'fork/router' } } })
+  assert.throws(() => resolve(), /--base/)
+  pulls({ ...pr, head: { ...pr.head, sha: git('rev-parse', 'other') } })
+  assert.throws(() => resolve(), /--base/)
+  for (const sha of [git('rev-parse', 'other'), '0'.repeat(40), '--help']) {
+    pulls({ ...pr, base: { ...pr.base, sha } })
+    assert.throws(() => resolve(), /--base/)
+  }
+  pulls(pr)
+  git('config', 'branch.top.remote', 'origin')
+  git('config', 'branch.top.merge', 'refs/pull/42/head')
+  assert.equal(resolve().base, main)
+  assert.match(logs[0], /--base/)
+  git('config', '--unset', 'branch.top.merge')
+  git('remote', 'add', 'fork', 'https://github.com/fork/router.git')
+  git('config', 'branch.top.pushRemote', 'fork')
+  assert.equal(resolve().base, main)
+  assert.match(logs[0], /--base/)
+  git('config', '--unset', 'branch.top.pushRemote')
+  git('config', 'branch.top.remote', 'https://github.com/fork/router.git')
+  assert.equal(resolve().base, main)
+  assert.match(logs[0], /--base/)
+  git('config', '--unset', 'branch.top.remote')
+  fs.writeFileSync(gh, '#!/bin/sh\nexit 1\n')
+  assert.equal(resolve().base, main)
+  assert.match(logs[0], /gh.*--base/)
+  git('switch', '-q', '--detach')
+  assert.equal(resolve().base, main)
+  assert.match(logs[0], /detached.*--base/)
+})
 
 const base = 'a\nb\nc\nd\ne\n'
 const current = 'a\nB\nc\ne\nf\n'

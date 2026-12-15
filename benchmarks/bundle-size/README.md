@@ -174,15 +174,25 @@ They are for investigation. Report final numbers from `benchmark:bundle-size:run
 Shared options:
 
 - `--scenario <ids>` (required): comma-separated Vite scenario ids.
-- `--base <ref>` (default `origin/main`): the base is the merge-base of `HEAD` and this ref.
+- `--base <ref>`: skip PR lookup and use the merge-base of `HEAD` and this ref. For example, `--base origin/main` measures the whole stack; `--base HEAD` isolates uncommitted edits.
 - `--paths <pathspecs>` (default `packages`): which changes count as the working tree.
 - `--files <specs>` (heatmap, branch-diff, hunks; `--source` is an alias): comma-separated `glob[:from[-to]]` specs. The glob matches repo-relative source paths, and the optional line range selects lines of the working tree file, for example `packages/router-core/src/**` or `packages/router-core/src/router.ts:900-960`.
+
+### Choosing the Git baseline
+
+Without `--base`, the tools use `gh` to look up the open PR for the local branch on `github.com/TanStack/router`. If the name has no PR, a differently named upstream is eligible only when its tracked and published heads both match `HEAD` exactly.
+
+For a PR targeting another branch instead of `main`, the tools use the exact base SHA from GitHub. This measures the whole layer, even when it contains several commits or reverses a change from its parent. The PR head must be in your local history and the parent must be in the PR head's history. Local commits and working tree edits still count.
+
+Ordinary branches use the merge-base with `origin/main`. A detached HEAD, an unrecognized remote (including forks), or an unavailable `gh` lookup also uses that default with a diagnostic. Check stderr for the selected SHA and reason. For an offline stack, pass `--base <parent-sha>` after verifying that commit is an ancestor of `HEAD`. If the PR is ambiguous, history is missing, or the stack has diverged, the tools stop rather than substitute an older commit. Fetch the missing history, rebase the stack if needed, or choose `--base` explicitly. The tools don't fetch or check out branches.
+
+`probe --baseline <name|file>` compares against the saved metrics without a PR lookup. It uses the merge-base with `origin/main` (or `--base`) only to select changed packages.
 
 ### How variant builds work
 
 The tools do not use Nx. They work like this:
 
-1. Diff `packages/` (or `--paths <pathspecs>`) between the working tree and the merge-base of `HEAD` and `--base` (default `origin/main`). Untracked files count as added. The changed file contents are read once at startup, so later edits to them do not mix into a run. Other files of a changed package are read from disk when it is built, so do not edit them during a run. The diff pins its own format (`a/` and `b/` prefixes, no color, no external diff driver, blank context lines kept), so user git settings such as `diff.mnemonicPrefix`, `diff.noprefix`, or `diff.suppressBlankEmpty` do not affect it.
+1. Diff `packages/` (or `--paths <pathspecs>`) between the working tree and the selected Git baseline. Untracked files count as added. The changed file contents are read once at startup, so later edits to them do not mix into a run. Other files of a changed package are read from disk when it is built, so do not edit them during a run. The diff pins its own format (`a/` and `b/` prefixes, no color, no external diff driver, blank context lines kept), so user git settings such as `diff.mnemonicPrefix`, `diff.noprefix`, or `diff.suppressBlankEmpty` do not affect it.
 2. Keep only changed packages that the selected scenarios use: the scenario's package and its workspace `dependencies`, `peerDependencies`, and `optionalDependencies`, transitively. Other changed packages are listed as ignored and are not built.
 3. Build each remaining changed package with Vite from its own `vite.config.ts`, ES format only, without declarations or CommonJS. If the package's `build` script also runs `tsc -p <config>`, as the Solid packages do for `dist/source`, that output is replayed with per-file TypeScript transpilation.
 4. Cache each package build by a hash of `pnpm-lock.yaml` and the root `tsconfig.json` (which pin the build toolchain), the package's top-level files, `src/`, and the overlaid contents in `benchmarks/bundle-size/.work/packages/` (gitignored). Each package keeps its 40 newest builds; builds used in the last hour are never pruned. A cached package costs nothing, and a fresh one usually takes well under a second. A build is written to a private temporary directory and renamed into place when complete, so a cache entry is either complete or absent.

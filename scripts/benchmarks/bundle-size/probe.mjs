@@ -22,7 +22,8 @@ built twice (base and working tree, cached by content); every other package
 uses its existing dist/.
 
   --scenario <ids>        Comma-separated Vite scenarios (required)
-  --base <ref>            Base ref; the merge-base with HEAD is used (default: origin/main)
+  --base <ref>            Use the merge-base with HEAD instead of automatic selection
+                          (stacked PR parent, otherwise merge-base with origin/main)
   --paths <pathspecs>     Comma-separated git pathspecs to diff (default: packages)
   --baseline <name|file>  Compare against a saved snapshot (a run or probe --name
                           result, or a current.json path) instead of building the base
@@ -65,7 +66,7 @@ async function main() {
     allowPositionals: false,
     options: {
       scenario: { type: 'string' },
-      base: { type: 'string', default: 'origin/main' },
+      base: { type: 'string' },
       paths: { type: 'string' },
       baseline: { type: 'string' },
       name: { type: 'string' },
@@ -101,9 +102,14 @@ async function main() {
       `Named run already exists: ${values.name}. Pass --overwrite to replace it.`,
     )
   }
+  if (baseline) {
+    log(
+      `comparison: snapshot ${values.baseline}; Git base selects changed packages only`,
+    )
+  }
   const { base, changes, packageDirs, currentDirs } =
     await buildWorkingTreeVariants({
-      ref: values.base,
+      ref: values.base ?? (baseline ? 'origin/main' : undefined),
       scenarios,
       paths: values.paths,
       log,
