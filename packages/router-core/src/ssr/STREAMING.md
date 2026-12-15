@@ -242,7 +242,7 @@ The boundary and script-close matchers keep partial matches across input chunks.
 Their patterns have a unique first byte.
 
 The canonical close repeats its first byte.
-The transform uses an exact search and a carry of at most 13 bytes for that pattern.
+The transform uses an exact search and remembers the length of a matching prefix (at most 13 bytes).
 
 Whole and final application `Uint8Array` chunks are forwarded zero-copy, while mid-chunk splits copy the smaller side so emitted and retained slices never share a backing `ArrayBuffer`.
 Adapters must enqueue independent `Uint8Array` buffers per enqueued chunk — never sharing a backing `ArrayBuffer` across chunks or requests, including disjoint subarrays of a shared buffer or a reused module-level chunk such as `<!DOCTYPE html>` — so downstream transfer or detachment cannot corrupt other chunks or requests.
@@ -350,7 +350,9 @@ The transform emits preceding application bytes and holds the 14-byte close.
 
 A match inside one byte chunk advances past the close without copying it.
 The transform can emit the preceding prefix as a view of that chunk.
-A match across chunks uses the carry and one small combined buffer.
+For a match across chunks, the transform compares incoming bytes directly with the rest of the close.
+After `</body><` or `</body></`, the second `<` can also start a match.
+The transform copies a deferred prefix from the fixed pattern only if the prefix becomes ordinary output.
 The transform caches the search result for the current byte chunk, including a missing match.
 Returning from a renderer safe point reuses that result; advancing to another byte chunk clears it.
 
@@ -480,7 +482,7 @@ The merge path can retain these main values:
 
 - One current application record and its encoder cursor, or one in-flight or prefetched nonterminal application read.
 - One encoded application-string chunk of at most 64 KiB. The current input string record can be larger.
-- At most 13 bytes from a partial canonical close.
+- The length of a partial canonical close and whether it ended a renderer record.
 - One active late record with its selected sources.
 - One queue of later hydration sources.
 - One hydration output buffer of at most 64 KiB.

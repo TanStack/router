@@ -2136,6 +2136,39 @@ describe('transformReadableStreamWithRouter — cleanup side-effects', () => {
     },
   )
 
+  test.each(['<', '</'])(
+    'resumes an overlapping close at "%s" across several records',
+    async (overlap) => {
+      const streamed = createDeferred<string>()
+      const router = createRealSsrRouter({ streamed: streamed.promise })
+      attachRouterServerSsrUtils({ router, manifest: undefined })
+      await router.load()
+      await router.serverSsr!.dehydrate()
+      const initial = router.serverSsr!.takeInitialHydrationScriptTags()!
+      const upstream = makeManualUpstream()
+      const output = transformReadableStreamWithRouter(router, upstream.stream)
+      const reader = output.getReader()
+      const shell = `<html><body>${renderInitialScripts(initial)}`
+      upstream.push(shell + '</body>' + overlap)
+      expect(decoder.decode((await reader.read()).value)).toBe(shell)
+
+      upstream.push(DOCUMENT_CLOSE.slice(overlap.length, 5))
+      const prefix = (await reader.read()).value!
+      const transferred = structuredClone(prefix, { transfer: [prefix.buffer] })
+      expect(decoder.decode(transferred)).toBe('</body>')
+      expect(transferred.buffer.byteLength).toBe(transferred.byteLength)
+
+      upstream.push(DOCUMENT_CLOSE.slice(5) + '<p>patch</p>')
+      expect(decoder.decode((await reader.read()).value)).toBe('<p>patch</p>')
+      streamed.resolve('resolved')
+      upstream.close()
+      reader.releaseLock()
+      const tail = await readAll(output)
+      expect(tail).toContain(`${GLOBAL_TSR}.e()`)
+      expect(tail.endsWith(DOCUMENT_CLOSE)).toBe(true)
+    },
+  )
+
   test('waiting fast path transitions cleanly to Ready on trailing script close and split script close', async () => {
     const { router, emitScriptBatch, finishSerialization, cleanupCalls } =
       makeRouter()

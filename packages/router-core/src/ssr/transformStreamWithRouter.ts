@@ -144,9 +144,7 @@ const MAX_DIRECT_APPLICATION_STRING_CODE_UNITS = Math.floor(
 
 function noop() {}
 
-// Always allocate a fresh Uint8Array copy so retained bytes never share an
-// ArrayBuffer with emitted chunks and Node Buffer.prototype.slice never
-// retains a multi-MiB slab behind a tiny carry buffer.
+// Node Buffer.prototype.slice would share the emitted chunk's backing store.
 function copyBytes(value: Uint8Array, start = 0, end = value.length) {
   const copy = new Uint8Array(end - start)
   copy.set(
@@ -157,6 +155,16 @@ function copyBytes(value: Uint8Array, start = 0, end = value.length) {
 
 function isEmptyAppValue(value: AppStreamValue) {
   return typeof value === 'string' ? value.length === 0 : value.byteLength === 0
+}
+
+function extendClosePrefix(value: Uint8Array, index: number, matched: number) {
+  while (index < value.length && matched < DOCUMENT_CLOSE_BYTES.length) {
+    if (value[index++] !== DOCUMENT_CLOSE_BYTES[matched]) {
+      return 0
+    }
+    matched++
+  }
+  return matched
 }
 
 const ApplicationPhase = {
@@ -436,11 +444,8 @@ function makeMergeStream(
   // Both matchers are created on first use; pass-through never needs them.
   let barrierMatcher: ByteMatcherState | undefined
   let safePointMatcher: ByteMatcherState | undefined
-  // Split document closes carry at most 13 bytes across chunks. This uses
-  // findExactBytes + getExactBytesPrefixAtEnd instead of advanceByteMatcher
-  // because `</body></html>` repeats its first byte (`<` at 0 and 7), which
-  // violates the matcher's unique-first-byte resync precondition.
-  let closeCarry: Uint8Array | undefined
+  // The withheld bytes are always a known prefix of `</body></html>`.
+  let closeCarryLength = 0
   let closeCarryAtRecordEnd = false
 
   let pendingPullResolve: (() => void) | undefined
@@ -506,7 +511,7 @@ function makeMergeStream(
     if (
       appString === undefined &&
       useRecordEndSafePoints &&
-      closeCarry === undefined
+      !closeCarryLength
     ) {
       insertionBoundary = true
     }
@@ -665,66 +670,61 @@ function makeMergeStream(
     return emitAppRange(matchEnd, true)
   }
 
+  function takeCloseCarry() {
+    const carry = DOCUMENT_CLOSE_BYTES.slice(0, closeCarryLength)
+    closeCarryLength = 0
+    closeCarryAtRecordEnd = false
+    return carry
+  }
+
   function processCloseCarry() {
     const value = appBytes!
-    const carry = closeCarry!
-    const carryLength = carry.length
-    const remaining = value.length - appOffset
-    const headLength = Math.min(remaining, DOCUMENT_CLOSE_BYTES.length - 1)
-    const combined = new Uint8Array(carryLength + headLength)
-    combined.set(carry)
-    combined.set(value.subarray(appOffset, appOffset + headLength), carryLength)
-
-    // Because headLength < DOCUMENT_CLOSE_BYTES.length, any complete match in
-    // combined must start inside the carried prefix (matchStart < carryLength).
-    const matchStart = findExactBytes(
-      combined,
-      DOCUMENT_CLOSE_BYTES,
-      0,
-      DOCUMENT_CLOSE_ANCHOR_INDEX,
-      combined.length,
-      DOCUMENT_CLOSE_ANCHOR_NEEDLE,
-    )
-    if (matchStart >= 0) {
-      closeCarry = undefined
+    let prefixLength = 0
+    let matched = extendClosePrefix(value, appOffset, closeCarryLength)
+    // Only `</body><` and `</body></` have a second viable start inside
+    // the carry. After that, the 'h' in `</html>` rules out `</body>`.
+    if (!matched && (closeCarryLength === 8 || closeCarryLength === 9)) {
+      prefixLength = '</body>'.length
+      matched = extendClosePrefix(
+        value,
+        appOffset,
+        closeCarryLength - prefixLength,
+      )
+    }
+    if (matched === DOCUMENT_CLOSE_BYTES.length) {
+      const consumed = appOffset + prefixLength + matched - closeCarryLength
+      closeCarryLength = 0
       closeCarryAtRecordEnd = false
       return enterHeldClose(
-        appOffset + matchStart + DOCUMENT_CLOSE_BYTES.length - carryLength,
-        matchStart === 0 ? undefined : combined.subarray(0, matchStart),
+        consumed,
+        prefixLength ? DOCUMENT_CLOSE_BYTES.slice(0, prefixLength) : undefined,
       )
     }
 
-    const partial = getExactBytesPrefixAtEnd(combined, DOCUMENT_CLOSE_BYTES)
-    if (partial !== undefined && partial < carryLength) {
-      // A candidate starting inside carry still spans to the end of combined,
-      // which only happens when all remaining bytes of `value` were consumed.
-      closeCarry = partial === 0 ? combined : copyBytes(combined, partial)
+    if (matched) {
+      closeCarryLength = matched
       closeCarryAtRecordEnd = appString === undefined
       finishAppChunk()
-      if (partial === 0) {
+      if (!prefixLength) {
         // Carry-only chunk: no bytes emitted, preserve insertionBoundary.
         return false
       }
-      if (
-        useScriptCloseSafePoints &&
-        hydrationOutput!.state !== HydrationScriptOutputState.Done
-      ) {
-        advanceScriptCloseTail(getSafePointMatcher(), combined, 0, partial)
-      }
       insertionBoundary = false
-      return enqueueAppBytes(combined.subarray(0, partial))
+      if (safePointMatcher) {
+        safePointMatcher.matched = 0
+      }
+      return enqueueAppBytes(DOCUMENT_CLOSE_BYTES.slice(0, prefixLength))
     }
 
     // No candidate starting inside carry can complete `</body></html>`, so
     // flush only the carried prefix and leave `value` intact for the main scan.
     const atRecordEnd = closeCarryAtRecordEnd
-    closeCarry = undefined
-    closeCarryAtRecordEnd = false
+    const carry = takeCloseCarry()
     if (
       useScriptCloseSafePoints &&
       hydrationOutput!.state !== HydrationScriptOutputState.Done
     ) {
-      advanceScriptCloseTail(getSafePointMatcher(), carry, 0, carryLength)
+      advanceScriptCloseTail(getSafePointMatcher(), carry)
     }
     insertionBoundary = useRecordEndSafePoints && atRecordEnd
     return enqueueAppBytes(carry)
@@ -733,7 +733,7 @@ function makeMergeStream(
   function processUntilDocumentClose() {
     const value = appBytes!
 
-    if (closeCarry) {
+    if (closeCarryLength) {
       return processCloseCarry()
     }
 
@@ -771,7 +771,7 @@ function makeMergeStream(
       useScriptCloseSafePoints &&
       hydrationState === HydrationScriptOutputState.Waiting &&
       advanceScriptCloseTail(getSafePointMatcher(), value, appOffset, safeEnd)
-    closeCarry = partial === undefined ? undefined : copyBytes(value, partial)
+    closeCarryLength = value.length - safeEnd
     closeCarryAtRecordEnd = partial !== undefined && appString === undefined
     return emitAppRange(safeEnd, endedAtScriptClose, true)
   }
@@ -822,7 +822,7 @@ function makeMergeStream(
     appBytes = undefined
     documentCloseIndex = undefined
     appString = undefined
-    closeCarry = undefined
+    closeCarryLength = 0
     closeCarryAtRecordEnd = false
     wakePending = false
     resolveParkedPull()
@@ -883,7 +883,7 @@ function makeMergeStream(
   function acceptAppRead(result: ReadableStreamReadResult<AppStreamValue>) {
     if (result.done) {
       appDone = true
-      insertionBoundary = closeCarry === undefined
+      insertionBoundary = !closeCarryLength
       serverSsr.setRenderFinished()
       // Arm the serialization deadline after notifying render-finished
       // listeners so synchronous completion allocates no timer.
@@ -946,15 +946,10 @@ function makeMergeStream(
   function pullPassThrough(): Promise<void> | undefined {
     try {
       for (;;) {
-        if (closeCarry) {
-          const carry = closeCarry
-          closeCarry = undefined
-          closeCarryAtRecordEnd = false
-          if (enqueueAppBytes(carry)) {
-            resolveParkedPull()
-            return
-          }
-          continue
+        if (closeCarryLength) {
+          controller.enqueue(takeCloseCarry())
+          resolveParkedPull()
+          return
         }
         if (appBytes) {
           const remainder =
@@ -1092,18 +1087,13 @@ function makeMergeStream(
             insertionBoundary = true
             continue
           }
-          if (closeCarry) {
+          if (closeCarryLength) {
             // A close prefix that never completed is ordinary content, exactly
             // like a document without a canonical close.
-            const carry = closeCarry
-            closeCarry = undefined
-            closeCarryAtRecordEnd = false
             insertionBoundary = true
-            if (enqueueAppBytes(carry)) {
-              resolveParkedPull()
-              return
-            }
-            continue
+            controller.enqueue(takeCloseCarry())
+            resolveParkedPull()
+            return
           }
           if (hydrationState === HydrationScriptOutputState.Waiting) {
             return pendingPullResolve ? undefined : parkPull()
