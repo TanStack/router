@@ -598,11 +598,9 @@ Neither renderer provides a disposal handle for unresolved component work.
 The adapters stop outgoing bytes and release router-owned state.
 An unresolved Solid or Vue resource can retain its renderer closure until that resource settles.
 
-On React's `renderToReadableStream` path, bot requests pass `ready: stream.allReady` and `onReady` to `transformReadableStreamWithRouter` and await the transform's own `onReady` / `onAbort` outcome before returning the response.
-This keeps one readiness observation and one lifecycle owner across readiness and body draining — observing request abort, a single stream lifetime budget, external SSR cleanup, and hydration failures — without pulling from React early and flushing `<Suspense>` fallback templates or `$RC` patch scripts, and detaches all router/request references on teardown even if an external readiness promise never settles.
-Producers whose upstream writable is backpressured while waiting on `ready` must reject `ready` (or abort `signal`) directly rather than waiting for a backpressured writable abort to surface through `appStream`.
-React's pipeable path and Solid's bot-readiness waits likewise observe an adapter signal that the transform aborts on failure or cancellation, including request abort, lifetime expiry, and external SSR cleanup.
-These waits cannot keep the response promise pending after teardown.
+React and Solid bot-readiness waits observe an adapter signal that the transform aborts on failure or cancellation, including request abort, lifetime expiry, and external SSR cleanup.
+These waits cannot keep the response promise pending after the transform terminates.
+The extra controller is allocated only for bot waits on the readable-stream paths.
 Each wait removes its listener when the wait ends.
 
 ## Test coverage

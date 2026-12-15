@@ -10,40 +10,20 @@ import {
 import type { AnyRouter } from '@tanstack/router-core'
 import type { ReactNode } from 'react'
 
-type ExitCapableStorage = {
-  exit?: <T>(callback: () => T) => T
-}
-
-const START_STORAGE_KEY = Symbol.for('tanstack-start:start-storage-context')
-const EVENT_STORAGE_KEY = Symbol.for('tanstack-start:event-storage')
-
 const noop = () => {}
 
-function suppressPromiseRejection(promise: PromiseLike<unknown> | undefined) {
-  if (promise === undefined) {
-    return
+function releaseReaderLock(reader: ReadableStreamDefaultReader<Uint8Array>) {
+  try {
+    reader.releaseLock()
+  } catch {
+    // ignore — reader may already be released
   }
-  // Resolve user thenables in the originating request context before attaching
-  // the detached noop catch outside TanStack Start's AsyncLocalStorage stores.
-  const resolved = Promise.resolve(promise)
-  const globals = globalThis as Record<symbol, ExitCapableStorage | undefined>
-  const startStorage = globals[START_STORAGE_KEY]
-  const eventStorage = globals[EVENT_STORAGE_KEY]
-  const attach = () => {
-    void resolved.catch(noop)
-  }
-  const withoutEvent = () => {
-    if (typeof eventStorage?.exit === 'function') {
-      eventStorage.exit(attach)
-    } else {
-      attach()
-    }
-  }
-  if (typeof startStorage?.exit === 'function') {
-    startStorage.exit(withoutEvent)
-  } else {
-    withoutEvent()
-  }
+}
+
+function createCleanupAbortError() {
+  const error = new Error('SSR stream transform aborted by router SSR cleanup')
+  error.name = 'AbortError'
+  return error
 }
 
 export const renderRouterToStream = async ({
@@ -62,15 +42,18 @@ export const renderRouterToStream = async ({
     router.serverSsr?.cleanup()
     throw signal.reason
   }
-  const initialServerSsr = router.serverSsr
+  if (!router.serverSsr) {
+    throw new Error('Invariant failed: router.serverSsr is required')
+  }
   let rendererTeardown = false
+  let installingTransform = false
   const bot = isbot(request.headers.get('User-Agent'))
   const onError =
     (
       renderer: string,
     ): ReactDOMServer.RenderToPipeableStreamOptions['onError'] =>
     (error, info) => {
-      if (!rendererTeardown && !signal.aborted) {
+      if (!rendererTeardown && !installingTransform && !signal.aborted) {
         console.error(`Error in ${renderer}:`, error, info)
       }
     }
@@ -83,92 +66,167 @@ export const renderRouterToStream = async ({
         progressiveChunkSize: Number.POSITIVE_INFINITY,
         onError: onError('renderToReadableStream'),
       })
-      let waitingForReady = bot
-      let aborted = false
-      let abortReason: unknown
-      let readySettled = false
-      let wakeReady: (() => void) | undefined
-      const wake = () => {
-        const fn = wakeReady
-        wakeReady = undefined
-        fn?.()
+
+      if (!bot) {
+        if (signal.aborted) {
+          rendererTeardown = true
+          void stream.cancel(signal.reason).catch(noop)
+          throw signal.reason
+        }
+        if (!router.serverSsr) {
+          const error = createCleanupAbortError()
+          rendererTeardown = true
+          void stream.cancel(error).catch(noop)
+          throw error
+        }
+        installingTransform = true
+        let responseStream: ReadableStream<Uint8Array>
+        try {
+          responseStream = transformReadableStreamWithRouter(router, stream, {
+            rendererSafePoint: 'script-close',
+            signal,
+            onAbort: () => {
+              rendererTeardown = true
+            },
+          })
+        } catch (error) {
+          rendererTeardown = true
+          if (!stream.locked) {
+            void stream.cancel(error).catch(noop)
+          }
+          throw error
+        } finally {
+          installingTransform = false
+        }
+        return createSsrStreamResponse(
+          router,
+          new Response(responseStream, {
+            status: getSsrStatus(router),
+            headers: responseHeaders,
+          }),
+        )
       }
-      let allReady: Promise<void> | undefined
-      let transformCalled = false
+
+      // For bots, keep transformReadableStreamWithRouter as the sole lifecycle
+      // owner (request abort, single stream lifetime budget, external cleanup,
+      // and hydration failures), while deferring the first React read until
+      // stream.allReady settles so eager transform pulling does not flush
+      // Suspense fallback templates or $RC patch scripts.
+      const rendererAbort = new AbortController()
+      let releaseBotRead: (() => void) | undefined
+      const botReady = new Promise<void>((resolve) => {
+        releaseBotRead = resolve
+      })
+      const abortBot = (reason?: unknown) => {
+        if (rendererTeardown) {
+          return
+        }
+        rendererTeardown = true
+        rendererAbort.abort(reason)
+        releaseBotRead?.()
+        releaseBotRead = undefined
+      }
+
+      let reactReader: ReadableStreamDefaultReader<Uint8Array> | undefined
+      let streamCancelled = false
+      let streamDone = false
+      const deferredStream = new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            try {
+              if (!reactReader) {
+                await botReady
+                if (rendererTeardown) {
+                  return
+                }
+                reactReader = stream.getReader()
+              }
+              const reader = reactReader
+              const { done, value } = await reader.read()
+              if (rendererTeardown) {
+                return
+              }
+              if (done) {
+                streamDone = true
+                if (reactReader === reader) {
+                  reactReader = undefined
+                  releaseReaderLock(reader)
+                }
+                controller.close()
+              } else {
+                controller.enqueue(value)
+              }
+            } catch (error) {
+              if (reactReader) {
+                const reader = reactReader
+                reactReader = undefined
+                releaseReaderLock(reader)
+              }
+              if (rendererTeardown) {
+                return
+              }
+              throw error
+            }
+          },
+          cancel(reason) {
+            abortBot(reason)
+            if (reactReader) {
+              const reader = reactReader
+              reactReader = undefined
+              streamCancelled = true
+              const cancelled = reader.cancel(reason)
+              releaseReaderLock(reader)
+              return cancelled
+            }
+            if (!streamCancelled && !streamDone) {
+              streamCancelled = true
+              return stream.cancel(reason)
+            }
+            return undefined
+          },
+        },
+        { highWaterMark: 0 },
+      )
+
       let responseStream: ReadableStream<Uint8Array> | undefined
       try {
-        if (bot) {
-          allReady = stream.allReady
-        }
         if (signal.aborted) {
           throw signal.reason
         }
-        if (initialServerSsr && !router.serverSsr) {
-          const error = new Error(
-            'SSR stream transform aborted by router SSR cleanup',
-          )
-          error.name = 'AbortError'
-          throw error
+        if (!router.serverSsr) {
+          throw createCleanupAbortError()
         }
-        transformCalled = true
-        responseStream = transformReadableStreamWithRouter(router, stream, {
-          rendererSafePoint: 'script-close',
-          signal,
-          // Gate upstream pulls on stream.allReady for bots so the transform
-          // owns readiness observation, abort, lifetime, external cleanup, and
-          // hydration failures without starting React flowing early.
-          ...(bot
-            ? {
-                ready: allReady,
-                onReady: () => {
-                  readySettled = true
-                  wake()
-                },
-              }
-            : undefined),
-          onAbort: (reason) => {
-            rendererTeardown = true
-            if (waitingForReady && !aborted) {
-              aborted = true
-              abortReason = reason
-              wake()
-            }
+        responseStream = transformReadableStreamWithRouter(
+          router,
+          deferredStream,
+          {
+            rendererSafePoint: 'script-close',
+            signal,
+            onAbort: abortBot,
           },
-        })
-        if (bot) {
-          if (!readySettled && !aborted) {
-            await new Promise<void>((resolve) => {
-              wakeReady = resolve
-            })
-          }
-          waitingForReady = false
-          if (aborted) {
-            const reason = abortReason
-            abortReason = undefined
-            throw reason
-          }
-        }
+        )
+        await waitForRequest(stream.allReady, rendererAbort.signal)
+        rendererAbort.signal.throwIfAborted()
+        releaseBotRead?.()
+        releaseBotRead = undefined
+        return createSsrStreamResponse(
+          router,
+          new Response(responseStream, {
+            status: getSsrStatus(router),
+            headers: responseHeaders,
+          }),
+        )
       } catch (error) {
-        waitingForReady = false
-        abortReason = undefined
-        rendererTeardown = true
-        if (!transformCalled) {
-          suppressPromiseRejection(allReady)
-        }
+        abortBot(error)
+        void stream.allReady.catch(noop)
         if (responseStream) {
           void responseStream.cancel(error).catch(noop)
-        } else if (!stream.locked) {
+        } else if (!streamCancelled && !streamDone && !stream.locked) {
+          streamCancelled = true
           void stream.cancel(error).catch(noop)
         }
         throw error
       }
-      return createSsrStreamResponse(
-        router,
-        new Response(responseStream, {
-          status: getSsrStatus(router),
-          headers: responseHeaders,
-        }),
-      )
     }
 
     if (typeof ReactDOMServer.renderToPipeableStream === 'function') {
@@ -214,6 +272,7 @@ export const renderRouterToStream = async ({
         )
 
         await waitForRequest(ready, rendererAbort.signal)
+        rendererAbort.signal.throwIfAborted()
         pipeable.pipe(reactAppPassthrough)
 
         return createSsrStreamResponse(
