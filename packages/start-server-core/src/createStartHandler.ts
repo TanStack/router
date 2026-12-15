@@ -735,16 +735,16 @@ export function createStartHandler<TRegister = Register>(
         )
       }
 
-      // Memoized router getter
-      const getRouter = (): Promise<AnyRouter> => {
-        routerPromise ??= (async () => {
-          signal.throwIfAborted()
-          const routerUrl = url === requestUrl ? getNormalizedURL(url).url : url
-          const pendingRouter = entries.routerEntry.getRouter()
-          const requestRouter = isPromise(pendingRouter)
-            ? await waitForRequest(pendingRouter, signal)
-            : pendingRouter
+      const getRouter = () => {
+        if (router) {
+          return router
+        }
+        if (routerPromise) {
+          return routerPromise
+        }
 
+        const setupRouter = (requestRouter: AnyRouter) => {
+          const routerUrl = url === requestUrl ? getNormalizedURL(url).url : url
           let isShell = IS_SHELL_ENV
           if (IS_PRERENDERING && !isShell) {
             isShell = request.headers.get(HEADERS.TSS_SHELL) === 'true'
@@ -775,8 +775,21 @@ export function createStartHandler<TRegister = Register>(
 
           router = requestRouter
           return requestRouter
-        })()
+        }
 
+        try {
+          signal.throwIfAborted()
+          const pendingRouter = entries.routerEntry.getRouter()
+          if (!isPromise(pendingRouter)) {
+            return setupRouter(pendingRouter)
+          }
+          routerPromise = waitForRequest(pendingRouter, signal).then(
+            setupRouter,
+          )
+        } catch (error) {
+          // Reuse synchronous failures just like rejected async factories.
+          routerPromise = Promise.reject(error)
+        }
         return routerPromise
       }
 
@@ -784,7 +797,8 @@ export function createStartHandler<TRegister = Register>(
         ? ('serverFn' as const)
         : ('router' as const)
       const startContext = {
-        getRouter,
+        // Only public getRouterInstance() reads need a stable server promise.
+        getRouter: () => (routerPromise ??= Promise.resolve(getRouter())),
         startOptions: requestStartOptions,
         request,
         executedRequestMiddlewares,
@@ -1020,7 +1034,7 @@ export function createStartHandler<TRegister = Register>(
           }
         }
       }
-      // `routerPromise` stays memoized: a streamed Suspense boundary or a late
+      // The router stays memoized: a streamed Suspense boundary or a late
       // server function may still ask for this request's router.
     }
     return response
@@ -1041,7 +1055,7 @@ const SERIALIZED_REDIRECT_HEADERS: ReadonlyMap<string, string | null> = new Map(
 
 async function handleRedirectResponse(
   ssrResponse: SsrResponse,
-  getRouter: () => Promise<AnyRouter>,
+  getRouter: RouterEntry['getRouter'],
   signal: AbortSignal,
   serializeRedirect: boolean,
   event: StartEvent,
@@ -1088,7 +1102,10 @@ async function handleRedirectResponse(
     opts.href = href
     redirect.headers.set('Location', href)
   } else {
-    const router = await getRouter()
+    const pendingRouter = getRouter()
+    const router = isPromise(pendingRouter)
+      ? await pendingRouter
+      : pendingRouter
     signal.throwIfAborted()
     // Resolves `redirect` in place.
     router.resolveRedirect(redirect)
@@ -1163,7 +1180,7 @@ async function handleServerRoutes({
   signal,
   event,
 }: {
-  getRouter: () => Promise<AnyRouter>
+  getRouter: RouterEntry['getRouter']
   request: Request
   executeRouter: (
     serverContext: any,
@@ -1175,7 +1192,8 @@ async function handleServerRoutes({
   signal: AbortSignal
   event: StartEvent
 }): Promise<SsrResponse> {
-  const router = await getRouter()
+  const pendingRouter = getRouter()
+  const router = isPromise(pendingRouter) ? await pendingRouter : pendingRouter
   const { pathname } = router.latestLocation
   // this will perform a fuzzy match, however for server routes we need an exact match
   // if the route is not an exact match, executeRouter will handle rendering the app router
