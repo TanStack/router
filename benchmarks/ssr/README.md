@@ -61,6 +61,25 @@ Each scenario isolates one Start server-side responsibility so benchmark changes
 
 The [static Early Hints case](./scenarios/assets/react/speed.static-early-hints.bench.ts) runs the shared TanStack Start collector in the React assets project. Each batch delivers script and CSS links to `onEarlyHints` for 32 fresh collectors using the same matched routes and manifest. It excludes rendering, asset transforms and HTTP 103 transmission.
 
+## Nested React layouts
+
+The default React suite also measures TanStack Router's `renderRouterToString`,
+including HTML response creation, without hydration or TanStack Start request
+handling. Each pair renders the same nested sections at 4, 8, 16 or 32
+matches, including the root. Every non-leaf renders
+an `Outlet`. `nested-outlets` reads each breadcrumb directly from the route's
+static data. `nested-matches` calls `useMatches()` at every level, including
+the leaf, and indexes the list once for that level's breadcrumb.
+
+Each render gets a fresh server router loaded once before timing. Afterward,
+the benchmark checks the match count and all rendered breadcrumbs in order.
+Each scenario and depth has its own file and worker. For example:
+
+```bash
+pnpm benchmark:ssr react/speed.nested-outlets-16.bench.ts
+pnpm benchmark:ssr react/speed.nested-matches-16.bench.ts
+```
+
 ## Run
 
 The [local CPU runner](../README.md#local-cpu-benchmarks) builds through Nx

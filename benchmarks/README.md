@@ -4,12 +4,12 @@ The [Benchmarks workflow](../.github/workflows/benchmarks.yml) runs these
 checks on `ubuntu-24.04-arm` for eligible main pushes, PRs and manual runs.
 Pinning the OS and architecture keeps the runner environment consistent.
 
-| Suite                                                 | Workload                                              | Instrument |
-| ----------------------------------------------------- | ----------------------------------------------------- | ---------- |
-| [router-core](./router-core/README.md)                | Headless TanStack Router hot paths                    | Simulation |
-| [client-nav](./client-nav/README.md)                  | Navigation, mounting and hydration in Node/jsdom      | Simulation |
-| [ssr](./ssr/README.md)                                | TanStack Start requests against built server handlers | Simulation |
-| [memory-client and memory-server](./memory/README.md) | Client and server allocations and retention           | Memory     |
+| Suite                                                 | Workload                                           | Instrument |
+| ----------------------------------------------------- | -------------------------------------------------- | ---------- |
+| [router-core](./router-core/README.md)                | Headless TanStack Router hot paths                 | Simulation |
+| [client-nav](./client-nav/README.md)                  | Navigation, mounting and hydration in Node/jsdom   | Simulation |
+| [ssr](./ssr/README.md)                                | TanStack Start requests and nested React rendering | Simulation |
+| [memory-client and memory-server](./memory/README.md) | Client and server allocations and retention        | Memory     |
 
 The framework suites run separately for React, Solid and Vue. For each
 framework, two [Vitest shards](https://codspeed.io/docs/benchmarks/nodejs/vitest#running-benchmarks-in-parallel-ci-jobs)
