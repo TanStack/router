@@ -1,9 +1,19 @@
+import { setImmediate } from 'node:timers/promises'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import { defineComponent } from 'vue'
+import { createControlledPromise } from '@tanstack/router-core'
 import {
   attachRouterServerSsrUtils,
+  createRequestHandler,
   normalizeSsrResponse,
 } from '@tanstack/router-core/ssr/server'
-import { createMemoryHistory, createRootRoute, createRouter } from '../src'
+import {
+  RouterContextProvider,
+  Scripts,
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+} from '../src'
 import type { RouterManagedTag } from '@tanstack/router-core'
 import type * as RouterSsrServer from '@tanstack/router-core/ssr/server'
 import type * as VueServerRenderer from 'vue/server-renderer'
@@ -105,16 +115,194 @@ function renderScript(tag: RouterManagedTag) {
   return `<script${id}${nonce}${streamPart}>${tag.children ?? ''}</script>`
 }
 
+const browser =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+
+test.each([
+  { userAgent: 'Googlebot', streaming: { render: true }, progressive: true },
+  { userAgent: 'Googlebot', streaming: undefined, progressive: false },
+  {
+    userAgent: browser,
+    streaming: { render: false },
+    progressive: false,
+  },
+])(
+  'render $streaming for $userAgent streams independent hydration after Vue finishes',
+  async ({ userAgent, streaming, progressive }) => {
+    rendererMocks.renderToWebStream.mockImplementationOnce(
+      actualVueServerRenderer.renderToWebStream,
+    )
+    rendererMocks.renderToString.mockImplementationOnce(
+      actualVueServerRenderer.renderToString,
+    )
+    const content = createControlledPromise<string>()
+    const unrelated = createControlledPromise<string>()
+    const started = createControlledPromise<void>()
+    const Deferred = defineComponent({
+      async setup() {
+        started.resolve()
+        const value = await content
+        return () => <span>{value}</span>
+      },
+    })
+    const router = createRouter({
+      routeTree: createRootRoute(),
+      isServer: true,
+      dehydrate: () => ({ content, unrelated }),
+    })
+    const pending = createRequestHandler({
+      createRouter: () => router,
+      request: new Request('http://localhost/', {
+        headers: { 'User-Agent': userAgent },
+        signal: AbortSignal.timeout(5000),
+      }),
+      ssr: { streaming },
+    })((ctx) =>
+      renderRouterToStream({
+        ...ctx,
+        App: {
+          inheritAttrs: false,
+          render: () => (
+            <html>
+              <body>
+                <p>vue-shell</p>
+                <RouterContextProvider router={router}>
+                  <Scripts />
+                </RouterContextProvider>
+                <Deferred />
+              </body>
+            </html>
+          ),
+        },
+      }),
+    )
+
+    try {
+      await Promise.race([started, pending])
+      const shell = await Promise.race([pending, setImmediate()])
+      expect(shell instanceof Response).toBe(progressive)
+      if (!progressive) {
+        content.resolve('vue-resolved')
+      }
+      // The held path can finish Vue without first draining unrelated hydration.
+      const response = await Promise.race([pending, setImmediate()])
+      expect(response).toBeInstanceOf(Response)
+      if (!response) {
+        throw new Error('Vue did not release the completed document')
+      }
+      const decoder = new TextDecoder()
+      let html = ''
+      await response.body!.pipeTo(
+        new WritableStream<Uint8Array>({
+          write(chunk) {
+            html += decoder.decode(chunk, { stream: true })
+            if (content.status === 'pending' && html.includes('vue-shell')) {
+              expect(html).not.toContain('vue-resolved')
+              content.resolve('vue-resolved')
+            }
+            if (
+              unrelated.status === 'pending' &&
+              html.includes('<span>vue-resolved</span>')
+            ) {
+              expect(html).not.toContain('$_TSR.e()')
+              unrelated.resolve('late-vue-router-value')
+            }
+          },
+        }),
+      )
+      html += decoder.decode()
+      expect(html.match(/<!DOCTYPE html>/g)).toHaveLength(1)
+      expect(html.startsWith('<!DOCTYPE html><html')).toBe(true)
+      expect(html).toContain('<p>vue-shell</p>')
+      expect(html).toContain('<span>vue-resolved</span>')
+      expect(html).toContain('late-vue-router-value')
+      expect(html).toContain('$_TSR.e()')
+      expect(html.endsWith('</body></html>')).toBe(true)
+      expect(router.serverSsr).toBeUndefined()
+    } finally {
+      content.resolve('vue-resolved')
+      unrelated.resolve('late-vue-router-value')
+      router.serverSsr?.cleanup()
+    }
+  },
+)
+
+test.each(['abort', 'cancel', 'serialization failure'] as const)(
+  'releases a held Vue document on %s after the initial HTML',
+  async (outcome) => {
+    const data = createControlledPromise<string>()
+    const controller = new AbortController()
+    const cleanup = vi.fn()
+    const router = createRouter({
+      routeTree: createRootRoute(),
+      isServer: true,
+      dehydrate: () => ({ data }),
+    })
+    const pending = createRequestHandler({
+      createRouter: () => router,
+      request: new Request('http://localhost/', {
+        headers: { 'User-Agent': browser },
+        signal: controller.signal,
+      }),
+      ssr: { streaming: { render: false } },
+    })((ctx) => {
+      router.serverSsr!.onCleanup(cleanup)
+      const scripts = router.serverSsr!.takeInitialHydrationScriptTags()!
+      const tags = [...scripts.before, scripts.boundary!]
+        .map(renderScript)
+        .join('')
+      rendererMocks.renderToString.mockResolvedValueOnce(
+        `<html><body><main>ready</main>${tags}</body></html>`,
+      )
+      return renderRouterToStream({ ...ctx, App: { render: () => null } })
+    })
+    try {
+      const response = await Promise.race([pending, setImmediate()])
+      if (!response) {
+        throw new Error('The handler waited for unrelated hydration')
+      }
+      const reader = response.body!.getReader()
+      const decoder = new TextDecoder()
+      let html = ''
+      while (!html.includes('<main>ready</main>')) {
+        const chunk = await reader.read()
+        expect(chunk.done).toBe(false)
+        html += decoder.decode(chunk.value, { stream: true })
+      }
+      expect(cleanup).not.toHaveBeenCalled()
+      if (outcome === 'cancel') {
+        await reader.cancel('consumer gone')
+      } else {
+        const error = new Error('request gone')
+        if (outcome === 'abort') {
+          controller.abort(error)
+        } else {
+          vi.spyOn(console, 'error').mockImplementation(() => {})
+          // @ts-expect-error Simulate an untyped producer returning a non-serializable value.
+          data.resolve(() => {})
+        }
+        await expect(reader.closed).rejects.toEqual(
+          outcome === 'abort' ? error : expect.any(Error),
+        )
+      }
+      reader.releaseLock()
+      expect(cleanup).toHaveBeenCalledExactlyOnceWith(false)
+      expect(router.serverSsr).toBeUndefined()
+    } finally {
+      data.resolve('late')
+      router.serverSsr?.cleanup()
+    }
+  },
+)
+
 describe('renderRouterToStream - sync setup failures', () => {
   test('bot string response preserves hydration scripts and cleans up', async () => {
     const router = await buildRouter()
     await router.serverSsr!.dehydrate()
     const cleanup = vi.spyOn(router.serverSsr!, 'cleanup')
     const initialScripts = router.serverSsr!.takeInitialHydrationScriptTags()!
-    expect(initialScripts.boundary.attrs).not.toHaveProperty('id')
-    const renderedScripts = [...initialScripts.before, initialScripts.boundary]
-      .map(renderScript)
-      .join('')
+    expect(initialScripts.boundary).toBeUndefined()
+    const renderedScripts = initialScripts.before.map(renderScript).join('')
     rendererMocks.renderToString.mockResolvedValueOnce(
       `<html><body><main>bot</main>${renderedScripts}</body></html>`,
     )
@@ -132,7 +320,7 @@ describe('renderRouterToStream - sync setup failures', () => {
 
     const html = await response.text()
     expect(html).toContain('$_TSR.e()')
-    expect(html).toContain(initialScripts.boundary.children)
+    expect(html).not.toContain('$tsr-stream-boundary')
     expect(html.indexOf('$_TSR.e()')).toBeLessThan(html.indexOf('</body>'))
     expect(cleanup).toHaveBeenCalledOnce()
     expect(router.serverSsr).toBeUndefined()
@@ -198,7 +386,10 @@ describe('renderRouterToStream - sync setup failures', () => {
     const router = await buildRouter()
     await router.serverSsr!.dehydrate()
     const initialScripts = router.serverSsr!.takeInitialHydrationScriptTags()!
-    const renderedScripts = [...initialScripts.before, initialScripts.boundary]
+    const renderedScripts = [
+      ...initialScripts.before,
+      ...(initialScripts.boundary ? [initialScripts.boundary] : []),
+    ]
       .map(renderScript)
       .join('')
     const appHtml = `<html><body><main>app</main>${renderedScripts}</body></html>`
@@ -407,5 +598,116 @@ describe('renderRouterToStream - sync setup failures', () => {
       warnSpy.mockRestore()
       router.serverSsr?.cleanup()
     }
+  })
+
+  test('transferring/detaching the DOCTYPE chunk from one response does not corrupt later responses', async () => {
+    const encoder = new TextEncoder()
+    const decoder = new TextDecoder()
+
+    const renderResponse = async (bodyHtml: string, hydrate: boolean) => {
+      let resolveDeferred: ((value: string) => void) | undefined
+      const deferred = hydrate
+        ? new Promise<string>((resolve) => {
+            resolveDeferred = resolve
+          })
+        : undefined
+      const rootRoute = createRootRoute({
+        loader: () => (deferred ? { deferred } : undefined),
+        component: { template: '<div/>' } as any,
+      })
+      const router = createRouter({
+        history: createMemoryHistory({ initialEntries: ['/'] }),
+        routeTree: rootRoute,
+      })
+      router.isServer = true
+      attachRouterServerSsrUtils({ router, manifest: undefined })
+      await router.load()
+      let scripts = ''
+      if (hydrate) {
+        await router.serverSsr!.dehydrate()
+        const initialScripts =
+          router.serverSsr!.takeInitialHydrationScriptTags()!
+        scripts = [
+          ...initialScripts.before,
+          ...(initialScripts.boundary ? [initialScripts.boundary] : []),
+        ]
+          .map(renderScript)
+          .join('')
+      } else {
+        router.serverSsr!.disableHydration()
+      }
+      rendererMocks.renderToWebStream.mockReturnValueOnce(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(`<html><body>${bodyHtml}${scripts}</body></html>`),
+            )
+            controller.close()
+          },
+        }),
+      )
+      return {
+        resolveDeferred,
+        scripts,
+        response: unwrapResponse(
+          await renderRouterToStream({
+            request: new Request('http://localhost/'),
+            router,
+            responseHeaders: new Headers(),
+            App: { template: '<div/>' } as any,
+          }),
+        ),
+      }
+    }
+
+    // Response 1 (hydrated merge path): detach chunk 1 (`<!DOCTYPE html>`).
+    const first = await renderResponse('first', true)
+    const firstReader = first.response.body!.getReader()
+    const firstChunk = await firstReader.read()
+    expect(firstChunk.done).toBe(false)
+    const transferred = structuredClone(firstChunk.value!, {
+      transfer: [firstChunk.value!.buffer],
+    })
+    expect(decoder.decode(transferred)).toBe('<!DOCTYPE html>')
+    first.resolveDeferred!('late-value')
+    const firstRest: Array<string> = []
+    for (;;) {
+      const { done, value } = await firstReader.read()
+      if (done) {
+        break
+      }
+      firstRest.push(decoder.decode(value))
+    }
+    const firstHtml = firstRest.join('')
+    expect(firstHtml).toContain(`<html><body>first${first.scripts}`)
+    expect(firstHtml).toContain('late-value')
+    expect(firstHtml).toContain('$_TSR.e()')
+    expect(firstHtml.endsWith('</body></html>')).toBe(true)
+
+    // Response 2 (pass-through path): must still start with `<!DOCTYPE html>`
+    // and remain unaffected by Response 1's transfer/detachment.
+    const second = await renderResponse('second', false)
+    const secondReader = second.response.body!.getReader()
+    const secondFirst = await secondReader.read()
+    expect(secondFirst.done).toBe(false)
+    const transferredSecond = structuredClone(secondFirst.value!, {
+      transfer: [secondFirst.value!.buffer],
+    })
+    expect(decoder.decode(transferredSecond)).toBe('<!DOCTYPE html>')
+    const secondRest: Array<string> = []
+    for (;;) {
+      const { done, value } = await secondReader.read()
+      if (done) {
+        break
+      }
+      secondRest.push(decoder.decode(value))
+    }
+    expect(secondRest.join('')).toBe('<html><body>second</body></html>')
+
+    // Response 3: verifies Response 2's pass-through detach also kept DOCTYPE intact.
+    const third = await renderResponse('third', false)
+    expect(await third.response.text()).toBe(
+      '<!DOCTYPE html><html><body>third</body></html>',
+    )
   })
 })

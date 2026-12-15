@@ -12,6 +12,7 @@ import {
   BaseRootRoute,
   BaseRoute,
   RouterCore,
+  createControlledPromise,
   createNonReactiveMutableStore,
   createNonReactiveReadonlyStore,
   createSerializationAdapter,
@@ -2044,6 +2045,230 @@ describe('createStartHandler router request Accept handling', () => {
       expect(response.status).not.toBe(406)
       expect(await response.text()).toBe('ok')
       expect(render).toHaveBeenCalledTimes(1)
+    },
+  )
+})
+
+describe('createStartHandler SSR streaming', () => {
+  const browser =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+  const bot = 'Googlebot'
+
+  function documentRequest(userAgent: string, signal?: AbortSignal) {
+    return new Request('http://localhost/', {
+      headers: { 'User-Agent': userAgent },
+      signal,
+    })
+  }
+
+  function renderDecision({ router }: { router: AnyRouter }) {
+    return Response.json(router.serverSsr!.shouldStream('render'))
+  }
+
+  const policies = [
+    ['default', undefined, true, false],
+    ['static true', { render: true }, true, true],
+    ['static false', { render: false }, false, false],
+    ['sync true', () => ({ render: true }), true, true],
+    ['sync false', () => ({ render: false }), false, false],
+    ['sync default', () => undefined, true, false],
+    ['async true', async () => ({ render: true }), true, true],
+    ['async false', async () => ({ render: false }), false, false],
+    ['async default', async () => undefined, true, false],
+  ] as const
+
+  it.each(policies)(
+    'applies the %s policy to browser and bot requests',
+    async (_, policy, forBrowser, forBot) => {
+      startMocks.routerFactory = makeRouter
+      const streaming =
+        typeof policy === 'function' ? vi.fn(() => policy()) : policy
+      const handle = createTestStartHandler(
+        streaming
+          ? { handler: renderDecision, ssr: { streaming } }
+          : renderDecision,
+      )
+
+      for (const [agent, expected] of [
+        [browser, forBrowser],
+        [bot, forBot],
+      ] as const) {
+        const request = documentRequest(agent)
+        const get = vi.spyOn(request.headers, 'get')
+        const response = await handle(request, { ssr: {} })
+        expect(await response.json()).toBe(expected)
+        if (forBrowser === forBot) {
+          expect(get).not.toHaveBeenCalledWith(
+            expect.stringMatching(/^user-agent$/i),
+          )
+        }
+        if (typeof streaming === 'function') {
+          expect(streaming).toHaveBeenCalledOnce()
+          streaming.mockClear()
+        }
+      }
+    },
+  )
+
+  it.each([true, false])(
+    'overrides the policy with %s without affecting a concurrent request',
+    async (render) => {
+      startMocks.routerFactory = makeRouter
+      const inherited = documentRequest(render ? browser : bot)
+      const decision = createControlledPromise<{ render: boolean }>()
+      const streaming = vi.fn(({ request }: { request: Request }) => {
+        if (request !== inherited) {
+          throw new Error('An override should bypass the policy')
+        }
+        return decision
+      })
+      const handle = createTestStartHandler({
+        handler: renderDecision,
+        ssr: { streaming },
+      })
+
+      const pending = handle(inherited)
+      const overridden = await handle(documentRequest(render ? bot : browser), {
+        ssr: { streaming: { render } },
+      })
+      decision.resolve({ render: !render })
+
+      const original = await pending
+      expect(await overridden.json()).toBe(render)
+      expect(await original.json()).toBe(!render)
+      expect(streaming).toHaveBeenCalledOnce()
+    },
+  )
+
+  it('does not start a document after middleware returned during manifest resolution', async () => {
+    const started = createControlledPromise<void>()
+    const inlineCss = createControlledPromise<boolean>()
+    const loader = vi.fn()
+    const streaming = vi.fn(() => ({ render: true }))
+    const render = vi.fn(renderDecision)
+    startMocks.router = makeRouter({ loader })
+    startMocks.requestMiddleware = [
+      createMiddleware().server(({ next }) =>
+        Promise.race([next(), started.then(() => new Response('fallback'))]),
+      ),
+    ]
+    const handle = createStartHandler({
+      handler: render,
+      ssr: { streaming },
+      inlineCss: () => {
+        started.resolve()
+        return inlineCss
+      },
+    })
+
+    const response = await handle(documentRequest(browser))
+    inlineCss.resolve(true)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(await response.text()).toBe('fallback')
+    expect(loader).not.toHaveBeenCalled()
+    expect(streaming).not.toHaveBeenCalled()
+    expect(render).not.toHaveBeenCalled()
+  })
+
+  it('skips the policy for redirects, direct routes and server functions', async () => {
+    const streaming = vi.fn(() => ({ render: false }))
+    const handle = createStartHandler({
+      handler: renderDecision,
+      ssr: { streaming },
+    })
+    startMocks.router = makeRouter({
+      loader: () => {
+        throw redirect({ to: '/login' })
+      },
+    })
+    const response = await handle(documentRequest(browser))
+    expect(response.status).toBe(307)
+    expect(response.headers.get('Location')).toBe('/login')
+
+    startMocks.router = makeRouter({
+      component: undefined,
+      server: { handlers: { GET: () => new Response('direct') } },
+    })
+    const direct = await handle(documentRequest(browser))
+    expect(await direct.text()).toBe('direct')
+
+    startMocks.serverFnResult = new Response('rpc')
+    const rpc = await handle(createProtocolRequest())
+    expect(await rpc.text()).toBe('rpc')
+    expect(streaming).not.toHaveBeenCalled()
+  })
+
+  it.each(['throws', 'rejects'])(
+    'propagates a policy that %s and cancels deferred loader work before head',
+    async (failure) => {
+      const error = new Error('policy failed')
+      const head = vi.fn()
+      const render = vi.fn(renderDecision)
+      let signal!: AbortSignal
+      startMocks.router = makeRouter({
+        loader: ({ abortController }: { abortController: AbortController }) => {
+          signal = abortController.signal
+          return { deferred: waitForAbortOrRelease(signal) }
+        },
+        head,
+      })
+      const handle = createStartHandler({
+        handler: render,
+        ssr: {
+          streaming: () => {
+            if (failure === 'throws') {
+              throw error
+            }
+            return Promise.reject(error)
+          },
+        },
+      })
+
+      await expect(handle(documentRequest(browser))).rejects.toBe(error)
+      expect(signal.aborted).toBe(true)
+      expect(head).not.toHaveBeenCalled()
+      expect(render).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each(['resolves', 'rejects'])(
+    'abandons a pending policy that %s after abort and serves the next request',
+    async (settlement) => {
+      const head = vi.fn()
+      const render = vi.fn(renderDecision)
+      startMocks.routerFactory = () => makeRouter({ head })
+      const controller = new AbortController()
+      const first = documentRequest(browser, controller.signal)
+      const reason = new Error('request disconnected')
+      const started = createControlledPromise<void>()
+      const decision = createControlledPromise<{ render: boolean }>()
+      const handle = createStartHandler({
+        handler: render,
+        ssr: {
+          streaming: ({ request }) => {
+            if (request === first) {
+              started.resolve()
+              return decision
+            }
+            return { render: false }
+          },
+        },
+      })
+
+      const pending = handle(first)
+      await Promise.race([started, pending])
+      controller.abort(reason)
+      await expect(pending).rejects.toBe(reason)
+      if (settlement === 'resolves') {
+        decision.resolve({ render: true })
+      } else {
+        decision.reject(new Error('late failure'))
+      }
+
+      const response = await handle(documentRequest(browser))
+      expect(await response.json()).toBe(false)
+      expect(head).toHaveBeenCalledOnce()
+      expect(render).toHaveBeenCalledOnce()
     },
   )
 })

@@ -978,16 +978,16 @@ test('server response headers stop at the terminal render boundary', async () =>
     path: '/child',
     headers: () => ({ 'x-child': 'child' }),
   })
-  const router = createTestRouter({
-    routeTree: rootRoute.addChildren([parentRoute.addChildren([childRoute])]),
-    history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
-    isServer: true,
-  })
+  const routeTree = rootRoute.addChildren([
+    parentRoute.addChildren([childRoute]),
+  ])
+  const createRouter = () => createTestRouter({ routeTree, isServer: true })
 
-  await router.load()
-  expect(router.state.matches.at(-1)?.headers).toEqual({ 'x-child': 'child' })
+  const success = await loadServerResponse(createRouter(), '/parent/child')
+  expect(success.headers.get('x-child')).toBe('child')
 
   failParent = true
+  const router = createRouter()
   const response = await loadServerResponse(router, '/parent/child')
 
   expect(router.state.matches).toHaveLength(3)

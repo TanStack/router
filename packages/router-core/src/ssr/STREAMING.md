@@ -11,7 +11,7 @@ The renderer and Seroval produce output independently.
 - A **hydration source** is one complete JavaScript source string from the router or Seroval.
 - An **initial tag** is a hydration `<script>` that `<Scripts>` renders with the application HTML.
 - A **late record** is a self-removing hydration `<script>` that the transform inserts later.
-- When hydration is enabled, the **boundary** is the final script from the first server render of `<Scripts>`.
+- When hydration is enabled and serialization is still pending at the first server render of `<Scripts>`, the **boundary** is the final script from `<Scripts>`.
 - A **safe point** is a position where the transform can insert a late record.
 - The **canonical close** is the exact byte sequence `</body></html>`.
 
@@ -54,7 +54,7 @@ A normal hydration request has these steps:
 2. `serverSsr.dehydrate()` builds the router state and starts Seroval.
 3. Seroval sends complete hydration sources to the hydration state.
 4. The first server render of `<Scripts>` takes all hydration sources that are ready.
-5. `<Scripts>` renders initial tags, route scripts, manifest scripts, and one boundary.
+5. `<Scripts>` renders initial tags, route scripts, manifest scripts, and (when serialization is still pending) one boundary.
 6. The transform inserts later hydration sources at safe points.
 7. Natural completion, cancellation, or failure cleans Router-owned request state.
 
@@ -63,6 +63,23 @@ It can also contain data from `router.options.dehydrate()`.
 Promises and streams in that data can produce hydration sources later.
 The request signal stops Router's wait for this hook, but is not passed into
 the application callback.
+
+### Render policy
+
+For a document request, the server load chooses `ssr.streaming` after loaders,
+redirects and error boundary selection, before projecting `head`, `scripts`
+and `headers`. A callback receives the current rendered branch, not the
+previously published matches. The load registers deferred work for cleanup
+before invoking that callback. Redirects skip it.
+
+`router.serverSsr.shouldStream('render')` is synchronous from route `head`
+onwards. When there is no explicit choice, the first read checks the request's
+user agent and caches the decision for this request. Direct calls to a renderer
+without a request handler retain their own request's bot-aware default.
+
+`render: false` selects the renderer's complete-page path. It does not buffer
+the transport or wait for unrelated hydration data. Both render modes use
+the same ordering, serialization and cleanup rules.
 
 ## Initial hydration tags
 
@@ -100,7 +117,7 @@ If appending cleanup makes the final initial tag exceed 16 Ki, the code creates 
 It never appends cleanup code to an already oversized source.
 
 If no initial source exists, `<Scripts>` emits no initial cleanup tag.
-It can still emit the boundary.
+It still emits the boundary when serialization has not finished.
 
 A hydration syntax error or runtime error can prevent cleanup.
 In that case, temporary initial tags can remain in the document.
@@ -111,9 +128,9 @@ In that case, temporary initial tags can remain in the document.
 
 1. Initial hydration tags.
 2. Route and manifest script elements.
-3. The boundary.
+3. The boundary (omitted when serialization has already finished before `<Scripts>` renders).
 
-The boundary is the last child emitted by `<Scripts>`.
+When emitted, the boundary is the last child emitted by `<Scripts>`.
 It is not required to be the last child in `<body>`.
 
 React can hoist eligible external route scripts under its renderer rules.
@@ -140,11 +157,13 @@ The byte scanner cannot tell structural markup from matching text.
 
 ## The boundary
 
-The boundary is a private transport marker emitted by `<Scripts>`.
+The boundary is a private transport marker emitted by `<Scripts>` when serialization is still pending at the initial take.
 The boundary script removes itself in the browser.
+When serialization is already complete at the initial take, `<Scripts>` omits the boundary because no late records can follow and the transform can enter pass-through directly.
 
 The transform scans for the boundary only after the initial take.
-Before that take, it forwards consumed application bytes without a boundary scan.
+For renderers that flush pre-`<Scripts>` chunks before `<Scripts>` executes (such as Solid or Vue), earlier application bytes pass through without a boundary scan.
+Renderers such as React Fizz execute `<Scripts>` during shell rendering before flushing byte 0, so scanning starts from the first chunk.
 
 When the transform finds the boundary, it enters the `Merge` phase and lifts the hydration barrier.
 Queued late sources then become eligible for output.
@@ -223,7 +242,10 @@ The boundary and script-close matchers keep partial matches across input chunks.
 Their patterns have a unique first byte.
 
 The canonical close repeats its first byte.
-The transform uses an exact search and a carry of at most 13 bytes for that pattern.
+The transform uses an exact search and remembers the length of a matching prefix (at most 13 bytes).
+
+Whole and final application `Uint8Array` chunks are forwarded zero-copy, while mid-chunk splits copy the smaller side so emitted and retained slices never share a backing `ArrayBuffer`.
+Adapters must enqueue independent `Uint8Array` buffers per enqueued chunk — never sharing a backing `ArrayBuffer` across chunks or requests, including disjoint subarrays of a shared buffer or a reused module-level chunk such as `<!DOCTYPE html>` — so downstream transfer or detachment cannot corrupt other chunks or requests.
 
 ### Merge phases
 
@@ -234,23 +256,33 @@ The transform uses an exact search and a carry of at most 13 bytes for that patt
 | `HeldClose`      | Keep the canonical close while later output drains.            |
 | `PassThrough`    | Forward all later application output without scanning.         |
 
-A stream starts in `PassThrough` when initial pass-through is reserved; otherwise only `Merge` can enter it.
+A stream starts in `PassThrough` when initial pass-through is reserved; otherwise `BeforeBoundary` (once initial scripts are taken) or `Merge` can enter it as soon as hydration output is `Done`.
 `HeldClose` must preserve final document order, so it cannot enter that phase.
 
 A ready late record starts only after the boundary and at a safe point.
 An active late record drains completely before application output resumes.
 
+### Waiting fast path
+
+While hydration output is `Waiting` (no eligible record is ready yet):
+
+- `BeforeBoundary` forwards chunks unchanged without scanning until `<Scripts>` takes initial hydration tags.
+- `Merge` scans only for the canonical `</body></html>` close and skips interior `</script>` scanning and mid-chunk splitting.
+- `HeldClose` forwards chunks unchanged without scanning their interior.
+- For `script-close` adapters, `Merge` and `HeldClose` maintain the trailing 9-byte `</script>` boundary in O(1) time so a chunk ending in `</script>` (or a split prefix of `</script>`) transitions cleanly into safe-point insertion as soon as a late record actually enters `Ready`.
+
 ### Dynamic pass-through
 
-Merge mode can stop scanning after the boundary.
-It does this only when all these conditions are true:
+Merge mode can stop scanning as soon as hydration completes with no remaining output.
+It does this when all these conditions are true:
 
+- The transform is not in `HeldClose`.
+- Initial hydration tags have been taken.
 - The hydration output is `Done`.
 - No hydration source or active record remains.
-- The transform holds no partial canonical close.
 - The hydration state can reserve the fast path for the current consumer.
 
-After the switch, all later application output passes through unchanged.
+After the switch, any carried partial canonical close prefix flushes first, and all later application output passes through unchanged.
 The transform does not scan or move later document closes.
 
 ## Adapter safe points
@@ -293,6 +325,13 @@ The safe point occurs only after the complete source record drains.
 The Vue adapter does not treat renderer record ends as safe points.
 It uses only the boundary, the canonical close, and eligible EOF.
 
+For a held render (including the default for detected bots), Vue finishes
+`renderToString` before returning the response. If there is pending hydration
+output, the transform streams the completed markup and then merges late data.
+The response owns cleanup in this case. A later serialization failure errors
+the body, even if the response status and first bytes have already been sent.
+With hydration already drained, the adapter uses the eager string fast path.
+
 The Vue application output must have one `<html>` element as its outer root.
 An outer Vue Fragment or root array is not supported.
 Its closing marker follows `</html>`, and the transform does not preserve that position.
@@ -311,7 +350,9 @@ The transform emits preceding application bytes and holds the 14-byte close.
 
 A match inside one byte chunk advances past the close without copying it.
 The transform can emit the preceding prefix as a view of that chunk.
-A match across chunks uses the carry and one small combined buffer.
+For a match across chunks, the transform compares incoming bytes directly with the rest of the close.
+After `</body><` or `</body></`, the second `<` can also start a match.
+The transform copies a deferred prefix from the fixed pattern only if the prefix becomes ordinary output.
 The transform caches the search result for the current byte chunk, including a missing match.
 Returning from a renderer safe point reuses that result; advancing to another byte chunk clears it.
 
@@ -399,7 +440,7 @@ Its target is at most 64 Ki UTF-16 code units for the complete framed record.
 The hydration output never splits one hydration source across script tags.
 Therefore, one large source can create a record above the target.
 
-If a complete record is at most 16 Ki code units, the hydration output joins and encodes it once.
+If a complete record is at most 21,845 code units (64 KiB / 3), the hydration output joins and encodes it once.
 The hydration output encodes larger records in bounded parts with `encodeInto()`.
 
 Every returned byte chunk is at most 64 KiB.
@@ -441,7 +482,7 @@ The merge path can retain these main values:
 
 - One current application record and its encoder cursor, or one in-flight or prefetched nonterminal application read.
 - One encoded application-string chunk of at most 64 KiB. The current input string record can be larger.
-- At most 13 bytes from a partial canonical close.
+- The length of a partial canonical close and whether it ended a renderer record.
 - One active late record with its selected sources.
 - One queue of later hydration sources.
 - One hydration output buffer of at most 64 KiB.
@@ -492,10 +533,10 @@ The implementation does not cut sources at estimated UTF-16 offsets.
 
 ### Eager string output
 
-The eager helper uses the same merge path when initial pass-through is unavailable.
+Completed renderer HTML uses the same merge path when initial pass-through is unavailable.
 It encodes `<!DOCTYPE html>` and the HTML string in bounded parts.
 
-It decodes merged output incrementally with `TextDecoder`.
+Only the string-only handler drains the merged output with `TextDecoder`.
 It does not first collect one complete byte buffer or call `Response.text()`.
 
 When initial pass-through is available, the helper returns `<!DOCTYPE html>` plus the original HTML string.
@@ -537,7 +578,7 @@ Seroval and its official plugins remain responsible for work that they create.
 
 ### Timeouts
 
-In merge mode, application EOF starts the serialization timeout and calls `setRenderFinished()`.
+In merge mode, application EOF calls `setRenderFinished()` before arming the serialization timeout, so synchronous `onRenderFinished` handlers that finish serialization allocate no timer.
 This happens as soon as a prefetched read reports EOF, even if the consumer pauses.
 The default serialization timeout is 60 seconds.
 
@@ -583,9 +624,9 @@ Neither renderer provides a disposal handle for unresolved component work.
 The adapters stop outgoing bytes and release router-owned state.
 An unresolved Solid or Vue resource can retain its renderer closure until that resource settles.
 
-React and Solid bot-readiness waits observe an adapter signal that the transform aborts on failure or cancellation, including request abort, lifetime expiry, and external SSR cleanup.
+For held renders (`render: false` or the default for bots), React and Solid wait for readiness using an adapter signal that the transform aborts on failure or cancellation, including request abort, lifetime expiry, and external SSR cleanup.
 These waits cannot keep the response promise pending after the transform terminates.
-The extra controller is allocated only for bot waits on the readable-stream paths.
+On the readable-stream paths, only held renders allocate the extra controller.
 Each wait removes its listener when the wait ends.
 
 ## Test coverage

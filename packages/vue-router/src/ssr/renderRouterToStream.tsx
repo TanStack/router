@@ -1,11 +1,11 @@
 import * as Vue from 'vue'
 import { renderToString, renderToWebStream } from 'vue/server-renderer'
-import { isbot } from 'isbot'
 import {
   createSsrStreamResponse,
   getSsrStatus,
-  transformHtmlStringWithRouter,
+  shouldStreamRender,
   transformReadableStreamWithRouter,
+  transformRenderedHtmlWithRouter,
   waitForRequest,
 } from '@tanstack/router-core/ssr/server'
 import type { AnyRouter } from '@tanstack/router-core'
@@ -42,22 +42,25 @@ export const renderRouterToStream = async ({
   try {
     const app = Vue.createSSRApp(App, { router })
 
-    if (isbot(request.headers.get('User-Agent'))) {
-      let fullHtml = await waitForRequest(renderToString(app), signal)
-      warnUnlessHtmlRoot(fullHtml)
-      fullHtml = await transformHtmlStringWithRouter(router, fullHtml, {
-        signal,
-      })
-      return new Response(fullHtml, {
+    if (!shouldStreamRender(router, request)) {
+      const html = await waitForRequest(renderToString(app), signal)
+      warnUnlessHtmlRoot(html)
+      const body = transformRenderedHtmlWithRouter(router, html, { signal })
+      const response = new Response(body, {
         status: getSsrStatus(router),
         headers: responseHeaders,
       })
+      return typeof body === 'string'
+        ? response
+        : createSsrStreamResponse(router, response)
     }
 
     const readable = renderToWebStream(app).pipeThrough(
       new TransformStream<Uint8Array, Uint8Array>({
         start(controller) {
-          controller.enqueue(DOCTYPE)
+          // Copy per request because the router transform forwards whole chunks
+          // zero-copy and a downstream transfer/detach must not detach DOCTYPE.
+          controller.enqueue(DOCTYPE.slice())
         },
       }),
     )

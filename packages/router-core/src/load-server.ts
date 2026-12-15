@@ -5,11 +5,8 @@ import { isRedirect, redirect } from './redirect'
 import { rootRouteId } from './root'
 import { loadRouteChunk } from './load-client'
 import { waitForReason } from './await-signal'
-import {
-  getLocationChangeInfo,
-  lifecycleEnd,
-  runRouteLifecycle,
-} from './router'
+import { getLocationChangeInfo, lifecycleEnd } from './router'
+import { isPromise } from './utils'
 import type { ParsedLocation } from './location'
 import type { AnyRouteMatch } from './Matches'
 import type { NotFoundError } from './not-found'
@@ -25,7 +22,7 @@ import type { AnyRouter, SSROption } from './router'
 
 declare const serverLanePhase: unique symbol
 
-type ServerLane<TPhase extends 'matched' | 'contextualized' | 'reduced'> = {
+type ServerLane<TPhase extends 'matched' | 'contextualized'> = {
   readonly [serverLanePhase]: TPhase
   location: ParsedLocation
   matches: Array<AnyRouteMatch>
@@ -40,15 +37,13 @@ type ContextualizedLane = ServerLane<'contextualized'> & {
   failure?: IndexedOutcome
 }
 
-type ReducedLane = ServerLane<'reduced'>
-
 const SUCCESS = 0
 const ERROR = 1
 const NOT_FOUND = 2
 const REDIRECTED = 3
 const SKIPPED = 4
 
-const MATCH_SETTLED_ABORT_REASON = Object.freeze({
+export const MATCH_SETTLED_ABORT_REASON = Object.freeze({
   name: 'AbortError',
   message: 'TanStack Router aborted this server match because it settled.',
 })
@@ -68,7 +63,7 @@ type LoaderOutcome =
 type LoaderTask = {
   index: number
   outcome: Promise<LoaderOutcome>
-  match: Promise<AnyRouteMatch>
+  match: AnyRouteMatch
 }
 
 export type ServerLoadResult =
@@ -268,7 +263,6 @@ async function contextualize(
       break
     }
 
-    match.__beforeLoadContext = undefined
     let context = parentContext
     try {
       let routeContext
@@ -413,14 +407,13 @@ function getLoaderContext(
   lane: ContextualizedLane,
   match: AnyRouteMatch,
   route: AnyRoute,
-  index: number,
-  tasks: Array<LoaderTask>,
+  parentMatchPromise: Promise<AnyRouteMatch> | undefined,
 ): LoaderFnContext {
   return {
     params: match.params,
     deps: match.loaderDeps,
     preload: false,
-    parentMatchPromise: tasks[index - 1]?.match,
+    parentMatchPromise,
     abortController: match.abortController,
     context: match.context,
     location: lane.location,
@@ -451,9 +444,15 @@ function createLoaderTask(
     if (!loader) {
       outcome = Promise.resolve<LoaderOutcome>([SUCCESS, undefined])
     } else {
+      // Only a running child needs a snapshot. Subscribe before queuing its
+      // loader so a loaderless parent's promise is already settled at entry.
+      const parent = tasks[index - 1]
+      const parentMatchPromise = parent && createParentMatchPromise(parent)
       outcome = Promise.resolve()
         .then(() =>
-          loader(getLoaderContext(router, lane, match, route, index, tasks)),
+          loader(
+            getLoaderContext(router, lane, match, route, parentMatchPromise),
+          ),
         )
         .then(
           (result) => normalize(result, false),
@@ -476,7 +475,11 @@ function createLoaderTask(
     }
   }
 
-  const parentMatch = outcome.then((result) => {
+  return { index, outcome, match }
+}
+
+function createParentMatchPromise({ match, outcome }: LoaderTask) {
+  return outcome.then((result) => {
     const snapshot = { ...match }
     if (result[0] === SUCCESS) {
       snapshot.loaderData = result[1]
@@ -493,8 +496,6 @@ function createLoaderTask(
     }
     return snapshot
   })
-
-  return { index, outcome, match: parentMatch }
 }
 
 async function getNotFoundBoundary(
@@ -641,14 +642,184 @@ async function loadNormalChunks(
   return undefined
 }
 
-async function projectLane(
+export function isProjectionBoundary(match: AnyRouteMatch) {
+  return match.ssr === false || match.status !== 'success' || match._notFound
+}
+
+async function executeServerLane(
   router: AnyRouter,
-  lane: ReducedLane,
-  signal?: AbortSignal,
-): Promise<void> {
+  matched: MatchedLane,
+  opts?: ServerLoadOptions,
+): Promise<ServerLoadResult> {
+  const signal = opts?._signal
+  const serverSsr = router.serverSsr
+
+  const plannedGlobalBoundary = matched.matches.findIndex(
+    (match) => match._notFound,
+  )
+  if (router.options.notFoundMode !== 'root' && plannedGlobalBoundary >= 0) {
+    const boundary = await getNotFoundBoundary(
+      router,
+      matched.matches,
+      undefined,
+      signal,
+      plannedGlobalBoundary,
+    )
+    if (boundary !== plannedGlobalBoundary) {
+      matched.matches[plannedGlobalBoundary]!._notFound = undefined
+      matched.matches[boundary]!._notFound = true
+    }
+  }
+  const lane = await contextualize(router, matched, signal)
+  signal?.throwIfAborted()
+
+  let loaderEnd = lane.end
+  if (lane.failure?.[1][0] === REDIRECTED) {
+    loaderEnd = 0
+  } else if (lane.failure?.[1][0] === NOT_FOUND) {
+    lane.failure[2] = await getNotFoundBoundary(
+      router,
+      lane.matches,
+      lane.failure,
+      signal,
+    )
+    loaderEnd = Math.min(loaderEnd, lane.failure[2] + 1)
+  }
+
+  const tasks: Array<LoaderTask> = []
+  for (let index = 0; index < loaderEnd; index++) {
+    const task = createLoaderTask(router, lane, index, tasks, signal)
+    tasks.push(task)
+  }
+
+  let loaderFailure: IndexedOutcome | undefined
+  let control = lane.failure?.[1][0] === REDIRECTED ? lane.failure : undefined
+  try {
+    await Promise.all(
+      tasks.map((task) =>
+        task.outcome.then((loadedOutcome) => {
+          const match = lane.matches[task.index]!
+          const outcome = loadedOutcome
+          if (outcome[0] === SUCCESS) {
+            match.loaderData = outcome[1]
+            match.status = 'success'
+            match.error = undefined
+            match.invalid = false
+            match.isFetching = false
+            match.updatedAt = Date.now()
+          } else if (outcome[0] === REDIRECTED) {
+            control = [task.index, outcome]
+            throw control
+          } else {
+            // A selective-SSR skip must stay pending for hydration. Every
+            // settled server attempt is otherwise renderable unless
+            // reduction selects it as the lane's terminal failure.
+            if (match.ssr !== false) {
+              match.status = 'success'
+              match.error = undefined
+              match.invalid = true
+              match.isFetching = false
+            }
+            if (!loaderFailure && outcome[0] !== SKIPPED) {
+              loaderFailure = [task.index, outcome]
+            }
+          }
+        }),
+      ),
+    )
+  } catch (cause) {
+    if (!Array.isArray(cause)) {
+      throw cause
+    }
+    control = cause as IndexedOutcome
+  }
+  signal?.throwIfAborted()
+
+  if (control?.[1][0] === REDIRECTED) {
+    abortMatches(lane.matches, 0, REDIRECT_ABORT_REASON)
+    return { type: 'redirect', redirect: control[1][1] }
+  }
+
+  let failure = lane.failure ?? loaderFailure
+  const plannedBoundary = lane.matches.findIndex((match) => match._notFound)
+  let readinessEnd: number
+  if (failure) {
+    const outcomeEnd = (failure[2] ??=
+      failure[1][0] === NOT_FOUND
+        ? await getNotFoundBoundary(router, lane.matches, failure, signal)
+        : failure[0])
+    for (const task of tasks) {
+      if (task.index >= outcomeEnd) {
+        break
+      }
+      const outcome = await task.outcome
+      // Only a successful preload can supply data here, even `undefined`.
+      if (
+        (outcome[0] === ERROR || outcome[0] === NOT_FOUND) &&
+        !lane.matches[task.index]!.preload
+      ) {
+        failure = [task.index, outcome]
+        failure[2] =
+          outcome[0] === NOT_FOUND
+            ? await getNotFoundBoundary(router, lane.matches, failure, signal)
+            : task.index
+        break
+      }
+    }
+    readinessEnd = failure[2]
+  } else {
+    readinessEnd = plannedBoundary < 0 ? lane.matches.length : plannedBoundary
+  }
+  const requiredFailure = await loadNormalChunks(
+    router,
+    lane,
+    readinessEnd,
+    signal,
+  )
+  signal?.throwIfAborted()
+  if (requiredFailure) {
+    if (requiredFailure[1][0] === REDIRECTED) {
+      abortMatches(lane.matches, 0, REDIRECT_ABORT_REASON)
+      return { type: 'redirect', redirect: requiredFailure[1][1] }
+    }
+    failure = requiredFailure
+  }
+
+  const terminal = await applyFailure(router, lane, failure, signal)
+  if (terminal.boundary !== undefined) {
+    const match = lane.matches[terminal.boundary]!
+    if (match.ssr === true) {
+      const route = getRoute(router, match)
+      try {
+        if (terminal.kind === ERROR) {
+          await loadRouteChunk(route, 'errorComponent')
+        } else if (match._notFound) {
+          await Promise.all([
+            loadRouteChunk(route),
+            loadRouteChunk(route, 'notFoundComponent'),
+          ])
+        } else {
+          await loadRouteChunk(route, 'notFoundComponent')
+        }
+      } catch {}
+      signal?.throwIfAborted()
+    }
+  }
+
+  signal?.throwIfAborted()
+  const pending = opts?._document?._resolveStreaming?.(lane.matches)
+  if (pending) {
+    await pending
+    signal?.throwIfAborted()
+    if (router.serverSsr !== serverSsr) {
+      throw MATCH_SETTLED_ABORT_REASON
+    }
+  }
+
   for (const match of lane.matches) {
     const routeOptions = getRoute(router, match).options
     if (routeOptions.head || routeOptions.scripts || routeOptions.headers) {
+      signal?.throwIfAborted()
       const context = {
         ssr: router.options.ssr,
         matches: lane.matches,
@@ -657,11 +828,23 @@ async function projectLane(
         loaderData: match.loaderData,
       }
       try {
-        const [head, scripts, headers] = await Promise.all([
-          routeOptions.head?.(context),
-          routeOptions.scripts?.(context),
-          routeOptions.headers?.(context),
-        ])
+        let head = routeOptions.head?.(context)
+        // Observe already-started promises even if a hook aborted the request.
+        let scripts = signal?.aborted
+          ? undefined
+          : routeOptions.scripts?.(context)
+        let headers = signal?.aborted
+          ? undefined
+          : routeOptions.headers?.(context)
+        if (isPromise(head) || isPromise(scripts) || isPromise(headers)) {
+          ;[head, scripts, headers] = await Promise.all(
+            headers !== undefined
+              ? [head, scripts, headers]
+              : scripts !== undefined
+                ? [head, scripts]
+                : [head],
+          )
+        }
         signal?.throwIfAborted()
         match.meta = head?.meta
         match.links = head?.links
@@ -674,231 +857,15 @@ async function projectLane(
         console.error(cause)
       }
     }
-    if (match.ssr === false || match.status !== 'success' || match._notFound) {
+    if (isProjectionBoundary(match)) {
       break
     }
   }
+  signal?.throwIfAborted()
+  return { type: 'render', status: terminal.status, matches: lane.matches }
 }
 
-async function executeServerLane(
-  router: AnyRouter,
-  location: ParsedLocation,
-  matchedMatches: Array<AnyRouteMatch>,
-  signal?: AbortSignal,
-): Promise<ServerLoadResult> {
-  const matched = {
-    location,
-    matches: matchedMatches.map((match) => ({
-      ...match,
-      __beforeLoadContext: undefined,
-      context: {},
-      isFetching: false,
-      abortController: new AbortController(),
-    })),
-  } as MatchedLane
-  const abortLane = () =>
-    abortMatches(
-      matched.matches,
-      0,
-      signal?.reason ?? MATCH_SETTLED_ABORT_REASON,
-    )
-  if (signal?.aborted) {
-    abortLane()
-    signal.throwIfAborted()
-  }
-  signal?.addEventListener('abort', abortLane, { once: true })
-
-  try {
-    const plannedGlobalBoundary = matched.matches.findIndex(
-      (match) => match._notFound,
-    )
-    if (router.options.notFoundMode !== 'root' && plannedGlobalBoundary >= 0) {
-      const boundary = await getNotFoundBoundary(
-        router,
-        matched.matches,
-        undefined,
-        signal,
-        plannedGlobalBoundary,
-      )
-      if (boundary !== plannedGlobalBoundary) {
-        matched.matches[plannedGlobalBoundary]!._notFound = undefined
-        matched.matches[boundary]!._notFound = true
-      }
-    }
-    const lane = await contextualize(router, matched, signal)
-    signal?.throwIfAborted()
-
-    let loaderEnd = lane.end
-    if (lane.failure?.[1][0] === REDIRECTED) {
-      loaderEnd = 0
-    } else if (lane.failure?.[1][0] === NOT_FOUND) {
-      lane.failure[2] = await getNotFoundBoundary(
-        router,
-        lane.matches,
-        lane.failure,
-        signal,
-      )
-      loaderEnd = Math.min(loaderEnd, lane.failure[2] + 1)
-    }
-
-    const tasks: Array<LoaderTask> = []
-    for (let index = 0; index < loaderEnd; index++) {
-      const task = createLoaderTask(router, lane, index, tasks, signal)
-      tasks.push(task)
-    }
-
-    let loaderFailure: IndexedOutcome | undefined
-    let control = lane.failure?.[1][0] === REDIRECTED ? lane.failure : undefined
-    try {
-      await Promise.all(
-        tasks.map((task) =>
-          task.outcome.then((loadedOutcome) => {
-            const match = lane.matches[task.index]!
-            const outcome = loadedOutcome
-            if (outcome[0] === SUCCESS) {
-              match.loaderData = outcome[1]
-              match.status = 'success'
-              match.error = undefined
-              match.invalid = false
-              match.isFetching = false
-              match.updatedAt = Date.now()
-            } else if (outcome[0] === REDIRECTED) {
-              control = [task.index, outcome]
-              throw control
-            } else {
-              // A selective-SSR skip must stay pending for hydration. Every
-              // settled server attempt is otherwise renderable unless
-              // reduction selects it as the lane's terminal failure.
-              if (match.ssr !== false) {
-                match.status = 'success'
-                match.error = undefined
-                match.invalid = true
-                match.isFetching = false
-              }
-              if (!loaderFailure && outcome[0] !== SKIPPED) {
-                loaderFailure = [task.index, outcome]
-              }
-            }
-          }),
-        ),
-      )
-    } catch (cause) {
-      if (!Array.isArray(cause)) {
-        throw cause
-      }
-      control = cause as IndexedOutcome
-    }
-    signal?.throwIfAborted()
-
-    if (control?.[1][0] === REDIRECTED) {
-      abortMatches(lane.matches, 0, REDIRECT_ABORT_REASON)
-      return { type: 'redirect', redirect: control[1][1] }
-    }
-
-    let failure = lane.failure ?? loaderFailure
-    const plannedBoundary = lane.matches.findIndex((match) => match._notFound)
-    let readinessEnd: number
-    if (failure) {
-      const outcomeEnd = (failure[2] ??=
-        failure[1][0] === NOT_FOUND
-          ? await getNotFoundBoundary(router, lane.matches, failure, signal)
-          : failure[0])
-      for (const task of tasks) {
-        if (task.index >= outcomeEnd) {
-          break
-        }
-        const outcome = await task.outcome
-        // Presence means a loader previously succeeded, even with `undefined`.
-        if (
-          outcome[0] !== SUCCESS &&
-          outcome[0] < REDIRECTED &&
-          !('loaderData' in lane.matches[task.index]!)
-        ) {
-          failure = [task.index, outcome]
-          failure[2] =
-            outcome[0] === NOT_FOUND
-              ? await getNotFoundBoundary(router, lane.matches, failure, signal)
-              : task.index
-          break
-        }
-      }
-      readinessEnd = failure[2]
-    } else {
-      readinessEnd = plannedBoundary < 0 ? lane.matches.length : plannedBoundary
-    }
-    const requiredFailure = await loadNormalChunks(
-      router,
-      lane,
-      readinessEnd,
-      signal,
-    )
-    signal?.throwIfAborted()
-    if (requiredFailure) {
-      if (requiredFailure[1][0] === REDIRECTED) {
-        abortMatches(lane.matches, 0, REDIRECT_ABORT_REASON)
-        return { type: 'redirect', redirect: requiredFailure[1][1] }
-      }
-      failure = requiredFailure
-    }
-
-    const terminal = await applyFailure(router, lane, failure, signal)
-    if (terminal.boundary !== undefined) {
-      const match = lane.matches[terminal.boundary]!
-      if (match.ssr === true) {
-        const route = getRoute(router, match)
-        try {
-          if (terminal.kind === ERROR) {
-            await loadRouteChunk(route, 'errorComponent')
-          } else if (match._notFound) {
-            await Promise.all([
-              loadRouteChunk(route),
-              loadRouteChunk(route, 'notFoundComponent'),
-            ])
-          } else {
-            await loadRouteChunk(route, 'notFoundComponent')
-          }
-        } catch {}
-        signal?.throwIfAborted()
-      }
-    }
-
-    signal?.throwIfAborted()
-    await projectLane(
-      router,
-      {
-        location: lane.location,
-        matches: lane.matches,
-      } as ReducedLane,
-      signal,
-    )
-    signal?.throwIfAborted()
-    // Deferred loader work can outlive this lane, and the request signal above
-    // only covers one way a response ends. SSR cleanup covers them all:
-    //
-    // - client disconnected                          -> abort (work may be pending)
-    // - serialization or lifetime timeout             -> abort (a deferred value hung)
-    // - body disposed server-side (HEAD strip,
-    //   middleware replaced the response)            -> abort (never delivered)
-    // - plain response / `hydrate: false`: the
-    //   loader data was never dehydrated              -> abort (never consumed)
-    // - stream completed: every dehydrated value
-    //   already settled                               -> nothing left to abort
-    //
-    // `settled` is false in exactly the first four cases.
-    router.serverSsr?.onCleanup((settled) => {
-      if (!settled) {
-        abortLane()
-      }
-    })
-    return { type: 'render', status: terminal.status, matches: lane.matches }
-  } finally {
-    signal?.removeEventListener('abort', abortLane)
-  }
-}
-
-type ServerLoadOptions = NonNullable<Parameters<AnyRouter['load']>[0]> & {
-  _signal?: AbortSignal
-}
+type ServerLoadOptions = NonNullable<Parameters<AnyRouter['load']>[0]>
 
 export async function loadServerRoute(
   router: AnyRouter,
@@ -908,8 +875,18 @@ export async function loadServerRoute(
     router.updateLatestLocation()
   }
   const next = router.latestLocation
-  const previous = router._committed
-  const previousEnd = router._lifecycleEnd
+  const signal = opts?._signal
+  let matched: MatchedLane | undefined
+  const abortLane = () => {
+    if (matched) {
+      abortMatches(
+        matched.matches,
+        0,
+        signal?.reason ?? MATCH_SETTLED_ABORT_REASON,
+      )
+      matched = undefined
+    }
+  }
   let result: ServerLoadResult
   try {
     const canonical = router.buildLocation({
@@ -925,40 +902,76 @@ export async function loadServerRoute(
       throw redirect({ href })
     }
 
-    const fromLocation = router.stores.resolvedLocation.get()
-    const changeInfo = getLocationChangeInfo(next, fromLocation)
+    const changeInfo = getLocationChangeInfo(next)
     router.emit({ type: 'onBeforeNavigate', ...changeInfo })
     router.emit({ type: 'onBeforeLoad', ...changeInfo })
-    opts?._signal?.throwIfAborted()
-    result = await waitFor(
-      executeServerLane(router, next, router.matchRoutes(next), opts?._signal),
-      opts?._signal,
-    )
-    opts?._signal?.throwIfAborted()
+    signal?.throwIfAborted()
+    // Only a preload can seed a fresh request. A later route's loaderDeps
+    // can clear the cache while matching, after an earlier hit.
+    const hadPreloads = router._cache.size
+    const matches = router.matchRoutes(next)
+    if (opts?._document && router.serverSsr !== opts._document) {
+      throw MATCH_SETTLED_ABORT_REASON
+    }
+    if (hadPreloads) {
+      for (const match of matches) {
+        if (match.preload) {
+          match.context = {}
+          match.abortController = new AbortController()
+        }
+      }
+    }
+    // Keep forwarding cancellation until the awaited lane is accepted.
+    matched = { location: next, matches } as MatchedLane
+    if (signal?.aborted) {
+      abortLane()
+      signal.throwIfAborted()
+    }
+    signal?.addEventListener('abort', abortLane, { once: true })
+    // Middleware can dispose SSR without aborting the request. Only completed
+    // serialization guarantees that deferred loader work settled.
+    router.serverSsr?.onCleanup((settled) => {
+      if (!settled) {
+        abortLane()
+      }
+    })
+    if (!matched) {
+      throw MATCH_SETTLED_ABORT_REASON
+    }
+
+    result = await waitFor(executeServerLane(router, matched, opts), signal)
+    signal?.throwIfAborted()
+    if (result.type === 'redirect') {
+      // Release the lane only after all redirect abort listeners have run.
+      matched = undefined
+    }
   } catch (cause) {
-    opts?._signal?.throwIfAborted()
+    signal?.throwIfAborted()
     if (!isRedirect(cause)) {
       throw cause
     }
     cause.options._fromLocation = next
     result = { type: 'redirect', redirect: router.resolveRedirect(cause) }
+  } finally {
+    signal?.removeEventListener('abort', abortLane)
   }
 
   router._serverResult = result
-  let nextEnd = 0
   router.batch(() => {
     router.stores.location.set(next)
     router.stores.status.set('idle')
     if (result.type === 'render') {
       router._committed = result.matches
-      nextEnd = router._lifecycleEnd = lifecycleEnd(result.matches)
       router.stores.setMatches(result.matches)
       router.stores.resolvedLocation.set(next)
     }
   })
   if (result.type === 'render') {
-    runRouteLifecycle(router, previous, result.matches, previousEnd, nextEnd)
+    const { matches } = result
+    const end = lifecycleEnd(matches) || matches.length
+    for (let index = 0; index < end; index++) {
+      const match = matches[index]!
+      getRoute(router, match).options.onEnter?.(match)
+    }
   }
-  router._commitPromise?.resolve()
-  router._commitPromise = undefined
 }

@@ -83,8 +83,7 @@ async function dehydrateManifest() {
   await router.serverSsr!.dehydrate()
 
   const scripts = router.serverSsr!.takeInitialHydrationScriptTags()
-  expect(scripts?.boundary.children).toContain('$tsr-stream-boundary')
-  expect(scripts?.boundary.attrs).not.toHaveProperty('id')
+  expect(scripts?.boundary).toBeUndefined()
 
   return parseSerializedRouter(scripts!).manifest!
 }
@@ -101,8 +100,7 @@ function parseSerializedRouter(
   }
   context.self = context
 
-  expect(scripts.boundary.children).toContain('$tsr-stream-boundary')
-  expect(scripts.boundary.attrs).not.toHaveProperty('id')
+  expect(scripts.boundary).toBeUndefined()
 
   const streamParts = scripts.before
   expect(streamParts.length).toBeGreaterThan(0)

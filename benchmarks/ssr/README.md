@@ -7,6 +7,8 @@ Cross-framework SSR request-loop benchmarks for:
 - `@tanstack/vue-start`
 
 Each benchmark builds a TanStack Start app with file-based routes and runs Vitest against the built server handler.
+The [React split-close case](./scenarios/streaming/react/speed.split-close.bench.ts) instead feeds 64 patch scripts directly to the built TanStack Router SSR transform. Each `</script>` is split after `</`. The `beforeEach` hook prepares a fresh router and pending serializer outside timing; the timed drain finishes serialization at renderer EOF.
+The [hydration-owner case](./scenarios/streaming/react/speed.hydration-owner.bench.ts) runs once in the React suite. It times only the drain of 4,095 flat 4 KiB sources plus the completion marker from the built TanStack Router owner. An untimed preflight checks the output against the [streaming worker](../../packages/router-core/benchmarks/ssr-streaming/worker.ts).
 Keep one `ssrBench(name, () => runRequestLoop(...))` per `speed*.bench.ts`
 file, with sanity checks outside the callback. The [registration helper](./bench.ts)
 preserves `test('ssr', ...)` and applies the [CodSpeed naming and timing policy](../README.md#manual-walltime-profiling).
@@ -48,6 +50,7 @@ Each scenario isolates one Start server-side responsibility so benchmark changes
 | `global-middleware`                      | Global `createStart` middleware registration: request middleware wrapping document SSR, server-function, and server-route requests, plus global function middleware on server functions.                                  |
 | `head`                                   | Nested route `head` evaluation, title/meta/link serialization, and head-entry deduplication during SSR.                                                                                                                   |
 | `loaders`                                | Nested route loader execution, loader deps from search params, router context reads, and dehydrated loader payload generation.                                                                                            |
+| `query-integration`                      | TanStack Start SSR with TanStack Query integration (`setupRouterSsrQueryIntegration`): loader `ensureQueryData` prefetching, staggered `<Suspense>` query streaming, query-stream dehydration, and per-request cleanup.   |
 | `rewrites`                               | Composed location rewrites from router `basepath` plus locale input/output rewrites; unprefixed URLs redirect to `/app/*` when the basepath output rewrite canonicalizes them.                                            |
 | `serialization`                          | Dehydration and RPC serialization of rich non-plain-JSON types: seroval native types in loader payloads, custom serialization adapters, and shallow-error serialization.                                                  |
 | `selective-ssr`                          | Route-level `ssr` modes: rendered server HTML with `ssr: true`, dehydrated data without HTML with `ssr: 'data-only'`, and client-only omission with `ssr: false`.                                                         |
@@ -97,7 +100,7 @@ Use `react`, `solid`, or `vue` for `<framework>`. The baseline projects use `@be
 - Server-function loops must include `sec-fetch-site: same-origin` so the default CSRF middleware accepts the request.
 - Loops that expect non-200 responses pass a custom `validateResponse` to `runRequestLoop`.
 - Bench loops must build deterministic requests from the seeded random helper and consume response bodies through `runRequestLoop` or `runSsrRequestLoop`.
-- Keep payload construction out of the way of serialization. The streaming fixture prepares 96 templates of 192 characters once, then builds fresh chunks with the request ID and index. Compare runs with the same fixtures: removing data-generation work changes the baseline, not the speed of TanStack Start.
+- Keep payload construction out of the way of serialization. The streaming fixture prepares 96 templates of 192 characters once, and the `query-integration` fixture prepares its summary and section item templates once, then stamps fresh per-request payloads with the request ID. Compare runs with the same fixtures: removing data-generation work changes the baseline, not the speed of TanStack Start.
 
 ## Optional React Link workloads
 

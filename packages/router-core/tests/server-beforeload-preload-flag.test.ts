@@ -86,3 +86,49 @@ test('server child context receives its parent beforeLoad context', async () => 
   })
   expect(childContext).toHaveBeenCalledTimes(1)
 })
+
+test('a preload retired during matching cannot abort the server request', async () => {
+  const observeChild = vi.fn()
+  const rootRoute = new BaseRootRoute({
+    beforeLoad: ({ matches }) => {
+      const child = matches[1]!
+      observeChild(child.context, child.abortController)
+    },
+  })
+  const childRoute = new BaseRoute({
+    getParentRoute: () => rootRoute,
+    path: '/child',
+    beforeLoad: ({ preload }) => ({ preload }),
+    loader: ({ context }) => context.preload,
+  })
+  let clearCache: (() => void) | undefined
+  const indexRoute = new BaseRoute({
+    getParentRoute: () => childRoute,
+    path: '/',
+    loaderDeps: () => {
+      clearCache?.()
+      return {}
+    },
+  })
+  const router = createTestRouter({
+    routeTree: rootRoute.addChildren([childRoute.addChildren([indexRoute])]),
+    history: createMemoryHistory({ initialEntries: ['/child'] }),
+    isServer: true,
+  })
+
+  await router.preloadRoute({ to: '/child' })
+  const previous = router.matchRoutes(router.latestLocation)[1]!
+  clearCache = router.clearCache
+  await router.load()
+
+  const [root, child] = router.state.matches
+  expect(previous.loaderData).toBe(true)
+  expect(previous.abortController.signal.aborted).toBe(true)
+  expect(child!.loaderData).toBe(false)
+  expect(child!.abortController.signal.aborted).toBe(false)
+  expect(child!.abortController).not.toBe(previous.abortController)
+  expect(child!.abortController).not.toBe(root!.abortController)
+  expect(observeChild.mock.lastCall?.[0]).toEqual({})
+  expect(observeChild.mock.lastCall?.[0]).not.toBe(previous.context)
+  expect(observeChild.mock.lastCall?.[1]).toBe(child!.abortController)
+})

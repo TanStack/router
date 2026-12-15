@@ -184,6 +184,7 @@
   "dependencies": {
     "@tanstack/history": "workspace:*",
     "cookie-es": "^3.0.0",
+    "isbot": "catalog:",
     "seroval": "^1.8.3",
     "seroval-plugins": "^1.8.0"
   },

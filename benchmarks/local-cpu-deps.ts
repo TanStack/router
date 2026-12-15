@@ -259,9 +259,10 @@ export function cpuDependencies(
         ) {
           mismatch(`unexpected workspace link ${path} → ${target}`)
         }
-        const adapter = /^@tanstack\/(react|solid|vue)-(router|start)$/.exec(
-          name,
-        )
+        const adapter =
+          /^@tanstack\/(react|solid|vue)-(router|router-ssr-query|start)$/.exec(
+            name,
+          )
         if (
           entries.includes(project) &&
           framework &&
