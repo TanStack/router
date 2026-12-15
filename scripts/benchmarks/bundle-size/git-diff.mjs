@@ -111,6 +111,7 @@ function projectBranches(branch) {
   }
   return {
     head: destination.replace(/^refs\/heads\//, '') || branch,
+    abbreviated: !!destination && !destination.startsWith('refs/heads/'),
     upstream: destination ? '' : tracking.slice('refs/heads/'.length),
   }
 }
@@ -185,6 +186,12 @@ export function resolveVariantBase(ref, log) {
   const { upstream } = branches
   let head = branches.head
   let pulls = openPulls(head)
+  // A short push destination can name a remote tag rather than a branch.
+  if (branches.abbreviated && !pulls?.length) {
+    throw new Error(
+      `Cannot verify an open PR for abbreviated push destination ${head}. ${guidance}`,
+    )
+  }
   let aliasSha
   // A renamed PR checkout must match the published head exactly. Otherwise
   // a new branch tracking its parent could report the grandparent's delta.

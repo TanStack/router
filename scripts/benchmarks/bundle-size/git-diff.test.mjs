@@ -144,6 +144,12 @@ esac
     git('config', 'remote.origin.push', refspec)
     assert.equal(resolve().base, parent)
   }
+  git('tag', 'release', bottom)
+  git('config', 'remote.origin.push', '+top:release')
+  assert.throws(() => resolve(), /release.*--base/)
+  assert.equal(resolve('middle').base, parent)
+  git('config', 'remote.origin.push', 'top:refs/heads/release')
+  assert.equal(resolve().base, main)
   git('config', '--unset', 'remote.origin.push')
 
   git('update-ref', 'refs/remotes/origin/published', head)
@@ -188,6 +194,9 @@ esac
   fs.writeFileSync(gh, '#!/bin/sh\nexit 1\n')
   assert.equal(resolve().base, main)
   assert.match(logs[0], /gh.*--base/)
+  git('config', 'remote.origin.push', 'top:published')
+  assert.throws(() => resolve(), /published.*--base/)
+  git('config', '--unset', 'remote.origin.push')
   git('switch', '-q', '--detach')
   assert.equal(resolve().base, main)
   assert.match(logs[0], /detached.*--base/)
