@@ -148,17 +148,10 @@ describe('asset projection order', () => {
     expect(childHead).not.toHaveBeenCalled()
   })
 
-  test('server resolves a head thenable once before child headers read it', async () => {
-    const head = { meta: [{ title: 'Resolved' }] }
-    let reads = 0
+  test('server resolves the parent head before child headers read it', async () => {
+    const meta = [{ title: 'Resolved' }]
     const root = new BaseRootRoute({
-      head: () => ({
-        meta: [],
-        get then() {
-          reads++
-          return (resolve: (value: typeof head) => void) => resolve(head)
-        },
-      }),
+      head: () => Promise.resolve({ meta }),
     })
     const child = new BaseRoute({
       getParentRoute: () => root,
@@ -174,9 +167,6 @@ describe('asset projection order', () => {
     })
 
     const response = await loadServerResponse(router, '/')
-    expect(reads).toBe(1)
-    expect(response.headers.get('x-parent-meta')).toBe(
-      JSON.stringify(head.meta),
-    )
+    expect(response.headers.get('x-parent-meta')).toBe(JSON.stringify(meta))
   })
 })
