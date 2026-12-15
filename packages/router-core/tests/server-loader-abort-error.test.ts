@@ -210,6 +210,36 @@ describe('loader user-thrown abort values', () => {
     expect(loaderSignal?.reason).not.toHaveProperty('matches')
   })
 
+  test('request cancellation during redirect abort reaches the remaining matches', async () => {
+    const request = new AbortController()
+    const cancellation = new Error('request disconnected')
+    let childSignal: AbortSignal | undefined
+    const rootRoute = new BaseRootRoute({
+      loader: ({ abortController }) => {
+        abortController.signal.addEventListener('abort', () => {
+          request.abort(cancellation)
+        })
+      },
+    })
+    const route = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/source',
+      loader: ({ abortController }) => {
+        childSignal = abortController.signal
+        throw redirect({ href: '/target' })
+      },
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([route]),
+      isServer: true,
+    })
+
+    await expect(
+      loadServerResponse(router, '/source', request.signal),
+    ).rejects.toBe(cancellation)
+    expect(childSignal?.reason).toBe(cancellation)
+  })
+
   test('request cancellation thrown from route context does not call onError', async () => {
     const cancellation = new Error('request disconnected in context')
     const requestController = new AbortController()

@@ -691,7 +691,7 @@ async function executeServerLane(
   opts?: ServerLoadOptions,
 ): Promise<ServerLoadResult> {
   const signal = opts?._signal
-  const matched = {
+  let matched: MatchedLane | undefined = {
     location,
     matches: matchedMatches.map((match) => ({
       ...match,
@@ -701,12 +701,17 @@ async function executeServerLane(
       abortController: new AbortController(),
     })),
   } as MatchedLane
-  const abortLane = () =>
-    abortMatches(
-      matched.matches,
-      0,
-      signal?.reason ?? MATCH_SETTLED_ABORT_REASON,
-    )
+  const abortLane = () => {
+    // Redirects release the lane only after dispatch: an abort listener can
+    // synchronously cancel the request while later matches are still active.
+    if (matched) {
+      abortMatches(
+        matched.matches,
+        0,
+        signal?.reason ?? MATCH_SETTLED_ABORT_REASON,
+      )
+    }
+  }
   if (signal?.aborted) {
     abortLane()
     signal.throwIfAborted()
@@ -807,6 +812,7 @@ async function executeServerLane(
 
     if (control?.[1][0] === REDIRECTED) {
       abortMatches(lane.matches, 0, REDIRECT_ABORT_REASON)
+      matched = undefined
       return { type: 'redirect', redirect: control[1][1] }
     }
 
@@ -851,6 +857,7 @@ async function executeServerLane(
     if (requiredFailure) {
       if (requiredFailure[1][0] === REDIRECTED) {
         abortMatches(lane.matches, 0, REDIRECT_ABORT_REASON)
+        matched = undefined
         return { type: 'redirect', redirect: requiredFailure[1][1] }
       }
       failure = requiredFailure
