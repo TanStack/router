@@ -10,11 +10,14 @@ type Edges<T> = {
   optionalDependencies?: Record<string, T>
 }
 
-interface Lock {
+export interface Lock {
+  lockfileVersion: string
   importers: Record<
     string,
     Edges<{ version: string; specifier: string }> & {
-      packageManagerDependencies?: { pnpm?: { version: string } }
+      packageManagerDependencies?: {
+        pnpm?: { specifier: string; version: string }
+      }
     }
   >
   snapshots: Record<string, Edges<string>>
@@ -43,12 +46,35 @@ function mismatch(detail: string): never {
 
 function yaml() {
   // Use the lockfile reader's YAML parser shipped with this workspace's Nx.
-  const nx = createRequire(import.meta.resolve('nx/package.json'))
-  return nx('@zkochan/js-yaml')
+  try {
+    const nx = createRequire(import.meta.resolve('nx/package.json'))
+    return nx('@zkochan/js-yaml')
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      'code' in error &&
+      (error.code === 'ERR_MODULE_NOT_FOUND' ||
+        error.code === 'MODULE_NOT_FOUND')
+    ) {
+      throw new Error(
+        "Cannot read pnpm locks: run the tool from a checkout with Nx's YAML reader installed.",
+        { cause: error },
+      )
+    }
+    throw error
+  }
+}
+
+export function readLockDocuments(file: string): Array<Lock> {
+  return yaml().loadAll(fs.readFileSync(file, 'utf8'))
+}
+
+export function snapshotId(lock: Lock, name: string, ref: string) {
+  return lock.snapshots[ref] ? ref : `${name}@${ref}`
 }
 
 function readLock(file: string, manager?: string): Lock {
-  const docs: Array<Lock> = yaml().loadAll(fs.readFileSync(file, 'utf8'))
+  const docs = readLockDocuments(file)
   // pnpm 12's wanted lock starts with a separate package-manager document.
   if (
     manager &&
@@ -172,7 +198,7 @@ export function cpuDependencies(
   // Check both the install record and the actual links: a partial install can
   // leave an importer pointing at an older package still present in the store.
   function external(path: string, name: string, ref: string) {
-    const id = wanted.snapshots[ref] ? ref : `${name}@${ref}`
+    const id = snapshotId(wanted, name, ref)
     const snapshot = wanted.snapshots[id]
     const base = id.split('(', 1)[0]!
     if (!fs.existsSync(path)) {
