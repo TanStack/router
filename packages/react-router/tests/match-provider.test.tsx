@@ -181,3 +181,26 @@ test('server shell and nested component read their nearest match context', async
   expect(html).toContain('data-testid="root-match">__root__')
   expect(html).toContain('data-testid="leaf-match">/first')
 })
+
+test('SSR keeps the child of a route also used as the legacy fallback', async () => {
+  const root = createRootRoute()
+  const fallback = createRoute({
+    getParentRoute: () => root,
+    path: '/404',
+  })
+  const details = createRoute({
+    getParentRoute: () => fallback,
+    path: 'details',
+    component: () => <p>Details</p>,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([fallback.addChildren([details])]),
+    notFoundRoute: fallback,
+    history: createMemoryHistory({ initialEntries: ['/404/details/extra'] }),
+    isServer: true,
+  })
+  await router.load()
+  expect(renderToString(<RouterProvider router={router} />)).toContain(
+    'Details',
+  )
+})
