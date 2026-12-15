@@ -200,7 +200,7 @@ Limits:
 - Build-time plugins such as `@tanstack/router-plugin` and the Start plugins are used as built. Changes to them need `benchmark:bundle-size:run`.
 - Only the package's main Vite build and its `tsc -p` step are replayed. Extra build steps in a package's `build` script are not.
 - `--paths` limits which changes count as the working tree. Other packages still use their `dist/`, so excluding a package that the included changes depend on can fail the build. To focus `hunks` on some files, use its `--files` option instead.
-- The dependency closure reads `package.json` only. A package that a scenario imports without declaring it is treated as unused and keeps its `dist/`.
+- The dependency closure reads `package.json` only. The router plugin's optional React adapter peer does not make Solid or Vue scenarios depend on React. A package that a scenario imports without declaring it is treated as unused and keeps its `dist/`.
 - At the time of writing, probe results match `benchmark:bundle-size:run` byte for byte for `react-router.minimal`, `solid-router.minimal`, and `vue-router.minimal`, including per-file sizes and chunk hashes.
 - To reclaim disk space, delete `benchmarks/bundle-size/.work/`.
 

@@ -53,6 +53,17 @@ test('hashes the full build-plugin closure for scenario caching', () => {
   assert.ok(startDirs.has('packages/router-utils'))
 })
 
+test('does not require a fresh React build for other frameworks via the plugin peer', () => {
+  for (const scenario of resolveVariantScenarios(
+    'solid-router.minimal,vue-start.full',
+  )) {
+    const dirs = scenarioCachePackageDirs(scenario)
+    assert.ok(dirs.has('packages/router-plugin'))
+    assert.ok(dirs.has(`packages/${scenario.framework}-router`))
+    assert.ok(!dirs.has('packages/react-router'))
+  }
+})
+
 test('rejects a scenario list without ids', () => {
   assert.throws(() => resolveVariantScenarios(' , '), /at least one scenario/)
 })

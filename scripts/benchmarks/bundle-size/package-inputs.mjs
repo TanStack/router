@@ -50,7 +50,19 @@ export function scenarioPackageDirs(scenarios) {
       'peerDependencies',
       'optionalDependencies',
     ]) {
-      pending.push(...Object.keys(entry.json[field] || {}))
+      for (const name of Object.keys(entry.json[field] || {})) {
+        // The plugin targets the scenario's adapter. React scenarios already
+        // include it directly; its optional peer isn't used by Solid or Vue.
+        if (
+          field === 'peerDependencies' &&
+          entry.json.name === '@tanstack/router-plugin' &&
+          name === '@tanstack/react-router' &&
+          entry.json.peerDependenciesMeta?.[name]?.optional
+        ) {
+          continue
+        }
+        pending.push(name)
+      }
     }
   }
   return dirs
