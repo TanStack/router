@@ -3652,6 +3652,41 @@ describe('createStartHandler router initialization', () => {
     expect(startMocks.serverFnCalls).toHaveLength(0)
   })
 
+  it('keeps the rendered router after a lookup inside the factory', async () => {
+    startMocks.routerFactory = vi.fn(makeRouter).mockImplementationOnce(() => {
+      void getRouterInstance()
+      return makeRouter()
+    })
+    const handler = createStartHandler(async ({ router }) => {
+      const current = await getRouterInstance()
+      return Response.json({ sameRouter: current === router })
+    })
+
+    const response = await handler(new Request('http://localhost/'), {})
+
+    expect(await response.json()).toEqual({ sameRouter: true })
+  })
+
+  it('does not resolve a redirect with a nested router when setup fails', async () => {
+    const failure = redirect({ to: '/login' })
+    const router = makeRouter()
+    router.update({
+      parseSearch: (search) => {
+        if (search) {
+          void getRouterInstance()
+          throw failure
+        }
+        return {}
+      },
+    })
+    startMocks.routerFactory = vi.fn(makeRouter).mockReturnValueOnce(router)
+    const handler = createStartHandler(() => new Response('unused'))
+
+    await expect(
+      handler(new Request('http://localhost/?test=1'), {}),
+    ).rejects.toBe(failure)
+  })
+
   it.each(['sync', 'async'])(
     'shares the router promise across request-context reads (%s)',
     async (factory) => {

@@ -68,6 +68,7 @@ import type {
   AnyRoute,
   AnyRouter,
   AnySerializationAdapter,
+  Awaitable,
   Register,
   RegisteredRouter,
 } from '@tanstack/router-core'
@@ -658,7 +659,6 @@ export function createStartHandler<TRegister = Register>(
   ): Promise<Response> => {
     const signal = request.signal
     let router: AnyRouter | undefined
-    let routerPromise: Promise<AnyRouter> | undefined
     let cleanupOwner: 'handler' | 'stream' | 'done' = 'handler'
     let response: Response | undefined
 
@@ -735,12 +735,12 @@ export function createStartHandler<TRegister = Register>(
         )
       }
 
+      // Both lookup paths must see the outer result if the factory or
+      // router.update() calls getRouterInstance() during initialization.
+      let routerResult: Awaitable<AnyRouter> | undefined
       const getRouter = () => {
-        if (router) {
-          return router
-        }
-        if (routerPromise) {
-          return routerPromise
+        if (routerResult) {
+          return routerResult
         }
 
         const setupRouter = (requestRouter: AnyRouter) => {
@@ -780,17 +780,14 @@ export function createStartHandler<TRegister = Register>(
         try {
           signal.throwIfAborted()
           const pendingRouter = entries.routerEntry.getRouter()
-          if (!isPromise(pendingRouter)) {
-            return setupRouter(pendingRouter)
-          }
-          routerPromise = waitForRequest(pendingRouter, signal).then(
-            setupRouter,
-          )
+          routerResult = isPromise(pendingRouter)
+            ? waitForRequest(pendingRouter, signal).then(setupRouter)
+            : setupRouter(pendingRouter)
         } catch (error) {
           // Reuse synchronous failures just like rejected async factories.
-          routerPromise = Promise.reject(error)
+          routerResult = Promise.reject(error)
         }
-        return routerPromise
+        return routerResult
       }
 
       const handlerType = isServerFnRequest
@@ -798,7 +795,7 @@ export function createStartHandler<TRegister = Register>(
         : ('router' as const)
       const startContext = {
         // Only public getRouterInstance() reads need a stable server promise.
-        getRouter: () => (routerPromise ??= Promise.resolve(getRouter())),
+        getRouter: () => (routerResult = Promise.resolve(getRouter())),
         startOptions: requestStartOptions,
         request,
         executedRequestMiddlewares,
