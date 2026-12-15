@@ -180,6 +180,7 @@ function escapeCssString(value: string) {
 }
 
 async function transformInlineCssTemplate(options: {
+  styles: Record<string, string>
   stylesheetHref: string
   template: { strings: Array<string>; urls: Array<string> }
   transformFn: TransformAssetsFn
@@ -206,39 +207,8 @@ async function transformInlineCssTemplate(options: {
     css += escapeCssString(transformed.href) + strings[index + 1]!
   }
 
-  return css
-}
-
-async function transformInlineCssStyles(
-  inlineCss: NonNullable<ServerManifest['inlineCss']>,
-  transformFn: TransformAssetsFn,
-) {
-  const transformedStyles: Record<string, string> = {}
-
-  const transformedEntries = await Promise.all(
-    Object.entries(inlineCss.styles).map(async ([stylesheetHref, css]) => {
-      const template = inlineCss.templates?.[stylesheetHref]
-      return [
-        stylesheetHref,
-        template
-          ? await transformInlineCssTemplate({
-              stylesheetHref,
-              template,
-              transformFn,
-            })
-          : css,
-      ] as const
-    }),
-  )
-
-  for (const [stylesheetHref, css] of transformedEntries) {
-    transformedStyles[stylesheetHref] = css
-  }
-
-  return {
-    styles: transformedStyles,
-    ...(inlineCss.templates ? { templates: inlineCss.templates } : {}),
-  }
+  // The request owns this clone. Replacing existing values preserves CSS order.
+  options.styles[options.stylesheetHref] = css
 }
 
 function resolveTransformAssetsCrossOrigin(
@@ -359,8 +329,11 @@ export async function transformManifestAssets(
     inlineCss?: boolean
   },
 ): Promise<ServerManifest> {
+  if (_opts?.inlineCss === false && source.inlineCss) {
+    source = { ...source }
+    delete source.inlineCss
+  }
   const manifest = structuredClone(source)
-  const inlineCssEnabled = _opts?.inlineCss !== false
   const scriptTransforms = new Map<
     string,
     Promise<Exclude<TransformAssetResult, string>>
@@ -381,13 +354,23 @@ export async function transformManifestAssets(
     return transformed
   }
 
-  if (!inlineCssEnabled) {
-    delete manifest.inlineCss
-  } else if (manifest.inlineCss) {
-    manifest.inlineCss = await transformInlineCssStyles(
-      manifest.inlineCss,
-      transformFn,
-    )
+  if (manifest.inlineCss?.templates) {
+    const { styles, templates } = manifest.inlineCss
+    const pending: Array<Promise<void>> = []
+    for (const stylesheetHref of Object.keys(styles)) {
+      const template = templates[stylesheetHref]
+      if (template) {
+        pending.push(
+          transformInlineCssTemplate({
+            styles,
+            stylesheetHref,
+            template,
+            transformFn,
+          }),
+        )
+      }
+    }
+    await Promise.all(pending)
   }
 
   for (const route of Object.values(manifest.routes)) {
