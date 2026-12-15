@@ -73,12 +73,35 @@ export async function assertQueryStreamingSanity(handler: StartRequestHandler) {
   const tsrScriptIndex = scriptContents.findIndex((content) =>
     content.includes('$_TSR'),
   )
+  const boundaryScriptIndex = scriptContents.findIndex((content) =>
+    content.includes('$tsr-stream-boundary'),
+  )
   expect(tsrScriptIndex).toBeGreaterThan(-1)
-  const hydrationScripts = scriptContents.slice(tsrScriptIndex).join('\n')
+  expect(boundaryScriptIndex).toBeGreaterThan(tsrScriptIndex)
+
+  const initialHydrationScripts = scriptContents
+    .slice(tsrScriptIndex, boundaryScriptIndex)
+    .join('\n')
+  const streamedRouterScripts = scriptContents
+    .slice(boundaryScriptIndex + 1)
+    .filter(
+      (content) =>
+        content.includes('$_TSR') || /\$R\[["']tsr["']\]/.test(content),
+    )
+    .join('\n')
 
   const summaryMarker = `query-summary-${id}`
   expect(htmlWithoutScripts).toContain(summaryMarker)
-  expect(hydrationScripts).toContain(summaryMarker)
+  expect(initialHydrationScripts).toContain('$_TSR.router=')
+  expect(initialHydrationScripts).toContain(summaryMarker)
+
+  const streamEndIndex = streamedRouterScripts.indexOf('$_TSR.e()')
+  expect(streamEndIndex).toBeGreaterThan(-1)
+  const streamedPayloadsBeforeEnd = streamedRouterScripts.slice(
+    0,
+    streamEndIndex,
+  )
+  const routerPayloadsBeforeEnd = `${initialHydrationScripts}\n${streamedPayloadsBeforeEnd}`
 
   let previousLoadingIndex = -1
   for (
@@ -119,11 +142,25 @@ export async function assertQueryStreamingSanity(handler: StartRequestHandler) {
     )
     expect(articleIds).toEqual(expectedArticleIds)
 
-    expect(hydrationScripts).toContain(headingMarker)
-    expect(hydrationScripts).toContain(`${id}:${sectionIndex}:0:`)
-    expect(hydrationScripts).toContain(
-      `${id}:${sectionIndex}:${sectionItemCount - 1}:`,
-    )
+    const queryKeyMarker = JSON.stringify(['query-section', id, sectionIndex])
+    const firstItemMarker = `${id}:${sectionIndex}:0:`
+    const lastItemMarker = `${id}:${sectionIndex}:${sectionItemCount - 1}:`
+    if (sectionIndex === 0) {
+      // Loader-prefetched section 0 may settle into initial dehydration on a
+      // cold route load or stream late once the lazy chunk is cached.
+      expect(routerPayloadsBeforeEnd).toContain(headingMarker)
+      expect(routerPayloadsBeforeEnd).toContain(firstItemMarker)
+      expect(routerPayloadsBeforeEnd).toContain(lastItemMarker)
+    } else {
+      expect(initialHydrationScripts).not.toContain(queryKeyMarker)
+      expect(initialHydrationScripts).not.toContain(headingMarker)
+      expect(initialHydrationScripts).not.toContain(firstItemMarker)
+      expect(initialHydrationScripts).not.toContain(lastItemMarker)
+      expect(streamedPayloadsBeforeEnd).toContain(queryKeyMarker)
+      expect(streamedPayloadsBeforeEnd).toContain(headingMarker)
+      expect(streamedPayloadsBeforeEnd).toContain(firstItemMarker)
+      expect(streamedPayloadsBeforeEnd).toContain(lastItemMarker)
+    }
   }
 
   expect(tsrIndex).toBeGreaterThan(previousLoadingIndex)

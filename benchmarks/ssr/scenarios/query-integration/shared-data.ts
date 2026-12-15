@@ -18,12 +18,50 @@ export interface QuerySectionPayload {
   items: Array<QuerySectionItem>
 }
 
+interface QuerySectionItemTemplate {
+  title: string
+  bodyToken: string
+  tag: string
+}
+
 const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789'
 const tags = ['ssr', 'streaming', 'query', 'hydration', 'cache', 'router']
 
 export const sectionTurnDelays = [2, 4, 6] as const
 export const sectionItemCount = 80
 export const prefetchedItemCount = 80
+
+const summaryTokenLength = 24
+const titleTokenLength = 18
+const bodyTokenLength = 72
+
+function makeTemplate(prefix: string, length: number) {
+  return prefix.padEnd(length, alphabet).slice(0, length)
+}
+
+const summaryToken = makeTemplate('summary', summaryTokenLength)
+
+function createSectionItemTemplate(
+  sectionIndex: number,
+  index: number,
+): QuerySectionItemTemplate {
+  const key = `${sectionIndex.toString(36)}x${index.toString(36)}x`
+  const titleToken = makeTemplate(key, titleTokenLength)
+  const bodyToken = makeTemplate(key, bodyTokenLength)
+
+  return {
+    title: `Item ${sectionIndex}-${index} ${titleToken}`,
+    bodyToken,
+    tag: tags[(sectionIndex + index) % tags.length]!,
+  }
+}
+
+const maxPrecomputedItemCount = Math.max(sectionItemCount, prefetchedItemCount)
+const sectionItemTemplates = sectionTurnDelays.map((_, sectionIndex) =>
+  Array.from({ length: maxPrecomputedItemCount }, (_, index) =>
+    createSectionItemTemplate(sectionIndex, index),
+  ),
+)
 
 export function waitTurns(turns: number) {
   // Yield counted event-loop turns so streamed queries stagger deterministically
@@ -42,39 +80,11 @@ export function waitTurns(turns: number) {
   })
 }
 
-function hashId(value: string) {
-  let state = 2166136261
-
-  for (let index = 0; index < value.length; index++) {
-    state ^= value.charCodeAt(index)
-    state = Math.imul(state, 16777619) >>> 0
-  }
-
-  return state || 1
-}
-
-function nextState(state: number) {
-  return (state * 1664525 + 1013904223) >>> 0
-}
-
-function makeToken(seed: number, length: number) {
-  let state = seed
-  let value = ''
-
-  for (let index = 0; index < length; index++) {
-    state = nextState(state)
-    value += alphabet[state % alphabet.length]
-  }
-
-  return { state, value }
-}
-
 export function makeSummaryPayload(id: string): QuerySummary {
-  const token = makeToken(hashId(`summary:${id}`), 24)
   return {
     id,
     title: `query-summary-${id}`,
-    subtitle: `TanStack Start and TanStack Query SSR snapshot ${token.value}`,
+    subtitle: `TanStack Start and TanStack Query SSR snapshot ${summaryToken}`,
   }
 }
 
@@ -83,22 +93,21 @@ export function makeSectionPayload(
   sectionIndex: number,
   itemCount = sectionItemCount,
 ): QuerySectionPayload {
-  let state = hashId(`section:${id}:${sectionIndex}`)
-  const items: Array<QuerySectionItem> = []
+  const templates = sectionItemTemplates[sectionIndex]
+  const items = new Array<QuerySectionItem>(itemCount)
 
   for (let index = 0; index < itemCount; index++) {
-    const titleToken = makeToken(state + index, 18)
-    const bodyToken = makeToken(titleToken.state + 7, 72)
-    state = bodyToken.state
-    const tag = tags[state % tags.length]!
+    const template =
+      templates?.[index] ?? createSectionItemTemplate(sectionIndex, index)
+    const itemId = `${id}:${sectionIndex}:${index}`
 
-    items.push({
+    items[index] = {
       index,
-      id: `${id}:${sectionIndex}:${index}`,
-      title: `Item ${sectionIndex}-${index} ${titleToken.value}`,
-      summary: `${id}:${sectionIndex}:${index}:${bodyToken.value}`,
-      tag,
-    })
+      id: itemId,
+      title: template.title,
+      summary: `${itemId}:${template.bodyToken}`,
+      tag: template.tag,
+    }
   }
 
   return {
