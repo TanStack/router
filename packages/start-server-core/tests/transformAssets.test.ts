@@ -150,6 +150,68 @@ describe('transformAssets', () => {
     ])
   })
 
+  it('keeps shared single-link lists and transform results independent', async () => {
+    const preloads = ['/entry.js']
+    const css = ['/app.css']
+    const entry = { href: '/cdn/entry.js', crossOrigin: 'anonymous' as const }
+    const calls: Array<string> = []
+    const manifest = await transformManifestAssets(
+      {
+        routes: {
+          __root__: {
+            preloads,
+            css,
+            scripts: [{ attrs: { src: '/entry.js', nonce: 'abc' } }],
+          },
+          '/other': { preloads, css },
+        },
+      },
+      ({ kind, url }) => {
+        calls.push(`${kind}:${url}`)
+        return kind === 'script' ? Promise.resolve(entry) : `/cdn${url}`
+      },
+    )
+
+    expect(calls).toEqual([
+      'script:/entry.js',
+      'stylesheet:/app.css',
+      'stylesheet:/app.css',
+    ])
+    entry.href = '/changed.js'
+    const root = manifest.routes.__root__!
+    expect(root.preloads).toEqual([
+      { href: '/cdn/entry.js', crossOrigin: 'anonymous' },
+    ])
+    expect(root.scripts?.[0]?.attrs).toEqual({
+      src: '/cdn/entry.js',
+      nonce: 'abc',
+      crossOrigin: 'anonymous',
+    })
+    root.preloads!.pop()
+    root.css!.pop()
+    expect(manifest.routes['/other']).toEqual({
+      preloads: [{ href: '/cdn/entry.js', crossOrigin: 'anonymous' }],
+      css: ['/cdn/app.css'],
+    })
+  })
+
+  it('stops before later assets when a single stylesheet transform rejects', async () => {
+    const error = new Error('stylesheet failed')
+    const transform = vi.fn(() => Promise.reject(error))
+    await expect(
+      transformManifestAssets(
+        {
+          routes: {
+            __root__: { css: ['/app.css'] },
+            '/next': { preloads: ['/next.js'] },
+          },
+        },
+        transform,
+      ),
+    ).rejects.toBe(error)
+    expect(transform).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps root route boot scripts before an iife client entry', async () => {
     const transformFn = vi.fn(({ url }) => ({
       href: `https://cdn.example.com${url}`,
