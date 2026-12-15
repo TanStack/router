@@ -1,10 +1,11 @@
 import { test } from 'vitest'
 import { cpuBenchmark } from '../cpu-simulation'
+import type { BenchOptions } from 'vitest'
 
 export function ssrBench(
   name: string,
-  run: () => Promise<void>,
-  hooks?: { beforeEach: () => Promise<void> },
+  run: () => void | Promise<void>,
+  hooks?: Pick<BenchOptions, 'beforeEach' | 'afterEach'>,
 ) {
   test('ssr', async ({ bench }) => {
     const { label, options, fn } = cpuBenchmark('ssr', name, run)
