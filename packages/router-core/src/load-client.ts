@@ -8,6 +8,7 @@ import {
   runRouteLifecycle,
 } from './router'
 import { dehydrateSsrMatchId } from './ssr/ssr-match-id'
+import { isPromise } from './utils'
 import type { GLOBAL_SEROVAL, GLOBAL_TSR } from './ssr/constants'
 import type { TsrSsrGlobal } from './ssr/types'
 import type { ParsedLocation } from './location'
@@ -458,7 +459,7 @@ async function contextualize(
         context: match.context,
         ...router.options.additionalContext,
       })
-      if (typeof value?.then === 'function') {
+      if (isPromise(value)) {
         setFetching(router, match, 'beforeLoad', options[0 /* controller */])
         value = waitFor(value, signal)
       }
