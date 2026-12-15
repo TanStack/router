@@ -4,6 +4,7 @@
 // (TanStack/router#7402) without relying on GC, timing of real I/O, or
 // process.memoryUsage(). On-demand backpressure/external-memory
 // assertions live in transformStreamBackpressure.perf.test.ts.
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { PassThrough, Readable } from 'node:stream'
 import { describe, expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
@@ -4153,5 +4154,1044 @@ describe('transformReadableStreamWithRouter — hydration output ordering', () =
       setTimeoutSpy.mockRestore()
       errorSpy.mockRestore()
     }
+  })
+})
+
+describe('transformReadableStreamWithRouter — ready gate', () => {
+  const encoder = new TextEncoder()
+
+  test.each(['merge', 'fast-path'] as const)(
+    'delays the first upstream pull until ready fulfills (%s)',
+    async (mode) => {
+      const hydrationScripts = createHydrationScripts(undefined, ['boot()'])
+      if (mode === 'fast-path') {
+        hydrationScripts.finish()
+      }
+      hydrationScripts.takeInitialHydrationScriptTags()
+      const cleanup = vi.fn(() => hydrationScripts.cleanup())
+      const router = {
+        options: {},
+        serverSsr: {
+          hydrationScripts,
+          setRenderFinished: vi.fn(),
+          onCleanup: () => {},
+          cleanup,
+        },
+      }
+
+      let resolveReady!: () => void
+      const ready = new Promise<void>((resolve) => {
+        resolveReady = resolve
+      })
+      const pull = vi.fn((controller: ReadableStreamDefaultController) => {
+        controller.enqueue(
+          encoder.encode(
+            mode === 'fast-path'
+              ? `<html><body><main>ok</main>${DOCUMENT_CLOSE}`
+              : `<html><body>${SCRIPT_BARRIER_HTML}<main>ok</main>${DOCUMENT_CLOSE}`,
+          ),
+        )
+        controller.close()
+      })
+      const upstream = new ReadableStream<Uint8Array>(
+        { pull },
+        { highWaterMark: 0 },
+      )
+
+      const out = transformReadableStreamWithRouter(
+        router as any,
+        upstream as any,
+        { ready },
+      )
+      await flush()
+      expect(pull).not.toHaveBeenCalled()
+
+      if (mode === 'merge') {
+        hydrationScripts.pushSource('late()')
+        hydrationScripts.finish()
+        await flush()
+        expect(pull).not.toHaveBeenCalled()
+      }
+
+      resolveReady()
+      const html = await readAll(out)
+      expect(pull).toHaveBeenCalledOnce()
+      expect(html).toContain('<main>ok</main>')
+      if (mode === 'merge') {
+        expect(html).toContain('late()')
+      }
+      expect(cleanup).toHaveBeenCalledOnce()
+    },
+  )
+
+  test('hydration completion during ready wait does not pull upstream early and enters pass-through on ready', async () => {
+    const hydrationScripts = createHydrationScripts(undefined, ['boot()'])
+    const reserveFastPathSpy = vi.spyOn(hydrationScripts, 'reserveFastPath')
+    const skipInitialTakeSpy = vi.spyOn(hydrationScripts, 'skipInitialTake')
+    const cleanup = vi.fn(() => hydrationScripts.cleanup())
+    const router = {
+      options: {},
+      serverSsr: {
+        hydrationScripts,
+        setRenderFinished: vi.fn(),
+        onCleanup: () => {},
+        cleanup,
+      },
+    }
+
+    let resolveReady!: () => void
+    const ready = new Promise<void>((resolve) => {
+      resolveReady = resolve
+    })
+    const pull = vi.fn((controller: ReadableStreamDefaultController) => {
+      controller.enqueue(
+        encoder.encode(`<html><body><main>done</main>${DOCUMENT_CLOSE}`),
+      )
+      controller.close()
+    })
+    const upstream = new ReadableStream<Uint8Array>(
+      { pull },
+      { highWaterMark: 0 },
+    )
+
+    const out = transformReadableStreamWithRouter(
+      router as any,
+      upstream as any,
+      { ready },
+    )
+    await flush()
+    expect(pull).not.toHaveBeenCalled()
+    expect(reserveFastPathSpy).toHaveReturnedWith(false)
+
+    // Producer finishes and <Scripts> omits the boundary while ready is pending.
+    hydrationScripts.finish()
+    expect(hydrationScripts.takeInitialHydrationScriptTags()?.boundary).toBe(
+      undefined,
+    )
+    await flush()
+    expect(pull).not.toHaveBeenCalled()
+
+    resolveReady()
+    await expect(readAll(out)).resolves.toBe(
+      `<html><body><main>done</main>${DOCUMENT_CLOSE}`,
+    )
+    expect(reserveFastPathSpy).toHaveLastReturnedWith(true)
+    expect(skipInitialTakeSpy).not.toHaveBeenCalled()
+    expect(pull).toHaveBeenCalledOnce()
+    expect(cleanup).toHaveBeenCalledOnce()
+  })
+
+  test('hydration failure while waiting for ready tears down immediately and suppresses late ready rejection', async () => {
+    const hydrationScripts = createHydrationScripts(undefined, ['boot()'])
+    hydrationScripts.takeInitialHydrationScriptTags()
+    const cleanup = vi.fn(() => hydrationScripts.cleanup())
+    const router = {
+      options: {},
+      serverSsr: {
+        hydrationScripts,
+        setRenderFinished: vi.fn(),
+        onCleanup: () => {},
+        cleanup,
+      },
+    }
+
+    let rejectReady!: (reason: unknown) => void
+    const ready = new Promise<void>((_resolve, reject) => {
+      rejectReady = reject
+    })
+    const pull = vi.fn()
+    const cancel = vi.fn((reason: unknown) => {
+      rejectReady(reason)
+    })
+    const upstream = new ReadableStream<Uint8Array>(
+      { pull, cancel },
+      { highWaterMark: 0 },
+    )
+    const onAbort = vi.fn()
+    const unhandled = vi.fn()
+    process.on('unhandledRejection', unhandled)
+
+    try {
+      const out = transformReadableStreamWithRouter(
+        router as any,
+        upstream as any,
+        { ready, onAbort },
+      )
+      await flush()
+      expect(pull).not.toHaveBeenCalled()
+
+      const hydrationError = new Error('seroval-failed-during-ready')
+      hydrationScripts.fail(hydrationError)
+
+      expect(onAbort).toHaveBeenCalledExactlyOnceWith(hydrationError)
+      expect(cancel).toHaveBeenCalledExactlyOnceWith(hydrationError)
+      expect(upstream.locked).toBe(false)
+      expect(cleanup).toHaveBeenCalledOnce()
+      await expect(readAll(out)).rejects.toBe(hydrationError)
+
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(unhandled).not.toHaveBeenCalled()
+    } finally {
+      process.off('unhandledRejection', unhandled)
+    }
+  })
+
+  test('ready rejection fails the transform without logging an appStream pump error', async () => {
+    const hydrationScripts = createHydrationScripts(undefined, ['boot()'])
+    hydrationScripts.takeInitialHydrationScriptTags()
+    const cleanup = vi.fn(() => hydrationScripts.cleanup())
+    const router = {
+      options: {},
+      serverSsr: {
+        hydrationScripts,
+        setRenderFinished: vi.fn(),
+        onCleanup: () => {},
+        cleanup,
+      },
+    }
+
+    let rejectReady!: (reason: unknown) => void
+    const ready = new Promise<void>((_resolve, reject) => {
+      rejectReady = reject
+    })
+    const pull = vi.fn()
+    const cancel = vi.fn()
+    const upstream = new ReadableStream<Uint8Array>(
+      { pull, cancel },
+      { highWaterMark: 0 },
+    )
+    const onAbort = vi.fn()
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    try {
+      const out = transformReadableStreamWithRouter(
+        router as any,
+        upstream as any,
+        { ready, onAbort },
+      )
+      await flush()
+      expect(pull).not.toHaveBeenCalled()
+
+      const readyError = new Error('renderer-all-ready-failed')
+      rejectReady(readyError)
+      await expect(readAll(out)).rejects.toBe(readyError)
+
+      expect(onAbort).toHaveBeenCalledExactlyOnceWith(readyError)
+      expect(cancel).toHaveBeenCalledExactlyOnceWith(readyError)
+      expect(upstream.locked).toBe(false)
+      expect(cleanup).toHaveBeenCalledOnce()
+      expect(errorSpy).not.toHaveBeenCalled()
+    } finally {
+      errorSpy.mockRestore()
+    }
+  })
+
+  test('shares a single lifetimeMs deadline across ready wait and stream drain', async () => {
+    const hydrationScripts = createHydrationScripts(undefined, ['boot()'])
+    hydrationScripts.finish()
+    hydrationScripts.takeInitialHydrationScriptTags()
+    const cleanup = vi.fn(() => hydrationScripts.cleanup())
+    const router = {
+      options: {},
+      serverSsr: {
+        hydrationScripts,
+        setRenderFinished: vi.fn(),
+        onCleanup: () => {},
+        cleanup,
+      },
+    }
+
+    let resolveReady!: () => void
+    const ready = new Promise<void>((resolve) => {
+      resolveReady = resolve
+    })
+    let pulls = 0
+    const pull = vi.fn((controller: ReadableStreamDefaultController) => {
+      if (pulls++ === 0) {
+        controller.enqueue(encoder.encode('<html><body>'))
+      }
+    })
+    const cancel = vi.fn()
+    const upstream = new ReadableStream<Uint8Array>(
+      { pull, cancel },
+      { highWaterMark: 0 },
+    )
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.useFakeTimers()
+
+    try {
+      const out = transformReadableStreamWithRouter(
+        router as any,
+        upstream as any,
+        { ready, lifetimeMs: 100 },
+      )
+      await vi.advanceTimersByTimeAsync(60)
+      expect(pull).not.toHaveBeenCalled()
+      expect(warnSpy).not.toHaveBeenCalled()
+
+      resolveReady()
+      const reader = out.getReader()
+      const first = await reader.read()
+      expect(first.done).toBe(false)
+      expect(pull).toHaveBeenCalled()
+
+      const stalledRead = reader.read()
+      const settled = vi.fn()
+      const rejected = vi.fn()
+      void stalledRead.then(settled, rejected)
+
+      await vi.advanceTimersByTimeAsync(40)
+      expect(settled).not.toHaveBeenCalled()
+      expect(rejected).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ message: 'Stream lifetime exceeded' }),
+      )
+      expect(cancel).toHaveBeenCalledOnce()
+      expect(upstream.locked).toBe(false)
+      expect(cleanup).toHaveBeenCalledOnce()
+      expect(warnSpy).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+      warnSpy.mockRestore()
+    }
+  })
+
+  test('synchronous setup failure notifies onAbort before cancelling upstream and suppresses a rejecting ready promise', async () => {
+    const hydrationScripts = createHydrationScripts(undefined, ['boot()'])
+    const preExistingError = new Error('already-failed')
+    hydrationScripts.fail(preExistingError)
+    const cleanup = vi.fn(() => hydrationScripts.cleanup())
+    const router = {
+      options: {},
+      serverSsr: {
+        hydrationScripts,
+        setRenderFinished: vi.fn(),
+        onCleanup: () => {},
+        cleanup,
+      },
+    }
+
+    let rejectReady!: (reason: unknown) => void
+    const ready = new Promise<void>((_resolve, reject) => {
+      rejectReady = reject
+    })
+    const order: Array<string> = []
+    const onAbort = vi.fn(() => {
+      order.push('onAbort')
+    })
+    const cancel = vi.fn((reason: unknown) => {
+      order.push('cancel')
+      rejectReady(reason)
+    })
+    const upstream = new ReadableStream<Uint8Array>({ cancel })
+    const unhandled = vi.fn()
+    process.on('unhandledRejection', unhandled)
+
+    try {
+      expect(() =>
+        transformReadableStreamWithRouter(router as any, upstream as any, {
+          ready,
+          onAbort,
+        }),
+      ).toThrow(preExistingError)
+
+      expect(order).toEqual(['onAbort', 'cancel'])
+      expect(onAbort).toHaveBeenCalledExactlyOnceWith(preExistingError)
+      expect(cancel).toHaveBeenCalledExactlyOnceWith(preExistingError)
+      expect(upstream.locked).toBe(false)
+      expect(cleanup).toHaveBeenCalledOnce()
+
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(unhandled).not.toHaveBeenCalled()
+    } finally {
+      process.off('unhandledRejection', unhandled)
+    }
+  })
+
+  test.each(['merge', 'fast-path'] as const)(
+    'upstream failure while waiting for ready rejects immediately with the original error (%s)',
+    async (mode) => {
+      const hydrationScripts = createHydrationScripts(undefined, ['boot()'])
+      if (mode === 'fast-path') {
+        hydrationScripts.finish()
+      }
+      hydrationScripts.takeInitialHydrationScriptTags()
+      const cleanup = vi.fn(() => hydrationScripts.cleanup())
+      const router = {
+        options: {},
+        serverSsr: {
+          hydrationScripts,
+          setRenderFinished: vi.fn(),
+          onCleanup: () => {},
+          cleanup,
+        },
+      }
+
+      const pipe = new TransformStream<Uint8Array, Uint8Array>()
+      const onAbort = vi.fn()
+      const out = transformReadableStreamWithRouter(
+        router as any,
+        pipe.readable as any,
+        { ready: new Promise<void>(() => {}), onAbort, lifetimeMs: 60_000 },
+      )
+      await flush()
+
+      const producerError = new Error('upstream-producer-failed')
+      await pipe.writable.abort(producerError)
+
+      await expect(readAll(out)).rejects.toBe(producerError)
+      expect(onAbort).toHaveBeenCalledExactlyOnceWith(producerError)
+      expect(pipe.readable.locked).toBe(false)
+      expect(cleanup).toHaveBeenCalledOnce()
+    },
+  )
+
+  test('reads opts.ready at most once and suppresses rejecting ready when serverSsr is missing', async () => {
+    const unhandled = vi.fn()
+    process.on('unhandledRejection', unhandled)
+
+    try {
+      let getterCalls = 0
+      const ready = Promise.resolve()
+      const hydrationScripts = createHydrationScripts(undefined, ['boot()'])
+      hydrationScripts.finish()
+      hydrationScripts.takeInitialHydrationScriptTags()
+      const router = {
+        options: {},
+        serverSsr: {
+          hydrationScripts,
+          setRenderFinished: vi.fn(),
+          onCleanup: () => {},
+          cleanup: vi.fn(() => hydrationScripts.cleanup()),
+        },
+      }
+      const upstream = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            controller.enqueue(encoder.encode('<html><body>ok</body></html>'))
+            controller.close()
+          },
+        },
+        { highWaterMark: 0 },
+      )
+
+      const out = transformReadableStreamWithRouter(
+        router as any,
+        upstream as any,
+        {
+          get ready() {
+            getterCalls++
+            return ready
+          },
+        },
+      )
+      await expect(readAll(out)).resolves.toBe('<html><body>ok</body></html>')
+      expect(getterCalls).toBe(1)
+
+      const missingOwnerReady = Promise.reject(new Error('late-ready-failure'))
+      expect(() =>
+        transformReadableStreamWithRouter(
+          { options: {}, serverSsr: undefined } as any,
+          new ReadableStream<Uint8Array>() as any,
+          { ready: missingOwnerReady },
+        ),
+      ).toThrow('Invariant failed: router.serverSsr is required')
+
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(unhandled).not.toHaveBeenCalled()
+    } finally {
+      process.off('unhandledRejection', unhandled)
+    }
+  })
+
+  test('transformHtmlStringWithRouter ignores a structurally passed ready option in merge mode', async () => {
+    const hydrationScripts = createHydrationScripts(undefined, ['boot()'])
+    hydrationScripts.takeInitialHydrationScriptTags()
+    hydrationScripts.pushSource('late()')
+    hydrationScripts.finish()
+    const cleanup = vi.fn(() => hydrationScripts.cleanup())
+    const router = {
+      options: {},
+      serverSsr: {
+        hydrationScripts,
+        setRenderFinished: vi.fn(),
+        onCleanup: () => {},
+        cleanup,
+      },
+    }
+
+    const sharedOpts = {
+      lifetimeMs: 50,
+      ready: new Promise<void>(() => {}),
+    }
+
+    const html = await transformHtmlStringWithRouter(
+      router as any,
+      `<html><body>${SCRIPT_BARRIER_HTML}<main>ok</main>${DOCUMENT_CLOSE}`,
+      sharedOpts,
+    )
+    expect(html).toContain('<main>ok</main>')
+    expect(html).toContain('late()')
+    expect(cleanup).toHaveBeenCalledOnce()
+  })
+
+  test('throwing opts.ready getter runs ordered setup cleanup (onAbort before cancel + serverSsr.cleanup)', async () => {
+    const events: Array<string> = []
+    const getterError = new Error('ready-getter-boom')
+    const hydrationScripts = createHydrationScripts(undefined, ['boot()'])
+    hydrationScripts.takeInitialHydrationScriptTags()
+    const onCleanup = vi.fn(() => {
+      events.push('cleanup')
+    })
+    const router = {
+      options: {},
+      serverSsr: {
+        hydrationScripts,
+        setRenderFinished: vi.fn(),
+        onCleanup: () => {},
+        cleanup: () => {
+          onCleanup()
+          hydrationScripts.cleanup()
+          router.serverSsr = undefined as any
+        },
+      },
+    }
+    const upstream = new ReadableStream<Uint8Array>(
+      {
+        pull() {},
+        cancel(reason) {
+          events.push(`cancel:${(reason as Error).message}`)
+        },
+      },
+      { highWaterMark: 0 },
+    )
+
+    expect(() =>
+      transformReadableStreamWithRouter(router as any, upstream as any, {
+        onAbort(reason) {
+          events.push(`onAbort:${(reason as Error).message}`)
+        },
+        get ready(): PromiseLike<unknown> {
+          throw getterError
+        },
+      }),
+    ).toThrow(getterError)
+
+    await flush()
+    expect(events).toEqual([
+      'onAbort:ready-getter-boom',
+      'cancel:ready-getter-boom',
+      'cleanup',
+    ])
+    expect(upstream.locked).toBe(false)
+    expect(router.serverSsr).toBeUndefined()
+  })
+
+  test('onReady preserves AsyncLocalStorage context, skips on teardown, and fails cleanly if it throws', async () => {
+    const als = new AsyncLocalStorage<{ requestId: string }>()
+
+    // 1. Happy path: onReady runs inside the request's AsyncLocalStorage context
+    let resolveReady!: () => void
+    const ready = new Promise<void>((resolve) => {
+      resolveReady = resolve
+    })
+    const hydrationScripts = createHydrationScripts(undefined, ['boot()'])
+    hydrationScripts.finish()
+    hydrationScripts.takeInitialHydrationScriptTags()
+    const router = {
+      options: {},
+      serverSsr: {
+        hydrationScripts,
+        setRenderFinished: vi.fn(),
+        onCleanup: () => {},
+        cleanup: vi.fn(() => hydrationScripts.cleanup()),
+      },
+    }
+    const upstream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          controller.enqueue(encoder.encode('<html><body>ok</body></html>'))
+          controller.close()
+        },
+      },
+      { highWaterMark: 0 },
+    )
+
+    let seenRequestId: string | undefined
+    const onReady = vi.fn(() => {
+      seenRequestId = als.getStore()?.requestId
+    })
+    const out = als.run({ requestId: 'req-42' }, () =>
+      transformReadableStreamWithRouter(router as any, upstream as any, {
+        ready,
+        onReady,
+      }),
+    )
+    expect(onReady).not.toHaveBeenCalled()
+    resolveReady()
+    await expect(readAll(out)).resolves.toBe('<html><body>ok</body></html>')
+    expect(onReady).toHaveBeenCalledOnce()
+    expect(seenRequestId).toBe('req-42')
+
+    // 2. Teardown before ready fulfills: onReady is never called
+    let resolveCancelled!: () => void
+    const cancelledReady = new Promise<void>((resolve) => {
+      resolveCancelled = resolve
+    })
+    const hs2 = createHydrationScripts(undefined, ['boot()'])
+    hs2.finish()
+    hs2.takeInitialHydrationScriptTags()
+    const ac = new AbortController()
+    const onReadyCancelled = vi.fn()
+    const out2 = transformReadableStreamWithRouter(
+      {
+        options: {},
+        serverSsr: {
+          hydrationScripts: hs2,
+          setRenderFinished: vi.fn(),
+          onCleanup: () => {},
+          cleanup: vi.fn(() => hs2.cleanup()),
+        },
+      } as any,
+      new ReadableStream<Uint8Array>(
+        { pull() {} },
+        { highWaterMark: 0 },
+      ) as any,
+      { ready: cancelledReady, onReady: onReadyCancelled, signal: ac.signal },
+    )
+    ac.abort(new Error('aborted'))
+    resolveCancelled()
+    await expect(readAll(out2)).rejects.toThrow('aborted')
+    expect(onReadyCancelled).not.toHaveBeenCalled()
+
+    // 3. Synchronous throw inside onReady fails the transform without pulling upstream
+    const hs3 = createHydrationScripts(undefined, ['boot()'])
+    hs3.finish()
+    hs3.takeInitialHydrationScriptTags()
+    const pull3 = vi.fn()
+    const onReadyBoom = new Error('onReady-boom')
+    const out3 = transformReadableStreamWithRouter(
+      {
+        options: {},
+        serverSsr: {
+          hydrationScripts: hs3,
+          setRenderFinished: vi.fn(),
+          onCleanup: () => {},
+          cleanup: vi.fn(() => hs3.cleanup()),
+        },
+      } as any,
+      new ReadableStream<Uint8Array>(
+        { pull: pull3 },
+        { highWaterMark: 0 },
+      ) as any,
+      {
+        ready: Promise.resolve(),
+        onReady: () => {
+          throw onReadyBoom
+        },
+      },
+    )
+    await expect(readAll(out3)).rejects.toBe(onReadyBoom)
+    expect(pull3).not.toHaveBeenCalled()
+  })
+
+  test.each(['merge', 'fast-path'] as const)(
+    'backpressured TransformStream write unblocks immediately when producer rejects ready (%s)',
+    async (mode) => {
+      const hydrationScripts = createHydrationScripts(undefined, ['boot()'])
+      if (mode === 'fast-path') {
+        hydrationScripts.finish()
+      }
+      hydrationScripts.takeInitialHydrationScriptTags()
+      const cleanup = vi.fn(() => hydrationScripts.cleanup())
+      const router = {
+        options: {},
+        serverSsr: {
+          hydrationScripts,
+          setRenderFinished: vi.fn(),
+          onCleanup: () => {},
+          cleanup,
+        },
+      }
+
+      const pipe = new TransformStream<Uint8Array, Uint8Array>(
+        undefined,
+        undefined,
+        { highWaterMark: 0 },
+      )
+      const writer = pipe.writable.getWriter()
+      let rejectReady!: (reason: unknown) => void
+      const ready = new Promise<void>((_resolve, reject) => {
+        rejectReady = reject
+      })
+      const onAbort = vi.fn()
+      const out = transformReadableStreamWithRouter(
+        router as any,
+        pipe.readable as any,
+        { ready, onAbort, lifetimeMs: 60_000 },
+      )
+
+      // Start an outstanding write that is backpressured while waiting on ready.
+      const pendingWrite = writer.write(encoder.encode('<html>'))
+      await flush()
+
+      const producerError = new Error('backpressured-producer-failed')
+      rejectReady(producerError)
+      const abortPromise = writer.abort(producerError)
+
+      await expect(readAll(out)).rejects.toBe(producerError)
+      await expect(pendingWrite).rejects.toBeDefined()
+      await abortPromise.catch(() => {})
+      expect(onAbort).toHaveBeenCalledExactlyOnceWith(producerError)
+      expect(pipe.readable.locked).toBe(false)
+      expect(cleanup).toHaveBeenCalledOnce()
+    },
+  )
+
+  test('throwing opts.onAbort getter still cancels upstream reader, suppresses ready, and cleans up SSR state', async () => {
+    const events: Array<string> = []
+    const getterError = new Error('onAbort-getter-boom')
+    const hydrationScripts = createHydrationScripts(undefined, ['boot()'])
+    hydrationScripts.takeInitialHydrationScriptTags()
+    const router = {
+      options: {},
+      serverSsr: {
+        hydrationScripts,
+        setRenderFinished: vi.fn(),
+        onCleanup: () => {},
+        cleanup: () => {
+          events.push('cleanup')
+          hydrationScripts.cleanup()
+          router.serverSsr = undefined as any
+        },
+      },
+    }
+    const upstream = new ReadableStream<Uint8Array>(
+      {
+        pull() {},
+        cancel(reason) {
+          events.push(`cancel:${(reason as Error).message}`)
+        },
+      },
+      { highWaterMark: 0 },
+    )
+    const unhandled: Array<unknown> = []
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason)
+    }
+    process.on('unhandledRejection', onUnhandled)
+    try {
+      const ready = Promise.reject(new Error('ready-rejected-after-onAbort'))
+      expect(() =>
+        transformReadableStreamWithRouter(router as any, upstream as any, {
+          get onAbort(): ((reason?: unknown) => void) | undefined {
+            throw getterError
+          },
+          ready,
+        }),
+      ).toThrow(getterError)
+
+      await flush()
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      expect(events).toEqual(['cancel:onAbort-getter-boom', 'cleanup'])
+      expect(upstream.locked).toBe(false)
+      expect(router.serverSsr).toBeUndefined()
+      expect(unhandled).toEqual([])
+    } finally {
+      process.off('unhandledRejection', onUnhandled)
+    }
+  })
+
+  test('PromiseLike ready executes its .then() inside the originating request AsyncLocalStorage context', async () => {
+    const startKey = Symbol.for('tanstack-start:start-storage-context')
+    const globals = globalThis as Record<symbol, unknown>
+    const previousStorage = globals[startKey]
+    const startStorage = new AsyncLocalStorage<{ requestId: string }>()
+    globals[startKey] = startStorage
+    try {
+      let seenInThenable: string | undefined
+      let seenInOnReady: string | undefined
+      const customThenable: PromiseLike<void> = {
+        then(onfulfilled) {
+          seenInThenable = startStorage.getStore()?.requestId
+          onfulfilled?.()
+          return Promise.resolve() as any
+        },
+      }
+      const hydrationScripts = createHydrationScripts(undefined, ['boot()'])
+      hydrationScripts.finish()
+      hydrationScripts.takeInitialHydrationScriptTags()
+      const out = startStorage.run({ requestId: 'req-thenable' }, () =>
+        transformReadableStreamWithRouter(
+          {
+            options: {},
+            serverSsr: {
+              hydrationScripts,
+              setRenderFinished: vi.fn(),
+              onCleanup: () => {},
+              cleanup: vi.fn(() => hydrationScripts.cleanup()),
+            },
+          } as any,
+          new ReadableStream<Uint8Array>(
+            {
+              pull(controller) {
+                controller.enqueue(encoder.encode('<html>ok</html>'))
+                controller.close()
+              },
+            },
+            { highWaterMark: 0 },
+          ) as any,
+          {
+            ready: customThenable,
+            onReady: () => {
+              seenInOnReady = startStorage.getStore()?.requestId
+            },
+          },
+        ),
+      )
+
+      await expect(readAll(out)).resolves.toBe('<html>ok</html>')
+      expect(seenInThenable).toBe('req-thenable')
+      expect(seenInOnReady).toBe('req-thenable')
+    } finally {
+      if (previousStorage === undefined) {
+        delete globals[startKey]
+      } else {
+        globals[startKey] = previousStorage
+      }
+    }
+  })
+
+  test('falls back cleanly when AsyncLocalStorage.snapshot throws (unenv stub)', async () => {
+    const snapshotSpy = vi
+      .spyOn(AsyncLocalStorage, 'snapshot')
+      .mockImplementation(() => {
+        throw new Error(
+          '[unenv] `AsyncLocalStorage.snapshot` is not implemented!',
+        )
+      })
+    try {
+      const hydrationScripts = createHydrationScripts(undefined, ['boot()'])
+      hydrationScripts.finish()
+      hydrationScripts.takeInitialHydrationScriptTags()
+      const onReady = vi.fn()
+      const out = transformReadableStreamWithRouter(
+        {
+          options: {},
+          serverSsr: {
+            hydrationScripts,
+            setRenderFinished: vi.fn(),
+            onCleanup: () => {},
+            cleanup: vi.fn(() => hydrationScripts.cleanup()),
+          },
+        } as any,
+        new ReadableStream<Uint8Array>(
+          {
+            pull(controller) {
+              controller.enqueue(encoder.encode('<html>unenv-ok</html>'))
+              controller.close()
+            },
+          },
+          { highWaterMark: 0 },
+        ) as any,
+        {
+          ready: Promise.resolve(),
+          onReady,
+        },
+      )
+
+      await expect(readAll(out)).resolves.toBe('<html>unenv-ok</html>')
+      expect(onReady).toHaveBeenCalledOnce()
+    } finally {
+      snapshotSpy.mockRestore()
+    }
+  })
+
+  test('rejected async onReady fails active transform without emitting unhandledRejection', async () => {
+    const unhandled: Array<unknown> = []
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason)
+    }
+    process.on('unhandledRejection', onUnhandled)
+    try {
+      const asyncError = new Error('async-onReady-boom')
+      const hydrationScripts = createHydrationScripts(undefined, ['boot()'])
+      hydrationScripts.finish()
+      hydrationScripts.takeInitialHydrationScriptTags()
+      const cleanup = vi.fn(() => hydrationScripts.cleanup())
+      const out = transformReadableStreamWithRouter(
+        {
+          options: {},
+          serverSsr: {
+            hydrationScripts,
+            setRenderFinished: vi.fn(),
+            onCleanup: () => {},
+            cleanup,
+          },
+        } as any,
+        new ReadableStream<Uint8Array>(
+          {
+            pull(controller) {
+              controller.enqueue(
+                encoder.encode('<html>should-not-complete</html>'),
+              )
+              controller.close()
+            },
+          },
+          { highWaterMark: 0 },
+        ) as any,
+        {
+          ready: Promise.resolve(),
+          onReady: (() => Promise.reject(asyncError)) as unknown as () => void,
+        },
+      )
+
+      await expect(readAll(out)).rejects.toBe(asyncError)
+      await flush()
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      expect(cleanup).toHaveBeenCalledOnce()
+      expect(unhandled).toEqual([])
+
+      // Deferred async rejection while waiting on an open upstream read also fails cleanly.
+      const deferredError = new Error('deferred-async-onReady-boom')
+      const hsDeferred = createHydrationScripts(undefined, ['boot()'])
+      hsDeferred.finish()
+      hsDeferred.takeInitialHydrationScriptTags()
+      const deferredCleanup = vi.fn(() => hsDeferred.cleanup())
+      const outDeferred = transformReadableStreamWithRouter(
+        {
+          options: {},
+          serverSsr: {
+            hydrationScripts: hsDeferred,
+            setRenderFinished: vi.fn(),
+            onCleanup: () => {},
+            cleanup: deferredCleanup,
+          },
+        } as any,
+        new ReadableStream<Uint8Array>(
+          { pull() {} },
+          { highWaterMark: 0 },
+        ) as any,
+        {
+          ready: Promise.resolve(),
+          onReady: (async () => {
+            await Promise.resolve()
+            throw deferredError
+          }) as unknown as () => void,
+        },
+      )
+
+      await expect(readAll(outDeferred)).rejects.toBe(deferredError)
+      await flush()
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      expect(deferredCleanup).toHaveBeenCalledOnce()
+      expect(unhandled).toEqual([])
+
+      // Late async rejection after stream already finished must also not escape.
+      let rejectLate!: (reason: unknown) => void
+      const hs2 = createHydrationScripts(undefined, ['boot()'])
+      hs2.finish()
+      hs2.takeInitialHydrationScriptTags()
+      const out2 = transformReadableStreamWithRouter(
+        {
+          options: {},
+          serverSsr: {
+            hydrationScripts: hs2,
+            setRenderFinished: vi.fn(),
+            onCleanup: () => {},
+            cleanup: vi.fn(() => hs2.cleanup()),
+          },
+        } as any,
+        new ReadableStream<Uint8Array>(
+          {
+            pull(controller) {
+              controller.enqueue(encoder.encode('<html>done</html>'))
+              controller.close()
+            },
+          },
+          { highWaterMark: 0 },
+        ) as any,
+        {
+          ready: Promise.resolve(),
+          onReady: (() =>
+            new Promise<void>((_resolve, reject) => {
+              rejectLate = reject
+            })) as unknown as () => void,
+        },
+      )
+
+      await expect(readAll(out2)).resolves.toBe('<html>done</html>')
+      rejectLate(new Error('late-async-onReady'))
+      await flush()
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      expect(unhandled).toEqual([])
+    } finally {
+      process.off('unhandledRejection', onUnhandled)
+    }
+  })
+
+  test('shared ready promise multiplexes active transforms and skips cancelled subscribers', async () => {
+    let resolveShared!: () => void
+    const sharedReady = new Promise<void>((resolve) => {
+      resolveShared = resolve
+    })
+
+    const makeFixture = (body: string) => {
+      const hs = createHydrationScripts(undefined, ['boot()'])
+      hs.finish()
+      hs.takeInitialHydrationScriptTags()
+      return {
+        router: {
+          options: {},
+          serverSsr: {
+            hydrationScripts: hs,
+            setRenderFinished: vi.fn(),
+            onCleanup: () => {},
+            cleanup: vi.fn(() => hs.cleanup()),
+          },
+        },
+        upstream: new ReadableStream<Uint8Array>(
+          {
+            pull(controller) {
+              controller.enqueue(encoder.encode(body))
+              controller.close()
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+      }
+    }
+
+    const cancelled = makeFixture('<html>cancelled</html>')
+    const ac = new AbortController()
+    const cancelledOnReady = vi.fn()
+    const outCancelled = transformReadableStreamWithRouter(
+      cancelled.router as any,
+      cancelled.upstream as any,
+      { ready: sharedReady, onReady: cancelledOnReady, signal: ac.signal },
+    )
+    const activeA = makeFixture('<html>active-a</html>')
+    const onReadyA = vi.fn()
+    const outA = transformReadableStreamWithRouter(
+      activeA.router as any,
+      activeA.upstream as any,
+      { ready: sharedReady, onReady: onReadyA },
+    )
+    const activeB = makeFixture('<html>active-b</html>')
+    const onReadyB = vi.fn()
+    const outB = transformReadableStreamWithRouter(
+      activeB.router as any,
+      activeB.upstream as any,
+      { ready: sharedReady, onReady: onReadyB },
+    )
+
+    ac.abort(new Error('cancelled-first'))
+    await expect(readAll(outCancelled)).rejects.toThrow('cancelled-first')
+
+    resolveShared()
+    await expect(readAll(outA)).resolves.toBe('<html>active-a</html>')
+    await expect(readAll(outB)).resolves.toBe('<html>active-b</html>')
+    expect(cancelledOnReady).not.toHaveBeenCalled()
+    expect(onReadyA).toHaveBeenCalledOnce()
+    expect(onReadyB).toHaveBeenCalledOnce()
   })
 })

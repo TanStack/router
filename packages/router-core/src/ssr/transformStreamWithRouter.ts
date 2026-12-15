@@ -1,4 +1,6 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { Readable } from 'node:stream'
+import { isPromise } from '../utils'
 import {
   DOCUMENT_CLOSE_ANCHOR_INDEX,
   DOCUMENT_CLOSE_ANCHOR_NEEDLE,
@@ -46,6 +48,25 @@ export type TransformStreamWithRouterOptions = {
   onAbort?: (reason?: unknown) => void
 }
 
+export type TransformReadableStreamWithRouterOptions =
+  TransformStreamWithRouterOptions & {
+    /**
+     * Optional readiness gate awaited before reading from the upstream stream.
+     * Request abort, stream lifetime, external SSR cleanup, upstream stream
+     * errors, and hydration failures remain observed while waiting.
+     *
+     * Producers whose upstream writable is backpressured while waiting must
+     * reject `ready` (or abort `signal`) directly instead of waiting for a
+     * backpressured writable abort to surface through `appStream`.
+     */
+    ready?: PromiseLike<unknown>
+    /**
+     * Called once when `ready` fulfills and the transform opens upstream reads.
+     * Never called when `ready` is omitted or the transform terminates first.
+     */
+    onReady?: () => void
+  }
+
 type AppStreamValue = Uint8Array | string
 /** Renderer output: UTF-8 bytes, or string records from a Node pipeable. */
 type AppStream =
@@ -60,10 +81,11 @@ export function transformPipeableStreamWithRouter(
   opts?: TransformStreamWithRouterOptions,
 ) {
   return Readable.fromWeb(
-    transformReadableStreamWithRouter(
+    createTransformedReadableStream(
       router,
       Readable.toWeb(routerStream) as AppStream,
       opts,
+      false,
     ) as NodeReadableStream<Uint8Array>,
   )
 }
@@ -103,7 +125,7 @@ export async function transformHtmlStringWithRouter(
       controller.close()
     },
   })
-  const output = transformReadableStreamWithRouter(router, appStream, opts)
+  const output = createTransformedReadableStream(router, appStream, opts, false)
   return readUtf8Stream(output)
 }
 
@@ -126,7 +148,6 @@ async function readUtf8Stream(stream: ReadableStream<Uint8Array>) {
 }
 
 const DEFAULT_SERIALIZATION_TIMEOUT_MS = 60_000
-export const DEFAULT_STREAM_LIFETIME_MS = DEFAULT_SERIALIZATION_TIMEOUT_MS * 2
 const MAX_APPLICATION_STRING_CHUNK_BYTES = 64 * 1024
 // Every UTF-16 code unit encodes to at most 3 UTF-8 bytes, so up to 21,845
 // code units fits inside one 64 KiB application string chunk directly.
@@ -215,9 +236,7 @@ function finalizeSsrStream(
 function getLifetimeMs(opts?: TransformStreamWithRouterOptions) {
   return (
     opts?.lifetimeMs ??
-    (opts?.timeoutMs !== undefined
-      ? opts.timeoutMs * 2
-      : DEFAULT_STREAM_LIFETIME_MS)
+    (opts?.timeoutMs ?? DEFAULT_SERIALIZATION_TIMEOUT_MS) * 2
   )
 }
 
@@ -316,17 +335,227 @@ function armStreamLifecycle(
   return disarm
 }
 
+type AsyncContextSnapshot = ReturnType<typeof AsyncLocalStorage.snapshot>
+
+type ExitCapableStorage = {
+  exit?: <T>(callback: () => T) => T
+}
+
+const START_STORAGE_KEY = Symbol.for('tanstack-start:start-storage-context')
+const EVENT_STORAGE_KEY = Symbol.for('tanstack-start:event-storage')
+
+function tryCaptureAsyncSnapshot(): AsyncContextSnapshot | undefined {
+  if (typeof AsyncLocalStorage?.snapshot !== 'function') {
+    return undefined
+  }
+  try {
+    // Runtimes such as unenv expose a throwing stub for AsyncLocalStorage.snapshot.
+    return AsyncLocalStorage.snapshot()
+  } catch {
+    return undefined
+  }
+}
+
+// Exits TanStack Start's AsyncLocalStorage instances before attaching long-lived
+// promise reactions so an unresolved or shared readiness promise cannot pin
+// request contexts on V8's PromiseReaction frame (even when lazy-imported).
+function runOutsideRequestStorages(callback: () => void) {
+  const globals = globalThis as Record<symbol, ExitCapableStorage | undefined>
+  const startStorage = globals[START_STORAGE_KEY]
+  const eventStorage = globals[EVENT_STORAGE_KEY]
+  const runWithoutEvent = () => {
+    if (typeof eventStorage?.exit === 'function') {
+      eventStorage.exit(callback)
+    } else {
+      callback()
+    }
+  }
+  if (typeof startStorage?.exit === 'function') {
+    startStorage.exit(runWithoutEvent)
+  } else {
+    runWithoutEvent()
+  }
+}
+
+type ReadinessSubscriber = {
+  onReady: () => void
+  onError: (error: unknown) => void
+  runInRequestContext: AsyncContextSnapshot | undefined
+  readerBox?: ReaderClosedBox
+}
+
+type ReaderClosedBox = {
+  current: ReadinessSubscriber | undefined
+  subscribers: Set<ReadinessSubscriber> | undefined
+}
+
+type SharedReadinessEntry = {
+  subscribers: Set<ReadinessSubscriber>
+}
+
+// One reaction per shared readiness promise with removable subscribers so
+// cancelling many transforms against a shared pending gate stays O(1) memory.
+const sharedReadinessRegistry = new WeakMap<
+  Promise<unknown>,
+  SharedReadinessEntry
+>()
+
+function invokeReadinessCallback<TArgs extends Array<unknown>>(
+  runInRequestContext: AsyncContextSnapshot | undefined,
+  callback: (...args: TArgs) => void,
+  ...args: TArgs
+) {
+  if (runInRequestContext) {
+    runInRequestContext(callback, ...args)
+  } else {
+    callback(...args)
+  }
+}
+
+function attachSharedReadinessReaction(
+  readyPromise: Promise<unknown>,
+  entry: SharedReadinessEntry,
+) {
+  const subscribers = entry.subscribers
+  void readyPromise.then(
+    () => {
+      if (sharedReadinessRegistry.get(readyPromise) === entry) {
+        sharedReadinessRegistry.delete(readyPromise)
+      }
+      for (const sub of subscribers) {
+        subscribers.delete(sub)
+        if (sub.readerBox) {
+          sub.readerBox.current = undefined
+          sub.readerBox.subscribers = undefined
+        }
+        invokeReadinessCallback(sub.runInRequestContext, sub.onReady)
+      }
+    },
+    (error) => {
+      if (sharedReadinessRegistry.get(readyPromise) === entry) {
+        sharedReadinessRegistry.delete(readyPromise)
+      }
+      for (const sub of subscribers) {
+        subscribers.delete(sub)
+        if (sub.readerBox) {
+          sub.readerBox.current = undefined
+          sub.readerBox.subscribers = undefined
+        }
+        invokeReadinessCallback(sub.runInRequestContext, sub.onError, error)
+      }
+    },
+  )
+}
+
+function ensureSharedReadinessEntry(readyPromise: Promise<unknown>) {
+  let entry = sharedReadinessRegistry.get(readyPromise)
+  if (!entry) {
+    entry = { subscribers: new Set() }
+    sharedReadinessRegistry.set(readyPromise, entry)
+    runOutsideRequestStorages(() => {
+      attachSharedReadinessReaction(readyPromise, entry!)
+    })
+  }
+  return entry
+}
+
+function observeAsyncCallbackRejection(
+  promise: PromiseLike<unknown>,
+  onError: (error: unknown) => void,
+) {
+  const entry = ensureSharedReadinessEntry(Promise.resolve(promise))
+  const subscriber: ReadinessSubscriber = {
+    onReady: noop,
+    onError,
+    runInRequestContext: tryCaptureAsyncSnapshot(),
+  }
+  entry.subscribers.add(subscriber)
+  return () => {
+    entry.subscribers.delete(subscriber)
+  }
+}
+
+function suppressReadyRejection(ready: PromiseLike<unknown> | undefined) {
+  if (ready === undefined) {
+    return
+  }
+  // Resolve user thenables in the originating request context before attaching
+  // the detached shared handler.
+  ensureSharedReadinessEntry(Promise.resolve(ready))
+}
+
 function cleanupFailedStreamCreation(
   serverSsr: NonNullable<AnyRouter['serverSsr']>,
   onAbort: TransformStreamWithRouterOptions['onAbort'],
+  ready: PromiseLike<unknown> | undefined,
   error: unknown,
+  reader?: AppStreamReader,
 ) {
+  suppressReadyRejection(ready)
+  // Notify the upstream producer before cancelling the reader so its onError
+  // handler knows teardown was intentional.
   try {
     onAbort?.(error)
   } catch {
     // User cleanup must not block SSR cleanup.
   }
+  if (reader) {
+    void cancelReader(reader, error)
+  }
   serverSsr.cleanup()
+}
+
+function attachReaderClosedHandler(
+  reader: AppStreamReader,
+  readerBox: ReaderClosedBox,
+) {
+  void reader.closed.then(noop, (error) => {
+    const current = readerBox.current
+    const subscribers = readerBox.subscribers
+    readerBox.current = undefined
+    readerBox.subscribers = undefined
+    if (!current) {
+      return
+    }
+    subscribers?.delete(current)
+    invokeReadinessCallback(current.runInRequestContext, current.onError, error)
+  })
+}
+
+function observeReadiness(
+  ready: PromiseLike<unknown>,
+  reader: AppStreamReader,
+  onReady: () => void,
+  onError: (error: unknown) => void,
+) {
+  // Resolve PromiseLike thenables in the originating request context so user
+  // `then` implementations see their own AsyncLocalStorage store.
+  const readyPromise = Promise.resolve(ready)
+  const entry = ensureSharedReadinessEntry(readyPromise)
+  const readerBox: ReaderClosedBox = {
+    current: undefined,
+    subscribers: entry.subscribers,
+  }
+  const subscriber: ReadinessSubscriber = {
+    onReady,
+    onError,
+    runInRequestContext: tryCaptureAsyncSnapshot(),
+    readerBox,
+  }
+  readerBox.current = subscriber
+  entry.subscribers.add(subscriber)
+  runOutsideRequestStorages(() => {
+    attachReaderClosedHandler(reader, readerBox)
+  })
+  return () => {
+    const current = readerBox.current
+    const subscribers = readerBox.subscribers
+    readerBox.current = undefined
+    readerBox.subscribers = undefined
+    if (current && subscribers) {
+      subscribers.delete(current)
+    }
+  }
 }
 
 function encodeStringSource(value: string, offset: number) {
@@ -356,38 +585,87 @@ function encodeStringSource(value: string, offset: number) {
 export function transformReadableStreamWithRouter(
   router: AnyRouter,
   appStream: AppStream,
-  opts?: TransformStreamWithRouterOptions,
+  opts?: TransformReadableStreamWithRouterOptions,
+) {
+  return createTransformedReadableStream(router, appStream, opts, true)
+}
+
+function createTransformedReadableStream(
+  router: AnyRouter,
+  appStream: AppStream,
+  opts: TransformReadableStreamWithRouterOptions | undefined,
+  allowReady: boolean,
 ) {
   const serverSsr = router.serverSsr
   if (!serverSsr) {
+    if (allowReady) {
+      suppressReadyRejection(opts?.ready)
+    }
     throw new Error('Invariant failed: router.serverSsr is required')
   }
   const hydrationScripts = serverSsr.hydrationScripts
 
-  let reader: AppStreamReader
+  let reader: AppStreamReader | undefined
+  let ready: PromiseLike<unknown> | undefined
+  let onReady: (() => void) | undefined
+  let onAbort: TransformStreamWithRouterOptions['onAbort']
+  let onAbortRead = false
+  let readyRead = false
   try {
     reader = appStream.getReader() as AppStreamReader
-  } catch (error) {
-    cleanupFailedStreamCreation(serverSsr, opts?.onAbort, error)
-    throw error
-  }
-
-  try {
+    onAbortRead = true
+    onAbort = opts?.onAbort
+    if (allowReady) {
+      readyRead = true
+      ready = opts?.ready
+      if (ready !== undefined) {
+        onReady = opts?.onReady
+      }
+    }
     opts?.signal?.throwIfAborted()
     if (hydrationScripts.reserveFastPath()) {
       // Hydration already drained: pass application output through from the
       // first byte. The merge stream handles this with the same pass-through
       // it uses after hydration finishes mid-stream.
-      return makeMergeStream(serverSsr, reader, undefined, opts)
+      return makeMergeStream(
+        serverSsr,
+        reader,
+        undefined,
+        opts,
+        onAbort,
+        ready,
+        onReady,
+      )
     }
     const hydrationOutput = hydrationScripts.claimOutput()
     if (hydrationOutput.state === HydrationScriptOutputState.Failed) {
       throw hydrationOutput.error
     }
-    return makeMergeStream(serverSsr, reader, hydrationOutput, opts)
+    return makeMergeStream(
+      serverSsr,
+      reader,
+      hydrationOutput,
+      opts,
+      onAbort,
+      ready,
+      onReady,
+    )
   } catch (error) {
-    void cancelReader(reader, error)
-    cleanupFailedStreamCreation(serverSsr, opts?.onAbort, error)
+    if (!onAbortRead) {
+      try {
+        onAbort = opts?.onAbort
+      } catch {
+        // Ignore secondary getter failures while tearing down setup.
+      }
+    }
+    if (allowReady && !readyRead) {
+      try {
+        ready = opts?.ready
+      } catch {
+        // Ignore secondary getter failures while tearing down setup.
+      }
+    }
+    cleanupFailedStreamCreation(serverSsr, onAbort, ready, error, reader)
     throw error
   }
 }
@@ -403,11 +681,15 @@ function makeMergeStream(
   serverSsr: NonNullable<AnyRouter['serverSsr']>,
   reader: AppStreamReader,
   hydrationOutput: HydrationScriptOutput | undefined,
-  opts?: TransformStreamWithRouterOptions,
+  opts: TransformStreamWithRouterOptions | undefined,
+  onAbort: TransformStreamWithRouterOptions['onAbort'],
+  ready: PromiseLike<unknown> | undefined,
+  onReady: (() => void) | undefined,
 ) {
   const hydrationScripts = serverSsr.hydrationScripts
   let controller!: ReadableStreamDefaultController<Uint8Array>
   let terminal = false
+  let waitingForReady = ready !== undefined
   let appDone = false
   let applicationPhase: ApplicationPhase = hydrationOutput
     ? ApplicationPhase.BeforeBoundary
@@ -415,6 +697,8 @@ function makeMergeStream(
   let insertionBoundary = false
 
   let stopHydrationOutputListener: (() => void) | undefined
+  let detachReadiness: (() => void) | undefined
+  let detachOnReadyResult: (() => void) | undefined
   let appReadPending = false
   let settledAppRead: ReadableStreamReadValueResult<AppStreamValue> | undefined
 
@@ -474,6 +758,9 @@ function makeMergeStream(
     }
     if (terminal) {
       resolveParkedPull()
+      return
+    }
+    if (waitingForReady) {
       return
     }
     if (applicationPhase === ApplicationPhase.PassThrough) {
@@ -807,7 +1094,12 @@ function makeMergeStream(
       return
     }
     terminal = true
+    waitingForReady = false
 
+    detachReadiness?.()
+    detachReadiness = undefined
+    detachOnReadyResult?.()
+    detachOnReadyResult = undefined
     stopHydrationOutputListener?.()
     stopHydrationOutputListener = undefined
     disarmLifecycle()
@@ -827,7 +1119,7 @@ function makeMergeStream(
       controller,
       reader,
       serverSsr,
-      opts?.onAbort,
+      onAbort,
     )
   }
 
@@ -1148,6 +1440,9 @@ function makeMergeStream(
       controller = c
     },
     pull() {
+      if (waitingForReady) {
+        return parkPull()
+      }
       return applicationPhase === ApplicationPhase.PassThrough
         ? pullPassThrough()
         : pullMerge()
@@ -1163,7 +1458,7 @@ function makeMergeStream(
         terminate('failure', hydrationOutput.error)
         return
       }
-      if (pendingPullResolve && !wakePending) {
+      if (!waitingForReady && pendingPullResolve && !wakePending) {
         wakePending = true
         queueMicrotask(onHydrationWake)
       }
@@ -1175,6 +1470,58 @@ function makeMergeStream(
     () => terminal,
     terminate,
   )
+  if (ready !== undefined) {
+    if (terminal) {
+      suppressReadyRejection(ready)
+    } else {
+      detachReadiness = observeReadiness(
+        ready,
+        reader,
+        () => {
+          detachReadiness = undefined
+          if (terminal) {
+            return
+          }
+          waitingForReady = false
+          if (onReady) {
+            try {
+              const result: unknown = onReady()
+              if (isPromise(result)) {
+                if (terminal) {
+                  suppressReadyRejection(result)
+                } else {
+                  detachOnReadyResult = observeAsyncCallbackRejection(
+                    result,
+                    (error) => {
+                      detachOnReadyResult = undefined
+                      if (!terminal) {
+                        terminate('failure', error)
+                      }
+                    },
+                  )
+                }
+              }
+            } catch (error) {
+              if (!terminal) {
+                terminate('failure', error)
+              }
+              return
+            }
+          }
+          if (terminal) {
+            return
+          }
+          finishParkedPull()
+        },
+        (error) => {
+          detachReadiness = undefined
+          if (!terminal) {
+            terminate('failure', error)
+          }
+        },
+      )
+    }
+  }
 
   return stream
 }
