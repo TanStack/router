@@ -74,7 +74,7 @@ For more information on how to utilize data loading, see the [Data Loading](./da
 
 ### Router Creation
 
-Since your router will exist both on the server and the client, it's important that you create your router in a way that is consistent between both of these environments. The easiest way to do this is to expose a `createRouter` function in a shared file that can be imported and called by both your server and client entry files.
+Share the route tree and a `createRouter` factory between your server and client entry files. Create a fresh router for each SSR request. The browser creates its own router for hydration and keeps it for subsequent navigations.
 
 <!-- ::start:framework -->
 
@@ -116,7 +116,7 @@ declare module '@tanstack/solid-router' {
 
 ### Rendering the Application on the Server
 
-Now that you have a router instance that has loaded all the critical data for the current URL, you can render your application on the server:
+`createRequestHandler` and TanStack Start call `router.load()` once for the requested document before rendering. Use the loaded router in your render callback. Calling `router.load()` or `router.invalidate()` again on that server router is unsupported.
 
 using `defaultRenderHandler`
 

@@ -753,17 +753,16 @@ failures. All `onLeave` callbacks run before callbacks for retained or newly
 entered routes; the relative ordering of `onEnter` and `onStay` is not a public
 contract.
 
-Server render results are published request-locally and run the documented
-route `onLeave`/`onEnter`/`onStay` callbacks against the previous server
-generation after final matches have been installed. Server redirects do not
-publish a render lane or run those callbacks.
+On the server, a render result publishes the final matches before running
+`onEnter` for each active route. There is no previous navigation to compare
+against, so `onStay` and `onLeave` are client-only. A redirect publishes no
+matches and runs no route lifecycle callbacks.
 
-Terminal outcomes do not change route membership. Client and server state keep
-the complete structurally matched branch, lifecycle compares that full branch,
-and renderers derive the visible prefix from match status. Projection likewise
-stops after the terminal match. SSR transport may serialize only that terminal
-prefix because the client can reconstruct hidden structural descendants without
-executing them.
+Client and server state keep the complete structurally matched branch.
+The active lifecycle ends at the first error or not-found boundary, inclusive.
+Renderers derive the visible prefix from match status, and projection stops
+after the terminal match. SSR transport can serialize just that prefix because
+the client reconstructs hidden descendants without executing them.
 
 ## Pending presentation
 
@@ -1053,10 +1052,14 @@ and calls its hooks with `preload: false`.
 
 ## Server loading and request lifetime
 
-Server loading is request-local, so it does not need the client `_tx`
-coordinator. It still uses the same semantic phases, context ordering, outcome
-normalization, settlement-order failure selection, semantic parent promises,
-and projection behavior.
+Each SSR document request gets a fresh router and one `router.load()` call.
+Requests can share route definitions, but not the router. Matching routes or
+preloading them does not count as a document load. Parallel route loaders and
+deferred work belong to that one load.
+
+The server does not need the client `_tx` coordinator. It still uses the same
+semantic phases, context ordering, outcome normalization, settlement-order
+failure selection, semantic parent promises, and projection behavior.
 
 Each server match gets the public controller passed to its callbacks. The
 request signal—not the mere fact that a callback aborted that controller—is the
