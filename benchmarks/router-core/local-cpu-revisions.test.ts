@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { comparisonOptions } from '../local-cpu-compare.ts'
-import { checkCpuInstallation } from '../local-cpu-deps.ts'
+import { checkCpuInstallation, cpuDependencies } from '../local-cpu-deps.ts'
 import { withCpuRevisions } from '../local-cpu-revisions.ts'
 import { checkControls } from '../local-cpu-selftest.ts'
 import type { TestContext } from 'node:test'
@@ -502,4 +502,86 @@ test('client file and SSR framework selections only build their requested apps',
     },
     cache,
   )
+})
+
+test('SSR framework selection excludes other frameworks router-ssr-query wrappers', (t) => {
+  const { lock } = fixture(t)
+  const ssrPkg = JSON.parse(
+    fs.readFileSync('benchmarks/ssr/package.json', 'utf8'),
+  )
+  const ssrImporter = lock.importers['benchmarks/ssr'] as {
+    dependencies: Record<string, { specifier: string; version: string }>
+  }
+  for (const fw of ['react', 'solid', 'vue'] as const) {
+    const routerPkg = `packages/${fw}-router`
+    const queryPkg = `packages/${fw}-router-ssr-query`
+    const routerName = `@tanstack/${fw}-router`
+    const queryName = `@tanstack/${fw}-router-ssr-query`
+    write(`${routerPkg}/package.json`, { name: routerName, type: 'module' })
+    write(`${queryPkg}/package.json`, {
+      name: queryName,
+      type: 'module',
+      devDependencies: { [routerName]: 'workspace:*' },
+    })
+    link(
+      `${queryPkg}/node_modules/${routerName}`,
+      join(process.cwd(), routerPkg),
+    )
+    link(
+      `benchmarks/ssr/node_modules/${routerName}`,
+      join(process.cwd(), routerPkg),
+    )
+    link(
+      `benchmarks/ssr/node_modules/${queryName}`,
+      join(process.cwd(), queryPkg),
+    )
+    lock.importers[routerPkg] = {}
+    lock.importers[queryPkg] = {
+      devDependencies: {
+        [routerName]: {
+          specifier: 'workspace:*',
+          version: `link:../${fw}-router`,
+        },
+      },
+    }
+    ssrPkg.dependencies[routerName] = 'workspace:*'
+    ssrPkg.dependencies[queryName] = 'workspace:*'
+    ssrImporter.dependencies[routerName] = {
+      specifier: 'workspace:*',
+      version: `link:../../${routerPkg}`,
+    }
+    ssrImporter.dependencies[queryName] = {
+      specifier: 'workspace:*',
+      version: `link:../../${queryPkg}`,
+    }
+  }
+  write('benchmarks/ssr/package.json', ssrPkg)
+  write(
+    'pnpm-lock.yaml',
+    `---\nimporters: { .: { packageManagerDependencies: { pnpm: { version: 12.18.0 } } } }\n---\n${JSON.stringify(lock)}\n`,
+  )
+  write(`${store}/lock.yaml`, lock)
+
+  const vueOnly = cpuDependencies(
+    process.cwd(),
+    process.cwd(),
+    ['benchmarks/ssr'],
+    'vue',
+  )
+  assert.deepEqual(vueOnly.packages.sort(), [
+    'packages/router-core',
+    'packages/vue-router',
+    'packages/vue-router-ssr-query',
+  ])
+
+  const all = cpuDependencies(process.cwd(), process.cwd(), ['benchmarks/ssr'])
+  assert.deepEqual(all.packages.sort(), [
+    'packages/react-router',
+    'packages/react-router-ssr-query',
+    'packages/router-core',
+    'packages/solid-router',
+    'packages/solid-router-ssr-query',
+    'packages/vue-router',
+    'packages/vue-router-ssr-query',
+  ])
 })
