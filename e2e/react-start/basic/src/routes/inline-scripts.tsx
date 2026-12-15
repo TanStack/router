@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 
-const before = '(window.INLINE_SCRIPT_ORDER ??= []).push("before")'
-const after = '(window.INLINE_SCRIPT_ORDER ??= []).push("after")'
+const record =
+  '(window.INLINE_SCRIPT_ORDER ??= []).push(document.currentScript.id)'
 
 export const Route = createFileRoute('/inline-scripts')({
   head: () => ({
@@ -15,10 +15,10 @@ export const Route = createFileRoute('/inline-scripts')({
           'window.INLINE_SCRIPT_2 = "test"; console.log("Inline script 2 executed");',
         type: 'text/javascript',
       },
-      { children: before, noModule: true },
-      { children: before },
-      { children: after },
-      { children: after, noModule: true },
+      { id: 'legacy-first', children: record, noModule: true },
+      { id: 'before', children: record },
+      { id: 'after', children: record },
+      { id: 'legacy-last', children: record, noModule: true },
     ],
   }),
   component: InlineScriptsComponent,

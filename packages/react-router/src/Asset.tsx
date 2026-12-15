@@ -221,7 +221,12 @@ function Script({
 
     if (typeof children === 'string') {
       let script = inlineHead ? node.current : undefined
-      if (script === undefined) {
+      if (script === null) {
+        return
+      }
+      // HeadContent already deduplicated declarations. Only hydration needs
+      // to find a server node; another mounted script may have identical text.
+      if (!inlineHead || !hydrated) {
         const typeAttr =
           typeof attrs?.type === 'string' ? attrs.type : 'text/javascript'
         const nonceAttr =
@@ -241,15 +246,14 @@ function Script({
             return
           }
         }
+      }
+      if (script === undefined) {
         script = document.createElement('script')
         script.textContent = children
         setScriptAttrs(script, attrs)
         if (inlineHead) {
           node.current = script
         }
-      }
-      if (!script) {
-        return
       }
       document.head.appendChild(script)
       return () => script.remove()
