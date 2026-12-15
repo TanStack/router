@@ -65,9 +65,10 @@ export function createRequestHandler<TRouter extends AnyRouter>({
       })
 
       // normalizing and sanitizing the pathname here for server, so we always deal with the same format during SSR.
-      const { url } = getNormalizedURL(request.url, 'http://localhost')
-      const origin = getOrigin(request)
-      const href = url.href.replace(url.origin, '')
+      const requestUrl = request.url
+      const { url } = getNormalizedURL(requestUrl, 'http://localhost')
+      const origin = url.origin
+      const href = url.href.replace(origin, '')
 
       // Create a history for the router
       const history = createServerHistory(href)
@@ -75,7 +76,10 @@ export function createRequestHandler<TRouter extends AnyRouter>({
       // Update the router with the history and context
       router.update({
         history,
-        origin: router.options.origin ?? origin,
+        // A relative request can acquire an origin during normalization.
+        origin:
+          router.options.origin ??
+          (requestUrl.startsWith(origin + '/') ? origin : getOrigin(request)),
       })
 
       await router.load({

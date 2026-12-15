@@ -40,13 +40,15 @@ test.each([
     const response = await createRequestHandler({
       createRouter: () => router,
       request: new Request(
-        `https://example.com${basepath}/public/caf%C3%A9?view=full`,
+        `https://example.com:8443${basepath}/public/caf%C3%A9?view=full#details`,
+        { headers: { Origin: 'https://other.example' } },
       ),
     })(({ router: loadedRouter }) => {
       return Response.json({
         postId: loadedRouter.state.matches.at(-1)?.loaderData,
         pathname: loadedRouter.state.location.pathname,
         search: loadedRouter.state.location.search,
+        hash: loadedRouter.state.location.hash,
       })
     })
 
@@ -55,13 +57,30 @@ test.each([
       postId: 'café',
       pathname: '/posts/café',
       search: { view: 'full' },
+      hash: 'details',
     })
     expect(input).toHaveBeenCalledTimes(1)
     expect(input.mock.calls[0]?.[0].url.origin).toBe(
-      origin ?? 'https://example.com',
+      origin ?? 'https://example.com:8443',
     )
   },
 )
+
+test('a protocol-relative request URL does not supply the router origin', async () => {
+  class RelativeRequest extends Request {
+    override get url() {
+      return '//other.example/'
+    }
+  }
+
+  const response = await createRequestHandler({
+    createRouter: () =>
+      createTestRouter({ isServer: true, routeTree: new BaseRootRoute() }),
+    request: new RelativeRequest('http://localhost/'),
+  })(({ router }) => Response.json(router.origin))
+
+  expect(await response.json()).toBe('http://localhost')
+})
 
 test.each([
   { isServer: false, action: 'push' },
