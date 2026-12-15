@@ -46,8 +46,8 @@ continuity). Never grow an existing scenario for a new case — add a scenario.
   the process during that one call. Retained JS objects live in V8 heap pages
   and barely move it: in CI, retaining ~140 KiB of small JS objects per call
   raised the peak by more than 3% in only 12 of 39 benchmarks, and ~1.1 MiB
-  raised it by a median of only 69 KiB. Check JS-heap leaks with heap
-  snapshots, not with these benchmarks.
+  raised it by a median of only 69 KiB. For request-scoped JS objects, use the
+  [local SSR retention diagnostic](#local-ssr-retention-diagnostic).
 - Under CodSpeed the bench fn runs several warmup invocations plus the
   measured one. The bench's `beforeEach`/`afterEach` hooks
   (`memoryBenchHooks`) run around every invocation, outside the measurement
@@ -198,6 +198,25 @@ benchmark-specific V8 settings; compare identical harness versions.
   (framework root, `__TSR_ROUTER__`, `history.destroy()`); large loader payloads
   are never rendered into the DOM.
 - `NODE_ENV=production` everywhere (the Nx targets set it).
+
+## Local SSR retention diagnostic
+
+Run `pnpm benchmark:memory:server:retention` from the repo root. It reserves the
+machine, builds the React `request-churn` app through Nx and starts a separate
+Node process with `--expose-gc`. This runs outside CodSpeed and CI. It writes
+no heap snapshots and reports only counts and request numbers.
+
+The diagnostic observes the request's router during dynamic Early Hints and
+checks that SSR cleanup settled after the workload drained the responses.
+Each row shows how many tracked objects survived several collections across
+event-loop turns and the oldest surviving request number. The first row
+deliberately holds router #1; the second releases it without sending more
+requests. Compare the next two batches for growth. If only the latest object
+survives, the last row shows whether one more untracked request displaced it.
+
+Missing observations or cleanup invalidate the run. Survivors are clues, not
+a pass/fail signal: GC timing varies and the probe only covers these objects
+in successful React document requests, not retained bytes or native peaks.
 
 ## Run
 

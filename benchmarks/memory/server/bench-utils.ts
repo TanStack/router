@@ -1,4 +1,4 @@
-export { memoryBenchHooks } from '../turn'
+export { memoryBenchHooks } from '../turn.ts'
 
 export interface StartRequestHandler {
   fetch: (request: Request) => Promise<Response> | Response
