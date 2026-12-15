@@ -205,4 +205,6 @@ test('SSR keeps the child of a route also used as the legacy fallback', async ()
   expect(renderToString(<RouterProvider router={router} />)).toContain(
     'Details',
   )
+  router.update({ notFoundRoute: undefined })
+  expect(router.state.matches.map((match) => match.index)).toEqual([0, 3, 2, 3])
 })

@@ -107,12 +107,11 @@ export function createRouterStores<TRouteTree extends AnyRoute>(
   const ids = createMutableStore<Array<string>>([])
 
   const published = createMutableStore<Array<AnyRouteMatch>>([])
-  // Only the client publishes fetching progress. A legacy notFoundRoute can
-  // occur twice, and public readers resolve both entries to the last match.
+  // Only the client publishes fetching progress between snapshots.
+  let legacyMatches: Array<AnyRouteMatch> | undefined
   const matches = createReadonlyStore(() =>
-    (isServer ?? config.router?.isServer) &&
-    !config.router?.options.notFoundRoute
-      ? published.get()
+    (isServer ?? config.router?.isServer)
+      ? (legacyMatches ?? published.get())
       : ids.get().map((id) => byRoute.get(id)!.get()!),
   )
 
@@ -162,9 +161,16 @@ export function createRouterStores<TRouteTree extends AnyRoute>(
     if (isServer ?? config.router?.isServer) {
       // A fresh request publishes once, so there are no departures.
       const nextIds = new Array<string>(nextMatches.length)
+      const last = nextMatches[nextMatches.length - 1]!
       for (const match of nextMatches) {
         nextIds[match.index] = match.routeId
         getMatchStore(match.routeId).set(match)
+        // A legacy notFoundRoute can append a route already in the branch.
+        // Public readers see the last occurrence; the renderer needs both.
+        if (match.routeId === last.routeId && match !== last) {
+          legacyMatches = nextMatches.slice()
+          legacyMatches[match.index] = last
+        }
       }
       ids.set(nextIds)
       published.set(nextMatches)
