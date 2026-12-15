@@ -134,6 +134,18 @@ describe('serverSsr.cleanup', () => {
     expect(order).toEqual(['a', 'b'])
   })
 
+  test('a server load started during unsettled cleanup is canceled', async () => {
+    const router = buildRouter()
+    const ssr = attachRouterServerSsrUtils({ router, manifest: undefined })
+    let load: Promise<void> | undefined
+    ssr.onCleanup(() => {
+      load = router.load()
+    })
+
+    ssr.cleanup()
+    await expect(load).rejects.toMatchObject({ name: 'AbortError' })
+  })
+
   test('listener errors are swallowed and do not stop subsequent listeners', () => {
     const router = buildRouter()
     attachRouterServerSsrUtils({ router, manifest: undefined })

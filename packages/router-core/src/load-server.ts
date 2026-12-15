@@ -646,12 +646,19 @@ export function isProjectionBoundary(match: AnyRouteMatch) {
 }
 
 // Leave the actual read of `then` to Promise.all, including for callable results.
-function hasThen(value: unknown) {
-  return (
-    value !== null &&
-    (typeof value === 'object' || typeof value === 'function') &&
-    'then' in value
-  )
+function hasThen(value: unknown): value is { then: unknown } {
+  if (
+    value === null ||
+    (typeof value !== 'object' && typeof value !== 'function')
+  ) {
+    return false
+  }
+  try {
+    return 'then' in value
+  } catch {
+    // A proxy can reject the probe. Promise.all still needs to observe siblings.
+    return true
+  }
 }
 
 async function executeServerLane(
@@ -943,6 +950,9 @@ export async function loadServerRoute(
         abortLane()
       }
     })
+    if (!matched) {
+      throw MATCH_SETTLED_ABORT_REASON
+    }
 
     result = await waitFor(executeServerLane(router, matched, opts), signal)
     signal?.throwIfAborted()
