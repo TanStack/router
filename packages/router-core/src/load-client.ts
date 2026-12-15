@@ -8,6 +8,7 @@ import {
   runRouteLifecycle,
 } from './router'
 import { hydrateSsrMatchId } from './ssr/ssr-match-id'
+import { isPromise } from './utils'
 import type { GLOBAL_SEROVAL, GLOBAL_TSR } from './ssr/constants'
 import type { TsrSsrGlobal } from './ssr/types'
 import type { ParsedLocation } from './location'
@@ -292,8 +293,8 @@ export function waitFor<T>(
   return new Promise<T>((resolve, reject) => {
     // A plain value cannot be interrupted, so it needs no abort listener. A
     // throwing `then` getter rejects through the executor.
-    if (typeof (value as any)?.then !== 'function') {
-      resolve(value as T)
+    if (!isPromise<typeof value>(value)) {
+      resolve(value)
       return
     }
     const abort = () => reject(signal)
