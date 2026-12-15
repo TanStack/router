@@ -3,7 +3,9 @@ import { Hydrate } from '@tanstack/react-start'
 import { media, never, visible } from '@tanstack/react-start/hydration'
 import outerStyles from './css/outer.module.css'
 import deferredStyles from './css/deferred-only.module.css'
+import neverOnlyStyles from './css/never-only.module.css'
 import sharedStyles from './css/shared.module.css'
+import { NeverStyledCard } from '../shared/NeverStyledCard'
 
 export const Route = createFileRoute('/css')({
   component: CssHydrationPage,
@@ -40,10 +42,11 @@ function CssHydrationPage() {
       <Hydrate when={never()}>
         <div
           data-testid="css-never"
-          className={`${deferredStyles.neverBox} ${sharedStyles.sharedBox}`}
+          className={`${deferredStyles.neverBox} ${neverOnlyStyles.neverOnlyBox} ${sharedStyles.sharedBox}`}
         >
           Never CSS
         </div>
+        <NeverStyledCard />
       </Hydrate>
       <Hydrate when={media('(max-width: 1px)')}>
         <Hydrate when={never()}>

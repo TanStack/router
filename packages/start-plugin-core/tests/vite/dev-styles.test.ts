@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
+  collectDevStyleGraph,
   collectDevStyles,
   fetchCssFromModule,
 } from '../../src/vite/dev-server-plugin/dev-styles'
@@ -640,5 +641,104 @@ describe('collectDevStyles', () => {
 
     expect(css).toContain('.root {}')
     expect(css).not.toContain('.client-only {}')
+  })
+})
+
+describe('collectDevStyleGraph', () => {
+  test('transforms missing local dependencies and nested tss-hydrate dynamic deps', async () => {
+    const transformedUrls: Array<string> = []
+    const modules = new Map<string, EnvironmentModuleNode>()
+
+    const lazyOnly = createEntryNode('/src/LazyOnly.tsx', '/src/lazy.css')
+    const lazyCss = createCssNode('/src/lazy.css', '.lazy {}')
+    modules.set(lazyOnly.url, lazyOnly)
+    modules.set(lazyCss.url, lazyCss)
+
+    const environment = {
+      moduleGraph: {
+        async getModuleByUrl(url: string) {
+          return modules.get(url)
+        },
+      },
+      async transformRequest(url: string) {
+        transformedUrls.push(url)
+        if (url === '/src/route.tsx?tss-hydrate=0_abc') {
+          const node = {
+            url,
+            file: '/app/src/route.tsx',
+            importedModules: new Set(),
+            transformResult: {
+              deps: [
+                '/src/NeverCard.tsx',
+                '/node_modules/pkg/index.js',
+                '/src/direct.module.css',
+              ],
+              dynamicDeps: [
+                '/src/route.tsx?tss-hydrate=1_abc',
+                '/src/LazyOnly.tsx',
+              ],
+            },
+          } as EnvironmentModuleNode
+          modules.set(url, node)
+          modules.set(
+            '/src/direct.module.css',
+            createCssNode('/src/direct.module.css', '.direct {}'),
+          )
+          return node.transformResult
+        }
+
+        if (url === '/src/NeverCard.tsx') {
+          const node = createEntryNode(url, '/src/never-card.module.css')
+          modules.set(url, node)
+          modules.set(
+            '/src/never-card.module.css',
+            createCssNode('/src/never-card.module.css', '.card {}'),
+          )
+          return node.transformResult
+        }
+
+        if (url === '/src/route.tsx?tss-hydrate=1_abc') {
+          const node = {
+            url,
+            file: '/app/src/route.tsx',
+            importedModules: new Set(),
+            transformResult: {
+              deps: ['/src/nested.css'],
+            },
+          } as EnvironmentModuleNode
+          modules.set(url, node)
+          modules.set(
+            '/src/nested.css',
+            createCssNode('/src/nested.css', '.nested {}'),
+          )
+          return node.transformResult
+        }
+
+        return null
+      },
+    }
+
+    const result = await collectDevStyleGraph({
+      serverEnvironment: environment,
+      rootDirectory: '/app',
+      entries: ['/app/src/route.tsx?tss-hydrate=0_abc'],
+      transformMissingDeps: true,
+    })
+
+    expect(result.cssUrls).toEqual([
+      '/src/never-card.module.css',
+      '/src/direct.module.css',
+      '/src/nested.css',
+    ])
+    expect(result.cssUrls).not.toContain('/src/lazy.css')
+    expect(transformedUrls).toEqual([
+      '/src/route.tsx?tss-hydrate=0_abc',
+      '/src/NeverCard.tsx',
+      '/src/route.tsx?tss-hydrate=1_abc',
+    ])
+    expect(Array.from(result.visitedFiles).sort()).toEqual([
+      '/app/src/NeverCard.tsx',
+      '/app/src/route.tsx',
+    ])
   })
 })
