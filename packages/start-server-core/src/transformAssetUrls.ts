@@ -291,6 +291,16 @@ export function resolveTransformAssetsConfig(
 
 type AssignableManifestLink = ManifestAssetLink | ManifestCssLink
 
+function transformLinks<T extends AssignableManifestLink>(
+  links: Array<T>,
+  transform: (link: T) => Promise<T>,
+) {
+  if (links.length === 1) {
+    return transform(links[0]!).then((link) => [link])
+  }
+  return Promise.all(links.map(transform))
+}
+
 function assignManifestLink(
   link: ManifestAssetLink,
   next: { href: string; crossOrigin?: AssetCrossOrigin },
@@ -303,17 +313,18 @@ function assignManifestLink(
   link: AssignableManifestLink,
   next: { href: string; crossOrigin?: AssetCrossOrigin },
 ): AssignableManifestLink {
+  const { href, crossOrigin } = next
   if (typeof link === 'string') {
-    return next.crossOrigin ? next : next.href
+    return crossOrigin ? { href, crossOrigin } : href
   }
 
   const nextLink: Exclude<ManifestCssLink, string> = {
     ...link,
-    href: next.href,
+    href,
   }
 
-  if (next.crossOrigin) {
-    nextLink.crossOrigin = next.crossOrigin
+  if (crossOrigin) {
+    nextLink.crossOrigin = crossOrigin
   } else {
     delete nextLink.crossOrigin
   }
@@ -373,38 +384,28 @@ export async function transformManifestAssets(
     await Promise.all(pending)
   }
 
+  const transformPreload = async (link: ManifestAssetLink) => {
+    const result = await transformScript(resolveManifestAssetLink(link).href)
+    return assignManifestLink(link, result)
+  }
+
+  const transformStylesheet = async (link: ManifestCssLink) => {
+    const result = normalizeTransformAssetResult(
+      await transformFn({
+        url: resolveManifestCssLink(link).href,
+        kind: 'stylesheet',
+      }),
+    )
+    return assignManifestLink(link, result)
+  }
+
   for (const route of Object.values(manifest.routes)) {
     if (route.preloads?.length) {
-      route.preloads = await Promise.all(
-        route.preloads.map(async (link) => {
-          const resolved = resolveManifestAssetLink(link)
-          const result = await transformScript(resolved.href)
-
-          return assignManifestLink(link, {
-            href: result.href,
-            crossOrigin: result.crossOrigin,
-          })
-        }),
-      )
+      route.preloads = await transformLinks(route.preloads, transformPreload)
     }
 
     if (route.css?.length && !manifest.inlineCss) {
-      route.css = await Promise.all(
-        route.css.map(async (link) => {
-          const resolved = resolveManifestCssLink(link)
-          const result = normalizeTransformAssetResult(
-            await transformFn({
-              url: resolved.href,
-              kind: 'stylesheet',
-            }),
-          )
-
-          return assignManifestLink(link, {
-            href: result.href,
-            crossOrigin: result.crossOrigin,
-          })
-        }),
-      )
+      route.css = await transformLinks(route.css, transformStylesheet)
     }
 
     if (route.scripts?.length) {
