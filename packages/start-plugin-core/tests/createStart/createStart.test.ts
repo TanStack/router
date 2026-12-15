@@ -87,4 +87,17 @@ export const startInstance = Start.createStart(async () => {
       "
     `)
   })
+
+  test('is kept when a namespace member is computed', async () => {
+    expect(
+      await compile(
+        'client',
+        `
+import * as Start from '@tanstack/react-start'
+const createStart = 'createClientOnlyFn'
+export const read = Start[createStart](() => ({ requestMiddleware: [] }))
+`,
+      ),
+    ).toBeNull()
+  })
 })

@@ -1527,6 +1527,7 @@ export class StartCompiler {
             : t.isMemberExpression(callee) &&
               t.isIdentifier(callee.object) &&
               namespaceNames.has(callee.object.name) &&
+              !callee.computed &&
               t.isIdentifier(callee.property, { name: 'createStart' })
         ) {
           calls.push(path)
