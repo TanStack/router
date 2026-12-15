@@ -1,4 +1,8 @@
-export { createRequestHandler, waitForRequest } from './createRequestHandler'
+export {
+  createRequestHandler,
+  getSsrResponseHeaders,
+  waitForRequest,
+} from './createRequestHandler'
 export type { RequestHandler } from './createRequestHandler'
 export { shouldStreamRender } from './streaming'
 export type { SsrStreamingConfig, SsrStreamingOption } from './streaming'

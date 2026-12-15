@@ -958,6 +958,35 @@ test('a superseded load settles without waiting for stale asset projection', asy
   })
 })
 
+test('server response headers preserve route overrides and separate cookies', async () => {
+  const root = new BaseRootRoute({
+    headers: () => ({
+      'Content-Type': 'text/plain',
+      'Set-Cookie': 'a=1; Expires=Wed, 21 Oct 2037 07:28:00 GMT, b=2',
+    }),
+  })
+  const child = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/child',
+    headers: () => ({
+      'content-type': 'application/xhtml+xml',
+      'set-cookie': 'c=3',
+    }),
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([child]),
+    isServer: true,
+  })
+
+  const response = await loadServerResponse(router, '/child')
+  expect(response.headers.get('content-type')).toBe('application/xhtml+xml')
+  expect(response.headers.getSetCookie()).toEqual([
+    'a=1; Expires=Wed, 21 Oct 2037 07:28:00 GMT',
+    'b=2',
+    'c=3',
+  ])
+})
+
 test('server response headers stop at the terminal render boundary', async () => {
   let failParent = false
   const rootRoute = new BaseRootRoute({
@@ -998,6 +1027,7 @@ test('server response headers stop at the terminal render boundary', async () =>
   expect(response.headers.get('x-root')).toBe('root')
   expect(response.headers.get('x-parent')).toBe('parent')
   expect(response.headers.get('x-child')).toBeNull()
+  expect(response.headers.get('content-type')).toBe('text/html; charset=UTF-8')
 })
 
 test('a superseded load settles without waiting for its normal component chunk', async () => {
