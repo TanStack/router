@@ -225,6 +225,9 @@ Their patterns have a unique first byte.
 The canonical close repeats its first byte.
 The transform uses an exact search and a carry of at most 13 bytes for that pattern.
 
+Whole and final application `Uint8Array` chunks are forwarded zero-copy, while mid-chunk splits copy the smaller side so emitted and retained slices never share a backing `ArrayBuffer`.
+Adapters must enqueue independent `Uint8Array` buffers per enqueued chunk — never sharing a backing `ArrayBuffer` across chunks or requests, including disjoint subarrays of a shared buffer or a reused module-level chunk such as `<!DOCTYPE html>` — so downstream transfer or detachment cannot corrupt other chunks or requests.
+
 ### Merge phases
 
 | Phase            | Meaning                                                        |
@@ -234,23 +237,33 @@ The transform uses an exact search and a carry of at most 13 bytes for that patt
 | `HeldClose`      | Keep the canonical close while later output drains.            |
 | `PassThrough`    | Forward all later application output without scanning.         |
 
-A stream starts in `PassThrough` when initial pass-through is reserved; otherwise only `Merge` can enter it.
+A stream starts in `PassThrough` when initial pass-through is reserved; otherwise `BeforeBoundary` (once initial scripts are taken) or `Merge` can enter it as soon as hydration output is `Done`.
 `HeldClose` must preserve final document order, so it cannot enter that phase.
 
 A ready late record starts only after the boundary and at a safe point.
 An active late record drains completely before application output resumes.
 
+### Waiting fast path
+
+While hydration output is `Waiting` (no eligible record is ready yet):
+
+- `BeforeBoundary` forwards chunks unchanged without scanning until `<Scripts>` takes initial hydration tags.
+- `Merge` scans only for the canonical `</body></html>` close and skips interior `</script>` scanning and mid-chunk splitting.
+- `HeldClose` forwards chunks unchanged without scanning their interior.
+- For `script-close` adapters, `Merge` and `HeldClose` maintain the trailing 9-byte `</script>` boundary in O(1) time so a chunk ending in `</script>` (or a split prefix of `</script>`) transitions cleanly into safe-point insertion as soon as a late record actually enters `Ready`.
+
 ### Dynamic pass-through
 
-Merge mode can stop scanning after the boundary.
-It does this only when all these conditions are true:
+Merge mode can stop scanning as soon as hydration completes with no remaining output.
+It does this when all these conditions are true:
 
+- The transform is not in `HeldClose`.
+- Initial hydration tags have been taken.
 - The hydration output is `Done`.
 - No hydration source or active record remains.
-- The transform holds no partial canonical close.
 - The hydration state can reserve the fast path for the current consumer.
 
-After the switch, all later application output passes through unchanged.
+After the switch, any carried partial canonical close prefix flushes first, and all later application output passes through unchanged.
 The transform does not scan or move later document closes.
 
 ## Adapter safe points
@@ -399,7 +412,7 @@ Its target is at most 64 Ki UTF-16 code units for the complete framed record.
 The hydration output never splits one hydration source across script tags.
 Therefore, one large source can create a record above the target.
 
-If a complete record is at most 16 Ki code units, the hydration output joins and encodes it once.
+If a complete record is at most 21,845 code units (64 KiB / 3), the hydration output joins and encodes it once.
 The hydration output encodes larger records in bounded parts with `encodeInto()`.
 
 Every returned byte chunk is at most 64 KiB.
