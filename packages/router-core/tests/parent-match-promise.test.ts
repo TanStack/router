@@ -108,42 +108,6 @@ test('a loaderless server parent resolves before its child loader starts', async
   expect(order).toEqual([`${rootRoute.id}:success`, 'child tick'])
 })
 
-test('SSR publishes loaderless matches between child loader entry and its first continuation', async () => {
-  let matches!: Array<import('../src').AnyRouteMatch>
-  const statuses: Array<Array<string>> = []
-  const rootRoute = new BaseRootRoute({
-    beforeLoad: (ctx) => {
-      matches = ctx.matches
-    },
-  })
-  const parentRoute = new BaseRoute({
-    getParentRoute: () => rootRoute,
-    path: '/parent',
-    beforeLoad: () => ({}),
-  })
-  const childRoute = new BaseRoute({
-    getParentRoute: () => parentRoute,
-    path: '/child',
-    loader: async ({ parentMatchPromise }) => {
-      statuses.push(matches.map((match) => match.status))
-      await parentMatchPromise
-      statuses.push(matches.map((match) => match.status))
-    },
-  })
-  const router = createTestRouter({
-    routeTree: rootRoute.addChildren([parentRoute.addChildren([childRoute])]),
-    history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
-    isServer: true,
-  })
-
-  await router.load()
-
-  expect(statuses).toEqual([
-    ['pending', 'pending', 'pending'],
-    ['success', 'success', 'pending'],
-  ])
-})
-
 test('server loader can first read parentMatchPromise after an await', async () => {
   const rootRoute = new BaseRootRoute({ loader: () => 'root data' })
   const parentRoute = new BaseRoute({
@@ -213,4 +177,39 @@ test('server parentMatchPromise exposes the error selected by onError', async ()
     status: 'error',
     error: selected,
   })
+})
+
+test('SSR publishes loaderless matches between child loader entry and its first continuation', async () => {
+  let readStatuses!: () => Array<string>
+  const rootRoute = new BaseRootRoute({
+    beforeLoad: ({ matches }) => {
+      readStatuses = () => matches.map((match) => match.status)
+    },
+  })
+  const parentRoute = new BaseRoute({
+    getParentRoute: () => rootRoute,
+    path: '/parent',
+    beforeLoad: () => ({}),
+  })
+  const childRoute = new BaseRoute({
+    getParentRoute: () => parentRoute,
+    path: '/child',
+    loader: async ({ parentMatchPromise }) => {
+      const entry = readStatuses()
+      await parentMatchPromise
+      return [entry, readStatuses()]
+    },
+  })
+  const router = createTestRouter({
+    routeTree: rootRoute.addChildren([parentRoute.addChildren([childRoute])]),
+    history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+    isServer: true,
+  })
+
+  await router.load()
+
+  expect(router.state.matches.at(-1)?.loaderData).toEqual([
+    ['pending', 'pending', 'pending'],
+    ['success', 'success', 'pending'],
+  ])
 })
