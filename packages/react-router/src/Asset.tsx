@@ -168,8 +168,6 @@ function Script({
 }) {
   const router = useRouter()
   const hydrated = useHydrated()
-  // On effect reconnection, null means the inline script was already present.
-  const node = React.useRef<HTMLScriptElement | null | undefined>(undefined)
   const innerHTML = React.useMemo(
     () => (children === undefined ? undefined : { __html: children }),
     [children],
@@ -191,9 +189,14 @@ function Script({
     )
   }
 
-  // HeadContent keys the entire inline declaration. Other callers can change
-  // attributes on the same mounted Script, including a relative src.
-  const effectAttrs = inlineHead ? undefined : attrs
+  // Only HeadContent keys the entire inline declaration. Its ref stays stable
+  // across renders and remembers the node if React reconnects the effect.
+  const node =
+    !(isServer ?? router.isServer) && inlineHead && !dataScript
+      ? // eslint-disable-next-line react-hooks/rules-of-hooks -- fixed for this key
+        React.useRef<HTMLScriptElement | null | undefined>(undefined)
+      : undefined
+  const effectAttrs = node ?? attrs
   React.useEffect(() => {
     if (dataScript) {
       return
@@ -220,29 +223,31 @@ function Script({
     }
 
     if (typeof children === 'string') {
-      let script = inlineHead ? node.current : undefined
+      let script = node?.current
       if (script === null) {
         return
       }
       // HeadContent already deduplicated declarations. Only hydration needs
       // to find a server node; another mounted script may have identical text.
-      if (!inlineHead || !hydrated) {
+      if (!node || !hydrated) {
         const typeAttr =
           typeof attrs?.type === 'string' ? attrs.type : 'text/javascript'
         const nonceAttr =
           typeof attrs?.nonce === 'string' ? attrs.nonce : undefined
-        const text = inlineHead ? children.replace(/\r\n?/g, '\n') : children
+        const text = node ? children.replace(/\r\n?/g, '\n') : children
         for (const el of document.scripts) {
           if (
             !el.hasAttribute('src') &&
             el.text === text &&
             (el.getAttribute('type') ?? 'text/javascript') === typeAttr &&
-            (inlineHead
+            (node
               ? el.nonce === (nonceAttr ?? '') &&
                 el.hasAttribute('nomodule') === !!attrs?.noModule
               : (el.getAttribute('nonce') ?? undefined) === nonceAttr)
           ) {
-            node.current = null
+            if (node) {
+              node.current = null
+            }
             return
           }
         }
@@ -251,7 +256,7 @@ function Script({
         script = document.createElement('script')
         script.textContent = children
         setScriptAttrs(script, attrs)
-        if (inlineHead) {
+        if (node) {
           node.current = script
         }
       }
