@@ -182,6 +182,35 @@ describe('hydration script ownership', () => {
     scripts.cleanup()
   })
 
+  test('releases the default bootstrap even when no producer has written yet', () => {
+    const scripts = createHydrationScripts('early')
+    const output = scripts.claimOutput()
+    scripts.skipInitialTake()
+    scripts.liftBarrier()
+    expect(output.state).toBe(HydrationScriptOutputState.Ready)
+    const bootstrap = decodeChunks(drainChunks(output))
+    expect(bootstrap).toContain('<script nonce="early">')
+    expect(bootstrap).toContain('$_TSR')
+
+    scripts.pushSource('afterBootstrap()')
+    expect(decodeChunks(drainChunks(output))).toBe(
+      '<script nonce="early">afterBootstrap();document.currentScript.remove()</script>',
+    )
+    scripts.cleanup()
+  })
+
+  test('counts the default bootstrap against the initial source limit', () => {
+    const scripts = createHydrationScripts(undefined)
+    for (let index = 0; index < 4_094; index++) {
+      scripts.pushSource('a()')
+    }
+    const output = scripts.claimOutput()
+    expect(output.state).toBe(HydrationScriptOutputState.Waiting)
+    expect(scripts.pushSource('overflow()')).toBe(false)
+    expect(output.state).toBe(HydrationScriptOutputState.Failed)
+    scripts.cleanup()
+  })
+
   test('empty initial output keeps only the stream boundary', () => {
     const scripts = createHydrationScripts(undefined, [])
     const initial = scripts.takeInitialHydrationScriptTags()!

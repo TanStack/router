@@ -45,10 +45,11 @@ export const HYDRATION_SCRIPT_BOUNDARY_ANCHOR_NEEDLE: Uint8Array = Buffer.from(
 
 const ROUTER_PREFIX = GLOBAL_TSR + '.router='
 const PROMISE_PREFIX = GLOBAL_TSR + '.p(()=>'
-const DEFAULT_INITIAL_SOURCES = [
-  getCrossReferenceHeader(SSR_SERIALIZATION_SCOPE_ID),
-  minifiedTsrBootStrapScript,
-]
+const CROSS_REFERENCE_HEADER = getCrossReferenceHeader(
+  SSR_SERIALIZATION_SCOPE_ID,
+)
+const INITIAL_CODE_UNITS =
+  CROSS_REFERENCE_HEADER.length + minifiedTsrBootStrapScript.length
 
 export const HydrationScriptOutputState = {
   Waiting: 0,
@@ -163,7 +164,7 @@ type HydrationScripts = {
 }
 
 class HydrationScriptsOwner implements HydrationScriptOutput {
-  private queuedSources: Array<string | undefined> = []
+  private queuedSources: Array<string | undefined> | undefined = undefined
   private queuedSourceHead = 0
   private initialTaken = false
   private barrierLifted = false
@@ -197,13 +198,30 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
     this.takeInitialHydrationScriptTags =
       this.takeInitialHydrationScriptTags.bind(this)
 
-    const seedSources = initialSources ?? DEFAULT_INITIAL_SOURCES
-    for (const seedSource of seedSources) {
+    if (!initialSources) {
+      // Count the bootstrap up front but allocate its queue only on first use.
+      this.retainedSources = 2
+      this.regularCodeUnits = INITIAL_CODE_UNITS
+      return
+    }
+    this.queuedSources = []
+    for (const seedSource of initialSources) {
       if (!this.account(seedSource)) {
         break
       }
       this.queuedSources.push(seedSource)
     }
+  }
+
+  private get sources() {
+    if (!this.queuedSources) {
+      this.queuedSources = []
+      this.queuedSources.push(
+        CROSS_REFERENCE_HEADER,
+        minifiedTsrBootStrapScript,
+      )
+    }
+    return this.queuedSources
   }
 
   get state() {
@@ -252,7 +270,8 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
   }
 
   private queueIsEmpty() {
-    return this.queuedSourceHead === this.queuedSources.length
+    // A live, uninitialized queue still has both bootstrap sources.
+    return this.queuedSourceHead === this.queuedSources?.length
   }
 
   private clearQueue() {
@@ -261,11 +280,10 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
   }
 
   private dropBufferedOutput() {
-    this.clearQueue()
+    this.queuedSources = undefined
+    this.queuedSourceHead = 0
     this.active = undefined
-    this.retainedSources = 0
-    this.regularCodeUnits = 0
-    this.hasOversizedSource = false
+    this.resetAccounting()
     this.segmentIndex = 0
     this.closingSegmentIndex = 0
     this.source = ''
@@ -323,6 +341,12 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
     }
   }
 
+  private resetAccounting() {
+    this.retainedSources = 0
+    this.regularCodeUnits = 0
+    this.hasOversizedSource = false
+  }
+
   private releaseAccounting(batch: ReadonlyArray<string | undefined>) {
     for (const part of batch) {
       if (part !== undefined) {
@@ -351,7 +375,7 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
       return false
     }
     if (this.account(nextSource)) {
-      this.queuedSources.push(nextSource)
+      this.sources.push(nextSource)
       if (this.initialTaken) {
         this.refresh()
       }
@@ -362,28 +386,27 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
     return this.producerCanWrite()
   }
 
-  private takeQueuedBatch(batchLength: number) {
-    if (
-      this.queuedSourceHead === 0 &&
-      batchLength === this.queuedSources.length
-    ) {
-      const batch = this.queuedSources
+  private takeQueuedBatch(
+    sources: Array<string | undefined>,
+    batchLength: number,
+  ) {
+    if (this.queuedSourceHead === 0 && batchLength === sources.length) {
       this.clearQueue()
-      return batch
+      return sources
     }
     const end = this.queuedSourceHead + batchLength
-    const batch = this.queuedSources.slice(this.queuedSourceHead, end)
+    const batch = sources.slice(this.queuedSourceHead, end)
     for (let index = this.queuedSourceHead; index < end; index++) {
-      this.queuedSources[index] = undefined
+      sources[index] = undefined
     }
     this.queuedSourceHead = end
     if (this.queueIsEmpty()) {
       this.clearQueue()
     } else if (
       this.queuedSourceHead >= 1024 &&
-      this.queuedSourceHead >= this.queuedSources.length - this.queuedSourceHead
+      this.queuedSourceHead >= sources.length - this.queuedSourceHead
     ) {
-      this.queuedSources = this.queuedSources.slice(this.queuedSourceHead)
+      this.queuedSources = sources.slice(this.queuedSourceHead)
       this.queuedSourceHead = 0
     }
     return batch
@@ -468,12 +491,9 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
       : '<script>')
     let codeUnits = scriptOpening.length + DYNAMIC_CLOSE_SOURCE.length
     let batchLength = 0
-    for (
-      let index = this.queuedSourceHead;
-      index < this.queuedSources.length;
-      index++
-    ) {
-      const part = this.queuedSources[index]!
+    const sources = this.sources
+    for (let index = this.queuedSourceHead; index < sources.length; index++) {
+      const part = sources[index]!
       const nextCodeUnits = codeUnits + SOURCE_SEPARATOR.length + part.length
       if (batchLength > 0 && nextCodeUnits > MAX_DYNAMIC_RECORD_CODE_UNITS) {
         break
@@ -485,7 +505,7 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
         break
       }
     }
-    const batch = this.takeQueuedBatch(batchLength)
+    const batch = this.takeQueuedBatch(sources, batchLength)
     if (codeUnits <= MAX_DIRECT_CODE_UNITS) {
       const joined =
         batch.length === 1 ? batch[0]! : batch.join(SOURCE_SEPARATOR)
@@ -566,13 +586,13 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
     // No source can drain before the initial take, so the queue has no
     // cleared prefix. Once tags are composed, the same empty array can become
     // the dynamic queue without allocating a replacement.
-    const sources = this.queuedSources as Array<string>
+    const sources = this.sources as Array<string>
     const tags = createInitialTags(sources, this.nonce, !this.producerDone)
     this.initialTaken = true
     if (this.producerDone) {
       this.barrierLifted = true
     }
-    this.releaseAccounting(sources)
+    this.resetAccounting()
     sources.length = 0
     this.queuedSourceHead = 0
     this.refresh()
@@ -604,7 +624,7 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
 
       invariant()
     }
-    this.releaseAccounting(this.queuedSources)
+    this.resetAccounting()
     this.clearQueue()
     this.initialTaken = true
     this.barrierLifted = true
