@@ -126,6 +126,41 @@ describe('loader user-thrown abort values', () => {
     expect(render).not.toHaveBeenCalled()
   })
 
+  test.each(['direct', 'document'] as const)(
+    'a canceled %s load aborts deferred data before it resumes after projection',
+    async (mode) => {
+      const request = new AbortController()
+      const cancellation = new Error('request disconnected')
+      const gate = createControlledPromise<void>()
+      let reason: unknown
+      const router = createTestRouter({
+        routeTree: new BaseRootRoute({
+          loader: ({ abortController }) => ({
+            deferred: gate.then(() => {
+              reason = abortController.signal.reason
+            }),
+          }),
+          head: () => {
+            queueMicrotask(() => {
+              request.abort(cancellation)
+              gate.resolve()
+            })
+            return {}
+          },
+        }),
+        history: createMemoryHistory({ initialEntries: ['/'] }),
+        isServer: true,
+      })
+
+      const load =
+        mode === 'direct'
+          ? router.load({ _signal: request.signal })
+          : loadServerResponse(router, '/', request.signal)
+      await expect(load).rejects.toBe(cancellation)
+      expect(reason).toBe(cancellation)
+    },
+  )
+
   test('response cleanup aborts deferred loader data with a shared AbortError reason', async () => {
     const deferred = createControlledPromise<string>()
     let loaderSignal: AbortSignal | undefined

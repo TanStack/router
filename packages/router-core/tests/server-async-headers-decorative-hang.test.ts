@@ -7,6 +7,28 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+test('a throwing head then getter does not leave a sibling rejection unhandled', async () => {
+  const error = new Error('head failed')
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const router = createTestRouter({
+    routeTree: new BaseRootRoute({
+      head: () => ({
+        meta: [],
+        get then(): never {
+          throw error
+        },
+      }),
+      scripts: () => Promise.reject(new Error('scripts failed')),
+    }),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+    isServer: true,
+  })
+
+  const response = await loadServerResponse(router, '/')
+  expect(response.status).toBe(200)
+  expect(log).toHaveBeenCalledExactlyOnceWith(error)
+})
+
 test('a rejected projection hook is logged without failing the response', async () => {
   const projectionError = new Error('scripts failed')
   const log = vi.spyOn(console, 'error').mockImplementation(() => {})
