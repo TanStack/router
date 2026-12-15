@@ -90,8 +90,11 @@ test('a loaderless server parent resolves before its child loader starts', async
     getParentRoute: () => rootRoute,
     path: '/child',
     loader: ({ parentMatchPromise }) => {
-      void parentMatchPromise.then(() => order.push('parent'))
+      const parent = parentMatchPromise.then((match) => {
+        order.push(`${match.routeId}:${match.status}`)
+      })
       queueMicrotask(() => order.push('child tick'))
+      return parent
     },
   })
   const router = createTestRouter({
@@ -102,7 +105,7 @@ test('a loaderless server parent resolves before its child loader starts', async
 
   await router.load()
 
-  expect(order).toEqual(['parent', 'child tick'])
+  expect(order).toEqual([`${rootRoute.id}:success`, 'child tick'])
 })
 
 test('server loader can first read parentMatchPromise after an await', async () => {
