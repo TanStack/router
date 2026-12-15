@@ -180,7 +180,7 @@ Shared options:
 
 ### Choosing the Git baseline
 
-Without `--base`, the tools use `gh` to look up the open PR for the local branch on `github.com/TanStack/router`. If the name has no PR, a differently named upstream is eligible only when its tracked and published heads both match `HEAD` exactly.
+Without `--base`, the tools use `gh` to look up the open PR on `github.com/TanStack/router` using the configured push destination or, by default, the local branch name. If the local name has no PR, a differently named upstream is eligible only when its tracked and published heads both match `HEAD` exactly.
 
 For a PR targeting another branch instead of `main`, the tools use the exact base SHA from GitHub. This measures the whole layer, even when it contains several commits or reverses a change from its parent. The PR head must be in your local history and the parent must be in the PR head's history. Local commits and working tree edits still count.
 

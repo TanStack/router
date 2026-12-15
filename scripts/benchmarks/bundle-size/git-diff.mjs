@@ -58,9 +58,9 @@ export function git(args) {
 }
 
 /** @param {string} branch */
-function projectUpstream(branch) {
+function projectBranches(branch) {
   // A pull upstream can be the parent branch, or a fork's refs/pull/.../head.
-  // Look up the local branch name only when its remotes agree on the project.
+  // Only consider branches whose push and pull remotes agree on the project.
   const config = (/** @type {string} */ key) =>
     localGit('config', '--get', `branch.${branch}.${key}`).stdout.trim()
   const tracking = config('merge')
@@ -68,11 +68,13 @@ function projectUpstream(branch) {
     return undefined
   }
   const remote = config('remote') || 'origin'
-  const push = git([
+  const [push, mapped] = git([
     'for-each-ref',
-    '--format=%(push:remotename)',
+    '--format=%(push:remotename)%00%(push:remoteref)',
     `refs/heads/${branch}`,
-  ]).trim()
+  ])
+    .trim()
+    .split('\0')
   if (push && push !== remote) {
     return undefined
   }
@@ -83,7 +85,34 @@ function projectUpstream(branch) {
   if (!project.test(url()) || !project.test(url('--push', '--all'))) {
     return undefined
   }
-  return tracking.slice('refs/heads/'.length) || branch
+  // Git doesn't expand an abbreviated push source (e.g. top:published).
+  const specs = localGit('config', '--get-all', `remote.${remote}.push`).stdout
+  let destination = mapped
+  for (const spec of specs.split('\n')) {
+    const [source, target] = spec.replace(/^\+/, '').split(':')
+    if (
+      !target ||
+      (source !== branch &&
+        source !== 'HEAD' &&
+        source !== `refs/heads/${branch}`)
+    ) {
+      continue
+    }
+    if (destination && destination !== target) {
+      throw new Error(`Multiple push destinations for ${branch}. ${guidance}`)
+    }
+    destination = target
+  }
+  if (
+    destination.startsWith('refs/') &&
+    !destination.startsWith('refs/heads/')
+  ) {
+    throw new Error(`Push destination is not a branch. ${guidance}`)
+  }
+  return {
+    head: destination.replace(/^refs\/heads\//, '') || branch,
+    upstream: destination ? '' : tracking.slice('refs/heads/'.length),
+  }
 }
 
 /** @param {string} head */
@@ -148,21 +177,29 @@ export function resolveVariantBase(ref, log) {
   if (branch === 'main') {
     return mergeBase('origin/main', 'main branch')
   }
-  const upstream = projectUpstream(branch)
-  if (!upstream) {
+  const branches = projectBranches(branch)
+  if (!branches) {
     return mergeBase('origin/main', `cannot verify GitHub remote. ${guidance}`)
   }
 
-  let pulls = openPulls(branch)
+  const { upstream } = branches
+  let head = branches.head
+  let pulls = openPulls(head)
   let aliasSha
   // A renamed PR checkout must match the published head exactly. Otherwise
   // a new branch tracking its parent could report the grandparent's delta.
-  if (pulls?.length === 0 && upstream !== branch && upstream !== 'main') {
+  if (
+    pulls?.length === 0 &&
+    upstream &&
+    upstream !== head &&
+    upstream !== 'main'
+  ) {
     const refs = localGit('rev-parse', 'HEAD', '@{upstream}')
     const [current, tracked] = refs.stdout.trim().split('\n')
     if (refs.status === 0 && current === tracked) {
       aliasSha = current
-      pulls = openPulls(upstream)
+      head = upstream
+      pulls = openPulls(head)
     } else {
       return mergeBase(
         'origin/main',
@@ -177,7 +214,6 @@ export function resolveVariantBase(ref, log) {
     return mergeBase('origin/main', 'no open PR')
   }
   const [pr] = pulls
-  const head = aliasSha ? upstream : branch
   if (
     pr?.state !== 'open' ||
     pr.head?.repo?.full_name !== repository ||

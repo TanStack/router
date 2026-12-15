@@ -19,6 +19,17 @@ import {
 test('variant tools isolate a multi-commit layer from its immediate PR parent', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-stack-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const env = process.env
+  process.env = {
+    ...env,
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: os.devNull,
+    GIT_CONFIG_COUNT: '0',
+    PATH: root + path.delimiter + env.PATH,
+  }
+  t.after(() => {
+    process.env = env
+  })
   const scripts = path.join(root, 'scripts/benchmarks/bundle-size')
   fs.cpSync(import.meta.dirname, scripts, { recursive: true })
   const { collectVariantChanges } = await import(
@@ -78,11 +89,6 @@ esac
 `,
     { mode: 0o755 },
   )
-  const originalPath = process.env.PATH
-  process.env.PATH = root + path.delimiter + originalPath
-  t.after(() => {
-    process.env.PATH = originalPath
-  })
   const pulls = (...items) =>
     fs.writeFileSync(path.join(root, 'pulls'), JSON.stringify(items))
   const logs = []
@@ -124,12 +130,24 @@ esac
   assert.equal(calls().length, 2)
   assert.match(calls()[0], /head=TanStack%3Atop&/)
 
-  git('update-ref', 'refs/remotes/origin/published', head)
-  git('branch', '--set-upstream-to=origin/published', 'top')
+  git('config', 'remote.origin.push', ':')
+  assert.equal(resolve().base, parent)
   const published = { ...pr, head: { ...pr.head, ref: 'published' } }
   pulls()
   const alias = path.join(root, 'published')
   fs.writeFileSync(alias, JSON.stringify([published]))
+  for (const refspec of [
+    'refs/heads/top:refs/heads/published',
+    'refs/heads/top:published',
+    'top:published',
+  ]) {
+    git('config', 'remote.origin.push', refspec)
+    assert.equal(resolve().base, parent)
+  }
+  git('config', '--unset', 'remote.origin.push')
+
+  git('update-ref', 'refs/remotes/origin/published', head)
+  git('branch', '--set-upstream-to=origin/published', 'top')
   assert.equal(resolve().base, parent)
   fs.writeFileSync(
     alias,
