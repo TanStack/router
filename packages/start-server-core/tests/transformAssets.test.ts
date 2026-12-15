@@ -1,3 +1,4 @@
+import { createControlledPromise } from '@tanstack/router-core'
 import { describe, expect, it, vi } from 'vitest'
 import {
   buildManifest,
@@ -150,7 +151,43 @@ describe('transformAssets', () => {
     ])
   })
 
-  it('keeps shared single-link lists and transform results independent', async () => {
+  it('finishes synchronous groups before yielding and reads shared results after dispatch', async () => {
+    const calls: Array<string> = []
+    const shared = { href: '', crossOrigin: 'anonymous' as const }
+    const result = transformManifestAssets(
+      {
+        routes: {
+          __root__: {
+            preloads: ['/a.js', '/b.js', '/a.js'],
+            css: ['/a.css', '/b.css'],
+            scripts: [{ attrs: { src: '/entry.js' } }],
+          },
+          '/next': { preloads: ['/entry.js'] },
+        },
+      },
+      ({ url }) => {
+        calls.push(url)
+        if (url.endsWith('.js')) {
+          shared.href = url
+          return shared
+        }
+        return `/cdn${url}`
+      },
+    )
+
+    expect(calls).toEqual(['/a.js', '/b.js', '/a.css', '/b.css', '/entry.js'])
+    const { routes } = await result
+    const root = routes.__root__!
+    expect(root.preloads).toEqual([
+      { href: '/b.js', crossOrigin: 'anonymous' },
+      { href: '/b.js', crossOrigin: 'anonymous' },
+      { href: '/b.js', crossOrigin: 'anonymous' },
+    ])
+    expect(root.css).toEqual(['/cdn/a.css', '/cdn/b.css'])
+    expect(routes['/next']?.preloads).toEqual([shared])
+  })
+
+  it('keeps shared link lists and transform results independent', async () => {
     const preloads = ['/entry.js']
     const css = ['/app.css']
     const entry = { href: '/cdn/entry.js', crossOrigin: 'anonymous' as const }
@@ -195,21 +232,59 @@ describe('transformAssets', () => {
     })
   })
 
-  it('stops before later assets when a single stylesheet transform rejects', async () => {
+  it('starts all siblings before reporting a throw and observes pending rejections', async () => {
     const error = new Error('stylesheet failed')
-    const transform = vi.fn(() => Promise.reject(error))
-    await expect(
-      transformManifestAssets(
-        {
-          routes: {
-            __root__: { css: ['/app.css'] },
-            '/next': { preloads: ['/next.js'] },
+    const calls: Array<string> = []
+    const result = transformManifestAssets(
+      {
+        routes: {
+          __root__: { css: ['/pending.css', '/fail.css', '/last.css'] },
+          '/next': { preloads: ['/next.js'] },
+        },
+      },
+      ({ url }) => {
+        calls.push(url)
+        if (url === '/fail.css') {
+          throw error
+        }
+        return Promise.reject(new Error(url))
+      },
+    )
+    await expect(result).rejects.toBe(error)
+    expect(calls).toEqual(['/pending.css', '/fail.css', '/last.css'])
+  })
+
+  it('fills mixed link slots in order without retaining a synchronous result', async () => {
+    const pending = createControlledPromise<string>()
+    const shared = { href: '/before' }
+    const calls: Array<string> = []
+    const result = transformManifestAssets(
+      {
+        routes: {
+          __root__: {
+            preloads: ['/a', '/b', '/a', '/c'],
+            css: ['/style'],
           },
         },
-        transform,
-      ),
-    ).rejects.toBe(error)
-    expect(transform).toHaveBeenCalledTimes(1)
+      },
+      ({ url }) => {
+        calls.push(url)
+        if (url === '/a') {
+          return pending
+        }
+        return url === '/b' ? shared : url
+      },
+    )
+    expect(calls).toEqual(['/a', '/b', '/c'])
+    shared.href = '/after'
+    pending.resolve('/async')
+    expect((await result).routes.__root__?.preloads).toEqual([
+      '/async',
+      '/before',
+      '/async',
+      '/c',
+    ])
+    expect(calls).toEqual(['/a', '/b', '/c', '/style'])
   })
 
   it('keeps root route boot scripts before an iife client entry', async () => {
@@ -470,6 +545,32 @@ describe('transformAssets', () => {
     expect(source.inlineCss?.styles['/app.css']).toBe(
       'body{background:url(/bg.png)}',
     )
+  })
+
+  it('visits synchronous CSS templates in rounds before transforming routes', async () => {
+    const calls: Array<string> = []
+    const result = transformManifestAssets(
+      {
+        inlineCss: {
+          styles: { a: '', b: '' },
+          templates: {
+            a: { strings: ['', '+', ''], urls: ['a1', 'a2'] },
+            b: { strings: ['', '+', ''], urls: ['b1', 'b2'] },
+          },
+        },
+        routes: { __root__: { preloads: ['/entry.js'] } },
+      },
+      ({ url }) => {
+        calls.push(url)
+        return { href: `${url}:${calls.length}` }
+      },
+    )
+
+    expect(calls).toEqual(['a1', 'b1', 'a2', 'b2', '/entry.js'])
+    expect((await result).inlineCss?.styles).toEqual({
+      a: 'a1:1+a2:3',
+      b: 'b1:2+b2:4',
+    })
   })
 
   it('preserves inline CSS style order when template transforms resolve out of order', async () => {
