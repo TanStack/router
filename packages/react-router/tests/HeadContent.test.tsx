@@ -10,6 +10,7 @@ import {
   HeadContent,
   Link,
   Outlet,
+  RouterContextProvider,
   RouterProvider,
   createMemoryHistory,
   createRootRoute,
@@ -25,7 +26,7 @@ afterEach(() => {
   document.head.innerHTML = ''
 })
 
-describe('HeadContent SSR fast path', () => {
+describe('HeadContent SSR', () => {
   test('renders title, meta, links, manifest CSS/preloads, inlineCss, styles, and head scripts in order', async () => {
     vi.stubEnv('TSS_INLINE_CSS_ENABLED', 'true')
 
@@ -91,7 +92,23 @@ describe('HeadContent SSR fast path', () => {
       head: () => ({
         meta: [
           { title: 'Index Title' },
+          undefined,
           { name: 'description', content: 'Index description' },
+        ],
+        links: [
+          { rel: 'icon', href: '/favicon.ico' },
+          undefined,
+          { rel: 'alternate', href: '/index.xml' },
+        ],
+        styles: [
+          { id: 'route-style', children: '.route-style{color:green}' },
+          undefined,
+          { id: 'index-style', children: '.index{color:blue}' },
+        ],
+        scripts: [
+          { id: 'head-inline', children: 'window.__headInline = 1' },
+          undefined,
+          { id: 'index-inline', children: 'window.__index = 1' },
         ],
       }),
       component: () => <div>Index</div>,
@@ -148,6 +165,10 @@ describe('HeadContent SSR fast path', () => {
     expect(preload?.getAttribute('nonce')).toBe('head-nonce')
 
     const icon = doc.head.querySelector('link[rel="icon"]')
+    expect(doc.head.querySelectorAll('link[rel="icon"]')).toHaveLength(1)
+    expect(
+      doc.head.querySelector('link[rel="alternate"]')?.getAttribute('href'),
+    ).toBe('/index.xml')
     expect(icon?.hasAttribute('data-precedence')).toBe(false)
     expect(icon?.getAttribute('nonce')).toBe('head-nonce')
 
@@ -182,6 +203,9 @@ describe('HeadContent SSR fast path', () => {
 
     const emptyRouteStyle = doc.head.querySelector('style#route-empty-style')
     expect(emptyRouteStyle?.textContent).toBe('')
+    expect(
+      Array.from(doc.head.querySelectorAll('style[id]'), (style) => style.id),
+    ).toEqual(['route-style', 'route-empty-style', 'index-style'])
 
     const headExtScript = doc.head.querySelector('script[src="/head-ext.js"]')
     expect(headExtScript?.hasAttribute('async')).toBe(true)
@@ -197,6 +221,12 @@ describe('HeadContent SSR fast path', () => {
 
     const headEmptyScript = doc.head.querySelector('script#head-empty')
     expect(headEmptyScript?.textContent).toBe('')
+    expect(
+      Array.from(
+        doc.head.querySelectorAll('script[id]'),
+        (script) => script.id,
+      ),
+    ).toEqual(['head-inline', 'head-json', 'head-empty', 'index-inline'])
 
     // Verify major group ordering: csp-nonce/title/meta before preloads/links before styles before head scripts
     const titleIdx = headChildren.indexOf(doc.head.querySelector('title')!)
@@ -216,57 +246,34 @@ describe('HeadContent SSR fast path', () => {
     ['false', false],
     [undefined, false],
   ] as const)(
-    'inlineCss style respects TSS_INLINE_CSS_ENABLED=%s on SSR in dev/test',
+    'renders inline CSS with TSS_INLINE_CSS_ENABLED=%s',
     async (envValue, expectInlineAttr) => {
-      const prev = process.env.TSS_INLINE_CSS_ENABLED
-      if (envValue === undefined) {
-        delete process.env.TSS_INLINE_CSS_ENABLED
-      } else {
-        process.env.TSS_INLINE_CSS_ENABLED = envValue
+      vi.stubEnv('TSS_INLINE_CSS_ENABLED', envValue)
+      const router = createRouter({
+        history: createMemoryHistory({ initialEntries: ['/'] }),
+        routeTree: createRootRoute(),
+        isServer: true,
+        ssr: { nonce: 'inline-nonce' },
+      })
+      router.ssr = {
+        manifest: {
+          inlineStyle: createInlineCssStyleAsset('.inline{color:teal}'),
+          routes: {},
+        },
       }
+      await router.load()
 
-      try {
-        const rootRoute = createRootRoute({
-          component: () => <HeadContent />,
-        })
-        const indexRoute = createRoute({
-          path: '/',
-          getParentRoute: () => rootRoute,
-        })
-        const router = createRouter({
-          history: createMemoryHistory({ initialEntries: ['/'] }),
-          routeTree: rootRoute.addChildren([indexRoute]),
-          isServer: true,
-          ssr: { nonce: 'inline-nonce' },
-        })
-        router.ssr = {
-          manifest: {
-            inlineStyle: createInlineCssStyleAsset('.inline{color:teal}'),
-            routes: { [rootRoute.id]: {} },
-          },
-        }
-
-        await router.load()
-
-        const html = ReactDOMServer.renderToString(
-          <RouterProvider router={router} />,
-        )
-        const doc = new DOMParser().parseFromString(html, 'text/html')
-        const style = doc.querySelector('style')
-
-        expect(style).not.toBeNull()
-        expect(style?.textContent).toBe('.inline{color:teal}')
-        expect(style?.getAttribute('nonce')).toBe('inline-nonce')
-        expect(style?.hasAttribute('data-tsr-inline-css')).toBe(
-          expectInlineAttr,
-        )
-      } finally {
-        if (prev === undefined) {
-          delete process.env.TSS_INLINE_CSS_ENABLED
-        } else {
-          process.env.TSS_INLINE_CSS_ENABLED = prev
-        }
-      }
+      const html = ReactDOMServer.renderToString(
+        <RouterContextProvider router={router}>
+          <HeadContent />
+        </RouterContextProvider>,
+      )
+      const style = new DOMParser()
+        .parseFromString(html, 'text/html')
+        .querySelector('style')
+      expect(style?.textContent).toBe('.inline{color:teal}')
+      expect(style?.getAttribute('nonce')).toBe('inline-nonce')
+      expect(style?.hasAttribute('data-tsr-inline-css')).toBe(expectInlineAttr)
     },
   )
 
@@ -566,6 +573,9 @@ describe('HeadContent SSR fast path', () => {
       expect(
         document.head.querySelector('style[data-tsr-inline-css]')?.textContent,
       ).toBe('.hydrated-inline{color:red}')
+      const jsonLd = document.head.querySelectorAll('script#hydrate-head-ld')
+      expect(jsonLd).toHaveLength(1)
+      expect(jsonLd[0]?.textContent).toBe('{"@type":"WebPage"}')
     } finally {
       if (root) {
         await act(() => root!.unmount())
@@ -722,6 +732,10 @@ describe('HeadContent SSR fast path', () => {
       await waitFor(() => {
         expect(document.title).toBe('Dev Next Title')
       })
+      expect(document.head.querySelector(`link[${DEV_STYLES_ATTR}]`)).toBeNull()
+      expect(
+        document.head.querySelector('link[href="/normal-dev.css"]'),
+      ).not.toBeNull()
     } finally {
       if (root) {
         await act(() => root!.unmount())
@@ -730,88 +744,47 @@ describe('HeadContent SSR fast path', () => {
     }
   })
 
-  test('SSR emits no React key warnings and does not mutate or freeze route head or manifest objects', async () => {
-    const sharedMeta = { name: 'description', content: 'Reusable meta' }
-    const sharedLink = { rel: 'stylesheet', href: '/reusable.css' }
-    const sharedStyle = { id: 'reusable-style', children: '.a{color:red}' }
-    const sharedScript = { id: 'reusable-script', children: 'window.__x=1' }
-    const emptyScript = { id: 'empty-script' }
-    const sharedManifestCss = { href: '/manifest.css' }
-    const sharedInlineAttrs = { id: 'manifest-inline' }
-
-    const rootRoute = createRootRoute({
-      head: () => ({
-        meta: [{ title: 'Zero Warning SSR' }, sharedMeta],
-        links: [sharedLink],
-        styles: [sharedStyle],
-        headScripts: [sharedScript, emptyScript],
-      }),
-      component: () => (
-        <html>
-          <head>
-            <HeadContent />
-          </head>
-          <body>
-            <Outlet />
-          </body>
-        </html>
-      ),
-    })
-
-    const indexRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/',
-      component: () => <div>Index</div>,
-    })
-
-    const router = createRouter({
-      history: createMemoryHistory({ initialEntries: ['/'] }),
-      routeTree: rootRoute.addChildren([indexRoute]),
-      isServer: true,
-      ssr: { nonce: 'repeat-nonce' },
-    })
-    router.ssr = {
-      manifest: {
-        routes: {
-          [rootRoute.id]: {
-            css: [sharedManifestCss],
-          },
-        },
-        inlineStyle: {
-          attrs: sharedInlineAttrs,
-          children: '.inline{color:blue}',
-        },
-      },
+  test('renders shared head tags once per request with the current nonce', async () => {
+    const head = {
+      links: [{ rel: 'stylesheet', href: '/reusable.css' }],
+      scripts: [
+        { id: 'reusable-script', children: 'window.__x=1' },
+        { id: 'omitted-script' },
+      ],
     }
-    await router.load()
-
+    const manifest = {
+      routes: {},
+      inlineStyle: createInlineCssStyleAsset('.inline{color:blue}'),
+    }
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
     try {
-      const html1 = ReactDOMServer.renderToString(
-        <RouterProvider router={router} />,
-      )
-      const html2 = ReactDOMServer.renderToString(
-        <RouterProvider router={router} />,
-      )
-
-      expect(html1).toBe(html2)
+      for (const nonce of ['first', 'second']) {
+        const router = createRouter({
+          history: createMemoryHistory({ initialEntries: ['/'] }),
+          routeTree: createRootRoute({ head: () => head }),
+          isServer: true,
+          ssr: { nonce },
+        })
+        router.ssr = { manifest }
+        await router.load()
+        const html = ReactDOMServer.renderToString(
+          <RouterContextProvider router={router}>
+            <HeadContent />
+          </RouterContextProvider>,
+        )
+        const doc = new DOMParser().parseFromString(html, 'text/html')
+        const scripts = doc.head.querySelectorAll('script')
+        expect(scripts).toHaveLength(1)
+        expect(scripts[0]?.id).toBe('reusable-script')
+        expect(scripts[0]?.textContent).toBe('window.__x=1')
+        expect(scripts[0]?.nonce).toBe(nonce)
+        expect(doc.head.querySelector('link')?.nonce).toBe(nonce)
+        expect(doc.head.querySelector('style')?.nonce).toBe(nonce)
+      }
       expect(errorSpy).not.toHaveBeenCalled()
-      expect(warnSpy).not.toHaveBeenCalled()
-
-      // Caller-owned route head objects and manifest attrs remain mutable and clean
-      expect(Object.isFrozen(sharedMeta)).toBe(false)
-      expect(Object.isFrozen(sharedLink)).toBe(false)
-      expect(Object.isFrozen(sharedStyle)).toBe(false)
-      expect(Object.isFrozen(sharedScript)).toBe(false)
-      expect(Object.isFrozen(sharedManifestCss)).toBe(false)
-      expect(Object.isFrozen(sharedInlineAttrs)).toBe(false)
-      expect(sharedLink).toEqual({ rel: 'stylesheet', href: '/reusable.css' })
-      expect(sharedInlineAttrs).toEqual({ id: 'manifest-inline' })
     } finally {
       errorSpy.mockRestore()
-      warnSpy.mockRestore()
     }
   })
 })

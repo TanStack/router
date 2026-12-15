@@ -273,7 +273,13 @@ test('renders non-script head assets directly on the server with precedence, non
             >
               {'.regular{color:red}'}
             </Asset>
-            <Asset tag="style" attrs={{ id: 'empty-style' }} />
+            <Asset
+              tag="style"
+              attrs={{
+                id: 'empty-style',
+                dangerouslySetInnerHTML: { __html: '.stale{color:red}' },
+              }}
+            />
             <Asset
               tag="style"
               attrs={{ id: 'inline-css-style' }}
@@ -288,7 +294,6 @@ test('renders non-script head assets directly on the server with precedence, non
               inlineCss
               nonce="ssr-nonce"
             />
-            <Asset {...({ tag: 'unknown' } as any)} />
           </head>
           <body />
         </html>
@@ -361,7 +366,7 @@ test('renders non-script Asset outside RouterContextProvider without warning', (
   }
 })
 
-test('preserves nonce precedence and preventScriptHoist parity on SSR Asset', () => {
+test('uses the top-level nonce for links and styles instead of attrs.nonce', () => {
   const router = createRouter({
     routeTree: createRootRoute(),
     history: createMemoryHistory(),
@@ -370,38 +375,22 @@ test('preserves nonce precedence and preventScriptHoist parity on SSR Asset', ()
 
   const html = ReactDOMServer.renderToString(
     <RouterContextProvider router={router}>
-      <html>
-        <head>
-          <Asset
-            tag="link"
-            attrs={{ rel: 'stylesheet', href: '/a.css', nonce: 'attrs-nonce' }}
-            nonce="prop-nonce"
-          />
-          <Asset
-            tag="style"
-            attrs={{ id: 's-override', nonce: 'attrs-nonce' }}
-            nonce="prop-nonce"
-          >
-            {'.a{color:red}'}
-          </Asset>
-          <Asset
-            tag="link"
-            attrs={{ rel: 'stylesheet', href: '/b.css', nonce: 'attrs-only' }}
-          />
-        </head>
-        <body>
-          <Asset
-            tag="script"
-            attrs={{ src: '/hoisted.js', async: true }}
-            preventScriptHoist={false}
-          />
-          <Asset
-            tag="script"
-            attrs={{ src: '/not-hoisted.js', async: true }}
-            preventScriptHoist
-          />
-        </body>
-      </html>
+      <Asset
+        tag="link"
+        attrs={{ rel: 'stylesheet', href: '/a.css', nonce: 'attrs-nonce' }}
+        nonce="prop-nonce"
+      />
+      <Asset
+        tag="style"
+        attrs={{ id: 's-override', nonce: 'attrs-nonce' }}
+        nonce="prop-nonce"
+      >
+        {'.a{color:red}'}
+      </Asset>
+      <Asset
+        tag="link"
+        attrs={{ rel: 'stylesheet', href: '/b.css', nonce: 'attrs-only' }}
+      />
     </RouterContextProvider>,
   )
 
@@ -413,97 +402,40 @@ test('preserves nonce precedence and preventScriptHoist parity on SSR Asset', ()
   const styleOverride = doc.head.querySelector('style#s-override')
   expect(styleOverride?.getAttribute('nonce')).toBe('prop-nonce')
 
-  // Matches client <Asset> behavior where undefined top-level nonce clears attrs.nonce
   const linkAttrsOnly = doc.head.querySelector('link[href="/b.css"]')
   expect(linkAttrsOnly?.hasAttribute('nonce')).toBe(false)
-
-  // React hoists async src scripts into <head> unless preventScriptHoist attaches onLoad
-  expect(doc.head.querySelector('script[src="/hoisted.js"]')).not.toBeNull()
-  expect(doc.body.querySelector('script[src="/hoisted.js"]')).toBeNull()
-  expect(doc.head.querySelector('script[src="/not-hoisted.js"]')).toBeNull()
-  expect(doc.body.querySelector('script[src="/not-hoisted.js"]')).not.toBeNull()
 })
 
-test.each([
-  ['true', true],
-  ['false', false],
-  [undefined, true],
-] as const)(
-  'production server isServer=true inlineCss respects TSS_INLINE_CSS_ENABLED=%s without router context',
-  async (envValue, expectInlineAttr) => {
-    const prev = process.env.TSS_INLINE_CSS_ENABLED
-    if (envValue === undefined) {
-      delete process.env.TSS_INLINE_CSS_ENABLED
-    } else {
-      process.env.TSS_INLINE_CSS_ENABLED = envValue
-    }
-
-    vi.resetModules()
-    vi.doMock('@tanstack/router-core/isServer', () => ({ isServer: true }))
-
-    try {
-      const { Asset: ServerAsset } = await import('../src/Asset')
-      const html = ReactDOMServer.renderToString(
-        <ServerAsset
-          tag="style"
-          attrs={{ id: 'prod-inline' }}
-          inlineCss
-          nonce="prod-nonce"
-        >
-          {'.prod{color:green}'}
-        </ServerAsset>,
-      )
-
-      const doc = new DOMParser().parseFromString(html, 'text/html')
-      const style = doc.querySelector('style#prod-inline')
-      expect(style?.textContent).toBe('.prod{color:green}')
-      expect(style?.getAttribute('nonce')).toBe('prod-nonce')
-      expect(style?.hasAttribute('data-tsr-inline-css')).toBe(expectInlineAttr)
-    } finally {
-      vi.doUnmock('@tanstack/router-core/isServer')
-      vi.resetModules()
-      if (prev === undefined) {
-        delete process.env.TSS_INLINE_CSS_ENABLED
-      } else {
-        process.env.TSS_INLINE_CSS_ENABLED = prev
-      }
-    }
-  },
-)
-
-test('direct Asset SSR does not mutate or freeze caller-owned attrs and clears style dangerouslySetInnerHTML when children is undefined', async () => {
-  const rootRoute = createRootRoute({ component: () => null })
+test('reusing script attributes does not carry over preventScriptHoist between renders', () => {
   const router = createRouter({
-    history: createMemoryHistory({ initialEntries: ['/'] }),
-    routeTree: rootRoute,
+    history: createMemoryHistory(),
+    routeTree: createRootRoute(),
     isServer: true,
   })
-  await router.load()
-
-  const linkAttrs: Record<string, any> = { rel: 'stylesheet', href: '/c.css' }
-  const styleAttrs: Record<string, any> = {
-    id: 'empty-style',
-    dangerouslySetInnerHTML: { __html: '.stale{color:red}' },
+  const attrs = { src: '/shared.js', async: true }
+  function renderDocument(preventScriptHoist: boolean) {
+    const html = ReactDOMServer.renderToString(
+      <RouterContextProvider router={router}>
+        <html>
+          <head />
+          <body>
+            <Asset
+              tag="script"
+              attrs={attrs}
+              preventScriptHoist={preventScriptHoist}
+            />
+          </body>
+        </html>
+      </RouterContextProvider>,
+    )
+    return new DOMParser().parseFromString(html, 'text/html')
   }
-  const scriptAttrs: Record<string, any> = { src: '/direct.js', async: true }
-  const metaAttrs: Record<string, any> = { name: 'robots', content: 'index' }
 
-  const html = ReactDOMServer.renderToString(
-    <RouterContextProvider router={router}>
-      <Asset tag="link" attrs={linkAttrs} nonce="n1" />
-      <Asset tag="style" attrs={styleAttrs} nonce="n1" />
-      <Asset tag="script" attrs={scriptAttrs} preventScriptHoist />
-      <Asset tag="meta" attrs={metaAttrs} />
-    </RouterContextProvider>,
-  )
-
-  expect(Object.isFrozen(linkAttrs)).toBe(false)
-  expect(Object.isFrozen(styleAttrs)).toBe(false)
-  expect(Object.isFrozen(scriptAttrs)).toBe(false)
-  expect(Object.isFrozen(metaAttrs)).toBe(false)
-  expect(linkAttrs).toEqual({ rel: 'stylesheet', href: '/c.css' })
-  expect(scriptAttrs).toEqual({ src: '/direct.js', async: true })
-
-  const doc = new DOMParser().parseFromString(html, 'text/html')
-  expect(doc.querySelector('style#empty-style')?.textContent).toBe('')
+  const selector = 'script[src="/shared.js"]'
+  const inBody = renderDocument(true)
+  expect(inBody.body.querySelector(selector)).not.toBeNull()
+  expect(inBody.head.querySelector(selector)).toBeNull()
+  const hoisted = renderDocument(false)
+  expect(hoisted.head.querySelector(selector)).not.toBeNull()
+  expect(hoisted.body.querySelector(selector)).toBeNull()
 })

@@ -180,6 +180,7 @@ describe('ssr scripts', () => {
     })
     const rootRoute = createRootRoute({
       scripts: () => [
+        { src: '/async-route.js', async: true },
         {
           id: 'route-json-script',
           type: 'application/json',
@@ -249,8 +250,12 @@ describe('ssr scripts', () => {
       )
       const doc = new DOMParser().parseFromString(html, 'text/html')
 
-      // Manifest async src scripts must stay in body order rather than being hoisted to <head>.
-      expect(doc.head.querySelectorAll('script')).toHaveLength(0)
+      // Only route scripts can be hoisted ahead of hydration.
+      expect(
+        Array.from(doc.head.querySelectorAll('script'), (script) =>
+          script.getAttribute('src'),
+        ),
+      ).toEqual(['/async-route.js'])
 
       const bodyScripts = Array.from(doc.body.querySelectorAll('script'))
       // Initial hydration script(s), 2 non-empty route scripts, 1 manifest script, and 1 boundary script.
