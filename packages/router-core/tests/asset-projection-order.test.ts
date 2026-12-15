@@ -119,34 +119,58 @@ describe('asset projection order', () => {
     expectSequentialProjection(result)
   })
 
-  test('request cancellation after a synchronous head stops child projection', async () => {
-    const controller = new AbortController()
-    const cancellation = new Error('disconnected')
-    const root = new BaseRootRoute({
-      head: () => {
-        queueMicrotask(() =>
-          queueMicrotask(() => controller.abort(cancellation)),
-        )
-        return { meta: [{ title: 'Parent' }] }
-      },
-    })
-    const childHead = vi.fn(() => ({ meta: [{ title: 'Child' }] }))
-    const child = new BaseRoute({
-      getParentRoute: () => root,
-      path: '/',
-      head: childHead,
-    })
-    const router = createTestRouter({
-      routeTree: root.addChildren([child]),
-      history: createMemoryHistory({ initialEntries: ['/'] }),
-      isServer: true,
-    })
+  test.each([
+    ['immediate', []],
+    ['queued', ['scripts', 'headers', 'child']],
+    ['pending', ['scripts', 'headers']],
+  ] as const)(
+    'server handles %s cancellation during projection',
+    async (timing, expected) => {
+      const controller = new AbortController()
+      const cancellation = new Error('disconnected')
+      const cancel = () => controller.abort(cancellation)
+      const calls: Array<string> = []
+      const root = new BaseRootRoute({
+        head: () => {
+          if (timing === 'immediate') {
+            cancel()
+          } else {
+            queueMicrotask(cancel)
+          }
+          const head = { meta: [{ title: 'Parent' }] }
+          return timing === 'pending'
+            ? Promise.resolve().then(() => head)
+            : head
+        },
+        scripts: () => {
+          calls.push('scripts')
+          return []
+        },
+        headers: () => {
+          calls.push('headers')
+          return {}
+        },
+      })
+      const child = new BaseRoute({
+        getParentRoute: () => root,
+        path: '/',
+        head: () => {
+          calls.push('child')
+          return {}
+        },
+      })
+      const router = createTestRouter({
+        routeTree: root.addChildren([child]),
+        history: createMemoryHistory({ initialEntries: ['/'] }),
+        isServer: true,
+      })
 
-    await expect(
-      loadServerResponse(router, '/', controller.signal),
-    ).rejects.toBe(cancellation)
-    expect(childHead).not.toHaveBeenCalled()
-  })
+      await expect(
+        loadServerResponse(router, '/', controller.signal),
+      ).rejects.toBe(cancellation)
+      expect(calls).toEqual(expected)
+    },
+  )
 
   test('server resolves the parent head before child headers read it', async () => {
     const meta = [{ title: 'Resolved' }]
