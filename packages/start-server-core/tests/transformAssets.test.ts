@@ -151,6 +151,49 @@ describe('transformAssets', () => {
     ])
   })
 
+  it('resolves a thenable script URL once for all preloads and the script', async () => {
+    let signature = 0
+    const { routes } = await transformManifestAssets(
+      {
+        routes: {
+          __root__: {
+            preloads: ['/entry.js', '/entry.js'],
+            scripts: [{ attrs: { src: '/entry.js' } }],
+          },
+        },
+      },
+      ({ url }) => ({
+        href: url,
+        then(resolve: (href: string) => void) {
+          resolve(`${url}?sig=${++signature}`)
+        },
+      }),
+    )
+
+    expect(routes.__root__?.preloads).toEqual([
+      '/entry.js?sig=1',
+      '/entry.js?sig=1',
+    ])
+    expect(routes.__root__?.scripts?.[0]?.attrs?.src).toBe('/entry.js?sig=1')
+  })
+
+  it.each(['preloads', 'css'] as const)(
+    'waits for %s when a thenable resolves later and returns void',
+    async (group) => {
+      const { routes } = await transformManifestAssets(
+        { routes: { __root__: { [group]: ['/asset'] } } },
+        ({ url }) => ({
+          href: url,
+          then(resolve: (href: string) => void) {
+            setTimeout(() => resolve(`/cdn${url}`), 0)
+          },
+        }),
+      )
+
+      expect(routes.__root__?.[group]).toEqual(['/cdn/asset'])
+    },
+  )
+
   it('finishes synchronous groups before yielding and reads shared results after dispatch', async () => {
     const calls: Array<string> = []
     const shared = { href: '', crossOrigin: 'anonymous' as const }
@@ -256,7 +299,7 @@ describe('transformAssets', () => {
 
   it('fills mixed link slots in order without retaining a synchronous result', async () => {
     const pending = createControlledPromise<string>()
-    const shared = { href: '/before' }
+    const shared = { href: '/before', crossOrigin: 'anonymous' as const }
     const calls: Array<string> = []
     const result = transformManifestAssets(
       {
@@ -264,6 +307,7 @@ describe('transformAssets', () => {
           __root__: {
             preloads: ['/a', '/b', '/a', '/c'],
             css: ['/style'],
+            scripts: [{ attrs: { src: '/b' } }],
           },
         },
       },
@@ -278,12 +322,17 @@ describe('transformAssets', () => {
     expect(calls).toEqual(['/a', '/b', '/c'])
     shared.href = '/after'
     pending.resolve('/async')
-    expect((await result).routes.__root__?.preloads).toEqual([
+    const root = (await result).routes.__root__!
+    expect(root.preloads).toEqual([
       '/async',
-      '/before',
+      { href: '/before', crossOrigin: 'anonymous' },
       '/async',
       '/c',
     ])
+    expect(root.scripts?.[0]?.attrs).toEqual({
+      src: '/before',
+      crossOrigin: 'anonymous',
+    })
     expect(calls).toEqual(['/a', '/b', '/c', '/style'])
   })
 
@@ -545,6 +594,23 @@ describe('transformAssets', () => {
     expect(source.inlineCss?.styles['/app.css']).toBe(
       'body{background:url(/bg.png)}',
     )
+  })
+
+  it('rejects a missing inline CSS URL instead of publishing incomplete CSS', async () => {
+    const assets = new Map<string, string>()
+    const source = {
+      inlineCss: {
+        styles: { a: 'original' },
+        templates: { a: { strings: ['url(', ')'], urls: ['/missing'] } },
+      },
+      routes: {},
+    }
+    await expect(
+      transformManifestAssets(source, ({ url }) => assets.get(url)!),
+    ).rejects.toThrow(TypeError)
+    await expect(
+      transformManifestAssets(source, async ({ url }) => assets.get(url)!),
+    ).rejects.toThrow(TypeError)
   })
 
   it('visits synchronous CSS templates in rounds before transforming routes', async () => {

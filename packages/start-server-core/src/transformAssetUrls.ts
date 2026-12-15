@@ -204,9 +204,9 @@ function transformInlineCss(
     let index = 0
     sheets.push({
       next(previous) {
-        if (previous !== undefined) {
+        if (index > 0) {
           css +=
-            escapeCssString(normalizeTransformAssetResult(previous).href) +
+            escapeCssString(normalizeTransformAssetResult(previous!).href) +
             strings[index]!
         } else if (strings.length !== urls.length + 1) {
           throw new Error(
@@ -365,6 +365,16 @@ export async function transformManifestAssets(
     delete source.inlineCss
   }
   const manifest = structuredClone(source)
+  const transform = (context: TransformAssetsContext) => {
+    const value = transformFn(context)
+    if (typeof value === 'string') {
+      return value
+    }
+    // Normalize callable and object thenables before caching or chaining them.
+    return 'then' in value && typeof value.then === 'function'
+      ? Promise.resolve(value)
+      : value
+  }
   const scriptTransforms = new Map<string, Awaitable<TransformAssetResult>>()
   const transformScript = (url: string) => {
     const cached = scriptTransforms.get(url)
@@ -372,13 +382,25 @@ export async function transformManifestAssets(
       return cached
     }
 
-    const value = transformFn({ url, kind: 'script' })
+    const value = transform({ url, kind: 'script' })
     scriptTransforms.set(url, value)
     return value
   }
 
+  const assignScript = (
+    link: ManifestAssetLink,
+    value: TransformAssetResult,
+  ) => {
+    const assigned = assignManifestLink(link, value)
+    // Reuse the URL and CORS value we emitted, not a mutable callback result.
+    if (typeof value !== 'string') {
+      scriptTransforms.set(resolveManifestAssetLink(link).href, assigned)
+    }
+    return assigned
+  }
+
   if (manifest.inlineCss?.templates) {
-    const pending = transformInlineCss(manifest.inlineCss, transformFn)
+    const pending = transformInlineCss(manifest.inlineCss, transform)
     if (pending) {
       await Promise.all(pending)
     }
@@ -390,6 +412,7 @@ export async function transformManifestAssets(
       if (!links?.length || (group === 'css' && manifest.inlineCss)) {
         continue
       }
+      const assign = group === 'preloads' ? assignScript : assignManifestLink
       const results = new Array<TransformAssetResult>(links.length)
       let pending: Array<Promise<void>> | undefined
       for (let i = 0; i < links.length; i++) {
@@ -399,11 +422,11 @@ export async function transformManifestAssets(
           const value =
             group === 'preloads'
               ? transformScript(url)
-              : transformFn({ url, kind: 'stylesheet' })
+              : transform({ url, kind: 'stylesheet' })
           if (isPromise(value)) {
             ;(pending ??= []).push(
               value.then((result) => {
-                results[i] = assignManifestLink(link, result)
+                results[i] = assign(link, result)
               }),
             )
           } else {
@@ -418,7 +441,7 @@ export async function transformManifestAssets(
       // before unrelated async work can mutate it. forEach skips pending slots.
       results.forEach((value, index) => {
         try {
-          results[index] = assignManifestLink(links[index]!, value)
+          results[index] = assign(links[index]!, value)
         } catch (error) {
           ;(pending ??= []).push(Promise.reject(error))
         }
@@ -438,7 +461,7 @@ export async function transformManifestAssets(
 
         const value = transformScript(src)
         const result = normalizeTransformAssetResult(
-          isPromise(value) ? await value : value,
+          assignScript(src, isPromise(value) ? await value : value),
         )
 
         script.attrs = {
