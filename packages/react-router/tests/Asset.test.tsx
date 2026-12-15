@@ -18,12 +18,13 @@ afterEach(() => {
 })
 
 test.each([
-  { type: 'application/json', src: undefined },
-  { type: 'application/ld+json', src: undefined },
-  { type: 'application/json', src: '/config.json' },
+  { type: 'application/json', src: undefined, ignored: undefined },
+  { type: 'application/ld+json', src: undefined, ignored: undefined },
+  { type: 'application/json', src: '/config.json', ignored: undefined },
+  { type: 'application/json', src: '/config.json', ignored: '' },
 ])(
-  'hydrates $type scripts without replaying them (src=$src)',
-  async ({ type, src }) => {
+  'hydrates $type scripts without replaying them (src=$src, ignored=$ignored)',
+  async ({ type, src, ignored }) => {
     const onRender = vi.fn()
     const content = '{"value":1}'
     const makeRouter = (isServer: boolean) =>
@@ -37,7 +38,7 @@ test.each([
       <RouterContextProvider router={router}>
         <Profiler id="data" onRender={onRender}>
           <Asset tag="script" attrs={{ type, src: source }}>
-            {source ? undefined : content}
+            {source ? ignored : content}
           </Asset>
         </Profiler>
       </RouterContextProvider>
@@ -56,6 +57,7 @@ test.each([
       expect(onRecoverableError).not.toHaveBeenCalled()
       if (src) {
         expect(initial).toHaveAttribute('src', src)
+        expect(initial?.textContent).toBe('')
         expect(document.querySelector(`script[src="${src}"]`)).toBeNull()
         await act(() => root!.render(app(client)))
       } else {
@@ -70,14 +72,14 @@ test.each([
   },
 )
 
-test('ignores inline data when a script specifies a source', () => {
+test('ignored children do not keep a sourced data script mounted', () => {
   const router = createRouter({
     routeTree: createRootRoute(),
     history: createMemoryHistory(),
   })
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   try {
-    const { container } = render(
+    render(
       <RouterContextProvider router={router}>
         <Asset
           tag="script"
@@ -87,9 +89,8 @@ test('ignores inline data when a script specifies a source', () => {
         </Asset>
       </RouterContextProvider>,
     )
-    const script = container.querySelector('script')
-    expect(script).toHaveAttribute('src', '/config.json')
-    expect(script?.textContent).toBe('')
+    expect(document.querySelector('script[src="/config.json"]')).toBeNull()
+    expect(warn).toHaveBeenCalledOnce()
   } finally {
     warn.mockRestore()
   }

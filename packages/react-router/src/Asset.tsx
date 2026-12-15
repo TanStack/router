@@ -41,7 +41,7 @@ export function Asset(
     preventScriptHoist?: boolean
   },
 ): React.ReactElement | null {
-  const { attrs, children, nonce } = asset
+  const { attrs, children, nonce, preventScriptHoist } = asset
   // React 19 compares this object by reference before assigning innerHTML.
   const innerHTML = React.useMemo(
     () => (children === undefined ? undefined : { __html: children }),
@@ -86,7 +86,11 @@ export function Asset(
         <style {...attrs} dangerouslySetInnerHTML={innerHTML} nonce={nonce} />
       )
     case 'script':
-      return <Script asset={asset} innerHTML={innerHTML} />
+      return (
+        <Script attrs={attrs} preventScriptHoist={preventScriptHoist}>
+          {children}
+        </Script>
+      )
     default:
       return null
   }
@@ -130,17 +134,25 @@ function InlineCssStyle({
 }
 
 function Script({
-  asset,
-  innerHTML,
+  attrs,
+  children,
+  preventScriptHoist,
 }: {
-  asset: {
-    attrs?: ScriptAttrs
-    children?: string
-    preventScriptHoist?: boolean
-  }
-  innerHTML?: { __html: string }
+  attrs?: ScriptAttrs
+  children?: string
+  preventScriptHoist?: boolean
 }) {
-  const { attrs, children } = asset
+  const router = useRouter()
+  const innerHTML = React.useMemo(
+    () => (children === undefined ? undefined : { __html: children }),
+    [children],
+  )
+  const dataScript =
+    typeof attrs?.type === 'string' &&
+    attrs.type !== '' &&
+    attrs.type !== 'text/javascript' &&
+    attrs.type !== 'module'
+
   if (
     process.env.NODE_ENV !== 'production' &&
     attrs?.src &&
@@ -152,9 +164,8 @@ function Script({
     )
   }
 
-  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-  if (isServer ?? useRouter().isServer) {
-    if (attrs?.src && asset.preventScriptHoist) {
+  if (isServer ?? router.isServer) {
+    if (attrs?.src && preventScriptHoist) {
       // Keep the client entry after dehydration instead of letting React hoist it.
       return (
         <script
@@ -164,76 +175,85 @@ function Script({
         />
       )
     }
-  } else {
-    const type = attrs?.type
-    const dataScript =
-      typeof type === 'string' &&
-      type !== '' &&
-      type !== 'text/javascript' &&
-      type !== 'module'
-    // Only inline data stays in the tree after hydration.
-    const keepMarkup = dataScript && typeof children === 'string'
-    // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-    const hydrated = useHydrated(!keepMarkup)
-    // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-    React.useEffect(
-      () => (dataScript ? undefined : injectScript(attrs, children)),
-      [attrs, children, dataScript],
-    )
-    if (hydrated && !keepMarkup) {
-      return null
+    return renderScript()
+  }
+
+  // Only inline data keeps its server markup after hydration.
+  const keepMarkup = dataScript && !attrs?.src
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- client only
+  const hydrated = useHydrated(!keepMarkup)
+
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- client only
+  React.useEffect(() => {
+    if (dataScript) {
+      return
     }
-  }
 
-  if (attrs?.src) {
-    return <script {...attrs} suppressHydrationWarning />
-  }
-  return typeof children === 'string' ? (
-    <script
-      {...attrs}
-      suppressHydrationWarning
-      dangerouslySetInnerHTML={innerHTML}
-    />
-  ) : null
-}
-
-function injectScript(
-  attrs: ScriptAttrs | undefined,
-  children: string | undefined,
-) {
-  if (attrs?.src) {
-    // Anchors resolve relative URLs and preserve invalid URLs without throwing.
-    const link = document.createElement('a')
-    link.href = attrs.src
-    const normSrc = link.href
-    for (const el of document.scripts) {
-      if (el.src === normSrc) {
-        return
+    if (attrs?.src) {
+      // Anchors resolve relative URLs and preserve invalid URLs without throwing.
+      const link = document.createElement('a')
+      link.href = attrs.src
+      const normSrc = link.href
+      for (const el of document.scripts) {
+        if (el.src === normSrc) {
+          return
+        }
       }
-    }
-  } else if (typeof children === 'string') {
-    const typeAttr =
-      typeof attrs?.type === 'string' ? attrs.type : 'text/javascript'
-    const nonceAttr = typeof attrs?.nonce === 'string' ? attrs.nonce : undefined
-    for (const el of document.scripts) {
-      if (
-        !el.hasAttribute('src') &&
-        el.textContent === children &&
-        (el.getAttribute('type') ?? 'text/javascript') === typeAttr &&
-        (el.getAttribute('nonce') ?? undefined) === nonceAttr
-      ) {
-        return
-      }
-    }
-  } else {
-    return
-  }
 
-  const script = document.createElement('script')
-  if (!attrs?.src) {
-    script.textContent = children!
+      const script = document.createElement('script')
+
+      setScriptAttrs(script, attrs)
+
+      document.head.appendChild(script)
+
+      return () => script.remove()
+    }
+
+    if (typeof children === 'string') {
+      const typeAttr =
+        typeof attrs?.type === 'string' ? attrs.type : 'text/javascript'
+      const nonceAttr =
+        typeof attrs?.nonce === 'string' ? attrs.nonce : undefined
+      for (const el of document.scripts) {
+        if (el.hasAttribute('src')) {
+          continue
+        }
+
+        const sType = el.getAttribute('type') ?? 'text/javascript'
+        const sNonce = el.getAttribute('nonce') ?? undefined
+        if (
+          el.textContent === children &&
+          sType === typeAttr &&
+          sNonce === nonceAttr
+        ) {
+          return
+        }
+      }
+
+      const script = document.createElement('script')
+      script.textContent = children
+      setScriptAttrs(script, attrs)
+
+      document.head.appendChild(script)
+
+      return () => script.remove()
+    }
+
+    return undefined
+  }, [attrs, children, dataScript])
+
+  return hydrated && !keepMarkup ? null : renderScript()
+
+  function renderScript() {
+    if (attrs?.src) {
+      return <script {...attrs} suppressHydrationWarning />
+    }
+    return typeof children === 'string' ? (
+      <script
+        {...attrs}
+        suppressHydrationWarning
+        dangerouslySetInnerHTML={innerHTML}
+      />
+    ) : null
   }
-  setScriptAttrs(script, attrs)
-  document.head.appendChild(script)
-  return () => script.remove()
 }
