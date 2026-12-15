@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797180035707,
+  "lastUpdate": 1797358496125,
   "repoUrl": "https://github.com/TanStack/router",
   "entries": {
     "Benchmark": [
@@ -26524,6 +26524,138 @@ window.BENCHMARK_DATA = {
             "value": 204382,
             "unit": "bytes",
             "extra": "raw=204500; initial_brotli=64219; brotli=64331; initial_gzip=72200; gzip=72328"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6340397+schiller-manuel@users.noreply.github.com",
+            "name": "Manuel Schiller",
+            "username": "schiller-manuel"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "55735fceb7932fb8c5687ac109e701ec965d8630",
+          "message": "perf(router-core): keep synchronous SSR route hooks synchronous (#9225)\n\n* perf(router-core): keep synchronous SSR route hooks synchronous\n\nProject route assets in the server lane and await only when a hook returns a promise. Synchronous matches run before queued cancellation; stop dispatching hooks once the request has actually aborted.\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* fix(router-core): observe SSR thenables and relay aborts through lane acceptance\n\nLet Promise.all read then once, including callable hooks and throwing getters. Keep the request listener until the waiting caller accepts the lane, and release canceled and redirected matches after abort dispatch.\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* fix(router-core): handle synchronous SSR disposal and failed then probes\n\nReject reentrant loads canceled by cleanup registration. If checking a proxy for then throws, fall back to native assimilation so sibling rejections remain observed.\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* refactor(router-core): use shared isPromise for SSR route hooks\n\nKeep projection focused on synchronous values and promises. Remove the custom detector and synthetic getter, callable and proxy tests.\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n---------\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>",
+          "timestamp": "2026-12-15T17:06:03+01:00",
+          "tree_id": "f32d9f497998b8900a1307324a867253ce18bcc8",
+          "url": "https://github.com/TanStack/router/commit/55735fceb7932fb8c5687ac109e701ec965d8630"
+        },
+        "date": 1797358495154,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "react-router.minimal",
+            "value": 296862,
+            "unit": "bytes",
+            "extra": "raw=296996; initial_brotli=82177; brotli=82278; initial_gzip=94451; gzip=94591"
+          },
+          {
+            "name": "react-router.full",
+            "value": 309023,
+            "unit": "bytes",
+            "extra": "raw=309157; initial_brotli=85327; brotli=85425; initial_gzip=98130; gzip=98264"
+          },
+          {
+            "name": "solid-router.minimal",
+            "value": 97459,
+            "unit": "bytes",
+            "extra": "raw=97574; initial_brotli=30797; brotli=30911; initial_gzip=34055; gzip=34181"
+          },
+          {
+            "name": "solid-router.full",
+            "value": 112580,
+            "unit": "bytes",
+            "extra": "raw=112695; initial_brotli=35256; brotli=35347; initial_gzip=39072; gzip=39196"
+          },
+          {
+            "name": "vue-router.minimal",
+            "value": 139629,
+            "unit": "bytes",
+            "extra": "raw=139747; initial_brotli=45751; brotli=45854; initial_gzip=50536; gzip=50663"
+          },
+          {
+            "name": "vue-router.full",
+            "value": 158158,
+            "unit": "bytes",
+            "extra": "raw=158276; initial_brotli=50718; brotli=50833; initial_gzip=56244; gzip=56371"
+          },
+          {
+            "name": "react-start.minimal",
+            "value": 340912,
+            "unit": "bytes",
+            "extra": "raw=341046; initial_brotli=94476; brotli=94576; initial_gzip=108905; gzip=109044"
+          },
+          {
+            "name": "react-start.query-integration",
+            "value": 368123,
+            "unit": "bytes",
+            "extra": "raw=368257; initial_brotli=100911; brotli=101011; initial_gzip=116475; gzip=116615"
+          },
+          {
+            "name": "react-start.deferred-hydration",
+            "value": 340950,
+            "unit": "bytes",
+            "extra": "raw=342435; initial_brotli=94504; brotli=95275; initial_gzip=108925; gzip=109779"
+          },
+          {
+            "name": "react-start.full",
+            "value": 350427,
+            "unit": "bytes",
+            "extra": "raw=350561; initial_brotli=96993; brotli=97115; initial_gzip=112060; gzip=112201"
+          },
+          {
+            "name": "react-start.rsbuild.minimal",
+            "value": 337631,
+            "unit": "bytes",
+            "extra": "raw=337814; initial_brotli=94029; brotli=94156; initial_gzip=109342; gzip=109501"
+          },
+          {
+            "name": "react-start.rsbuild.minimal-iife",
+            "value": 338620,
+            "unit": "bytes",
+            "extra": "raw=338801; initial_brotli=94361; brotli=94492; initial_gzip=109747; gzip=109907"
+          },
+          {
+            "name": "react-start.rsbuild.full",
+            "value": 347501,
+            "unit": "bytes",
+            "extra": "raw=347684; initial_brotli=96757; brotli=96884; initial_gzip=112706; gzip=112865"
+          },
+          {
+            "name": "solid-start.minimal",
+            "value": 140469,
+            "unit": "bytes",
+            "extra": "raw=140587; initial_brotli=43305; brotli=43421; initial_gzip=48684; gzip=48811"
+          },
+          {
+            "name": "solid-start.deferred-hydration",
+            "value": 140574,
+            "unit": "bytes",
+            "extra": "raw=148126; initial_brotli=43341; brotli=46234; initial_gzip=48737; gzip=51942"
+          },
+          {
+            "name": "solid-start.full",
+            "value": 155712,
+            "unit": "bytes",
+            "extra": "raw=155830; initial_brotli=47665; brotli=47783; initial_gzip=53818; gzip=53947"
+          },
+          {
+            "name": "vue-start.minimal",
+            "value": 192154,
+            "unit": "bytes",
+            "extra": "raw=192272; initial_brotli=60967; brotli=61089; initial_gzip=68304; gzip=68429"
+          },
+          {
+            "name": "vue-start.full",
+            "value": 204303,
+            "unit": "bytes",
+            "extra": "raw=204421; initial_brotli=64294; brotli=64406; initial_gzip=72176; gzip=72303"
           }
         ]
       }
