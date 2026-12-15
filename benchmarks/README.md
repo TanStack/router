@@ -272,6 +272,28 @@ only `AsyncFunction` callbacks in those modes, so SSR registration wraps
 promise-returning loops in an async function. Synchronous core cases stay
 synchronous.
 
+### When simulation has no useful flamegraph
+
+Check the individual result first. A missing graph can still have a CPU
+measurement. A system-call warning means simulation excludes time that can
+vary even on identical commits. Compare CPU-only profiles before including
+system calls; neither view measures end-to-end latency.
+
+For a focused profile on a quiet Linux machine with an authenticated CodSpeed
+CLI, build the app outside instrumentation, then run just its file. For
+example, the Solid Links scenario isn't in the paid walltime job:
+
+```sh
+node benchmarks/with-machine.ts build -- env CI=1 NX_DAEMON=false gh cfs -- pnpm nx run-many -p @benchmarks/client-nav-links-solid -t build:client --skipRemoteCache
+node benchmarks/with-machine.ts build -- env NODE_ENV=production WITH_INSTRUMENTATION=1 codspeed run -m walltime --enable-profiler --working-directory benchmarks/client-nav -- ./node_modules/.bin/vitest bench --run --mode benchmark --no-file-parallelism --config ./vitest.solid.config.ts "$PWD/benchmarks/client-nav/scenarios/links/solid/speed.bench.ts"
+```
+
+For the Solid SSR baseline, use `@benchmarks/ssr-solid`, `build:ssr`,
+`benchmarks/ssr` and `"$PWD/benchmarks/ssr/solid/speed.bench.ts"`. Use an
+absolute file path so `solid/speed.bench.ts` doesn't also select every Solid
+scenario. Check the uploaded profile for application frames; local walltime
+is diagnostic, not a replacement for a matched hardware comparison.
+
 ## Worker runtime
 
 In CI, Nx builds each suite's production dependencies and apps before

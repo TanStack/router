@@ -96,22 +96,37 @@ export async function runSsrRequestLoop(
   await Promise.all(pendingBodyReads)
 }
 
-export async function runRequestLoop(
+export function createRequestLoop(
   handler: StartRequestHandler,
-  {
-    seed,
-    concurrency,
-    totalRequests,
-    buildRequest,
-    validateResponse,
-  }: RunRequestLoopOptions,
+  options: RunRequestLoopOptions,
 ) {
-  const requestSequences = buildRequestSequences({
-    seed,
-    concurrency,
-    totalRequests,
-    buildRequest,
-  })
+  let requests: Array<Array<Request>>
+  return {
+    beforeEach() {
+      requests = buildRequestSequences(options)
+    },
+    run() {
+      return runRequestSequences(handler, requests, options.validateResponse)
+    },
+  }
+}
+
+export function runRequestLoop(
+  handler: StartRequestHandler,
+  options: RunRequestLoopOptions,
+) {
+  return runRequestSequences(
+    handler,
+    buildRequestSequences(options),
+    options.validateResponse,
+  )
+}
+
+async function runRequestSequences(
+  handler: StartRequestHandler,
+  requestSequences: Array<Array<Request>>,
+  validateResponse: RunRequestLoopOptions['validateResponse'],
+) {
   const validate =
     validateResponse ??
     ((response: Response, request: Request) => {

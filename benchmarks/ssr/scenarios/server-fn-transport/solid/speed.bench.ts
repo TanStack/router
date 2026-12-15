@@ -1,7 +1,7 @@
 import { ssrBench } from '../../../bench'
 import {
   assertServerFnTransportScenario,
-  runServerFnMultipartRequestLoop,
+  createServerFnMultipartLoop,
   setupServerFnTransportBench,
 } from '../bench'
 import type { StartRequestHandler } from '../bench'
@@ -15,6 +15,5 @@ const context = await setupServerFnTransportBench(handler)
 
 await assertServerFnTransportScenario(handler, context)
 
-ssrBench('ssr server-fn multipart (solid)', () =>
-  runServerFnMultipartRequestLoop(handler, context),
-)
+const { beforeEach, run } = createServerFnMultipartLoop(handler, context)
+ssrBench('ssr server-fn multipart handler (solid)', run, { beforeEach })

@@ -1,7 +1,7 @@
 import { ssrBench } from '../../../bench'
 import {
   assertServerFnTransportScenario,
-  runServerFnRawStreamRequestLoop,
+  createServerFnRawStreamLoop,
   setupServerFnTransportBench,
 } from '../bench'
 import type { StartRequestHandler } from '../bench'
@@ -15,6 +15,5 @@ const context = await setupServerFnTransportBench(handler)
 
 await assertServerFnTransportScenario(handler, context)
 
-ssrBench('ssr server-fn raw-stream (vue)', () =>
-  runServerFnRawStreamRequestLoop(handler, context),
-)
+const { beforeEach, run } = createServerFnRawStreamLoop(handler, context)
+ssrBench('ssr server-fn raw-stream handler (vue)', run, { beforeEach })

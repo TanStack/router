@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { buildRequestSequences, runRequestLoop } from './bench-utils'
+import {
+  buildRequestSequences,
+  createRequestLoop,
+  runRequestLoop,
+} from './bench-utils'
 import { makeLevelData } from './scenarios/loaders/shared-data'
 import { assertQueryStreamingSanity } from './scenarios/query-integration/shared-bench'
 import {
@@ -96,6 +100,59 @@ function deferred() {
 }
 
 describe('runRequestLoop', () => {
+  it('prepares fresh, identical POST bodies outside each handler sample', async () => {
+    const bodies: Array<string> = []
+    let built = 0
+    let validated = 0
+    let drained = 0
+    const loop = createRequestLoop(
+      {
+        async fetch(request) {
+          bodies.push(await request.text())
+          return new Response(
+            new ReadableStream(
+              {
+                pull(controller) {
+                  drained++
+                  controller.close()
+                },
+              },
+              { highWaterMark: 0 },
+            ),
+            { status: 201 },
+          )
+        },
+      },
+      {
+        seed: 123,
+        concurrency: 2,
+        totalRequests: 4,
+        buildRequest(random, index) {
+          built++
+          return new Request('http://localhost/upload', {
+            method: 'POST',
+            body: `${index}:${random()}`,
+          })
+        },
+        validateResponse(response) {
+          expect(response.status).toBe(201)
+          validated++
+        },
+      },
+    )
+
+    for (const count of [4, 8]) {
+      loop.beforeEach()
+      expect(built).toBe(count)
+      expect(bodies).toHaveLength(count - 4)
+      await loop.run()
+      expect(built).toBe(count)
+      expect(validated).toBe(count)
+      expect(drained).toBe(count)
+    }
+    expect(bodies.slice(4).sort()).toEqual(bodies.slice(0, 4).sort())
+  })
+
   it('caps fixed concurrency and waits for every streaming body', async () => {
     const concurrency = 4
     const totalRequests = 20

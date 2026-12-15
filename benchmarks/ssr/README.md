@@ -9,7 +9,7 @@ Cross-framework SSR request-loop benchmarks for:
 Each benchmark builds a TanStack Start app with file-based routes and runs Vitest against the built server handler.
 The [React split-close case](./scenarios/streaming/react/speed.split-close.bench.ts) instead feeds 64 patch scripts directly to the built TanStack Router SSR transform. Each `</script>` is split after `</`. The `beforeEach` hook prepares a fresh router and pending serializer outside timing; the timed drain finishes serialization at renderer EOF.
 The [hydration-owner case](./scenarios/streaming/react/speed.hydration-owner.bench.ts) runs once in the React suite. It times only the drain of 4,095 flat 4 KiB sources plus the completion marker from the built TanStack Router owner. An untimed preflight checks the output against the [streaming worker](../../packages/router-core/benchmarks/ssr-streaming/worker.ts).
-Keep one `ssrBench(name, () => runRequestLoop(...))` per `speed*.bench.ts`
+Keep one `ssrBench` registration per `speed*.bench.ts`
 file, with sanity checks outside the callback. The [registration helper](./bench.ts)
 preserves `test('ssr', ...)` and applies the [CodSpeed naming and timing policy](../README.md#manual-walltime-profiling).
 Both aggregate and framework-specific targets run isolated files serially.
@@ -99,7 +99,8 @@ Use `react`, `solid`, or `vue` for `<framework>`. The baseline projects use `@be
 - Document GET loops use `accept: text/html`, matching the baseline request shape.
 - Server-function loops must include `sec-fetch-site: same-origin` so the default CSRF middleware accepts the request.
 - Loops that expect non-200 responses pass a custom `validateResponse` to `runRequestLoop`.
-- Bench loops must build deterministic requests from the seeded random helper and consume response bodies through `runRequestLoop` or `runSsrRequestLoop`.
+- Build deterministic requests from the seeded random helper and consume every response body. `runRequestLoop` includes request construction; `createRequestLoop` moves it to `beforeEach` for handler benchmarks. `runSsrRequestLoop` keeps the baseline's overlapping body reads.
+- The `server-fn-transport` **handler** series starts with fresh requests on every invocation, including warmups. It measures dispatch, decoding, response validation and draining through EOF, including streamed frames. The previous multipart, raw-response and raw-stream series also timed building the requests. Compare only within a series, not across that change in scope.
 - Keep payload construction out of the way of serialization. The streaming fixture prepares 96 templates of 192 characters once, and the `query-integration` fixture prepares its summary and section item templates once, then stamps fresh per-request payloads with the request ID. Compare runs with the same fixtures: removing data-generation work changes the baseline, not the speed of TanStack Start.
 
 ## Optional React Link workloads

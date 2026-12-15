@@ -1,8 +1,8 @@
 import { toJSONAsync } from 'seroval'
 import {
   createDeterministicRandom,
+  createRequestLoop,
   randomSegment,
-  runRequestLoop,
 } from '../../bench-utils'
 import type { StartRequestHandler } from '../../bench-utils'
 
@@ -507,11 +507,11 @@ export async function assertServerFnTransportScenario(
   )
 }
 
-export function runServerFnMultipartRequestLoop(
+export function createServerFnMultipartLoop(
   handler: StartRequestHandler,
   context: ServerFnTransportBenchContext,
 ) {
-  return runRequestLoop(handler, {
+  return createRequestLoop(handler, {
     seed: benchmarkSeed,
     concurrency: 16,
     totalRequests: serverFnMultipartLoopTotalRequests,
@@ -521,11 +521,11 @@ export function runServerFnMultipartRequestLoop(
   })
 }
 
-export function runServerFnRawResponseRequestLoop(
+export function createServerFnRawResponseLoop(
   handler: StartRequestHandler,
   context: ServerFnTransportBenchContext,
 ) {
-  return runRequestLoop(handler, {
+  return createRequestLoop(handler, {
     seed: benchmarkSeed,
     concurrency: 16,
     totalRequests: serverFnRawResponseLoopTotalRequests,
@@ -535,11 +535,11 @@ export function runServerFnRawResponseRequestLoop(
   })
 }
 
-export function runServerFnRawStreamRequestLoop(
+export function createServerFnRawStreamLoop(
   handler: StartRequestHandler,
   context: ServerFnTransportBenchContext,
 ) {
-  return runRequestLoop(handler, {
+  return createRequestLoop(handler, {
     seed: benchmarkSeed,
     concurrency: 16,
     totalRequests: serverFnRawStreamLoopTotalRequests,

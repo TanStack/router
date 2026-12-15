@@ -1,7 +1,7 @@
 import { ssrBench } from '../../../bench'
 import {
   assertServerFnTransportScenario,
-  runServerFnRawResponseRequestLoop,
+  createServerFnRawResponseLoop,
   setupServerFnTransportBench,
 } from '../bench'
 import type { StartRequestHandler } from '../bench'
@@ -15,6 +15,5 @@ const context = await setupServerFnTransportBench(handler)
 
 await assertServerFnTransportScenario(handler, context)
 
-ssrBench('ssr server-fn raw-response (solid)', () =>
-  runServerFnRawResponseRequestLoop(handler, context),
-)
+const { beforeEach, run } = createServerFnRawResponseLoop(handler, context)
+ssrBench('ssr server-fn raw-response handler (solid)', run, { beforeEach })
