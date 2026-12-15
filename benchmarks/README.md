@@ -76,10 +76,17 @@ node benchmarks/with-machine.ts memory -- gh cfs -- pnpm nx run-many -p @benchma
 Without CFS omit `gh cfs --`. Set `CI=1` on the **child**, as above:
 the wrapper skips coordination when it runs in CI. Nested commands reuse
 the outer reservation. Use one foreground job at a time, not a shell that
-launches parallel or background tasks. Waits default to 10 minutes; pass
-`--lock-timeout 0` before `--` to fail immediately. The next run reclaims
-a stale reservation in `~/.cache/tanstack-router/benchmark.lock` once the
-owner and its tracked process group are gone.
+launches parallel or background tasks.
+
+`--lock-timeout` takes **minutes** (default 10). Pass `--lock-timeout 0`
+before `--` to fail immediately. While waiting, stderr shows the current
+workload, PID, phase when available, seconds held and seconds waited.
+Each new holder is reported on the next poll. Phase updates are limited to
+once every 15 seconds, with a reminder after a minute without an update.
+A handoff doesn't restart the timeout. If it expires, the error identifies
+the holder at that point. The next run reclaims a stale reservation in
+`~/.cache/tanstack-router/benchmark.lock` once the owner and its tracked
+process group are gone.
 
 ## Local CPU benchmarks
 
