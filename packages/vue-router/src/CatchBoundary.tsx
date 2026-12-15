@@ -1,4 +1,5 @@
 import * as Vue from 'vue'
+import { isPromise } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { renderInNonRouteComponentContext } from './nonRouteComponentContext'
 import type { ErrorRouteComponent } from './route'
@@ -28,7 +29,7 @@ const VueErrorBoundary = Vue.defineComponent({
         : Vue.shallowRef<[unknown] | 0>(0)
 
     Vue.onErrorCaptured((err: unknown) => {
-      if (typeof (err as any)?.then === 'function') {
+      if (isPromise(err)) {
         return false
       }
 
