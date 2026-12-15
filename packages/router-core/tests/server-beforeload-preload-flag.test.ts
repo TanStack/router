@@ -86,3 +86,43 @@ test('server child context receives its parent beforeLoad context', async () => 
   })
   expect(childContext).toHaveBeenCalledTimes(1)
 })
+
+test.each(['committed', 'preloaded'])(
+  'server hooks get fresh context and controllers for a %s match',
+  async (seed) => {
+    const observeChild = vi.fn()
+    const rootRoute = new BaseRootRoute({
+      beforeLoad: ({ matches }) => {
+        const child = matches[1]!
+        observeChild(child.context, child.abortController)
+      },
+    })
+    let generation = 0
+    const childRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/child',
+      beforeLoad: () => ({ generation: ++generation }),
+      loader: ({ context }) => context.generation,
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([childRoute]),
+      history: createMemoryHistory({ initialEntries: ['/child'] }),
+      isServer: true,
+    })
+
+    if (seed === 'preloaded') {
+      await router.preloadRoute({ to: '/child' })
+    } else {
+      await router.load()
+    }
+    const previous = router.matchRoutes(router.latestLocation)[1]!
+    await router.load()
+
+    const [root, child] = router.state.matches
+    expect(previous.loaderData).toBe(1)
+    expect(child!.loaderData).toBe(2)
+    expect(child!.abortController).not.toBe(previous.abortController)
+    expect(child!.abortController).not.toBe(root!.abortController)
+    expect(observeChild).toHaveBeenLastCalledWith({}, child!.abortController)
+  },
+)
