@@ -559,16 +559,17 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
       if (dehydratedData !== undefined) {
         dehydratedRouter.dehydratedData = dehydratedData
       }
-      const trackPlugins = { didRun: false }
-      const serializationAdapters = router.options.serializationAdapters
-      const plugins = serializationAdapters
-        ? [
-            ...serializationAdapters.map((adapter) =>
-              makeSsrSerovalPlugin(adapter, trackPlugins),
-            ),
-            ...ssrSerovalPlugins,
-          ]
-        : ssrSerovalPlugins
+      const adapters = router.options.serializationAdapters
+      let plugins = ssrSerovalPlugins
+      let trackPlugins: { didRun: boolean } | undefined
+      if (adapters?.length) {
+        trackPlugins = { didRun: false }
+        plugins = []
+        for (let i = 0, length = adapters.length; i < length; i++) {
+          plugins.push(makeSsrSerovalPlugin(adapters[i]!, trackPlugins))
+        }
+        plugins.push(...ssrSerovalPlugins)
+      }
 
       let serializationCompleteSignaled = false
       let initialSerialized = false
@@ -608,7 +609,7 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
             !hydrationScripts.pushSerializedSource(
               data,
               initial,
-              trackPlugins.didRun,
+              trackPlugins?.didRun ?? false,
             )
           ) {
             // Rejected output stops the producer while deferred work may remain.

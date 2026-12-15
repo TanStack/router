@@ -2,7 +2,12 @@ import { runInNewContext } from 'node:vm'
 import { createMemoryHistory } from '@tanstack/history'
 import { createStream } from 'seroval'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { BaseRootRoute, BaseRoute, RawStream } from '../src'
+import {
+  BaseRootRoute,
+  BaseRoute,
+  RawStream,
+  createSerializationAdapter,
+} from '../src'
 import { createRequestHandler } from '../src/ssr/createRequestHandler'
 import {
   bindSsrResponseToRequest,
@@ -382,6 +387,53 @@ describe('serverSsr.cleanup', () => {
     expect(output.state).toBe(HydrationScriptOutputState.Done)
 
     serverSsr.cleanup()
+  })
+
+  test('only buffers later records for the request that used an adapter', async () => {
+    const adapter = createSerializationAdapter({
+      key: 'custom-error',
+      test: (value: unknown): value is Error => value instanceof Error,
+      toSerializable: (error: Error) => error.message,
+      fromSerializable: (message: string) => new Error(message),
+    })
+    async function start() {
+      const stream = createStream<Error | string>()
+      const router = buildRouter({ stream })
+      router.options.serializationAdapters = [adapter]
+      const ssr = attachRouterServerSsrUtils({ router, manifest: undefined })
+      await router.load()
+      await ssr.dehydrate()
+      ssr.takeInitialHydrationScriptTags()
+      const output = ssr.hydrationScripts.claimOutput()
+      ssr.setRenderFinished()
+      return { stream, ssr, output }
+    }
+
+    const first = await start()
+    const second = await start()
+    try {
+      first.stream.next(new Error('adapted'))
+      second.stream.next('plain')
+      await waitFor(
+        () => first.output.state === HydrationScriptOutputState.Ready,
+      )
+      await waitFor(
+        () => second.output.state === HydrationScriptOutputState.Ready,
+      )
+      const adapted = drainHydrationOutput(first.output)
+      expect(adapted).toContain('custom-error')
+      expect(adapted).toContain('$_TSR.p(()=>')
+      expect(drainHydrationOutput(second.output)).not.toContain('$_TSR.p(()=>')
+
+      first.stream.next('later')
+      await waitFor(
+        () => first.output.state === HydrationScriptOutputState.Ready,
+      )
+      expect(drainHydrationOutput(first.output)).toContain('$_TSR.p(()=>')
+    } finally {
+      first.ssr.cleanup()
+      second.ssr.cleanup()
+    }
   })
 
   test('render-finished listeners can synchronously finish serialization', async () => {
