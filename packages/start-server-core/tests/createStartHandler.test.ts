@@ -2140,6 +2140,36 @@ describe('createStartHandler SSR streaming', () => {
     },
   )
 
+  it('does not start a document after middleware returned during manifest resolution', async () => {
+    const started = createControlledPromise<void>()
+    const inlineCss = createControlledPromise<boolean>()
+    const loader = vi.fn()
+    const streaming = vi.fn(() => ({ render: true }))
+    const render = vi.fn(renderDecision)
+    startMocks.router = makeRouter({ loader })
+    startMocks.requestMiddleware = [
+      createMiddleware().server(({ next }) =>
+        Promise.race([next(), started.then(() => new Response('fallback'))]),
+      ),
+    ]
+    const handle = createStartHandler({
+      handler: render,
+      ssr: { streaming },
+      inlineCss: () => {
+        started.resolve()
+        return inlineCss
+      },
+    })
+
+    const response = await handle(documentRequest(browser))
+    inlineCss.resolve(true)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(await response.text()).toBe('fallback')
+    expect(loader).not.toHaveBeenCalled()
+    expect(streaming).not.toHaveBeenCalled()
+    expect(render).not.toHaveBeenCalled()
+  })
+
   it('skips the policy for redirects, direct routes and server functions', async () => {
     const streaming = vi.fn(() => ({ render: false }))
     const handle = createStartHandler({

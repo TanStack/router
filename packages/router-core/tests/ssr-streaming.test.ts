@@ -268,6 +268,45 @@ describe('document streaming policy', () => {
     expect(streaming).toHaveBeenCalledOnce()
   })
 
+  test.each(['same turn', 'after cleanup'])(
+    'cancels an unread policy response on abort (%s)',
+    async (timing) => {
+      const controller = new AbortController()
+      const started = createControlledPromise<void>()
+      const policy = createControlledPromise<undefined>()
+      const cancel = vi.fn()
+      const handle = createRequestHandler({
+        request: new Request('http://localhost/', {
+          signal: controller.signal,
+        }),
+        createRouter: () =>
+          createTestRouter({
+            routeTree: new BaseRootRoute({}),
+            isServer: true,
+          }),
+        ssr: {
+          streaming: () => {
+            started.resolve()
+            return policy
+          },
+        },
+      })
+      const response = handle(() => new Response())
+      await started
+      const lateResponse = new Response(new ReadableStream({ cancel }))
+      controller.abort()
+      if (timing === 'same turn') {
+        policy.reject(lateResponse)
+      }
+      await expect(response).rejects.toBe(controller.signal.reason)
+      if (timing === 'after cleanup') {
+        policy.reject(lateResponse)
+      }
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      expect(cancel).toHaveBeenCalledOnce()
+    },
+  )
+
   test('disposal during onBeforeLoad prevents projection', async () => {
     const head = vi.fn(() => ({}))
     const router = createTestRouter({

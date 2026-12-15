@@ -837,6 +837,8 @@ export interface ServerSsr {
   shouldStream: (channel: 'render') => boolean
   /** @internal Resolve the document policy before route head hooks. */
   _resolveStreaming?: (matches: Array<AnyRouteMatch>) => void | Promise<void>
+  /** @internal Direct renderers can run without a document load. */
+  _streamingReady?: boolean
   /** @internal Transport access for the core SSR stream merger. */
   readonly hydrationScripts: {
     /** Request signal already observed by the live response transform. */

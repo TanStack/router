@@ -659,7 +659,7 @@ export function createStartHandler<TRegister = Register>(
     const signal = request.signal
     let router: AnyRouter | undefined
     let routerPromise: Promise<AnyRouter> | undefined
-    let responseOwnsCleanup = false
+    let cleanupOwner: 'handler' | 'stream' | 'done' = 'handler'
     let response: Response | undefined
 
     try {
@@ -850,6 +850,11 @@ export function createStartHandler<TRegister = Register>(
             ? await waitForRequest(pendingManifest, signal)
             : pendingManifest
 
+          // Middleware may have returned a fallback while the manifest was pending.
+          if (cleanupOwner !== 'handler') {
+            throw new DOMException('Document request abandoned', 'AbortError')
+          }
+
           const earlyHints = createEarlyHintsForRequest(requestOpts)
 
           earlyHints?.collectStatic({ manifest, matchedRoutes })
@@ -999,15 +1004,20 @@ export function createStartHandler<TRegister = Register>(
       }
       bindSsrResponseToRequest(router, result, signal)
       signal.throwIfAborted()
-      responseOwnsCleanup = result.serverSsrCleanup === 'stream'
+      if (result.serverSsrCleanup === 'stream') {
+        cleanupOwner = 'stream'
+      }
       response = result.response
     } finally {
-      if (router?.serverSsr && !responseOwnsCleanup) {
+      if (cleanupOwner === 'handler') {
+        cleanupOwner = 'done'
         // Stream disposal already publishes its cleanup writes at the pipeline
         // boundary. Only live eager SSR state can still add response helpers.
-        router.serverSsr.cleanup()
-        if (response) {
-          response = finalizeResponse(response, event)
+        if (router?.serverSsr) {
+          router.serverSsr.cleanup()
+          if (response) {
+            response = finalizeResponse(response, event)
+          }
         }
       }
       // `routerPromise` stays memoized: a streamed Suspense boundary or a late

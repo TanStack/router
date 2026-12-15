@@ -225,7 +225,11 @@ describe.each(['readable', 'pipeable'] as const)(
         resolveRouterData = resolve
       })
       const router = buildRouter({ routerData })
-      attachRouterServerSsrUtils({ router, manifest: undefined })
+      const requestController = new AbortController()
+      const request = new Request('http://localhost/', {
+        signal: requestController.signal,
+      })
+      attachRouterServerSsrUtils({ router, manifest: undefined, request })
       await router.load()
       await router.serverSsr!.dehydrate()
       const first = createSuspendingComponent('first-result', 'first-resolved')
@@ -233,12 +237,8 @@ describe.each(['readable', 'pipeable'] as const)(
         'second-result',
         'second-resolved',
       )
-      const requestController = new AbortController()
-
       const { response } = await renderRouterToStream({
-        request: new Request('http://localhost/', {
-          signal: requestController.signal,
-        }),
+        request,
         router,
         responseHeaders: new Headers(),
         children: (

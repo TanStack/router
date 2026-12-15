@@ -92,7 +92,7 @@ export function defaultStreaming(request: Request) {
 /** @private Direct renderers can be used without a request handler. */
 export function shouldStreamRender(router: AnyRouter, request: Request) {
   const ssr = router.serverSsr
-  return ssr?._resolveStreaming
+  return ssr?._streamingReady
     ? ssr.shouldStream('render')
     : defaultStreaming(request)
 }

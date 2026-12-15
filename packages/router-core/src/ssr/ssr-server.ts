@@ -19,6 +19,7 @@ import {
   createHydrationScripts,
 } from './hydrationScripts'
 import { dehydrateSsrMatchId } from './ssr-match-id'
+import { disposeSsrResponse } from './handlerCallback'
 import { defaultStreaming } from './streaming'
 import { ssrSerovalPlugins } from './serializer/seroval-plugins.ssr'
 import { makeSsrSerovalPlugin } from './serializer/makeSsrSerovalPlugin'
@@ -41,10 +42,26 @@ import type {
 type DehydrationPhase = 'idle' | 'started' | 'disabled'
 
 // Middleware can dispose SSR even if the request signal is still live.
-function waitForStreaming<T>(serverSsr: ServerSsr, result: Promise<T>) {
+function waitForStreaming<T>(
+  serverSsr: ServerSsr,
+  result: Promise<T>,
+  signal: AbortSignal | undefined,
+) {
   return new Promise<T>((resolve, reject) => {
-    serverSsr.onCleanup(() => reject(MATCH_SETTLED_ABORT_REASON))
-    result.then(resolve, reject)
+    serverSsr.onCleanup(() => {
+      signal = undefined
+      reject(MATCH_SETTLED_ABORT_REASON)
+    })
+    result.then(resolve, (error: unknown) => {
+      if (
+        (!signal || signal.aborted) &&
+        error instanceof Response &&
+        !error.body?.locked
+      ) {
+        disposeSsrResponse(error, signal?.reason ?? MATCH_SETTLED_ABORT_REASON)
+      }
+      reject(error)
+    })
   })
 }
 
@@ -429,7 +446,6 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
   let settled = false
   let disposeSerialization: (() => void) | undefined
   const hydrationScripts = createHydrationScripts(router.options.ssr?.nonce)
-  let streamingReady = false
   let streamRender: boolean | undefined
 
   function resolveStreaming(matches: Array<AnyRouteMatch>) {
@@ -445,12 +461,13 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
       : matches.findIndex(isProjectionBoundary) + 1
     const rendered =
       end && end < matches.length ? matches.slice(0, end) : matches
+    const signal = request.signal
     const result = streaming({
       request,
       matches: rendered as Array<AnyRouteMatch & SsrStreamingMatch<TRouter>>,
     })
     return isPromise(result)
-      ? waitForStreaming(serverSsr, result).then(finishStreaming)
+      ? waitForStreaming(serverSsr, result, signal).then(finishStreaming)
       : finishStreaming(result)
   }
 
@@ -460,13 +477,14 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
     }
     request.signal.throwIfAborted()
     streamRender = config?.render
-    streamingReady = true
+    serverSsr._streamingReady = true
   }
 
   const serverSsr: ServerSsr = {
     _resolveStreaming: request && resolveStreaming,
+    _streamingReady: false,
     shouldStream() {
-      if (!streamingReady || !request) {
+      if (!serverSsr._streamingReady || !request) {
         if (process.env.NODE_ENV !== 'production') {
           throw new Error(
             'SSR streaming is not available until route loaders have finished.',
