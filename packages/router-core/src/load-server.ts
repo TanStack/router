@@ -64,7 +64,7 @@ type LoaderOutcome =
 type LoaderTask = {
   index: number
   outcome: Promise<LoaderOutcome>
-  match: Promise<AnyRouteMatch>
+  match: AnyRouteMatch
 }
 
 export type ServerLoadResult =
@@ -408,14 +408,13 @@ function getLoaderContext(
   lane: ContextualizedLane,
   match: AnyRouteMatch,
   route: AnyRoute,
-  index: number,
-  tasks: Array<LoaderTask>,
+  parentMatchPromise: Promise<AnyRouteMatch> | undefined,
 ): LoaderFnContext {
   return {
     params: match.params,
     deps: match.loaderDeps,
     preload: false,
-    parentMatchPromise: tasks[index - 1]?.match,
+    parentMatchPromise,
     abortController: match.abortController,
     context: match.context,
     location: lane.location,
@@ -446,9 +445,15 @@ function createLoaderTask(
     if (!loader) {
       outcome = Promise.resolve<LoaderOutcome>([SUCCESS, undefined])
     } else {
+      // Only a running child needs a snapshot. Subscribe before queuing its
+      // loader so a loaderless parent's promise is already settled at entry.
+      const parent = tasks[index - 1]
+      const parentMatchPromise = parent && createParentMatchPromise(parent)
       outcome = Promise.resolve()
         .then(() =>
-          loader(getLoaderContext(router, lane, match, route, index, tasks)),
+          loader(
+            getLoaderContext(router, lane, match, route, parentMatchPromise),
+          ),
         )
         .then(
           (result) => normalize(result, false),
@@ -471,7 +476,11 @@ function createLoaderTask(
     }
   }
 
-  const parentMatch = outcome.then((result) => {
+  return { index, outcome, match }
+}
+
+function createParentMatchPromise({ match, outcome }: LoaderTask) {
+  return outcome.then((result) => {
     const snapshot = { ...match }
     if (result[0] === SUCCESS) {
       snapshot.loaderData = result[1]
@@ -488,8 +497,6 @@ function createLoaderTask(
     }
     return snapshot
   })
-
-  return { index, outcome, match: parentMatch }
 }
 
 async function getNotFoundBoundary(
