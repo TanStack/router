@@ -1897,6 +1897,62 @@ describe('transformReadableStreamWithRouter — cleanup side-effects', () => {
     },
   )
 
+  test.each(
+    internalSplitOffsets(DOCUMENT_CLOSE).flatMap((length) =>
+      [true, false].map((readyFirst) => ({ length, readyFirst })),
+    ),
+  )(
+    'resumes a script after $length withheld bytes (ready first: $readyFirst)',
+    async ({ length, readyFirst }) => {
+      const late = createDeferred<string>()
+      const router = createRealSsrRouter({ late: late.promise })
+      const ssr = attachRouterServerSsrUtils({ router, manifest: undefined })
+      await router.load()
+      await ssr.dehydrate()
+      const shell = renderInitialScripts(ssr.takeInitialHydrationScriptTags()!)
+      const upstream = makeManualUpstream()
+      const stream = transformReadableStreamWithRouter(
+        router,
+        upstream.stream,
+        {
+          rendererSafePoint: 'script-close',
+        },
+      )
+      const reader = stream.getReader()
+      const opening = '<script>// </scr'
+      const carry = DOCUMENT_CLOSE.slice(0, length)
+      const suffix = carry.endsWith('</')
+        ? 'script>'
+        : carry.endsWith('<')
+          ? '/script>'
+          : 'ipt>more()</script>'
+
+      upstream.push(shell + opening + carry)
+      expect(decoder.decode((await reader.read()).value)).toBe(shell)
+      expect(decoder.decode((await reader.read()).value)).toBe(opening)
+      if (readyFirst) {
+        late.resolve('ready')
+        await flush(20)
+      }
+      upstream.push(suffix)
+      const bytes = (await reader.read()).value!
+      expect(
+        decoder.decode(structuredClone(bytes, { transfer: [bytes.buffer] })),
+      ).toBe(carry)
+      expect(decoder.decode((await reader.read()).value)).toBe(suffix)
+      if (!readyFirst) {
+        late.resolve('ready')
+        await flush(20)
+      }
+      upstream.push('<p>tail</p>' + DOCUMENT_CLOSE)
+      upstream.close()
+      reader.releaseLock()
+      const rest = await readAll(stream)
+      expect(rest).toMatch(/^<script>[\s\S]*ready/)
+      expect(rest.endsWith('</script><p>tail</p>' + DOCUMENT_CLOSE)).toBe(true)
+    },
+  )
+
   test('does not join a script close across skipped close-carry bytes', async () => {
     const { router, emitScriptBatch, finishSerialization } = makeRouter()
     const upstream = makeManualUpstream()

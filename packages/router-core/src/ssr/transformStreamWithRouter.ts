@@ -724,7 +724,9 @@ function makeMergeStream(
       useScriptCloseSafePoints &&
       hydrationOutput!.state !== HydrationScriptOutputState.Done
     ) {
-      advanceScriptCloseTail(getSafePointMatcher(), carry)
+      // After skipping any overlapping `</body>`, only `<` or `</` can start `</script>`.
+      const tailLength = carry.length - prefixLength
+      getSafePointMatcher().matched = tailLength <= 2 ? tailLength : 0
     }
     insertionBoundary = useRecordEndSafePoints && atRecordEnd
     return enqueueAppBytes(carry)
