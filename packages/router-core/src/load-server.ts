@@ -663,11 +663,18 @@ async function projectLane(
         loaderData: match.loaderData,
       }
       try {
-        const [head, scripts, headers] = await Promise.all([
-          routeOptions.head?.(context),
-          routeOptions.scripts?.(context),
-          routeOptions.headers?.(context),
-        ])
+        const headResult = routeOptions.head?.(context)
+        const scriptsResult = routeOptions.scripts?.(context)
+        const headersResult = routeOptions.headers?.(context)
+        // Keep Promise.all's cancellation timing even for a synchronous head,
+        // but don't schedule reactions for unused trailing slots.
+        const [head, scripts, headers] = await Promise.all(
+          headersResult !== undefined
+            ? [headResult, scriptsResult, headersResult]
+            : scriptsResult !== undefined
+              ? [headResult, scriptsResult]
+              : [headResult],
+        )
         signal?.throwIfAborted()
         match.meta = head?.meta
         match.links = head?.links
