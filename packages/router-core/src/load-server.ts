@@ -687,20 +687,11 @@ async function projectLane(
 async function executeServerLane(
   router: AnyRouter,
   location: ParsedLocation,
-  matchedMatches: Array<AnyRouteMatch>,
+  matches: Array<AnyRouteMatch>,
   opts?: ServerLoadOptions,
 ): Promise<ServerLoadResult> {
   const signal = opts?._signal
-  let matched: MatchedLane | undefined = {
-    location,
-    matches: matchedMatches.map((match) => ({
-      ...match,
-      __beforeLoadContext: undefined,
-      context: {},
-      isFetching: false,
-      abortController: new AbortController(),
-    })),
-  } as MatchedLane
+  let matched: MatchedLane | undefined = { location, matches } as MatchedLane
   const abortLane = () => {
     // Redirects release the lane only after dispatch: an abort listener can
     // synchronously cancel the request while later matches are still active.
@@ -940,9 +931,21 @@ export async function loadServerRoute(
     router.emit({ type: 'onBeforeNavigate', ...changeInfo })
     router.emit({ type: 'onBeforeLoad', ...changeInfo })
     opts?._signal?.throwIfAborted()
+    // A parser can clear the cache while matching, after an earlier cache hit.
+    const hadCachedMatches = router._cache.size > 0
     const matches = router.matchRoutes(next)
     if (opts?._document && router.serverSsr !== opts._document) {
       throw MATCH_SETTLED_ABORT_REASON
+    }
+    // matchRoutes always creates new records. Only a committed or cached
+    // match can bring another generation's context and controller with it.
+    for (const match of matches) {
+      match.__beforeLoadContext = undefined
+      if (match.cause === 'stay' || hadCachedMatches) {
+        match.context = {}
+        match.isFetching = false
+        match.abortController = new AbortController()
+      }
     }
     result = await waitFor(
       executeServerLane(router, next, matches, opts),
