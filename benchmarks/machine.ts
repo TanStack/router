@@ -55,14 +55,8 @@ function readOwner() {
   return undefined
 }
 
-function ownerStatus({ pid, workload, revision, started, progress }: Owner) {
-  return {
-    pid,
-    workload,
-    revision,
-    progress,
-    elapsedSeconds: Math.floor((Date.now() - started) / 1000),
-  }
+function elapsedSeconds(started: number) {
+  return Math.floor((Date.now() - started) / 1000)
 }
 
 export async function machineStatus() {
@@ -71,9 +65,14 @@ export async function machineStatus() {
   if (!current) {
     return { state: 'idle', cpuBusy }
   }
+  const { pid, workload, revision, started, progress } = current.owner
   return {
     state: current.running ? 'running' : 'stale',
-    ...ownerStatus(current.owner),
+    pid,
+    workload,
+    revision,
+    progress,
+    elapsedSeconds: elapsedSeconds(started),
     cpuBusy,
   }
 }
@@ -129,9 +128,9 @@ export async function acquireLock(workload: string, timeoutMs = 600_000) {
         now - reported.at >=
           (reported.progress === current.owner.progress ? 60_000 : 15_000)
       ) {
-        const holder = ownerStatus(current.owner)
+        const holder = current.owner
         const phase = holder.progress ? `, ${holder.progress}` : ''
-        const label = `${holder.workload} (pid ${holder.pid}${phase}, held ${holder.elapsedSeconds}s)`
+        const label = `${holder.workload} (pid ${holder.pid}${phase}, held ${elapsedSeconds(holder.started)}s)`
         const timing = `waited ${Math.floor((now - start) / 1000)}s, --lock-timeout ${timeoutMs / 60_000} min`
         if (remaining <= 0) {
           throw new Error(`${label} still holds the benchmark lock (${timing})`)
