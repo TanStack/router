@@ -1,6 +1,6 @@
 import { createStart } from '@tanstack/solid-start'
 import { carAdapter, fooAdapter, nestedOuterAdapter } from './data'
-import { customErrorAdapter } from './CustomError'
+import { customErrorAdapter, domExceptionAdapter } from './CustomError'
 
 export const startInstance = createStart(() => {
   return {
@@ -9,6 +9,7 @@ export const startInstance = createStart(() => {
       fooAdapter,
       carAdapter,
       customErrorAdapter,
+      domExceptionAdapter,
       // only register nestedOuterAdapter here, nestedInnerAdapter is registered as an "extends" of nestedOuterAdapter
       nestedOuterAdapter,
     ],

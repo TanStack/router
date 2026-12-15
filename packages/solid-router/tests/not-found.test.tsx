@@ -6,6 +6,7 @@ import {
   Outlet,
   RouterProvider,
   createBrowserHistory,
+  createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
@@ -484,3 +485,232 @@ test('beforeLoad notFound with non-exact routeId falls back to root notFoundComp
   expect(screen.queryByTestId('parent-not-found')).not.toBeInTheDocument()
   expect(screen.queryByTestId('child-component')).not.toBeInTheDocument()
 })
+
+test('untargeted child notFound keeps parent mounted while explicit routeId replaces parent', async () => {
+  for (const mode of ['bare', 'parent', 'root'] as const) {
+    cleanup()
+    const rootRoute = createRootRoute({
+      component: () => (
+        <div data-testid="root-shell">
+          Root Shell
+          <Outlet />
+        </div>
+      ),
+      notFoundComponent: () => (
+        <div data-testid="root-not-found">Root Not Found</div>
+      ),
+    })
+    const parentRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/parent',
+      loader: () => ({ label: 'parent-ready' }),
+      component: () => {
+        const data = parentRoute.useLoaderData()
+        return (
+          <div data-testid="parent-shell">
+            Parent Shell ({data().label})
+            <Outlet />
+          </div>
+        )
+      },
+      notFoundComponent: () => (
+        <div data-testid="parent-not-found">Parent Not Found</div>
+      ),
+    })
+    const childRoute = createRoute({
+      getParentRoute: () => parentRoute,
+      path: '/child',
+      loader: () => {
+        if (mode === 'parent') {
+          throw notFound({ routeId: parentRoute.id })
+        }
+        if (mode === 'root') {
+          throw notFound({ routeId: rootRouteId })
+        }
+        throw notFound()
+      },
+      component: () => <div data-testid="child">Child</div>,
+    })
+
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([parentRoute.addChildren([childRoute])]),
+      history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+    })
+
+    render(() => <RouterProvider router={router} />)
+    await router.load()
+
+    if (mode === 'bare') {
+      expect(await screen.findByTestId('parent-shell')).toContainElement(
+        screen.getByTestId('parent-not-found'),
+      )
+      expect(screen.getByTestId('parent-shell')).toHaveTextContent(
+        'Parent Shell (parent-ready)',
+      )
+    } else if (mode === 'parent') {
+      expect(await screen.findByTestId('parent-not-found')).toBeInTheDocument()
+      expect(screen.queryByTestId('parent-shell')).not.toBeInTheDocument()
+    } else {
+      expect(await screen.findByTestId('root-shell')).toContainElement(
+        screen.getByTestId('root-not-found'),
+      )
+      expect(screen.queryByTestId('parent-shell')).not.toBeInTheDocument()
+    }
+  }
+})
+
+test.each([
+  { mode: 'bare' as const, childHasError: false, hasDefaultError: false },
+  { mode: 'bare' as const, childHasError: true, hasDefaultError: false },
+  { mode: 'bare' as const, childHasError: false, hasDefaultError: true },
+  { mode: 'parent' as const, childHasError: true, hasDefaultError: false },
+  { mode: 'root' as const, childHasError: true, hasDefaultError: false },
+])(
+  'render-time child throw notFound ($mode, childHasError=$childHasError, defaultError=$hasDefaultError) bubbles consistently',
+  async ({ mode, childHasError, hasDefaultError }) => {
+    const rootRoute = createRootRoute({
+      component: () => (
+        <div data-testid="root-shell">
+          Root Shell
+          <Outlet />
+        </div>
+      ),
+      notFoundComponent: ({ routeId }) => (
+        <div data-testid="root-not-found">Root Render NF ({routeId})</div>
+      ),
+    })
+    const parentRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/parent',
+      component: () => (
+        <div data-testid="parent-shell">
+          Parent Shell
+          <Outlet />
+        </div>
+      ),
+      notFoundComponent: ({ routeId }) => (
+        <div data-testid="parent-not-found">Parent Render NF ({routeId})</div>
+      ),
+    })
+    const childRoute = createRoute({
+      getParentRoute: () => parentRoute,
+      path: '/child',
+      errorComponent: childHasError
+        ? ({ error }) => <div data-testid="child-error">{error.message}</div>
+        : undefined,
+      component: () => {
+        if (mode === 'parent') {
+          throw notFound({ routeId: parentRoute.id })
+        }
+        if (mode === 'root') {
+          throw notFound({ routeId: rootRouteId })
+        }
+        throw notFound()
+      },
+    })
+
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([parentRoute.addChildren([childRoute])]),
+      history,
+      defaultErrorComponent: hasDefaultError
+        ? ({ error }) => <div data-testid="default-error">{error.message}</div>
+        : undefined,
+    })
+
+    render(() => <RouterProvider router={router} />)
+    await router.navigate({ to: '/parent/child' })
+
+    expect(screen.queryByTestId('child-error')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('default-error')).not.toBeInTheDocument()
+    if (mode === 'bare') {
+      expect(await screen.findByTestId('parent-shell')).toContainElement(
+        screen.getByTestId('parent-not-found'),
+      )
+      expect(screen.getByTestId('parent-not-found')).toHaveTextContent(
+        `Parent Render NF (${parentRoute.id})`,
+      )
+    } else if (mode === 'parent') {
+      expect(await screen.findByTestId('parent-not-found')).toHaveTextContent(
+        `Parent Render NF (${parentRoute.id})`,
+      )
+      expect(screen.queryByTestId('parent-shell')).not.toBeInTheDocument()
+    } else {
+      expect(await screen.findByTestId('root-shell')).toContainElement(
+        screen.getByTestId('root-not-found'),
+      )
+      expect(screen.getByTestId('root-not-found')).toHaveTextContent(
+        `Root Render NF (${rootRouteId})`,
+      )
+      expect(screen.queryByTestId('parent-shell')).not.toBeInTheDocument()
+    }
+  },
+)
+
+test.each(['loader', 'render'] as const)(
+  'explicit routeId targeting a parent without notFoundComponent bubbles to grandparent Outlet (%s)',
+  async (phase) => {
+    const rootRoute = createRootRoute({
+      component: () => (
+        <div data-testid="root-shell">
+          <Outlet />
+        </div>
+      ),
+    })
+    const gpRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/gp',
+      component: () => (
+        <div data-testid="gp-shell">
+          GP Shell
+          <Outlet />
+        </div>
+      ),
+      notFoundComponent: ({ routeId }) => (
+        <div data-testid="gp-not-found">GP NF ({routeId})</div>
+      ),
+    })
+    const parentRoute = createRoute({
+      getParentRoute: () => gpRoute,
+      path: '/parent',
+      component: () => (
+        <div data-testid="parent-shell">
+          Parent Shell
+          <Outlet />
+        </div>
+      ),
+    })
+    const childRoute = createRoute({
+      getParentRoute: () => parentRoute,
+      path: '/child',
+      loader:
+        phase === 'loader'
+          ? () => {
+              throw notFound({ routeId: parentRoute.id })
+            }
+          : undefined,
+      component: () => {
+        if (phase === 'render') {
+          throw notFound({ routeId: parentRoute.id })
+        }
+        return <div data-testid="child">Child</div>
+      },
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([
+        gpRoute.addChildren([parentRoute.addChildren([childRoute])]),
+      ]),
+      history,
+    })
+
+    render(() => <RouterProvider router={router} />)
+    await router.navigate({ to: '/gp/parent/child' })
+
+    expect(await screen.findByTestId('gp-shell')).toContainElement(
+      screen.getByTestId('gp-not-found'),
+    )
+    expect(screen.getByTestId('gp-not-found')).toHaveTextContent(
+      `GP NF (${gpRoute.id})`,
+    )
+    expect(screen.queryByTestId('parent-shell')).not.toBeInTheDocument()
+  },
+)

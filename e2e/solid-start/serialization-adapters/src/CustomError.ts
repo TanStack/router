@@ -29,3 +29,10 @@ export const customErrorAdapter = createSerializationAdapter({
     return new CustomError(message, { foo, bar })
   },
 })
+
+export const domExceptionAdapter = createSerializationAdapter({
+  key: 'dom-exception',
+  test: (value) => value instanceof DOMException,
+  toSerializable: ({ message, name }) => ({ message, name }),
+  fromSerializable: ({ message, name }) => new DOMException(message, name),
+})

@@ -161,6 +161,30 @@ export function _getAssetMatches(
   return end < matches.length ? matches.slice(0, end) : matches
 }
 
+/** Stop at the next boundary or a route whose outlet isn't rendered. */
+export function _getServerErrorBoundary(
+  router: AnyRouter,
+  owner: AnyRouteMatch,
+  matches: Array<AnyRouteMatch> = router.stores.matches.get(),
+): AnyRouteMatch | undefined {
+  for (let i = owner.index; i < matches.length; i++) {
+    const match = matches[i]!
+    if (
+      match.ssr === false ||
+      match.ssr === 'data-only' ||
+      (i !== owner.index &&
+        (getRoute(router, match).options.errorComponent ??
+          (router.options as any).defaultErrorComponent))
+    ) {
+      return
+    }
+    if (match.status !== 'success' || match._notFound) {
+      return match.status === 'error' ? match : undefined
+    }
+  }
+  return undefined
+}
+
 declare const lanePhase: unique symbol
 
 type LanePhase = 'matched' | 'contextualized' | 'reduced' | 'projected'
@@ -212,7 +236,12 @@ type RawLoaderOutcome =
 
 type LoaderOutcome = NonRedirectOutcome | RedirectOutcome
 
-type IndexedOutcome = [index: number, outcome: LoaderOutcome, boundary?: number]
+type IndexedOutcome = [
+  index: number,
+  outcome: LoaderOutcome,
+  boundary?: number,
+  useOutlet?: boolean,
+]
 
 export type LoaderFlight = [
   outcome: Promise<RawLoaderOutcome>,
@@ -322,16 +351,11 @@ export function getRoute(router: AnyRouter, match: WorkMatch): AnyRoute {
   return (router.routesById as Record<string, AnyRoute>)[match.routeId]!
 }
 
-function normalize(
-  value: unknown,
-  rejected: boolean,
-  routeId?: string,
-): RawLoaderOutcome {
+function normalize(value: unknown, rejected: boolean): RawLoaderOutcome {
   if (isRedirect(value)) {
     return [REDIRECTED, value]
   }
   if (isNotFound(value)) {
-    value.routeId ||= routeId
     return [NOT_FOUND, value]
   }
   if (!rejected) {
@@ -344,14 +368,14 @@ function normalize(
 }
 
 function normalizeError(route: AnyRoute, cause: unknown): RawLoaderOutcome {
-  let outcome = normalize(cause, true, route.id)
+  let outcome = normalize(cause, true)
   if (outcome[0 /* kind */] !== ERROR) {
     return outcome
   }
   try {
     route.options.onError?.(outcome[1 /* error */])
   } catch (onErrorCause) {
-    outcome = normalize(onErrorCause, true, route.id)
+    outcome = normalize(onErrorCause, true)
   }
   return outcome
 }
@@ -468,7 +492,7 @@ async function contextualize(
         router,
         lane,
         route,
-        normalize(result, false, route.id),
+        normalize(result, false),
         options,
       )
       if (outcome[0 /* kind */] !== SUCCESS) {
@@ -656,8 +680,8 @@ async function loadResource(
             ),
           )
           .then(
-            (value) => normalize(value, false, route.id),
-            (cause) => normalize(cause, true, route.id),
+            (value) => normalize(value, false),
+            (cause) => normalize(cause, true),
           )
           .then((result): RawLoaderOutcome => {
             // The registry controls discovery; leases keep current consumers
@@ -988,22 +1012,14 @@ function createLoaderTask(
   )
 }
 
-async function getNotFoundBoundary(
+async function findBoundary(
   router: AnyRouter,
-  matches: Array<WorkMatch>,
-  indexed: IndexedOutcome | undefined,
+  matches: Array<AnyRouteMatch>,
+  index: number,
+  key: 'notFoundComponent' | 'errorComponent',
   signal: AbortSignal,
-  fallback = 0,
+  fallback = -1,
 ): Promise<number> {
-  const cause = indexed?.[1 /* outcome */][1 /* error or redirect */] as
-    | NotFoundError
-    | undefined
-  let index = cause?.routeId
-    ? matches.findIndex((match) => match.routeId === cause.routeId)
-    : (indexed?.[0 /* index */] ?? matches.length - 1)
-  if (index < 0) {
-    index = 0
-  }
   for (let i = index; i >= 0; i--) {
     const route = getRoute(router, matches[i]!)
     try {
@@ -1016,11 +1032,50 @@ async function getNotFoundBoundary(
         throw cause
       }
     }
-    if (route.options.notFoundComponent) {
+    const component = route.options[key]
+    if (
+      key === 'errorComponent'
+        ? (component ?? (router.options as any).defaultErrorComponent)
+        : component
+    ) {
       return i
     }
   }
-  return cause?.routeId ? index : fallback
+  return fallback
+}
+
+function getNotFoundBoundary(
+  router: AnyRouter,
+  matches: Array<WorkMatch>,
+  indexed: IndexedOutcome | undefined,
+  signal: AbortSignal,
+  fallbackLimit = matches.length - 1,
+  searchLimit = matches.length - 1,
+): Promise<number> {
+  const cause = indexed?.[1 /* outcome */][1 /* error or redirect */] as
+    | NotFoundError
+    | undefined
+  let index = cause?.routeId
+    ? matches.findIndex((match) => match.routeId === cause.routeId)
+    : (indexed?.[0 /* index */] ?? matches.length - 1)
+  if (index < 0) {
+    index = 0
+  }
+  index = Math.min(index, searchLimit)
+  return findBoundary(
+    router,
+    matches,
+    index,
+    'notFoundComponent',
+    signal,
+    Math.min(index, fallbackLimit),
+  ).then((boundary) => {
+    if (indexed) {
+      indexed[3 /* useOutlet */] =
+        !boundary || (boundary < index && boundary < indexed[0 /* index */])
+    }
+    return boundary
+  })
 }
 
 function discardBackground(router: AnyRouter, lane: Lane<any>): void {
@@ -1145,9 +1200,16 @@ async function reduceLane(
   let failure = await settlement
   let redirectLimitExceeded = false
   const plannedBoundary = matches.findIndex((match) => match._notFound)
-  const boundaryOf = (found: IndexedOutcome) =>
+  const boundaryOf = (found: IndexedOutcome, limit?: number) =>
     found[1 /* outcome */][0 /* kind */] === NOT_FOUND
-      ? getNotFoundBoundary(router, matches, found, controller.signal)
+      ? getNotFoundBoundary(
+          router,
+          matches,
+          found,
+          controller.signal,
+          undefined,
+          limit,
+        )
       : found[0 /* index */]
   let readinessEnd = plannedBoundary < 0 ? matches.length : plannedBoundary
 
@@ -1155,9 +1217,16 @@ async function reduceLane(
     readinessEnd = 0
   } else if (failure) {
     readinessEnd = failure[2 /* boundary */] ??= await boundaryOf(failure)
+    const taskEnd =
+      failure[3 /* useOutlet */] && readinessEnd < failure[0 /* index */]
+        ? readinessEnd + 1
+        : readinessEnd
     for (const task of tasks) {
-      if (task[0 /* index */] >= readinessEnd) {
+      if (task[0 /* index */] >= taskEnd) {
         break
+      }
+      if (task[0 /* index */] === failure[0 /* index */]) {
+        continue
       }
       const outcome = await task[1 /* outcome */]
       // Presence means a loader previously succeeded, even with `undefined`.
@@ -1166,8 +1235,13 @@ async function reduceLane(
         outcome[0 /* kind */] < REDIRECTED &&
         !('loaderData' in matches[task[0 /* index */]]!)
       ) {
+        // The selected fallback may itself be below a failed guard.
+        const limit = Math.min(readinessEnd, failure[0 /* index */])
         failure = [task[0 /* index */], outcome]
-        readinessEnd = failure[2 /* boundary */] = await boundaryOf(failure)
+        readinessEnd = failure[2 /* boundary */] = await boundaryOf(
+          failure,
+          limit,
+        )
         break
       }
     }
@@ -1206,19 +1280,19 @@ async function reduceLane(
     const outcome = failure?.[1 /* outcome */]
     const kind = outcome?.[0 /* kind */]
     const match = matches[boundary]!
-    const cause = outcome?.[1 /* error or redirect */]
+    let cause = outcome?.[1 /* error or redirect */]
     const install = () => {
       if (outcome) {
         match._notFound = undefined
         if (kind === ERROR) {
           match.status = 'error'
         } else {
-          ;(cause as NotFoundError).routeId = match.routeId
-          if (match.routeId === router.routeTree.id) {
-            match.status = 'success'
-            match._notFound = true
-          } else {
-            match.status = 'notFound'
+          const nf = cause as NotFoundError
+          const useOutlet = failure![3 /* useOutlet */]
+          match.status = useOutlet ? 'success' : 'notFound'
+          match._notFound = useOutlet || undefined
+          if (nf.routeId !== match.routeId) {
+            cause = { ...nf, routeId: match.routeId }
           }
         }
         match.error = cause
@@ -1229,22 +1303,34 @@ async function reduceLane(
     if (!outcome) {
       onReady?.()
     }
-    const route = getRoute(router, match)
     try {
-      await waitFor<unknown>(
-        outcome
-          ? Promise.resolve().then(() =>
-              loadRouteChunk(
+      const targetMatch =
+        kind === ERROR
+          ? matches[
+              await findBoundary(
+                router,
+                matches,
+                boundary,
+                'errorComponent',
+                controller.signal,
+              )
+            ]
+          : match
+      if (targetMatch) {
+        const route = getRoute(router, targetMatch)
+        await waitFor<unknown>(
+          match._notFound
+            ? Promise.all([
+                loadRouteChunk(route)?.catch(() => {}),
+                loadRouteChunk(route, 'notFoundComponent'),
+              ])
+            : loadRouteChunk(
                 route,
                 kind === ERROR ? 'errorComponent' : 'notFoundComponent',
               ),
-            )
-          : Promise.all([
-              loadRouteChunk(route),
-              loadRouteChunk(route, 'notFoundComponent'),
-            ]),
-        controller.signal,
-      )
+          controller.signal,
+        )
+      }
     } catch (cause) {
       if (cause === controller.signal && controller.signal.aborted) {
         discardBackground(router, lane)
@@ -1329,7 +1415,11 @@ async function executeClientLane(
   try {
     const presented = router.stores.matches.get()
     let plannedBoundary = matches.findIndex((match) => match._notFound)
-    if (router.options.notFoundMode !== 'root' && plannedBoundary >= 0) {
+    if (
+      router.options.notFoundMode !== 'root' &&
+      plannedBoundary >= 0 &&
+      !isNotFound(matches[plannedBoundary]!.error)
+    ) {
       const boundary = await getNotFoundBoundary(
         router,
         matches as Array<WorkMatch>,
@@ -1397,11 +1487,14 @@ async function executeClientLane(
       options[4 /* sync */] = true
       end = failure[0 /* index */]
       if (failure[1 /* outcome */][0 /* kind */] === NOT_FOUND) {
+        // A guard stopped descent. Unlike a loader, it cannot leave the
+        // throwing route mounted to reach a default fallback below it.
         const boundary = await getNotFoundBoundary(
           router,
           matches as Array<WorkMatch>,
           failure,
           signal,
+          end,
         )
         failure[2 /* boundary */] = boundary
         end = Math.min(end, boundary + 1)
@@ -2322,39 +2415,38 @@ export async function hydrate(router: AnyRouter): Promise<void> {
     }
     verifiedAssetEnd = index + 1
     const route = getRoute(router, candidate)
+    candidate.invalid = !!dehydrated.invalid
     if (
       'l' in dehydrated ||
-      (dehydrated.s === 'success' &&
+      (!candidate.invalid &&
+        dehydrated.s === 'success' &&
         dehydrated.e === undefined &&
         route.options.loader)
     ) {
       candidate.loaderData = dehydrated.l
     }
-    candidate.status = dehydrated.s
-    candidate.ssr = dehydrated.ssr
-    route.options.ssr = candidate.ssr
+    const s = (candidate.status = dehydrated.s)
+    const ssr = (candidate.ssr = dehydrated.ssr)
+    route.options.ssr = ssr
     candidate.updatedAt = dehydrated.u
     candidate.error = dehydrated.e
     candidate._notFound ||= dehydrated.g
-    const terminal =
-      candidate.status === 'error' ||
-      candidate.status === 'notFound' ||
-      candidate._notFound
+    if (s === 'pending') {
+      pendingBoundary ??= index
+      break
+    }
+    const terminal = s !== 'success' || candidate._notFound
     if (terminal) {
       isTerminal = true
       committed.push(candidate)
-      if (candidate.ssr === false || candidate.ssr === 'data-only') {
+      if (ssr === false || ssr === 'data-only') {
         pendingBoundary ??= index
       }
       break
     }
-    if (candidate.status === 'pending') {
-      pendingBoundary ??= index
-      break
-    }
 
     committed.push(candidate)
-    if (candidate.ssr === 'data-only') {
+    if (ssr === 'data-only') {
       pendingBoundary ??= index
     }
   }
@@ -2368,22 +2460,36 @@ export async function hydrate(router: AnyRouter): Promise<void> {
 
   // Hooks observe structural membership. Execution remains limited to
   // `committed`, the accepted server prefix.
-  const chunks = committed.map(async (match) => {
+  const chunks = committed.map(async (match, index) => {
     try {
-      const route = getRoute(router, match)
-      await (match._notFound
-        ? Promise.all([
-            loadRouteChunk(route),
-            loadRouteChunk(route, 'notFoundComponent'),
-          ])
-        : loadRouteChunk(
-            route,
-            match.status === 'error'
-              ? 'errorComponent'
-              : match.status === 'notFound'
-                ? 'notFoundComponent'
-                : undefined,
-          ))
+      const targetMatch =
+        match.status === 'error'
+          ? committed[
+              await findBoundary(
+                router,
+                committed,
+                index,
+                'errorComponent',
+                controller.signal,
+              )
+            ]
+          : match
+      if (targetMatch) {
+        const route = getRoute(router, targetMatch)
+        await (match._notFound
+          ? Promise.all([
+              loadRouteChunk(route),
+              loadRouteChunk(route, 'notFoundComponent'),
+            ])
+          : loadRouteChunk(
+              route,
+              match.status === 'error'
+                ? 'errorComponent'
+                : match.status === 'notFound'
+                  ? 'notFoundComponent'
+                  : undefined,
+            ))
+      }
       return true
     } catch {
       return false
@@ -2485,18 +2591,19 @@ export async function hydrate(router: AnyRouter): Promise<void> {
     isTerminal && committed.length === shared ? candidates : committed
   let presented = needsClientLoad ? candidates : committedMatches
   let dataOnlyAssetEnd: number | undefined
-  if (needsClientLoad && pendingBoundary !== undefined) {
+  if (pendingBoundary !== undefined) {
     const boundary = presented[pendingBoundary]!
+    const isDataOnly = boundary.ssr === 'data-only'
     // A verified descendant proves this data-only boundary was nonterminal.
     dataOnlyAssetEnd =
-      boundary.ssr === 'data-only' && verifiedAssetEnd > pendingBoundary + 1
+      isDataOnly && verifiedAssetEnd > pendingBoundary + 1
         ? verifiedAssetEnd
         : undefined
     presented = presented.slice()
     presented[pendingBoundary] = {
       ...boundary,
       status: 'pending',
-      ssr: boundary.ssr === 'data-only' ? 'data-only' : false,
+      ssr: isDataOnly ? 'data-only' : false,
       _assetEnd: dataOnlyAssetEnd,
     }
   }
@@ -2564,7 +2671,7 @@ export async function hydrate(router: AnyRouter): Promise<void> {
     router.stores.setMatches(presented)
     router.stores.status.set('idle')
     if (!needsClientLoad) {
-      router.stores.resolvedLocation.set(router.stores.location.get())
+      router.stores.resolvedLocation.set(location)
     }
   })
 }

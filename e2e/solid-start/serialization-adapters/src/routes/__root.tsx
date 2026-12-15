@@ -3,14 +3,30 @@ import {
   ClientOnly,
   HeadContent,
   Link,
+  Outlet,
   Scripts,
   createRootRoute,
   useRouterState,
 } from '@tanstack/solid-router'
 import { TanStackRouterDevtools } from '@tanstack/solid-router-devtools'
+import { createSignal, onMount } from 'solid-js'
 import { HydrationScript } from 'solid-js/web'
 import type { JSX } from 'solid-js'
+import { CustomError } from '~/CustomError'
 import appCss from '~/styles/app.css?url'
+
+function describeError(error: Error) {
+  if (error instanceof CustomError) {
+    return `${error.foo}:${error.bar}`
+  }
+  if (error instanceof DOMException) {
+    return `DOMException:${error.name}`
+  }
+  const cause = error.cause
+  return `${error.message}:${
+    cause && typeof cause === 'object' && 'code' in cause ? cause.code : cause
+  }`
+}
 
 export const Route = createRootRoute({
   head: () => ({
@@ -29,6 +45,25 @@ export const Route = createRootRoute({
     links: [{ rel: 'stylesheet', href: appCss }],
   }),
   shellComponent: RootDocument,
+  component: () => {
+    const search = useRouterState({ select: (s) => s.location.searchStr })
+    if (import.meta.env.SSR && search() === '?failure=render') {
+      throw new Error('failed', { cause: 'render' })
+    }
+    return <Outlet />
+  },
+  onCatch: (error) => {
+    document.documentElement.dataset.caught = describeError(error)
+  },
+  errorComponent: ({ error }) => {
+    const [hydrated, setHydrated] = createSignal('')
+    onMount(() => setHydrated(describeError(error)))
+    return (
+      <div data-testid="boundary" data-rendered={describeError(error)}>
+        {hydrated()}
+      </div>
+    )
+  },
   notFoundComponent: (e) => <div>404 - Not Found {JSON.stringify(e.data)}</div>,
 })
 

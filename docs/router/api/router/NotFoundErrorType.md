@@ -41,7 +41,7 @@ The `NotFoundError` object accepts/contains the following properties:
 
 - Type: `string`
 - Optional
-- The ID of the route that will attempt to handle the not-found error. If the route does not have a `notFoundComponent`, the error will bubble up to the parent route (and be handled by the root route if necessary). By default, TanStack Router will attempt to handle the not-found error with the route that threw it.
+- The ID of the route that will attempt to handle the not-found error. When a non-root target route defines a `notFoundComponent`, that route's component is replaced by its `notFoundComponent`. Targeting `rootRouteId` keeps the root route mounted and renders in its `<Outlet />`. If the target route does not have a `notFoundComponent`, the error bubbles up to the nearest ancestor with a `notFoundComponent`—keeping that ancestor mounted and rendering in its `<Outlet />` when it sits above both the target and the throwing route (or replacing it with `status: 'notFound'` if the catching non-root route is the one that threw). By default, TanStack Router attempts to handle the not-found error with the route that threw it.
 
 ### `headers` property
 

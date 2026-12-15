@@ -15,6 +15,7 @@ title: Router API
   - [`defer`](./router/deferFunction.md)
   - [`getRouteApi`](./router/getRouteApiFunction.md)
   - [`isNotFound`](./router/isNotFoundFunction.md)
+  - [`isNotFoundMatch`](./router/isNotFoundMatchFunction.md)
   - [`isRedirect`](./router/isRedirectFunction.md)
   - [`lazyRouteComponent`](./router/lazyRouteComponentFunction.md)
   - [`linkOptions`](./router/linkOptions.md)

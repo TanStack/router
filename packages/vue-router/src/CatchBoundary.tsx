@@ -1,60 +1,73 @@
 import * as Vue from 'vue'
+import { isPromise } from '@tanstack/router-core'
+import { isServer } from '@tanstack/router-core/isServer'
 import { renderInNonRouteComponentContext } from './nonRouteComponentContext'
 import type { ErrorRouteComponent } from './route'
 
 type CatchBoundaryProps = {
   getResetKey: () => unknown
-  children: Vue.VNode
+  children?: Vue.VNode
   errorComponent?: ErrorRouteComponent | Vue.Component
   onCatch?: (error: unknown) => void
 }
 
+function renderSlot(
+  _: unknown,
+  { slots }: { slots: { default?: () => Array<Vue.VNode> } },
+) {
+  const children = slots.default?.()
+  return children?.length === 1 ? children[0] : children
+}
+
 const VueErrorBoundary = Vue.defineComponent({
   name: 'VueErrorBoundary',
-  props: {
-    onError: Function,
-    resetKey: [String, Number, Object],
-    children: null,
-    errorComponent: null,
-  },
-  setup(props) {
-    const error = Vue.shallowRef<[unknown] | 0>(0)
-
-    const reset = () => {
-      error.value = 0
-    }
-
-    Vue.watch(
-      () => props.resetKey,
-      () => {
-        if (error.value) {
-          reset()
-        }
-      },
-    )
+  props: ['onError', 'resetKey', 'children', 'errorComponent'],
+  setup(props, { slots }) {
+    const error =
+      (isServer ?? typeof window === 'undefined')
+        ? undefined
+        : Vue.shallowRef<[unknown] | 0>(0)
 
     Vue.onErrorCaptured((err: unknown) => {
-      if (
-        err instanceof Promise ||
-        (err && typeof (err as any).then === 'function')
-      ) {
+      if (isPromise(err)) {
         return false
       }
 
-      error.value = [err]
-
       if (props.onError) {
-        props.onError(err)
+        try {
+          props.onError(err)
+        } catch (rethrown) {
+          if (rethrown === err) {
+            return true
+          }
+          throw rethrown
+        }
       }
 
+      if (error) {
+        error.value = [err]
+      }
       return false
     })
 
+    const renderChildren = () =>
+      slots.default
+        ? Vue.h(renderSlot, null, { default: slots.default })
+        : props.children && Vue.cloneVNode(props.children as Vue.VNode)
+
+    // Vue SSR captures errors but never re-renders the boundary.
+    if (!error) {
+      return renderChildren
+    }
+    const reset = () => {
+      error.value = 0
+    }
+    Vue.watch(() => props.resetKey, reset)
+
     return () => {
       if (!error.value) {
-        return props.children as Vue.VNode
+        return renderChildren()
       }
-
       const errorComponent = props.errorComponent ?? ErrorComponent
       const errorProps = {
         error: error.value[0],
@@ -72,13 +85,20 @@ const VueErrorBoundary = Vue.defineComponent({
   },
 })
 
-export function CatchBoundary(props: CatchBoundaryProps) {
-  return Vue.h(VueErrorBoundary, {
-    resetKey: props.getResetKey() as any,
-    onError: props.onCatch,
-    children: props.children,
-    errorComponent: props.errorComponent,
-  })
+export function CatchBoundary(
+  props: CatchBoundaryProps,
+  ctx?: { slots?: { default?: () => Array<Vue.VNode> } },
+) {
+  return Vue.h(
+    VueErrorBoundary,
+    {
+      resetKey: props.getResetKey() as any,
+      onError: props.onCatch,
+      children: props.children,
+      errorComponent: props.errorComponent,
+    },
+    ctx?.slots,
+  )
 }
 CatchBoundary.inheritAttrs = false
 CatchBoundary.props = ['getResetKey', 'children', 'errorComponent', 'onCatch']

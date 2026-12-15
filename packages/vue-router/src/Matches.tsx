@@ -91,18 +91,22 @@ const MatchesInner = Vue.defineComponent({
   setup() {
     const router = useRouter()
 
-    const matches = useSelector(router.stores.matches)
-    const routeId = Vue.computed(() => matches.value[0]?.routeId)
+    const matches =
+      (isServer ?? router.isServer)
+        ? { value: router.stores.matches.get() }
+        : useSelector(router.stores.matches)
+    const routeId =
+      (isServer ?? router.isServer)
+        ? { value: matches.value[0]?.routeId }
+        : Vue.computed(() => matches.value[0]?.routeId)
 
     return () => {
-      // Generate a placeholder element if routeId.value is not present
-      const childElement = routeId.value
+      const children = routeId.value
         ? Vue.h(Match, { routeId: routeId.value })
         : Vue.h('div')
 
-      // If disableGlobalCatchBoundary is true, don't wrap in CatchBoundary
       if (router.options.disableGlobalCatchBoundary) {
-        return childElement
+        return children
       }
 
       return Vue.h(CatchBoundary, {
@@ -117,7 +121,7 @@ const MatchesInner = Vue.defineComponent({
                 console.warn('Warning:', error)
               }
             : undefined,
-        children: childElement,
+        children,
       })
     }
   },
