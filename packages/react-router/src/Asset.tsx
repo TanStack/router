@@ -133,32 +133,17 @@ function InlineCssStyle({
   )
 }
 
-function isDataScript(attrs?: ScriptAttrs) {
-  return (
-    typeof attrs?.type === 'string' &&
-    attrs.type !== '' &&
-    attrs.type !== 'text/javascript' &&
-    attrs.type !== 'module'
-  )
-}
-
 export function useHeadElements(tags: Array<RouterManagedTag>) {
   const router = useRouter()
   const nonce = router.options.ssr?.nonce
   const render = () =>
     tags.map((tag) => {
       const key = `tsr-meta-${JSON.stringify(tag)}`
-      if (
-        !(isServer ?? router.isServer) &&
-        tag.tag === 'script' &&
-        !tag.attrs?.src &&
-        typeof tag.children === 'string' &&
-        !isDataScript(tag.attrs)
-      ) {
+      if (tag.tag === 'script' && !tag.attrs?.src) {
         return (
-          <InlineHeadScript key={key} attrs={tag.attrs}>
+          <Script key={key} attrs={tag.attrs} inlineHead>
             {tag.children}
-          </InlineHeadScript>
+          </Script>
         )
       }
       return <Asset {...tag} key={key} nonce={nonce} />
@@ -167,77 +152,33 @@ export function useHeadElements(tags: Array<RouterManagedTag>) {
     return render()
   }
   // eslint-disable-next-line react-hooks/rules-of-hooks -- client only
-  return React.useMemo(render, [tags, nonce, router])
-}
-
-function createInlineScript(attrs: ScriptAttrs | undefined, children: string) {
-  const script = document.createElement('script')
-  script.textContent = children
-  setScriptAttrs(script, attrs)
-  return script
-}
-
-function InlineHeadScript({
-  attrs,
-  children,
-}: {
-  attrs?: ScriptAttrs
-  children: string
-}) {
-  const hydrated = useHydrated()
-  const node = React.useRef<HTMLScriptElement | null | undefined>(undefined)
-  React.useEffect(() => {
-    if (node.current === null) {
-      return
-    }
-    // Reattaching the same node in Strict Mode won't execute it again.
-    const script = (node.current ??= createInlineScript(attrs, children))
-    document.head.appendChild(script)
-    return () => script.remove()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the complete head tag is the React key
-  }, [])
-  if (hydrated) {
-    return null
-  }
-
-  // React removes the server node after hydration. Remember that it ran.
-  const text = children.replace(/\r\n?/g, '\n')
-  const matches = (script: HTMLScriptElement) =>
-    !script.hasAttribute('src') &&
-    script.text === text &&
-    script.type === (attrs?.type ?? '') &&
-    script.nonce === (attrs?.nonce ?? '') &&
-    script.hasAttribute('nomodule') === !!attrs?.noModule
-  return (
-    <script
-      {...attrs}
-      ref={(el) => {
-        if (el && (matches(el) || Array.from(document.scripts).some(matches))) {
-          node.current = null
-        }
-      }}
-      dangerouslySetInnerHTML={{ __html: children }}
-      suppressHydrationWarning
-    />
-  )
+  return React.useMemo(render, [tags, nonce])
 }
 
 function Script({
   attrs,
   children,
   preventScriptHoist,
+  inlineHead,
 }: {
   attrs?: ScriptAttrs
   children?: string
   preventScriptHoist?: boolean
+  inlineHead?: boolean
 }) {
   const router = useRouter()
   const hydrated = useHydrated()
+  // On effect reconnection, null means the inline script was already present.
+  const node = React.useRef<HTMLScriptElement | null | undefined>(undefined)
   const innerHTML = React.useMemo(
     () => (children === undefined ? undefined : { __html: children }),
     [children],
   )
-  const dataScript = isDataScript(attrs)
+  const dataScript =
+    typeof attrs?.type === 'string' &&
+    attrs.type !== '' &&
+    attrs.type !== 'text/javascript' &&
+    attrs.type !== 'module'
 
   if (
     process.env.NODE_ENV !== 'production' &&
@@ -250,6 +191,9 @@ function Script({
     )
   }
 
+  // HeadContent keys the entire inline declaration. Other callers can change
+  // attributes on the same mounted Script, including a relative src.
+  const effectAttrs = inlineHead ? undefined : attrs
   React.useEffect(() => {
     if (dataScript) {
       return
@@ -276,34 +220,44 @@ function Script({
     }
 
     if (typeof children === 'string') {
-      const typeAttr =
-        typeof attrs?.type === 'string' ? attrs.type : 'text/javascript'
-      const nonceAttr =
-        typeof attrs?.nonce === 'string' ? attrs.nonce : undefined
-      for (const el of document.scripts) {
-        if (el.hasAttribute('src')) {
-          continue
+      let script = inlineHead ? node.current : undefined
+      if (script === undefined) {
+        const typeAttr =
+          typeof attrs?.type === 'string' ? attrs.type : 'text/javascript'
+        const nonceAttr =
+          typeof attrs?.nonce === 'string' ? attrs.nonce : undefined
+        const text = inlineHead ? children.replace(/\r\n?/g, '\n') : children
+        for (const el of document.scripts) {
+          if (
+            !el.hasAttribute('src') &&
+            el.text === text &&
+            (el.getAttribute('type') ?? 'text/javascript') === typeAttr &&
+            (inlineHead
+              ? el.nonce === (nonceAttr ?? '') &&
+                el.hasAttribute('nomodule') === !!attrs?.noModule
+              : (el.getAttribute('nonce') ?? undefined) === nonceAttr)
+          ) {
+            node.current = null
+            return
+          }
         }
-
-        const sType = el.getAttribute('type') ?? 'text/javascript'
-        const sNonce = el.getAttribute('nonce') ?? undefined
-        if (
-          el.textContent === children &&
-          sType === typeAttr &&
-          sNonce === nonceAttr
-        ) {
-          return
+        script = document.createElement('script')
+        script.textContent = children
+        setScriptAttrs(script, attrs)
+        if (inlineHead) {
+          node.current = script
         }
       }
-
-      const script = createInlineScript(attrs, children)
+      if (!script) {
+        return
+      }
       document.head.appendChild(script)
-
       return () => script.remove()
     }
 
     return undefined
-  }, [attrs, children, dataScript])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- effectAttrs follows the declaration lifetime
+  }, [effectAttrs, children, dataScript])
 
   // --- Server rendering ---
   if (isServer ?? router.isServer) {
