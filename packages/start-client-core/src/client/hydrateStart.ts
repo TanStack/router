@@ -62,15 +62,19 @@ async function hydrateStart(): Promise<AnyRouter> {
   return router
 }
 
+if (process.env.NODE_ENV !== 'production') {
+  const hot = import.meta.hot ?? import.meta.webpackHot
+  // Tell HeadContent that the SSR dev styles snapshot is outdated, including
+  // when an HMR update lands before a delayed client bootstrap calls hydrateStart.
+  hot?.on?.('vite:afterUpdate', markDevStylesStale)
+}
+
 function hydrateStartWithHmr(): Promise<AnyRouter> {
   const hot = import.meta.hot ?? import.meta.webpackHot
 
   if (!hot) {
     return hydrateStart()
   }
-
-  // Tell HeadContent that the SSR dev styles snapshot is outdated.
-  hot.on?.('vite:afterUpdate', markDevStylesStale)
 
   const key = 'tss-hydrate-start-promise'
   const hotData = (hot.data ??= {})

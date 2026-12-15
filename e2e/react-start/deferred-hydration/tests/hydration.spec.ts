@@ -372,9 +372,29 @@ test.describe('Hydrate HMR', () => {
 test.describe('Hydrate dev CSS', () => {
   test.skip(!isDev, 'dev CSS coverage runs against the dev server only')
 
-  test('keeps direct and component CSS for never() boundaries after hydration', async ({
+  test('keeps direct and component CSS for never() boundaries after hydration without leaking CSS to other routes or fetching never() JS', async ({
     page,
   }) => {
+    await page.goto('/')
+    await expectClientRouterReady(page)
+    const homeStyleIds = await page.evaluate(() =>
+      Array.from(
+        document.querySelectorAll('style[data-vite-dev-id]'),
+        (el) => el.getAttribute('data-vite-dev-id') ?? '',
+      ),
+    )
+    expect(
+      homeStyleIds.some((id) => id.includes('never-only.module.css')),
+    ).toBe(false)
+    expect(homeStyleIds.some((id) => id.includes('never-card-plain.css'))).toBe(
+      false,
+    )
+
+    const requestedUrls: Array<string> = []
+    page.on('request', (req) => {
+      requestedUrls.push(req.url())
+    })
+
     await page.goto('/css')
     await expectClientRouterReady(page)
     await page.evaluate(
@@ -396,6 +416,17 @@ test.describe('Hydrate dev CSS', () => {
       'background-color',
       'rgb(88, 44, 110)',
     )
+    await expectCssProperty(
+      page,
+      'css-never-card',
+      'border-bottom-color',
+      'rgb(15, 118, 110)',
+    )
+    if (isVite) {
+      expect(
+        requestedUrls.some((url) => url.includes('NeverStyledCard.tsx')),
+      ).toBe(false)
+    }
   })
 
   test('keeps never() CSS after an unrelated CSS HMR update', async ({

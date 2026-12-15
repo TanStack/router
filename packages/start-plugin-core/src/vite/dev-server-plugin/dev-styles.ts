@@ -19,11 +19,11 @@ const ESCAPE_CSS_COMMENT_END_REGEX = /\*\//g
 const NO_DEPENDENCIES: ReadonlyArray<EnvironmentModuleNode> = []
 const cssTransformCache = new WeakMap<object, string | null>()
 
-function isCssFile(file: string): boolean {
+export function isCssFile(file: string): boolean {
   return CSS_FILE_REGEX.test(file)
 }
 
-function hasCssSideEffectFreeParam(url: string): boolean {
+export function hasCssSideEffectFreeParam(url: string): boolean {
   const queryString = url.split('?')[1]
   if (!queryString) {
     return false
@@ -62,52 +62,11 @@ export type DevStylesEnvironment = Pick<DevEnvironment, 'transformRequest'> & {
   moduleGraph: Pick<DevEnvironment['moduleGraph'], 'getModuleByUrl'>
 }
 
-export interface CollectDevStyleUrlsOptions {
+export interface CollectDevStylesOptions {
   serverEnvironment: DevStylesEnvironment
   rootDirectory: string
   entries: Array<string>
-  transformMissingDeps?: boolean
-}
-
-export interface CollectDevStyleGraphResult {
-  cssUrls: Array<string>
-  visitedFiles: Set<string>
-}
-
-export interface CollectDevStylesOptions extends CollectDevStyleUrlsOptions {
   loadCssContents: (url: string) => Promise<string | undefined>
-}
-
-/**
- * Collect CSS module URLs in graph order and non-CSS dependency files visited
- * while crawling the module graph.
- */
-export async function collectDevStyleGraph(
-  opts: CollectDevStyleUrlsOptions,
-): Promise<CollectDevStyleGraphResult> {
-  const { serverEnvironment, rootDirectory, entries, transformMissingDeps } =
-    opts
-
-  const { cssNodes, visitedFiles } = await collectCssNodes(
-    serverEnvironment,
-    entries.map((entry) => resolveDevUrl(rootDirectory, entry)),
-    transformMissingDeps,
-  )
-
-  return {
-    cssUrls: cssNodes.map((node) => node.url),
-    visitedFiles,
-  }
-}
-
-/**
- * Collect CSS module URLs in graph order starting from the given entry points.
- */
-export async function collectDevStyleUrls(
-  opts: CollectDevStyleUrlsOptions,
-): Promise<Array<string>> {
-  const { cssUrls } = await collectDevStyleGraph(opts)
-  return cssUrls
 }
 
 /**
@@ -116,16 +75,22 @@ export async function collectDevStyleUrls(
 export async function collectDevStyles(
   opts: CollectDevStylesOptions,
 ): Promise<string | undefined> {
-  const { loadCssContents, ...urlOpts } = opts
+  const { serverEnvironment, rootDirectory, entries, loadCssContents } = opts
 
-  const orderedCssUrls = await collectDevStyleUrls(urlOpts)
+  const orderedCssNodes = await collectCssNodes(
+    serverEnvironment,
+    entries.map((entry) => resolveDevUrl(rootDirectory, entry)),
+  )
 
   // Promise.all keeps graph order while loading the CSS concurrently.
   const cssResults = await Promise.all(
-    orderedCssUrls.map((url) => loadCssContents(url)),
+    orderedCssNodes.map((node) => loadCssContents(node.url)),
   )
 
-  return formatCss(orderedCssUrls, cssResults)
+  return formatCss(
+    orderedCssNodes.map((node) => node.url),
+    cssResults,
+  )
 }
 
 /**
@@ -136,11 +101,7 @@ export async function collectDevStyles(
 async function collectCssNodes(
   environment: DevStylesEnvironment,
   entryUrls: Array<string>,
-  transformMissingDeps = false,
-): Promise<{
-  cssNodes: Array<EnvironmentModuleNode>
-  visitedFiles: Set<string>
-}> {
+): Promise<Array<EnvironmentModuleNode>> {
   const entryNodes = await Promise.all(
     entryUrls.map((entryUrl) => resolveEntry(environment, entryUrl)),
   )
@@ -149,7 +110,6 @@ async function collectCssNodes(
     ReadonlyArray<EnvironmentModuleNode>
   >()
   const discovered = new Set<EnvironmentModuleNode>()
-  const visitedFiles = new Set<string>()
   const dependencyLookups = new Map<
     string,
     Promise<EnvironmentModuleNode | undefined>
@@ -160,9 +120,7 @@ async function collectCssNodes(
   ): Promise<EnvironmentModuleNode | undefined> {
     let lookup = dependencyLookups.get(url)
     if (!lookup) {
-      lookup = transformMissingDeps
-        ? resolveDependency(environment, url)
-        : environment.moduleGraph.getModuleByUrl(url)
+      lookup = environment.moduleGraph.getModuleByUrl(url)
       dependencyLookups.set(url, lookup)
     }
     return lookup
@@ -173,15 +131,8 @@ async function collectCssNodes(
       return
     }
     discovered.add(node)
-    if (node.file && !isCssFile(node.url)) {
-      visitedFiles.add(node.file)
-    }
 
-    const nodeDependencies = await resolveModuleDeps(
-      node,
-      getDependency,
-      transformMissingDeps,
-    )
+    const nodeDependencies = await resolveModuleDeps(node, getDependency)
     dependencies.set(node, nodeDependencies)
     await Promise.all(nodeDependencies.map(discover))
   }
@@ -190,14 +141,11 @@ async function collectCssNodes(
     entryNodes.map((node) => (node ? discover(node) : Promise.resolve())),
   )
 
-  return {
-    cssNodes: orderCssNodes(
-      entryNodes,
-      (node) => node.url,
-      (node) => dependencies.get(node) ?? [],
-    ),
-    visitedFiles,
-  }
+  return orderCssNodes(
+    entryNodes,
+    (node) => node.url,
+    (node) => dependencies.get(node) ?? [],
+  )
 }
 
 function orderCssNodes<T>(
@@ -248,36 +196,6 @@ async function resolveEntry(
   return node
 }
 
-function shouldTransformDependency(url: string): boolean {
-  if (isCssFile(url)) {
-    return false
-  }
-  return !(
-    url.includes('/node_modules/') ||
-    url.startsWith('/@vite/') ||
-    url.startsWith('/@id/') ||
-    url.startsWith('/@react-refresh')
-  )
-}
-
-async function resolveDependency(
-  environment: DevStylesEnvironment,
-  url: string,
-): Promise<EnvironmentModuleNode | undefined> {
-  let node = await environment.moduleGraph.getModuleByUrl(url)
-  if (!node?.transformResult && shouldTransformDependency(url)) {
-    try {
-      await environment.transformRequest(url)
-    } catch {
-      // ignore - dependency might be client-only or virtual
-    }
-    node = await environment.moduleGraph.getModuleByUrl(url)
-  }
-  return node
-}
-
-const HYDRATE_DYNAMIC_DEP_REGEX = /[?&]tss-hydrate=/
-
 /**
  * Resolve a module's direct dependencies in graph order.
  * Uses transformResult.deps for URL-based lookups and importedModules for
@@ -286,7 +204,6 @@ const HYDRATE_DYNAMIC_DEP_REGEX = /[?&]tss-hydrate=/
 async function resolveModuleDeps(
   node: EnvironmentModuleNode,
   getDependency: (url: string) => Promise<EnvironmentModuleNode | undefined>,
-  followHydrateDynamicDeps = false,
 ): Promise<ReadonlyArray<EnvironmentModuleNode>> {
   // Vite's client transform already includes CSS @imports in the parent CSS.
   // Following either dependency source here would append the imported CSS again.
@@ -294,16 +211,7 @@ async function resolveModuleDeps(
     return NO_DEPENDENCIES
   }
 
-  const staticDepUrls = node.transformResult?.deps ?? []
-  const hydrateDynamicDepUrls = followHydrateDynamicDeps
-    ? (node.transformResult?.dynamicDeps ?? []).filter((url) =>
-        HYDRATE_DYNAMIC_DEP_REGEX.test(url),
-      )
-    : []
-  const depUrls =
-    hydrateDynamicDepUrls.length > 0
-      ? [...staticDepUrls, ...hydrateDynamicDepUrls]
-      : staticDepUrls
+  const depUrls = node.transformResult?.deps ?? []
   const importedModules =
     node.importedModules.size > 0
       ? Array.from(node.importedModules)

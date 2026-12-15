@@ -20,13 +20,9 @@ import {
   MissingHydrateSourceError,
   createHydrateCompilerPlugin,
 } from '../../hydrate-when-transform'
-import { tssHydrate } from '../../hydration-constants'
-import { escapeRegExp, resolveViteId } from '../../utils'
-import {
-  collectDevStyleGraph,
-  resolveDevUrl,
-} from '../dev-server-plugin/dev-styles'
+import { resolveViteId } from '../../utils'
 import { appendIdQueryFlag, removeIdQueryFlag } from '../module-id'
+import { createHydrateDevCssPlugins } from './hydrate-dev-css'
 import {
   createViteDevServerFnModuleSpecifierEncoder,
   decodeViteDevServerModuleSpecifier,
@@ -52,77 +48,7 @@ import type {
 export { SERVER_FN_LOOKUP }
 
 const validateServerFnIdVirtualModule = `virtual:tanstack-start-validate-server-fn-id`
-const hydrateCssVirtualModule = `virtual:tanstack-start-hydrate-css`
-const resolvedHydrateCssVirtualModule = resolveViteId(hydrateCssVirtualModule)
-const hydrateSplitImportPattern = new RegExp(`[?&]${tssHydrate}=`)
-const hydrateSplitImportCallPattern = new RegExp(
-  `import\\(\\s*(['"])([^'"]*[?&]${tssHydrate}=[^'"]*)\\1\\s*\\)`,
-  'g',
-)
-const CSS_MODULE_URL_REGEX =
-  /\.module\.(css|less|sass|scss|styl|stylus|pcss|postcss|sss)(?:$|\?)/
 const TSS_SERVERFN_SPLIT_PARAM = 'tss-serverfn-split'
-
-function getHydrateCssVirtualId(sourceId: string) {
-  return `${hydrateCssVirtualModule}?s=${Buffer.from(sourceId, 'utf8').toString('base64url')}`
-}
-
-function extractHydrateSplitEntryIds(code: string): Array<string> {
-  const entries: Array<string> = []
-  const seen = new Set<string>()
-  hydrateSplitImportCallPattern.lastIndex = 0
-  let match: RegExpExecArray | null
-  while ((match = hydrateSplitImportCallPattern.exec(code)) !== null) {
-    const entryId = match[2]
-    if (entryId && !seen.has(entryId)) {
-      seen.add(entryId)
-      entries.push(entryId)
-    }
-  }
-  return entries
-}
-
-function generateHydrateDevCssModule(cssUrls: ReadonlyArray<string>): string {
-  if (cssUrls.length === 0) {
-    return 'export {}\n'
-  }
-
-  const lines: Array<string> = []
-  const cssModuleBindings: Array<{ url: string; ident: string }> = []
-
-  for (const url of cssUrls) {
-    if (CSS_MODULE_URL_REGEX.test(url)) {
-      const ident = `__tsrHydrateCss${cssModuleBindings.length}`
-      cssModuleBindings.push({ url, ident })
-      lines.push(`import * as ${ident} from ${JSON.stringify(url)}`)
-    } else {
-      lines.push(`import ${JSON.stringify(url)}`)
-    }
-  }
-
-  if (cssModuleBindings.length > 0) {
-    const deps = cssModuleBindings.map(({ url }) => JSON.stringify(url))
-    const prevEntries = cssModuleBindings.map(
-      ({ ident }) => `JSON.stringify(${ident}.default)`,
-    )
-    lines.push(
-      'if (import.meta.hot) {',
-      `  const __tsrPrevCssModules = [${prevEntries.join(', ')}]`,
-      `  import.meta.hot.accept([${deps.join(', ')}], (mods) => {`,
-      '    for (let i = 0; i < mods.length; i++) {',
-      '      const mod = mods[i]',
-      '      if (mod && JSON.stringify(mod.default) !== __tsrPrevCssModules[i]) {',
-      '        window.location.reload()',
-      '        return',
-      '      }',
-      '    }',
-      '  })',
-      '}',
-    )
-  }
-
-  return `${lines.join('\n')}\n`
-}
 
 type ModuleInvalidationEnvironment = {
   moduleGraph: {
@@ -343,8 +269,6 @@ export function startCompilerPlugin(
 
   let root = process.cwd()
   let bundledDev = false
-  const hydrateCssEntriesBySource = new Map<string, Array<string>>()
-  const hydrateCssDepsBySource = new Map<string, Set<string>>()
   // Determine which environments need the resolver (getServerFnById)
   // SSR environment always needs the resolver for server-side calls
   // Provider environment needs it for the actual implementation
@@ -441,37 +365,7 @@ export function startCompilerPlugin(
         )
 
         if (environment.type !== 'server') {
-          const changedCleanIds = new Set(
-            Array.from(idsToInvalidate, (id) => cleanId(id)),
-          )
-          const hydrateCssModules: Array<EnvironmentModuleNode> = []
-          for (const sourceId of hydrateCssEntriesBySource.keys()) {
-            const deps = hydrateCssDepsBySource.get(sourceId)
-            let affected = changedCleanIds.has(cleanId(sourceId))
-            if (!affected && deps) {
-              for (const depFile of deps) {
-                if (changedCleanIds.has(depFile)) {
-                  affected = true
-                  break
-                }
-              }
-            }
-            if (!affected) {
-              continue
-            }
-            const hydrateCssModule = viteEnvironment.moduleGraph.getModuleById(
-              resolveViteId(getHydrateCssVirtualId(sourceId)),
-            )
-            if (hydrateCssModule) {
-              viteEnvironment.moduleGraph.invalidateModule(hydrateCssModule)
-              hydrateCssModules.push(hydrateCssModule)
-            }
-          }
-
-          return mergeHotUpdateModules(modules, [
-            ...compilerVirtualModules,
-            ...hydrateCssModules,
-          ])
+          return mergeHotUpdateModules(modules, compilerVirtualModules)
         }
 
         invalidateModuleNodes(viteEnvironment, modules)
@@ -610,27 +504,6 @@ export function startCompilerPlugin(
             warn: (message) => this.warn(message),
           })
 
-          if (
-            environment.type === 'client' &&
-            this.environment.mode === 'dev' &&
-            !bundledDev &&
-            !hydrateSplitImportPattern.test(id)
-          ) {
-            const hydrateEntries =
-              result && hydrateSplitImportPattern.test(result.code)
-                ? extractHydrateSplitEntryIds(result.code)
-                : []
-            if (result && hydrateEntries.length > 0) {
-              hydrateCssEntriesBySource.set(id, hydrateEntries)
-              return {
-                ...result,
-                code: `${result.code}\nimport ${JSON.stringify(getHydrateCssVirtualId(id))}\n`,
-              }
-            }
-            hydrateCssEntriesBySource.delete(id)
-            hydrateCssDepsBySource.delete(id)
-          }
-
           return result
         },
       },
@@ -709,71 +582,11 @@ export function startCompilerPlugin(
         },
       },
     },
-    // Keep CSS for split Hydrate boundaries loaded in Vite dev so unhydrated
-    // boundaries (such as never()) keep their styles after HMR drops dev SSR styles.
-    {
-      name: 'tanstack-start-core:hydrate-dev-css',
-      apply: 'serve',
-      enforce: 'pre',
-      applyToEnvironment(env) {
-        return environmentByName.get(env.name)?.type === 'client'
-      },
-      resolveId: {
-        filter: {
-          id: new RegExp(`^${escapeRegExp(hydrateCssVirtualModule)}\\?`),
-        },
-        handler(id) {
-          return resolveViteId(id)
-        },
-      },
-      load: {
-        filter: {
-          id: new RegExp(
-            `^${escapeRegExp(resolvedHydrateCssVirtualModule)}\\?`,
-          ),
-        },
-        async handler(id) {
-          if (this.environment.mode !== 'dev' || bundledDev) {
-            return 'export {}\n'
-          }
-
-          const parsed = parseIdQuery(id)
-          const encodedSource = parsed.query.s
-          const sourceId = encodedSource
-            ? Buffer.from(encodedSource, 'base64url').toString('utf8')
-            : undefined
-          if (!sourceId) {
-            return 'export {}\n'
-          }
-
-          let entries = hydrateCssEntriesBySource.get(sourceId)
-          if (!entries) {
-            try {
-              await this.environment.transformRequest(
-                resolveDevUrl(root, sourceId),
-              )
-            } catch {
-              // ignore - source may no longer exist
-            }
-            entries = hydrateCssEntriesBySource.get(sourceId)
-          }
-          if (!entries || entries.length === 0) {
-            hydrateCssDepsBySource.delete(sourceId)
-            return 'export {}\n'
-          }
-
-          const { cssUrls, visitedFiles } = await collectDevStyleGraph({
-            serverEnvironment: this.environment,
-            rootDirectory: root,
-            entries,
-            transformMissingDeps: true,
-          })
-          hydrateCssDepsBySource.set(sourceId, visitedFiles)
-
-          return generateHydrateDevCssModule(cssUrls)
-        },
-      },
-    },
+    ...createHydrateDevCssPlugins({
+      isClientEnvironment: (envName) =>
+        environmentByName.get(envName)?.type === 'client',
+      transformIdInclude: TRANSFORM_ID_REGEX,
+    }),
     // Validate server function ID in dev mode
     {
       name: 'tanstack-start-core:validate-server-fn-id',
