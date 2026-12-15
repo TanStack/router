@@ -174,7 +174,11 @@ export function createWorkloadGroup(
     {
       name: `mem server error-paths error (${framework})`,
       sanity: () =>
-        assertStatusSanity(handler, '/boom/sanity-error', validateErrorResponse),
+        assertStatusSanity(
+          handler,
+          '/boom/sanity-error',
+          validateErrorResponse,
+        ),
       run: runError,
     },
     {
