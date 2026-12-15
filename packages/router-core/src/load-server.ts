@@ -70,7 +70,7 @@ type LoaderOutcome =
 
 type LoaderTask = {
   index: number
-  outcome: Promise<LoaderOutcome>
+  outcome: LoaderOutcome | Promise<LoaderOutcome>
   match: AnyRouteMatch
 }
 
@@ -407,26 +407,27 @@ function createLoaderTask(
   lane: ContextualizedLane,
   index: number,
   tasks: Array<LoaderTask>,
+  ready: Promise<ContextualizedLane>,
   signal?: AbortSignal,
 ): LoaderTask {
   const match = lane.matches[index]!
   const route = getRoute(router, match)
-  let outcome: Promise<LoaderOutcome>
+  let outcome: LoaderTask['outcome']
 
   if (match.ssr === false) {
-    outcome = Promise.resolve<LoaderOutcome>([SKIPPED])
+    outcome = [SKIPPED]
   } else {
     const routeLoader = route.options.loader
     const loader =
       typeof routeLoader === 'function' ? routeLoader : routeLoader?.handler
     if (!loader) {
-      outcome = Promise.resolve<LoaderOutcome>([SUCCESS, undefined])
+      outcome = [SUCCESS, undefined]
     } else {
       // Only a running child needs a snapshot. Subscribe before queuing its
       // loader so a loaderless parent's promise is already settled at entry.
       const parent = tasks[index - 1]
       const parentMatchPromise = parent && createParentMatchPromise(parent)
-      outcome = Promise.resolve()
+      outcome = ready
         .then(() =>
           loader(
             getLoaderContext(router, lane, match, route, parentMatchPromise),
@@ -454,7 +455,7 @@ function createLoaderTask(
 }
 
 function createParentMatchPromise({ match, outcome }: LoaderTask) {
-  return outcome.then((result) => {
+  return Promise.resolve(outcome).then((result) => {
     const snapshot = { ...match }
     if (result[0] === SUCCESS) {
       snapshot.loaderData = result[1]
@@ -561,7 +562,9 @@ async function executeServerLane(
       plannedBoundary,
     )
   }
-  const lane = await contextualize(router, matched, plannedBoundary, signal)
+  // Reuse the request-local promise to queue loader starts and publication.
+  const ready = contextualize(router, matched, plannedBoundary, signal)
+  const lane = await ready
   signal?.throwIfAborted()
 
   let loaderEnd = lane.end
@@ -580,51 +583,73 @@ async function executeServerLane(
 
   const tasks: Array<LoaderTask> = []
   for (let index = 0; index < loaderEnd; index++) {
-    const task = createLoaderTask(router, lane, index, tasks, signal)
+    const task = createLoaderTask(router, lane, index, tasks, ready, signal)
     tasks.push(task)
   }
 
   let loaderFailure: IndexedOutcome | undefined
   let blockers: Array<LoaderOutcome | undefined> | undefined
   let control = lane.failure?.[1][0] === REDIRECTED ? lane.failure : undefined
+  const publish = (task: LoaderTask, outcome: LoaderOutcome) => {
+    const match = task.match
+    if (outcome[0] === SUCCESS) {
+      match.loaderData = outcome[1]
+      match.status = 'success'
+      match.error = undefined
+      match.invalid = false
+      match.isFetching = false
+      match.updatedAt = Date.now()
+    } else if (outcome[0] === REDIRECTED) {
+      control = [task.index, outcome]
+      throw control
+    } else {
+      // Selective SSR skips stay pending for hydration.
+      if (match.ssr !== false) {
+        match.status = 'success'
+        match.error = undefined
+        match.invalid = true
+        match.isFetching = false
+      }
+      if (outcome[0] !== SKIPPED) {
+        loaderFailure ??= [task.index, outcome]
+        // Pending promises are compacted, but blockers retain their route index.
+        // A successful preload already supplied data, even `undefined`.
+        if (!match.preload) {
+          blockers ??= []
+          blockers[task.index] = outcome
+        }
+      }
+    }
+  }
   try {
-    blockers = await Promise.all(
-      tasks.map((task) =>
-        task.outcome.then((outcome) => {
-          const match = task.match
-          if (outcome[0] === SUCCESS) {
-            match.loaderData = outcome[1]
-            match.status = 'success'
-            match.error = undefined
-            match.invalid = false
-            match.isFetching = false
-            match.updatedAt = Date.now()
-          } else if (outcome[0] === REDIRECTED) {
-            control = [task.index, outcome]
-            throw control
-          } else {
-            // A selective-SSR skip must stay pending for hydration. Every
-            // settled server attempt is otherwise renderable unless
-            // reduction selects it as the lane's terminal failure.
-            if (match.ssr !== false) {
-              match.status = 'success'
-              match.error = undefined
-              match.invalid = true
-              match.isFetching = false
-            }
-            if (outcome[0] !== SKIPPED) {
-              loaderFailure ??= [task.index, outcome]
-              // Keep temporal selection separate from route-order readiness.
-              // A successful preload already supplied data, even `undefined`.
-              if (!match.preload) {
-                return outcome
+    const pending: Array<Promise<void>> = []
+    for (const task of tasks) {
+      if (!Array.isArray(task.outcome)) {
+        pending.push(task.outcome.then((outcome) => publish(task, outcome)))
+      }
+    }
+    if (pending.length !== tasks.length) {
+      // Run after loader starts and parent snapshots, before loader continuations.
+      pending.push(
+        ready.then(() => {
+          let failed: { cause: unknown } | undefined
+          for (const task of tasks) {
+            if (Array.isArray(task.outcome)) {
+              try {
+                publish(task, task.outcome)
+              } catch (cause) {
+                // Writes to matches exposed to hooks can fail independently.
+                failed ??= { cause }
               }
             }
           }
-          return
+          if (failed) {
+            throw failed.cause
+          }
         }),
-      ),
-    )
+      )
+    }
+    await Promise.all(pending)
   } catch (cause) {
     if (!Array.isArray(cause)) {
       throw cause
