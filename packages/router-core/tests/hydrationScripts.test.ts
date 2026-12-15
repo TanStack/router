@@ -515,6 +515,38 @@ describe('hydration script encoding', () => {
     }
   })
 
+  test('reuses a drained slot during UTF-8 encoding and the full budget after a direct batch', () => {
+    const { scripts, output } = createReadyOutput()
+    const first = 'x'.repeat(22_000)
+    const second = '€'.repeat(22_000)
+    const appended = Array.from({ length: 4_095 }, (_, i) => i.toString(36))
+    try {
+      scripts.pushSource(first)
+      scripts.pushSource(second)
+      const head = output.pullChunk()
+      expect(output.state).toBe(HydrationScriptOutputState.Active)
+      for (const source of appended) {
+        if (!scripts.pushSource(source)) {
+          throw output.error
+        }
+      }
+      expect(decodeChunks([head, ...drainChunks(output)])).toBe(
+        `<script>${first};${second};document.currentScript.remove()</script>` +
+          `<script>${appended.join(';')};document.currentScript.remove()</script>`,
+      )
+      expect(output.state).toBe(HydrationScriptOutputState.Waiting)
+      for (let i = 0; i < 4_096; i++) {
+        if (!scripts.pushSource('a')) {
+          throw output.error
+        }
+      }
+      expect(scripts.pushSource('overflow')).toBe(false)
+      expect(output.state).toBe(HydrationScriptOutputState.Failed)
+    } finally {
+      scripts.cleanup()
+    }
+  })
+
   test('preserves FIFO when sources append after queue compaction', () => {
     const { scripts, output } = createReadyOutput()
     const initialSources = Array.from({ length: 1_200 }, (_, index) => {
