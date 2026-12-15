@@ -45,7 +45,12 @@
   "targetDefaults": {
     "test:docs": {
       "cache": true,
-      "inputs": ["sharedGlobals", "{workspaceRoot}/docs/**/*"]
+      "inputs": [
+        "sharedGlobals",
+        "{workspaceRoot}/scripts/verify-links.ts",
+        "{workspaceRoot}/docs/**/*",
+        "{workspaceRoot}/examples/**/*"
+      ]
     },
     "test:eslint": {
       "cache": true,
