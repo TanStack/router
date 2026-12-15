@@ -102,43 +102,21 @@ function validateErrorResponse(response: Response, request: Request) {
 
 async function assertStatusSanity(
   handler: StartRequestHandler,
-  request: Request,
+  path: string,
   validateResponse: (response: Response, request: Request) => void,
 ) {
+  const request = new Request(`http://localhost${path}`, requestInit)
   const response = await handler.fetch(request)
   validateResponse(response, request)
   await response.text()
-}
-
-async function assertErrorPathsSanity(handler: StartRequestHandler) {
-  await assertStatusSanity(
-    handler,
-    new Request('http://localhost/from/sanity-redirect', requestInit),
-    validateRedirectResponse,
-  )
-  await assertStatusSanity(
-    handler,
-    new Request('http://localhost/missing/sanity-missing', requestInit),
-    validateNotFoundResponse,
-  )
-  await assertStatusSanity(
-    handler,
-    new Request('http://localhost/boom/sanity-error', requestInit),
-    validateErrorResponse,
-  )
-  await assertStatusSanity(
-    handler,
-    new Request('http://localhost/nope/sanity-unmatched', requestInit),
-    validateNotFoundResponse,
-  )
 }
 
 export function createWorkloadGroup(
   framework: Framework,
   handler: StartRequestHandler,
 ) {
-  // Sequential redirects put this ~13 KiB peak on one of two levels 10% apart
-  // from run to run; the concurrent batch measures the same peak every run.
+  // Keep redirects concurrent: sequential batches amplified small differences
+  // in the native allocations still outstanding at the peak.
   const runRedirect = async () =>
     runConcurrentRequestBatch(handler, {
       random: redirectRandom,
@@ -171,25 +149,52 @@ export function createWorkloadGroup(
       validateResponse: validateNotFoundResponse,
     })
 
+  // A Vitest worker must not warm other routes or renderers before its own case.
+  const workloads = [
+    {
+      name: `mem server error-paths redirect (${framework})`,
+      sanity: () =>
+        assertStatusSanity(
+          handler,
+          '/from/sanity-redirect',
+          validateRedirectResponse,
+        ),
+      run: runRedirect,
+    },
+    {
+      name: `mem server error-paths not-found (${framework})`,
+      sanity: () =>
+        assertStatusSanity(
+          handler,
+          '/missing/sanity-missing',
+          validateNotFoundResponse,
+        ),
+      run: runNotFound,
+    },
+    {
+      name: `mem server error-paths error (${framework})`,
+      sanity: () =>
+        assertStatusSanity(handler, '/boom/sanity-error', validateErrorResponse),
+      run: runError,
+    },
+    {
+      name: `mem server error-paths unmatched (${framework})`,
+      sanity: () =>
+        assertStatusSanity(
+          handler,
+          '/nope/sanity-unmatched',
+          validateNotFoundResponse,
+        ),
+      run: runUnmatched,
+    },
+  ]
+
   return {
-    sanity: () => assertErrorPathsSanity(handler),
-    workloads: [
-      {
-        name: `mem server error-paths redirect (${framework})`,
-        run: runRedirect,
-      },
-      {
-        name: `mem server error-paths not-found (${framework})`,
-        run: runNotFound,
-      },
-      {
-        name: `mem server error-paths error (${framework})`,
-        run: runError,
-      },
-      {
-        name: `mem server error-paths unmatched (${framework})`,
-        run: runUnmatched,
-      },
-    ],
+    workloads,
+    async sanity() {
+      for (const workload of workloads) {
+        await workload.sanity()
+      }
+    },
   }
 }

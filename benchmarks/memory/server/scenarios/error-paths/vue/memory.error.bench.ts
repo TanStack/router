@@ -5,9 +5,8 @@ import {
 } from '#memory-server/bench-utils'
 import { workloadGroup } from './setup'
 
-await workloadGroup.sanity()
-
 const workload = workloadGroup.workloads[2]!
+await workload.sanity()
 
 test('memory', async ({ bench }) => {
   await bench(workload.name, memoryBenchHooks(), workload.run).run(

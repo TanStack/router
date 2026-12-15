@@ -1,4 +1,3 @@
-import type { ServerMemoryWorkloadGroup } from '#memory-server/benchmark'
 import { createWorkloadGroup } from '../shared.ts'
 import type { StartRequestHandler } from '../shared.ts'
 
@@ -10,5 +9,4 @@ const { default: handler } = (await import(
   default: StartRequestHandler
 }
 
-export const workloadGroup: ServerMemoryWorkloadGroup =
-  await createWorkloadGroup('react', handler)
+export const workloadGroup = createWorkloadGroup('react', handler)
