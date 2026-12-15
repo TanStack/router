@@ -365,6 +365,31 @@ test('only a current same-repository PR can update its own Actions comment', asy
   assert.deepEqual(calls.at(-1), ['issues/comments/3', 'PATCH', body])
 })
 
+test('a retarget during the branch lookup suppresses the comment even at identical SHAs', async () => {
+  const repo = { id: 123 }
+  const pr = {
+    number: 42,
+    state: 'open',
+    base: { repo, ref: 'parent', sha: 'base' },
+    head: { repo, ref: 'topic', sha: 'head' },
+  }
+  let live = pr
+  await upsert(
+    pr,
+    repo,
+    { candidate: 'head', baseSha: 'base' },
+    '<!-- bundle-size-benchmark -->\n## Bundle Size Benchmarks',
+    async (path, method) => {
+      assert.equal(method, undefined, 'must not write after a retarget')
+      if (path === 'git/ref/heads/parent') {
+        live = { ...pr, base: { ...pr.base, ref: 'other' } }
+        return { object: { sha: 'base' } }
+      }
+      return path === 'pulls/42' ? live : []
+    },
+  )
+})
+
 test('renders a concise message when no measured scenario changed', async () => {
   const current = currentJson([metric('react-router.minimal', 1_000)])
   const report = await generateReport({ current, baseline: current })
