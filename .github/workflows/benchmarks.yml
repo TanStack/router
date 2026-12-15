@@ -1,5 +1,7 @@
 # Setup taken from https://codspeed.io/docs/benchmarks/nodejs/vitest
 name: Benchmarks
+run-name: >-
+  ${{ inputs.scope && inputs.scope != 'full' && format('Partial diagnostic: {0}', inputs.scope) || '' }}
 
 on:
   push:
@@ -31,14 +33,27 @@ on:
       - 'pnpm-workspace.yaml'
   workflow_dispatch:
     inputs:
+      scope:
+        description: Full suite or one memory diagnostic (requires a memory-diagnostic/* branch)
+        type: choice
+        default: full
+        options:
+          - full
+          - memory-client-react
+          - memory-client-solid
+          - memory-client-vue
+          - memory-server-react
+          - memory-server-solid
+          - memory-server-vue
       run_walltime:
         description: Profile router-core and SSR on bare metal (non-default branches only)
         type: boolean
         default: false
 
-# Keep every main baseline, but cancel superseded PR runs.
+# Keep every main baseline, cancel superseded PR runs, and keep diagnostics
+# from displacing a pending full run on the same ref.
 concurrency:
-  group: benchmarks-${{ github.event_name == 'push' && github.sha || github.ref }}
+  group: benchmarks-${{ inputs.scope && inputs.scope != 'full' && 'partial-' || '' }}${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: {}
@@ -52,6 +67,16 @@ jobs:
   # Pin the OS and architecture for comparable simulation and memory baselines.
   benchmarks:
     name: Run ${{ matrix.suite.name }}:${{ matrix.framework }} CodSpeed benchmark${{ matrix.suite.shard && format(' ({0})', matrix.suite.shard) || '' }}
+    # CodSpeed can use any PR target as a baseline. Reserve throwaway branches
+    # for partial uploads, including when a release branch is not the default.
+    if: >-
+      !inputs.scope || inputs.scope == 'full' ||
+      (startsWith(github.ref, 'refs/heads/memory-diagnostic/') &&
+       github.ref_name != github.event.repository.default_branch &&
+       contains(fromJSON('[
+         "memory-client-react", "memory-client-solid", "memory-client-vue",
+         "memory-server-react", "memory-server-solid", "memory-server-vue"
+       ]'), inputs.scope))
     permissions:
       contents: read
       id-token: write
@@ -59,25 +84,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite:
-          # Queue the longest suites first. Each SSR file still runs in its
-          # own worker, once, with no competing worker on the same runner.
-          - { name: ssr, mode: simulation, timeout: 40, shard: '1/2' }
-          - { name: ssr, mode: simulation, timeout: 40, shard: '2/2' }
-          - { name: client-nav, mode: simulation, timeout: 25 }
-          - {
-              name: memory-server,
-              dir: memory/server,
-              mode: memory,
-              timeout: 25,
-            }
-          - {
-              name: memory-client,
-              dir: memory/client,
-              mode: memory,
-              timeout: 25,
-            }
+        # Queue the longest suites first. Keep both SSR shards on separate runners.
+        suite: >-
+          ${{ fromJSON(
+            startsWith(inputs.scope, 'memory-client-') && '[{"name":"memory-client","dir":"memory/client","mode":"memory","timeout":25}]' ||
+            startsWith(inputs.scope, 'memory-server-') && '[{"name":"memory-server","dir":"memory/server","mode":"memory","timeout":25}]' ||
+            '[
+              {"name":"ssr","mode":"simulation","timeout":40,"shard":"1/2"},
+              {"name":"ssr","mode":"simulation","timeout":40,"shard":"2/2"},
+              {"name":"client-nav","mode":"simulation","timeout":25},
+              {"name":"memory-server","dir":"memory/server","mode":"memory","timeout":25},
+              {"name":"memory-client","dir":"memory/client","mode":"memory","timeout":25}
+            ]'
+          ) }}
         framework: [react, solid, vue]
+        exclude: >-
+          ${{ fromJSON(
+            endsWith(inputs.scope, '-react') && '[{"framework":"solid"},{"framework":"vue"}]' ||
+            endsWith(inputs.scope, '-solid') && '[{"framework":"react"},{"framework":"vue"}]' ||
+            endsWith(inputs.scope, '-vue') && '[{"framework":"react"},{"framework":"solid"}]' ||
+            '[]'
+          ) }}
     steps:
       - &checkout
         name: Checkout
@@ -114,6 +141,7 @@ jobs:
 
   router-core:
     name: Run router-core CodSpeed simulation benchmark
+    if: ${{ !inputs.scope || inputs.scope == 'full' }}
     permissions:
       contents: read
       id-token: write
