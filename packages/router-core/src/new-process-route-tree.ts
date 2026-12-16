@@ -1,7 +1,7 @@
 import { invariant } from './invariant'
 import { trimPathRight } from './path'
 import { createSieveCache } from './sieve-cache'
-import { last } from './utils'
+import { createNull, last } from './utils'
 import type { SieveCache } from './sieve-cache'
 import type { InterpolationSegment, RouteInterpolation } from './path'
 
@@ -166,21 +166,13 @@ export function parseSegments<TRouteLike extends RouteLike>(
       if (!node) {
         continue
       }
-      let name = segment
-      let staticChildren: Map<string, StaticSegmentNode<TRouteLike>>
-      if (caseSensitive) {
-        staticChildren = node.static ??= new Map()
-      } else {
-        name = segment.toLowerCase()
-        staticChildren = node.staticInsensitive ??= new Map()
-      }
-      const existingNode = staticChildren.get(name)
-      if (existingNode) {
-        nextNode = existingNode
-      } else {
-        const next = createSegmentNode(node)
-        nextNode = next
-        staticChildren.set(name, next)
+      const name = caseSensitive ? segment : segment.toLowerCase()
+      const staticChildren = caseSensitive
+        ? (node.static ??= new Map())
+        : (node.staticInsensitive ??= new Map())
+      nextNode = staticChildren.get(name)!
+      if (!nextNode) {
+        staticChildren.set(name, (nextNode = createSegmentNode(node)))
       }
     } else {
       const kind = segment[0 /* kind */]
@@ -220,30 +212,29 @@ export function parseSegments<TRouteLike extends RouteLike>(
           : kind === SEGMENT_TYPE_OPTIONAL_PARAM
             ? (node.optional ??= [])
             : (node.wildcard ??= [])
-      const existingNode =
-        // Keep wildcard aliases as separate match candidates, even when
-        // they have the same shape and no parser.
-        kind !== SEGMENT_TYPE_WILDCARD &&
-        !parseParams &&
-        siblings.find(
-          (s) =>
-            !s.parse &&
-            s.caseSensitive === actuallyCaseSensitive &&
-            s.prefix === prefix &&
-            s.suffix === suffix,
+      // Keep wildcard aliases as separate match candidates, even when
+      // they have the same shape and no parser.
+      nextNode =
+        (kind !== SEGMENT_TYPE_WILDCARD &&
+          !parseParams &&
+          siblings.find(
+            (s) =>
+              !s.parse &&
+              s.caseSensitive === actuallyCaseSensitive &&
+              s.prefix === prefix &&
+              s.suffix === suffix,
+          )) ||
+        undefined!
+      if (!nextNode) {
+        siblings.push(
+          (nextNode = createSegmentNode(
+            node,
+            kind,
+            actuallyCaseSensitive,
+            prefix,
+            suffix,
+          )),
         )
-      if (existingNode) {
-        nextNode = existingNode
-      } else {
-        const next = createSegmentNode(
-          node,
-          kind,
-          actuallyCaseSensitive,
-          prefix,
-          suffix,
-        )
-        nextNode = next
-        siblings.push(next)
         if (siblings.length === 2) {
           dynamicListsToSort?.push(siblings)
         }
@@ -310,27 +301,29 @@ function sortDynamic(
     priority: number
   },
 ) {
-  if (a.parse && !b.parse) return -1
-  if (!a.parse && b.parse) return 1
-  if (a.parse && b.parse && (a.priority || b.priority))
+  if (a.parse && b.parse && (a.priority || b.priority)) {
     return b.priority - a.priority
-  if (a.prefix && b.prefix && a.prefix !== b.prefix) {
-    if (a.prefix.startsWith(b.prefix)) return -1
-    if (b.prefix.startsWith(a.prefix)) return 1
   }
-  if (a.suffix && b.suffix && a.suffix !== b.suffix) {
-    if (a.suffix.endsWith(b.suffix)) return -1
-    if (b.suffix.endsWith(a.suffix)) return 1
-  }
-  if (a.prefix && !b.prefix) return -1
-  if (!a.prefix && b.prefix) return 1
-  if (a.suffix && !b.suffix) return -1
-  if (!a.suffix && b.suffix) return 1
-  if (a.caseSensitive && !b.caseSensitive) return -1
-  if (!a.caseSensitive && b.caseSensitive) return 1
-
-  // Equal specificity preserves route declaration order through stable sort.
-  return 0
+  return (
+    (b.parse ? 1 : 0) - (a.parse ? 1 : 0) ||
+    (a.prefix && b.prefix && a.prefix !== b.prefix
+      ? a.prefix.startsWith(b.prefix)
+        ? -1
+        : b.prefix.startsWith(a.prefix)
+          ? 1
+          : 0
+      : 0) ||
+    (a.suffix && b.suffix && a.suffix !== b.suffix
+      ? a.suffix.endsWith(b.suffix)
+        ? -1
+        : b.suffix.endsWith(a.suffix)
+          ? 1
+          : 0
+      : 0) ||
+    (b.prefix ? 1 : 0) - (a.prefix ? 1 : 0) ||
+    (b.suffix ? 1 : 0) - (a.suffix ? 1 : 0) ||
+    (b.caseSensitive ? 1 : 0) - (a.caseSensitive ? 1 : 0)
+  )
 }
 
 function createSegmentNode<T extends RouteLike>(
@@ -478,11 +471,10 @@ export type ProcessedTree<
   flatCache: SieveCache<string, ReturnType<typeof findMatch<TFlat>>> | null
 }
 
-export function processRouteMasks<
-  TRouteLike extends Extract<RouteLike, { from: string }>,
->(
-  routeList: Array<TRouteLike>,
-  processedTree: ProcessedTree<any, TRouteLike, any>,
+function buildSegmentTree<TRouteLike extends RouteLike>(
+  routes: Array<TRouteLike>,
+  caseSensitive: boolean,
+  onRoute?: (route: TRouteLike) => void,
 ) {
   const segmentTree = createSegmentNode<TRouteLike>()
   const dynamicListsToSort: Array<Array<DynamicSegmentNode<TRouteLike>>> = []
@@ -492,27 +484,40 @@ export function processRouteMasks<
     parentNode: AnySegmentNode<TRouteLike>,
     parentInterpolation?: RouteInterpolation,
   ) {
+    onRoute?.(route)
     const [node, cursor, segments] = parseSegments(
-      false,
+      caseSensitive,
       route,
       start,
       parentNode,
       dynamicListsToSort,
       parentInterpolation,
     )
+    if (onRoute) {
+      route._interpolation = segments
+    }
     if (route.children) {
       for (const child of route.children) {
         visit(child as TRouteLike, cursor, node, segments)
       }
     }
   }
-  for (const route of routeList) {
+  for (const route of routes) {
     visit(route, 1, segmentTree)
   }
   for (const nodes of dynamicListsToSort) {
     nodes.sort(sortDynamic)
   }
-  processedTree.masksTree = segmentTree
+  return segmentTree
+}
+
+export function processRouteMasks<
+  TRouteLike extends Extract<RouteLike, { from: string }>,
+>(
+  routeList: Array<TRouteLike>,
+  processedTree: ProcessedTree<any, TRouteLike, any>,
+) {
+  processedTree.masksTree = buildSegmentTree(routeList, false)
   processedTree.flatCache = createSieveCache<
     string,
     ReturnType<typeof findMatch<TRouteLike>>
@@ -627,17 +632,10 @@ export function processRouteTree<
   /** Whether matching should be case sensitive by default (overridden by individual route options). */
   caseSensitive: boolean = false,
 ): ProcessRouteTreeResult<TRouteLike> {
-  const segmentTree = createSegmentNode<TRouteLike>()
-  const dynamicListsToSort: Array<Array<DynamicSegmentNode<TRouteLike>>> = []
   const routesById = {} as Record<string, TRouteLike>
   const routesByPath = {} as Record<string, TRouteLike>
   let index = 0
-  function visit(
-    route: TRouteLike,
-    start: number,
-    parentNode: AnySegmentNode<TRouteLike>,
-    parentInterpolation?: RouteInterpolation,
-  ) {
+  const segmentTree = buildSegmentTree([routeTree], caseSensitive, (route) => {
     route.init(index)
 
     if (route.id in routesById) {
@@ -658,26 +656,7 @@ export function processRouteTree<
       }
     }
     index++
-
-    const [node, cursor, segments] = parseSegments(
-      caseSensitive,
-      route,
-      start,
-      parentNode,
-      dynamicListsToSort,
-      parentInterpolation,
-    )
-    route._interpolation = segments
-    if (route.children) {
-      for (const child of route.children) {
-        visit(child as TRouteLike, cursor, node, segments)
-      }
-    }
-  }
-  visit(routeTree, 1, segmentTree)
-  for (const nodes of dynamicListsToSort) {
-    nodes.sort(sortDynamic)
-  }
+  })
   const processedTree: ProcessedTree<TRouteLike, any, any> = {
     segmentTree,
     singleCache: createSieveCache<string, AnySegmentNode<any>>(1000),
@@ -740,15 +719,16 @@ function extractParams<T extends RouteLike>(
 ): [rawParams: Record<string, string>, state: ParamExtractionState] {
   const list = buildBranch(leaf.node)
   const names = leaf.node.data && getParamNames(leaf.node.data)
-  const rawParams: Record<string, string> = Object.create(null)
+  const rawParams: Record<string, string> = createNull()
+  const extract = leaf.extract
   /** which segment of the path we're currently processing */
-  let partIndex = leaf.extract?.part ?? 0
+  let partIndex = extract?.part ?? 0
   /** which node of the route tree branch we're currently processing */
-  let nodeIndex = leaf.extract?.node ?? 0
+  let nodeIndex = extract?.node ?? 0
   /** index of the 1st character of the segment we're processing in the path string */
-  let pathIndex = leaf.extract?.path ?? 0
+  let pathIndex = extract?.path ?? 0
   /** Next original parameter name, independent of pathless/static nodes. */
-  let paramIndex = leaf.extract?.param ?? 0
+  let paramIndex = extract?.param ?? 0
   for (; nodeIndex < list.length; partIndex++, nodeIndex++, pathIndex++) {
     const node = list[nodeIndex]!
     // index nodes are terminating nodes, nothing to extract, just leave
@@ -786,10 +766,9 @@ function extractParams<T extends RouteLike>(
         rawParams[name] = decodeURIComponent(value)
       }
     } else if (node.kind === SEGMENT_TYPE_WILDCARD) {
-      const n = node
       const value = path.substring(
-        currentPathIndex + n.prefix.length,
-        path.length - n.suffix.length,
+        currentPathIndex + node.prefix.length,
+        path.length - node.suffix.length,
       )
       const splat = decodeURIComponent(value)
       // TODO: Deprecate *
@@ -1199,10 +1178,8 @@ function validateParseParams<T extends RouteLike>(
   frame.rawParams = rawParams
   frame.extract = state
 
-  if (!frame.node.parse) return true
-
   try {
-    if (frame.node.parse(rawParams) === false) return null
+    if (frame.node.parse!(rawParams) === false) return null
   } catch {
     // Thrown parse errors should be surfaced on the selected match by
     // extractStrictParams, not used as fallback route selection.
@@ -1217,18 +1194,13 @@ function isFrameMoreSpecific(
   // the candidate stack frame
   next: MatchStackFrame<any>,
 ): boolean {
-  if (!prev) return true
   return (
-    next.statics > prev.statics ||
-    (next.statics === prev.statics &&
-      (next.dynamics > prev.dynamics ||
-        (next.dynamics === prev.dynamics &&
-          (next.optionals > prev.optionals ||
-            (next.optionals === prev.optionals &&
-              ((next.node.kind === SEGMENT_TYPE_INDEX) >
-                (prev.node.kind === SEGMENT_TYPE_INDEX) ||
-                ((next.node.kind === SEGMENT_TYPE_INDEX) ===
-                  (prev.node.kind === SEGMENT_TYPE_INDEX) &&
-                  next.node.depth > prev.node.depth)))))))
+    !prev ||
+    (next.statics - prev.statics ||
+      next.dynamics - prev.dynamics ||
+      next.optionals - prev.optionals ||
+      (next.node.kind === SEGMENT_TYPE_INDEX ? 1 : 0) -
+        (prev.node.kind === SEGMENT_TYPE_INDEX ? 1 : 0) ||
+      next.node.depth - prev.node.depth) > 0
   )
 }
