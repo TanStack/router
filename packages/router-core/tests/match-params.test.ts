@@ -767,6 +767,28 @@ describe('params.parse route selection', () => {
   })
 
   describe('optional params', () => {
+    it('keeps __proto__ as an own param only when the segment is present', () => {
+      const rootRoute = new BaseRootRoute({})
+      const items = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/items/{-$__proto__}',
+      })
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([items]),
+        history: createMemoryHistory(),
+      })
+      router.history.destroy()
+
+      const present = router.matchRoutes('/items/value', {}).at(-1)!
+      const omitted = router.matchRoutes('/items', {}).at(-1)!
+      for (const match of [present, omitted]) {
+        expect(match.routeId).toBe(items.id)
+        expect(Object.getPrototypeOf(match.params)).toBeNull()
+      }
+      expect(Object.entries(present.params)).toEqual([['__proto__', 'value']])
+      expect(Object.entries(omitted.params)).toEqual([])
+    })
+
     it('tries bindings in order until a parser accepts a tied suffix', () => {
       const rootRoute = new BaseRootRoute({})
       const seen: Array<Record<string, string | undefined>> = []
@@ -934,6 +956,65 @@ describe('params.parse route selection', () => {
       expect(findRouteMatch('/', processedTree)?.route.id).toBe('/{-$lang}')
       expect(findRouteMatch('/about', processedTree)).toBeNull()
     })
+  })
+
+  it('adds fuzzy ** only to the final params, never to retained parser inputs', () => {
+    const rootRoute = new BaseRootRoute({})
+    const inputs: Array<Record<string, string>> = []
+    function capture<T extends Record<string, string>>(params: T) {
+      inputs.push(params)
+      return params
+    }
+    const org = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/orgs/$orgId',
+      params: { parse: (params) => capture(params) },
+    })
+    const tab = new BaseRoute({
+      getParentRoute: () => org,
+      path: 'tabs/$tab',
+    })
+    const star = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/star/$**',
+      params: { parse: (params) => capture(params) },
+    })
+    const malformed = '/orgs/bad/%ZZ'
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([org.addChildren([tab]), star]),
+      history: createMemoryHistory({ initialEntries: [malformed] }),
+    })
+    router.history.destroy()
+
+    expect(router.getMatchedRoutes('/orgs/one/extra')[1]).toEqual({
+      orgId: 'one',
+      '**': 'extra',
+    })
+    const [, params, winner] = router.getMatchedRoutes('/orgs/two/tabs/a/x%2Fy')
+    expect(winner).toBe(tab)
+    expect(Object.entries(params)).toEqual([
+      ['tab', 'a'],
+      ['orgId', 'two'],
+      ['**', 'x/y'],
+    ])
+    expect(router.getMatchedRoutes('/star/foo/bar')[1]).toEqual({ '**': 'bar' })
+    expect(router.getMatchedRoutes(malformed)[2]).toBeUndefined()
+    expect(() =>
+      router.matchRoute(
+        { to: org.fullPath, params: { orgId: 'bad' } },
+        { fuzzy: true },
+      ),
+    ).toThrow(URIError)
+
+    expect(inputs).toEqual([
+      { orgId: 'one' },
+      { orgId: 'two' },
+      { '**': 'foo' },
+      { orgId: 'bad' },
+    ])
+    for (const input of inputs) {
+      expect(Object.getPrototypeOf(input)).toBeNull()
+    }
   })
 
   it('keeps the fuzzy parent intact while trying competing children', () => {

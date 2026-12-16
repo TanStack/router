@@ -1,6 +1,6 @@
 # Headless TanStack Router benchmarks
 
-These 24 cases isolate CPU work in `@tanstack/router-core`. They use memory
+These 25 cases isolate CPU work in `@tanstack/router-core`. They use memory
 history and reactive `@tanstack/store` atoms, without a DOM or framework adapter.
 Use [client-nav](../client-nav/README.md) for rendering workloads.
 
@@ -26,6 +26,7 @@ per-invocation hooks in every mode.
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `route-tree.bench.ts`         | Construct eight fresh 100-route trees and routers, either mixed or nested.                                                                                               |
 | `match-routes.bench.ts`       | Match 64 warm paths or 64 cold paths with nested params, optional and affixed params, or encoded splats and misses.                                                      |
+| `param-copies.bench.ts`       | Read 64 warm paths with two dynamic params through `getMatchedRoutes`, which returns fresh public params even on cache hits.                                             |
 | `optional-matching.bench.ts`  | Match 16 cold paths where a static route competes with a parsing sibling with eight optional segments. Cover static, mixed, optional and tied-suffix winners.            |
 | `build-location.bench.ts`     | Build 32 links four times: half static and half dynamic, search middleware, or basepath and output rewrites. Each build gets fresh options to avoid identity-cache hits. |
 | `search-params.bench.ts`      | Parse 256 empty queries, parse or stringify 256 mixed inputs, or run 128 round trips.                                                                                    |
