@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import {
   any,
-  bindTrigger,
+  bindNative,
   createTrigger,
   focus,
   hover,
@@ -9,23 +9,27 @@ import {
   intent,
   media,
   mount,
-  sameTrigger,
+  sameLeaf,
   touchStart,
   visible,
   whileVisible,
 } from '../src/triggers'
-import type { Trigger, TriggerContext, TriggerEventName } from '../src/triggers'
+import type {
+  TriggerLeaf,
+  TriggerContext,
+  TriggerEventName,
+} from '../src/triggers'
 
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
-function bind(trigger: Trigger, options?: Partial<TriggerContext>) {
+function bind(trigger: TriggerLeaf, options?: Partial<TriggerContext>) {
   const controller = new AbortController()
   const element = document.createElement('a')
   const fire = vi.fn()
-  bindTrigger(trigger, { element, fire, signal: controller.signal, ...options })
+  bindNative(trigger, { element, fire, signal: controller.signal, ...options })
   return { element, fire, controller }
 }
 
@@ -36,31 +40,29 @@ test('equivalence normalizes built-ins and compares custom records shallowly', (
   ) => {}
   const after = createTrigger(setup)
   const ref = {}
-  expect(sameTrigger(hover(), hover({ delay: 0 }))).toBe(true)
-  expect(sameTrigger(visible(), visible({ rootMargin: '0px', delay: 0 }))).toBe(
+  expect(sameLeaf(hover(), hover({ delay: 0 }))).toBe(true)
+  expect(sameLeaf(visible(), visible({ rootMargin: '0px', delay: 0 }))).toBe(
     true,
   )
-  expect(sameTrigger(whileVisible(idle()), whileVisible(idle()))).toBe(true)
+  expect(sameLeaf(whileVisible(idle()), whileVisible(idle()))).toBe(true)
   expect(
-    sameTrigger(
+    sameLeaf(
       whileVisible(any(focus(), any(focus(), idle()))),
       whileVisible(any(focus(), idle())),
     ),
   ).toBe(true)
   expect(
-    sameTrigger(whileVisible(idle()), whileVisible(idle({ timeout: 1 }))),
+    sameLeaf(whileVisible(idle()), whileVisible(idle({ timeout: 1 }))),
   ).toBe(false)
-  expect(sameTrigger(after({ ms: 1, ref }), after({ ref, ms: 1 }))).toBe(true)
-  expect(sameTrigger(after({ ms: 1 }), after({ ms: 2 }))).toBe(false)
-  expect(sameTrigger(after({ ms: 1, ref }), after({ ms: 1, ref: {} }))).toBe(
-    false,
-  )
-  expect(sameTrigger(after({ ms: 1 }), createTrigger(setup)({ ms: 1 }))).toBe(
+  expect(sameLeaf(after({ ms: 1, ref }), after({ ref, ms: 1 }))).toBe(true)
+  expect(sameLeaf(after({ ms: 1 }), after({ ms: 2 }))).toBe(false)
+  expect(sameLeaf(after({ ms: 1, ref }), after({ ms: 1, ref: {} }))).toBe(false)
+  expect(sameLeaf(after({ ms: 1 }), createTrigger(setup)({ ms: 1 }))).toBe(
     false,
   )
 })
 
-test('aborting during synchronous setup cleans up and skips later children', () => {
+test('aborting during synchronous setup cleans up and ignores stale emissions', () => {
   const controller = new AbortController()
   const cleanup = vi.fn()
   const fire = vi.fn(() => controller.abort())
@@ -70,19 +72,24 @@ test('aborting during synchronous setup cleans up and skips later children', () 
     context.fire()
     return cleanup
   })
-  const next = vi.fn()
-  bind(any(first(), createTrigger(next)()), { signal: controller.signal, fire })
+  bind(first(), { signal: controller.signal, fire })
   late()
   expect(fire).toHaveBeenCalledTimes(1)
   expect(cleanup).toHaveBeenCalledOnce()
-  expect(next).not.toHaveBeenCalled()
 })
 
-test('native groups deduplicate equivalent leaves and keep emitting', () => {
+test('a visible group deduplicates equivalent leaves and keeps emitting', () => {
   vi.useFakeTimers()
+  const { notify } = mockVisibility()
   const { element, fire, controller } = bind(
-    any(hover({ delay: 80 }), any(hover({ delay: 80 }), focus(), touchStart())),
+    whileVisible(
+      any(
+        hover({ delay: 80 }),
+        any(hover({ delay: 80 }), focus(), touchStart()),
+      ),
+    ),
   )
+  notify(true)
   element.dispatchEvent(new Event('pointerenter'))
   element.dispatchEvent(new Event('focus'))
   expect(fire).toHaveBeenCalledTimes(1)
@@ -291,9 +298,15 @@ test('missing browser capabilities do not substitute other triggers', () => {
   vi.stubGlobal('requestIdleCallback', undefined)
   vi.stubGlobal('IntersectionObserver', undefined)
   vi.stubGlobal('matchMedia', undefined)
-  const { fire } = bind(
-    any(idle(), visible(), whileVisible(mount()), media('all')),
-  )
+  const fire = vi.fn()
+  for (const trigger of [
+    idle(),
+    visible(),
+    whileVisible(mount()),
+    media('all'),
+  ]) {
+    bind(trigger, { fire })
+  }
   vi.runAllTimers()
   expect(fire).not.toHaveBeenCalled()
 })

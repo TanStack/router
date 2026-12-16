@@ -1,6 +1,6 @@
 import { reportPreloadError } from './link'
 import { loadRouteChunk } from './load-client'
-import { getUrlScheme } from './utils'
+import { getUrlScheme, last } from './utils'
 import type { ToOptions } from './link'
 import type { ParsedLocation } from './location'
 import type { AnyRoute, PreloadableObj } from './route'
@@ -35,38 +35,45 @@ export async function preloadRouteCode<
 }
 
 /** @experimental Internal adapter entry point for sharing work within one wakeup. */
-export async function _preloadRouteCode(
+export function _preloadRouteCode(
   router: AnyRouter,
   location: ParsedLocation,
   batch?: Map<AnyRoute, Promise<boolean>>,
 ): Promise<boolean> {
   const [routes] = router.getMatchedRoutes(location.pathname)
-  const ready = await Promise.all(
-    routes.map((route) => {
-      let promise = batch?.get(route)
-      if (!promise) {
-        promise = preloadMatchCode(route)
-        if (batch) {
-          // Report once per shared import, not once per waiting Link.
-          promise = promise.catch(reportPreloadError)
-          batch.set(route, promise)
-        }
+  return warm(last(routes)!)
+
+  // Readiness includes ancestors, so every URL matching the same leaf can
+  // reuse the whole branch within this wakeup.
+  function warm(route: AnyRoute): Promise<boolean> {
+    let promise = batch?.get(route)
+    if (!promise) {
+      promise = preloadMatchCode(route, warm)
+      if (batch) {
+        promise = promise.catch(reportPreloadError)
+        batch.set(route, promise)
       }
-      return promise
-    }),
-  )
-  return ready.every(Boolean)
+    }
+    return promise
+  }
 }
 
-async function preloadMatchCode(route: AnyRoute): Promise<boolean> {
+async function preloadMatchCode(
+  route: AnyRoute,
+  warm: (route: AnyRoute) => Promise<boolean>,
+): Promise<boolean> {
   const options = route.options
   const loader = options.loader
   const handler: PreloadableObj | undefined =
     typeof loader === 'function' ? loader : loader?.handler
-  await Promise.all([loadRouteChunk(route), handler?.preload?.()])
+  const [parentReady] = await Promise.all([
+    route.parentRoute ? warm(route.parentRoute) : true,
+    loadRouteChunk(route),
+    handler?.preload?.(),
+  ])
 
   // HMR can replace the options and updateLoader can replace just the handler.
-  if (route.options !== options || options.loader !== loader) {
+  if (!parentReady || route.options !== options || options.loader !== loader) {
     return false
   }
   // Lazy component wrappers handle failures at render time and only remove

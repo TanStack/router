@@ -1,5 +1,6 @@
 import { isServer } from '@tanstack/router-core/isServer'
 import { reportPreloadError } from './link'
+import { preloadClientRoute } from './load-client'
 import { _preloadRouteCode } from './preloadRouteCode'
 import { isPlainObject } from './utils'
 import type { AnyRoute } from './route'
@@ -84,25 +85,6 @@ export function sameLeaf(a: TriggerLeaf, b: TriggerLeaf) {
     a === b ||
     (a.bind === b.bind && (a.equal ?? Object.is)(a.options, b.options))
   )
-}
-
-/** @experimental Compare binding identity and normalized options. */
-export function sameTrigger(a: Trigger, b: Trigger): boolean {
-  if ('triggers' in a || 'triggers' in b) {
-    return (
-      'triggers' in a &&
-      'triggers' in b &&
-      sameGroup(leaves(a.triggers), leaves(b.triggers))
-    )
-  }
-  return sameLeaf(a, b)
-}
-
-/** @experimental Attach to a mounted element until the host aborts. */
-export function bindTrigger(trigger: Trigger, context: HostContext): void {
-  for (const child of leaves([trigger])) {
-    bindNative(child, context)
-  }
 }
 
 /** @experimental Hosts without synthetic events listen directly on the element. */
@@ -689,7 +671,7 @@ class LinkPlan {
           async fire(factory, batch) {
             try {
               if (data) {
-                await router.preloadRoute({ ...ref.destination, _pt: factory })
+                await preloadClientRoute(router, ref.destination!, factory)
               } else if (
                 (await _preloadRouteCode(
                   router,

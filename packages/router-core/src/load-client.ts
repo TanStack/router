@@ -12,7 +12,6 @@ import { isPromise } from './utils'
 import type { GLOBAL_SEROVAL, GLOBAL_TSR } from './ssr/constants'
 import type { TsrSsrGlobal } from './ssr/types'
 import type { ParsedLocation } from './location'
-import type { NavigateOptions } from './link'
 import type { AnyRouteMatch } from './Matches'
 import type { NotFoundError } from './not-found'
 import type {
@@ -22,10 +21,8 @@ import type {
   RouteLoaderFn,
 } from './route'
 import type { AnyRedirect } from './redirect'
-import type { AnyRouter, RouterCore, TrailingSlashOption } from './router'
+import type { AnyRouter } from './router'
 import type { PreloadTrigger } from './triggers'
-import type { RoutePaths } from './routeInfo'
-import type { RouterHistory } from '@tanstack/history'
 
 type RouteComponentType =
   | 'component'
@@ -283,13 +280,11 @@ type BackgroundLoaderTask = [
   candidate: WorkMatch,
 ]
 
-type PreloadOptions = { _pt?: PreloadTrigger }
-
 type ExecuteLaneOptions = [
   controller: AbortController,
   redirects: number,
   base: Array<AnyRouteMatch>,
-  preload?: PreloadOptions,
+  preload?: true | PreloadTrigger,
   sync?: boolean,
   forceStaleReload?: boolean,
   resolvedPrefix?: number,
@@ -603,7 +598,7 @@ function getLoaderContext(
   route: AnyRoute,
   controller: AbortController,
   parentMatchPromise: Promise<WorkMatch> | undefined,
-  preload: PreloadOptions | undefined,
+  preload: ExecuteLaneOptions[3 /* preload */],
 ): LoaderFnContext {
   const location = lane[0 /* location */]
   return {
@@ -617,7 +612,7 @@ function getLoaderContext(
     cause: preload ? ('preload' as const) : match.cause,
     abortController: controller,
     preload: !!preload,
-    preloadTrigger: preload?._pt,
+    preloadTrigger: preload === true ? undefined : preload,
     deps: match.loaderDeps,
     parentMatchPromise: parentMatchPromise as any,
     context: match.context,
@@ -2116,38 +2111,10 @@ export async function refreshClientRoute(
   await loadClientRoute(router, { sync: true })
 }
 
-export async function preloadClientRoute<
-  TRouteTree extends AnyRoute,
-  TTrailingSlashOption extends TrailingSlashOption,
-  TDefaultStructuralSharingOption extends boolean,
-  TRouterHistory extends RouterHistory,
-  TDehydrated extends Record<string, any> = Record<string, any>,
-  TFrom extends RoutePaths<TRouteTree> | string = string,
-  TTo extends string | undefined = undefined,
-  TMaskFrom extends RoutePaths<TRouteTree> | string = TFrom,
-  TMaskTo extends string = '',
->(
-  router: RouterCore<
-    TRouteTree,
-    TTrailingSlashOption,
-    TDefaultStructuralSharingOption,
-    TRouterHistory,
-    TDehydrated
-  >,
-  opts: NavigateOptions<
-    RouterCore<
-      TRouteTree,
-      TTrailingSlashOption,
-      TDefaultStructuralSharingOption,
-      TRouterHistory,
-      TDehydrated
-    >,
-    TFrom,
-    TTo,
-    TMaskFrom,
-    TMaskTo
-  > &
-    PreloadOptions,
+export async function preloadClientRoute(
+  router: AnyRouter,
+  opts: Parameters<AnyRouter['buildLocation']>[0],
+  trigger?: PreloadTrigger,
 ): Promise<Array<AnyRouteMatch> | undefined> {
   if (
     process.env.NODE_ENV !== 'production' &&
@@ -2156,9 +2123,7 @@ export async function preloadClientRoute<
   ) {
     return
   }
-  let location = router.buildLocation(
-    opts as Parameters<typeof router.buildLocation>[0],
-  )
+  let location = router.buildLocation(opts)
   for (let redirects = 0; ; redirects++) {
     const base = router._committed
     const controller = new AbortController()
@@ -2176,7 +2141,7 @@ export async function preloadClientRoute<
           controller,
           redirects,
           base,
-          opts,
+          trigger ?? true,
         ])
       } finally {
         if (active) {

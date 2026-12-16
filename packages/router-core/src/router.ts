@@ -132,7 +132,6 @@ import type {
   InitialHydrationScriptTags,
 } from './ssr/hydrationScripts'
 import type { GetStoreConfig, RouterStores } from './stores'
-import type { PreloadTrigger } from './triggers'
 
 function isExternalUrl(url: URL, origin: string) {
   return (
@@ -720,10 +719,7 @@ export type PreloadRouteFn<
     TTo,
     TMaskFrom,
     TMaskTo
-  > & {
-    /** @internal Compact Link-to-loader key for the firing preload factory. */
-    _pt?: PreloadTrigger
-  },
+  >,
 ) => Promise<Array<AnyRouteMatch> | undefined>
 
 export type MatchRouteFn<
@@ -2699,7 +2695,7 @@ export class RouterCore<
     TDefaultStructuralSharingOption,
     TRouterHistory,
     TDehydrated
-  > = (opts) => preloadClientRoute(this, opts)
+  > = (opts) => preloadClientRoute(this, opts as Parameters<BuildLocationFn>[0])
 
   matchRoute: MatchRouteFn<
     TRouteTree,
