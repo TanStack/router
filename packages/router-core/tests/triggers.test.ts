@@ -209,6 +209,21 @@ test('leaving visibility cancels dwell and stale observer notifications are igno
   expect(fire).toHaveBeenCalledOnce()
 })
 
+test('a one-shot host can abort a visible group on its first synchronous emission', () => {
+  const { notify, disconnect } = mockVisibility()
+  const controller = new AbortController()
+  const next = vi.fn()
+  const fire = vi.fn(() => controller.abort())
+  bind(whileVisible(any(mount(), focus(), createTrigger(next)())), {
+    signal: controller.signal,
+    fire,
+  })
+  notify(true)
+  expect(fire).toHaveBeenCalledExactlyOnceWith(mount)
+  expect(next).not.toHaveBeenCalled()
+  expect(disconnect).toHaveBeenCalledOnce()
+})
+
 test('whileVisible disposes partial subscriptions when a child fails to bind', () => {
   const { notify } = mockVisibility()
   const dispose = vi.fn()
