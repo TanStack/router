@@ -66,6 +66,10 @@ function toValue(str: unknown) {
 export function decode(str: any): any {
   const result: Record<string, unknown> = createNull()
 
+  if (str === '') {
+    return result
+  }
+
   for (const [key, value] of new URLSearchParams(str)) {
     const previousValue = result[key]
     const parsed = toValue(value)
