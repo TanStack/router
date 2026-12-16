@@ -236,9 +236,7 @@ async function contextualize(
   const globalBoundary = lane.matches.findIndex((match) => match._notFound)
   let end = globalBoundary < 0 ? lane.matches.length : globalBoundary + 1
   let failure: IndexedOutcome | undefined
-  let parentContext: Record<string, unknown> = {
-    ...(router.options.context ?? {}),
-  }
+  let parentContext: Record<string, unknown> = { ...router.options.context }
 
   for (let index = 0; index < end; index++) {
     const match = lane.matches[index]!
@@ -263,9 +261,9 @@ async function contextualize(
       break
     }
 
+    // Only a root without a context hook still owns the initial snapshot.
     let context = parentContext
     try {
-      let routeContext
       if (route.options.context) {
         const routeContextOptions: RouteContextOptions<
           any,
@@ -286,11 +284,10 @@ async function contextualize(
           matches: lane.matches,
           routeId: route.id,
         }
-        routeContext = route.options.context(routeContextOptions) ?? undefined
-      }
-      context = {
-        ...parentContext,
-        ...routeContext,
+        const routeContext = route.options.context(routeContextOptions)
+        context = { ...parentContext, ...routeContext }
+      } else if (index > 0) {
+        context = { ...parentContext }
       }
       match.context = context
     } catch (cause) {
