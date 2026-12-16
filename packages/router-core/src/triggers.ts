@@ -31,12 +31,11 @@ export type TriggerContext = {
   signal: AbortSignal
   on?: (name: TriggerEventName, handler: Handler) => void
   owner?: object
-  batch?: (cache: Batch) => void
   pending?: Set<() => void>
 }
 
 type BindingContext = Omit<TriggerContext, 'fire'> & {
-  fire: (factory: PreloadTrigger) => void
+  fire: (factory: PreloadTrigger, batch?: Batch) => void
 }
 
 type Cleanup = void | (() => void)
@@ -400,11 +399,7 @@ function bindIdle(context: BindingContext, timeout?: number): Cleanup {
           batches.delete(timeout)
           const cache: Batch = new Map()
           for (const item of pending) {
-            if (item.batch) {
-              item.batch(cache)
-            } else {
-              item.fire(idle)
-            }
+            item.fire(idle, cache)
           }
           pending.clear()
         }
@@ -580,7 +575,7 @@ export interface PreloadPlan {
 
 /** @experimental Prepare a reusable Link plan without starting subscriptions. */
 export function preloadPlan(
-  plan: PreloadPlan & { triggers?: never },
+  plan: PreloadPlan & { triggers?: never; bind?: never },
 ): LinkPlan | false {
   if (isServer ?? typeof window === 'undefined') {
     return false
@@ -660,7 +655,7 @@ class LinkPlan {
         const controller = new AbortController()
         const binding: Binding = { trigger, data, controller }
         bindings.push(binding)
-        const warm = async (batch?: Batch) => {
+        const warm = async (_factory: PreloadTrigger, batch?: Batch) => {
           try {
             if (
               (await _preloadRouteCode(
@@ -694,8 +689,7 @@ class LinkPlan {
                   })
                   .catch(reportPreloadError)
               }
-            : () => warm(),
-          batch: data ? undefined : warm,
+            : warm,
           on(name, handler) {
             binding.handlers ??= {}
             binding.handlers[name] = handler

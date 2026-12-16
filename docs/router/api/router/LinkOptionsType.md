@@ -36,7 +36,7 @@ The `LinkOptions` object accepts/contains the following properties:
 - Type: `false | 'intent' | 'viewport' | 'render'`
 - Optional
 - If set, the link's preloading strategy will be set to this value.
-- **Experimental (React):** Also accepts a `Trigger`, a `PreloadPlan` or the result of `preloadPlan(...)`. A plan replaces the whole router default. Trigger delays are configured on the factory, not with `preloadDelay`.
+- **Experimental (React):** Also accepts the result of `preloadPlan(...)`. A plan replaces the whole router default. Configure trigger delays on the factory, not with `preloadDelay`.
 - See the [Preloading guide](../../guide/preloading.md) for more information.
 
 ### `preloadDelay`

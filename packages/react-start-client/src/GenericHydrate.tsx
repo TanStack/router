@@ -314,11 +314,8 @@ function useHydrationGate(props: InternalHydrateProps) {
             resolveGate()
           }
         },
-        (error) => {
-          if (!controller.abortController.signal.aborted) {
-            setPrefetchError(error)
-          }
-        },
+        // The original promise reports the error. Keep the gate closed.
+        () => {},
       )
     }
 

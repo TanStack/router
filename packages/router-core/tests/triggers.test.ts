@@ -134,12 +134,11 @@ function mockIdle() {
 test('idle shares one wakeup and cache per owner and deadline', () => {
   const { request, cancel } = mockIdle()
   const owner = {}
-  const batch = vi.fn()
-  const stale = bind(idle(), { owner, batch })
-  const first = bind(idle(), { owner, batch })
-  bind(idle({}), { owner, batch })
-  const other = bind(idle(), { owner: {}, batch })
-  bind(idle({ timeout: 500 }), { owner, batch })
+  const stale = bind(idle(), { owner })
+  const first = bind(idle(), { owner })
+  const second = bind(idle({}), { owner })
+  const other = bind(idle(), { owner: {} })
+  const later = bind(idle({ timeout: 500 }), { owner })
   expect(request).toHaveBeenCalledTimes(3)
   expect(request.mock.calls[0]![1]).toBeUndefined()
   expect(request.mock.calls[2]![1]).toEqual({ timeout: 500 })
@@ -150,10 +149,12 @@ test('idle shares one wakeup and cache per owner and deadline', () => {
   for (const [run] of request.mock.calls) {
     run()
   }
-  expect(batch).toHaveBeenCalledTimes(3)
-  expect(first.fire).not.toHaveBeenCalled()
-  expect(batch.mock.calls[0]![0]).toBe(batch.mock.calls[1]![0])
-  expect(batch.mock.calls[0]![0]).not.toBe(batch.mock.calls[2]![0])
+  expect(stale.fire).not.toHaveBeenCalled()
+  expect(other.fire).not.toHaveBeenCalled()
+  expect(first.fire).toHaveBeenCalledExactlyOnceWith(idle, expect.any(Map))
+  const cache = first.fire.mock.calls[0]![1]
+  expect(second.fire.mock.calls[0]![1]).toBe(cache)
+  expect(later.fire.mock.calls[0]![1]).not.toBe(cache)
 })
 
 test('a cancelled idle wakeup cannot drain or remove a replacement for the same owner', () => {
@@ -231,11 +232,10 @@ test('whileVisible disposes partial subscriptions when a child fails to bind', (
 test('whileVisible re-arms gated events and idle without retaining old subscriptions', () => {
   const { request, cancel } = mockIdle()
   const { notify } = mockVisibility()
-  const batch = vi.fn()
   const on = vi.fn<NonNullable<TriggerContext['on']>>()
   const trigger = whileVisible(any(idle(), focus()))
   expect(trigger.events).toContain('onFocus')
-  const { fire, controller } = bind(trigger, { batch, on })
+  const { fire, controller } = bind(trigger, { on })
   const enter = on.mock.calls.find(([name]) => name === 'onFocus')![1]
   enter({})
   expect(request).not.toHaveBeenCalled()
@@ -248,14 +248,13 @@ test('whileVisible re-arms gated events and idle without retaining old subscript
   enter({})
   request.mock.calls[0]![0]()
   request.mock.calls[1]![0]()
-  expect(batch).toHaveBeenCalledOnce()
-  expect(fire).toHaveBeenCalledOnce()
-  expect(fire).toHaveBeenCalledWith(focus)
+  expect(fire).toHaveBeenNthCalledWith(1, focus)
+  expect(fire).toHaveBeenNthCalledWith(2, idle, expect.any(Map))
   controller.abort()
   enter({})
   notify(true)
   expect(request).toHaveBeenCalledTimes(2)
-  expect(fire).toHaveBeenCalledOnce()
+  expect(fire).toHaveBeenCalledTimes(2)
 })
 
 test('media responds to initial and subsequent matches until abort', () => {

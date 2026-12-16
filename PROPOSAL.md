@@ -303,7 +303,7 @@ Official guidance reviewed 2026-12-16:
 
 ## Evidence and open decisions
 
-**No rendering parity claim.** Against `5266c4eb1b`, local CodSpeed
+**No rendering parity claim.** Comparing `40d76112c7` with `5266c4eb1b`, local CodSpeed
 walltime flagged improvements for a prepared ten-product list on
 [mount](https://app.codspeed.io/TanStack/router/runs/compare/6b22e07c3e9048971f59e3b5..6b22e09fac8e2d9a519324a6)
 and [warm SSR](https://app.codspeed.io/TanStack/router/runs/compare/6b22e0b19d01ededacf3dc95..6b22e0c69d01ededacf3dc96),
@@ -347,7 +347,7 @@ was inconclusive. Against `50f9be67b8`, the separate 500-Link active-state
 update control at 4x CPU was inconclusive for both paths. These tests
 measure navigation, not rendering parity.
 
-**[Production JS](benchmarks/bundle-size/README.md)**, prepared-only minus
+**[Production JS](benchmarks/bundle-size/README.md)**, `40d76112c7` minus
 `5266c4eb1b` with identical fixtures. Bytes are raw / Brotli / gzip.
 The change removes 53 net production source lines, including the resolver,
 descriptor-to-Link references and two redundant procedural prefetch flags.
