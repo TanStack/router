@@ -2,6 +2,7 @@ import { cleanup, render, screen, waitFor } from '@solidjs/testing-library'
 import { afterEach, expect, test, vi } from 'vitest'
 import { createControlledPromise } from '@tanstack/router-core'
 import {
+  Match,
   Outlet,
   RouterProvider,
   createLazyRoute,
@@ -9,6 +10,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  useChildMatches,
 } from '../src'
 import type { ControlledPromise } from '@tanstack/router-core'
 
@@ -51,6 +53,169 @@ function track<T>(operation: Promise<T>) {
   pendingOperations.add(operation)
   return operation
 }
+
+test('a custom outlet follows a changing Match route ID after a pending fallback', async () => {
+  const gate = controlled()
+  const root = createRootRoute({
+    component: () => {
+      const children = useChildMatches()
+      return <Match routeId={children()[0]!.routeId} />
+    },
+  })
+  const first = createRoute({
+    getParentRoute: () => root,
+    path: '/first',
+    component: () => <div>First</div>,
+  })
+  const second = createRoute({
+    getParentRoute: () => root,
+    path: '/second',
+    pendingMs: 0,
+    pendingMinMs: 0,
+    loader: () => gate,
+    component: () => <div>Second</div>,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([first, second]),
+    history: createMemoryHistory({ initialEntries: ['/first'] }),
+    defaultPendingComponent: () => <div>Pending</div>,
+  })
+  render(() => <RouterProvider router={router} />)
+  await screen.findByText('First')
+  const navigation = track(router.navigate({ to: '/second' }))
+  await screen.findByText('Pending')
+  gate.resolve()
+  await navigation
+  expect(screen.getByText('Second')).toBeVisible()
+})
+
+test('a deferred pending render never exposes a synchronous guard as fetching', async () => {
+  const observed = controlled()
+  const phases: Array<unknown> = []
+  const root = createRootRoute({ component: Outlet })
+  const home = createRoute({
+    getParentRoute: () => root,
+    path: '/',
+    component: () => <div>Home</div>,
+  })
+  const page = createRoute({
+    getParentRoute: () => root,
+    path: '/page',
+    pendingMs: 0,
+    pendingMinMs: 0,
+    pendingComponent: () => <div>Pending</div>,
+    beforeLoad: () => {
+      queueMicrotask(() => {
+        phases.push(router.state.matches.at(-1)?.isFetching)
+        observed.resolve()
+      })
+    },
+    component: () => <div>Ready</div>,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([home, page]),
+    history: createMemoryHistory(),
+  })
+  render(() => <RouterProvider router={router} />)
+  await screen.findByText('Home')
+  const navigation = track(router.navigate({ to: '/page' }))
+  await observed
+  expect(phases).toEqual([false])
+  await navigation
+  expect(screen.getByText('Ready')).toBeVisible()
+})
+
+test('only a visible fallback starts the pending minimum after a guard replaces itself', async () => {
+  const parent = controlled()
+  const guard = controlled()
+  const root = createRootRoute({
+    component: Outlet,
+    validateSearch: (search: Record<string, unknown>) => ({
+      revision: Number(search.revision ?? 0),
+    }),
+    beforeLoad: ({ search }) => (search.revision === 2 ? parent : undefined),
+  })
+  const home = createRoute({
+    getParentRoute: () => root,
+    path: '/',
+    component: () => <div>Home</div>,
+  })
+  const page = createRoute({
+    getParentRoute: () => root,
+    path: '/page',
+    pendingMs: 0,
+    pendingMinMs: 100,
+    pendingComponent: () => <div>Pending</div>,
+    beforeLoad: ({ navigate, search }) => {
+      if (search.revision === 1) {
+        track(navigate({ to: '/page', search: { revision: 2 } }))
+        return
+      }
+      return guard
+    },
+    component: () => <div>Second</div>,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([home, page]),
+    history: createMemoryHistory(),
+  })
+  render(() => <RouterProvider router={router} />)
+  await screen.findByText('Home')
+  vi.useFakeTimers()
+  const navigation = track(
+    router.navigate({ to: '/page', search: { revision: 1 } }),
+  )
+  await vi.advanceTimersByTimeAsync(150)
+  expect(router.state.location.search).toMatchObject({ revision: 2 })
+  expect(screen.getByText('Home')).toBeVisible()
+  parent.resolve()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(screen.getByText('Pending')).toBeVisible()
+  guard.resolve()
+  await vi.advanceTimersByTimeAsync(99)
+  expect(screen.getByText('Pending')).toBeVisible()
+  await vi.advanceTimersByTimeAsync(1)
+  await navigation
+  expect(screen.getByText('Second')).toBeVisible()
+})
+
+test('a newly presented pending route reflects its current guard and loader', async () => {
+  const guard = controlled()
+  const loader = controlled()
+  const root = createRootRoute({ component: Outlet })
+  const home = createRoute({
+    getParentRoute: () => root,
+    path: '/',
+    component: () => <div>Home</div>,
+  })
+  const next = createRoute({
+    getParentRoute: () => root,
+    path: '/next',
+    pendingMs: 0,
+    pendingMinMs: 0,
+    beforeLoad: () => guard,
+    loader: () => loader,
+    pendingComponent: () => <div>Pending</div>,
+    component: () => <div>Ready</div>,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([home, next]),
+    history: createMemoryHistory(),
+  })
+  render(() => <RouterProvider router={router} />)
+  await screen.findByText('Home')
+  const navigation = track(router.navigate({ to: '/next' }))
+  await screen.findByText('Pending')
+  expect(router.state.matches.at(-1)?.isFetching).toBe('beforeLoad')
+  guard.resolve()
+  await waitFor(() =>
+    expect(router.state.matches.at(-1)?.isFetching).toBe('loader'),
+  )
+  loader.resolve()
+  await navigation
+  expect(screen.getByText('Ready')).toBeVisible()
+  expect(router.state.matches.at(-1)?.isFetching).toBe(false)
+})
 
 function setup() {
   const navigationBeforeLoadStarted = controlled()

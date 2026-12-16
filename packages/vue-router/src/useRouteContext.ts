@@ -1,4 +1,4 @@
-import { useMatch } from './useMatch'
+import { useMatchField } from './useMatch'
 import type * as Vue from 'vue'
 import type {
   AnyRouter,
@@ -23,9 +23,5 @@ export function useRouteContext<
 >(
   opts: UseRouteContextOptions<TRouter, TFrom, TStrict, TSelected>,
 ): Vue.Ref<UseRouteContextResult<TRouter, TFrom, TStrict, TSelected>> {
-  return useMatch({
-    ...opts,
-    select: (match) =>
-      opts.select ? opts.select(match.context) : match.context,
-  }) as any
+  return useMatchField(opts, 'context')
 }

@@ -1,4 +1,4 @@
-import { useSelector } from '@tanstack/vue-store'
+import { useRouterStore } from './routerStores'
 import { useRouter } from './useRouter'
 import type {
   AnyRouter,
@@ -25,7 +25,7 @@ export function useLocation<
   opts?: UseLocationBaseOptions<TRouter, TSelected>,
 ): Vue.Ref<UseLocationResult<TRouter, TSelected>> {
   const router = useRouter<TRouter>()
-  return useSelector(router.stores.location, (location) =>
+  return useRouterStore(router, router.stores.location, (location) =>
     opts?.select ? opts.select(location) : location,
   ) as Vue.Ref<UseLocationResult<TRouter, TSelected>>
 }

@@ -45,7 +45,7 @@ export const Scripts = () => {
   }
 
   if (isServer ?? router.isServer) {
-    const activeMatches = router.stores.matches.get()
+    const activeMatches = router.stores.published.get()
     return renderScripts(
       composeSsrBodyScripts(
         getParts(activeMatches),
@@ -55,7 +55,7 @@ export const Scripts = () => {
   }
 
   // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-  const scripts = useSelector(router.stores.matches, getScripts, {
+  const scripts = useSelector(router.stores.published, getScripts, {
     compare: deepEqual,
   })
 

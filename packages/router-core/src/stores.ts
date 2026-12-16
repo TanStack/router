@@ -1,4 +1,4 @@
-import { arraysEqual, functionalUpdate } from './utils'
+import { functionalUpdate } from './utils'
 
 import type { AnyRoute } from './route'
 import type { RouterState } from './router'
@@ -72,6 +72,8 @@ export interface RouterStores<in out TRouteTree extends AnyRoute> {
   >
   ids: RouterWritableStore<Array<string>>
   matches: ReadableStore<Array<AnyRouteMatch>>
+  /** Exact array offered to the renderer, independent of fetching updates. */
+  published: ReadableStore<Array<AnyRouteMatch>>
   __store: RouterReadableStore<RouterState<TRouteTree>>
 
   byRoute: Map<string, MatchStore>
@@ -103,7 +105,9 @@ export function createRouterStores<TRouteTree extends AnyRoute>(
     createMutableStore<RouterState<TRouteTree>['resolvedLocation']>(undefined)
   const ids = createMutableStore<Array<string>>([])
 
-  // 1st order derived stores
+  const published = createMutableStore<Array<AnyRouteMatch>>([])
+  // TODO(v2): Move fetching progress off RouteMatch so full-match readers
+  // can share the renderer's snapshot.
   const matches = createReadonlyStore(() =>
     ids.get().map((id) => byRoute.get(id)!.get()!),
   )
@@ -133,8 +137,8 @@ export function createRouterStores<TRouteTree extends AnyRoute>(
     resolvedLocation,
     ids,
 
-    // derived
     matches,
+    published,
 
     // non-reactive state
     byRoute,
@@ -151,28 +155,28 @@ export function createRouterStores<TRouteTree extends AnyRoute>(
 
   // setters to update non-reactive utilities in sync with the reactive stores
   function setMatches(nextMatches: Array<AnyRouteMatch>) {
-    const previousIds = ids.get()
-    const nextIds = nextMatches.map((match) => match.routeId)
-
     batch(() => {
-      // Publish lane membership first so framework trees reconcile departures
-      // before observers of a leaving route receive its tombstone.
-      if (!arraysEqual(previousIds, nextIds)) {
+      // Reconcile membership before releasing departing matches.
+      const previousIds = ids.get()
+      if (
+        previousIds.length !== nextMatches.length ||
+        nextMatches.some((match, i) => match.routeId !== previousIds[i])
+      ) {
+        const nextIds = nextMatches.map((match) => match.routeId)
         ids.set(nextIds)
-      }
-
-      for (const id of previousIds) {
-        if (!nextIds.includes(id)) {
-          byRoute.get(id)!.set(() => undefined)
+        for (const id of previousIds) {
+          if (!nextIds.includes(id)) {
+            byRoute.get(id)!.set(() => undefined)
+          }
         }
       }
 
       for (const nextMatch of nextMatches) {
-        const matchStore = getMatchStore(nextMatch.routeId)
-        if (matchStore.get() !== nextMatch) {
-          matchStore.set(nextMatch)
-        }
+        getMatchStore(nextMatch.routeId).set(nextMatch)
       }
+      // A synchronous state or match observer can replace this offer before
+      // the framework queues the render.
+      published.set(nextMatches)
     })
   }
 

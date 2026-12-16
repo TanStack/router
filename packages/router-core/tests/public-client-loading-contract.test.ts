@@ -14,6 +14,233 @@ afterEach(() => {
 })
 
 describe('public client loading contracts', () => {
+  test('only asynchronous guards expose a live fetching phase, including to late readers', async () => {
+    const gate = createControlledPromise<void>()
+    const phases: Array<unknown> = []
+    let wait = false
+    const root = new BaseRootRoute({
+      beforeLoad: () => {
+        phases.push(router.state.matches[0]?.isFetching)
+        return wait ? gate : undefined
+      },
+    })
+    const router = createTestRouter({
+      routeTree: root,
+      history: createMemoryHistory(),
+    })
+    await router.load()
+    await router.load()
+    expect(phases).toEqual([undefined, false])
+
+    wait = true
+    const navigation = router.load()
+    await vi.waitFor(() =>
+      expect(router.state.matches[0]?.isFetching).toBe('beforeLoad'),
+    )
+    const loading = router.state.matches[0]!
+    gate.resolve()
+    await navigation
+    expect(router.state.matches[0]?.isFetching).toBe(false)
+    expect(loading.isFetching).toBe('beforeLoad')
+  })
+
+  test('a superseding guard failure cannot inherit a child refresh or rewrite earlier fetching snapshots', async () => {
+    const refresh = createControlledPromise<string>()
+    let fail = false
+    const root = new BaseRootRoute({
+      beforeLoad: () => {
+        if (fail) {
+          throw new Error('Access changed')
+        }
+      },
+    })
+    const page = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/',
+      loader: vi.fn().mockReturnValueOnce('cached').mockReturnValue(refresh),
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([page]),
+      history: createMemoryHistory(),
+    })
+    await router.load()
+    await router.invalidate()
+    const refreshing = router.state.matches.at(-1)!
+    expect(refreshing.isFetching).toBe('loader')
+    fail = true
+    await router.load()
+    refresh.resolve('stale')
+    expect(router.state.matches[0]?.status).toBe('error')
+    expect(router.state.matches.map((match) => match.isFetching)).toEqual([
+      false,
+      false,
+    ])
+    expect(refreshing.isFetching).toBe('loader')
+  })
+
+  test('a foreground commit cannot restart settled background progress', async () => {
+    // Vary the loader's completion across both sides of the foreground commit.
+    for (let delay = 0; delay <= 16; delay++) {
+      const head = createControlledPromise<void>()
+      const started = createControlledPromise<void>()
+      let count = 0
+      const root = new BaseRootRoute({
+        loader: async () => {
+          for (let i = 0; i < delay; i++) {
+            await Promise.resolve()
+          }
+          return ++count
+        },
+        head: async ({ loaderData }) => {
+          if (loaderData === 2) {
+            started.resolve()
+            await head
+          }
+          return {}
+        },
+      })
+      const router = createTestRouter({
+        routeTree: root,
+        history: createMemoryHistory(),
+      })
+      await router.load()
+      await router.invalidate()
+      await started
+      try {
+        expect(router.state.matches[0]?.isFetching).toBe(false)
+      } finally {
+        head.resolve()
+      }
+    }
+  })
+
+  test('a filtered invalidation sees a settled refresh while its head is still loading', async () => {
+    const refresh = createControlledPromise<string>()
+    const head = createControlledPromise<void>()
+    const started = createControlledPromise<void>()
+    const loader = vi
+      .fn()
+      .mockReturnValueOnce('old')
+      .mockReturnValueOnce(refresh)
+      .mockReturnValue('latest')
+    const root = new BaseRootRoute({
+      staleTime: Infinity,
+      loader,
+      head: async ({ loaderData }) => {
+        if (loaderData === 'refreshed' && started.status === 'pending') {
+          started.resolve()
+          await head
+        }
+        return {}
+      },
+    })
+    const router = createTestRouter({
+      routeTree: root,
+      history: createMemoryHistory(),
+    })
+    await router.load()
+    await router.invalidate()
+    refresh.resolve('refreshed')
+    await started
+    try {
+      expect(router.state.matches[0]?.isFetching).toBe(false)
+      await router.invalidate({
+        sync: true,
+        filter: (match) => !match.isFetching,
+      })
+      expect(router.state.matches[0]?.loaderData).toBe('latest')
+    } finally {
+      head.resolve()
+    }
+  })
+
+  test('filtered invalidation can refresh a route whose background work was superseded by a pending page', async () => {
+    const refresh = createControlledPromise<string>()
+    const next = createControlledPromise<void>()
+    const onStay = vi.fn()
+    const onLeave = vi.fn()
+    const root = new BaseRootRoute()
+    const page = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/a',
+      onStay,
+      onLeave,
+      staleTime: Infinity,
+      loader: vi
+        .fn()
+        .mockReturnValueOnce('cached')
+        .mockReturnValueOnce(refresh)
+        .mockReturnValue('fresh'),
+    })
+    const other = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/b',
+      pendingMs: 0,
+      pendingMinMs: 0,
+      pendingComponent: () => null,
+      loader: () => next,
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([page, other]),
+      history: createMemoryHistory({ initialEntries: ['/a'] }),
+    })
+    await router.load()
+    await router.invalidate()
+    const loading = router.state.matches.at(-1)!
+    expect(loading.isFetching).toBe('loader')
+    expect(onStay).toHaveBeenCalledWith(
+      expect.objectContaining({ isFetching: 'loader' }),
+    )
+    const navigation = router.navigate({ to: '/b' })
+    await vi.waitFor(() =>
+      expect(router.state.matches.at(-1)?.routeId).toBe(other.id),
+    )
+    const invalidation = router.invalidate({
+      filter: (match) => match.routeId === page.id && !match.isFetching,
+    })
+    next.resolve()
+    await Promise.all([navigation, invalidation])
+    expect(onLeave).toHaveBeenCalledWith(
+      expect.objectContaining({ isFetching: false }),
+    )
+    refresh.resolve('stale')
+    await router.navigate({ to: '/a' })
+    await vi.waitFor(() =>
+      expect(router.state.matches.at(-1)?.loaderData).toBe('fresh'),
+    )
+    expect(loading.isFetching).toBe('loader')
+  })
+
+  test('a replacement started by an abort listener can still adopt the first loader', async () => {
+    const gate = createControlledPromise<string>()
+    const loader = vi.fn(() => gate)
+    let replacement: Promise<void> | undefined
+    const root = new BaseRootRoute({
+      beforeLoad: vi.fn().mockImplementationOnce(({ abortController }) => {
+        abortController.signal.addEventListener(
+          'abort',
+          () => {
+            replacement = router.load()
+          },
+          { once: true },
+        )
+      }),
+      loader,
+    })
+    const router = createTestRouter({
+      routeTree: root,
+      history: createMemoryHistory(),
+    })
+    const initial = router.load()
+    await vi.waitFor(() => expect(loader).toHaveBeenCalledOnce())
+    const second = router.load()
+    expect(replacement).toBeDefined()
+    gate.resolve('ready')
+    await Promise.all([initial, second, replacement])
+    expect(router.state.matches[0]?.loaderData).toBe('ready')
+    expect(loader).toHaveBeenCalledOnce()
+  })
+
   test('blocking loading is observable through match isFetching', async () => {
     const loaderGate = createControlledPromise<string>()
     const loader = vi.fn(() => loaderGate)
@@ -165,66 +392,74 @@ describe('public client loading contracts', () => {
     )
   })
 
-  test('a successor does not fall back to older data while a background reload is in flight', async () => {
-    const backgroundResult = createControlledPromise<string>()
-    const successorPlanned = createControlledPromise<void>()
-    let loaderCalls = 0
-    const loader = vi.fn(() => {
-      loaderCalls++
-      if (loaderCalls === 1) {
-        return 'cached data'
-      }
-      if (loaderCalls === 2) {
-        return backgroundResult
-      }
-      return 'updated data'
-    })
-    const rootRoute = new BaseRootRoute({})
-    const pageRoute = new BaseRoute({
-      getParentRoute: () => rootRoute,
-      path: '/page',
-      validateSearch: (search: Record<string, unknown>) => ({
-        phase: String(search.phase ?? 'initial'),
-      }),
-      shouldReload: ({ location }) => {
-        const phase = (location.search as { phase: string }).phase
-        if (phase === 'successor') {
-          successorPlanned.resolve()
+  test.each([undefined, () => ({ ready: true })])(
+    'a successor keeps a pending background reload with guard %s',
+    async (beforeLoad) => {
+      const backgroundResult = createControlledPromise<string>()
+      const successorPlanned = createControlledPromise<void>()
+      let loaderCalls = 0
+      let backgroundSignal: AbortSignal | undefined
+      const loader = vi.fn(({ abortController }) => {
+        loaderCalls++
+        if (loaderCalls === 1) {
+          return 'cached data'
         }
-        return phase === 'reload' ? true : undefined
-      },
-      staleTime: Infinity,
-      loader: {
-        staleReloadMode: 'background',
-        handler: loader,
-      },
-    })
-    const router = createTestRouter({
-      routeTree: rootRoute.addChildren([pageRoute]),
-      history: createMemoryHistory({
-        initialEntries: ['/page?phase=initial'],
-      }),
-    })
+        if (loaderCalls === 2) {
+          backgroundSignal = abortController.signal
+          return backgroundResult
+        }
+        return 'restarted'
+      })
+      const rootRoute = new BaseRootRoute({})
+      const pageRoute = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/page',
+        beforeLoad,
+        validateSearch: (search: Record<string, unknown>) => ({
+          phase: String(search.phase ?? 'initial'),
+        }),
+        shouldReload: ({ location }) => {
+          const phase = (location.search as { phase: string }).phase
+          if (phase === 'successor') {
+            successorPlanned.resolve()
+          }
+          return phase === 'reload' ? true : undefined
+        },
+        staleTime: Infinity,
+        loader: {
+          staleReloadMode: 'background',
+          handler: loader,
+        },
+      })
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([pageRoute]),
+        history: createMemoryHistory({
+          initialEntries: ['/page?phase=initial'],
+        }),
+      })
 
-    await router.load()
-    await router.navigate({
-      to: '/page',
-      search: { phase: 'reload' },
-    })
-    await vi.waitFor(() => expect(loader).toHaveBeenCalledTimes(2))
+      await router.load()
+      await router.navigate({
+        to: '/page',
+        search: { phase: 'reload' },
+      })
+      await vi.waitFor(() => expect(loader).toHaveBeenCalledTimes(2))
 
-    const successor = router.navigate({
-      to: '/page',
-      search: { phase: 'successor' },
-    })
-    await successorPlanned
-    backgroundResult.resolve('updated data')
-    await successor
+      const successor = router.navigate({
+        to: '/page',
+        search: { phase: 'successor' },
+      })
+      await successorPlanned
+      backgroundResult.resolve('updated data')
+      await successor
 
-    await vi.waitFor(() => {
-      expect(router.state.matches.at(-1)?.loaderData).toBe('updated data')
-    })
-  })
+      await vi.waitFor(() => {
+        expect(router.state.matches.at(-1)?.loaderData).toBe('updated data')
+      })
+      expect(loader).toHaveBeenCalledTimes(2)
+      expect(backgroundSignal?.aborted).toBe(false)
+    },
+  )
 
   test('a background loader can fulfill after aborting its controller', async () => {
     let loaderCalls = 0

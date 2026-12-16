@@ -1,18 +1,111 @@
 import * as React from 'react'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { renderToString } from 'react-dom/server'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import {
+  Match,
   Outlet,
+  RouterContextProvider,
   RouterProvider,
+  createControlledPromise,
   createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
+  rootRouteId,
   useMatch,
 } from '../src'
 
 afterEach(cleanup)
+
+test('rendering the root Match directly retains its shell', async () => {
+  const router = createTestRouter()
+  await router.load()
+  render(
+    <RouterContextProvider router={router}>
+      <Match routeId={rootRouteId} />
+    </RouterContextProvider>,
+  )
+  expect(screen.getByTestId('shell')).toContainElement(
+    screen.getByTestId('leaf-match'),
+  )
+})
+
+test('navigating retries a root that suspended inside the shell', async () => {
+  const wait = createControlledPromise<void>()
+  const root = createRootRoute({
+    shellComponent: ({ children }) => (
+      <React.Suspense fallback={<p>Waiting for root</p>}>
+        {children}
+      </React.Suspense>
+    ),
+    component: function Root() {
+      const match = useMatch({ strict: false, select: (match) => match.search })
+      if (!('ready' in match)) {
+        throw wait
+      }
+      return <p>Root ready</p>
+    },
+  })
+  const router = createRouter({
+    routeTree: root,
+    history: createMemoryHistory(),
+  })
+  render(<RouterProvider router={router} />)
+  await screen.findByText('Waiting for root')
+  await act(() => router.navigate({ to: '/', search: { ready: true } }))
+  expect(screen.getByText('Root ready')).toBeVisible()
+  wait.resolve()
+})
+
+test('remount errors belong to the route that computes the key', async () => {
+  const root = createRootRoute({ errorComponent: () => 'Parent error' })
+  const page = createRoute({
+    getParentRoute: () => root,
+    path: '/',
+    remountDeps: () => {
+      throw new Error('Invalid key')
+    },
+    errorComponent: () => 'Page error',
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([page]),
+    history: createMemoryHistory(),
+  })
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    render(<RouterProvider router={router} />)
+    expect(await screen.findByText(/(Page|Parent) error/)).toHaveTextContent(
+      'Page error',
+    )
+  } finally {
+    error.mockRestore()
+    warn.mockRestore()
+  }
+})
+
+test('client-only routes do not compute a remount key during SSR', async () => {
+  const remountDeps = vi.fn()
+  const root = createRootRoute()
+  const page = createRoute({
+    getParentRoute: () => root,
+    path: '/',
+    ssr: false,
+    pendingComponent: () => 'Loading',
+    remountDeps,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([page]),
+    history: createMemoryHistory(),
+    isServer: true,
+  })
+  await router.load()
+  expect(renderToString(<RouterProvider router={router} />)).toContain(
+    'Loading',
+  )
+  expect(remountDeps).not.toHaveBeenCalled()
+})
 
 function NearestMatch({ name }: { name: string }) {
   const match = useMatch({ strict: false })
