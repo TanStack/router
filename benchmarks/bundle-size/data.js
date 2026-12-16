@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797406294613,
+  "lastUpdate": 1797407416228,
   "repoUrl": "https://github.com/TanStack/router",
   "entries": {
     "Benchmark": [
@@ -27075,6 +27075,138 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/TanStack/router/commit/af05206649cff91d3aaa41819c6a0884cb1b9347"
         },
         "date": 1797406291013,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "react-router.minimal",
+            "value": 296231,
+            "unit": "bytes",
+            "extra": "raw=296365; initial_brotli=82105; brotli=82205; initial_gzip=94381; gzip=94521"
+          },
+          {
+            "name": "react-router.full",
+            "value": 308626,
+            "unit": "bytes",
+            "extra": "raw=308760; initial_brotli=85326; brotli=85425; initial_gzip=98104; gzip=98242"
+          },
+          {
+            "name": "solid-router.minimal",
+            "value": 96191,
+            "unit": "bytes",
+            "extra": "raw=96306; initial_brotli=30647; brotli=30762; initial_gzip=33903; gzip=34030"
+          },
+          {
+            "name": "solid-router.full",
+            "value": 111305,
+            "unit": "bytes",
+            "extra": "raw=111420; initial_brotli=35107; brotli=35221; initial_gzip=38897; gzip=39024"
+          },
+          {
+            "name": "vue-router.minimal",
+            "value": 139055,
+            "unit": "bytes",
+            "extra": "raw=139173; initial_brotli=45725; brotli=45841; initial_gzip=50553; gzip=50679"
+          },
+          {
+            "name": "vue-router.full",
+            "value": 157645,
+            "unit": "bytes",
+            "extra": "raw=157763; initial_brotli=50807; brotli=50908; initial_gzip=56281; gzip=56407"
+          },
+          {
+            "name": "react-start.minimal",
+            "value": 340264,
+            "unit": "bytes",
+            "extra": "raw=340398; initial_brotli=94259; brotli=94390; initial_gzip=108801; gzip=108941"
+          },
+          {
+            "name": "react-start.query-integration",
+            "value": 367483,
+            "unit": "bytes",
+            "extra": "raw=367617; initial_brotli=100801; brotli=100899; initial_gzip=116382; gzip=116519"
+          },
+          {
+            "name": "react-start.deferred-hydration",
+            "value": 340302,
+            "unit": "bytes",
+            "extra": "raw=341787; initial_brotli=94293; brotli=95058; initial_gzip=108822; gzip=109672"
+          },
+          {
+            "name": "react-start.full",
+            "value": 350025,
+            "unit": "bytes",
+            "extra": "raw=350159; initial_brotli=97112; brotli=97220; initial_gzip=112032; gzip=112175"
+          },
+          {
+            "name": "react-start.rsbuild.minimal",
+            "value": 336858,
+            "unit": "bytes",
+            "extra": "raw=337041; initial_brotli=93913; brotli=94040; initial_gzip=109180; gzip=109339"
+          },
+          {
+            "name": "react-start.rsbuild.minimal-iife",
+            "value": 337847,
+            "unit": "bytes",
+            "extra": "raw=338028; initial_brotli=94069; brotli=94200; initial_gzip=109579; gzip=109739"
+          },
+          {
+            "name": "react-start.rsbuild.full",
+            "value": 347117,
+            "unit": "bytes",
+            "extra": "raw=347300; initial_brotli=96714; brotli=96841; initial_gzip=112671; gzip=112830"
+          },
+          {
+            "name": "solid-start.minimal",
+            "value": 139205,
+            "unit": "bytes",
+            "extra": "raw=139323; initial_brotli=43128; brotli=43248; initial_gzip=48517; gzip=48647"
+          },
+          {
+            "name": "solid-start.deferred-hydration",
+            "value": 139311,
+            "unit": "bytes",
+            "extra": "raw=146863; initial_brotli=43187; brotli=46085; initial_gzip=48566; gzip=51771"
+          },
+          {
+            "name": "solid-start.full",
+            "value": 154433,
+            "unit": "bytes",
+            "extra": "raw=154551; initial_brotli=47581; brotli=47676; initial_gzip=53655; gzip=53782"
+          },
+          {
+            "name": "vue-start.minimal",
+            "value": 191582,
+            "unit": "bytes",
+            "extra": "raw=191700; initial_brotli=60951; brotli=61052; initial_gzip=68337; gzip=68462"
+          },
+          {
+            "name": "vue-start.full",
+            "value": 203786,
+            "unit": "bytes",
+            "extra": "raw=203904; initial_brotli=64256; brotli=64360; initial_gzip=72204; gzip=72332"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6340397+schiller-manuel@users.noreply.github.com",
+            "name": "Manuel Schiller",
+            "username": "schiller-manuel"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "46f038ee1c5e6f77e405ab988379bd10e172ef7e",
+          "message": "perf(router-core): reuse the published match snapshot during SSR (#9228)\n\n* test(router): cover request-local match snapshots and late legacy fallbacks\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* perf(router-core): reuse published matches on the server\n\nRead the published array for SSR, retaining last-match resolution for the legacy fallback and live progress on the client. Index the request once without reconciling departures.\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* fix(router-core): derive legacy SSR matches from the published branch\n\nA fallback can be configured before loading or cleared between renders. Keep the by-route projection stable independently of later options.\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n---------\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>",
+          "timestamp": "2026-12-16T08:36:30+01:00",
+          "tree_id": "c54f0a776e2180817393ab6aa6f5be7b52d67912",
+          "url": "https://github.com/TanStack/router/commit/46f038ee1c5e6f77e405ab988379bd10e172ef7e"
+        },
+        "date": 1797407413262,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
