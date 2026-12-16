@@ -420,6 +420,40 @@ test('equivalent triggers share one subscription and full preloads stay repeatab
   expect(beforeLoad).toHaveBeenCalledTimes(2)
 })
 
+test('a parent layout effect sees the new custom trigger at the same URL', async () => {
+  const { router, loader } = setup()
+  const highlighted = createTrigger(({ element, signal, fire }) => {
+    element.addEventListener('highlight', fire, { signal })
+  })
+  function Row({ data }: { data: boolean }) {
+    const ref = React.useRef<HTMLAnchorElement>(null)
+    React.useLayoutEffect(() => {
+      if (data) {
+        ref.current!.dispatchEvent(new Event('highlight'))
+      }
+    }, [data])
+    return (
+      <Link
+        ref={ref}
+        to="/products/1"
+        preload={preloadPlan(
+          data ? { data: highlighted() } : { code: highlighted() },
+        )}
+      />
+    )
+  }
+  const app = (data: boolean) => (
+    <RouterContextProvider router={router}>
+      <Row data={data} />
+    </RouterContextProvider>
+  )
+  const view = render(app(false))
+  await act(async () => view.rerender(app(true)))
+  expect(loader).toHaveBeenCalledWith(
+    expect.objectContaining({ preloadTrigger: highlighted }),
+  )
+})
+
 test('a Link resumes its subscriptions when Suspense reveals it again', async () => {
   const { router, beforeLoad } = setup()
   const wait = createControlledPromise<void>()
