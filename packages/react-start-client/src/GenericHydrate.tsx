@@ -180,17 +180,18 @@ function useHydrationGate(props: InternalHydrateProps) {
   // controller are retained and replaced here rather than during render.
   React.useEffect(() => {
     const gate = retainGate(gateRef.current!)
+    const marker = markerElementRef.current
     // Releasing drops the fallback HTML, and React 18 doesn't rerun the
     // marker ref on reconnect.
-    if (markerElementRef.current) {
-      saveFallbackHtml(gate.id, markerElementRef.current)
+    if (marker) {
+      saveFallbackHtml(gate.id, marker)
     }
     return () => {
       const controller = prefetchControllerRef.current!
       prefetchControllerRef.current = createPrefetchController()
       controller.abortController.abort()
       controller.hydrationListeners.clear()
-      releaseGate(gate)
+      releaseGate(gate, marker)
     }
   }, [])
 

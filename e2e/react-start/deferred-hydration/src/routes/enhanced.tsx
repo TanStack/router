@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import * as React from 'react'
 import { Hydrate } from '@tanstack/react-start'
 import { interaction, media } from '@tanstack/react-start/hydration'
@@ -326,6 +326,9 @@ function EnhancedHydrationPage() {
   return (
     <section>
       <h1 data-testid="enhanced-heading">Enhanced Hydrate APIs</h1>
+      <ClientOnly>
+        <span hidden data-testid="enhanced-ready" />
+      </ClientOnly>
       <DynamicWhenExamples />
       <SplitPrefetchExample />
       <FireAndForgetPrefetchExample />

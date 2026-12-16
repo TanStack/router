@@ -1,4 +1,5 @@
 import { hydrateIdAttribute, hydrateWhenAttribute } from './constants'
+import { replayEventsByGateId } from './replay'
 import type {
   HydrationPrefetchStrategy,
   HydrationPrefetchWaitReason,
@@ -92,12 +93,20 @@ export function retainGate(gate: HydrationGateRecord) {
   return gate
 }
 
-export function releaseGate(gate: HydrationGateRecord) {
+export function releaseGate(
+  gate: HydrationGateRecord,
+  marker?: Element | null,
+) {
   resolvedGateIds.delete(gate.id)
   if (--gate.consumers > 0) return
   if (gateRegistry.get(gate.id) === gate) {
     gateRegistry.delete(gate.id)
     fallbackHtmlByGateId.delete(gate.id)
+    replayEventsByGateId.delete(gate.id)
+    if (marker && replayEventsByGateId.size) {
+      // Nested server markers can receive clicks before their gates mount.
+      deleteChildMarkerIds(marker, replayEventsByGateId)
+    }
   }
 }
 
@@ -189,11 +198,17 @@ export function clearResolvedGateIdsInMarker(marker: Element) {
   if (ownId) {
     resolvedGateIds.delete(ownId)
   }
+  deleteChildMarkerIds(marker, resolvedGateIds)
+}
 
+function deleteChildMarkerIds(
+  marker: Element,
+  ids: { delete: (id: string) => boolean },
+) {
   marker.querySelectorAll(hydrateIdSelector).forEach((childMarker) => {
     const childId = childMarker.getAttribute(hydrateIdAttribute)
     if (childId) {
-      resolvedGateIds.delete(childId)
+      ids.delete(childId)
     }
   })
 }

@@ -996,6 +996,51 @@ describe('Hydrate', () => {
     expect(cancel).toHaveBeenCalledTimes(1)
   })
 
+  it.each([false, true])(
+    'does not replay an abandoned click when a new root hydrates (nested: %s)',
+    async (nested) => {
+      const pending = createControlledPromise<void>()
+      const app = (
+        <Hydrate
+          when={interaction({ events: 'click' })}
+          prefetch={() => pending}
+        >
+          {nested ? (
+            <Hydrate when={interaction({ events: 'click' })}>
+              <InteractiveChild />
+            </Hydrate>
+          ) : (
+            <InteractiveChild />
+          )}
+        </Hydrate>
+      )
+      const first = await hydrateFromServer(app)
+      const button = screen.getByTestId('child')
+      const staleClick = vi.fn()
+      await fireIntent(() => fireEvent.click(button))
+      const markers = first.container.querySelectorAll(hydrateIdSelector)
+      for (const marker of markers) {
+        marker.addEventListener('click', staleClick, true)
+      }
+      await unmountHydratedRoot(first.root, first.container)
+      pending.resolve()
+
+      const second = await hydrateFromServer(app)
+      try {
+        expect(getMarker().getAttribute(hydrateIdAttribute)).toBe(
+          markers[0]!.getAttribute(hydrateIdAttribute),
+        )
+        await fireIntent(() => fireEvent.click(screen.getByTestId('child')))
+        await waitFor(() =>
+          expect(screen.getByTestId('child').textContent).toBe('1'),
+        )
+        expect(staleClick).not.toHaveBeenCalled()
+      } finally {
+        await unmountHydratedRoot(second.root, second.container)
+      }
+    },
+  )
+
   it('delegates nested interaction boundaries at runtime', async () => {
     const { container, root } = await hydrateFromServer(
       <Hydrate when={idle({ timeout: 1000 })}>

@@ -1,5 +1,5 @@
 import { Show, createSignal, onMount, type JSX } from 'solid-js'
-import { createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, createFileRoute } from '@tanstack/solid-router'
 import { Hydrate } from '@tanstack/solid-start'
 import { interaction, media } from '@tanstack/solid-start/hydration'
 import { EnhancedNestedWidget } from '../shared/EnhancedNestedWidget'
@@ -303,6 +303,9 @@ function EnhancedHydrationPage(): JSX.Element {
   return (
     <section>
       <h1 data-testid="enhanced-heading">Enhanced Hydrate APIs</h1>
+      <ClientOnly>
+        <span hidden data-testid="enhanced-ready" />
+      </ClientOnly>
       <DynamicWhenExamples />
       <SplitPrefetchExample />
       <FireAndForgetPrefetchExample />
