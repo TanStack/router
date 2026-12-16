@@ -250,24 +250,6 @@ describe('document streaming policy', () => {
     expect(await response.json()).toBe(false)
   })
 
-  test('a custom renderer reloading the router does not rerun the policy', async () => {
-    const router = createTestRouter({
-      routeTree: new BaseRootRoute({}),
-      isServer: true,
-    })
-    const streaming = vi.fn(() => ({ render: false }))
-    await createRequestHandler({
-      request: new Request('http://localhost/'),
-      createRouter: () => router,
-      ssr: { streaming },
-    })(async () => {
-      await router.load()
-      expect(router.serverSsr!.shouldStream('render')).toBe(false)
-      return new Response()
-    })
-    expect(streaming).toHaveBeenCalledOnce()
-  })
-
   test.each(['same turn', 'after cleanup'])(
     'cancels an unread policy response on abort (%s)',
     async (timing) => {

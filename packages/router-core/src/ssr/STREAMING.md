@@ -68,9 +68,9 @@ the application callback.
 
 For a document request, the server load chooses `ssr.streaming` after loaders,
 redirects and error boundary selection, before projecting `head`, `scripts`
-and `headers`. A callback receives the current rendered branch, not the
-previously published matches. The load registers deferred work for cleanup
-before invoking that callback. Redirects skip it.
+and `headers`. The callback receives the rendered branch before the router
+publishes its matches. The load registers deferred work for cleanup before
+invoking that callback. Redirects skip it.
 
 `router.serverSsr.shouldStream('render')` is synchronous from route `head`
 onwards. When there is no explicit choice, the first read checks the request's

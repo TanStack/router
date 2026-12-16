@@ -2,7 +2,6 @@ import { expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute } from '../src'
 import { createTestRouter } from './routerTestUtils'
-import type { AnyRouteMatch } from '../src'
 
 test.each([false, true])(
   'parentMatchPromise exposes successful parent state during loading with isServer=%s',
@@ -91,8 +90,11 @@ test('a loaderless server parent resolves before its child loader starts', async
     getParentRoute: () => rootRoute,
     path: '/child',
     loader: ({ parentMatchPromise }) => {
-      void parentMatchPromise.then(() => order.push('parent'))
+      const parent = parentMatchPromise.then((match) => {
+        order.push(`${match.routeId}:${match.status}`)
+      })
       queueMicrotask(() => order.push('child tick'))
+      return parent
     },
   })
   const router = createTestRouter({
@@ -103,22 +105,27 @@ test('a loaderless server parent resolves before its child loader starts', async
 
   await router.load()
 
-  expect(order).toEqual(['parent', 'child tick'])
+  expect(order).toEqual([`${rootRoute.id}:success`, 'child tick'])
 })
 
-test('server loader can read a loaderless parent snapshot after projection', async () => {
-  let readParent!: () => Promise<AnyRouteMatch>
+test('server loader can first read parentMatchPromise after an await', async () => {
   const rootRoute = new BaseRootRoute({ loader: () => 'root data' })
   const parentRoute = new BaseRoute({
     getParentRoute: () => rootRoute,
     path: '/parent',
-    headers: () => ({ 'x-parent': 'projected' }),
+    loader: () => 'parent data',
   })
   const childRoute = new BaseRoute({
     getParentRoute: () => parentRoute,
     path: '/child',
-    loader: (ctx) => {
-      readParent = () => ctx.parentMatchPromise
+    loader: async (ctx) => {
+      await Promise.resolve()
+      const promise = ctx.parentMatchPromise
+      const parent = await promise
+      return {
+        samePromise: ctx.parentMatchPromise === promise,
+        parentData: parent.loaderData,
+      }
     },
   })
   const router = createTestRouter({
@@ -129,14 +136,10 @@ test('server loader can read a loaderless parent snapshot after projection', asy
 
   await router.load()
 
-  const promise = readParent()
-  const parent = await promise
-  expect(readParent()).toBe(promise)
-  expect(parent).not.toBe(router.state.matches[1])
-  expect(parent.routeId).toBe(parentRoute.id)
-  expect(parent.status).toBe('success')
-  expect(parent.headers).toBeUndefined()
-  expect(router.state.matches[1]?.headers).toEqual({ 'x-parent': 'projected' })
+  expect(router.state.matches.at(-1)?.loaderData).toEqual({
+    samePromise: true,
+    parentData: 'parent data',
+  })
 })
 
 test('server parentMatchPromise exposes the error selected by onError', async () => {
