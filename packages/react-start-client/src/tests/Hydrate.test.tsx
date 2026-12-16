@@ -10,6 +10,7 @@ import {
   waitFor,
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createControlledPromise } from '@tanstack/react-router'
 import { any, createTrigger, mount } from '@tanstack/router-core/triggers'
 import { hydrateIdAttribute } from '@tanstack/start-client-core/hydration/constants'
 import { Hydrate } from '../Hydrate'
@@ -676,6 +677,28 @@ describe('Hydrate', () => {
       }
     },
   )
+
+  it('surfaces a procedural prefetch rejection while hydration waits', async () => {
+    const pending = createControlledPromise<void>()
+    const onHydrated = vi.fn()
+    const { container, root } = await hydrateFromServer(
+      <Hydrate
+        when={interaction()}
+        prefetch={() => pending}
+        onHydrated={onHydrated}
+      >
+        <InteractiveChild />
+      </Hydrate>,
+    )
+    try {
+      await fireIntent(() => fireEvent.pointerEnter(getMarker()))
+      const error = new Error('prefetch failed')
+      await expect(act(async () => pending.reject(error))).rejects.toBe(error)
+      expect(onHydrated).not.toHaveBeenCalled()
+    } finally {
+      await unmountHydratedRoot(root, container)
+    }
+  })
 
   it('blocks hydration on awaited procedural prefetch work', async () => {
     const preload = vi.fn(() => Promise.resolve())

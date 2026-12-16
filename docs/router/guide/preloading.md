@@ -92,7 +92,7 @@ const product = (
   <Link
     to="/products/$id"
     params={{ id: '42' }}
-    preload={{ ...plan, code: visible() }}
+    preload={preloadPlan({ ...plan, code: visible() })}
   >
     View product
   </Link>
@@ -103,9 +103,9 @@ const product = (
 
 If both targets use the same trigger, only the full preload runs. It can skip a split loader import when data is fresh or the route has `preload: false`. A `beforeLoad` can also stop the preload before it reaches a child route.
 
-Omit `preload` to inherit the whole router default. `false` disables speculation. A trigger alone means `{ data: trigger }` on either the router or Link. A plan **replaces** the default: `{ code: idle() }` never schedules data. To reuse part of a plan, spread it or reference its fields explicitly. `createLink` accepts the same inputs. Forward the ref and element props to a stable anchor. If the host needs to replace that element, key the Link so it remounts too.
+Omit `preload` to inherit the whole router default. A plan **replaces** the default: `preloadPlan({ code: idle() })` never schedules data. `false` or a plan with no enabled targets disables speculation. To reuse part of a plan, spread the original options as above. `createLink` accepts the same inputs. Forward the ref and element props to a stable anchor. If the host needs to replace that element, key the Link so it remounts too.
 
-`preloadPlan({ code, data })` is optional. It type-checks a plan literal and prepares its triggers once, without starting work. Hoist the result to share it between Links or pass it to `defaultPreload`. Each Link still owns its timers, subscriptions and destination. To customize a prepared plan, start with the original object as above. For type checking alone, use `satisfies PreloadPlan`.
+Use `preloadPlan` for all experimental Link strategies, even a single trigger like `preloadPlan({ data: focus() })`. It prepares the triggers without starting work. Hoist the result to share it between Links or pass it to `defaultPreload`. Each Link still owns its timers, subscriptions and destination.
 
 React Link compares `preload` by reference. An inline plan can rerender Link and its custom host, but equivalent triggers keep their pending waits. For large lists or server rendering, hoist a static plan or use `defaultPreload`. Link does no preloading on the server, but JSX still evaluates inline options before calling Link. React Compiler can reuse values across updates; don't rely on it to share work across list items or server requests.
 
@@ -130,7 +130,7 @@ A handled click cancels pending built-in delays and idle requests. If navigation
 Supply missing browser APIs with a polyfill or choose a different trigger. There is no timer fallback for idle. Define custom factories once and call them inline. Keep nested objects and callbacks stable: primitive options compare by value, and plain option records compare shallowly.
 
 ```tsx
-import { createTrigger } from '@tanstack/react-router/triggers'
+import { createTrigger, preloadPlan } from '@tanstack/react-router/triggers'
 
 const highlighted = createTrigger(({ element, fire, signal }) => {
   element.addEventListener('result-highlighted', fire, { signal })
@@ -143,7 +143,7 @@ const after = createTrigger(({ fire }, { ms }: { ms: number }) => {
 const search = (
   <Link
     to="/search"
-    preload={{ code: after({ ms: 500 }), data: highlighted() }}
+    preload={preloadPlan({ code: after({ ms: 500 }), data: highlighted() })}
   >
     Search
   </Link>
@@ -164,6 +164,7 @@ import {
   createTrigger,
   hover,
   idle,
+  preloadPlan,
 } from '@tanstack/react-router/triggers'
 import type { PreloadTrigger } from '@tanstack/react-router'
 
@@ -171,7 +172,9 @@ export const highlighted = createTrigger(({ element, fire, signal }) => {
   element.addEventListener('highlighted', fire, { signal })
 })
 
-export const preload = any(idle(), hover({ delay: 100 }), highlighted())
+export const preload = preloadPlan({
+  data: any(idle(), hover({ delay: 100 }), highlighted()),
+})
 
 export function freshness(trigger?: PreloadTrigger) {
   if (trigger === idle) {

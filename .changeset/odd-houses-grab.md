@@ -6,4 +6,4 @@
 '@tanstack/react-start': patch
 ---
 
-Add experimental React Link and Hydrate triggers, separate code and full preload schedules with optional `preloadPlan` preparation, loader `preloadTrigger` factory identity, and `preloadRouteCode` and `lazyFn(...).preload()` for warming modules without executing loaders.
+Add experimental React Link and Hydrate triggers, `preloadPlan` for separate code and full preload schedules, loader `preloadTrigger` factory identity, and `preloadRouteCode` and `lazyFn(...).preload()` for warming modules without executing loaders.

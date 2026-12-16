@@ -39,6 +39,8 @@ test('the router and links accept the same preload plans', () => {
   createRouter({ routeTree, defaultPreload: prepared })
   ;<Link to="/" preload={prepared} />
   ;<Link to="/" preload={preloadPlan({ ...defaults, data: false })} />
+  // @ts-expect-error Spread the original options, not a plan whose targets are already combined.
+  preloadPlan({ ...prepared, data: false })
   linkOptions({
     to: '/',
     preload: preloadPlan({ data: any(focus(), hover()) }),

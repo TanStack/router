@@ -23,15 +23,15 @@ function sameInput(a: Input, b: Input): boolean {
   if (a === b) {
     return true
   }
-  if (!('_l' in a)) {
+  if (!('bind' in a)) {
     return (
-      !('_l' in b) &&
+      !('bind' in b) &&
       a._t === 'interaction' &&
       b._t === 'interaction' &&
       interactionEvents(a) === interactionEvents(b)
     )
   }
-  if (!('_l' in b)) {
+  if (!('bind' in b)) {
     return false
   }
   if ('triggers' in a || 'triggers' in b) {
@@ -67,7 +67,7 @@ function setup(input: Input, context: HydrationRuntimeContext) {
     }
     if ('triggers' in child) {
       child.triggers.forEach(bind)
-    } else if ('_l' in child) {
+    } else if ('bind' in child) {
       if (context.element) {
         bindTrigger(child, { element: context.element, signal, fire })
       }
@@ -94,14 +94,14 @@ function setup(input: Input, context: HydrationRuntimeContext) {
 export function prefetchStrategy(
   input: HydrationPrefetchTrigger | HydrationPrefetchStrategy,
 ): HydrationPrefetchStrategy {
-  return '_l' in input ? { _s: (context) => setup(input, context) } : input
+  return 'bind' in input ? { _s: (context) => setup(input, context) } : input
 }
 
 export function hydrationStrategy(input: HydrateTrigger | HydrationStrategy): {
   strategy: HydrationStrategy
   subscribe: HydrationStrategy['_s']
 } {
-  if (!('_l' in input)) {
+  if (!('bind' in input)) {
     return {
       strategy: input,
       subscribe: input._t === 'interaction' ? undefined : input._s,
@@ -114,7 +114,7 @@ export function hydrationStrategy(input: HydrateTrigger | HydrationStrategy): {
   function collect(child: Input) {
     if ('triggers' in child) {
       child.triggers.forEach(collect)
-    } else if (!('_l' in child)) {
+    } else if (!('bind' in child)) {
       if (child._d) {
         conditions.push(child._d)
       }

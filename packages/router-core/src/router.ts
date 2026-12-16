@@ -232,7 +232,7 @@ export interface RouterOptions<
    *
    * If `'viewport'`, routes will be preloaded by default when they are within the viewport.
    *
-   * React (experimental): pass a trigger or a plan with separate `code` and `data` triggers.
+   * React (experimental): use `preloadPlan` to schedule `code` and `data` separately.
    *
    * @default false
    * @link [API Docs](https://tanstack.com/router/latest/docs/framework/react/api/router/RouterOptionsType#defaultpreload-property)

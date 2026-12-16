@@ -17,7 +17,6 @@ import {
 } from '@tanstack/router-core/triggers'
 import { useRouter } from './useRouter'
 import { createLinkScope, matchContext } from './matchContext'
-import { resolvePlan } from './preload'
 
 import type {
   ActiveOptions,
@@ -355,7 +354,7 @@ export function useLinkProps<
     options.reloadDocument || externalLink || linkDisabled
       ? false
       : (userPreload ?? router.options.defaultPreload)
-  const plan = typeof preload === 'object' && resolvePlan(preload)
+  const plan = typeof preload === 'object' && preload
   const preloadDelay =
     userPreloadDelay ?? router.options.defaultPreloadDelay ?? 0
 
@@ -836,7 +835,7 @@ export function createLink<const TComp>(
  * and active-state styling.
  *
  * Props:
- * - `preload`: A string strategy, `false`, or an experimental trigger or preload plan
+ * - `preload`: A string strategy, `false`, or an experimental `preloadPlan(...)`
  * - `preloadDelay`: Delay in ms for `'intent'` and `'viewport'` only. Explicit triggers set their own delay.
  * - `activeProps`/`inactiveProps`: Additional props merged when link is active/inactive
  * - `resetScroll`/`hashScrollIntoView`: Control scroll behavior on navigation

@@ -43,8 +43,6 @@ type Cleanup = void | (() => void)
 type Events = ReadonlyArray<TriggerEventName>
 
 type Descriptor = {
-  /** Link plan factory for adapters, inert on the server. Repeated on every descriptor. */
-  readonly _l: typeof createLinkPlan | undefined
   readonly events?: Events
   readonly bind: (context: BindingContext, options: any) => Cleanup
   readonly equal?: (a: any, b: any) => boolean
@@ -65,7 +63,6 @@ export type Trigger = TriggerLeaf | TriggerGroup<ReadonlyArray<Trigger>>
 
 // Factory references stay distinct, but SSR needs only one inert descriptor.
 const serverTrigger: TriggerLeaf = /* @__PURE__ */ Object.freeze({
-  _l: undefined,
   bind: () => {},
   options: undefined,
 })
@@ -141,7 +138,6 @@ export function createTrigger(
       options,
     )
   const empty: TriggerLeaf = {
-    _l: createLinkPlan,
     bind,
     options: undefined,
     equal: shallowEqual,
@@ -198,7 +194,7 @@ export function any<const T extends ReadonlyArray<Composable>>(
 ): TriggerGroup<T> {
   if (isServer ?? typeof window === 'undefined') {
     // Start still walks the children for conditions and replay markers.
-    return { _l: undefined, triggers, bind: serverTrigger.bind }
+    return { triggers, bind: serverTrigger.bind }
   }
   const events = new Set<TriggerEventName>()
   for (const child of triggers) {
@@ -207,7 +203,6 @@ export function any<const T extends ReadonlyArray<Composable>>(
     }
   }
   return {
-    _l: createLinkPlan,
     triggers,
     events: [...events],
     bind: bindGroup,
@@ -309,7 +304,6 @@ function eventTrigger(...events: Array<TriggerEventName>): EventTrigger {
   const bind = (context: BindingContext, delay: number) =>
     bindEvents(context, delay, events, factory)
   const immediate: TriggerLeaf = {
-    _l: createLinkPlan,
     bind,
     events,
     options: 0,
@@ -346,7 +340,6 @@ export const intent: EventTrigger = /* @__PURE__ */ eventTrigger(
 )
 
 const mounted: TriggerLeaf = {
-  _l: createLinkPlan,
   bind: ({ fire }) => {
     fire(mount)
   },
@@ -379,7 +372,7 @@ export const media = ((query: string) => {
   if (isServer ?? typeof window === 'undefined') {
     return serverTrigger
   }
-  return { _l: createLinkPlan, bind: bindMedia, options: query }
+  return { bind: bindMedia, options: query }
 }) as Factory<[query: string]>
 
 type IdleBatch = { id: number; pending: Set<BindingContext> }
@@ -435,7 +428,6 @@ function bindIdle(context: BindingContext, timeout?: number): Cleanup {
 }
 
 const defaultIdle: TriggerLeaf = {
-  _l: createLinkPlan,
   bind: bindIdle,
   options: undefined,
 }
@@ -487,7 +479,6 @@ function bindVisible(
 }
 
 const defaultVisible: TriggerLeaf = {
-  _l: createLinkPlan,
   bind: bindVisible,
   options: { rootMargin: '0px', delay: 0 },
   equal: shallowEqual,
@@ -554,7 +545,6 @@ export function whileVisible(trigger: Trigger): TriggerLeaf {
     return serverTrigger
   }
   return {
-    _l: createLinkPlan,
     bind: bindWhileVisible,
     options: trigger,
     events: trigger.events,
@@ -580,18 +570,32 @@ export type PreloadRef = {
 
 export { reportPreloadError }
 
-function createLinkPlan(
-  data: Trigger | false | undefined,
-  code: Trigger | false | undefined,
-) {
+/** @experimental Schedule code warming separately from full route preloading. */
+export interface PreloadPlan {
+  /** Import the matched modules without executing loaders. */
+  code?: Trigger | false
+  /** Run a full route preload, loading code as needed. */
+  data?: Trigger | false
+}
+
+/** @experimental Prepare a reusable Link plan without starting subscriptions. */
+export function preloadPlan(
+  plan: PreloadPlan & { triggers?: never },
+): LinkPlan | false {
+  if (isServer ?? typeof window === 'undefined') {
+    return false
+  }
+  const { data, code } = plan
   // Equal leaves request only the full preload, which loads code as needed.
   const triggers = data ? leaves([data]) : []
   const full = triggers.length
   if (code) {
     leaves([code], triggers)
   }
-  return new LinkPlan(triggers, full)
+  return triggers.length ? new LinkPlan(triggers, full) : false
 }
+
+export type { LinkPlan }
 
 class LinkPlan {
   readonly triggers: ReadonlyArray<TriggerLeaf>

@@ -7,15 +7,13 @@ opt-in functions only. Solid, Vue and view-cache integration come later.
 
 ```tsx
 import { Link } from '@tanstack/react-router'
-import { hover, idle } from '@tanstack/react-router/triggers'
+import { hover, idle, preloadPlan } from '@tanstack/react-router/triggers'
+
+const product = preloadPlan({ code: idle(), data: hover() })
 
 function ProductLink({ id }: { id: string }) {
   return (
-    <Link
-      to="/products/$id"
-      params={{ id }}
-      preload={{ code: idle(), data: hover() }}
-    >
+    <Link to="/products/$id" params={{ id }} preload={product}>
       View product
     </Link>
   )
@@ -64,13 +62,16 @@ const StoreLink = createLink((props: React.ComponentPropsWithRef<'a'>) => (
 const links = (
   <>
     <Link to="/catalog">Use the router default</Link>
-    <StoreLink to="/deals" preload={{ ...policy, data: hover({ delay: 100 }) }}>
+    <StoreLink
+      to="/deals"
+      preload={preloadPlan({ ...policy, data: hover({ delay: 100 }) })}
+    >
       Warm on idle, load on sustained hover
     </StoreLink>
-    <Link to="/account" preload={{ code: policy.code }}>
+    <Link to="/account" preload={preloadPlan({ code: policy.code })}>
       Warm code only
     </Link>
-    <Link to="/cart" preload={focus()}>
+    <Link to="/cart" preload={preloadPlan({ data: focus() })}>
       Full preload on focus only
     </Link>
     <Link to="/logout" preload={false}>
@@ -81,12 +82,15 @@ const links = (
 ```
 
 Omitting `preload` inherits the entire default. An explicit value replaces
-it. A trigger means `{ data: trigger }`. Each target accepts a trigger or
-`false`. Spread the **raw** policy for partial overrides; implicit merging
-could accidentally load private or expensive data.
+it. Each target accepts a trigger or `false`. An empty plan disables
+speculation, just like `false`. For partial overrides, spread the original
+options before calling `preloadPlan`.
 
-Inline plans work. For lists, hoist a static policy or prepare it once
-with `preloadPlan`. Preparation flattens and deduplicates triggers without
+**Candidate: one new Link input.** Compared with `5266c4eb1b`, even a
+single trigger needs `preloadPlan({ data: focus() })`. The extra call
+keeps Link scheduling out of shared triggers and removes input resolution
+from Link. Hydrate still accepts triggers directly for prefetch.
+For lists, hoist the plan. Preparation flattens and deduplicates triggers without
 subscribing. Each Link still owns its element, destination and timers.
 React compares `preload` by reference; equivalent bindings survive a
 rerender even when the plan object is new. A stable plan alone doesn't
@@ -212,7 +216,9 @@ Measure that before adding a queue or priority API.
 Keep [today's React Link](packages/react-router/src/link.tsx) behavior:
 string strategies, defaults and overrides, disabled/external links,
 `reloadDocument`, event cancellation, modified clicks and SSR. Opt in
-by migrating one policy at a time:
+by migrating one policy at a time. For example, replace `preload="intent"`
+with `preload={preloadPlan({ data: intent({ delay: 50 }) })}`. The table
+shows the `data` trigger:
 
 | Today        | Explicit starting point                       | Difference                                       |
 | ------------ | --------------------------------------------- | ------------------------------------------------ |
@@ -297,15 +303,15 @@ Official guidance reviewed 2026-12-16:
 
 ## Evidence and open decisions
 
-**No rendering parity claim yet.** Production `Link` and `createLink`
-comparisons against `50f9be67b8` used disabled and legacy intent policies.
-With a separate reference for markup, [one client pair](https://app.codspeed.io/TanStack/router/runs/compare/6b22cafb50888e5a2feeaf58..6b22cac9c616fe4fda4687cb)
-flagged three improvements and [the reverse](https://app.codspeed.io/TanStack/router/runs/compare/6b22cb2750888e5a2feeaf5f..6b22cb5350888e5a2feeaf62)
-five regressions. [Identical baselines](https://app.codspeed.io/TanStack/router/runs/compare/6b22cafb50888e5a2feeaf58..6b22cb2750888e5a2feeaf5f)
-shifted 3–7%. [One SSR pair](https://app.codspeed.io/TanStack/router/runs/compare/6b22ca7a50888e5a2feeaf3d..6b22ca69d1bef94b2c2d2e89)
-flagged no significant change; [another](https://app.codspeed.io/TanStack/router/runs/compare/6b22ca8cd1bef94b2c2d2e95..6b22ca9d50888e5a2feeaf41)
-flagged 3–6% regressions. The production catalog's SSR Link render body
-matched the baseline; only the unused memo comparator dropped out.
+**No rendering parity claim.** Against `5266c4eb1b`, local CodSpeed
+walltime flagged improvements for a prepared ten-product list on
+[mount](https://app.codspeed.io/TanStack/router/runs/compare/6b22e07c3e9048971f59e3b5..6b22e09fac8e2d9a519324a6)
+and [warm SSR](https://app.codspeed.io/TanStack/router/runs/compare/6b22e0b19d01ededacf3dc95..6b22e0c69d01ededacf3dc96),
+but no significant change for mount plus a single focus. In
+[reverse order](https://app.codspeed.io/TanStack/router/runs/compare/6b22e1c53e9048971f59e3c8..6b22e18e9d01ededacf3dcc4)
+all six client cases moved together, including disabled and legacy intent.
+Earlier [identical baselines](https://app.codspeed.io/TanStack/router/runs/compare/6b22cafb50888e5a2feeaf58..6b22cb2750888e5a2feeaf5f)
+shifted 3–7%. Treat the differences as inconclusive.
 [Removing legacy strategies](https://app.codspeed.io/TanStack/router/runs/compare/6b22c738de2f30541aff81be..6b22c778417f8fb0ffc88eb2)
 also moved cases that never ran the changed code. There's no reliable
 evidence of a large `/future` rendering advantage.
@@ -331,44 +337,44 @@ First focus alone took 1.2 µs longer in both pairs, but [identical eager
 builds](https://app.codspeed.io/TanStack/router/runs/compare/6b22d1069d01ededacf3d9fc..6b22d14fd9f09ce003786341)
 varied by as much (29.8 vs 28.5 µs). Blur and teardown were outside timing.
 
-Against `50f9be67b8`, one ten-product pair with disabled and legacy intent
-flagged no significant change for [warm SSR](https://app.codspeed.io/TanStack/router/runs/compare/6b22d15b9d01ededacf3da13..6b22d1659d01ededacf3da17)
-or [mount with and without focus](https://app.codspeed.io/TanStack/router/runs/compare/6b22d178d9f09ce00378634c..6b22d18cd1bef94b2c2d2f87).
 The [keyboard journey](e2e/react-router/preload-triggers/tests/preload.spec.ts)
 and [Hydrate](e2e/react-start/preload-triggers) passed with React Compiler
 on and off. Tab left item 1 after 25 ms; only item 2 preloaded after 50 ms.
-Enter reused its result. The [split-route benchmark](benchmarks/browser-nav/README.md)
+Enter reused its result. On the prior prototype the [split-route benchmark](benchmarks/browser-nav/README.md)
 recorded one loader call per click, even in flight. All eight warm commit
 and paint gates were within the noise band vs `8bcbdbcd84`; cold paint
 was inconclusive. Against `50f9be67b8`, the separate 500-Link active-state
 update control at 4x CPU was inconclusive for both paths. These tests
 measure navigation, not rendering parity.
 
-**[Production JS](benchmarks/bundle-size/README.md)**, bytes added (raw /
-Brotli / gzip). Existing fixtures compare with `50f9be67b8`; opt-in rows
-compare with the same split product Link set to `false` on this build.
+**[Production JS](benchmarks/bundle-size/README.md)**, prepared-only minus
+`5266c4eb1b` with identical fixtures. Bytes are raw / Brotli / gzip.
+The change removes 53 net production source lines, including the resolver,
+descriptor-to-Link references and two redundant procedural prefetch flags.
 
-| Fixture                                   |               Initial |            All chunks |
-| ----------------------------------------- | --------------------: | --------------------: |
-| TanStack Router (React) minimal           |       613 / 223 / 256 |       613 / 255 / 257 |
-| TanStack Start (React) deferred hydration |       903 / 244 / 330 |     1,935 / 647 / 747 |
-| Idle code + hover or focus data           | 3,656 / 1,169 / 1,309 | 3,656 / 1,150 / 1,308 |
-| Same policy via `preloadPlan`             | 3,730 / 1,239 / 1,328 | 3,730 / 1,219 / 1,326 |
+| React fixture                             |              Initial |           All chunks |
+| ----------------------------------------- | -------------------: | -------------------: |
+| TanStack Router minimal                   |      −133 / +6 / −67 |      −133 / +3 / −68 |
+| TanStack Router split Link, `false`       |     −132 / −33 / −52 |      −132 / +1 / −54 |
+| TanStack Router split Link, `preloadPlan` |     −156 / +21 / −55 |     −156 / +22 / −56 |
+| TanStack Start deferred hydration         |     −132 / −57 / −60 |     −122 / −50 / −55 |
+| TanStack Start Hydrate, shared `idle()`   | −1,810 / −608 / −661 | −1,800 / −602 / −662 |
 
-TanStack Router (React) minimal shed 1,990 raw bytes vs the first prototype. Legacy
-strings share the timer and observer, not the plan engine. The control
-omits that engine and code warming. Neither opt-in bundle retains media,
-visibility gating or custom factories; their lazy chunk sizes match the control.
+**Cost to users.** Versus `50f9be67b8`, TanStack Router (React) minimal
+still adds 480 / 229 / 189 initially and 480 / 258 / 189 overall. Opting
+into idle code plus hover or focus data costs 3,668 / 1,176 / 1,317
+initially and 3,668 / 1,143 / 1,318 overall versus the matched `false`
+Link. Its three lazy chunks have the same raw sizes. The control keeps
+legacy behavior but drops the plan engine and code warming.
 
-**Hydrate only.** Keep TanStack Start's `when={visible()}` and change only
+**Hydrate only.** With TanStack Start's `when={visible()}`, switching just
 the `prefetch={idle()}` import from `@tanstack/react-start/hydration` to
-`@tanstack/react-router/triggers`. Even without a Link trigger, `_l` keeps
-`LinkPlan` and route code warming in the initial chunk: **+2,390 / +781 /
-+868** bytes overall on startup. Across all chunks the delta reverses to
-**−6,685 / −2,018 / −2,206**: the lazy route drops `GenericHydrate` and
-interaction replay. This is a size comparison, not a drop-in replacement:
-only TanStack Start's idle strategy supplies a timeout and timer fallback
-by default.
+`@tanstack/react-router/triggers` adds 712 / 182 / 264 initially (previously
+2,390 / 781 / 868). Production source maps show neither `LinkPlan` nor
+route warming in any chunk. Total JS falls by 8,262 / 2,576 / 2,773 because
+the lazy route drops `GenericHydrate` and interaction replay. Scheduling
+differs: only TanStack Start's idle strategy defaults to a timeout and
+timer fallback.
 
 **Deferred:** `createLink` hosts must forward props and a stable element
 ref. If the host swaps its element independently, key the Link to remount

@@ -79,7 +79,7 @@ function ReviewsPanel() {
 }
 ```
 
-Use `when={onTrigger(warm)}` to opt into the shared trigger renderer. `prefetch` accepts `warm` directly, as do `<Link preload={{ code: warm }}>` and `await waitFor(warm)` in a prefetch callback. Each boundary subscribes independently. The first prefetch request loads the split chunk once. Hydrating first cancels pending speculative waits and loads the code immediately. `split={false}` still allows a callback but not a code-prefetch trigger.
+Use `when={onTrigger(warm)}` to opt into the shared trigger renderer. `prefetch` and `await waitFor(warm)` accept `warm` directly. To reuse it on a Link, import `preloadPlan` from `@tanstack/react-router/triggers` and pass `preload={preloadPlan({ code: warm })}`. Each boundary subscribes independently. The first prefetch request loads the split chunk once. Hydrating first cancels pending speculative waits and loads the code immediately. `split={false}` still allows a callback but not a code-prefetch trigger.
 
 Use `interaction()` for supported event capture and replay. A custom event trigger can request hydration but does not itself replay the event. `condition()` is for `when`, not `prefetch`. Do not compose `never()`, `load()` or callback functions with `any`.
 

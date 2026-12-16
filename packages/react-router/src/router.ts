@@ -1,6 +1,6 @@
 import { RouterCore } from '@tanstack/router-core'
 import { getStoreFactory } from './routerStores'
-import type { ReactPreload } from './preload'
+import type { LinkPlan } from '@tanstack/router-core/triggers'
 import type { RouterHistory } from '@tanstack/history'
 import type {
   AnyRoute,
@@ -18,7 +18,7 @@ import type {
 declare module '@tanstack/router-core' {
   export interface PreloadExtensions {
     /** @experimental */
-    react: ReactPreload
+    react: LinkPlan
   }
 
   export interface RouterOptionsExtensions {

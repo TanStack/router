@@ -684,7 +684,7 @@ export interface LinkOptionsProps {
    * - `'intent'` - Preload the linked route when the user focuses, hovers over, or touches the link
    * - `'viewport'` - Preload the linked route when it enters the viewport
    * - `'render'` - Preload the linked route as soon as it renders
-   * - React (experimental): a trigger or a plan with separate `code` and `data` triggers
+   * - React (experimental): `preloadPlan` with separate `code` and `data` triggers
    */
   preload?: PreloadOption
   /**

@@ -47,8 +47,6 @@ type PrefetchController = {
   abortController: AbortController
   hydrationRequested: boolean
   hydrationListeners: Set<() => void>
-  hydrationResolvePending: boolean
-  started: boolean
   promise?: Promise<void>
 }
 
@@ -67,8 +65,6 @@ function createPrefetchController(): PrefetchController {
     abortController: new AbortController(),
     hydrationRequested: false,
     hydrationListeners: new Set(),
-    hydrationResolvePending: false,
-    started: false,
   }
 }
 
@@ -107,11 +103,13 @@ function useHydrationGate(props: InternalHydrateProps) {
   )
   const markerHydrateType = isDynamicHydrate
     ? dynamicType
-    : '_l' in input && hydrateStrategy._t !== 'interaction'
+    : 'bind' in input && hydrateStrategy._t !== 'interaction'
       ? 'trigger'
       : hydrateStrategy._t!
   const prefetchTrigger = useStableInput(
-    props.prefetch && '_l' in props.prefetch ? props.prefetch : undefined,
+    typeof props.prefetch === 'object' && 'bind' in props.prefetch
+      ? props.prefetch
+      : undefined,
   )
   const hasPrefetch = !!props.prefetch
   const [prefetchError, setPrefetchError] = React.useState<unknown>()
@@ -230,23 +228,18 @@ function useHydrationGate(props: InternalHydrateProps) {
     const prefetchInput = latestRef.current.prefetch
 
     if (typeof prefetchInput === 'function') {
-      if (controller.started) {
+      if (controller.promise) {
         return
       }
-      controller.started = true
-      const promise = Promise.resolve()
-        .then(() =>
-          prefetchInput({
-            element: markerElementRef.current,
-            signal: controller.abortController.signal,
-            preload,
-            waitFor,
-          }),
-        )
-        .then(() => undefined)
-
-      controller.promise = promise
-      promise.catch((error) => {
+      controller.promise = Promise.resolve().then(() =>
+        prefetchInput({
+          element: markerElementRef.current,
+          signal: controller.abortController.signal,
+          preload,
+          waitFor,
+        }),
+      )
+      controller.promise.catch((error) => {
         if (!controller.abortController.signal.aborted) {
           setPrefetchError(error)
         }
@@ -303,20 +296,18 @@ function useHydrationGate(props: InternalHydrateProps) {
     }
 
     const requestHydration = () => {
-      if (!controller.hydrationRequested) {
-        controller.hydrationRequested = true
-        stopWaiting()
-        controller.hydrationListeners.forEach((listener) => listener())
-        controller.hydrationListeners.clear()
+      if (controller.hydrationRequested) {
+        return
       }
+      controller.hydrationRequested = true
+      stopWaiting()
+      controller.hydrationListeners.forEach((listener) => listener())
+      controller.hydrationListeners.clear()
 
       if (!controller.promise) {
         resolveGate()
         return
       }
-      if (controller.hydrationResolvePending) return
-      controller.hydrationResolvePending = true
-
       controller.promise.then(
         () => {
           if (!controller.abortController.signal.aborted) {
