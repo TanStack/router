@@ -2,6 +2,7 @@ import * as Vue from 'vue'
 import {
   _getAssetMatches,
   appendUniqueUserTags,
+  deepEqual,
   escapeHtml,
   getAssetCrossOrigin,
   getScriptPreloadAttrs,
@@ -18,7 +19,7 @@ export const useTags = (assetCrossOrigin?: AssetCrossOriginConfig) => {
   const router = useRouter()
   const matches = useSelector(router.stores.matches, _getAssetMatches)
 
-  const tags = Vue.computed<Array<RouterManagedTag>>(() => {
+  const tags = Vue.computed<Array<RouterManagedTag>>((previousTags) => {
     const currentMatches = matches.value
     const tags: Array<RouterManagedTag> = []
     const manifest = router.ssr?.manifest
@@ -136,7 +137,8 @@ export const useTags = (assetCrossOrigin?: AssetCrossOriginConfig) => {
     tags.push(...preloads)
     appendUniqueUserTags(tags, links)
     appendUniqueUserTags(tags, headScripts)
-    return tags
+    // Keep the previous array when nothing changed so HeadContent skips its render.
+    return previousTags && deepEqual(previousTags, tags) ? previousTags : tags
   })
   return () => tags.value
 }
