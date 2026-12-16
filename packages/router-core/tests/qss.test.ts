@@ -101,6 +101,43 @@ describe('encode function', () => {
 })
 
 describe('decode function', () => {
+  it('skips the native parser but returns a fresh record for each empty query', () => {
+    const Original = URLSearchParams
+    const constructor = vi.fn(function () {
+      return new Original()
+    })
+    vi.stubGlobal('URLSearchParams', constructor)
+
+    const result = decode('')
+    expect(Object.getPrototypeOf(result)).toBeNull()
+    expect(Object.keys(result)).toEqual([])
+    expect(decode('')).not.toBe(result)
+    expect(constructor).not.toHaveBeenCalled()
+  })
+
+  it.each(['?', undefined])('returns an empty record for %j', (input) => {
+    const result = decode(input)
+    expect(Object.getPrototypeOf(result)).toBeNull()
+    expect(Object.keys(result)).toEqual([])
+  })
+
+  it.each([0, false])('preserves native coercion for %j', (input) => {
+    expect(decode(input)).toEqual({ [String(input)]: '' })
+  })
+
+  it('keeps repeated falsy values in input order', () => {
+    const params = new URLSearchParams(
+      '=0&=1&flag=false&flag=true&tag=&tag=x&tag=2',
+    )
+    const result = decode(params.entries())
+    expect(Object.getPrototypeOf(result)).toBeNull()
+    expect(result).toEqual({
+      '': [0, 1],
+      flag: [false, true],
+      tag: ['', 'x', 2],
+    })
+  })
+
   it('should decode a query string without a prefix', () => {
     const queryString = 'token=foo&key=value'
     const decodedObj = decode(queryString)
