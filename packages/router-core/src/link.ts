@@ -661,12 +661,12 @@ export interface ActiveOptions {
 /** @experimental Adapters opt in to additional preload forms. */
 export interface PreloadExtensions {}
 
-export type PreloadOption<T extends 'link' | 'router'> =
+export type PreloadOption =
   | false
   | 'intent'
   | 'viewport'
   | 'render'
-  | (T extends keyof PreloadExtensions ? PreloadExtensions[T] : never)
+  | PreloadExtensions[keyof PreloadExtensions]
 
 export interface LinkOptionsProps {
   /**
@@ -686,12 +686,13 @@ export interface LinkOptionsProps {
    * - `'render'` - Preload the linked route as soon as it renders
    * - React (experimental): a trigger or a plan with separate `code` and `data` triggers
    */
-  preload?: PreloadOption<'link'>
+  preload?: PreloadOption
   /**
    * Delays focus, hover, and viewport preloading by this many milliseconds.
    * Touch intent preloads immediately. If focus or hover ends, or the link
    * leaves the viewport before this delay, the preload will be cancelled.
-   * Applies only to string strategies. Explicit triggers set their own delay.
+   * Applies only to string strategies. React's `intent()` and `visible()`
+   * ignore this option and default to no delay.
    */
   preloadDelay?: number
   /**
@@ -711,3 +712,12 @@ export type LinkOptions<
 > = NavigateOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo> & LinkOptionsProps
 
 export const preloadWarning = 'Error preloading route! ☝️'
+
+/** @experimental Report a failed speculative preload. */
+export function reportPreloadError(error: unknown) {
+  console.warn(error)
+  if (process.env.NODE_ENV !== 'production') {
+    console.warn(preloadWarning)
+  }
+  return false
+}

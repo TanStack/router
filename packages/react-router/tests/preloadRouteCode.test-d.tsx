@@ -7,8 +7,15 @@ import {
   linkOptions,
   preloadRouteCode,
 } from '../src'
-import { any, createTrigger, focus, hover, idle } from '../src/triggers'
-import type { LinkPreloadPlan, PreloadPlan, PreloadTrigger } from '../src'
+import {
+  any,
+  createTrigger,
+  focus,
+  hover,
+  idle,
+  preloadPlan,
+} from '../src/triggers'
+import type { PreloadPlan, PreloadTrigger } from '../src'
 
 test('loaders can compare factory identities without registering them', () => {
   const setup = () => {}
@@ -25,16 +32,33 @@ test('loaders can compare factory identities without registering them', () => {
   })
 })
 
-test('router plans are concrete; only links can inherit targets', () => {
+test('the router and links accept the same preload plans', () => {
   const defaults = { code: idle(), data: hover() } satisfies PreloadPlan
   const routeTree = createRootRoute()
   createRouter({ routeTree, defaultPreload: defaults })
+  const prepared = preloadPlan(defaults)
+  createRouter({ routeTree, defaultPreload: prepared })
+  ;<Link to="/" preload={prepared} />
+  const raw = { ...defaults, data: false } as const
+  createRouter({ routeTree, defaultPreload: raw })
+  ;<Link to="/" preload={preloadPlan(raw)} />
+  const mixed = { ...prepared, data: false } as const
+  // @ts-expect-error A prepared plan cannot be changed by spreading targets over it.
+  ;<Link to="/" preload={mixed} />
+  // @ts-expect-error Router defaults use the same mutually exclusive forms.
+  createRouter({ routeTree, defaultPreload: mixed })
+  // @ts-expect-error Prepare the original input, not a modified prepared plan.
+  preloadPlan(mixed)
+  const mixedTrigger = { ...hover(), code: idle() }
+  // @ts-expect-error A standalone trigger is not a plan to extend.
+  ;<Link to="/" preload={mixedTrigger} />
+  // @ts-expect-error A prepared plan only supports code and data.
+  preloadPlan({ code: idle(), date: hover() })
+  // @ts-expect-error Pass the descriptor, not the factory.
+  preloadPlan({ data: hover })
   createRouter({ routeTree, defaultPreload: any(focus(), hover()) })
-  const link = { code: 'default', data: false } satisfies LinkPreloadPlan
-  linkOptions({ to: '/', preload: link })
-  ;<Link to="/" preload={{ code: 'default', data: focus() }} />
-  // @ts-expect-error Only a Link can inherit a target.
-  createRouter({ routeTree, defaultPreload: link })
+  linkOptions({ to: '/', preload: defaults })
+  ;<Link to="/" preload={{ code: false, data: focus() }} />
   // @ts-expect-error Legacy strings are whole strategies, not target triggers.
   ;<Link to="/" preload={{ data: 'intent' }} />
 })

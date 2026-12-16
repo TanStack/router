@@ -1,6 +1,9 @@
 import { isServer } from '@tanstack/router-core/isServer'
+import { reportPreloadError } from './link'
+import { _preloadRouteCode } from './preloadRouteCode'
 import { isPlainObject } from './utils'
 import type { AnyRoute } from './route'
+import type { AnyRouter } from './router'
 
 declare const factoryIdentity: unique symbol
 
@@ -40,7 +43,8 @@ type Cleanup = void | (() => void)
 type Events = ReadonlyArray<TriggerEventName>
 
 type Descriptor = {
-  readonly _trigger: true
+  /** Link plan factory for adapters, inert on the server. Repeated on every descriptor. */
+  readonly _l: typeof createLinkPlan | undefined
   readonly events?: Events
   readonly bind: (context: BindingContext, options: any) => Cleanup
   readonly equal?: (a: any, b: any) => boolean
@@ -61,7 +65,7 @@ export type Trigger = TriggerLeaf | TriggerGroup<ReadonlyArray<Trigger>>
 
 // Factory references stay distinct, but SSR needs only one inert descriptor.
 const serverTrigger: TriggerLeaf = /* @__PURE__ */ Object.freeze({
-  _trigger: true,
+  _l: undefined,
   bind: () => {},
   options: undefined,
 })
@@ -137,7 +141,7 @@ export function createTrigger(
       options,
     )
   const empty: TriggerLeaf = {
-    _trigger: true,
+    _l: createLinkPlan,
     bind,
     options: undefined,
     equal: shallowEqual,
@@ -159,16 +163,17 @@ type Composable =
       _s?: unknown
     }
 
-function leaves(triggers: ReadonlyArray<Trigger>) {
-  const result: Array<TriggerLeaf> = []
-  function visit(child: Trigger) {
+function leaves(
+  triggers: ReadonlyArray<Trigger>,
+  result: Array<TriggerLeaf> = [],
+) {
+  for (const child of triggers) {
     if ('triggers' in child) {
-      child.triggers.forEach(visit)
+      leaves(child.triggers, result)
     } else if (!result.some((other) => sameTrigger(child, other))) {
       result.push(child)
     }
   }
-  triggers.forEach(visit)
   return result
 }
 
@@ -193,7 +198,7 @@ export function any<const T extends ReadonlyArray<Composable>>(
 ): TriggerGroup<T> {
   if (isServer ?? typeof window === 'undefined') {
     // Start still walks the children for conditions and replay markers.
-    return { _trigger: true, triggers, bind: serverTrigger.bind }
+    return { _l: undefined, triggers, bind: serverTrigger.bind }
   }
   const events = new Set<TriggerEventName>()
   for (const child of triggers) {
@@ -202,7 +207,7 @@ export function any<const T extends ReadonlyArray<Composable>>(
     }
   }
   return {
-    _trigger: true,
+    _l: createLinkPlan,
     triggers,
     events: [...events],
     bind: bindGroup,
@@ -223,33 +228,38 @@ function trackWait({ pending, signal }: BindingContext, cancel: () => void) {
   )
 }
 
+type Timer = { t?: ReturnType<typeof setTimeout> }
+
+/** @experimental The timer belongs to one binding, or to the Link ref for string strategies. */
+export function startDwell(state: Timer, delay: number, fire: () => void) {
+  state.t ??= setTimeout(() => {
+    state.t = undefined
+    fire()
+  }, delay)
+}
+
+/** @experimental Cancel a scheduled dwell without disposing the binding. */
+export function cancelDwell(state: Timer) {
+  clearTimeout(state.t)
+  state.t = undefined
+}
+
 function dwell(
   context: BindingContext,
   delay: number,
   factory: PreloadTrigger,
 ) {
-  const { fire, signal } = context
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const cancel = () => {
-    clearTimeout(timer)
-    timer = undefined
-  }
-  const enter = () => {
-    if (delay) {
-      timer ??= setTimeout(() => {
-        timer = undefined
-        if (!signal.aborted) {
-          fire(factory)
-        }
-      }, delay)
-    } else {
-      fire(factory)
+  const fire = () => {
+    if (!context.signal.aborted) {
+      context.fire(factory)
     }
   }
+  const state = {}
+  const cancel = () => cancelDwell(state)
   if (delay) {
     trackWait(context, cancel)
   }
-  return { enter, cancel }
+  return { enter: delay ? () => startDwell(state, delay, fire) : fire, cancel }
 }
 
 function bindEvents(
@@ -298,7 +308,12 @@ function eventTrigger(...events: Array<TriggerEventName>): EventTrigger {
   }
   const bind = (context: BindingContext, delay: number) =>
     bindEvents(context, delay, events, factory)
-  const immediate: TriggerLeaf = { _trigger: true, bind, events, options: 0 }
+  const immediate: TriggerLeaf = {
+    _l: createLinkPlan,
+    bind,
+    events,
+    options: 0,
+  }
   const factory = ((options) =>
     options?.delay
       ? { ...immediate, options: options.delay }
@@ -331,7 +346,7 @@ export const intent: EventTrigger = /* @__PURE__ */ eventTrigger(
 )
 
 const mounted: TriggerLeaf = {
-  _trigger: true,
+  _l: createLinkPlan,
   bind: ({ fire }) => {
     fire(mount)
   },
@@ -364,7 +379,7 @@ export const media = ((query: string) => {
   if (isServer ?? typeof window === 'undefined') {
     return serverTrigger
   }
-  return { _trigger: true, bind: bindMedia, options: query }
+  return { _l: createLinkPlan, bind: bindMedia, options: query }
 }) as Factory<[query: string]>
 
 type IdleBatch = { id: number; pending: Set<BindingContext> }
@@ -420,7 +435,7 @@ function bindIdle(context: BindingContext, timeout?: number): Cleanup {
 }
 
 const defaultIdle: TriggerLeaf = {
-  _trigger: true,
+  _l: createLinkPlan,
   bind: bindIdle,
   options: undefined,
 }
@@ -436,22 +451,27 @@ export const idle = ((options?: IdleRequestOptions) => {
     : { ...defaultIdle, options: timeout }
 }) as Factory<[options?: IdleRequestOptions]>
 
-function observe(
-  { element, signal }: BindingContext,
+/** @experimental Ignore queued entries from a disconnected observer. */
+export function observe(
+  element: Element,
   rootMargin: string,
   change: (visible: boolean) => void,
 ) {
   if (typeof IntersectionObserver === 'function') {
+    let active = true
     const observer = new IntersectionObserver(
       (entries) => {
-        if (!signal.aborted && entries.length) {
+        if (active && entries.length) {
           change(entries[entries.length - 1]!.isIntersecting)
         }
       },
       { rootMargin },
     )
     observer.observe(element)
-    return () => observer.disconnect()
+    return () => {
+      active = false
+      observer.disconnect()
+    }
   }
   return
 }
@@ -461,13 +481,13 @@ function bindVisible(
   options: { delay: number; rootMargin: string },
 ) {
   const { enter, cancel } = dwell(context, options.delay, visible)
-  return observe(context, options.rootMargin, (shown) =>
+  return observe(context.element, options.rootMargin, (shown) =>
     shown ? enter() : cancel(),
   )
 }
 
 const defaultVisible: TriggerLeaf = {
-  _trigger: true,
+  _l: createLinkPlan,
   bind: bindVisible,
   options: { rootMargin: '0px', delay: 0 },
   equal: shallowEqual,
@@ -505,16 +525,21 @@ function bindWhileVisible(context: BindingContext, child: Trigger) {
     active = undefined
     handlers.length = 0
   }
-  const disconnect = observe(context, '0px', (shown) => {
+  const disconnect = observe(context.element, '0px', (shown) => {
     if (!shown) {
       stop()
-    } else if (!active) {
+    } else if (!active && !context.signal.aborted) {
       active = new AbortController()
-      bindTrigger(child, {
-        ...context,
-        signal: active.signal,
-        on: context.on && ((name, handler) => handlers.push([name, handler])),
-      })
+      try {
+        bindTrigger(child, {
+          ...context,
+          signal: active.signal,
+          on: context.on && ((name, handler) => handlers.push([name, handler])),
+        })
+      } catch (error) {
+        stop()
+        throw error
+      }
     }
   })
   return () => {
@@ -529,10 +554,159 @@ export function whileVisible(trigger: Trigger): TriggerLeaf {
     return serverTrigger
   }
   return {
-    _trigger: true,
+    _l: createLinkPlan,
     bind: bindWhileVisible,
     options: trigger,
     events: trigger.events,
     equal: sameTrigger,
+  }
+}
+
+type Binding = {
+  trigger: TriggerLeaf
+  data: boolean
+  controller: AbortController
+  handlers?: Partial<Record<string, Handler>>
+}
+
+/** @experimental Link adapter state, retained only while mounted. */
+export type PreloadRef = {
+  current: Element | null
+  bindings?: Array<Binding>
+  triggers?: ReadonlyArray<TriggerLeaf>
+  pending?: Set<() => void>
+  destination?: Parameters<AnyRouter['buildLocation']>[0]
+}
+
+export { reportPreloadError }
+
+function createLinkPlan(
+  data: Trigger | false | undefined,
+  code: Trigger | false | undefined,
+) {
+  // Equal leaves request only the full preload, which loads code as needed.
+  const triggers = data ? leaves([data]) : []
+  const full = triggers.length
+  if (code) {
+    leaves([code], triggers)
+  }
+  return new LinkPlan(triggers, full)
+}
+
+class LinkPlan {
+  readonly triggers: ReadonlyArray<TriggerLeaf>
+  readonly full: number
+
+  constructor(triggers: ReadonlyArray<TriggerLeaf>, full: number) {
+    this.triggers = triggers
+    this.full = full
+  }
+
+  stop(ref: PreloadRef) {
+    ref.bindings?.forEach((b) => b.controller.abort())
+    ref.bindings = undefined
+    ref.triggers = undefined
+  }
+
+  handles(name: string) {
+    return this.triggers.some((trigger) =>
+      trigger.events?.some((event) => event === name),
+    )
+  }
+
+  dispatch(ref: PreloadRef, name: string, event: Parameters<Handler>[0]) {
+    for (const binding of ref.bindings ?? []) {
+      binding.handlers?.[name]?.(event)
+    }
+  }
+
+  commit(
+    ref: PreloadRef,
+    router: AnyRouter,
+    destination: PreloadRef['destination'],
+    element = ref.current,
+  ) {
+    const { triggers, full } = this
+    if (!element) {
+      if (process.env.NODE_ENV !== 'production') {
+        console.warn(
+          'Forward the Link ref to the element to enable preload triggers.',
+        )
+      }
+      return
+    }
+    ref.destination = destination
+    if (ref.triggers === triggers) {
+      return
+    }
+    ref.triggers = triggers
+    const previous = ref.bindings
+    const bindings: Array<Binding> = []
+    ref.bindings = bindings
+    try {
+      for (const [i, trigger] of triggers.entries()) {
+        const data = i < full
+        const existing = previous?.find(
+          (b) => b.data === data && sameTrigger(b.trigger, trigger),
+        )
+        if (existing) {
+          bindings.push(existing)
+          continue
+        }
+        const controller = new AbortController()
+        const binding: Binding = { trigger, data, controller }
+        bindings.push(binding)
+        const warm = async (batch?: Batch) => {
+          try {
+            if (
+              (await _preloadRouteCode(
+                router,
+                router.buildLocation(ref.destination!),
+                batch,
+              )) &&
+              !controller.signal.aborted
+            ) {
+              for (const b of ref.bindings!) {
+                if (!b.data) {
+                  b.controller.abort()
+                }
+              }
+            }
+          } catch (error) {
+            reportPreloadError(error)
+          }
+        }
+        bindTrigger(trigger, {
+          owner: router,
+          pending: (ref.pending ??= new Set()),
+          element,
+          signal: controller.signal,
+          fire: data
+            ? (factory) => {
+                router
+                  .preloadRoute({
+                    ...ref.destination,
+                    _pt: factory,
+                  })
+                  .catch(reportPreloadError)
+              }
+            : () => warm(),
+          batch: data ? undefined : warm,
+          on(name, handler) {
+            binding.handlers ??= {}
+            binding.handlers[name] = handler
+          },
+        })
+      }
+    } catch (error) {
+      this.stop(ref)
+      previous?.forEach((old) => old.controller.abort())
+      throw error
+    }
+    previous?.forEach((old) => {
+      if (!bindings.includes(old)) {
+        old.controller.abort()
+      }
+    })
   }
 }

@@ -13,7 +13,16 @@ import {
   lazyFn,
   lazyRouteComponent,
 } from '../src'
-import { any, createTrigger, focus, hover, idle, intent } from '../src/triggers'
+import {
+  any,
+  createTrigger,
+  focus,
+  hover,
+  idle,
+  intent,
+  media,
+  preloadPlan,
+} from '../src/triggers'
 import type { PreloadPlan } from '../src'
 
 afterEach(() => {
@@ -22,7 +31,9 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function setup(defaultPreload?: PreloadPlan | 'intent') {
+function setup(
+  defaultPreload?: PreloadPlan | ReturnType<typeof preloadPlan> | 'intent',
+) {
   const root = createRootRoute()
   const loader = vi.fn(({ params }: { params: { id: string } }) => params.id)
   const importer = vi.fn(async () => ({ loader }))
@@ -76,6 +87,62 @@ test('one idle wakeup warms a shared route once without merging data across para
   await vi.waitFor(() => expect(loader).toHaveBeenCalledTimes(2))
   expect(loader.mock.calls.map(([ctx]) => ctx.params.id)).toEqual(['0', '1'])
   expect(importer).toHaveBeenCalledOnce()
+})
+
+test('an idle batch reports each failed split loader once and retries on the next wakeup', async () => {
+  const request = vi.fn<(callback: IdleRequestCallback) => number>(() => 1)
+  vi.stubGlobal('requestIdleCallback', request)
+  vi.stubGlobal('cancelIdleCallback', vi.fn())
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const root = createRootRoute()
+  const routes = ['products', 'profiles'].map((path) => {
+    const error = new Error(path)
+    const importer = vi
+      .fn(async () => ({ loader: () => path }))
+      .mockRejectedValueOnce(error)
+    return {
+      error,
+      importer,
+      route: createRoute({
+        getParentRoute: () => root,
+        path: `${path}/$id`,
+        loader: lazyFn(importer, 'loader'),
+      }),
+    }
+  })
+  const router = createRouter({
+    routeTree: root.addChildren(routes.map(({ route }) => route)),
+    history: createMemoryHistory(),
+  })
+  const plan = preloadPlan({ code: idle() })
+  try {
+    for (const id of [1, 2]) {
+      const view = render(
+        <RouterContextProvider router={router}>
+          {['/products/1', '/products/2', '/profiles/1', '/profiles/2'].map(
+            (to) => (
+              <Link key={to} to={to} preload={plan} />
+            ),
+          )}
+        </RouterContextProvider>,
+      )
+      await act(async () => {
+        request.mock.calls[id - 1]![0]({
+          didTimeout: false,
+          timeRemaining: () => 50,
+        })
+      })
+      for (const { error, importer } of routes) {
+        expect(importer).toHaveBeenCalledTimes(id)
+        expect(
+          warn.mock.calls.filter(([value]) => value === error),
+        ).toHaveLength(1)
+      }
+      view.unmount()
+    }
+  } finally {
+    warn.mockRestore()
+  }
 })
 
 test('the same trigger can switch from code warming to a full preload', async () => {
@@ -246,7 +313,7 @@ test('inline triggers keep their own timers across real rerenders', async () => 
   expect(importer).toHaveBeenCalledTimes(2)
 })
 
-test('createLink inherits only selected targets, composes events and cancels stale work', async () => {
+test('createLink composes events and cancels stale work', async () => {
   vi.useFakeTimers()
   const { router, preload } = setup('intent')
   const StoreLink = createLink(
@@ -258,7 +325,7 @@ test('createLink inherits only selected targets, composes events and cancels sta
     <RouterContextProvider router={router}>
       <StoreLink
         to={`/products/${id}`}
-        preload={{ data: 'default', code: hover() }}
+        preload={intent({ delay: 50 })}
         onFocus={(event) => event.preventDefault()}
       >
         {id}
@@ -270,11 +337,11 @@ test('createLink inherits only selected targets, composes events and cancels sta
   fireEvent.focus(link)
   await vi.advanceTimersByTimeAsync(50)
   expect(preload).not.toHaveBeenCalled()
-  fireEvent.mouseOver(link)
+  fireEvent.pointerOver(link)
   rerender(app('2'))
   await vi.advanceTimersByTimeAsync(50)
   expect(preload).not.toHaveBeenCalled()
-  fireEvent.mouseOver(link)
+  fireEvent.pointerOver(link)
   await vi.advanceTimersByTimeAsync(50)
   expect(preload).toHaveBeenCalledWith(
     expect.objectContaining({ to: '/products/2' }),
@@ -322,7 +389,146 @@ test('equivalent triggers share one subscription and full preloads stay repeatab
   expect(preload).toHaveBeenCalledTimes(2)
 })
 
-test('an equivalent inline plan skips rendering the custom host', () => {
+test('failed setup releases both the previous and partially installed triggers', () => {
+  const { router, preload } = setup()
+  const query = Object.assign(new EventTarget(), { matches: false })
+  vi.stubGlobal('matchMedia', () => query)
+  const dispose = vi.fn()
+  const partial = createTrigger(() => dispose)
+  const invalid = createTrigger(() => {
+    throw new Error('setup failed')
+  })
+  const app = (fail: boolean) => (
+    <RouterContextProvider router={router}>
+      <Link
+        to="/products/1"
+        preload={fail ? any(partial(), invalid()) : media('all')}
+      />
+    </RouterContextProvider>
+  )
+  const view = render(app(false))
+  expect(() => view.rerender(app(true))).toThrow('setup failed')
+  query.matches = true
+  query.dispatchEvent(new Event('change'))
+  expect(preload).not.toHaveBeenCalled()
+  expect(dispose).toHaveBeenCalledOnce()
+})
+
+test('plans without hover leave pointer handlers untouched', () => {
+  const { router, preload } = setup()
+  const enter = vi.fn()
+  render(
+    <RouterContextProvider router={router}>
+      <div onPointerOverCapture={(event) => event.preventDefault()}>
+        <Link to="/products/1" preload={focus()} onPointerEnter={enter} />
+      </div>
+    </RouterContextProvider>,
+  )
+  fireEvent.pointerOver(screen.getByRole('link'))
+  expect(enter).toHaveBeenCalledOnce()
+  expect(preload).not.toHaveBeenCalled()
+})
+
+test('a custom host can autofocus before its ref attaches', async () => {
+  vi.useFakeTimers()
+  const { router, preload } = setup()
+  const ButtonLink = createLink(
+    React.forwardRef<
+      HTMLButtonElement,
+      React.ComponentPropsWithoutRef<'button'>
+    >((props, ref) => <button {...props} ref={ref} autoFocus />),
+  )
+  render(
+    <RouterContextProvider router={router}>
+      <ButtonLink to="/products/1" preload={focus({ delay: 50 })} />
+    </RouterContextProvider>,
+  )
+  expect(screen.getByRole('button')).toHaveFocus()
+  await vi.advanceTimersByTimeAsync(50)
+  expect(preload).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ to: '/products/1' }),
+  )
+})
+
+test('replacing a plan with an omitted setting restores the router default', () => {
+  const { router, preload } = setup('intent')
+  const app = (inherit: boolean) => (
+    <RouterContextProvider router={router}>
+      <Link
+        to="/products/1"
+        preloadDelay={0}
+        {...(inherit ? { title: undefined } : { preload: focus() })}
+      />
+    </RouterContextProvider>
+  )
+  const view = render(app(false))
+  view.rerender(app(true))
+  fireEvent.mouseOver(screen.getByRole('link'))
+  expect(preload).toHaveBeenCalledOnce()
+})
+
+test('a ref focusing a retargeted link keeps the new delay and drops the old one', async () => {
+  vi.useFakeTimers()
+  const { router, preload } = setup()
+  const app = (id: string) => (
+    <RouterContextProvider router={router}>
+      <Link
+        to={`/products/${id}`}
+        preload={focus({ delay: 50 })}
+        ref={(element) => {
+          element?.focus()
+        }}
+      />
+    </RouterContextProvider>
+  )
+  const view = render(app('1'))
+  await vi.advanceTimersByTimeAsync(25)
+  screen.getByRole('link').blur()
+  view.rerender(app('2'))
+  await vi.advanceTimersByTimeAsync(50)
+  expect(preload).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ to: '/products/2' }),
+  )
+})
+
+test('a prepared default shares descriptions but keeps separate destinations and waits', async () => {
+  vi.useFakeTimers()
+  const delayed = focus({ delay: 50 })
+  const shared = preloadPlan({
+    code: delayed,
+    data: any(delayed, any(delayed, hover())),
+  })
+  const { router, preload, loader } = setup(shared)
+  const app = (id: string, showFirst: boolean) => (
+    <RouterContextProvider router={router}>
+      {showFirst && (
+        <Link to="/products/1" preload={shared}>
+          first
+        </Link>
+      )}
+      <Link to={`/products/${id}`}>second</Link>
+    </RouterContextProvider>
+  )
+  const view = render(app('2', true))
+  fireEvent.focus(screen.getByText('first'))
+  fireEvent.focus(screen.getByText('second'))
+  await vi.advanceTimersByTimeAsync(25)
+  view.rerender(app('2', false))
+  await vi.advanceTimersByTimeAsync(25)
+  expect(preload).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ to: '/products/2' }),
+  )
+  expect(loader).toHaveBeenCalledWith(
+    expect.objectContaining({ preloadTrigger: focus }),
+  )
+  view.rerender(app('3', false))
+  fireEvent.pointerOver(screen.getByText('second'))
+  expect(preload).toHaveBeenLastCalledWith(
+    expect.objectContaining({ to: '/products/3' }),
+  )
+})
+
+test('a stable prepared plan skips rendering the custom host', () => {
   const { router } = setup()
   const renders = vi.fn()
   const StoreLink = createLink(
@@ -333,19 +539,41 @@ test('an equivalent inline plan skips rendering the custom host', () => {
       },
     ),
   )
-  const app = (delay: number) => (
+  const plan = preloadPlan({ data: any(hover({ delay: 50 }), focus()) })
+  const app = () => (
     <RouterContextProvider router={router}>
-      <StoreLink
-        to="/products/1"
-        preload={{ data: any(hover({ delay }), focus()) }}
-      />
+      <StoreLink to="/products/1" preload={plan} />
     </RouterContextProvider>
   )
-  const { rerender } = render(app(50))
-  rerender(app(50))
+  const { rerender } = render(app())
+  rerender(app())
   expect(renders).toHaveBeenCalledOnce()
-  rerender(app(80))
-  expect(renders).toHaveBeenCalledTimes(2)
+})
+
+test('cyclic trigger options stay opaque when a raw plan replaces a prepared plan', () => {
+  const { router } = setup()
+  const dispose = vi.fn()
+  const subscribe = vi.fn((_options: { owner: object }) => dispose)
+  const custom = createTrigger((_context, options: { owner: object }) =>
+    subscribe(options),
+  )
+  function makePlan() {
+    const owner: { self?: object } = {}
+    owner.self = owner
+    return { data: custom({ owner }) }
+  }
+  const app = (plan: PreloadPlan | ReturnType<typeof preloadPlan>) => (
+    <RouterContextProvider router={router}>
+      <Link to="/products/1" preload={plan} />
+    </RouterContextProvider>
+  )
+  const first = makePlan()
+  const { rerender } = render(app(preloadPlan(first)))
+  rerender(app(first))
+  expect(dispose).not.toHaveBeenCalled()
+  rerender(app(makePlan()))
+  expect(dispose).toHaveBeenCalledOnce()
+  expect(subscribe).toHaveBeenCalledTimes(2)
 })
 
 test('blocked navigation cancels built-in waits but keeps custom subscriptions', async () => {
@@ -387,6 +615,47 @@ test('blocked navigation cancels built-in waits but keeps custom subscriptions',
   unblock()
   unmount()
   expect(dispose).toHaveBeenCalledOnce()
+})
+
+test('an import finishing after retargeting cannot retire the new code trigger', async () => {
+  const root = createRootRoute()
+  const pending = createControlledPromise<void>()
+  const first = vi.fn(async () => {
+    await pending
+    return { default: () => null }
+  })
+  const second = vi.fn(async () => ({ default: () => null }))
+  const router = createRouter({
+    routeTree: root.addChildren([
+      createRoute({
+        getParentRoute: () => root,
+        path: 'a',
+        component: lazyRouteComponent(first),
+      }),
+      createRoute({
+        getParentRoute: () => root,
+        path: 'b',
+        component: lazyRouteComponent(second),
+      }),
+    ]),
+    history: createMemoryHistory(),
+  })
+  const plan = preloadPlan({ code: hover() })
+  const app = (to: '/a' | '/b') => (
+    <RouterContextProvider router={router}>
+      <Link to={to} preload={plan} />
+    </RouterContextProvider>
+  )
+  const view = render(app('/a'))
+  const link = screen.getByRole('link')
+  fireEvent.pointerOver(link)
+  await vi.waitFor(() => expect(first).toHaveBeenCalledOnce())
+  fireEvent.pointerOut(link)
+  view.rerender(app('/b'))
+  await act(async () => pending.resolve())
+  expect(second).not.toHaveBeenCalled()
+  fireEvent.pointerOver(link)
+  await vi.waitFor(() => expect(second).toHaveBeenCalledOnce())
 })
 
 test('code bindings retry an unconfirmed import, then retire without stopping data', async () => {

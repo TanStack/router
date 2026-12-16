@@ -65,7 +65,8 @@ export type HydrationPrefetchFunction = (
 
 /** @experimental Use onTrigger to attach the shared trigger renderer. */
 export type TriggerHydrationStrategy = {
-  _input: HydrateTrigger
+  /** Trigger input; short like the other hydration strategy keys. */
+  _i: HydrateTrigger
   _h: (props: HydrateProps) => React.JSX.Element
 }
 

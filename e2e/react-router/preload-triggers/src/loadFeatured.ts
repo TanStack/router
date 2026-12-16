@@ -1,5 +1,5 @@
-performance.mark('product:featured-import')
+window.productMarks.push('product:featured-import')
 
 export function loadFeatured() {
-  performance.mark('product:featured-loader')
+  window.productMarks.push('product:featured-loader')
 }

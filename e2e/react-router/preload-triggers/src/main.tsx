@@ -1,12 +1,21 @@
 import { createRoot } from 'react-dom/client'
 import { RouterProvider, createRouter } from '@tanstack/react-router'
-import { hover, idle } from '@tanstack/react-router/triggers'
+import { hover, idle, preloadPlan } from '@tanstack/react-router/triggers'
 import { routeTree } from './routeTree.gen'
+
+declare global {
+  interface Window {
+    productMarks: Array<string>
+  }
+}
+
+// Playwright's clock stubs the Performance entry buffer.
+window.productMarks = []
 
 const router = createRouter({
   routeTree,
   defaultPreload: new URLSearchParams(location.search).has('defaults')
-    ? { code: idle(), data: hover() }
+    ? preloadPlan({ code: idle(), data: hover() })
     : undefined,
 })
 

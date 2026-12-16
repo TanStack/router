@@ -1,17 +1,22 @@
-import { focus, hover } from '@tanstack/react-router/triggers'
+import { focus, hover, intent } from '@tanstack/react-router/triggers'
 import type { LoaderFnContext } from '@tanstack/react-router'
 
-performance.mark('product:loader-import')
+window.productMarks.push('product:loader-import')
 
 export function loadProduct({
+  deps,
   preload,
   preloadTrigger,
-}: Pick<LoaderFnContext, 'preload' | 'preloadTrigger'>) {
-  performance.mark('product:loader-call')
+}: Pick<LoaderFnContext, 'preload' | 'preloadTrigger'> & {
+  deps: { item?: number }
+}) {
+  window.productMarks.push('product:loader-call')
   if (preloadTrigger === hover) {
-    performance.mark('product:trigger:hover')
+    window.productMarks.push('product:trigger:hover')
   } else if (preloadTrigger === focus) {
-    performance.mark('product:trigger:focus')
+    window.productMarks.push('product:trigger:focus')
+  } else if (preloadTrigger === intent) {
+    window.productMarks.push(`product:intent:${deps.item}`)
   }
   return preload ? 'Preloaded product' : 'Navigated product'
 }

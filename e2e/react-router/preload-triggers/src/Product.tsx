@@ -1,6 +1,6 @@
 import { useLoaderData } from '@tanstack/react-router'
 
-performance.mark('product:ui-import')
+window.productMarks.push('product:ui-import')
 
 export function Product() {
   const product = useLoaderData({ from: '/product' })

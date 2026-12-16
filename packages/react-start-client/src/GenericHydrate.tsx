@@ -97,8 +97,8 @@ function useHydrationGate(props: InternalHydrateProps) {
   const input = useStableInput(
     isDynamicHydrate
       ? dynamicHydrateStrategyRef.current!
-      : '_input' in when
-        ? when._input
+      : '_i' in when
+        ? when._i
         : when,
   )
   const { strategy: hydrateStrategy, subscribe } = React.useMemo(
@@ -107,11 +107,11 @@ function useHydrationGate(props: InternalHydrateProps) {
   )
   const markerHydrateType = isDynamicHydrate
     ? dynamicType
-    : '_trigger' in input && hydrateStrategy._t !== 'interaction'
+    : '_l' in input && hydrateStrategy._t !== 'interaction'
       ? 'trigger'
       : hydrateStrategy._t!
   const prefetchTrigger = useStableInput(
-    props.prefetch && '_trigger' in props.prefetch ? props.prefetch : undefined,
+    props.prefetch && '_l' in props.prefetch ? props.prefetch : undefined,
   )
   const hasPrefetch = !!props.prefetch
   const [prefetchError, setPrefetchError] = React.useState<unknown>()

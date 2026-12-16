@@ -12,13 +12,7 @@ declare global {
 }
 
 function productMarks(page: Page) {
-  return page.evaluate(() =>
-    performance
-      .getEntriesByType('mark')
-      .map((entry) => entry.name)
-      .filter((name) => name.startsWith('product:'))
-      .sort(),
-  )
+  return page.evaluate(() => window.productMarks.toSorted())
 }
 
 test.beforeEach(async ({ page }) => {
@@ -97,6 +91,32 @@ test('hover preloads both modules and data without waiting for idle', async ({
   await hoverAndNavigate(page)
 })
 
+test('tabbing through a product list preloads only the item where focus rests', async ({
+  page,
+}) => {
+  const now = new Date('2026-01-01T00:00:00Z')
+  await page.clock.install({ time: now })
+  await page.goto('/?catalog')
+  const products = page.getByRole('link')
+  await expect(products).toHaveCount(10)
+  await page.clock.pauseAt(new Date(now.getTime() + 60_000))
+  await page.keyboard.press('Tab')
+  await expect(products.nth(0)).toBeFocused()
+  await page.clock.runFor(25)
+  await page.keyboard.press('Tab')
+  await expect(products.nth(1)).toBeFocused()
+  await page.clock.runFor(49)
+  expect(await productMarks(page)).toEqual([])
+  await page.clock.runFor(1)
+  await expect.poll(() => productMarks(page)).toContain('product:intent:2')
+  await page.clock.resume()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL('/product?item=2')
+  await expect(page.getByRole('heading')).toHaveText('Preloaded product')
+  const marks = await productMarks(page)
+  expect(marks.filter((mark) => mark === 'product:loader-call')).toHaveLength(1)
+})
+
 test('an omitted preload uses the router plan, while a local plan replaces both targets', async ({
   page,
 }) => {
@@ -119,29 +139,17 @@ test('an omitted preload uses the router plan, while a local plan replaces both 
   await hoverAndNavigate(page)
 })
 
-test('a link can inherit only code while another disables all defaults', async ({
+test('false disables the router plan without blocking navigation', async ({
   page,
 }) => {
-  await openLinks(page, '?defaults=selective')
+  await openLinks(page, '?defaults=disabled')
   await runIdle(page)
   const featured = page.getByRole('link', { name: 'Featured' })
-  const product = page.getByRole('link', { name: 'View product' })
   await featured.hover()
   await featured.focus()
-  await product.hover()
   await expect
     .poll(() => productMarks(page))
     .toEqual(['product:loader-import', 'product:ui-import'])
-  await product.focus()
-  await expect
-    .poll(() => productMarks(page))
-    .toEqual([
-      'product:beforeLoad',
-      'product:loader-call',
-      'product:loader-import',
-      'product:trigger:focus',
-      'product:ui-import',
-    ])
   await featured.click()
   await expect(page).toHaveURL('/featured')
   await expect(page.getByRole('heading')).toHaveText('Featured product')

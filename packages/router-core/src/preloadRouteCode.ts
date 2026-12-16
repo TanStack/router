@@ -1,3 +1,4 @@
+import { reportPreloadError } from './link'
 import { loadRouteChunk } from './load-client'
 import { getUrlScheme } from './utils'
 import type { ToOptions } from './link'
@@ -45,7 +46,11 @@ export async function _preloadRouteCode(
       let promise = batch?.get(route)
       if (!promise) {
         promise = preloadMatchCode(route)
-        batch?.set(route, promise)
+        if (batch) {
+          // Report once per shared import, not once per waiting Link.
+          promise = promise.catch(reportPreloadError)
+          batch.set(route, promise)
+        }
       }
       return promise
     }),

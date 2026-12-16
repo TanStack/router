@@ -208,6 +208,26 @@ test('leaving visibility cancels dwell and stale observer notifications are igno
   expect(fire).toHaveBeenCalledOnce()
 })
 
+test('whileVisible disposes partial subscriptions when a child fails to bind', () => {
+  const { notify } = mockVisibility()
+  const dispose = vi.fn()
+  let late!: () => void
+  const subscribe = createTrigger((context) => {
+    late = context.fire
+    return dispose
+  })
+  const fail = createTrigger(() => {
+    throw new Error('setup failed')
+  })
+  const { fire, controller } = bind(whileVisible(any(subscribe(), fail())))
+  expect(() => notify(true)).toThrow('setup failed')
+  expect(dispose).toHaveBeenCalledOnce()
+  late()
+  expect(fire).not.toHaveBeenCalled()
+  controller.abort()
+  expect(dispose).toHaveBeenCalledOnce()
+})
+
 test('whileVisible re-arms gated events and idle without retaining old subscriptions', () => {
   const { request, cancel } = mockIdle()
   const { notify } = mockVisibility()

@@ -1,6 +1,13 @@
 import { useState } from 'react'
 import { Link, createLink, useRouter } from '@tanstack/react-router'
-import { any, focus, hover, idle } from '@tanstack/react-router/triggers'
+import {
+  any,
+  focus,
+  hover,
+  idle,
+  intent,
+  preloadPlan,
+} from '@tanstack/react-router/triggers'
 import type { ComponentPropsWithRef } from 'react'
 
 function ProductAnchor(props: ComponentPropsWithRef<'a'>) {
@@ -8,26 +15,37 @@ function ProductAnchor(props: ComponentPropsWithRef<'a'>) {
 }
 
 const StoreLink = createLink(ProductAnchor)
+const products = Array.from({ length: 10 }, (_, index) => index + 1)
+const productPreload = preloadPlan({ data: intent({ delay: 50 }) })
 
 export function ProductLinks() {
   const router = useRouter()
   const [count, setCount] = useState(0)
   const [featured, setFeatured] = useState(false)
 
+  if ('catalog' in router.state.location.search) {
+    return (
+      <ul>
+        {products.map((item) => (
+          <li key={item}>
+            <Link to="/product" search={{ item }} preload={productPreload}>
+              Product {item}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    )
+  }
+
   if (router.options.defaultPreload) {
-    return router.state.location.searchStr === '?defaults=selective' ? (
-      <>
-        <Link to="/product" preload={{ code: 'default', data: focus() }}>
-          View product
-        </Link>
-        <StoreLink to="/featured" preload={false}>
-          Featured
-        </StoreLink>
-      </>
-    ) : (
+    const disabled = router.state.location.searchStr === '?defaults=disabled'
+    return (
       <>
         <Link to="/product">View product</Link>
-        <StoreLink to="/featured" preload={{ data: focus() }}>
+        <StoreLink
+          to="/featured"
+          preload={disabled ? false : { data: focus() }}
+        >
           Featured
         </StoreLink>
       </>
@@ -41,9 +59,9 @@ export function ProductLinks() {
       </Link>
       <StoreLink
         to={featured ? '/featured' : '/product'}
-        preload={{
+        preload={preloadPlan({
           data: any(hover(), idle({ timeout: featured ? 2000 : 1000 })),
-        }}
+        })}
       >
         Recommendation {count}
       </StoreLink>

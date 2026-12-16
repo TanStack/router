@@ -283,7 +283,7 @@ type BackgroundLoaderTask = [
   candidate: WorkMatch,
 ]
 
-type PreloadOptions = { _preloadTrigger?: PreloadTrigger }
+type PreloadOptions = { _pt?: PreloadTrigger }
 
 type ExecuteLaneOptions = [
   controller: AbortController,
@@ -617,7 +617,7 @@ function getLoaderContext(
     cause: preload ? ('preload' as const) : match.cause,
     abortController: controller,
     preload: !!preload,
-    preloadTrigger: preload?._preloadTrigger,
+    preloadTrigger: preload?._pt,
     deps: match.loaderDeps,
     parentMatchPromise: parentMatchPromise as any,
     context: match.context,

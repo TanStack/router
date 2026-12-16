@@ -8,7 +8,21 @@ import {
   createRoute,
   createRouter,
 } from '../src'
-import { createTrigger } from '../src/triggers'
+import { createTrigger, preloadPlan } from '../src/triggers'
+
+test('server preparation reuses an inert plan without reading its triggers', () => {
+  vi.stubGlobal('window', undefined)
+  try {
+    const plan = preloadPlan({
+      get code(): never {
+        throw new Error('client-only trigger')
+      },
+    })
+    expect(plan).toBe(preloadPlan({}))
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
 
 test('SSR renders an active Link without resolving or binding its preload plan', async () => {
   const root = createRootRoute()
@@ -35,6 +49,13 @@ test('SSR renders an active Link without resolving or binding its preload plan',
       <RouterContextProvider router={router}>
         <Link to="/products/$id" params={{ id: '1' }} preload={plan}>
           Product
+        </Link>
+        <Link
+          to="/products/$id"
+          params={{ id: '2' }}
+          preload={preloadPlan({ data: trigger })}
+        >
+          Other
         </Link>
       </RouterContextProvider>,
     )

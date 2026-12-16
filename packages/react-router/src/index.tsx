@@ -143,7 +143,7 @@ export * from './history'
 export { lazyRouteComponent } from './lazyRouteComponent'
 
 export { useLinkProps, createLink, Link, linkOptions } from './link'
-export type { LinkPreloadPlan, PreloadPlan } from './preload'
+export type { PreloadPlan } from './preload'
 export type {
   InferDescendantToPaths,
   RelativeToPath,

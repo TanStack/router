@@ -20,7 +20,7 @@ import type {
 
 /** @experimental Use a shared trigger or mixed group as a hydration strategy. */
 export function onTrigger(input: HydrateTrigger): TriggerHydrationStrategy {
-  return { _input: input, _h: GenericHydrate }
+  return { _i: input, _h: GenericHydrate }
 }
 
 /* @__NO_SIDE_EFFECTS__ */

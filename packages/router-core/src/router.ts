@@ -238,10 +238,11 @@ export interface RouterOptions<
    * @link [API Docs](https://tanstack.com/router/latest/docs/framework/react/api/router/RouterOptionsType#defaultpreload-property)
    * @link [Guide](https://tanstack.com/router/latest/docs/framework/react/guide/preloading)
    */
-  defaultPreload?: PreloadOption<'router'>
+  defaultPreload?: PreloadOption
   /**
    * The delay in milliseconds before intent focus/hover and viewport preloading.
-   * Touch intent preloads immediately. Explicit triggers set their own delay.
+   * Touch intent preloads immediately. Only applies to string strategies.
+   * React's `intent()` and `visible()` ignore this option and default to no delay.
    *
    * @default 50
    * @link [API Docs](https://tanstack.com/router/latest/docs/framework/react/api/router/RouterOptionsType#defaultpreloaddelay-property)
@@ -719,7 +720,10 @@ export type PreloadRouteFn<
     TTo,
     TMaskFrom,
     TMaskTo
-  > & { /** @internal */ _preloadTrigger?: PreloadTrigger },
+  > & {
+    /** @internal Compact Link-to-loader key for the firing preload factory. */
+    _pt?: PreloadTrigger
+  },
 ) => Promise<Array<AnyRouteMatch> | undefined>
 
 export type MatchRouteFn<
