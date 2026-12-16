@@ -369,23 +369,27 @@ export function useLinkProps<
   // eslint-disable-next-line react-hooks/rules-of-hooks
   React.useLayoutEffect(() => {
     if (plan) {
-      plan.commit(innerRef, router, dest)
       return () => plan.stop(innerRef)
     }
     return
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router, href, destination, !!plan])
 
-  // A same-URL edit updates the destination without restarting pending waits.
+  // Reconcile before parent layout effects can dispatch events. A same-URL
+  // edit keeps the waits of unchanged triggers.
   // eslint-disable-next-line react-hooks/rules-of-hooks
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     if (plan) {
       plan.commit(innerRef, router, dest)
-    } else {
-      innerRef.preload = runPreload
     }
+  }, [router, href, destination, plan, dest])
+
+  // Legacy timers read the new callback only after old passive cleanup.
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  React.useEffect(() => {
+    innerRef.preload = runPreload
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [router, plan, dest])
+  }, [router, dest])
   const intent = preload === 'intent'
   const cancel = () => cancelDwell(innerRef)
   const start = () => startDwell(innerRef, preloadDelay)

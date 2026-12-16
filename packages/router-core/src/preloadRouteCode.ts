@@ -73,12 +73,12 @@ async function preloadMatchCode(
   ])
 
   // HMR can replace the options and updateLoader can replace just the handler.
-  if (!parentReady || route.options !== options || options.loader !== loader) {
-    return false
-  }
   // Lazy component wrappers handle failures at render time and only remove
   // their client preload hook on success. A retained custom hook is unknown.
   return (
+    parentReady &&
+    route.options === options &&
+    options.loader === loader &&
     !(options.component as PreloadableObj | undefined)?.preload &&
     !(options.pendingComponent as PreloadableObj | undefined)?.preload
   )

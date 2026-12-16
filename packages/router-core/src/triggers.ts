@@ -2,7 +2,7 @@ import { isServer } from '@tanstack/router-core/isServer'
 import { reportPreloadError } from './link'
 import { preloadClientRoute } from './load-client'
 import { _preloadRouteCode } from './preloadRouteCode'
-import { isPlainObject } from './utils'
+import { isPlainObject, last } from './utils'
 import type { AnyRoute } from './route'
 import type { AnyRouter } from './router'
 
@@ -234,11 +234,7 @@ function dwell(
   delay: number,
   factory: PreloadTrigger,
 ) {
-  const fire = () => {
-    if (!context.signal.aborted) {
-      context.fire(factory)
-    }
-  }
+  const fire = () => context.fire(factory)
   const state = { preload: fire }
   const cancel = () => cancelDwell(state)
   if (delay) {
@@ -428,8 +424,7 @@ export function observe(
     const observer = new IntersectionObserver(
       (entries) => {
         if (active && entries.length) {
-          const last = entries[entries.length - 1]!
-          if (last.isIntersecting) {
+          if (last(entries)!.isIntersecting) {
             enter()
           } else {
             leave()

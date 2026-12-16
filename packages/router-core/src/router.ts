@@ -2860,16 +2860,18 @@ export function lazyFn<
     return imported[key || 'default'](...args)
   }
   const preload = async () => {
-    const pending = (preloaded ??= fn())
+    if (preloaded) {
+      await preloaded
+      return
+    }
+    preloaded = fn()
     try {
-      await pending
+      await preloaded
     } catch (error) {
-      if (preloaded === pending) {
-        preloaded = undefined
-      }
+      preloaded = undefined
       throw error
     }
-    if (process.env.NODE_ENV === 'development' && preloaded === pending) {
+    if (process.env.NODE_ENV === 'development') {
       preloaded = undefined
     }
   }
