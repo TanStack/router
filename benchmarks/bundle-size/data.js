@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797433220060,
+  "lastUpdate": 1797439611963,
   "repoUrl": "https://github.com/TanStack/router",
   "entries": {
     "Benchmark": [
@@ -28240,6 +28240,138 @@ window.BENCHMARK_DATA = {
             "value": 203478,
             "unit": "bytes",
             "extra": "raw=203596; initial_brotli=64244; brotli=64358; initial_gzip=72151; gzip=72279"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6340397+schiller-manuel@users.noreply.github.com",
+            "name": "Manuel Schiller",
+            "username": "schiller-manuel"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "f116a075d0904327097b9cd2d32f8038f5292069",
+          "message": "perf(router-core): reuse matched route branches and skip read-only param copies (#9194)\n\n* test(router-core): cover route branch reuse and param isolation\n\nCo-authored-by: copilot-swe-agent[bot] <198982749+Copilot@users.noreply.github.com>\n\n* perf(router-core): share route branches and borrow params for read-only matching\n\nCo-authored-by: copilot-swe-agent[bot] <198982749+Copilot@users.noreply.github.com>\n\n* ci: apply automated fixes\n\n* perf(router-core): keep the template branch cache hit inline for links\n\nCo-authored-by: copilot-swe-agent[bot] <198982749+Copilot@users.noreply.github.com>\n\n* test(router-core): exercise cached parameter copies and prototype-named misses\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* perf(router-core): keep branches on routes and simplify owned parameter copies\n\nBorrow URL params internally and use native assignment into fresh null-prototype records at public and parser boundaries. Keep recurring extraction keys on fast V8 properties and share the template branch without storing a second reference per cached URL.\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* test(router-core): preserve fuzzy parser isolation and optional prototype keys\n\nCover leaf and ancestor parser inputs, fuzzy key precedence and invalid escapes through the router APIs. Check optional __proto__ and public symbol properties without depending on an allocation strategy.\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n---------\n\nCo-authored-by: copilot-swe-agent[bot] <198982749+Copilot@users.noreply.github.com>\nCo-authored-by: autofix-ci[bot] <114827586+autofix-ci[bot]@users.noreply.github.com>\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>",
+          "timestamp": "2026-12-16T17:43:56+01:00",
+          "tree_id": "2d60b9bd7cfac5f03e2b2ae6cc92de24a9027682",
+          "url": "https://github.com/TanStack/router/commit/f116a075d0904327097b9cd2d32f8038f5292069"
+        },
+        "date": 1797439608450,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "react-router.minimal",
+            "value": 294403,
+            "unit": "bytes",
+            "extra": "raw=294537; initial_brotli=82171; brotli=82302; initial_gzip=94388; gzip=94528"
+          },
+          {
+            "name": "react-router.full",
+            "value": 306337,
+            "unit": "bytes",
+            "extra": "raw=306471; initial_brotli=85266; brotli=85367; initial_gzip=98027; gzip=98168"
+          },
+          {
+            "name": "solid-router.minimal",
+            "value": 94361,
+            "unit": "bytes",
+            "extra": "raw=94476; initial_brotli=30714; brotli=30830; initial_gzip=33904; gzip=34030"
+          },
+          {
+            "name": "solid-router.full",
+            "value": 109476,
+            "unit": "bytes",
+            "extra": "raw=109591; initial_brotli=35159; brotli=35270; initial_gzip=38864; gzip=38988"
+          },
+          {
+            "name": "vue-router.minimal",
+            "value": 137305,
+            "unit": "bytes",
+            "extra": "raw=137423; initial_brotli=45821; brotli=45923; initial_gzip=50556; gzip=50682"
+          },
+          {
+            "name": "vue-router.full",
+            "value": 155893,
+            "unit": "bytes",
+            "extra": "raw=156011; initial_brotli=50853; brotli=50955; initial_gzip=56288; gzip=56414"
+          },
+          {
+            "name": "react-start.minimal",
+            "value": 337986,
+            "unit": "bytes",
+            "extra": "raw=338120; initial_brotli=94263; brotli=94363; initial_gzip=108732; gzip=108872"
+          },
+          {
+            "name": "react-start.query-integration",
+            "value": 365218,
+            "unit": "bytes",
+            "extra": "raw=365352; initial_brotli=100801; brotli=100902; initial_gzip=116301; gzip=116443"
+          },
+          {
+            "name": "react-start.deferred-hydration",
+            "value": 338024,
+            "unit": "bytes",
+            "extra": "raw=339509; initial_brotli=94306; brotli=95070; initial_gzip=108754; gzip=109605"
+          },
+          {
+            "name": "react-start.full",
+            "value": 347757,
+            "unit": "bytes",
+            "extra": "raw=347891; initial_brotli=96959; brotli=97085; initial_gzip=111914; gzip=112052"
+          },
+          {
+            "name": "react-start.rsbuild.minimal",
+            "value": 334761,
+            "unit": "bytes",
+            "extra": "raw=334944; initial_brotli=93821; brotli=93948; initial_gzip=109141; gzip=109300"
+          },
+          {
+            "name": "react-start.rsbuild.minimal-iife",
+            "value": 335750,
+            "unit": "bytes",
+            "extra": "raw=335931; initial_brotli=94103; brotli=94234; initial_gzip=109547; gzip=109707"
+          },
+          {
+            "name": "react-start.rsbuild.full",
+            "value": 345020,
+            "unit": "bytes",
+            "extra": "raw=345203; initial_brotli=96585; brotli=96712; initial_gzip=112601; gzip=112760"
+          },
+          {
+            "name": "solid-start.minimal",
+            "value": 137376,
+            "unit": "bytes",
+            "extra": "raw=137494; initial_brotli=43254; brotli=43373; initial_gzip=48517; gzip=48642"
+          },
+          {
+            "name": "solid-start.deferred-hydration",
+            "value": 137482,
+            "unit": "bytes",
+            "extra": "raw=145034; initial_brotli=43260; brotli=46156; initial_gzip=48565; gzip=51769"
+          },
+          {
+            "name": "solid-start.full",
+            "value": 152605,
+            "unit": "bytes",
+            "extra": "raw=152723; initial_brotli=47642; brotli=47736; initial_gzip=53653; gzip=53780"
+          },
+          {
+            "name": "vue-start.minimal",
+            "value": 189831,
+            "unit": "bytes",
+            "extra": "raw=189949; initial_brotli=60956; brotli=61068; initial_gzip=68316; gzip=68444"
+          },
+          {
+            "name": "vue-start.full",
+            "value": 202036,
+            "unit": "bytes",
+            "extra": "raw=202154; initial_brotli=64269; brotli=64370; initial_gzip=72168; gzip=72294"
           }
         ]
       }
