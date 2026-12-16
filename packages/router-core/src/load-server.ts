@@ -160,13 +160,30 @@ function waitFor<T>(value: Promise<T>, signal?: AbortSignal): Promise<T> {
   return signal ? waitForReason(value, signal) : value
 }
 
+function getSsrMatch(match: AnyRouteMatch) {
+  return {
+    index: match.index,
+    pathname: match.pathname,
+    fullPath: match.fullPath,
+    staticData: match.staticData,
+    id: match.id,
+    routeId: match.routeId,
+    search: maybe(match.search, match.searchError),
+    params: maybe(match.params, match.paramsError),
+    ssr: match.ssr,
+  }
+}
+
+function inheritSsr(value: SSROption, parentSsr: SSROption | undefined) {
+  return value === true && parentSsr === 'data-only' ? 'data-only' : value
+}
+
 function resolveSsr(
   router: AnyRouter,
   lane: MatchedLane,
   index: number,
+  route: AnyRoute,
 ): SSROption | Promise<SSROption> {
-  const match = lane.matches[index]!
-  const route = getRoute(router, match)
   const parentSsr = lane.matches[index - 1]?.ssr
 
   if (router.isShell()) {
@@ -176,41 +193,31 @@ function resolveSsr(
     return false
   }
 
-  const inherit = (value: SSROption): SSROption => {
-    return value === true && parentSsr === 'data-only' ? 'data-only' : value
-  }
-  const defaultSsr = router.options.defaultSsr ?? true
-  const inheritedDefault = inherit(defaultSsr)
-  // A functional override can fail. Establish the inherited policy first so
-  // the selected error boundary retains the route's actual renderability.
+  // Reading or calling the override can fail. The error boundary needs the
+  // inherited policy in either case.
+  const match = lane.matches[index]!
+  const inheritedDefault = inheritSsr(
+    router.options.defaultSsr ?? true,
+    parentSsr,
+  )
   match.ssr = inheritedDefault
   const option = route.options.ssr
   if (option === undefined) {
     return inheritedDefault
   }
   if (typeof option !== 'function') {
-    return inherit(option)
+    return inheritSsr(option, parentSsr)
   }
 
   const context: SsrContextOptions<any, any, any> = {
     search: maybe(match.search, match.searchError),
     params: maybe(match.params, match.paramsError),
     location: lane.location,
-    matches: lane.matches.map((candidate) => ({
-      index: candidate.index,
-      pathname: candidate.pathname,
-      fullPath: candidate.fullPath,
-      staticData: candidate.staticData,
-      id: candidate.id,
-      routeId: candidate.routeId,
-      search: maybe(candidate.search, candidate.searchError),
-      params: maybe(candidate.params, candidate.paramsError),
-      ssr: candidate.ssr,
-    })),
+    matches: lane.matches.map(getSsrMatch),
   }
   try {
     return Promise.resolve(option(context)).then((value) =>
-      inherit(value ?? defaultSsr),
+      value == null ? inheritedDefault : inheritSsr(value, parentSsr),
     )
   } catch (cause) {
     // Functional failures keep their asynchronous cancellation checkpoint.
@@ -242,7 +249,7 @@ async function contextualize(
     const match = lane.matches[index]!
     const route = getRoute(router, match)
     try {
-      const ssr = resolveSsr(router, lane, index)
+      const ssr = resolveSsr(router, lane, index, route)
       // Functional policies are assimilated into a native Promise above.
       match.ssr = ssr instanceof Promise ? await ssr : ssr
     } catch (cause) {
