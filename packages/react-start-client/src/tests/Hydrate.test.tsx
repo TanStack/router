@@ -239,6 +239,35 @@ describe('Hydrate', () => {
     }
   })
 
+  it('stops pending shared prefetch when a visible boundary hydrates', async () => {
+    let show!: () => void
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(
+          notify: (entries: Array<{ isIntersecting: boolean }>) => void,
+        ) {
+          show = () => notify([{ isIntersecting: true }])
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+    const cancel = vi.fn()
+    const pending = createTrigger(() => cancel)
+    await renderAsync(
+      <InternalHydrate when={visible()} prefetch={pending()} p={vi.fn()}>
+        <InteractiveChild />
+      </InternalHydrate>,
+    )
+    expect(cancel).not.toHaveBeenCalled()
+    await fireIntent(show)
+    expect(screen.getByTestId('child').getAttribute('data-hydrated')).toBe(
+      'true',
+    )
+    expect(cancel).toHaveBeenCalledOnce()
+  })
+
   it('prefetches only once and stops the other subscriptions without hydrating', async () => {
     const cancel = vi.fn()
     const pending = createTrigger(() => cancel)
