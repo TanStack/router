@@ -88,6 +88,32 @@ the holder at that point. The next run reclaims a stale reservation in
 `~/.cache/tanstack-router/benchmark.lock` once the owner and its tracked
 process group are gone.
 
+## Checking an isolated fixture
+
+From the project root, compare a standalone benchmark fixture's `package.json`
+and `pnpm-lock.yaml` with the project's current files:
+
+```sh
+node benchmarks/local-cpu-fixture.ts /path/to/fixture
+```
+
+The script uses its own checkout's Nx YAML reader, not the fixture's
+`node_modules`. Use pnpm 12 two-document locks, the same `packageManager`
+pin and one fixture importer with exact registry versions or exact `npm:`
+aliases. Root peers, links, ranges and catalogs aren't supported.
+For repeated names, pnpm uses `optionalDependencies` before `dependencies`
+and `dependencies` before `devDependencies`.
+
+The manager documents must match. So must every reachable package and
+peer-specific snapshot, including SHA-1 or SHA-512 integrity and optional
+binaries for all platforms. A project override can change a package's peer
+range even when its integrity matches. Missing, changed or unused fixture
+entries fail the check; unrelated project entries don't matter.
+
+This checks lock metadata only. It doesn't install packages, check workspace
+policy, validate installed files or postinstall binaries, or replace the
+installation checks for a CPU comparison.
+
 ## Local CPU benchmarks
 
 Run from the repository root. Omit filters to run a whole suite. These suites
