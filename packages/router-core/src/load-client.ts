@@ -23,6 +23,7 @@ import type {
 } from './route'
 import type { AnyRedirect } from './redirect'
 import type { AnyRouter, RouterCore, TrailingSlashOption } from './router'
+import type { PreloadTrigger } from './triggers'
 import type { RoutePaths } from './routeInfo'
 import type { RouterHistory } from '@tanstack/history'
 
@@ -282,11 +283,13 @@ type BackgroundLoaderTask = [
   candidate: WorkMatch,
 ]
 
+type PreloadOptions = { _preloadTrigger?: PreloadTrigger }
+
 type ExecuteLaneOptions = [
   controller: AbortController,
   redirects: number,
   base: Array<AnyRouteMatch>,
-  preload?: boolean,
+  preload?: PreloadOptions,
   sync?: boolean,
   forceStaleReload?: boolean,
   resolvedPrefix?: number,
@@ -600,7 +603,7 @@ function getLoaderContext(
   route: AnyRoute,
   controller: AbortController,
   parentMatchPromise: Promise<WorkMatch> | undefined,
-  preload: boolean,
+  preload: PreloadOptions | undefined,
 ): LoaderFnContext {
   const location = lane[0 /* location */]
   return {
@@ -613,7 +616,8 @@ function getLoaderContext(
       }),
     cause: preload ? ('preload' as const) : match.cause,
     abortController: controller,
-    preload,
+    preload: !!preload,
+    preloadTrigger: preload?._preloadTrigger,
     deps: match.loaderDeps,
     parentMatchPromise: parentMatchPromise as any,
     context: match.context,
@@ -656,7 +660,7 @@ async function loadResource(
                 route,
                 controller,
                 parentMatchPromise,
-                !!options[3 /* preload */],
+                options[3 /* preload */],
               ),
             ),
           )
@@ -800,7 +804,7 @@ function createLoaderTask(
             route,
             options[0 /* controller */],
             semanticParent,
-            preload,
+            options[3 /* preload */],
           ),
         )
       }
@@ -2142,7 +2146,8 @@ export async function preloadClientRoute<
     TTo,
     TMaskFrom,
     TMaskTo
-  >,
+  > &
+    PreloadOptions,
 ): Promise<Array<AnyRouteMatch> | undefined> {
   if (
     process.env.NODE_ENV !== 'production' &&
@@ -2171,7 +2176,7 @@ export async function preloadClientRoute<
           controller,
           redirects,
           base,
-          true,
+          opts,
         ])
       } finally {
         if (active) {

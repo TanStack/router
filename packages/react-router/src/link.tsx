@@ -6,12 +6,19 @@ import {
   functionalUpdate,
   getUrlScheme,
   isDangerousProtocol,
-  preloadWarning,
   removeTrailingSlash,
 } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { useRouter } from './useRouter'
 import { createLinkScope, matchContext } from './matchContext'
+import {
+  commitPlan,
+  reportPreloadError,
+  resolvePlan,
+  samePlan,
+  stopPreload,
+} from './preload'
+import type { PreloadRef } from './preload'
 
 import type {
   ActiveOptions,
@@ -19,6 +26,7 @@ import type {
   Constrain,
   LinkOptions,
   ParsedLocation,
+  PreloadTrigger,
   RegisteredRouter,
   RoutePaths,
 } from '@tanstack/router-core'
@@ -344,28 +352,42 @@ export function useLinkProps<
   const externalLink = isActive === undefined && href
   const linkDisabled = disabled || href === undefined
 
-  const preload =
+  const setting =
     options.reloadDocument || externalLink || linkDisabled
       ? false
       : (userPreload ?? router.options.defaultPreload)
+  const plan =
+    typeof setting === 'object'
+      ? resolvePlan(setting, router.options.defaultPreload)
+      : undefined
+  const preload = plan ? plan.legacy : setting
   const preloadDelay =
     userPreloadDelay ?? router.options.defaultPreloadDelay ?? 0
 
-  const runPreload = () => {
-    router.preloadRoute(dest).catch((err) => {
-      console.warn(err)
-      if (process.env.NODE_ENV !== 'production') {
-        console.warn(preloadWarning)
-      }
-    })
+  const preloadRoute = (trigger?: PreloadTrigger) => {
+    router
+      .preloadRoute(trigger ? { ...dest, _preloadTrigger: trigger } : dest)
+      .catch(reportPreloadError)
   }
-  // Passive cleanup cancels the old URL's timer before this callback changes.
-  // A fresh state object alone doesn't end a hover.
+  const runPreload = () => preloadRoute()
+  // Only a committed destination change ends a binding, not a fresh plan literal.
   // eslint-disable-next-line react-hooks/rules-of-hooks
-  React.useEffect(() => {
-    innerRef.preload = runPreload
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the callback only uses these inputs
-  }, [router, dest])
+  React.useLayoutEffect(
+    () => (plan ? () => stopPreload(innerRef) : undefined),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [plan && router, plan && href, plan && destination],
+  )
+  const commit = () => {
+    innerRef.preload = preloadRoute
+    if (plan) {
+      commitPlan(innerRef, plan.bindings, router, () =>
+        router.buildLocation(dest),
+      )
+    }
+  }
+  // runPreload only depends on router and dest.
+  // eslint-disable-next-line react-hooks/rules-of-hooks, react-hooks/exhaustive-deps
+  React.useEffect(commit, [router, dest, plan])
   const cancel = () => {
     clearTimeout(innerRef.t)
     innerRef.t = undefined
@@ -447,6 +469,7 @@ export function useLinkProps<
     ) {
       e.preventDefault()
       cancel()
+      innerRef.pending?.forEach((stop) => stop())
 
       // The current options carry the navigation controls; `dest` only
       // contributes the location the link displays. Navigation builds again
@@ -464,12 +487,31 @@ export function useLinkProps<
       | 'onBlur'
       | 'onMouseEnter'
       | 'onMouseLeave'
+      | 'onPointerEnter'
+      | 'onPointerLeave'
       | 'onTouchStart',
-    preloadHandler: () => void,
+    preloadHandler?: () => void,
   ) {
     const handler = options[name]
-    if (intent || handler) {
-      props[name] = composeHandlers(handler, intent ? preloadHandler : noop)
+    const legacy = intent && preloadHandler
+    if (
+      plan &&
+      name !== 'onMouseEnter' &&
+      name !== 'onMouseLeave' &&
+      plan.bindings.some((b) => b.trigger.events?.includes(name))
+    ) {
+      props[name] = composeHandlers(handler, (event) => {
+        // A forwarded ref can synchronously focus the anchor before layout effects.
+        commit()
+        if (legacy) {
+          legacy()
+        }
+        for (const binding of plan.bindings) {
+          binding.handlers?.[name]?.(event)
+        }
+      })
+    } else if (legacy || handler) {
+      props[name] = composeHandlers(handler, legacy || noop)
     }
   }
   bind('onBlur', cancel)
@@ -478,6 +520,10 @@ export function useLinkProps<
   bind('onFocus', enter)
   bind('onMouseEnter', enter)
   bind('onTouchStart', runPreload)
+  if (plan) {
+    bind('onPointerEnter')
+    bind('onPointerLeave')
+  }
   return applyLinkState(props, options, isActive, href, linkDisabled, host)
 }
 
@@ -640,8 +686,7 @@ function getServerLinkProps(
 }
 
 // A Link's own ref also holds its pending intent preload timer and render-preload flag.
-type LinkRef = React.RefObject<Element | null> & {
-  preload?: () => void
+type LinkRef = PreloadRef & {
   t?: ReturnType<typeof setTimeout>
   r?: boolean
 }
@@ -830,7 +875,7 @@ export function createLink<const TComp>(
  * and active-state styling.
  *
  * Props:
- * - `preload`: Controls route preloading (eg. 'intent', 'render', 'viewport', true/false)
+ * - `preload`: A string strategy, `false`, or an experimental trigger or preload plan
  * - `preloadDelay`: Delay in ms before preloading on focus, hover, or viewport entry
  * - `activeProps`/`inactiveProps`: Additional props merged when link is active/inactive
  * - `resetScroll`/`hashScrollIntoView`: Control scroll behavior on navigation
@@ -854,7 +899,7 @@ export const Link: LinkComponent<'a'> = React.memo(
 
     return React.createElement(host, linkProps, children)
   }),
-  areLinkPropsEqual,
+  (isServer ?? typeof window === 'undefined') ? undefined : areLinkPropsEqual,
 ) as any
 
 // A Link's output depends only on its props, the router context and its
@@ -865,13 +910,19 @@ export const Link: LinkComponent<'a'> = React.memo(
 // (`children`, handlers, `style`, ...) are compared by reference only, since
 // they may hold arbitrary (even cyclic) data.
 function areLinkPropsEqual(
-  prev: Record<string, unknown>,
-  next: Record<string, unknown>,
+  prev: Record<string, unknown> & { preload?: LinkOptions['preload'] },
+  next: Record<string, unknown> & { preload?: LinkOptions['preload'] },
 ): boolean {
   let extraKeys = 0
   for (const key in next) {
     extraKeys++
     if (prev[key] === next[key]) {
+      continue
+    }
+    if (key === 'preload') {
+      if (!samePlan(prev.preload, next.preload)) {
+        return false
+      }
       continue
     }
     if (

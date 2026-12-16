@@ -24,13 +24,23 @@ import {
   waitForHydrationPrefetchStrategy,
 } from '@tanstack/start-client-core/hydration/runtime'
 import { listenForDelegatedHydrationIntent } from '@tanstack/start-client-core/hydration'
+import {
+  hydrationStrategy,
+  prefetchStrategy,
+  useStableInput,
+} from './hydration/triggers'
 import type {
+  HydrationPrefetchStrategy,
+  HydrationPrefetchWaitReason,
   HydrationRuntimeContext,
   HydrationStrategy,
-  HydrationWhen,
 } from '@tanstack/start-client-core/hydration'
 import type { HydrationGateRecord } from '@tanstack/start-client-core/hydration/runtime'
-import type { HydrateProps, InternalHydrateProps } from './Hydrate'
+import type {
+  HydrateProps,
+  HydrationPrefetchTrigger,
+  InternalHydrateProps,
+} from './Hydrate'
 
 type Gate = HydrationGateRecord & { promise: Promise<void> }
 type PrefetchController = {
@@ -40,7 +50,6 @@ type PrefetchController = {
   hydrationResolvePending: boolean
   started: boolean
   promise?: Promise<void>
-  cleanup?: () => void
 }
 
 const dynamicType = 'dynamic'
@@ -85,12 +94,26 @@ function useHydrationGate(props: InternalHydrateProps) {
         ? dynamicHydrateStrategy
         : when()
   }
-  const hydrateStrategy = isDynamicHydrate
-    ? dynamicHydrateStrategyRef.current!
-    : when
-  const markerHydrateType: HydrationWhen = isDynamicHydrate
+  const input = useStableInput(
+    isDynamicHydrate
+      ? dynamicHydrateStrategyRef.current!
+      : '_input' in when
+        ? when._input
+        : when,
+  )
+  const { strategy: hydrateStrategy, subscribe } = React.useMemo(
+    () => hydrationStrategy(input),
+    [input],
+  )
+  const markerHydrateType = isDynamicHydrate
     ? dynamicType
-    : hydrateStrategy._t!
+    : '_trigger' in input && hydrateStrategy._t !== 'interaction'
+      ? 'trigger'
+      : hydrateStrategy._t!
+  const prefetchTrigger = useStableInput(
+    props.prefetch && '_trigger' in props.prefetch ? props.prefetch : undefined,
+  )
+  const hasPrefetch = !!props.prefetch
   const [prefetchError, setPrefetchError] = React.useState<unknown>()
   const latestRef = useLatest({
     prefetch: props.prefetch,
@@ -167,13 +190,12 @@ function useHydrationGate(props: InternalHydrateProps) {
       const controller = prefetchControllerRef.current!
       prefetchControllerRef.current = createPrefetchController()
       controller.abortController.abort()
-      controller.cleanup?.()
       controller.hydrationListeners.clear()
       releaseGate(gate)
     }
   }, [])
 
-  React.useEffect(() => {
+  useLayoutEffect(() => {
     if (
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
       (isServer ?? typeof window === 'undefined') ||
@@ -183,37 +205,42 @@ function useHydrationGate(props: InternalHydrateProps) {
     }
 
     const controller = prefetchControllerRef.current!
-    if (controller.started) return
-    controller.started = true
-
-    const onHydrate = (listener: () => void) => {
-      if (controller.hydrationRequested) {
-        listener()
-        return () => {}
+    const waitFor = (
+      strategy: HydrationPrefetchStrategy | HydrationPrefetchTrigger,
+      signal = controller.abortController.signal,
+    ): Promise<HydrationPrefetchWaitReason> => {
+      if (
+        !signal.aborted &&
+        (controller.hydrationRequested || gateRef.current!.resolved)
+      ) {
+        return Promise.resolve('hydrate')
       }
 
-      controller.hydrationListeners.add(listener)
-      return () => {
-        controller.hydrationListeners.delete(listener)
-      }
+      return waitForHydrationPrefetchStrategy(prefetchStrategy(strategy), {
+        element: markerElementRef.current,
+        signal,
+        onHydrate: (listener) => {
+          controller.hydrationListeners.add(listener)
+          return () => controller.hydrationListeners.delete(listener)
+        },
+      })
     }
 
     const preload = () => latestRef.current.preload?.() ?? Promise.resolve()
     const prefetchInput = latestRef.current.prefetch
 
     if (typeof prefetchInput === 'function') {
+      if (controller.started) {
+        return
+      }
+      controller.started = true
       const promise = Promise.resolve()
         .then(() =>
           prefetchInput({
             element: markerElementRef.current,
             signal: controller.abortController.signal,
             preload,
-            waitFor: (strategy) =>
-              waitForHydrationPrefetchStrategy(strategy, {
-                element: markerElementRef.current,
-                signal: controller.abortController.signal,
-                onHydrate,
-              }),
+            waitFor,
           }),
         )
         .then(() => undefined)
@@ -227,21 +254,19 @@ function useHydrationGate(props: InternalHydrateProps) {
       return
     }
 
-    if (!latestRef.current.preload) return
-
-    const prefetch = () => {
-      if (didPrefetchRef.current) return
-      didPrefetchRef.current = true
-      void preload()
+    if (!latestRef.current.preload || didPrefetchRef.current) {
+      return
     }
 
-    controller.cleanup = runHydrationStrategyCleanup(
-      prefetchInput._s?.({
-        element: markerElementRef.current,
-        prefetch,
-      }),
-    )
-  }, [hydrateStrategy, latestRef])
+    const pending = new AbortController()
+    void waitFor(prefetchInput, pending.signal).then((reason) => {
+      if (reason !== 'abort' && !pending.signal.aborted) {
+        didPrefetchRef.current = true
+        void preload()
+      }
+    })
+    return () => pending.abort()
+  }, [hasPrefetch, prefetchTrigger, latestRef])
 
   useLayoutEffect(() => {
     const gate = gateRef.current!
@@ -256,34 +281,31 @@ function useHydrationGate(props: InternalHydrateProps) {
       return
     }
 
-    const cleanups: Array<() => void> = []
-    let removeResolveListener = () => {}
-    let disposed = false
     const resolveGate = gate.resolve
-
-    const cleanup = () => {
-      if (disposed) return
-      disposed = true
-      if (gate.resolve === requestHydration) {
-        gate.resolve = resolveGate
-      }
-      removeResolveListener()
-      cleanups.forEach((fn) => fn())
+    const controller = prefetchControllerRef.current!
+    const context: HydrationRuntimeContext = {
+      element: markerElementRef.current,
+      gate,
     }
+    // Replay stays active while an awaited prefetch keeps the gate closed.
+    const stopCapture = runHydrationStrategyCleanup(
+      hydrateStrategy._t === 'interaction'
+        ? hydrateStrategy._s?.(context)
+        : context.element
+          ? listenForDelegatedHydrationIntent(context.element, context)
+          : undefined,
+    )
+    let unsubscribe: (() => void) | undefined
 
-    const addCleanup = (fn: void | (() => void)) => {
-      if (!fn) return
-      if (disposed || gate.resolved) {
-        fn()
-        return
-      }
-      cleanups.push(fn)
+    const stopWaiting = () => {
+      unsubscribe?.()
+      unsubscribe = undefined
     }
 
     const requestHydration = () => {
-      const controller = prefetchControllerRef.current!
       if (!controller.hydrationRequested) {
         controller.hydrationRequested = true
+        stopWaiting()
         controller.hydrationListeners.forEach((listener) => listener())
         controller.hydrationListeners.clear()
       }
@@ -296,7 +318,11 @@ function useHydrationGate(props: InternalHydrateProps) {
       controller.hydrationResolvePending = true
 
       controller.promise.then(
-        () => resolveGate(),
+        () => {
+          if (!controller.abortController.signal.aborted) {
+            resolveGate()
+          }
+        },
         (error) => {
           if (!controller.abortController.signal.aborted) {
             setPrefetchError(error)
@@ -306,29 +332,27 @@ function useHydrationGate(props: InternalHydrateProps) {
     }
 
     gate.resolve = requestHydration
-    removeResolveListener = onGateResolve(gate, cleanup)
-
-    const context: HydrationRuntimeContext = {
-      element: markerElementRef.current,
-      gate,
+    const cleanup = () => {
+      if (gate.resolve === requestHydration) {
+        gate.resolve = resolveGate
+        stopWaiting()
+        stopCapture?.()
+      }
     }
-    addCleanup(runHydrationStrategyCleanup(hydrateStrategy._s?.(context)))
-
-    if (hydrateStrategy._t !== 'interaction') {
-      addCleanup(
-        runHydrationStrategyCleanup(
-          markerElementRef.current
-            ? listenForDelegatedHydrationIntent(
-                markerElementRef.current,
-                context,
-              )
-            : undefined,
-        ),
-      )
+    const removeResolveListener = onGateResolve(gate, cleanup)
+    if (!controller.hydrationRequested) {
+      unsubscribe = runHydrationStrategyCleanup(subscribe?.(context))
+    }
+    // A trigger can fire during setup, before it returns its cleanup.
+    if (controller.hydrationRequested) {
+      stopWaiting()
     }
 
-    return cleanup
-  }, [hydrateStrategy, latestRef])
+    return () => {
+      removeResolveListener()
+      cleanup()
+    }
+  }, [hydrateStrategy, subscribe])
 
   return {
     gate: gateRef.current,
@@ -392,6 +416,7 @@ export function GenericHydrate(props: HydrateProps): React.JSX.Element {
         const html = getFallbackHtml(gate.id)
         return html ? (
           <div
+            data-ts-hydrate-fallback=""
             style={{ display: 'contents' }}
             dangerouslySetInnerHTML={{ __html: html }}
           />

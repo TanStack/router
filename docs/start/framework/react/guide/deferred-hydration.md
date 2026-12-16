@@ -56,6 +56,35 @@ boundary.
 same boundary first mounts later, for example after client-side navigation,
 there is no server HTML to preserve, so it renders normally on the client.
 
+## Share triggers with Link (experimental)
+
+> **Experimental:** `onTrigger`, shared triggers in `prefetch` and `waitFor`, and composition with `any` are subject to change.
+
+```tsx
+import { any, idle, visible } from '@tanstack/react-router/triggers'
+import { Hydrate } from '@tanstack/react-start'
+import { interaction, onTrigger } from '@tanstack/react-start/hydration'
+
+const warm = any(visible({ rootMargin: '300px' }), idle())
+
+function ReviewsPanel() {
+  return (
+    <Hydrate
+      prefetch={warm}
+      when={onTrigger(any(visible(), interaction({ events: 'click' })))}
+    >
+      <Reviews />
+    </Hydrate>
+  )
+}
+```
+
+Use `when={onTrigger(warm)}` to opt into the shared trigger renderer. `prefetch` accepts `warm` directly, as do `<Link preload={{ code: warm }}>` and `await waitFor(warm)` in a prefetch callback. Each boundary subscribes independently. The first prefetch request loads the split chunk once. Hydrating first cancels pending speculative waits and loads the code immediately. `split={false}` still allows a callback but not a code-prefetch trigger.
+
+Use `interaction()` for supported event capture and replay. A custom event trigger can request hydration but does not itself replay the event. `condition()` is for `when`, not `prefetch`. Do not compose `never()`, `load()` or callback functions with `any`.
+
+Shared `visible()` requires `IntersectionObserver` and defaults to `0px`, unlike the `600px` default of `visible()` from `@tanstack/react-start/hydration`. Shared `idle()` requires `requestIdleCallback` and `cancelIdleCallback`, with no default timeout or fallback. Choose supported triggers or supply polyfills: an unavailable API may leave a boundary unhydrated.
+
 ## Choose What To Defer
 
 The right boundary depends on your page, your product priorities, and real user

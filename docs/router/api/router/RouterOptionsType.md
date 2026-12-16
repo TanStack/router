@@ -53,6 +53,7 @@ The `RouterOptions` type accepts an object with the following properties and met
 - If `'intent'`, routes will be preloaded by default when the user hovers over a link or a `touchstart` event is detected on a `<Link>`.
 - If `'viewport'`, routes will be preloaded by default when they are within the viewport of the browser.
 - If `'render'`, routes will be preloaded by default as soon as they are rendered in the DOM.
+- **Experimental (React):** Also accepts a `Trigger` or `PreloadPlan` for [separate code and data schedules](../../guide/preloading.md). Factory delays take precedence over `defaultPreloadDelay`.
 
 ### `defaultPreloadDelay` property
 

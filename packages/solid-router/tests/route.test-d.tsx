@@ -20,6 +20,7 @@ import type {
   AnyRouter,
   MakeRouteMatchFromRoute,
   MakeRouteMatchUnion,
+  PreloadTrigger,
 } from '@tanstack/router-core'
 
 test('when creating the root', () => {
@@ -89,6 +90,7 @@ test('when creating the root with a loader', () => {
         context: {}
         location: ParsedLocation
         navigate: (opts: NavigateOptions<AnyRouter>) => Promise<void> | void
+        preloadTrigger?: PreloadTrigger
         parentMatchPromise: never
         cause: 'preload' | 'enter' | 'stay'
         route: AnyRoute
@@ -199,6 +201,7 @@ test('when creating the root route with context and a loader', () => {
         context: { userId: string }
         location: ParsedLocation
         navigate: (opts: NavigateOptions<AnyRouter>) => Promise<void> | void
+        preloadTrigger?: PreloadTrigger
         parentMatchPromise: never
         cause: 'preload' | 'enter' | 'stay'
         route: AnyRoute
@@ -276,6 +279,7 @@ test('when creating the root route with context, routeContext, beforeLoad and a 
         context: { userId: string; permission: 'view'; env: 'env1' }
         location: ParsedLocation
         navigate: (opts: NavigateOptions<AnyRouter>) => Promise<void> | void
+        preloadTrigger?: PreloadTrigger
         parentMatchPromise: never
         cause: 'preload' | 'enter' | 'stay'
         route: AnyRoute
@@ -420,6 +424,7 @@ test('when creating a child route with a loader from the root route', () => {
         context: {}
         location: ParsedLocation
         navigate: (opts: NavigateOptions<AnyRouter>) => Promise<void> | void
+        preloadTrigger?: PreloadTrigger
         parentMatchPromise: Promise<MakeRouteMatchFromRoute<typeof rootRoute>>
         cause: 'preload' | 'enter' | 'stay'
         route: AnyRoute
@@ -466,6 +471,7 @@ test('when creating a child route with a loader from the root route with context
         context: { userId: string }
         location: ParsedLocation
         navigate: (opts: NavigateOptions<AnyRouter>) => Promise<void> | void
+        preloadTrigger?: PreloadTrigger
         parentMatchPromise: Promise<MakeRouteMatchFromRoute<typeof rootRoute>>
         cause: 'preload' | 'enter' | 'stay'
         route: AnyRoute
@@ -660,6 +666,7 @@ test('when creating a child route with params, search and loader from the root r
         context: {}
         location: ParsedLocation
         navigate: (opts: NavigateOptions<AnyRouter>) => Promise<void> | void
+        preloadTrigger?: PreloadTrigger
         parentMatchPromise: Promise<MakeRouteMatchFromRoute<typeof rootRoute>>
         cause: 'preload' | 'enter' | 'stay'
         route: AnyRoute
@@ -685,6 +692,7 @@ test('when creating a child route with params, search, loader and loaderDeps fro
         context: {}
         location: ParsedLocation
         navigate: (opts: NavigateOptions<AnyRouter>) => Promise<void> | void
+        preloadTrigger?: PreloadTrigger
         parentMatchPromise: Promise<MakeRouteMatchFromRoute<typeof rootRoute>>
         cause: 'preload' | 'enter' | 'stay'
         route: AnyRoute
@@ -709,6 +717,7 @@ test('when creating a child route with params, search, loader and loaderDeps fro
         context: { userId: string }
         location: ParsedLocation
         navigate: (opts: NavigateOptions<AnyRouter>) => Promise<void> | void
+        preloadTrigger?: PreloadTrigger
         parentMatchPromise: Promise<MakeRouteMatchFromRoute<typeof rootRoute>>
         cause: 'preload' | 'enter' | 'stay'
         route: AnyRoute
@@ -815,6 +824,7 @@ test('when creating a child route with params, search with routeContext, beforeL
         context: { userId: string; env: string; readonly permission: 'view' }
         location: ParsedLocation
         navigate: (opts: NavigateOptions<AnyRouter>) => Promise<void> | void
+        preloadTrigger?: PreloadTrigger
         parentMatchPromise: Promise<MakeRouteMatchFromRoute<typeof rootRoute>>
         cause: 'preload' | 'enter' | 'stay'
         route: AnyRoute
@@ -1183,6 +1193,7 @@ test('when creating a child route with routeContext, beforeLoad, search, params,
         }
         location: ParsedLocation
         navigate: (opts: NavigateOptions<AnyRouter>) => Promise<void> | void
+        preloadTrigger?: PreloadTrigger
         parentMatchPromise: Promise<
           MakeRouteMatchFromRoute<typeof detailsRoute>
         >

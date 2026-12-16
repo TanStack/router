@@ -390,6 +390,17 @@ export const loader = async (context: LoaderContext) => {
 
 If you are using file-based routing, you'll only be able to split your `loader` if you are using [Automatic Code Splitting](#using-automatic-code-splitting) with customized bundling options.
 
+> **Experimental:** The `.preload()` method on the function returned by `lazyFn` is experimental and subject to change.
+
+Call `.preload()` to import the module without calling the loader. Loader calls made while this import is pending share it, but each invocation still runs the loader with its own arguments. A rejected import can be retried.
+
+```ts
+const loadPosts = lazyFn(() => import('./loader'), 'loader')
+await loadPosts.preload()
+```
+
+Importing modules runs their top-level code. This does not run `beforeLoad`, fetch loader data or navigate. Use `router.preloadRoute` for a full preload.
+
 ## Manually accessing Route APIs in other files with the `getRouteApi` helper
 
 As you might have guessed, placing your component code in a separate file than your route can make it difficult to consume the route itself. To help with this, TanStack Router exports a handy `getRouteApi` function that you can use to access a route's type-safe APIs in a file without importing the route itself.

@@ -1,4 +1,5 @@
 import { describe, expectTypeOf, test } from 'vitest'
+import { lazyFn } from '../src'
 import type {
   AnyRouteMatch,
   NotFoundRouteProps,
@@ -6,6 +7,16 @@ import type {
   RouteIds,
   RouterReadableStore,
 } from '../src'
+
+test('preloadable lazy functions preserve the selected export signature', () => {
+  const load = lazyFn(
+    async () => ({ loader: (id: number) => String(id), other: () => false }),
+    'loader',
+  )
+  expectTypeOf(load).parameters.toEqualTypeOf<[number]>()
+  expectTypeOf(load).returns.toEqualTypeOf<Promise<string>>()
+  expectTypeOf(load.preload).toEqualTypeOf<() => Promise<void>>()
+})
 
 test('route readers are optional and publications contain complete matches', () => {
   const stores = {} as RegisteredRouter['stores']

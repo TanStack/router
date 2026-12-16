@@ -1,9 +1,18 @@
 import { expectTypeOf, test } from 'vitest'
-import { visible } from '../hydration'
+import { any, idle, visible as near } from '@tanstack/router-core/triggers'
+import {
+  condition,
+  interaction,
+  load,
+  never,
+  onTrigger,
+  visible,
+} from '../hydration'
 import { Hydrate } from '../Hydrate'
 import type {
   HydrateOptions,
   HydrateProps,
+  HydrateWhen,
   HydrationPrefetchFunction,
   HydrationPrefetchStrategy,
   HydrationStrategy,
@@ -18,19 +27,19 @@ type CommonHydrateProps = {
 }
 
 type SplitHydrateProps = CommonHydrateProps & {
-  when: HydrationStrategy | (() => HydrationStrategy)
+  when: HydrateWhen
   prefetch?: never
   split?: boolean
 }
 
 type PrefetchHydrateProps = CommonHydrateProps & {
-  when: HydrationStrategy | (() => HydrationStrategy)
+  when: HydrateWhen
   prefetch: HydrationPrefetchStrategy
   split?: true
 }
 
 type FunctionPrefetchHydrateProps = CommonHydrateProps & {
-  when: HydrationStrategy | (() => HydrationStrategy)
+  when: HydrateWhen
   prefetch: HydrationPrefetchFunction
   split?: boolean
 }
@@ -61,6 +70,46 @@ test('HydrateOptions supports reusable spread props', () => {
   } satisfies HydrateOptions
 
   expectTypeOf(withFunctionPrefetch).toMatchTypeOf<HydrateOptions>()
+})
+
+test('shared triggers preserve the phase of every child', () => {
+  const warm = any(idle(), any(near(), visible()))
+  const ready = any(warm, any(condition(false), interaction()))
+  expectTypeOf({
+    when: onTrigger(near()),
+    prefetch: warm,
+  }).toMatchTypeOf<HydrateOptions>()
+  expectTypeOf({
+    when: onTrigger(ready),
+    prefetch: idle(),
+  }).toMatchTypeOf<HydrateOptions>()
+  expectTypeOf({
+    when: onTrigger(ready),
+    prefetch: ready,
+  }).not.toMatchTypeOf<HydrateOptions>()
+  expectTypeOf({
+    when: onTrigger(ready),
+    prefetch: warm,
+    split: false as const,
+  }).not.toMatchTypeOf<HydrateOptions>()
+
+  const prefetch: HydrationPrefetchFunction = ({ waitFor }) => {
+    void waitFor(near())
+    void waitFor(warm)
+    // @ts-expect-error A nested condition is hydration-only.
+    void waitFor(ready)
+  }
+  expectTypeOf({
+    when: onTrigger(ready),
+    prefetch,
+    split: false,
+  }).toMatchTypeOf<HydrateOptions>()
+  // @ts-expect-error load is not composable.
+  any(idle(), load())
+  // @ts-expect-error never is not composable.
+  any(idle(), never())
+  // @ts-expect-error A selector is not a subscription.
+  any(idle(), () => interaction())
 })
 
 test('Hydrate props are exact for strategy and prefetch forms', () => {

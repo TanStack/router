@@ -12,7 +12,16 @@ import type {
   HydrationInteractionEvents,
   HydrationPrefetchStrategy,
 } from '@tanstack/start-client-core/hydration'
-import type { ReactHydrationStrategy } from '../Hydrate'
+import type {
+  HydrateTrigger,
+  ReactHydrationStrategy,
+  TriggerHydrationStrategy,
+} from '../Hydrate'
+
+/** @experimental Use a shared trigger or mixed group as a hydration strategy. */
+export function onTrigger(input: HydrateTrigger): TriggerHydrationStrategy {
+  return { _input: input, _h: GenericHydrate }
+}
 
 /* @__NO_SIDE_EFFECTS__ */
 export function media(

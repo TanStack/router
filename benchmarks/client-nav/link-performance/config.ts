@@ -6,9 +6,9 @@ import type { UserConfig } from 'vite'
 const root = fileURLToPath(new URL('.', import.meta.url))
 
 export function createLinkPerformanceConfig(
-  target: 'client' | 'ssr',
+  target: 'client' | 'client-preload' | 'ssr' | 'ssr-preload',
 ): UserConfig {
-  const server = target === 'ssr'
+  const server = target.startsWith('ssr')
 
   return {
     root,

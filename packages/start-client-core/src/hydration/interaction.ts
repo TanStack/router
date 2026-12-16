@@ -112,7 +112,10 @@ function queueHydrationReplayEvent(marker: Element, event: Event) {
         targetPath = []
         break
       }
-      targetPath.push(Array.prototype.indexOf.call(parent.children, node))
+      // React removes the temporary server HTML wrapper when the gate opens.
+      if (!node.hasAttribute('data-ts-hydrate-fallback')) {
+        targetPath.push(Array.prototype.indexOf.call(parent.children, node))
+      }
       node = parent
     }
     targetPath.reverse()

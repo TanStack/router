@@ -117,7 +117,12 @@ import type {
 } from './RouterProvider'
 import type { Manifest, ManifestRouteAssets } from './manifest'
 import type { AnySchema, AnyValidator } from './validators'
-import type { NavigateOptions, ResolveRelativePath, ToOptions } from './link'
+import type {
+  NavigateOptions,
+  PreloadOption,
+  ResolveRelativePath,
+  ToOptions,
+} from './link'
 import type {
   AnySerializationAdapter,
   ValidateSerializableInput,
@@ -127,6 +132,7 @@ import type {
   InitialHydrationScriptTags,
 } from './ssr/hydrationScripts'
 import type { GetStoreConfig, RouterStores } from './stores'
+import type { PreloadTrigger } from './triggers'
 
 function isExternalUrl(url: URL, origin: string) {
   return (
@@ -226,14 +232,16 @@ export interface RouterOptions<
    *
    * If `'viewport'`, routes will be preloaded by default when they are within the viewport.
    *
+   * React (experimental): pass a trigger or a plan with separate `code` and `data` triggers.
+   *
    * @default false
    * @link [API Docs](https://tanstack.com/router/latest/docs/framework/react/api/router/RouterOptionsType#defaultpreload-property)
    * @link [Guide](https://tanstack.com/router/latest/docs/framework/react/guide/preloading)
    */
-  defaultPreload?: false | 'intent' | 'viewport' | 'render'
+  defaultPreload?: PreloadOption<'router'>
   /**
    * The delay in milliseconds before intent focus/hover and viewport preloading.
-   * Touch intent preloads immediately.
+   * Touch intent preloads immediately. Explicit triggers set their own delay.
    *
    * @default 50
    * @link [API Docs](https://tanstack.com/router/latest/docs/framework/react/api/router/RouterOptionsType#defaultpreloaddelay-property)
@@ -711,7 +719,7 @@ export type PreloadRouteFn<
     TTo,
     TMaskFrom,
     TMaskTo
-  >,
+  > & { /** @internal */ _preloadTrigger?: PreloadTrigger },
 ) => Promise<Array<AnyRouteMatch> | undefined>
 
 export type MatchRouteFn<
@@ -2831,17 +2839,41 @@ function comparePaths(a: string, b: string) {
 /**
  * Lazily import a module function and forward arguments to it, retaining
  * parameter and return types for the selected export key.
+ * The returned function's `.preload()` method is experimental.
  */
 export function lazyFn<
   T extends Record<string, (...args: Array<any>) => any>,
   TKey extends keyof T = 'default',
->(fn: () => Promise<T>, key?: TKey) {
-  return async (
-    ...args: Parameters<T[TKey]>
-  ): Promise<Awaited<ReturnType<T[TKey]>>> => {
-    const imported = await fn()
+>(
+  fn: () => Promise<T>,
+  key?: TKey,
+): ((...args: Parameters<T[TKey]>) => Promise<Awaited<ReturnType<T[TKey]>>>) & {
+  /**
+   * Import the module without invoking the selected export.
+   * @experimental
+   */
+  preload: () => Promise<void>
+} {
+  let preloaded: Promise<T> | undefined
+  const lazy = async (...args: Parameters<T[TKey]>) => {
+    const imported = await (preloaded ?? fn())
     return imported[key || 'default'](...args)
   }
+  const preload = async () => {
+    const pending = (preloaded ??= fn())
+    try {
+      await pending
+    } catch (error) {
+      if (preloaded === pending) {
+        preloaded = undefined
+      }
+      throw error
+    }
+    if (process.env.NODE_ENV === 'development' && preloaded === pending) {
+      preloaded = undefined
+    }
+  }
+  return Object.assign(lazy, { preload })
 }
 
 /** Create an initial RouterState from a parsed location. */

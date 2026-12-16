@@ -658,6 +658,16 @@ export interface ActiveOptions {
   explicitUndefined?: boolean
 }
 
+/** @experimental Adapters opt in to additional preload forms. */
+export interface PreloadExtensions {}
+
+export type PreloadOption<T extends 'link' | 'router'> =
+  | false
+  | 'intent'
+  | 'viewport'
+  | 'render'
+  | (T extends keyof PreloadExtensions ? PreloadExtensions[T] : never)
+
 export interface LinkOptionsProps {
   /**
    * The standard anchor tag target attribute
@@ -674,12 +684,14 @@ export interface LinkOptionsProps {
    * - `'intent'` - Preload the linked route when the user focuses, hovers over, or touches the link
    * - `'viewport'` - Preload the linked route when it enters the viewport
    * - `'render'` - Preload the linked route as soon as it renders
+   * - React (experimental): a trigger or a plan with separate `code` and `data` triggers
    */
-  preload?: false | 'intent' | 'viewport' | 'render'
+  preload?: PreloadOption<'link'>
   /**
    * Delays focus, hover, and viewport preloading by this many milliseconds.
    * Touch intent preloads immediately. If focus or hover ends, or the link
    * leaves the viewport before this delay, the preload will be cancelled.
+   * Applies only to string strategies. Explicit triggers set their own delay.
    */
   preloadDelay?: number
   /**

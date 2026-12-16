@@ -254,6 +254,43 @@ of error; rerun noisy or borderline results with `-t` rather than interpreting
 a small difference as a proven speedup. Client and SSR times have different
 batch units and should not be compared directly.
 
+### React Link preload reconciliation
+
+`client-preload` times two synchronous rerenders of 200 mounted React Links
+without navigating. Changing `data-pass` forces every Link past memoization.
+Compare disabled preloading with a hoisted plan, an equivalent inline plan,
+and an inline plan alternating the idle timeout between 1 and 2 seconds.
+All plans use a 50 ms hover delay. Untimed checks verify the same anchors
+updated in place and one shared idle wakeup stays pending (none if disabled).
+Only a changed timeout replaces the wakeup. The harness never delivers idle
+callbacks and checks that unmount cancels the last one.
+
+```bash
+node benchmarks/with-machine.ts build -- env CI=1 NX_DAEMON=false pnpm nx run-many -p @benchmarks/react-link-performance -t test:perf:client-preload --skipRemoteCache -- --run
+```
+
+### React Link preload SSR
+
+The separate `ssr-preload` entry times one render of 200 Links on a loaded
+router. Both `Link` and `createLink` forwarding to an anchor use `false`,
+`'intent'`, or `{ code: idle(), data: hover() }` created per Link or hoisted
+once. Each case checks its HTML against `Link` with `preload={false}` before
+timing. The original `ssr` entry needs no trigger exports.
+
+Build only this entry, then run its eight cases with CodSpeed:
+
+```bash
+node benchmarks/with-machine.ts build -- env CI=1 NX_DAEMON=false pnpm nx run-many -p @benchmarks/react-link-performance -t build:ssr-preload --skipRemoteCache
+(
+  cd benchmarks/client-nav
+  node ../with-machine.ts build -- env NODE_ENV=production WITH_INSTRUMENTATION=1 NODE_OPTIONS=--disable-wasm-trap-handler codspeed run --mode simulation -- ./node_modules/.bin/vitest bench --run --mode benchmark --config ./link-performance/vite.ssr-preload.config.ts
+)
+```
+
+For the existing `shared-params` baseline and candidate use `build:ssr`,
+`vite.ssr.config.ts` and append `-t 'Shared string params'` to Vitest.
+Compare those results only to each other: they include four complete requests.
+
 ### Stable paired comparisons
 
 For regression decisions, prefer the paired runner over a whole-file Vitest

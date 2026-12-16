@@ -5,6 +5,7 @@ export {
   load,
   media,
   never,
+  onTrigger,
   visible,
 } from '@tanstack/react-start-client/hydration'
 export type {

@@ -4,7 +4,10 @@ export { TSR_DEFERRED_PROMISE, defer } from './defer'
 export type { DeferredPromiseState, DeferredPromise } from './defer'
 export { invariant } from './invariant'
 export { preloadWarning } from './link'
+export { _preloadRouteCode, preloadRouteCode } from './preloadRouteCode'
+export type { PreloadTrigger } from './triggers'
 export type {
+  PreloadExtensions,
   IsRequiredParams,
   AddTrailingSlash,
   RemoveTrailingSlashes,

@@ -4,6 +4,7 @@ import * as React from 'react'
 
 import { readPromise } from '@tanstack/react-router'
 import { isServer } from '@tanstack/router-core/isServer'
+import { prefetchStrategy, useStableInput } from './triggers'
 import type {
   HydrationPrefetchStrategy,
   VisibleHydrationOptions,
@@ -44,7 +45,9 @@ export function VisibleHydrate(
   props: HydrateProps,
 ): React.JSX.Element {
   const strategy = this as ReactHydrationStrategy<'visible', true>
-  const prefetchStrategy = props.prefetch
+  const prefetch = useStableInput(
+    typeof props.prefetch === 'function' ? undefined : props.prefetch,
+  )
   const preload = (props as InternalHydrateProps).p
   const markerRef = React.useRef<HTMLDivElement | null>(null)
   const [gate] = React.useState<VisibleGate>(() => {
@@ -70,22 +73,22 @@ export function VisibleHydrate(
   })
 
   React.useEffect(() => {
-    if (!preload || typeof prefetchStrategy === 'function') {
+    if (!preload || !prefetch) {
       return
     }
 
-    return prefetchStrategy?._s?.({
+    return prefetchStrategy(prefetch)._s?.({
       element: markerRef.current,
       prefetch: preload,
     })
-  }, [prefetchStrategy, preload])
+  }, [prefetch, preload])
 
   React.useEffect(() => {
     if (gate.p.status === 'fulfilled') return
 
     return strategy._s?.({
       element: markerRef.current,
-      gate: gate as never,
+      prefetch: gate.s,
     })
   }, [gate, strategy])
 
@@ -109,8 +112,9 @@ export function visible(
   const threshold = options?.threshold ?? 0
 
   return {
+    _t: 'visible',
     _s: ({ element, gate, prefetch }) => {
-      const callback = prefetch || (gate as never as VisibleGate).s
+      const callback = prefetch ?? gate!.resolve
 
       if (!element) {
         callback()
