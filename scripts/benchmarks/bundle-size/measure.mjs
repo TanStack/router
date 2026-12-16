@@ -47,15 +47,7 @@ export const SCENARIOS = [
     framework: 'react',
     packageName: '@tanstack/react-router',
     case: 'preload-control',
-    define: { __PRELOAD_TRIGGERS__: 'false', __PREPARED__: 'false' },
-  },
-  {
-    id: 'react-router.preload-triggers',
-    dir: 'react-router-preload-triggers',
-    framework: 'react',
-    packageName: '@tanstack/react-router',
-    case: 'preload-triggers',
-    define: { __PRELOAD_TRIGGERS__: 'true', __PREPARED__: 'false' },
+    define: { __PREPARED__: 'false' },
   },
   {
     id: 'react-router.preload-prepared',
@@ -64,7 +56,7 @@ export const SCENARIOS = [
     framework: 'react',
     packageName: '@tanstack/react-router',
     case: 'preload-prepared',
-    define: { __PRELOAD_TRIGGERS__: 'true', __PREPARED__: 'true' },
+    define: { __PREPARED__: 'true' },
   },
   {
     id: 'solid-router.minimal',

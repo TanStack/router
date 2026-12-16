@@ -44,7 +44,7 @@ export function ProductLinks() {
         <Link to="/product">View product</Link>
         <StoreLink
           to="/featured"
-          preload={disabled ? false : { data: focus() }}
+          preload={disabled ? false : preloadPlan({ data: focus() })}
         >
           Featured
         </StoreLink>
@@ -54,7 +54,10 @@ export function ProductLinks() {
 
   return (
     <>
-      <Link to="/product" preload={{ code: idle(), data: hover() }}>
+      <Link
+        to="/product"
+        preload={preloadPlan({ code: idle(), data: hover() })}
+      >
         View product
       </Link>
       <StoreLink

@@ -226,13 +226,13 @@ and primary metrics.
 ### Preload plans
 
 Only `preload-triggers` imports `@tanstack/react-router/triggers`. Pass an
-explicit compatible `--baseline` such as `8bcbdbcd84` if the merge-base
-predates that export. Older baselines still work with the other apps.
+explicit compatible `--baseline` such as `5266c4eb1b` if the merge-base
+predates `preloadPlan`. Older baselines still work with the other apps.
 From the repo root:
 
 ```sh
-node benchmarks/browser-nav/src/cli.ts --baseline 8bcbdbcd84 --scenario preload-triggers --quick
-node benchmarks/browser-nav/src/cli.ts --baseline 8bcbdbcd84 --scenario preload-triggers --net fast4g
+node benchmarks/browser-nav/src/cli.ts --baseline 5266c4eb1b --scenario preload-triggers --quick
+node benchmarks/browser-nav/src/cli.ts --baseline 5266c4eb1b --scenario preload-triggers --net fast4g
 ```
 
 `preload-triggers` mounts the links after emulation starts, on the prime

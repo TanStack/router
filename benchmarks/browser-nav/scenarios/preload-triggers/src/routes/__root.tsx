@@ -4,12 +4,12 @@ import {
   createRootRoute,
   useLocation,
 } from '@tanstack/react-router'
-import { hover, idle } from '@tanstack/react-router/triggers'
+import { hover, idle, preloadPlan } from '@tanstack/react-router/triggers'
 import { enter } from '../visits.ts'
 
 export const Route = createRootRoute({ component: Root })
 
-const plan = { code: idle(), data: hover() }
+const plan = preloadPlan({ code: idle(), data: hover() })
 
 function Root() {
   // Mount once, after the runner has applied CPU/network emulation.

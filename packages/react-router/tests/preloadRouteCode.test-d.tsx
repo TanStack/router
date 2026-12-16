@@ -35,32 +35,20 @@ test('loaders can compare factory identities without registering them', () => {
 test('the router and links accept the same preload plans', () => {
   const defaults = { code: idle(), data: hover() } satisfies PreloadPlan
   const routeTree = createRootRoute()
-  createRouter({ routeTree, defaultPreload: defaults })
   const prepared = preloadPlan(defaults)
   createRouter({ routeTree, defaultPreload: prepared })
   ;<Link to="/" preload={prepared} />
-  const raw = { ...defaults, data: false } as const
-  createRouter({ routeTree, defaultPreload: raw })
-  ;<Link to="/" preload={preloadPlan(raw)} />
-  const mixed = { ...prepared, data: false } as const
-  // @ts-expect-error A prepared plan cannot be changed by spreading targets over it.
-  ;<Link to="/" preload={mixed} />
-  // @ts-expect-error Router defaults use the same mutually exclusive forms.
-  createRouter({ routeTree, defaultPreload: mixed })
-  // @ts-expect-error Prepare the original input, not a modified prepared plan.
-  preloadPlan(mixed)
-  const mixedTrigger = { ...hover(), code: idle() }
-  // @ts-expect-error A standalone trigger is not a plan to extend.
-  ;<Link to="/" preload={mixedTrigger} />
+  ;<Link to="/" preload={preloadPlan({ ...defaults, data: false })} />
+  linkOptions({
+    to: '/',
+    preload: preloadPlan({ data: any(focus(), hover()) }),
+  })
   // @ts-expect-error A prepared plan only supports code and data.
   preloadPlan({ code: idle(), date: hover() })
   // @ts-expect-error Pass the descriptor, not the factory.
   preloadPlan({ data: hover })
-  createRouter({ routeTree, defaultPreload: any(focus(), hover()) })
-  linkOptions({ to: '/', preload: defaults })
-  ;<Link to="/" preload={{ code: false, data: focus() }} />
   // @ts-expect-error Legacy strings are whole strategies, not target triggers.
-  ;<Link to="/" preload={{ data: 'intent' }} />
+  preloadPlan({ data: 'intent' })
 })
 
 test('code warming infers the destination from the supplied router', () => {

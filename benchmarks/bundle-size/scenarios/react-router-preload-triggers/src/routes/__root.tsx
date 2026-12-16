@@ -7,7 +7,6 @@ import {
   preloadPlan,
 } from '@tanstack/react-router/triggers'
 
-declare const __PRELOAD_TRIGGERS__: boolean
 declare const __PREPARED__: boolean
 
 const prepared =
@@ -20,15 +19,7 @@ export const Route = createRootRoute({
 function RootComponent() {
   return (
     <>
-      <Link
-        to="/product"
-        preload={
-          prepared ||
-          (__PRELOAD_TRIGGERS__
-            ? { code: idle(), data: any(hover(), focus()) }
-            : false)
-        }
-      >
+      <Link to="/product" preload={prepared}>
         View product
       </Link>
       <Outlet />

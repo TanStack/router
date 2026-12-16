@@ -23,7 +23,6 @@ import {
   media,
   preloadPlan,
 } from '../src/triggers'
-import type { PreloadPlan } from '../src'
 
 afterEach(() => {
   cleanup()
@@ -31,9 +30,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function setup(
-  defaultPreload?: PreloadPlan | ReturnType<typeof preloadPlan> | 'intent',
-) {
+function setup(defaultPreload?: ReturnType<typeof preloadPlan> | 'intent') {
   const root = createRootRoute()
   const loader = vi.fn(({ params }: { params: { id: string } }) => params.id)
   const importer = vi.fn(async () => ({ loader }))
@@ -57,10 +54,12 @@ test('one idle wakeup warms a shared route once without merging data across para
   const request = vi.fn<(callback: IdleRequestCallback) => number>(() => 1)
   vi.stubGlobal('requestIdleCallback', request)
   vi.stubGlobal('cancelIdleCallback', vi.fn())
-  const { router, importer, loader, componentPreload } = setup({
-    code: idle(),
-    data: hover(),
-  })
+  const { router, importer, loader, componentPreload } = setup(
+    preloadPlan({
+      code: idle(),
+      data: hover(),
+    }),
+  )
   const match = vi.spyOn(router, 'getMatchedRoutes')
   render(
     <RouterContextProvider router={router}>
@@ -151,7 +150,9 @@ test('the same trigger can switch from code warming to a full preload', async ()
     <RouterContextProvider router={router}>
       <Link
         to="/products/1"
-        preload={data ? any(focus(), focus()) : { code: focus() }}
+        preload={preloadPlan(
+          data ? { data: any(focus(), focus()) } : { code: focus() },
+        )}
       />
     </RouterContextProvider>
   )
@@ -188,7 +189,12 @@ test('the triggering custom factory stays with the loader when focus and navigat
   })
   render(
     <RouterContextProvider router={router}>
-      <Link to="/p/1" preload={any(any(highlighted(), hover()), focus())} />
+      <Link
+        to="/p/1"
+        preload={preloadPlan({
+          data: any(any(highlighted(), hover()), focus()),
+        })}
+      />
     </RouterContextProvider>,
   )
   const link = screen.getByRole('link')
@@ -237,7 +243,10 @@ test('a cached route can decide whether to reload for the firing factory', async
   const preload = vi.spyOn(router, 'preloadRoute')
   render(
     <RouterContextProvider router={router}>
-      <Link to="/product" preload={any(idle(), hover())} />
+      <Link
+        to="/product"
+        preload={preloadPlan({ data: any(idle(), hover()) })}
+      />
     </RouterContextProvider>,
   )
   request.mock.calls[0]![0]({ didTimeout: false, timeRemaining: () => 50 })
@@ -257,10 +266,13 @@ test('idle and intent identify their factory rather than the descriptor or DOM e
   const { router, loader } = setup()
   render(
     <RouterContextProvider router={router}>
-      <Link to="/products/1" preload={idle({ timeout: 123 })}>
+      <Link
+        to="/products/1"
+        preload={preloadPlan({ data: idle({ timeout: 123 }) })}
+      >
         Idle
       </Link>
-      <Link to="/products/2" preload={intent()}>
+      <Link to="/products/2" preload={preloadPlan({ data: intent() })}>
         Intent
       </Link>
     </RouterContextProvider>,
@@ -290,10 +302,10 @@ test('inline triggers keep their own timers across real rerenders', async () => 
     <RouterContextProvider router={router}>
       <Link
         to="/products/1"
-        preload={{
+        preload={preloadPlan({
           code: after({ ms: 500 }),
           data: any(hover({ delay }), focus()),
-        }}
+        })}
         preloadDelay={1000}
       >
         {label}
@@ -325,7 +337,7 @@ test('createLink composes events and cancels stale work', async () => {
     <RouterContextProvider router={router}>
       <StoreLink
         to={`/products/${id}`}
-        preload={intent({ delay: 50 })}
+        preload={preloadPlan({ data: intent({ delay: 50 }) })}
         onFocus={(event) => event.preventDefault()}
       >
         {id}
@@ -371,10 +383,10 @@ test('equivalent triggers share one subscription and full preloads stay repeatab
     <RouterContextProvider router={router}>
       <Link
         to="/products/1"
-        preload={{
+        preload={preloadPlan({
           code: highlighted(),
           data: any(highlighted(), highlighted()),
-        }}
+        })}
       />
     </RouterContextProvider>,
   )
@@ -402,7 +414,9 @@ test('failed setup releases both the previous and partially installed triggers',
     <RouterContextProvider router={router}>
       <Link
         to="/products/1"
-        preload={fail ? any(partial(), invalid()) : media('all')}
+        preload={preloadPlan({
+          data: fail ? any(partial(), invalid()) : media('all'),
+        })}
       />
     </RouterContextProvider>
   )
@@ -420,7 +434,11 @@ test('plans without hover leave pointer handlers untouched', () => {
   render(
     <RouterContextProvider router={router}>
       <div onPointerOverCapture={(event) => event.preventDefault()}>
-        <Link to="/products/1" preload={focus()} onPointerEnter={enter} />
+        <Link
+          to="/products/1"
+          preload={preloadPlan({ data: focus() })}
+          onPointerEnter={enter}
+        />
       </div>
     </RouterContextProvider>,
   )
@@ -440,7 +458,10 @@ test('a custom host can autofocus before its ref attaches', async () => {
   )
   render(
     <RouterContextProvider router={router}>
-      <ButtonLink to="/products/1" preload={focus({ delay: 50 })} />
+      <ButtonLink
+        to="/products/1"
+        preload={preloadPlan({ data: focus({ delay: 50 }) })}
+      />
     </RouterContextProvider>,
   )
   expect(screen.getByRole('button')).toHaveFocus()
@@ -450,19 +471,24 @@ test('a custom host can autofocus before its ref attaches', async () => {
   )
 })
 
-test('replacing a plan with an omitted setting restores the router default', () => {
+test('an empty plan overrides the router default until preload is omitted', () => {
   const { router, preload } = setup('intent')
-  const app = (inherit: boolean) => (
+  const app = (plan?: ReturnType<typeof preloadPlan>) => (
     <RouterContextProvider router={router}>
       <Link
         to="/products/1"
         preloadDelay={0}
-        {...(inherit ? { title: undefined } : { preload: focus() })}
+        {...(plan === undefined ? { title: undefined } : { preload: plan })}
       />
     </RouterContextProvider>
   )
-  const view = render(app(false))
-  view.rerender(app(true))
+  const view = render(app(preloadPlan({ data: focus() })))
+  view.rerender(app(preloadPlan({})))
+  fireEvent.mouseOver(screen.getByRole('link'))
+  view.rerender(app(preloadPlan({ code: false, data: false })))
+  fireEvent.focus(screen.getByRole('link'))
+  expect(preload).not.toHaveBeenCalled()
+  view.rerender(app())
   fireEvent.mouseOver(screen.getByRole('link'))
   expect(preload).toHaveBeenCalledOnce()
 })
@@ -474,7 +500,7 @@ test('a ref focusing a retargeted link keeps the new delay and drops the old one
     <RouterContextProvider router={router}>
       <Link
         to={`/products/${id}`}
-        preload={focus({ delay: 50 })}
+        preload={preloadPlan({ data: focus({ delay: 50 }) })}
         ref={(element) => {
           element?.focus()
         }}
@@ -550,7 +576,7 @@ test('a stable prepared plan skips rendering the custom host', () => {
   expect(renders).toHaveBeenCalledOnce()
 })
 
-test('cyclic trigger options stay opaque when a raw plan replaces a prepared plan', () => {
+test('cyclic trigger options stay opaque across plan changes', () => {
   const { router } = setup()
   const dispose = vi.fn()
   const subscribe = vi.fn((_options: { owner: object }) => dispose)
@@ -562,13 +588,13 @@ test('cyclic trigger options stay opaque when a raw plan replaces a prepared pla
     owner.self = owner
     return { data: custom({ owner }) }
   }
-  const app = (plan: PreloadPlan | ReturnType<typeof preloadPlan>) => (
+  const app = (plan: ReturnType<typeof makePlan>) => (
     <RouterContextProvider router={router}>
-      <Link to="/products/1" preload={plan} />
+      <Link to="/products/1" preload={preloadPlan(plan)} />
     </RouterContextProvider>
   )
   const first = makePlan()
-  const { rerender } = render(app(preloadPlan(first)))
+  const { rerender } = render(app(first))
   rerender(app(first))
   expect(dispose).not.toHaveBeenCalled()
   rerender(app(makePlan()))
@@ -594,7 +620,9 @@ test('blocked navigation cancels built-in waits but keeps custom subscriptions',
     <RouterContextProvider router={router}>
       <Link
         to="/products/1"
-        preload={any(idle(), hover({ delay: 50 }), highlight())}
+        preload={preloadPlan({
+          data: any(idle(), hover({ delay: 50 }), highlight()),
+        })}
       />
     </RouterContextProvider>,
   )
@@ -681,7 +709,10 @@ test('code bindings retry an unconfirmed import, then retire without stopping da
   })
   render(
     <RouterContextProvider router={router}>
-      <Link to="/page" preload={{ code: request(), data: focus() }} />
+      <Link
+        to="/page"
+        preload={preloadPlan({ code: request(), data: focus() })}
+      />
     </RouterContextProvider>,
   )
   await act(async () => warm())

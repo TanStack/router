@@ -15,7 +15,7 @@ if (app.serverEnvironment !== false) {
 
 afterEach(() => vi.unstubAllGlobals())
 
-const modes = ['disabled', 'hoisted', 'prepared', 'inline'] as const
+const modes = ['disabled', 'prepared', 'inline'] as const
 for (const parentOnly of [false, true]) {
   for (const mode of parentOnly ? modes : ([...modes, 'changed'] as const)) {
     const label = parentOnly ? 'Link parent update' : 'Link reconciliation'

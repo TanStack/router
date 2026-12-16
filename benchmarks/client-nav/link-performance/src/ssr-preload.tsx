@@ -6,7 +6,7 @@ import {
   createLink,
   createMemoryHistory,
 } from '@tanstack/react-router'
-import { hover, idle } from '@tanstack/react-router/triggers'
+import { hover, idle, preloadPlan } from '@tanstack/react-router/triggers'
 import { isServer } from '@tanstack/router-core/isServer'
 import { LINK_COUNT, getSourceUrl } from '../cases'
 import { createLinkRouter } from './workload'
@@ -19,7 +19,7 @@ const ForwardedLink = createLink(
     <a {...props} ref={ref} />
   )),
 )
-const hoisted = { code: idle(), data: hover() }
+const hoisted = preloadPlan({ code: idle(), data: hover() })
 const items = Array.from({ length: LINK_COUNT }, (_, index) => ({
   itemId: `item-${index % 40}`,
 }))
@@ -46,7 +46,9 @@ export async function createPreloadPage() {
               to="/items/$itemId"
               params={params}
               preload={
-                preload === 'inline' ? { code: idle(), data: hover() } : preload
+                preload === 'inline'
+                  ? preloadPlan({ code: idle(), data: hover() })
+                  : preload
               }
             >
               {params.itemId}

@@ -15,15 +15,14 @@ const items = Array.from({ length: LINK_COUNT }, (_, index) => ({
 }))
 
 function plan(timeout: number) {
-  return { code: idle({ timeout }), data: hover({ delay: 50 }) }
+  return preloadPlan({ code: idle({ timeout }), data: hover({ delay: 50 }) })
 }
-const hoisted = plan(1000)
-const prepared = preloadPlan(hoisted)
+const prepared = plan(1000)
 
 export function mountPreloadLinks(
   container: HTMLElement,
   history: RouterHistory,
-  mode: 'disabled' | 'hoisted' | 'prepared' | 'inline' | 'changed',
+  mode: 'disabled' | 'prepared' | 'inline' | 'changed',
   parentOnly: boolean,
 ): {
   router: LinkRouter
@@ -51,11 +50,9 @@ export function mountPreloadLinks(
               preload={
                 mode === 'disabled'
                   ? false
-                  : mode === 'hoisted'
-                    ? hoisted
-                    : mode === 'prepared'
-                      ? prepared
-                      : plan(timeout)
+                  : mode === 'prepared'
+                    ? prepared
+                    : plan(timeout)
               }
               data-pass={parentOnly ? undefined : pass}
             >

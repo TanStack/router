@@ -24,7 +24,7 @@ test('server preparation reuses an inert plan without reading its triggers', () 
   }
 })
 
-test('SSR renders an active Link without resolving or binding its preload plan', async () => {
+test('SSR renders an active Link without binding its preload plan', async () => {
   const root = createRootRoute()
   const router = createRouter({
     routeTree: root.addChildren([
@@ -35,13 +35,7 @@ test('SSR renders an active Link without resolving or binding its preload plan',
   })
   const setup = vi.fn<() => void>()
   const trigger = createTrigger(setup)()
-  const read = vi.fn(() => trigger)
-  const plan = {
-    get code() {
-      return read()
-    },
-    data: trigger,
-  }
+  const plan = preloadPlan({ code: trigger, data: trigger })
   try {
     await router.load()
     const container = document.createElement('div')
@@ -50,13 +44,6 @@ test('SSR renders an active Link without resolving or binding its preload plan',
         <Link to="/products/$id" params={{ id: '1' }} preload={plan}>
           Product
         </Link>
-        <Link
-          to="/products/$id"
-          params={{ id: '2' }}
-          preload={preloadPlan({ data: trigger })}
-        >
-          Other
-        </Link>
       </RouterContextProvider>,
     )
     const link = container.querySelector('a')
@@ -64,7 +51,6 @@ test('SSR renders an active Link without resolving or binding its preload plan',
     expect(link).toHaveAttribute('aria-current', 'page')
     expect(link).toHaveTextContent('Product')
     expect(link).not.toHaveAttribute('preload')
-    expect(read).not.toHaveBeenCalled()
     expect(setup).not.toHaveBeenCalled()
   } finally {
     router.history.destroy()
