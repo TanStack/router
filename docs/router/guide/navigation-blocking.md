@@ -259,6 +259,7 @@ However, in some situations, you might want to show a custom UI that is intentio
 # React
 
 ```tsx
+import { useState } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 
 function MyComponent() {
@@ -282,18 +283,20 @@ function MyComponent() {
         </div>
       )}
     </>
+  )
 }
 ```
 
 # Solid
 
 ```tsx
+import { createSignal } from 'solid-js'
 import { useBlocker } from '@tanstack/solid-router'
 
 function MyComponent() {
   const [formIsDirty, setFormIsDirty] = createSignal(false)
 
-  const { proceed, reset, status } = useBlocker({
+  const blocker = useBlocker({
     shouldBlockFn: () => formIsDirty(),
     withResolver: true,
   })
@@ -303,14 +306,15 @@ function MyComponent() {
   return (
     <>
       {/* ... */}
-      {status === 'blocked' && (
+      {blocker().status === 'blocked' && (
         <div>
           <p>Are you sure you want to leave?</p>
-          <button onClick={proceed}>Yes</button>
-          <button onClick={reset}>No</button>
+          <button onClick={() => blocker().proceed?.()}>Yes</button>
+          <button onClick={() => blocker().reset?.()}>No</button>
         </div>
       )}
     </>
+  )
 }
 ```
 
