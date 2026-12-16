@@ -343,26 +343,22 @@ function composeManifest(
   inlineStyle: Manifest['inlineStyle'],
   routes: FilteredRoutes,
   requestAssets: ManifestRouteAssets | undefined,
+  strippedRoutes?: FilteredRoutes,
 ): Manifest {
-  const base: Manifest = {
+  if (hasRequestAssets(requestAssets)) {
+    routes = {
+      ...routes,
+      ...strippedRoutes,
+      [rootRouteId]: mergeRequestAssetsIntoRootRoute(
+        strippedRoutes?.[rootRouteId] ?? routes[rootRouteId],
+        requestAssets,
+      ),
+    }
+  }
+  return {
     ...(scriptFormat ? { scriptFormat } : {}),
     ...(inlineStyle ? { inlineStyle } : {}),
     routes,
-  }
-  if (!hasRequestAssets(requestAssets)) {
-    return base
-  }
-  // Merge request-scoped assets into the root route without mutating any
-  // cached route map.
-  return {
-    ...base,
-    routes: {
-      ...routes,
-      [rootRouteId]: mergeRequestAssetsIntoRootRoute(
-        routes[rootRouteId],
-        requestAssets,
-      ),
-    },
   }
 }
 
@@ -387,7 +383,8 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
     | {
         cacheKey: string
         inlineCssAsset: Manifest['inlineStyle'] | undefined
-        routes: FilteredRoutes
+        routes?: FilteredRoutes
+        strippedRoutes: FilteredRoutes | undefined
       }
     | undefined
   router.ssr = {
@@ -403,36 +400,43 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
         return manifest
       }
 
-      let inlineCssAsset: Manifest['inlineStyle'] | undefined
-      let routes = manifest.routes
+      let prepared
       if (manifest.inlineCss) {
         const matches = _getRenderedMatches(router.stores.matches.get())
         const cacheKey = getMatchedRoutesCacheKey(matches)
-        if (memoizedPreparedManifest?.cacheKey === cacheKey) {
-          inlineCssAsset = memoizedPreparedManifest.inlineCssAsset
-          routes = memoizedPreparedManifest.routes
-        } else {
+        if (memoizedPreparedManifest?.cacheKey !== cacheKey) {
           const preparedManifest = getPreparedMatchedManifestRoutes(
             manifest,
             matches,
             cacheKey,
           )
-          inlineCssAsset = getInlineCssAssetForPreparedRoutes(
-            manifest,
-            preparedManifest,
-          )
-          if (preparedManifest.hasStrippedRoutes) {
-            routes = { ...manifest.routes, ...preparedManifest.routes }
+          memoizedPreparedManifest = {
+            cacheKey,
+            inlineCssAsset: getInlineCssAssetForPreparedRoutes(
+              manifest,
+              preparedManifest,
+            ),
+            strippedRoutes: preparedManifest.hasStrippedRoutes
+              ? preparedManifest.routes
+              : undefined,
           }
-          memoizedPreparedManifest = { cacheKey, inlineCssAsset, routes }
+        }
+
+        prepared = memoizedPreparedManifest
+        // Request assets need a fresh map anyway. Only materialize a reusable
+        // full map when a reader actually needs it without request assets.
+        if (!hasAssets && prepared.strippedRoutes) {
+          prepared.routes = { ...manifest.routes, ...prepared.strippedRoutes }
+          prepared.strippedRoutes = undefined
         }
       }
 
       return composeManifest(
         manifest.scriptFormat,
-        inlineCssAsset,
-        routes,
+        prepared?.inlineCssAsset,
+        prepared?.routes ?? manifest.routes,
         hasAssets ? requestAssets : undefined,
+        prepared?.strippedRoutes,
       )
     },
   }
