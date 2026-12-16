@@ -2,6 +2,7 @@ import { isRunnableDevEnvironment } from 'vite'
 import { NodeRequest, sendNodeResponse } from 'srvx/node'
 import { ENTRY_POINTS, VITE_ENVIRONMENT_NAMES } from '../../constants'
 import { ensureLatestClientBuild } from '../bundled-dev'
+import { addSafeModule } from '../safe-module'
 import {
   captureBundledDevStyles,
   collectBundledDevStyles,
@@ -13,10 +14,12 @@ import type { GetConfigFn } from '../../types'
 
 export function devServerPlugin({
   getConfig: _getConfig,
+  getServerEntry,
   devSsrStylesEnabled,
   installDevServerMiddleware,
 }: {
   getConfig: GetConfigFn
+  getServerEntry?: () => string
   devSsrStylesEnabled: boolean
   installDevServerMiddleware: boolean | undefined
 }): PluginOption {
@@ -80,6 +83,12 @@ export function devServerPlugin({
       configureServer(viteDevServer) {
         const clientEnv =
           viteDevServer.environments[VITE_ENVIRONMENT_NAMES.client]
+        const serverEnv =
+          viteDevServer.environments[VITE_ENVIRONMENT_NAMES.server]
+
+        if (getServerEntry) {
+          addSafeModule(serverEnv, getServerEntry())
+        }
 
         // CSS middleware registered in PRE-PHASE (before Vite's internal middlewares)
         // This ensures it handles /@tanstack-start/styles.css before any catch-all middleware
@@ -135,12 +144,13 @@ export function devServerPlugin({
                         ],
                       rootDirectory: viteDevServer.config.root,
                       entries,
-                      loadCssContents: (url) =>
+                      loadCssContents: (url, moduleId) =>
                         fetchCssFromModule(
                           viteDevServer.environments[
                             VITE_ENVIRONMENT_NAMES.client
                           ],
                           url,
+                          moduleId,
                         ),
                     })) ?? ''
                 }
