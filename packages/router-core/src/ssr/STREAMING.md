@@ -50,7 +50,7 @@ It is not an HTML parser.
 
 A normal hydration request has these steps:
 
-1. The hydration state starts with the Seroval cross-reference header and the router bootstrap.
+1. The hydration state counts the Seroval cross-reference header and the router bootstrap immediately. It allocates their request-local queue on the first write, initial take, or late drain. Redirects and abandoned requests that never use the queue skip that allocation.
 2. `serverSsr.dehydrate()` builds the router state and starts Seroval.
 3. Seroval sends complete hydration sources to the hydration state.
 4. The first server render of `<Scripts>` takes all hydration sources that are ready.
