@@ -133,14 +133,38 @@ function InlineCssStyle({
   )
 }
 
+export function useHeadElements(tags: Array<RouterManagedTag>) {
+  const router = useRouter()
+  const nonce = router.options.ssr?.nonce
+  const render = () =>
+    tags.map((tag) => {
+      const key = `tsr-meta-${JSON.stringify(tag)}`
+      if (tag.tag === 'script' && !tag.attrs?.src) {
+        return (
+          <Script key={key} attrs={tag.attrs} inlineHead>
+            {tag.children}
+          </Script>
+        )
+      }
+      return <Asset {...tag} key={key} nonce={nonce} />
+    })
+  if (isServer ?? router.isServer) {
+    return render()
+  }
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- client only
+  return React.useMemo(render, [tags, nonce])
+}
+
 function Script({
   attrs,
   children,
   preventScriptHoist,
+  inlineHead,
 }: {
   attrs?: ScriptAttrs
   children?: string
   preventScriptHoist?: boolean
+  inlineHead?: boolean
 }) {
   const router = useRouter()
   const hydrated = useHydrated()
@@ -165,6 +189,14 @@ function Script({
     )
   }
 
+  // Only HeadContent keys the entire inline declaration. Its ref stays stable
+  // across renders and remembers the node if React reconnects the effect.
+  const node =
+    !(isServer ?? router.isServer) && inlineHead && !dataScript
+      ? // eslint-disable-next-line react-hooks/rules-of-hooks -- fixed for this key
+        React.useRef<HTMLScriptElement | null | undefined>(undefined)
+      : undefined
+  const effectAttrs = node ?? attrs
   React.useEffect(() => {
     if (dataScript) {
       return
@@ -191,37 +223,50 @@ function Script({
     }
 
     if (typeof children === 'string') {
-      const typeAttr =
-        typeof attrs?.type === 'string' ? attrs.type : 'text/javascript'
-      const nonceAttr =
-        typeof attrs?.nonce === 'string' ? attrs.nonce : undefined
-      for (const el of document.scripts) {
-        if (el.hasAttribute('src')) {
-          continue
-        }
-
-        const sType = el.getAttribute('type') ?? 'text/javascript'
-        const sNonce = el.getAttribute('nonce') ?? undefined
-        if (
-          el.textContent === children &&
-          sType === typeAttr &&
-          sNonce === nonceAttr
-        ) {
-          return
+      let script = node?.current
+      if (script === null) {
+        return
+      }
+      // HeadContent already deduplicated declarations. Only hydration needs
+      // to find a server node; another mounted script may have identical text.
+      if (!node || !hydrated) {
+        const typeAttr =
+          typeof attrs?.type === 'string' ? attrs.type : 'text/javascript'
+        const nonceAttr =
+          typeof attrs?.nonce === 'string' ? attrs.nonce : undefined
+        const text = node ? children.replace(/\r\n?/g, '\n') : children
+        for (const el of document.scripts) {
+          if (
+            !el.hasAttribute('src') &&
+            el.text === text &&
+            (el.getAttribute('type') ?? 'text/javascript') === typeAttr &&
+            (node
+              ? el.nonce === (nonceAttr ?? '') &&
+                el.hasAttribute('nomodule') === !!attrs?.noModule
+              : (el.getAttribute('nonce') ?? undefined) === nonceAttr)
+          ) {
+            if (node) {
+              node.current = null
+            }
+            return
+          }
         }
       }
-
-      const script = document.createElement('script')
-      script.textContent = children
-      setScriptAttrs(script, attrs)
-
+      if (script === undefined) {
+        script = document.createElement('script')
+        script.textContent = children
+        setScriptAttrs(script, attrs)
+        if (node) {
+          node.current = script
+        }
+      }
       document.head.appendChild(script)
-
       return () => script.remove()
     }
 
     return undefined
-  }, [attrs, children, dataScript])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- effectAttrs follows the declaration lifetime
+  }, [effectAttrs, children, dataScript])
 
   // --- Server rendering ---
   if (isServer ?? router.isServer) {

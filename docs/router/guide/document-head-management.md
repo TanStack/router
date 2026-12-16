@@ -62,6 +62,12 @@ Out of the box, TanStack Router will dedupe `title` and `meta` tags, preferring 
 - `title` tags defined in nested routes will override a `title` tag defined in a parent route (but you can compose them together, which is covered in a future section of this guide)
 - `meta` tags with the same `name` or `property` will be overridden by the last occurrence of that tag found in nested routes
 
+### Inline head scripts in React
+
+In React, inline scripts in `head().scripts` with no `type`, an empty `type`, `text/javascript`, or `module` run once while their declaration stays mounted. Hydration, changes to other head tags, and URL changes don't run them again. This includes navigation to a different directory: relative imports resolve when the script runs.
+
+Changing the script text or attributes, or removing the declaration and adding it back, gives the browser a new script to run. A `noModule` script and a regular script are distinct even when their text matches.
+
 ### `<HeadContent />`
 
 The `<HeadContent />` component is **required** to render the head, title, meta, link, and head-related script tags of a document.
