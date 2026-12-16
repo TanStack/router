@@ -40,6 +40,7 @@ export const STEP_METRICS: Array<MetricName> = [
 
 /** Lifecycle fields shown in the timeline table, in click order. */
 export const TIMELINE = [
+  'hover',
   'preloadStart',
   'preloadEnd',
   'beforeNavigate',
@@ -60,16 +61,22 @@ export type TimelineField = (typeof TIMELINE)[number]
 function metricValue(
   record: ArmRecord,
   metric: MetricName | TimelineField,
+  timeline = false,
 ): number | null {
-  if (metric === 'chunkStart') {
-    return record.js.length
-      ? Math.min(...record.js.map((fetch) => fetch.start))
-      : null
+  if (metric === 'hover') {
+    return record.split?.hover ?? null
   }
-  if (metric === 'chunkEnd') {
-    return record.js.length
-      ? Math.max(...record.js.map((fetch) => fetch.end))
-      : null
+  if (metric === 'chunkStart' || metric === 'chunkEnd') {
+    // Speculation lead time depends on earlier steps, not this click's speed.
+    if (
+      !record.js.length ||
+      (!timeline && record.js.some((file) => file.start < 0))
+    ) {
+      return null
+    }
+    return metric === 'chunkStart'
+      ? Math.min(...record.js.map((fetch) => fetch.start))
+      : Math.max(...record.js.map((fetch) => fetch.end))
   }
   if (metric === 'loaderAfterFrame') {
     return record.loaderStart === null || record.firstRaf === null
@@ -359,7 +366,7 @@ export function analyzeCell(
         const values: Partial<Record<TimelineField, number>> = {}
         for (const field of TIMELINE) {
           const series = records
-            .map((record) => metricValue(record, field))
+            .map((record) => metricValue(record, field, true))
             .filter((value): value is number => value !== null)
           if (series.length) {
             values[field] = median(series)

@@ -258,12 +258,18 @@ batch units and should not be compared directly.
 
 `client-preload` times two synchronous rerenders of 200 mounted React Links
 without navigating. Changing `data-pass` forces every Link past memoization.
-Compare disabled preloading with a hoisted plan, an equivalent inline plan,
+Compare disabled preloading with a hoisted plan, that plan prepared once
+with `preloadPlan`, an equivalent inline plan,
 and an inline plan alternating the idle timeout between 1 and 2 seconds.
 All plans use a 50 ms hover delay. Untimed checks verify the same anchors
 updated in place and one shared idle wakeup stays pending (none if disabled).
 Only a changed timeout replaces the wakeup. The harness never delivers idle
 callbacks and checks that unmount cancels the last one.
+
+The parent-only control leaves all other Link props stable and counts
+renders with a stable child function. Untimed checks require only the initial
+200 renders for disabled, hoisted and prepared, but 200 more on every inline
+update. This isolates the memo bailout from forced reconciliation.
 
 ```bash
 node benchmarks/with-machine.ts build -- env CI=1 NX_DAEMON=false pnpm nx run-many -p @benchmarks/react-link-performance -t test:perf:client-preload --skipRemoteCache -- --run

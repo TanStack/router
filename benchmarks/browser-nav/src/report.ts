@@ -262,6 +262,7 @@ export function formatCell(
 
   if (result.timeline.length) {
     const short: Record<string, string> = {
+      hover: 'hover',
       preloadStart: 'preload',
       preloadEnd: 'preload end',
       beforeNavigate: 'navigate',

@@ -1,5 +1,5 @@
 import { Link, RouterContextProvider } from '@tanstack/react-router'
-import { hover, idle } from '@tanstack/react-router/triggers'
+import { hover, idle, preloadPlan } from '@tanstack/react-router/triggers'
 import { isServer } from '@tanstack/router-core/isServer'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
@@ -18,14 +18,26 @@ function plan(timeout: number) {
   return { code: idle({ timeout }), data: hover({ delay: 50 }) }
 }
 const hoisted = plan(1000)
+const prepared = preloadPlan(hoisted)
 
 export function mountPreloadLinks(
   container: HTMLElement,
   history: RouterHistory,
-  mode: 'disabled' | 'hoisted' | 'inline' | 'changed',
-): { router: LinkRouter; render: (pass: number) => void; unmount: () => void } {
+  mode: 'disabled' | 'hoisted' | 'prepared' | 'inline' | 'changed',
+  parentOnly: boolean,
+): {
+  router: LinkRouter
+  render: (pass: number) => void
+  unmount: () => void
+  getLinkRenders: () => number
+} {
   const router = createLinkRouter('shared-params', history, false)
   const root = createRoot(container)
+  let linkRenders = 0
+  const child = () => {
+    linkRenders++
+    return 'item'
+  }
   function render(pass: number) {
     const timeout = mode === 'changed' && pass ? 2000 : 1000
     flushSync(() => {
@@ -41,11 +53,13 @@ export function mountPreloadLinks(
                   ? false
                   : mode === 'hoisted'
                     ? hoisted
-                    : plan(timeout)
+                    : mode === 'prepared'
+                      ? prepared
+                      : plan(timeout)
               }
-              data-pass={pass}
+              data-pass={parentOnly ? undefined : pass}
             >
-              {params.itemId}
+              {parentOnly ? child : params.itemId}
             </Link>
           ))}
         </RouterContextProvider>,
@@ -53,5 +67,10 @@ export function mountPreloadLinks(
     })
   }
   render(0)
-  return { router, render, unmount: () => root.unmount() }
+  return {
+    router,
+    render,
+    unmount: () => root.unmount(),
+    getLinkRenders: () => linkRenders,
+  }
 }
