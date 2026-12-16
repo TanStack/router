@@ -347,15 +347,33 @@ Official guidance reviewed 2026-12-16:
 
 ## Evidence and open decisions
 
-**No rendering parity claim.** Comparing `40d76112c7` with `5266c4eb1b`, local CodSpeed
-walltime flagged improvements for a prepared ten-product list on
-[mount](https://app.codspeed.io/TanStack/router/runs/compare/6b22e07c3e9048971f59e3b5..6b22e09fac8e2d9a519324a6)
-and [warm SSR](https://app.codspeed.io/TanStack/router/runs/compare/6b22e0b19d01ededacf3dc95..6b22e0c69d01ededacf3dc96),
-but no significant change for mount plus a single focus. In
-[reverse order](https://app.codspeed.io/TanStack/router/runs/compare/6b22e1c53e9048971f59e3c8..6b22e18e9d01ededacf3dcc4)
-all six client cases moved together, including disabled and legacy intent.
-Earlier [identical baselines](https://app.codspeed.io/TanStack/router/runs/compare/6b22cafb50888e5a2feeaf58..6b22cb2750888e5a2feeaf5f)
-shifted 3–7%. Treat the differences as inconclusive.
+**Rendering cost.** [Paired ten-product catalog](benchmarks/client-nav/README.md#paired-link-catalog-codspeed-walltime),
+`3eee8e97cb` vs pre-feature `50f9be67b8`. Local CodSpeed walltime minima,
+four balanced processes per side. Positive means more time. Intervals
+are paired 95% estimates across processes, not individual iterations.
+The control loads an independent copy of the original in each process.
+
+| Operation      | Disabled vs original | Legacy intent vs original | Prepared vs current intent |
+| -------------- | -------------------: | ------------------------: | -------------------------: |
+| Warm SSR       |   +1.1% [−0.6, +2.9] |        +1.3% [+0.5, +2.1] |                        n/a |
+| Mount          |   +1.2% [+0.2, +2.2] |        +1.6% [−1.8, +5.1] |         +4.9% [+4.4, +5.4] |
+| Parent update  |   +4.7% [+2.3, +7.1] |        +4.4% [+1.8, +7.1] |         +1.9% [−0.9, +4.8] |
+| Focus one Link |   +0.4% [−3.8, +4.8] |        +0.2% [−1.8, +2.3] |         +0.4% [−2.7, +3.7] |
+
+The [client](https://app.codspeed.io/TanStack/router/runs/6b230d9e637b301bfcb309de)
+update regression was larger than the identical-build drift (+1.7% disabled,
++0.4% intent). The [SSR](https://app.codspeed.io/TanStack/router/runs/6b230fc004250d41c7d46b75)
+intent control moved +1.5%. Don't claim parity. One potentially contended
+SSR run was replaced in isolation. Focus measures scheduling before the
+dwell, not a loader. No local flamegraphs were available on macOS.
+
+A [separate update-only probe](https://app.codspeed.io/TanStack/router/runs/6b2311aff6cb2ec616dd1356)
+compared `children` by reference before walking the props. This skips a
+redundant search comparison for fresh JSX. Versus the original, disabled
+was +0.2% [−7.3, +8.3] and intent +0.3% [−1.9, +2.6]. This is promising,
+but the run order differed from the full suite, the disabled interval
+was wide and it added 36 initial bytes to all three fixtures. Keep this
+general memoization change separate; it doesn't remove plan setup costs.
 [Removing legacy strategies](https://app.codspeed.io/TanStack/router/runs/compare/6b22c738de2f30541aff81be..6b22c778417f8fb0ffc88eb2)
 also moved cases that never ran the changed code. There's no reliable
 evidence of a large `/future` rendering advantage.
@@ -391,27 +409,35 @@ was inconclusive. Against `50f9be67b8`, the separate 500-Link active-state
 update control at 4x CPU was inconclusive for both paths. These tests
 measure navigation, not rendering parity.
 
-**[Production JS](benchmarks/bundle-size/README.md)**, `40d76112c7` minus
-`5266c4eb1b` with identical fixtures. Bytes are raw / Brotli / gzip.
-The change removes 53 net production source lines, including the resolver,
-descriptor-to-Link references and two redundant procedural prefetch flags.
+**[Production JS](benchmarks/bundle-size/README.md)**, `3eee8e97cb` minus
+`7c575a5e7b` with identical fixtures. Bytes are raw / Brotli / gzip.
 
-| React fixture                             |              Initial |           All chunks |
-| ----------------------------------------- | -------------------: | -------------------: |
-| TanStack Router minimal                   |      −133 / +6 / −67 |      −133 / +3 / −68 |
-| TanStack Router split Link, `false`       |     −132 / −33 / −52 |      −132 / +1 / −54 |
-| TanStack Router split Link, `preloadPlan` |     −156 / +21 / −55 |     −156 / +22 / −56 |
-| TanStack Start deferred hydration         |     −132 / −57 / −60 |     −122 / −50 / −55 |
-| TanStack Start Hydrate, shared `idle()`   | −1,810 / −608 / −661 | −1,800 / −602 / −662 |
+| React fixture                             |            Initial |         All chunks |
+| ----------------------------------------- | -----------------: | -----------------: |
+| TanStack Router minimal                   |   −98 / −116 / −52 |   −98 / −114 / −52 |
+| TanStack Router split Link, `false`       |    −96 / −69 / −50 |   −96 / −103 / −47 |
+| TanStack Router split Link, `preloadPlan` | −502 / −207 / −162 | −502 / −190 / −162 |
+| TanStack Start deferred hydration         |    +51 / +84 / +18 |  +171 / +111 / +34 |
 
 **Cost to users.** Versus `50f9be67b8`, TanStack Router (React) minimal
-still adds 480 / 229 / 189 initially and 480 / 258 / 189 overall. Opting
-into idle code plus hover or focus data costs 3,668 / 1,176 / 1,317
-initially and 3,668 / 1,143 / 1,318 overall versus the matched `false`
+still adds 382 / 113 / 137 initially and 382 / 144 / 137 overall. Opting
+into idle code plus hover or focus data costs 3,217 / 1,059 / 1,186
+initially and 3,217 / 1,075 / 1,186 overall versus the matched `false`
 Link. Its three lazy chunks have the same raw sizes. The control keeps
 legacy behavior but drops the plan engine and code warming.
+The shared loader lane carries the firing factory separately from the
+destination, preserving fixed-location cache hits. Solid and Vue pay
+15 initial bytes each for the shared change even without React plans.
 
-**Hydrate only.** With TanStack Start's `when={visible()}`, switching just
+Only prepared met the 500-byte initial JS reduction target at this
+checkpoint. Minimal fell short by 402 bytes. Rebuilding without the plan
+refactor attributes 501 bytes to it in prepared but just 83 in minimal:
+the rest already shakes out. Legacy handlers, timers and the commit
+bridge stay reachable. [V2.md](V2.md#link-handling) estimates the cost
+of keeping legacy behavior separately. Cancelling pending prefetch when
+visibility opens the gate costs 131 bytes in the lazy hydration chunk.
+
+**Earlier Hydrate-only experiment** (`40d76112c7`). With TanStack Start's `when={visible()}`, switching just
 the `prefetch={idle()}` import from `@tanstack/react-start/hydration` to
 `@tanstack/react-router/triggers` adds 712 / 182 / 264 initially (previously
 2,390 / 781 / 868). Production source maps show neither `LinkPlan` nor
