@@ -66,14 +66,15 @@ export function decode(str: any): any {
 
   const result: Record<string, unknown> = Object.create(null)
 
-  for (const [key, value] of searchParams.entries()) {
+  for (const [key, value] of searchParams) {
     const previousValue = result[key]
+    const decoded = toValue(value)
     if (previousValue == null) {
-      result[key] = toValue(value)
+      result[key] = decoded
     } else if (Array.isArray(previousValue)) {
-      previousValue.push(toValue(value))
+      previousValue.push(decoded)
     } else {
-      result[key] = [previousValue, toValue(value)]
+      result[key] = [previousValue, decoded]
     }
   }
 

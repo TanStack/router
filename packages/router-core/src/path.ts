@@ -107,18 +107,24 @@ export function resolvePath(
   trailingSlash: 'always' | 'never' | 'preserve' = 'never',
   cache?: SieveCache<string, string>,
 ) {
+  if (!to) {
+    return '/'
+  }
   if (to.includes('//')) {
     to = cleanPath(to)
   }
 
   if (to.startsWith('/')) {
-    if (to.length === 1 || trailingSlash === 'preserve') {
-      return to
+    if (to.length > 1 && trailingSlash !== 'preserve') {
+      const hasSlash = to.endsWith('/')
+      if (trailingSlash === 'always') {
+        return hasSlash ? to : `${to}/`
+      }
+      if (hasSlash) {
+        return to.slice(0, -1)
+      }
     }
-    if (trailingSlash === 'always') {
-      return to.endsWith('/') ? to : `${to}/`
-    }
-    return to.endsWith('/') ? to.slice(0, -1) : to
+    return to
   }
 
   const isBase = to === '.'
@@ -142,28 +148,16 @@ export function resolvePath(
       baseSegments.pop()
     }
 
-    const toSegments = to.split('/')
-    for (let index = 0, length = toSegments.length; index < length; index++) {
-      const value = toSegments[index]!
-      if (value === '') {
-        if (!index) {
-          // Leading slash
-          baseSegments = [value]
-        } else if (index === length - 1) {
-          // Trailing Slash
-          baseSegments.push(value)
-        } else {
-          // ignore inter-slashes
-        }
-      } else if (value === '..') {
+    // `to` is non-empty, not slash-prefixed, and has no `//`, so the only
+    // empty segment is a trailing slash, which appends just like a normal part.
+    for (const value of to.split('/')) {
+      if (value === '..') {
         if (baseSegments.length > 1) {
           baseSegments.pop()
         } else {
           baseSegments = ['']
         }
-      } else if (value === '.') {
-        // ignore
-      } else {
+      } else if (value !== '.') {
         baseSegments.push(value)
       }
     }

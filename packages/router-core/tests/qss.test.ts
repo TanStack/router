@@ -196,4 +196,13 @@ describe('decode function', () => {
     expect(decodedObj.valueOf).toBe('c')
     expect(decodedObj.hasOwnProperty).toBe('d')
   })
+
+  it('accumulates repeated keys when the initial decoded value is falsy', () => {
+    expect(decode('a=&a=1&b=0&b=2&c=false&c=true&d=false&d=0&d=')).toEqual({
+      a: ['', 1],
+      b: [0, 2],
+      c: [false, true],
+      d: [false, 0, ''],
+    })
+  })
 })
