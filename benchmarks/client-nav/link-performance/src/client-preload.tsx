@@ -1,5 +1,10 @@
 import { Link, RouterContextProvider } from '@tanstack/react-router'
-import { hover, idle, preloadPlan } from '@tanstack/react-router/triggers'
+import {
+  hover,
+  idle,
+  intent,
+  preloadPlan,
+} from '@tanstack/react-router/triggers'
 import { isServer } from '@tanstack/router-core/isServer'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
@@ -7,6 +12,9 @@ import { LINK_COUNT } from '../cases'
 import { createLinkRouter } from './workload'
 import type { LinkRouter } from './workload'
 import type { RouterHistory } from '@tanstack/history'
+
+export { createCatalog } from './catalog'
+export const catalogPlan = preloadPlan({ data: intent({ delay: 50 }) })
 
 export const serverEnvironment: boolean | undefined = isServer
 

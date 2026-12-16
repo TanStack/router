@@ -62,7 +62,9 @@ export function createLinkPerformanceConfig(
       },
       include: [],
       benchmark: {
-        include: [`${target}.bench.ts`],
+        include: [
+          process.env.LINK_BASELINE ? 'catalog.bench.ts' : `${target}.bench.ts`,
+        ],
       },
     },
   }

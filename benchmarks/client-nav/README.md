@@ -296,6 +296,44 @@ For the existing `shared-params` baseline and candidate use `build:ssr`,
 `vite.ssr.config.ts` and append `-t 'Shared string params'` to Vitest.
 Compare those results only to each other: they include four complete requests.
 
+### Paired Link catalog (CodSpeed walltime)
+
+Use this for rendering changes, not click-to-paint or full requests. Build
+`build:client` and `build:ssr` with the **same benchmark sources** on both
+revisions. Neither imports experimental triggers. Also build `build:client-preload`
+on the candidate for a separate hoisted `intent({ delay: 50 })` plan. Copy the
+baseline `client` and `ssr` output directories into `dist/original/` under
+the candidate's `link-performance/` so all bundles share one production React.
+
+```bash
+cd benchmarks/client-nav
+for replica in 0 1 2 3; do
+  for side in ssr client; do
+    node ../with-machine.ts build -- env NODE_ENV=production WITH_INSTRUMENTATION=1 \
+      LINK_BASELINE="$PWD/link-performance/dist/original" LINK_REPLICA="$replica" \
+      codspeed run -m walltime -- ./node_modules/.bin/vitest bench --run \
+      --mode benchmark --config "./link-performance/vite.$side.config.ts" || exit 1
+  done
+done
+```
+
+Each process loads the original twice (`base` and independent `control`)
+and the candidate (`current`). The four orders balance first and last
+positions. Compare the same operation and mode **within** each process.
+Use `summarizeRatios` in `statistics.ts` on the four current/base ratios,
+control/base for A/A and prepared/current for opt-in versus legacy intent.
+Report which CodSpeed statistic you used. A/A drift limits what small
+differences can mean; an interval crossing zero does not prove parity.
+
+The catalog renders ten product Links with distinct search and loader
+dependencies. SSR measures `renderToString` on a loaded router. Client
+cases time a mount into an empty root, a parent update with fresh JSX and
+one changed label, or focus on the second mounted anchor. Clearing the
+root, restoring the label and blurring run outside their respective timed
+regions. The harness checks hrefs, markup, anchor retention and deferred
+loader behavior outside measurement. Focus measures scheduling, not the
+delay, loader or navigation. SSR has no live prepared bindings.
+
 ### Stable paired comparisons
 
 For regression decisions, prefer the paired runner over a whole-file Vitest
