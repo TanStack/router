@@ -54,6 +54,7 @@ import type { AnyRoute, AnyRouter } from '@tanstack/router-core'
 import type {
   HandlersFnOpts,
   RouteMethodHandlerFn,
+  RouterEntry,
 } from '@tanstack/start-client-core'
 
 type TestRouteHandlerFn<TContext = undefined> = RouteMethodHandlerFn<
@@ -83,7 +84,7 @@ const startMocks = vi.hoisted(() => {
       | ((opts: { serverFnId: string }) => unknown),
     serverFnCalls: [] as Array<{ context?: unknown }>,
     router: undefined as undefined | AnyRouter,
-    routerFactory: undefined as undefined | (() => AnyRouter),
+    routerFactory: undefined as undefined | RouterEntry['getRouter'],
     serializationAdapters: [] as Array<any>,
   }
 })
@@ -1473,8 +1474,8 @@ describe('createStartHandler redirect safety', () => {
     },
   )
 
-  it('resolves route-based early redirects through the router', async () => {
-    const factory = vi.fn(() => makeRouterWithRouteWork({}))
+  it('awaits an async router for route-based early redirects', async () => {
+    const factory = vi.fn(async () => makeRouterWithRouteWork({}))
     startMocks.routerFactory = factory
     startMocks.requestMiddleware = [
       createMiddleware().server(() =>
@@ -3526,6 +3527,24 @@ describe('createStartHandler SSR cleanup ownership', () => {
 })
 
 describe('createStartHandler router initialization', () => {
+  it('dispatches a server route without yielding after a synchronous router factory', async () => {
+    const calls: Array<string> = []
+    const GET = () => {
+      calls.push('handler')
+      return new Response('ok')
+    }
+    startMocks.routerFactory = () => {
+      queueMicrotask(() => calls.push('microtask'))
+      return makeRouter({ component: undefined, server: { handlers: { GET } } })
+    }
+    const handler = createStartHandler(() => new Response('unused'))
+
+    const response = await handler(new Request('http://localhost/'), {})
+
+    expect(await response.text()).toBe('ok')
+    expect(calls).toEqual(['handler', 'microtask'])
+  })
+
   it('keeps adapter order and router adapters isolated to their request', async () => {
     const adapter = (key: string) =>
       createSerializationAdapter({
@@ -3653,62 +3672,150 @@ describe('createStartHandler router initialization', () => {
     expect(startMocks.serverFnCalls).toHaveLength(0)
   })
 
-  it('shares one router between concurrent request-context reads', async () => {
-    let factoryCalls = 0
-    let instances: Array<AnyRouter> = []
-    startMocks.routerFactory = () => {
-      factoryCalls++
+  it('keeps the rendered router after a lookup inside the factory', async () => {
+    startMocks.routerFactory = vi.fn(makeRouter).mockImplementationOnce(() => {
+      void getRouterInstance()
       return makeRouter()
-    }
-    startMocks.serverFnHandler = async () => {
-      instances = await Promise.all([getRouterInstance(), getRouterInstance()])
-      return new Response('ok')
-    }
+    })
+    const handler = createStartHandler(async ({ router }) => {
+      const current = await getRouterInstance()
+      return Response.json({ sameRouter: current === router })
+    })
 
-    const handler = createTestStartHandler(() => new Response('unused'))
-    const response = await handler(
-      new Request('http://localhost/_serverFn/test', {
-        headers: { 'x-tsr-serverFn': 'true' },
-      }),
-      {},
-    )
+    const response = await handler(new Request('http://localhost/'), {})
 
-    await expect(response.text()).resolves.toBe('ok')
-    expect(factoryCalls).toBe(1)
-    expect(instances[0]).toBe(instances[1])
+    expect(await response.json()).toEqual({ sameRouter: true })
   })
 
-  it('shares one router failure between sequential request-context reads', async () => {
-    const factoryError = new Error('router factory failed')
-    const errors: Array<unknown> = []
-    let factoryCalls = 0
-    startMocks.routerFactory = () => {
-      factoryCalls++
-      throw factoryError
-    }
-    startMocks.serverFnHandler = async () => {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          await getRouterInstance()
-        } catch (error) {
-          errors.push(error)
+  it('does not resolve a redirect with a nested router when setup fails', async () => {
+    const failure = redirect({ to: '/login' })
+    const router = makeRouter()
+    router.update({
+      parseSearch: (search) => {
+        if (search) {
+          void getRouterInstance()
+          throw failure
         }
-      }
-      return new Response('ok')
-    }
+        return {}
+      },
+    })
+    startMocks.routerFactory = vi.fn(makeRouter).mockReturnValueOnce(router)
+    const handler = createStartHandler(() => new Response('unused'))
 
-    const handler = createTestStartHandler(() => new Response('unused'))
-    const response = await handler(
-      new Request('http://localhost/_serverFn/test', {
-        headers: { 'x-tsr-serverFn': 'true' },
-      }),
-      {},
-    )
-
-    await expect(response.text()).resolves.toBe('ok')
-    expect(factoryCalls).toBe(1)
-    expect(errors).toEqual([factoryError, factoryError])
+    await expect(
+      handler(new Request('http://localhost/?test=1'), {}),
+    ).rejects.toBe(failure)
   })
+
+  it.each(['sync', 'async'])(
+    'shares the router promise across request-context reads (%s)',
+    async (factory) => {
+      const router = makeRouter()
+      const getRouter = vi.fn(() =>
+        factory === 'sync' ? router : Promise.resolve(router),
+      )
+      startMocks.routerFactory = getRouter
+      const instances: Array<ReturnType<typeof getRouterInstance>> = []
+      startMocks.serverFnHandler = async () => {
+        instances.push(getRouterInstance(), getRouterInstance())
+        await instances[0]
+        instances.push(getRouterInstance())
+        return new Response('ok')
+      }
+
+      const handler = createTestStartHandler(() => new Response('unused'))
+      const response = await handler(createProtocolRequest(), {})
+
+      await expect(response.text()).resolves.toBe('ok')
+      expect(getRouter).toHaveBeenCalledOnce()
+      await expect(instances[0]).resolves.toBe(router)
+      expect(instances[0]).toBe(instances[1])
+      expect(instances[0]).toBe(instances[2])
+    },
+  )
+
+  it.each(['throw', 'reject'])(
+    'reuses a failed router factory across reads (%s)',
+    async (failure) => {
+      const factoryError = new Error('router factory failed')
+      const errors: Array<unknown> = []
+      let factoryCalls = 0
+      startMocks.routerFactory = () => {
+        factoryCalls++
+        if (failure === 'reject') {
+          return Promise.reject(factoryError)
+        }
+        throw factoryError
+      }
+      startMocks.serverFnHandler = async () => {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            await getRouterInstance()
+          } catch (error) {
+            errors.push(error)
+          }
+        }
+        return new Response('ok')
+      }
+
+      const handler = createTestStartHandler(() => new Response('unused'))
+      const response = await handler(createProtocolRequest(), {})
+
+      await expect(response.text()).resolves.toBe('ok')
+      expect(factoryCalls).toBe(1)
+      expect(errors).toEqual([factoryError, factoryError])
+    },
+  )
+
+  it('stops waiting on a pending router when the request aborts', async () => {
+    const started = createControlledPromise<void>()
+    const pending = createControlledPromise<AnyRouter>()
+    startMocks.routerFactory = () => {
+      started.resolve()
+      return pending
+    }
+    const controller = new AbortController()
+    const request = new Request('http://localhost/', {
+      signal: controller.signal,
+    })
+    const handler = createStartHandler(() => new Response('unused'))
+    const response = handler(request, {})
+
+    await started
+    controller.abort()
+    await expect(response).rejects.toBe(request.signal.reason)
+    pending.resolve(makeRouter())
+  })
+
+  it.each(['sync', 'async'])(
+    'reuses the %s router on the first lookup after stream handoff',
+    async (factory) => {
+      const router = makeRouter()
+      const getRouter = vi.fn(() =>
+        factory === 'sync' ? router : Promise.resolve(router),
+      )
+      startMocks.routerFactory = getRouter
+      const read = createControlledPromise<void>()
+      let lateRouter: AnyRouter | undefined
+      const handler = createStartHandler(({ router: requestRouter }) => {
+        const stream = new ReadableStream({
+          async start(controller) {
+            await read
+            lateRouter = await getRouterInstance()
+            controller.close()
+            requestRouter.serverSsr!.cleanup()
+          },
+        })
+        return createSsrStreamResponse(requestRouter, new Response(stream))
+      })
+      const response = await handler(new Request('http://localhost/'), {})
+
+      read.resolve()
+      await response.text()
+      expect(lateRouter).toBe(router)
+      expect(getRouter).toHaveBeenCalledOnce()
+    },
+  )
 
   it('does not start the router factory from a continuation after request abort', async () => {
     const requestController = new AbortController()
