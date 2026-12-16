@@ -47,7 +47,9 @@ test.each([false, true])(
     }
     const router = createTestRouter({ routeTree, history: history(), isServer })
     const [branch, params] = router.getMatchedRoutes('/items/a%2Fb')
+    expect(Object.getPrototypeOf(params)).toBeNull()
     params.id = 'changed'
+    Reflect.deleteProperty(params, marker)
     const [otherBranch, otherParams] = router.getMatchedRoutes('/items/two')
     expect(otherBranch).toBe(branch)
     expect(otherParams).toEqual({ id: 'two', [marker]: 'two' })
@@ -60,6 +62,32 @@ test.each([false, true])(
     )
   },
 )
+
+test('keeps prototype-named params and misses isolated from the match cache', () => {
+  const root = new BaseRootRoute({})
+  const item = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/items/$__proto__/{-$constructor}',
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([item]),
+    history: history(),
+  })
+  const path = '/items/one/two'
+  const [, params] = router.getMatchedRoutes(path)
+  expect(Object.getPrototypeOf(params)).toBeNull()
+  expect(Object.entries(params)).toEqual([
+    ['__proto__', 'one'],
+    ['constructor', 'two'],
+  ])
+  params['__proto__'] = 'changed'
+  expect(router.getMatchedRoutes(path)[1]['__proto__']).toBe('one')
+  const [, miss, found] = router.getMatchedRoutes('/missing')
+  expect(found).toBeUndefined()
+  expect(Object.getPrototypeOf(miss)).toBeNull()
+  miss.id = 'changed'
+  expect(router.getMatchedRoutes('/missing')[1]).toEqual({})
+})
 
 test.each([false, true])(
   'builds canonical pathnames and encoded hrefs (server: %s)',
