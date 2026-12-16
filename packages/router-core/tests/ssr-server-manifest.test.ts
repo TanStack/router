@@ -5,7 +5,7 @@ import { BaseRootRoute, BaseRoute } from '../src'
 import { GLOBAL_TSR } from '../src/ssr/constants'
 
 import { attachRouterServerSsrUtils } from '../src/ssr/ssr-server'
-import { createTestRouter } from './routerTestUtils'
+import { createTestRouter, dehydrateToBootstrap } from './routerTestUtils'
 import type { AnyRouter } from '../src'
 import type {
   ManifestCssLink,
@@ -117,6 +117,33 @@ function parseSerializedRouter(
 }
 
 describe('attachRouterServerSsrUtils manifest dehydration', () => {
+  test('preserves shared match data and falsy loader results in the bootstrap', async () => {
+    const shared = { id: 1 }
+    const rootRoute = new BaseRootRoute({
+      beforeLoad: () => shared,
+      loader: () => shared,
+    })
+    const indexRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      ssr: 'data-only',
+      loader: () => false,
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([indexRoute]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      isServer: true,
+    })
+
+    const bootstrap = await dehydrateToBootstrap(router, buildManifest())
+    const [root, index] = bootstrap.router!.matches
+    expect(root!.b).toEqual(shared)
+    expect(root!.l).toBe(root!.b)
+    expect(index).toMatchObject({ l: false, ssr: 'data-only' })
+    expect(index).not.toHaveProperty('b')
+    expect(index).not.toHaveProperty('e')
+  })
+
   test.each([
     { label: 'false', value: false, expectedProperty: true },
     { label: 'zero', value: 0, expectedProperty: true },

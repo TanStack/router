@@ -72,17 +72,17 @@ export function dehydrateMatch(match: AnyRouteMatch): DehydratedMatch {
     s: match.status,
   }
 
-  const properties = [
-    ['__beforeLoadContext', 'b'],
-    ['loaderData', 'l'],
-    ['error', 'e'],
-    ['ssr', 'ssr'],
-  ] as const
-
-  for (const [key, shorthand] of properties) {
-    if (match[key] !== undefined) {
-      dehydratedMatch[shorthand] = match[key]
-    }
+  if (match.__beforeLoadContext !== undefined) {
+    dehydratedMatch.b = match.__beforeLoadContext
+  }
+  if (match.loaderData !== undefined) {
+    dehydratedMatch.l = match.loaderData
+  }
+  if (match.error !== undefined) {
+    dehydratedMatch.e = match.error
+  }
+  if (match.ssr !== undefined) {
+    dehydratedMatch.ssr = match.ssr
   }
   if (match._notFound) {
     dehydratedMatch.g = true
