@@ -81,7 +81,18 @@ pnpm nx run @benchmarks/ssr:build:solid --outputStyle=stream --skipRemoteCache
 pnpm nx run @benchmarks/ssr:build:vue --outputStyle=stream --skipRemoteCache
 ```
 
-Typecheck benchmark sources:
+PR checks select each changed app's `test:types` target. It depends on the
+same `test:types:ssr` task as the full suite, so Nx runs the compiler once
+per app without building or timing the benchmark. When adding an app, keep
+both targets and include `speed*.bench.ts` in its `tsconfig.json`.
+
+Inspect the PR task graph for one benchmark without running any tasks:
+
+```bash
+pnpm test:pr --files=benchmarks/ssr/scenarios/assets/react/speed.assets-linked-css-control.bench.ts --graph=stdout
+```
+
+Typecheck the entire SSR suite:
 
 ```bash
 pnpm nx run @benchmarks/ssr:test:types --outputStyle=stream --skipRemoteCache
