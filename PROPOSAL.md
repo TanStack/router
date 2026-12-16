@@ -26,7 +26,10 @@ the matched route modules, including split loaders, without calling
 If hover comes first, start that full preload immediately, including UI
 imports. Navigation never waits for a trigger.
 
-`data` is today's `router.preloadRoute`, not a second data-only pipeline.
+`data` uses the same [full preload implementation](packages/router-core/src/load-client.ts)
+as `router.preloadRoute`. It passes the firing factory separately so a
+fixed Link retains its cached destination. It doesn't call through a
+wrapper around the public method. Legacy Links still call that method.
 A cold split loader needs its own module to execute, not the unrelated UI.
 Equal triggers on both targets start only the full preload. That doesn't
 guarantee every module is imported: a guard can stop a branch, and fresh
@@ -207,7 +210,8 @@ is unconfirmed; unhandled import failures reject. Only confirmed success
 retires a Link's code bindings. Data bindings remain live.
 
 For 100 product IDs, share one idle callback per router and timeout and
-one promise per matched route **within that wakeup**. Different IDs can
+one promise per matched route **including its parents, within that wakeup**.
+Different IDs can
 share JS, not loader results. Distinct modules can still arrive in a burst.
 Measure that before adding a queue or priority API.
 
@@ -244,7 +248,47 @@ apps pay for both. Such an entry would have to ignore inherited strings
 with a diagnostic; import-only v2 migration would require already migrated
 defaults and route factories. Prefer one additive entry now. Keep optional
 factories as named imports, not a registry. The legacy bundle floor goes
-away in v2, when all strategies require explicit imports.
+away in v2, when all strategies require explicit imports. Replacing the
+actual Link across route classes in a temporary production build saved
+809 initial minified bytes on minimal and 681 on the prepared fixture
+versus `20100377f5`. See [V2.md](V2.md#link-handling) for the matched
+measurements and migration.
+
+## Alternative: make the schedule own its lifetime
+
+If we can require stable policy references, a schedule could pair
+independently imported triggers and actions. Sketch, not implemented:
+
+```tsx
+const interested = any(hover({ delay: 80 }), focus())
+const products: LinkSchedule = (on) => {
+  on(idle(), preloadCode)
+  on(interested, preloadData)
+}
+
+<Link to="/products" preload={products} />
+<Hydrate when={onTrigger(interested)}>...</Hydrate>
+```
+
+Bind once per schedule and destination. Share a subscription for the same
+source reference, compose events with React handlers, and dispose the
+whole schedule on replacement. Data-only schedules need not import code
+warming; a future view-cache action could own its own prerequisites.
+This removes per-leaf matching across updates and the fixed code/data
+dispatch. It does **not** remove destination tracking, cancellation,
+autofocus handling, idle batching or the need for hydration replay.
+Keep TanStack Start's `interaction` and `condition` outside shared groups
+if removing host-specific metadata.
+
+The price is observable: an inline schedule restarts a hover at 60 of
+80 ms, even for a label change. Separately constructed equivalent leaves
+no longer collapse across actions. A stricter `const ProductLink =
+createPreloadLink({ code: idle(), data: interested })` makes stability
+automatic and keeps the original Link free of a plan bridge, but each
+policy is a different component. A switch can remount a focused anchor.
+The factory needs shared navigation internals and its own explicit default;
+inheriting legacy strings brings the old scheduler back. Prefer the
+ordinary Link while inline policies and per-row overrides are requirements.
 
 ## Later: lazy route discovery
 

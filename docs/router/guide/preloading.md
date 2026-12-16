@@ -99,7 +99,7 @@ const product = (
 )
 ```
 
-`code` imports the matched branch's lazy route options, normal and pending components, and split loader modules. It evaluates module top-level code but doesn't call `beforeLoad` or execute loaders. `data` starts a **full** `router.preloadRoute`, loading code as needed. It doesn't wait for `code`. For example, hovering before idle starts the full preload immediately. Navigation never waits for a trigger.
+`code` imports the matched branch's lazy route options, normal and pending components, and split loader modules. It evaluates module top-level code but doesn't call `beforeLoad` or execute loaders. `data` uses the same **full** preload implementation as `router.preloadRoute`, loading code as needed. It doesn't wait for `code`. For example, hovering before idle starts the full preload immediately. Navigation never waits for a trigger.
 
 If both targets use the same trigger, only the full preload runs. It can skip a split loader import when data is fresh or the route has `preload: false`. A `beforeLoad` can also stop the preload before it reaches a child route.
 
