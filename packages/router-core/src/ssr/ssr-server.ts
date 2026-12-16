@@ -756,8 +756,12 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
  * use the router's `origin` option to explicitly configure a trusted origin.
  */
 export function getOrigin(request: Request) {
+  return resolveRequestOrigin(request)
+}
+
+export function resolveRequestOrigin(source: Request | string) {
   try {
-    return new URL(request.url).origin
+    return new URL(typeof source === 'string' ? source : source.url).origin
   } catch {}
   return 'http://localhost'
 }
