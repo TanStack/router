@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797410761557,
+  "lastUpdate": 1797412012232,
   "repoUrl": "https://github.com/TanStack/router",
   "entries": {
     "Benchmark": [
@@ -27814,6 +27814,138 @@ window.BENCHMARK_DATA = {
             "value": 346673,
             "unit": "bytes",
             "extra": "raw=346856; initial_brotli=96742; brotli=96869; initial_gzip=112622; gzip=112781"
+          },
+          {
+            "name": "solid-start.minimal",
+            "value": 138800,
+            "unit": "bytes",
+            "extra": "raw=138918; initial_brotli=43162; brotli=43282; initial_gzip=48463; gzip=48592"
+          },
+          {
+            "name": "solid-start.deferred-hydration",
+            "value": 138906,
+            "unit": "bytes",
+            "extra": "raw=146458; initial_brotli=43132; brotli=46032; initial_gzip=48525; gzip=51732"
+          },
+          {
+            "name": "solid-start.full",
+            "value": 154029,
+            "unit": "bytes",
+            "extra": "raw=154147; initial_brotli=47535; brotli=47643; initial_gzip=53606; gzip=53734"
+          },
+          {
+            "name": "vue-start.minimal",
+            "value": 191254,
+            "unit": "bytes",
+            "extra": "raw=191372; initial_brotli=60951; brotli=61066; initial_gzip=68288; gzip=68415"
+          },
+          {
+            "name": "vue-start.full",
+            "value": 203459,
+            "unit": "bytes",
+            "extra": "raw=203577; initial_brotli=64199; brotli=64311; initial_gzip=72147; gzip=72276"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6340397+schiller-manuel@users.noreply.github.com",
+            "name": "Manuel Schiller",
+            "username": "schiller-manuel"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "302794735f7c67b6d3450b0a41cfe5b45123aef8",
+          "message": "perf(react-router): render SSR head tags directly without Asset wrappers (#9044)\n\n* perf(react-router): render SSR head tags directly without Asset wrappers\n\nOn the server path in TanStack Router's HeadContent and HeadContent.dev components, read router matches once via buildTagsFromMatches and render raw <title>, <meta>, <link>, <style>, and <script> elements directly through renderServerAssets / renderServerAsset instead of mounting <Asset> (useMemo), <InlineCssStyle> (useState + useMemo), <Script>, useTags, useHydrated, or useEffect wrappers and serializing JSON.stringify(tag) keys on SSR.\n\nAlso branch early in <Asset> on isServer ?? useRouter({ warn: false })?.isServer ?? typeof document === 'undefined' so direct <Asset> usage on SSR bypasses client hooks without regressing client bundle size (-6 B gzip on react-start.minimal, -3 B on react-start.full, -10 B on react-router.full, 0 B raw in Vite/Rolldown).\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* perf(react-router): simplify SSR head rendering with jsxs and zero-spread attrs\n\n- Use jsx/jsxs(Fragment, { children }) in renderServerAssets without\n  per-element keys, avoiding React 19 dev key-getter dictionary-mode\n  deopts while emitting zero key warnings.\n- Reuse freshly allocated tag attrs from buildTagsFromMatches in\n  renderServerAssets while still cloning caller-owned attrs in direct\n  <Asset> and <Script> SSR calls.\n- Consolidate the duplicated SSR branch in HeadContent and HeadContent.dev\n  into renderServerHeadContent and keep renderServerAsset internal.\n- Address PR #9044 test review feedback (outer try/finally hydration\n  cleanup in HeadContent.test.tsx and full-document preventScriptHoist\n  head/body assertion in Asset.test.tsx) and add dev zero-warning /\n  non-mutation regression tests.\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* test(react-router): exercise rendered assets across requests and nested routes\n\nUse the public head scripts field and assert markup, hoisting and hydration instead of mocking server internals. Share the rendering benchmark harness across fixtures.\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* perf(react-router): share SSR asset rendering and collect head resources in one pass\n\nUse the existing server path in useTags, keep caller-owned attributes separate, and render both asset lists without per-script wrapper components or keys. Collect the ordered resource groups together after resolving metadata priority.\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n---------\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>",
+          "timestamp": "2026-12-16T09:54:24+01:00",
+          "tree_id": "8325056db0fb2e4e126695978aff6150ece8162e",
+          "url": "https://github.com/TanStack/router/commit/302794735f7c67b6d3450b0a41cfe5b45123aef8"
+        },
+        "date": 1797412011069,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "react-router.minimal",
+            "value": 295823,
+            "unit": "bytes",
+            "extra": "raw=295957; initial_brotli=82063; brotli=82162; initial_gzip=94318; gzip=94458"
+          },
+          {
+            "name": "react-router.full",
+            "value": 307773,
+            "unit": "bytes",
+            "extra": "raw=307907; initial_brotli=85109; brotli=85208; initial_gzip=97933; gzip=98071"
+          },
+          {
+            "name": "solid-router.minimal",
+            "value": 95784,
+            "unit": "bytes",
+            "extra": "raw=95899; initial_brotli=30668; brotli=30758; initial_gzip=33860; gzip=33987"
+          },
+          {
+            "name": "solid-router.full",
+            "value": 110899,
+            "unit": "bytes",
+            "extra": "raw=111014; initial_brotli=35061; brotli=35172; initial_gzip=38841; gzip=38966"
+          },
+          {
+            "name": "vue-router.minimal",
+            "value": 138730,
+            "unit": "bytes",
+            "extra": "raw=138848; initial_brotli=45737; brotli=45842; initial_gzip=50517; gzip=50642"
+          },
+          {
+            "name": "vue-router.full",
+            "value": 157318,
+            "unit": "bytes",
+            "extra": "raw=157436; initial_brotli=50715; brotli=50821; initial_gzip=56219; gzip=56343"
+          },
+          {
+            "name": "react-start.minimal",
+            "value": 339404,
+            "unit": "bytes",
+            "extra": "raw=339538; initial_brotli=94235; brotli=94335; initial_gzip=108645; gzip=108785"
+          },
+          {
+            "name": "react-start.query-integration",
+            "value": 366624,
+            "unit": "bytes",
+            "extra": "raw=366758; initial_brotli=100637; brotli=100765; initial_gzip=116208; gzip=116348"
+          },
+          {
+            "name": "react-start.deferred-hydration",
+            "value": 339442,
+            "unit": "bytes",
+            "extra": "raw=340927; initial_brotli=94203; brotli=94968; initial_gzip=108667; gzip=109522"
+          },
+          {
+            "name": "react-start.full",
+            "value": 349165,
+            "unit": "bytes",
+            "extra": "raw=349299; initial_brotli=96873; brotli=96999; initial_gzip=111882; gzip=112023"
+          },
+          {
+            "name": "react-start.rsbuild.minimal",
+            "value": 336057,
+            "unit": "bytes",
+            "extra": "raw=336240; initial_brotli=93742; brotli=93869; initial_gzip=109096; gzip=109255"
+          },
+          {
+            "name": "react-start.rsbuild.minimal-iife",
+            "value": 337046,
+            "unit": "bytes",
+            "extra": "raw=337227; initial_brotli=94067; brotli=94198; initial_gzip=109504; gzip=109664"
+          },
+          {
+            "name": "react-start.rsbuild.full",
+            "value": 346316,
+            "unit": "bytes",
+            "extra": "raw=346499; initial_brotli=96567; brotli=96694; initial_gzip=112578; gzip=112737"
           },
           {
             "name": "solid-start.minimal",
