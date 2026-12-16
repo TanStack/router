@@ -48,6 +48,12 @@ test.each([false, true])(
     const router = createTestRouter({ routeTree, history: history(), isServer })
     const [branch, params] = router.getMatchedRoutes('/items/a%2Fb')
     expect(Object.getPrototypeOf(params)).toBeNull()
+    expect(Object.getOwnPropertyDescriptor(params, marker)).toEqual({
+      value: 'a/b',
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    })
     params.id = 'changed'
     Reflect.deleteProperty(params, marker)
     const [otherBranch, otherParams] = router.getMatchedRoutes('/items/two')
