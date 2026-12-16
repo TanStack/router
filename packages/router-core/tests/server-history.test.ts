@@ -226,9 +226,9 @@ test('server loads without listeners still check cancellation before matching', 
     }),
   })
 
-  await expect(
-    loadServerResponse(router, '/', controller.signal),
-  ).rejects.toBe(cancellation)
+  await expect(loadServerResponse(router, '/', controller.signal)).rejects.toBe(
+    cancellation,
+  )
   expect(loaderDeps).not.toHaveBeenCalled()
 })
 
