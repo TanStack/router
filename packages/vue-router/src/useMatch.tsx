@@ -3,7 +3,7 @@ import { invariant } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { useSelector } from '@tanstack/vue-store'
 import { serverRef } from './routerStores'
-import { routeIdContext } from './matchContext'
+import { matchContext } from './matchContext'
 import { useRouter } from './useRouter'
 import type {
   AnyRouteMatch,
@@ -84,7 +84,8 @@ export function useMatchField(
   field?: keyof AnyRouteMatch,
 ) {
   const router = useRouter()
-  const nearestRouteId = Vue.inject(routeIdContext)
+  const nearest = Vue.inject(matchContext)
+  const nearestRouteId = nearest?.[0 /* routeId */]
   const routeId = opts.from ?? nearestRouteId
 
   const select = (match: AnyRouteMatch | undefined) => {
@@ -110,17 +111,20 @@ export function useMatchField(
     return serverRef(value)
   }
 
+  const owned = routeId === nearestRouteId
   const match = field
-    ? useSelector(router.stores.published, (matches) =>
-        matches.find((match) => match.routeId === routeId),
-      )
+    ? owned
+      ? nearest?.[1 /* match */]
+      : useSelector(router.stores.published, (matches) =>
+          matches.find((match) => match.routeId === routeId),
+        )
     : routeId
       ? useSelector(router.stores.getMatchStore(routeId))
       : undefined
   let lastOwnedMatch: AnyRouteMatch | undefined
   const result = Vue.computed(() => {
     const current = match?.value
-    if (current && routeId === nearestRouteId) {
+    if (current && owned) {
       lastOwnedMatch = current
     }
     return select(current ?? lastOwnedMatch)

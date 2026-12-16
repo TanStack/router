@@ -87,19 +87,21 @@ export function useMatchField(
   field?: keyof AnyRouteMatch,
 ) {
   const router = useRouter()
-  const contextMatch = Solid.useContext(nearestMatchContext)
+  const [nearestRouteId, nearestMatch] = Solid.useContext(nearestMatchContext)
   const match = () => {
-    const id = opts.from ?? contextMatch[0 /* routeId */]()
+    const from = opts.from
     if (field) {
-      return opts.from
-        ? router.stores.published.get().find((match) => match.routeId === id)
-        : contextMatch[1 /* match */]()
+      return from &&
+        ((isServer ?? router.isServer) || from !== nearestRouteId())
+        ? router.stores.published.get().find((match) => match.routeId === from)
+        : nearestMatch()
     }
+    const id = from ?? nearestRouteId()
     return id ? router.stores.getMatchStore(id).get() : undefined
   }
 
-  const check = () => {
-    if (match() === undefined && (opts.shouldThrow ?? true)) {
+  const check = (current: AnyRouteMatch | undefined) => {
+    if (current === undefined && (opts.shouldThrow ?? true)) {
       if (process.env.NODE_ENV !== 'production') {
         throw new Error(
           `Invariant failed: Could not find ${opts.from ? `an active match from "${opts.from}"` : 'a nearest match!'}`,
@@ -110,8 +112,7 @@ export function useMatchField(
     }
   }
 
-  const select = () => {
-    const selectedMatch = match()
+  const select = (selectedMatch: AnyRouteMatch | undefined) => {
     if (selectedMatch === undefined) {
       return undefined
     }
@@ -123,10 +124,11 @@ export function useMatchField(
     return opts.select ? opts.select(value) : value
   }
   if (isServer ?? router.isServer) {
-    check()
-    const value = select()
+    const current = match()
+    check(current)
+    const value = select(current)
     return () => value
   }
-  Solid.createEffect(check)
-  return Solid.createMemo((prev) => replaceEqualDeep(prev, select()))
+  Solid.createEffect(() => check(match()))
+  return Solid.createMemo((prev) => replaceEqualDeep(prev, select(match())))
 }

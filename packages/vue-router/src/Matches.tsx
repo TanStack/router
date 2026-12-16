@@ -4,9 +4,8 @@ import { useRouterStore } from './routerStores'
 import { CatchBoundary } from './CatchBoundary'
 import { useRouter } from './useRouter'
 import { useTransitionerSetup } from './Transitioner'
-import { routeIdContext } from './matchContext'
-import { Match } from './Match'
-import { renderInNonRouteComponentContext } from './nonRouteComponentContext'
+import { matchContext } from './matchContext'
+import { Match, renderPending } from './Match'
 import type {
   AnyRouter,
   DeepPartial,
@@ -40,16 +39,6 @@ export const Matches = Vue.defineComponent({
     useTransitionerSetup()
 
     return () => {
-      const pendingElement = router.options.defaultPendingComponent
-        ? process.env.NODE_ENV !== 'production'
-          ? renderInNonRouteComponentContext(
-              router.options.defaultPendingComponent,
-              undefined,
-              'pendingComponent',
-            )
-          : Vue.h(router.options.defaultPendingComponent)
-        : null
-
       // Do not render a root Suspense during SSR or hydrating from SSR
       const inner =
         (isServer ?? router.isServer) ||
@@ -57,14 +46,15 @@ export const Matches = Vue.defineComponent({
           ? Vue.h(MatchesInner)
           : Vue.h(
               Vue.Suspense,
-              { fallback: pendingElement },
+              { fallback: renderPending(router) ?? null },
               {
                 default: () => Vue.h(MatchesInner),
               },
             )
 
-      return router.options.InnerWrap
-        ? Vue.h(router.options.InnerWrap, null, { default: () => inner })
+      const InnerWrap = router.options.InnerWrap
+      return InnerWrap
+        ? Vue.h(InnerWrap, null, { default: () => inner })
         : inner
     }
   },
@@ -92,13 +82,11 @@ const MatchesInner = Vue.defineComponent({
     const router = useRouter()
 
     const matches = useRouterStore(router, router.stores.published)
-    const routeId = Vue.computed(() => matches.value[0]?.routeId)
+    const rootRouteId = Vue.computed(() => matches.value[0]?.routeId)
 
     return () => {
-      // Generate a placeholder element if routeId.value is not present
-      const childElement = routeId.value
-        ? Vue.h(Match, { routeId: routeId.value })
-        : Vue.h('div')
+      const routeId = rootRouteId.value
+      const childElement = routeId ? Vue.h(Match, { routeId }) : Vue.h('div')
 
       // If disableGlobalCatchBoundary is true, don't wrap in CatchBoundary
       if (router.options.disableGlobalCatchBoundary) {
@@ -294,7 +282,7 @@ export function useParentMatches<
 >(
   opts?: UseMatchesBaseOptions<TRouter, TSelected>,
 ): Vue.Ref<UseMatchesResult<TRouter, TSelected>> {
-  const contextRouteId = Vue.inject(routeIdContext)
+  const contextRouteId = Vue.inject(matchContext)?.[0 /* routeId */]
 
   return useMatches({
     select: (matches: Array<MakeRouteMatchUnion<TRouter>>) => {
@@ -313,7 +301,7 @@ export function useChildMatches<
 >(
   opts?: UseMatchesBaseOptions<TRouter, TSelected>,
 ): Vue.Ref<UseMatchesResult<TRouter, TSelected>> {
-  const contextRouteId = Vue.inject(routeIdContext)
+  const contextRouteId = Vue.inject(matchContext)?.[0 /* routeId */]
 
   return useMatches({
     select: (matches: Array<MakeRouteMatchUnion<TRouter>>) => {

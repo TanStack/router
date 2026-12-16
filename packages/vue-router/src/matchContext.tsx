@@ -1,14 +1,16 @@
 import * as Vue from 'vue'
 import { _isRouteDeparting } from '@tanstack/router-core'
 import type { InjectionKey, Ref } from 'vue'
-import type { AnyRouter, ParsedLocation } from '@tanstack/router-core'
+import type {
+  AnyRouteMatch,
+  AnyRouter,
+  ParsedLocation,
+} from '@tanstack/router-core'
 
-// Stable routeId context — a plain string (not reactive) that identifies
-// which route this component belongs to. Provided by Match, consumed by
-// Outlet and useMatch for routeId-based store lookups.
-export const routeIdContext = Symbol(
-  'TanStackRouterRouteId',
-) as InjectionKey<string>
+// Field readers can share their route's published selection. Full matches stay live.
+export const matchContext = Symbol('TanStackRouterMatch') as InjectionKey<
+  readonly [routeId: string, match: Readonly<Ref<AnyRouteMatch | undefined>>]
+>
 
 // The location the links of the nearest match, or of the router outside every
 // match, build from. Provided on the client only.

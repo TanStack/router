@@ -236,8 +236,6 @@ declare const matchPhase: unique symbol
  */
 type SettledMatch = WorkMatch & { readonly [matchPhase]: 'settled' }
 
-type LoaderPlan = { plan?: () => void }
-
 export type LoadTransaction = [
   controller: AbortController,
   redirects: number,
@@ -251,8 +249,8 @@ export type LoadTransaction = [
    * retired when the refresh publishes.
    */
   refresh?: [handoff: NonNullable<AnyRouter['_handoff']> | undefined],
-] &
-  LoaderPlan
+  planning?: boolean,
+]
 
 export type PendingSession = [
   generation: LoadTransaction,
@@ -341,7 +339,7 @@ function normalize(
   if (!rejected) {
     return [SUCCESS, value]
   }
-  if (typeof (value as any)?.then === 'function') {
+  if (isPromise(value)) {
     value = new Error('A Promise was thrown', { cause: value })
   }
   return [ERROR, value]
@@ -388,13 +386,14 @@ async function contextualize(
   retainedEnd: number,
 ): Promise<IndexedOutcome | undefined> {
   const [location, matches] = lane
-  const signal = options[0 /* controller */].signal
+  const controller = options[0 /* controller */]
+  const signal = controller.signal
   const preload = !!options[3 /* preload */]
   for (let index = options[6 /* resolvedPrefix */] ?? 0; index < end; index++) {
     const match = matches[index]!
     const route = getRoute(router, match)
 
-    match.abortController = options[0 /* controller */]
+    match.abortController = controller
     // Contextualization is serial, so the previous match already contains the
     // complete parent context for this route.
     const parentContext =
@@ -409,7 +408,7 @@ async function contextualize(
         }),
       buildLocation: router.buildLocation,
       cause: preload ? ('preload' as const) : match.cause,
-      abortController: options[0 /* controller */],
+      abortController: controller,
       preload,
       matches,
       routeId: route.id,
@@ -460,7 +459,7 @@ async function contextualize(
         ...router.options.additionalContext,
       })
       if (isPromise(value)) {
-        setFetching(router, match, 'beforeLoad', options[0 /* controller */])
+        setFetching(router, match, 'beforeLoad', controller)
         value = waitFor(value, signal)
       }
       // Always await to give a queued replacement navigation one microtask to
@@ -490,7 +489,7 @@ async function contextualize(
     } finally {
       match.status = previousStatus
       if (match.isFetching) {
-        setFetching(router, match, false, options[0 /* controller */])
+        setFetching(router, match, false, controller)
       }
     }
   }
@@ -513,7 +512,7 @@ function releaseOwnedFlight(
     const current = router._tx
     if (
       current &&
-      (next === current[3 /* matches */] || current.plan) &&
+      (next === current[3 /* matches */] || current[7 /* planning */]) &&
       !current[0 /* controller */].signal.aborted &&
       current[3 /* matches */].some(
         (candidate) => candidate !== match && candidate.id === match.id,
@@ -541,11 +540,12 @@ function transferMatchResources(
   router: AnyRouter,
   previous: Array<AnyRouteMatch>,
   next?: Array<AnyRouteMatch>,
+  retained?: Map<string, AnyRouteMatch>,
 ): void {
   const abort: Array<AbortController> = []
   for (const match of previous as Array<WorkMatch>) {
-    if (!next?.includes(match)) {
-      const flight = match._flight
+    const flight = match._flight
+    if (flight && retained?.get(match.id) !== match && !next?.includes(match)) {
       match._flight = undefined
       const controller = releaseOwnedFlight(router, match, flight, next)
       if (controller) {
@@ -1322,7 +1322,7 @@ async function executeClientLane(
   location: ParsedLocation,
   matches: Array<AnyRouteMatch>,
   options: ExecuteLaneOptions,
-  planner: LoaderPlan = {},
+  tx?: LoadTransaction,
 ): Promise<LaneResult> {
   const matched = [location, matches as Array<WorkMatch>] as MatchedLane
   const signal = options[0 /* controller */].signal
@@ -1368,7 +1368,9 @@ async function executeClientLane(
       ? Promise.resolve(matches[start - 1] as WorkMatch)
       : undefined
     const plan = () => {
-      planner.plan = undefined
+      if (tx) {
+        tx[7 /* planning */] = false
+      }
       for (let index = start; index < end; index++) {
         if (signal.aborted) {
           break
@@ -1384,7 +1386,9 @@ async function executeClientLane(
         )
       }
     }
-    planner.plan = plan
+    if (tx) {
+      tx[7 /* planning */] = true
+    }
     // From here on `matched` is contextualized: `contextualize` communicates
     // through mutation plus a failure return, so the phase brand is asserted at
     // the two use sites below rather than granted by a (byte-costing) return.
@@ -1697,13 +1701,11 @@ export function commitMatches(
   const nextEnd = (router._lifecycleEnd = lifecycleEnd(matches))
   publishMatches(router, matches)
   // Retained cache objects keep their leases; only departing owners need handoff.
-  const previousMatches = [...previousCached.values(), ...previous]
   transferMatchResources(
     router,
-    previousMatches.filter(
-      (match: WorkMatch) => match._flight && cached.get(match.id) !== match,
-    ),
+    [...previousCached.values(), ...previous],
     matches,
+    cached,
   )
   if (process.env.NODE_ENV !== 'production') {
     const handoff = tx[6 /* refresh */]?.[0 /* handoff */]
@@ -2038,6 +2040,8 @@ export async function loadClientRoute(
     matches,
     Date.now(),
     done.then(() => awaitCurrent(router, tx)),
+    undefined,
+    false,
   ]
   if (process.env.NODE_ENV !== 'production' && rematerialize) {
     tx[6 /* refresh */] = [handoff]

@@ -100,11 +100,8 @@ function matchView(routeId: string) {
     : SafeFragment
 
   const MatchContent = () => (
-    <Solid.Show
-      when={currentMatch().status !== 'pending'}
-      fallback={renderPending()}
-    >
-      <MatchInner />
+    <Solid.Show when={currentMatch().status} keyed>
+      {renderStatus}
     </Solid.Show>
   )
 
@@ -170,7 +167,37 @@ function matchView(routeId: string) {
     </ShellComponent>
   )
 
-  function MatchInner() {
+  function renderStatus(status: AnyRouteMatch['status']) {
+    if (status === 'pending') {
+      return renderPending()
+    }
+    if (status === 'notFound') {
+      return renderRouteNotFound(router, route, currentMatch().error)
+    }
+    if (status === 'error') {
+      const thrown = currentMatch().error
+      if (isServer ?? router.isServer) {
+        // Match Solid.ErrorBoundary's normalization without changing router state.
+        const error =
+          thrown instanceof Error
+            ? thrown
+            : new Error(typeof thrown === 'string' ? thrown : 'Unknown error', {
+                cause: thrown,
+              })
+        const RouteErrorComponent =
+          (route.options.errorComponent ??
+            router.options.defaultErrorComponent) ||
+          ErrorComponent
+        const renderError = () => (
+          <RouteErrorComponent error={error} info={{ componentStack: '' }} />
+        )
+        return process.env.NODE_ENV !== 'production'
+          ? renderInNonRouteComponentContext(renderError, 'errorComponent')
+          : renderError()
+      }
+      throw thrown
+    }
+
     const componentKey = () => {
       const current = currentMatch()
       const remount =
@@ -188,66 +215,13 @@ function matchView(routeId: string) {
     }
 
     return (
-      <Solid.Switch>
-        <Solid.Match when={currentMatch().status === 'notFound'}>
-          {(_) => renderRouteNotFound(router, route, currentMatch().error)}
-        </Solid.Match>
-        <Solid.Match when={currentMatch().status === 'error'}>
-          {(_) => {
-            if (isServer ?? router.isServer) {
-              // Match Solid.ErrorBoundary's normalization without changing router state.
-              const thrown = currentMatch().error
-              const error =
-                thrown instanceof Error
-                  ? thrown
-                  : new Error(
-                      typeof thrown === 'string' ? thrown : 'Unknown error',
-                      {
-                        cause: thrown,
-                      },
-                    )
-              const RouteErrorComponent =
-                (route.options.errorComponent ??
-                  router.options.defaultErrorComponent) ||
-                ErrorComponent
-
-              return process.env.NODE_ENV !== 'production' ? (
-                renderInNonRouteComponentContext(
-                  () => (
-                    <RouteErrorComponent
-                      error={error}
-                      info={{
-                        componentStack: '',
-                      }}
-                    />
-                  ),
-                  'errorComponent',
-                )
-              ) : (
-                <RouteErrorComponent
-                  error={error}
-                  info={{
-                    componentStack: '',
-                  }}
-                />
-              )
-            }
-
-            throw currentMatch().error
-          }}
-        </Solid.Match>
-        <Solid.Match when={currentMatch().status === 'success'}>
-          <Solid.Show when={componentKey()} keyed>
-            {(_key) => {
-              const Comp =
-                route.options.component ??
-                router.options.defaultComponent ??
-                Outlet
-              return <Comp />
-            }}
-          </Solid.Show>
-        </Solid.Match>
-      </Solid.Switch>
+      <Solid.Show when={componentKey()} keyed>
+        {(_key) => {
+          const Comp =
+            route.options.component ?? router.options.defaultComponent ?? Outlet
+          return <Comp />
+        }}
+      </Solid.Show>
     )
   }
 }

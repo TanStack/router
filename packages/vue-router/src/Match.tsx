@@ -6,7 +6,7 @@ import { CatchBoundary } from './CatchBoundary'
 import { ClientOnly } from './ClientOnly'
 import { useRouter } from './useRouter'
 import { CatchNotFound } from './not-found'
-import { provideLinkLocation, routeIdContext } from './matchContext'
+import { matchContext, provideLinkLocation } from './matchContext'
 import { renderRouteNotFound } from './renderRouteNotFound'
 import { ScrollRestoration } from './scroll-restoration'
 import {
@@ -17,6 +17,7 @@ import type { VNode } from 'vue'
 import type {
   AnyRoute,
   AnyRouteMatch,
+  AnyRouter,
   RootRouteOptions,
 } from '@tanstack/router-core'
 
@@ -38,9 +39,7 @@ export const Match = Vue.defineComponent({
       router.stores.published,
       (matches) => matches.find((match) => match.routeId === routeId),
     )
-    // Provide routeId context (stable string) for children.
-    // Outlet and useMatch consume this.
-    Vue.provide(routeIdContext, routeId)
+    Vue.provide(matchContext, [routeId, activeMatch])
     // This match's links hold their location while a navigation leaves it.
     // Server links read the live location.
     if (!(isServer ?? router.isServer)) {
@@ -53,26 +52,16 @@ export const Match = Vue.defineComponent({
         return null
       }
       const route: AnyRoute = router.routesById[routeId]
-      const PendingComponent =
-        route.options.pendingComponent ?? router.options.defaultPendingComponent
-      const pendingElement = PendingComponent
-        ? process.env.NODE_ENV !== 'production'
-          ? renderInNonRouteComponentContext(
-              PendingComponent,
-              undefined,
-              'pendingComponent',
-            )
-          : Vue.h(PendingComponent)
-        : undefined
+      const options = route.options
+      const defaults = router.options
       const routeErrorComponent =
-        route.options.errorComponent ?? router.options.defaultErrorComponent
-      const routeOnCatch =
-        route.options.onCatch ?? router.options.defaultOnCatch
+        options.errorComponent ?? defaults.defaultErrorComponent
+      const routeOnCatch = options.onCatch ?? defaults.defaultOnCatch
       const routeNotFoundComponent =
-        route.options.notFoundComponent ??
-        (route.isRoot && router.options.notFoundRoute?.options.component)
+        options.notFoundComponent ??
+        (route.isRoot && defaults.notFoundRoute?.options.component)
       const ShellComponent = route.isRoot
-        ? ((route.options as RootRouteOptions).shellComponent as any)
+        ? ((options as RootRouteOptions).shellComponent as any)
         : undefined
       const resolvedNoSsr = match.ssr === false || match.ssr === 'data-only'
 
@@ -83,7 +72,7 @@ export const Match = Vue.defineComponent({
           ? Vue.h(
               ClientOnly,
               {
-                fallback: pendingElement,
+                fallback: renderPending(router, route),
               },
               {
                 default: () => matchInner,
@@ -152,17 +141,33 @@ export const Match = Vue.defineComponent({
       return Vue.h(ShellComponent, null, {
         // Important: return a fresh VNode on each slot invocation so that shell
         // components can re-render without reusing a cached VNode instance.
-        default: () => renderMatchContent(),
+        default: renderMatchContent,
       })
     }
   },
 })
 
+export function renderPending(router: AnyRouter, route?: AnyRoute) {
+  const PendingComponent =
+    route?.options.pendingComponent ?? router.options.defaultPendingComponent
+  if (PendingComponent) {
+    return process.env.NODE_ENV !== 'production'
+      ? renderInNonRouteComponentContext(
+          PendingComponent,
+          undefined,
+          'pendingComponent',
+        )
+      : Vue.h(PendingComponent)
+  }
+  return undefined
+}
+
 function MatchInner({ match }: { match: AnyRouteMatch }): VNode | null {
   const router = useRouter()
   const route: AnyRoute = router.routesById[match.routeId]
-  const remountFn =
-    route.options.remountDeps ?? router.options.defaultRemountDeps
+  const options = route.options
+  const defaults = router.options
+  const remountFn = options.remountDeps ?? defaults.defaultRemountDeps
 
   const remountKey = remountFn
     ? JSON.stringify(
@@ -182,7 +187,7 @@ function MatchInner({ match }: { match: AnyRouteMatch }): VNode | null {
   if (match.status === 'error') {
     // Check if this route or any parent has an error component
     const RouteErrorComponent =
-      route.options.errorComponent ?? router.options.defaultErrorComponent
+      options.errorComponent ?? defaults.defaultErrorComponent
 
     // If this route has an error component, render it directly
     // This is more reliable than relying on Vue's error boundary
@@ -211,26 +216,10 @@ function MatchInner({ match }: { match: AnyRouteMatch }): VNode | null {
   }
 
   if (match.status === 'pending') {
-    // In Vue, we render the pending component directly instead of throwing a promise
-    // because Vue's Suspense doesn't catch thrown promises like React does
-    const PendingComponent =
-      route.options.pendingComponent ?? router.options.defaultPendingComponent
-
-    if (PendingComponent) {
-      return process.env.NODE_ENV !== 'production'
-        ? renderInNonRouteComponentContext(
-            PendingComponent,
-            undefined,
-            'pendingComponent',
-          )
-        : Vue.h(PendingComponent)
-    }
-
-    // If no pending component, return null while loading
-    return null
+    return renderPending(router, route) ?? null
   }
 
-  const Comp = route.options.component ?? router.options.defaultComponent
+  const Comp = options.component ?? defaults.defaultComponent
   return Vue.h(
     Comp ?? Outlet,
     remountKey !== undefined ? { key: remountKey } : undefined,
@@ -255,8 +244,12 @@ export const Outlet = Vue.defineComponent({
       }
     }
 
+    const nearest = Vue.inject(matchContext, undefined)
+    if (!nearest) {
+      return () => null
+    }
+    const [parentRouteId] = nearest
     const router = useRouter()
-    const parentRouteId = Vue.inject(routeIdContext)!
 
     const outlet = useRouterStore(
       router,
