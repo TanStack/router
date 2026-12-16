@@ -8409,6 +8409,33 @@ describe('masked and custom history hrefs', () => {
     expect(fireEvent.click(link)).toBe(true)
   })
 
+  test('keeps a caller-supplied role on a disabled link', async () => {
+    const rootRoute = createRootRoute()
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: () => (
+        <Link
+          data-testid="disabled-link"
+          to="/posts"
+          disabled
+          role="menuitem"
+        />
+      ),
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute]),
+      history,
+    })
+
+    render(<RouterProvider router={router} />)
+    const link = await screen.findByTestId('disabled-link')
+
+    expect(link).toHaveAttribute('role', 'menuitem')
+    expect(link).toHaveAttribute('aria-disabled', 'true')
+    expect(link).not.toHaveAttribute('href')
+  })
+
   test('normalizes protocol-relative paths from output rewrites during SSR', () => {
     const origin = 'https://victim.example'
     const router = createRouter({
