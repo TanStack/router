@@ -2007,6 +2007,26 @@ it('keeps the request URL when server code attempts navigation', async () => {
   expect(load).toHaveBeenCalledTimes(1)
 })
 
+it('keeps the default HTML type and owns the response headers on each render', async () => {
+  const routeHeaders = new Headers({ 'x-route': 'original' })
+  startMocks.routerFactory = () => makeRouter({ headers: () => routeHeaders })
+  const handler = createStartHandler(({ responseHeaders }) => {
+    const value = responseHeaders.get('x-route')
+    responseHeaders.set('x-route', 'rendered')
+    return new Response(value, { headers: responseHeaders })
+  })
+
+  for (let i = 0; i < 2; i++) {
+    const response = await handler(new Request('http://localhost/'), {})
+    expect(await response.text()).toBe('original')
+    expect(response.headers.get('x-route')).toBe('rendered')
+    expect(response.headers.get('content-type')).toBe(
+      'text/html; charset=utf-8',
+    )
+  }
+  expect(routeHeaders.has('content-type')).toBe(false)
+})
+
 describe('createStartHandler router request Accept handling', () => {
   it('returns 406 JSON for router requests that do not accept HTML', async () => {
     startMocks.routerFactory = vi.fn(makeRouter)

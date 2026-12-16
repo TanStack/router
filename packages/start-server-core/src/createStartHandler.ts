@@ -6,7 +6,6 @@ import {
   createNullProtoObject,
   csrfSymbol,
   flattenMiddlewares,
-  mergeHeaders,
   safeObjectMerge,
 } from '@tanstack/start-client-core'
 import {
@@ -20,6 +19,7 @@ import {
   bindSsrResponseToRequest,
   disposeSsrResponse,
   getNormalizedURL,
+  getSsrResponseHeaders,
   isSsrResponse,
   normalizeSsrResponse,
   stripSsrResponseBody,
@@ -94,15 +94,6 @@ export interface CreateStartHandlerOptions<
     /** @experimental Choose whether to send an early shell for each document. */
     streaming?: SsrStreamingOption<StartRouter<TRegister>>
   }
-}
-
-function getStartResponseHeaders(router: AnyRouter) {
-  const headers = new Headers({ 'content-type': 'text/html; charset=utf-8' })
-  const matches = _getRenderedMatches(router.stores.matches.get())
-  // Most matches set no headers; merge only when one does.
-  return matches.some((match) => match.headers)
-    ? mergeHeaders(headers, ...matches.map((match) => match.headers))
-    : headers
 }
 
 interface PluginAdaptersEntry {
@@ -895,7 +886,10 @@ export function createStartHandler<TRegister = Register>(
           })
           signal.throwIfAborted()
 
-          const responseHeaders = getStartResponseHeaders(routerInstance)
+          const responseHeaders = getSsrResponseHeaders(
+            routerInstance,
+            'text/html; charset=utf-8',
+          )
           earlyHints?.appendResponseHeaders(responseHeaders)
           signal.throwIfAborted()
           return normalizeSsrResponse(

@@ -93,9 +93,10 @@ export function createRequestHandler<TRouter extends AnyRouter>({
       await router.serverSsr?.dehydrate({ signal })
       signal.throwIfAborted()
 
-      const responseHeaders = getRequestHeaders({
+      const responseHeaders = getSsrResponseHeaders(
         router,
-      })
+        'text/html; charset=UTF-8',
+      )
 
       signal.throwIfAborted()
       const disposeLate = createLateResponseDisposer(signal)
@@ -124,16 +125,27 @@ export function createRequestHandler<TRouter extends AnyRouter>({
   }
 }
 
-function getRequestHeaders(opts: { router: AnyRouter }): Headers {
-  const matchHeaders: Array<AnyHeaders> = []
-  for (const match of _getRenderedMatches(opts.router.stores.matches.get())) {
-    matchHeaders.push(match.headers)
+/** @private Shared by standalone and TanStack Start document handlers. */
+export function getSsrResponseHeaders(router: AnyRouter, contentType: string) {
+  let first: AnyHeaders
+  let inputs: Array<AnyHeaders> | undefined
+  for (const { headers } of _getRenderedMatches(router.stores.matches.get())) {
+    if (!headers) {
+      continue
+    }
+    if (first) {
+      ;(inputs ??= [first]).push(headers)
+    } else {
+      first = headers
+    }
   }
 
-  return mergeHeaders(
-    {
-      'Content-Type': 'text/html; charset=UTF-8',
-    },
-    ...matchHeaders,
-  )
+  if (!first) {
+    return new Headers({ 'content-type': contentType })
+  }
+  const result = inputs ? mergeHeaders(...inputs) : mergeHeaders(first)
+  if (!result.has('content-type')) {
+    result.set('content-type', contentType)
+  }
+  return result
 }
