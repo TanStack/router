@@ -1276,10 +1276,11 @@ export class RouterCore<
 
     const prevOptions = this.options
 
-    this.options = {
-      ...prevOptions,
-      ...newOptions,
-    }
+    // The constructor already made a fresh options object with defaults.
+    this.options =
+      !prevOptions && (isServer ?? newOptions.isServer)
+        ? (newOptions as typeof this.options)
+        : { ...prevOptions, ...newOptions }
 
     this.isServer =
       this.options.isServer ?? isServer ?? typeof document === 'undefined'

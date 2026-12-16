@@ -163,15 +163,14 @@ function makeRouter(routeOptions: Record<string, unknown> = {}) {
     component: () => null,
     ...routeOptions,
   })
-  const router = new RouterCore(
+  return new RouterCore(
     {
+      isServer: true,
       history: createMemoryHistory({ initialEntries: ['/'] }),
       routeTree: rootRoute.addChildren([indexRoute]),
     },
     getStoreConfig,
   )
-  router.isServer = true
-  return router
 }
 
 function makeRouterWithRouteWork(routeWork: {
