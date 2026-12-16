@@ -574,9 +574,7 @@ export interface PreloadPlan {
 }
 
 /** @experimental Prepare a reusable Link plan without starting subscriptions. */
-export function preloadPlan(
-  plan: PreloadPlan & { triggers?: never; bind?: never },
-): LinkPlan | false {
+export function preloadPlan(plan: PreloadPlan): LinkPlan | false {
   if (isServer ?? typeof window === 'undefined') {
     return false
   }

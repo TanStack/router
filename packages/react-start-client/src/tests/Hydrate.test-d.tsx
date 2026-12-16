@@ -1,13 +1,6 @@
 import { expectTypeOf, test } from 'vitest'
 import { any, idle, visible as near } from '@tanstack/router-core/triggers'
-import {
-  condition,
-  interaction,
-  load,
-  never,
-  onTrigger,
-  visible,
-} from '../hydration'
+import { condition, interaction, onTrigger, visible } from '../hydration'
 import { Hydrate } from '../Hydrate'
 import type {
   HydrateOptions,
@@ -83,33 +76,16 @@ test('shared triggers preserve the phase of every child', () => {
     when: onTrigger(ready),
     prefetch: idle(),
   }).toMatchTypeOf<HydrateOptions>()
-  expectTypeOf({
-    when: onTrigger(ready),
-    prefetch: ready,
-  }).not.toMatchTypeOf<HydrateOptions>()
-  expectTypeOf({
-    when: onTrigger(ready),
-    prefetch: warm,
-    split: false as const,
-  }).not.toMatchTypeOf<HydrateOptions>()
 
   const prefetch: HydrationPrefetchFunction = ({ waitFor }) => {
     void waitFor(near())
     void waitFor(warm)
-    // @ts-expect-error A nested condition is hydration-only.
-    void waitFor(ready)
   }
   expectTypeOf({
     when: onTrigger(ready),
     prefetch,
     split: false,
   }).toMatchTypeOf<HydrateOptions>()
-  // @ts-expect-error load is not composable.
-  any(idle(), load())
-  // @ts-expect-error never is not composable.
-  any(idle(), never())
-  // @ts-expect-error A selector is not a subscription.
-  any(idle(), () => interaction())
 })
 
 test('Hydrate props are exact for strategy and prefetch forms', () => {

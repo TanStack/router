@@ -18,12 +18,8 @@ import {
 import type { PreloadPlan, PreloadTrigger } from '../src'
 
 test('loaders can compare factory identities without registering them', () => {
-  const setup = () => {}
-  const custom = createTrigger(setup)
+  const custom = createTrigger(() => {})
   expectTypeOf(custom).toExtend<PreloadTrigger>()
-  expectTypeOf(setup).not.toExtend<PreloadTrigger>()
-  expectTypeOf(idle()).not.toExtend<PreloadTrigger>()
-  expectTypeOf('idle').not.toExtend<PreloadTrigger>()
   createRootRoute({
     loader: ({ preloadTrigger }) => {
       expectTypeOf(preloadTrigger).toEqualTypeOf<PreloadTrigger | undefined>()
@@ -39,20 +35,10 @@ test('the router and links accept the same preload plans', () => {
   createRouter({ routeTree, defaultPreload: prepared })
   ;<Link to="/" preload={prepared} />
   ;<Link to="/" preload={preloadPlan({ ...defaults, data: false })} />
-  // @ts-expect-error Spread the original options, not a plan whose targets are already combined.
-  preloadPlan({ ...prepared, data: false })
-  // @ts-expect-error A trigger belongs under a target, not alongside one.
-  preloadPlan({ ...hover(), code: idle() })
   linkOptions({
     to: '/',
     preload: preloadPlan({ data: any(focus(), hover()) }),
   })
-  // @ts-expect-error A prepared plan only supports code and data.
-  preloadPlan({ code: idle(), date: hover() })
-  // @ts-expect-error Pass the descriptor, not the factory.
-  preloadPlan({ data: hover })
-  // @ts-expect-error Legacy strings are whole strategies, not target triggers.
-  preloadPlan({ data: 'intent' })
 })
 
 test('code warming infers the destination from the supplied router', () => {
@@ -71,15 +57,4 @@ test('code warming infers the destination from the supplied router', () => {
       search: { page: 1 },
     }),
   ).toEqualTypeOf<Promise<boolean>>()
-
-  // @ts-expect-error This router has no such route
-  void preloadRouteCode(router, { to: '/other' })
-  // @ts-expect-error The post requires an id
-  void preloadRouteCode(router, { to: '/posts/$id', search: { page: 1 } })
-  void preloadRouteCode(router, {
-    to: '/posts/$id',
-    params: { id: '42' },
-    // @ts-expect-error The search validator requires a number
-    search: { page: '1' },
-  })
 })

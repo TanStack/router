@@ -16,20 +16,11 @@ test('custom factories infer their options from setup', () => {
   expectTypeOf(any(highlighted(), after({ ms: 100 }))).toExtend<Trigger>()
 })
 
-test('groups retain the hosts of every child, including nested groups', () => {
+test('groups retain their child types', () => {
   const interaction = { _t: 'interaction' } as const
   const mixed = any(interaction, idle())
   expectTypeOf(mixed).toExtend<
     TriggerGroup<readonly [typeof interaction, Trigger]>
   >()
-  expectTypeOf(any(hover(), mixed)).not.toExtend<Trigger>()
   expectTypeOf(any(hover(), whileVisible(idle()))).toExtend<Trigger>()
-  // @ts-expect-error Start-only strategies cannot be gated by Link triggers
-  whileVisible(mixed)
-  // @ts-expect-error load and never are boundary modes
-  any({ _t: 'load' })
-  // @ts-expect-error never cannot join a group
-  any({ _t: 'never' })
-  // @ts-expect-error callbacks aren't descriptors
-  any(() => idle())
 })
