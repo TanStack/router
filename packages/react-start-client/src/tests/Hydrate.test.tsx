@@ -166,6 +166,26 @@ afterEach(() => {
 })
 
 describe('Hydrate', () => {
+  it('releases earlier subscriptions when a shared trigger fails during setup', async () => {
+    const stop = vi.fn()
+    const pending = createTrigger(() => stop)
+    const failing = createTrigger(() => {
+      throw new Error('subscription failed')
+    })
+    await expect(
+      renderAsync(
+        <InternalHydrate
+          when={visible()}
+          prefetch={any(pending(), failing())}
+          p={vi.fn()}
+        >
+          <InteractiveChild />
+        </InternalHydrate>,
+      ),
+    ).rejects.toThrow('subscription failed')
+    expect(stop).toHaveBeenCalledOnce()
+  })
+
   it('keeps an inline idle prefetch and mixed hydration wait across rerenders', async () => {
     const preload = vi.fn(() => Promise.resolve())
     const setup = vi.fn(() => {})

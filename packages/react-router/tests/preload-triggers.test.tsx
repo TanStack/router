@@ -420,6 +420,38 @@ test('equivalent triggers share one subscription and full preloads stay repeatab
   expect(beforeLoad).toHaveBeenCalledTimes(2)
 })
 
+test('a Link resumes its subscriptions when Suspense reveals it again', async () => {
+  const { router, beforeLoad } = setup()
+  const wait = createControlledPromise<void>()
+  const highlighted = createTrigger(({ element, signal, fire }) => {
+    element.addEventListener('highlight', fire, { signal })
+  })
+  const plan = preloadPlan({ data: highlighted() })
+  function Sibling({ suspend }: { suspend: boolean }) {
+    if (suspend) {
+      throw wait
+    }
+    return null
+  }
+  const app = (suspend: boolean) => (
+    <RouterContextProvider router={router}>
+      <React.Suspense fallback="Loading">
+        <Link to="/products/1" preload={plan} />
+        <Sibling suspend={suspend} />
+      </React.Suspense>
+    </RouterContextProvider>
+  )
+  const view = render(app(false))
+  view.rerender(app(true))
+  expect(screen.getByText('Loading')).toBeDefined()
+  await act(async () => {
+    view.rerender(app(false))
+    wait.resolve()
+  })
+  screen.getByRole('link').dispatchEvent(new Event('highlight'))
+  expect(beforeLoad).toHaveBeenCalledOnce()
+})
+
 test('failed setup releases both the previous and partially installed triggers', () => {
   const { router, beforeLoad } = setup()
   const query = Object.assign(new EventTarget(), { matches: false })
