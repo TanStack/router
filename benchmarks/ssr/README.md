@@ -36,6 +36,8 @@ scenarios/<scenario>/<framework>/
 
 Each scenario uses one app per framework instead of sharing routes in the baseline app. This keeps route-tree size, middleware, Start options, and generated route trees isolated so one scenario cannot shift another scenario's numbers. The existing baseline apps and bench names stay stable for CodSpeed continuity.
 
+The [router construction benchmark](./react/speed.router-construction.bench.ts) reuses the React baseline's generated route tree and primes the server cache before timing. Each batch creates 32 fresh routers and calls `router.update()` on each with a new server history, the request origin and TanStack Start options. It excludes route-tree construction, HTTP handling, loading and rendering.
+
 ## Scenario Responsibilities
 
 Each scenario isolates one Start server-side responsibility so benchmark changes can be attributed to a specific feature area.
@@ -88,6 +90,7 @@ before running all apps, one framework or a single benchmark file:
 ```bash
 pnpm benchmark:ssr
 pnpm benchmark:ssr --framework react
+pnpm benchmark:ssr react/speed.router-construction.bench.ts
 pnpm benchmark:ssr scenarios/loaders/vue/speed.bench.ts
 pnpm benchmark:ssr scenarios/assets/react/speed.static-early-hints.bench.ts
 ```
