@@ -101,12 +101,41 @@ export function VisibleHydrate(
 
   return (
     <div ref={markerRef}>
-      <React.Suspense fallback={props.fallback}>
+      <React.Suspense
+        fallback={
+          <VisibleFallback marker={markerRef} gate={gate}>
+            {props.fallback}
+          </VisibleFallback>
+        }
+      >
         <HydrationBoundary g={gate} o={props.onHydrated}>
           {props.children}
         </HydrationBoundary>
       </React.Suspense>
     </div>
+  )
+}
+
+function VisibleFallback(props: {
+  marker: React.RefObject<HTMLDivElement | null>
+  gate: VisibleGate
+  children: React.ReactNode
+}) {
+  // An ancestor update can make React discard the dehydrated subtree.
+  // Only then retain its nodes, before React detaches them in the commit.
+  const [restore] = React.useState(() => {
+    const marker = props.marker.current
+    if (!marker || props.gate.p.status === 'fulfilled') {
+      return null
+    }
+    const nodes = Array.from(marker.childNodes)
+    return (element: HTMLDivElement | null) =>
+      element?.replaceChildren(...nodes)
+  })
+  return restore ? (
+    <div style={{ display: 'contents' }} ref={restore} />
+  ) : (
+    props.children
   )
 }
 

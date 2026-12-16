@@ -591,11 +591,11 @@ single-use `const` object spread so server builds can strip that UI.
 
 ## Correctness And Updates
 
-Deferred hydration is a performance hint for React's initial hydration work.
-React may hydrate a deferred boundary earlier than its strategy would normally
-allow if state, props, context, or store updates outside the boundary require
-React to reconcile inside it before the gate opens. This preserves correctness
-and avoids showing stale server HTML after the surrounding app has changed.
+An update outside a deferred boundary can make React retry hydration. That
+doesn't necessarily open the gate. For example, if a parent context changes
+while a `visible()` boundary is offscreen, users still see the initial server
+content. Once the boundary becomes visible, its children render with the latest
+context. Don't defer content that must reflect updates immediately.
 
 `never()` is the exception for initial document hydration. Treat it as
 intentionally static SSR HTML. Do not rely on parent updates to make a `never()`

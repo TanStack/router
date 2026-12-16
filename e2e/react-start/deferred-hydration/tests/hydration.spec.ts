@@ -385,6 +385,7 @@ test.describe('component-level Hydrate runtime strategies', () => {
       'Component Deferred Hydration',
     )
 
+    await expect(page.getByTestId('provider-ready')).toBeAttached()
     await clickAndExpectCount(
       page,
       'component-load-button',

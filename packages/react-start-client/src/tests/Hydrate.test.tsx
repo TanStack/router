@@ -11,7 +11,12 @@ import {
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createControlledPromise } from '@tanstack/react-router'
-import { any, createTrigger, mount } from '@tanstack/router-core/triggers'
+import {
+  any,
+  createTrigger,
+  mount,
+  visible as sharedVisible,
+} from '@tanstack/router-core/triggers'
 import { hydrateIdAttribute } from '@tanstack/start-client-core/hydration/constants'
 import { Hydrate } from '../Hydrate'
 import {
@@ -132,7 +137,27 @@ async function renderAsync(ui: React.ReactElement) {
   })
 }
 
-async function hydrateFromServer(ui: React.ReactElement) {
+function mockVisibility() {
+  let show!: () => void
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(
+        notify: (entries: Array<{ isIntersecting: boolean }>) => void,
+      ) {
+        show = () => notify([{ isIntersecting: true }])
+      }
+      observe() {}
+      disconnect() {}
+    },
+  )
+  return () => show()
+}
+
+async function hydrateFromServer(
+  ui: React.ReactElement,
+  beforeHydrate?: () => void,
+) {
   vi.stubGlobal('window', undefined)
   const html = renderToString(ui)
   vi.unstubAllGlobals()
@@ -140,6 +165,7 @@ async function hydrateFromServer(ui: React.ReactElement) {
   const container = document.createElement('div')
   document.body.append(container)
   container.innerHTML = html
+  beforeHydrate?.()
 
   let root!: ReturnType<typeof hydrateRoot>
   await act(async () => {
@@ -278,27 +304,21 @@ describe('Hydrate', () => {
   })
 
   it('stops pending shared prefetch when a visible boundary hydrates', async () => {
-    let show!: () => void
-    vi.stubGlobal(
-      'IntersectionObserver',
-      class {
-        constructor(
-          notify: (entries: Array<{ isIntersecting: boolean }>) => void,
-        ) {
-          show = () => notify([{ isIntersecting: true }])
-        }
-        observe() {}
-        disconnect() {}
-      },
-    )
+    const show = mockVisibility()
     const cancel = vi.fn()
     const pending = createTrigger(() => cancel)
     await renderAsync(
-      <InternalHydrate when={visible()} prefetch={pending()} p={vi.fn()}>
+      <InternalHydrate
+        when={visible()}
+        prefetch={pending()}
+        p={vi.fn()}
+        fallback="loading"
+      >
         <InteractiveChild />
       </InternalHydrate>,
     )
     expect(cancel).not.toHaveBeenCalled()
+    expect(screen.getByText('loading')).toBeDefined()
     await fireIntent(show)
     expect(screen.getByTestId('child').getAttribute('data-hydrated')).toBe(
       'true',
@@ -1068,6 +1088,53 @@ describe('Hydrate', () => {
       await unmountHydratedRoot(root, container)
     }
   })
+
+  it.each(['visible', 'composed'])(
+    'keeps server content through a provider update before visibility (%s)',
+    async (strategy) => {
+      const when =
+        strategy === 'visible'
+          ? visible()
+          : onTrigger(any(sharedVisible(), interaction()))
+      const Context = React.createContext(0)
+      let update!: () => void
+      let show!: () => void
+      function Provider({ children }: React.PropsWithChildren) {
+        const [value, setValue] = React.useState(0)
+        update = () => setValue(1)
+        return <Context.Provider value={value}>{children}</Context.Provider>
+      }
+      function Child() {
+        return <button>value {React.useContext(Context)}</button>
+      }
+      const hydrated = vi.fn()
+      const { container, root } = await hydrateFromServer(
+        <Provider>
+          <Hydrate when={when} fallback="loading" onHydrated={hydrated}>
+            <Child />
+          </Hydrate>
+        </Provider>,
+        () => {
+          show = mockVisibility()
+        },
+      )
+      try {
+        expect(hydrated).not.toHaveBeenCalled()
+        const original = screen.getByRole('button')
+        await act(async () => update())
+        expect(screen.getByRole('button').textContent).toBe('value 0')
+        if (strategy === 'visible') {
+          expect(screen.getByRole('button')).toBe(original)
+        }
+        expect(hydrated).not.toHaveBeenCalled()
+        await fireIntent(show)
+        expect(screen.getByRole('button').textContent).toBe('value 1')
+        expect(hydrated).toHaveBeenCalledOnce()
+      } finally {
+        await unmountHydratedRoot(root, container)
+      }
+    },
+  )
 
   // `visible()` reads its gate's mutable flag during render (`if (!g.r) use(g.p)`).
   // React replays a component that suspended in `use` with its re-render
