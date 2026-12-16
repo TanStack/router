@@ -34,26 +34,24 @@ export type TriggerContext = {
   pending?: Set<() => void>
 }
 
-type BindingContext = Omit<TriggerContext, 'fire'> & {
+type HostContext = Omit<TriggerContext, 'fire'> & {
   fire: (factory: PreloadTrigger, batch?: Batch) => void
 }
+type BindingContext = HostContext & { on: NonNullable<TriggerContext['on']> }
 
 type Cleanup = void | (() => void)
 type Events = ReadonlyArray<TriggerEventName>
 
-type Descriptor = {
+/** @experimental One independently disposable binding. */
+export type TriggerLeaf = {
+  readonly options: unknown
   readonly events?: Events
   readonly bind: (context: BindingContext, options: any) => Cleanup
   readonly equal?: (a: any, b: any) => boolean
 }
 
-/** @experimental One independently disposable binding. */
-export type TriggerLeaf = Descriptor & { readonly options: unknown }
-
 /** @experimental Preserves each child's host and phase restrictions. */
-export interface TriggerGroup<
-  T extends ReadonlyArray<unknown>,
-> extends Descriptor {
+export interface TriggerGroup<T extends ReadonlyArray<unknown>> {
   readonly triggers: T
 }
 
@@ -80,28 +78,63 @@ function shallowEqual(a: any, b: any) {
   )
 }
 
-function triggerOptions(trigger: Trigger) {
-  return 'triggers' in trigger ? trigger.triggers : trigger.options
+/** @experimental Compare individual subscriptions in an already traversed group. */
+export function sameLeaf(a: TriggerLeaf, b: TriggerLeaf) {
+  return (
+    a === b ||
+    (a.bind === b.bind && (a.equal ?? Object.is)(a.options, b.options))
+  )
 }
 
 /** @experimental Compare binding identity and normalized options. */
 export function sameTrigger(a: Trigger, b: Trigger): boolean {
-  return (
-    a === b ||
-    (a.bind === b.bind &&
-      (a.equal ?? Object.is)(triggerOptions(a), triggerOptions(b)))
-  )
+  if ('triggers' in a || 'triggers' in b) {
+    return (
+      'triggers' in a &&
+      'triggers' in b &&
+      sameGroup(leaves(a.triggers), leaves(b.triggers))
+    )
+  }
+  return sameLeaf(a, b)
 }
 
 /** @experimental Attach to a mounted element until the host aborts. */
-export function bindTrigger(trigger: Trigger, context: BindingContext): void {
-  const { signal } = context
-  if (signal.aborted) {
-    return
+export function bindTrigger(trigger: Trigger, context: HostContext): void {
+  for (const child of leaves([trigger])) {
+    bindNative(child, context)
   }
-  const cleanup = trigger.bind(context, triggerOptions(trigger))
+}
+
+/** @experimental Hosts without synthetic events listen directly on the element. */
+export function bindNative(trigger: TriggerLeaf, context: HostContext) {
+  const { element, signal, on } = context
+  bindLeaf(trigger, {
+    ...context,
+    on:
+      on ??
+      ((name, handler) => {
+        element.addEventListener(
+          name.slice(2).toLowerCase(),
+          handler as EventListener,
+          {
+            signal,
+            capture: name === 'onFocus' || name === 'onBlur',
+          },
+        )
+      }),
+  })
+}
+
+function bindLeaf(trigger: TriggerLeaf, context: BindingContext) {
+  const { signal } = context
+  if (!signal.aborted) {
+    onAbort(signal, trigger.bind(context, trigger.options))
+  }
+}
+
+/** @experimental A synchronous fire can dispose a binding before setup returns. */
+export function onAbort(signal: AbortSignal, cleanup: Cleanup) {
   if (cleanup) {
-    // A synchronous fire can dispose the binding before setup returns.
     if (signal.aborted) {
       cleanup()
     } else {
@@ -165,25 +198,20 @@ function leaves(
   for (const child of triggers) {
     if ('triggers' in child) {
       leaves(child.triggers, result)
-    } else if (!result.some((other) => sameTrigger(child, other))) {
+    } else if (!result.some((other) => sameLeaf(child, other))) {
       result.push(child)
     }
   }
   return result
 }
 
-function bindGroup(context: BindingContext, triggers: ReadonlyArray<Trigger>) {
-  for (const child of leaves(triggers)) {
-    bindTrigger(child, context)
-  }
-}
-
-function sameGroup(a: ReadonlyArray<Trigger>, b: ReadonlyArray<Trigger>) {
-  const left = leaves(a)
-  const right = leaves(b)
+function sameGroup(
+  left: ReadonlyArray<TriggerLeaf>,
+  right: ReadonlyArray<TriggerLeaf>,
+) {
   return (
     left.length === right.length &&
-    left.every((child, i) => sameTrigger(child, right[i]!))
+    left.every((child, i) => sameLeaf(child, right[i]!))
   )
 }
 
@@ -191,44 +219,25 @@ function sameGroup(a: ReadonlyArray<Trigger>, b: ReadonlyArray<Trigger>) {
 export function any<const T extends ReadonlyArray<Composable>>(
   ...triggers: T
 ): TriggerGroup<T> {
-  if (isServer ?? typeof window === 'undefined') {
-    // Start still walks the children for conditions and replay markers.
-    return { triggers, bind: serverTrigger.bind }
-  }
-  const events = new Set<TriggerEventName>()
-  for (const child of triggers) {
-    if ('events' in child) {
-      child.events?.forEach((name) => events.add(name))
-    }
-  }
-  return {
-    triggers,
-    events: [...events],
-    bind: bindGroup,
-    equal: sameGroup,
-  }
+  return { triggers }
 }
 
 // A handled click cancels pending waits, not their subscriptions.
 function trackWait({ pending, signal }: BindingContext, cancel: () => void) {
   pending?.add(cancel)
-  signal.addEventListener(
-    'abort',
-    () => {
-      pending?.delete(cancel)
-      cancel()
-    },
-    { once: true },
-  )
+  onAbort(signal, () => {
+    pending?.delete(cancel)
+    cancel()
+  })
 }
 
-type Timer = { t?: ReturnType<typeof setTimeout> }
+type Timer = { t?: ReturnType<typeof setTimeout>; preload?: () => void }
 
 /** @experimental The timer belongs to one binding, or to the Link ref for string strategies. */
-export function startDwell(state: Timer, delay: number, fire: () => void) {
+export function startDwell(state: Timer, delay: number) {
   state.t ??= setTimeout(() => {
     state.t = undefined
-    fire()
+    state.preload!()
   }, delay)
 }
 
@@ -248,12 +257,12 @@ function dwell(
       context.fire(factory)
     }
   }
-  const state = {}
+  const state = { preload: fire }
   const cancel = () => cancelDwell(state)
   if (delay) {
     trackWait(context, cancel)
   }
-  return { enter: delay ? () => startDwell(state, delay, fire) : fire, cancel }
+  return { enter: delay ? () => startDwell(state, delay) : fire, cancel }
 }
 
 function bindEvents(
@@ -262,10 +271,10 @@ function bindEvents(
   events: Events,
   factory: PreloadTrigger,
 ) {
-  const { element, signal, on, fire } = context
+  const { signal, on, fire } = context
   const { enter, cancel } = dwell(context, delay, factory)
   for (const name of events) {
-    const handler: Handler = (event) => {
+    on(name, (event) => {
       if (signal.aborted) {
         return
       }
@@ -278,19 +287,7 @@ function bindEvents(
       } else {
         enter()
       }
-    }
-    if (on) {
-      on(name, handler)
-    } else {
-      element.addEventListener(
-        name.slice(2).toLowerCase(),
-        handler as EventListener,
-        {
-          signal,
-          capture: name === 'onFocus' || name === 'onBlur',
-        },
-      )
-    }
+    })
   }
 }
 
@@ -384,9 +381,8 @@ function bindIdle(context: BindingContext, timeout?: number): Cleanup {
   ) {
     return
   }
-  const { owner = context } = context
-  idleBatches ??= new WeakMap()
-  let batches = idleBatches.get(owner)
+  const owner = context.owner ?? context
+  let batches = (idleBatches ??= new WeakMap()).get(owner)
   if (!batches) {
     idleBatches.set(owner, (batches = new Map()))
   }
@@ -442,14 +438,20 @@ export const idle = ((options?: IdleRequestOptions) => {
 export function observe(
   element: Element,
   rootMargin: string,
-  change: (visible: boolean) => void,
+  enter: () => void,
+  leave: () => void,
 ) {
   if (typeof IntersectionObserver === 'function') {
     let active = true
     const observer = new IntersectionObserver(
       (entries) => {
         if (active && entries.length) {
-          change(entries[entries.length - 1]!.isIntersecting)
+          const last = entries[entries.length - 1]!
+          if (last.isIntersecting) {
+            enter()
+          } else {
+            leave()
+          }
         }
       },
       { rootMargin },
@@ -458,6 +460,7 @@ export function observe(
     return () => {
       active = false
       observer.disconnect()
+      leave()
     }
   }
   return
@@ -468,9 +471,7 @@ function bindVisible(
   options: { delay: number; rootMargin: string },
 ) {
   const { enter, cancel } = dwell(context, options.delay, visible)
-  return observe(context.element, options.rootMargin, (shown) =>
-    shown ? enter() : cancel(),
-  )
+  return observe(context.element, options.rootMargin, enter, cancel)
 }
 
 const defaultVisible: TriggerLeaf = {
@@ -491,47 +492,56 @@ export const visible = ((options) => {
   return { ...defaultVisible, options: { rootMargin, delay } }
 }) as Factory<[options?: { rootMargin?: string; delay?: number }]>
 
-function bindWhileVisible(context: BindingContext, child: Trigger) {
+function eventsFor(triggers: ReadonlyArray<TriggerLeaf>) {
+  return new Set(triggers.flatMap((child) => child.events ?? []))
+}
+
+function bindWhileVisible(
+  this: TriggerLeaf,
+  context: BindingContext,
+  children: ReadonlyArray<TriggerLeaf>,
+) {
   let active: AbortController | undefined
   const handlers: Array<[TriggerEventName, Handler]> = []
   // The host composes handlers once, even when the child is rearmed.
-  if (context.on && child.events) {
-    for (const name of child.events) {
-      context.on(name, (event) => {
-        for (const [key, handler] of handlers) {
-          if (key === name) {
-            handler(event)
-          }
+  for (const name of this.events!) {
+    context.on(name, (event) => {
+      for (const [key, handler] of handlers) {
+        if (key === name) {
+          handler(event)
         }
-      })
-    }
+      }
+    })
   }
   const stop = () => {
     active?.abort()
     active = undefined
     handlers.length = 0
   }
-  const disconnect = observe(context.element, '0px', (shown) => {
-    if (!shown) {
-      stop()
-    } else if (!active && !context.signal.aborted) {
-      active = new AbortController()
-      try {
-        bindTrigger(child, {
+  return observe(
+    context.element,
+    '0px',
+    () => {
+      if (!active && !context.signal.aborted) {
+        active = new AbortController()
+        // A synchronous child can abort this group and clear active.
+        const childContext: BindingContext = {
           ...context,
           signal: active.signal,
-          on: context.on && ((name, handler) => handlers.push([name, handler])),
-        })
-      } catch (error) {
-        stop()
-        throw error
+          on: (name, handler) => handlers.push([name, handler]),
+        }
+        try {
+          for (const child of children) {
+            bindLeaf(child, childContext)
+          }
+        } catch (error) {
+          stop()
+          throw error
+        }
       }
-    }
-  })
-  return () => {
-    disconnect?.()
-    stop()
-  }
+    },
+    stop,
+  )
 }
 
 /** @experimental Arm a child while visible, disposing and rearming on each exit/entry. */
@@ -539,11 +549,12 @@ export function whileVisible(trigger: Trigger): TriggerLeaf {
   if (isServer ?? typeof window === 'undefined') {
     return serverTrigger
   }
+  const children = leaves([trigger])
   return {
     bind: bindWhileVisible,
-    options: trigger,
-    events: trigger.events,
-    equal: sameTrigger,
+    options: children,
+    events: [...eventsFor(children)],
+    equal: sameGroup,
   }
 }
 
@@ -551,14 +562,13 @@ type Binding = {
   trigger: TriggerLeaf
   data: boolean
   controller: AbortController
-  handlers?: Partial<Record<string, Handler>>
-}
+} & Partial<Record<TriggerEventName, Handler>>
 
 /** @experimental Link adapter state, retained only while mounted. */
 export type PreloadRef = {
   current: Element | null
   bindings?: Array<Binding>
-  triggers?: ReadonlyArray<TriggerLeaf>
+  plan?: LinkPlan
   pending?: Set<() => void>
   destination?: Parameters<AnyRouter['buildLocation']>[0]
 }
@@ -591,29 +601,47 @@ export function preloadPlan(plan: PreloadPlan): LinkPlan | false {
 export type { LinkPlan }
 
 class LinkPlan {
-  readonly triggers: ReadonlyArray<TriggerLeaf>
-  readonly full: number
+  private readonly triggers: ReadonlyArray<TriggerLeaf>
+  private readonly full: number
+  private readonly events: ReadonlySet<TriggerEventName>
 
   constructor(triggers: ReadonlyArray<TriggerLeaf>, full: number) {
     this.triggers = triggers
     this.full = full
+    this.events = eventsFor(triggers)
   }
 
   stop(ref: PreloadRef) {
     ref.bindings?.forEach((b) => b.controller.abort())
     ref.bindings = undefined
-    ref.triggers = undefined
+    ref.plan = undefined
   }
 
-  handles(name: string) {
-    return this.triggers.some((trigger) =>
-      trigger.events?.some((event) => event === name),
-    )
-  }
-
-  dispatch(ref: PreloadRef, name: string, event: Parameters<Handler>[0]) {
-    for (const binding of ref.bindings ?? []) {
-      binding.handlers?.[name]?.(event)
+  listen(
+    ref: PreloadRef,
+    router: AnyRouter,
+    destination: PreloadRef['destination'],
+    on: (
+      name: TriggerEventName,
+      handler: (event: {
+        currentTarget: Element
+        pointerType?: string
+      }) => void,
+    ) => void,
+  ) {
+    for (const name of this.events) {
+      on(name, (event) => {
+        // React can autofocus a custom host before attaching its ref.
+        this.commit(
+          ref,
+          router,
+          destination,
+          ref.current ?? event.currentTarget,
+        )
+        for (const binding of ref.bindings ?? []) {
+          binding[name]?.(event)
+        }
+      })
     }
   }
 
@@ -633,10 +661,10 @@ class LinkPlan {
       return
     }
     ref.destination = destination
-    if (ref.triggers === triggers) {
+    if (ref.plan === this) {
       return
     }
-    ref.triggers = triggers
+    ref.plan = this
     const previous = ref.bindings
     const bindings: Array<Binding> = []
     ref.bindings = bindings
@@ -644,7 +672,7 @@ class LinkPlan {
       for (const [i, trigger] of triggers.entries()) {
         const data = i < full
         const existing = previous?.find(
-          (b) => b.data === data && sameTrigger(b.trigger, trigger),
+          (b) => b.data === data && sameLeaf(b.trigger, trigger),
         )
         if (existing) {
           bindings.push(existing)
@@ -653,44 +681,35 @@ class LinkPlan {
         const controller = new AbortController()
         const binding: Binding = { trigger, data, controller }
         bindings.push(binding)
-        const warm = async (_factory: PreloadTrigger, batch?: Batch) => {
-          try {
-            if (
-              (await _preloadRouteCode(
-                router,
-                router.buildLocation(ref.destination!),
-                batch,
-              )) &&
-              !controller.signal.aborted
-            ) {
-              for (const b of ref.bindings!) {
-                if (!b.data) {
-                  b.controller.abort()
-                }
-              }
-            }
-          } catch (error) {
-            reportPreloadError(error)
-          }
-        }
-        bindTrigger(trigger, {
+        bindLeaf(trigger, {
           owner: router,
           pending: (ref.pending ??= new Set()),
           element,
           signal: controller.signal,
-          fire: data
-            ? (factory) => {
-                router
-                  .preloadRoute({
-                    ...ref.destination,
-                    _pt: factory,
-                  })
-                  .catch(reportPreloadError)
+          async fire(factory, batch) {
+            try {
+              if (data) {
+                await router.preloadRoute({ ...ref.destination, _pt: factory })
+              } else if (
+                (await _preloadRouteCode(
+                  router,
+                  router.buildLocation(ref.destination!),
+                  batch,
+                )) &&
+                !controller.signal.aborted
+              ) {
+                for (const b of ref.bindings!) {
+                  if (!b.data) {
+                    b.controller.abort()
+                  }
+                }
               }
-            : warm,
+            } catch (error) {
+              reportPreloadError(error)
+            }
+          },
           on(name, handler) {
-            binding.handlers ??= {}
-            binding.handlers[name] = handler
+            binding[name] = handler
           },
         })
       }

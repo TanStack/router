@@ -27,7 +27,10 @@ import type {
   RegisteredRouter,
   RoutePaths,
 } from '@tanstack/router-core'
-import type { PreloadRef } from '@tanstack/router-core/triggers'
+import type {
+  PreloadRef,
+  TriggerEventName,
+} from '@tanstack/router-core/triggers'
 import type { ReactNode } from 'react'
 import type {
   ValidateLinkOptions,
@@ -374,8 +377,7 @@ export function useLinkProps<
   }, [router, plan ? href : dest, plan && destination])
   const intent = preload === 'intent'
   const cancel = () => cancelDwell(innerRef)
-  const start = () =>
-    startDwell(innerRef, preloadDelay, () => innerRef.preload!())
+  const start = () => startDwell(innerRef, preloadDelay)
 
   // Preload side effects: `render` preloads once per link, `viewport` watches
   // the element. The cleanup also cancels a pending intent timer.
@@ -391,19 +393,12 @@ export function useLinkProps<
       return
     }
     if (preload === 'viewport' && innerRef.current) {
-      const disconnect = observe(innerRef.current, '100px', (shown) => {
-        if (shown) {
-          ;(preloadDelay ? start : innerRef.preload!)()
-        } else {
-          cancel()
-        }
-      })
-      if (disconnect) {
-        return () => {
-          disconnect()
-          cancel()
-        }
-      }
+      return observe(
+        innerRef.current,
+        '100px',
+        preloadDelay ? start : () => innerRef.preload!(),
+        cancel,
+      )
     }
     return intent && preloadDelay ? cancel : undefined
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -445,44 +440,25 @@ export function useLinkProps<
   }
 
   props.onClick = composeHandlers(onClick, handleClick)
-  // Supplied handlers must still respect a cancelled event without preloading.
+  // Guard user handlers even without intent, but don't wrap a plan handler twice.
   function bind(
-    name:
-      | 'onFocus'
-      | 'onBlur'
-      | 'onMouseEnter'
-      | 'onMouseLeave'
-      | 'onPointerEnter'
-      | 'onPointerLeave'
-      | 'onTouchStart',
-    preloadHandler?: () => void,
+    name: TriggerEventName | 'onMouseEnter' | 'onMouseLeave',
+    preloadHandler: React.EventHandler<any> | false,
   ) {
     const handler = options[name]
-    if (plan && plan.handles(name)) {
-      props[name] = composeHandlers(handler, (event) => {
-        // React can autofocus a custom host before attaching its ref.
-        plan.commit(
-          innerRef,
-          router,
-          dest,
-          innerRef.current ?? event.currentTarget,
-        )
-        plan.dispatch(innerRef, name, event)
-      })
-    } else if (preloadHandler && (intent || handler)) {
-      props[name] = composeHandlers(handler, intent ? preloadHandler : noop)
+    if (preloadHandler || (handler && props[name] === handler)) {
+      props[name] = composeHandlers(handler, preloadHandler || noop)
     }
   }
-  bind('onBlur', cancel)
-  bind('onMouseLeave', cancel)
-  const enter = preloadDelay ? start : runPreload
+  if (plan) {
+    plan.listen(innerRef, router, dest, bind)
+  }
+  bind('onBlur', intent && cancel)
+  bind('onMouseLeave', intent && cancel)
+  const enter = intent && (preloadDelay ? start : runPreload)
   bind('onFocus', enter)
   bind('onMouseEnter', enter)
-  bind('onTouchStart', runPreload)
-  if (plan) {
-    bind('onPointerEnter')
-    bind('onPointerLeave')
-  }
+  bind('onTouchStart', intent && runPreload)
   return applyLinkState(props, options, isActive, href, linkDisabled, host)
 }
 
@@ -866,8 +842,8 @@ export const Link: LinkComponent<'a'> = React.memo(
 // route's location source, which React tracks for memoized components, so a parent
 // re-render with equal props can skip it. Router options are compared by
 // value: destinations are usually inline object literals. History state
-// (including a mask's state) and custom trigger options can be cyclic, so
-// compare state, masks and preload settings by reference. Element props
+// (including a mask's state) can be cyclic, so keep it opaque. Prepared
+// plans are class instances, which deepEqual compares by reference. Element props
 // (`children`, handlers, `style`, ...) are compared by reference only, since
 // they may hold arbitrary (even cyclic) data.
 function areLinkPropsEqual(
@@ -889,7 +865,6 @@ function areLinkPropsEqual(
       !ROUTER_OPTION_KEYS.has(key) ||
       key === 'state' ||
       key === 'mask' ||
-      key === 'preload' ||
       !deepEqual(previous, value, false, true)
     ) {
       return false

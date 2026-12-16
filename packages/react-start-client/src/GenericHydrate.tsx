@@ -26,6 +26,7 @@ import {
 import { listenForDelegatedHydrationIntent } from '@tanstack/start-client-core/hydration'
 import {
   hydrationStrategy,
+  isTrigger,
   prefetchStrategy,
   useStableInput,
 } from './hydration/triggers'
@@ -103,11 +104,11 @@ function useHydrationGate(props: InternalHydrateProps) {
   )
   const markerHydrateType = isDynamicHydrate
     ? dynamicType
-    : 'bind' in input && hydrateStrategy._t !== 'interaction'
+    : isTrigger(input) && hydrateStrategy._t !== 'interaction'
       ? 'trigger'
       : hydrateStrategy._t!
   const prefetchTrigger = useStableInput(
-    typeof props.prefetch === 'object' && 'bind' in props.prefetch
+    typeof props.prefetch === 'object' && isTrigger(props.prefetch)
       ? props.prefetch
       : undefined,
   )

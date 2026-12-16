@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { bindTrigger, sameTrigger } from '@tanstack/router-core/triggers'
+import { bindNative, onAbort, sameLeaf } from '@tanstack/router-core/triggers'
 import { interaction } from '@tanstack/start-client-core/hydration'
 import { hydrateInteractionEventsAttribute } from '@tanstack/start-client-core/hydration/constants'
 import type { HydrateTrigger, HydrationPrefetchTrigger } from '../Hydrate'
@@ -12,6 +12,12 @@ import type {
 
 type Input = HydrateTrigger | HydrationPrefetchTrigger | HydrationStrategy
 
+export function isTrigger(
+  input: Input,
+): input is HydrateTrigger | HydrationPrefetchTrigger {
+  return 'bind' in input || 'triggers' in input
+}
+
 function interactionEvents(strategy: HydrationStrategy) {
   return (
     strategy._a?.()?.[hydrateInteractionEventsAttribute] ??
@@ -23,17 +29,6 @@ function sameInput(a: Input, b: Input): boolean {
   if (a === b) {
     return true
   }
-  if (!('bind' in a)) {
-    return (
-      !('bind' in b) &&
-      a._t === 'interaction' &&
-      b._t === 'interaction' &&
-      interactionEvents(a) === interactionEvents(b)
-    )
-  }
-  if (!('bind' in b)) {
-    return false
-  }
   if ('triggers' in a || 'triggers' in b) {
     return (
       'triggers' in a &&
@@ -42,7 +37,15 @@ function sameInput(a: Input, b: Input): boolean {
       a.triggers.every((child, i) => sameInput(child, b.triggers[i]!))
     )
   }
-  return sameTrigger(a, b)
+  if (!('bind' in a)) {
+    return (
+      !('bind' in b) &&
+      a._t === 'interaction' &&
+      b._t === 'interaction' &&
+      interactionEvents(a) === interactionEvents(b)
+    )
+  }
+  return 'bind' in b && sameLeaf(a, b)
 }
 
 export function useStableInput<T extends Input | undefined>(input: T): T {
@@ -69,21 +72,13 @@ function setup(input: Input, context: HydrationRuntimeContext) {
       child.triggers.forEach(bind)
     } else if ('bind' in child) {
       if (context.element) {
-        bindTrigger(child, { element: context.element, signal, fire })
+        bindNative(child, { element: context.element, signal, fire })
       }
     } else if (context.prefetch || child._t !== 'interaction') {
-      const cleanup = child._s?.(
-        context.prefetch ? { ...context, prefetch: fire } : context,
+      onAbort(
+        signal,
+        child._s?.(context.prefetch ? { ...context, prefetch: fire } : context),
       )
-      if (cleanup) {
-        // A synchronous setup may have already fired and aborted the group.
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-        if (signal.aborted) {
-          cleanup()
-        } else {
-          signal.addEventListener('abort', cleanup, { once: true })
-        }
-      }
     }
   }
 
@@ -94,14 +89,14 @@ function setup(input: Input, context: HydrationRuntimeContext) {
 export function prefetchStrategy(
   input: HydrationPrefetchTrigger | HydrationPrefetchStrategy,
 ): HydrationPrefetchStrategy {
-  return 'bind' in input ? { _s: (context) => setup(input, context) } : input
+  return isTrigger(input) ? { _s: (context) => setup(input, context) } : input
 }
 
 export function hydrationStrategy(input: HydrateTrigger | HydrationStrategy): {
   strategy: HydrationStrategy
   subscribe: HydrationStrategy['_s']
 } {
-  if (!('bind' in input)) {
+  if (!isTrigger(input)) {
     return {
       strategy: input,
       subscribe: input._t === 'interaction' ? undefined : input._s,
