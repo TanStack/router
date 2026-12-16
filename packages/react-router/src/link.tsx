@@ -364,17 +364,28 @@ export function useLinkProps<
   const runPreload = () => {
     router.preloadRoute(dest).catch(reportPreloadError)
   }
-  // Tear down the old plan before a forwarded ref can focus its replacement.
-  // A fresh state object updates a legacy timer's callback without resetting it.
+  // Suspense reconnects layout effects on reveal, but not passive effects.
+  // Tear down the old URL before a forwarded ref can focus its replacement.
   // eslint-disable-next-line react-hooks/rules-of-hooks
   React.useLayoutEffect(() => {
     if (plan) {
+      plan.commit(innerRef, router, dest)
       return () => plan.stop(innerRef)
     }
-    innerRef.preload = runPreload
     return
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [router, plan ? href : dest, plan && destination])
+  }, [router, href, destination, !!plan])
+
+  // A same-URL edit updates the destination without restarting pending waits.
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  React.useEffect(() => {
+    if (plan) {
+      plan.commit(innerRef, router, dest)
+    } else {
+      innerRef.preload = runPreload
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router, plan, dest])
   const intent = preload === 'intent'
   const cancel = () => cancelDwell(innerRef)
   const start = () => startDwell(innerRef, preloadDelay)
@@ -383,10 +394,6 @@ export function useLinkProps<
   // the element. The cleanup also cancels a pending intent timer.
   // eslint-disable-next-line react-hooks/rules-of-hooks
   React.useEffect(() => {
-    if (plan) {
-      plan.commit(innerRef, router, dest)
-      return
-    }
     if (preload === 'render' && !innerRef.r) {
       innerRef.r = true
       runPreload()
@@ -402,7 +409,7 @@ export function useLinkProps<
     }
     return intent && preloadDelay ? cancel : undefined
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [router, href, destination, preload, preloadDelay, plan && dest])
+  }, [router, href, destination, preload, preloadDelay])
 
   const props = collectElementProps(options, host)
   props.ref = forwardedRef ? mergedRef : innerRef

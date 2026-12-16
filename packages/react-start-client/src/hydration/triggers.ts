@@ -82,7 +82,12 @@ function setup(input: Input, context: HydrationRuntimeContext) {
     }
   }
 
-  bind(input)
+  try {
+    bind(input)
+  } catch (error) {
+    controller.abort()
+    throw error
+  }
   return () => controller.abort()
 }
 

@@ -329,18 +329,23 @@ function useHydrationGate(props: InternalHydrateProps) {
       }
     }
     const removeResolveListener = onGateResolve(gate, cleanup)
-    if (!controller.hydrationRequested) {
-      unsubscribe = runHydrationStrategyCleanup(subscribe?.(context))
-    }
-    // A trigger can fire during setup, before it returns its cleanup.
-    if (controller.hydrationRequested) {
-      stopWaiting()
-    }
-
-    return () => {
+    const dispose = () => {
       removeResolveListener()
       cleanup()
     }
+    if (!controller.hydrationRequested) {
+      try {
+        unsubscribe = runHydrationStrategyCleanup(subscribe?.(context))
+      } catch (error) {
+        dispose()
+        throw error
+      }
+      // A trigger can fire during setup, before it returns its cleanup.
+      if (controller.hydrationRequested) {
+        stopWaiting()
+      }
+    }
+    return dispose
   }, [hydrateStrategy, subscribe])
 
   return {
