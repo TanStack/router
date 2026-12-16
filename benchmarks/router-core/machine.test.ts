@@ -2,10 +2,12 @@ import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import os from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test } from 'node:test'
+import { setImmediate } from 'node:timers/promises'
 import type { TestContext } from 'node:test'
 
 const cli = resolve(import.meta.dirname, '../with-machine.ts')
@@ -52,6 +54,59 @@ function fixture(t: TestContext) {
   return { home, start, run, status }
 }
 
+test('waits report changes, not every poll, and time out on the current holder', async (t) => {
+  const { home } = fixture(t)
+  t.mock.method(os, 'homedir', () => home)
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  t.mock.method(performance, 'now', () => Date.now())
+  // The lock imports setTimeout by name from node:timers/promises.
+  syncBuiltinESMExports()
+  t.after(() => {
+    t.mock.reset()
+    syncBuiltinESMExports()
+  })
+  const { acquireLock } = await import('../machine.ts')
+  const messages: Array<string> = []
+  t.mock.method(console, 'error', (message: string) => messages.push(message))
+  async function advance(ms: number) {
+    t.mock.timers.tick(ms)
+    await setImmediate()
+  }
+
+  const first = await acquireLock('router-core')
+  first.progress('build')
+  await advance(5000)
+  const waiter = acquireLock('memory', 120_000)
+  await advance(1000)
+  first.progress('measure')
+  await advance(14_000)
+  first.progress('replica 2')
+  await advance(1000)
+  first.release()
+  const second = await acquireLock('install')
+  second.progress('running')
+  await advance(1000)
+  await advance(60_000)
+  second.release()
+  const last = await acquireLock('ssr')
+  last.progress('checking CPU before build')
+  t.mock.timers.tick(43_000)
+  await assert.rejects(
+    waiter,
+    /ssr .*checking CPU before build.*still holds the benchmark lock.*waited 120s.*--lock-timeout 2 min/,
+  )
+  last.release()
+
+  assert.equal(messages.length, 4)
+  assert.match(
+    messages[0]!,
+    /router-core .*pid \d+.*build.*held 5s.*waited 0s.*--lock-timeout 2 min/,
+  )
+  assert.match(messages[1]!, /router-core .*measure.*waited 15s/)
+  assert.match(messages[2]!, /install .*running.*waited 17s/)
+  assert.match(messages[3]!, /install .*running.*waited 77s/)
+})
+
 test('only one checkout can replace a stale owner; status never takes the lock', async (t) => {
   const { home, start, run, status } = fixture(t)
   assert.equal(status().state, 'idle')
@@ -95,10 +150,15 @@ test('only one checkout can replace a stale owner; status never takes the lock',
   assert.doesNotMatch(JSON.stringify(current), /private-argument/)
   const blocked = run(cpu, 'router-core', '--lock-timeout', '0')
   assert.equal(blocked.status, 1)
-  assert.match(blocked.stderr, /still holds the benchmark lock/)
+  assert.match(
+    blocked.stderr,
+    /running.*still holds the benchmark lock.*--lock-timeout 0 min/,
+  )
+  assert.doesNotMatch(blocked.stderr, /private-argument/)
   const waiter = start(cli, 'build', '--', node, '-e', 'process.exit(9)')
   const [message] = await once(waiter.child.stderr, 'data')
   assert.match(String(message), /Waiting for/)
+  assert.doesNotMatch(String(message), /private-argument/)
   winner.child.stdin.end()
   assert.equal((await winner.done)[0], 0)
   assert.equal((await waiter.done)[0], 9)
