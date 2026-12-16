@@ -1572,7 +1572,8 @@ export class RouterCore<
     next: ParsedLocation,
     opts?: MatchRoutesOpts,
   ): Array<AnyRouteMatch> {
-    const [initialMatchedRoutes, rawParams, foundRoute] = this.matchPathname(
+    const [initialMatchedRoutes, rawParams, foundRoute] = matchPathname(
+      this,
       next.pathname,
     )
     let matchedRoutes = initialMatchedRoutes
@@ -1805,27 +1806,8 @@ export class RouterCore<
     return matches
   }
 
-  // Internal readers borrow cached URL params. Copy before exposing or parsing them.
-  private matchPathname(pathname: string): ReturnType<GetMatchRoutesFn> {
-    const match = findRouteMatch(
-      trimPathRight(pathname),
-      this.processedTree,
-      true,
-    )
-    return [
-      match?.branch || [this.routesById[rootRouteId]!],
-      match?.rawParams ?? createNull(),
-      match?.route,
-    ]
-  }
-
-  getMatchedRoutes: GetMatchRoutesFn = (pathname) => {
-    const result = this.matchPathname(pathname)
-    if (result[2 /* foundRoute */]) {
-      result[1 /* rawParams */] = copyRawParams(result[1 /* rawParams */])
-    }
-    return result
-  }
+  getMatchedRoutes: GetMatchRoutesFn = (pathname) =>
+    matchPathname(this, pathname, true)
 
   /**
    * Lightweight route matching for buildLocation.
@@ -1842,7 +1824,7 @@ export class RouterCore<
       return cached[1 /* result */]
     }
 
-    const [matchedRoutes, rawParams] = this.matchPathname(location.pathname)
+    const [matchedRoutes, rawParams] = matchPathname(this, location.pathname)
     const lastRoute = last(matchedRoutes)!
 
     // I don't know if we should run the full search middleware chain, or just validateSearch
@@ -1886,7 +1868,7 @@ export class RouterCore<
       params = lastStateMatch.params
     } else {
       // Parse params through the route chain
-      const strictParams: Record<string, unknown> = copyRawParams(rawParams)
+      const strictParams: Record<string, unknown> = copyParams(rawParams)
       for (const route of matchedRoutes) {
         try {
           extractStrictParams(route, strictParams)
@@ -1969,7 +1951,7 @@ export class RouterCore<
         dest.from &&
         dest._isNavigate
       ) {
-        const [allFromMatches] = this.getMatchedRoutes(dest.from)
+        const [allFromMatches] = matchPathname(this, dest.from)
         const [matchedRoutes, fullPath] = currentMatch()
 
         const matchedFrom = findLast(matchedRoutes, (d) => {
@@ -2013,8 +1995,10 @@ export class RouterCore<
         // typed destination mismatch, not a concrete URL to route-match.
         destRoutes = []
       } else {
-        const [matchedRoutes, rawParams, foundRoute] =
-          this.matchPathname(nextTo)
+        const [matchedRoutes, rawParams, foundRoute] = matchPathname(
+          this,
+          nextTo,
+        )
         destRoutes = matchedRoutes
 
         if (
@@ -2043,10 +2027,7 @@ export class RouterCore<
             break
           }
           if (nextParams === fromParams) {
-            nextParams = Object.assign(
-              createNull() as Record<string, unknown>,
-              nextParams,
-            )
+            nextParams = copyParams(nextParams)
           }
           try {
             Object.assign(nextParams, fn(nextParams))
@@ -2088,7 +2069,7 @@ export class RouterCore<
         !opts.leaveParams
       ) {
         try {
-          const foundRoute = this.getMatchedRoutes(nextPathname)[2]
+          const foundRoute = matchPathname(this, nextPathname)[2]
           if (foundRoute?.id !== destRoute.id) {
             console.warn(
               `Generated path "${nextPathname}" for route "${destRoute.id}" matched route "${foundRoute?.id}" instead. This can happen when multiple route templates resolve to the same URL. Use the route template that matches the intended route, or adjust params.stringify if it changed the target path.`,
@@ -2225,7 +2206,7 @@ export class RouterCore<
         this.processedTree,
       )
       if (match) {
-        const params = Object.assign(createNull(), match.rawParams)
+        const params = copyParams(match.rawParams)
         const { from: _from, params: maskParams, ...maskProps } = match.route
 
         // If mask has a params function, call it with the matched params as context
@@ -2904,13 +2885,30 @@ function validateSearch(validateSearch: AnyValidator, input: unknown): unknown {
   return {}
 }
 
-function copyRawParams(source: Record<PropertyKey, string>) {
-  const copy: Record<PropertyKey, string> = createNull()
-  // Extracted params contain only enumerable own data, including parser symbols.
-  for (const key of Reflect.ownKeys(source)) {
-    copy[key] = source[key]!
-  }
-  return copy
+// Internal readers borrow cached URL params. Copy before exposing or parsing them.
+function matchPathname(
+  router: AnyRouter,
+  pathname: string,
+  copy?: boolean,
+): ReturnType<GetMatchRoutesFn> {
+  const match = findRouteMatch(
+    trimPathRight(pathname),
+    router.processedTree,
+    true,
+  )
+  const route = match?.route ?? router.routesById[rootRouteId]!
+  const params = match?.rawParams
+  return [
+    (route._branch ??= buildRouteBranch(route)),
+    copy || !params ? copyParams(params) : params,
+    match?.route,
+  ]
+}
+
+function copyParams<T>(
+  source: Record<string, T> | undefined,
+): Record<string, T> {
+  return Object.assign(createNull(), source)
 }
 
 function resolveNextParams(
@@ -2920,15 +2918,11 @@ function resolveNextParams(
   if (spec === undefined || spec === true) {
     return base
   }
-  const next = createNull()
   if (spec === false || spec === null) {
-    return next
+    return createNull()
   }
-  if (typeof spec === 'function') {
-    Object.assign(next, base)
-    return Object.assign(next, spec(next))
-  }
-  return Object.assign(next, base, spec)
+  const next = copyParams(base)
+  return Object.assign(next, typeof spec === 'function' ? spec(next) : spec)
 }
 
 // Inherited params are read by param updaters and by template keys the

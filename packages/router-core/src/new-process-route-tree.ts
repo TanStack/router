@@ -540,7 +540,6 @@ export function findSingleMatch(
 type RouteMatch<T extends Extract<RouteLike, { fullPath: string }>> = {
   route: T
   rawParams: Record<string, string>
-  branch: ReadonlyArray<T>
 }
 
 export function findRouteMatch<
@@ -563,11 +562,7 @@ export function findRouteMatch<
   let result: RouteMatch<T> | null
 
   try {
-    result = findMatch(
-      path,
-      processedTree.segmentTree,
-      fuzzy,
-    ) as RouteMatch<T> | null
+    result = findMatch(path, processedTree.segmentTree, fuzzy)
   } catch (err) {
     if (err instanceof URIError) {
       result = null
@@ -576,10 +571,6 @@ export function findRouteMatch<
     }
   }
 
-  if (result) {
-    const route: T & { _branch?: ReadonlyArray<T> } = result.route
-    result.branch = route._branch ??= buildRouteBranch(route)
-  }
   cache.set(key, result)
   return result
 }
@@ -655,8 +646,7 @@ export function buildRouteBranch<T extends RouteLike>(route: T) {
     route = route.parentRoute as T
     list.push(route)
   }
-  list.reverse()
-  return list
+  return list.reverse()
 }
 
 type Capture = {
@@ -811,7 +801,8 @@ function findMatch<T extends RouteLike>(
   // of the same template reuse the branch but never a parser's input.
   function extract(candidate: Candidate<T>, validating = false) {
     const { node, skipped, capture: previous } = candidate
-    const params: Record<string, string> = createNull()
+    // Keep fast properties on V8 for repeated copies of the same route's keys.
+    const params: Record<string, string> = Object.setPrototypeOf({}, null)
     let depth = previous?.depth ?? 1
     let part = previous?.part ?? 1
     let param = previous?.param ?? 0
