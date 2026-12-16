@@ -1,7 +1,8 @@
+import { isServer } from '@tanstack/router-core/isServer'
 import { functionalUpdate } from './utils'
 
 import type { AnyRoute } from './route'
-import type { RouterState } from './router'
+import type { AnyRouter, RouterState } from './router'
 import type { FullSearchSchema } from './routeInfo'
 import type { ParsedLocation } from './location'
 import type { AnyRouteMatch } from './Matches'
@@ -91,7 +92,7 @@ export interface RouterStores<in out TRouteTree extends AnyRoute> {
 
 export function createRouterStores<TRouteTree extends AnyRoute>(
   initialLocation: RouterState<TRouteTree>['location'],
-  config: StoreConfig,
+  config: StoreConfig & { router?: AnyRouter },
 ): RouterStores<TRouteTree> {
   const { createMutableStore, createReadonlyStore, batch } = config
 
@@ -106,10 +107,12 @@ export function createRouterStores<TRouteTree extends AnyRoute>(
   const ids = createMutableStore<Array<string>>([])
 
   const published = createMutableStore<Array<AnyRouteMatch>>([])
-  // TODO(v2): Move fetching progress off RouteMatch so full-match readers
-  // can share the renderer's snapshot.
+  // Only the client publishes fetching progress between snapshots.
+  let legacyMatches: Array<AnyRouteMatch> | undefined
   const matches = createReadonlyStore(() =>
-    ids.get().map((id) => byRoute.get(id)!.get()!),
+    (isServer ?? config.router?.isServer)
+      ? (legacyMatches ?? published.get())
+      : ids.get().map((id) => byRoute.get(id)!.get()!),
   )
 
   // compatibility "big" state store
@@ -155,6 +158,24 @@ export function createRouterStores<TRouteTree extends AnyRoute>(
 
   // setters to update non-reactive utilities in sync with the reactive stores
   function setMatches(nextMatches: Array<AnyRouteMatch>) {
+    if (isServer ?? config.router?.isServer) {
+      // A fresh request publishes once, so there are no departures.
+      const nextIds = new Array<string>(nextMatches.length)
+      const last = nextMatches[nextMatches.length - 1]!
+      for (const match of nextMatches) {
+        nextIds[match.index] = match.routeId
+        getMatchStore(match.routeId).set(match)
+        // A legacy notFoundRoute can append a route already in the branch.
+        // Public readers see the last occurrence; the renderer needs both.
+        if (match.routeId === last.routeId && match !== last) {
+          legacyMatches = nextMatches.slice()
+          legacyMatches[match.index] = last
+        }
+      }
+      ids.set(nextIds)
+      published.set(nextMatches)
+      return
+    }
     batch(() => {
       // Reconcile membership before releasing departing matches.
       const previousIds = ids.get()

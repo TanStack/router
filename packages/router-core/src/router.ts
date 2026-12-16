@@ -1380,7 +1380,17 @@ export class RouterCore<
       if (this.latestLocation) {
         const config = this.getStoreConfig(this)
         this.batch = config.batch
-        this.stores = createRouterStores(this.latestLocation, config)
+        this.stores = createRouterStores(
+          this.latestLocation,
+          (isServer ?? this.isServer)
+            ? {
+                router: this,
+                createMutableStore: config.createMutableStore,
+                createReadonlyStore: config.createReadonlyStore,
+                batch: config.batch,
+              }
+            : config,
+        )
 
         if (!(isServer ?? this.isServer)) {
           setupScrollRestoration(this)

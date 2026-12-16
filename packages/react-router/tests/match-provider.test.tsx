@@ -195,12 +195,16 @@ test('SSR keeps the child of a route also used as the legacy fallback', async ()
   })
   const router = createRouter({
     routeTree: root.addChildren([fallback.addChildren([details])]),
-    notFoundRoute: fallback,
     history: createMemoryHistory({ initialEntries: ['/404/details/extra'] }),
     isServer: true,
   })
+  router.update({ notFoundRoute: fallback })
   await router.load()
+  // Public matches resolve both occurrences through the last route entry.
+  expect(router.state.matches.map((match) => match.index)).toEqual([0, 3, 2, 3])
   expect(renderToString(<RouterProvider router={router} />)).toContain(
     'Details',
   )
+  router.update({ notFoundRoute: undefined })
+  expect(router.state.matches.map((match) => match.index)).toEqual([0, 3, 2, 3])
 })
