@@ -5,7 +5,7 @@ import { mergeHeaders } from './headers'
 import {
   attachRouterServerSsrUtils,
   getNormalizedURL,
-  getOrigin,
+  resolveRequestOrigin,
 } from './ssr-server'
 import {
   bindSsrResponseToRequest,
@@ -68,10 +68,7 @@ export function createRequestHandler<TRouter extends AnyRouter>({
       const requestUrl = request.url
       const { url } = getNormalizedURL(requestUrl, 'http://localhost')
       const origin = url.origin
-      const href = url.href.replace(origin, '')
-
-      // Create a history for the router
-      const history = createServerHistory(href)
+      const history = createServerHistory(url.pathname + url.search + url.hash)
 
       // Update the router with the history and context
       router.update({
@@ -79,7 +76,9 @@ export function createRequestHandler<TRouter extends AnyRouter>({
         // A relative request can acquire an origin during normalization.
         origin:
           router.options.origin ??
-          (requestUrl.startsWith(origin + '/') ? origin : getOrigin(request)),
+          (requestUrl.startsWith(origin + '/')
+            ? origin
+            : resolveRequestOrigin(requestUrl)),
       })
 
       await router.load({

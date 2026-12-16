@@ -66,20 +66,20 @@ test.each([
   },
 )
 
-test('a protocol-relative request URL does not supply the router origin', async () => {
-  class RelativeRequest extends Request {
-    override get url() {
-      return '//other.example/'
-    }
-  }
+test('a protocol-relative request falls back to localhost without rereading the URL', async () => {
+  const request = new Request('https://example.com/')
+  const getUrl = vi
+    .spyOn(request, 'url', 'get')
+    .mockReturnValueOnce('//other.example/')
 
   const response = await createRequestHandler({
     createRouter: () =>
       createTestRouter({ isServer: true, routeTree: new BaseRootRoute() }),
-    request: new RelativeRequest('http://localhost/'),
+    request,
   })(({ router }) => Response.json(router.origin))
 
   expect(await response.json()).toBe('http://localhost')
+  expect(getUrl).toHaveBeenCalledTimes(1)
 })
 
 test.each([
