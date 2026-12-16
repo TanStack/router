@@ -227,6 +227,11 @@ function useHydrationGate(props: InternalHydrateProps) {
 
     const preload = () => latestRef.current.preload?.() ?? Promise.resolve()
     const prefetchInput = latestRef.current.prefetch
+    const reportError = (signal: AbortSignal) => (error: unknown) => {
+      if (!signal.aborted) {
+        setPrefetchError(error)
+      }
+    }
 
     if (typeof prefetchInput === 'function') {
       if (controller.promise) {
@@ -240,11 +245,7 @@ function useHydrationGate(props: InternalHydrateProps) {
           waitFor,
         }),
       )
-      controller.promise.catch((error) => {
-        if (!controller.abortController.signal.aborted) {
-          setPrefetchError(error)
-        }
-      })
+      controller.promise.catch(reportError(controller.abortController.signal))
       return
     }
 
@@ -258,7 +259,7 @@ function useHydrationGate(props: InternalHydrateProps) {
         didPrefetchRef.current = true
         void preload()
       }
-    })
+    }, reportError(pending.signal))
     return () => pending.abort()
   }, [hasPrefetch, prefetchTrigger, latestRef])
 
@@ -340,10 +341,10 @@ function useHydrationGate(props: InternalHydrateProps) {
         dispose()
         throw error
       }
-      // A trigger can fire during setup, before it returns its cleanup.
-      if (controller.hydrationRequested) {
-        stopWaiting()
-      }
+    }
+    // A trigger can fire during setup, before it returns its cleanup.
+    if (controller.hydrationRequested) {
+      stopWaiting()
     }
     return dispose
   }, [hydrateStrategy, subscribe])

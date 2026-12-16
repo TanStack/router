@@ -166,25 +166,43 @@ afterEach(() => {
 })
 
 describe('Hydrate', () => {
-  it('releases earlier subscriptions when a shared trigger fails during setup', async () => {
-    const stop = vi.fn()
-    const pending = createTrigger(() => stop)
-    const failing = createTrigger(() => {
-      throw new Error('subscription failed')
-    })
-    await expect(
-      renderAsync(
+  it.each([visible(), condition(false)])(
+    'reports prefetch setup failure and releases earlier subscriptions for $_t',
+    async (when) => {
+      const stop = vi.fn()
+      const pending = createTrigger(() => stop)
+      const error = new Error('subscription failed')
+      const failing = createTrigger(() => {
+        throw error
+      })
+      const preload = vi.fn()
+      const ui = (
         <InternalHydrate
-          when={visible()}
+          when={when}
           prefetch={any(pending(), failing())}
-          p={vi.fn()}
+          p={preload}
         >
           <InteractiveChild />
-        </InternalHydrate>,
-      ),
-    ).rejects.toThrow('subscription failed')
-    expect(stop).toHaveBeenCalledOnce()
-  })
+        </InternalHydrate>
+      )
+      if (when._t === 'visible') {
+        await expect(renderAsync(ui)).rejects.toBe(error)
+      } else {
+        const { container, root } = await hydrateFromServer(
+          <InternalHydrate when={when} p={preload}>
+            <InteractiveChild />
+          </InternalHydrate>,
+        )
+        try {
+          await expect(act(async () => root.render(ui))).rejects.toBe(error)
+        } finally {
+          await unmountHydratedRoot(root, container)
+        }
+      }
+      expect(stop).toHaveBeenCalledOnce()
+      expect(preload).not.toHaveBeenCalled()
+    },
+  )
 
   it('keeps an inline idle prefetch and mixed hydration wait across rerenders', async () => {
     const preload = vi.fn(() => Promise.resolve())
