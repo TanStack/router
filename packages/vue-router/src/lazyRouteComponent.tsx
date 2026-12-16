@@ -1,24 +1,9 @@
 import * as Vue from 'vue'
+import { isModuleNotFoundError } from '@tanstack/router-core'
+import { isServer } from '@tanstack/router-core/isServer'
 import { Outlet } from './Match'
 import { ClientOnly } from './ClientOnly'
 import type { AsyncRouteComponent } from './route'
-
-// If the load fails due to module not found, it may mean a new version of
-// the build was deployed and the user's browser is still using an old version.
-// If this happens, the old version in the user's browser would have an outdated
-// URL to the lazy module.
-// In that case, we want to attempt one window refresh to get the latest.
-function isModuleNotFoundError(error: any): boolean {
-  // chrome: "Failed to fetch dynamically imported module: http://localhost:5173/src/routes/posts.index.tsx?tsr-split"
-  // firefox: "error loading dynamically imported module: http://localhost:5173/src/routes/posts.index.tsx?tsr-split"
-  // safari: "Importing a module script failed."
-  if (typeof error?.message !== 'string') return false
-  return (
-    error.message.startsWith('Failed to fetch dynamically imported module') ||
-    error.message.startsWith('error loading dynamically imported module') ||
-    error.message.startsWith('Importing a module script failed')
-  )
-}
 
 export function lazyRouteComponent<
   T extends Record<string, any>,
@@ -37,7 +22,7 @@ export function lazyRouteComponent<
 
   const load = () => {
     // If we're on the server and SSR is disabled for this component
-    if (typeof document === 'undefined' && ssr?.() === false) {
+    if ((isServer ?? typeof document === 'undefined') && ssr?.() === false) {
       comp = (() => null) as any
       return Promise.resolve(comp)
     }
@@ -47,7 +32,7 @@ export function lazyRouteComponent<
       error = undefined
       loadPromise = importer()
         .then((res) => {
-          if (typeof document !== 'undefined') {
+          if (!(isServer ?? typeof document === 'undefined')) {
             loadPromise = undefined
             ;(lazyComp as any).preload = undefined
           }
@@ -97,14 +82,13 @@ export function lazyRouteComponent<
         }
       })
 
-      // Handle module not found error with reload attempt
-      if (
-        errorState.value &&
-        isModuleNotFoundError(errorState.value) &&
-        !attemptedReload
-      ) {
+      if (errorState.value) {
+        if (!isModuleNotFoundError(errorState.value)) {
+          throw errorState.value
+        }
         if (
-          typeof window !== 'undefined' &&
+          !attemptedReload &&
+          !(isServer ?? typeof window === 'undefined') &&
           typeof sessionStorage !== 'undefined'
         ) {
           // Try to reload once on module not found error
@@ -116,11 +100,6 @@ export function lazyRouteComponent<
             return () => null // Return empty while reloading
           }
         }
-      }
-
-      // If we have a non-module-not-found error, throw it
-      if (errorState.value && !isModuleNotFoundError(errorState.value)) {
-        throw errorState.value
       }
 
       // Return a render function
