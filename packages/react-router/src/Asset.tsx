@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
 import { isServer } from '@tanstack/router-core/isServer'
 import { useRouter } from './useRouter'
 import { useHydrated } from './ClientOnly'
@@ -27,44 +28,66 @@ function warnScriptSrcAndChildren(
   }
 }
 
-export function renderServerScript(
-  attrs: ScriptAttrs | undefined,
-  children: string | undefined,
-  preventScriptHoist?: boolean,
-  key?: React.Key,
+function renderServerAsset(
+  asset: RouterManagedTag & {
+    preventScriptHoist?: boolean
+  },
+  nonce: string | undefined,
+  props: NonNullable<RouterManagedTag['attrs']> = asset.attrs ?? {},
 ): React.ReactElement | null {
-  if (process.env.NODE_ENV !== 'production') {
-    warnScriptSrcAndChildren(attrs, children)
+  const { children } = asset
+  switch (asset.tag) {
+    case 'title':
+      props.children = children
+      return jsx('title', props)
+    case 'meta':
+      return jsx('meta', props)
+    case 'link':
+      if (props.precedence == null && props.rel === 'stylesheet') {
+        props.precedence = 'default'
+      }
+      props.nonce = nonce
+      return jsx('link', props)
+    case 'style':
+      if (
+        asset.inlineCss &&
+        (process.env.TSS_INLINE_CSS_ENABLED === 'true' ||
+          (process.env.TSS_INLINE_CSS_ENABLED === undefined && isServer))
+      ) {
+        props[INLINE_CSS_HYDRATION_ATTR] = ''
+        props.dangerouslySetInnerHTML = { __html: children ?? '' }
+      } else {
+        props.dangerouslySetInnerHTML =
+          children === undefined ? undefined : { __html: children }
+      }
+      props.nonce = nonce
+      return jsx('style', props)
+    case 'script':
+      if (process.env.NODE_ENV !== 'production') {
+        warnScriptSrcAndChildren(props, children)
+      }
+      if (props.src) {
+        if (asset.preventScriptHoist) {
+          // Keep TanStack Start's async entry after router dehydration.
+          props.onLoad = noopScriptHandler
+        }
+        return jsx('script', props)
+      }
+      return typeof children === 'string' ? (
+        <script {...props} dangerouslySetInnerHTML={{ __html: children }} />
+      ) : null
+    default:
+      return null
   }
+}
 
-  if (attrs?.src) {
-    if (!preventScriptHoist) {
-      return <script key={key} {...attrs} />
-    }
-
-    return (
-      <script
-        key={key}
-        {...attrs}
-        // React hoists async src scripts into <head> during SSR unless they
-        // have an event handler. TanStack Start's client entry must stay after
-        // router dehydration.
-        onLoad={noopScriptHandler}
-      />
-    )
-  }
-
-  if (typeof children === 'string') {
-    return (
-      <script
-        key={key}
-        {...attrs}
-        dangerouslySetInnerHTML={{ __html: children }}
-      />
-    )
-  }
-
-  return null
+export function renderServerAssets(
+  assets: Array<RouterManagedTag>,
+  nonce?: string,
+) {
+  const children = assets.map((asset) => renderServerAsset(asset, nonce))
+  // This server-only list is never reconciled, so it needs no per-tag keys.
+  return jsxs(Fragment, { children })
 }
 
 function setScriptAttrs(
@@ -92,8 +115,21 @@ export function Asset(
     preventScriptHoist?: boolean
   },
 ): React.ReactElement | null {
+  // --- Server rendering ---
+  if (
+    isServer ??
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+    useRouter({ warn: false })?.isServer ??
+    typeof document === 'undefined'
+  ) {
+    // React can freeze props in development. Only generated tags own their attrs.
+    return renderServerAsset(asset, asset.nonce, { ...asset.attrs })
+  }
+
+  // --- Client rendering ---
   const { attrs, children, nonce } = asset
   // React 19 compares this object by reference before assigning innerHTML.
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
   const innerHTML = React.useMemo(
     () => (children === undefined ? undefined : { __html: children }),
     [children],
@@ -186,20 +222,10 @@ export function Script({
   asset: {
     attrs?: ScriptAttrs
     children?: string
-    preventScriptHoist?: boolean
   }
 }) {
   const { attrs, children } = asset
-  // --- Server rendering ---
-  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-  if (isServer ?? useRouter().isServer) {
-    return renderServerScript(attrs, children, asset.preventScriptHoist)
-  }
-
-  // --- Client rendering ---
-  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
   const hydrated = useHydrated()
-  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
   const innerHTML = React.useMemo(
     () => (children === undefined ? undefined : { __html: children }),
     [children],
@@ -214,7 +240,6 @@ export function Script({
     warnScriptSrcAndChildren(attrs, children)
   }
 
-  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
   React.useEffect(() => {
     if (dataScript) {
       return

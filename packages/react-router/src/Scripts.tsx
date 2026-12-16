@@ -5,7 +5,7 @@ import {
   getSsrBodyScriptParts,
 } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
-import { Script, renderServerScript } from './Asset'
+import { Script, renderServerAssets } from './Asset'
 import { useRouter } from './useRouter'
 import type { RouterManagedTag } from '@tanstack/router-core'
 
@@ -29,13 +29,13 @@ export const Scripts = () => {
       router.ssr?.manifest,
       nonce,
     )
-    for (const script of parts[1]) {
+    const manifestScripts: Array<ScriptRenderAsset> = parts[1]
+    for (const script of manifestScripts) {
       if (typeof script.attrs?.src === 'string') {
-        const scriptWithHoist = script as ScriptRenderAsset
-        scriptWithHoist.preventScriptHoist = true
+        script.preventScriptHoist = true
       }
     }
-    return renderServerScripts(
+    return renderServerAssets(
       composeSsrBodyScripts(
         parts,
         router.serverSsr?.takeInitialHydrationScriptTags(),
@@ -62,21 +62,6 @@ export const Scripts = () => {
       {scripts.map((asset, i) => (
         <Script key={`tsr-scripts-${asset.tag}-${i}`} asset={asset} />
       ))}
-    </>
-  )
-}
-
-function renderServerScripts(scripts: Array<ScriptRenderAsset>) {
-  return (
-    <>
-      {scripts.map((asset, i) =>
-        renderServerScript(
-          asset.attrs,
-          asset.children,
-          asset.preventScriptHoist,
-          `tsr-scripts-${asset.tag}-${i}`,
-        ),
-      )}
     </>
   )
 }
