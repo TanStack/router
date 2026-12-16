@@ -18,6 +18,7 @@ import type {
 type VisibleGate = {
   p: Promise<void> & { status?: string }
   s: () => void
+  stopPrefetch?: void | (() => void)
 }
 
 /* @__NO_SIDE_EFFECTS__ */
@@ -59,6 +60,8 @@ export function VisibleHydrate(
       s: () => {
         nextGate.p.status = 'fulfilled'
         resolvePromise()
+        nextGate.stopPrefetch?.()
+        nextGate.stopPrefetch = undefined
       },
     }
     if (
@@ -73,15 +76,19 @@ export function VisibleHydrate(
   })
 
   React.useEffect(() => {
-    if (!preload || !prefetch) {
+    if (!preload || !prefetch || gate.p.status === 'fulfilled') {
       return
     }
 
-    return prefetchStrategy(prefetch)._s?.({
+    gate.stopPrefetch = prefetchStrategy(prefetch)._s?.({
       element: markerRef.current,
       prefetch: preload,
     })
-  }, [prefetch, preload])
+    return () => {
+      gate.stopPrefetch?.()
+      gate.stopPrefetch = undefined
+    }
+  }, [gate, prefetch, preload])
 
   React.useEffect(() => {
     if (gate.p.status === 'fulfilled') return
