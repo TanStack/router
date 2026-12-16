@@ -1,4 +1,12 @@
-import { Link, RouterContextProvider } from '@tanstack/react-router'
+import {
+  Link,
+  RouterContextProvider,
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  lazyFn,
+} from '@tanstack/react-router'
 import {
   hover,
   idle,
@@ -26,6 +34,51 @@ function plan(timeout: number) {
   return preloadPlan({ code: idle({ timeout }), data: hover({ delay: 50 }) })
 }
 const prepared = plan(1000)
+
+const products = Array.from({ length: 100 }, (_, id) => ({ id: String(id) }))
+const warm = preloadPlan({ code: idle() })
+
+export function mountIdleProducts(container: HTMLElement) {
+  let imports = 0
+  let loads = 0
+  const rootRoute = createRootRoute()
+  const product = createRoute({
+    getParentRoute: () => rootRoute,
+    path: 'products/$id',
+    loader: lazyFn(async () => {
+      imports++
+      return { default: () => ++loads }
+    }),
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([product]),
+    history: createMemoryHistory(),
+  })
+  const root = createRoot(container)
+  flushSync(() => {
+    root.render(
+      <RouterContextProvider router={router}>
+        {products.map((params) => (
+          <Link<typeof router, '/', '/products/$id'>
+            key={params.id}
+            to="/products/$id"
+            params={params}
+            preload={warm}
+          >
+            {params.id}
+          </Link>
+        ))}
+      </RouterContextProvider>,
+    )
+  })
+  return {
+    counts: () => [imports, loads],
+    dispose() {
+      root.unmount()
+      router.history.destroy()
+    },
+  }
+}
 
 export function mountPreloadLinks(
   container: HTMLElement,

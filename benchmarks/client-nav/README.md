@@ -262,8 +262,15 @@ Compare disabled preloading with a hoisted `preloadPlan`, an equivalent inline p
 and an inline plan alternating the idle timeout between 1 and 2 seconds.
 All plans use a 50 ms hover delay. Untimed checks verify the same anchors
 updated in place and one shared idle wakeup stays pending (none if disabled).
-Only a changed timeout replaces the wakeup. The harness never delivers idle
+Only a changed timeout replaces the wakeup. The rerender harness never delivers idle
 callbacks and checks that unmount cancels the last one.
+
+`idle product code dispatch` separately measures the synchronous work of
+delivering all pending idle callbacks for 100 distinct product URLs sharing
+one split loader. Each iteration mounts fresh Links and a fresh router before
+timing. Afterward it lets imports settle and checks for one import and no
+loader executions. This excludes browser scheduling, network time and promise
+settlement; it is not a measure of the main thread's available idle time.
 
 The parent-only control leaves all other Link props stable and counts
 renders with a stable child function. Untimed checks require only the initial

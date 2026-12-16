@@ -344,6 +344,28 @@ test('inline triggers keep their own timers across real rerenders', async () => 
   expect(importer).toHaveBeenCalledTimes(2)
 })
 
+test('changing a focus delay keeps the pending hover without another pointer event', async () => {
+  vi.useFakeTimers()
+  const { router, beforeLoad } = setup()
+  const app = (delay: number) => (
+    <RouterContextProvider router={router}>
+      <Link
+        to="/products/1"
+        preload={preloadPlan({
+          data: any(hover({ delay: 80 }), focus({ delay })),
+        })}
+      />
+    </RouterContextProvider>
+  )
+  const view = render(app(50))
+  fireEvent.pointerOver(screen.getByRole('link'))
+  await vi.advanceTimersByTimeAsync(60)
+  view.rerender(app(100))
+  expect(beforeLoad).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(20)
+  expect(beforeLoad).toHaveBeenCalledOnce()
+})
+
 test('createLink composes events and cancels stale work', async () => {
   vi.useFakeTimers()
   const { router, beforeLoad } = setup('intent')

@@ -15,6 +15,50 @@ if (app.serverEnvironment !== false) {
 
 afterEach(() => vi.unstubAllGlobals())
 
+test('idle product code dispatch', async ({ bench }) => {
+  const container = document.body.appendChild(document.createElement('div'))
+  const pending = new Map<number, IdleRequestCallback>()
+  let mounted!: ReturnType<typeof app.mountIdleProducts>
+  let id = 0
+  vi.stubGlobal('requestIdleCallback', (callback: IdleRequestCallback) => {
+    pending.set(++id, callback)
+    return id
+  })
+  vi.stubGlobal('cancelIdleCallback', (key: number) => pending.delete(key))
+  const deadline = { didTimeout: false, timeRemaining: () => 50 }
+  function beforeEach() {
+    mounted = app.mountIdleProducts(container)
+  }
+  function dispatch() {
+    for (const callback of pending.values()) {
+      callback(deadline)
+    }
+    pending.clear()
+  }
+  async function finish() {
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(mounted.counts()).toEqual([1, 0])
+    mounted.dispose()
+  }
+  try {
+    beforeEach()
+    const links = [...container.querySelectorAll('a')]
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(
+      Array.from({ length: 100 }, (_, i) => `/products/${i}`),
+    )
+    expect(mounted.counts()).toEqual([0, 0])
+    dispatch()
+    await finish()
+    await bench(
+      'idle: dispatch 100 product URLs sharing a split loader',
+      { beforeEach, afterEach: finish, async: true },
+      dispatch,
+    ).run({ ...samplingOptions, time: 1000, warmupIterations: 10 })
+  } finally {
+    container.remove()
+  }
+})
+
 const modes = ['disabled', 'prepared', 'inline'] as const
 for (const parentOnly of [false, true]) {
   for (const mode of parentOnly ? modes : ([...modes, 'changed'] as const)) {
