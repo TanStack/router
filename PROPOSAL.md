@@ -291,29 +291,92 @@ already migrated defaults and route factories. No new export is proposed
 for the current checkpoint.
 
 **Recommendation:** treat `/future` as a migration path, not a v1 size
-win. If offered, give it the intended v2 shape from day one. A consumer
-could then change imports only after moving menus to `NavLink`, replacing
-string defaults and adjusting route-bound links. Prefer flat props and
-today's memoization for the next experiment:
+win. Keep flat props and today's memoization. A later import-only switch
+requires moving menus to explicit active behavior, replacing string
+defaults and adjusting route-bound links first.
+
+### One Link with composable active behavior
+
+**A separate `NavLink` isn't required.** Let the same Link opt into
+matching with `active`, independently of `preload`. Import a behavior,
+not a flag that makes Link import every matcher. Leave today's Link,
+`createLink` and route-bound Links unchanged.
 
 ```tsx
-// Sketch, not exports in this PR
-import { linkOptions } from '@tanstack/react-router'
-import { Link, NavLink } from '@tanstack/react-router/future'
+// Design sketch only. These are not exports in this PR.
+import {
+  Link,
+  activeLink,
+  customActiveLink,
+} from '@tanstack/react-router/future'
 
-const item = linkOptions({ to: '/product', preload: product })
-// <Link {...item} className="row">View product</Link>
-// <NavLink to="/" activeOptions={{ exact: true }}>Home</NavLink>
+const menuItem = activeLink({
+  exact: true,
+  activeProps: { className: 'selected' },
+})
+const section = customActiveLink({
+  match: ({ current, next }) =>
+    current.pathname === next.pathname ||
+    current.pathname.startsWith(`${next.pathname}/`),
+  activeProps: { className: 'expanded' },
+})
+
+function Menu() {
+  return (
+    <nav>
+      <Link to="/" active={menuItem}>
+        Home
+      </Link>
+      <Link to="/products" active={menuItem} preload={product}>
+        Products
+      </Link>
+      <Link to="/docs" active={section}>
+        {({ isActive }) => (isActive ? 'Reading docs' : 'Docs')}
+      </Link>
+    </nav>
+  )
+}
 ```
 
-Use `NavLink` for current-page announcements even without active CSS.
-It owns matching, active/inactive props, class, `data-status`, `aria-current`,
-render-function children and hash-sensitive hydration. Custom hosts using
-these features need the active variant too. Keep today's `createLink`
-unchanged. Plain links still need external URL classification, SSR and
-reactive hrefs. The [v2 navigation object alternative](https://github.com/TanStack/router/blob/699f9725db36bd3be36cac82f219b18fa0bcc57f/V2.md#link-handling)
-would pass `navigation={item}` instead. It loses a [common render bailout](#navigation-object-adoption)
-unless the caller hoists `item` or the component compares its contents.
+The descriptor carries **rules, not a result**. Each Link matches its
+own resolved destination against the location it displays. A plain Link
+does no matching and adds no current-page announcement. An exact page
+match sets `aria-current="page"`; style it with
+`[aria-current="page"] { font-weight: bold; }` even without `activeProps`.
+Partial and custom matches set `data-status="active"` without declaring
+an ancestor to be the current page. Opt in to `ariaCurrent: 'page'` or
+`'location'` when the matcher establishes that meaning. This distinction
+is for the new API only.
+
+**One contract, two import paths.** `activeLink` supplies the standard
+matcher. `customActiveLink` requires a pure `match({ current, next,
+basepath }) => boolean` and supplies the **same** styling, inactive props,
+render children and hydration behavior. No hooks, subscriptions or router
+lookups in a matcher. Return a boolean, not a fresh props object on every
+location update. The factory owns how to apply it; don't expose mutable
+anchor props, refs or event handlers to the matcher. Passing `match` to
+`activeLink` also worked but [retained its fallback](#active-behavior-import-costs).
+Prefer the separate custom import if custom-only apps should avoid it.
+The light marker and status-only helpers below are controls, not a
+recommendation to publish four factories.
+
+Keep search values `unknown` until narrowed: these are parsed URLs, not
+validated loader inputs. Expose `hash` to custom matchers only with
+`includeHash: true`. Such Links render inactive on the server and first
+hydration pass, then compare against the browser hash. In a strict
+TypeScript consumer sketch, intersecting `NavigateOptions` with host and
+behavior props preserved `to`, params, search, ref and render-child
+inference. Wrapping the generic Link props in `Omit` lost destination
+inference. A generic `includeHash` with a default of `false` kept the
+matcher context typed where a union of callback signatures inferred
+`any`. This checks the proposed declarations, not a released API.
+
+Custom hosts need the same opt-in. Reserve `active` only on the new Link:
+today a host may already use that prop. Plain links still need external
+URL classification, SSR and reactive hrefs. The [v2 navigation object alternative](https://github.com/TanStack/router/blob/699f9725db36bd3be36cac82f219b18fa0bcc57f/V2.md#link-handling)
+would pass `navigation={linkOptions({ to: '/products' })}` instead. It
+loses a [common render bailout](#navigation-object-adoption) unless the
+caller hoists the object or the component compares its contents.
 
 ## Alternative: make the schedule own its lifetime
 
@@ -514,7 +577,7 @@ imports both components.
 
 #### Flat Link and opt-in NavLink
 
-**Use this split only where the distinction is intentional.** Plain
+**Static component control.** Plain
 product links can skip current-page tracking. With both imports, the
 active module stays: the split itself costs 206 B, even though removing
 legacy code makes the whole v2 graph 568 B smaller than the additive PR.
@@ -527,7 +590,7 @@ Per switch, the flat split reduced active matches **12 → 2** and Link
 renders **4 → 2**, but kept **12 → 12** `buildLocation` calls. Every
 anchor kept its node and href. Exactly one menu link had the active class,
 render child and `aria-current="page"`. The matching product no longer
-announced itself; use `NavLink` wherever that announcement is required.
+announced itself; in this control `NavLink` owns that announcement.
 These counts came from separate instrumented builds, outside timing.
 
 Both the flat split and the object variant passed the custom-host and
@@ -561,6 +624,90 @@ The round-trip medians favor the split, but minimum-time intervals
 include zero and A/A varies widely. Rely on the work counts, not a
 promised speedup. This compares complete variants, not matching alone
 or browser paint. It doesn't establish a mount improvement over main.
+
+#### Active behavior import costs
+
+**Prefer one Link for composition, not because it's smaller than the
+static split.** In the v2 graph a plain Link paid 179 B more and a fully
+styled menu paid 507 B more than the corresponding static components.
+The lighter exact marker saved 524 B vs that static menu by omitting
+configurable matching, styling, render children and hash handling.
+Keep `NavLink` as a size comparison, not a required second component.
+
+Same generated fixture and corrected flat control as above. The inactive
+menu keeps the Home anchor, class, 50 ms intent plan and plain product
+Link. Only active behavior changes. The custom matcher compares paths
+and excludes preview searches. Values are initial and all-chunk minified
+bytes **raw / Brotli / gzip**; lazy JS stayed at 140, 53 and 118 raw B.
+
+| Change in the isolated production graph                   |              Initial |           All chunks |
+| --------------------------------------------------------- | -------------------: | -------------------: |
+| v2 static plain → one Link, prepared                      |      +179 / −3 / +75 |      +179 / −7 / +76 |
+| v2 static plain → one Link, off                           |      +179 / +8 / +75 |      +179 / −5 / +79 |
+| v2 static NavLink menu → hoisted `activeLink`             |    +507 / +65 / +166 |    +507 / +73 / +166 |
+| v2 inactive menu → exact page marker only                 |    +246 / +103 / +84 |    +246 / +105 / +83 |
+| v2 inactive menu → custom status only                     |   +398 / +148 / +146 |   +398 / +149 / +144 |
+| v2 inactive menu → hoisted `activeLink`                   | +1,277 / +461 / +451 | +1,277 / +469 / +449 |
+| v2 inactive menu → inline `activeLink`                    | +1,272 / +488 / +449 | +1,272 / +503 / +447 |
+| v2 inactive menu → `activeLink({ match, activeProps })`   | +1,339 / +565 / +470 | +1,339 / +577 / +472 |
+| v2 inactive menu → `customActiveLink` with the same props |   +907 / +387 / +323 |   +907 / +409 / +319 |
+| v1 main → one Link, old only, off                         | +1,136 / +286 / +430 | +1,136 / +277 / +430 |
+| v1 additive PR → one Link, old only, off                  |     +290 / −4 / +145 |    +290 / −15 / +144 |
+| v1 static split → one Link, old only, off                 |     +320 / −7 / +124 |     +320 / −5 / +122 |
+| v1 static split → one Link, future only, prepared         |   +347 / +105 / +127 |   +347 / +108 / +124 |
+| v1 static split → one Link, mixed with `Route.Link`       |    +354 / +90 / +133 |    +354 / +99 / +132 |
+| v1 static NavLink menu → hoisted `activeLink`             |   +577 / +175 / +198 |   +577 / +172 / +196 |
+
+**What do existing users pay?** With only the old Link and `preload={false}`,
+initial raw JS went from 294,766 B on main to 295,612 B on the additive
+PR, 295,582 B in the static split and 295,902 B with composable behavior.
+The last **320 B vs static** aren't an unused import. Source maps put
+about 170 B in adapting the existing active behavior (matcher context,
+configurable marker and method table), 69 B in the scoped snapshot,
+48 B in filtering and comparing the new prop only on future Links, and
+36 B in dispatch and applying props. The legacy preload path stayed at
+548 B. The new factories and plan hooks dropped out. There's no single
+optional dependency to remove; v1 still needs its own active behavior.
+
+**What actually tree-shakes?** Switching only the styled custom import
+saved **432 / 178 / 147 B** initially and **432 / 168 / 153 B** overall
+in v2. Source maps retained the same 363 B of styling/child code and
+78 B hash helper in both builds. The 258 B default matcher disappeared;
+mapped bytes are attribution, not net deltas. The v1 route classes keep
+it, reducing the saving to 34 / 34 / 9 B initially and 34 / 31 / 8 B
+overall. With a second menu item using the default matcher, the saving
+vanished: v2 **0 / +67 / +5** initially, **0 / +70 / +6** overall;
+v1 **0 / +12 / +3**, **0 / +11 / +5**.
+
+The plain v2 build dropped all four pieces: default matcher, projection,
+hash helper and exact marker. The marker used normalized path and exact
+parsed search, ignored hash and added only `aria-current`. The custom
+status control kept hash support but no default matcher or styling.
+Keep shared functions as standalone references: reading methods from a
+shared object during module initialization retained styling even in the
+plain build. Accepting raw `{ match }` instead kept hash and attribute
+handling in Link: just **+86 / +74 / +31** initially, **+86 / +85 / +32**
+overall for that custom menu, but **+347 / +67 / +138** in both graphs
+for every plain prepared v2 consumer vs the static control.
+
+**Behavior.** The existing scoped snapshot calls the selected matcher
+with the location and the `next` it already built. Key the snapshot on
+the matcher and stable matching options, not the fresh descriptor.
+Apply styles and children at render. No extra hook, store or preload
+policy. Across the same four item switches, all active variants matched
+and rendered two Links per switch; no opt-in matched and rendered zero.
+All twelve href projections remained. These are counts, not timings.
+
+In production React/jsdom, hoisting one behavior across two destinations
+selected only the right item. Fresh equal inline options with stable
+children and callbacks skipped renders and location builds. A new
+callback is a new rule. Seven changes of matcher, style or mode at fixed
+href kept the anchor, ref and one preload subscription. Both full custom
+imports agreed on inactive server markup, class, child and
+`aria-current="location"` after hash hydration. The old custom host
+still received its own `active` prop. During a pending navigation, the
+shared rule, href, focus preload and click each followed the staying or
+departing Link's displayed location.
 
 #### Navigation-object adoption
 
