@@ -2,7 +2,6 @@
 import {
   HeadContent,
   Link,
-  Outlet,
   Scripts,
   createRootRoute,
 } from '@tanstack/react-router'
@@ -71,26 +70,14 @@ export const Route = createRootRoute({
       { rel: 'icon', href: '/favicon.ico' },
     ],
   }),
-  errorComponent: (props) => {
-    return (
-      <RootDocument>
-        <DefaultCatchBoundary {...props} />
-      </RootDocument>
-    )
-  },
+  errorComponent: DefaultCatchBoundary,
   notFoundComponent: () => <NotFound />,
-  component: RootComponent,
-})
-
-function RootComponent() {
-  return (
+  shellComponent: ({ children }) => (
     <ClerkProvider>
-      <RootDocument>
-        <Outlet />
-      </RootDocument>
+      <RootDocument>{children}</RootDocument>
     </ClerkProvider>
-  )
-}
+  ),
+})
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   return (
