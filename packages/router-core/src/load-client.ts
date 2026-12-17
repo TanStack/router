@@ -1148,6 +1148,7 @@ export async function selectFailure(
 ) {
   const resolve = (result: IndexedOutcome) =>
     getBoundary(router, lane, matches, result, signal)
+  const first = failure
   for (const [index, task] of tasks) {
     if (failure[2] && index >= failure[2][1]) {
       break
@@ -1174,11 +1175,10 @@ export async function selectFailure(
           break
         }
       }
-      const required: IndexedOutcome = [index, outcome]
-      const next = (required[2] = await resolve(required))
-      if (next[0] <= index) {
-        return required
-      }
+      // A descendant target can expand the required layout prefix. Keep
+      // checking that prefix, stopping before the route being replaced.
+      failure = index === first[0] ? first : [index, outcome]
+      failure[2] ??= await resolve(failure)
     }
   }
   failure[2] ??= await resolve(failure)
