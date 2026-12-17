@@ -4,10 +4,12 @@ import { isNotFound } from './not-found'
 import { isRedirect, redirect } from './redirect'
 import { rootRouteId } from './root'
 import {
+  _getPendingComponent,
   applyFailure,
   getLoadBoundary,
   loadBoundaryChunk,
   loadRouteChunk,
+  preloadComponent,
 } from './load-client'
 import { waitForReason } from './await-signal'
 import { getLocationChangeInfo, lifecycleEnd } from './router'
@@ -724,8 +726,13 @@ async function executeServerLane(
     }
   }
 
+  let pendingRoute: AnyRoute | undefined
   for (const match of lane.matches) {
-    const routeOptions = getRoute(router, match).options
+    const route = getRoute(router, match)
+    if (match.ssr === false || match.ssr === 'data-only') {
+      pendingRoute ??= route
+    }
+    const routeOptions = route.options
     if (routeOptions.head || routeOptions.scripts || routeOptions.headers) {
       signal?.throwIfAborted()
       const context = {
@@ -770,6 +777,34 @@ async function executeServerLane(
     }
   }
   signal?.throwIfAborted()
+  if (pendingRoute) {
+    // Only the first selective route renders its fallback. Deeper data-only
+    // matches still contribute assets, but not pending UI.
+    if (router.serverSsr !== serverSsr) {
+      throw MATCH_SETTLED_ABORT_REASON
+    }
+    try {
+      const chunk = preloadComponent(
+        _getPendingComponent(pendingRoute.options, router),
+      )
+      if (chunk) {
+        if (serverSsr) {
+          await new Promise<void>((resolve, reject) => {
+            serverSsr.onCleanup(() => reject(MATCH_SETTLED_ABORT_REASON))
+            chunk.then(resolve, reject)
+          })
+        } else {
+          await chunk
+        }
+      }
+    } catch {
+      // A fallback import cannot replace the selected route outcome.
+    }
+    signal?.throwIfAborted()
+    if (router.serverSsr !== serverSsr) {
+      throw MATCH_SETTLED_ABORT_REASON
+    }
+  }
   return { type: 'render', status, matches: lane.matches }
 }
 

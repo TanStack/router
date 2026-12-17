@@ -394,10 +394,10 @@ Hydration is not a general `beforeLoad` cache. Its temporary handoff is valid
 only for the initial client load of the same document entry and exact committed
 owner; rejection, invalidation, or any later load returns to normal serial
 execution. The claim also requires the same raw browser href and history-state
-object. Finish-time match-ID validation proves that rematching still produced
-the accepted prefix; opaque router context and route-tree objects are not
-compared. That initial load may transfer the accepted hydration prefix and keep
-its transported context while it completes a selective-SSR suffix. A preload
+object. Finish checks the rematched IDs through the accepted prefix and any
+recorded boundary below it. Opaque router context and route-tree objects are
+not compared. That initial load may transfer the accepted hydration prefix and
+keep its transported context while it completes a selective-SSR suffix. A preload
 never claims this prefix. Frameworks must start the initial client load before
 descendant route code can preload; invoking a preload in the gap after raw
 `hydrate()` and before that load is outside the supported handoff protocol.
@@ -458,11 +458,10 @@ client loader tasks. There, `loaderData` membership together with
 terminal boundary state is attached to the match. Hydration normalizes that copy
 before passing it through the same cache identity and lease rules.
 
-The dehydrated payload omits `loaderData` both when no loader result exists and
-when the accepted result is `undefined`. This deliberately keeps the HTML
-payload smaller at the cost of making those states indistinguishable after
-transport. Reconstruction preserves the absence and does not treat an omitted
-value as reusable loader success during hydration retry.
+An ordinary successful loader can omit `undefined` from the payload. On a
+failed or invalid match, the presence of loader data distinguishes an accepted
+result (including `undefined`) from no result. Invalidation is independent:
+even a present result cannot satisfy a retry while it is stale.
 
 The cache may deliberately contain a successful generation with the same match
 ID as a committed match. For example, a navigation can finish an ancestor
@@ -665,8 +664,7 @@ prefix is checked root-to-leaf. The first failed ancestor without its own accept
 `loaderData` property replaces a deeper failure because that deeper boundary is
 not reachable. Locally retained loader data, including an accepted `undefined`,
 keeps the ancestor renderable with stale data and preserves settlement
-chronology. An `undefined` result reconstructed from SSR is intentionally absent
-under the transport policy above.
+chronology. Hydration preserves this distinction.
 
 A redirect is control flow and wins even after an ancestor loader has already
 failed. Reduction therefore waits for started descendant loader work to reveal
@@ -1231,11 +1229,23 @@ that hydration ran its context or route hooks. Terminal hydration loads the
 chunks required by the selected error/not-found boundary, but not normal
 component chunks below it. Neither route context nor projection runs below the
 transported boundary.
-The transported terminal route remains authoritative even when its effective
+The settled terminal route remains authoritative even when its effective
 SSR policy is `false` or `'data-only'`: route context or validation was still
 allowed to fail on the server, so hydration must not turn that outcome into an
 unresolved client-only route. Before-load and loader work remain skipped there
 according to the server policy.
+
+An outlet 404 keeps the layout and loads its component and fallback, not
+unrelated pending UI. A complete handoff reuses the verified boundary without
+searching unentered descendants. A pending `ssr: false` layout still needs
+its client hooks and loader, even when the server recorded a 404. Initial
+projection stops at that layout. A verified failure below it keeps its route
+context and takes effect only if the client work above it succeeds.
+
+The first `ssr: false` or `'data-only'` route supplies the visible pending
+component, falling back to `defaultPendingComponent`. Server rendering and
+hydration wait for that import, not for pending UI below it. This does not
+discover lazy route options on the server or shorten data-only projection.
 
 Every executed context, `head`, and `scripts` hook nevertheless receives the
 complete locally matched candidate lane. Hook arguments describe structural
@@ -1278,31 +1288,31 @@ prefix, and only while the exact committed-prefix owner, raw history-state
 object, browser href, and live hydration controller remain current with no
 active transaction. Core captures the raw browser href and history-state object
 so a reentrant navigation from an initial lifecycle event cannot hand the old
-document's work to a successor location. Finish also validates the transported
-match IDs against the newly matched lane. Core does not coordinate speculative
+document's work to a successor location. Core does not coordinate speculative
 work started between raw `hydrate()` and that load; framework adapters own the
 supported ordering.
 
 The two-phase transfer proceeds as follows:
 
-1. Before public navigation events or matching, the initial client-load planner
-   probes the handoff without consuming it.
-2. It installs its own `_preflight`, emits the events, matches a private lane,
-   and asks the handoff to finish the transfer.
-3. Finish revalidates handoff identity, transaction absence, hydration
-   controller liveness, captured location identity, and the exact committed
-   owner.
-4. On rejection, the handoff clears itself before aborting its controller,
-   so abort listeners cannot reenter and claim a rejected handoff.
+1. The planner installs its own `_preflight` and calls the handoff without
+   matches. This retires stale work before any public navigation event but
+   leaves a live handoff available to a reentrant load.
+2. After events and matching, the planner calls the same handoff with its
+   private lane. Only the current owner can consume the handoff.
+3. The handoff rechecks the claim, lane length and match IDs through the
+   accepted prefix or recorded boundary, whichever extends farther. A failed
+   check retires the hydration controller; a superseded planner cannot abort
+   a controller already adopted by its replacement.
+4. Matching positions beyond the required prefix can retain route context
+   and data-only assets up to the first changed ID.
 5. On acceptance, the accepted matches replace the planner's private copies. A
    successfully reconstructed terminal handoff owns the complete local branch,
    even though its SSR payload was prefix-capped, so it has no local suffix to
    remove. For a non-terminal handoff, the remaining suffix stays in the lane
    and transfers to the hydration controller so one signal owns the
    continuation.
-6. The handoff remains available across synchronous reentrancy until the
-   current load installs `_tx`. That load installs `_tx` before clearing the
-   handoff; stale planners may release only their own private work.
+6. The planner checks that its preflight is still live before installing `_tx`.
+   A stale planner releases only its own private work.
 
 This ordering closes the gap between hydration publication and client
 transaction installation without making the handoff an independent completion
