@@ -60,6 +60,21 @@ afterEach(() => {
   cleanup()
 })
 
+test('default error disclosure button exposes its expanded state', () => {
+  render(<ErrorComponent error={new Error('Boom')} />)
+
+  const button = screen.getByRole('button', { name: /Error/ })
+  const initial = button.getAttribute('aria-expanded')
+  expect(initial).toBe(
+    process.env.NODE_ENV === 'production' ? 'false' : 'true',
+  )
+
+  fireEvent.click(button)
+  expect(button.getAttribute('aria-expanded')).toBe(
+    initial === 'true' ? 'false' : 'true',
+  )
+})
+
 describe.each([true, false])(
   'with lazy errorComponent=%s',
   (isUsingLazyError) => {
