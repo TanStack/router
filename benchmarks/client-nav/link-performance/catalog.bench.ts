@@ -27,20 +27,17 @@ const options = {
 }
 const hrefs = Array.from({ length: 10 }, (_, i) => `/product?item=${i + 1}`)
 type CatalogApp = Pick<typeof App, 'serverEnvironment' | 'createCatalog'> &
-  Partial<Pick<typeof Prepared, 'catalogPlan'>>
+  Partial<Pick<typeof Prepared, 'catalogPlan' | 'inlinePlan'>>
 const apps = new Map<string, CatalogApp>()
 for (const arm of order[replica % 4]!) {
-  if (server && arm === 'prepared') {
-    continue
-  }
   const path = arm === 'base' || arm === 'control' ? baseline : current
-  const entry = arm === 'prepared' ? 'client-preload' : side
+  const entry = !server && arm === 'prepared' ? 'client-preload' : side
   const url = pathToFileURL(resolve(path, entry, 'app.js'))
   url.searchParams.set('arm', arm)
   const app: CatalogApp = await import(/* @vite-ignore */ url.href)
   if (
     app.serverEnvironment !== server ||
-    (arm === 'prepared' && !app.catalogPlan)
+    (entry === 'client-preload' && (!app.catalogPlan || !app.inlinePlan))
   ) {
     throw new Error(`Wrong production build for ${url}`)
   }
@@ -72,21 +69,33 @@ if (!server) {
   })
 }
 
-for (const phase of server ? ['ssr'] : ['mount', 'update', 'focus']) {
+for (const phase of server
+  ? ['ssr']
+  : ['mount', 'update', 'churn', 'focus', 'cancel']) {
   for (const mode of ['disabled', 'intent']) {
     for (const [arm, app] of apps) {
-      if (arm === 'prepared' && mode === 'disabled') {
-        continue
-      }
-      const label = `${phase} ${mode} ${arm}`
+      const candidateControl =
+        arm === 'prepared' && (server || mode === 'disabled')
+      const inline =
+        phase === 'update' &&
+        arm === 'prepared' &&
+        process.env.LINK_INLINE === '1'
+      const label = `${phase} ${mode} ${candidateControl ? 'candidate-control' : inline ? 'inline' : arm}`
       test(
         label,
         async ({ bench }) => {
           const policy =
-            app.catalogPlan ?? (mode === 'intent' ? 'intent' : false)
+            mode === 'disabled'
+              ? false
+              : inline
+                ? app.inlinePlan!
+                : (app.catalogPlan ?? 'intent')
           const catalog = await app.createCatalog(policy)
           try {
             if (server) {
+              expect(renderToString(catalog.page(false, 5))).toContain(
+                'Product 15',
+              )
               let html = ''
               const run = () => {
                 html = renderToString(catalog.page())
@@ -111,6 +120,11 @@ for (const phase of server ? ['ssr'] : ['mount', 'update', 'focus']) {
             const update = () =>
               flushSync(() => root.render(catalog.page(true)))
             try {
+              flushSync(() => root.render(catalog.page(false, 5)))
+              expect(el.lastElementChild?.lastElementChild?.textContent).toBe(
+                'Product 15',
+              )
+              clear()
               mount()
               const anchors = [...el.querySelectorAll('a')]
               expect(anchors.map((a) => a.getAttribute('href'))).toEqual(hrefs)
@@ -135,17 +149,54 @@ for (const phase of server ? ['ssr'] : ['mount', 'update', 'focus']) {
                 ).run(options)
                 expect(anchors.every((anchor) => anchor.isConnected)).toBe(true)
                 expect(el.innerHTML).toBe(expectedHtml)
+                vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+                target.focus()
+                await vi.advanceTimersByTimeAsync(25)
+                update()
+                await vi.advanceTimersByTimeAsync(25)
+                expect(catalog.loads).toEqual(policy ? [2] : [])
+                target.blur()
+              } else if (phase === 'churn') {
+                const shift = () =>
+                  flushSync(() => root.render(catalog.page(false, 5)))
+                shift()
+                expect(anchors.filter((a) => a.isConnected)).toEqual(
+                  anchors.slice(5),
+                )
+                expect(
+                  [...el.querySelectorAll('a')].map((a) =>
+                    a.getAttribute('href'),
+                  ),
+                ).toEqual(hrefs.map((_, i) => `/product?item=${i + 6}`))
+                mount()
+                await bench(
+                  label,
+                  { async: true, afterEach: mount },
+                  shift,
+                ).run(options)
+                expect(el.innerHTML).toBe(expectedHtml)
               } else {
                 const focus = () => target.focus()
                 const blur = () => target.blur()
-                await bench(label, { async: true, afterEach: blur }, focus).run(
-                  options,
-                )
+                const cancel = phase === 'cancel'
+                await bench(
+                  label,
+                  cancel
+                    ? { async: true, beforeEach: focus }
+                    : { async: true, afterEach: blur },
+                  cancel ? blur : focus,
+                ).run(options)
                 expect(catalog.loads).toEqual([])
                 vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
                 focus()
                 expect(document.activeElement).toBe(target)
+                blur()
                 await vi.advanceTimersByTimeAsync(50)
+                expect(catalog.loads).toEqual([])
+                focus()
+                await vi.advanceTimersByTimeAsync(49)
+                expect(catalog.loads).toEqual([])
+                await vi.advanceTimersByTimeAsync(1)
                 expect(catalog.loads).toEqual(policy ? [2] : [])
                 blur()
               }

@@ -251,6 +251,25 @@ test('whileVisible disposes partial subscriptions when a child fails to bind', (
   expect(dispose).toHaveBeenCalledOnce()
 })
 
+test('leaving visibility cancels a nested intent dwell before re-entry', () => {
+  vi.useFakeTimers()
+  const { notify } = mockVisibility()
+  const { element, fire, controller } = bind(
+    whileVisible(intent({ delay: 50 })),
+  )
+  notify(true)
+  element.dispatchEvent(new Event('focus'))
+  vi.advanceTimersByTime(25)
+  notify(false)
+  notify(true)
+  element.dispatchEvent(new Event('focus'))
+  vi.advanceTimersByTime(25)
+  expect(fire).not.toHaveBeenCalled()
+  vi.advanceTimersByTime(25)
+  expect(fire).toHaveBeenCalledExactlyOnceWith(intent)
+  controller.abort()
+})
+
 test('whileVisible re-arms gated events and idle without retaining old subscriptions', () => {
   const { request, cancel } = mockIdle()
   const { notify } = mockVisibility()

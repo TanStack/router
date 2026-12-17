@@ -23,6 +23,35 @@ afterEach(() => {
   }
 })
 
+test('state keys remount a native anchor without overriding its render child', () => {
+  const router = createRouter({
+    routeTree: createRootRoute(),
+    history: createMemoryHistory(),
+  })
+  disposers.push(router.history.destroy)
+  const ref = React.createRef<HTMLAnchorElement>()
+  const app = (key?: string) => {
+    const inactiveProps = {
+      title: 'Next',
+      children: 'State',
+      ...(key && { key }),
+    }
+    return (
+      <RouterContextProvider router={router}>
+        <Link to="/next" ref={ref} inactiveProps={inactiveProps}>
+          {({ isActive }) => (isActive ? 'Current' : 'Next')}
+        </Link>
+      </RouterContextProvider>
+    )
+  }
+  const view = render(app())
+  const first = view.getByText('Next')
+  expect(ref.current).toBe(first)
+  view.rerender(app('two'))
+  expect(first).not.toBeInTheDocument()
+  expect(ref.current).toBe(view.getByText('Next'))
+})
+
 test.each([false, true])(
   'filters native and custom props without changing the hook result (server: %s)',
   async (server) => {

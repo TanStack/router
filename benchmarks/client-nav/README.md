@@ -325,8 +325,9 @@ done
 ```
 
 Each process loads the original twice (`base` and independent `control`)
-and the candidate (`current`). The four orders balance first and last
-positions. Compare the same operation and mode **within** each process.
+and the candidate (`current`). The fourth arm is the prepared plan for
+client intent or an independent candidate control for disabled and SSR.
+The four orders balance positions. Compare the same operation and mode **within** each process.
 Use `summarizeRatios` in `statistics.ts` on the four current/base ratios,
 control/base for A/A and prepared/current for opt-in versus legacy intent.
 Report which CodSpeed statistic you used. A/A drift limits what small
@@ -335,11 +336,16 @@ differences can mean; an interval crossing zero does not prove parity.
 The catalog renders ten product Links with distinct search and loader
 dependencies. SSR measures `renderToString` on a loaded router. Client
 cases time a mount into an empty root, a parent update with fresh JSX and
-one changed label, or focus on the second mounted anchor. Clearing the
-root, restoring the label and blurring run outside their respective timed
-regions. The harness checks hrefs, markup, anchor retention and deferred
-loader behavior outside measurement. Focus measures scheduling, not the
-delay, loader or navigation. SSR has no live prepared bindings.
+one changed label, replacement of five of the ten products, and focus or
+blur on the second anchor. Each case resets outside the timed region.
+The harness checks hrefs, markup, anchor retention, cancellation and one
+load after a 50 ms dwell. Focus measures scheduling, not the delay, loader
+or navigation. SSR has no live prepared bindings.
+
+Repeat the client `-t 'update intent'` comparison with `LINK_INLINE=1`
+to replace the prepared arm with an equivalent plan constructed inside
+each row. This measures both construction and reconciliation. Keep the
+same four replica orders for each comparison.
 
 ### Stable paired comparisons
 

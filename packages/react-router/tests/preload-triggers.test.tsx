@@ -348,6 +348,98 @@ test('idle and intent identify their factory rather than the descriptor or DOM e
   )
 })
 
+test('intent shares a dwell across focus and pointer events and cancels on blur', async () => {
+  vi.useFakeTimers()
+  const { router, beforeLoad } = setup()
+  const app = (delay: number) => (
+    <RouterContextProvider router={router}>
+      <Link
+        to="/products/1"
+        preload={preloadPlan({ data: intent({ delay }) })}
+      />
+    </RouterContextProvider>
+  )
+  const view = render(app(50))
+  const link = screen.getByRole('link')
+  fireEvent.pointerOver(link)
+  fireEvent.focus(link)
+  fireEvent.blur(link)
+  await vi.advanceTimersByTimeAsync(50)
+  expect(beforeLoad).not.toHaveBeenCalled()
+  fireEvent.focus(link)
+  await vi.advanceTimersByTimeAsync(25)
+  view.rerender(app(50))
+  fireEvent.pointerOver(link)
+  await vi.advanceTimersByTimeAsync(25)
+  expect(beforeLoad).toHaveBeenCalledOnce()
+  fireEvent.focus(link)
+  view.rerender(app(100))
+  await vi.advanceTimersByTimeAsync(100)
+  expect(beforeLoad).toHaveBeenCalledOnce()
+  fireEvent.touchStart(link)
+  expect(beforeLoad).toHaveBeenCalledTimes(2)
+})
+
+test('a custom binder on a copied focus descriptor controls when it fires', async () => {
+  const { router, loader } = setup()
+  const attach = createTrigger(({ fire }) => fire())
+  render(
+    <RouterContextProvider router={router}>
+      <Link
+        to="/products/1"
+        preload={preloadPlan({ data: { ...focus(), bind: attach().bind } })}
+      />
+    </RouterContextProvider>,
+  )
+  await vi.waitFor(() =>
+    expect(loader).toHaveBeenCalledWith(
+      expect.objectContaining({ preloadTrigger: attach }),
+    ),
+  )
+})
+
+test('copying a binder without its event list does not intercept sibling events', async () => {
+  const { router, loader } = setup()
+  const copied = { bind: focus().bind, options: 0 }
+  render(
+    <RouterContextProvider router={router}>
+      <Link
+        to="/products/1"
+        preload={preloadPlan({ data: any(copied, hover()) })}
+      />
+    </RouterContextProvider>,
+  )
+  fireEvent.pointerOver(screen.getByRole('link'))
+  await vi.waitFor(() =>
+    expect(loader).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ preloadTrigger: hover }),
+    ),
+  )
+})
+
+test('moving a trigger from code to data cancels the old wait and runs the new action', async () => {
+  vi.useFakeTimers()
+  const { router, loader, importer } = setup()
+  const delayed = focus({ delay: 50 })
+  const app = (target: 'code' | 'data') => (
+    <RouterContextProvider router={router}>
+      <Link to="/products/1" preload={preloadPlan({ [target]: delayed })} />
+    </RouterContextProvider>
+  )
+  const view = render(app('code'))
+  const link = screen.getByRole('link')
+  fireEvent.focus(link)
+  view.rerender(app('data'))
+  await vi.advanceTimersByTimeAsync(50)
+  expect(importer).not.toHaveBeenCalled()
+  fireEvent.blur(link)
+  fireEvent.focus(link)
+  await vi.advanceTimersByTimeAsync(50)
+  expect(loader).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ preloadTrigger: focus }),
+  )
+})
+
 test('inline triggers keep their own timers across real rerenders', async () => {
   vi.useFakeTimers()
   const { router, beforeLoad, importer } = setup()

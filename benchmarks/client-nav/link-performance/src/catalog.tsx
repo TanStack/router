@@ -10,7 +10,9 @@ import type { LinkProps } from '@tanstack/react-router'
 
 const products = Array.from({ length: 10 }, (_, index) => index + 1)
 
-export async function createCatalog(preload: LinkProps['preload']) {
+export async function createCatalog(
+  preload: LinkProps['preload'] | (() => LinkProps['preload']),
+) {
   const root = createRootRoute()
   const loads: Array<number> = []
   const product = createRoute({
@@ -31,28 +33,31 @@ export async function createCatalog(preload: LinkProps['preload']) {
   })
   await router.load()
 
-  function Catalog({ sale }: { sale: boolean }) {
+  function Catalog({ sale, offset }: { sale: boolean; offset: number }) {
     return (
       <RouterContextProvider router={router}>
         <ul>
-          {products.map((item) => (
-            <li key={item}>
-              <Link<typeof router, '/', '/product'>
-                to="/product"
-                search={{ item }}
-                preload={preload}
-              >
-                <strong>{`Product ${item}${sale && item === 2 ? ' on sale' : ''}`}</strong>
-              </Link>
-            </li>
-          ))}
+          {products.map((id) => {
+            const item = id + offset
+            return (
+              <li key={item}>
+                <Link<typeof router, '/', '/product'>
+                  to="/product"
+                  search={{ item }}
+                  preload={typeof preload === 'function' ? preload() : preload}
+                >
+                  <strong>{`Product ${item}${sale && item === 2 ? ' on sale' : ''}`}</strong>
+                </Link>
+              </li>
+            )
+          })}
         </ul>
       </RouterContextProvider>
     )
   }
 
   return {
-    page: (sale = false) => <Catalog sale={sale} />,
+    page: (sale = false, offset = 0) => <Catalog sale={sale} offset={offset} />,
     loads,
     destroy: history.destroy,
   }

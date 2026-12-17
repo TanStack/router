@@ -22,7 +22,8 @@ import type { LinkRouter } from './workload'
 import type { RouterHistory } from '@tanstack/history'
 
 export { createCatalog } from './catalog'
-export const catalogPlan = preloadPlan({ data: intent({ delay: 50 }) })
+export const inlinePlan = () => preloadPlan({ data: intent({ delay: 50 }) })
+export const catalogPlan = inlinePlan()
 
 export const serverEnvironment: boolean | undefined = isServer
 
