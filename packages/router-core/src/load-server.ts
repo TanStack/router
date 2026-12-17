@@ -78,9 +78,15 @@ function getRoute(router: AnyRouter, match: AnyRouteMatch): AnyRoute {
   return router.routesById[match.routeId]
 }
 
-function preloadPendingComponent(route: AnyRoute): Promise<void> | undefined {
+// Renderers fall back to `defaultPendingComponent`, so it is the component
+// that suspends on first render when the route does not declare its own.
+function preloadPendingComponent(
+  router: AnyRouter,
+  route: AnyRoute,
+): Promise<void> | undefined {
   return (
-    route.options.pendingComponent as
+    (route.options.pendingComponent ??
+      (router.options as any).defaultPendingComponent) as
       | { preload?: () => Promise<void> }
       | undefined
   )?.preload?.()
@@ -526,13 +532,17 @@ async function getNotFoundBoundary(
   }
   for (let candidate = index; candidate >= 0; candidate--) {
     const route = getRoute(router, matches[candidate]!)
-    try {
-      const loading = loadRouteChunk(route, false)
-      if (loading) {
-        await loading
+    // A client-only route never renders on the server, so its lazy module
+    // stays unevaluated even while the boundary search passes through it.
+    if (matches[candidate]!.ssr !== false) {
+      try {
+        const loading = loadRouteChunk(route, false)
+        if (loading) {
+          await loading
+        }
+      } catch {
+        signal?.throwIfAborted()
       }
-    } catch {
-      signal?.throwIfAborted()
     }
     signal?.throwIfAborted()
     if (route.options.notFoundComponent) {
@@ -620,7 +630,7 @@ async function loadNormalChunks(
     try {
       const loading = isSsr
         ? loadRouteChunk(route)
-        : preloadPendingComponent(route)
+        : preloadPendingComponent(router, route)
       if (loading) {
         const chunk = loading.then(
           () => {
@@ -833,7 +843,7 @@ async function executeServerLane(
             await loadRouteChunk(route, 'notFoundComponent')
           }
         } else if (requiredFailure?.[0] !== terminal.boundary) {
-          const loading = preloadPendingComponent(route)
+          const loading = preloadPendingComponent(router, route)
           if (loading) {
             await loading
           }

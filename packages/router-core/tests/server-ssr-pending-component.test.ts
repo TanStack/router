@@ -98,6 +98,86 @@ describe('server preloading of pendingComponent for no-SSR routes', () => {
     expect(lazyFn).not.toHaveBeenCalled()
   })
 
+  test('preloads lazy defaultPendingComponent for ssr: false when the route declares none', async () => {
+    const defaultPendingPreload = vi.fn(() => Promise.resolve())
+    const componentPreload = vi.fn(() => Promise.resolve())
+    const lazyFn = vi.fn(() => Promise.resolve({ options: {} } as any))
+
+    const rootRoute = new BaseRootRoute({})
+    const clientOnlyRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/client-only',
+      ssr: false,
+      component: createLazyStub(componentPreload),
+    }).lazy(lazyFn)
+
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([clientOnlyRoute]),
+      history: createMemoryHistory({ initialEntries: ['/client-only'] }),
+      defaultPendingComponent: createLazyStub(defaultPendingPreload),
+      isServer: true,
+    } as any)
+
+    const response = await loadServerResponse(router, '/client-only')
+
+    expect(response.status).toBe(200)
+    expect(defaultPendingPreload).toHaveBeenCalledTimes(1)
+    expect(componentPreload).not.toHaveBeenCalled()
+    expect(lazyFn).not.toHaveBeenCalled()
+  })
+
+  test('prefers the route pendingComponent over defaultPendingComponent', async () => {
+    const defaultPendingPreload = vi.fn(() => Promise.resolve())
+    const pendingPreload = vi.fn(() => Promise.resolve())
+
+    const rootRoute = new BaseRootRoute({})
+    const clientOnlyRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/client-only',
+      ssr: false,
+      pendingComponent: createLazyStub(pendingPreload),
+    })
+
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([clientOnlyRoute]),
+      history: createMemoryHistory({ initialEntries: ['/client-only'] }),
+      defaultPendingComponent: createLazyStub(defaultPendingPreload),
+      isServer: true,
+    } as any)
+
+    const response = await loadServerResponse(router, '/client-only')
+
+    expect(response.status).toBe(200)
+    expect(pendingPreload).toHaveBeenCalledTimes(1)
+    expect(defaultPendingPreload).not.toHaveBeenCalled()
+  })
+
+  test('preloads lazy defaultPendingComponent on the terminal boundary of an ssr: data-only loader error', async () => {
+    const defaultPendingPreload = vi.fn(() => Promise.resolve())
+
+    const rootRoute = new BaseRootRoute({})
+    const dataOnlyRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/failing',
+      ssr: 'data-only',
+      loader: () => {
+        throw new Error('loader failed')
+      },
+    })
+
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([dataOnlyRoute]),
+      history: createMemoryHistory({ initialEntries: ['/failing'] }),
+      defaultPendingComponent: createLazyStub(defaultPendingPreload),
+      isServer: true,
+    } as any)
+
+    const response = await loadServerResponse(router, '/failing')
+
+    expect(response.status).toBe(500)
+    expect(defaultPendingPreload).toHaveBeenCalledTimes(1)
+  })
+
   test.each(['lazy', 'eager', 'absent'] as const)(
     'stops at the first no-SSR boundary when parent pendingComponent is %s',
     async (parentPendingMode) => {
@@ -310,5 +390,35 @@ describe('server preloading of pendingComponent for no-SSR routes', () => {
     expect(onError).toHaveBeenCalledTimes(1)
     expect(onError).toHaveBeenCalledWith(chunkError)
     expect(pendingPreload).toHaveBeenCalledTimes(1)
+  })
+
+  test('does not invoke lazyFn of an ssr: false route when onError turns a pendingComponent preload failure into notFound', async () => {
+    const lazyFn = vi.fn(() => Promise.resolve({ options: {} } as any))
+    const pendingPreload = vi.fn(() =>
+      Promise.reject(new Error('pending chunk failed')),
+    )
+
+    const rootRoute = new BaseRootRoute({})
+    const clientOnlyRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/broken-pending',
+      ssr: false,
+      onError: () => {
+        throw notFound()
+      },
+      pendingComponent: createLazyStub(pendingPreload),
+    }).lazy(lazyFn)
+
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([clientOnlyRoute]),
+      history: createMemoryHistory({ initialEntries: ['/broken-pending'] }),
+      isServer: true,
+    })
+
+    const response = await loadServerResponse(router, '/broken-pending')
+
+    expect(response.status).toBe(404)
+    expect(pendingPreload).toHaveBeenCalledTimes(1)
+    expect(lazyFn).not.toHaveBeenCalled()
   })
 })
