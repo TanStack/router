@@ -221,6 +221,62 @@ test('a route mounting its first Link during departure keeps its presented locat
   expect(await screen.findByText('Arrived')).toHaveAttribute('href', '/c')
 })
 
+test('undefined appearance values preserve the host class and style', async () => {
+  const router = await setup('/posts')
+  const appearance = {
+    className: undefined,
+    style: undefined,
+    title: 'menu item',
+  }
+  const active = activeLink({
+    activeProps: appearance,
+    inactiveProps: appearance,
+  })
+  render(
+    <RouterContextProvider router={router}>
+      {['/posts', '/posts/1'].map((to) => (
+        <Link
+          key={to}
+          to={to}
+          active={active}
+          className="base"
+          style={{ color: 'red' }}
+        >
+          {to}
+        </Link>
+      ))}
+    </RouterContextProvider>,
+  )
+  for (const link of screen.getAllByTitle('menu item')) {
+    expect(link).toHaveClass('base')
+    expect(link.style.color).toBe('red')
+  }
+})
+
+test('custom components receive a boolean disabled and an optional href', async () => {
+  const router = await setup('/posts')
+  const Host = React.forwardRef<
+    HTMLAnchorElement,
+    React.ComponentPropsWithoutRef<'a'> & { disabled: boolean }
+  >(({ disabled, ...props }, ref) => (
+    <a ref={ref} {...props} data-disabled={disabled} />
+  ))
+  const app = (disabled: boolean) => (
+    <RouterContextProvider router={router}>
+      <Link as={Host} to="/posts" disabled={disabled}>
+        Post
+      </Link>
+    </RouterContextProvider>
+  )
+  const view = render(app(false))
+  const link = screen.getByText('Post')
+  expect(link).toHaveAttribute('data-disabled', 'false')
+  expect(link).toHaveAttribute('href', '/posts')
+  view.rerender(app(true))
+  expect(link).toHaveAttribute('data-disabled', 'true')
+  expect(link).not.toHaveAttribute('href')
+})
+
 test('legacy and future defaults remain independent, including disabled and external links', async () => {
   const router = await setup('/posts')
   const load = vi.spyOn(router, 'preloadRoute')

@@ -143,13 +143,13 @@ function Menu({ id }: { id: string }) {
 }
 ```
 
-`activeLink()` matches the destination path and descendants at segment boundaries. It compares search by default; set `includeSearch: false` to ignore it. A match sets `data-status="active"`. Only `exact: true` also sets `aria-current="page"` by default. For a section or custom match, set `ariaCurrent: 'location'` or `'page'` only if the match means that. Set `ariaCurrent: false` to suppress the announcement.
+`activeLink()` matches the destination path and descendants at segment boundaries. The root path `/` matches only itself. It compares search by default; set `includeSearch: false` to ignore it. A match sets `data-status="active"`. Only `exact: true` also sets `aria-current="page"` by default. For a section or custom match, set `ariaCurrent: 'location'` or `'page'` only if the match means that. Set `ariaCurrent: false` to suppress the announcement.
 
 Both factories merge class names and styles with the host props. A custom `match` must be a pure boolean function of `{ current, next, basepath }`. Narrow parsed search values before use. Set `includeHash: true` to read the hash; hash-sensitive links render inactive on the server and during hydration, then check the browser URL.
 
 `preloadPlan` accepts two independent targets:
 
-- `code` imports matched lazy routes, components and split loaders without calling guards or loaders. Module top-level code still runs. Successful warming can retire code waits; failed imports can retry.
+- `code` imports matched lazy routes, their normal and pending components, and split loaders without calling guards or loaders. It doesn't request error or not-found components separately. Module top-level code still runs. Successful warming can retire code waits; failed imports can retry.
 - `data` runs a normal full route preload, including any required code. It doesn't wait for `code`. If the same trigger requests both, the full preload wins.
 
 Set `defaultPreloadPlan` when creating the router to share a plan across future Links. Treat it as an initialization option. For dynamic changes, pass the `preload` prop. A supplied plan replaces the entire default. Use `preload={false}` or `preloadPlan({})` to opt out. String strategies, `defaultPreload` and `defaultPreloadDelay` belong to the regular Link only.
@@ -177,7 +177,7 @@ const highlighted = createTrigger(({ element, fire, signal }) => {
 const plan = preloadPlan({ data: highlighted() })
 ```
 
-To use a design-system anchor, pass `as={StoreAnchor}`. Forward the supplied props and ref to one stable element (use `forwardRef` in React 18). Keep `active` for the matching behavior. If the host independently replaces its element, key the Link to remount it.
+To use a design-system anchor, pass `as={StoreAnchor}`. Forward the supplied props and ref to one stable element (use `forwardRef` in React 18). A custom component receives `disabled` as a boolean. Its `href` must accept `undefined` for disabled or blocked destinations. Keep `active` for the matching behavior. If the host independently replaces its element, key the Link to remount it.
 
 <!-- ::end:framework -->
 

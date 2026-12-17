@@ -60,6 +60,11 @@ test('destination inference survives active rules, plans and host props', () => 
   ;<Link as={Variant} to="/" variant="icon" glyph="menu" />
   // @ts-expect-error missing the required glyph
   ;<Link as={Variant} to="/" variant="icon" />
+  const NeedsHref = React.forwardRef<HTMLAnchorElement, { href: string }>(
+    (props, ref) => <a ref={ref} href={props.href} />,
+  )
+  // @ts-expect-error a disabled or blocked destination cannot supply a string href
+  ;<Link as={NeedsHref} to="/" disabled />
 })
 
 test('custom matchers see unvalidated search and only opted-in hashes', () => {

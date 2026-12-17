@@ -90,9 +90,9 @@ type Behaviors = LinkPropsChildren & {
   disabled?: boolean
 }
 
-type HostProps<T> = T extends unknown
-  ? Omit<T, keyof Behaviors | keyof NavigateOptions | 'as'>
-  : never
+type HostProps<T> = T extends { href: string }
+  ? never
+  : Omit<T, keyof Behaviors | keyof NavigateOptions | 'as'>
 
 type LinkComponent = <
   TRouter extends AnyRouter = RegisteredRouter,
@@ -380,11 +380,15 @@ export const Link = React.memo(
       const appearance = selected ? active.activeProps : active.inactiveProps
       if (appearance) {
         Object.assign(props, appearance)
-        if (input.className && appearance.className) {
-          props.className = `${input.className} ${appearance.className}`
+        if (input.className) {
+          props.className = appearance.className
+            ? `${input.className} ${appearance.className}`
+            : input.className
         }
-        if (input.style && appearance.style) {
-          props.style = { ...input.style, ...appearance.style }
+        if (input.style) {
+          props.style = appearance.style
+            ? { ...input.style, ...appearance.style }
+            : input.style
         }
       }
       if (selected) {
@@ -397,8 +401,8 @@ export const Link = React.memo(
       props.role = 'link'
       props['aria-disabled'] = true
     }
-    if (host !== 'a' && !href) {
-      props.disabled = true
+    if (typeof host !== 'string' || (host !== 'a' && !href)) {
+      props.disabled = !href
     }
     props.children =
       typeof children === 'function'

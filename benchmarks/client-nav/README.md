@@ -228,7 +228,7 @@ Run the matrix locally with the same file selection as CI, using walltime
 on hosts without simulation:
 
 ```sh
-CI=1 NX_DAEMON=false pnpm nx run-many -p @benchmarks/client-nav-link-mount-react @benchmarks/client-nav-link-churn-react @benchmarks/client-nav-links-react -t build:client --skipRemoteCache
+node benchmarks/with-machine.ts build -- env CI=1 NX_DAEMON=false pnpm nx run-many -p @benchmarks/client-nav-link-mount-react @benchmarks/client-nav-link-churn-react @benchmarks/client-nav-links-react -t build:client --skipRemoteCache
 cd benchmarks/client-nav
 node ../with-machine.ts build -- env NODE_ENV=production WITH_INSTRUMENTATION=1 codspeed run -m walltime -- ./node_modules/.bin/vitest bench --run --mode benchmark --config ./vitest.react.config.ts --no-file-parallelism scenarios/link-mount/react scenarios/link-churn/react scenarios/links/react
 ```
