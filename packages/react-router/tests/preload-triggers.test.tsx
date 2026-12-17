@@ -51,6 +51,44 @@ function setup(defaultPreload?: ReturnType<typeof preloadPlan> | 'intent') {
   return { router, loader, importer, beforeLoad, componentPreload }
 }
 
+test.each(['explicit', 'router default'] as const)(
+  'a shared %s intent plan preloads only the hovered product after its delay',
+  async (source) => {
+    vi.useFakeTimers()
+    const plan = preloadPlan({ data: intent({ delay: 50 }) })
+    const { router, beforeLoad, loader } = setup(
+      source === 'router default' ? plan : undefined,
+    )
+    render(
+      <RouterContextProvider router={router}>
+        {['1', '2', '3'].map((id) => (
+          <Link
+            key={id}
+            to="/products/$id"
+            params={{ id }}
+            {...(source === 'explicit' ? { preload: plan } : {})}
+          >
+            Product {id}
+          </Link>
+        ))}
+      </RouterContextProvider>,
+    )
+    fireEvent.pointerOver(screen.getByRole('link', { name: 'Product 2' }), {
+      pointerType: 'mouse',
+    })
+    await vi.advanceTimersByTimeAsync(49)
+    expect(beforeLoad).not.toHaveBeenCalled()
+    expect(loader).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    const product = expect.objectContaining({ params: { id: '2' } })
+    expect(beforeLoad).toHaveBeenCalledExactlyOnceWith(product)
+    expect(loader).toHaveBeenCalledExactlyOnceWith(product)
+    await vi.runAllTimersAsync()
+    expect(beforeLoad).toHaveBeenCalledOnce()
+    expect(loader).toHaveBeenCalledOnce()
+  },
+)
+
 test('data triggers reuse a fixed Link destination without stringifying again', async () => {
   const { router, loader } = setup()
   const stringifySearch = vi.fn(router.options.stringifySearch)
