@@ -100,6 +100,35 @@ rerender even when the plan object is new. A stable plan alone doesn't
 avoid rendering when children or other props change. Don't depend on
 React Compiler to share values between rows or requests.
 
+**Host contract.** Forward the props and ref to a stable element. If a
+custom host replaces or removes the element independently, key the Link
+to remount it. Changing just the consumer ref on the same element and
+destination must not restart a wait. After a disable or retarget, queued
+events must not reinstall an old subscription or timer. This doesn't
+promise which preloads an event already in flight will start. Use the
+factories, composition and `createTrigger`, not edits to descriptor fields.
+
+**Prepare operations, not subscriptions.** `preloadPlan` associates each
+distinct leaf with a shared function and collects the host event names.
+The full preload wins if the same leaf also requests code. At commit a
+Link binds each step to its own current destination. A subscription only
+dispatches its step; it doesn't choose a target. The data operation
+forwards the firing factory to the loader and can run repeatedly. The
+code operation retires sibling code waits only after a confirmed warm
+while its binding is still live. Moving a leaf between operations changes
+the binding even if its options match.
+
+This is the same distinction as [Valibot's pipeline](https://github.com/open-circle/valibot/blob/8bf78616c34fb9d2fa15eae497f4877f1af8335b/library/src/methods/pipe/pipe.ts#L2684-L2729):
+the loop invokes prepared actions. It doesn't make the builder itself
+tree-shakeable by target. A live `preloadPlan` can reference both actions.
+Measure the combinations as well as the base: [TanStack/table#6626](https://github.com/TanStack/table/pull/6626)
+reduced the base while growing four combinations.
+
+Sharing a plan shares no hover state. [These two cases](packages/react-router/tests/preload-triggers.test.tsx#L54-L90)
+mount three products, passing one plan explicitly or inheriting it from
+the router. Only the hovered product enters `beforeLoad` and its loader
+at 50 ms; neither sibling preloads.
+
 ## Compose triggers, not tasks
 
 ```ts
@@ -240,14 +269,26 @@ arguments. [React Server Components](docs/start/framework/react/guide/server-com
 pass props across Flight: create plans in a client module, inherit the
 client default or use legacy strings there.
 
-**Why not `/future`?** A wrapper keeps legacy code. Even a separate Link
-sharing only navigation logic would leave the old Link reachable through
-[route classes and RouteApi](packages/react-router/src/route.tsx). Mixed
-apps pay for both. Such an entry would have to ignore inherited strings
-with a diagnostic; import-only v2 migration would require already migrated
-defaults and route factories. Prefer one additive entry now. Keep optional
-factories as named imports, not a registry. The legacy bundle floor goes
-away in v2, when all strategies require explicit imports. Replacing the
+**Reopened alternative: a separate plan-only Link.** A wrapper keeps
+legacy hooks. A distinct component could share navigation and styling,
+leave today's Link untouched and skip legacy hooks on its own renders.
+But [generated routes](packages/router-generator/src/generator.ts) use
+[`createFileRoute`](packages/react-router/src/fileRoute.ts), which imports
+`createRoute`. The [route classes and RouteApi](packages/react-router/src/route.tsx)
+reference the ordinary Link. Even if all JSX switches to `/future`,
+ordinary routes still retain legacy Link. Distinguish old-only, mixed
+and plan-only JSX from a build that also replaces the route factories.
+
+Under this option the new component would ignore inherited strings with
+a development diagnostic. Existing Links would need their original
+string default; pass a plan explicitly on the new component instead.
+It could omit `preloadDelay`, string-specific mouse guards and passive
+legacy effects, but not navigation, ref forwarding, event cancellation,
+SSR or subscription cleanup. Import-only v2 migration would require
+already migrated defaults and route factories. No new export is proposed
+for the current checkpoint.
+
+**Full v2 replacement is a different comparison.** Replacing the
 actual Link across route classes in a temporary production build saved
 809 initial minified bytes on minimal and 681 on the prepared fixture
 versus `20100377f5`. See [V2.md](V2.md#link-handling) for the matched
@@ -346,7 +387,233 @@ Official guidance reviewed 2026-12-16:
 
 ## Evidence and open decisions
 
-**Rendering cost.** [Paired ten-product catalog](benchmarks/client-nav/README.md#paired-link-catalog-codspeed-walltime),
+### What work is necessary?
+
+For one mounted Link, the inputs are its router, displayed and unmasked
+destination, history state, and two ordered trigger lists. Flatten `any`,
+deduplicate by factory and equivalent options, and give `data` precedence
+over identical `code` requests. A binding survives an edit exactly when
+its destination and operation still match and its trigger is equivalent.
+Changing only history state refreshes the input to the action. It doesn't
+restart a wait. A handled click cancels waits; disabling, retargeting or
+hiding the Link releases subscriptions.
+
+With `n` distinct leaves, `e` distinct host events and `k` independent
+pending waits, the outputs are `e` handlers, the live subscriptions and
+enough state to cancel each of the `k` waits independently. A shared plan
+must not share those waits. A stable plan can skip matching. A fresh list
+can differ at the last leaf, so even proving equality takes `n` comparisons
+in the worst case. Only added or removed subscriptions require setup or
+teardown. The prototype scans the old bindings for each new one, then
+checks survivors before retiring old bindings: quadratic in the worst case,
+with no index to build for the common one- or two-leaf plan.
+If equality is the only test and no pair matches, all `m × n` pairs within
+each operation/factory class of `m` old and `n` new leaves may need checking:
+an untested pair could match. This isn't a lower bound for built-ins with
+indexable options.
+
+The prepared-step trial maps a normalized list to one more array and `n`
+operation/leaf pairs. Keeping a partition index instead would remove that
+map and those pairs, but each mounted binding would need its own operation
+field. Direct React event leaves avoid a controller and per-event binding
+callbacks; nested or custom subscriptions still need cancellation signals.
+These are source operations, **not** measured heap allocations, retained
+bytes or GC pauses. [V8 can eliminate objects](https://v8.dev/blog/disabling-escape-analysis);
+[CodSpeed memory](https://codspeed.io/docs/instruments/memory) counts allocator
+calls, not individual JS objects. [React 19.2](https://github.com/facebook/react/blob/v19.2.0/packages/react-reconciler/src/ReactFiberHooks.js#L2632-L2669)
+still records an effect with equal dependencies but skips its setup and
+cleanup. Bundle bytes measure shipped code, not live memory.
+Check both shared and inline plans: the former amortizes plan preparation
+over many Links; the latter pays on every render.
+
+Falsifiers include changing one delay during a sibling's dwell, moving a
+trigger from `code` to `data`, retargeting during an import, and restoring
+focus after Suspense. A first-layout-only gate missed focus on reveal.
+Allowing every event to install the committed plan instead let a fallback
+taking focus reattach the hidden Link's custom listener on blur (two setups
+before reveal instead of one). Cancellation must not reinstall work.
+
+### Link experiment ledger
+
+**Baseline:** `f116a075d0` (main), `722649e200` (pre-optimization PR).
+`12d25887bf` adds tests and the [ten-product catalog](benchmarks/client-nav/README.md#paired-link-catalog-codspeed-walltime)
+without changing production JS. Each screen below is a local CodSpeed
+walltime minimum, not a confidence interval. Compare within runs where
+possible. The prepared and inline arms do the work of legacy intent with
+a 50 ms delay. Churn replaces five rows; update changes one label and
+passes fresh JSX to all ten. A smaller time is better.
+The [CI simulation comparison](https://app.codspeed.io/TanStack/router/runs/compare/6b22c037417f8fb0ffc88dca..6b23a1c3fb71a8912bfd7a93)
+flags different hardware for all three React Link cases. Use its profiles
+to choose experiments, not to quantify gains.
+
+**Supported lifecycle checkpoint (`2f2ab3ea66`).** Compared with the PR before optimization,
+constructing plans inline got faster. It is still slower than main's string
+intent. None of the ordinary Link cases establishes a speedup over main.
+Each row uses four order-balanced, fresh CodSpeed walltime processes.
+Compare medians within each process, then use a paired 95% Student-t interval
+on their log ratios. Positive means more time. A/A compares two independent
+copies of main in the same process.
+
+| Ten products          | Time vs main [95% CI]   | Main A/A [95% CI]      |
+| --------------------- | ----------------------- | ---------------------- |
+| Disabled update       | −0.15% [−4.08, +3.95]   | −0.16% [−6.15, +6.21]  |
+| String intent update  | −1.76% [−5.62, +2.27]   | +2.95% [−2.04, +8.20]  |
+| Hoisted intent update | −0.40% [−1.60, +0.82]   | +2.95% [−2.04, +8.20]  |
+| Disabled churn        | +0.57% [−0.11, +1.26]   | +0.05% [−2.02, +2.15]  |
+| Inline intent update  | +12.36% [+3.79, +21.63] | −0.13% [−9.79, +10.56] |
+
+The ordinary catalog runs ([1](https://app.codspeed.io/TanStack/router/runs/6b23ce9d614336a629ee040f),
+[2](https://app.codspeed.io/TanStack/router/runs/6b23cef4614336a629ee0418),
+[3](https://app.codspeed.io/TanStack/router/runs/6b23cf4b614336a629ee041e),
+[4](https://app.codspeed.io/TanStack/router/runs/6b23cfa2614336a629ee042b))
+also measured disabled churn with the opt-in graph loaded: +0.86%
+[+0.13, +1.60], smaller than the A/A interval. The inline comparison
+against the prior PR was **−13.20% [−15.62, −10.71]**. Median µs for
+prior → candidate: [30.916 → 27.375](https://app.codspeed.io/TanStack/router/runs/6b23ce62ecaf83ab38d1b905),
+[30.250 → 26.291](https://app.codspeed.io/TanStack/router/runs/6b23ceb92bbf14fe37344283),
+[30.084 → 26.166](https://app.codspeed.io/TanStack/router/runs/6b23cf102bbf14fe37344299),
+[29.875 → 25.333](https://app.codspeed.io/TanStack/router/runs/6b23cf66614336a629ee0424).
+Individual inline results had 28,819–41,640 rounds with 4–16% IQR outliers.
+These are local React/jsdom updates, not browser paint or GC measurements.
+In a [single combined-plan screen](https://app.codspeed.io/TanStack/router/runs/compare/6b2394c852a037645e77c943..6b23cfd42bbf14fe373442b8)
+the prepared and idle dispatch minima improved, while inline was unchanged.
+
+**Production size at that checkpoint.** Changes vs `722649e200` in
+minified bytes, raw / Brotli / gzip. All chunks include initial. The
+20-scenario Nx build changed no Solid or Vue fixture. No split product
+chunk moved; all three remained 140, 53 and 118 raw bytes.
+
+| React fixture              | Initial            | All chunks         |
+| -------------------------- | ------------------ | ------------------ |
+| Router minimal             | +341 / +108 / +112 | +341 / +111 / +115 |
+| Router full                | +341 / +159 / +113 | +341 / +194 / +113 |
+| Split Link, disabled       | +341 / +125 / +110 | +341 / +138 / +108 |
+| Split Link, prepared       | +717 / +311 / +244 | +717 / +314 / +242 |
+| Start minimal              | +341 / +8 / +110   | +341 / +2 / +112   |
+| Start full                 | +341 / +154 / +99  | +341 / +151 / +99  |
+| Start query integration    | +341 / +162 / +113 | +341 / +164 / +114 |
+| Start deferred hydration   | +341 / +129 / +104 | +341 / +105 / +111 |
+| Start Rsbuild minimal      | +337 / +160 / +123 | +337 / +160 / +123 |
+| Start Rsbuild minimal IIFE | +337 / +109 / +121 | +337 / +109 / +121 |
+| Start Rsbuild full         | +337 / +55 / +117  | +337 / +55 / +117  |
+
+Leave-one-out builds attribute +147 raw bytes to explicit destination
+fields, +52 to native JSX, +36 to the children bailout and +22 to the
+indexed stable-values loop. Together these avoid copying arbitrary
+props, a second anchor props copy in React 19, scanning props after a
+child change and comparing initial values to themselves. These costs
+are shared, not the cost of importing a trigger. Committed activation
+and event dispatch account for the remaining +84 minimal / +460 prepared
+on both graphs. Compressed contributions aren't additive.
+
+| Trial                                                                                                                      | Evidence                                                                                                                                                                                                                                                                                                                                 | Decision                                                                                                                                                                                                                                       |
+| -------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fixed destination fields, early child comparison and keyless native JSX                                                    | [Legacy mount and churn vs main](https://app.codspeed.io/TanStack/router/runs/compare/6b23927b38091287716ce62b..6b2397c0b95aefcc85b01ee0): intent mount 2.3 → 2.2 ms, two others unchanged.                                                                                                                                              | Candidate, not an isolated win for each edit. Keep `createElement` for custom hosts and state keys.                                                                                                                                            |
+| Prepare operations, reuse single-leaf events and avoid a controller per direct event binding, on top of the render changes | [PR → candidate](https://app.codspeed.io/TanStack/router/runs/compare/6b23a4aafb71a8912bfd7ad2..6b23a556fb71a8912bfd7aed): prepared churn 87.5 → 80.6 µs, update 23.1 → 22.2 µs; [inline update](https://app.codspeed.io/TanStack/router/runs/compare/6b23a4befb71a8912bfd7ad6..6b23a5715fe86a61361654f5) 28.7 → 23.9 µs.                | Promising vs PR, **not faster than main** (80.2, 21.5 and 21.1 µs respectively). [Combined idle + hover and idle dispatch](https://app.codspeed.io/TanStack/router/runs/compare/6b2394c852a037645e77c943..6b23a5ee5336daa6e4b3cd2f) unchanged. |
+| Skip equivalent step reconciliation or branch around legacy handlers                                                       | [Equivalent steps](https://app.codspeed.io/TanStack/router/runs/6b239e935336daa6e4b3cc2e) did not reliably improve inline update. [Handler guards](https://app.codspeed.io/TanStack/router/runs/6b23a22bfb71a8912bfd7aa2) added 73 raw bytes to minimal.                                                                                 | Reverted both.                                                                                                                                                                                                                                 |
+| Omit unused native refs                                                                                                    | [Intent mount](https://app.codspeed.io/TanStack/router/runs/compare/6b23a5bd5336daa6e4b3cd2a..6b23a72b5336daa6e4b3cd69) 2.3 → 2.5 ms vs previous screen, +35 raw bytes to minimal.                                                                                                                                                       | Reverted.                                                                                                                                                                                                                                      |
+| Fold stable values into one Link ref                                                                                       | [All three CI-shaped cases](https://app.codspeed.io/TanStack/router/runs/compare/6b23927b38091287716ce62b..6b23ae74fb71a8912bfd7b83) unchanged vs main; [disabled update](https://app.codspeed.io/TanStack/router/runs/6b23aeb45fe86a613616558c) 18.5 → 19.1 µs, +19 raw bytes vs two refs.                                              | Reverted.                                                                                                                                                                                                                                      |
+| Track arbitrary host element changes                                                                                       | A local keyed-anchor reproduction showed a child can replace its element without a Link render.                                                                                                                                                                                                                                          | Out of scope: keep a stable host or remount the Link. Don't charge every Link for independent host mutations.                                                                                                                                  |
+| Move legacy callback refresh into layout or run a new handler only if its plan is already committed                        | Old passive waits can see new destinations; a ref focusing the same anchor during a plan change loses the event.                                                                                                                                                                                                                         | Reject. Keep legacy refresh passive and prevent synchronous user callbacks from reviving superseded bindings.                                                                                                                                  |
+| Experimental host lifecycle on top of the prepared steps                                                                   | [CI-shaped default mount](https://app.codspeed.io/TanStack/router/runs/compare/6b23927b38091287716ce62b..6b23b32e5fe86a6136165606) 2.2 → 2.3 ms, other two unchanged. [Inline update](https://app.codspeed.io/TanStack/router/runs/6b23b3445fe86a613616560a) 20.8 → 23.5 µs vs main.                                                     | Superseded control for the next screens, not a win.                                                                                                                                                                                            |
+| Reuse last built-in delay per factory and weakly cache data plans by leaf                                                  | [Equal delays](https://app.codspeed.io/TanStack/router/runs/compare/6b23b3e25336daa6e4b3cedf..6b23b3f55336daa6e4b3cee3) 24.3 → 22.5 µs vs corrected control (main 21.1). [Alternating 60/50 ms rows](https://app.codspeed.io/TanStack/router/runs/compare/6b23b41d71ec27bc74c2bdee..6b23b40b71ec27bc74c2bde8) 24.5 → 25.0 µs, unchanged. | Reject this representation: +229 raw bytes combined, no benefit on misses.                                                                                                                                                                     |
+| Guard function props during collection; separately skip unused legacy callbacks                                            | [Fused guards](https://app.codspeed.io/TanStack/router/runs/6b23b46d71ec27bc74c2be01) and [lazy callbacks](https://app.codspeed.io/TanStack/router/runs/6b23b48e71ec27bc74c2be07) each improved legacy intent vs main, but disabled updates cost 19.9 vs 18.6 and 19.0 vs 18.4 µs; +165 and +38 raw bytes minimal.                       | Reject both.                                                                                                                                                                                                                                   |
+| Remove only the commit hook on no-plan workloads; separately keep the hook with a fixed-length inactive dependency         | [Diagnostic removal](https://app.codspeed.io/TanStack/router/runs/compare/6b23b32e5fe86a6136165606..6b23b4cf71ec27bc74c2be11) restored main's 2.2 ms default mount and 3.7 ms churn. [No-op guard](https://app.codspeed.io/TanStack/router/runs/compare/6b23927b38091287716ce62b..6b23b5005fe86a613616562d) had 4.0 ms churn.            | Never omit the hook: plans must follow the attached element. Guard alone is not a solution.                                                                                                                                                    |
+| Isolate legacy passive dependencies from plan identity; separately skip the single data leaf's map                         | [Legacy-only dependency](https://app.codspeed.io/TanStack/router/runs/compare/6b23b3e25336daa6e4b3cedf..6b23b5145fe86a6136165632) 24.3 → 24.4 µs inline, +14 raw B minimal. [Direct step](https://app.codspeed.io/TanStack/router/runs/6b23b52c5fe86a6136165636) 23.7 µs vs main 20.6, +80 B combined.                                   | Neither explains the inline gap. Reject both standalone edits.                                                                                                                                                                                 |
+| Assign each legacy handler by name                                                                                         | [Update](https://app.codspeed.io/TanStack/router/runs/6b23b54c5fe86a6136165639): disabled 17.8 → 18.2, intent 21.6 → 20.1, prepared 21.0 µs vs main.                                                                                                                                                                                     | Reject: duplicates guards for +207 raw B minimal.                                                                                                                                                                                              |
+| Memoize event handlers; separately narrow both layout and legacy effects                                                   | [Memo](https://app.codspeed.io/TanStack/router/runs/compare/6b23b56f5fe86a613616563d..6b23b58e71ec27bc74c2be2b) only shifted the control (+137 raw B minimal). [Narrow effects](https://app.codspeed.io/TanStack/router/runs/6b23b5b15fe86a6136165649) 18.0 vs 17.9 µs disabled, 22.0 vs 22.1 prepared (+58 B).                          | Neither justifies the extra state or branching.                                                                                                                                                                                                |
+| Replace spread and map with literals; separately keep a last-plan slot                                                     | [Literals](https://app.codspeed.io/TanStack/router/runs/6b23b5c671ec27bc74c2be2f) 24.3 µs inline. [Slot](https://app.codspeed.io/TanStack/router/runs/6b23b5db5fe86a6136165652) 22.3 vs 20.9 on main, [plus handler memo](https://app.codspeed.io/TanStack/router/runs/6b23b5ef5fe86a6136165656) 21.7 vs 21.2.                           | Reject. A strong slot can retain a user-supplied copy of a built-in leaf, and the combined approach adds 316 raw bytes to the opt-in fixture.                                                                                                  |
+
+**Supported-path screens.** These use the prepared steps with the PR's
+original layout effects, without the experimental host replacement logic.
+
+- A1: [Fixed tuple instead of a rest array](https://app.codspeed.io/TanStack/router/runs/compare/6b23bd545336daa6e4b3d00f..6b23bdb95fe86a61361656d1):
+  legacy intent update 20.4 → 21.5 µs, +40 raw bytes minimal. Reject.
+- A2: [Resolve only selected state props](https://app.codspeed.io/TanStack/router/runs/compare/6b23bd545336daa6e4b3d00f..6b23bd775fe86a61361656c0):
+  no candidate gain, +23 raw bytes minimal. [Skip redundant native target](https://app.codspeed.io/TanStack/router/runs/compare/6b23bd545336daa6e4b3d00f..6b23bd975336daa6e4b3d01f):
+  disabled, string and prepared updates all slower, +16 raw bytes. Reject.
+- N1: [Copy bindings only on the first divergent step](https://app.codspeed.io/TanStack/router/runs/compare/6b23bdce5fe86a61361656d8..6b23bde35336daa6e4b3d021):
+  no change on inline updates, +226 raw bytes combined. Reject.
+- Static decisions, not measurements: the `createLink` wrapper isn't in
+  the native catalog (A3). A host can detach without a replacement (O1).
+  Whole-plan disposal resets unrelated waits (O2). Dispatching only
+  already-committed plans loses autofocus (N5); deferring setup until the
+  event just moves work onto first focus. Legacy mouse, synthetic pointer
+  and native hydration events have distinct timing and cancellation (M1–4).
+
+**Identity vs construction (G1/G5).** In [forward](https://app.codspeed.io/TanStack/router/runs/6b23c089614336a629ee02ca)
+and [reverse](https://app.codspeed.io/TanStack/router/runs/6b23c0af72821fad4fd714e5)
+order, median µs per ten-Link update: main 22.250/23.209, then on the
+same candidate graph string intent 22.834/22.083, hoisted 23.166/24.042,
+alternating equivalent prebuilt plans 24.750/26.833, inline 26.500/27.375.
+The alternating case changes identity without constructing plans during timing.
+Investigate work caused by identity changes, not just construction. Two processes,
+no A/A; this trial's first-layout gate failed to reactivate early ref focus on
+Suspense reveal. It's a lead, not an attribution or a shipping result.
+
+**Committed activation screens.** Only focus can install bindings before
+layout. Each run below is one fresh process, not a confidence estimate.
+For ten Links the [control](https://app.codspeed.io/TanStack/router/runs/6b23cc7a2bbf14fe37344249)
+medians were 27.333 µs alternating and 27.250 inline.
+
+- [A4](https://app.codspeed.io/TanStack/router/runs/compare/6b23cc7a2bbf14fe37344249..6b23cc9a2bbf14fe3734424e):
+  memoize one direct event by operation, factory and delay before both
+  effects and event composition; keep all other plans by identity.
+  Medians fell to 25.375 and 24.708 µs. [Disabled, legacy and hoisted](https://app.codspeed.io/TanStack/router/runs/compare/6b23ccba2bbf14fe37344253..6b23ccdbecaf83ab38d1b8d9)
+  had no clear improvement. The extra hook and access to plan internals
+  cost every Link: minimal +146 / +103 / +70 bytes initially, +146 / +107 / +71
+  overall; combined +151 / +137 / +59 and +151 / +127 / +57 respectively
+  (raw / Brotli / gzip). Keep as a lead, not the default implementation.
+- [A4 without a memo hook](https://app.codspeed.io/TanStack/router/runs/compare/6b23cc7a2bbf14fe37344249..6b23d27decaf83ab38d1b94a):
+  use those three dependencies directly on both effects, still tracking
+  the destination. Medians 24.542 and 24.667 µs. The same-graph legacy
+  minimum rose from 20.7 to 21.5 µs, without a clear change in the
+  [ordinary catalog](https://app.codspeed.io/TanStack/router/runs/compare/6b23ccba2bbf14fe37344253..6b23d2a02bbf14fe37344318).
+  Minimal +130 / +93 / +72 initially, +130 / +93 / +74 overall; combined
+  +141 / +131 / +61 and +141 / +123 / +61. Reject making React inspect
+  private steps. Serializing arbitrary options would duplicate equivalence
+  rules and cannot encode callback identity. Caching every delay would
+  retain unbounded keys; the bounded cache already missed on alternating rows.
+- [F1](https://app.codspeed.io/TanStack/router/runs/compare/6b23cc7a2bbf14fe37344249..6b23cd052bbf14fe3734425c):
+  flat partition plus indexed traversal, with the operation stored only on
+  each mounted binding. Medians 27.125 and 27.250 µs. [Prepared update](https://app.codspeed.io/TanStack/router/runs/compare/6b23ccba2bbf14fe37344253..6b23cd25ecaf83ab38d1b8e3)
+  minimum dropped 22.2 → 20.9 µs, but the unchanged disabled control also
+  moved 17.8 → 18.5. Minimal unchanged, combined −8 / −19 / −9 bytes
+  initially and −8 / −30 / −12 overall. Fewer source objects did not
+  establish a construction-time win. Local walltime has no GC attribution.
+
+**Repeat check on the earlier experimental host lifecycle.** Four fresh processes,
+balanced for order. Each cell is a CodSpeed median in µs for one ten-row
+update. Use one log ratio per process (paired Student-t 95% interval, 3 df),
+not the 27,924–41,933 timing rounds as independent experiments.
+
+| Run                                                                        |   Main | Main control | PR inline | Candidate inline |
+| -------------------------------------------------------------------------- | -----: | -----------: | --------: | ---------------: |
+| [1](https://app.codspeed.io/TanStack/router/runs/6b23b82d5336daa6e4b3cf35) | 22.917 |       22.833 |    30.208 |           25.833 |
+| [2](https://app.codspeed.io/TanStack/router/runs/6b23b84871ec27bc74c2be5c) | 23.583 |       22.584 |    29.583 |           24.833 |
+| [3](https://app.codspeed.io/TanStack/router/runs/6b23b86471ec27bc74c2be5e) | 22.625 |       22.000 |    30.000 |           25.000 |
+| [4](https://app.codspeed.io/TanStack/router/runs/6b23b8815336daa6e4b3cf3c) | 22.750 |       22.459 |    29.542 |           24.541 |
+
+The candidate took 16.0% less time than the PR (−17.8% to −14.3%),
+but 9.1% more than main (+4.1% to +14.3%). Main vs itself: −2.2%
+(−4.8% to +0.6%). These intervals describe this machine and workload;
+they don't establish click-to-paint latency.
+
+**Byte probes, not release measurements.** The initial static-step screen
+vs `722649e200` added 245 / 69 / 74 bytes to minimal and 626 / 235 / 205
+to the combined fixture (raw / Brotli / gzip); across all chunks,
+245 / 73 / 77 and 626 / 239 / 201. A fixture-only data builder omitting
+the code operation removed 891 / 282 / 334 initially and 891 / 282 / 338
+overall versus general `data: intent()`. That is an upper bound, not a
+shipped split. Subscription setup and cleanup still remained.
+
+The [CI mount profile](https://app.codspeed.io/TanStack/router/runs/6b23a1c3fb71a8912bfd7a93?uri=benchmarks%2Fclient-nav%2Fscenarios%2Flink-mount%2Freact%2Fspeed.bench.ts%3A%3Aclient-link-mount%3A%3Aclient-link-mount%2520loop%2520%28react%29&runnerMode=Simulation)
+also points to query encoding, a separate concern already explored in
+[#8426](https://github.com/TanStack/router/pull/8426).
+
+### Earlier experiments
+
+**Historical rendering cost.** [Paired ten-product catalog](benchmarks/client-nav/README.md#paired-link-catalog-codspeed-walltime),
 `3eee8e97cb` vs pre-feature `50f9be67b8`. Local CodSpeed walltime minima,
 four balanced processes per side. Positive means more time. Intervals
 are paired 95% estimates across processes, not individual iterations.
@@ -435,7 +702,7 @@ was inconclusive. Against `50f9be67b8`, the separate 500-Link active-state
 update control at 4x CPU was inconclusive for both paths. These tests
 measure navigation, not rendering parity.
 
-**[Production JS](benchmarks/bundle-size/README.md)**, `3eee8e97cb` minus
+**Historical [production JS](benchmarks/bundle-size/README.md)**, `3eee8e97cb` minus
 `7c575a5e7b` with identical fixtures. Bytes are raw / Brotli / gzip.
 
 | React fixture                             |            Initial |         All chunks |
@@ -492,9 +759,7 @@ the lazy route drops `GenericHydrate` and interaction replay. Scheduling
 differs: only TanStack Start's idle strategy defaults to a timeout and
 timer fallback.
 
-**Deferred:** `createLink` hosts must forward props and a stable element
-ref. If the host swaps its element independently, key the Link to remount
-it. Revisit retired bindings after HMR, arbitrary event replay and
+**Deferred:** Revisit retired bindings after HMR, arbitrary event replay and
 [`never()` after client navigation](https://github.com/TanStack/router/issues/8668)
 separately. The latter should render children normally on client navigation.
 Keep all new APIs and input forms marked experimental.
