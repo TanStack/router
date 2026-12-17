@@ -269,9 +269,11 @@ arguments. [React Server Components](docs/start/framework/react/guide/server-com
 pass props across Flight: create plans in a client module, inherit the
 client default or use legacy strings there.
 
-**Reopened alternative: a separate plan-only Link.** A wrapper keeps
-legacy hooks. A distinct component could share navigation and styling,
-leave today's Link untouched and skip legacy hooks on its own renders.
+**Alternative: a separate plan-only Link.** A wrapper keeps legacy hooks.
+Instead, create two components with fixed policies at module scope. Share
+navigation, not effects: the old one keeps string strategies and the new
+one only binds plans. The split would have to precede adoption of plans
+on ordinary Link; don't take that capability away once released.
 But [generated routes](packages/router-generator/src/generator.ts) use
 [`createFileRoute`](packages/react-router/src/fileRoute.ts), which imports
 `createRoute`. The [route classes and RouteApi](packages/react-router/src/route.tsx)
@@ -288,11 +290,28 @@ SSR or subscription cleanup. Import-only v2 migration would require
 already migrated defaults and route factories. No new export is proposed
 for the current checkpoint.
 
-**Full v2 replacement is a different comparison.** Replacing the
-actual Link across route classes in a temporary production build saved
-809 initial minified bytes on minimal and 681 on the prepared fixture
-versus `20100377f5`. See [V2.md](V2.md#link-handling) for the matched
-measurements and migration.
+**Recommendation:** treat `/future` as a migration path, not a v1 size
+win. If offered, give it the intended v2 shape from day one. A consumer
+could then change imports only after moving menus to `NavLink`, replacing
+string defaults and adjusting route-bound links. For example, using the
+[v2 navigation object design](https://github.com/TanStack/router/blob/699f9725db36bd3be36cac82f219b18fa0bcc57f/V2.md#link-handling):
+
+```tsx
+// Sketch, not exports in this PR
+import { linkOptions } from '@tanstack/react-router'
+import { Link, NavLink } from '@tanstack/react-router/future'
+
+const item = linkOptions({ to: '/product', preload: product })
+// <Link navigation={item} className="row">View product</Link>
+// <NavLink navigation={{ to: '/', activeOptions: { exact: true } }}>Home</NavLink>
+```
+
+Use `NavLink` for current-page announcements even without active CSS.
+It owns matching, active/inactive props, class, `data-status`, `aria-current`,
+render-function children and hash-sensitive hydration. Custom hosts using
+these features need the active variant too. Keep today's `createLink`
+unchanged. Plain links still need external URL classification, SSR and
+reactive hrefs. See the [measured tradeoffs](#large-cut-experiments).
 
 ## Alternative: make the schedule own its lifetime
 
@@ -433,6 +452,119 @@ Allowing every event to install the committed plan instead let a fallback
 taking focus reattach the hidden Link's custom listener on blur (two setups
 before reveal instead of one). Cancellation must not reinstall work.
 
+### Large-cut experiments
+
+**Design probes only.** Production Vite variants of `254dbe03c9`, not
+changes to the runtime or release measurements. Deltas are minified bytes
+**raw / Brotli / gzip**; all chunks include initial. Each row compares
+the same workload. Don't add rows across different graphs.
+
+The [generated product fixture](benchmarks/bundle-size/scenarios/react-router-preload-triggers/src/routes/__root.tsx)
+uses idle code warming and hover/focus data preloading. Off means `false`;
+mixed adds a legacy `Route.Link` with string intent. Menu adds a root Home
+link with exact matching, active class and 50 ms intent alongside the
+product. Each comparison below is against the additive Link on that workload.
+The three lazy chunks stayed at 140, 53 and 118 raw bytes.
+
+| Component graph                                      |              Initial |           All chunks |
+| ---------------------------------------------------- | -------------------: | -------------------: |
+| v1 split, old Link only, off                         |     −207 / −69 / −54 |     −207 / −81 / −54 |
+| v1 split, future only, off                           |     +149 / +15 / +69 |     +149 / +14 / +71 |
+| v1 split, future only, prepared                      |     +154 / −39 / +56 |     +154 / −48 / +55 |
+| v1 split, mixed                                      |     +154 / +11 / +60 |     +154 / +15 / +55 |
+| v1 plain, prepared                                   |   +343 / +105 / +131 |    +343 / +96 / +127 |
+| v1 plain + legacy, mixed                             |   +343 / +197 / +133 |   +343 / +192 / +130 |
+| v1 plain + legacy, mixed, navigation object          |   +486 / +282 / +188 |   +486 / +284 / +186 |
+| v1 split, always active, menu                        |     +155 / +31 / +55 |     +155 / +30 / +55 |
+| v1 plain + NavLink, menu                             |    +367 / +63 / +143 |    +367 / +52 / +141 |
+| v1 plain + NavLink, menu, navigation object          |   +519 / +187 / +198 |   +519 / +177 / +198 |
+| v2 redirect route fields to plan-only Link, prepared |   −619 / −238 / −254 |   −619 / −240 / −258 |
+| v2 remove route fields, always active, prepared      |   −774 / −281 / −260 |   −774 / −287 / −259 |
+| v2 plain, prepared                                   | −1,458 / −450 / −515 | −1,458 / −442 / −515 |
+| v2 plain, prepared, navigation object                | −1,963 / −604 / −675 | −1,963 / −611 / −672 |
+| v2 plain, off, navigation object                     | −2,115 / −610 / −755 | −2,115 / −615 / −755 |
+| v2 always active, menu                               |   −774 / −302 / −259 |   −774 / −314 / −260 |
+| v2 plain + NavLink, menu                             |   −570 / −163 / −176 |   −570 / −176 / −178 |
+| v2 plain + NavLink, menu, navigation object          | −1,069 / −355 / −356 | −1,069 / −372 / −363 |
+
+**Which cuts stand alone?** In v1 the old route fields retain both
+active and legacy code. In the static v2 graph below those fields are
+absent. The first two rows isolate dropping active behavior; the third
+switches the product itself to `NavLink`. The menu comparison actually
+imports both components.
+
+| Independent v2 change                           |            Initial |         All chunks |
+| ----------------------------------------------- | -----------------: | -----------------: |
+| Always active → plain, prepared                 | −684 / −169 / −255 | −684 / −155 / −256 |
+| Always active → plain, off                      | −679 / −233 / −237 | −679 / −253 / −238 |
+| Plain → NavLink only, prepared                  | +859 / +354 / +326 | +859 / +342 / +319 |
+| Always active → plain + NavLink, menu           |  +204 / +139 / +83 |  +204 / +138 / +82 |
+| Flat → navigation object, plain, prepared       | −505 / −154 / −160 | −505 / −169 / −157 |
+| Flat → navigation object, plain, off            |  −505 / −92 / −170 |  −505 / −88 / −170 |
+| Flat → navigation object, plain + NavLink, menu | −499 / −192 / −180 | −499 / −196 / −185 |
+
+**Prioritize separating navigation from host props.** It keeps paying
+when a menu pulls active code back in. Source maps drop the router key
+set (278 B), prop filter (122 B) and custom comparator (253 B), but add a
+host copy (104 B) and change shared code. Plain-only drops matching
+(257 B), state props (283 B), render children (113 B) and hash handling
+(94 B). These attributions aren't net savings.
+
+Each Link projects its immutable input onto its own displayed location.
+Equal search and params can reuse that projection; sharing the input must
+never share `_fromLocation`. Keep destination stabilization. In a production
+jsdom probe, two Links sharing one frozen relative `linkOptions` object
+during a pending navigation kept `/a?x=one-next` in the departing route
+and `/b?x=two-next` in the layout for href, focus preload and click. The
+menu changed its active announcement and render child.
+
+For ten products with hoisted intent, mounting called `buildLocation`,
+`stringifySearch`, insertion setup and activation setup ten times each.
+Changing one label with fresh JSX rendered all ten Links but repeated
+**none** of those calls, even with fresh `navigation` and `search: { item }`.
+With stable children, stable navigation skipped all ten renders; fresh
+navigation skipped none. These are counters, not allocation or timing
+measurements. Custom hosts, SSR parity and repeated timings remain gates.
+The simpler split alone had single-process update minima of
+[21.5 → 20.0 µs hoisted](https://app.codspeed.io/TanStack/router/runs/6b23dab0ecaf83ab38d1b9eb)
+and [24.1 → 22.2 µs inline](https://app.codspeed.io/TanStack/router/runs/6b23dacd574f9d6e7f4613a1).
+Neither measures the navigation-object change.
+
+**Other independent cuts** against the additive implementation. The
+data-only rows compare `dataPlan(any(hover(), focus()))` with the same
+group in `preloadPlan({ data })`. The hydration rows use the TanStack Start
+deferred-hydration fixture with `when={visible()}`.
+
+| Change                                |            Initial |           All chunks |
+| ------------------------------------- | -----------------: | -------------------: |
+| Data-only constructor                 | −629 / −252 / −225 |   −629 / −257 / −226 |
+| Same, plus legacy Link                | −629 / −261 / −219 |   −629 / −264 / −221 |
+| Same, plus separate general code plan |   +133 / +68 / +32 |     +133 / +74 / +35 |
+| Opt-in prefetch adapter, no prefetch  | −432 / −325 / −154 | −1,351 / −668 / −516 |
+| Adapter with idle prefetch            |       0 / +147 / 0 |      −53 / +114 / +1 |
+| Adapter with idle or hover prefetch   |       0 / −75 / −1 |       −53 / −71 / −6 |
+| Generic React binder only, prepared   |   −288 / −36 / −95 |     −288 / −36 / −94 |
+| Generic React binder only, mixed      |   −283 / −70 / −89 |     −283 / −66 / −88 |
+| Generic React binder only, off        |          0 / 0 / 0 |            0 / 0 / 0 |
+
+- **Data:** a separate constructor keeps group flattening, deduplication
+  and the same `LinkPlan` lifetime but never references `warmCode`. It
+  doesn't suppress JS required by a full preload. Test equivalent waits,
+  cancellation and SSR before adding another API.
+- **Hydrate:** direct `_s` dispatch alone saves 432 / 193 / 153 initially
+  and 1,418 / 563 / 542 overall but drops raw shared-trigger support.
+  Instead, `prefetch={prefetchOn(idle())}` could own native binding and
+  equality. Keep `VisibleFallback` and stop prefetch on hydration. Without
+  prefetch the lazy boundary shrank from 2,809 to 1,890 B; the other lazy
+  chunk stayed 127 B. With idle, Brotli grew despite unchanged initial raw
+  and gzip. This changes the experimental contract; don't silently ignore
+  raw triggers or restart equivalent waits.
+- **Binding:** retain React cancellation and early focus, but use a
+  controller for every leaf. [One paired run](https://app.codspeed.io/TanStack/router/runs/6b23da93574f9d6e7f461398)
+  showed no speedup: mount 125.0 → 126.0 µs, churn 93.8 → 95.6 µs,
+  focus 28.1 → 28.7 µs (medians). Keep direct dispatch for now. Native
+  listeners alone can fire before React cancellation or miss ref focus.
+
 ### Link experiment ledger
 
 **Baseline:** `f116a075d0` (main), `722649e200` (pre-optimization PR).
@@ -445,6 +577,15 @@ passes fresh JSX to all ten. A smaller time is better.
 The [CI simulation comparison](https://app.codspeed.io/TanStack/router/runs/compare/6b22c037417f8fb0ffc88dca..6b23a1c3fb71a8912bfd7a93)
 flags different hardware for all three React Link cases. Use its profiles
 to choose experiments, not to quantify gains.
+
+The [repeat at `254dbe03c9`](https://app.codspeed.io/TanStack/router/runs/compare/6b22c037417f8fb0ffc88dca..6b23d7eaecaf83ab38d1b9ba)
+still flags mount, intent mount and churn. Simulated `useLinkProps` time
+rose 36.6 → 41.4, 37.6 → 42.7 and 61.1 → 71.1 ms respectively, including
+extra layout effect work even without plans. Hardware differed and simulation
+excluded dominant system calls. Don't dismiss this as noise or infer a
+walltime percentage. The other flags were unchanged `trimPathRight` in
+cold optional matching and two Vue SSR memory peaks; the allocation
+profiles don't establish a preload cause.
 
 **Supported lifecycle checkpoint (`2f2ab3ea66`).** Compared with the PR before optimization,
 constructing plans inline got faster. It is still slower than main's string
