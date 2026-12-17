@@ -548,6 +548,9 @@ test.describe('Hydrate dev CSS', () => {
         ),
       ).toBe(true)
 
+      // Vite's default CSS Modules content-hash class names, so editing a
+      // never() CSS Module changes its exported class name and requires a
+      // full reload to update the unhydrated SSR DOM (unlike plain CSS above).
       await editor.replaceText(
         'neverCss',
         'background-color: rgb(34, 85, 119);',
