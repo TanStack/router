@@ -317,6 +317,18 @@ export const Outlet = () => {
 
   return keyed(outletKey, (child) => {
     if (typeof child === 'number') {
+      if (
+        !(isServer ?? router.isServer) &&
+        Solid.sharedConfig.context &&
+        !parentMatch()!._fallback
+      ) {
+        // A shell can match the layout without rendering this URL's 404.
+        return (
+          <ClientOnly>
+            {renderLoadFallback(router, route, parentMatch, true)}
+          </ClientOnly>
+        )
+      }
       return renderLoadFallback(router, route, parentMatch, child === 404)
     }
     return route.isRoot ? (

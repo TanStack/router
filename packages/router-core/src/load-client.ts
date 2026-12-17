@@ -2622,7 +2622,10 @@ export async function hydrate(router: AnyRouter): Promise<void> {
       match.updatedAt = dehydrated.u
       match.error = error
       match._notFound ||= dehydrated.g
-      match._fallback = dehydrated.f
+      // A server-rendered URL miss uses the route's live fallback. A miss
+      // found only on the client has no server outlet to hydrate.
+      match._fallback =
+        dehydrated.f ?? (dehydrated.g ? FALLBACK_ROUTE : undefined)
       terminal = isRenderBoundary(match)
       const dataOnly = ssr === 'data-only'
       if (pending || dataOnly || ssr === false) {
