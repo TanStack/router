@@ -63,6 +63,57 @@ describe('hydration route chunks below a server boundary', () => {
     return router
   }
 
+  test.each(['loader', 'beforeLoad'] as const)(
+    'a child %s failure preserves the handling layout and its accepted data',
+    async (hook) => {
+      const loader = vi.fn(() => 'layout')
+      const onError = vi.fn()
+      const onEnter = vi.fn()
+      const tree = () => {
+        const root = new BaseRootRoute({})
+        const parent = new BaseRoute({
+          getParentRoute: () => root,
+          path: 'posts',
+          errorComponent: () => null,
+          loader,
+          shouldReload: false,
+        })
+        const bad = new BaseRoute({
+          getParentRoute: () => parent,
+          path: 'bad',
+          onError,
+          onEnter,
+          [hook]: () => {
+            throw undefined
+          },
+        })
+        const good = new BaseRoute({
+          getParentRoute: () => parent,
+          path: 'good',
+        })
+        return root.addChildren([parent.addChildren([bad, good])])
+      }
+      const path = '/posts/bad'
+      const server = createTestRouter({ routeTree: tree(), isServer: true })
+      expect((await loadServerResponse(server, path)).status).toBe(500)
+      expect(onEnter).not.toHaveBeenCalled()
+      const router = await hydrateTree(path, tree)
+      expect(router.state.matches[1]).toMatchObject({
+        status: 'success',
+        loaderData: 'layout',
+        error: undefined,
+      })
+      expect(router.state.matches[1]?._notFound).toBeFalsy()
+      expect(mockWindow.$_TSR?.router?.matches).toHaveLength(2)
+      await router.navigate({ to: '/posts/good' })
+      await router.navigate({ to: path })
+      await router.navigate({ to: '/posts/good' })
+      expect(onEnter).not.toHaveBeenCalled()
+      expect(onError).toHaveBeenCalledTimes(3)
+      expect(loader).toHaveBeenCalledTimes(2)
+    },
+  )
+
   test('a layout with no accepted result retries despite shouldReload: false', async () => {
     const root = new BaseRootRoute({})
     const loader = vi
@@ -187,6 +238,56 @@ describe('hydration route chunks below a server boundary', () => {
         outcome === 'missing' ? 'recovered' : undefined,
       )
       expect(other).toMatchObject({ _notFound: true, error: undefined })
+    },
+  )
+
+  test.each([false, true])(
+    'a failed root loader retries even on an unmatched URL (hydrated=%s)',
+    async (hydrated) => {
+      const loader = vi
+        .fn()
+        .mockImplementationOnce(() => {
+          throw notFound({ routeId: '/mid/child' })
+        })
+        .mockResolvedValue('recovered')
+      const tree = () => {
+        const root = new BaseRootRoute({
+          loader,
+          shouldReload: false,
+          errorComponent: () => null,
+        })
+        const mid = new BaseRoute({
+          getParentRoute: () => root,
+          path: 'mid',
+          component: Object.assign(() => null, {
+            preload: async () => {
+              throw new Error('unavailable')
+            },
+          }),
+        })
+        const child = new BaseRoute({
+          getParentRoute: () => mid,
+          path: 'child',
+          notFoundComponent: () => null,
+        })
+        return root.addChildren([mid.addChildren([child])])
+      }
+      const path = '/mid/child'
+      const router = hydrated
+        ? await hydrateTree(path, tree)
+        : createTestRouter({
+            routeTree: tree(),
+            history: createMemoryHistory({ initialEntries: [path] }),
+          })
+      if (!hydrated) {
+        await router.load()
+      }
+      expect(router.state.matches[0]?.error).toMatchObject({
+        message: 'unavailable',
+      })
+      await router.navigate({ href: '/missing' })
+      expect(loader).toHaveBeenCalledTimes(2)
+      expect(router.state.matches[0]?.loaderData).toBe('recovered')
     },
   )
 
@@ -714,6 +815,38 @@ describe('hydration route chunks below a server boundary', () => {
     expect(matches[1]).toMatchObject({ _notFound: true, loaderData: 'layout' })
     expect(matches[3]?.routeId).toBe(matches[1]?.routeId)
     expect(router.state.matches[1]).toBe(matches[3])
+  })
+
+  test('retries a failed inherited error import without reloading the layout', async () => {
+    const fallback = vi
+      .fn(async () => {})
+      .mockRejectedValueOnce(new Error('chunk'))
+    const loader = vi.fn(() => 'layout')
+    const router = await hydrateTree('/child', (isServer) => {
+      const root = new BaseRootRoute({
+        loader,
+        errorComponent: Object.assign(() => null, {
+          preload: isServer ? undefined : fallback,
+        }),
+      })
+      const child = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'child',
+        loader: () => {
+          throw new Error('unavailable')
+        },
+      })
+      return root.addChildren([child])
+    })
+    expect(router.state.resolvedLocation).toBeUndefined()
+    await router.load()
+    expect(fallback).toHaveBeenCalledTimes(2)
+    expect(loader).toHaveBeenCalledOnce()
+    expect(router.state.matches[0]).toMatchObject({
+      status: 'success',
+      loaderData: 'layout',
+      error: expect.objectContaining({ message: 'unavailable' }),
+    })
   })
 
   test('hydrates an error boundary without requiring its normal component chunk', async () => {

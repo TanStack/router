@@ -140,8 +140,8 @@ hooks and devtools. Both views have the same membership and order.
 Before `pendingMs` expires it can still contain the source presentation. Once
 pending presentation is published, it contains the whole destination lane,
 including descendants that are still loading. Terminal publication follows the
-same membership rule: an error is retained at the throwing match, while
-not-found is moved to its selected boundary, but neither removes
+same membership rule: a load error or not-found is published on its
+selected handler, but neither removes
 structurally matched descendants. The framework renderer derives its cutoff
 from the first pending or terminal boundary instead of requiring core to hide
 descendants.
@@ -693,7 +693,7 @@ stopped loading above it. Selection does not complete a pending prefix or
 authorize skipped guards or loaders. Only the selected
 match gets an error with its resolved route ID; the shared cause is unchanged.
 
-A healthy ancestor displays a not-found fallback in its outlet. Its
+A healthy ancestor displays either kind of load failure in its outlet. Its
 own loader is part of the required prefix. A route handling its own failure
 is replaced, including the root. An explicit 404 target replaces a non-root
 handler, but a healthy root targeted by a child still uses its outlet. A
@@ -723,6 +723,15 @@ A later lazy retry in the same lane cannot expand the required prefix after its
 readiness has already been consumed.
 Terminal boundary-component preloading is best effort during normal loading; it
 does not start a second failure-selection algorithm.
+
+An ordinary error selects the closest explicit handler, then an eligible
+default. `false` skips that level, including its default. A healthy ancestor
+keeps its success status and data; `_fallback` records its terminal presentation
+even when the thrown value is `undefined`. The source still owns `onError`
+and its loader outcome. Hydration adopts the recorded handler rather than
+searching the branch again. Adapters render that fallback directly, without
+calling `onCatch`. Its `reset` has no effect; `router.invalidate()` retries
+the load. Only a caught render exception has boundary state to reset.
 
 On the client, lazy/chunk readiness starts independently of loader completion
 and notifies pending selection when it settles. A `pendingComponent` installed
@@ -964,8 +973,11 @@ matched branch carrying its terminal boundary. Hidden descendants retain route
 membership, so background publication does not synthesize leave/enter lifecycle
 events. It is not published incrementally.
 
-Background redirects use the same control-flow and ownership rules as foreground
-redirects. A losing background lane cannot redirect.
+After foreground selection, only a background loader on the rendered branch
+through the handler can redirect. For example, a root error view can hide a
+refreshing child. The child's later redirect is ignored, but the root's own
+refresh can still redirect. This cutoff does not change foreground redirect
+precedence or grant superseded work permission to navigate.
 
 ## Invalidation, cache clearing, and development refresh
 

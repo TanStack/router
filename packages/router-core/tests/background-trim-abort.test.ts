@@ -236,6 +236,41 @@ test.each([undefined, '/posts'] as const)(
   },
 )
 
+test('a background layout refresh keeps a current child error, but a new load clears it', async () => {
+  const refresh = createControlledPromise<string>()
+  const root = new BaseRootRoute({})
+  const parent = new BaseRoute({
+    getParentRoute: () => root,
+    path: 'posts',
+    loader: vi.fn().mockReturnValueOnce('old').mockReturnValueOnce(refresh),
+    shouldReload: ({ location }) =>
+      location.pathname === '/posts/bad' && refresh.status === 'pending',
+    errorComponent: () => null,
+  })
+  const failure = new Error('offline')
+  const child = new BaseRoute({
+    getParentRoute: () => parent,
+    path: 'bad',
+    loader: vi.fn().mockRejectedValueOnce(failure).mockResolvedValue('ready'),
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([parent.addChildren([child])]),
+    history: createMemoryHistory({ initialEntries: ['/posts'] }),
+  })
+  await router.load()
+  await router.navigate({ to: '/posts/bad' })
+  expect(router.state.matches[1]?.error).toBe(failure)
+  refresh.resolve('new')
+  await expect.poll(() => router.state.matches[1]?.loaderData).toBe('new')
+  expect(router.state.matches[1]?.error).toBe(failure)
+  await router.load()
+  expect(router.state.matches[1]).toMatchObject({
+    loaderData: 'new',
+    error: undefined,
+  })
+  expect(router.state.matches[2]?.loaderData).toBe('ready')
+})
+
 test('a successful refresh keeps the URL miss but retires the loader miss', async () => {
   let revision = 0
   const root = new BaseRootRoute({

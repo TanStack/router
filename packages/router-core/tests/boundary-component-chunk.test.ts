@@ -104,6 +104,82 @@ describe('route boundary component preloads', () => {
     expect(received).toHaveBeenCalledWith('success', 'data')
   })
 
+  test.each([
+    [false, false],
+    [false, true],
+    [true, false],
+  ] as const)(
+    'a failed required layout cannot own a child error in its outlet (server=%s, sync=%s)',
+    async (isServer, sync) => {
+      const layoutError = new Error('layout failed')
+      const preload = vi.fn(() => {
+        if (sync) {
+          throw layoutError
+        }
+        return Promise.reject(layoutError)
+      })
+      const root = new BaseRootRoute({})
+      const layout = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'app',
+        errorComponent: () => null,
+        component: Object.assign(() => null, { preload }),
+      })
+      const child = new BaseRoute({
+        getParentRoute: () => layout,
+        path: 'child',
+        loader: () => {
+          throw new Error('child')
+        },
+      })
+      const router = createTestRouter({
+        routeTree: root.addChildren([layout.addChildren([child])]),
+        history: createMemoryHistory({ initialEntries: ['/app/child'] }),
+        isServer,
+      })
+      await router.load()
+      expect(router.state.matches[1]).toMatchObject({
+        status: 'error',
+        error: layoutError,
+      })
+      expect(preload).toHaveBeenCalledOnce()
+    },
+  )
+
+  test('a failed lazy option import still allows an eager layout and fallback on the server', async () => {
+    const failure = new Error('child')
+    const lazy = vi.fn(async () => {
+      throw new Error('lazy')
+    })
+    const preload = vi.fn(async () => {})
+    const root = new BaseRootRoute({})
+    const layout = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'layout',
+      errorComponent: () => null,
+      component: Object.assign(() => null, { preload }),
+    }).lazy(lazy)
+    const child = new BaseRoute({
+      getParentRoute: () => layout,
+      path: 'child',
+      loader: () => {
+        throw failure
+      },
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([layout.addChildren([child])]),
+      history: createMemoryHistory({ initialEntries: ['/layout/child'] }),
+      isServer: true,
+    })
+    await router.load()
+    expect(lazy).toHaveBeenCalledOnce()
+    expect(preload).toHaveBeenCalledOnce()
+    expect(router.state.matches[1]).toMatchObject({
+      status: 'success',
+      error: failure,
+    })
+  })
+
   test.each([false, true])(
     'an unreachable descendant cannot block a failed root loader (server=%s)',
     async (isServer) => {
@@ -489,11 +565,13 @@ describe('route boundary component preloads', () => {
 
   test('a required ancestor lazy chunk failure wins over a deeper loader notFound', async () => {
     const chunkError = new Error('ancestor lazy chunk failed')
-    const rootRoute = new BaseRootRoute({})
+    const preload = vi.fn(async () => {})
+    const rootRoute = new BaseRootRoute({
+      errorComponent: Object.assign(() => null, { preload }),
+    })
     const ancestorRoute = new BaseRoute({
       getParentRoute: () => rootRoute,
       path: '/ancestor',
-      errorComponent: () => null,
     }).lazy(() => Promise.reject(chunkError))
     const childRoute = new BaseRoute({
       getParentRoute: () => ancestorRoute,
@@ -512,8 +590,11 @@ describe('route boundary component preloads', () => {
 
     await router.load()
 
-    expect(
-      router.state.matches.find((match) => match.routeId === ancestorRoute.id),
-    ).toMatchObject({ status: 'error', error: chunkError })
+    expect(preload).toHaveBeenCalledOnce()
+    expect(router.state.matches[0]).toMatchObject({
+      status: 'success',
+      error: chunkError,
+    })
+    expect(router.state.matches[1]?.error).toBeUndefined()
   })
 })

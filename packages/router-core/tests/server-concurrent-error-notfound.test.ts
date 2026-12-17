@@ -87,6 +87,73 @@ describe('concurrent route failure ordering', () => {
   )
 
   test.each([false, true])(
+    'the first child failure wins over a hidden layout (server=%s)',
+    async (isServer) => {
+      const first = new Error('child')
+      const failed = createControlledPromise<void>()
+      const root = new BaseRootRoute({ errorComponent: () => null })
+      const posts = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'posts',
+        loader: async () => {
+          await failed
+          throw new Error('hidden')
+        },
+      })
+      const child = new BaseRoute({
+        getParentRoute: () => posts,
+        path: 'child',
+        loader: () => {
+          throw first
+        },
+        onError: () => failed.resolve(),
+      })
+      const router = createTestRouter({
+        isServer,
+        routeTree: root.addChildren([posts.addChildren([child])]),
+        history: createMemoryHistory({ initialEntries: ['/posts/child'] }),
+      })
+      await router.load()
+      expect(router.state.matches[0]?.error).toBe(first)
+    },
+  )
+  test.each([false, true])(
+    'an ancestor redirect beats a guard error handled above it (server=%s)',
+    async (isServer) => {
+      const root = new BaseRootRoute({ errorComponent: () => null })
+      const posts = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'posts',
+        loader: () => {
+          throw redirect({ to: '/login' })
+        },
+      })
+      const comments = new BaseRoute({
+        getParentRoute: () => posts,
+        path: 'comments',
+        beforeLoad: () => {
+          throw new Error('offline')
+        },
+      })
+      const login = new BaseRoute({ getParentRoute: () => root, path: 'login' })
+      const path = '/posts/comments'
+      const router = createTestRouter({
+        routeTree: root.addChildren([posts.addChildren([comments]), login]),
+        history: createMemoryHistory({ initialEntries: [path] }),
+        isServer,
+      })
+      if (isServer) {
+        expect(
+          (await loadServerResponse(router, path)).headers.get('location'),
+        ).toBe('/login')
+      } else {
+        await router.load()
+        expect(router.state.location.pathname).toBe('/login')
+      }
+    },
+  )
+
+  test.each([false, true])(
     'a later root 404 targeting a child still requires its parent (isServer=%s)',
     async (isServer) => {
       const failed = createControlledPromise<void>()
