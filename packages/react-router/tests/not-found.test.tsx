@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, cleanup, render, screen } from '@testing-library/react'
 
 import {
@@ -9,6 +9,7 @@ import {
   createBrowserHistory,
   createControlledPromise,
   createLazyRoute,
+  createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
@@ -33,6 +34,103 @@ afterEach(() => {
   history.destroy()
   window.history.replaceState(null, 'root', '/')
   cleanup()
+})
+
+test.each(['load', 'all', 'root', 'child'])(
+  'a root guard can retarget its miss to a child on retry (%s)',
+  async (scope) => {
+    let first = true
+    const skipped = vi.fn()
+    const root = createRootRoute({
+      component: Outlet,
+      beforeLoad: (): void => {
+        if (first) {
+          first = false
+          throw notFound()
+        }
+        throw notFound({ routeId: child.id })
+      },
+      notFoundComponent: () => <p>Root missing</p>,
+    })
+    const child = createRoute({
+      getParentRoute: () => root,
+      path: 'child',
+      beforeLoad: skipped,
+      loader: skipped,
+      notFoundComponent: () => <p>Child missing</p>,
+    })
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ['/child'] }),
+      routeTree: root.addChildren([child]),
+    })
+    await router.load()
+    render(<RouterProvider router={router} />)
+    expect(screen.getByText('Root missing')).toBeVisible()
+    await act(() => {
+      if (scope === 'load') {
+        return router.load()
+      }
+      if (scope === 'all') {
+        return router.invalidate()
+      }
+      const routeId = scope === 'root' ? root.id : child.id
+      return router.invalidate({ filter: (match) => match.routeId === routeId })
+    })
+    expect(screen.getByText('Child missing')).toBeVisible()
+    expect(skipped).not.toHaveBeenCalled()
+  },
+)
+
+test('a retried root stays pending while its guard selects a lazy child fallback', async () => {
+  const started = createControlledPromise<void>()
+  const ready = createControlledPromise<void>()
+  const skipped = vi.fn()
+  const root = createRootRoute({
+    component: Outlet,
+    pendingMs: 50,
+    pendingMinMs: 0,
+    pendingComponent: () => <p>Resolving root</p>,
+    notFoundComponent: () => <p>Root missing</p>,
+    beforeLoad: ({ location }) =>
+      notFound(location.pathname === '/child' ? { routeId: '/child' } : {}),
+  })
+  const home = createRoute({ getParentRoute: () => root, path: '/' })
+  const child = createRoute({
+    getParentRoute: () => root,
+    path: 'child',
+    loader: skipped,
+    pendingMs: 0,
+    pendingComponent: () => <p>Skipped child</p>,
+  }).lazy(async () => {
+    started.resolve()
+    await ready
+    return createLazyRoute('/child')({
+      notFoundComponent: () => <p>Child missing</p>,
+    })
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([home, child]),
+    history: createMemoryHistory(),
+  })
+  await router.load()
+  render(<RouterProvider router={router} />)
+  expect(screen.getByText('Root missing')).toBeVisible()
+  vi.useFakeTimers()
+  let navigation!: Promise<void>
+  try {
+    await act(async () => {
+      navigation = router.navigate({ to: '/child' })
+      await started
+      await vi.advanceTimersByTimeAsync(50)
+    })
+    expect(screen.getByText('Resolving root')).toBeVisible()
+  } finally {
+    vi.useRealTimers()
+    ready.resolve()
+    await act(() => navigation)
+  }
+  expect(screen.getByText('Child missing')).toBeVisible()
+  expect(skipped).not.toHaveBeenCalled()
 })
 
 test('navigating to an actively preloaded missing URL renders the global not-found boundary', async () => {
@@ -501,6 +599,7 @@ test('component-thrown bare notFound falls back to nearest ancestor notFoundComp
   const childRoute = createRoute({
     getParentRoute: () => parentRoute,
     path: '/child',
+    errorComponent: () => <p>Ordinary failure</p>,
     component: () => {
       throw notFound()
     },

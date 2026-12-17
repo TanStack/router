@@ -3,7 +3,6 @@ import * as React from 'react'
 import {
   HeadContent,
   Link,
-  Outlet,
   Scripts,
   createRootRouteWithContext,
 } from '@tanstack/react-router'
@@ -52,10 +51,10 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       },
     ],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
+function RootDocument({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <head>
@@ -90,7 +89,7 @@ function RootComponent() {
           </Link>
         </div>
         <hr />
-        <Outlet /> {/* Start rendering router matches */}
+        {children}
         <TanStackRouterDevtools position="bottom-right" />
         <Scripts />
       </body>

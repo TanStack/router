@@ -4,7 +4,6 @@ import {
   ClientOnly,
   HeadContent,
   Link,
-  Outlet,
   Scripts,
   createRootRoute,
   useRouterState,
@@ -64,24 +63,10 @@ export const Route = createRootRoute({
       },
     ],
   }),
-  errorComponent: (props) => {
-    return (
-      <RootDocument>
-        <DefaultCatchBoundary {...props} />
-      </RootDocument>
-    )
-  },
+  errorComponent: DefaultCatchBoundary,
   notFoundComponent: () => <NotFound />,
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
-
-function RootComponent() {
-  return (
-    <RootDocument>
-      <Outlet />
-    </RootDocument>
-  )
-}
 
 const RouterDevtools =
   process.env.NODE_ENV === 'production'

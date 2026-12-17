@@ -1,7 +1,6 @@
 // src/routes/__root.tsx
 import {
   HeadContent,
-  Outlet,
   Scripts,
   createRootRouteWithContext,
 } from '@tanstack/react-router'
@@ -28,16 +27,8 @@ export const Route = createRootRouteWithContext<Context>()({
       },
     ],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
-
-function RootComponent() {
-  return (
-    <RootDocument>
-      <Outlet />
-    </RootDocument>
-  )
-}
 
 function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
   return (

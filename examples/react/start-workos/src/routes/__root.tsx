@@ -35,6 +35,7 @@ export const Route = createRootRoute({
       url,
     };
   },
+  shellComponent: RootDocument,
   component: RootComponent,
   notFoundComponent: () => <div>Not Found</div>,
 });
@@ -42,51 +43,49 @@ export const Route = createRootRoute({
 function RootComponent() {
   const { auth, url } = Route.useLoaderData();
   return (
-    <RootDocument>
-      <AuthKitProvider initialAuth={auth}>
-        <Theme accentColor="iris" panelBackground="solid" style={{ backgroundColor: 'var(--gray-1)' }}>
-          <Container style={{ backgroundColor: 'var(--gray-1)' }}>
-            <Flex direction="column" gap="5" p="5" height="100vh">
-              <Box asChild flexGrow="1">
-                <Card size="4">
-                  <Flex direction="column" height="100%">
-                    <Flex asChild justify="between">
-                      <header>
-                        <Flex gap="4">
-                          <Button asChild variant="soft">
-                            <Link to="/">Home</Link>
-                          </Button>
+    <AuthKitProvider initialAuth={auth}>
+      <Theme accentColor="iris" panelBackground="solid" style={{ backgroundColor: 'var(--gray-1)' }}>
+        <Container style={{ backgroundColor: 'var(--gray-1)' }}>
+          <Flex direction="column" gap="5" p="5" height="100vh">
+            <Box asChild flexGrow="1">
+              <Card size="4">
+                <Flex direction="column" height="100%">
+                  <Flex asChild justify="between">
+                    <header>
+                      <Flex gap="4">
+                        <Button asChild variant="soft">
+                          <Link to="/">Home</Link>
+                        </Button>
 
-                          <Button asChild variant="soft">
-                            <Link to="/account">Account</Link>
-                          </Button>
+                        <Button asChild variant="soft">
+                          <Link to="/account">Account</Link>
+                        </Button>
 
-                          <Button asChild variant="soft">
-                            <Link to="/client">Client Demo</Link>
-                          </Button>
-                        </Flex>
+                        <Button asChild variant="soft">
+                          <Link to="/client">Client Demo</Link>
+                        </Button>
+                      </Flex>
 
-                        <Suspense fallback={<div>Loading...</div>}>
-                          <SignInButton user={auth.user} url={url} />
-                        </Suspense>
-                      </header>
-                    </Flex>
-
-                    <Flex flexGrow="1" align="center" justify="center">
-                      <main>
-                        <Outlet />
-                      </main>
-                    </Flex>
+                      <Suspense fallback={<div>Loading...</div>}>
+                        <SignInButton user={auth.user} url={url} />
+                      </Suspense>
+                    </header>
                   </Flex>
-                </Card>
-              </Box>
-              <Footer />
-            </Flex>
-          </Container>
-        </Theme>
-        <TanStackRouterDevtools position="bottom-right" />
-      </AuthKitProvider>
-    </RootDocument>
+
+                  <Flex flexGrow="1" align="center" justify="center">
+                    <main>
+                      <Outlet />
+                    </main>
+                  </Flex>
+                </Flex>
+              </Card>
+            </Box>
+            <Footer />
+          </Flex>
+        </Container>
+      </Theme>
+      <TanStackRouterDevtools position="bottom-right" />
+    </AuthKitProvider>
   );
 }
 

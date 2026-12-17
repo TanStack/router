@@ -13,6 +13,7 @@ import type { ReactNode } from 'react'
 import '~/styles/app.css'
 
 export const Route = createRootRoute({
+  shellComponent: RootShellDocument,
   head: () => ({
     meta: [
       { charSet: 'utf-8' },
@@ -53,48 +54,15 @@ function Breadcrumbs() {
 }
 
 function RootComponent() {
-  return (
-    <RootDocument marker="root-component-baseline">
-      <RootContent />
-    </RootDocument>
-  )
-}
-
-function RootDocument({
-  children,
-  marker,
-}: {
-  children: ReactNode
-  marker: string
-}) {
-  return (
-    <html>
-      <head>
-        <HeadContent />
-      </head>
-      <body className="hmr-shell">
-        <div className="hidden" aria-hidden="true">
-          <p data-testid="root-component-marker">{marker}</p>
-        </div>
-        <div className="pointer-events-none fixed right-4 top-4 z-20 hidden sm:block">
-          <div className="rounded-full border border-white/70 bg-white/75 px-4 py-2 shadow-lg backdrop-blur">
-            <span className="hmr-label">Current marker </span>
-            <span className="hmr-kbd">{marker}</span>
-          </div>
-        </div>
-        {children}
-        <Scripts />
-      </body>
-    </html>
-  )
+  return <RootContent marker="root-component-baseline" />
 }
 
 function RootShellDocument({
   children,
-  marker,
+  marker = 'root-shell-default',
 }: {
   children: ReactNode
-  marker: string
+  marker?: string
 }) {
   return (
     <html>
@@ -102,19 +70,17 @@ function RootShellDocument({
         <HeadContent />
       </head>
       <body className="hmr-shell">
-        <div className="hidden" aria-hidden="true">
-          <p data-testid="root-shell-marker">{marker}</p>
-        </div>
-        <div className="hmr-shell" data-testid="root-shell">
-          {children}
-        </div>
+        <p hidden data-testid="root-shell-marker">
+          {marker}
+        </p>
+        <div data-testid="root-shell">{children}</div>
         <Scripts />
       </body>
     </html>
   )
 }
 
-function RootContent() {
+function RootContent({ marker }: { marker: string }) {
   const navLinks = [
     {
       testId: 'home-link',
@@ -192,6 +158,15 @@ function RootContent() {
 
   return (
     <div className="hmr-page">
+      <p hidden data-testid="root-component-marker">
+        {marker}
+      </p>
+      <div className="pointer-events-none fixed right-4 top-4 z-20 hidden sm:block">
+        <div className="rounded-full border border-white/70 bg-white/75 px-4 py-2 shadow-lg backdrop-blur">
+          <span className="hmr-label">Current marker </span>
+          <span className="hmr-kbd">{marker}</span>
+        </div>
+      </div>
       <header className="hmr-hero">
         <div className="relative z-10 flex flex-col gap-6">
           <div className="flex flex-wrap items-start justify-between gap-4">

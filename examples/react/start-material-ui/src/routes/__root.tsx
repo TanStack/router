@@ -1,11 +1,6 @@
 /// <reference types="vite/client" />
 import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
-import {
-  HeadContent,
-  Outlet,
-  Scripts,
-  createRootRoute,
-} from '@tanstack/react-router'
+import { HeadContent, Scripts, createRootRoute } from '@tanstack/react-router'
 import { CacheProvider } from '@emotion/react'
 import { Container, CssBaseline, ThemeProvider } from '@mui/material'
 import createCache from '@emotion/cache'
@@ -18,19 +13,11 @@ export const Route = createRootRoute({
   head: () => ({
     links: [{ rel: 'stylesheet', href: fontsourceVariableRobotoCss }],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
-  return (
-    <RootDocument>
-      <Outlet />
-    </RootDocument>
-  )
-}
-
 function Providers({ children }: { children: React.ReactNode }) {
-  const emotionCache = createCache({ key: 'css' })
+  const [emotionCache] = React.useState(() => createCache({ key: 'css' }))
 
   return (
     <CacheProvider value={emotionCache}>

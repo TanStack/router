@@ -3,7 +3,6 @@ import * as React from 'react'
 import {
   HeadContent,
   Link,
-  Outlet,
   Scripts,
   createRootRoute,
 } from '@tanstack/react-router'
@@ -22,10 +21,10 @@ export const Route = createRootRoute({
     ],
     links: [{ rel: 'stylesheet', href: appCss }],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
+function RootDocument({ children }: { children: React.ReactNode }) {
   return (
     <html>
       <head>
@@ -53,7 +52,7 @@ function RootComponent() {
           </Link>
         </div>
         <hr />
-        <Outlet />
+        {children}
         <Scripts />
       </body>
     </html>

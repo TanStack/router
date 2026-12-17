@@ -3,9 +3,9 @@ import {
   HeadContent,
   Link,
   linkOptions,
-  Outlet,
   Scripts,
 } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
 
 export const Route = createRootRoute({
   head: () => ({
@@ -15,7 +15,7 @@ export const Route = createRootRoute({
       { title: 'Import Protection Custom Config E2E' },
     ],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
 const navLinks = linkOptions([
@@ -24,7 +24,7 @@ const navLinks = linkOptions([
   { to: '/frontend-leak', label: 'Frontend Leak' },
 ])
 
-function RootComponent() {
+function RootDocument({ children }: { children: ReactNode }) {
   return (
     <html>
       <head>
@@ -39,7 +39,7 @@ function RootComponent() {
             </span>
           ))}
         </nav>
-        <Outlet />
+        {children}
         <Scripts />
       </body>
     </html>

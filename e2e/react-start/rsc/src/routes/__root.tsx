@@ -1,13 +1,13 @@
 import {
   HeadContent,
   Link,
-  Outlet,
   Scripts,
   createRootRoute,
   useHydrated,
 } from '@tanstack/react-router'
 import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
 import { colors } from '~/utils/styles'
+import type { ReactNode } from 'react'
 
 export const Route = createRootRoute({
   head: () => ({
@@ -16,10 +16,10 @@ export const Route = createRootRoute({
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
     ],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
+function RootDocument({ children }: { children: ReactNode }) {
   const hydrated = useHydrated()
 
   return (
@@ -414,7 +414,7 @@ function RootComponent() {
           </div>
         </nav>
 
-        <Outlet />
+        {children}
         <TanStackRouterDevtools position="bottom-right" />
         <Scripts />
       </body>

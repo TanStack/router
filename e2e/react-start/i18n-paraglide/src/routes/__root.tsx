@@ -1,13 +1,13 @@
 import {
   HeadContent,
   Link,
-  Outlet,
   Scripts,
   createRootRoute,
 } from '@tanstack/react-router'
 import styles from '../styles.css?url'
 import { getLocale, locales, setLocale } from '@/paraglide/runtime'
 import { m } from '@/paraglide/messages'
+import type { ReactNode } from 'react'
 
 export const Route = createRootRoute({
   head: () => ({
@@ -26,10 +26,10 @@ export const Route = createRootRoute({
     links: [{ rel: 'stylesheet', href: styles }],
   }),
 
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
+function RootDocument({ children }: { children: ReactNode }) {
   return (
     <html lang={getLocale()}>
       <head>
@@ -74,9 +74,7 @@ function RootComponent() {
 
         <hr />
 
-        <div className="p-2">
-          <Outlet />
-        </div>
+        <div className="p-2">{children}</div>
 
         <Scripts />
       </body>

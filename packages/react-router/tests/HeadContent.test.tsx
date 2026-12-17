@@ -9,7 +9,6 @@ import {
 import {
   HeadContent,
   Link,
-  Outlet,
   RouterContextProvider,
   RouterProvider,
   createMemoryHistory,
@@ -69,7 +68,7 @@ describe('HeadContent SSR', () => {
           { id: 'head-omitted', type: 'module' },
         ],
       }),
-      component: () => (
+      shellComponent: ({ children }) => (
         <html>
           <head>
             <HeadContent
@@ -79,9 +78,7 @@ describe('HeadContent SSR', () => {
               }}
             />
           </head>
-          <body>
-            <Outlet />
-          </body>
+          <body>{children}</body>
         </html>
       ),
     })
@@ -330,14 +327,12 @@ describe('HeadContent SSR', () => {
           },
         ],
       }),
-      component: () => (
+      shellComponent: ({ children }) => (
         <html>
           <head>
             <HeadContent assetCrossOrigin={{ script: 'anonymous' }} />
           </head>
-          <body>
-            <Outlet />
-          </body>
+          <body>{children}</body>
         </html>
       ),
     })
@@ -427,7 +422,7 @@ describe('HeadContent SSR', () => {
             },
           ],
         }),
-        component: () => (
+        shellComponent: ({ children }) => (
           <html>
             <head>
               <HeadContent />
@@ -435,7 +430,7 @@ describe('HeadContent SSR', () => {
             <body>
               <div data-testid="app-shell">
                 <Link to="/next">Go next</Link>
-                <Outlet />
+                {children}
               </div>
             </body>
           </html>
@@ -595,14 +590,12 @@ describe('HeadContent SSR', () => {
           links: [{ rel: 'stylesheet', href: '/normal-dev.css' }],
           styles: [{ id: 'dev-style', children: '.dev{color:blue}' }],
         }),
-        component: () => (
+        shellComponent: ({ children }) => (
           <html>
             <head>
               <DevHeadContent />
             </head>
-            <body>
-              <Outlet />
-            </body>
+            <body>{children}</body>
           </html>
         ),
       })

@@ -16,6 +16,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   notFound,
 } from '../src'
 import {
@@ -23,6 +24,7 @@ import {
   createRequestHandler,
   renderRouterToString,
 } from '../src/ssr/server'
+import { sleep } from './utils'
 import type { ErrorComponentProps, RouterHistory } from '../src'
 
 function MyErrorComponent(props: ErrorComponentProps) {
@@ -279,6 +281,157 @@ describe.each([true, false])(
     })
   },
 )
+
+test.each(['loader', 'retried import'])(
+  'the first render after a failed %s shows the error instead of a blank page',
+  async (source) => {
+    const loadError = async () => {
+      await sleep(0)
+      return { default: MyErrorComponent }
+    }
+    const root = createRootRoute({
+      errorComponent: lazyRouteComponent(loadError),
+    })
+    const child = createRoute({
+      getParentRoute: () => root,
+      path: 'child',
+      loader: source === 'loader' ? throwFn : undefined,
+      onError: () => {
+        if (source === 'retried import') {
+          void router.loadRouteChunk(child)
+        }
+      },
+    })
+    if (source === 'retried import') {
+      child.lazy(
+        vi
+          .fn(async () => {
+            await sleep(0)
+            return createLazyRoute('/child')({
+              errorComponent: () => <p>Later handler</p>,
+            })
+          })
+          .mockRejectedValueOnce(new Error('error thrown')),
+      )
+    }
+    const router = createRouter({
+      routeTree: root.addChildren([child]),
+      history: createMemoryHistory({ initialEntries: ['/child'] }),
+    })
+    await router.load()
+    render(<RouterProvider router={router} />)
+    expect(screen.getByText('Error: error thrown')).toBeInTheDocument()
+  },
+)
+
+test('warming a lazy error component keeps the mounted layout through a child failure', async () => {
+  const root = createRootRoute()
+  const posts = createRoute({
+    getParentRoute: () => root,
+    path: 'posts',
+    component: () => (
+      <main>
+        <input aria-label="filter" />
+        <Outlet />
+      </main>
+    ),
+    errorComponent: lazyRouteComponent(async () => ({
+      default: MyErrorComponent,
+    })),
+  })
+  const child = createRoute({
+    getParentRoute: () => posts,
+    path: 'bad',
+    loader: throwFn,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([posts.addChildren([child])]),
+    history: createMemoryHistory({ initialEntries: ['/posts'] }),
+  })
+  await router.load()
+  render(<RouterProvider router={router} />)
+  const filter = screen.getByRole('textbox')
+  await act(() => router.navigate({ to: '/posts/bad' }))
+  expect(screen.getByText('Error: error thrown')).toBeInTheDocument()
+  expect(screen.getByRole('textbox')).toBe(filter)
+})
+
+test.each(['error', 'notFound'])(
+  'a competing import cannot replace a default %s whose preload has started',
+  async (kind) => {
+    const started = createControlledPromise<void>()
+    const finish = createControlledPromise<void>()
+    const root = createRootRoute()
+    const child = createRoute({
+      getParentRoute: () => root,
+      path: 'child',
+      loader:
+        kind === 'error'
+          ? throwFn
+          : () => {
+              throw notFound()
+            },
+    }).lazy(
+      vi
+        .fn(async () =>
+          createLazyRoute('/child')({
+            errorComponent: () => <p>New handler</p>,
+            notFoundComponent: () => <p>New handler</p>,
+          }),
+        )
+        .mockRejectedValueOnce(new Error('chunk')),
+    )
+    const fallback = Object.assign(() => <p>Chosen handler</p>, {
+      preload: () => {
+        started.resolve()
+        return finish
+      },
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([child]),
+      history: createMemoryHistory({ initialEntries: ['/child'] }),
+      defaultErrorComponent: fallback,
+      defaultNotFoundComponent: fallback,
+    })
+    const loading = router.load()
+    await started
+    await router.loadRouteChunk(child)
+    finish.resolve()
+    await loading
+    render(<RouterProvider router={router} />)
+    expect(screen.getByText('Chosen handler')).toBeInTheDocument()
+    await act(() => router.invalidate())
+    expect(screen.getByText('New handler')).toBeInTheDocument()
+  },
+)
+
+test('a later lazy retry cannot replace an opted-out error handler until the next load', async () => {
+  const root = createRootRoute()
+  const child = createRoute({
+    getParentRoute: () => root,
+    path: 'child',
+    loader: throwFn,
+    errorComponent: false,
+  }).lazy(
+    vi
+      .fn(async () =>
+        createLazyRoute('/child')({
+          errorComponent: () => <p>New handler</p>,
+        }),
+      )
+      .mockRejectedValueOnce(new Error('chunk')),
+  )
+  const router = createRouter({
+    routeTree: root.addChildren([child]),
+    history: createMemoryHistory({ initialEntries: ['/child'] }),
+  })
+  await router.load()
+  await router.loadRouteChunk(child)
+  render(<RouterProvider router={router} />)
+  expect(screen.getByText('Something went wrong!')).toBeInTheDocument()
+  await act(() => router.invalidate())
+  expect(screen.getByText('New handler')).toBeInTheDocument()
+})
 
 test('global catch boundary resets when a background child generation recovers', async () => {
   const refresh = createControlledPromise<number>()

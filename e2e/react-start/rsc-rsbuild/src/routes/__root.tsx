@@ -1,10 +1,10 @@
 import {
   HeadContent,
-  Outlet,
   Scripts,
   createRootRoute,
   useHydrated,
 } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
 
 export const Route = createRootRoute({
   head: () => ({
@@ -14,10 +14,10 @@ export const Route = createRootRoute({
       { title: 'Rsbuild RSC test' },
     ],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
+function RootDocument({ children }: { children: ReactNode }) {
   const hydrated = useHydrated()
 
   return (
@@ -29,7 +29,7 @@ function RootComponent() {
         <span data-testid="app-hydrated" style={{ display: 'none' }}>
           {hydrated ? 'hydrated' : 'hydrating'}
         </span>
-        <Outlet />
+        {children}
         <Scripts />
       </body>
     </html>
