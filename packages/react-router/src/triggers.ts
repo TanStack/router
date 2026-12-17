@@ -45,13 +45,21 @@ type Cleanup = void | (() => void)
 type Events = ReadonlyArray<TriggerEventName>
 
 /** @experimental One independently disposable binding. */
-type TriggerLeaf = {
+type Subscription = {
   readonly options: unknown
   readonly events?: Events
   readonly bind: (context: BindingContext, options: any) => Cleanup
-  readonly direct?: boolean
   readonly equal?: (a: any, b: any) => boolean
 }
+
+type TriggerLeaf =
+  | Subscription
+  | {
+      readonly bind?: never
+      readonly equal?: never
+      readonly events: Events
+      readonly options: number
+    }
 
 /** @experimental A description, not a live subscription. */
 export type Trigger =
@@ -86,11 +94,13 @@ function shallowEqual(a: any, b: any) {
 function sameLeaf(a: TriggerLeaf, b: TriggerLeaf) {
   return (
     a === b ||
-    (a.bind === b.bind && (a.equal ?? Object.is)(a.options, b.options))
+    (a.bind === b.bind &&
+      a.events === b.events &&
+      (a.equal ?? Object.is)(a.options, b.options))
   )
 }
 
-function bindLeaf(trigger: TriggerLeaf, context: BindingContext) {
+function bindLeaf(trigger: Subscription, context: BindingContext) {
   const { signal } = context
   if (!signal.aborted) {
     onAbort(signal, trigger.bind(context, trigger.options))
@@ -141,20 +151,6 @@ export function createTrigger(
     [options?: unknown]
   >
   return factory
-}
-
-function leaves(
-  triggers: ReadonlyArray<Trigger>,
-  result: Array<TriggerLeaf> = [],
-) {
-  for (const child of triggers) {
-    if ('triggers' in child) {
-      leaves(child.triggers, result)
-    } else if (!result.some((other) => sameLeaf(child, other))) {
-      result.push(child)
-    }
-  }
-  return result
 }
 
 /** @experimental Forward every emission from any child. */
@@ -221,30 +217,9 @@ function eventTrigger(...events: Array<TriggerEventName>): EventTrigger {
   if (isServer ?? typeof window === 'undefined') {
     return (() => serverTrigger) as EventTrigger
   }
-  const bind = (context: BindingContext, delay: number) => {
-    const state = { preload: () => context.fire() }
-    if (delay) {
-      trackWait(context, () => cancelDwell(state))
-    }
-    for (const name of events) {
-      context.on(name, (event) => {
-        if (!context.signal.aborted) {
-          dispatchEvent(state, delay, name, event)
-        }
-      })
-    }
-  }
-  const factory = ((options) =>
-    options?.delay
-      ? { ...immediate, options: options.delay }
-      : immediate) as EventTrigger
-  const immediate: TriggerLeaf = {
-    bind,
-    events,
-    options: 0,
-    direct: true,
-  }
-  return factory
+  const immediate = { events, options: 0 }
+  return (options) =>
+    options?.delay ? { events, options: options.delay } : immediate
 }
 
 /** @experimental Hover by a non-touch pointer, optionally after a dwell. */
@@ -430,14 +405,33 @@ export const visible = ((options) => {
   return { ...defaultVisible, options: { rootMargin, delay } }
 }) as Factory<[options?: { rootMargin?: string; delay?: number }]>
 
-function eventsFor(triggers: ReadonlyArray<TriggerLeaf>): Events {
-  if (triggers.length === 1) {
-    return triggers[0]!.events ?? []
-  }
-  return [...new Set(triggers.flatMap((child) => child.events ?? []))]
-}
-
 function bindWhileVisible(context: BindingContext, child: TriggerLeaf) {
+  if (!child.bind) {
+    let visible = false
+    const timer = { preload: () => context.fire() }
+    const cancel = () => cancelDwell(timer)
+    if (child.options) {
+      trackWait(context, cancel)
+    }
+    for (const name of child.events) {
+      context.on(name, (event) => {
+        if (visible) {
+          dispatchEvent(timer, child.options, name, event)
+        }
+      })
+    }
+    return observe(
+      context.element,
+      '0px',
+      () => {
+        visible = true
+      },
+      () => {
+        visible = false
+        cancel()
+      },
+    )
+  }
   let active: AbortController | undefined
   let handlers: Partial<Record<TriggerEventName, Handler>> | undefined
   for (const name of child.events ?? []) {
@@ -599,26 +593,30 @@ export function preloadPlan(plan: PreloadPlan): LinkPlan | false {
   if (isServer ?? typeof window === 'undefined') {
     return false
   }
-  const { data, code } = plan
-  // Equal leaves request only the full preload, which loads code as needed.
-  const triggers = data
-    ? 'triggers' in data
-      ? leaves(data.triggers)
-      : [data]
-    : []
-  const full = triggers.length
-  if (code) {
-    leaves([code], triggers)
+  const steps: Array<Step> = []
+  let events: Events | undefined
+  function add(trigger: Trigger, run: Step['run']) {
+    if ('triggers' in trigger) {
+      for (const child of trigger.triggers) {
+        add(child, run)
+      }
+    } else if (!steps.some((step) => sameLeaf(step.trigger, trigger))) {
+      steps.push({ trigger, run })
+      if (trigger.events) {
+        events = events
+          ? [...new Set([...events, ...trigger.events])]
+          : trigger.events
+      }
+    }
   }
-  return triggers.length
-    ? new LinkPlan(
-        triggers.map((trigger, i) => ({
-          trigger,
-          run: i < full ? preloadData : warmCode,
-        })),
-        eventsFor(triggers),
-      )
-    : false
+  // Data comes first so a shared trigger requests only the full preload.
+  if (plan.data) {
+    add(plan.data, preloadData)
+  }
+  if (plan.code) {
+    add(plan.code, warmCode)
+  }
+  return steps.length ? new LinkPlan(steps, events ?? []) : false
 }
 
 export type { LinkPlan }
@@ -684,9 +682,9 @@ class LinkPlan {
         }
         for (const binding of ref.bindings ?? []) {
           const { trigger } = binding.step
-          if (trigger.direct) {
-            if (binding.dispose && trigger.events?.includes(name)) {
-              dispatchEvent(binding, trigger.options as number, name, event)
+          if (!trigger.bind) {
+            if (binding.dispose && trigger.events.includes(name)) {
+              dispatchEvent(binding, trigger.options, name, event)
             }
           } else {
             binding[name]?.(event)
@@ -746,7 +744,7 @@ class LinkPlan {
         bindings.push(binding)
         // React already owns the event listeners. Direct event leaves only
         // need a timer; custom subscriptions and nested groups need a signal.
-        if (trigger.direct) {
+        if (!trigger.bind) {
           binding.preload = runEvent
           binding.dispose = cancelDwell
           continue
