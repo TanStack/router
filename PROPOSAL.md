@@ -211,9 +211,8 @@ retires a Link's code bindings. Data bindings remain live.
 
 For 100 product IDs, share one idle callback per router and timeout and
 one promise per matched route **including its parents, within that wakeup**.
-Different IDs can
-share JS, not loader results. Distinct modules can still arrive in a burst.
-Measure that before adding a queue or priority API.
+Different IDs can share JS, not loader results. Distinct modules can still
+arrive in a burst. Measure that before adding a queue or priority API.
 
 ## Compatibility and migration
 
@@ -399,6 +398,33 @@ First focus alone took 1.2 µs longer in both pairs, but [identical eager
 builds](https://app.codspeed.io/TanStack/router/runs/compare/6b22d1069d01ededacf3d9fc..6b22d14fd9f09ce003786341)
 varied by as much (29.8 vs 28.5 µs). Blur and teardown were outside timing.
 
+**Keep waits independent, even within a target.** Comparing a whole plan
+and replacing it on any change moved prepared Link size by just
+−55 / +26 / −18 bytes initially (−55 / +9 / −22 overall), zero on disabled
+Links. Changing the data delay restarted a 500 ms code timer. Replacing
+just the data group would still lose a pending hover if its sibling focus delay changes:
+a stationary pointer won't enter again. [Both cases](packages/react-router/tests/preload-triggers.test.tsx)
+work with inline plans and per-leaf reuse. No `useMemo` required.
+[CodSpeed](https://app.codspeed.io/TanStack/router/runs/compare/6b232284874ad0142c550651..6b2323b92463cc3c061dc127)
+flagged no change for equivalent inline plans. With a changed idle timeout,
+two updates of 200 Links took 1.54 ms at the median, 1.94 ms with whole-plan
+replacement and 1.50 ms after restoring per-leaf reuse.
+
+**Keep idle batching.** Replacing the batch and its route cache with one
+cancellable callback per Link removed 351 / 131 / 150 bytes initially and
+351 / 149 / 152 overall on prepared Links, zero on disabled Links. The
+split loader still imported once for 100 product URLs, but a custom
+component preload ran 100 times instead of once. Two IDs sharing a failed
+import also reported the same failure twice. Batching forgets failures after
+that wakeup, so a later request can retry.
+[Synchronous dispatch](https://app.codspeed.io/TanStack/router/runs/compare/6b232284874ad0142c550651..6b2324a7874ad0142c55067c)
+took 133 µs at the median batched, 216 µs unbatched and
+[151 µs batched again](https://app.codspeed.io/TanStack/router/runs/compare/6b232284874ad0142c550651..6b23259ab408ff080819bcb8).
+CodSpeed flagged even the identical control. These serialized local runs
+are directional: the [benchmark](benchmarks/client-nav/link-performance/client-preload.bench.ts)
+delivers callbacks together in jsdom, excluding scheduling, network and
+promise settlement. It doesn't measure browser responsiveness.
+
 The [keyboard journey](e2e/react-router/preload-triggers/tests/preload.spec.ts)
 and [Hydrate](e2e/react-start/preload-triggers) passed with React Compiler
 on and off. Tab left item 1 after 25 ms; only item 2 preloaded after 50 ms.
@@ -421,10 +447,20 @@ measure navigation, not rendering parity.
 
 **Cost to users.** Versus `50f9be67b8`, TanStack Router (React) minimal
 still adds 382 / 113 / 137 initially and 382 / 144 / 137 overall. Opting
-into idle code plus hover or focus data costs 3,217 / 1,059 / 1,186
-initially and 3,217 / 1,075 / 1,186 overall versus the matched `false`
-Link. Its three lazy chunks have the same raw sizes. The control keeps
-legacy behavior but drops the plan engine and code warming.
+into a plan adds the following bytes versus `false` in the same split
+product fixture. These are production rebuilds, not source-map estimates.
+The single-target variants changed only the plan in the fixture. All three
+lazy chunks kept their raw sizes.
+
+| Plan                          |                  Initial |               All chunks |
+| ----------------------------- | -----------------------: | -----------------------: |
+| `data: any(hover(), focus())` |     +2,615 / +856 / +941 |     +2,615 / +856 / +939 |
+| `code: idle()`                |     +2,627 / +985 / +944 |     +2,627 / +983 / +941 |
+| Both                          | +3,217 / +1,059 / +1,186 | +3,217 / +1,075 / +1,186 |
+
+Adding idle to the data plan costs **602 raw bytes**, not all of which
+are batching. Both single-target plans keep the shared dispatch code;
+`false` drops the plan engine and code warming.
 The shared loader lane carries the firing factory separately from the
 destination, preserving fixed-location cache hits. Solid and Vue pay
 15 initial bytes each for the shared change even without React plans.
@@ -436,6 +472,16 @@ the rest already shakes out. Legacy handlers, timers and the commit
 bridge stay reachable. [V2.md](V2.md#link-handling) estimates the cost
 of keeping legacy behavior separately. Cancelling pending prefetch when
 visibility opens the gate costs 131 bytes in the lazy hydration chunk.
+
+**Separate TanStack Start fixes.** Across all 20 scenarios, the only
+changes after the Link checkpoint were in deferred hydration. React
+retains the original nodes if a provider update forces a fallback before
+visibility (`d08905e0fc`): 0 / −136 / 0 initial and +289 / −30 / +109
+overall. The fallback avoids serializing every boundary at mount. Releasing
+queued interactions after unmount (`88d95b66af`) changed the Solid fixture
+by 0 / +10 / 0 initial and +62 / +52 / +33 overall. Both raw increases
+are confined to lazy chunks; the initial Brotli changes don't reflect
+any removal or addition of initial JS.
 
 **Earlier Hydrate-only experiment** (`40d76112c7`). With TanStack Start's `when={visible()}`, switching just
 the `prefetch={idle()}` import from `@tanstack/react-start/hydration` to
