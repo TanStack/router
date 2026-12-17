@@ -4,15 +4,15 @@ import {
   HeadContent,
   Html,
   Link,
-  Outlet,
   Scripts,
   createRootRoute,
 } from '@tanstack/vue-router'
 import { TanStackRouterDevtools } from '@tanstack/vue-router-devtools'
 import appCss from '~/styles/app.css?url'
+import type { Slots } from 'vue'
 
 export const Route = createRootRoute({
-  component: RootComponent,
+  shellComponent: RootDocument,
   notFoundComponent: () => {
     return (
       <div>
@@ -28,7 +28,7 @@ export const Route = createRootRoute({
   },
 })
 
-function RootComponent() {
+function RootDocument(_: unknown, { slots }: { slots: Slots }) {
   return (
     <Html>
       <head>
@@ -89,7 +89,7 @@ function RootComponent() {
           </Link>
         </div>
         <hr />
-        <Outlet />
+        {slots.default?.()}
         {/* Start rendering router matches */}
         <TanStackRouterDevtools position="bottom-right" />
         <Scripts />

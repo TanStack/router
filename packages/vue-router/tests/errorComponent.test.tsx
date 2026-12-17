@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/vue'
-import { defineComponent, ref } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import { createControlledPromise } from '@tanstack/router-core'
 
 import {
@@ -172,6 +172,98 @@ describe.each([true, false])(
     )
   },
 )
+
+test.each(['loader', 'remountDeps'] as const)(
+  'reset after a %s error retries rendering only, invalidation retries the load',
+  async (source) => {
+    const failure = new Error('failed')
+    let failing = true
+    const layout = vi.fn(() => 'layout')
+    const root = createRootRoute({ loader: layout, staleTime: Infinity })
+    const fail = () => {
+      if (failing) {
+        throw failure
+      }
+    }
+    const load = vi.fn(source === 'loader' ? fail : () => 'loaded')
+    const child = createRoute({
+      getParentRoute: () => root,
+      path: '/',
+      loader: load,
+      remountDeps: source === 'remountDeps' ? fail : undefined,
+      component: () => <p>Ready</p>,
+      errorComponent: ({ error, reset }) => (
+        <button onClick={reset}>{error === failure ? 'Retry' : 'Wrong'}</button>
+      ),
+    })
+    const router = createRouter({ routeTree: root.addChildren([child]) })
+    render(<RouterProvider router={router} />)
+    const retry = await screen.findByText('Retry')
+    failing = false
+    await fireEvent.click(retry)
+    if (source === 'loader') {
+      expect(router.state.status).toBe('idle')
+      expect(load).toHaveBeenCalledOnce()
+      expect(screen.getByText('Retry')).toBe(retry)
+      await router.invalidate()
+    }
+    expect(await screen.findByText('Ready')).toBeInTheDocument()
+    expect(load).toHaveBeenCalledTimes(source === 'loader' ? 2 : 1)
+    expect(layout).toHaveBeenCalledTimes(source === 'loader' ? 2 : 1)
+  },
+)
+
+test('the configured layout handles a child load failure without a render catch', async () => {
+  const onCatch = vi.fn()
+  const failure = new Error('child failed')
+  const root = createRootRoute({
+    component: () => (
+      <CatchBoundary
+        getResetKey={() => 0}
+        onCatch={onCatch}
+        errorComponent={MyErrorComponent}
+      >
+        <Outlet />
+      </CatchBoundary>
+    ),
+    errorComponent: () => <p>Layout</p>,
+  })
+  const child = createRoute({
+    getParentRoute: () => root,
+    path: '/',
+    loader: vi.fn().mockReturnValueOnce('ok').mockRejectedValue(failure),
+    component: () => <p>Ready</p>,
+  })
+  const router = createRouter({ routeTree: root.addChildren([child]) })
+  render(<RouterProvider router={router} />)
+  await screen.findByText('Ready')
+  await router.invalidate({ filter: (match) => match.routeId === child.id })
+  expect(await screen.findByText('Layout')).toBeInTheDocument()
+  expect(onCatch).not.toHaveBeenCalled()
+})
+
+test('CatchBoundary catches the slot and forwards a failing fallback', async () => {
+  const onCatch = vi.fn()
+  const root = createRootRoute({
+    errorComponent: MyErrorComponent,
+    component: () =>
+      h(
+        CatchBoundary,
+        {
+          getResetKey: () => 0,
+          onCatch,
+          errorComponent: ({ error }: ErrorComponentProps) => {
+            throw error
+          },
+        },
+        { default: throwFn },
+      ),
+  })
+  const router = createRouter({ routeTree: root })
+  render(<RouterProvider router={router} />)
+  expect(await screen.findByText('Error: error thrown')).toBeInTheDocument()
+  expect(onCatch).toHaveBeenCalledOnce()
+})
 
 test('global catch boundary resets when a background child generation recovers', async () => {
   const refresh = createControlledPromise<number>()

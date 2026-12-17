@@ -11,13 +11,15 @@ The `CatchNotFound` component accepts the following props:
 
 ### `props.children` prop
 
-- Type: `React.ReactNode`
-- Required
+- Type: `React.ReactNode` in React; `Vue.VNode` in Vue
+- Required in React. In Vue, the default slot takes precedence over the legacy `children` prop.
 - The component's children to render when there is no error
+
+In Vue, wrap `<Outlet />` in `<CatchNotFound>` to show a fallback inside the layout when a child throws `notFound()` during rendering. The boundary also catches `notFound()` thrown by the slot itself. Other errors propagate to the nearest error boundary.
 
 ### `props.fallback` prop
 
-- Type: `(error: NotFoundError) => React.ReactElement`
+- Type: `(error: NotFoundError) => React.ReactElement` in React; `(error: NotFoundError) => Vue.VNode` in Vue
 - Optional
 - The component to render when there is an error
 

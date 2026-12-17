@@ -2,24 +2,24 @@ import {
   Body,
   HeadContent,
   Html,
-  Outlet,
   Scripts,
   createRootRoute,
 } from '@tanstack/vue-router'
+import type { Slots } from 'vue'
 import '~/styles/app.css'
 
 export const Route = createRootRoute({
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
+function RootDocument(_: unknown, { slots }: { slots: Slots }) {
   return (
     <Html>
       <head>
         <HeadContent />
       </head>
       <Body>
-        <Outlet />
+        {slots.default?.()}
         <Scripts />
       </Body>
     </Html>

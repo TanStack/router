@@ -3,12 +3,12 @@ import {
   HeadContent,
   Html,
   Link,
-  Outlet,
   Scripts,
   createRootRouteWithContext,
 } from '@tanstack/vue-router'
 import { defineComponent, ref } from 'vue'
 import type { QueryClient } from '@tanstack/vue-query'
+import type { Slots } from 'vue'
 
 export const Route = createRootRouteWithContext<{
   queryClient: QueryClient
@@ -20,10 +20,10 @@ export const Route = createRootRouteWithContext<{
       { title: 'Streaming SSR Tests' },
     ],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
+function RootDocument(_: unknown, { slots }: { slots: Slots }) {
   return (
     <Html>
       <head>
@@ -66,7 +66,7 @@ function RootComponent() {
             Concurrent
           </Link>
         </nav>
-        <Outlet />
+        {slots.default?.()}
         <Scripts />
       </Body>
     </Html>

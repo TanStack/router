@@ -7,9 +7,9 @@ export type NonRouteComponent =
 
 export const nonRouteComponentContext =
   process.env.NODE_ENV !== 'production'
-    ? (Symbol('nonRouteComponentContext') as Vue.InjectionKey<
-        Vue.ComputedRef<NonRouteComponent>
-      >)
+    ? (Symbol('nonRouteComponentContext') as Vue.InjectionKey<{
+        readonly value: NonRouteComponent
+      }>)
     : undefined
 
 const NonRouteComponentContextProvider =
@@ -23,11 +23,8 @@ const NonRouteComponentContextProvider =
           },
         },
         setup(props, { slots }) {
-          Vue.provide(
-            nonRouteComponentContext!,
-            Vue.computed(() => props.value),
-          )
-          return () => slots.default?.()
+          Vue.provide(nonRouteComponentContext!, props)
+          return () => slots.default!()[0]
         },
       })
     : undefined

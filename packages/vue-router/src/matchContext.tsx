@@ -12,6 +12,8 @@ export const matchContext = Symbol('TanStackRouterMatch') as InjectionKey<
   readonly [routeId: string, match: Readonly<Ref<AnyRouteMatch | undefined>>]
 >
 
+export const rootScrollScript = Symbol() as InjectionKey<string>
+
 // The location the links of the nearest match, or of the router outside every
 // match, build from. Provided on the client only.
 export const linkLocationContext = Symbol(

@@ -3,7 +3,6 @@ import {
   HeadContent,
   Html,
   Link,
-  Outlet,
   Scripts,
   createRootRoute,
 } from '@tanstack/vue-router'
@@ -12,6 +11,7 @@ import { TanStackRouterDevtoolsInProd } from '@tanstack/vue-router-devtools'
 import { NotFound } from '~/components/NotFound'
 import appCss from '~/styles/app.css?url'
 import { seo } from '~/utils/seo'
+import type { Slots } from 'vue'
 
 export const Route = createRootRoute({
   head: () => ({
@@ -55,10 +55,10 @@ export const Route = createRootRoute({
     </p>
   ),
   notFoundComponent: () => <NotFound />,
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
+function RootDocument(_: unknown, { slots }: { slots: Slots }) {
   return (
     <Html>
       <head>
@@ -109,7 +109,7 @@ function RootComponent() {
             This Route Does Not Exist
           </Link>
         </div>
-        <Outlet />
+        {slots.default?.()}
         <TanStackRouterDevtoolsInProd />
         <Scripts />
       </Body>

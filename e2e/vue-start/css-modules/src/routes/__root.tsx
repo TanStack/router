@@ -3,10 +3,10 @@ import {
   HeadContent,
   Html,
   Link,
-  Outlet,
   Scripts,
   createRootRoute,
 } from '@tanstack/vue-router'
+import type { Slots } from 'vue'
 
 export const Route = createRootRoute({
   head: () => ({
@@ -15,10 +15,10 @@ export const Route = createRootRoute({
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
     ],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
+function RootDocument(_: unknown, { slots }: { slots: Slots }) {
   return (
     <Html>
       <head>
@@ -59,9 +59,7 @@ function RootComponent() {
           </Link>
         </nav>
 
-        <main style={{ padding: '20px' }}>
-          <Outlet />
-        </main>
+        <main style={{ padding: '20px' }}>{slots.default?.()}</main>
         <Scripts />
       </Body>
     </Html>
