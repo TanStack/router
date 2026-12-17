@@ -122,7 +122,8 @@ const isProd = process.env.NODE_ENV === 'production'
 type FilteredRoutes = Manifest['routes']
 
 type PreparedMatchedManifestRoutes = {
-  routes: FilteredRoutes
+  routes?: FilteredRoutes
+  dehydratedRoutes: FilteredRoutes
   hasStrippedRoutes: boolean
   inlineCssHrefs?: Array<string>
 }
@@ -208,18 +209,19 @@ function prepareMatchedManifestRoutes(
   matches: Array<AnyRouteMatch>,
 ): PreparedMatchedManifestRoutes {
   const inlineStyles = manifest.inlineCss?.styles
-  const routes: FilteredRoutes = {}
+  const dehydratedRoutes: FilteredRoutes = {}
 
   if (!inlineStyles) {
     for (const match of matches) {
       const route = manifest.routes[match.routeId]
       if (route) {
-        routes[match.routeId] = route
+        dehydratedRoutes[dehydrateSsrMatchId(match.routeId)] = route
       }
     }
-    return { routes, hasStrippedRoutes: false }
+    return { dehydratedRoutes, hasStrippedRoutes: false }
   }
 
+  const routes: FilteredRoutes = {}
   const inlineCssHrefs: Array<string> = []
   const seenInlineCssHrefs = new Set<string>()
   let hasStrippedRoutes = false
@@ -242,10 +244,12 @@ function prepareMatchedManifestRoutes(
       hasStrippedRoutes = true
     }
     routes[routeId] = nextRoute
+    dehydratedRoutes[dehydrateSsrMatchId(routeId)] = nextRoute
   }
 
   return {
-    routes,
+    ...(hasStrippedRoutes ? { routes } : {}),
+    dehydratedRoutes,
     hasStrippedRoutes,
     ...(inlineCssHrefs.length ? { inlineCssHrefs } : {}),
   }
@@ -542,7 +546,7 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
           preparedManifest.inlineCssHrefs
             ? createInlineCssPlaceholderAsset()
             : undefined,
-          preparedManifest.routes,
+          preparedManifest.dehydratedRoutes,
           opts?.requestAssets,
         )
       }

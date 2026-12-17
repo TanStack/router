@@ -776,6 +776,73 @@ describe('hydrate', () => {
       }),
     )
   })
+
+  it('decodes dehydrated manifest route keys back to raw route ids on hydration', async () => {
+    const createRouter = (isServer: boolean) => {
+      const root = new BaseRootRoute({})
+      const locale = new BaseRoute({
+        getParentRoute: () => root,
+        path: '/{-$locale}',
+      })
+      const gallery = new BaseRoute({
+        getParentRoute: () => locale,
+        path: '/gallery',
+      })
+      const router = createTestRouter({
+        routeTree: root.addChildren([locale.addChildren([gallery])]),
+        history: createMemoryHistory({ initialEntries: ['/gallery'] }),
+        isServer,
+      })
+      return {
+        localeId: locale.id,
+        galleryId: gallery.id,
+        router,
+      }
+    }
+
+    const server = createRouter(true)
+    const manifest: ServerManifest = {
+      routes: {
+        __root__: { preloads: ['/assets/root.js'] },
+        [server.localeId]: { preloads: ['/assets/locale.js'] },
+        [server.galleryId]: {
+          preloads: ['/assets/gallery.js'],
+          css: ['/assets/gallery.css'],
+        },
+      },
+    }
+
+    const bootstrap = await dehydrateToBootstrap(server.router, manifest)
+    expect(Object.keys(bootstrap.router!.manifest!.routes)).toEqual([
+      '__root__',
+      dehydrateSsrMatchId(server.localeId),
+      dehydrateSsrMatchId(server.galleryId),
+    ])
+
+    mockWindow.$_TSR = bootstrap
+    const client = createRouter(false)
+    await hydrate(client.router)
+
+    expect(client.router.ssr?.manifest?.routes).toEqual(manifest.routes)
+  })
+
+  it('preserves already-decoded manifest route keys without allocating', async () => {
+    const rawManifest: ServerManifest = {
+      routes: {
+        __root__: { preloads: ['/assets/root.js'] },
+        '/': { preloads: ['/assets/index.js'] },
+      },
+    }
+    mockWindow.$_TSR = createMockBootstrap({
+      manifest: rawManifest,
+      dehydratedData: {},
+      matches: [],
+    })
+
+    await hydrate(mockRouter)
+
+    expect(mockRouter.ssr?.manifest).toBe(rawManifest)
+  })
 })
 
 describe('createSerializationAdapter key validation', () => {
