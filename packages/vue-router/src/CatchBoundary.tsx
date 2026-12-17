@@ -118,6 +118,7 @@ export const ErrorComponent = Vue.defineComponent({
                   fontWeight: 'bold',
                   borderRadius: '.25rem',
                 },
+                'aria-expanded': show.value,
                 onClick: toggleShow,
               },
               show.value ? 'Hide Error' : 'Show Error',
