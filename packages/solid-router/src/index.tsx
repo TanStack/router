@@ -299,7 +299,7 @@ export { useLocation } from './useLocation'
 export { useCanGoBack } from './useCanGoBack'
 
 export { CatchNotFound, DefaultGlobalNotFound } from './not-found'
-export { notFound, isNotFound } from '@tanstack/router-core'
+export { notFound, isNotFound, isNotFoundMatch } from '@tanstack/router-core'
 export type { NotFoundError } from '@tanstack/router-core'
 
 export type {

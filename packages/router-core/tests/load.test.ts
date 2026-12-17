@@ -4,6 +4,7 @@ import {
   BaseRootRoute,
   BaseRoute,
   createControlledPromise,
+  isNotFoundMatch,
   notFound,
   redirect,
   rootRouteId,
@@ -1936,11 +1937,9 @@ describe('head execution', () => {
           }),
         )
         expect(matches.some((match) => match.error !== undefined)).toBe(false)
-        expect(matches.some((match) => match._notFound)).toBe(false)
+        expect(matches.some(isNotFoundMatch)).toBe(false)
       } else {
-        const boundary = matches.find(
-          (match) => match.status === 'notFound' || match._notFound,
-        )!
+        const boundary = matches.find(isNotFoundMatch)!
         expect(boundary.routeId).toBe(
           routes[scenario.expectedBoundaryIndex!]!.id,
         )

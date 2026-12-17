@@ -34,3 +34,18 @@ reload.
 The router state can contain matches below the pending, error, or not-found
 boundary. Those matches remain observable as part of the structurally matched
 lane even though the route renderer stops at the boundary.
+
+## `isNotFoundMatch`
+
+`isNotFoundMatch(match)` returns `true` when the match has `status: 'notFound'`
+or its `_notFound` flag is `true`. A root route or a route handling an unmatched
+URL can have this flag even with `status: 'success'`. This checks the match
+itself, not whether an earlier boundary prevents it from rendering.
+
+```ts
+import { isNotFoundMatch } from '@tanstack/react-router'
+
+const notFoundMatch = router.state.matches.find(isNotFoundMatch)
+```
+
+To check a thrown value instead of a match, use [`isNotFound`](./isNotFoundFunction.md).
