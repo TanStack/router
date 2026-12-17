@@ -27,6 +27,30 @@ afterEach(() => {
   cleanup()
 })
 
+test('a default not-found view keeps its input on revalidation and updates for a different post', async () => {
+  const root = createRootRoute()
+  let revision = 0
+  const page = createRoute({
+    getParentRoute: () => root,
+    path: '/$post',
+    loader: ({ params }) => notFound({ data: `${params.post}-${++revision}` }),
+  })
+  const router = createRouter({
+    history,
+    routeTree: root.addChildren([page]),
+    defaultNotFoundComponent: (props) => (
+      <input aria-label={String(props.data)} />
+    ),
+  })
+  render(() => <RouterProvider router={router} />)
+  await router.navigate({ to: '/one' })
+  const first = await screen.findByRole('textbox', { name: 'one-1' })
+  await router.invalidate()
+  expect(screen.getByRole('textbox', { name: 'one-2' })).toBe(first)
+  await router.navigate({ to: '/two' })
+  expect(screen.getByRole('textbox', { name: 'two-3' })).toBeVisible()
+})
+
 test.each([
   {
     notFoundMode: 'fuzzy' as const,

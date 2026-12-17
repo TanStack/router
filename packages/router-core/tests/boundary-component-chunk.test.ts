@@ -5,8 +5,9 @@ import {
   BaseRoute,
   createControlledPromise,
   notFound,
+  redirect,
 } from '../src'
-import { createTestRouter } from './routerTestUtils'
+import { createTestRouter, loadServerResponse } from './routerTestUtils'
 
 /**
  * boundary component preloads should not be blocked by an unrelated
@@ -34,6 +35,48 @@ afterEach(async () => {
 })
 
 describe('route boundary component preloads', () => {
+  test.each([false, true])(
+    'unused pending UI does not delay a required layout redirect (server=%s)',
+    async (isServer) => {
+      const pending = createControlledPromise<void>()
+      pendingGates.push(pending)
+      const root = new BaseRootRoute({})
+      const parent = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'parent',
+        pendingComponent: Object.assign(() => null, { preload: () => pending }),
+      })
+      const child = new BaseRoute({
+        getParentRoute: () => parent,
+        path: 'child',
+        component: Object.assign(() => null, {
+          preload: async () => {
+            throw new Error('layout')
+          },
+        }),
+        onError: () => {
+          throw redirect({ to: '/login' })
+        },
+      })
+      const login = new BaseRoute({ getParentRoute: () => root, path: 'login' })
+      const path = '/parent/child'
+      const router = createTestRouter({
+        routeTree: root.addChildren([parent.addChildren([child]), login]),
+        history: createMemoryHistory({ initialEntries: [path] }),
+        isServer,
+      })
+      const settled = vi.fn()
+      const loading = isServer
+        ? loadServerResponse(router, path)
+        : router.load()
+      pendingLoads.push(loading.then(settled))
+      await vi.waitFor(() => expect(settled).toHaveBeenCalledOnce())
+      const response = await loading
+      expect(
+        response?.headers.get('Location') ?? router.state.location.pathname,
+      ).toBe('/login')
+    },
+  )
   test('errorComponent preload resolves without waiting for a pending route component preload', async () => {
     const componentGate = createControlledPromise<void>()
     const errorComponentGate = createControlledPromise<void>()
@@ -273,6 +316,8 @@ describe('route boundary component preloads', () => {
     const loading = router.load()
     pendingLoads.push(loading)
     await vi.waitFor(() => expect(notFoundPreload).toHaveBeenCalledOnce())
+    componentGate.reject(componentError)
+    await expect(componentGate).rejects.toBe(componentError)
     notFoundGate.resolve()
     await loading
 
@@ -280,10 +325,6 @@ describe('route boundary component preloads', () => {
       status: 'success',
       _notFound: true,
     })
-
-    componentGate.reject(componentError)
-    await expect(componentGate).rejects.toBe(componentError)
-    await new Promise((resolve) => setTimeout(resolve, 0))
 
     expect(onError).not.toHaveBeenCalled()
   })

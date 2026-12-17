@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
-import { BaseRootRoute, BaseRoute, isNotFound, notFound } from '../src'
+import {
+  BaseRootRoute,
+  BaseRoute,
+  isNotFound,
+  isNotFoundMatch,
+  notFound,
+  redirect,
+} from '../src'
 import { hydrate } from '../src/ssr/client'
 import { createTestRouter, dehydrateToBootstrap } from './routerTestUtils'
 import type { TsrSsrGlobal } from '../src/ssr/types'
@@ -19,6 +26,83 @@ describe('hydration route chunks below a server boundary', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  test('a changed client-only generation resolves its own lazy URL miss', async () => {
+    let generation = 0
+    const create = (isServer: boolean) => {
+      const root = new BaseRootRoute({ notFoundComponent: () => null })
+      const app = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'app',
+        ssr: false,
+        loaderDeps: () => ({ generation }),
+        loader: () => generation,
+      }).lazy(async () => ({
+        options: { id: '/app', notFoundComponent: () => null },
+      }))
+      const known = new BaseRoute({ getParentRoute: () => app, path: 'known' })
+      return createTestRouter({
+        routeTree: root.addChildren([app.addChildren([known])]),
+        history: createMemoryHistory({ initialEntries: ['/app/missing'] }),
+        isServer,
+      })
+    }
+    mockWindow.$_TSR = await dehydrateToBootstrap(create(true), testManifest)
+    const router = create(false)
+    await hydrate(router)
+    router.subscribe('onBeforeLoad', () => {
+      generation++
+    })
+    await router.load()
+    expect(router.state.matches.find(isNotFoundMatch)).toMatchObject({
+      routeId: '/app',
+      loaderData: 1,
+    })
+  })
+
+  test('a required client-only layout can redirect after child validation fails', async () => {
+    const failure = new Error('missing layout')
+    const preload = vi.fn(async () => {
+      throw failure
+    })
+    const onError = vi.fn(() => {
+      throw redirect({ to: '/login' })
+    })
+    const create = (isServer: boolean) => {
+      const root = new BaseRootRoute({})
+      const app = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'app',
+        ssr: false,
+        component: Object.assign(() => null, { preload }),
+        errorComponent: () => null,
+        onError,
+      })
+      const page = new BaseRoute({
+        getParentRoute: () => app,
+        path: '$id',
+        params: {
+          parse: (): { id: string } => {
+            throw new Error('invalid id')
+          },
+        },
+      })
+      const login = new BaseRoute({ getParentRoute: () => root, path: 'login' })
+      return createTestRouter({
+        routeTree: root.addChildren([app.addChildren([page]), login]),
+        history: createMemoryHistory({ initialEntries: ['/app/invalid'] }),
+        isServer,
+      })
+    }
+    mockWindow.$_TSR = await dehydrateToBootstrap(create(true), testManifest)
+    const router = create(false)
+    await hydrate(router)
+    expect(preload).not.toHaveBeenCalled()
+    await router.load()
+    expect(router.state.location.pathname).toBe('/login')
+    expect(preload).toHaveBeenCalledOnce()
+    expect(onError).toHaveBeenCalledExactlyOnceWith(failure)
   })
 
   test('hydrates an error boundary without requiring its normal component chunk', async () => {
@@ -121,9 +205,8 @@ describe('hydration route chunks below a server boundary', () => {
         ssr,
         notFoundComponent: () => 'not found',
       })
-      const serverNotFound = notFound({ routeId: serverParentRoute.id })
       const serverChildLoader = vi.fn(() => {
-        throw serverNotFound
+        throw notFound({ routeId: serverParentRoute.id })
       })
       const serverChildRoute = new BaseRoute({
         getParentRoute: () => serverParentRoute,

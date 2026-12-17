@@ -173,6 +173,33 @@ describe.each([true, false])(
   },
 )
 
+test('a load failure bypasses the application catch until the selected fallback throws', async () => {
+  const caught = vi.fn()
+  const root = createRootRoute({
+    component: () => (
+      <CatchBoundary
+        getResetKey={() => 0}
+        errorComponent={MyErrorComponent}
+        onCatch={caught}
+      >
+        <Outlet />
+      </CatchBoundary>
+    ),
+    errorComponent: () => {
+      throw new Error('fallback failed')
+    },
+  })
+  const child = createRoute({
+    getParentRoute: () => root,
+    path: '/',
+    loader: throwFn,
+  })
+  const router = createRouter({ routeTree: root.addChildren([child]) })
+  render(<RouterProvider router={router} />)
+  expect(await screen.findByText('Error: fallback failed')).toBeVisible()
+  expect(caught).toHaveBeenCalledOnce()
+})
+
 test('global catch boundary resets when a background child generation recovers', async () => {
   const refresh = createControlledPromise<number>()
   let loaderCalls = 0

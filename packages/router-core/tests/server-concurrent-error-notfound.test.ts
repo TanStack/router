@@ -4,6 +4,7 @@ import {
   BaseRootRoute,
   BaseRoute,
   createControlledPromise,
+  isNotFoundMatch,
   notFound,
   redirect,
 } from '../src'
@@ -281,11 +282,10 @@ describe('concurrent route failure ordering', () => {
       if (isServer) {
         expect(response?.status).toBe(404)
       }
-      expect(lazyCalls).toBe(!isServer && phase === 'loader' ? 2 : 1)
-      expect(
-        router.state.matches.find((match) => match.error === notFoundError)
-          ?.routeId,
-      ).toBe(rootRoute.id)
+      expect(lazyCalls).toBe(1)
+      expect(router.state.matches.find(isNotFoundMatch)?.routeId).toBe(
+        rootRoute.id,
+      )
     },
   )
 
