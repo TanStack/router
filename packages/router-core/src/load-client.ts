@@ -901,22 +901,24 @@ function createLoaderTask(
         await waitFor(chunk, signal)
       }
     } catch (cause) {
-      // A component can fail while its loader is blocked. Discovery and
-      // pending UI, in contrast, may not belong to the selected view.
-      if (
-        !outlet &&
-        task.layout &&
-        !(route.options.pendingComponent as PreloadableObj | undefined)?.preload
-      ) {
-        const end = lifecycleEnd(lane[1 /* matches */])
-        if (!end || index + 1 < end) {
-          return [
-            cause,
-            normalizeLaneError(router, lane, route, cause, options),
-          ]
-        }
+      const failure: ChunkFailure = [cause]
+      if (!outlet && task.layout && !signal.aborted) {
+        // Notify a failed layout even while its loader is blocked. A pending
+        // import can reject first, so don't assume it was the layout.
+        void waitFor(task.layout, signal).catch((error) => {
+          const end = lifecycleEnd(lane[1 /* matches */])
+          if (Object.is(error, cause) && (!end || index + 1 < end)) {
+            failure[1] ??= normalizeLaneError(
+              router,
+              lane,
+              route,
+              cause,
+              options,
+            )
+          }
+        })
       }
-      return [cause]
+      return failure
     }
     // Readiness requires both the component chunk and loader data.
     if (
@@ -1373,18 +1375,17 @@ async function reduceLane(
         error = await task[2 /* chunkFailure */]
       }
     } catch (cause) {
-      error = [cause, (await task[2 /* chunkFailure */])?.[1]]
+      const original = await task[2 /* chunkFailure */]
+      error = original && Object.is(original[0], cause) ? original : [cause]
     }
     if (error) {
-      const outcome =
-        error[1] ??
-        normalizeLaneError(
-          router,
-          lane,
-          getRoute(router, match),
-          error[0],
-          foreground,
-        )
+      const outcome = (error[1] ??= normalizeLaneError(
+        router,
+        lane,
+        getRoute(router, match),
+        error[0],
+        foreground,
+      ))
       failure = [index, outcome]
       boundary =
         outcome[0] >= REDIRECTED

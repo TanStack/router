@@ -35,7 +35,7 @@ afterEach(async () => {
 })
 
 describe('route boundary component preloads', () => {
-  test.each([false, true])(
+  test.each(['none', 'plain', 'preload'])(
     'a component failure notifies onError while its loader is blocked (pending UI=%s)',
     async (pending) => {
       const loader = createControlledPromise<void>()
@@ -46,7 +46,12 @@ describe('route boundary component preloads', () => {
         getParentRoute: () => root,
         path: 'blocked',
         loader: () => loader,
-        pendingComponent: pending ? () => null : undefined,
+        pendingComponent:
+          pending === 'none'
+            ? undefined
+            : Object.assign(() => null, {
+                preload: pending === 'preload' ? async () => {} : undefined,
+              }),
         component: Object.assign(() => null, {
           preload: async () => {
             throw new Error('component')
