@@ -1,6 +1,13 @@
 import { createMemoryHistory } from '@tanstack/history'
 import { expect, test, vi } from 'vitest'
-import { BaseRootRoute, BaseRoute, notFound, redirect } from '../src'
+import {
+  BaseRootRoute,
+  BaseRoute,
+  isNotFound,
+  isNotFoundMatch,
+  notFound,
+  redirect,
+} from '../src'
 import { createTestRouter, loadServerResponse } from './routerTestUtils'
 
 test.each([false, true])(
@@ -51,8 +58,10 @@ test.each(['beforeLoad', 'loader'] as const)(
   async (hook) => {
     for (const failure of [
       new Error('offline'),
+      undefined,
       Object.freeze(notFound({ data: 'item' })),
     ]) {
+      const missing = isNotFound(failure)
       const root = new BaseRootRoute({})
       const loader = vi.fn(() => undefined)
       const section = new BaseRoute({
@@ -98,16 +107,15 @@ test.each(['beforeLoad', 'loader'] as const)(
         })
         if (isServer) {
           const response = await loadServerResponse(router, path)
-          expect(response.status).toBe(failure instanceof Error ? 500 : 404)
+          expect(response.status).toBe(missing ? 404 : 500)
         } else {
           await router.load()
         }
         const layout = router.state.matches[1]!
         expect(layout.status).toBe('success')
+        expect(isNotFoundMatch(layout)).toBe(missing)
         expect(layout.error).toEqual(
-          failure instanceof Error
-            ? failure
-            : { ...failure, routeId: section.id },
+          missing ? { ...failure, routeId: section.id } : failure,
         )
         expect(onEnter).not.toHaveBeenCalled()
         if (!isServer) {
@@ -116,7 +124,7 @@ test.each(['beforeLoad', 'loader'] as const)(
           expect(loader).toHaveBeenCalledOnce()
         }
       }
-      expect(onError).toHaveBeenCalledTimes(failure instanceof Error ? 2 : 0)
+      expect(onError).toHaveBeenCalledTimes(missing ? 0 : 2)
     }
   },
 )
