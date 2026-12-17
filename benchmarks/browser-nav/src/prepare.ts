@@ -67,12 +67,10 @@ export function validateScenario(scenario: Scenario, dir: string) {
     ) {
       problems.push(`step "${step.name}" needs a hoverMs ≥ 0`)
     }
-    // A hover can preload chunks before the click, which the fetch
-    // invariants do not expect.
-    if (
-      step.hoverMs !== undefined &&
-      routes.some((route) => route.kind === step.kind && route.chunks)
-    ) {
+    const chunks = routes.find((route) => route.kind === step.kind)?.chunks
+    if (step.splitPreload && (chunks !== 1 || step.hoverMs === undefined)) {
+      problems.push(`step "${step.name}" needs one split chunk and a hover`)
+    } else if (step.hoverMs !== undefined && chunks && !step.splitPreload) {
       problems.push(`step "${step.name}" hovers a split route`)
     }
     if (step.hoverMs !== undefined && step.interrupts !== undefined) {

@@ -12,6 +12,9 @@
     "../lifecycle.test.ts",
     "../jsdom.ts",
     "setup.ts",
+    "linkBuild.ts",
+    "linkVariants.ts",
+    "legacyLinks.ts",
     "vite.config.ts",
     "../vitest.setup.ts"
   ]

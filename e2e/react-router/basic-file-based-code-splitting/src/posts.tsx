@@ -23,10 +23,3 @@ export const fetchPost = async (postId: string) => {
 
   return post
 }
-
-export const fetchPosts = async () => {
-  console.info('Fetching posts...')
-  return axios
-    .get<Array<PostType>>(`${queryURL}/posts`)
-    .then((r) => r.data.slice(0, 10))
-}

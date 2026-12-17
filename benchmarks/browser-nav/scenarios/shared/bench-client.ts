@@ -1,3 +1,4 @@
+import { splitRequests } from './split-requests.ts'
 import type { AnyRouter } from '@tanstack/react-router'
 import type { ClickRecord } from '../../src/protocol.ts'
 
@@ -128,31 +129,51 @@ function matchingTime<T extends { start: number }>(
   return matches.length === 1 ? matches[0] : undefined
 }
 
-function collect(): Array<ClickRecord> {
+export type SplitVisit = NonNullable<ClickRecord['split']> & { chunk: string }
+
+function collect(
+  splitVisit?: (id: string) => SplitVisit | undefined,
+): Array<ClickRecord> {
   for (const flush of drain) {
     flush()
   }
   const resources = performance.getEntriesByType(
     'resource',
   ) as Array<PerformanceResourceTiming>
-  return records.splice(0).map((record, index, page) => {
+  const page = records.splice(0)
+  const visits = splitVisit
+    ? page.map((record) =>
+        record.marker ? splitVisit(record.marker.id) : undefined,
+      )
+    : undefined
+  const imports =
+    visits && page.length
+      ? splitRequests(
+          resources,
+          page[0]!.click,
+          visits.map((visit) => visit?.chunk),
+        )
+      : undefined
+  return page.map((record, index) => {
     const since = (time: number | null) =>
       time === null ? null : time - record.click
     const until = page[index + 1]?.click ?? Infinity
-    const js = resources
-      .filter(
+    const visit = visits?.[index]
+    const js = (
+      imports?.[index] ??
+      resources.filter(
         (entry) =>
           new URL(entry.name).pathname.endsWith('.js') &&
           entry.startTime >= record.click &&
           entry.startTime < until,
       )
-      .map((entry) => ({
-        name: new URL(entry.name).pathname,
-        transferSize: entry.transferSize,
-        wait: entry.responseStart - entry.requestStart,
-        start: entry.startTime - record.click,
-        end: entry.responseEnd - record.click,
-      }))
+    ).map((entry) => ({
+      name: new URL(entry.name).pathname,
+      transferSize: entry.transferSize,
+      wait: entry.responseStart - entry.requestStart,
+      start: entry.startTime - record.click,
+      end: entry.responseEnd - record.click,
+    }))
     const event = matchingTime(clickEvents, record.click)
     const softNav = event
       ? softNavs.find((entry) => entry.interactionId === event.interactionId)
@@ -181,6 +202,13 @@ function collect(): Array<ClickRecord> {
         ? event.start + event.duration - event.processingEnd
         : null,
       clickAt: record.click,
+      ...(visit && {
+        split: {
+          hover: visit.hover - record.click,
+          calls: visit.calls,
+          source: visit.source,
+        },
+      }),
       js,
     }
   })
@@ -206,12 +234,15 @@ export function delay(ms: number, signal?: AbortSignal) {
 }
 
 export const bench = {
-  install(router: AnyRouter) {
+  install(
+    router: AnyRouter,
+    splitVisit?: (id: string) => SplitVisit | undefined,
+  ) {
     if (!PerformanceObserver.supportedEntryTypes.includes('element')) {
       throw new Error('The benchmark requires Element Timing')
     }
     performance.setResourceTimingBufferSize(10_000)
-    window.__tsrBench = { collect }
+    window.__tsrBench = { collect: () => collect(splitVisit) }
 
     addEventListener(
       'click',

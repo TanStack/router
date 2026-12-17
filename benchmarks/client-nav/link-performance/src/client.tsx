@@ -6,6 +6,8 @@ import type { LinkRouter } from './workload'
 import type { RouterHistory } from '@tanstack/history'
 import type { LinkCaseId } from '../cases'
 
+export { createCatalog } from './catalog'
+
 export const serverEnvironment: boolean | undefined = isServer
 
 export function mountTestApp(

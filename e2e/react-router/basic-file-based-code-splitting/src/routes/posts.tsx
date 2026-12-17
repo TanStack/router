@@ -1,9 +1,15 @@
 import * as React from 'react'
 import { Link, Outlet, createFileRoute } from '@tanstack/react-router'
-import { fetchPosts } from '../posts'
+import axios from 'redaxios'
+import type { PostType } from '../posts'
 
 export const Route = createFileRoute('/posts')({
-  loader: fetchPosts,
+  loader: async () => {
+    console.info('Fetching posts...')
+    return axios
+      .get<Array<PostType>>('https://jsonplaceholder.typicode.com/posts')
+      .then((r) => r.data.slice(0, 10))
+  },
   component: PostsComponent,
 })
 

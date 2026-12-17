@@ -1,12 +1,20 @@
-import type { RouterHistory } from '@tanstack/history'
 import { RouterProvider, createRouter } from '@tanstack/react-router'
 import { createRoot } from 'react-dom/client'
+import {
+  defaultPreload,
+  defaultPreloadPlan,
+} from '../../../../react/linkVariants'
 import { routeTree } from './routeTree.gen'
+import type { RouterHistory } from '@tanstack/history'
+
+export { selectLinks } from '../../../../react/linkVariants'
 
 export function createTestRouter(history: RouterHistory) {
   return createRouter({
     routeTree,
     history,
+    defaultPreload,
+    defaultPreloadPlan,
     scrollRestoration: true,
     // Key the scroll-restoration cache by pathname instead of the default
     // random per-entry location key: with push navigations the default mints
