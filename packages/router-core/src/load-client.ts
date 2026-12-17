@@ -1081,6 +1081,22 @@ function createLoaderTask(
   )
 }
 
+function lookupStart(matches: Array<WorkMatch>, indexed?: IndexedOutcome) {
+  const source = indexed?.[0] ?? matches.length - 1
+  const outcome = indexed?.[1]
+  const target = outcome?.[0] === NOT_FOUND && outcome[1].routeId
+  return target && target !== matches[source]!.routeId
+    ? Math.max(
+        0,
+        matches.findIndex((match) => match.routeId === target),
+      )
+    : source
+}
+
+function handlerType(indexed?: IndexedOutcome) {
+  return indexed?.[1][0] === ERROR ? 'errorComponent' : 'notFoundComponent'
+}
+
 export async function getBoundary(
   router: AnyRouter,
   lane: ChunkLane,
@@ -1089,17 +1105,8 @@ export async function getBoundary(
   signal?: AbortSignal,
   fallback = 0,
 ): Promise<Boundary> {
-  const source = indexed?.[0] ?? matches.length - 1
-  const outcome = indexed?.[1]
-  const target = outcome?.[0] === NOT_FOUND && outcome[1].routeId
-  const start =
-    target && target !== matches[source]!.routeId
-      ? Math.max(
-          0,
-          matches.findIndex((match) => match.routeId === target),
-        )
-      : source
-  const type = outcome?.[0] === ERROR ? 'errorComponent' : 'notFoundComponent'
+  const start = lookupStart(matches, indexed)
+  const type = handlerType(indexed)
   let defaultIndex = start
   let index = start
   for (; index >= 0; index--) {
@@ -1132,7 +1139,7 @@ export async function getBoundary(
   if (index < 0) {
     index = !indexed ? fallback : useDefault ? defaultIndex : start
   }
-  const outlet = !indexed || (index < source && (!index || index < start))
+  const outlet = !indexed || (index < indexed[0] && (!index || index < start))
   return [index, outlet ? index + 1 : index, useDefault]
 }
 
@@ -1160,14 +1167,13 @@ export async function selectFailure(
     }
     const outcome = await task
     if (outcome[0] === ERROR || outcome[0] === NOT_FOUND) {
-      // A failed root or an explicit error handler is required regardless
-      // of which descendant would otherwise handle the error.
+      // Discovery below a failed explicit handler cannot make its layout healthy.
       if (
         index &&
         !(
-          failure[1][0] === ERROR &&
           index < failure[0] &&
-          getRoute(router, match).options.errorComponent
+          index < lookupStart(matches, failure) &&
+          getRoute(router, match).options[handlerType(failure)]
         )
       ) {
         const selected = (failure[2] ??= await resolve(failure))
@@ -1175,10 +1181,13 @@ export async function selectFailure(
           break
         }
       }
-      // A descendant target can expand the required layout prefix. Keep
-      // checking that prefix, stopping before the route being replaced.
-      failure = index === first[0] ? first : [index, outcome]
-      failure[2] ??= await resolve(failure)
+      const required: IndexedOutcome = [index, outcome]
+      const next = (required[2] = await resolve(required))
+      // A target cannot bypass a failed layout needed to reach it. A guard
+      // failure in particular has no loader task to rediscover in this loop.
+      if (first[0] >= next[1] || 'loaderData' in matches[first[0]]!) {
+        failure = required
+      }
     }
   }
   failure[2] ??= await resolve(failure)
