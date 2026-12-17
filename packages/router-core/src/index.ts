@@ -104,7 +104,10 @@ export {
 } from './manifest'
 export { isMatch } from './Matches'
 export {
+  findFirstRouteMatch as _findFirstRouteMatch,
   _getAssetMatches,
+  _getLoadFallback,
+  _getPendingComponent,
   _getRenderedMatches,
   _isRouteDeparting,
 } from './load-client'
@@ -245,6 +248,7 @@ export type {
   RouterWritableStore,
 } from './stores'
 export {
+  _getTerminalKind,
   defaultSerializeError,
   getLocationChangeInfo,
   RouterCore,

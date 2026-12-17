@@ -1,9 +1,12 @@
 // Keep this filename free of a secondary extension so declaration generation
 // can rewrite relative imports for both ESM and CJS.
+import { FALLBACK_DEFAULT, FALLBACK_NONE, FALLBACK_ROUTE } from './Matches'
 import { isNotFound } from './not-found'
 import { isRedirect } from './redirect'
 import {
+  _getTerminalKind,
   getLocationChangeInfo,
+  initialMatchStatus,
   lifecycleEnd,
   runRouteLifecycle,
 } from './router'
@@ -13,16 +16,21 @@ import type { GLOBAL_SEROVAL, GLOBAL_TSR } from './ssr/constants'
 import type { TsrSsrGlobal } from './ssr/types'
 import type { ParsedLocation } from './location'
 import type { NavigateOptions } from './link'
-import type { AnyRouteMatch } from './Matches'
+import type { AnyRouteMatch, FallbackSource } from './Matches'
 import type { NotFoundError } from './not-found'
 import type {
   AnyRoute,
   LoaderFnContext,
+  PreloadableObj,
   RouteContextOptions,
-  RouteLoaderFn,
 } from './route'
 import type { AnyRedirect } from './redirect'
-import type { AnyRouter, RouterCore, TrailingSlashOption } from './router'
+import type {
+  AnyRouter,
+  RouterCore,
+  RouterEvents,
+  TrailingSlashOption,
+} from './router'
 import type { RoutePaths } from './routeInfo'
 import type { RouterHistory } from '@tanstack/history'
 
@@ -40,25 +48,53 @@ export function replaceRouteChunk(
   route._lazy = undefined
 }
 
-function preloadComponent(
-  route: AnyRoute,
-  type: RouteComponentType,
-): Promise<void> | undefined {
-  return (route.options[type] as any)?.preload?.()
+export function preloadComponent(component: unknown) {
+  return (component as PreloadableObj | undefined)?.preload?.()
+}
+
+export function _getPendingComponent(
+  options: AnyRoute['options'] | undefined,
+  router: AnyRouter,
+): AnyRoute['options']['pendingComponent'] {
+  return (
+    options?.pendingComponent ??
+    (router.options as FallbackDefaults).defaultPendingComponent
+  )
 }
 
 function loadComponents(
   route: AnyRoute,
+  type?: RouteComponentType,
+  task?: LoaderTask,
   onPendingReady?: () => void,
 ): Promise<void> | undefined {
-  const component = preloadComponent(route, 'component')
-  let pending = preloadComponent(route, 'pendingComponent')
-  if (onPendingReady) {
-    if (pending) {
-      pending = pending.then(onPendingReady)
-    } else {
-      onPendingReady()
+  const options = route.options
+  let component
+  let pending
+  try {
+    component = preloadComponent(type ? options[type] : options.component)
+    if (task) {
+      task.layout = component
     }
+    if (type) {
+      return component
+    }
+    pending = preloadComponent(options.pendingComponent)
+    if (onPendingReady) {
+      if (pending) {
+        pending = pending.then(onPendingReady)
+      } else {
+        onPendingReady()
+      }
+    }
+  } catch (cause) {
+    if (task && !('layout' in task)) {
+      // A synchronous layout failure belongs to the same original attempt.
+      return (task.layout = Promise.reject(cause))
+    }
+    // Lazy options can settle after the waiting navigation was canceled.
+    component?.catch(() => {})
+    throw cause
   }
   if (component && pending) {
     return Promise.all([component, pending]).then(() => {})
@@ -66,55 +102,82 @@ function loadComponents(
   return component ?? pending
 }
 
+function loadLazy(route: AnyRoute) {
+  if (!route.lazyFn || route._lazy === true) {
+    return
+  }
+  if (!route._lazy) {
+    const promise = route.lazyFn().then(
+      (lazyRoute) => {
+        // HMR clears the owner before an obsolete import can settle.
+        if (process.env.NODE_ENV === 'production' || route._lazy === promise) {
+          const { id: _id, ...options } = lazyRoute.options
+          Object.assign(route.options, options)
+          route._lazy = true
+        }
+      },
+      (error) => {
+        if (process.env.NODE_ENV === 'production' || route._lazy === promise) {
+          route._lazy = undefined
+        }
+        throw error
+      },
+    )
+    route._lazy = promise
+  }
+  return route._lazy
+}
+
 export function loadRouteChunk(
   route: AnyRoute,
   // `false` waits only for lazy route options, before a boundary is selected.
-  componentType?: 'errorComponent' | 'notFoundComponent' | false,
+  componentType?: RouteComponentType | false,
   onPendingReady?: () => void,
+  task?: LoaderTask,
 ): Promise<void> | undefined {
-  const afterLazy = () =>
-    componentType === false
-      ? undefined
-      : componentType
-        ? preloadComponent(route, componentType)
-        : loadComponents(route, onPendingReady)
-  const current = route._lazy
-  if (current) {
-    return current === true ? afterLazy() : current.then(afterLazy)
+  const lazy = loadLazy(route)
+  if (componentType === false) {
+    return lazy
   }
-  if (!route.lazyFn) {
-    return afterLazy()
+  if (!lazy) {
+    return loadComponents(route, componentType, task)
   }
-
-  const promise = route.lazyFn().then(
-    (lazyRoute) => {
-      // HMR clears the owner before an obsolete import can settle.
-      if (process.env.NODE_ENV === 'production' || route._lazy === promise) {
-        const { id: _id, ...options } = lazyRoute.options
-        Object.assign(route.options, options)
-        route._lazy = true
-      }
-    },
-    (error) => {
-      if (process.env.NODE_ENV === 'production' || route._lazy === promise) {
-        route._lazy = undefined
-      }
-      throw error
-    },
+  if (task) {
+    // A concurrent retry may replace route._lazy before boundary selection.
+    task.lazy = lazy
+  }
+  return lazy.then(() =>
+    loadComponents(route, componentType, task, onPendingReady),
   )
-  route._lazy = promise
-  return promise.then(afterLazy)
+}
+
+function isRenderBoundary(match: AnyRouteMatch) {
+  return match.status !== 'success' || match._notFound || !!match._fallback
+}
+
+function renderedEnd(matches: Array<AnyRouteMatch>) {
+  return matches.findIndex(isRenderBoundary) + 1 || matches.length
 }
 
 /** Return the structural lane through the first terminal render boundary. */
 export function _getRenderedMatches(
   matches: Array<AnyRouteMatch>,
 ): Array<AnyRouteMatch> {
-  const end =
-    matches.findIndex(
-      (match) => match.status !== 'success' || match._notFound,
-    ) + 1
-  return end && end < matches.length ? matches.slice(0, end) : matches
+  const end = renderedEnd(matches)
+  return end < matches.length ? matches.slice(0, end) : matches
+}
+
+/** The legacy not-found route can occur twice in the same branch. */
+export function findFirstRouteMatch(
+  matches: Array<AnyRouteMatch>,
+  routeId: string | undefined,
+): AnyRouteMatch | undefined {
+  for (const match of matches) {
+    if (match.routeId === routeId) {
+      return match
+    }
+  }
+  return
 }
 
 /**
@@ -135,7 +198,7 @@ export function _isRouteDeparting(
   return (
     routeId &&
     tx?.[2 /* location */] === location &&
-    !tx[3 /* matches */].some((match) => match.routeId === routeId)
+    !findFirstRouteMatch(tx[3 /* matches */], routeId)
   )
 }
 
@@ -213,7 +276,12 @@ type RawLoaderOutcome =
 
 type LoaderOutcome = NonRedirectOutcome | RedirectOutcome
 
-type IndexedOutcome = [index: number, outcome: LoaderOutcome, boundary?: number]
+export type IndexedOutcome<T extends LoaderOutcome = LoaderOutcome> = [
+  index: number,
+  outcome: T,
+  outlet?: boolean,
+  handler?: FallbackSource,
+]
 
 export type LoaderFlight = [
   outcome: Promise<RawLoaderOutcome>,
@@ -250,6 +318,7 @@ export type LoadTransaction = [
    */
   refresh?: [handoff: NonNullable<AnyRouter['_handoff']> | undefined],
   planning?: boolean,
+  pendingEnd?: number,
 ]
 
 export type PendingSession = [
@@ -271,9 +340,13 @@ type CoordinatorRouter = AnyRouter & {
 type LoaderTask = [
   index: number,
   outcome: Promise<LoaderOutcome>,
-  chunkFailure: Promise<IndexedOutcome | undefined | void>,
+  chunkFailure?: Promise<IndexedOutcome | undefined | void>,
   candidate?: WorkMatch,
-]
+] & {
+  lazy?: Promise<void>
+  layout?: Promise<void>
+  failure?: LoaderOutcome
+}
 
 type BackgroundLoaderTask = [
   index: number,
@@ -324,16 +397,11 @@ export function getRoute(router: AnyRouter, match: WorkMatch): AnyRoute {
   return (router.routesById as Record<string, AnyRoute>)[match.routeId]!
 }
 
-function normalize(
-  value: unknown,
-  rejected: boolean,
-  routeId?: string,
-): RawLoaderOutcome {
+function normalize(value: unknown, rejected?: boolean): RawLoaderOutcome {
   if (isRedirect(value)) {
     return [REDIRECTED, value]
   }
   if (isNotFound(value)) {
-    value.routeId ||= routeId
     return [NOT_FOUND, value]
   }
   if (!rejected) {
@@ -345,15 +413,16 @@ function normalize(
   return [ERROR, value]
 }
 
-function normalizeError(route: AnyRoute, cause: unknown): RawLoaderOutcome {
-  let outcome = normalize(cause, true, route.id)
-  if (outcome[0 /* kind */] !== ERROR) {
-    return outcome
-  }
-  try {
-    route.options.onError?.(outcome[1 /* error */])
-  } catch (onErrorCause) {
-    outcome = normalize(onErrorCause, true, route.id)
+function notifyError(
+  route: AnyRoute,
+  outcome: RawLoaderOutcome,
+): RawLoaderOutcome {
+  if (outcome[0 /* kind */] === ERROR) {
+    try {
+      route.options.onError?.(outcome[1 /* error */])
+    } catch (onErrorCause) {
+      return normalize(onErrorCause, true)
+    }
   }
   return outcome
 }
@@ -364,7 +433,11 @@ function normalizeLaneError(
   route: AnyRoute,
   cause: unknown,
   options: ExecuteLaneOptions,
+  release?: WorkMatch,
 ): LoaderOutcome {
+  if (release) {
+    releaseFlight(router, release)
+  }
   if (options[0 /* controller */].signal.aborted) {
     return CANCELED_OUTCOME
   }
@@ -372,139 +445,44 @@ function normalizeLaneError(
     router,
     lane,
     route,
-    normalizeError(route, cause),
+    notifyError(route, normalize(cause, true)),
     options,
   )
 }
 
-async function contextualize(
-  router: AnyRouter,
-  lane: MatchedLane,
-  options: ExecuteLaneOptions,
-  end: number,
-  planSuccessfulLane: () => void,
-  retainedEnd: number,
-): Promise<IndexedOutcome | undefined> {
-  const [location, matches] = lane
-  const controller = options[0 /* controller */]
-  const signal = controller.signal
-  const preload = !!options[3 /* preload */]
-  for (let index = options[6 /* resolvedPrefix */] ?? 0; index < end; index++) {
-    const match = matches[index]!
-    const route = getRoute(router, match)
-
-    match.abortController = controller
-    // Contextualization is serial, so the previous match already contains the
-    // complete parent context for this route.
-    const parentContext =
-      matches[index - 1]?.context ?? router.options.context ?? {}
-    const common = {
-      params: match.params,
-      location,
-      navigate: (opts: any) =>
-        router.navigate({
-          ...opts,
-          _fromLocation: location,
-        }),
-      buildLocation: router.buildLocation,
-      cause: preload ? ('preload' as const) : match.cause,
-      abortController: controller,
-      preload,
-      matches,
-      routeId: route.id,
-    }
-    try {
-      // Reuse the route's cached contribution while rebuilding its inheritance.
-      const routeContext = (match._ctx ||= route.options.context
-        ? route.options.context({
-            ...common,
-            deps: match.loaderDeps,
-            context: parentContext,
-          } satisfies RouteContextOptions<any, any, any, any, any>) || {}
-        : undefined)
-      match.context = {
-        ...parentContext,
-        ...routeContext,
-      }
-    } catch (cause) {
-      releaseFlight(router, match)
-      return [index, normalizeLaneError(router, lane, route, cause, options)]
-    }
-    if (signal.aborted) {
-      return [index, CANCELED_OUTCOME]
-    }
-    const validationError = match.paramsError ?? match.searchError
-    if (validationError !== undefined) {
-      releaseFlight(router, match)
-      return [
-        index,
-        normalizeLaneError(router, lane, route, validationError, options),
-      ]
-    }
-    const beforeLoad = route.options.beforeLoad
-    if (!beforeLoad) {
-      continue
-    }
-
-    const previousStatus = match.status
-    if (index >= retainedEnd) {
-      match.status = 'pending'
-      options[7 /* onReady */]?.()
-    }
-    try {
-      let value = beforeLoad({
-        ...common,
-        search: match.search,
-        context: match.context,
-        ...router.options.additionalContext,
-      })
-      if (isPromise(value)) {
-        setFetching(router, match, 'beforeLoad', controller)
-        value = waitFor(value, signal)
-      }
-      // Always await to give a queued replacement navigation one microtask to
-      // kick in before checking cancellation, even for synchronous context.
-      const result = await value
-      if (signal.aborted) {
-        return [index, CANCELED_OUTCOME]
-      }
-      const outcome = materializeRedirect(
-        router,
-        lane,
-        route,
-        normalize(result, false, route.id),
-        options,
-      )
-      if (outcome[0 /* kind */] !== SUCCESS) {
-        releaseFlight(router, match)
-        return [index, outcome]
-      }
-      match.context = {
-        ...match.context,
-        ...result,
-      }
-    } catch (cause) {
-      releaseFlight(router, match)
-      return [index, normalizeLaneError(router, lane, route, cause, options)]
-    } finally {
-      match.status = previousStatus
-      if (match.isFetching) {
-        setFetching(router, match, false, controller)
-      }
-    }
-  }
-
-  // Let a synchronous lane claim predecessor flights before this frame yields.
-  planSuccessfulLane()
-  return
+function navigateFrom(router: AnyRouter, location: ParsedLocation) {
+  return (opts: any) => router.navigate({ ...opts, _fromLocation: location })
 }
 
-function releaseOwnedFlight(
+function hookOptions(
+  router: AnyRouter,
+  [location, matches]: MatchedLane,
+  match: AnyRouteMatch,
+  controller: AbortController,
+  preload: boolean,
+) {
+  return {
+    params: match.params,
+    location,
+    navigate: navigateFrom(router, location),
+    buildLocation: router.buildLocation,
+    cause: preload ? ('preload' as const) : match.cause,
+    abortController: controller,
+    preload,
+    matches,
+    routeId: match.routeId,
+  }
+}
+
+function releaseFlight(
   router: AnyRouter,
   match: WorkMatch,
-  flight?: LoaderFlight,
+  replacement?: LoaderFlight,
+  abort?: Array<AbortController>,
   next?: Array<AnyRouteMatch>,
-): AbortController | undefined {
+): void {
+  const flight = match._flight
+  match._flight = replacement
   if (!flight || --flight[2 /* leases */]) {
     return
   }
@@ -524,14 +502,14 @@ function releaseOwnedFlight(
     }
     router._flights.delete(match.id)
   }
-  return flight[1 /* controller */]
+  // Detach the whole outgoing branch before any abort listener can reenter.
+  if (abort) {
+    abort.push(flight[1 /* controller */])
+  } else {
+    flight[1 /* controller */].abort()
+  }
 }
 
-function releaseFlight(router: AnyRouter, match: WorkMatch): void {
-  const flight = match._flight
-  match._flight = undefined
-  releaseOwnedFlight(router, match, flight)?.abort()
-}
 /**
  * Not passing in a `next` ownership recipient
  * is equivalent to discarding the match resources
@@ -544,13 +522,12 @@ function transferMatchResources(
 ): void {
   const abort: Array<AbortController> = []
   for (const match of previous as Array<WorkMatch>) {
-    const flight = match._flight
-    if (flight && retained?.get(match.id) !== match && !next?.includes(match)) {
-      match._flight = undefined
-      const controller = releaseOwnedFlight(router, match, flight, next)
-      if (controller) {
-        abort.push(controller)
-      }
+    if (
+      match._flight &&
+      retained?.get(match.id) !== match &&
+      !next?.includes(match)
+    ) {
+      releaseFlight(router, match, undefined, abort, next)
     }
   }
   for (const controller of abort) {
@@ -558,13 +535,25 @@ function transferMatchResources(
   }
 }
 
-function acquireMatchResources(matches: Array<AnyRouteMatch>): void {
-  for (const match of matches as Array<WorkMatch>) {
-    const flight = match._flight
-    if (flight) {
-      flight[2 /* leases */]++
-    }
+function acquireMatch(match: WorkMatch): WorkMatch {
+  const flight = match._flight
+  if (flight) {
+    flight[2 /* leases */]++
   }
+  return match
+}
+
+// Keep the loader outcome visible to children, but move its lease to the
+// presentation that will carry a fallback.
+function takePresentation(match: WorkMatch): WorkMatch {
+  const copy = { ...match }
+  match._flight = undefined
+  // The normal chunk can still be pending after a successful loader. Its
+  // late completion must not offer pending UI for the detached parent.
+  if ('loaderData' in match) {
+    match.status = 'success'
+  }
+  return copy
 }
 
 function setFetching(
@@ -606,11 +595,7 @@ function getLoaderContext(
   return {
     params: match.params,
     location,
-    navigate: (opts: any) =>
-      router.navigate({
-        ...opts,
-        _fromLocation: location,
-      }),
+    navigate: navigateFrom(router, location),
     cause: preload ? ('preload' as const) : match.cause,
     abortController: controller,
     preload,
@@ -619,89 +604,6 @@ function getLoaderContext(
     context: match.context,
     route,
     ...router.options.additionalContext,
-  }
-}
-
-async function loadResource(
-  router: AnyRouter,
-  lane: ContextualizedLane,
-  match: WorkMatch,
-  route: AnyRoute,
-  loader: RouteLoaderFn<any> | undefined,
-  parentMatchPromise: Promise<WorkMatch> | undefined,
-  options: ExecuteLaneOptions,
-): Promise<LoaderOutcome> {
-  const owner = options[0 /* controller */]
-  const signal = owner.signal
-  if (signal.aborted) {
-    return CANCELED_OUTCOME
-  }
-  if (!loader) {
-    return [SUCCESS, undefined]
-  }
-
-  let flight = match._flight
-  setFetching(router, match, 'loader', owner)
-  try {
-    if (!flight) {
-      const controller = new AbortController()
-      flight = [
-        Promise.resolve()
-          .then(() =>
-            loader(
-              getLoaderContext(
-                router,
-                lane,
-                match,
-                route,
-                controller,
-                parentMatchPromise,
-                !!options[3 /* preload */],
-              ),
-            ),
-          )
-          .then(
-            (value) => normalize(value, false, route.id),
-            (cause) => normalize(cause, true, route.id),
-          )
-          .then((result): RawLoaderOutcome => {
-            // The registry controls discovery; leases keep current consumers
-            // sharing the same terminal outcome.
-            if (
-              result[0 /* kind */] !== SUCCESS &&
-              router._flights?.get(match.id) === flight
-            ) {
-              router._flights!.delete(match.id)
-              if (!flight![2 /* leases */]) {
-                controller.abort()
-              }
-            }
-            return result[0 /* kind */] === ERROR && flight![2 /* leases */]
-              ? normalizeError(route, result[1 /* error */])
-              : result
-          }),
-        controller,
-        1,
-      ]
-      ;(router._flights ??= new Map()).set(match.id, flight)
-    }
-    match._flight = flight
-    match.abortController = flight[1 /* controller */]
-    return materializeRedirect(
-      router,
-      lane,
-      route,
-      await waitFor(flight[0 /* outcome */], signal),
-      options,
-    )
-  } catch (cause) {
-    if (cause !== signal || !signal.aborted) {
-      throw cause
-    }
-    releaseFlight(router, match)
-    return CANCELED_OUTCOME
-  } finally {
-    setFetching(router, match, false, owner)
   }
 }
 
@@ -748,28 +650,10 @@ export function cacheLoaderMatch(
     _notFound: undefined,
     context: {},
   } as WorkMatch
-  if (cached._flight) {
-    cached._flight[2 /* leases */]++
-  }
-  router._cache.set(match.id, cached)
+  router._cache.set(match.id, acquireMatch(cached))
   if (current) {
     releaseFlight(router, current)
   }
-}
-
-function getParentSnapshot(
-  match: WorkMatch,
-  outcome: LoaderOutcome,
-): WorkMatch {
-  if (outcome[0 /* kind */] === ERROR || outcome[0 /* kind */] === NOT_FOUND) {
-    return {
-      ...match,
-      status: outcome[0 /* kind */] === ERROR ? 'error' : 'notFound',
-      error: outcome[1 /* error */],
-      _flight: undefined,
-    }
-  }
-  return match
 }
 
 function createLoaderTask(
@@ -780,17 +664,23 @@ function createLoaderTask(
   semanticParent: Promise<WorkMatch> | undefined,
   options: ExecuteLaneOptions,
   retainedEnd: number,
+  outlet: boolean | undefined,
 ): Promise<WorkMatch> {
   const match = lane[1 /* matches */][index]!
   const route = getRoute(router, match)
+  const routeOptions = route.options
+  const controller = options[0 /* controller */]
+  const signal = controller.signal
+  const retained = index < retainedEnd
   const preload = !!options[3 /* preload */]
   const plannedCacheMatch = router._cache.get(match.id)
+  const successful = match.status === 'success'
   let configured
-  let reload = false
+  let reload = !successful
   let reloadFailure: LoaderOutcome | undefined
   try {
-    if (match.status === 'success') {
-      configured = route.options.shouldReload
+    if (successful) {
+      configured = routeOptions.shouldReload
       if (typeof configured === 'function') {
         configured = configured(
           getLoaderContext(
@@ -798,29 +688,27 @@ function createLoaderTask(
             lane,
             match,
             route,
-            options[0 /* controller */],
+            controller,
             semanticParent,
             preload,
           ),
         )
       }
-      if (options[0 /* controller */].signal.aborted) {
+      if (signal.aborted) {
         reloadFailure = CANCELED_OUTCOME
-      }
-    }
-    if (!reloadFailure) {
-      if (match.status !== 'success') {
-        reload = true
       } else {
         const staleAge =
           preload || match.preload
-            ? (route.options.preloadStaleTime ??
+            ? (routeOptions.preloadStaleTime ??
               router.options.defaultPreloadStaleTime ??
               30_000)
-            : (route.options.staleTime ?? router.options.defaultStaleTime ?? 0)
+            : (routeOptions.staleTime ?? router.options.defaultStaleTime ?? 0)
         reload = !!(
           match.invalid ||
           configured ||
+          (routeOptions.loader &&
+            !('loaderData' in match) &&
+            !match._notFound) ||
           (configured === undefined &&
             Date.now() - match.updatedAt >= staleAge &&
             (options[5 /* forceStaleReload */] ||
@@ -835,42 +723,43 @@ function createLoaderTask(
     }
   } catch (cause) {
     match.invalid = true
-    releaseFlight(router, match)
-    reloadFailure = normalizeLaneError(router, lane, route, cause, options)
+    reloadFailure = normalizeLaneError(
+      router,
+      lane,
+      route,
+      cause,
+      options,
+      match,
+    )
   }
-  const routeLoader = route.options.loader
+  const routeLoader = routeOptions.loader
   const isLoaderFn = typeof routeLoader === 'function'
   const loader = isLoaderFn ? routeLoader : routeLoader?.handler
-  const preloadable = !preload || route.options.preload !== false
-  let donor =
+  const preloadable = !preload || routeOptions.preload !== false
+  // Normal cache policy also accepts a running generation when this lane
+  // wouldn't have started another loader.
+  const flight =
+    !reloadFailure &&
     preloadable &&
     routeLoader &&
+    (reload || (!preload && configured === undefined)) &&
     !(process.env.NODE_ENV !== 'production' && router._tx?.[6 /* refresh */])
       ? router._flights?.get(match.id)
       : undefined
-  if (donor === match._flight || reloadFailure) {
-    donor = undefined
-  } else if (donor && !reload && !preload && configured === undefined) {
-    // Normal cache policy accepts an already-running generation even when this
-    // lane itself would not have started another loader.
-    reload = true
-  } else if (!reload) {
-    donor = undefined
-  }
-  const background = !!(
+  const donor = flight === match._flight ? undefined : flight
+  const loaded = preloadable && (reload || !!donor)
+  const background =
+    loaded &&
     routeLoader &&
-    reload &&
-    match.status === 'success' &&
+    successful &&
     !preload &&
     !options[4 /* sync */] &&
+    // An invalid layout without an accepted result must retry in the foreground.
+    'loaderData' in match &&
     ((isLoaderFn ? undefined : routeLoader.staleReloadMode) ??
       router.options.defaultStaleReloadMode) !== 'blocking'
-  )
-  const loaded = reload && preloadable
-  const blocking =
-    loaded && !background && (match.status !== 'success' || !!routeLoader)
-  const onReady = index >= retainedEnd ? options[7 /* onReady */] : undefined
-  const onLazyReady = route.lazyFn && route._lazy !== true ? onReady : undefined
+  const blocking = loaded && !background && (!successful || !!routeLoader)
+  const onReady = retained ? undefined : options[7 /* onReady */]
   if (loaded && !routeLoader) {
     match.invalid = false
     match.updatedAt = Date.now()
@@ -879,63 +768,115 @@ function createLoaderTask(
     donor[2 /* leases */]++
   }
   if (blocking) {
-    const acceptedFlight = match._flight
-    match._flight = donor
-    releaseOwnedFlight(router, match, acceptedFlight)?.abort()
+    releaseFlight(router, match, donor)
     // A mounted success remains renderable while its loader revalidates. Every
     // non-retained blocking generation presents pending state.
-    if (index >= retainedEnd) {
+    if (!retained) {
       match.status = 'pending'
     }
     onReady?.()
   }
-  const outcome =
-    !reloadFailure && blocking
-      ? loadResource(
-          router,
-          lane,
-          match,
-          route,
-          loader,
-          semanticParent,
-          options,
-        ).then((result) => {
-          settleInto(match, result, preload)
-          if (result[0 /* kind */] === SUCCESS) {
-            // A settled generation can outlive its lane without keeping unresolved
-            // navigation work alive.
-            if (routeLoader && !options[0 /* controller */].signal.aborted) {
-              cacheLoaderMatch(router, match, plannedCacheMatch)
-            }
-            // A route is renderable only after both its data and normal component
-            // chunk are ready. Its loader data is already available to descendants.
-            if (index >= retainedEnd) {
-              match.status = 'pending'
-            }
+  async function load(target: WorkMatch): Promise<LoaderOutcome> {
+    if (signal.aborted) {
+      return CANCELED_OUTCOME
+    }
+    if (!loader) {
+      return [SUCCESS, undefined]
+    }
+    let resource = target._flight
+    setFetching(router, target, 'loader', controller)
+    try {
+      if (!resource) {
+        const owner = new AbortController()
+        resource = [
+          Promise.resolve()
+            .then(() =>
+              loader(
+                getLoaderContext(
+                  router,
+                  lane,
+                  target,
+                  route,
+                  owner,
+                  semanticParent,
+                  preload,
+                ),
+              ),
+            )
+            .then(normalize, (cause) => normalize(cause, true))
+            .then((result): RawLoaderOutcome => {
+              if (result[0 /* kind */] === SUCCESS) {
+                return result
+              }
+              // Retire the flight before onError can reenter the router.
+              if (router._flights?.get(target.id) === resource) {
+                router._flights!.delete(target.id)
+                if (!resource![2 /* leases */]) {
+                  owner.abort()
+                }
+              }
+              return resource![2 /* leases */]
+                ? notifyError(route, result)
+                : result
+            }),
+          owner,
+          1,
+        ]
+        ;(router._flights ??= new Map()).set(target.id, resource)
+      }
+      target._flight = resource
+      target.abortController = resource[1 /* controller */]
+      return materializeRedirect(
+        router,
+        lane,
+        route,
+        await waitFor(resource[0 /* outcome */], signal),
+        options,
+      )
+    } catch (cause) {
+      if (cause !== signal || !signal.aborted) {
+        throw cause
+      }
+      releaseFlight(router, target)
+      return CANCELED_OUTCOME
+    } finally {
+      setFetching(router, target, false, controller)
+    }
+  }
+  const outcome = blocking
+    ? load(match).then((result) => {
+        settleInto(match, result, preload)
+        if (result[0 /* kind */] === SUCCESS) {
+          if (routeLoader && !signal.aborted) {
+            cacheLoaderMatch(router, match, plannedCacheMatch)
           }
-          return result
-        })
-      : Promise.resolve<LoaderOutcome>(
-          reloadFailure ?? [SUCCESS, match.loaderData],
-        )
+          // Data is available to descendants before the component is ready.
+          if (!retained) {
+            match.status = 'pending'
+          }
+        }
+        return result
+      })
+    : Promise.resolve<LoaderOutcome>(
+        reloadFailure ?? [SUCCESS, match.loaderData],
+      )
 
   // Keep thrown preloads and rejected chunks in the same task promise.
+  const task: LoaderTask = [index, outcome]
   const chunkFailure = (async (): Promise<IndexedOutcome | void> => {
+    if (outlet === false || signal.aborted) {
+      return
+    }
     try {
-      const chunk = loadRouteChunk(route, undefined, onLazyReady)
+      const chunk = outlet
+        ? loadComponents(route, 'component', task)
+        : loadRouteChunk(route, undefined, onReady, task)
       if (chunk) {
-        await waitFor(chunk, options[0 /* controller */].signal)
+        await waitFor(chunk, signal)
       }
     } catch (cause) {
-      if (
-        !lane[1 /* matches */].some(
-          (candidate, candidateIndex) =>
-            candidateIndex <= index &&
-            (candidate.status === 'error' ||
-              candidate.status === 'notFound' ||
-              candidate._notFound),
-        )
-      ) {
+      const end = lifecycleEnd(lane[1 /* matches */])
+      if (!end || index + 1 < end) {
         return [
           index,
           normalizeLaneError(router, lane, route, cause, options),
@@ -943,84 +884,195 @@ function createLoaderTask(
       }
     }
     // Readiness requires both the component chunk and loader data.
-    const result = await outcome
     if (
+      !outlet &&
       blocking &&
-      result[0 /* kind */] === SUCCESS &&
+      (await outcome)[0 /* kind */] === SUCCESS &&
       match.status === 'pending' &&
-      !options[0 /* controller */].signal.aborted
+      !signal.aborted
     ) {
       match.status = 'success'
       onReady?.()
     }
   })()
-  tasks.push([index, outcome, chunkFailure])
-  if (!background) {
-    return outcome.then((result) => getParentSnapshot(match, result))
+  task[2 /* chunkFailure */] = chunkFailure
+  tasks.push(task)
+  let parent = match
+  let parentOutcome = outcome
+  if (background) {
+    parent = {
+      ...match,
+      status: 'pending',
+      preload: false,
+      _flight: donor,
+    }
+    match.invalid = false
+    parentOutcome = load(parent).then((result) => {
+      settleInto(parent, result, false)
+      return result
+    })
+    ;(lane[2 /* background */] ??= []).push([
+      index,
+      parentOutcome,
+      chunkFailure,
+      parent,
+    ])
   }
-  const candidate: WorkMatch = {
-    ...match,
-    status: 'pending',
-    preload: false,
-    _flight: donor,
-  }
-  match.invalid = false
-  const backgroundOutcome = loadResource(
-    router,
-    lane,
-    candidate,
-    route,
-    loader,
-    semanticParent,
-    options,
-  ).then((result) => {
-    settleInto(candidate, result, false)
-    return result
+  // Descendants observe loader outcomes, not pending component imports.
+  return parentOutcome.then((result): WorkMatch => {
+    const kind = result[0 /* kind */]
+    const success = kind === SUCCESS
+    if (success ? blocking && parent.status === 'pending' : kind < REDIRECTED) {
+      return {
+        ...parent,
+        status: success ? 'success' : kind === ERROR ? 'error' : 'notFound',
+        error: success ? undefined : result[1 /* error */],
+        _flight: undefined,
+      }
+    }
+    return parent
   })
-  ;(lane[2 /* background */] ??= []).push([
-    index,
-    backgroundOutcome,
-    chunkFailure,
-    candidate,
-  ])
-  return backgroundOutcome.then((result) =>
-    getParentSnapshot(candidate, result),
-  )
 }
 
-async function getNotFoundBoundary(
+export async function getLoadBoundary(
   router: AnyRouter,
-  matches: Array<WorkMatch>,
+  matches: Array<AnyRouteMatch>,
   indexed: IndexedOutcome | undefined,
-  signal: AbortSignal,
-  fallback = 0,
+  signal: AbortSignal | undefined,
+  limit = matches.length - 1,
+  tasks?: Array<LoaderTask> | false,
 ): Promise<number> {
-  const cause = indexed?.[1 /* outcome */][1 /* error or redirect */] as
-    | NotFoundError
-    | undefined
-  let index = cause?.routeId
-    ? matches.findIndex((match) => match.routeId === cause.routeId)
-    : (indexed?.[0 /* index */] ?? matches.length - 1)
-  if (index < 0) {
-    index = 0
+  // A fuzzy miss searches the whole path but defaults to its eager owner.
+  // A thrown miss starts and defaults at its target within the original cap.
+  const outcome = indexed?.[1 /* outcome */]
+  if (indexed && outcome?.[0] === ERROR) {
+    const provisional = matches.find((match) => match._notFound)
+    if (provisional) {
+      provisional._notFound = undefined
+    }
+    return indexed[0 /* index */]
   }
-  for (let i = index; i >= 0; i--) {
+  const routeId = outcome?.[0 /* kind */] === NOT_FOUND && outcome[1].routeId
+  const source =
+    indexed?.[0 /* index */] ??
+    (router.options.notFoundMode === 'root' ? 0 : matches.length - 1)
+  const target = routeId
+    ? (findFirstRouteMatch(matches, routeId)?.index ?? 0)
+    : source
+  let boundary = Math.min(target, limit)
+  let handler: FallbackSource = FALLBACK_DEFAULT
+  for (let i = indexed ? boundary : target; i >= 0; i--) {
     const route = getRoute(router, matches[i]!)
     try {
-      const loading = loadRouteChunk(route, false)
+      const task = tasks && tasks.length && tasks[i - tasks[0]![0]]
+      const loading = task
+        ? task.lazy
+        : tasks !== false && !signal?.aborted && loadLazy(route)
       if (loading) {
-        await waitFor(loading, signal)
+        await (signal ? waitFor(loading, signal) : loading)
       }
-    } catch (cause) {
-      if (cause === signal && signal.aborted) {
-        throw cause
-      }
+    } catch {
+      // A failed lazy import can still have an eager boundary.
     }
-    if (route.options.notFoundComponent) {
-      return i
+    if (signal?.aborted) {
+      throw signal
+    }
+    if (_getLoadFallback(route, true)) {
+      boundary = i
+      handler = FALLBACK_ROUTE
+      break
     }
   }
-  return cause?.routeId ? index : fallback
+  if (indexed) {
+    indexed[2 /* outlet */] =
+      boundary < source && (boundary < target || !boundary)
+    indexed[3 /* handler */] = handler
+  } else if (boundary !== limit) {
+    matches[limit]!._notFound = undefined
+    matches[boundary]!._notFound = true
+  }
+  return boundary
+}
+
+export function applyFailure(match: AnyRouteMatch, failure: IndexedOutcome) {
+  const [, [kind, cause], outlet] = failure
+  const notFound = kind === NOT_FOUND
+  match._fallback = failure[3]
+  match._notFound = (outlet && notFound) || undefined
+  match.status = outlet ? 'success' : notFound ? 'notFound' : 'error'
+  match.error = notFound ? { ...cause, routeId: match.routeId } : cause
+}
+
+type LoadFallback<TNotFound extends boolean> =
+  AnyRoute['options'][TNotFound extends true
+    ? 'notFoundComponent'
+    : 'errorComponent']
+
+/** Probe locally during discovery. After selection, resolve the recorded source against live options. */
+export function _getLoadFallback<TNotFound extends boolean>(
+  route: AnyRoute,
+  notFound: TNotFound,
+): LoadFallback<TNotFound>
+export function _getLoadFallback<TNotFound extends boolean>(
+  route: AnyRoute,
+  notFound: TNotFound,
+  match: Pick<AnyRouteMatch, '_fallback'>,
+  router: AnyRouter,
+): LoadFallback<TNotFound>
+export function _getLoadFallback(
+  route: AnyRoute,
+  notFound: boolean,
+  match?: Pick<AnyRouteMatch, '_fallback'>,
+  router?: AnyRouter,
+) {
+  const defaults = router?.options as FallbackDefaults | undefined
+  const handler = match?._fallback
+  if (handler === FALLBACK_NONE) {
+    return undefined
+  }
+  const local = handler === FALLBACK_DEFAULT ? undefined : route.options
+  return notFound
+    ? (local?.notFoundComponent ?? defaults?.defaultNotFoundComponent)
+    : (local?.errorComponent ?? defaults?.defaultErrorComponent)
+}
+
+type FallbackDefaults = {
+  defaultErrorComponent?: AnyRoute['options']['errorComponent']
+  defaultNotFoundComponent?: AnyRoute['options']['notFoundComponent']
+  defaultPendingComponent?: AnyRoute['options']['pendingComponent']
+}
+
+export async function loadBoundaryChunk(
+  router: AnyRouter,
+  match: AnyRouteMatch,
+  active: () => boolean,
+  task?: LoaderTask | false,
+) {
+  const route = getRoute(router, match)
+  if (!active()) {
+    return
+  }
+  if (match.status === 'error') {
+    return loadRouteChunk(route, 'errorComponent')
+  }
+  const component = _getLoadFallback(
+    route,
+    _getTerminalKind(match) === 404,
+    match,
+    router,
+  )
+  // A URL miss can still be pending until its layout is ready.
+  if (task !== false && (match._notFound || match.status === 'success')) {
+    const preload = async (component: unknown) =>
+      active() && preloadComponent(component)
+    const layout =
+      task && 'layout' in task ? task.layout : preload(route.options.component)
+    // A task that returned void already prepared the layout.
+    if (layout) {
+      return Promise.allSettled([layout, preload(component)])
+    }
+  }
+  return active() && preloadComponent(component)
 }
 
 function discardBackground(router: AnyRouter, lane: Lane<any>): void {
@@ -1034,51 +1086,57 @@ function discardBackground(router: AnyRouter, lane: Lane<any>): void {
 }
 
 async function settleTasks(
+  matches: Array<AnyRouteMatch>,
   tasks: Array<LoaderTask>,
-  serialFailure?: IndexedOutcome,
+  failure?: IndexedOutcome,
   redirectTasks?: Array<BackgroundLoaderTask>,
-  gate?: number | Promise<number>,
+  gate?: Promise<number>,
 ): Promise<IndexedOutcome | undefined> {
-  let loaderFailure: IndexedOutcome | undefined
-
+  async function fail(task: LoaderTask, outcome: LoaderOutcome) {
+    const taskIndex = task[0 /* index */]
+    if (gate && taskIndex >= (await gate)) {
+      return
+    }
+    if (outcome[0 /* kind */] >= REDIRECTED) {
+      throw [taskIndex, outcome] satisfies IndexedOutcome
+    }
+    // A failure without accepted data can block a deeper fallback.
+    if (!('loaderData' in matches[taskIndex]!)) {
+      task.failure = outcome
+      if (taskIndex === 0 && failure?.[1][0] === ERROR) {
+        failure = [taskIndex, outcome]
+      }
+    }
+    if (!failure) {
+      failure = [taskIndex, outcome]
+      // A descendant already refreshing in the background can redirect.
+      if (redirectTasks) {
+        await Promise.all(
+          redirectTasks.map(
+            ([index, result]) =>
+              index > taskIndex &&
+              result.then((next) => {
+                if (next[0 /* kind */] === REDIRECTED) {
+                  throw [index, next] satisfies IndexedOutcome
+                }
+              }),
+          ),
+        )
+      }
+    }
+  }
   try {
     await Promise.all(
       tasks.map((task) =>
-        task[1 /* outcome */].then(async (outcome) => {
-          const taskIndex = task[0 /* index */]
-          if (gate && taskIndex >= (await gate)) {
-            return
-          }
-          if (outcome[0 /* kind */] >= REDIRECTED) {
-            throw [taskIndex, outcome] as IndexedOutcome
-          }
-          if (!loaderFailure && outcome[0 /* kind */] !== SUCCESS) {
-            loaderFailure = [taskIndex, outcome]
-            // Every started descendant must settle before an ordinary failure
-            // wins because a redirect from any of them remains control flow.
-            await Promise.all(
-              (redirectTasks ?? []).map((nextTask) => {
-                if (nextTask[0 /* index */] <= taskIndex) {
-                  return
-                }
-                return nextTask[1 /* outcome */].then((nextOutcome) => {
-                  if (nextOutcome[0 /* kind */] === REDIRECTED) {
-                    throw [
-                      nextTask[0 /* index */],
-                      nextOutcome,
-                    ] as IndexedOutcome
-                  }
-                })
-              }),
-            )
-          }
-        }),
+        task[1 /* outcome */].then((outcome) =>
+          outcome[0 /* kind */] === SUCCESS ? undefined : fail(task, outcome),
+        ),
       ),
     )
   } catch (cause) {
     return cause as IndexedOutcome
   }
-  return serialFailure ?? loaderFailure
+  return failure
 }
 
 function materializeRedirect(
@@ -1126,7 +1184,9 @@ function materializeRedirect(
       }
       return [REDIRECTED, redirect, location]
     } catch (cause) {
-      outcome = failed ? [ERROR, cause] : normalizeError(route, cause)
+      outcome = failed
+        ? [ERROR, cause]
+        : notifyError(route, normalize(cause, true))
       failed = true
     }
   }
@@ -1139,121 +1199,130 @@ async function reduceLane(
   tasks: Array<LoaderTask>,
   controller: AbortController,
   settlement: Promise<IndexedOutcome | undefined>,
-  onReady?: () => void,
+  boundary: number,
+  foreground?: ExecuteLaneOptions,
 ): Promise<ReducedLane | ControlOutcome> {
   const matches = lane[1 /* matches */]
+  const signal = controller.signal
   let failure = await settlement
-  let redirectLimitExceeded = false
-  const plannedBoundary = matches.findIndex((match) => match._notFound)
-  const boundaryOf = (found: IndexedOutcome) =>
-    found[1 /* outcome */][0 /* kind */] === NOT_FOUND
-      ? getNotFoundBoundary(router, matches, found, controller.signal)
-      : found[0 /* index */]
-  let readinessEnd = plannedBoundary < 0 ? matches.length : plannedBoundary
-
-  if ((failure?.[1 /* outcome */][0 /* kind */] ?? 0) >= REDIRECTED) {
-    readinessEnd = 0
-  } else if (failure) {
-    readinessEnd = failure[2 /* boundary */] ??= await boundaryOf(failure)
+  // Background refreshes start from the rendered branch. Its components
+  // (including any existing fallback) are already ready.
+  if (!foreground && !failure) {
+    return lane as ReducedLane
+  }
+  const limit = boundary
+  if (failure) {
+    const [, outcome, outlet] = failure
+    // Guards have already placed their failures, even when
+    // the selected route replaces its layout (outlet === false).
+    if (outcome[0 /* kind */] >= REDIRECTED) {
+      boundary = 0
+    } else if (outlet === undefined) {
+      boundary = await getLoadBoundary(
+        router,
+        matches,
+        failure,
+        signal,
+        limit,
+        foreground && tasks,
+      )
+    }
+    // Only the initial failure can reappear as the prefix expands. Later
+    // blockers are consumed in route order, so their discovery runs once.
+    const first = failure
+    const firstBoundary = boundary
     for (const task of tasks) {
-      if (task[0 /* index */] >= readinessEnd) {
+      const index = task[0 /* index */]
+      if (index >= boundary + (failure[2 /* outlet */] ? 1 : 0)) {
         break
       }
-      const outcome = await task[1 /* outcome */]
-      // Presence means a loader previously succeeded, even with `undefined`.
-      if (
-        outcome[0 /* kind */] !== SUCCESS &&
-        outcome[0 /* kind */] < REDIRECTED &&
-        !('loaderData' in matches[task[0 /* index */]]!)
-      ) {
-        failure = [task[0 /* index */], outcome]
-        readinessEnd = failure[2 /* boundary */] = await boundaryOf(failure)
-        break
+      if (task.failure === first[1 /* outcome */]) {
+        failure = first
+        boundary = firstBoundary
+      } else if (task.failure) {
+        failure = [index, task.failure]
+        boundary = await getLoadBoundary(
+          router,
+          matches,
+          failure,
+          signal,
+          limit,
+          tasks,
+        )
       }
     }
   }
 
+  let layoutChunk: LoaderTask | false | undefined
   for (const task of tasks) {
-    if (task[0 /* index */] >= readinessEnd) {
+    const index = task[0 /* index */]
+    if (index > boundary) {
       break
     }
-    const chunkFailure = await task[2 /* chunkFailure */]
-    if (!chunkFailure) {
-      continue
+    if (index === boundary) {
+      layoutChunk = task
+      break
     }
-    failure = chunkFailure
-    break
+    const chunk = await task[2 /* chunkFailure */]
+    if (chunk) {
+      failure = chunk
+      boundary =
+        chunk[1][0] >= REDIRECTED
+          ? index
+          : await getLoadBoundary(router, matches, chunk, signal, limit, tasks)
+      if (boundary <= index) {
+        layoutChunk = false
+      }
+      break
+    }
   }
 
-  if ((failure?.[1 /* outcome */][0 /* kind */] ?? 0) >= REDIRECTED) {
-    const outcome = failure![1 /* outcome */]
+  const control = failure?.[1 /* outcome */]
+  if (control && control[0 /* kind */] >= REDIRECTED) {
     if (
-      outcome[0 /* kind */] !== REDIRECTED ||
-      outcome[1 /* redirect */].options.reloadDocument ||
-      outcome[2 /* location */]
+      control[0 /* kind */] !== REDIRECTED ||
+      control[1 /* redirect */].options.reloadDocument ||
+      control[2 /* location */]
     ) {
       discardBackground(router, lane)
-      return outcome as ControlOutcome
+      return control as ControlOutcome
     }
-    redirectLimitExceeded = true
+    boundary = 0
     failure = [0, [ERROR, new Error('Too many redirects')]]
   }
 
-  const boundary = failure
-    ? (failure[2 /* boundary */] ?? (await boundaryOf(failure)))
-    : plannedBoundary
-  if (boundary >= 0) {
-    const outcome = failure?.[1 /* outcome */]
-    const kind = outcome?.[0 /* kind */]
-    const match = matches[boundary]!
-    const cause = outcome?.[1 /* error or redirect */]
-    const install = () => {
-      if (outcome) {
-        match._notFound = undefined
-        if (kind === ERROR) {
-          match.status = 'error'
-        } else {
-          ;(cause as NotFoundError).routeId = match.routeId
-          if (match.routeId === router.routeTree.id) {
-            match.status = 'success'
-            match._notFound = true
-          } else {
-            match.status = 'notFound'
-          }
-        }
-        match.error = cause
-        match.isFetching = false
+  if (boundary < matches.length) {
+    let match = matches[boundary]!
+    if (failure) {
+      // The handler can own another route's failure or its own failed chunk
+      // without its loader failing. Keep either out of the loader result.
+      if (boundary !== failure[0 /* index */] || layoutChunk === false) {
+        match = matches[boundary] = takePresentation(match)
       }
+      applyFailure(match, failure)
+    } else {
+      foreground?.[7 /* onReady */]?.()
     }
-    install()
-    if (!outcome) {
-      onReady?.()
-    }
-    const route = getRoute(router, match)
     try {
-      await waitFor<unknown>(
-        outcome
-          ? Promise.resolve().then(() =>
-              loadRouteChunk(
-                route,
-                kind === ERROR ? 'errorComponent' : 'notFoundComponent',
-              ),
-            )
-          : Promise.all([
-              loadRouteChunk(route),
-              loadRouteChunk(route, 'notFoundComponent'),
-            ]),
-        controller.signal,
+      await waitFor(
+        loadBoundaryChunk(
+          router,
+          match,
+          () => !signal.aborted,
+          foreground ? layoutChunk : false,
+        ),
+        signal,
       )
-    } catch (cause) {
-      if (cause === controller.signal && controller.signal.aborted) {
-        discardBackground(router, lane)
-        return CANCELED_OUTCOME
-      }
+    } catch {
+      // A boundary preload failure does not replace the selected outcome.
     }
-    if (!outcome) {
+    if (signal.aborted) {
+      discardBackground(router, lane)
+      return CANCELED_OUTCOME
+    }
+    if (!failure) {
       match.status = 'success'
-    } else if (redirectLimitExceeded) {
+    } else if (control?.[0 /* kind */] === REDIRECTED) {
       controller.abort()
       await Promise.all([
         ...tasks.map((task) => task[1 /* outcome */]),
@@ -1264,7 +1333,7 @@ async function reduceLane(
       ])
       discardBackground(router, lane)
       transferMatchResources(router, matches)
-      install()
+      applyFailure(match, failure)
     }
   }
 
@@ -1275,11 +1344,10 @@ export async function projectLane(
   router: AnyRouter,
   lane: ReducedLane,
   signal: AbortSignal,
-  start = 0,
   end = lane[1 /* matches */].length,
 ): Promise<ProjectedLane> {
   const matches = lane[1 /* matches */]
-  for (let index = start; index < end; index++) {
+  for (let index = 0; index < end; index++) {
     const match = matches[index]!
     const routeOptions = getRoute(router, match).options
     if (routeOptions.head || routeOptions.scripts) {
@@ -1310,7 +1378,7 @@ export async function projectLane(
         console.error(cause)
       }
     }
-    if (match.status !== 'success' || match._notFound) {
+    if (isRenderBoundary(match)) {
       break
     }
   }
@@ -1324,27 +1392,35 @@ async function executeClientLane(
   options: ExecuteLaneOptions,
   tx?: LoadTransaction,
 ): Promise<LaneResult> {
+  const start = options[6 /* resolvedPrefix */] ?? 0
+  if (start === matches.length) {
+    // Hydration already selected the boundary, loaded its chunks and ran head.
+    return [location, matches]
+  }
   const matched = [location, matches as Array<WorkMatch>] as MatchedLane
-  const signal = options[0 /* controller */].signal
+  const controller = options[0 /* controller */]
+  const signal = controller.signal
+  const preload = !!options[3 /* preload */]
   let reduced: ReducedLane | ControlOutcome
   try {
     const presented = router.stores.published.get()
+    let end: number
     let plannedBoundary = matches.findIndex((match) => match._notFound)
-    if (router.options.notFoundMode !== 'root' && plannedBoundary >= 0) {
-      const boundary = await getNotFoundBoundary(
+    if (plannedBoundary < 0) {
+      plannedBoundary = end = matches.length
+    } else {
+      plannedBoundary = await getLoadBoundary(
         router,
-        matches as Array<WorkMatch>,
+        matches,
         undefined,
         signal,
         plannedBoundary,
       )
-      matches[plannedBoundary]!._notFound = undefined
-      matches[boundary]!._notFound = true
-      plannedBoundary = boundary
+      end = plannedBoundary + 1
     }
-    let end = plannedBoundary < 0 ? matches.length : plannedBoundary + 1
-    let retainedEnd = 0
-    while (retainedEnd < end && retainedEnd !== plannedBoundary) {
+    // A partial handoff commits only the prefix, which both phases skip.
+    let retainedEnd = start
+    while (retainedEnd < plannedBoundary) {
       const match = matches[retainedEnd]!
       const committed = options[2 /* base */][retainedEnd]
       const visible = presented[retainedEnd]
@@ -1358,66 +1434,171 @@ async function executeClientLane(
         break
       }
       retainedEnd++
-      if (committed._notFound || visible._notFound) {
+      if (isRenderBoundary(committed) || isRenderBoundary(visible)) {
         break
-      }
-    }
-    const tasks: Array<LoaderTask> = []
-    const start = options[6 /* resolvedPrefix */] ?? 0
-    let semanticParent = start
-      ? Promise.resolve(matches[start - 1] as WorkMatch)
-      : undefined
-    const plan = () => {
-      if (tx) {
-        tx[7 /* planning */] = false
-      }
-      for (let index = start; index < end; index++) {
-        if (signal.aborted) {
-          break
-        }
-        semanticParent = createLoaderTask(
-          router,
-          matched as ContextualizedLane,
-          index,
-          tasks,
-          semanticParent,
-          options,
-          retainedEnd,
-        )
       }
     }
     if (tx) {
       tx[7 /* planning */] = true
     }
-    // From here on `matched` is contextualized: `contextualize` communicates
-    // through mutation plus a failure return, so the phase brand is asserted at
-    // the two use sites below rather than granted by a (byte-costing) return.
-    const failure = await contextualize(
-      router,
-      matched,
-      options,
-      end,
-      plan,
-      retainedEnd,
-    )
-    if (failure) {
-      options[4 /* sync */] = true
-      end = failure[0 /* index */]
-      if (failure[1 /* outcome */][0 /* kind */] === NOT_FOUND) {
-        const boundary = await getNotFoundBoundary(
+    let failure: IndexedOutcome | undefined
+    // Keep serial hooks and planning in the same turn: a synchronous lane
+    // must claim its predecessor's flights before the first yield.
+    for (let index = start; index < end; index++) {
+      const match = matches[index]!
+      const route = getRoute(router, match)
+      const routeOptions = route.options
+      const previousStatus = match.status
+      const parentContext =
+        matches[index - 1]?.context ?? router.options.context ?? {}
+      match.abortController = controller
+      let guard = false
+      let outcome: LoaderOutcome
+      try {
+        const common = hookOptions(router, matched, match, controller, preload)
+        const routeContext = (match._ctx ||= routeOptions.context
+          ? routeOptions.context({
+              ...common,
+              deps: match.loaderDeps,
+              context: parentContext,
+            } satisfies RouteContextOptions<any, any, any, any, any>) || {}
+          : undefined)
+        match.context = { ...parentContext, ...routeContext }
+        if (signal.aborted) {
+          throw signal
+        }
+        const validationError = match.paramsError ?? match.searchError
+        if (validationError !== undefined) {
+          throw validationError
+        }
+        const beforeLoad = routeOptions.beforeLoad
+        if (!beforeLoad) {
+          continue
+        }
+        guard = true
+        if (index >= retainedEnd) {
+          match.status = 'pending'
+          options[7 /* onReady */]?.()
+        }
+        let value = beforeLoad({
+          ...common,
+          search: match.search,
+          context: match.context,
+          ...router.options.additionalContext,
+        })
+        if (isPromise(value)) {
+          setFetching(router, match, 'beforeLoad', controller)
+          value = waitFor(value, signal)
+        }
+        // A queued replacement can supersede even a synchronous guard.
+        const result = await value
+        if (signal.aborted) {
+          throw signal
+        }
+        outcome = materializeRedirect(
           router,
-          matches as Array<WorkMatch>,
+          matched,
+          route,
+          normalize(result, false),
+          options,
+        )
+        if (outcome[0 /* kind */] === SUCCESS) {
+          match.context = { ...match.context, ...result }
+          continue
+        }
+        releaseFlight(router, match)
+      } catch (cause) {
+        if (signal.aborted) {
+          throw signal
+        }
+        outcome = normalizeLaneError(
+          router,
+          matched,
+          route,
+          cause,
+          options,
+          match,
+        )
+      } finally {
+        if (guard) {
+          match.status = previousStatus
+          if (match.isFetching) {
+            setFetching(router, match, false, controller)
+          }
+        }
+      }
+
+      failure = [index, outcome]
+      options[4 /* sync */] = true
+      end = index
+      if (tx) {
+        // A queued reveal can run during lazy boundary selection. The failed
+        // guard can still show pending UI, but its skipped children cannot.
+        tx[8 /* pendingEnd */] = end + 1
+      }
+      if (outcome[0 /* kind */] === NOT_FOUND) {
+        plannedBoundary = await getLoadBoundary(
+          router,
+          matches,
           failure,
           signal,
         )
-        failure[2 /* boundary */] = boundary
-        end = Math.min(end, boundary + 1)
-      } else if (failure[1 /* outcome */][0 /* kind */] >= REDIRECTED) {
+        // Only a retried guard has both a settled prior match and current context.
+        if (guard && index < plannedBoundary && previousStatus === 'pending') {
+          const prior = options[2 /* base */][end]
+          if (prior?.id === match.id && prior.status !== 'pending') {
+            match.status = initialMatchStatus(route, true)
+          }
+        }
+        // Only static intermediaries can inherit the guard's current context.
+        for (let i = end + 1; i < plannedBoundary; i++) {
+          const skipped = matches[i]!
+          const route = getRoute(router, skipped)
+          if (
+            route.options.context ||
+            (skipped.paramsError ?? skipped.searchError) !== undefined ||
+            initialMatchStatus(route) === 'pending'
+          ) {
+            break
+          }
+          skipped.context = { ...match.context }
+          skipped.status = 'success'
+        }
+        end = Math.min(end, plannedBoundary + 1)
+      } else if (outcome[0 /* kind */] >= REDIRECTED) {
         end = 0
       }
-      plan()
+      break
     }
-    if (!signal.aborted && !options[3 /* preload */]) {
+
+    if (tx) {
+      tx[7 /* planning */] = false
+    }
+    const lane = matched as ContextualizedLane
+    const tasks: Array<LoaderTask> = []
+    let semanticParent = start
+      ? Promise.resolve(matches[start - 1]!)
+      : undefined
+    for (let index = start; index < end && !signal.aborted; index++) {
+      semanticParent = createLoaderTask(
+        router,
+        lane,
+        index,
+        tasks,
+        semanticParent,
+        options,
+        retainedEnd,
+        index === plannedBoundary
+          ? (failure?.[2 /* outlet */] ?? true)
+          : undefined,
+      )
+    }
+    if (!failure) {
+      // Successful plans claim flights synchronously, then allow another
+      // same-turn navigation to claim any reservations before the sweep.
+      await Promise.resolve()
+    }
+    if (!signal.aborted && !preload) {
       const abort: Array<AbortController> = []
       for (const [id, flight] of router._flights ?? []) {
         if (!flight[2 /* leases */]) {
@@ -1429,22 +1610,24 @@ async function executeClientLane(
         controller.abort()
       }
     }
+    const background = matched[2 /* background */]
     const reduction = reduceLane(
       router,
-      matched as ContextualizedLane,
+      lane,
       tasks,
-      options[0 /* controller */],
-      settleTasks(tasks, failure, matched[2 /* background */]),
-      options[7 /* onReady */],
+      controller,
+      settleTasks(matches, tasks, failure, background),
+      plannedBoundary,
+      options,
     )
-    if (matched[2 /* background */]?.length) {
+    if (background) {
       matched[3 /* backgroundSettlement */] = settleTasks(
-        matched[2 /* background */],
+        matches,
+        background,
         undefined,
         undefined,
         reduction.then(
-          (foreground) =>
-            isControl(foreground) ? 0 : _getRenderedMatches(matches).length,
+          (foreground) => (isControl(foreground) ? 0 : renderedEnd(matches)),
           () => 0,
         ),
       )
@@ -1460,14 +1643,7 @@ async function executeClientLane(
   if (isControl(reduced)) {
     return reduced
   }
-  return projectLane(
-    router,
-    reduced,
-    signal,
-    options[6 /* resolvedPrefix */] === matches.length
-      ? options[6 /* resolvedPrefix */]
-      : 0,
-  )
+  return projectLane(router, reduced, signal)
 }
 
 /**
@@ -1483,23 +1659,22 @@ function offerPending(router: CoordinatorRouter, tx: LoadTransaction): void {
   const matches = tx[3 /* matches */]
   const presented = router.stores.published.get()
   let session = router._pending
-  for (let index = 0; index < matches.length; index++) {
+  const end = tx[8 /* pendingEnd */]
+  for (let index = 0; index < matches.length && index !== end; index++) {
     const match = matches[index]!
-    const success = match.status === 'success' && !match._notFound
+    const success = !isRenderBoundary(match)
     const presentedPending =
       presented[index]?.id === match.id &&
       presented[index]?.status === 'pending'
     if (success && !presentedPending) {
       continue
     }
-    const route = getRoute(router, match as WorkMatch)
+    const options = getRoute(router, match).options
     const delay =
       success || match.invalid
         ? 0
-        : (route.options.pendingMs ?? router.options.defaultPendingMs)
-    const component =
-      route.options.pendingComponent ??
-      (router.options as any).defaultPendingComponent
+        : (options.pendingMs ?? router.options.defaultPendingMs)
+    const component = _getPendingComponent(options, router)
     if (!component || typeof delay !== 'number' || delay === Infinity) {
       if (session) {
         session[0 /* generation */] = tx
@@ -1508,17 +1683,19 @@ function offerPending(router: CoordinatorRouter, tx: LoadTransaction): void {
       }
       return
     }
-    const min =
-      route.options.pendingMinMs ?? router.options.defaultPendingMinMs ?? 0
-    let tookOver = false
+    const min = options.pendingMinMs ?? router.options.defaultPendingMinMs ?? 0
     if (session?.[1 /* boundaryId */] === match.id) {
-      tookOver = session[0 /* generation */] !== tx
+      if (
+        session[4 /* ack */] &&
+        session[0 /* generation */] === tx &&
+        session[5 /* component */] === component
+      ) {
+        return
+      }
       session[0 /* generation */] = tx
+      session[5 /* component */] = component
     } else {
       clearTimeout(session?.[3 /* revealTimer */])
-      router._pending = session = undefined
-    }
-    if (!session) {
       // Hydration and redirects can preserve pending presentation without a session.
       // Do not delay it again; conservatively start pendingMinMs from now.
       router._pending = session = [
@@ -1529,15 +1706,10 @@ function offerPending(router: CoordinatorRouter, tx: LoadTransaction): void {
         presentedPending || undefined,
         component,
       ]
+      if (presentedPending) {
+        return
+      }
     }
-    if (
-      session[4 /* ack */] &&
-      !tookOver &&
-      session[5 /* component */] === component
-    ) {
-      return
-    }
-    session[5 /* component */] = component
     if (!session[4 /* ack */]) {
       clearTimeout(session[3 /* revealTimer */])
       const remaining = session[2 /* deadline */] - Date.now()
@@ -1587,12 +1759,13 @@ function offerPending(router: CoordinatorRouter, tx: LoadTransaction): void {
 function finishPending(router: CoordinatorRouter, tx: LoadTransaction): void {
   const session = router._pending
   if (
-    router._tx === tx ||
-    !router._tx?.[3 /* matches */].some(
-      (match) => match.id === session?.[1 /* boundaryId */],
-    )
+    session &&
+    (router._tx === tx ||
+      !router._tx?.[3 /* matches */].some(
+        (match) => match.id === session[1 /* boundaryId */],
+      ))
   ) {
-    clearTimeout(session?.[3 /* revealTimer */])
+    clearTimeout(session[3 /* revealTimer */])
     router._pending = undefined
   }
 }
@@ -1607,12 +1780,13 @@ async function awaitPendingMinimum(
   }
   clearTimeout(session[3 /* revealTimer */])
   const remaining = session[2 /* deadline */] - Date.now()
+  const id = session[1 /* boundaryId */]
   if (
     !session[4 /* ack */] ||
     remaining <= 0 ||
-    !_getRenderedMatches(tx[3 /* matches */]).some(
-      (match) => match.id === session[1 /* boundaryId */],
-    )
+    tx[3 /* matches */].find(
+      (match) => match.id === id || isRenderBoundary(match),
+    )?.id !== id
   ) {
     return
   }
@@ -1645,39 +1819,34 @@ export function commitMatches(
   const previous = router._committed
   const previousEnd = router._lifecycleEnd
   const previousCached = router._cache
+  const superseded = new Set<string>()
+  let visible = true
   for (const match of matches) {
     match.preload = false
     if (resolvedPrefix) {
       match._assetEnd = undefined
     }
+    // An unsettled descendant behind a fallback must not evict a newer preload.
+    if (visible || match.status === 'success') {
+      superseded.add(match.id)
+    }
+    visible &&= !isRenderBoundary(match)
   }
-  const cut = _getRenderedMatches(matches).length
   const cached = new Map<string, AnyRouteMatch>()
   if (process.env.NODE_ENV === 'production' || !tx[6 /* refresh */]) {
     const now = Date.now()
-    // The rendered prefix and settled descendants supersede older generations.
-    // Unsettled matches beyond a fallback must not evict a newer preload.
-    const superseded = new Set<string>()
-    for (let index = 0; index < matches.length; index++) {
-      const match = matches[index]!
-      if (index < cut || match.status === 'success') {
-        superseded.add(match.id)
-      }
-    }
     for (const match of [...previous, ...previousCached.values()]) {
       if (match.status !== 'success' || superseded.has(match.id)) {
         continue
       }
       const work = match as WorkMatch
-      const route = getRoute(router, work)
+      const options = getRoute(router, work).options
       if (
-        !route.options.loader ||
+        !options.loader ||
         now - match.updatedAt >=
-          (match.preload
-            ? (route.options.preloadGcTime ??
-              router.options.defaultPreloadGcTime ??
-              300_000)
-            : (route.options.gcTime ?? router.options.defaultGcTime ?? 300_000))
+          ((match.preload
+            ? (options.preloadGcTime ?? router.options.defaultPreloadGcTime)
+            : (options.gcTime ?? router.options.defaultGcTime)) ?? 300_000)
       ) {
         continue
       }
@@ -1781,15 +1950,32 @@ async function runBackground(
   tasks: Array<BackgroundLoaderTask>,
   settlement: Promise<IndexedOutcome | undefined>,
 ): Promise<void> {
-  const next = base.map((match) => ({ ...match }))
-  acquireMatchResources(next)
-  for (const task of tasks) {
-    releaseFlight(router, next[task[0 /* index */]]!)
-    next[task[0 /* index */]] = task[3 /* candidate */]
+  const next = base.map((match) => acquireMatch({ ...match }))
+  const end = router._lifecycleEnd
+  for (const [index, , , candidate] of tasks) {
+    const match = next[index]!
+    let presentation = candidate
+    // A candidate already marked by URL matching owns its own refreshed
+    // payload. Only carry over a boundary selected later by the foreground.
+    if (index + 1 === end && !(match._notFound && candidate._notFound)) {
+      await settlement
+      // A redirect can settle the batch while this loader still owns late writes.
+      if (candidate.status === 'success') {
+        presentation = takePresentation(candidate)
+      }
+      presentation.status = match.status
+      presentation._notFound = match._notFound
+      presentation._fallback = match._fallback
+      presentation.error = match.error
+    }
+    releaseFlight(router, match)
+    next[index] = presentation
   }
-  // Phase jump: the clones inherit beforeLoad context from the committed
-  // foreground lane, which already ran `contextualize` for these matches.
+  // The clones inherit beforeLoad context from the committed foreground lane.
   const lane = [tx[2 /* location */], next] as ContextualizedLane
+  // The two branches own distinct matches. Switch the retiring branch before
+  // publication, since a subscriber can synchronously start a new navigation.
+  let retiring = next
   let reduced: ReducedLane | ControlOutcome
   try {
     reduced = await reduceLane(
@@ -1798,43 +1984,41 @@ async function runBackground(
       tasks,
       tx[0 /* controller */],
       settlement,
+      end ? end - 1 : next.length,
     )
-  } catch (cause) {
-    transferMatchResources(router, next)
-    throw cause
-  }
-  if (isControl(reduced)) {
-    transferMatchResources(router, next)
-    if (
-      reduced[0 /* kind */] === REDIRECTED &&
-      router._tx === tx &&
-      router._committed === base
-    ) {
-      await followRedirect(router, tx, reduced)
+    if (!isControl(reduced)) {
+      await projectLane(router, reduced, tx[0 /* controller */].signal)
+      if (router._tx !== tx || router._committed !== base) {
+        return
+      }
+      for (const match of next) {
+        const cached = router._cache.get(match.id) as WorkMatch | undefined
+        if (cached?._flight && cached._flight === match._flight) {
+          router._cache.delete(match.id)
+          releaseFlight(router, cached)
+        }
+      }
+      retiring = base
+      publishMatches(router, next)
+      return
     }
-    return
+  } finally {
+    transferMatchResources(router, retiring)
   }
-  await projectLane(router, reduced, tx[0 /* controller */].signal)
-  if (router._tx !== tx || router._committed !== base) {
-    transferMatchResources(router, next)
-    return
+  if (
+    reduced[0 /* kind */] === REDIRECTED &&
+    router._tx === tx &&
+    router._committed === base
+  ) {
+    await followRedirect(router, tx, reduced)
   }
-  for (const match of next as Array<WorkMatch>) {
-    const cached = router._cache.get(match.id) as WorkMatch | undefined
-    if (cached?._flight && cached._flight === match._flight) {
-      router._cache.delete(match.id)
-      releaseFlight(router, cached)
-    }
-  }
-  publishMatches(router, next)
-  transferMatchResources(router, base, next)
 }
 
 async function runClientTransaction(
   router: CoordinatorRouter,
   tx: LoadTransaction,
   forceStaleReload: boolean,
-  onReady?: () => void,
+  emit: (type: keyof RouterEvents, owner: LoadTransaction) => void,
   sync?: boolean,
   resolvedPrefix?: number,
 ): Promise<void> {
@@ -1850,7 +2034,7 @@ async function runClientTransaction(
       sync,
       forceStaleReload,
       resolvedPrefix,
-      onReady,
+      () => offerPending(router, tx),
     ],
     tx,
   )
@@ -1888,10 +2072,6 @@ async function runClientTransaction(
     return
   }
   const toLocation = tx[2 /* location */]
-  const changeInfo = getLocationChangeInfo(
-    toLocation,
-    router.stores.resolvedLocation.get(),
-  )
   const background = result[2 /* background */]
   await router.startViewTransition(async () => {
     if (router._tx === tx) {
@@ -1906,13 +2086,8 @@ async function runClientTransaction(
     const commit = () => {
       finishPending(router, tx)
       commitMatches(router, tx, matches, resolvedPrefix)
-      if (router._tx !== tx) {
-        return
-      }
-      router.emit({ type: 'onLoad', ...changeInfo })
-      if (router._tx === tx) {
-        router.emit({ type: 'onBeforeRouteMount', ...changeInfo })
-      }
+      emit('onLoad', tx)
+      emit('onBeforeRouteMount', tx)
     }
     const rendered = await router.startTransition(commit, matches)
     if (process.env.NODE_ENV !== 'production' && tx[6 /* refresh */]) {
@@ -1922,7 +2097,7 @@ async function runClientTransaction(
       discardBackground(router, result)
       return
     }
-    if (background?.length) {
+    if (background) {
       // Publish background matches only after the foreground acknowledgement.
       // Otherwise fast work can replace the acknowledged generation
       // before the framework commits it and strand the navigation.
@@ -1937,11 +2112,9 @@ async function runClientTransaction(
     router.batch(() => {
       router.stores.resolvedLocation.set(toLocation)
       router.stores.status.set('idle')
-      if (router._tx === tx) {
-        router.emit({ type: 'onResolved', ...changeInfo })
-      }
-      if (rendered && router._tx === tx) {
-        router.emit({ type: 'onRendered', ...changeInfo })
+      emit('onResolved', tx)
+      if (rendered) {
+        emit('onRendered', tx)
       }
     })
     if (router._tx !== tx) {
@@ -1961,8 +2134,9 @@ export async function loadClientRoute(
     rematerialize = !!router._refreshNextLoad || !!router._tx?.[6 /* refresh */]
   }
   const previousOwner = router._tx
-  const resolvedLocation = router.stores.resolvedLocation.get()
-  const previousLocation = resolvedLocation ?? router.stores.location.get()
+  const { stores } = router
+  const resolvedLocation = stores.resolvedLocation.get()
+  const previousLocation = resolvedLocation ?? stores.location.get()
   const location = router.latestLocation
   const pendingLocation = router._pendingLocation as
     | (ParsedLocation & { _redirects?: number })
@@ -1975,28 +2149,28 @@ export async function loadClientRoute(
   const hydrationController = rematerialize
     ? undefined
     : handoff?.[0 /* claim */]()
-  const preflight = new AbortController()
   const previousPreflight = router._preflight
-  router._preflight = preflight
+  const preflight = (router._preflight = new AbortController())
+  const { signal } = preflight
   if (!rematerialize && !hydrationController) {
     handoff?.[1 /* finish */]()
   }
   previousPreflight?.abort()
-  // The preflight controller is not exposed to route hooks. Every replacement
-  // aborts its predecessor, so a live signal is the sole authority here.
-  if (!preflight.signal.aborted) {
-    const changeInfo = getLocationChangeInfo(location, resolvedLocation)
-    router.emit({ type: 'onBeforeNavigate', ...changeInfo })
-    if (!preflight.signal.aborted) {
-      router.emit({ type: 'onBeforeLoad', ...changeInfo })
+  // Listeners can synchronously navigate. Check the owner of this phase before
+  // each event, using the private preflight signal until the transaction exists.
+  const changeInfo = getLocationChangeInfo(location, resolvedLocation)
+  const emit = (type: keyof RouterEvents, owner?: LoadTransaction) => {
+    if (owner ? router._tx === owner : !signal.aborted) {
+      router.emit({ type, ...changeInfo })
     }
   }
-  if (preflight.signal.aborted) {
+  emit('onBeforeNavigate')
+  emit('onBeforeLoad')
+  if (signal.aborted) {
     await awaitCurrent(router, previousOwner)
     return
   }
   const sameHref = previousLocation.href === location.href
-  let controller = preflight
   const matches =
     process.env.NODE_ENV !== 'production' && rematerialize
       ? router.matchRoutes(location, {
@@ -2004,16 +2178,14 @@ export async function loadClientRoute(
           _rematerialize: true,
         })
       : router.matchRoutes(location, { _controller: preflight })
-  acquireMatchResources(matches)
+  matches.forEach(acquireMatch)
   const resolvedPrefix = hydrationController
     ? handoff![1 /* finish */](matches)
     : undefined
-  if (resolvedPrefix) {
-    controller = hydrationController!
-  } else {
+  if (!resolvedPrefix) {
     hydrationController?.abort()
   }
-  if (preflight.signal.aborted) {
+  if (signal.aborted) {
     transferMatchResources(router, matches)
     await awaitCurrent(router, previousOwner)
     return
@@ -2022,19 +2194,12 @@ export async function loadClientRoute(
 
   let settle: ((value: void | PromiseLike<void>) => void) | undefined
   const run = () =>
-    runClientTransaction(
-      router,
-      tx,
-      sameHref,
-      () => offerPending(router, tx),
-      opts?.sync,
-      resolvedPrefix,
-    )
+    runClientTransaction(router, tx, sameHref, emit, opts?.sync, resolvedPrefix)
   const done = opts?.sync
     ? new Promise<void>((resolve) => (settle = resolve))
     : Promise.resolve().then(run)
   const tx: LoadTransaction = [
-    controller,
+    resolvedPrefix ? hydrationController! : preflight,
     redirects,
     location,
     matches,
@@ -2049,7 +2214,7 @@ export async function loadClientRoute(
   }
   router._tx = tx
   if (previousOwner) {
-    for (const match of router.stores.matches.get() as Array<WorkMatch>) {
+    for (const match of stores.matches.get() as Array<WorkMatch>) {
       if (router._tx !== tx) {
         break
       }
@@ -2073,8 +2238,8 @@ export async function loadClientRoute(
     return
   }
   router.batch(() => {
-    router.stores.status.set('pending')
-    router.stores.location.set(location)
+    stores.status.set('pending')
+    stores.location.set(location)
   })
   // An unresolved cold root has no UI to retain. Provisional not-found waits
   // for lazy routes to place the final boundary.
@@ -2165,7 +2330,7 @@ export async function preloadClientRoute<
         matches = router.matchRoutes(location, {
           _controller: controller,
         })
-        acquireMatchResources(matches)
+        matches.forEach(acquireMatch)
         active = (router._preloads ??= new Map()).set(controller, matches)
         result = await executeClientLane(router, location, matches, [
           controller,
@@ -2489,7 +2654,6 @@ export async function hydrate(router: AnyRouter): Promise<void> {
     router,
     [location, candidates] as any,
     controller.signal,
-    0,
     verifiedAssetEnd,
   )
   if (!isCurrent()) {

@@ -44,6 +44,9 @@ import { defaultParseSearch, defaultStringifySearch } from './searchParams'
 import { rootRouteId } from './root'
 import { isRedirect } from './redirect'
 import {
+  _getLoadFallback,
+  findFirstRouteMatch,
+  getRoute,
   loadClientRoute,
   loadRouteChunk,
   preloadClientRoute,
@@ -647,14 +650,15 @@ export interface MatchRoutesOpts {
   _rematerialize?: boolean
 }
 
-function routeNeedsLoad(route: AnyRoute): unknown {
-  return (
-    route.options.loader ||
-    route.options.beforeLoad ||
-    route.lazyFn ||
-    (route.options.component as any)?.preload ||
-    (route.options.pendingComponent as any)?.preload
-  )
+export function initialMatchStatus(route: AnyRoute, guardRan?: boolean) {
+  const options = route.options
+  return options.loader ||
+    (route.lazyFn && (!guardRan || route._lazy !== true)) ||
+    (options.component as any)?.preload ||
+    (!guardRan &&
+      (options.beforeLoad || (options.pendingComponent as any)?.preload))
+    ? 'pending'
+    : 'success'
 }
 
 export type InferRouterContext<TRouteTree extends AnyRoute> =
@@ -978,15 +982,24 @@ export function _getUserHistoryState({
   return state
 }
 
-export function lifecycleEnd(matches: Array<AnyRouteMatch>) {
+// A raw matchRoutes read can pair a URL miss with an earlier error.
+// A live rematch retires that error before publishing the new branch.
+export function _getTerminalKind(
+  match: AnyRouteMatch,
+): 404 | 500 | 'pending' | undefined {
+  const status = match.status
+  if (status === 'notFound' || match._notFound) {
+    return 404
+  }
+  // A pending layout can cap lifecycle and assets without rendering its error yet.
   return (
-    matches.findIndex(
-      (match) =>
-        match.status === 'error' ||
-        match.status === 'notFound' ||
-        match._notFound,
-    ) + 1
+    (status === 'error' || match._fallback) &&
+    (status === 'pending' ? status : 500)
   )
+}
+
+export function lifecycleEnd(matches: Array<AnyRouteMatch>) {
+  return matches.findIndex(_getTerminalKind) + 1
 }
 
 // A stored background phase is only a snapshot. Read the live phase while
@@ -1020,23 +1033,17 @@ export function runRouteLifecycle(
     if (owner && router._tx !== owner) {
       return
     }
-    if (!matches.some((candidate) => candidate.routeId === match.routeId)) {
-      ;(router.routesById as Record<string, AnyRoute>)[
-        match.routeId
-      ]!.options.onLeave?.(committedView(router, match))
+    if (!findFirstRouteMatch(matches, match.routeId)) {
+      getRoute(router, match).options.onLeave?.(committedView(router, match))
     }
   }
   for (const match of matches) {
     if (owner && router._tx !== owner) {
       return
     }
-    const route = (router.routesById as Record<string, AnyRoute>)[
-      match.routeId
-    ]!
+    const route = getRoute(router, match)
     route.options[
-      previous.some((candidate) => candidate.routeId === match.routeId)
-        ? 'onStay'
-        : 'onEnter'
+      findFirstRouteMatch(previous, match.routeId) ? 'onStay' : 'onEnter'
     ]?.(match)
   }
 }
@@ -1601,13 +1608,14 @@ export class RouterCore<
       : undefined
 
     const matches = new Array<AnyRouteMatch>(matchedRoutes.length)
+    const controller = opts?._controller
     const committed = this._committed
     const previousAt = (route: AnyRoute, index: number) => {
       const match = committed[index]
       return match?.routeId === route.id
         ? match
         : route === this.options.notFoundRoute
-          ? committed.find((candidate) => candidate.routeId === route.id)
+          ? findFirstRouteMatch(committed, route.id)
           : undefined
     }
 
@@ -1738,6 +1746,7 @@ export class RouterCore<
           ? nullReplaceEqualDeep(existingMatch.search, preMatchSearch)
           : preMatchSearch
 
+      const _notFound = _notFoundRouteId === route.id
       let match: AnyRouteMatch
 
       if (existingMatch) {
@@ -1750,12 +1759,21 @@ export class RouterCore<
           _strictSearch: strictMatchSearch,
           searchError,
         }
-        if (opts?._controller) {
+        if (controller) {
           match.context = {}
         }
+        // A failed layout is not ready until this load establishes its context.
+        if (
+          controller
+            ? _getTerminalKind(match)
+            : match._fallback || match._notFound
+        ) {
+          if (controller && match.status !== 'success') {
+            match.status = 'pending'
+          }
+          match.error = match._fallback = undefined
+        }
       } else {
-        const status = routeNeedsLoad(route) ? 'pending' : 'success'
-
         match = {
           id: matchId,
           ssr: (isServer ?? this.isServer) ? undefined : route.options.ssr,
@@ -1768,12 +1786,12 @@ export class RouterCore<
           search,
           _strictSearch: strictMatchSearch,
           searchError,
-          status,
+          status: initialMatchStatus(route),
           isFetching: false,
           error: undefined,
           paramsError,
           context: {},
-          abortController: opts?._controller ?? new AbortController(),
+          abortController: controller ?? new AbortController(),
           cause,
           loaderDeps: previousMatch
             ? replaceEqualDeep(previousMatch.loaderDeps, loaderDeps)
@@ -1785,11 +1803,6 @@ export class RouterCore<
         }
       }
 
-      // If we have a global not found, mark the right match as global not found
-      const _notFound = _notFoundRouteId === route.id
-      if (match._notFound && !_notFound) {
-        match.error = undefined
-      }
       match._notFound = _notFound
 
       matches[index] = match
@@ -2539,14 +2552,11 @@ export class RouterCore<
     }
     const invalidate = (d: MakeRouteMatch<TRouteTree>) => {
       if (invalidIds.has(d.id)) {
-        const route = this.routesById[d.routeId] as AnyRoute
         const next = {
           ...d,
           invalid: true,
-          ...((opts?.forcePending ||
-            d.status === 'error' ||
-            d.status === 'notFound') &&
-          routeNeedsLoad(route)
+          ...(opts?.forcePending &&
+          initialMatchStatus(getRoute(this, d)) === 'pending'
             ? ({ status: 'pending', error: undefined } as const)
             : undefined),
         }
@@ -3066,7 +3076,7 @@ function findGlobalNotFoundRouteId(
     let fallback
     for (let i = routes.length - 1; i >= 0; i--) {
       const route = routes[i]!
-      if (route.options.notFoundComponent) {
+      if (_getLoadFallback(route, true)) {
         return route.id
       }
       fallback ||= route.children && route.id

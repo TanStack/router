@@ -1,6 +1,6 @@
 # Headless TanStack Router benchmarks
 
-These 25 cases isolate CPU work in `@tanstack/router-core`. They use memory
+These 26 cases isolate CPU work in `@tanstack/router-core`. They use memory
 history and reactive `@tanstack/store` atoms, without a DOM or framework adapter.
 Use [client-nav](../client-nav/README.md) for rendering workloads.
 
@@ -16,7 +16,7 @@ isolated Node workers. Both Vite and Node select the `browser` condition; Node
 loads the built ESM packages directly. Setup supplies `self` and fails unless
 `isServer === false` and `NODE_ENV === 'production'`.
 
-Use `coreBench` for synchronous cases and `navigationBench` for the two
+Use `coreBench` for synchronous cases and `navigationBench` for the
 async workloads. The [CodSpeed registration policy](../README.md#manual-walltime-profiling)
 keeps the original test name in both modes. Only manual walltime profiles
 add a suffix to the benchmark label. Navigation and preload keep their
@@ -59,6 +59,11 @@ samples. Preloaded results stay fresh indefinitely. After each invocation,
 the hook checks both passes: eight successful loads in order, then the same
 eight results with no additional loader calls. Neither validation nor history
 cleanup is timed.
+
+The not-found lap alternates `beforeLoad` and loader failures with visits to
+a valid sibling. After each lap, the harness checks that all 16 navigations
+kept the layout data and only the missing posts reported a not-found error.
+This measures both the earlier replacement behavior and outlet rendering.
 
 ## Local SSR promise counts
 

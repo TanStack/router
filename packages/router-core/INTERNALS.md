@@ -534,12 +534,12 @@ unloaded, expired, or discarded; promise settlement alone does not end it.
 
 Loader error normalization, including route `onError`, runs once while the exact
 flight still has a match lease. The terminal flight leaves the discovery
-registry before normalization, so a navigation reentered by `onError` starts a
-fresh generation. Releasing every match before a late rejection makes the
-generation semantically discarded; abort-triggered rejection must not call user
-error hooks. This is an ownership check, not a separate cancellation flag. A
-loader that aborts its own flight controller while its match remains owned can
-still fulfill or reject normally.
+registry before normalization, so a subsequent load starts a fresh generation.
+Use a thrown redirect for navigation from `onError`. Releasing every match before
+a late rejection makes the generation semantically discarded; abort-triggered
+rejection must not call user error hooks. This is an ownership check, not a
+separate cancellation flag. A loader that aborts its own flight controller
+while its match remains owned can still fulfill or reject normally.
 
 A planned match holds only the lease for the accepted generation copied from
 cache or committed state. After `beforeLoad` and `shouldReload` decide that a
@@ -616,7 +616,9 @@ reduction.
 
 Returned and thrown redirects/not-founds normalize identically. Only an error
 invokes route `onError`; if `onError` throws, its value is normalized again and
-may itself become an error, not-found, or redirect.
+may itself become an error, not-found, or redirect. A hook that queues a
+different navigation and throws synchronously does not delay ancestor loading
+until that navigation takes over. Normal cancellation still applies.
 Client and server lanes build a route redirect while its source route still owns
 the outcome. Target-construction failures therefore become that route's error,
 and a successful client target travels with the redirect so navigation does not
@@ -648,9 +650,10 @@ Route context, validation, and `beforeLoad` run parent-first. The first terminal
 serial outcome stops descent and wins over later loader or chunk work when the
 ancestors needed to render its boundary remain usable.
 
-An error from the serial phase allows loaders strictly above the throwing route
-to finish. A serial not-found allows work through its effective ancestor
-boundary, but never past the throwing route. A serial redirect or cancellation
+An ordinary serial error lets loaders strictly above the throwing route run:
+an ancestor can still redirect. A serial not-found allows work through its
+effective boundary but never reaches the throwing route or its descendants.
+A serial redirect or cancellation
 starts no loader work.
 
 ### Parallel loader phase
@@ -685,14 +688,20 @@ render. Every non-selected failed attempt stays invalid and must reload rather
 than becoming fresh cache data. Semantic `parentMatchPromise` snapshots still
 expose each loader's own outcome to its descendants.
 
-No error-over-not-found sort is performed. The selected not-found is moved to
-its effective not-found boundary; an untargeted not-found searches eligible
-ancestors, while a targeted not-found respects its target.
+Not-found resolution searches from the explicit target or throwing index up
+to root. Without a route boundary, the default fallback uses the target's
+slot. An explicit target can be a matched child even when a failed guard
+stopped loading above it. Selection does not complete a pending prefix or
+authorize skipped guards or loaders. Only the selected
+match gets an error with its resolved route ID; the shared cause is unchanged.
 
-A global path miss is terminal by `_notFound` even when the selected match
-remains successful and has no error attached. An explicit not-found reduced to
-root also attaches its error there. Both forms cap rendering and hydration and
-produce a 404 response.
+A healthy ancestor displays a not-found fallback in its outlet. Its
+own loader is part of the required prefix. A route handling its own failure
+is replaced, including the root. An explicit 404 target replaces a non-root
+handler, but a healthy root targeted by a child still uses its outlet. A
+separate document shell wraps both presentations. An outlet 404 sets
+`_notFound`; a replacement sets `status: 'notFound'`. Both cap rendering and
+produce a 404. A global path miss also uses the outlet, without an attached error.
 
 For a fuzzy global miss, synchronous matching installs the best boundary visible
 from eager route options. Before contextualization, client and server feed that
