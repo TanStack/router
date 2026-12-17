@@ -100,7 +100,7 @@ You can also set the `preloadDelay` prop on individual `<Link>` components to ov
 
 ## Experimental: compose Link behavior
 
-Import `Link` from `@tanstack/react-router/future` to opt into active matching and preloading independently. A plain Link still updates its `href` when its destination changes. It doesn't match the current page or preload by default. This import does not replace `Link`, `createLink`, `useLinkProps` or `Route.Link` from the regular entry.
+The experimental Link requires **React 19 or later**. Import `Link` from `@tanstack/react-router/future` to opt into active matching and preloading independently. A plain Link still updates its `href` when its destination changes. It doesn't match the current page or preload by default. React 18 applications can keep using `Link`, `createLink`, `useLinkProps` and `Route.Link` from the regular entry.
 
 ```tsx
 import {
@@ -177,7 +177,16 @@ const highlighted = createTrigger(({ element, fire, signal }) => {
 const plan = preloadPlan({ data: highlighted() })
 ```
 
-To use a design-system anchor, pass `as={StoreAnchor}`. Forward the supplied props and ref to one stable element (use `forwardRef` in React 18). A custom component receives `disabled` as a boolean. Its `href` must accept `undefined` for disabled or blocked destinations. Keep `active` for the matching behavior. If the host independently replaces its element, key the Link to remount it.
+To use a design-system anchor, pass `as={StoreAnchor}`. Forward the supplied props, including `ref`, to one stable element. A custom component receives `disabled` as a boolean. Its `href` must accept `undefined` for disabled or blocked destinations. Use function parameter defaults instead of `defaultProps`, as in React 19 JSX. Keep `active` for the matching behavior. If the host independently replaces its element, key the Link to remount it.
+
+```tsx
+function StoreAnchor({
+  disabled,
+  ...props
+}: React.ComponentPropsWithRef<'a'> & { disabled: boolean }) {
+  return <a {...props} data-disabled={disabled} />
+}
+```
 
 <!-- ::end:framework -->
 

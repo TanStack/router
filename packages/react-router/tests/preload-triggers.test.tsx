@@ -510,21 +510,48 @@ test.each(['disable', 'retarget'])(
   },
 )
 
-test('changing an inline consumer ref keeps a pending wait on the same anchor', async () => {
+test('a callback ref returning an assignment is cleared on unmount', () => {
+  const { router } = setup()
+  let current: HTMLAnchorElement | null = null
+  const assign: (node: HTMLAnchorElement | null) => void = (node) =>
+    (current = node)
+  const view = render(
+    <RouterContextProvider router={router}>
+      <Link to="/products/1" ref={assign} />
+    </RouterContextProvider>,
+  )
+  expect(current).toBe(screen.getByRole('link'))
+  view.unmount()
+  expect(current).toBeNull()
+})
+
+test('a React 19 function host keeps a pending wait across ref cleanup and replacement', async () => {
   vi.useFakeTimers()
   const { router, beforeLoad } = setup()
   const plan = preloadPlan({ data: focus({ delay: 50 }) })
-  const app = () => (
+  const dispose = vi.fn()
+  const first = vi.fn(() => dispose)
+  const second = React.createRef<HTMLAnchorElement>()
+  function Anchor(props: React.ComponentPropsWithRef<'a'>) {
+    return <a {...props} />
+  }
+  const app = (ref: React.Ref<HTMLAnchorElement>) => (
     <RouterContextProvider router={router}>
-      <Link to="/products/1" preload={plan} ref={() => {}} />
+      <Link as={Anchor} to="/products/1" preload={plan} ref={ref} />
     </RouterContextProvider>
   )
-  const view = render(app())
-  fireEvent.focus(screen.getByRole('link'))
+  const view = render(app(first))
+  const anchor = screen.getByRole('link')
+  expect(first).toHaveBeenCalledExactlyOnceWith(anchor)
+  fireEvent.focus(anchor)
   await vi.advanceTimersByTimeAsync(25)
-  view.rerender(app())
+  view.rerender(app(second))
+  expect(dispose).toHaveBeenCalledOnce()
+  expect(second.current).toBe(anchor)
   await vi.advanceTimersByTimeAsync(25)
   expect(beforeLoad).toHaveBeenCalledOnce()
+  view.unmount()
+  expect(second.current).toBeNull()
 })
 
 test('ref focus uses the latest history state with an unchanged plan and URL', () => {
@@ -670,10 +697,9 @@ test('plans without hover leave pointer handlers untouched', () => {
 test('a custom host can autofocus before its ref attaches', async () => {
   vi.useFakeTimers()
   const { router, beforeLoad } = setup()
-  const ButtonLink = React.forwardRef<
-    HTMLButtonElement,
-    React.ComponentPropsWithoutRef<'button'>
-  >((props, ref) => <button {...props} ref={ref} autoFocus />)
+  function ButtonLink(props: React.ComponentPropsWithRef<'button'>) {
+    return <button {...props} autoFocus />
+  }
   render(
     <RouterContextProvider router={router}>
       <Link

@@ -9,6 +9,7 @@ import {
 } from '../src'
 import { Link, activeLink } from '../src/future'
 import { createTrigger, preloadPlan } from '../src/triggers'
+import type { ComponentPropsWithRef } from 'react'
 
 test('server preparation reuses an inert plan without reading its triggers', () => {
   vi.stubGlobal('window', undefined)
@@ -34,6 +35,9 @@ test('SSR renders an active Link without binding its preload plan', async () => 
     isServer: true,
   })
   const setup = vi.fn<() => void>()
+  function Anchor(props: ComponentPropsWithRef<'a'>) {
+    return <a {...props} />
+  }
   const trigger = createTrigger(setup)()
   const plan = preloadPlan({ code: trigger, data: trigger })
   try {
@@ -42,6 +46,7 @@ test('SSR renders an active Link without binding its preload plan', async () => 
     container.innerHTML = renderToString(
       <RouterContextProvider router={router}>
         <Link
+          as={Anchor}
           to="/products/$id"
           params={{ id: '1' }}
           active={activeLink({ exact: true })}

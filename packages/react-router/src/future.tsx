@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { jsx } from 'react/jsx-runtime'
 import {
   _isRouteDeparting,
   getUrlScheme,
@@ -90,9 +91,14 @@ type Behaviors = LinkPropsChildren & {
   disabled?: boolean
 }
 
-type HostProps<T> = T extends { href: string }
-  ? never
-  : Omit<T, keyof Behaviors | keyof NavigateOptions | 'as'>
+type HostProps<T> = T extends unknown
+  ? { href: string | undefined; disabled: boolean } extends Pick<
+      T,
+      keyof T & ('href' | 'disabled')
+    >
+    ? Omit<T, keyof Behaviors | keyof NavigateOptions | 'as'>
+    : never
+  : never
 
 type LinkComponent = <
   TRouter extends AnyRouter = RegisteredRouter,
@@ -107,7 +113,7 @@ type LinkComponent = <
 ) => React.ReactElement
 
 type Props = NavigateOptions<AnyRouter, string, string> &
-  Behaviors & { as?: React.ElementType } & Omit<
+  Behaviors & { as?: React.ElementType; ref?: React.Ref<Element> } & Omit<
     React.ComponentPropsWithoutRef<'a'>,
     keyof Behaviors
   >
@@ -153,15 +159,15 @@ function resolve(
 function useClientLink(
   router: AnyRouter,
   input: Props,
-  ref: React.ForwardedRef<Element>,
   props: Record<string, unknown>,
 ): Snapshot {
+  const ref = input.ref
   const inner: PreloadRef = React.useRef<Element>(null)
   const mergedRef = React.useCallback(
     (element: Element | null) => {
       inner.current = element
       if (typeof ref === 'function') {
-        const cleanup: unknown = ref(element)
+        const cleanup = ref(element)
         if (typeof cleanup === 'function') {
           return () => {
             inner.current = null
@@ -343,9 +349,9 @@ function useClientLink(
   return snapshot
 }
 
-/** Opt into matching and preloading independently. Custom hosts forward props and ref. */
+/** React 19+. Opt into matching and preloading independently. */
 export const Link = React.memo(
-  React.forwardRef<Element, Props>(function Link(input, ref) {
+  function Link(input: Props) {
     const router = useRouter<AnyRouter>()
     const { active, children, as: host = 'a' } = input
     const props: Record<string, unknown> = {}
@@ -363,7 +369,6 @@ export const Link = React.memo(
     }
     let snapshot: Snapshot
     if (isServer ?? router.isServer) {
-      props.ref = ref
       snapshot = resolve(
         router,
         input,
@@ -373,7 +378,7 @@ export const Link = React.memo(
       )
     } else {
       // eslint-disable-next-line react-hooks/rules-of-hooks -- server and client use separate builds
-      snapshot = useClientLink(router, input, ref, props)
+      snapshot = useClientLink(router, input, props)
     }
     const [href, selected] = snapshot
     if (active && selected !== undefined) {
@@ -408,8 +413,8 @@ export const Link = React.memo(
       typeof children === 'function'
         ? children({ isActive: !!selected })
         : children
-    return React.createElement(host, props)
-  }),
+    return jsx(host, props)
+  },
   (prev, next) => {
     let count = 0
     for (const key in next) {
