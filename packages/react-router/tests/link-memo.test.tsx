@@ -73,7 +73,7 @@ test('a parent re-render with equal props does not re-render the Link', async ()
   expect(anchor).not.toHaveClass('current')
 })
 
-test('element props are compared by reference: new children re-render, a cyclic prop does not throw', async () => {
+test('a new cyclic element prop re-renders even with stable children', async () => {
   let hostRenders = 0
   const Host = React.forwardRef<
     HTMLAnchorElement,
@@ -84,6 +84,7 @@ test('element props are compared by reference: new children re-render, a cyclic 
   })
   const CustomLink = createLink(Host)
   const router = await createPostsRouter()
+  const children = <span>Post</span>
 
   let rerender = () => {}
   function Parent() {
@@ -99,7 +100,7 @@ test('element props are compared by reference: new children re-render, a cyclic 
           params={{ postId: '1' }}
           payload={cyclic}
         >
-          <span>Post</span>
+          {children}
         </CustomLink>
       </RouterContextProvider>
     )
@@ -107,8 +108,7 @@ test('element props are compared by reference: new children re-render, a cyclic 
   render(<Parent />)
   expect(hostRenders).toBe(1)
 
-  // Equal router options, but `children` is a new element and `payload` a
-  // new object, so the Link renders again instead of comparing them deeply.
+  // Only the payload differs by reference.
   act(() => rerender())
   expect(hostRenders).toBe(2)
 })

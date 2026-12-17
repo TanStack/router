@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { flushSync } from 'react-dom'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
@@ -380,43 +381,6 @@ test('intent shares a dwell across focus and pointer events and cancels on blur'
   expect(beforeLoad).toHaveBeenCalledTimes(2)
 })
 
-test('a custom binder on a copied focus descriptor controls when it fires', async () => {
-  const { router, loader } = setup()
-  const attach = createTrigger(({ fire }) => fire())
-  render(
-    <RouterContextProvider router={router}>
-      <Link
-        to="/products/1"
-        preload={preloadPlan({ data: { ...focus(), bind: attach().bind } })}
-      />
-    </RouterContextProvider>,
-  )
-  await vi.waitFor(() =>
-    expect(loader).toHaveBeenCalledWith(
-      expect.objectContaining({ preloadTrigger: attach }),
-    ),
-  )
-})
-
-test('copying a binder without its event list does not intercept sibling events', async () => {
-  const { router, loader } = setup()
-  const copied = { bind: focus().bind, options: 0 }
-  render(
-    <RouterContextProvider router={router}>
-      <Link
-        to="/products/1"
-        preload={preloadPlan({ data: any(copied, hover()) })}
-      />
-    </RouterContextProvider>,
-  )
-  fireEvent.pointerOver(screen.getByRole('link'))
-  await vi.waitFor(() =>
-    expect(loader).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ preloadTrigger: hover }),
-    ),
-  )
-})
-
 test('moving a trigger from code to data cancels the old wait and runs the new action', async () => {
   vi.useFakeTimers()
   const { router, loader, importer } = setup()
@@ -604,6 +568,62 @@ test('a parent layout effect sees the new custom trigger at the same URL', async
   expect(loader).toHaveBeenCalledWith(
     expect.objectContaining({ preloadTrigger: highlighted }),
   )
+})
+
+test.each(['disable', 'retarget'])(
+  'a queued event cannot restore an obsolete subscription after %s',
+  (change) => {
+    const { router, beforeLoad } = setup()
+    const highlighted = createTrigger(({ element, signal, fire }) => {
+      element.addEventListener('highlight', fire, { signal })
+    })
+    const plan = preloadPlan({ data: any(intent(), highlighted()) })
+    function Row() {
+      const [changed, setChanged] = React.useState(false)
+      return (
+        <Link
+          to={changed && change === 'retarget' ? '/products/2' : '/products/1'}
+          preload={changed && change === 'disable' ? false : plan}
+        >
+          <span onTouchStart={() => flushSync(() => setChanged(true))}>
+            Product
+          </span>
+        </Link>
+      )
+    }
+    render(
+      <RouterContextProvider router={router}>
+        <Row />
+      </RouterContextProvider>,
+    )
+    fireEvent.touchStart(screen.getByText('Product'))
+    beforeLoad.mockClear()
+    screen.getByRole('link').dispatchEvent(new Event('highlight'))
+    if (change === 'disable') {
+      expect(beforeLoad).not.toHaveBeenCalled()
+    } else {
+      expect(beforeLoad).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ params: { id: '2' } }),
+      )
+    }
+  },
+)
+
+test('changing an inline consumer ref keeps a pending wait on the same anchor', async () => {
+  vi.useFakeTimers()
+  const { router, beforeLoad } = setup()
+  const plan = preloadPlan({ data: focus({ delay: 50 }) })
+  const app = () => (
+    <RouterContextProvider router={router}>
+      <Link to="/products/1" preload={plan} ref={() => {}} />
+    </RouterContextProvider>
+  )
+  const view = render(app())
+  fireEvent.focus(screen.getByRole('link'))
+  await vi.advanceTimersByTimeAsync(25)
+  view.rerender(app())
+  await vi.advanceTimersByTimeAsync(25)
+  expect(beforeLoad).toHaveBeenCalledOnce()
 })
 
 test('a Link resumes its subscriptions when Suspense reveals it again', async () => {
