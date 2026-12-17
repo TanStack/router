@@ -334,10 +334,12 @@ type CoordinatorRouter = AnyRouter & {
   _refreshNextLoad?: boolean
 }
 
+type ChunkFailure = [cause: unknown, outcome?: LoaderOutcome]
+
 type LoaderTask = [
   index: number,
   outcome: Promise<LoaderOutcome>,
-  chunkFailure?: Promise<IndexedOutcome | undefined | void>,
+  chunkFailure?: Promise<ChunkFailure | void>,
   candidate?: WorkMatch,
 ] & {
   lazy?: Promise<void>
@@ -348,7 +350,7 @@ type LoaderTask = [
 type BackgroundLoaderTask = [
   index: number,
   outcome: Promise<LoaderOutcome>,
-  chunkFailure: Promise<IndexedOutcome | undefined | void>,
+  chunkFailure: Promise<ChunkFailure | void>,
   candidate: WorkMatch,
 ]
 
@@ -865,9 +867,9 @@ function createLoaderTask(
         reloadFailure ?? [SUCCESS, match.loaderData],
       )
 
-  // Keep thrown preloads and rejected chunks in the same task promise.
+  // Observe both imports immediately, even when only the layout will be used.
   const task: LoaderTask = [index, outcome]
-  const chunkFailure = (async (): Promise<IndexedOutcome | void> => {
+  const chunkFailure = (async (): Promise<ChunkFailure | void> => {
     if (outlet === false || signal.aborted) {
       return
     }
@@ -899,13 +901,22 @@ function createLoaderTask(
         await waitFor(chunk, signal)
       }
     } catch (cause) {
-      const end = lifecycleEnd(lane[1 /* matches */])
-      if (!end || index + 1 < end) {
-        return [
-          index,
-          normalizeLaneError(router, lane, route, cause, options),
-        ] satisfies IndexedOutcome
+      // A component can fail while its loader is blocked. Discovery and
+      // pending UI, in contrast, may not belong to the selected view.
+      if (
+        !outlet &&
+        task.layout &&
+        !(route.options.pendingComponent as PreloadableObj | undefined)?.preload
+      ) {
+        const end = lifecycleEnd(lane[1 /* matches */])
+        if (!end || index + 1 < end) {
+          return [
+            cause,
+            normalizeLaneError(router, lane, route, cause, options),
+          ]
+        }
       }
+      return [cause]
     }
     // Readiness requires both the component chunk and loader data.
     if (
@@ -1105,7 +1116,14 @@ export async function loadBoundaryChunk(
         await lazy
       }
     } catch (cause) {
-      if (hydrate && !task) {
+      if (
+        hydrate &&
+        !task &&
+        (((match._notFound || match.status === 'success') &&
+          !route.options.component) ||
+          (match._fallback === FALLBACK_ROUTE &&
+            !_getLoadFallback(route, _getTerminalKind(match) === 404)))
+      ) {
         throw cause
       }
     }
@@ -1316,7 +1334,7 @@ async function reduceLane(
   let layoutChunk: LoaderTask | false | undefined
   for (const task of tasks) {
     const index = task[0 /* index */]
-    if (index > boundary) {
+    if (!foreground || index > boundary) {
       break
     }
     if (index === boundary) {
@@ -1324,27 +1342,61 @@ async function reduceLane(
       if (failure?.[1][0] !== ERROR || !failure[2]) {
         break
       }
-      // A transported outlet task loads just the layout, after its options.
-      // An ordinary task may also be waiting for unrelated pending UI.
-      if (failure !== hydration?.[2 /* failure */]) {
-        if (!task.layout) {
-          break
-        }
-        try {
-          await waitFor(task.layout, signal)
-          break
-        } catch {
-          // The original task already normalized this import failure, including redirects.
-        }
+      // Discovery can fail even when the selected layout is eager.
+      if (
+        !('layout' in task) &&
+        failure !== hydration?.[2 /* failure */] &&
+        !signal.aborted
+      ) {
+        loadComponents(getRoute(router, matches[index]!), 'component', task)
       }
     }
-    const chunk = await task[2 /* chunkFailure */]
-    if (chunk) {
-      failure = chunk
+    const match = matches[index]!
+    let error: ChunkFailure | void = undefined
+    try {
+      if (
+        boundary < matches.length &&
+        index < boundary &&
+        task.lazy &&
+        !('layout' in task)
+      ) {
+        await waitFor(task.lazy, signal)
+      }
+      if (boundary < matches.length && 'layout' in task) {
+        if (task.layout) {
+          await waitFor(task.layout, signal)
+        }
+        if ('loaderData' in match) {
+          match.status = 'success'
+        }
+      } else {
+        error = await task[2 /* chunkFailure */]
+      }
+    } catch (cause) {
+      error = [cause, (await task[2 /* chunkFailure */])?.[1]]
+    }
+    if (error) {
+      const outcome =
+        error[1] ??
+        normalizeLaneError(
+          router,
+          lane,
+          getRoute(router, match),
+          error[0],
+          foreground,
+        )
+      failure = [index, outcome]
       boundary =
-        chunk[1][0] >= REDIRECTED
+        outcome[0] >= REDIRECTED
           ? index
-          : await getLoadBoundary(router, matches, chunk, signal, limit, tasks)
+          : await getLoadBoundary(
+              router,
+              matches,
+              failure,
+              signal,
+              limit,
+              tasks,
+            )
       if (boundary <= index) {
         layoutChunk = false
       }

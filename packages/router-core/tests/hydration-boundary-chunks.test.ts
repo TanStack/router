@@ -633,6 +633,65 @@ describe('hydration route chunks below a server boundary', () => {
     expect(preload).toHaveBeenCalledTimes(2)
   })
 
+  test('a recorded miss does not report an early layout rejection during client loading', async () => {
+    const onError = vi.fn()
+    const router = await hydrateTree('/app/invalid', () => {
+      const root = new BaseRootRoute({})
+      const app = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'app',
+        ssr: false,
+        loader: async () => 'layout',
+        component: Object.assign(() => null, {
+          preload: async () => {
+            throw new Error('layout')
+          },
+        }),
+        notFoundComponent: () => null,
+        onError,
+      })
+      const page = new BaseRoute({
+        getParentRoute: () => app,
+        path: '$id',
+        params: { parse: parseId },
+      })
+      return root.addChildren([app.addChildren([page])])
+    })
+    await router.load()
+    expect(router.state.matches[1]?.error).toMatchObject({ data: 'invalid id' })
+    expect(onError).not.toHaveBeenCalled()
+  })
+
+  test('failed optional discovery preserves the eagerly available server fallback', async () => {
+    const fallback = vi.fn(async () => {})
+    const hidden = vi.fn(() => redirect({ to: '/login' }))
+    const router = await hydrateTree('/child', (isServer) => {
+      const root = new BaseRootRoute({
+        component: () => null,
+        errorComponent: Object.assign(() => null, {
+          preload: isServer ? undefined : fallback,
+        }),
+      }).lazy(async () => {
+        if (!isServer) {
+          throw new Error('optional discovery')
+        }
+        return { options: { id: '__root__' } }
+      })
+      const child = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'child',
+        beforeLoad: isServer ? undefined : hidden,
+        loader: () => {
+          throw new Error('child')
+        },
+      })
+      return root.addChildren([child])
+    })
+    expect(router.state.resolvedLocation?.pathname).toBe('/child')
+    expect(fallback).toHaveBeenCalledOnce()
+    expect(hidden).not.toHaveBeenCalled()
+  })
+
   test.each(['error', 'redirect'])(
     'a failed options lookup cannot override a recorded child miss (%s)',
     async (kind) => {

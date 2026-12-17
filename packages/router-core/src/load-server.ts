@@ -134,10 +134,16 @@ function materializeRedirect(
   }
   signal?.throwIfAborted()
   try {
-    outcome[1].options._fromLocation = lane.location
-    router.resolveRedirect(outcome[1])
+    // Imports and onError can both throw the same Response across requests.
+    // Resolution writes a request-specific location and Location header.
+    const response = outcome[1]
+    const resolved = router.resolveRedirect(
+      Object.assign(response.clone(), {
+        options: { ...response.options, _fromLocation: lane.location },
+      }),
+    )
     signal?.throwIfAborted()
-    return outcome
+    return [REDIRECTED, resolved]
   } catch (cause) {
     signal?.throwIfAborted()
     return notify
@@ -484,22 +490,6 @@ function abortMatches(
   }
 }
 
-function chunkFailure(
-  router: AnyRouter,
-  lane: ContextualizedLane,
-  index: number,
-  route: AnyRoute,
-  cause: unknown,
-  signal?: AbortSignal,
-): IndexedOutcome {
-  // A shared import can reject with the same redirect in multiple requests.
-  // Resolving it writes both the request location and the Location header.
-  if (isRedirect(cause)) {
-    cause = Object.assign(cause.clone(), { options: { ...cause.options } })
-  }
-  return [index, normalizeError(router, lane, route, cause, signal)]
-}
-
 async function loadNormalChunks(
   router: AnyRouter,
   lane: ContextualizedLane,
@@ -522,21 +512,27 @@ async function loadNormalChunks(
       }
       const loading = layoutOnly
         ? preloadComponent(route.options.component)
-        : loadRouteChunk(route)
+        : loadRouteChunk(
+            route,
+            end < lane.matches.length ? 'component' : undefined,
+          )
       if (loading) {
         const chunk = loading.then(
           () => {
             signal?.throwIfAborted()
             return undefined
           },
-          (cause) => chunkFailure(router, lane, index, route, cause, signal),
+          (cause): IndexedOutcome => [
+            index,
+            normalizeError(router, lane, route, cause, signal),
+          ],
         )
         // Route-order reduction can return before later chunks settle.
         void chunk.catch(() => {})
         chunks.push(chunk)
       }
     } catch (cause) {
-      chunks.push(chunkFailure(router, lane, index, route, cause, signal))
+      chunks.push([index, normalizeError(router, lane, route, cause, signal)])
     }
   }
   for (const chunk of chunks) {
