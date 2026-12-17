@@ -67,6 +67,7 @@ export function ErrorComponent({ error }: { error: unknown }) {
             fontWeight: 'bold',
             borderRadius: '.25rem',
           }}
+          aria-expanded={show}
           onClick={() => setShow((d) => !d)}
         >
           {show ? 'Hide Error' : 'Show Error'}
