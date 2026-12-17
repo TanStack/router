@@ -172,6 +172,34 @@ describe.each([true, false])(
   },
 )
 
+test('a load fallback stays mounted on reset and recovers on invalidation', async () => {
+  const loader = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue('ready')
+  let resetFailure!: () => void
+  const root = createRootRoute({
+    loader,
+    component: () => <p>Ready</p>,
+    errorComponent: ({ reset }) => {
+      resetFailure = reset
+      return <p>Offline</p>
+    },
+  })
+  const router = createRouter({
+    routeTree: root,
+    history: createMemoryHistory(),
+  })
+  render(() => <RouterProvider router={router} />)
+  const original = await screen.findByText('Offline')
+  await resetFailure()
+  expect(loader).toHaveBeenCalledOnce()
+  expect(screen.getByText('Offline')).toBe(original)
+  await router.invalidate()
+  expect(await screen.findByText('Ready')).toBeInTheDocument()
+  expect(loader).toHaveBeenCalledTimes(2)
+})
+
 test('global catch boundary resets when a background child generation recovers', async () => {
   const refresh = createControlledPromise<number>()
   let loaderCalls = 0

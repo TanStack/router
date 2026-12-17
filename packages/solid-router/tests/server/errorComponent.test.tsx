@@ -1,7 +1,8 @@
-import { Suspense, onCleanup } from 'solid-js'
+import { ErrorBoundary, Suspense, onCleanup } from 'solid-js'
 import { describe, expect, it, vi } from 'vitest'
 import {
   Await,
+  Outlet,
   createRootRoute,
   createRoute,
   createRouter,
@@ -28,6 +29,58 @@ function createLazyErrorComponent() {
 }
 
 describe('errorComponent (server)', () => {
+  it.each(['string', 'stream'] as const)(
+    'forwards a loader error to the application without serializing its cause (%s)',
+    async (mode) => {
+      const failure = new Error('Unavailable', { cause: 'private details' })
+      const root = createRootRoute({
+        component: () => (
+          <ErrorBoundary
+            fallback={(error) =>
+              error === failure ? 'App fallback' : 'Wrong error'
+            }
+          >
+            <Outlet />
+          </ErrorBoundary>
+        ),
+      })
+      const layout = createRoute({
+        getParentRoute: () => root,
+        id: 'layout',
+        errorComponent: ({ error }) => {
+          throw error
+        },
+      })
+      const page = createRoute({
+        getParentRoute: () => layout,
+        path: '/',
+        errorComponent: false,
+        loader: () => {
+          throw failure
+        },
+      })
+      const request = new Request('http://localhost/')
+      const handler = createRequestHandler({
+        request,
+        createRouter: () =>
+          createRouter({
+            isServer: true,
+            routeTree: root.addChildren([layout.addChildren([page])]),
+            defaultErrorComponent: () => 'Wrong fallback',
+          }),
+      })
+      const response = await handler(({ router, responseHeaders }) => {
+        const children = () => <RouterServer router={router} />
+        return mode === 'string'
+          ? renderRouterToString({ router, responseHeaders, children })
+          : renderRouterToStream({ router, responseHeaders, children, request })
+      })
+      const html = await response.text()
+      expect(html).toContain('App fallback')
+      expect(html).not.toContain('private details')
+    },
+  )
+
   it('cleans up components and router state after a synchronous string-render error', async () => {
     vi.useFakeTimers()
     const consoleError = vi

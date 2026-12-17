@@ -2,11 +2,11 @@
 import {
   HeadContent,
   Link,
-  Outlet,
   Scripts,
   createRootRoute,
 } from '@tanstack/solid-router'
 import { HydrationScript } from 'solid-js/web'
+import type { JSX } from 'solid-js'
 
 export const Route = createRootRoute({
   head: () => ({
@@ -16,10 +16,10 @@ export const Route = createRootRoute({
       { title: 'Deferred Hydration E2E' },
     ],
   }),
-  component: RootDocument,
+  shellComponent: RootDocument,
 })
 
-function RootDocument() {
+function RootDocument(props: { children: JSX.Element }) {
   return (
     <html>
       <head>
@@ -88,9 +88,7 @@ function RootDocument() {
             Enhanced
           </Link>
         </nav>
-        <main>
-          <Outlet />
-        </main>
+        <main>{props.children}</main>
         <Scripts />
       </body>
     </html>

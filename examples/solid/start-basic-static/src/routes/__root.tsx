@@ -2,7 +2,6 @@
 import {
   HeadContent,
   Link,
-  Outlet,
   Scripts,
   createRootRoute,
 } from '@tanstack/solid-router'
@@ -53,26 +52,12 @@ export const Route = createRootRoute({
       { rel: 'icon', href: '/favicon.ico' },
     ],
   }),
-  errorComponent: (props) => {
-    return (
-      <RootLayout>
-        <DefaultCatchBoundary {...props} />
-      </RootLayout>
-    )
-  },
+  errorComponent: DefaultCatchBoundary,
   notFoundComponent: () => <NotFound />,
-  component: RootComponent,
+  shellComponent: RootLayout,
 })
 
-function RootComponent() {
-  return (
-    <RootLayout>
-      <Outlet />
-    </RootLayout>
-  )
-}
-
-function RootLayout({ children }: { children: Solid.JSX.Element }) {
+function RootLayout(props: { children: Solid.JSX.Element }) {
   return (
     <html>
       <head>
@@ -133,7 +118,7 @@ function RootLayout({ children }: { children: Solid.JSX.Element }) {
           </Link>
         </div>
         <hr />
-        {children}
+        {props.children}
         <TanStackRouterDevtools position="bottom-right" />
         <Scripts />
       </body>

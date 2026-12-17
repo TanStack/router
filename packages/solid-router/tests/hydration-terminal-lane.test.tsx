@@ -1,4 +1,5 @@
 import { cleanup, render, screen } from '@solidjs/testing-library'
+import { ErrorBoundary } from 'solid-js'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { hydrate } from '@tanstack/router-core/ssr/client'
 import { dehydrateSsrMatchId } from '../../router-core/src/ssr/ssr-match-id'
@@ -49,6 +50,24 @@ afterEach(() => {
 })
 
 describe('hydration terminal lane', () => {
+  test('an explicitly disabled global boundary lets the application catch an unhandled hydrated error', async () => {
+    const failure = new Error('document failed')
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routeTree: createRootRoute(),
+      disableGlobalCatchBoundary: true,
+    })
+    const [match] = router.matchRoutes(router.latestLocation)
+    bootstrap([{ match: match!, status: 'error', error: failure, ssr: true }])
+    await hydrate(router)
+    render(() => (
+      <ErrorBoundary fallback={(error) => <p>App: {error.message}</p>}>
+        <RouterProvider router={router} />
+      </ErrorBoundary>
+    ))
+    expect(await screen.findByText('App: document failed')).toBeInTheDocument()
+  })
+
   test('keeps a hydrated pending fallback through its minimum before a terminal result', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(0)

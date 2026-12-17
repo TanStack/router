@@ -1,7 +1,6 @@
 // src/routes/__root.tsx
 import {
   HeadContent,
-  Outlet,
   Scripts,
   createRootRouteWithContext,
 } from '@tanstack/solid-router'
@@ -29,25 +28,17 @@ export const Route = createRootRouteWithContext<Context>()({
       },
     ],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
-  return (
-    <RootDocument>
-      <Outlet />
-    </RootDocument>
-  )
-}
-
-function RootDocument({ children }: Readonly<{ children: JSX.Element }>) {
+function RootDocument(props: Readonly<{ children: JSX.Element }>) {
   return (
     <html>
       <head>
         <HeadContent />
       </head>
       <body>
-        {children}
+        {props.children}
         <TanStackRouterDevtools position="bottom-right" />
         <Scripts />
       </body>

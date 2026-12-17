@@ -3,7 +3,6 @@ import {
   ClientOnly,
   HeadContent,
   Link,
-  Outlet,
   Scripts,
   createRootRoute,
   useRouterState,
@@ -14,6 +13,7 @@ import { HydrationScript } from 'solid-js/web'
 import { NotFound } from '~/components/NotFound'
 import '~/styles/app.css'
 import { seo } from '~/utils/seo'
+import type { JSX } from 'solid-js'
 
 export const Route = createRootRoute({
   head: () => ({
@@ -63,10 +63,10 @@ export const Route = createRootRoute({
   }),
   errorComponent: (props) => <p>{props.error.stack}</p>,
   notFoundComponent: () => <NotFound />,
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
+function RootDocument(props: { children: JSX.Element }) {
   const routerState = useRouterState({
     select: (state) => ({ isLoading: state.isLoading, status: state.status }),
   })
@@ -170,7 +170,7 @@ function RootComponent() {
             <b data-testid="router-status">{routerState().status}</b>
           </div>
         </ClientOnly>
-        <Outlet />
+        {props.children}
         <div class="inline-div">This is an inline styled div</div>
         <TanStackRouterDevtoolsInProd />
         <Scripts />

@@ -49,18 +49,22 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     ],
     links: [{ rel: 'stylesheet', href: appCss }],
   }),
+  shellComponent: RootDocument,
   component: RootComponent,
 })
 
 function RootComponent() {
   return (
-    <RootDocument>
-      <Outlet />
-    </RootDocument>
+    <>
+      <NavBar />
+      <main class="p-4">
+        <Outlet />
+      </main>
+    </>
   )
 }
 
-function RootDocument({ children }: { children: JSX.Element }) {
+function RootDocument(props: { children: JSX.Element }) {
   return (
     <html>
       <head>
@@ -68,8 +72,7 @@ function RootDocument({ children }: { children: JSX.Element }) {
       </head>
       <body>
         <HeadContent />
-        <NavBar />
-        <main class="p-4">{children}</main>
+        {props.children}
         <TanStackRouterDevtools position="bottom-right" />
         <Scripts />
       </body>

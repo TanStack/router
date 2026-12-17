@@ -76,28 +76,53 @@ export const Route = createRootRoute({
       { rel: 'icon', href: '/favicon.ico' },
     ],
   }),
-  errorComponent: (props) => {
-    return (
-      <RootDocument>
-        <DefaultCatchBoundary {...props} />
-      </RootDocument>
-    )
-  },
+  errorComponent: DefaultCatchBoundary,
   notFoundComponent: () => <NotFound />,
+  shellComponent: RootDocument,
   component: RootComponent,
 })
 
 function RootComponent() {
+  const routeContext = Route.useRouteContext()
+
   return (
-    <RootDocument>
+    <>
+      <div class="p-2 flex gap-2 text-lg">
+        <Link
+          to="/"
+          activeProps={{
+            class: 'font-bold',
+          }}
+          activeOptions={{ exact: true }}
+        >
+          Home
+        </Link>{' '}
+        <Link
+          to="/posts"
+          activeProps={{
+            class: 'font-bold',
+          }}
+        >
+          Posts
+        </Link>
+        <div class="ml-auto">
+          {routeContext().user ? (
+            <>
+              <span class="mr-2">{routeContext().user?.email}</span>
+              <Link to="/logout">Logout</Link>
+            </>
+          ) : (
+            <Link to="/login">Login</Link>
+          )}
+        </div>
+      </div>
+      <hr />
       <Outlet />
-    </RootDocument>
+    </>
   )
 }
 
-function RootDocument({ children }: { children: Solid.JSX.Element }) {
-  const routeContext = Route.useRouteContext()
-
+function RootDocument(props: { children: Solid.JSX.Element }) {
   return (
     <html>
       <head>
@@ -105,37 +130,7 @@ function RootDocument({ children }: { children: Solid.JSX.Element }) {
       </head>
       <body>
         <HeadContent />
-        <div class="p-2 flex gap-2 text-lg">
-          <Link
-            to="/"
-            activeProps={{
-              class: 'font-bold',
-            }}
-            activeOptions={{ exact: true }}
-          >
-            Home
-          </Link>{' '}
-          <Link
-            to="/posts"
-            activeProps={{
-              class: 'font-bold',
-            }}
-          >
-            Posts
-          </Link>
-          <div class="ml-auto">
-            {routeContext().user ? (
-              <>
-                <span class="mr-2">{routeContext().user?.email}</span>
-                <Link to="/logout">Logout</Link>
-              </>
-            ) : (
-              <Link to="/login">Login</Link>
-            )}
-          </div>
-        </div>
-        <hr />
-        {children}
+        {props.children}
         <TanStackRouterDevtools position="bottom-right" />
         <Scripts />
       </body>

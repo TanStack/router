@@ -27,6 +27,31 @@ afterEach(() => {
   cleanup()
 })
 
+test('the default 404 updates when the missing item changes, not on revalidation', async () => {
+  const root = createRootRoute()
+  const page = createRoute({
+    getParentRoute: () => root,
+    path: '/$id',
+    loader: ({ params }) => {
+      throw notFound({ data: { id: params.id } })
+    },
+  })
+  const router = createRouter({
+    history,
+    routeTree: root.addChildren([page]),
+    defaultNotFoundComponent: ({ data }) => (
+      <input aria-label={JSON.stringify(data)} />
+    ),
+  })
+  render(() => <RouterProvider router={router} />)
+  await router.navigate({ to: '/one' })
+  const input = await screen.findByRole('textbox', { name: /one/ })
+  await router.invalidate()
+  expect(screen.getByRole('textbox')).toBe(input)
+  await router.navigate({ to: '/two' })
+  expect(screen.getByRole('textbox', { name: /two/ })).toBeInTheDocument()
+})
+
 test.each([
   {
     notFoundMode: 'fuzzy' as const,
@@ -305,6 +330,7 @@ test('component-thrown bare notFound falls back to nearest ancestor notFoundComp
   const childRoute = createRoute({
     getParentRoute: () => parentRoute,
     path: '/child',
+    errorComponent: () => 'Wrong boundary',
     component: () => {
       throw notFound()
     },
@@ -321,6 +347,38 @@ test('component-thrown bare notFound falls back to nearest ancestor notFoundComp
 
   expect(await screen.findByTestId('parent-not-found')).toBeInTheDocument()
   expect(screen.queryByTestId('root-not-found')).not.toBeInTheDocument()
+})
+
+test('a child loader miss renders inside the parent layout', async () => {
+  const root = createRootRoute()
+  const parent = createRoute({
+    getParentRoute: () => root,
+    path: 'posts',
+    loader: () => 'Recent posts',
+    component: () => (
+      <main>
+        {parent.useLoaderData()()}
+        <Outlet />
+      </main>
+    ),
+    notFoundComponent: () => <p>Missing post</p>,
+  })
+  const child = createRoute({
+    getParentRoute: () => parent,
+    path: '$id',
+    loader: () => {
+      throw notFound()
+    },
+  })
+  const router = createRouter({
+    history,
+    routeTree: root.addChildren([parent.addChildren([child])]),
+  })
+  render(() => <RouterProvider router={router} />)
+  await router.navigate({ to: '/posts/1' })
+  expect(await screen.findByText('Recent posts')).toContainElement(
+    screen.getByText('Missing post'),
+  )
 })
 
 test('beforeLoad notFound with routeId targets parent notFoundComponent', async () => {

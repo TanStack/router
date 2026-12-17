@@ -11,11 +11,12 @@ import type { Manifest } from '@tanstack/router-core'
 
 async function renderHeadContent(manifest: Omit<Manifest, 'routes'> = {}) {
   const rootRoute = createRootRoute({
-    component: () => (
+    shellComponent: (props) => (
       <html>
         <head />
         <body>
           <HeadContent />
+          {props.children}
         </body>
       </html>
     ),

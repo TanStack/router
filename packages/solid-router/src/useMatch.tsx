@@ -1,5 +1,9 @@
 import * as Solid from 'solid-js'
-import { invariant, replaceEqualDeep } from '@tanstack/router-core'
+import {
+  _findFirstRouteMatch,
+  invariant,
+  replaceEqualDeep,
+} from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { nearestMatchContext } from './matchContext'
 import { useRouter } from './useRouter'
@@ -93,7 +97,7 @@ export function useMatchField(
     if (field) {
       return from &&
         ((isServer ?? router.isServer) || from !== nearestRouteId())
-        ? router.stores.published.get().find((match) => match.routeId === from)
+        ? _findFirstRouteMatch(router.stores.published.get(), from)
         : nearestMatch()
     }
     const id = from ?? nearestRouteId()

@@ -1,11 +1,11 @@
 import {
   HeadContent,
   Link,
-  Outlet,
   Scripts,
   createRootRoute,
 } from '@tanstack/solid-router'
 import { HydrationScript } from 'solid-js/web'
+import type { JSX } from 'solid-js'
 
 export const Route = createRootRoute({
   head: () => ({
@@ -14,10 +14,10 @@ export const Route = createRootRoute({
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
     ],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
+function RootDocument(props: { children: JSX.Element }) {
   return (
     <html>
       <head>
@@ -59,9 +59,7 @@ function RootComponent() {
           </Link>
         </nav>
 
-        <main style={{ padding: '20px' }}>
-          <Outlet />
-        </main>
+        <main style={{ padding: '20px' }}>{props.children}</main>
         <Scripts />
       </body>
     </html>

@@ -1,11 +1,6 @@
 /// <reference types="vite/client" />
 import { TanStackRouterDevtools } from '@tanstack/solid-router-devtools'
-import {
-  HeadContent,
-  Outlet,
-  Scripts,
-  createRootRoute,
-} from '@tanstack/solid-router'
+import { HeadContent, Scripts, createRootRoute } from '@tanstack/solid-router'
 import { HydrationScript } from 'solid-js/web'
 import type { JSX } from 'solid-js'
 import appCss from '~/styles/app.css?url'
@@ -14,18 +9,10 @@ export const Route = createRootRoute({
   head: () => ({
     links: [{ rel: 'stylesheet', href: appCss }],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
-  return (
-    <RootDocument>
-      <Outlet />
-    </RootDocument>
-  )
-}
-
-function RootDocument({ children }: { children: JSX.Element }) {
+function RootDocument(props: { children: JSX.Element }) {
   return (
     <html>
       <head>
@@ -33,7 +20,7 @@ function RootDocument({ children }: { children: JSX.Element }) {
       </head>
       <body>
         <HeadContent />
-        {children}
+        {props.children}
         <TanStackRouterDevtools position="bottom-right" />
         <Scripts />
       </body>

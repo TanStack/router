@@ -1,20 +1,19 @@
 import { isNotFound } from '@tanstack/router-core'
-import { CatchBoundary } from './CatchBoundary'
+import { renderBoundary } from './CatchBoundary'
 import { useRouter } from './useRouter'
 import type * as Solid from 'solid-js'
 import type { NotFoundError } from '@tanstack/router-core'
 
 // Solid wraps non-Error throws in an Error and stores the original thrown value
 // on `cause`, so component-thrown `notFound()` needs one extra unwrapping step.
-export function getNotFound(
-  error: unknown,
-): (NotFoundError & { isNotFound: true }) | undefined {
+export function getNotFound(error: Error) {
   if (isNotFound(error)) {
-    return error as NotFoundError & { isNotFound: true }
+    return error
   }
 
-  if (isNotFound((error as any)?.cause)) {
-    return (error as any).cause as NotFoundError & { isNotFound: true }
+  const cause = error.cause
+  if (isNotFound(cause)) {
+    return cause
   }
 
   return undefined
@@ -27,30 +26,17 @@ export function CatchNotFound(props: {
 }) {
   const router = useRouter()
 
-  return (
-    <CatchBoundary
-      getResetKey={() => router.stores.published.get()}
-      onCatch={(error) => {
-        const notFoundError = getNotFound(error)
-
-        if (notFoundError) {
-          props.onCatch?.(notFoundError)
-        } else {
-          throw error
-        }
-      }}
-      errorComponent={({ error }) => {
-        const notFoundError = getNotFound(error)
-
-        if (notFoundError) {
-          return props.fallback?.(notFoundError)
-        } else {
-          throw error
-        }
-      }}
-    >
-      {props.children}
-    </CatchBoundary>
+  return renderBoundary(
+    props,
+    () => router.stores.published.get,
+    (error) => {
+      const miss = getNotFound(error)
+      if (!miss) {
+        throw error
+      }
+      props.onCatch?.(miss)
+      return () => props.fallback?.(miss)
+    },
   )
 }
 
