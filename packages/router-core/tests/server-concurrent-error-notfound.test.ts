@@ -23,6 +23,57 @@ const requiredPrefixModes = [
 ] as const
 
 describe('concurrent route failure ordering', () => {
+  test.each([
+    [false, false],
+    [true, false],
+    [false, true],
+    [true, true],
+  ] as const)(
+    'a later root miss requires layouts before the target, not the target itself (server=%s, intervening=%s)',
+    async (isServer, intervening) => {
+      const failed = createControlledPromise<void>()
+      const error = new Error('offline')
+      const root = new BaseRootRoute({
+        loader: async () => {
+          await failed
+          throw notFound({ routeId: intervening ? '/item/child' : '/item' })
+        },
+      })
+      const item = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'item',
+        loader: () => {
+          throw error
+        },
+        onError: () => failed.resolve(),
+        errorComponent: () => null,
+        notFoundComponent: () => null,
+      })
+      const child = new BaseRoute({
+        getParentRoute: () => item,
+        path: 'child',
+        notFoundComponent: () => null,
+      })
+      const path = intervening ? '/item/child' : '/item'
+      const router = createTestRouter({
+        routeTree: root.addChildren([item.addChildren([child])]),
+        history: createMemoryHistory({ initialEntries: [path] }),
+        isServer,
+      })
+      if (isServer) {
+        expect((await loadServerResponse(router, path)).status).toBe(
+          intervening ? 500 : 404,
+        )
+      } else {
+        await router.load()
+      }
+      expect(router.state.matches[1]).toMatchObject(
+        intervening
+          ? { status: 'error', error }
+          : { status: 'notFound', error: { routeId: item.id } },
+      )
+    },
+  )
   test.each(requiredPrefixModes)(
     'selects the reachable failure (parentData=%s, parent=%s, isServer=%s, order=%s)',
     async (parentData, parentOutcome, isServer, settlementOrder) => {
