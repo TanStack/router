@@ -13,10 +13,9 @@ export const CatchNotFound = Vue.defineComponent({
     onCatch: Function as Vue.PropType<(error: NotFoundError) => void>,
     children: {
       type: Object as Vue.PropType<Vue.VNode>,
-      required: true,
     },
   },
-  setup(props) {
+  setup(props, { slots }) {
     const router = useRouter()
     const matches = useRouterStore(router, router.stores.published)
 
@@ -38,20 +37,16 @@ export const CatchNotFound = Vue.defineComponent({
     }
 
     return () =>
-      Vue.h(CatchBoundary, {
-        getResetKey: () => matches.value,
-        onCatch: (error: unknown) => {
-          if (isNotFound(error)) {
-            if (props.onCatch) {
-              props.onCatch(error)
-            }
-          } else {
-            throw error
-          }
+      CatchBoundary(
+        {
+          getResetKey: () => matches.value,
+          accept: isNotFound,
+          onCatch: (error: unknown) => props.onCatch?.(error as NotFoundError),
+          errorComponent: errorComponentFn,
+          children: props.children,
         },
-        errorComponent: errorComponentFn,
-        children: props.children,
-      })
+        { slots },
+      )
   },
 })
 

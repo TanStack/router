@@ -105,6 +105,7 @@ export {
 export { isMatch } from './Matches'
 export {
   _getAssetMatches,
+  fallbackComponent as _getFallbackComponent,
   _getRenderedMatches,
   _isRouteDeparting,
 } from './load-client'
@@ -428,7 +429,7 @@ export {
 } from './redirect'
 
 export type { NotFoundError } from './not-found'
-export { isNotFound, notFound } from './not-found'
+export { isNotFound, isNotFoundMatch, notFound } from './not-found'
 
 export {
   defaultGetScrollRestorationKey,

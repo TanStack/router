@@ -56,7 +56,7 @@ export function CatchBoundary(
   )
 }
 
-export function ErrorComponent({ error }: { error: Error }) {
+export function ErrorComponent(props: { error: Error }) {
   const [show, setShow] = Solid.createSignal(
     process.env.NODE_ENV !== 'production',
   )
@@ -92,7 +92,7 @@ export function ErrorComponent({ error }: { error: Error }) {
               overflow: 'auto',
             }}
           >
-            {error.message ? <code>{error.message}</code> : null}
+            {props.error.message ? <code>{props.error.message}</code> : null}
           </pre>
         </div>
       ) : null}

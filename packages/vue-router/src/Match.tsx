@@ -1,13 +1,17 @@
 import * as Vue from 'vue'
-import { isNotFound, rootRouteId } from '@tanstack/router-core'
+import {
+  _getFallbackComponent,
+  isNotFound,
+  isNotFoundMatch,
+  rootRouteId,
+} from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { useRouterStore } from './routerStores'
-import { CatchBoundary } from './CatchBoundary'
+import { CatchBoundary, ErrorComponent } from './CatchBoundary'
 import { ClientOnly } from './ClientOnly'
 import { useRouter } from './useRouter'
-import { CatchNotFound } from './not-found'
+import { CatchNotFound, DefaultGlobalNotFound } from './not-found'
 import { matchContext, provideLinkLocation } from './matchContext'
-import { renderRouteNotFound } from './renderRouteNotFound'
 import { ScrollRestoration } from './scroll-restoration'
 import {
   nonRouteComponentContext,
@@ -89,9 +93,10 @@ export const Match = Vue.defineComponent({
         if (routeNotFoundComponent) {
           content = Vue.h(CatchNotFound, {
             fallback: (error: any) => {
-              error.routeId ??= routeId
-
-              if (error.routeId !== routeId) {
+              if (
+                isNotFoundMatch(match) ||
+                (error.routeId ??= routeId) !== routeId
+              ) {
                 throw error
               }
 
@@ -112,12 +117,9 @@ export const Match = Vue.defineComponent({
           content = CatchBoundary({
             getResetKey: () => match,
             errorComponent: routeErrorComponent,
+            accept: (error) =>
+              !match._error && match.status !== 'error' && !isNotFound(error),
             onCatch: (error: unknown) => {
-              // Forward not found errors (we don't want to show the error component for these)
-              if (isNotFound(error)) {
-                error.routeId ??= routeId
-                throw error
-              }
               if (process.env.NODE_ENV !== 'production') {
                 console.warn(`Warning: Error in route match: ${match.id}`)
               }
@@ -127,26 +129,30 @@ export const Match = Vue.defineComponent({
           })
         }
 
-        if (route.parentRoute?.id !== rootRouteId) {
-          return content
-        }
-
-        return Vue.h(Vue.Fragment, null, [
-          content,
-          (isServer ?? router.isServer) && router.options.scrollRestoration
-            ? Vue.h(ScrollRestoration)
-            : null,
-        ])
+        return content
       }
 
       if (!ShellComponent) {
-        return renderMatchContent()
+        const content = renderMatchContent()
+        return route.parentRoute?.id === rootRouteId
+          ? Vue.h(Vue.Fragment, null, [
+              content,
+              (isServer ?? router.isServer) && router.options.scrollRestoration
+                ? Vue.h(ScrollRestoration)
+                : null,
+            ])
+          : content
       }
 
       return Vue.h(ShellComponent, null, {
         // Important: return a fresh VNode on each slot invocation so that shell
         // components can re-render without reusing a cached VNode instance.
-        default: renderMatchContent,
+        default: () =>
+          (isServer ?? router.isServer) &&
+          router.options.scrollRestoration &&
+          (match._error || isNotFoundMatch(match) || match.status === 'error')
+            ? [renderMatchContent(), Vue.h(ScrollRestoration)]
+            : renderMatchContent(),
       })
     }
   },
@@ -185,43 +191,11 @@ function MatchInner({ match }: { match: AnyRouteMatch }): VNode | null {
       )
     : undefined
 
-  if (match.status === 'notFound') {
-    return renderRouteNotFound(router, route, match.error)
-  }
-
-  if (match.status === 'error') {
-    // Check if this route or any parent has an error component
-    const RouteErrorComponent =
-      options.errorComponent ?? defaults.defaultErrorComponent
-
-    // If this route has an error component, render it directly
-    // This is more reliable than relying on Vue's error boundary
-    if (RouteErrorComponent) {
-      const errorProps = {
-        error: match.error,
-        reset: () => {
-          router.invalidate()
-        },
-        info: {
-          componentStack: '',
-        },
-      }
-      return process.env.NODE_ENV !== 'production'
-        ? renderInNonRouteComponentContext(
-            RouteErrorComponent,
-            errorProps,
-            'errorComponent',
-          )
-        : Vue.h(RouteErrorComponent, errorProps)
-    }
-
-    // If there's no error component for this route, throw the error
-    // so it can bubble up to the nearest parent with an error component
-    throw match.error
-  }
-
   if (match.status === 'pending') {
     return renderPending(router, route) ?? null
+  }
+  if (match.status !== 'success') {
+    return renderFallback(router, match)
   }
 
   const Comp = options.component ?? defaults.defaultComponent
@@ -229,6 +203,38 @@ function MatchInner({ match }: { match: AnyRouteMatch }): VNode | null {
     Comp ?? Outlet,
     remountKey !== undefined ? { key: remountKey } : undefined,
   )
+}
+
+function renderFallback(router: AnyRouter, match: AnyRouteMatch) {
+  const Component = _getFallbackComponent(router, match)
+  const missing = isNotFoundMatch(match)
+  if (!Component) {
+    if (missing) {
+      if (process.env.NODE_ENV !== 'production') {
+        console.warn(
+          `Warning: A notFoundError was encountered on the route with ID "${match.routeId}", but a notFoundComponent option was not configured, nor was a router level defaultNotFoundComponent configured. Consider configuring at least one of these to avoid TanStack Router's overly generic defaultNotFoundComponent (<p>Not Found</p>)`,
+        )
+      }
+      return Vue.h(DefaultGlobalNotFound)
+    }
+    if (
+      !(isServer ?? router.isServer) &&
+      router.options.disableGlobalCatchBoundary
+    ) {
+      throw match.error
+    }
+  }
+  const View = Component || ErrorComponent
+  const props = missing
+    ? (match.error as Record<string, unknown>)
+    : { error: match.error, reset() {}, info: { componentStack: '' } }
+  return process.env.NODE_ENV !== 'production'
+    ? renderInNonRouteComponentContext(
+        View,
+        props,
+        missing ? 'notFoundComponent' : 'errorComponent',
+      )
+    : Vue.h(View, props)
 }
 
 export const Outlet = Vue.defineComponent({
@@ -267,7 +273,9 @@ export const Outlet = Vue.defineComponent({
             : matches.find((match) => match.routeId === parentRouteId)
         return (
           parent &&
-          (parent._notFound ? parent : matches[parent.index + 1]?.routeId)
+          (parent._notFound || parent._error
+            ? parent
+            : matches[parent.index + 1]?.routeId)
         )
       },
     )
@@ -275,11 +283,7 @@ export const Outlet = Vue.defineComponent({
     return (): VNode | null => {
       const child = outlet.value
       if (typeof child === 'object') {
-        return renderRouteNotFound(
-          router,
-          router.routesById[parentRouteId],
-          child.error,
-        )
+        return renderFallback(router, child)
       }
       if (!child) {
         return null

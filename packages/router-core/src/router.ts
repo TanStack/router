@@ -984,6 +984,7 @@ export function lifecycleEnd(matches: Array<AnyRouteMatch>) {
       (match) =>
         match.status === 'error' ||
         match.status === 'notFound' ||
+        match._error ||
         match._notFound,
     ) + 1
   )
@@ -1787,8 +1788,17 @@ export class RouterCore<
 
       // If we have a global not found, mark the right match as global not found
       const _notFound = _notFoundRouteId === route.id
-      if (match._notFound && !_notFound) {
+      if (match.status === 'notFound' || match.status === 'error') {
+        match.status = 'pending'
+        match.invalid = false
         match.error = undefined
+      }
+      if (match._notFound || match._error || match._default !== undefined) {
+        if (route.options.loader && !('loaderData' in match) && !_notFound) {
+          match.status = 'pending'
+        }
+        match.error = undefined
+        match._default = match._error = undefined
       }
       match._notFound = _notFound
 
@@ -2543,10 +2553,7 @@ export class RouterCore<
         const next = {
           ...d,
           invalid: true,
-          ...((opts?.forcePending ||
-            d.status === 'error' ||
-            d.status === 'notFound') &&
-          routeNeedsLoad(route)
+          ...(opts?.forcePending && routeNeedsLoad(route)
             ? ({ status: 'pending', error: undefined } as const)
             : undefined),
         }

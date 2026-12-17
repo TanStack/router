@@ -163,7 +163,12 @@ export function useMatchField(
 
   const routeId = opts.from ?? nearestRouteId
   if (isServer ?? router.isServer) {
-    const match = router.stores.byRoute.get(routeId!)?.get()
+    const match =
+      field && routeId === router.options.notFoundRoute?.id
+        ? router.stores.published
+            .get()
+            .find((match) => match.routeId === routeId)
+        : router.stores.byRoute.get(routeId!)?.get()
     if (match) {
       const value = field ? match[field] : match
       return opts.select ? opts.select(value) : value

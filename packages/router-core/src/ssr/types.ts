@@ -11,6 +11,10 @@ export interface DehydratedMatch {
   s: MakeRouteMatch['status']
   ssr?: MakeRouteMatch['ssr']
   g?: true
+  x?: true
+  d?: boolean
+  v?: true
+  p?: true
 }
 
 export interface DehydratedRouter {
