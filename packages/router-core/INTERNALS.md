@@ -685,9 +685,12 @@ render. Every non-selected failed attempt stays invalid and must reload rather
 than becoming fresh cache data. Semantic `parentMatchPromise` snapshots still
 expose each loader's own outcome to its descendants.
 
-No error-over-not-found sort is performed. The selected not-found is moved to
-its effective not-found boundary; an untargeted not-found searches eligible
-ancestors, while a targeted not-found respects its target.
+No error-over-not-found sort is performed. Both kinds of failure search for an
+explicit handler starting at the source or the matched not-found target.
+A healthy handling ancestor stays successful and renders the fallback in its
+outlet (`_error` or `_notFound`), even for an undefined payload. A failed route
+or explicitly targeted non-root handler is replaced. The match records whether
+a default was selected so a concurrent import cannot change this load.
 
 A global path miss is terminal by `_notFound` even when the selected match
 remains successful and has no error attached. An explicit not-found reduced to
