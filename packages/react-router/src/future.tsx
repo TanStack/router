@@ -1,0 +1,440 @@
+'use client'
+
+import * as React from 'react'
+import {
+  _isRouteDeparting,
+  getUrlScheme,
+  replaceEqualDeep,
+} from '@tanstack/router-core'
+import { isServer } from '@tanstack/router-core/isServer'
+import {
+  ROUTER_OPTION_KEYS,
+  composeHandlers,
+  getHrefOption,
+  resolveExternalLink,
+  resolveIsActive,
+} from './link'
+import { createLinkScope, matchContext } from './matchContext'
+import { useRouter } from './useRouter'
+import type {
+  ActiveOptions,
+  AnyRouter,
+  NavigateOptions,
+  ParsedLocation,
+  RegisteredRouter,
+} from '@tanstack/router-core'
+import type { LinkPropsChildren } from './link'
+import type { LinkPlan, PreloadRef } from './triggers'
+
+type Appearance = Pick<
+  React.ComponentProps<'a'>,
+  'className' | 'style' | 'title'
+> &
+  React.AriaAttributes & { [name: `data-${string}`]: string | number | boolean }
+type Presentation = {
+  activeProps?: Appearance
+  inactiveProps?: Appearance
+  ariaCurrent?: 'page' | 'location' | false
+}
+type MatchLocation<THash extends boolean> = Pick<
+  ParsedLocation<Record<string, unknown>>,
+  'pathname' | 'search' | ([THash] extends [true] ? 'hash' : never)
+>
+type Context<T> = { current: T; next: T; basepath: string }
+
+/** Reusable rules. Each Link evaluates them against its own destination. */
+export type ActiveLink = Presentation & {
+  readonly options: ActiveOptions
+  readonly match: (
+    context: Context<ParsedLocation<Record<string, unknown>>>,
+    options: ActiveOptions,
+  ) => boolean
+}
+
+function matchRoute(
+  { current, next, basepath }: Context<ParsedLocation>,
+  options: ActiveOptions,
+) {
+  return resolveIsActive(current, next, options, basepath)
+}
+
+export function activeLink({
+  activeProps,
+  inactiveProps,
+  ariaCurrent,
+  ...options
+}: ActiveOptions & Presentation = {}): ActiveLink {
+  return {
+    match: matchRoute,
+    activeProps,
+    inactiveProps,
+    ariaCurrent: ariaCurrent ?? (options.exact ? 'page' : false),
+    options,
+  }
+}
+
+export function customActiveLink<const THash extends boolean = false>({
+  includeHash,
+  ...behavior
+}: Presentation & { includeHash?: THash } & ([THash] extends [true]
+    ? { includeHash: true }
+    : {}) & {
+    match: (context: Context<MatchLocation<THash>>) => boolean
+  }): ActiveLink {
+  return { ...behavior, options: { includeHash } }
+}
+
+type Behaviors = LinkPropsChildren & {
+  active?: ActiveLink
+  preload?: LinkPlan | false
+  disabled?: boolean
+}
+
+type HostProps<T> = T extends unknown
+  ? Omit<T, keyof Behaviors | keyof NavigateOptions | 'as'>
+  : never
+
+type LinkComponent = <
+  TRouter extends AnyRouter = RegisteredRouter,
+  const TFrom extends string = string,
+  const TTo extends string | undefined = undefined,
+  const TMaskFrom extends string = TFrom,
+  const TMaskTo extends string = '',
+  THost extends React.ElementType = 'a',
+>(
+  props: NavigateOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo> &
+    Behaviors & { as?: THost } & HostProps<React.ComponentPropsWithRef<THost>>,
+) => React.ReactElement
+
+type Props = NavigateOptions<AnyRouter, string, string> &
+  Behaviors & { as?: React.ElementType } & Omit<
+    React.ComponentPropsWithoutRef<'a'>,
+    keyof Behaviors
+  >
+type Snapshot = [href?: string, active?: boolean, destination?: string]
+
+function useStable<T>(value: T) {
+  const stable = React.useRef(value)
+  stable.current = replaceEqualDeep(stable.current, value)
+  return stable.current
+}
+
+function resolve(
+  router: AnyRouter,
+  dest: NavigateOptions<AnyRouter, string, string>,
+  current: ParsedLocation,
+  disabled?: boolean,
+  active?: ActiveLink,
+): Snapshot {
+  const direct = resolveExternalLink(
+    dest.href ?? dest.to,
+    router.protocolAllowlist,
+  )
+  if (direct !== undefined) {
+    return [disabled ? undefined : (direct ?? undefined)]
+  }
+  const next = router.buildLocation(dest)
+  const href = getHrefOption(next, router, disabled)
+  if (!disabled && (!href || getUrlScheme(href))) {
+    return [href]
+  }
+  return [
+    href,
+    active
+      ? active.match(
+          { current, next, basepath: router.basepath },
+          active.options,
+        )
+      : false,
+    next.href,
+  ]
+}
+
+function useClientLink(
+  router: AnyRouter,
+  input: Props,
+  ref: React.ForwardedRef<Element>,
+  props: Record<string, unknown>,
+): Snapshot {
+  const inner: PreloadRef = React.useRef<Element>(null)
+  const mergedRef = React.useCallback(
+    (element: Element | null) => {
+      inner.current = element
+      if (typeof ref === 'function') {
+        const cleanup: unknown = ref(element)
+        if (typeof cleanup === 'function') {
+          return () => {
+            inner.current = null
+            cleanup()
+          }
+        }
+        return
+      }
+      if (ref) {
+        ref.current = element
+      }
+      return undefined
+    },
+    [ref, inner],
+  )
+  props.ref = ref ? mergedRef : inner
+  const {
+    to,
+    from,
+    hash,
+    href: inputHref,
+    state,
+    mask,
+    unsafeRelative,
+    disabled,
+    target,
+  } = input
+  const search = useStable(input.search)
+  const params = useStable(input.params)
+  const active = useStable(input.active)
+  const routeId = React.useContext(matchContext)
+  const scope = ((router.stores._linkScopes ??= {})[routeId!] ??=
+    createLinkScope(router, routeId))
+  const [dest, read, hydrate] = React.useMemo(() => {
+    const dest = {
+      to,
+      from,
+      params,
+      search,
+      hash,
+      href: inputHref,
+      state,
+      mask,
+      unsafeRelative,
+      _fromLocation: undefined as ParsedLocation | undefined,
+    }
+    let source: ParsedLocation | undefined
+    let snapshot: Snapshot
+    let hydration: Snapshot | undefined
+    const read = () => {
+      const current = scope[0]()
+      if (source !== current) {
+        // A route with no prior subscribers can mount its first Link while
+        // its replacement is loading, after the scope's last publication.
+        dest._fromLocation =
+          !source &&
+          router._tx?.[3 /* uncommitted matches */].length &&
+          _isRouteDeparting(router, routeId, router.stores.location.get()) &&
+          !router
+            .getMatchedRoutes(current.pathname)[0]
+            .some((route) => route.id === routeId)
+            ? (router.stores.resolvedLocation.get() ?? current)
+            : current
+        const next = resolve(router, dest, dest._fromLocation, disabled, active)
+        if (
+          !snapshot ||
+          snapshot[0] !== next[0] ||
+          snapshot[1] !== next[1] ||
+          snapshot[2] !== next[2]
+        ) {
+          snapshot = next
+        }
+        source = current
+      }
+      return snapshot
+    }
+    // A URL fragment isn't sent to the server. Match it only after hydration.
+    const hydrate = () => {
+      const current = scope[0]()
+      if (!current.hash && !active?.options.includeHash) {
+        return read()
+      }
+      if (!hydration) {
+        const location = { ...current, hash: '' }
+        hydration = resolve(
+          router,
+          { ...dest, _fromLocation: location },
+          location,
+          disabled,
+          active?.options.includeHash ? undefined : active,
+        )
+        snapshot = hydration
+      }
+      return hydration
+    }
+    return [dest, read, hydrate] as const
+  }, [
+    router,
+    scope,
+    routeId,
+    to,
+    from,
+    params,
+    search,
+    hash,
+    inputHref,
+    state,
+    mask,
+    unsafeRelative,
+    disabled,
+    active,
+  ])
+  const snapshot = React.useSyncExternalStore(scope[1], read, hydrate)
+  // Bind to the live target even while hydrating a hashless server href.
+  const [href, selected, destination] = read()
+  const plan =
+    href && selected !== undefined && !input.reloadDocument
+      ? (input.preload ?? router.options.defaultPreloadPlan)
+      : false
+  const enabled = !!plan
+  React.useLayoutEffect(() => {
+    if (enabled) {
+      return () => inner.plan?.stop(inner)
+    }
+    return
+  }, [router, href, destination, enabled, inner, input.as])
+  // Refs may focus before layout, including when Suspense reveals this Link.
+  // Only publish the committed plan; a new equivalent plan keeps its waits.
+  React.useInsertionEffect(() => {
+    if (plan) {
+      inner.activate = (element) => plan.commit(inner, router, dest, element)
+      return () => {
+        inner.activate = undefined
+      }
+    }
+    return
+  }, [router, plan, dest, inner])
+  React.useLayoutEffect(() => {
+    inner.activate?.()
+  }, [router, href, destination, plan, dest, inner, input.as])
+  if (href && selected !== undefined) {
+    if (plan) {
+      plan.listen(inner, (name, handler) => {
+        const userHandler:
+          | React.ReactEventHandler<HTMLAnchorElement>
+          | undefined = input[name]
+        props[name] =
+          userHandler && (name === 'onBlur' || name === 'onPointerLeave')
+            ? (event: React.SyntheticEvent<HTMLAnchorElement>) => {
+                userHandler(event)
+                handler(event)
+              }
+            : composeHandlers(userHandler, handler)
+      })
+    }
+    props.onClick = composeHandlers(
+      input.onClick,
+      (event: React.MouseEvent) => {
+        const effective = target ?? event.currentTarget.getAttribute('target')
+        if (
+          !event.defaultPrevented &&
+          event.button === 0 &&
+          !event.metaKey &&
+          !event.altKey &&
+          !event.ctrlKey &&
+          !event.shiftKey &&
+          (!effective || effective === '_self') &&
+          !event.currentTarget.hasAttribute('download')
+        ) {
+          event.preventDefault()
+          if (plan) {
+            plan.cancel(inner)
+          }
+          router.navigate({ ...input, _fromLocation: dest._fromLocation })
+        }
+      },
+    )
+  }
+  return snapshot
+}
+
+/** Opt into matching and preloading independently. Custom hosts forward props and ref. */
+export const Link = React.memo(
+  React.forwardRef<Element, Props>(function Link(input, ref) {
+    const router = useRouter<AnyRouter>()
+    const { active, children, as: host = 'a' } = input
+    const props: Record<string, unknown> = {}
+    for (const key in input) {
+      if (
+        key !== 'as' &&
+        key !== 'active' &&
+        key !== 'disabled' &&
+        key !== '_fromLocation' &&
+        key !== 'publicHref' &&
+        !ROUTER_OPTION_KEYS.has(key)
+      ) {
+        props[key] = input[key as keyof Props]
+      }
+    }
+    let snapshot: Snapshot
+    if (isServer ?? router.isServer) {
+      props.ref = ref
+      snapshot = resolve(
+        router,
+        input,
+        router.stores.location.get(),
+        input.disabled,
+        active?.options.includeHash ? undefined : active,
+      )
+    } else {
+      // eslint-disable-next-line react-hooks/rules-of-hooks -- server and client use separate builds
+      snapshot = useClientLink(router, input, ref, props)
+    }
+    const [href, selected] = snapshot
+    if (active && selected !== undefined) {
+      const appearance = selected ? active.activeProps : active.inactiveProps
+      if (appearance) {
+        Object.assign(props, appearance)
+        if (input.className && appearance.className) {
+          props.className = `${input.className} ${appearance.className}`
+        }
+        if (input.style && appearance.style) {
+          props.style = { ...input.style, ...appearance.style }
+        }
+      }
+      if (selected) {
+        props['data-status'] = 'active'
+        props['aria-current'] = active.ariaCurrent || undefined
+      }
+    }
+    props.href = href
+    if (!href) {
+      props.role = 'link'
+      props['aria-disabled'] = true
+    }
+    if (host !== 'a' && !href) {
+      props.disabled = true
+    }
+    props.children =
+      typeof children === 'function'
+        ? children({ isActive: !!selected })
+        : children
+    return React.createElement(host, props)
+  }),
+  (prev, next) => {
+    let count = 0
+    for (const key in next) {
+      count++
+      const a = prev[key as keyof Props]
+      const b = next[key as keyof Props]
+      if (a === b && (b !== undefined || Object.hasOwn(prev, key))) {
+        continue
+      }
+      if (
+        key === 'preload' &&
+        prev.preload &&
+        next.preload &&
+        prev.preload.equals(next.preload)
+      ) {
+        continue
+      }
+      if (
+        (key === 'active' || key === 'search' || key === 'params') &&
+        a !== b &&
+        replaceEqualDeep(a, b) === a
+      ) {
+        continue
+      }
+      return false
+    }
+    for (const _key in prev) {
+      count--
+    }
+    return count === 0
+  },
+) as LinkComponent

@@ -2836,12 +2836,15 @@ export function lazyFn<
   T extends Record<string, (...args: Array<any>) => any>,
   TKey extends keyof T = 'default',
 >(fn: () => Promise<T>, key?: TKey) {
-  return async (
+  const lazy = async (
     ...args: Parameters<T[TKey]>
   ): Promise<Awaited<ReturnType<T[TKey]>>> => {
     const imported = await fn()
     return imported[key || 'default'](...args)
   }
+  // Let code-only preloads import a split loader without invoking it.
+  Object.defineProperty(lazy, '_tsrImport', { value: fn })
+  return lazy
 }
 
 /** Create an initial RouterState from a parsed location. */
