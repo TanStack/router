@@ -293,8 +293,8 @@ for the current checkpoint.
 **Recommendation:** treat `/future` as a migration path, not a v1 size
 win. If offered, give it the intended v2 shape from day one. A consumer
 could then change imports only after moving menus to `NavLink`, replacing
-string defaults and adjusting route-bound links. For example, using the
-[v2 navigation object design](https://github.com/TanStack/router/blob/699f9725db36bd3be36cac82f219b18fa0bcc57f/V2.md#link-handling):
+string defaults and adjusting route-bound links. Prefer flat props and
+today's memoization for the next experiment:
 
 ```tsx
 // Sketch, not exports in this PR
@@ -302,8 +302,8 @@ import { linkOptions } from '@tanstack/react-router'
 import { Link, NavLink } from '@tanstack/react-router/future'
 
 const item = linkOptions({ to: '/product', preload: product })
-// <Link navigation={item} className="row">View product</Link>
-// <NavLink navigation={{ to: '/', activeOptions: { exact: true } }}>Home</NavLink>
+// <Link {...item} className="row">View product</Link>
+// <NavLink to="/" activeOptions={{ exact: true }}>Home</NavLink>
 ```
 
 Use `NavLink` for current-page announcements even without active CSS.
@@ -311,7 +311,9 @@ It owns matching, active/inactive props, class, `data-status`, `aria-current`,
 render-function children and hash-sensitive hydration. Custom hosts using
 these features need the active variant too. Keep today's `createLink`
 unchanged. Plain links still need external URL classification, SSR and
-reactive hrefs. See the [measured tradeoffs](#large-cut-experiments).
+reactive hrefs. The [v2 navigation object alternative](https://github.com/TanStack/router/blob/699f9725db36bd3be36cac82f219b18fa0bcc57f/V2.md#link-handling)
+would pass `navigation={item}` instead. It loses a [common render bailout](#navigation-object-adoption)
+unless the caller hoists `item` or the component compares its contents.
 
 ## Alternative: make the schedule own its lifetime
 
@@ -464,27 +466,34 @@ uses idle code warming and hover/focus data preloading. Off means `false`;
 mixed adds a legacy `Route.Link` with string intent. Menu adds a root Home
 link with exact matching, active class and 50 ms intent alongside the
 product. Each comparison below is against the additive Link on that workload.
-The three lazy chunks stayed at 140, 53 and 118 raw bytes.
+The three lazy chunks stayed at 140, 53 and 118 raw bytes. Flat split
+numbers supersede `12b70b1d29`: the first size probe moved the `target`
+binding into the optional active module but still read it in shared code.
+The corrected version reads `options.target` in shared code.
 
 | Component graph                                      |              Initial |           All chunks |
 | ---------------------------------------------------- | -------------------: | -------------------: |
 | v1 split, old Link only, off                         |     −207 / −69 / −54 |     −207 / −81 / −54 |
+| v1 navigation-object split, old Link only, off       |       −2 / −22 / +30 |       −2 / −21 / +34 |
 | v1 split, future only, off                           |     +149 / +15 / +69 |     +149 / +14 / +71 |
 | v1 split, future only, prepared                      |     +154 / −39 / +56 |     +154 / −48 / +55 |
 | v1 split, mixed                                      |     +154 / +11 / +60 |     +154 / +15 / +55 |
-| v1 plain, prepared                                   |   +343 / +105 / +131 |    +343 / +96 / +127 |
-| v1 plain + legacy, mixed                             |   +343 / +197 / +133 |   +343 / +192 / +130 |
+| v1 flat split, old Link only, off                    |       −30 / +3 / +21 |      −30 / −10 / +22 |
+| v1 plain, off                                        |   +339 / +167 / +145 |   +339 / +162 / +148 |
+| v1 plain, prepared                                   |   +345 / +139 / +132 |   +345 / +135 / +130 |
+| v1 plain + legacy, mixed                             |   +345 / +168 / +135 |   +345 / +170 / +137 |
 | v1 plain + legacy, mixed, navigation object          |   +486 / +282 / +188 |   +486 / +284 / +186 |
 | v1 split, always active, menu                        |     +155 / +31 / +55 |     +155 / +30 / +55 |
-| v1 plain + NavLink, menu                             |    +367 / +63 / +143 |    +367 / +52 / +141 |
+| v1 plain + NavLink, menu                             |    +369 / +69 / +143 |    +369 / +59 / +144 |
 | v1 plain + NavLink, menu, navigation object          |   +519 / +187 / +198 |   +519 / +177 / +198 |
 | v2 redirect route fields to plan-only Link, prepared |   −619 / −238 / −254 |   −619 / −240 / −258 |
 | v2 remove route fields, always active, prepared      |   −774 / −281 / −260 |   −774 / −287 / −259 |
-| v2 plain, prepared                                   | −1,458 / −450 / −515 | −1,458 / −442 / −515 |
+| v2 plain, off                                        | −1,608 / −451 / −584 | −1,608 / −448 / −584 |
+| v2 plain, prepared                                   | −1,456 / −419 / −514 | −1,456 / −423 / −515 |
 | v2 plain, prepared, navigation object                | −1,963 / −604 / −675 | −1,963 / −611 / −672 |
 | v2 plain, off, navigation object                     | −2,115 / −610 / −755 | −2,115 / −615 / −755 |
 | v2 always active, menu                               |   −774 / −302 / −259 |   −774 / −314 / −260 |
-| v2 plain + NavLink, menu                             |   −570 / −163 / −176 |   −570 / −176 / −178 |
+| v2 plain + NavLink, menu                             |   −568 / −106 / −174 |   −568 / −122 / −177 |
 | v2 plain + NavLink, menu, navigation object          | −1,069 / −355 / −356 | −1,069 / −372 / −363 |
 
 **Which cuts stand alone?** In v1 the old route fields retain both
@@ -495,16 +504,69 @@ imports both components.
 
 | Independent v2 change                           |            Initial |         All chunks |
 | ----------------------------------------------- | -----------------: | -----------------: |
-| Always active → plain, prepared                 | −684 / −169 / −255 | −684 / −155 / −256 |
-| Always active → plain, off                      | −679 / −233 / −237 | −679 / −253 / −238 |
-| Plain → NavLink only, prepared                  | +859 / +354 / +326 | +859 / +342 / +319 |
-| Always active → plain + NavLink, menu           |  +204 / +139 / +83 |  +204 / +138 / +82 |
-| Flat → navigation object, plain, prepared       | −505 / −154 / −160 | −505 / −169 / −157 |
-| Flat → navigation object, plain, off            |  −505 / −92 / −170 |  −505 / −88 / −170 |
-| Flat → navigation object, plain + NavLink, menu | −499 / −192 / −180 | −499 / −196 / −185 |
+| Always active → plain, prepared                 | −682 / −138 / −254 | −682 / −136 / −256 |
+| Always active → plain, off                      | −677 / −166 / −236 | −677 / −174 / −237 |
+| Plain → NavLink only, prepared                  | +859 / +237 / +326 | +859 / +226 / +320 |
+| Always active → plain + NavLink, menu           |  +206 / +196 / +85 |  +206 / +192 / +83 |
+| Flat → navigation object, plain, prepared       | −507 / −185 / −161 | −507 / −188 / −157 |
+| Flat → navigation object, plain, off            | −507 / −159 / −171 | −507 / −167 / −171 |
+| Flat → navigation object, plain + NavLink, menu | −501 / −249 / −182 | −501 / −250 / −186 |
 
-**Prioritize separating navigation from host props.** It keeps paying
-when a menu pulls active code back in. Source maps drop the router key
+#### Flat Link and opt-in NavLink
+
+**Use this split only where the distinction is intentional.** Plain
+product links can skip current-page tracking. With both imports, the
+active module stays: the split itself costs 206 B, even though removing
+legacy code makes the whole v2 graph 568 B smaller than the additive PR.
+The mixed v1 graph grows by 345 B. Keep v1 Link and `createLink` intact.
+
+In a persistent layout, ten product links and two exact menu links
+pointed at fixed URLs. Four real navigations alternated between
+`/product?item=1` and `?item=2`, waiting for `onRendered` each time.
+Per switch, the flat split reduced active matches **12 → 2** and Link
+renders **4 → 2**, but kept **12 → 12** `buildLocation` calls. Every
+anchor kept its node and href. Exactly one menu link had the active class,
+render child and `aria-current="page"`. The matching product no longer
+announced itself; use `NavLink` wherever that announcement is required.
+These counts came from separate instrumented builds, outside timing.
+
+Both the flat split and the object variant passed the custom-host and
+pending-scope checks below, including internal `target` forwarding on the
+corrected flat build. Flat props with fresh equal search and stable
+children skipped all ten renders. Fresh JSX still rendered ten but
+repeated no location builds, search serialization or plan setup.
+
+**Timing.** Four order-balanced local CodSpeed runs
+([1](https://app.codspeed.io/TanStack/router/runs/6b23ee40f881895049f7df5b),
+[2](https://app.codspeed.io/TanStack/router/runs/6b23ee8fc2c355f1a9f45c75),
+[3](https://app.codspeed.io/TanStack/router/runs/6b23eedff881895049f7df77),
+[4](https://app.codspeed.io/TanStack/router/runs/6b23ef2fc2c355f1a9f45c97))
+compared the flat v2 split with the supported additive Link, both using
+hoisted 50 ms intent plans, and two copies of main using string intent.
+Values are percent changes in React/jsdom wall time, with paired 95%
+intervals on process log ratios. The first four rows use ten plain links.
+The round trip adds both menu links, navigates 1 → 2 → 1 and waits for
+both renders and four event-loop turns.
+
+| Flat split workload               | vs supported `2f2ab3ea66` | vs main `f116a075d0` |            Main A/A |
+| --------------------------------- | ------------------------: | -------------------: | ------------------: |
+| Mount, minima                     |         −1.9 [−4.0, +0.3] |    +0.4 [−1.9, +2.7] |   −0.2 [−2.1, +1.7] |
+| Fresh JSX update, minima          |         −3.2 [−8.1, +2.0] |    −5.8 [−9.8, −1.6] |   −0.6 [−4.8, +3.7] |
+| Stable text, fresh search, minima |          0.0 [−1.5, +1.5] |    +0.9 [−0.9, +2.6] |   +1.5 [−0.9, +3.9] |
+| Five-row churn, minima            |         −2.3 [−3.3, −1.3] |    −2.0 [−6.4, +2.7] |   −1.3 [−6.0, +3.6] |
+| Active round trip, minima         |       −19.0 [−35.1, +1.0] |  −19.6 [−36.7, +2.1] | −5.6 [−19.9, +11.3] |
+| Same round trip, medians          |       −17.6 [−29.2, −4.1] |  −13.2 [−21.5, −4.2] | +0.6 [−10.8, +13.3] |
+
+The round-trip medians favor the split, but minimum-time intervals
+include zero and A/A varies widely. Rely on the work counts, not a
+promised speedup. This compares complete variants, not matching alone
+or browser paint. It doesn't establish a mount improvement over main.
+
+#### Navigation-object adoption
+
+**Don't count the whole navigation-object saving.** The raw cut survives
+when a menu pulls active code back in, but assumes React's default shallow
+comparison is sufficient. Source maps drop the router key
 set (278 B), prop filter (122 B) and custom comparator (253 B), but add a
 host copy (104 B) and change shared code. Plain-only drops matching
 (257 B), state props (283 B), render children (113 B) and hash handling
@@ -524,13 +586,131 @@ Changing one label with fresh JSX rendered all ten Links but repeated
 **none** of those calls, even with fresh `navigation` and `search: { item }`.
 With stable children, stable navigation skipped all ten renders; fresh
 navigation skipped none. These are counters, not allocation or timing
-measurements. Custom hosts, SSR parity and repeated timings remain gates.
+measurements.
 The simpler split alone had single-process update minima of
 [21.5 → 20.0 µs hoisted](https://app.codspeed.io/TanStack/router/runs/6b23dab0ecaf83ab38d1b9eb)
 and [24.1 → 22.2 µs inline](https://app.codspeed.io/TanStack/router/runs/6b23dacd574f9d6e7f4613a1).
 Neither measures the navigation-object change.
 
-**Other independent cuts** against the additive implementation. The
+**Keep the render bailout.** With stable text children and fresh equal
+navigation objects, median update time rose from 8.8–9.6 to 21.7–22.5 µs
+per ten products vs the supported plan Link: **+142.8% [95% interval
++131.5%, +154.7%]** across four processes. A stable preload plan alone
+doesn't help. Hoisting the whole input removes the large gap but isn't a
+transparent migration for inline destinations.
+
+**Keep the guarded object as a v2 alternative, not the default.** It
+separates reusable destinations from host props without a router key
+filter. The tradeoff is a changed JSX API and a second equality policy.
+The first guard compared search and params by value. The second added
+`activeProps`, `inactiveProps` and `activeOptions` by value **only in
+NavLink**. Both keep history state, masks, plans and host props opaque.
+The 250 B aim prioritizes structural changes; it isn't a cutoff.
+
+| Guarded object vs flat split                 | Initial raw / Brotli / gzip |         All chunks |
+| -------------------------------------------- | --------------------------: | -----------------: |
+| v2 plain, prepared                           |           −237 / −114 / −53 |  −237 / −124 / −58 |
+| v2 plain, off                                |            −237 / −76 / −62 |   −237 / −89 / −60 |
+| v2 plain + NavLink, menu                     |            −224 / −46 / −73 |   −224 / −41 / −70 |
+| v1 plain + NavLink, menu                     |          +430 / +175 / +144 | +430 / +172 / +141 |
+| v1 plain + legacy, mixed                     |           +411 / +48 / +137 |  +411 / +52 / +134 |
+| v1 old Link only, off                        |              +30 / +38 / +6 |     +30 / +41 / +8 |
+| With NavLink guard: v2 plain, prepared       |           −225 / −109 / −45 |  −225 / −109 / −41 |
+| With NavLink guard: v2 plain, off            |            −225 / −70 / −50 |   −225 / −71 / −50 |
+| With NavLink guard: v2 plain + NavLink, menu |            −87 / −107 / −26 |    −87 / −93 / −24 |
+| With NavLink guard: v1 plain + NavLink, menu |          +555 / +220 / +181 | +555 / +227 / +174 |
+| With NavLink guard: v1 plain + legacy, mixed |          +423 / +222 / +143 | +423 / +221 / +141 |
+| With NavLink guard: v1 old Link only, off    |              +30 / +38 / +6 |     +30 / +41 / +8 |
+
+The first guard restored the product bailout, but two parent updates
+with equal inline active options and props rendered the custom menu link
+twice instead of zero times. The NavLink guard matched flat behavior:
+no render for equal replacements, one each for a changed active class,
+`includeHash` switching the link inactive and a changed inactive class.
+The render child and `aria-current` followed each change. Cyclic host and
+history values stayed opaque. The plain v2 object build retained neither
+the active prop names nor matching; the shared comparator still paid 12 B
+for the extension point.
+
+In the matched ten-link catalog, stable text and fresh equal search
+isolate the product bailout. The menu stress case adds fresh equal
+`activeProps` and `activeOptions` to **all ten** links; it isn't the
+one-menu-link bundle fixture. Percent time changes below use four
+order-balanced CodSpeed processes per variant, rounded walltime minima
+and paired 95% log-ratio intervals. A/A here is **flat vs flat**.
+
+| Object variant and update         |           vs flat split |            Flat A/A |
+| --------------------------------- | ----------------------: | ------------------: |
+| Search/params guard, fresh search |      +8.6 [+5.1, +12.3] |   +1.3 [−1.5, +4.1] |
+| Same, hoisted destination         |       −2.0 [−3.1, −0.8] |    0.0 [−3.3, +3.4] |
+| Same, fresh JSX                   |       +1.9 [−3.0, +7.1] |    0.0 [−2.6, +2.6] |
+| Same, inline menu                 | +117.7 [+109.8, +126.0] |   −0.8 [−2.4, +0.8] |
+| NavLink guard, fresh search       |      +9.1 [−0.1, +19.2] | +0.3 [−10.0, +11.8] |
+| NavLink guard, inline menu        |      +6.9 [+2.3, +11.8] |   −1.8 [−4.3, +0.6] |
+
+The first guard ([1](https://app.codspeed.io/TanStack/router/runs/6b23f0ba02261ded3835a98c),
+[2](https://app.codspeed.io/TanStack/router/runs/6b23f125c2c355f1a9f45ce5),
+[3](https://app.codspeed.io/TanStack/router/runs/6b23f192c2c355f1a9f45cf7),
+[4](https://app.codspeed.io/TanStack/router/runs/6b23f201c2c355f1a9f45cff))
+also gave +0.8% [−0.5, +2.1] on mount and +0.3% [−0.8, +1.3] on churn.
+The NavLink guard ([1](https://app.codspeed.io/TanStack/router/runs/6b23f28402261ded3835a9ce),
+[2](https://app.codspeed.io/TanStack/router/runs/6b23f2b4c4647148a5f341fc),
+[3](https://app.codspeed.io/TanStack/router/runs/6b23f2e5f881895049f7dfbd),
+[4](https://app.codspeed.io/TanStack/router/runs/6b23f313f881895049f7dfca))
+removed the large menu penalty but still cost about 0.4–1 µs per ten
+links vs flat. Prefer flat for migration: it keeps familiar call sites
+and avoids the mixed-app growth. Revisit the object if its host boundary
+is valuable independently of size.
+
+**Reference-only object and legacy controls.** Separate production builds of the [catalog](benchmarks/client-nav/link-performance/catalog.bench.ts)
+ran in React/jsdom. Each group used four fresh, order-balanced local
+CodSpeed processes. Below are approximate percent changes in **time** from
+the reported minima (rounded to 0.1 µs), with 95% Student-t intervals on
+within-process log ratios. The median cross-check above uses the same
+four processes, not individual rounds. A/A compares independent imports
+of main `f116a075d0`. Small differences near A/A aren't adoption evidence.
+
+| Candidate and workload               | vs supported `2f2ab3ea66` |                 vs main |          Main A/A |
+| ------------------------------------ | ------------------------: | ----------------------: | ----------------: |
+| v2 plain, mount                      |         −2.5 [−4.1, −0.8] |       +0.7 [−0.9, +2.4] | +0.1 [−0.5, +0.7] |
+| v2 plain, fresh JSX update           |         −2.2 [−8.4, +4.3] |       −5.0 [−9.0, −0.7] | −0.1 [−3.0, +2.8] |
+| v2 plain, five-row churn             |         −0.8 [−1.6, +0.1] |       +0.2 [−0.5, +1.0] | −0.7 [−2.1, +0.8] |
+| v2 plain, stable text, fresh input   |   +145.1 [+135.1, +155.4] | +145.7 [+140.1, +151.4] | −0.3 [−1.2, +0.7] |
+| v2 plain, stable text, hoisted input |         +3.1 [−0.9, +7.3] |       +4.1 [−0.2, +8.5] | +0.3 [−1.6, +2.3] |
+| v1 old, off / mount                  |         −2.0 [−2.5, −1.4] |       −1.1 [−2.5, +0.3] | −0.4 [−2.3, +1.6] |
+| v1 old, off / update                 |         −4.6 [−9.5, +0.5] |      −7.8 [−12.2, −3.2] | +1.0 [−1.3, +3.2] |
+| v1 old, off / churn                  |         −3.1 [−4.0, −2.3] |       −2.4 [−3.3, −1.5] | −0.7 [−1.1, −0.2] |
+| v1 old, intent / mount               |          −2.0 [−3.9, 0.0] |       −1.2 [−1.8, −0.6] | −0.4 [−1.2, +0.4] |
+| v1 old, intent / update              |         −5.2 [−6.4, −3.9] |     −10.2 [−13.3, −7.1] | +1.7 [−4.4, +8.1] |
+| v1 old, intent / churn               |         −3.3 [−4.8, −1.7] |       −2.8 [−3.8, −1.7] |  0.0 [−1.8, +1.8] |
+
+- **v2** ([1](https://app.codspeed.io/TanStack/router/runs/6b23e650574f9d6e7f461596),
+  [2](https://app.codspeed.io/TanStack/router/runs/6b23e76ee695a1faf1ef7116),
+  [3](https://app.codspeed.io/TanStack/router/runs/6b23e7c5e695a1faf1ef7127),
+  [4](https://app.codspeed.io/TanStack/router/runs/6b23e8e1e695a1faf1ef7164)):
+  unguarded navigation object and no active matching vs supported flat
+  props, both with a hoisted 50 ms intent plan. Main uses string intent.
+  Stable-text updates toggle a parent attribute rather than a product label.
+- **v1** ([1](https://app.codspeed.io/TanStack/router/runs/6b23e6b2574f9d6e7f4615a6),
+  [2](https://app.codspeed.io/TanStack/router/runs/6b23e714f881895049f7de76),
+  [3](https://app.codspeed.io/TanStack/router/runs/6b23e827e695a1faf1ef7141),
+  [4](https://app.codspeed.io/TanStack/router/runs/6b23e88ae695a1faf1ef7150)):
+  the same split's old component with active tracking, no plan imports or
+  plan effects. All arms use `false` or string intent. This isolates old
+  users from opt-in code; it doesn't measure a mixed tree.
+
+**Custom hosts.** A separate SSR build and browser build hydrated seven
+anchors in jsdom without replacing nodes or reporting recoverable errors.
+A prototype factory bound `forwardRef` hosts to either variant. The plain
+host received no router props. The menu kept its current-page announcement,
+merged class/style and render child; hash selection changed after hydration.
+Disabled and external links, canceled focus and click, successful preload
+and navigation, cyclic host props and ref cleanup passed. This isn't a
+browser or assistive-technology check, or a change to `createLink`.
+
+#### Other independent cuts
+
+These compare against the additive implementation. The
 data-only rows compare `dataPlan(any(hover(), focus()))` with the same
 group in `preloadPlan({ data })`. The hydration rows use the TanStack Start
 deferred-hydration fixture with `when={visible()}`.
@@ -586,6 +766,10 @@ excluded dominant system calls. Don't dismiss this as noise or infer a
 walltime percentage. The other flags were unchanged `trimPathRight` in
 cold optional matching and two Vue SSR memory peaks; the allocation
 profiles don't establish a preload cause.
+
+The [docs-only `12b70b1d29` run](https://app.codspeed.io/TanStack/router/runs/6b23e0ef992cee02cc327d13)
+still flagged all three React cases and both Vue memory peaks. The local
+split experiments above don't change the implementation under CI.
 
 **Supported lifecycle checkpoint (`2f2ab3ea66`).** Compared with the PR before optimization,
 constructing plans inline got faster. It is still slower than main's string
