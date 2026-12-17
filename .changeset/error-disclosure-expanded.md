@@ -5,8 +5,3 @@
 ---
 
 fix: expose the expanded state of the default error disclosure button with aria-expanded
-
-
-
-
-
