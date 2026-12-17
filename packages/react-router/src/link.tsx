@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { jsx } from 'react/jsx-runtime'
 import {
   deepEqual,
   functionalUpdate,
@@ -62,11 +63,13 @@ type LinkState = [
 // different locations and must not be treated as equal here.
 function useStableValues<T extends Array<unknown>>(...values: T): T {
   const stable = React.useRef(values).current
-  values.forEach((value, index) => {
-    if (!deepEqual(stable[index], value, false, true)) {
-      stable[index] = value
+  if (stable !== values) {
+    for (let i = 0; i < values.length; i++) {
+      if (!deepEqual(stable[i], values[i], false, true)) {
+        stable[i] = values[i]
+      }
     }
-  })
+  }
   return stable
 }
 
@@ -270,7 +273,18 @@ export function useLinkProps<
       return [options, () => state] as const
     }
 
-    const dest = { ...options } as any
+    const dest = {
+      to,
+      from: options.from,
+      params: options.params,
+      search: options.search,
+      hash: options.hash,
+      href: options.href,
+      state: options.state,
+      mask: options.mask,
+      unsafeRelative: options.unsafeRelative,
+      _fromLocation: undefined,
+    } as any
     let source: ParsedLocation | undefined
     let state: LinkState
     let hydrationState: LinkState | undefined
@@ -375,13 +389,22 @@ export function useLinkProps<
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router, href, destination, !!plan])
 
-  // Reconcile before parent layout effects can dispatch events. A same-URL
-  // edit keeps the waits of unchanged triggers.
+  // A host can focus before layout, including during a Suspense reveal.
+  // Publish the committed inputs before refs attach; never subscribe here.
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  React.useInsertionEffect(() => {
+    if (plan) {
+      innerRef.activate = (element) =>
+        plan.commit(innerRef, router, dest, element)
+      return () => {
+        innerRef.activate = undefined
+      }
+    }
+    return
+  }, [plan, router, dest])
   // eslint-disable-next-line react-hooks/rules-of-hooks
   React.useLayoutEffect(() => {
-    if (plan) {
-      plan.commit(innerRef, router, dest)
-    }
+    innerRef.activate?.()
   }, [router, href, destination, plan, dest])
 
   // Legacy timers read the new callback only after old passive cleanup.
@@ -441,7 +464,9 @@ export function useLinkProps<
     ) {
       e.preventDefault()
       cancel()
-      innerRef.pending?.forEach((stop) => stop())
+      if (plan) {
+        plan.cancel(innerRef)
+      }
 
       // The current options carry the navigation controls; `dest` only
       // contributes the location the link displays. Navigation builds again
@@ -462,7 +487,7 @@ export function useLinkProps<
     }
   }
   if (plan) {
-    plan.listen(innerRef, router, dest, bind)
+    plan.listen(innerRef, bind)
   }
   bind('onBlur', intent && cancel)
   bind('onMouseLeave', intent && cancel)
@@ -844,6 +869,12 @@ export const Link: LinkComponent<'a'> = React.memo(
           })
         : props.children
 
+    // React 19 can use this fresh props object directly. Keep createElement
+    // for custom hosts (defaultProps) and keys supplied by state props.
+    if (host === 'a' && !('key' in linkProps)) {
+      linkProps.children = children
+      return jsx(host, linkProps)
+    }
     return React.createElement(host, linkProps, children)
   }),
   (isServer ?? typeof window === 'undefined') ? undefined : areLinkPropsEqual,
@@ -861,6 +892,9 @@ function areLinkPropsEqual(
   prev: Record<string, unknown>,
   next: Record<string, unknown>,
 ): boolean {
+  if (prev.children !== next.children) {
+    return false
+  }
   let extraKeys = 0
   for (const key in next) {
     extraKeys++
