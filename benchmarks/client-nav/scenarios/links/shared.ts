@@ -97,6 +97,14 @@ export const scenarioSteps: ReadonlyArray<ScenarioStep> = stepDefs.map(
 )
 
 export function assertStepResult(stepIndex: number, container: HTMLElement) {
+  assertLinks(stepIndex, container, true)
+}
+
+export function assertLinks(
+  stepIndex: number,
+  container: HTMLElement,
+  active: boolean,
+) {
   const step = stepDefs[stepIndex]!
 
   const marker = container.querySelector('[data-testid="page-state"]')
@@ -107,12 +115,23 @@ export function assertStepResult(stepIndex: number, container: HTMLElement) {
   }
 
   const activeLinks = container.querySelectorAll('a.active-link')
-  if (activeLinks.length !== step.activeCount) {
+  const expected = active ? step.activeCount : 0
+  if (activeLinks.length !== expected) {
     throw new Error(
-      `Expected ${step.activeCount} active link(s) after step ${stepIndex}, received ${activeLinks.length}`,
+      `Expected ${expected} active link(s) after step ${stepIndex}, received ${activeLinks.length}`,
     )
   }
-  if (step.activeHrefPart) {
+  if (
+    !active &&
+    container.querySelector(
+      'a[aria-current], a[data-status="active"], a.active',
+    )
+  ) {
+    throw new Error(
+      `Plain Link unexpectedly tracked active state at step ${stepIndex}`,
+    )
+  }
+  if (active && step.activeHrefPart) {
     const href = activeLinks[0]!.getAttribute('href') ?? ''
     if (!href.includes(step.activeHrefPart)) {
       throw new Error(

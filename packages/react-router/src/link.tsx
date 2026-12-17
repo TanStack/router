@@ -61,7 +61,7 @@ type LinkState = [
 // `explicitUndefined` is required: an explicit `undefined` clears an
 // inherited param or search key, so `{}` and `{ category: undefined }` build
 // different locations and must not be treated as equal here.
-function useStableValues<T extends Array<unknown>>(...values: T): T {
+export function useStableValues<T extends Array<unknown>>(...values: T): T {
   const stable = React.useRef(values).current
   if (stable !== values) {
     for (let i = 0; i < values.length; i++) {
@@ -73,7 +73,7 @@ function useStableValues<T extends Array<unknown>>(...values: T): T {
   return stable
 }
 
-function resolveExternalLink(
+export function resolveExternalLink(
   to: string | undefined,
   protocolAllowlist: AnyRouter['protocolAllowlist'],
 ): string | null | undefined {
@@ -90,7 +90,7 @@ function resolveExternalLink(
   return to
 }
 
-function resolveIsActive(
+export function resolveIsActive(
   location: ParsedLocation,
   next: ParsedLocation,
   activeOptions: ActiveOptions | undefined,
@@ -502,7 +502,7 @@ const noop = () => {}
 const STATIC_ACTIVE_OBJECT = { className: 'active' }
 // Options the router consumes; they never reach the element. Every other
 // option is an element prop and passes through.
-const ROUTER_OPTION_KEYS = /* @__PURE__ */ new Set([
+export const ROUTER_OPTION_KEYS = /* @__PURE__ */ new Set([
   'to',
   'params',
   'search',
@@ -551,7 +551,7 @@ function collectElementProps(
 // routing attributes. This is the one place that defines precedence: state
 // props override element props, `ref` and handlers; `href`, `disabled`,
 // `target` and the merged class and style always win.
-function applyLinkState(
+export function applyLinkState(
   props: Record<string, unknown>,
   options: {
     activeProps?: unknown
@@ -677,7 +677,7 @@ export const composeHandlers = (
     (first(event), event.defaultPrevented || second(event))
 }
 
-function getHrefOption(
+export function getHrefOption(
   next: ParsedLocation,
   router: AnyRouter,
   disabled: boolean | undefined,
@@ -888,7 +888,7 @@ export const Link: LinkComponent<'a'> = React.memo(
 // plans are class instances, which deepEqual compares by reference. Element props
 // (`children`, handlers, `style`, ...) are compared by reference only, since
 // they may hold arbitrary (even cyclic) data.
-function areLinkPropsEqual(
+export function areLinkPropsEqual(
   prev: Record<string, unknown>,
   next: Record<string, unknown>,
 ): boolean {

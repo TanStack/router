@@ -918,7 +918,56 @@ The [docs-only `12b70b1d29` run](https://app.codspeed.io/TanStack/router/runs/6b
 still flagged all three React cases and both Vue memory peaks. The local
 split experiments above don't change the implementation under CI.
 
-**Supported lifecycle checkpoint (`2f2ab3ea66`).** Compared with the PR before optimization,
+#### Legacy hook diagnosis and the future Link matrix
+
+The [next CI run](https://app.codspeed.io/TanStack/router/runs/compare/6b22c037417f8fb0ffc88dca..6b24038b20b71081150e511e)
+again flagged React mount, intent mount and churn at `a97698c182`, this
+time with software differences but no hardware warning for those cases.
+To isolate plan setup, run the same three CI workloads under local
+CodSpeed walltime. Five position-balanced blocks each ran main twice,
+the additive PR, the **old export** of the composable one-Link prototype,
+and the additive PR with only the two plan layout effects and insertion
+effect removed. The last arm is diagnostic only: it cannot handle plans.
+
+| Process medians, change in time [paired 95% interval] |       Default mount |        Intent mount |               Churn |
+| ----------------------------------------------------- | ------------------: | ------------------: | ------------------: |
+| Old export vs additive                                |  −5.7% [−8.4, −3.1] | −5.1% [−10.5, +0.7] | −7.0% [−12.1, −1.6] |
+| Old export vs main                                    |  +0.8% [−2.8, +4.6] | −4.7% [−13.1, +4.5] |  −2.9% [−6.3, +0.7] |
+| Main A/A                                              |  +0.3% [−8.2, +9.6] | −4.4% [−10.1, +1.7] |  −1.2% [−5.7, +3.5] |
+| Remove only plan hooks vs additive                    | −9.8% [−14.4, −5.0] | −6.0% [−10.1, −1.7] | −8.4% [−13.7, −2.7] |
+
+The old export also had lower minima than additive in all 15 comparisons
+([one block](https://app.codspeed.io/TanStack/router/runs/compare/6b240e980f8f9433d336a49f..6b240ec92b3189bc2e95ed4f)).
+The results support keeping plan hooks off legacy consumers if we choose
+a separate import. They don't show a consistent gain over main or prove
+Linux simulation would pass. Never conditionally skip hooks on a Link
+that can switch between strings and plans. This PR still ships the
+additive implementation.
+
+The [CI matrix](benchmarks/client-nav/README.md#react-link-matrix-in-codspeed-ci)
+instead measures the **new component**. It uses the same 300-Link mount,
+seven-step churn and eight-step persistent grid as the existing rows.
+The client-only prototype lives outside the published package files.
+No new public export is required. A [serialized local screen](https://app.codspeed.io/TanStack/router/runs/6b241d8011b547f9d0c8ecc3)
+gave these rounded minima in ms per lap:
+
+| Workload          | Existing | Existing intent | Plain | Active | Intent plan | Active + plan |
+| ----------------- | -------: | --------------: | ----: | -----: | ----------: | ------------: |
+| Mount and unmount |      2.2 |             2.4 |   2.2 |    2.1 |         2.3 |           2.3 |
+| Churn             |      3.9 |               — |   3.3 |    3.7 |         3.6 |           3.8 |
+| Persistent grid   |      1.4 |               — | 0.985 |    1.4 |         1.0 |           1.4 |
+
+Treat the grid's extra matching work as a lead, not a speedup claim.
+These are single-worker minima, not paired estimates. The four new rows
+per scenario vary active tracking and intent independently. Focus and
+blur are checked outside timing; no preload is allowed to warm the lap.
+Against `a97698c182`, the private helper exports changed initial and all
+JS by **0 / 0 / 0 B** (raw / Brotli / gzip) in all eight React Vite
+probes. The full local runner was blocked by pnpm's `trustPolicy` check.
+
+#### Supported lifecycle checkpoint
+
+At `2f2ab3ea66`, compared with the PR before optimization,
 constructing plans inline got faster. It is still slower than main's string
 intent. None of the ordinary Link cases establishes a speedup over main.
 Each row uses four order-balanced, fresh CodSpeed walltime processes.

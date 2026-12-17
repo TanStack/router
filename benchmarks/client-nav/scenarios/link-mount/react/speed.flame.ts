@@ -3,7 +3,7 @@ import { setup } from './setup.ts'
 
 const DURATION_MS = 10_000
 
-const test = setup()
+const test = await setup()
 
 try {
   await test.before()

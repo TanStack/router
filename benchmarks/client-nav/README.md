@@ -198,6 +198,43 @@ or navigation. Remove the name filter to run all sizes. Compare identical
 benchmark sources in separate checkouts and repeat fresh processes; a cached
 router or repeatedly initialized tree is not a construction baseline.
 
+## React Link matrix in CodSpeed CI
+
+`link-mount`, `link-churn` and `links` each run four additional React
+workers against the [private client Link](../../packages/react-router/experimental/futureLink.tsx).
+The existing workers, including string intent mount, keep their benchmark
+names and original inline props.
+
+| Worker suffix          | Active behavior                                 | Preload                   |
+| ---------------------- | ----------------------------------------------- | ------------------------- |
+| `future plain`         | None                                            | Off                       |
+| `future active`        | Hoisted `activeLink` matching the row's options | Off                       |
+| `future intent`        | None                                            | Hoisted 50 ms intent plan |
+| `future active-intent` | Same as active                                  | Same as intent            |
+
+The production builds use the same route sources. Vite resolves the
+original Link in `dist/app.js`, and specializes the experimental JSX in
+`dist/plain/app.js` and `dist/active/app.js`. Each worker loads one app,
+selects its router default before mounting and runs the original lap.
+Keep each case in its own `*.bench.ts` file to isolate JIT feedback.
+Warm-up checks the selected build, hrefs, active output and focus/blur
+dwell scheduling and cancellation. Timings cover **binding and teardown**,
+not waiting for intent or running a speculative loader.
+
+Run the matrix locally with the same file selection as CI, using walltime
+on hosts without simulation:
+
+```sh
+CI=1 NX_DAEMON=false pnpm nx run-many -p @benchmarks/client-nav-link-mount-react @benchmarks/client-nav-link-churn-react @benchmarks/client-nav-links-react -t build:client --skipRemoteCache
+cd benchmarks/client-nav
+node ../with-machine.ts build -- env NODE_ENV=production WITH_INSTRUMENTATION=1 codspeed run -m walltime -- ./node_modules/.bin/vitest bench --run --mode benchmark --config ./vitest.react.config.ts --no-file-parallelism scenarios/link-mount/react scenarios/link-churn/react scenarios/links/react
+```
+
+For paired revisions, select an original `speed.bench.ts` or filter to
+legacy test names when comparing against a revision without the experimental
+module. A future comparison requires that module in both revisions. The
+runner pins the workload but builds each revision's own Link.
+
 ## Opt-in React Link performance suite
 
 `link-performance/` contains additional client-navigation and SSR workloads for

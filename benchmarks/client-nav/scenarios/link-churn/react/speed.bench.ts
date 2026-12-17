@@ -4,7 +4,7 @@ import { benchOptions, ticksPerIteration } from '../shared'
 import { setup } from './setup'
 
 test('client-link-churn', async ({ bench }) => {
-  const scenario = setup()
+  const scenario = await setup()
 
   await bench(
     'client-link-churn navigation loop (react)',
