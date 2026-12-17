@@ -944,23 +944,106 @@ Linux simulation would pass. Never conditionally skip hooks on a Link
 that can switch between strings and plans. This PR still ships the
 additive implementation.
 
-The [CI matrix](benchmarks/client-nav/README.md#react-link-matrix-in-codspeed-ci)
-instead measures the **new component**. It uses the same 300-Link mount,
-seven-step churn and eight-step persistent grid as the existing rows.
-The client-only prototype lives outside the published package files.
-No new public export is required. A [serialized local screen](https://app.codspeed.io/TanStack/router/runs/6b241d8011b547f9d0c8ecc3)
-gave these rounded minima in ms per lap:
+#### Future Link vs original Link
 
-| Workload          | Existing | Existing intent | Plain | Active | Intent plan | Active + plan |
-| ----------------- | -------: | --------------: | ----: | -----: | ----------: | ------------: |
-| Mount and unmount |      2.2 |             2.4 |   2.2 |    2.1 |         2.3 |           2.3 |
-| Churn             |      3.9 |               — |   3.3 |    3.7 |         3.6 |           3.8 |
-| Persistent grid   |      1.4 |               — | 0.985 |    1.4 |         1.0 |           1.4 |
+**Original Link** is the [unmodified public component on the PR base](https://github.com/TanStack/router/blob/f116a075d0904327097b9cd2d32f8038f5292069/packages/react-router/src/link.tsx).
+**PR control** is the public Link on `ebcc73a956`, which also supports
+preload plans. **Future Link** is the [private client component](packages/react-router/experimental/futureLink.tsx)
+on that revision. The earlier split's old export isn't a baseline here.
 
-Treat the grid's extra matching work as a lead, not a speedup claim.
-These are single-worker minima, not paired estimates. The four new rows
-per scenario vary active tracking and intent independently. Focus and
-blur are checked outside timing; no preload is allowed to warm the lap.
+**Local walltime, direct comparison.** With active matching enabled,
+none of the six paired median intervals excluded zero. Skipping active
+behavior reduced grid time by about a third, but also removed active
+styling, current-page announcements and the active render child.
+
+| Component and preload                                                                                 | Mount, ms | Churn, ms | Grid, ms |
+| ----------------------------------------------------------------------------------------------------- | --------: | --------: | -------: |
+| [Original, default](https://app.codspeed.io/TanStack/router/runs/6b2435fabab546670b4fc8b8)            |     3.088 |     4.837 |    1.826 |
+| [Future, active](https://app.codspeed.io/TanStack/router/runs/6b24362fbab546670b4fc8cc)               |     2.827 |     4.564 |    1.787 |
+| [Future, plain](https://app.codspeed.io/TanStack/router/runs/6b2436fcbab546670b4fc8ea)                |     2.843 |     4.031 |    1.226 |
+| [Original, string intent](https://app.codspeed.io/TanStack/router/runs/6b243660bab546670b4fc8d8)      |     3.050 |     4.830 |    1.855 |
+| [Future, active + intent plan](https://app.codspeed.io/TanStack/router/runs/6b24369be487980255f5692a) |     3.059 |     4.768 |    1.777 |
+| [Future, intent plan only](https://app.codspeed.io/TanStack/router/runs/6b24376ac41917bd8b1ef07a)     |     2.982 |     4.527 |    1.187 |
+
+| Time vs original with the same preload setting, % [95% interval] | 300-Link mount/unmount |    Seven-step churn |      Eight-step grid |
+| ---------------------------------------------------------------- | ---------------------: | ------------------: | -------------------: |
+| Active vs default                                                |     −8.5 [−18.0, +2.1] |  −5.6 [−12.2, +1.5] |  −2.1 [−15.9, +13.8] |
+| Plain vs default (no tracking)                                   |     −7.9 [−22.4, +9.3] | −16.7 [−23.4, −9.3] | −32.9 [−42.6, −21.6] |
+| Original default A/A                                             |     −5.9 [−14.4, +3.5] |  −5.2 [−11.9, +2.0] |   −3.5 [−13.3, +7.5] |
+| Active + plan vs string intent                                   |     +0.3 [−9.4, +11.0] |   −1.3 [−6.1, +3.8] |   −4.2 [−14.1, +6.8] |
+| Plan only vs string intent (no tracking)                         |      −2.2 [−8.1, +4.0] |  −6.3 [−16.4, +5.1] | −36.0 [−42.3, −29.0] |
+| Original intent A/A                                              |     −2.7 [−10.7, +6.0] |   −1.3 [−5.2, +2.8] |    −2.9 [−7.6, +2.0] |
+
+Four serialized CodSpeed blocks ran in two orders and their reverses.
+Each used eight fresh processes: the six rows above plus a second copy
+of each original configuration. Links in the first table show the first
+block. Times are geometric means of process medians; intervals use
+Student-t on four within-block log ratios, not thousands of individual
+laps. Each worker verified the production app hash before importing it.
+The original used `f116a075d0` React and core sources with the same
+`ebcc73a956` scenario sources and timed loop as the candidate. Candidate
+files matched the Nx outputs byte for byte. Both intent defaults used
+50 ms. Focus and cancellation were checked before timing.
+
+The active variants preserve the fixtures' matching options, not every
+legacy feature: they hoist descriptors instead of building inline props
+and only mark exact matches as current pages. These are whole-app
+comparisons, not the cost of the matcher alone. A/A moved enough that
+small differences are inconclusive, not evidence of equivalence.
+
+**Production JS vs the original Link.** These isolated Vite builds use
+the same generated split product fixture with one Link, not the timing
+apps. For active rows both sides ask for exact matching and an
+`active-link` class. For intent rows the original uses `'intent'` and
+the candidate uses `preloadPlan({ data: intent({ delay: 50 }) })`.
+The mixed menu adds an exact Home link with intent to a plain product
+link with preload off. The original always tracks active state, even
+without an explicit style. The plain and plan-only rows drop that work.
+
+| Future client prototype vs `f116a075d0` | Initial Δ, raw / Brotli / gzip B | All chunks Δ, raw / Brotli / gzip B |
+| --------------------------------------- | -------------------------------: | ----------------------------------: |
+| v1 transition, plain                    |             +2,914 / +801 / +865 |                +2,914 / +808 / +866 |
+| v1 transition, active                   |             +3,188 / +865 / +946 |                +3,188 / +867 / +949 |
+| v1 transition, plan only                |         +5,889 / +1,655 / +1,963 |            +5,889 / +1,656 / +1,965 |
+| v1 transition, active + plan            |         +6,163 / +1,727 / +2,052 |            +6,163 / +1,718 / +2,051 |
+| v1 transition, mixed menu               |         +6,163 / +1,775 / +2,055 |            +6,163 / +1,787 / +2,054 |
+| v2 standalone, plain                    |               −502 / −129 / −204 |                  −502 / −115 / −202 |
+| v2 standalone, active                   |                  +114 / +18 / +5 |                     +114 / +21 / +6 |
+| v2 standalone, plan only                |             +2,605 / +782 / +961 |                +2,605 / +789 / +962 |
+| v2 standalone, active + plan            |           +3,228 / +996 / +1,158 |              +3,228 / +986 / +1,156 |
+| v2 standalone, mixed menu               |           +3,228 / +995 / +1,153 |              +3,228 / +998 / +1,151 |
+
+The v1 transition uses the actual benchmark adapter alongside the PR's
+public Link. It doesn't estimate a refactored, integrated v1 component.
+Removing route-bound Link fields alone saved 161 raw B; importing shared
+helpers still retained the [public component initializer](packages/react-router/src/link.tsx#L860).
+The standalone probe additionally let the unused `memo` and `forwardRef`
+calls drop. Source maps and the disappearance of legacy viewport handling
+confirmed the boundary. All three lazy chunks kept their raw sizes.
+The prototype is client-only: these are not release sizes for a complete
+v2 implementation. In particular, don't count the plain saving as a
+like-for-like reduction or mistake the plan for just a string handler.
+
+**Linux CI, simulated CPU ms per lap.** The [base and PR runs](https://app.codspeed.io/TanStack/router/runs/compare/6b22c037417f8fb0ffc88dca..6b2427c138dbc9c4ea3be012)
+contain all twelve new cases on the PR, but the original intent worker
+exists only for mount. Compare default with active and string intent with
+active + plan. The future workers have new identities; these are side-by-side
+readings, not CodSpeed regression verdicts on the new implementation.
+
+| Workload | Original | Original intent | PR control | PR control, string intent | Future plain | Future active | Future intent | Future active + plan |
+| -------- | -------: | --------------: | ---------: | ------------------------: | -----------: | ------------: | ------------: | -------------------: |
+| Mount    |    186.3 |           201.4 |      195.3 |                     208.2 |        185.1 |         187.7 |         204.6 |                206.5 |
+| Churn    |    276.1 |               — |      288.3 |                         — |        256.9 |         275.4 |         307.2 |                325.2 |
+| Grid     |    103.5 |               — |      104.4 |                         — |         67.0 |         102.7 |          67.0 |                106.4 |
+
+CodSpeed flagged the three PR control mount/churn rows against the
+original and reported hardware and software differences. Don't compare
+the 325.2 ms active + plan churn row to 276.1 ms as if both bound intent.
+The local comparison includes that missing control.
+
+The [matrix command](benchmarks/client-nav/README.md#react-link-matrix-in-codspeed-ci)
+and [earlier single local screen](https://app.codspeed.io/TanStack/router/runs/6b241d8011b547f9d0c8ecc3)
+compare two components on the **same revision**, not against main.
 Against `a97698c182`, the private helper exports changed initial and all
 JS by **0 / 0 / 0 B** (raw / Brotli / gzip) in all eight React Vite
 probes. The full local runner was blocked by pnpm's `trustPolicy` check.

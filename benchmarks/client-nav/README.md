@@ -202,8 +202,12 @@ router or repeatedly initialized tree is not a construction baseline.
 
 `link-mount`, `link-churn` and `links` each run four additional React
 workers against the [private client Link](../../packages/react-router/experimental/futureLink.tsx).
-The existing workers, including string intent mount, keep their benchmark
-names and original inline props.
+The four unqualified workers, including string intent mount, keep their
+benchmark names and original inline props. **They import the public Link
+of the revision being tested.** On `ebcc73a956` that is the additive PR
+implementation, not the original Link from `f116a075d0`. The internal
+`legacy` selector names the public entry point, not a pinned revision.
+See the [direct comparison with the original Link](../../PROPOSAL.md#future-link-vs-original-link).
 
 | Worker suffix          | Active behavior                                 | Preload                   |
 | ---------------------- | ----------------------------------------------- | ------------------------- |
@@ -213,7 +217,7 @@ names and original inline props.
 | `future active-intent` | Same as active                                  | Same as intent            |
 
 The production builds use the same route sources. Vite resolves the
-original Link in `dist/app.js`, and specializes the experimental JSX in
+revision's public Link in `dist/app.js` and specializes the experimental JSX in
 `dist/plain/app.js` and `dist/active/app.js`. Each worker loads one app,
 selects its router default before mounting and runs the original lap.
 Keep each case in its own `*.bench.ts` file to isolate JIT feedback.
