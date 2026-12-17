@@ -1,5 +1,6 @@
 import type { RouteIds } from './routeInfo'
 import type { RegisteredRouter } from './router'
+import type { AnyRouteMatch } from './Matches'
 
 export type NotFoundError = {
   /**
@@ -38,4 +39,9 @@ export function notFound(options: NotFoundError = {}) {
 /** Determine if a value is a TanStack Router not-found error. */
 export function isNotFound(obj: any): obj is NotFoundError {
   return obj?.isNotFound === true
+}
+
+/** Whether this match displays a not-found view, including in its outlet. */
+export function isNotFoundMatch(match: AnyRouteMatch): boolean {
+  return match.status === 'notFound' || !!match._notFound
 }
