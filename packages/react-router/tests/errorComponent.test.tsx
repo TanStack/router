@@ -16,6 +16,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   notFound,
 } from '../src'
 import {
@@ -279,6 +280,54 @@ describe.each([true, false])(
     })
   },
 )
+
+test('a lazy load fallback keeps the layout and retries only on invalidation', async () => {
+  const onCatch = vi.fn()
+  const loader = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue('ready')
+  const root = createRootRoute({})
+  const section = createRoute({
+    getParentRoute: () => root,
+    path: 'section',
+    component: () => (
+      <main>
+        <input />
+        <Outlet />
+      </main>
+    ),
+    errorComponent: lazyRouteComponent(async () => ({
+      default: ({ reset }: ErrorComponentProps) => (
+        <button onClick={reset}>Offline</button>
+      ),
+    })),
+    onCatch,
+  })
+  const child = createRoute({
+    getParentRoute: () => section,
+    path: 'child',
+    loader,
+    component: () => <p>Ready</p>,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([section.addChildren([child])]),
+    history: createMemoryHistory({ initialEntries: ['/section'] }),
+    defaultErrorComponent: MyErrorComponent,
+  })
+  await router.load()
+  render(<RouterProvider router={router} />)
+  const input = screen.getByRole('textbox')
+  await act(() => router.navigate({ to: '/section/child' }))
+  const fallback = screen.getByText('Offline')
+  fireEvent.click(fallback)
+  expect(screen.getByText('Offline')).toBe(fallback)
+  expect(loader).toHaveBeenCalledOnce()
+  expect(onCatch).not.toHaveBeenCalled()
+  await act(() => router.invalidate())
+  expect(screen.getByText('Ready')).toBeVisible()
+  expect(screen.getByRole('textbox')).toBe(input)
+})
 
 test('global catch boundary resets when a background child generation recovers', async () => {
   const refresh = createControlledPromise<number>()
