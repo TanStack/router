@@ -347,6 +347,14 @@ to replace the prepared arm with an equivalent plan constructed inside
 each row. This measures both construction and reconciliation. Keep the
 same four replica orders for each comparison.
 
+To compare two plan implementations against the same main and A/A controls,
+also set `LINK_PRIOR` to the previous production `dist` directory containing
+`client-preload/app.js`. This replaces the client `current` arm with `prior`,
+using its own prepared plan (or `prior-inline` for `LINK_INLINE=1` updates).
+Use `-t 'update intent'` to include all four arms. Compare each process's
+candidate median to its own prior and main medians before summarizing ratios;
+the many rounds within a process are not independent replicas.
+
 ### Stable paired comparisons
 
 For regression decisions, prefer the paired runner over a whole-file Vitest

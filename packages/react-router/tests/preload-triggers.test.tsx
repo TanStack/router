@@ -571,24 +571,21 @@ test('a parent layout effect sees the new custom trigger at the same URL', async
 })
 
 test.each(['disable', 'retarget'])(
-  'a queued event cannot restore an obsolete subscription after %s',
+  'a focus handler cannot restore an obsolete subscription after %s',
   (change) => {
     const { router, beforeLoad } = setup()
     const highlighted = createTrigger(({ element, signal, fire }) => {
       element.addEventListener('highlight', fire, { signal })
     })
-    const plan = preloadPlan({ data: any(intent(), highlighted()) })
+    const plan = preloadPlan({ data: any(focus(), highlighted()) })
     function Row() {
       const [changed, setChanged] = React.useState(false)
       return (
         <Link
           to={changed && change === 'retarget' ? '/products/2' : '/products/1'}
           preload={changed && change === 'disable' ? false : plan}
-        >
-          <span onTouchStart={() => flushSync(() => setChanged(true))}>
-            Product
-          </span>
-        </Link>
+          onFocus={() => flushSync(() => setChanged(true))}
+        />
       )
     }
     render(
@@ -596,7 +593,7 @@ test.each(['disable', 'retarget'])(
         <Row />
       </RouterContextProvider>,
     )
-    fireEvent.touchStart(screen.getByText('Product'))
+    fireEvent.focus(screen.getByRole('link'))
     beforeLoad.mockClear()
     screen.getByRole('link').dispatchEvent(new Event('highlight'))
     if (change === 'disable') {
@@ -624,6 +621,30 @@ test('changing an inline consumer ref keeps a pending wait on the same anchor', 
   view.rerender(app())
   await vi.advanceTimersByTimeAsync(25)
   expect(beforeLoad).toHaveBeenCalledOnce()
+})
+
+test('ref focus uses the latest history state with an unchanged plan and URL', () => {
+  const { router, beforeLoad } = setup()
+  const plan = preloadPlan({ data: focus() })
+  const app = (selected: boolean) => (
+    <RouterContextProvider router={router}>
+      <Link
+        to="/products/1"
+        state={{ payload: { self: selected } }}
+        preload={plan}
+        ref={selected ? (element) => element?.focus() : undefined}
+      />
+    </RouterContextProvider>
+  )
+  const view = render(app(false))
+  view.rerender(app(true))
+  expect(beforeLoad).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      location: expect.objectContaining({
+        state: expect.objectContaining({ payload: { self: true } }),
+      }),
+    }),
+  )
 })
 
 test('a Link resumes its subscriptions when Suspense reveals it again', async () => {
@@ -655,6 +676,44 @@ test('a Link resumes its subscriptions when Suspense reveals it again', async ()
     wait.resolve()
   })
   screen.getByRole('link').dispatchEvent(new Event('highlight'))
+  expect(beforeLoad).toHaveBeenCalledOnce()
+})
+
+test('a ref can focus the same Link when Suspense reveals it', async () => {
+  const { router, beforeLoad } = setup()
+  const wait = createControlledPromise<void>()
+  const focusRef = (element: HTMLAnchorElement | null) => element?.focus()
+  const subscribe = vi.fn()
+  const highlighted = createTrigger(({ element, signal, fire }) => {
+    subscribe()
+    element.addEventListener('highlight', fire, { signal })
+  })
+  const plan = preloadPlan({ data: any(focus(), highlighted()) })
+  function Sibling({ suspend }: { suspend: boolean }) {
+    if (suspend) {
+      throw wait
+    }
+    return null
+  }
+  const app = (suspend: boolean) => (
+    <RouterContextProvider router={router}>
+      <React.Suspense fallback={<button autoFocus>Loading</button>}>
+        <Link to="/products/1" preload={plan} ref={focusRef} />
+        <Sibling suspend={suspend} />
+      </React.Suspense>
+    </RouterContextProvider>
+  )
+  const view = render(app(false))
+  expect(beforeLoad).toHaveBeenCalledOnce()
+  view.rerender(app(true))
+  expect(screen.getByRole('button')).toHaveFocus()
+  expect(subscribe).toHaveBeenCalledOnce()
+  beforeLoad.mockClear()
+  await act(async () => {
+    view.rerender(app(false))
+    wait.resolve()
+  })
+  expect(screen.getByRole('link')).toHaveFocus()
   expect(beforeLoad).toHaveBeenCalledOnce()
 })
 

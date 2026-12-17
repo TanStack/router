@@ -11,6 +11,7 @@ const server = typeof document === 'undefined'
 const side = server ? 'ssr' : 'client'
 const current = resolve(import.meta.dirname, 'dist')
 const baseline = process.env.LINK_BASELINE!
+const prior = !server && process.env.LINK_PRIOR
 const replica = Number(process.env.LINK_REPLICA ?? 0)
 // Balance both position and immediate predecessor over four fresh processes.
 const order = [
@@ -30,8 +31,11 @@ type CatalogApp = Pick<typeof App, 'serverEnvironment' | 'createCatalog'> &
   Partial<Pick<typeof Prepared, 'catalogPlan' | 'inlinePlan'>>
 const apps = new Map<string, CatalogApp>()
 for (const arm of order[replica % 4]!) {
-  const path = arm === 'base' || arm === 'control' ? baseline : current
-  const entry = !server && arm === 'prepared' ? 'client-preload' : side
+  const previous = arm === 'current' && prior
+  const path =
+    arm === 'base' || arm === 'control' ? baseline : previous || current
+  const entry =
+    !server && (arm === 'prepared' || previous) ? 'client-preload' : side
   const url = pathToFileURL(resolve(path, entry, 'app.js'))
   url.searchParams.set('arm', arm)
   const app: CatalogApp = await import(/* @vite-ignore */ url.href)
@@ -78,9 +82,20 @@ for (const phase of server
         arm === 'prepared' && (server || mode === 'disabled')
       const inline =
         phase === 'update' &&
-        arm === 'prepared' &&
+        mode === 'intent' &&
+        !!app.inlinePlan &&
         process.env.LINK_INLINE === '1'
-      const label = `${phase} ${mode} ${candidateControl ? 'candidate-control' : inline ? 'inline' : arm}`
+      const name =
+        prior && arm === 'current'
+          ? inline
+            ? 'prior-inline'
+            : 'prior'
+          : candidateControl
+            ? 'candidate-control'
+            : inline
+              ? 'inline'
+              : arm
+      const label = `${phase} ${mode} ${name}`
       test(
         label,
         async ({ bench }) => {
