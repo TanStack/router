@@ -4,7 +4,6 @@ import {
   BaseRootRoute,
   BaseRoute,
   isNotFound,
-  isNotFoundMatch,
   notFound,
   redirect,
 } from '../src'
@@ -55,8 +54,9 @@ describe('hydration route chunks below a server boundary', () => {
       generation++
     })
     await router.load()
-    expect(router.state.matches.find(isNotFoundMatch)).toMatchObject({
+    expect(router.state.matches[1]).toMatchObject({
       routeId: '/app',
+      _notFound: true,
       loaderData: 1,
     })
   })
