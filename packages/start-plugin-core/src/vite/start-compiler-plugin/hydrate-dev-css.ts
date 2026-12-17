@@ -38,6 +38,37 @@ function decodeHydrateCssSourceId(id: string): string | undefined {
   return Buffer.from(encodedSource, 'base64url').toString('utf8')
 }
 
+function parseHydrateBoundaryIndex(url: string): number {
+  const queryIndex = url.indexOf('?')
+  if (queryIndex < 0) {
+    return Number.POSITIVE_INFINITY
+  }
+  const splitId = new URLSearchParams(url.slice(queryIndex + 1)).get(tssHydrate)
+  if (!splitId) {
+    return Number.POSITIVE_INFINITY
+  }
+  const separatorIndex = splitId.indexOf('_')
+  if (separatorIndex <= 0) {
+    return Number.POSITIVE_INFINITY
+  }
+  const parsed = Number.parseInt(splitId.slice(0, separatorIndex), 36)
+  return Number.isNaN(parsed) ? Number.POSITIVE_INFINITY : parsed
+}
+
+function sortHydrateSplitImports(imports: Array<string>): Array<string> {
+  // hydrate-when-transform prepends split declarations with unshiftContainer,
+  // reversing sibling order (e.g. 2, 1, 0). Sort by boundary index so dev CSS
+  // cascade order matches source / SSR order (0, 1, 2).
+  return imports
+    .map((url, order) => ({
+      url,
+      order,
+      boundaryIndex: parseHydrateBoundaryIndex(url),
+    }))
+    .sort((a, b) => a.boundaryIndex - b.boundaryIndex || a.order - b.order)
+    .map((entry) => entry.url)
+}
+
 function extractImportsFromAst(ast: unknown): {
   staticImports: Array<string>
   hydrateSplitImports: Array<string>
@@ -106,7 +137,10 @@ function extractImportsFromAst(ast: unknown): {
     }
   }
 
-  return { staticImports, hydrateSplitImports }
+  return {
+    staticImports,
+    hydrateSplitImports: sortHydrateSplitImports(hydrateSplitImports),
+  }
 }
 
 function stripViteTimestamp(url: string): string {
@@ -115,18 +149,22 @@ function stripViteTimestamp(url: string): string {
     return url
   }
   const pathname = url.slice(0, queryIndex)
-  const params = new URLSearchParams(url.slice(queryIndex + 1))
-  if (!params.has('t')) {
-    return url
-  }
-  params.delete('t')
-  const nextQuery = params.toString()
-  return nextQuery ? `${pathname}?${nextQuery}` : pathname
+  const rawQuery = url.slice(queryIndex + 1)
+  // Preserve bare query flags (e.g. ?raw, ?url, ?inline) verbatim;
+  // URLSearchParams.toString() would rewrite them to ?raw=, bypassing checks.
+  const parts = rawQuery
+    .split('&')
+    .filter((part) => part !== '' && part !== 't' && !part.startsWith('t='))
+  return parts.length > 0 ? `${pathname}?${parts.join('&')}` : pathname
 }
 
-function normalizeClientImportUrl(rawUrl: string, base: string): string {
+function normalizeClientImportUrl(
+  rawUrl: string,
+  base: string,
+  stripBase: boolean,
+): string {
   let url = rawUrl
-  if (base !== '/' && url.startsWith(base)) {
+  if (stripBase && base !== '/' && url.startsWith(base)) {
     url = `/${url.slice(base.length)}`
   }
   url = stripViteTimestamp(url)
@@ -145,8 +183,10 @@ function shouldCrawlClientModule(url: string): boolean {
   if (!url.startsWith('/')) {
     return false
   }
+  // Skip Vite's pre-bundled dep cache and internal virtual prefixes, while still
+  // allowing linked workspace packages under /node_modules/ (e.g. preserveSymlinks).
   if (
-    url.includes('/node_modules/') ||
+    url.includes('/node_modules/.vite/') ||
     url.startsWith('/@vite/') ||
     url.startsWith('/@id/') ||
     url.startsWith('/@react-refresh')
@@ -156,13 +196,9 @@ function shouldCrawlClientModule(url: string): boolean {
   return true
 }
 
-function toClientDevUrl(
-  entry: string,
-  rootDirectory: string,
-  base: string,
-): string {
-  if (entry.startsWith('/@fs/') || (base !== '/' && entry.startsWith(base))) {
-    return normalizeClientImportUrl(entry, base)
+function toClientDevUrl(entry: string, rootDirectory: string): string {
+  if (entry.startsWith('/@fs/')) {
+    return normalizeClientImportUrl(entry, '/', false)
   }
 
   const normalizedRoot = rootDirectory.replace(/\\/g, '/')
@@ -172,29 +208,30 @@ function toClientDevUrl(
     /^[A-Za-z]:\//.test(normalizedEntry) ||
     (normalizedEntry.startsWith('/') &&
       normalizedRoot.startsWith('/') &&
-      !normalizedEntry.startsWith('/src/') &&
       normalizedEntry.includes(normalizedRoot))
 
   if (isAbsoluteFsPath) {
-    return resolveDevUrl(rootDirectory, entry)
+    return normalizeClientImportUrl(
+      resolveDevUrl(rootDirectory, entry),
+      '/',
+      false,
+    )
   }
 
   if (entry.startsWith('/')) {
     const resolvedFromRoot = resolveDevUrl(rootDirectory, entry)
     if (resolvedFromRoot.startsWith('/@fs/')) {
-      // Distinguish root-relative dev URLs (e.g. /src/...) from absolute FS paths
-      // outside root (e.g. /Users/.../packages/ui/...).
       const cleanPath = cleanId(normalizedEntry)
       const rootTopSegment = normalizedRoot.split('/').filter(Boolean)[0]
       const entryTopSegment = cleanPath.split('/').filter(Boolean)[0]
       if (rootTopSegment && entryTopSegment === rootTopSegment) {
-        return resolvedFromRoot
+        return normalizeClientImportUrl(resolvedFromRoot, '/', false)
       }
     }
-    return normalizeClientImportUrl(entry, base)
+    return normalizeClientImportUrl(entry, '/', false)
   }
 
-  return normalizeClientImportUrl(entry, base)
+  return normalizeClientImportUrl(entry, '/', false)
 }
 
 export async function collectClientHydrateCss(opts: {
@@ -210,8 +247,8 @@ export async function collectClientHydrateCss(opts: {
   const cssUrls: Array<string> = []
   const seenCssUrls = new Set<string>()
 
-  async function visit(rawUrl: string): Promise<void> {
-    const url = normalizeClientImportUrl(rawUrl, base)
+  async function visit(rawUrl: string, stripBase: boolean): Promise<void> {
+    const url = normalizeClientImportUrl(rawUrl, base, stripBase)
     if (visitedUrls.has(url)) {
       return
     }
@@ -258,15 +295,15 @@ export async function collectClientHydrateCss(opts: {
 
     const { staticImports, hydrateSplitImports } = extractImportsFromAst(parsed)
     for (const depUrl of staticImports) {
-      await visit(depUrl)
+      await visit(depUrl, true)
     }
     for (const depUrl of hydrateSplitImports) {
-      await visit(depUrl)
+      await visit(depUrl, true)
     }
   }
 
   for (const entry of entries) {
-    await visit(toClientDevUrl(entry, rootDirectory, base))
+    await visit(toClientDevUrl(entry, rootDirectory), false)
   }
 
   return { cssUrls, visitedFiles }
@@ -299,8 +336,18 @@ export function generateHydrateDevCssModule(
     )
     lines.push(
       'if (import.meta.hot) {',
+      '  let __tsrActive = true',
       `  const __tsrPrevCssModules = [${prevEntries.join(', ')}]`,
+      '  import.meta.hot.dispose(() => {',
+      '    __tsrActive = false',
+      '  })',
+      '  import.meta.hot.prune(() => {',
+      '    __tsrActive = false',
+      '  })',
       `  import.meta.hot.accept([${deps.join(', ')}], (mods) => {`,
+      '    if (!__tsrActive) {',
+      '      return',
+      '    }',
       '    for (let i = 0; i < mods.length; i++) {',
       '      const mod = mods[i]',
       '      if (mod && JSON.stringify(mod.default) !== __tsrPrevCssModules[i]) {',
@@ -366,7 +413,7 @@ export function createHydrateDevCssPlugins(opts: {
           if (!owner) {
             try {
               await this.environment.transformRequest(
-                toClientDevUrl(sourceId, root, base),
+                toClientDevUrl(sourceId, root),
               )
             } catch {
               // ignore - source may no longer exist
@@ -441,10 +488,13 @@ export function createHydrateDevCssPlugins(opts: {
             continue
           }
 
+          // Pass isHmr=true so Vite updates lastHMRTimestamp and appends a
+          // cache-busting ?t= query when the owner re-imports the virtual module.
           this.environment.moduleGraph.invalidateModule(
             virtualModule,
             undefined,
             ctx.timestamp,
+            true,
           )
 
           // If only a transitive dependency changed (not the owner itself),
