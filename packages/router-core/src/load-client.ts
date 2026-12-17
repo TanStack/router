@@ -1,5 +1,6 @@
 // Keep this filename free of a secondary extension so declaration generation
 // can rewrite relative imports for both ESM and CJS.
+import { isServer } from '@tanstack/router-core/isServer'
 import { FALLBACK_DEFAULT, FALLBACK_NONE, FALLBACK_ROUTE } from './Matches'
 import { isNotFound } from './not-found'
 import { isRedirect } from './redirect'
@@ -870,21 +871,34 @@ function createLoaderTask(
     if (outlet === false || signal.aborted) {
       return
     }
+    if (
+      outlet &&
+      (options[6 /* hydration */]?.[1 /* recordedEnd */] === index + 1 ||
+        (match._notFound && router.options.notFoundMode === 'root'))
+    ) {
+      try {
+        const lazy = loadLazy(route)
+        if (lazy) {
+          await (task.lazy = waitFor(lazy, signal))
+        }
+      } catch {
+        // Discovery alone cannot override a known outlet or fire onError.
+      }
+      if (task.lazy && !signal.aborted) {
+        onReady?.()
+      }
+      if (signal.aborted) {
+        return
+      }
+    }
     try {
-      // Only a transported outlet still needs client discovery.
-      const chunk = !outlet
-        ? loadRouteChunk(route, undefined, onReady, task)
-        : options[6 /* hydration */]?.[1 /* recordedEnd */] === index + 1
-          ? (task.lazy = loadLazy(route))
-          : loadComponents(route, 'component', task)
+      const chunk = outlet
+        ? loadComponents(route, 'component', task)
+        : loadRouteChunk(route, undefined, onReady, task)
       if (chunk) {
         await waitFor(chunk, signal)
       }
     } catch (cause) {
-      // Discovery alone cannot override the transported failure or fire onError.
-      if (outlet && !('layout' in task)) {
-        return
-      }
       const end = lifecycleEnd(lane[1 /* matches */])
       if (!end || index + 1 < end) {
         return [
@@ -951,15 +965,14 @@ export async function getLoadBoundary(
   signal: AbortSignal | undefined,
   limit = matches.length - 1,
   tasks?: Array<LoaderTask> | false,
+  lazyErrors?: Map<AnyRoute, unknown>,
 ): Promise<number> {
   // A fuzzy miss searches the whole path but defaults to its eager owner.
   // A thrown miss starts and defaults at its target within the original cap.
   const outcome = indexed?.[1 /* outcome */]
   const error = outcome?.[0] === ERROR
   const routeId = outcome?.[0 /* kind */] === NOT_FOUND && outcome[1].routeId
-  const source =
-    indexed?.[0 /* index */] ??
-    (router.options.notFoundMode === 'root' ? 0 : matches.length - 1)
+  const source = indexed?.[0 /* index */] ?? matches.length - 1
   const target = routeId
     ? (findFirstRouteMatch(matches, routeId)?.index ?? 0)
     : source
@@ -973,12 +986,18 @@ export async function getLoadBoundary(
       const task = tasks && tasks.length && tasks[i - tasks[0]![0]]
       const loading = task
         ? task.lazy
-        : tasks !== false && !signal?.aborted && loadLazy(route)
+        : tasks !== false &&
+          !signal?.aborted &&
+          !((isServer ?? router.isServer) && lazyErrors?.has(route)) &&
+          loadLazy(route)
       if (loading) {
         await (signal ? waitFor(loading, signal) : loading)
       }
-    } catch {
+    } catch (cause) {
       // A failed lazy import can still have an eager boundary.
+      if (isServer ?? router.isServer) {
+        lazyErrors?.set(route, cause)
+      }
     }
     if (signal?.aborted) {
       throw signal
@@ -1073,11 +1092,22 @@ export async function loadBoundaryChunk(
   hydrate?: boolean,
 ) {
   const route = getRoute(router, match)
-  if (hydrate) {
-    // A client-only outlet already started its options alongside the loader.
-    const lazy = task ? task[2 /* chunkFailure */] : active() && loadLazy(route)
-    if (lazy) {
-      await lazy
+  // A known owner doesn't need discovery before its guards run.
+  if (
+    hydrate ||
+    (match._notFound &&
+      !match._fallback &&
+      router.options.notFoundMode === 'root')
+  ) {
+    try {
+      const lazy = task ? task.lazy : active() && loadLazy(route)
+      if (lazy) {
+        await lazy
+      }
+    } catch (cause) {
+      if (hydrate && !task) {
+        throw cause
+      }
     }
   }
   if (!active()) {
@@ -1291,14 +1321,21 @@ async function reduceLane(
     }
     if (index === boundary) {
       layoutChunk = task
-      if (failure?.[1][0] !== ERROR || !failure[2] || !task.layout) {
+      if (failure?.[1][0] !== ERROR || !failure[2]) {
         break
       }
-      try {
-        await waitFor(task.layout, signal)
-        break
-      } catch {
-        // The original task already normalized this import failure, including redirects.
+      // A transported outlet task loads just the layout, after its options.
+      // An ordinary task may also be waiting for unrelated pending UI.
+      if (failure !== hydration?.[2 /* failure */]) {
+        if (!task.layout) {
+          break
+        }
+        try {
+          await waitFor(task.layout, signal)
+          break
+        } catch {
+          // The original task already normalized this import failure, including redirects.
+        }
       }
     }
     const chunk = await task[2 /* chunkFailure */]
@@ -1460,13 +1497,15 @@ async function executeClientLane(
       if (plannedBoundary < 0) {
         plannedBoundary = end = matches.length
       } else {
-        plannedBoundary = await getLoadBoundary(
-          router,
-          matches,
-          undefined,
-          signal,
-          plannedBoundary,
-        )
+        if (router.options.notFoundMode !== 'root') {
+          plannedBoundary = await getLoadBoundary(
+            router,
+            matches,
+            undefined,
+            signal,
+            plannedBoundary,
+          )
+        }
         end = plannedBoundary + 1
       }
     }
@@ -1625,6 +1664,14 @@ async function executeClientLane(
 
     if (tx) {
       tx[7 /* planning */] = false
+    }
+    if (!failure && hydration?.[2 /* failure */]?.[2 /* outlet */] === false) {
+      // A recorded replacement skips its hooks, not its parent's new context.
+      const match = matches[end]!
+      match.context = {
+        ...(matches[end - 1]?.context ?? router.options.context),
+        ...match._ctx,
+      }
     }
     const lane = matched as ContextualizedLane
     const tasks: Array<LoaderTask> = []
@@ -2749,7 +2796,6 @@ export async function hydrate(router: AnyRouter): Promise<void> {
       // Legacy outlet misses have a payload but no recorded handler.
       let failure: IndexedOutcome | undefined
       if (recorded >= prefix && last && (!last.g || last.e)) {
-        matches[recorded]!.context = candidates[recorded]!.context
         const cause = last.e
         failure = [
           recorded,

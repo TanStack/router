@@ -484,10 +484,27 @@ function abortMatches(
   }
 }
 
+function chunkFailure(
+  router: AnyRouter,
+  lane: ContextualizedLane,
+  index: number,
+  route: AnyRoute,
+  cause: unknown,
+  signal?: AbortSignal,
+): IndexedOutcome {
+  // A shared import can reject with the same redirect in multiple requests.
+  // Resolving it writes both the request location and the Location header.
+  if (isRedirect(cause)) {
+    cause = Object.assign(cause.clone(), { options: { ...cause.options } })
+  }
+  return [index, normalizeError(router, lane, route, cause, signal)]
+}
+
 async function loadNormalChunks(
   router: AnyRouter,
   lane: ContextualizedLane,
   end: number,
+  lazyErrors: Map<AnyRoute, unknown> | undefined,
   signal?: AbortSignal,
   layout?: boolean,
 ): Promise<IndexedOutcome | undefined> {
@@ -499,31 +516,27 @@ async function loadNormalChunks(
     }
     const route = getRoute(router, match)
     try {
-      const loading =
-        layout && index + 1 === end
-          ? preloadComponent(route.options.component)
-          : loadRouteChunk(route)
+      const layoutOnly = layout && index + 1 === end
+      if (!layoutOnly && lazyErrors?.has(route)) {
+        throw lazyErrors.get(route)
+      }
+      const loading = layoutOnly
+        ? preloadComponent(route.options.component)
+        : loadRouteChunk(route)
       if (loading) {
         const chunk = loading.then(
           () => {
             signal?.throwIfAborted()
             return undefined
           },
-          (cause) => {
-            signal?.throwIfAborted()
-            return [
-              index,
-              normalizeError(router, lane, route, cause, signal),
-            ] as IndexedOutcome
-          },
+          (cause) => chunkFailure(router, lane, index, route, cause, signal),
         )
         // Route-order reduction can return before later chunks settle.
         void chunk.catch(() => {})
         chunks.push(chunk)
       }
     } catch (cause) {
-      signal?.throwIfAborted()
-      chunks.push([index, normalizeError(router, lane, route, cause, signal)])
+      chunks.push(chunkFailure(router, lane, index, route, cause, signal))
     }
   }
   for (const chunk of chunks) {
@@ -552,14 +565,19 @@ async function executeServerLane(
   const signal = opts?._signal
   const serverSsr = router.serverSsr
 
+  // Discovery may visit a lazy route before we know its chunk is required.
+  // Keep rejections local to this request; another request can already retry.
+  let lazyErrors: Map<AnyRoute, unknown> | undefined
   let plannedBoundary = matched.matches.findIndex((match) => match._notFound)
-  if (plannedBoundary >= 0) {
+  if (plannedBoundary >= 0 && router.options.notFoundMode !== 'root') {
     plannedBoundary = await getLoadBoundary(
       router,
       matched.matches,
       undefined,
       signal,
       plannedBoundary,
+      undefined,
+      (lazyErrors = new Map()),
     )
   }
   // Reuse the request-local promise to queue loader starts and publication.
@@ -576,6 +594,9 @@ async function executeServerLane(
       lane.matches,
       lane.failure,
       signal,
+      undefined,
+      undefined,
+      (lazyErrors ??= new Map()),
     )
     signal?.throwIfAborted()
     loaderEnd = Math.min(loaderEnd, plannedBoundary + 1)
@@ -678,6 +699,8 @@ async function executeServerLane(
         failure,
         signal,
         limit,
+        undefined,
+        (lazyErrors ??= new Map()),
       )
     }
     const first = failure
@@ -698,6 +721,8 @@ async function executeServerLane(
           failure,
           signal,
           limit,
+          undefined,
+          (lazyErrors ??= new Map()),
         )
       }
     }
@@ -707,6 +732,7 @@ async function executeServerLane(
     router,
     lane,
     layout ? boundary + 1 : boundary,
+    lazyErrors,
     signal,
     layout,
   )

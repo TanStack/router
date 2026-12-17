@@ -166,7 +166,7 @@ If `/posts/$postId` defines a `notFoundComponent`, it replaces the post componen
 
 The same rule applies to the root. Its outlet displays a child's missing resource, even when the child targets `rootRouteId`. If the root's own `beforeLoad` or `loader` throws `notFound()`, the fallback replaces the root component. A separate `shellComponent` stays mounted in both cases.
 
-If no route in that search defines a `notFoundComponent`, TanStack Router renders `defaultNotFoundComponent` or `<p>Not Found</p>` in the throwing or targeted route's place.
+If no route in that search defines a `notFoundComponent`, TanStack Router renders `defaultNotFoundComponent` or `<p>Not Found</p>` in the throwing or targeted route's place. If a child targets `rootRouteId`, the root stays mounted and its `<Outlet />` renders this fallback too.
 
 Both `beforeLoad` and `loader` can target a matched child. Selecting a child does not run guards or loaders skipped by a failed `beforeLoad`. If a parent is still pending, its outlet cannot display the selected fallback. Required parent loaders still run. If a layout's loader fails without previously loaded data, its failure takes precedence over the child's not-found error.
 
