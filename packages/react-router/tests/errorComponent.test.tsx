@@ -411,6 +411,56 @@ test.each([
   },
 )
 
+test.each([false, true])(
+  'a guard that remains the handler does not restart a rejected lazy fallback (server=%s)',
+  async (isServer) => {
+    const rootImport = createControlledPromise<void>()
+    const retry = createControlledPromise<void>()
+    const importer = vi
+      .fn(async () => {
+        await retry
+        return { default: MyErrorComponent }
+      })
+      .mockRejectedValueOnce(new Error('fallback failed'))
+    const root = createRootRoute({
+      onError: () => {
+        throw notFound({ routeId: child.id })
+      },
+    }).lazy(async () => {
+      await rootImport
+      throw new Error('root import')
+    })
+    const item = createRoute({
+      getParentRoute: () => root,
+      path: 'item',
+      beforeLoad: throwFn,
+      errorComponent: lazyRouteComponent(importer),
+    })
+    const child = createRoute({
+      getParentRoute: () => item,
+      path: 'child',
+      notFoundComponent: () => null,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([item.addChildren([child])]),
+      history: createMemoryHistory({ initialEntries: ['/item/child'] }),
+      isServer,
+    })
+    const done = vi.fn()
+    const load = router.load().then(done)
+    try {
+      await vi.waitFor(() => expect(importer).toHaveBeenCalledOnce())
+      rootImport.resolve()
+      await vi.waitFor(() => expect(done).toHaveBeenCalledOnce())
+      expect(importer).toHaveBeenCalledOnce()
+    } finally {
+      rootImport.resolve()
+      retry.resolve()
+      await load
+    }
+  },
+)
+
 test('a lazy load fallback keeps the layout and retries only on invalidation', async () => {
   const onCatch = vi.fn()
   const loader = vi

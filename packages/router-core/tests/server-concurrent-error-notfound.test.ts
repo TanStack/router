@@ -24,6 +24,52 @@ const requiredPrefixModes = [
 
 describe('concurrent route failure ordering', () => {
   test.each([false, true])(
+    'an eager child handler proves its failed layout is required without importing it (server=%s)',
+    async (isServer) => {
+      const blocked = createControlledPromise<void>()
+      const first = createControlledPromise<void>()
+      const root = new BaseRootRoute({ notFoundComponent: () => null })
+      const layout = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'layout',
+        loader: async () => {
+          await first
+          await new Promise((resolve) => setTimeout(resolve, 0))
+          throw notFound({ routeId: root.id, data: 'layout' })
+        },
+      }).lazy(async () => {
+        await blocked
+        return { options: { id: '/layout' } }
+      })
+      const child = new BaseRoute({
+        getParentRoute: () => layout,
+        path: 'child',
+        loader: () => {
+          first.resolve()
+          throw new Error('child')
+        },
+        errorComponent: () => null,
+      })
+      const router = createTestRouter({
+        routeTree: root.addChildren([layout.addChildren([child])]),
+        history: createMemoryHistory({ initialEntries: ['/layout/child'] }),
+        isServer,
+      })
+      const load = router.load()
+      try {
+        await vi.waitFor(() =>
+          expect(router.state.matches[0]?.error).toMatchObject({
+            data: 'layout',
+          }),
+        )
+      } finally {
+        blocked.resolve()
+        await load
+      }
+    },
+  )
+
+  test.each([false, true])(
     'handler lookup uses the original lazy options on cold and warm loads (server=%s)',
     async (isServer) => {
       for (const warm of [true, false]) {
