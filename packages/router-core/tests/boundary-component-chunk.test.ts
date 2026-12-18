@@ -35,6 +35,36 @@ afterEach(async () => {
 })
 
 describe('route boundary component preloads', () => {
+  test('a hidden import cannot report while the layout failure replaces a URL miss', async () => {
+    const page = createControlledPromise<void>()
+    const layout = createControlledPromise<void>()
+    const preload = vi.fn(() => page)
+    const onError = vi.fn()
+    const root = new BaseRootRoute({
+      component: Object.assign(() => null, { preload: () => layout }),
+      onError: () => page.reject(new Error('hidden')),
+      errorComponent: () => null,
+    })
+    const posts = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'posts',
+      component: Object.assign(() => null, { preload }),
+      onError,
+    })
+    const valid = new BaseRoute({ getParentRoute: () => posts, path: 'valid' })
+    const router = createTestRouter({
+      routeTree: root.addChildren([posts.addChildren([valid])]),
+      history: createMemoryHistory({ initialEntries: ['/posts/unknown'] }),
+    })
+    const load = router.load()
+    await vi.waitFor(() => expect(preload).toHaveBeenCalledOnce())
+    const failure = new Error('layout')
+    layout.reject(failure)
+    await load
+    expect(router.state.matches[0]?.error).toBe(failure)
+    expect(onError).not.toHaveBeenCalled()
+  })
+
   test('an aborted server request starts no further layout imports', async () => {
     const controller = new AbortController()
     const reason = new Error('disconnected')

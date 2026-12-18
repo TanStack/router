@@ -10,6 +10,105 @@ import {
   redirect,
 } from '../src'
 import { createTestRouter, loadServerResponse } from './routerTestUtils'
+import type { AnyRouteMatch } from '../src'
+
+test('a child miss leaves the accepted parent loader snapshot unchanged', async () => {
+  let parent: AnyRouteMatch | undefined
+  const root = new BaseRootRoute({
+    loader: () => 'ready',
+    notFoundComponent: () => null,
+  })
+  const child = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/',
+    loader: async ({ parentMatchPromise }) => {
+      parent = await parentMatchPromise
+      throw notFound()
+    },
+  })
+  const router = createTestRouter({ routeTree: root.addChildren([child]) })
+  await router.load()
+  expect(isNotFoundMatch(router.state.matches[0]!)).toBe(true)
+  expect(parent?.loaderData).toBe('ready')
+  expect(isNotFoundMatch(parent!)).toBe(false)
+})
+
+test.each([false, true])(
+  'a required layout import can retarget a miss past the previous handler (server=%s)',
+  async (isServer) => {
+    const root = new BaseRootRoute({})
+    const outer = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'outer',
+      onError: () => {
+        throw notFound({ routeId: leaf.id, data: 'second' })
+      },
+    }).lazy(async () => {
+      throw new Error('outer import')
+    })
+    const posts = new BaseRoute({
+      getParentRoute: () => outer,
+      path: 'posts',
+      notFoundComponent: () => null,
+    })
+    const item = new BaseRoute({ getParentRoute: () => posts, path: 'item' })
+    const head = vi.fn(() => ({}))
+    const leaf = new BaseRoute({
+      getParentRoute: () => item,
+      path: 'leaf',
+      notFoundComponent: () => null,
+      loader: () => {
+        throw notFound({ routeId: item.id, data: 'first' })
+      },
+      head,
+    })
+    const path = '/outer/posts/item/leaf'
+    const router = createTestRouter({
+      routeTree: root.addChildren([
+        outer.addChildren([posts.addChildren([item.addChildren([leaf])])]),
+      ]),
+      history: createMemoryHistory({ initialEntries: [path] }),
+      isServer,
+    })
+    if (isServer) {
+      expect((await loadServerResponse(router, path)).status).toBe(404)
+    } else {
+      await router.load()
+    }
+    expect(router.state.matches.find(isNotFoundMatch)?.error).toMatchObject({
+      routeId: leaf.id,
+      data: 'second',
+    })
+    expect(head).toHaveBeenCalledOnce()
+  },
+)
+
+test('a failed loader behind a displaced URL miss needs its first result before reload policy applies', async () => {
+  const root = new BaseRootRoute({ errorComponent: () => null })
+  const loader = vi
+    .fn(() => 'ready')
+    .mockImplementationOnce(() => {
+      throw new Error('offline')
+    })
+  const shouldReload = vi.fn(() => {
+    throw new Error('nothing to reload')
+  })
+  const posts = new BaseRoute({
+    getParentRoute: () => root,
+    path: 'posts',
+    loader,
+    shouldReload,
+  })
+  const valid = new BaseRoute({ getParentRoute: () => posts, path: 'valid' })
+  const router = createTestRouter({
+    routeTree: root.addChildren([posts.addChildren([valid])]),
+    history: createMemoryHistory({ initialEntries: ['/posts/unknown'] }),
+  })
+  await router.load()
+  await router.navigate({ to: '/posts/valid' })
+  expect(shouldReload).not.toHaveBeenCalled()
+  expect(router.state.matches[1]?.loaderData).toBe('ready')
+})
 
 test.each([
   [true, false, 'loader'],
