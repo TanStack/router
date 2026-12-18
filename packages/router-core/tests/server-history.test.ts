@@ -40,13 +40,15 @@ test.each([
     const response = await createRequestHandler({
       createRouter: () => router,
       request: new Request(
-        `https://example.com${basepath}/public/caf%C3%A9?view=full`,
+        `https://example.com:8443${basepath}/public/caf%C3%A9?view=full#details`,
+        { headers: { Origin: 'https://other.example' } },
       ),
     })(({ router: loadedRouter }) => {
       return Response.json({
         postId: loadedRouter.state.matches.at(-1)?.loaderData,
         pathname: loadedRouter.state.location.pathname,
         search: loadedRouter.state.location.search,
+        hash: loadedRouter.state.location.hash,
       })
     })
 
@@ -55,13 +57,30 @@ test.each([
       postId: 'café',
       pathname: '/posts/café',
       search: { view: 'full' },
+      hash: 'details',
     })
     expect(input).toHaveBeenCalledTimes(1)
     expect(input.mock.calls[0]?.[0].url.origin).toBe(
-      origin ?? 'https://example.com',
+      origin ?? 'https://example.com:8443',
     )
   },
 )
+
+test('a protocol-relative request falls back to localhost without rereading the URL', async () => {
+  const request = new Request('https://example.com/')
+  const getUrl = vi
+    .spyOn(request, 'url', 'get')
+    .mockReturnValueOnce('//other.example/')
+
+  const response = await createRequestHandler({
+    createRouter: () =>
+      createTestRouter({ isServer: true, routeTree: new BaseRootRoute() }),
+    request,
+  })(({ router }) => Response.json(router.origin))
+
+  expect(await response.json()).toBe('http://localhost')
+  expect(getUrl).toHaveBeenCalledTimes(1)
+})
 
 test.each([
   { isServer: false, action: 'push' },
@@ -86,7 +105,9 @@ test.each([
         }),
       ]),
     })
-    await router.load()
+    if (!isServer) {
+      await router.load()
+    }
 
     history[action]('/target')
     await router.load()
@@ -96,6 +117,27 @@ test.each([
     expect(router.state.matches.at(-1)?.loaderData).toBe('target')
   },
 )
+
+test('server routers keep shared constructor options separate from request updates', () => {
+  const options = Object.freeze({
+    routeTree: new BaseRootRoute(),
+    isServer: true,
+    origin: 'https://default.example',
+  })
+  const first = createTestRouter(options)
+  const second = createTestRouter(options)
+  const initial = first.options
+
+  first.options.origin = 'https://first.example'
+  first.update({ history: createServerHistory('/first') })
+  second.update({ history: createServerHistory('/second') })
+
+  expect(first.origin).toBe('https://first.example')
+  expect(second.origin).toBe('https://default.example')
+  expect(initial.history).toBeUndefined()
+  expect(first.latestLocation.pathname).toBe('/first')
+  expect(second.latestLocation.pathname).toBe('/second')
+})
 
 test('server loads reuse a location prepared with updated router options', async () => {
   const root = new BaseRootRoute()
@@ -187,6 +229,47 @@ test('server navigation entry points resolve without building or loading', async
   expect(load).not.toHaveBeenCalled()
   expect(router._pendingLocation).toBeUndefined()
   expect(router._commitPromise).toBeUndefined()
+})
+
+test('server navigation listeners can subscribe to the upcoming load', async () => {
+  const events: Array<string> = []
+  const router = createTestRouter({
+    isServer: true,
+    routeTree: new BaseRootRoute({
+      beforeLoad: () => {
+        events.push('beforeLoad')
+      },
+    }),
+  })
+  const unsubscribe = router.subscribe('onBeforeNavigate', (event) => {
+    events.push(event.type)
+    unsubscribe()
+    router.subscribe('onBeforeLoad', (load) => events.push(load.type))
+  })
+
+  await loadServerResponse(router, '/')
+  expect(events).toEqual(['onBeforeNavigate', 'onBeforeLoad', 'beforeLoad'])
+})
+
+test('server loads without listeners still check cancellation before matching', async () => {
+  const controller = new AbortController()
+  const cancellation = new Error('disconnected')
+  const loaderDeps = vi.fn(() => ({}))
+  const router = createTestRouter({
+    isServer: true,
+    routeTree: new BaseRootRoute({
+      validateSearch: () => {
+        controller.abort(cancellation)
+        return {}
+      },
+      loaderDeps,
+    }),
+  })
+
+  await expect(loadServerResponse(router, '/', controller.signal)).rejects.toBe(
+    cancellation,
+  )
+  expect(loaderDeps).not.toHaveBeenCalled()
 })
 
 test.each(['beforeLoad', 'loader'] as const)(

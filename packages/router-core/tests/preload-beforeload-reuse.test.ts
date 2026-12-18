@@ -576,7 +576,7 @@ describe('preloaded loader reuse with fresh beforeLoad context', () => {
   })
 
   test.each([false, true])(
-    'a beforeLoad failure clears context from the previous generation with isServer=%s',
+    'a beforeLoad failure exposes only the current route context with isServer=%s',
     async (isServer) => {
       const failure = new Error('guard failed')
       let fail = false
@@ -593,8 +593,9 @@ describe('preloaded loader reuse with fresh beforeLoad context', () => {
         },
         errorComponent: () => null,
       })
+      const routeTree = rootRoute.addChildren([guardedRoute])
       const router = createTestRouter({
-        routeTree: rootRoute.addChildren([guardedRoute]),
+        routeTree,
         history: createMemoryHistory({ initialEntries: ['/guarded'] }),
         isServer,
       })
@@ -606,14 +607,15 @@ describe('preloaded loader reuse with fresh beforeLoad context', () => {
       })
 
       fail = true
+      const next = isServer ? createTestRouter({ routeTree, isServer }) : router
       if (isServer) {
-        const response = await loadServerResponse(router, '/guarded')
+        const response = await loadServerResponse(next, '/guarded')
         expect(response.status).toBe(500)
       } else {
         await router.load()
       }
 
-      const failedMatch = router.state.matches.at(-1)
+      const failedMatch = next.state.matches.at(-1)
       expect(failedMatch).toMatchObject({
         status: 'error',
         error: failure,
@@ -623,7 +625,7 @@ describe('preloaded loader reuse with fresh beforeLoad context', () => {
   )
 
   test.each([false, true])(
-    'a validation failure clears context from the previous generation with isServer=%s',
+    'a validation failure exposes only the current route context with isServer=%s',
     async (isServer) => {
       let fail = false
       const rootRoute = new BaseRootRoute({})
@@ -640,8 +642,9 @@ describe('preloaded loader reuse with fresh beforeLoad context', () => {
         beforeLoad: () => ({ guard: 'accepted' }),
         errorComponent: () => null,
       })
+      const routeTree = rootRoute.addChildren([guardedRoute])
       const router = createTestRouter({
-        routeTree: rootRoute.addChildren([guardedRoute]),
+        routeTree,
         history: createMemoryHistory({ initialEntries: ['/guarded'] }),
         isServer,
       })
@@ -652,14 +655,15 @@ describe('preloaded loader reuse with fresh beforeLoad context', () => {
         guard: 'accepted',
       })
       fail = true
+      const next = isServer ? createTestRouter({ routeTree, isServer }) : router
       if (isServer) {
-        const response = await loadServerResponse(router, '/guarded')
+        const response = await loadServerResponse(next, '/guarded')
         expect(response.status).toBe(500)
       } else {
         await router.load()
       }
 
-      const failedMatch = router.state.matches.at(-1)
+      const failedMatch = next.state.matches.at(-1)
       expect(failedMatch).toMatchObject({
         status: 'error',
       })

@@ -61,12 +61,6 @@ const documentLoopTotalRequests = 64
 const serverFnLoopTotalRequests = 128
 const serverRouteLoopTotalRequests = 256
 
-export const globalMiddlewareBenchOptions = {
-  warmupIterations: 100,
-  time: 10_000,
-  throws: true,
-} as const
-
 function createPayloads() {
   const random = createDeterministicRandom(benchmarkSeed)
 

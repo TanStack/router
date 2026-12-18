@@ -48,12 +48,6 @@ export async function assertBeforeLoadScenario(handler: StartRequestHandler) {
   }
 }
 
-export const beforeLoadBenchOptions = {
-  warmupIterations: 100,
-  time: 10_000,
-  throws: true,
-}
-
 export function runBeforeLoadLoop(handler: StartRequestHandler) {
   return runRequestLoop(handler, {
     seed: benchmarkSeed,

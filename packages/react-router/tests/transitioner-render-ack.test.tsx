@@ -57,6 +57,40 @@ test('same-location invalidation resolves after its refreshed DOM commits', asyn
   expect(refreshedDomWasVisible).toEqual([true])
 })
 
+test('a suspended initial mount acknowledges the refreshed content it renders', async () => {
+  const gate = createControlledPromise<void>()
+  const refresh = createControlledPromise<string>()
+  const rendered = vi.fn()
+  const root = createRootRoute({
+    loader: vi.fn().mockReturnValueOnce('cached').mockReturnValue(refresh),
+    component: function Root() {
+      const value = root.useLoaderData()
+      if (gate.status === 'pending') {
+        throw gate
+      }
+      return <div>{value}</div>
+    },
+  })
+  const router = createRouter({
+    routeTree: root,
+    history: createMemoryHistory(),
+  })
+  await router.load()
+  await router.invalidate()
+  testCleanups.push(router.subscribe('onRendered', rendered))
+  render(<RouterProvider router={router} />)
+  await act(async () => {
+    refresh.resolve('fresh')
+    await vi.waitFor(() =>
+      expect(router.state.matches[0]?.loaderData).toBe('fresh'),
+    )
+  })
+  expect(rendered).not.toHaveBeenCalled()
+  await act(() => gate.resolve())
+  expect(screen.getByText('fresh')).toBeVisible()
+  expect(rendered).toHaveBeenCalledOnce()
+})
+
 test('an immediately completed background refresh cannot replace the acknowledged foreground generation', async () => {
   let generation = 0
   const rootRoute = createRootRoute({ component: Outlet })

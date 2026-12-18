@@ -9,6 +9,10 @@ interface Plugin extends Omit<ESLint.Plugin, 'rules'> {
   configs: {
     recommended: ESLint.ConfigData
     'flat/recommended': Array<Linter.FlatConfig>
+    'react-recommended': ESLint.ConfigData
+    'flat/react-recommended': Array<Linter.FlatConfig>
+    'react-recommended-type-checked': ESLint.ConfigData
+    'flat/react-recommended-type-checked': Array<Linter.FlatConfig>
   }
 }
 
@@ -20,24 +24,57 @@ const plugin: Plugin = {
   rules,
 }
 
+const recommendedRules: Linter.RulesRecord = {
+  '@tanstack/router/create-route-property-order': 'warn',
+  '@tanstack/router/route-param-names': 'error',
+}
+
+const reactRecommendedRules: Linter.RulesRecord = {
+  ...recommendedRules,
+  '@tanstack/router/no-unselected-router-state': 'warn',
+}
+
+const reactRecommendedTypeCheckedRules: Linter.RulesRecord = {
+  ...reactRecommendedRules,
+  '@tanstack/router/prefer-structural-sharing': 'warn',
+}
+
 // Assign configs here so we can reference `plugin`
 Object.assign(plugin.configs, {
   recommended: {
     plugins: ['@tanstack/eslint-plugin-router'],
-    rules: {
-      '@tanstack/router/create-route-property-order': 'warn',
-      '@tanstack/router/route-param-names': 'error',
-    },
+    rules: recommendedRules,
   },
   'flat/recommended': [
     {
       plugins: {
         '@tanstack/router': plugin,
       },
-      rules: {
-        '@tanstack/router/create-route-property-order': 'warn',
-        '@tanstack/router/route-param-names': 'error',
+      rules: recommendedRules,
+    },
+  ],
+  'react-recommended': {
+    plugins: ['@tanstack/eslint-plugin-router'],
+    rules: reactRecommendedRules,
+  },
+  'flat/react-recommended': [
+    {
+      plugins: {
+        '@tanstack/router': plugin,
       },
+      rules: reactRecommendedRules,
+    },
+  ],
+  'react-recommended-type-checked': {
+    plugins: ['@tanstack/eslint-plugin-router'],
+    rules: reactRecommendedTypeCheckedRules,
+  },
+  'flat/react-recommended-type-checked': [
+    {
+      plugins: {
+        '@tanstack/router': plugin,
+      },
+      rules: reactRecommendedTypeCheckedRules,
     },
   ],
 })

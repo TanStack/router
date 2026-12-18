@@ -508,11 +508,11 @@ export function isModuleNotFoundError(error: any): boolean {
   // chrome: "Failed to fetch dynamically imported module: http://localhost:5173/src/routes/posts.index.tsx?tsr-split"
   // firefox: "error loading dynamically imported module: http://localhost:5173/src/routes/posts.index.tsx?tsr-split"
   // safari: "Importing a module script failed."
-  if (typeof error?.message !== 'string') return false
   return (
-    error.message.startsWith('Failed to fetch dynamically imported module') ||
-    error.message.startsWith('error loading dynamically imported module') ||
-    error.message.startsWith('Importing a module script failed')
+    typeof error?.message === 'string' &&
+    /^(?:(?:Failed to fetch|error loading) dynamically imported module|Importing a module script failed)/.test(
+      error.message,
+    )
   )
 }
 
@@ -749,13 +749,4 @@ export function buildDevStylesUrl(
   // Build normalized basepath: empty string for root, or '/path' for non-root
   const normalizedBasepath = trimmedBasepath === '' ? '' : `/${trimmedBasepath}`
   return `${normalizedBasepath}/@tanstack-start/styles.css?routes=${encodeURIComponent(routeIds.join(','))}`
-}
-
-export function arraysEqual<T>(a: Array<T>, b: Array<T>) {
-  if (a === b) return true
-  if (a.length !== b.length) return false
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) return false
-  }
-  return true
 }

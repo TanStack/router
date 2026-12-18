@@ -1,5 +1,12 @@
 # @tanstack/router-cli
 
+## 1.168.2
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @tanstack/router-generator@1.169.1
+
 ## 1.168.1
 
 ### Patch Changes

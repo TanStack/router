@@ -18,6 +18,7 @@ tracked in CI by CodSpeed (simulation mode).
 ## Layout
 
 - `react/`, `solid/`, `vue/` - baseline benchmark (mixed navigation loop) + Vitest config
+- `baseline-setup.ts` - the ten-step mixed navigation lap and its warm-up assertions, shared by all three frameworks
 - `vitest.react.config.ts`, `vitest.solid.config.ts`, `vitest.vue.config.ts` - per-framework aggregate configs that run the baseline first, then scenario projects
 - `scenarios/harness.ts` - shared scenario runner (mount, link-click steps, `onRendered` synchronization)
 - `scenarios/<scenario>/shared.ts` - framework-agnostic scenario definition (workload data, step sequence, assertions, bench options)
@@ -76,35 +77,24 @@ The hydration scenario has the separate lifecycle described below. The other
 scenarios follow these navigation/mount conventions:
 
 - Apps are built with `NODE_ENV=production` (`minify: false`) into `dist/app.js`; benches import the built bundle, so production package builds and production JSX output are measured, not dev transforms.
-- Scenarios behave like a real user app: navigation happens through `<Link>` clicks dispatched on real anchor elements (unless a scenario specifically measures the imperative API), the router uses the default browser history, and `scrollRestoration` is enabled.
-- Each benchmark iteration advances a fixed, circular sequence of steps; every step awaits the router's `onRendered` event, so render work is included and steps cannot overlap. Steps that leave the location unchanged, like `link-mount`'s, resolve once their render has committed instead. No two consecutive steps may target the same location, and the sequence ends back on the initial route.
+- Navigation uses real `<Link>` clicks unless a step measures the imperative API. The harness supplies fresh memory history except for `history`, which exercises browser history. It caches persistent links at mount and queries route-local links marked `transient` on each click.
+- Each benchmark iteration advances a fixed, circular sequence of steps; every navigation awaits the router's `onRendered` event, so render work is included and steps cannot overlap. Steps that leave the location unchanged, like `link-mount`'s, resolve once their render has committed instead. No two consecutive steps may target the same location. `finishBatch` allows four event-loop turns for follow-up effects at the end of each batch.
 - Setup runs one warm-up lap through the sequence and asserts each step's observable output (e.g. `document.title`), so a scenario that silently stops doing its work fails instead of reporting a fast time.
-- Apps are mounted and disposed outside timing by `benchLifecycle` (`benchmarks/cpu-simulation.ts`): CodSpeed measures a single invocation, so every invocation gets a freshly mounted app; plain `vitest bench` keeps one app per warmup/run phase. Bench functions must be `async` functions, because CodSpeed's Vitest 5 provider awaits only `AsyncFunction`s.
+- Keep selectors cheap but sensitive to the inputs that change during a lap. Read the selected values in Solid render effects and Vue render functions so the subscriptions stay active. Avoid synthetic checksum loops in selectors and loaders.
+- Baselines and navigation scenarios use `benchLifecycle` (`benchmarks/cpu-simulation.ts`) outside timing. CodSpeed simulation and memory modes mount a fresh app per invocation, including warmups. Plain `vitest bench` keeps one app per warmup/run phase. Teardown removes the router's `scroll`, `pagehide`, and `pageshow` listeners and disposes the history. Bench functions must be `async` functions, because CodSpeed's Vitest 5 provider awaits only `AsyncFunction`s.
 - Determinism: no wall-clock timers (async work is resolved promises or counted `setTimeout(0)` hops), `staleTime`/`gcTime` only ever `0` or effectively-infinite, no `Math.random`/`Date.now` in the measured loop. Scroll restoration uses `getScrollRestorationKey: (location) => location.pathname` so its cache stays bounded (the default random per-entry key grows one cache entry per push navigation). The `mount` scenario opts out of `scrollRestoration` entirely and destroys its history on unmount — both register page-lifetime globals that would leak across its mount/unmount loop.
 - Push-only step laps grow jsdom's session-history entry list over a run (jsdom never truncates entries behind the current index). Per-push cost stays O(1) so timings are unaffected; only the `history` scenario needs — and has — a lap that is depth-stationary.
 - Calibration: pick per-iteration step counts so a bench's `vitest bench` run stays roughly between 8 and 30 seconds (long enough to average out, short enough for CI).
 
 ## Run
 
-Run all benchmarks through Nx so dependency builds are part of the graph:
+The [local CPU runner](../README.md#local-cpu-benchmarks) builds through Nx
+before running all apps, one framework or a single benchmark file:
 
 ```bash
-CI=1 NX_DAEMON=false pnpm nx run @benchmarks/client-nav:test:perf --outputStyle=stream --skipRemoteCache
-```
-
-Run framework-specific benchmarks (baseline + all scenarios):
-
-```bash
-CI=1 NX_DAEMON=false pnpm nx run @benchmarks/client-nav:test:perf:react --outputStyle=stream --skipRemoteCache
-CI=1 NX_DAEMON=false pnpm nx run @benchmarks/client-nav:test:perf:solid --outputStyle=stream --skipRemoteCache
-CI=1 NX_DAEMON=false pnpm nx run @benchmarks/client-nav:test:perf:vue --outputStyle=stream --skipRemoteCache
-```
-
-Run a single scenario app manually (after building it through Nx):
-
-```bash
-CI=1 NX_DAEMON=false pnpm nx run @benchmarks/client-nav-<scenario>-<framework>:build:client --outputStyle=stream --skipRemoteCache
-cd benchmarks/client-nav && NODE_ENV=production vitest bench --mode benchmark --config ./scenarios/<scenario>/<framework>/vite.config.ts
+pnpm benchmark:client-nav
+pnpm benchmark:client-nav --framework react
+pnpm benchmark:client-nav scenarios/loaders/solid/speed.bench.ts
 ```
 
 Run framework-specific flame benchmarks (10 second loop, profiled with `@platformatic/flame`, forced to `NODE_ENV=production`):
@@ -132,7 +122,7 @@ routes with three `beforeLoad` contexts and two loader results. The server URL
 has no fragment; the client URL has `#details`, matching half of the hash-sensitive Links.
 
 ```bash
-CI=1 NX_DAEMON=false pnpm nx run @benchmarks/client-nav-hydration-react:test:perf --outputStyle=stream --skipRemoteCache
+pnpm benchmark:client-nav scenarios/hydration/react/speed.bench.ts
 CI=1 NX_DAEMON=false pnpm nx run @benchmarks/client-nav-hydration-react:test:unit --outputStyle=stream --skipRemoteCache
 CI=1 NX_DAEMON=false pnpm nx run @benchmarks/client-nav-hydration-react:test:types:client --outputStyle=stream --skipRemoteCache
 ```

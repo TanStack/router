@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 
-import { reactUse, useHydrated } from '@tanstack/react-router'
+import { readPromise, useHydrated } from '@tanstack/react-router'
 import { isServer } from '@tanstack/router-core/isServer'
 import {
   never as coreNever,
@@ -34,11 +34,7 @@ function NeverGate(props: { children: React.ReactNode }) {
     return props.children as React.JSX.Element
   }
 
-  if (!reactUse) {
-    throw neverPromise
-  }
-
-  reactUse(neverPromise)
+  readPromise(neverPromise)
 
   return props.children as React.JSX.Element
 }

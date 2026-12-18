@@ -1,6 +1,6 @@
 {
   "name": "@tanstack/vue-router",
-  "version": "1.170.42",
+  "version": "1.170.43",
   "description": "Modern and scalable routing for Vue applications",
   "author": "Tanner Linsley",
   "license": "MIT",
@@ -76,8 +76,7 @@
     "@tanstack/history": "workspace:*",
     "@tanstack/router-core": "workspace:*",
     "@tanstack/vue-store": "^0.11.2",
-    "@vue/runtime-dom": "^3.5.25",
-    "isbot": "catalog:"
+    "@vue/runtime-dom": "^3.5.25"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "catalog:",

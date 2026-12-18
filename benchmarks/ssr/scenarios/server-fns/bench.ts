@@ -60,12 +60,6 @@ const serverFnNotFoundLoopTotalRequests = 208
 const serverFnSendContextLoopTotalRequests = 176
 const serverFnDocumentSsrLoopTotalRequests = 48
 
-export const serverFnBenchOptions = {
-  warmupIterations: 100,
-  time: 10_000,
-  throws: true,
-} as const
-
 function createPayloads() {
   const random = createDeterministicRandom(benchmarkSeed)
 
