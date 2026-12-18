@@ -505,6 +505,35 @@ test('client file and SSR framework selections only build their requested apps',
   )
 })
 
+test('SSR Link comparisons pin the shared client fixture in both builds and their cache key', async (t) => {
+  const { cache, commit } = fixture(t)
+  const file = 'scenarios/links/react/speed.bench.ts'
+  write(`benchmarks/ssr/${file}`, '')
+  write(`benchmarks/ssr/${dirname(file)}/vite.config.ts`, 'export default {}')
+  const source = 'benchmarks/client-nav/link-performance/cases.ts'
+  const run = (value: string) => {
+    write(source, value)
+    commit()
+    return withCpuRevisions(
+      { ...options, suite: 'ssr', file },
+      async ({ baseline, candidate }) => {
+        for (const arm of [baseline, candidate]) {
+          const dir = join(arm.measurement().cwd, '../client-nav')
+          assert.equal(
+            fs.readFileSync(join(dir, 'link-performance/cases.ts'), 'utf8'),
+            value,
+          )
+          assert.ok(fs.existsSync(join(dir, 'node_modules/vite')))
+        }
+        return baseline.build.hit
+      },
+      cache,
+    )
+  }
+  assert.equal(await run('first'), false)
+  assert.equal(await run('second'), false)
+})
+
 test('paired React Link builds keep the legacy, plain and active apps distinct', async (t) => {
   const { cache, commit } = fixture(t)
   const project = 'scenarios/links/react'

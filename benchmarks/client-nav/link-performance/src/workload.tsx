@@ -1,5 +1,5 @@
 import {
-  Link,
+  Link as LegacyLink,
   Outlet,
   createRootRouteWithContext,
   createRoute,
@@ -19,7 +19,15 @@ import {
   splatValue,
 } from '../cases'
 import type { RouterHistory } from '@tanstack/history'
-import type { SearchSchemaInput } from '@tanstack/react-router'
+import type {
+  LinkComponentProps,
+  SearchSchemaInput,
+} from '@tanstack/react-router'
+import type {
+  ActiveLink,
+  Link as FutureLink,
+} from '@tanstack/react-router/future'
+import type { ReactElement } from 'react'
 import type { Filter, LinkCaseId, LinkSearch } from '../cases'
 
 interface StateUpdates {
@@ -30,9 +38,16 @@ interface StateUpdates {
   offset: number
 }
 
+export interface FutureWorkload {
+  Link: typeof FutureLink
+  active: ActiveLink
+  variants: Array<ActiveLink>
+}
+
 interface WorkloadContext {
   caseId: LinkCaseId
   stateUpdates: StateUpdates
+  future?: FutureWorkload
 }
 
 function isFilter(value: unknown): value is Filter {
@@ -167,9 +182,11 @@ export function createLinkRouter(
   caseId: LinkCaseId,
   history: RouterHistory,
   isServer: boolean,
+  future?: WorkloadContext['future'],
 ) {
   const context: WorkloadContext = {
     caseId,
+    future,
     stateUpdates: {
       calls: 0,
       verifiedCalls: 0,
@@ -296,7 +313,7 @@ function RootLayout() {
     <>
       <nav>
         {controls.map((stateIndex) => (
-          <Link
+          <LegacyLink
             key={stateIndex}
             {...sourceOptions(context.caseId, stateIndex)}
             replace
@@ -306,7 +323,7 @@ function RootLayout() {
             data-testid={`go-state-${stateIndex}`}
           >
             State {stateIndex}
-          </Link>
+          </LegacyLink>
         ))}
       </nav>
       <SourcePath />
@@ -318,16 +335,61 @@ function RootLayout() {
   )
 }
 
+export function activeVariant(variant: number) {
+  return {
+    activeOptions: {
+      exact: variant === 1 || variant === 2 || variant === 3,
+      includeSearch: variant !== 2,
+      explicitUndefined: variant === 4,
+    },
+    activeProps: () => ({
+      className: 'perf-active',
+      title: 'active',
+      style: { color: 'green' },
+    }),
+    inactiveProps: () => ({
+      className: 'perf-inactive',
+      title: 'inactive',
+      style: { color: 'gray' },
+    }),
+  }
+}
+
+// Keep the same typed destinations and JSX for both components without a
+// wrapper component in the measured tree. The four navigation controls stay legacy.
+type MeasuredLink = <
+  const TFrom extends string = string,
+  const TTo extends string | undefined = undefined,
+  const TMaskFrom extends string = TFrom,
+  const TMaskTo extends string = '',
+>(
+  props: LinkComponentProps<'a', LinkRouter, TFrom, TTo, TMaskFrom, TMaskTo> &
+    Parameters<
+      typeof FutureLink<LinkRouter, TFrom, TTo, TMaskFrom, TMaskTo>
+    >[0],
+) => ReactElement
+
 function measuredLink(
-  { caseId, stateUpdates }: WorkloadContext,
+  { caseId, stateUpdates, future }: WorkloadContext,
   index: number,
 ) {
-  const common = {
+  const Link: MeasuredLink = future?.Link ?? LegacyLink
+  const common: {
+    key: number
+    'data-perf-link': number
+    preload: false
+    children: string
+    active?: ActiveLink
+  } = {
     key: index,
     'data-perf-link': index,
     preload: false,
     children: `Link ${index}`,
-  } as const
+  }
+  if (future) {
+    common.active =
+      caseId === 'active' ? future.variants[index % 5] : future.active
+  }
   const itemId = `item-${index % 40}`
   switch (caseId) {
     case 'shared-params':
@@ -480,23 +542,9 @@ function measuredLink(
                   ...(variant === 4 ? { filter: undefined } : {}),
                 }
           }
-          activeOptions={{
-            exact: variant === 1 || variant === 2 || variant === 3,
-            includeSearch: variant !== 2,
-            explicitUndefined: variant === 4,
-          }}
           className="perf-link"
           style={{ color: 'black', opacity: 0.8 }}
-          activeProps={() => ({
-            className: 'perf-active',
-            title: 'active',
-            style: { color: 'green' },
-          })}
-          inactiveProps={() => ({
-            className: 'perf-inactive',
-            title: 'inactive',
-            style: { color: 'gray' },
-          })}
+          {...(future ? undefined : activeVariant(variant))}
         >
           {({ isActive }) => `${index}:${isActive ? 'active' : 'inactive'}`}
         </Link>

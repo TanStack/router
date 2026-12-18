@@ -319,18 +319,30 @@ export function assertScenario(
       expectedHref(caseId, stateIndex, index),
       label,
     )
-    let active: boolean | undefined
+    let active = false
     if (caseId === 'shared-params') {
       active = index % 40 === stateIndex
     } else if (caseId === 'unique-params') {
       active = index === stateIndex
+    } else if (caseId === 'relative') {
+      active = index % 2 === 0
+    } else if (caseId === 'numeric-params') {
+      active = index % 40 === 0
+    } else if (caseId === 'optional-params') {
+      active =
+        expectedHref(caseId, stateIndex, index) ===
+        sourcePath(caseId, stateIndex)
+    } else if (caseId === 'splats') {
+      active = splatValue(index) === ''
     } else if (caseId === 'active') {
       active =
         Math.floor(index / 5) === stateIndex && [0, 2, 3].includes(index % 5)
       if (
         link.textContent !== `${index}:${active ? 'active' : 'inactive'}` ||
         link.getAttribute('title') !== (active ? 'active' : 'inactive') ||
+        !link.classList.contains('perf-link') ||
         !link.classList.contains(active ? 'perf-active' : 'perf-inactive') ||
+        link.classList.length !== 2 ||
         link.style.color !== (active ? 'green' : 'gray') ||
         link.style.opacity !== '0.8'
       ) {
@@ -340,8 +352,11 @@ export function assertScenario(
       }
     }
     if (
-      active !== undefined &&
-      (link.getAttribute('data-status') === 'active') !== active
+      link.getAttribute('data-status') !== (active ? 'active' : null) ||
+      link.getAttribute('aria-current') !== (active ? 'page' : null) ||
+      (caseId !== 'active' &&
+        (link.textContent !== `Link ${index}` ||
+          link.className !== (active ? 'active' : '')))
     ) {
       throw new Error(`${label}: expected active=${active}`)
     }

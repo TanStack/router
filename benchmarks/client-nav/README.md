@@ -240,15 +240,14 @@ runner pins the workload but builds each revision's own Link.
 
 ## Opt-in React Link performance suite
 
-`link-performance/` contains additional client-navigation and SSR workloads for
-focused Link work. They are **not included** in the regular client-nav/SSR
-aggregate projects or their CodSpeed build dependencies; they only run through
-the dedicated `@benchmarks/react-link-performance` targets below. Use `-t` to
-narrow a run to specific cases.
+`link-performance/` contains the full client-navigation and SSR workloads for
+focused Link work. The [React SSR CodSpeed job](../ssr/README.md#react-links)
+also runs a subset in isolated workers. Use the dedicated targets below for
+all 13 destinations, or `-t` to narrow both SSR implementations to the same cases.
 
 ```bash
 CI=1 NX_DAEMON=false pnpm nx run @benchmarks/react-link-performance:test:perf:client --outputStyle=stream --skipRemoteCache -- --run
-CI=1 NX_DAEMON=false pnpm nx run @benchmarks/react-link-performance:test:perf:ssr --outputStyle=stream --skipRemoteCache -- --run
+node benchmarks/with-machine.ts build -- env CI=1 NX_DAEMON=false pnpm nx run-many -p @benchmarks/react-link-performance -t test:perf:ssr test:perf:ssr-future --parallel=1 --skipRemoteCache -- --run
 
 # Select a feature and save the normal Vitest JSON report.
 CI=1 NX_DAEMON=false pnpm nx run @benchmarks/react-link-performance:test:perf:client --outputStyle=stream --skipRemoteCache -- --run -t "updater|optional|splat" --reporter=json --outputFile=/tmp/link-perf.json
@@ -272,7 +271,11 @@ those separate workloads.
   measured Links through `RouterProvider` and `renderToString`. Router creation,
   `router.load()`, rendering, and history cleanup are included. This isolates
   Router SSR Link work, not Start HTTP handling, dehydration, or streaming.
-  HTML assertions run outside the timed batch.
+  HTML assertions run outside the timed batch. `test:perf:ssr` keeps the
+  legacy `SSR Links:` rows. `test:perf:ssr-future` runs `SSR future active Links:`
+  in a separate process with matching active classes and `aria-current`.
+  The four navigation controls always use legacy Link. The active-props case
+  keeps legacy callbacks and reuses five corresponding `activeLink` behaviors.
 - Both use the same code-based workload definitions and production JSX/library
   builds. The regular Vitest entry points use at least 100 warm-up iterations,
   one second of warm-up time, and five-second measurement windows. The client
@@ -326,7 +329,8 @@ node benchmarks/with-machine.ts build -- env CI=1 NX_DAEMON=false pnpm nx run-ma
 The separate `ssr-preload` entry times one render of 200 Links on a loaded
 router. The legacy Link and `createLink` controls use `false` or `'intent'`.
 The future Link and forwarding `as` host use disabled, inline or hoisted
-`preloadPlan({ code: idle(), data: hover() })`. Each case checks hrefs and
+`preloadPlan({ code: idle(), data: hover() })`. Disabled turns off preloading,
+not active matching. The separate CI plain control turns both off. Each case checks hrefs and
 current-page counts before timing and stable HTML afterward. The original
 `ssr` entry needs no trigger exports.
 

@@ -1,10 +1,9 @@
-import { JSDOM } from 'jsdom'
 import { createScenarioSetup } from '../scenarios/harness'
 import { ticksPerIteration } from '../scenarios/links/shared'
 import { NAVIGATION_STATES, assertScenario, getSourceUrl } from './cases'
 import type { LinkCaseId } from './cases'
 import type * as ClientApp from './src/client'
-import type * as SsrApp from './src/ssr'
+export { createSsrScenario } from './ssr-scenario'
 
 export interface LinkScenario {
   setup: () => Promise<void>
@@ -74,41 +73,5 @@ export function createClientScenario(
       }
     },
     teardown: test.after,
-  }
-}
-
-export function createSsrScenario(
-  app: typeof SsrApp,
-  id: LinkCaseId,
-): LinkScenario {
-  let html = ''
-  let state = 0
-  function check() {
-    const dom = new JSDOM(html)
-    try {
-      assertScenario(id, state, dom.window.document)
-    } finally {
-      dom.window.close()
-    }
-  }
-
-  return {
-    async setup() {
-      for (const nextState of NAVIGATION_STATES) {
-        state = nextState
-        html = await app.renderScenario(id, state, true)
-        check()
-      }
-    },
-    async batch() {
-      for (const nextState of NAVIGATION_STATES) {
-        state = nextState
-        html = await app.renderScenario(id, state)
-      }
-    },
-    check,
-    teardown() {
-      html = ''
-    },
   }
 }

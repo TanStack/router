@@ -337,12 +337,17 @@ export async function withCpuRevisions<T>(
     }
     const workload = selectCpu(options, source)
     const projects = apps(source, workload)
-    const deps = cpuDependencies(
-      repo,
-      source,
-      [`benchmarks/${suite}`],
-      workload.framework,
-    )
+    const entries = [`benchmarks/${suite}`]
+    const sharedInputs: Array<string> = []
+    if (projects.includes('benchmarks/ssr/scenarios/links/react')) {
+      entries.push('benchmarks/client-nav')
+      sharedInputs.push(
+        'benchmarks/client-nav/package.json',
+        'benchmarks/client-nav/link-performance',
+      )
+      archiveRevision(repo, harness, sharedInputs, source)
+    }
+    const deps = cpuDependencies(repo, source, entries, workload.framework)
     const lock = fs.readFileSync(join(source, 'pnpm-lock.yaml'))
     function stage(label: 'baseline' | 'candidate') {
       const sha = refs.get(options[label])!
@@ -413,6 +418,7 @@ export async function withCpuRevisions<T>(
           '--',
           `benchmarks/${suite}`,
           'benchmarks/cpu-simulation.ts',
+          ...sharedInputs,
         ]),
       )
     }

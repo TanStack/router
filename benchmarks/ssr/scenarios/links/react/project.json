@@ -1,0 +1,29 @@
+{
+  "name": "@benchmarks/ssr-links-react",
+  "projectType": "application",
+  "targets": {
+    "build:ssr": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": [
+        { "projects": ["@tanstack/react-router"], "target": "build" }
+      ],
+      "options": {
+        "command": "NODE_ENV=production vite build --config {projectRoot}/vite.config.ts"
+      }
+    },
+    "test:types": {
+      "executor": "nx:noop",
+      "dependsOn": ["test:types:ssr"]
+    },
+    "test:types:ssr": {
+      "executor": "nx:run-commands",
+      "dependsOn": [
+        { "projects": ["@tanstack/react-router"], "target": "build" }
+      ],
+      "options": {
+        "command": "tsc -p {projectRoot}/tsconfig.json --noEmit"
+      }
+    }
+  }
+}

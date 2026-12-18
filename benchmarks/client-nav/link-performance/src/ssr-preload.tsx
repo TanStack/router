@@ -10,7 +10,9 @@ import { Link as FutureLink, activeLink } from '@tanstack/react-router/future'
 import { hover, idle, preloadPlan } from '@tanstack/react-router/triggers'
 import { isServer } from '@tanstack/router-core/isServer'
 import { LINK_COUNT, getSourceUrl } from '../cases'
-import { createLinkRouter } from './workload'
+import { activeVariant, createLinkRouter } from './workload'
+import { renderScenario } from './ssr'
+import type { LinkCaseId } from '../cases'
 import type { ComponentPropsWithoutRef } from 'react'
 
 export const serverEnvironment: boolean | undefined = isServer
@@ -23,6 +25,30 @@ const active = activeLink({
   ariaCurrent: 'page',
   activeProps: { className: 'active' },
 })
+const future = {
+  Link: FutureLink,
+  active,
+  variants: Array.from({ length: 5 }, (_, index) => {
+    const { activeOptions, activeProps, inactiveProps } = activeVariant(index)
+    return activeLink({
+      ...activeOptions,
+      ariaCurrent: 'page',
+      activeProps: activeProps(),
+      inactiveProps: inactiveProps(),
+    })
+  }),
+}
+
+export { renderScenario }
+
+export function renderFutureScenario(
+  caseId: LinkCaseId,
+  stateIndex: number,
+  verify = false,
+) {
+  return renderScenario(caseId, stateIndex, verify, future)
+}
+
 const hoisted = preloadPlan({ code: idle(), data: hover() })
 const items = Array.from({ length: LINK_COUNT }, (_, index) => ({
   itemId: `item-${index % 40}`,
@@ -38,7 +64,7 @@ export async function createPreloadPage() {
   return {
     render(
       host: 'Link' | 'createLink',
-      mode: false | 'intent' | 'disabled' | 'inline' | 'hoisted',
+      mode: false | 'intent' | 'plain' | 'disabled' | 'inline' | 'hoisted',
     ) {
       const ItemLink = host === 'Link' ? Link : ForwardedLink
       const as = host === 'Link' ? 'a' : Anchor
@@ -61,7 +87,7 @@ export async function createPreloadPage() {
                   as={as}
                   to="/items/$itemId"
                   params={params}
-                  active={active}
+                  active={mode === 'plain' ? undefined : active}
                   preload={
                     mode === 'inline'
                       ? preloadPlan({ code: idle(), data: hover() })

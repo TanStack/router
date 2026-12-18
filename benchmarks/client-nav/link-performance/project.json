@@ -95,6 +95,15 @@
         "cwd": "benchmarks/client-nav"
       }
     },
+    "test:perf:ssr-future": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build:ssr-preload"],
+      "options": {
+        "command": "LINK_FUTURE=1 NODE_ENV=production vitest bench --mode benchmark --config ./link-performance/vite.ssr.config.ts",
+        "cwd": "benchmarks/client-nav"
+      }
+    },
     "test:perf:stable": {
       "executor": "nx:run-commands",
       "cache": false,
