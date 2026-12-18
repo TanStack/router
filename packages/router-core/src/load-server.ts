@@ -710,7 +710,7 @@ async function executeServerLane(
     selection = selected[2]!
     fallback = failureMatch(lane.matches, selected, selection)
     if (fallback.ssr === true) {
-      ready = prepareFallback(router, fallback)
+      ready = prepareFallback(router, fallback, signal)
     }
   }
   const requiredFailure = await loadNormalChunks(
@@ -750,7 +750,7 @@ async function executeServerLane(
     abortMatches(lane.matches, boundary + 1)
     const match = lane.matches[boundary]!
     if (match.ssr === true) {
-      await (ready ?? prepareFallback(router, match))
+      await (ready ?? prepareFallback(router, match, signal))
       signal?.throwIfAborted()
     }
   }

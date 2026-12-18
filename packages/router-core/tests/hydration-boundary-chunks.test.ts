@@ -27,6 +27,52 @@ describe('hydration route chunks below a server boundary', () => {
     vi.unstubAllGlobals()
   })
 
+  test.each([false, true])(
+    'an explicit 404 keeps an accepted undefined layout result (hydrated=%s)',
+    async (hydrated) => {
+      const loader = vi.fn(() => undefined)
+      const make = (isServer: boolean) => {
+        const root = new BaseRootRoute({})
+        const section = new BaseRoute({
+          getParentRoute: () => root,
+          path: 'section',
+          shouldReload: false,
+          loader,
+          notFoundComponent: () => null,
+        })
+        const item = new BaseRoute({
+          getParentRoute: () => section,
+          path: 'item',
+          loader: () => {
+            throw notFound({ routeId: section.id })
+          },
+        })
+        const other = new BaseRoute({
+          getParentRoute: () => section,
+          path: 'other',
+        })
+        return createTestRouter({
+          isServer,
+          routeTree: root.addChildren([section.addChildren([item, other])]),
+          history: createMemoryHistory({ initialEntries: ['/section/item'] }),
+        })
+      }
+      const router = make(false)
+      if (hydrated) {
+        mockWindow.$_TSR = await dehydrateToBootstrap(make(true), testManifest)
+        await hydrate(router)
+      } else {
+        await router.load()
+      }
+      expect(router.state.matches[1]?.status).toBe('notFound')
+      await router.navigate({ to: '/section/other' })
+      expect(router.state.matches[1]?.status).toBe('success')
+      expect(loader).toHaveBeenCalledOnce()
+      await router.invalidate({ sync: true })
+      expect(loader).toHaveBeenCalledTimes(2)
+    },
+  )
+
   test('a changed client-only generation resolves its own lazy URL miss', async () => {
     let generation = 0
     const create = (isServer: boolean) => {

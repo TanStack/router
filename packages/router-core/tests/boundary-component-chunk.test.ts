@@ -35,6 +35,51 @@ afterEach(async () => {
 })
 
 describe('route boundary component preloads', () => {
+  test('a replacement during lazy discovery skips the obsolete fallback', async () => {
+    const imported = createControlledPromise<void>()
+    const started = createControlledPromise<void>()
+    const preload = vi.fn(async () => {})
+    const root = new BaseRootRoute({
+      errorComponent: Object.assign(() => null, { preload }),
+    })
+    let first = true
+    let replacement: Promise<void> | undefined
+    const child = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'child',
+      beforeLoad: () => {
+        if (first) {
+          first = false
+          throw new Error('guard')
+        }
+      },
+    }).lazy(async () => {
+      started.resolve()
+      await imported
+      return {
+        options: {
+          id: '/child',
+          component: Object.assign(() => null, {
+            preload: async () => {
+              replacement ??= router.load({ sync: true })
+            },
+          }),
+        },
+      }
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([child]),
+      history: createMemoryHistory({ initialEntries: ['/child'] }),
+    })
+    const loading = router.load({ sync: true })
+    await started
+    const other = router.loadRouteChunk(child)
+    imported.resolve()
+    await Promise.all([loading, other])
+    await replacement
+    expect(router.state.matches[1]?.status).toBe('success')
+    expect(preload).not.toHaveBeenCalled()
+  })
   test.each([false, true])(
     'a failed layout does not wait for unreachable child options (server=%s)',
     async (isServer) => {

@@ -1789,7 +1789,10 @@ export class RouterCore<
       // If we have a global not found, mark the right match as global not found
       const _notFound = _notFoundRouteId === route.id
       if (match.status === 'notFound' || match.status === 'error') {
-        match.status = 'pending'
+        match.status =
+          match.status === 'notFound' && !match.invalid && 'loaderData' in match
+            ? 'success'
+            : 'pending'
         match.invalid = false
         match.error = undefined
       }
