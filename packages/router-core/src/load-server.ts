@@ -24,6 +24,7 @@ import type {
   AnyRoute,
   BeforeLoadContextOptions,
   LoaderFnContext,
+  PreloadableObj,
   RouteContextOptions,
   SsrContextOptions,
 } from './route'
@@ -531,70 +532,76 @@ function abortMatches(
   }
 }
 
-async function loadNormalChunks(
+type ChunkFailure = {
+  failure: IndexedOutcome
+  layout?: () => ServerChunk
+}
+type ServerChunk = ChunkFailure | Promise<ChunkFailure | undefined> | undefined
+
+function loadNormalChunks(
   router: AnyRouter,
   lane: ContextualizedLane,
+  chunks: Array<ServerChunk | (() => ServerChunk)>,
+  start: number,
   end: number,
   signal?: AbortSignal,
   selection?: Boundary,
-): Promise<IndexedOutcome | undefined> {
-  const chunks: Array<IndexedOutcome | Promise<IndexedOutcome | undefined>> = []
-  for (let index = 0; index < end; index++) {
+) {
+  for (let index = start; index < end; index++) {
     const match = lane.matches[index]!
     if (match.ssr !== true || match.status !== 'success') {
       continue
     }
     signal?.throwIfAborted()
     const route = getRoute(router, match)
-    try {
-      const type = selection || match._notFound ? 'component' : undefined
-      const options =
-        index !== selection?.[0] && route.lazyFn && loadOptions(route, lane)
-      const loading = options
-        ? options.then(() => {
-            signal?.throwIfAborted()
-            return preloadComponent(route, type)
-          })
-        : preloadComponent(route, type)
-      if (loading) {
-        const chunk = loading.then(
-          () => {
-            signal?.throwIfAborted()
-            return undefined
-          },
-          (cause) => {
-            signal?.throwIfAborted()
-            return [
-              index,
-              stampNotFound(
-                match,
-                normalizeError(router, lane, route, cause, signal),
-              ),
-            ] as IndexedOutcome
-          },
-        )
-        // Route-order reduction can return before later chunks settle.
-        void chunk.catch(() => {})
-        chunks.push(chunk)
-      }
-    } catch (cause) {
-      signal?.throwIfAborted()
-      chunks.push([
+    const layoutOnly = !!selection || !!match._notFound
+    const options =
+      index !== selection?.[0] && route.lazyFn && loadOptions(route, lane)
+    if (
+      !options &&
+      !(route.options.component as PreloadableObj | undefined)?.preload &&
+      (layoutOnly ||
+        !(route.options.pendingComponent as PreloadableObj | undefined)
+          ?.preload)
+    ) {
+      continue
+    }
+    const failed = (cause: unknown): ChunkFailure => ({
+      failure: [
         index,
         stampNotFound(
           match,
           normalizeError(router, lane, route, cause, signal),
         ),
-      ])
+      ],
+    })
+    const prepare = (layoutOnly = true): ServerChunk => {
+      signal?.throwIfAborted()
+      try {
+        return preloadComponent(
+          route,
+          layoutOnly ? 'component' : undefined,
+        )?.then(() => undefined, failed)
+      } catch (cause) {
+        return failed(cause)
+      }
+    }
+    // If onError targets a descendant, this route's component is
+    // still required. Leave it unstarted until the new cutoff is known.
+    const chunk = options
+      ? options.then(
+          () => prepare(layoutOnly),
+          (cause) => ({ ...failed(cause), layout: prepare }),
+        )
+      : prepare(layoutOnly)
+    if (chunk) {
+      if (isPromise(chunk)) {
+        // Route-order reduction can return before later chunks settle.
+        void chunk.catch(() => {})
+      }
+      chunks[index] = chunk
     }
   }
-  for (const chunk of chunks) {
-    const indexed = Array.isArray(chunk) ? chunk : await chunk
-    if (indexed) {
-      return indexed
-    }
-  }
-  return undefined
 }
 
 export function isProjectionBoundary(match: AnyRouteMatch) {
@@ -694,49 +701,63 @@ async function executeServerLane(
     return { type: 'redirect', redirect: control[1][1] }
   }
 
-  const failure = lane.failure ?? loaderFailure
+  let failure = lane.failure ?? loaderFailure
   const plannedBoundary = lane.matches.findIndex((match) => match._notFound)
-  let selection: Boundary | undefined
   let fallback: AnyRouteMatch | undefined
   let ready: Promise<void> | undefined
-  if (failure) {
-    const selected = await selectFailure(
-      router,
-      lane,
-      lane.matches,
-      tasks,
-      failure,
-      signal,
-    )
-    selection = selected[2]!
-    fallback = failureMatch(lane.matches, selected, selection)
-    if (fallback.ssr === true) {
-      ready = prepareFallback(router, fallback, signal)
+  // Start each visible layout once, in parallel. A retargeted miss can
+  // extend the required prefix, but cannot restart a guard or a loader.
+  const chunks: Array<ServerChunk | (() => ServerChunk)> = []
+  let started = 0
+  let cursor = 0
+  while (true) {
+    let selection: Boundary | undefined
+    if (failure) {
+      if (failure[1][0] === REDIRECTED) {
+        abortMatches(lane.matches, 0, REDIRECT_ABORT_REASON)
+        return { type: 'redirect', redirect: failure[1][1] }
+      }
+      const selected = await selectFailure(
+        router,
+        lane,
+        lane.matches,
+        tasks,
+        failure,
+        signal,
+      )
+      selection = selected[2]!
+      fallback = failureMatch(lane.matches, selected, selection)
+      ready =
+        fallback.ssr === true
+          ? prepareFallback(router, fallback, signal)
+          : undefined
     }
-  }
-  const requiredFailure = await loadNormalChunks(
-    router,
-    lane,
-    selection?.[1] ??
-      (plannedBoundary < 0 ? lane.matches.length : plannedBoundary + 1),
-    signal,
-    selection,
-  )
-  signal?.throwIfAborted()
-  if (requiredFailure) {
-    if (requiredFailure[1][0] === REDIRECTED) {
-      abortMatches(lane.matches, 0, REDIRECT_ABORT_REASON)
-      return { type: 'redirect', redirect: requiredFailure[1][1] }
+    const end =
+      selection?.[1] ??
+      (plannedBoundary < 0 ? lane.matches.length : plannedBoundary + 1)
+    if (end > started) {
+      loadNormalChunks(router, lane, chunks, started, end, signal, selection)
+      started = end
     }
-    selection = await getBoundary(
-      router,
-      lane,
-      lane.matches,
-      requiredFailure,
-      signal,
-    )
-    fallback = failureMatch(lane.matches, requiredFailure, selection)
-    ready = undefined
+    failure = undefined
+    while (cursor < end && cursor < chunks.length) {
+      const entry = chunks[cursor]
+      const chunk = typeof entry === 'function' ? entry() : entry
+      const result = isPromise(chunk) ? await chunk : chunk
+      if (result?.layout) {
+        chunks[cursor] = result.layout
+      } else {
+        cursor++
+      }
+      if (result) {
+        failure = result.failure
+        break
+      }
+    }
+    signal?.throwIfAborted()
+    if (!failure) {
+      break
+    }
   }
 
   let boundary = plannedBoundary

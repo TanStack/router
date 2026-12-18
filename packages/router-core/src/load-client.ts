@@ -1427,81 +1427,79 @@ async function reduceLane(
   let displaced: WorkMatch | undefined
   let ready: Promise<void> | undefined
 
-  if ((failure?.[1 /* outcome */][0 /* kind */] ?? 0) >= REDIRECTED) {
-    readinessEnd = 0
-  } else if (failure) {
-    failure = await selectFailure(
-      router,
-      lane,
-      matches,
-      tasks,
-      failure,
-      controller.signal,
-    )
-    readinessEnd = failure[2]![1]
-    fallback = failureMatch(matches, failure, failure[2]!)
-    if (fallback._notFound) {
-      // Cut off late imports without mutating parentMatchPromise. A required
-      // layout can still retarget this miss and expose the original match.
-      displaced = matches[fallback.index]
-      matches[fallback.index] = fallback
-    }
-    ready = prepareFallback(router, fallback, controller.signal)
-  }
-
-  for (const task of tasks) {
-    if (task[0 /* index */] >= readinessEnd) {
-      break
-    }
-    if (!task[2]) {
-      continue
-    }
-    const { layout, normal, optionsFailure } = await task[2]
-    const optional = task[0] === fallback?.index || task[0] === planned?.index
-    // Normal loading fails fast on either import. A fallback only needs its layouts.
-    const result =
-      (!optional && optionsFailure) ||
-      (await (normal && !failure && !planned ? normal : layout))
-    const chunkFailure = typeof result === 'function' ? result() : result
-    if (!chunkFailure) {
-      continue
-    }
-    if (fallback?._notFound && fallback.index === task[0]) {
-      continue
-    }
-    failure = chunkFailure
-    fallback = ready = undefined
-    break
-  }
-
-  if ((failure?.[1 /* outcome */][0 /* kind */] ?? 0) >= REDIRECTED) {
-    const outcome = failure![1 /* outcome */]
-    if (
-      outcome[0 /* kind */] !== REDIRECTED ||
-      outcome[1 /* redirect */].options.reloadDocument ||
-      outcome[2 /* location */]
-    ) {
-      discardBackground(router, lane)
-      return outcome as ControlOutcome
-    }
-    redirectLimitExceeded = true
-    failure = [0, [ERROR, new Error('Too many redirects')]]
-  }
-
-  if (failure) {
-    if (!fallback) {
-      const boundary = await getBoundary(
+  // A required import can retarget a miss past the old boundary. Continue
+  // through the already-started tasks without replaying guards or loaders.
+  let cursor = 0
+  while (true) {
+    if (failure) {
+      const outcome = failure[1]
+      if (outcome[0] === CANCELED || outcome[0] === REDIRECTED) {
+        if (
+          outcome[0] === CANCELED ||
+          outcome[1].options.reloadDocument ||
+          outcome[2]
+        ) {
+          discardBackground(router, lane)
+          return outcome
+        }
+        redirectLimitExceeded = true
+        failure = [0, [ERROR, new Error('Too many redirects')]]
+      }
+      failure = await selectFailure(
         router,
         lane,
         matches,
+        redirectLimitExceeded ? [] : tasks,
         failure,
         controller.signal,
       )
+      const boundary = failure[2]!
+      readinessEnd = boundary[1]
       if (displaced) {
         matches[displaced.index] = displaced
       }
       fallback = failureMatch(matches, failure, boundary)
+      // Cut off late imports without mutating parentMatchPromise.
+      displaced = fallback._notFound ? matches[fallback.index] : undefined
+      if (displaced) {
+        matches[fallback.index] = fallback
+      }
+      ready = prepareFallback(router, fallback, controller.signal)
     }
+
+    let required: IndexedOutcome | undefined
+    while (cursor < tasks.length && tasks[cursor]![0] < readinessEnd) {
+      const [index, , chunks] = tasks[cursor]!
+      if (!chunks) {
+        cursor++
+        continue
+      }
+      const prepared = await chunks
+      if (
+        prepared.optionsFailure &&
+        index !== fallback?.index &&
+        index !== planned?.index
+      ) {
+        required = prepared.optionsFailure()
+        prepared.optionsFailure = undefined
+        break
+      }
+      cursor++
+      // Normal loading fails fast on either import. A fallback only needs its layouts.
+      const result = await ((!failure && !planned && prepared.normal) ||
+        prepared.layout)
+      if (result && index !== displaced?.index) {
+        required = typeof result === 'function' ? result() : result
+        break
+      }
+    }
+    if (!required) {
+      break
+    }
+    failure = required
+  }
+
+  if (fallback && failure) {
     if (planned) {
       planned._notFound = planned._default = undefined
     }
