@@ -1340,6 +1340,7 @@ export class RouterCore<
               this.routeTree,
               this.options.caseSensitive,
               this.options.routeMasks,
+              this.options.trailingSlash ?? 'never',
             )
           : this.buildRouteTree(),
       )
@@ -1404,8 +1405,11 @@ export class RouterCore<
       if (this.routesById[notFoundRoute.id] !== notFoundRoute) {
         // Standalone legacy fallbacks are not processed by the matching tree.
         notFoundRoute._interpolation = parseSegments(false, notFoundRoute, 0)
+        if (isServer ?? this.isServer) {
+          this.routesById = { ...this.routesById }
+        }
+        this.routesById[notFoundRoute.id] = notFoundRoute
       }
-      this.routesById[notFoundRoute.id] = notFoundRoute
     }
   }
 

@@ -5,10 +5,12 @@ import {
   processRouteTree,
 } from './new-process-route-tree'
 import { trimPathRight } from './path'
+import { createSieveCache } from './sieve-cache'
 import type { ProcessRouteTreeResult } from './new-process-route-tree'
 import type { AnyRoute, RouteMask } from './route'
 import type { RootRouteId } from './root'
 import type { RoutesById } from './routeInfo'
+import type { TrailingSlashOption } from './router'
 
 declare global {
   // Older bundles store the pathname cache inside the compiled tree.
@@ -17,6 +19,7 @@ declare global {
     | {
         routeTree: AnyRoute
         caseSensitive: boolean | undefined
+        trailingSlash?: TrailingSlashOption
         processRouteTreeResult: ProcessRouteTreeResult<any>
         maskedTrees?: WeakMap<
           Array<RouteMask<any>>,
@@ -30,6 +33,7 @@ export function getServerRouteTree<TRouteTree extends AnyRoute>(
   routeTree: TRouteTree,
   caseSensitive: boolean | undefined,
   routeMasks?: Array<RouteMask<TRouteTree>>,
+  trailingSlash?: TrailingSlashOption,
 ): ProcessRouteTreeResult<TRouteTree> {
   let cached = globalThis.__TSR_CACHE_V2__
   if (!cached) {
@@ -51,24 +55,27 @@ export function getServerRouteTree<TRouteTree extends AnyRoute>(
     return result
   }
 
-  const base = cached.processRouteTreeResult
-  if (!routeMasks) {
-    return base
+  let result = cached.processRouteTreeResult
+  if (routeMasks) {
+    // Mask callbacks may capture request data. Only reuse the same list.
+    const variants = (cached.maskedTrees ??= new WeakMap())
+    let masked = variants.get(routeMasks)
+    if (!masked) {
+      masked = { ...result, processedTree: { ...result.processedTree } }
+      processRouteMasks(routeMasks, masked.processedTree)
+      variants.set(routeMasks, masked)
+    }
+    result = masked
   }
 
-  // Mask callbacks may capture request data. Share only when the mask list
-  // itself is shared, without retaining request-specific lists.
-  const variants = (cached.maskedTrees ??= new WeakMap())
-  let masked = variants.get(routeMasks)
-  if (!masked) {
-    masked = {
-      ...base,
-      processedTree: { ...base.processedTree },
+  // Only routers resolve outgoing paths. Let the first router choose the policy.
+  if (trailingSlash) {
+    cached.trailingSlash ??= trailingSlash
+    if (cached.trailingSlash !== trailingSlash) {
+      return { ...result, resolvePathCache: createSieveCache(1000) }
     }
-    processRouteMasks(routeMasks, masked.processedTree)
-    variants.set(routeMasks, masked)
   }
-  return masked
+  return result
 }
 
 type ResolvedRoute<TRouteTree extends AnyRoute> =

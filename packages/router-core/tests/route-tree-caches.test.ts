@@ -88,32 +88,40 @@ test('server routers share incoming matches but only reuse identical mask lists'
   expect(makeRouter().processedTree).toBe(first.processedTree)
 })
 
-test.each(['routeMasks', 'caseSensitive'])(
-  '%s updates preserve the fallback loader of another server router',
-  async (option) => {
-    const { root, routeTree } = createRoutes()
-    const makeRouter = (value: string) =>
-      createTestRouter({
-        routeTree,
-        isServer: true,
-        history: history('/missing'),
-        notFoundRoute: new BaseRoute({
-          getParentRoute: () => root,
-          path: '/404',
-          loader: () => value,
-        }),
-      })
-    const first = makeRouter('first')
-    const second = makeRouter('second')
-    first.update(
-      option === 'routeMasks'
-        ? { routeMasks: [{ routeTree, from: '/items/$id', to: '/' }] }
-        : { caseSensitive: undefined },
-    )
-    await second.load()
-    expect(second.state.matches.at(-1)?.loaderData).toBe('second')
-  },
-)
+test('sharing resolver matches keeps fallback loaders and relative URLs local to each router', async () => {
+  vi.stubGlobal('document', undefined)
+  const { root, routeTree } = createRoutes()
+  const resolve = createRouteResolver({ routeTree })
+  expect(resolve('/items/42')?.fullPath).toBe('/items/$id')
+  // The resolver, not the first (case-sensitive) router, owns the shared slot.
+  createTestRouter({ routeTree, isServer: true, caseSensitive: true })
+  const makeRouter = (trailingSlash: 'always' | 'never') =>
+    createTestRouter({
+      routeTree,
+      isServer: true,
+      history: history(trailingSlash === 'always' ? '/missing/' : '/missing'),
+      trailingSlash,
+      notFoundRoute: new BaseRoute({
+        getParentRoute: () => root,
+        path: '/404',
+        loader: () => trailingSlash,
+      }),
+    })
+  const first = makeRouter('always')
+  const second = makeRouter('never')
+  expect(first.matchCache).toBe(second.matchCache)
+  const location = {
+    from: '/items/$id',
+    to: '.',
+    params: { id: '42' },
+  } as const
+  expect(first.buildLocation(location).pathname).toBe('/items/42/')
+  expect(second.buildLocation(location).pathname).toBe('/items/42')
+  await first.load()
+  await second.load()
+  expect(first.state.matches.at(-1)?.loaderData).toBe('always')
+  expect(second.state.matches.at(-1)?.loaderData).toBe('never')
+})
 
 test('isolates resolver case sensitivity and route tree identity on the server', () => {
   vi.stubGlobal('document', undefined)
