@@ -205,6 +205,7 @@ type Lane<TPhase extends LanePhase> = [
   matches: LaneMatches<TPhase>,
   background?: Array<BackgroundLoaderTask>,
   backgroundSettlement?: Promise<IndexedOutcome | undefined>,
+  fallback?: WorkMatch,
 ] &
   ChunkLane & { readonly [lanePhase]?: TPhase }
 
@@ -301,7 +302,7 @@ type CoordinatorRouter = AnyRouter & {
   _refreshNextLoad?: boolean
 }
 
-type ChunkFailure = IndexedOutcome | (() => IndexedOutcome) | void
+type ChunkFailure = (() => IndexedOutcome) | void
 type Chunks = {
   layout: Promise<ChunkFailure>
   normal?: Promise<ChunkFailure>
@@ -974,10 +975,15 @@ function createLoaderTask(
 
   const chunks = needsChunk
     ? (async (): Promise<Chunks> => {
-        const chunkError = (cause: unknown): IndexedOutcome => [
-          index,
-          normalizeLaneError(router, lane, route, cause, options),
-        ]
+        // Foreground and refresh can read the same rejection. Report it once.
+        const chunkError = (cause: unknown) => {
+          let reported: IndexedOutcome | undefined
+          return () =>
+            (reported ??= [
+              index,
+              normalizeLaneError(router, lane, route, cause, options),
+            ])
+        }
         let optionsFailure
         try {
           const optionsChunk =
@@ -986,9 +992,7 @@ function createLoaderTask(
             await waitFor(optionsChunk, signal)
           }
         } catch (cause) {
-          // Foreground and refresh share the import, including its onError result.
-          let reported: IndexedOutcome | undefined
-          optionsFailure = () => (reported ??= chunkError(cause))
+          optionsFailure = chunkError(cause)
         }
         let pendingFailure: (() => IndexedOutcome) | undefined
         const layout = (async () => {
@@ -999,19 +1003,17 @@ function createLoaderTask(
               await waitFor(component, signal)
             }
           } catch (cause) {
+            const fallback = lane[4]
+            const failure = chunkError(cause)
             if (
-              !lane[1].some(
-                (candidate, i) =>
-                  i <= index &&
-                  (candidate.status === 'error' ||
-                    isNotFoundMatch(candidate) ||
-                    (candidate._error && i < index)),
-              )
+              !pendingFailure &&
+              (!fallback ||
+                index < fallback.index ||
+                (index === fallback.index && fallback._error))
             ) {
-              return pendingFailure
-                ? () => chunkError(cause)
-                : chunkError(cause)
+              failure()
             }
+            return failure
           }
           const result = await outcome
           if (
@@ -1038,7 +1040,7 @@ function createLoaderTask(
                 onReady?.()
               }
             } catch (cause) {
-              return (pendingFailure = () => chunkError(cause))
+              return (pendingFailure = chunkError(cause))
             }
             return
           })()
@@ -1172,12 +1174,18 @@ export async function selectFailure(
     readonly [number, Promise<LoaderOutcome>, ...Array<unknown>]
   >,
   failure: IndexedOutcome,
-  signal?: AbortSignal,
+  signal: AbortSignal | undefined,
+  start: number,
+  guard?: IndexedOutcome,
 ) {
   const resolve = (result: IndexedOutcome) =>
     getBoundary(router, lane, matches, result, signal)
-  const first = failure
-  for (const [index, task] of tasks) {
+  const initial = failure
+  // A failed guard is the last outcome, without a loader task. Include it
+  // when a required import retargets past it, but never replay earlier work.
+  const end = tasks.length + (guard ? 1 : 0)
+  for (let i = start; i < end; i++) {
+    const [index, task] = tasks[i] ?? guard!
     if (failure[2] && index >= failure[2][1]) {
       break
     }
@@ -1202,17 +1210,11 @@ export async function selectFailure(
           break
         }
       }
-      const required: IndexedOutcome = [index, outcome]
-      const next = (required[2] = await resolve(required))
-      // A target cannot bypass a failed layout needed to reach it. A guard
-      // failure in particular has no loader task to rediscover in this loop.
-      if (
-        index > first[0] ||
-        first[0] >= next[1] ||
-        'loaderData' in matches[first[0]]!
-      ) {
-        failure = required
-      }
+      // Retargeting may expose the original failure again. Its selected
+      // handler must not change if an independent import retry has finished.
+      failure =
+        index === initial[0] ? initial : tasks[i] ? [index, outcome] : guard!
+      failure[2] ??= await resolve(failure)
     }
   }
   failure[2] ??= await resolve(failure)
@@ -1387,6 +1389,7 @@ async function reduceLane(
   controller: AbortController,
   settlement: Promise<IndexedOutcome | undefined>,
   onReady?: () => void,
+  guard?: IndexedOutcome,
 ): Promise<ReducedLane | ControlOutcome> {
   const matches = lane[1 /* matches */]
   let failure = await settlement
@@ -1421,12 +1424,11 @@ async function reduceLane(
     if (!failure) {
       return lane as ReducedLane
     }
+    lane[4] = matches.find(hasOutlet)
   }
   let redirectLimitExceeded = false
-  const planned = matches.find(hasOutlet)
+  const planned = lane[4]
   let readinessEnd = planned ? planned.index + 1 : matches.length
-  let fallback: WorkMatch | undefined
-  let displaced: WorkMatch | undefined
   let ready: Promise<void> | undefined
 
   // A required import can retarget a miss past the old boundary. Continue
@@ -1452,22 +1454,18 @@ async function reduceLane(
         router,
         lane,
         matches,
-        redirectLimitExceeded ? [] : tasks,
+        tasks,
         failure,
         controller.signal,
+        redirectLimitExceeded ? tasks.length : cursor,
+        guard,
       )
       const boundary = failure[2]!
       readinessEnd = boundary[1]
-      if (displaced) {
-        matches[displaced.index] = displaced
-      }
-      fallback = failureMatch(matches, failure, boundary)
-      // Cut off late imports without mutating parentMatchPromise.
-      displaced = fallback._notFound ? matches[fallback.index] : undefined
-      if (displaced) {
-        matches[fallback.index] = fallback
-      }
-      ready = prepareFallback(router, fallback, controller.signal)
+      // Late imports see the cutoff immediately. Install only the final
+      // fallback so retargeting cannot change a parent loader snapshot.
+      lane[4] = failureMatch(matches, failure, boundary)
+      ready = prepareFallback(router, lane[4], controller.signal)
     }
 
     let required: IndexedOutcome | undefined
@@ -1478,11 +1476,7 @@ async function reduceLane(
         continue
       }
       const prepared = await chunks
-      if (
-        prepared.optionsFailure &&
-        index !== fallback?.index &&
-        index !== planned?.index
-      ) {
+      if (prepared.optionsFailure && index !== lane[4]?.index) {
         const optionsFailure = prepared.optionsFailure()
         if (optionsFailure !== incoming) {
           required = optionsFailure
@@ -1493,8 +1487,8 @@ async function reduceLane(
       // Normal loading fails fast on either import. A fallback only needs its layouts.
       const result = await ((!failure && !planned && prepared.normal) ||
         prepared.layout)
-      if (result && index !== displaced?.index) {
-        required = typeof result === 'function' ? result() : result
+      if (result && !(lane[4]?._notFound && index === lane[4].index)) {
+        required = result()
         break
       }
     }
@@ -1504,6 +1498,7 @@ async function reduceLane(
     failure = required
   }
 
+  const fallback = lane[4]
   if (fallback && failure) {
     if (planned) {
       planned._notFound = planned._default = undefined
@@ -1526,7 +1521,6 @@ async function reduceLane(
       }
     }
   } else if (planned) {
-    fallback = planned
     onReady?.()
   }
   if (fallback) {
@@ -1633,6 +1627,9 @@ async function executeClientLane(
       matches[plannedBoundary]!._notFound = true
       matches[plannedBoundary]!._default = boundary[2]
     }
+    if (plannedBoundary >= 0) {
+      matched[4] = matches[plannedBoundary]
+    }
     let end = plannedBoundary < 0 ? matches.length : plannedBoundary + 1
     let retainedEnd = 0
     while (retainedEnd < end && retainedEnd !== plannedBoundary) {
@@ -1728,6 +1725,7 @@ async function executeClientLane(
       options[0 /* controller */],
       settleTasks(tasks, failure, matched[2 /* background */]),
       options[7 /* onReady */],
+      failure,
     )
     if (matched[2 /* background */]?.length) {
       matched[3 /* backgroundSettlement */] = settleTasks(
