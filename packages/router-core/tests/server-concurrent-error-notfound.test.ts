@@ -66,22 +66,34 @@ describe('concurrent route failure ordering', () => {
       }
     },
   )
-  test.each([false, true])(
-    'a missing layout does not wait for lazy children to handle a deeper miss (server=%s)',
-    async (isServer) => {
+  test.each([
+    [false, 'eager'],
+    [true, 'eager'],
+    [false, 'warm'],
+    [true, 'warm'],
+    [false, 'cold'],
+    [true, 'cold'],
+  ] as const)(
+    'a missing layout does not wait for lazy children to handle a deeper miss (server=%s, layout=%s)',
+    async (isServer, source) => {
       const blocked = createControlledPromise<void>()
       const first = createControlledPromise<void>()
       const root = new BaseRootRoute({})
       const layout = new BaseRoute({
         getParentRoute: () => root,
         path: 'a',
-        notFoundComponent: () => null,
+        notFoundComponent: source === 'eager' ? () => null : undefined,
         loader: async () => {
           await first
           await new Promise((resolve) => setTimeout(resolve, 0))
           throw notFound({ data: 'layout' })
         },
       })
+      if (source !== 'eager') {
+        layout.lazy(async () => ({
+          options: { id: '/a', notFoundComponent: () => null },
+        }))
+      }
       const middle = new BaseRoute({
         getParentRoute: () => layout,
         path: 'b',
@@ -104,6 +116,9 @@ describe('concurrent route failure ordering', () => {
         history: createMemoryHistory({ initialEntries: ['/a/b/c'] }),
         isServer,
       })
+      if (source === 'warm') {
+        await router.loadRouteChunk(layout)
+      }
       const loading = router.load()
       try {
         await vi.waitFor(() =>

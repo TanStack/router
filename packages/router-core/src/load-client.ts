@@ -1097,6 +1097,28 @@ function handlerType(indexed?: IndexedOutcome) {
   return indexed?.[1][0] === ERROR ? 'errorComponent' : 'notFoundComponent'
 }
 
+async function discover(
+  lane: ChunkLane,
+  route: AnyRoute,
+  signal?: AbortSignal,
+) {
+  if (signal?.aborted) {
+    throw signal
+  }
+  try {
+    const loading = loadOnce(lane, route)
+    if (loading) {
+      await (signal ? waitFor(loading, signal) : loading)
+    }
+  } catch {
+    // Discovery alone cannot replace a failure. A required import still
+    // observes this same attempt during layout preparation.
+    if (signal?.aborted) {
+      throw signal
+    }
+  }
+}
+
 export async function getBoundary(
   router: AnyRouter,
   lane: ChunkLane,
@@ -1110,22 +1132,9 @@ export async function getBoundary(
   let defaultIndex = start
   let index = start
   for (; index >= 0; index--) {
-    if (signal?.aborted) {
-      throw signal
-    }
     const route = getRoute(router, matches[index]!)
-    if (route.lazyFn) {
-      try {
-        const loading = loadOnce(lane, route)
-        if (loading) {
-          await (signal ? waitFor(loading, signal) : loading)
-        }
-      } catch {
-        // Discovery alone cannot replace the load failure.
-        if (signal?.aborted) {
-          throw signal
-        }
-      }
+    if (route.lazyFn && route._lazy !== true) {
+      await discover(lane, route, signal)
     }
     const component = route.options[type]
     if (component) {
@@ -1167,17 +1176,15 @@ export async function selectFailure(
     }
     const outcome = await task
     if (outcome[0] === ERROR || outcome[0] === NOT_FOUND) {
-      // Only a known handler can rule out discovery below this failed layout.
+      // A layout that would handle this failure is required even if a
+      // closer handler exists. Resolve its options before looking below it.
       const route = getRoute(router, match)
-      if (
-        index &&
-        !(
-          index < failure[0] &&
-          index < lookupStart(matches, failure) &&
-          !route.lazyFn &&
-          route.options[handlerType(failure)]
-        )
-      ) {
+      const ancestor =
+        index < failure[0] && index < lookupStart(matches, failure)
+      if (ancestor && route.lazyFn && route._lazy !== true) {
+        await discover(lane, route, signal)
+      }
+      if (index && !(ancestor && route.options[handlerType(failure)])) {
         const selected = (failure[2] ??= await resolve(failure))
         if (index >= selected[1]) {
           break
