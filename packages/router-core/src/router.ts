@@ -1789,7 +1789,7 @@ export class RouterCore<
 
       // If we have a global not found, mark the right match as global not found
       const _notFound = _notFoundRouteId === route.id
-      if (existingMatch && isTerminalMatch(match)) {
+      if (existingMatch && (match.invalid || isTerminalMatch(match))) {
         if (match.status === 'notFound' || match.status === 'error') {
           match.status =
             match.status === 'notFound' &&
