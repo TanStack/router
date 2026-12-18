@@ -322,7 +322,7 @@ import { createRouter } from '@tanstack/react-router'
 const router = createRouter({
   // ...
   Wrap: ({ children }) => {
-    return <MyContext.Provider value={myContext}>{children}</MyContext>
+    return <MyContext.Provider value={myContext}>{children}</MyContext.Provider>
   },
 })
 ```
@@ -336,18 +336,14 @@ const router = createRouter({
 **Example**
 
 ```tsx
-import { createRouter } from '@tanstack/react-router'
+import { createRouter, useRouterState } from '@tanstack/react-router'
 
 const router = createRouter({
   // ...
   InnerWrap: ({ children }) => {
     const routerState = useRouterState()
 
-    return (
-      <MyContext.Provider value={myContext}>
-        {children}
-      </MyContext>
-    )
+    return <MyContext.Provider value={myContext}>{children}</MyContext.Provider>
   },
 })
 ```
