@@ -12,6 +12,75 @@ import {
 import { createTestRouter, loadServerResponse } from './routerTestUtils'
 import type { AnyRouteMatch } from '../src'
 
+test.each(['error', 'missing', 'targeted'] as const)(
+  'leaving a child %s caches only the successful layout result',
+  async (kind) => {
+    const root = new BaseRootRoute({})
+    const loader = vi.fn(() => (kind === 'targeted' ? undefined : 'ready'))
+    const section = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'section',
+      staleTime: Infinity,
+      gcTime: Infinity,
+      loader,
+      errorComponent: () => null,
+      notFoundComponent: () => null,
+    })
+    const item = new BaseRoute({
+      getParentRoute: () => section,
+      path: 'item',
+      loader: () => {
+        if (kind === 'error') {
+          throw new Error('offline')
+        }
+        throw notFound({
+          routeId: kind === 'targeted' ? section.id : undefined,
+          data: 'missing',
+        })
+      },
+    })
+    const other = new BaseRoute({
+      getParentRoute: () => section,
+      path: 'other',
+    })
+    const outside = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'outside',
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([
+        section.addChildren([item, other]),
+        outside,
+      ]),
+      history: createMemoryHistory({ initialEntries: ['/section/item'] }),
+    })
+    await router.load()
+    const active = router.state.matches[1]!
+    expect(active.error).toBeDefined()
+    await router.navigate({ to: '/outside' })
+    const cached: Array<AnyRouteMatch> = []
+    router.clearCache({
+      filter(match) {
+        if (match.routeId === section.id) {
+          cached.push(match)
+        }
+        return false
+      },
+    })
+    expect(cached).toHaveLength(1)
+    expect(cached[0]).toMatchObject({
+      status: 'success',
+      error: undefined,
+      loaderData: active.loaderData,
+    })
+    expect(isNotFoundMatch(cached[0]!)).toBe(false)
+    expect(active.error).toBeDefined()
+    await router.navigate({ to: '/section/other' })
+    expect(router.state.matches[1]?.error).toBeUndefined()
+    expect(loader).toHaveBeenCalledOnce()
+  },
+)
+
 test('a child miss leaves the accepted parent loader snapshot unchanged', async () => {
   let parent: AnyRouteMatch | undefined
   const root = new BaseRootRoute({

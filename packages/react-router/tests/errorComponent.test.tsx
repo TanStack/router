@@ -461,6 +461,65 @@ test.each([false, true])(
   },
 )
 
+test.each([false, true])(
+  'a root without data shows the intervening error inside its shell (server=%s)',
+  async (isServer) => {
+    const root = createRootRoute({
+      shellComponent: ({ children }) => <main>{children}</main>,
+      loader: (): { name: string } => {
+        throw notFound({ routeId: '/item/child' })
+      },
+      component: () => (
+        <section>
+          {root.useLoaderData().name}
+          <Outlet />
+        </section>
+      ),
+      errorComponent: MyErrorComponent,
+    })
+    const item = createRoute({
+      getParentRoute: () => root,
+      path: 'item',
+      loader: () => {
+        throw new Error('offline')
+      },
+    })
+    const child = createRoute({
+      getParentRoute: () => item,
+      path: 'child',
+      notFoundComponent: () => <p>Missing</p>,
+    })
+    const path = '/item/child'
+    const router = createRouter({
+      routeTree: root.addChildren([item.addChildren([child])]),
+      history: createMemoryHistory({ initialEntries: [path] }),
+      isServer,
+    })
+    if (isServer) {
+      const response = await createRequestHandler({
+        request: new Request(`http://localhost${path}`),
+        createRouter: () => router,
+      })(({ router, responseHeaders }) =>
+        renderRouterToString({
+          router,
+          responseHeaders,
+          children: <RouterServer router={router} />,
+        }),
+      )
+      expect(response.status).toBe(500)
+      const doc = new DOMParser().parseFromString(
+        await response.text(),
+        'text/html',
+      )
+      expect(doc.querySelector('main')?.textContent).toBe('Error: offline')
+    } else {
+      await router.load()
+      render(<RouterProvider router={router} />)
+      expect(screen.getByRole('main')).toHaveTextContent('Error: offline')
+    }
+  },
+)
+
 test('a lazy load fallback keeps the layout and retries only on invalidation', async () => {
   const onCatch = vi.fn()
   const loader = vi
