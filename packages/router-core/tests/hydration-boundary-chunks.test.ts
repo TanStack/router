@@ -73,16 +73,15 @@ describe('hydration route chunks below a server boundary', () => {
     },
   )
 
-  test('a changed client-only generation resolves its own lazy URL miss', async () => {
-    let generation = 0
+  test('a search change before client-only loading resolves its own lazy URL miss', async () => {
     const create = (isServer: boolean) => {
       const root = new BaseRootRoute({ notFoundComponent: () => null })
       const app = new BaseRoute({
         getParentRoute: () => root,
         path: 'app',
         ssr: false,
-        loaderDeps: () => ({ generation }),
-        loader: () => generation,
+        loaderDeps: ({ search }) => ({ generation: search.generation }),
+        loader: ({ deps }) => deps.generation,
       }).lazy(async () => ({
         options: { id: '/app', notFoundComponent: () => null },
       }))
@@ -96,10 +95,7 @@ describe('hydration route chunks below a server boundary', () => {
     mockWindow.$_TSR = await dehydrateToBootstrap(create(true), testManifest)
     const router = create(false)
     await hydrate(router)
-    router.subscribe('onBeforeLoad', () => {
-      generation++
-    })
-    await router.load()
+    await router.navigate({ href: '/app/missing?generation=1' })
     expect(router.state.matches[1]).toMatchObject({
       routeId: '/app',
       _notFound: true,
