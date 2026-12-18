@@ -369,87 +369,90 @@ function useClientLink(
   return snapshot
 }
 
+const LinkImpl = function Link(input: Props) {
+  const router = useRouter<AnyRouter>()
+  const { active, children, as: host = 'a' } = input
+  const props: Record<string, unknown> = {}
+  for (const key in input) {
+    if (
+      key !== 'as' &&
+      key !== 'active' &&
+      key !== 'disabled' &&
+      key !== '_fromLocation' &&
+      key !== 'publicHref' &&
+      !ROUTER_OPTION_KEYS.has(key)
+    ) {
+      props[key] = input[key as keyof Props]
+    }
+  }
+  let snapshot: Snapshot
+  if (isServer ?? router.isServer) {
+    snapshot = resolve(
+      router,
+      input,
+      router.stores.location.get(),
+      input.disabled,
+      active?.options.includeHash ? undefined : active,
+    )
+  } else {
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- server and client use separate builds
+    snapshot = useClientLink(router, input, props)
+  }
+  const [href, selected] = snapshot
+  if (active && selected !== undefined) {
+    active.apply(props, selected)
+  }
+  props.href = href
+  if (!href) {
+    props.role = 'link'
+    props['aria-disabled'] = true
+  }
+  if (typeof host !== 'string' || (host !== 'a' && !href)) {
+    props.disabled = !href
+  }
+  props.children =
+    typeof children === 'function'
+      ? children({ isActive: !!selected })
+      : children
+  return jsx(host, props)
+}
+
 /** React 19+. Opt into matching and preloading independently. */
-export const Link = React.memo(
-  function Link(input: Props) {
-    const router = useRouter<AnyRouter>()
-    const { active, children, as: host = 'a' } = input
-    const props: Record<string, unknown> = {}
-    for (const key in input) {
-      if (
-        key !== 'as' &&
-        key !== 'active' &&
-        key !== 'disabled' &&
-        key !== '_fromLocation' &&
-        key !== 'publicHref' &&
-        !ROUTER_OPTION_KEYS.has(key)
-      ) {
-        props[key] = input[key as keyof Props]
-      }
-    }
-    let snapshot: Snapshot
-    if (isServer ?? router.isServer) {
-      snapshot = resolve(
-        router,
-        input,
-        router.stores.location.get(),
-        input.disabled,
-        active?.options.includeHash ? undefined : active,
-      )
-    } else {
-      // eslint-disable-next-line react-hooks/rules-of-hooks -- server and client use separate builds
-      snapshot = useClientLink(router, input, props)
-    }
-    const [href, selected] = snapshot
-    if (active && selected !== undefined) {
-      active.apply(props, selected)
-    }
-    props.href = href
-    if (!href) {
-      props.role = 'link'
-      props['aria-disabled'] = true
-    }
-    if (typeof host !== 'string' || (host !== 'a' && !href)) {
-      props.disabled = !href
-    }
-    props.children =
-      typeof children === 'function'
-        ? children({ isActive: !!selected })
-        : children
-    return jsx(host, props)
-  },
-  (prev, next) => {
-    if (prev.children !== next.children) {
-      return false
-    }
-    let count = 0
-    for (const key in next) {
-      count++
-      const a = prev[key as keyof Props]
-      const b = next[key as keyof Props]
-      if (a === b && (b !== undefined || Object.hasOwn(prev, key))) {
-        continue
-      }
-      if (
-        key === 'preload' &&
-        prev.preload &&
-        next.preload &&
-        prev.preload.equals(next.preload)
-      ) {
-        continue
-      }
-      if (
-        (key === 'active' || key === 'search' || key === 'params') &&
-        a !== b &&
-        replaceEqualDeep(a, b) === a
-      ) {
-        continue
-      }
-      return false
-    }
-    for (const _key in prev) {
-      count--
-    }
-    return count === 0
-  },
+export const Link = (
+  (isServer ?? typeof window === 'undefined')
+    ? LinkImpl
+    : React.memo(LinkImpl, (prev, next) => {
+        if (prev.children !== next.children) {
+          return false
+        }
+        let count = 0
+        for (const key in next) {
+          count++
+          const a = prev[key as keyof Props]
+          const b = next[key as keyof Props]
+          if (a === b && (b !== undefined || Object.hasOwn(prev, key))) {
+            continue
+          }
+          if (
+            key === 'preload' &&
+            prev.preload &&
+            next.preload &&
+            prev.preload.equals(next.preload)
+          ) {
+            continue
+          }
+          if (
+            (key === 'active' || key === 'search' || key === 'params') &&
+            a !== b &&
+            replaceEqualDeep(a, b) === a
+          ) {
+            continue
+          }
+          return false
+        }
+        for (const _key in prev) {
+          count--
+        }
+        return count === 0
+      })
 ) as LinkComponent
