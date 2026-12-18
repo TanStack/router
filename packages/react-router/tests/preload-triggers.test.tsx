@@ -380,6 +380,37 @@ test('a custom host composes events and cancels stale work', async () => {
   )
 })
 
+test('changing host handlers preserves the dwell and uses the latest cancellation', async () => {
+  vi.useFakeTimers()
+  const { router } = setup()
+  const preload = vi.spyOn(router, 'preloadRoute')
+  const plan = preloadPlan({ data: intent({ delay: 50 }) })
+  const app = (onFocus?: React.FocusEventHandler<HTMLAnchorElement>) => (
+    <RouterContextProvider router={router}>
+      <Link to="/products/1" preload={plan} onFocus={onFocus} />
+    </RouterContextProvider>
+  )
+  const prevent = vi.fn((event: React.FocusEvent) => event.preventDefault())
+  const view = render(app())
+  const link = screen.getByRole('link')
+  fireEvent.focus(link)
+  await vi.advanceTimersByTimeAsync(25)
+  view.rerender(app(prevent))
+  await vi.advanceTimersByTimeAsync(25)
+  expect(preload).toHaveBeenCalledOnce()
+  fireEvent.blur(link)
+  fireEvent.focus(link)
+  await vi.advanceTimersByTimeAsync(50)
+  expect(prevent).toHaveBeenCalledOnce()
+  expect(preload).toHaveBeenCalledOnce()
+  view.rerender(app())
+  fireEvent.blur(link)
+  fireEvent.focus(link)
+  await vi.advanceTimersByTimeAsync(50)
+  expect(prevent).toHaveBeenCalledOnce()
+  expect(preload).toHaveBeenCalledTimes(2)
+})
+
 test('equivalent triggers share one subscription and full preloads stay repeatable', () => {
   const { router, beforeLoad } = setup()
   const dispose = vi.fn()
