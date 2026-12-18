@@ -22,6 +22,7 @@ export function Transitioner({
 }) {
   const router = useRouter()
   const acknowledgement = (router._rendered ??= [])
+  const triggeredForRouter = React.useRef<AnyRouter | undefined>(undefined)
   const mounted =
     process.env.NODE_ENV !== 'production'
       ? // eslint-disable-next-line react-hooks/rules-of-hooks
@@ -32,7 +33,10 @@ export function Transitioner({
     new Promise((resolve) => {
       settleOwner(acknowledgement, false)
       acknowledgement.push(expected, resolve)
-      t(router)
+      if (triggeredForRouter.current !== router) {
+        triggeredForRouter.current = router
+        t(router)
+      }
       React.startTransition(fn)
     })
 
