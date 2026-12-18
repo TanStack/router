@@ -155,6 +155,8 @@ describe('concurrent route failure ordering', () => {
     [true, true, 'beforeLoad'],
     [false, true, 'root-first'],
     [true, true, 'root-first'],
+    [false, true, 'component'],
+    [true, true, 'component'],
   ] as const)(
     'a root miss requires layouts before the target, not the target (server=%s, intervening=%s, hook=%s)',
     async (isServer, intervening, hook) => {
@@ -162,7 +164,7 @@ describe('concurrent route failure ordering', () => {
       const error = new Error('offline')
       const root = new BaseRootRoute({
         loader: async () => {
-          if (hook === 'root-first') {
+          if (hook === 'root-first' || hook === 'component') {
             failed.resolve()
           } else {
             await failed
@@ -173,16 +175,22 @@ describe('concurrent route failure ordering', () => {
       const item = new BaseRoute({
         getParentRoute: () => root,
         path: 'item',
-        [hook === 'beforeLoad' ? 'beforeLoad' : 'loader']:
+        [hook === 'root-first' ? 'loader' : hook]:
           hook === 'root-first'
             ? async () => {
                 await failed
                 await new Promise((resolve) => setTimeout(resolve, 0))
                 throw error
               }
-            : () => {
-                throw error
-              },
+            : hook === 'component'
+              ? Object.assign(() => null, {
+                  preload: async () => {
+                    throw error
+                  },
+                })
+              : () => {
+                  throw error
+                },
         onError: () => failed.resolve(),
         errorComponent: () => null,
         notFoundComponent: () => null,
@@ -210,6 +218,48 @@ describe('concurrent route failure ordering', () => {
           ? { status: 'error', error }
           : { status: 'notFound', error: { routeId: item.id } },
       )
+    },
+  )
+  test.each([false, true])(
+    'a required import cannot target a child behind a failed guard (server=%s)',
+    async (isServer) => {
+      const root = new BaseRootRoute({
+        onError: () => {
+          throw notFound({ routeId: child.id })
+        },
+      }).lazy(async () => {
+        throw new Error('root import')
+      })
+      const error = new Error('offline')
+      const loader = vi.fn()
+      const item = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'item',
+        beforeLoad: () => {
+          throw error
+        },
+        errorComponent: () => null,
+        loader,
+      })
+      const child = new BaseRoute({
+        getParentRoute: () => item,
+        path: 'child',
+        notFoundComponent: () => null,
+        loader,
+      })
+      const path = '/item/child'
+      const router = createTestRouter({
+        routeTree: root.addChildren([item.addChildren([child])]),
+        history: createMemoryHistory({ initialEntries: [path] }),
+        isServer,
+      })
+      if (isServer) {
+        expect((await loadServerResponse(router, path)).status).toBe(500)
+      } else {
+        await router.load()
+      }
+      expect(router.state.matches[1]).toMatchObject({ status: 'error', error })
+      expect(loader).not.toHaveBeenCalled()
     },
   )
   test.each(requiredPrefixModes)(
