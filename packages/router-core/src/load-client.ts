@@ -241,7 +241,12 @@ type RawLoaderOutcome =
 type LoaderOutcome = NonRedirectOutcome | RedirectOutcome
 
 // The layout prefix ends at the owner for replacement, or just after it for an outlet.
-export type Boundary = [index: number, layoutEnd: number, useDefault?: boolean]
+export type Boundary = [
+  index: number,
+  layoutEnd: number,
+  useDefault?: boolean,
+  ready?: Promise<void>,
+]
 
 type IndexedOutcome = [
   index: number,
@@ -1195,27 +1200,40 @@ export async function selectFailure(
       continue
     }
     const outcome = await task
-    if (outcome[0] === ERROR || outcome[0] === NOT_FOUND) {
-      // A layout that would handle this failure is required even if a
-      // closer handler exists. Resolve its options before looking below it.
-      const route = getRoute(router, match)
-      const ancestor =
-        index < failure[0] && index < lookupStart(matches, failure)
-      if (ancestor && route.lazyFn && route._lazy !== true) {
-        await discover(lane, route, signal)
+    if (outcome[0] !== ERROR && outcome[0] !== NOT_FOUND) {
+      continue
+    }
+    if (index && !failure[2]) {
+      // Any known handler at or below this ancestor proves it is required.
+      // Only the failed layout's own options may need discovery to prove it.
+      const target = lookupStart(matches, failure)
+      let required = false
+      if (index < failure[0] && index < target) {
+        const type = handlerType(failure)
+        for (let j = target; j >= index; j--) {
+          const route = getRoute(router, matches[j]!)
+          if (route.lazyFn && route._lazy !== true) {
+            if (j !== index) {
+              continue
+            }
+            await discover(lane, route, signal)
+          }
+          if (route.options[type]) {
+            required = true
+            break
+          }
+        }
       }
-      if (index && !(ancestor && route.options[handlerType(failure)])) {
-        const selected = (failure[2] ??= await resolve(failure))
-        if (index >= selected[1]) {
+      if (!required) {
+        failure[2] = await resolve(failure)
+        if (index >= failure[2][1]) {
           break
         }
       }
-      // Retargeting may expose the original failure again. Its selected
-      // handler must not change if an independent import retry has finished.
-      failure =
-        index === initial[0] ? initial : tasks[i] ? [index, outcome] : guard!
-      failure[2] ??= await resolve(failure)
     }
+    // Retargeting can expose the original failure again, even after a retry.
+    failure =
+      index === initial[0] ? initial : tasks[i] ? [index, outcome] : guard!
   }
   failure[2] ??= await resolve(failure)
   return failure
@@ -1429,7 +1447,6 @@ async function reduceLane(
   let redirectLimitExceeded = false
   const planned = lane[4]
   let readinessEnd = planned ? planned.index + 1 : matches.length
-  let ready: Promise<void> | undefined
 
   // A required import can retarget a miss past the old boundary. Continue
   // through the already-started tasks without replaying guards or loaders.
@@ -1465,7 +1482,9 @@ async function reduceLane(
       // Late imports see the cutoff immediately. Install only the final
       // fallback so retargeting cannot change a parent loader snapshot.
       lane[4] = failureMatch(matches, failure, boundary)
-      ready = prepareFallback(router, lane[4], controller.signal)
+      // Retargeting can select the same failed guard again. Its original
+      // fallback attempt belongs to this decision, even on rejection.
+      boundary[3] ??= prepareFallback(router, lane[4], controller.signal)
     }
 
     let required: IndexedOutcome | undefined
@@ -1525,7 +1544,9 @@ async function reduceLane(
   }
   if (fallback) {
     await waitFor(
-      ready ?? prepareFallback(router, fallback, controller.signal),
+      failure
+        ? failure[2]![3]!
+        : prepareFallback(router, fallback, controller.signal),
       controller.signal,
     )
     if (!failure) {
