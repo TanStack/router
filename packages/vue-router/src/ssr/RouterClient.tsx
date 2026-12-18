@@ -17,7 +17,10 @@ export const RouterClient = Vue.defineComponent({
   setup(props) {
     const isHydrated = Vue.ref(false)
 
-    hydrationPromise ??= hydrate(props.router).finally(() => window.$_TSR!.h())
+    if (!hydrationPromise) {
+      const tsr = window.$_TSR!
+      hydrationPromise = hydrate(props.router).finally(() => tsr.h())
+    }
 
     Vue.onMounted(() => {
       return hydrationPromise!.then(() => {

@@ -6,7 +6,10 @@ import type { AnyRouter } from '@tanstack/router-core'
 let hydrationPromise: Promise<void> | undefined
 
 export function RouterClient(props: { router: AnyRouter }) {
-  hydrationPromise ??= hydrate(props.router).finally(() => window.$_TSR!.h())
+  if (!hydrationPromise) {
+    const tsr = window.$_TSR!
+    hydrationPromise = hydrate(props.router).finally(() => tsr.h())
+  }
 
   return (
     <Await
