@@ -1167,13 +1167,15 @@ export async function selectFailure(
     }
     const outcome = await task
     if (outcome[0] === ERROR || outcome[0] === NOT_FOUND) {
-      // Discovery below a failed explicit handler cannot make its layout healthy.
+      // Only a known handler can rule out discovery below this failed layout.
+      const route = getRoute(router, match)
       if (
         index &&
         !(
           index < failure[0] &&
           index < lookupStart(matches, failure) &&
-          getRoute(router, match).options[handlerType(failure)]
+          !route.lazyFn &&
+          route.options[handlerType(failure)]
         )
       ) {
         const selected = (failure[2] ??= await resolve(failure))
@@ -1185,7 +1187,11 @@ export async function selectFailure(
       const next = (required[2] = await resolve(required))
       // A target cannot bypass a failed layout needed to reach it. A guard
       // failure in particular has no loader task to rediscover in this loop.
-      if (first[0] >= next[1] || 'loaderData' in matches[first[0]]!) {
+      if (
+        index > first[0] ||
+        first[0] >= next[1] ||
+        'loaderData' in matches[first[0]]!
+      ) {
         failure = required
       }
     }
