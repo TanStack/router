@@ -35,6 +35,33 @@ afterEach(async () => {
 })
 
 describe('route boundary component preloads', () => {
+  test('an aborted server request starts no further layout imports', async () => {
+    const controller = new AbortController()
+    const reason = new Error('disconnected')
+    const preload = vi.fn(async () => {})
+    const root = new BaseRootRoute({
+      component: Object.assign(() => null, { preload }),
+    })
+    const child = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'child',
+      loader: () => {
+        throw new Error('offline')
+      },
+      errorComponent: Object.assign(() => null, {
+        preload: async () => controller.abort(reason),
+      }),
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([child]),
+      isServer: true,
+    })
+    await expect(
+      loadServerResponse(router, '/child', controller.signal),
+    ).rejects.toBe(reason)
+    expect(preload).not.toHaveBeenCalled()
+  })
+
   test('a replacement during lazy discovery skips the obsolete fallback', async () => {
     const imported = createControlledPromise<void>()
     const started = createControlledPromise<void>()

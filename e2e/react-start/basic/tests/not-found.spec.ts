@@ -12,6 +12,38 @@ test.use({
   ],
 })
 test.describe('not-found', () => {
+  test.describe('child load errors', () => {
+    test.use({
+      whitelistErrors: [
+        'Failed to load resource: the server responded with a status of 500',
+      ],
+    })
+
+    test('keeps the parent layout through SSR, hydration and recovery', async ({
+      page,
+    }) => {
+      const response = await page.goto(
+        '/not-found/parent-boundary/via-beforeLoad?target=error',
+      )
+      expect(response?.status()).toBe(isSpaMode ? 200 : 500)
+      if (!isSpaMode) {
+        const html = await response!.text()
+        expect(html).toContain('data-testid="parent-layout"')
+        expect(html).toContain('data-testid="parent-boundary-error"')
+      }
+
+      const layout = page.getByTestId('parent-layout')
+      const fallback = layout.getByTestId('parent-boundary-error')
+      await expect(fallback).toContainText('Child unavailable')
+      const back = fallback.getByRole('link', { name: 'Back to parent' })
+      await expect(back).toBeAttached()
+      await back.click()
+      await expect(
+        layout.getByTestId('parent-boundary-via-beforeLoad-without-routeId'),
+      ).toBeVisible()
+    })
+  })
+
   test('direct nested not-found hydrates its already-rendered parent route', async ({
     page,
   }) => {
@@ -97,6 +129,7 @@ test.describe('not-found', () => {
       await expect(
         page.getByTestId('parent-boundary-notFound-component'),
       ).toBeInViewport()
+      await expect(page.getByTestId('parent-layout')).not.toBeAttached()
       await expect(page.getByTestId('parent-loader-data')).toHaveText('ready')
       await expect(
         page.getByTestId('parent-boundary-notFound-source'),
@@ -109,11 +142,15 @@ test.describe('not-found', () => {
     test('direct visit: child beforeLoad notFound without routeId still hydrates and renders parent boundary', async ({
       page,
     }) => {
-      await page.goto('/not-found/parent-boundary/via-beforeLoad?target=none')
-      await page.waitForLoadState('networkidle')
+      const response = await page.goto(
+        '/not-found/parent-boundary/via-beforeLoad?target=none',
+      )
+      expect(response?.status()).toBe(isSpaMode ? 200 : 404)
 
       await expect(
-        page.getByTestId('parent-boundary-notFound-component'),
+        page
+          .getByTestId('parent-layout')
+          .getByTestId('parent-boundary-notFound-component'),
       ).toBeInViewport()
       await expect(page.getByTestId('parent-loader-data')).toHaveText('ready')
       await expect(

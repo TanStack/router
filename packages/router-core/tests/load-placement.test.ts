@@ -12,13 +12,15 @@ import {
 import { createTestRouter, loadServerResponse } from './routerTestUtils'
 
 test.each([
-  [true, false],
-  [true, true],
-  [false, false],
-  [false, true],
+  [true, false, 'loader'],
+  [true, true, 'loader'],
+  [false, false, 'loader'],
+  [false, true, 'loader'],
+  [true, true, 'beforeLoad'],
+  [false, true, 'beforeLoad'],
 ] as const)(
-  'required layout reports its own original import failure (server=%s, retry=%s)',
-  async (isServer, retry) => {
+  'required layout reports its original import failure (server=%s, retry=%s, hook=%s)',
+  async (isServer, retry, hook) => {
     const gate = createControlledPromise<void>()
     const started = createControlledPromise<void>()
     const ready = createControlledPromise<void>()
@@ -45,8 +47,8 @@ test.each([
     const item = new BaseRoute({
       getParentRoute: () => section,
       path: 'item',
-      loader: () => {
-        throw new Error('item')
+      [hook]: () => {
+        throw hook === 'loader' ? new Error('item') : notFound()
       },
     })
     const login = new BaseRoute({ getParentRoute: () => root, path: 'login' })

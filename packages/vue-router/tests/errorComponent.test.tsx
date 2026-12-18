@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/vue'
-import { defineComponent, ref } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import { createControlledPromise } from '@tanstack/router-core'
 
 import {
@@ -172,6 +172,61 @@ describe.each([true, false])(
     )
   },
 )
+
+test('a new default slot keeps the mounted contents of a healthy boundary', async () => {
+  const Child = defineComponent({
+    setup: () => () => <input />,
+  })
+  const app = render(
+    defineComponent({
+      props: { label: String },
+      setup: (props) => () =>
+        h(
+          CatchBoundary,
+          { getResetKey: () => 0 },
+          {
+            default: () => (
+              <div>
+                {props.label}
+                <Child />
+              </div>
+            ),
+          },
+        ),
+    }),
+    { props: { label: 'first' } },
+  )
+  const input = screen.getByRole('textbox')
+  await app.rerender({ label: 'second' })
+  expect(screen.getByText('second')).toBeVisible()
+  expect(screen.getByRole('textbox')).toBe(input)
+})
+
+test('a render error after a failed setup stays in the same boundary', async () => {
+  const caught = vi.fn()
+  const Broken = defineComponent({
+    setup() {
+      throw new Error('setup failed')
+    },
+    render() {
+      throw new Error('missing setup data')
+    },
+  })
+  const root = createRootRoute({
+    errorComponent: () => <div>Unexpected outer error</div>,
+  })
+  const child = createRoute({
+    getParentRoute: () => root,
+    path: '/',
+    component: Broken,
+    errorComponent: MyErrorComponent,
+    onCatch: caught,
+  })
+  const router = createRouter({ routeTree: root.addChildren([child]) })
+  render(<RouterProvider router={router} />)
+  expect(await screen.findByText('Error: setup failed')).toBeVisible()
+  expect(caught).toHaveBeenCalledOnce()
+})
 
 test('a load failure bypasses the application catch until the selected fallback throws', async () => {
   const caught = vi.fn()
