@@ -24,6 +24,49 @@ const requiredPrefixModes = [
 
 describe('concurrent route failure ordering', () => {
   test.each([false, true])(
+    'handler lookup uses the original lazy options on cold and warm loads (server=%s)',
+    async (isServer) => {
+      for (const warm of [true, false]) {
+        const failed = createControlledPromise<void>()
+        const failure = new Error('leaf')
+        const root = new BaseRootRoute({ errorComponent: () => null })
+        const layout = new BaseRoute({
+          getParentRoute: () => root,
+          path: 'layout',
+          errorComponent: () => null,
+          notFoundComponent: () => null,
+          loader: async () => {
+            await failed
+            throw notFound()
+          },
+        }).lazy(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10))
+          return { options: { id: '/layout', errorComponent: false } }
+        })
+        const child = new BaseRoute({
+          getParentRoute: () => layout,
+          path: 'child',
+          loader: () => {
+            throw failure
+          },
+          onError: () => failed.resolve(),
+        })
+        const router = createTestRouter({
+          routeTree: root.addChildren([layout.addChildren([child])]),
+          history: createMemoryHistory({ initialEntries: ['/layout/child'] }),
+          isServer,
+        })
+        if (warm) {
+          await router.loadRouteChunk(layout)
+        }
+        await router.load()
+        expect(router.state.matches[0]?.error, warm ? 'warm' : 'cold').toBe(
+          failure,
+        )
+      }
+    },
+  )
+  test.each([false, true])(
     'a missing layout does not wait for lazy children to handle a deeper miss (server=%s)',
     async (isServer) => {
       const blocked = createControlledPromise<void>()
@@ -82,6 +125,8 @@ describe('concurrent route failure ordering', () => {
     [true, true, 'loader'],
     [false, true, 'beforeLoad'],
     [true, true, 'beforeLoad'],
+    [false, true, 'root-first'],
+    [true, true, 'root-first'],
   ] as const)(
     'a root miss requires layouts before the target, not the target (server=%s, intervening=%s, hook=%s)',
     async (isServer, intervening, hook) => {
@@ -89,16 +134,27 @@ describe('concurrent route failure ordering', () => {
       const error = new Error('offline')
       const root = new BaseRootRoute({
         loader: async () => {
-          await failed
+          if (hook === 'root-first') {
+            failed.resolve()
+          } else {
+            await failed
+          }
           throw notFound({ routeId: intervening ? '/item/child' : '/item' })
         },
       })
       const item = new BaseRoute({
         getParentRoute: () => root,
         path: 'item',
-        [hook]: () => {
-          throw error
-        },
+        [hook === 'beforeLoad' ? 'beforeLoad' : 'loader']:
+          hook === 'root-first'
+            ? async () => {
+                await failed
+                await new Promise((resolve) => setTimeout(resolve, 0))
+                throw error
+              }
+            : () => {
+                throw error
+              },
         onError: () => failed.resolve(),
         errorComponent: () => null,
         notFoundComponent: () => null,
