@@ -25,11 +25,11 @@ type TriggerEventName =
   | 'onTouchStart'
 
 type Handler = (event: { pointerType?: string }) => void
-type HostHandler = (event: {
-  currentTarget: Element
+type HostEvent = {
   pointerType?: string
   defaultPrevented: boolean
-}) => void
+}
+type HostHandler = (event: HostEvent) => void
 type Batch = Map<AnyRoute, Promise<boolean>>
 
 /** @experimental A single subscription, disposed by aborting its signal. */
@@ -82,11 +82,13 @@ function shallowEqual(a: any, b: any) {
   if (Object.is(a, b)) {
     return true
   }
+  if (!a || !b) {
+    return false
+  }
+  const proto = Object.getPrototypeOf(a)
   if (
-    !a ||
-    !b ||
-    Object.getPrototypeOf(a) !== Object.prototype ||
-    Object.getPrototypeOf(b) !== Object.prototype
+    (proto !== null && proto !== Object.prototype) ||
+    Object.getPrototypeOf(b) !== proto
   ) {
     return false
   }
@@ -526,7 +528,7 @@ function openSubscription(
     element,
     signal: controller.signal,
     fire(batch) {
-      if (binding.dispose) {
+      if (binding.dispose && ref.destination) {
         binding.step.run(binding, batch)
       }
     },
@@ -610,12 +612,53 @@ async function warmCode(binding: Binding, batch?: Batch) {
 /** @experimental Link adapter state, retained only while mounted. */
 export type PreloadRef = {
   current: Element | null
-  activate?: (element?: Element) => void
   bindings?: Array<Binding>
-  plan?: LinkPlan
+  earlyFocus?: HostEvent
   pending?: Set<() => void>
   destination?: NavigateOptions<AnyRouter, string, string>
 } & Partial<Record<TriggerEventName, HostHandler>>
+
+function listener(
+  ref: PreloadRef,
+  name: TriggerEventName,
+  user?: HostHandler,
+): HostHandler {
+  const cancel = name === 'onBlur' || name === 'onPointerLeave'
+  return (event) => {
+    if (cancel || !event.defaultPrevented) {
+      user?.(event)
+    }
+    if (event.defaultPrevented && !cancel) {
+      return
+    }
+    if (name === 'onBlur') {
+      ref.earlyFocus = undefined
+    }
+    if (!ref.destination && !cancel) {
+      // Autofocus and descendant refs can focus a Link before layout. Only
+      // layout may install subscriptions, never an event from a hidden Link.
+      if (name === 'onFocus') {
+        ref.earlyFocus = event
+        queueMicrotask(() => {
+          ref.earlyFocus = undefined
+        })
+      }
+      return
+    }
+    dispatch(ref, name, event)
+  }
+}
+
+function dispatch(ref: PreloadRef, name: TriggerEventName, event: HostEvent) {
+  for (const binding of ref.bindings ?? []) {
+    const { trigger } = binding.step
+    if (trigger.bind) {
+      binding[name]?.(event)
+    } else if (binding.dispose && trigger.events.includes(name)) {
+      dispatchEvent(binding, trigger.options, name, event)
+    }
+  }
+}
 
 /** @experimental Schedule code warming separately from full route preloading. */
 export interface PreloadPlan {
@@ -677,13 +720,13 @@ class LinkPlan {
     )
   }
 
-  stop(ref: PreloadRef) {
+  stop(this: void, ref: PreloadRef) {
     ref.bindings?.forEach(retire)
     ref.bindings = undefined
-    ref.plan = undefined
   }
 
   cancel(ref: PreloadRef) {
+    ref.earlyFocus = undefined
     ref.pending?.forEach((stop) => stop())
     ref.bindings?.forEach((binding) => {
       if (binding.t !== undefined) {
@@ -694,47 +737,18 @@ class LinkPlan {
 
   listen(
     ref: PreloadRef,
-    on: (name: TriggerEventName, handler: HostHandler) => void,
+    props: Partial<Record<TriggerEventName, HostHandler>>,
   ) {
     for (const name of this.events) {
-      // Only the event name and Link ref are stable. Activation and bindings
-      // are read at dispatch time, never from a speculative render.
-      on(
-        name,
-        (ref[name] ??= (event) => {
-          if (
-            event.defaultPrevented &&
-            name !== 'onBlur' &&
-            name !== 'onPointerLeave'
-          ) {
-            return
-          }
-          // Autofocus can precede layout. A fallback taking focus must not
-          // reattach a hidden Link's subscriptions when it blurs.
-          if (name === 'onFocus') {
-            ref.activate?.(ref.current ?? event.currentTarget)
-          }
-          for (const binding of ref.bindings ?? []) {
-            const { trigger } = binding.step
-            if (!trigger.bind) {
-              if (binding.dispose && trigger.events.includes(name)) {
-                dispatchEvent(binding, trigger.options, name, event)
-              }
-            } else {
-              binding[name]?.(event)
-            }
-          }
-        }),
-      )
+      const user = props[name]
+      props[name] = user
+        ? listener(ref, name, user)
+        : (ref[name] ??= listener(ref, name))
     }
   }
 
-  commit(
-    ref: PreloadRef,
-    router: AnyRouter,
-    destination: PreloadRef['destination'],
-    element = ref.current,
-  ) {
+  commit(ref: PreloadRef, router: AnyRouter) {
+    const element = ref.current
     if (!element) {
       if (process.env.NODE_ENV !== 'production') {
         console.warn(
@@ -743,11 +757,6 @@ class LinkPlan {
       }
       return
     }
-    ref.destination = destination
-    if (ref.plan === this) {
-      return
-    }
-    ref.plan = this
     const previous = ref.bindings
     const bindings: Array<Binding> = []
     ref.bindings = bindings
@@ -785,6 +794,11 @@ class LinkPlan {
           binding.preload = runEvent
           binding.dispose = cancelDwell
         }
+      }
+      if (ref.earlyFocus) {
+        const event = ref.earlyFocus
+        ref.earlyFocus = undefined
+        dispatch(ref, 'onFocus', event)
       }
     } catch (error) {
       this.stop(ref)

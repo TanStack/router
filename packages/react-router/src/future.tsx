@@ -146,12 +146,6 @@ type Props = NavigateOptions<AnyRouter, string, string> &
   >
 type Snapshot = [href?: string, active?: boolean, destination?: string]
 
-function useStable<T>(value: T) {
-  const stable = React.useRef(value)
-  stable.current = replaceEqualDeep(stable.current, value)
-  return stable.current
-}
-
 function resolve(
   router: AnyRouter,
   dest: NavigateOptions<AnyRouter, string, string>,
@@ -195,6 +189,7 @@ function useClientLink(
 ): Snapshot {
   const ref = input.ref
   const inner: PreloadRef = React.useRef<Element>(null)
+  const host = input.as ?? 'a'
   const mergedRef = React.useCallback(
     (element: Element | null) => {
       inner.current = element
@@ -227,8 +222,9 @@ function useClientLink(
     disabled,
     target,
   } = input
-  const search = useStable(input.search)
-  const params = useStable(input.params)
+  // Compare inline values to the committed destination, never a suspended render.
+  const search = replaceEqualDeep(inner.destination?.search, input.search)
+  const params = replaceEqualDeep(inner.destination?.params, input.params)
   const active = input.active
   const rules = active?.options
   const routeId = React.useContext(matchContext)
@@ -325,41 +321,27 @@ function useClientLink(
     href && selected !== undefined && !input.reloadDocument
       ? (input.preload ?? router.options.defaultPreloadPlan)
       : false
-  const enabled = !!plan
+  const stop = plan && plan.stop
   React.useLayoutEffect(() => {
-    if (enabled) {
-      return () => inner.plan?.stop(inner)
+    if (stop) {
+      return () => stop(inner)
     }
     return
-  }, [router, href, destination, enabled, inner, input.as])
-  // Refs may focus before layout, including when Suspense reveals this Link.
-  // Only publish the committed plan; a new equivalent plan keeps its waits.
-  React.useInsertionEffect(() => {
+  }, [router, href, destination, stop, inner, host])
+  // Reconcile at layout, after refs attach. A policy change keeps equivalent
+  // waits; only the destination lifetime above owns their disposal.
+  React.useLayoutEffect(() => {
+    inner.destination = dest
     if (plan) {
-      inner.activate = (element) => plan.commit(inner, router, dest, element)
-      return () => {
-        inner.activate = undefined
-      }
+      plan.commit(inner, router)
     }
-    return
-  }, [router, plan, dest, inner])
-  React.useLayoutEffect(() => {
-    inner.activate?.()
-  }, [router, href, destination, plan, dest, inner, input.as])
+    return () => {
+      inner.destination = undefined
+    }
+  }, [router, href, destination, plan, dest, inner, host])
   if (href && selected !== undefined) {
     if (plan) {
-      plan.listen(inner, (name, handler) => {
-        const userHandler:
-          | React.ReactEventHandler<HTMLAnchorElement>
-          | undefined = input[name]
-        props[name] =
-          userHandler && (name === 'onBlur' || name === 'onPointerLeave')
-            ? (event: React.SyntheticEvent<HTMLAnchorElement>) => {
-                userHandler(event)
-                handler(event)
-              }
-            : composeHandlers(userHandler, handler)
-      })
+      plan.listen(inner, props)
     }
     props.onClick = composeHandlers(
       input.onClick,
