@@ -43,6 +43,7 @@ type BindingContext = Omit<TriggerContext, 'fire'> & {
   fire: (batch?: Batch) => void
   on: (name: TriggerEventName, handler: Handler) => void
   owner: AnyRouter
+  ref: PreloadRef
   pending: Set<() => void>
 }
 
@@ -137,14 +138,28 @@ export function createTrigger(
   if (isServer ?? typeof window === 'undefined') {
     return (() => serverTrigger) as Factory
   }
-  const bind = ({ element, signal, fire }: BindingContext, options: unknown) =>
+  const bind = (
+    { element, signal, fire, ref }: BindingContext,
+    options: unknown,
+  ) =>
     setup(
       {
         element,
         signal,
         fire() {
-          if (!signal.aborted) {
+          if (signal.aborted) {
+            return
+          }
+          if (ref.destination) {
             fire()
+          } else {
+            // A ref can emit before layout. Recheck the originating signal
+            // after reconciliation, including for nested visibility triggers.
+            ;(ref.queued ??= queueEmissions(ref)).pending.push(() => {
+              if (!signal.aborted) {
+                fire()
+              }
+            })
           }
         },
       },
@@ -161,6 +176,19 @@ export function createTrigger(
     [options?: unknown]
   >
   return factory
+}
+
+function queueEmissions(ref: PreloadRef) {
+  const pending: Array<() => void> = []
+  return {
+    pending,
+    flush() {
+      ref.queued = undefined
+      for (const emit of pending) {
+        emit()
+      }
+    },
+  }
 }
 
 /** @experimental Forward every emission from any child. */
@@ -524,6 +552,7 @@ function openSubscription(
   binding.dispose = () => controller.abort()
   bindLeaf(this, {
     owner: router,
+    ref,
     pending: (ref.pending ??= new Set()),
     element,
     signal: controller.signal,
@@ -614,6 +643,7 @@ export type PreloadRef = {
   current: Element | null
   bindings?: Array<Binding>
   earlyFocus?: HostEvent
+  queued?: ReturnType<typeof queueEmissions>
   pending?: Set<() => void>
   destination?: NavigateOptions<AnyRouter, string, string>
 } & Partial<Record<TriggerEventName, HostHandler>>
@@ -779,13 +809,11 @@ class LinkPlan {
         const existing = previous?.find(
           (b) => b.step.run === run && sameLeaf(b.step.trigger, trigger),
         )
+        const binding: Binding = existing ?? { step, router, ref }
+        bindings.push(binding)
         if (existing) {
-          existing.step = step
-          bindings.push(existing)
           continue
         }
-        const binding: Binding = { step, router, ref }
-        bindings.push(binding)
         // React already owns the event listeners. Direct event leaves only
         // need a timer; custom subscriptions and nested groups need a signal.
         if (trigger.open) {
@@ -795,6 +823,7 @@ class LinkPlan {
           binding.dispose = cancelDwell
         }
       }
+      ref.queued?.flush()
       if (ref.earlyFocus) {
         const event = ref.earlyFocus
         ref.earlyFocus = undefined
