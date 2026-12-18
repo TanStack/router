@@ -1421,9 +1421,10 @@ async function reduceLane(
     }
   }
   let redirectLimitExceeded = false
-  const plannedBoundary = matches.findIndex(hasOutlet)
-  let readinessEnd = plannedBoundary < 0 ? matches.length : plannedBoundary + 1
+  const planned = matches.find(hasOutlet)
+  let readinessEnd = planned ? planned.index + 1 : matches.length
   let fallback: WorkMatch | undefined
+  let displaced: WorkMatch | undefined
   let ready: Promise<void> | undefined
 
   if ((failure?.[1 /* outcome */][0 /* kind */] ?? 0) >= REDIRECTED) {
@@ -1440,6 +1441,9 @@ async function reduceLane(
     readinessEnd = failure[2]![1]
     fallback = failureMatch(matches, failure, failure[2]!)
     if (fallback._notFound) {
+      // Cut off late imports without mutating parentMatchPromise. A required
+      // layout can still retarget this miss and expose the original match.
+      displaced = matches[fallback.index]
       matches[fallback.index] = fallback
     }
     ready = prepareFallback(router, fallback, controller.signal)
@@ -1453,11 +1457,11 @@ async function reduceLane(
       continue
     }
     const { layout, normal, optionsFailure } = await task[2]
-    const optional = task[0] === fallback?.index || task[0] === plannedBoundary
+    const optional = task[0] === fallback?.index || task[0] === planned?.index
     // Normal loading fails fast on either import. A fallback only needs its layouts.
     const result =
       (!optional && optionsFailure) ||
-      (await (normal && !failure && plannedBoundary < 0 ? normal : layout))
+      (await (normal && !failure && !planned ? normal : layout))
     const chunkFailure = typeof result === 'function' ? result() : result
     if (!chunkFailure) {
       continue
@@ -1485,14 +1489,22 @@ async function reduceLane(
   }
 
   if (failure) {
-    if (plannedBoundary >= 0) {
-      matches[plannedBoundary]!._notFound = undefined
+    if (!fallback) {
+      const boundary = await getBoundary(
+        router,
+        lane,
+        matches,
+        failure,
+        controller.signal,
+      )
+      if (displaced) {
+        matches[displaced.index] = displaced
+      }
+      fallback = failureMatch(matches, failure, boundary)
     }
-    fallback ??= failureMatch(
-      matches,
-      failure,
-      await getBoundary(router, lane, matches, failure, controller.signal),
-    )
+    if (planned) {
+      planned._notFound = planned._default = undefined
+    }
     matches[fallback.index] = fallback
     if (failure[0] < fallback.index) {
       const source = matches[failure[0]]!
@@ -1510,8 +1522,8 @@ async function reduceLane(
         source.status = 'success'
       }
     }
-  } else if (plannedBoundary >= 0) {
-    fallback = matches[plannedBoundary]!
+  } else if (planned) {
+    fallback = planned
     onReady?.()
   }
   if (fallback) {
