@@ -216,8 +216,10 @@ function startDwell(state: Timer, delay: number) {
 
 /** @experimental Cancel a scheduled dwell without disposing the binding. */
 function cancelDwell(state: Timer) {
-  clearTimeout(state.t)
-  state.t = undefined
+  if (state.t !== undefined) {
+    clearTimeout(state.t)
+    state.t = undefined
+  }
 }
 
 function dwell(context: BindingContext, delay: number) {
@@ -758,11 +760,7 @@ class LinkPlan {
   cancel(ref: PreloadRef) {
     ref.earlyFocus = undefined
     ref.pending?.forEach((stop) => stop())
-    ref.bindings?.forEach((binding) => {
-      if (binding.t !== undefined) {
-        cancelDwell(binding)
-      }
-    })
+    ref.bindings?.forEach(cancelDwell)
   }
 
   listen(
