@@ -15,6 +15,12 @@ const requiredPrefixModes = [
   ['fresh', 'error', true, 'child-first'],
   ['fresh', 'notFound', false, 'child-first'],
   ['fresh', 'notFound', true, 'child-first'],
+  ['fresh', 'error', false, 'child-first', 'inherited'],
+  ['fresh', 'error', true, 'child-first', 'inherited'],
+  ['fresh', 'error', false, 'child-first', 'cold'],
+  ['fresh', 'error', true, 'child-first', 'cold'],
+  ['fresh', 'error', false, 'child-first', 'warm'],
+  ['fresh', 'error', true, 'child-first', 'warm'],
   ['preloaded', 'error', true, 'child-first'],
   ['preloaded', 'notFound', true, 'child-first'],
   ['retained', 'error', false, 'child-first'],
@@ -309,8 +315,14 @@ describe('concurrent route failure ordering', () => {
     },
   )
   test.each(requiredPrefixModes)(
-    'selects the reachable failure (parentData=%s, parent=%s, isServer=%s, order=%s)',
-    async (parentData, parentOutcome, isServer, settlementOrder) => {
+    'selects the reachable failure (parentData=%s, parent=%s, isServer=%s, order=%s, handler=%s)',
+    async (
+      parentData,
+      parentOutcome,
+      isServer,
+      settlementOrder,
+      inherited = undefined,
+    ) => {
       const parentFailure =
         parentOutcome === 'error'
           ? new Error('parent loader failed')
@@ -360,8 +372,11 @@ describe('concurrent route failure ordering', () => {
           throw childFailure
         },
         errorComponent: () => null,
-        notFoundComponent: () => null,
+        notFoundComponent: inherited ? undefined : () => null,
       })
+      if (inherited === 'cold' || inherited === 'warm') {
+        childRoute.lazy(async () => ({ options: { id: '/parent/child' } }))
+      }
       const router = createTestRouter({
         routeTree: rootRoute.addChildren([
           parentRoute.addChildren([childRoute]),
@@ -371,6 +386,9 @@ describe('concurrent route failure ordering', () => {
         defaultStaleReloadMode: 'blocking',
       })
 
+      if (inherited === 'warm') {
+        await router.loadRouteChunk(childRoute)
+      }
       if (parentData !== 'fresh') {
         const matches = isServer
           ? await router.preloadRoute({ to: '/parent/child' })

@@ -12,6 +12,48 @@ import {
 import { createTestRouter, loadServerResponse } from './routerTestUtils'
 import type { AnyRouteMatch } from '../src'
 
+test('a targeted miss does not make an interrupted layout refresh fresh', async () => {
+  const gate = createControlledPromise<string>()
+  const loader = vi
+    .fn()
+    .mockReturnValueOnce('old')
+    .mockReturnValueOnce(gate)
+    .mockReturnValue('new')
+  const root = new BaseRootRoute({})
+  const section = new BaseRoute({
+    getParentRoute: () => root,
+    path: 'section',
+    staleTime: Infinity,
+    loader,
+    notFoundComponent: () => null,
+  })
+  const item = new BaseRoute({
+    getParentRoute: () => section,
+    path: 'item',
+    loader: {
+      staleReloadMode: 'blocking',
+      handler: vi
+        .fn()
+        .mockReturnValueOnce('ok')
+        .mockImplementation(() => {
+          throw notFound({ routeId: section.id })
+        }),
+    },
+  })
+  const outside = new BaseRoute({ getParentRoute: () => root, path: 'outside' })
+  const router = createTestRouter({
+    routeTree: root.addChildren([section.addChildren([item]), outside]),
+    history: createMemoryHistory({ initialEntries: ['/section/item'] }),
+  })
+  await router.load()
+  await router.invalidate()
+  expect(router.state.matches[1]?.status).toBe('notFound')
+  await router.navigate({ to: '/outside' })
+  gate.resolve('superseded')
+  await router.navigate({ to: '/section' })
+  await expect.poll(() => router.state.matches[1]?.loaderData).toBe('new')
+})
+
 test.each(['error', 'missing', 'targeted'] as const)(
   'leaving a child %s caches only the successful layout result',
   async (kind) => {
