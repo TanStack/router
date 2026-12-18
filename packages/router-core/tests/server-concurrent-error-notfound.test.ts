@@ -73,6 +73,8 @@ describe('concurrent route failure ordering', () => {
     [true, 'warm'],
     [false, 'cold'],
     [true, 'cold'],
+    [false, 'sync failure'],
+    [true, 'sync failure'],
   ] as const)(
     'a missing layout does not wait for lazy children to handle a deeper miss (server=%s, layout=%s)',
     async (isServer, source) => {
@@ -82,14 +84,22 @@ describe('concurrent route failure ordering', () => {
       const layout = new BaseRoute({
         getParentRoute: () => root,
         path: 'a',
-        notFoundComponent: source === 'eager' ? () => null : undefined,
+        notFoundComponent:
+          source === 'eager' || source === 'sync failure'
+            ? () => null
+            : undefined,
         loader: async () => {
           await first
           await new Promise((resolve) => setTimeout(resolve, 0))
           throw notFound({ data: 'layout' })
         },
       })
-      if (source !== 'eager') {
+      const failedImport = vi.fn(() => {
+        throw new Error('options')
+      })
+      if (source === 'sync failure') {
+        layout.lazy(failedImport)
+      } else if (source !== 'eager') {
         layout.lazy(async () => ({
           options: { id: '/a', notFoundComponent: () => null },
         }))
@@ -130,6 +140,9 @@ describe('concurrent route failure ordering', () => {
       } finally {
         blocked.resolve()
         await loading
+      }
+      if (source === 'sync failure') {
+        expect(failedImport).toHaveBeenCalledOnce()
       }
     },
   )

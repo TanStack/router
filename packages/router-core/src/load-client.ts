@@ -113,8 +113,15 @@ export function loadOnce(
     return
   }
   const imports = (lane.imports ??= new Map())
-  const loading = imports.get(route) ?? loadOptions(route)!
-  imports.set(route, loading)
+  let loading = imports.get(route)
+  if (!loading) {
+    try {
+      loading = loadOptions(route)!
+    } catch (cause) {
+      loading = Promise.reject(cause)
+    }
+    imports.set(route, loading)
+  }
   return loading
 }
 
@@ -1243,7 +1250,14 @@ export function fallbackComponent(router: AnyRouter, match: AnyRouteMatch) {
   )
 }
 
-export async function prepareFallback(router: AnyRouter, match: AnyRouteMatch) {
+export async function prepareFallback(
+  router: AnyRouter,
+  match: AnyRouteMatch,
+  signal?: AbortSignal,
+) {
+  if (signal?.aborted) {
+    return
+  }
   try {
     await fallbackComponent(router, match)?.preload?.()
   } catch {
@@ -1393,7 +1407,7 @@ async function reduceLane(
     if (fallback._notFound) {
       matches[fallback.index] = fallback
     }
-    ready = prepareFallback(router, fallback)
+    ready = prepareFallback(router, fallback, controller.signal)
   }
 
   for (const task of tasks) {
@@ -1466,7 +1480,10 @@ async function reduceLane(
     }
     const match = matches[boundary]!
     try {
-      await waitFor(ready ?? prepareFallback(router, match), controller.signal)
+      await waitFor(
+        ready ?? prepareFallback(router, match, controller.signal),
+        controller.signal,
+      )
     } catch (cause) {
       if (cause === controller.signal && controller.signal.aborted) {
         discardBackground(router, lane)

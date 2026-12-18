@@ -80,7 +80,7 @@ export function dehydrateMatch(
   }
   if (
     match.loaderData !== undefined ||
-    (match._notFound &&
+    ((match._notFound || match.status === 'notFound') &&
       'loaderData' in match &&
       this?.routesById[match.routeId]?.options.loader)
   ) {
