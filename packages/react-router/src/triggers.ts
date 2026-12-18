@@ -46,6 +46,7 @@ type Events = ReadonlyArray<TriggerEventName>
 
 /** @experimental One independently disposable binding. */
 type Subscription = {
+  readonly open: typeof openSubscription
   readonly options: unknown
   readonly events?: Events
   readonly bind: (context: BindingContext, options: any) => Cleanup
@@ -56,6 +57,7 @@ type TriggerLeaf =
   | Subscription
   | {
       readonly bind?: never
+      readonly open?: never
       readonly equal?: never
       readonly events: Events
       readonly options: number
@@ -67,8 +69,8 @@ export type Trigger =
   | { readonly triggers: ReadonlyArray<Trigger> }
 
 const serverTrigger: TriggerLeaf = /* @__PURE__ */ Object.freeze({
-  bind: () => {},
-  options: undefined,
+  events: [],
+  options: 0,
 })
 
 function shallowEqual(a: any, b: any) {
@@ -142,6 +144,7 @@ export function createTrigger(
       options,
     )
   const empty: TriggerLeaf = {
+    open: openSubscription,
     bind,
     options: undefined,
     equal: shallowEqual,
@@ -247,6 +250,7 @@ export const intent: EventTrigger = /* @__PURE__ */ eventTrigger(
 )
 
 const mounted: TriggerLeaf = {
+  open: openSubscription,
   bind: ({ fire }) => {
     fire()
   },
@@ -279,7 +283,7 @@ export const media = ((query: string) => {
   if (isServer ?? typeof window === 'undefined') {
     return serverTrigger
   }
-  return { bind: bindMedia, options: query }
+  return { open: openSubscription, bind: bindMedia, options: query }
 }) as Factory<[query: string]>
 
 type IdleBatch = { id: number; pending: Set<BindingContext> }
@@ -330,6 +334,7 @@ function bindIdle(context: BindingContext, timeout?: number): Cleanup {
 }
 
 const defaultIdle: TriggerLeaf = {
+  open: openSubscription,
   bind: bindIdle,
   options: undefined,
 }
@@ -388,6 +393,7 @@ function bindVisible(
 }
 
 const defaultVisible: TriggerLeaf = {
+  open: openSubscription,
   bind: bindVisible,
   options: { rootMargin: '0px', delay: 0 },
   equal: shallowEqual,
@@ -476,6 +482,7 @@ export function whileVisible(trigger: Trigger): Trigger {
     return { triggers: trigger.triggers.map(whileVisible) }
   }
   return {
+    open: openSubscription,
     bind: bindWhileVisible,
     options: trigger,
     events: trigger.events,
@@ -497,6 +504,31 @@ type Binding = Timer & {
 
 function runEvent(this: Binding) {
   this.step.run(this)
+}
+
+// Only non-event factories retain subscription setup and abort handling.
+function openSubscription(
+  this: Subscription,
+  binding: Binding,
+  element: Element,
+) {
+  const { ref, router } = binding
+  const controller = new AbortController()
+  binding.dispose = () => controller.abort()
+  bindLeaf(this, {
+    owner: router,
+    pending: (ref.pending ??= new Set()),
+    element,
+    signal: controller.signal,
+    fire(batch) {
+      if (binding.dispose) {
+        binding.step.run(binding, batch)
+      }
+    },
+    on(name, handler) {
+      binding[name] = handler
+    },
+  })
 }
 
 function retire(binding: Binding) {
@@ -744,27 +776,12 @@ class LinkPlan {
         bindings.push(binding)
         // React already owns the event listeners. Direct event leaves only
         // need a timer; custom subscriptions and nested groups need a signal.
-        if (!trigger.bind) {
+        if (trigger.open) {
+          trigger.open(binding, element)
+        } else {
           binding.preload = runEvent
           binding.dispose = cancelDwell
-          continue
         }
-        const controller = new AbortController()
-        binding.dispose = () => controller.abort()
-        bindLeaf(trigger, {
-          owner: router,
-          pending: (ref.pending ??= new Set()),
-          element,
-          signal: controller.signal,
-          fire(batch) {
-            if (binding.dispose) {
-              run(binding, batch)
-            }
-          },
-          on(name, handler) {
-            binding[name] = handler
-          },
-        })
       }
     } catch (error) {
       this.stop(ref)
