@@ -109,18 +109,14 @@ export function loadOnce(
   lane: ChunkLane,
   route: AnyRoute,
 ): Promise<void> | undefined {
-  if (!route.lazyFn || route._lazy === true) {
-    return
-  }
-  const imports = (lane.imports ??= new Map())
-  let loading = imports.get(route)
-  if (!loading) {
+  let loading = lane.imports?.get(route)
+  if (!loading && route.lazyFn && route._lazy !== true) {
     try {
       loading = loadOptions(route)!
     } catch (cause) {
       loading = Promise.reject(cause)
     }
-    imports.set(route, loading)
+    ;(lane.imports ??= new Map()).set(route, loading)
   }
   return loading
 }
