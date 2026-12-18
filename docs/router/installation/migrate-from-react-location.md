@@ -212,7 +212,7 @@ Once you've generated the route-tree, you can then update the `src/index.tsx` fi
 ```tsx
 // src/index.tsx
 import React from 'react'
-import ReactDOM from 'react-dom'
+import { createRoot } from 'react-dom/client'
 import { createRouter, RouterProvider } from '@tanstack/react-router'
 
 // Import the generated route tree
@@ -236,7 +236,7 @@ if (!rootElement) {
   throw new Error(`Element with id ${domElementId} not found`)
 }
 
-ReactDOM.createRoot(rootElement).render(
+createRoot(rootElement).render(
   <React.StrictMode>
     <RouterProvider router={router} />
   </React.StrictMode>,
