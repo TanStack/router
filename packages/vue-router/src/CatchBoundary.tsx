@@ -1,6 +1,8 @@
 import * as Vue from 'vue'
 import { isPromise } from '@tanstack/router-core'
+import { isServer } from '@tanstack/router-core/isServer'
 import { renderInNonRouteComponentContext } from './nonRouteComponentContext'
+import { useRouter } from './useRouter'
 import type { ErrorRouteComponent } from './route'
 
 type CatchBoundaryProps = {
@@ -10,6 +12,9 @@ type CatchBoundaryProps = {
   onCatch?: (error: unknown) => void
   accept?: (error: unknown) => boolean
 }
+
+// Invoke the slot below the boundary without making its identity the component type.
+const Content: Vue.FunctionalComponent = (_, { slots }) => slots.default!()
 
 const VueErrorBoundary = Vue.defineComponent({
   name: 'VueErrorBoundary',
@@ -21,10 +26,30 @@ const VueErrorBoundary = Vue.defineComponent({
     errorComponent: null,
   },
   setup(props, { slots }) {
-    const error = Vue.shallowRef<[unknown] | 0>(0)
+    const content = () =>
+      slots.default
+        ? Vue.h(Content, null, slots)
+        : (props.children as Vue.VNode)
+    if (
+      isServer ??
+      useRouter({ warn: false })?.isServer ??
+      typeof document === 'undefined'
+    ) {
+      Vue.onErrorCaptured((err) => {
+        if (props.accept && !props.accept(err)) {
+          return
+        }
+        if (!isPromise(err)) {
+          props.onError?.(err)
+        }
+        return false
+      })
+      return content
+    }
+    const error = Vue.shallowRef<{ cause: unknown; rendered?: true }>()
 
     const reset = () => {
-      error.value = 0
+      error.value = undefined
     }
 
     Vue.watch(
@@ -37,14 +62,15 @@ const VueErrorBoundary = Vue.defineComponent({
     )
 
     Vue.onErrorCaptured((err: unknown) => {
-      if (error.value || (props.accept && !props.accept(err))) {
+      if (error.value?.rendered || (props.accept && !props.accept(err))) {
         return
       }
-      if (isPromise(err)) {
+      // Vue may render after setup throws. Only a failing fallback should escape.
+      if (error.value || isPromise(err)) {
         return false
       }
 
-      error.value = [err]
+      error.value = { cause: err }
 
       if (props.onError) {
         props.onError(err)
@@ -55,14 +81,13 @@ const VueErrorBoundary = Vue.defineComponent({
 
     return () => {
       if (!error.value) {
-        return slots.default
-          ? Vue.h(slots.default)
-          : (props.children as Vue.VNode)
+        return content()
       }
 
+      error.value.rendered = true
       const errorComponent = props.errorComponent ?? ErrorComponent
       const errorProps = {
-        error: error.value[0],
+        error: error.value.cause,
         reset,
       }
 

@@ -113,12 +113,11 @@ export const Match = Vue.defineComponent({
         }
 
         // Wrap in error boundary if needed
-        if (routeErrorComponent) {
+        if (routeErrorComponent && match.status !== 'error') {
           content = CatchBoundary({
             getResetKey: () => match,
             errorComponent: routeErrorComponent,
-            accept: (error) =>
-              !match._error && match.status !== 'error' && !isNotFound(error),
+            accept: (error) => !match._error && !isNotFound(error),
             onCatch: (error: unknown) => {
               if (process.env.NODE_ENV !== 'production') {
                 console.warn(`Warning: Error in route match: ${match.id}`)
@@ -176,6 +175,12 @@ export function renderPending(router: AnyRouter, route?: AnyRoute) {
 function MatchInner({ match }: { match: AnyRouteMatch }): VNode | null {
   const router = useRouter()
   const route: AnyRoute = router.routesById[match.routeId]
+  if (match.status === 'pending') {
+    return renderPending(router, route) ?? null
+  }
+  if (match.status !== 'success') {
+    return renderFallback(router, match)
+  }
   const options = route.options
   const defaults = router.options
   const remountFn = options.remountDeps ?? defaults.defaultRemountDeps
@@ -190,13 +195,6 @@ function MatchInner({ match }: { match: AnyRouteMatch }): VNode | null {
         }),
       )
     : undefined
-
-  if (match.status === 'pending') {
-    return renderPending(router, route) ?? null
-  }
-  if (match.status !== 'success') {
-    return renderFallback(router, match)
-  }
 
   const Comp = options.component ?? defaults.defaultComponent
   return Vue.h(

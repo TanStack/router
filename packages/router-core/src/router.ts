@@ -44,6 +44,7 @@ import { defaultParseSearch, defaultStringifySearch } from './searchParams'
 import { rootRouteId } from './root'
 import { isRedirect } from './redirect'
 import {
+  isTerminalMatch,
   loadClientRoute,
   loadRouteChunk,
   preloadClientRoute,
@@ -1788,20 +1789,23 @@ export class RouterCore<
 
       // If we have a global not found, mark the right match as global not found
       const _notFound = _notFoundRouteId === route.id
-      if (match.status === 'notFound' || match.status === 'error') {
-        match.status =
-          match.status === 'notFound' && !match.invalid && 'loaderData' in match
-            ? 'success'
-            : 'pending'
-        match.invalid = false
-        match.error = undefined
-      }
-      if (match._notFound || match._error || match._default !== undefined) {
-        if (route.options.loader && !('loaderData' in match) && !_notFound) {
+      if (existingMatch && isTerminalMatch(match)) {
+        if (match.status === 'notFound' || match.status === 'error') {
+          match.status =
+            match.status === 'notFound' &&
+            !match.invalid &&
+            'loaderData' in match
+              ? 'success'
+              : 'pending'
+          match.invalid = false
+        } else if (
+          route.options.loader &&
+          !('loaderData' in match) &&
+          !_notFound
+        ) {
           match.status = 'pending'
         }
-        match.error = undefined
-        match._default = match._error = undefined
+        match._default = match._error = match.error = undefined
       }
       match._notFound = _notFound
 
