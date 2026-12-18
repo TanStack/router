@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { renderToString } from 'react-dom/server'
 
 import {
   CatchBoundary,
   ErrorComponent,
   HeadContent,
   Link,
+  Match,
   Outlet,
+  RouterContextProvider,
   RouterProvider,
   Scripts,
   createBrowserHistory,
@@ -278,6 +281,111 @@ describe.each([true, false])(
         },
       )
     })
+  },
+)
+
+test.each([
+  [false, 'item'],
+  [true, 'item'],
+  [false, 'outer'],
+  [true, 'outer'],
+  [false, 'failed'],
+  [true, 'failed'],
+] as const)(
+  'a retargeted miss prepares required layouts before first render (server=%s, layout=%s)',
+  async (isServer, layout) => {
+    const gate = createControlledPromise<void>()
+    const first = createControlledPromise<void>()
+    const loadLayout = vi.fn(async () => {
+      await gate
+      return {
+        default: () => (
+          <main>
+            Layout
+            <Outlet />
+          </main>
+        ),
+      }
+    })
+    const root = createRootRoute()
+    const outer = createRoute({
+      getParentRoute: () => root,
+      path: 'outer',
+      component:
+        layout === 'outer' ? lazyRouteComponent(loadLayout) : undefined,
+      onError: () => {
+        throw notFound({ routeId: leaf.id, data: 'second' })
+      },
+    }).lazy(async () => {
+      throw new Error('outer import')
+    })
+    const posts = createRoute({
+      getParentRoute: () => outer,
+      path: 'posts',
+      notFoundComponent: () => <p>First miss</p>,
+    })
+    const loader = vi.fn(async () => {
+      if (layout === 'failed') {
+        await first
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        throw new Error('missing data')
+      }
+    })
+    const item = createRoute({
+      getParentRoute: () => posts,
+      path: 'item',
+      loader,
+      component: layout === 'item' ? lazyRouteComponent(loadLayout) : undefined,
+      errorComponent: () => <p>Missing data</p>,
+    })
+    const head = vi.fn(() => ({}))
+    const leaf = createRoute({
+      getParentRoute: () => item,
+      path: 'leaf',
+      loader: () => {
+        first.resolve()
+        throw notFound({ routeId: item.id, data: 'first' })
+      },
+      notFoundComponent: ({ data }) => <p>{String(data)}</p>,
+      head,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([
+        outer.addChildren([posts.addChildren([item.addChildren([leaf])])]),
+      ]),
+      history: createMemoryHistory({
+        initialEntries: ['/outer/posts/item/leaf'],
+      }),
+      isServer,
+    })
+    const done = vi.fn()
+    const load = router.load().then(done)
+    try {
+      if (layout !== 'failed') {
+        await vi.waitFor(() => expect(loadLayout).toHaveBeenCalledOnce())
+        expect(done).not.toHaveBeenCalled()
+      }
+    } finally {
+      gate.resolve()
+      await load
+    }
+    const app = (
+      <RouterContextProvider router={router}>
+        <Match routeId={root.id} />
+      </RouterContextProvider>
+    )
+    const html = isServer
+      ? renderToString(app)
+      : render(app).container.innerHTML
+    expect(loader).toHaveBeenCalledOnce()
+    if (layout === 'failed') {
+      expect(html).toContain('<p>Missing data</p>')
+      expect(head).not.toHaveBeenCalled()
+    } else {
+      expect(html).toContain('Layout')
+      expect(html).toContain('<p>second</p>')
+      expect(head).toHaveBeenCalledOnce()
+    }
   },
 )
 
