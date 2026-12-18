@@ -32,23 +32,23 @@ export function getServerRouteTree<TRouteTree extends AnyRoute>(
   routeMasks?: Array<RouteMask<TRouteTree>>,
 ): ProcessRouteTreeResult<TRouteTree> {
   let cached = globalThis.__TSR_CACHE_V2__
-  if (
-    cached?.routeTree !== routeTree ||
+  if (!cached) {
+    cached = {
+      routeTree,
+      caseSensitive,
+      processRouteTreeResult: processRouteTree(routeTree, caseSensitive),
+    }
+    // Initializing a route can itself construct a router.
+    globalThis.__TSR_CACHE_V2__ ??= cached
+  } else if (
+    cached.routeTree !== routeTree ||
     cached.caseSensitive !== caseSensitive
   ) {
     const result = processRouteTree(routeTree, caseSensitive)
-    // Only the first tree owns the shared slot.
-    if (globalThis.__TSR_CACHE_V2__ !== undefined) {
-      if (routeMasks) {
-        processRouteMasks(routeMasks, result.processedTree)
-      }
-      return result
+    if (routeMasks) {
+      processRouteMasks(routeMasks, result.processedTree)
     }
-    cached = globalThis.__TSR_CACHE_V2__ = {
-      routeTree,
-      caseSensitive,
-      processRouteTreeResult: result,
-    }
+    return result
   }
 
   const base = cached.processRouteTreeResult
