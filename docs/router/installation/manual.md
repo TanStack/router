@@ -28,8 +28,11 @@ solid: @tanstack/router-plugin
 
 #### Configure the Vite Plugin
 
-```tsx
-// vite.config.ts
+<!-- ::start:framework -->
+
+# React
+
+```ts title="vite.config.ts"
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { tanstackRouter } from '@tanstack/router-plugin/vite'
@@ -43,10 +46,32 @@ export default defineConfig({
       autoCodeSplitting: true,
     }),
     react(),
-    // ...,
+    // ...
   ],
 })
 ```
+
+# Solid
+
+```ts title="vite.config.ts"
+import { defineConfig } from 'vite'
+import solid from 'vite-plugin-solid'
+import { tanstackRouter } from '@tanstack/router-plugin/vite'
+
+// https://vitejs.dev/config/
+export default defineConfig({
+  plugins: [
+    tanstackRouter({
+      target: 'solid',
+      autoCodeSplitting: true,
+    }),
+    solid(),
+    // ...
+  ],
+})
+```
+
+<!-- ::end:framework -->
 
 > [!TIP]
 > If you are not using Vite, or any of the supported bundlers, you can check out the [TanStack Router CLI](./with-router-cli) guide for more info.
