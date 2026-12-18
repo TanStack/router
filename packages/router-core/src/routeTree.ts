@@ -16,7 +16,7 @@ declare global {
   var __TSR_CACHE_V2__:
     | {
         routeTree: AnyRoute
-        caseSensitive: boolean
+        caseSensitive: boolean | undefined
         processRouteTreeResult: ProcessRouteTreeResult<any>
         maskedTrees?: WeakMap<
           Array<RouteMask<any>>,
@@ -28,7 +28,7 @@ declare global {
 
 export function getServerRouteTree<TRouteTree extends AnyRoute>(
   routeTree: TRouteTree,
-  caseSensitive = false,
+  caseSensitive: boolean | undefined,
   routeMasks?: Array<RouteMask<TRouteTree>>,
 ): ProcessRouteTreeResult<TRouteTree> {
   let cached = globalThis.__TSR_CACHE_V2__
@@ -81,7 +81,7 @@ type ResolvedRoute<TRouteTree extends AnyRoute> =
  */
 export function createRouteResolver<TRouteTree extends AnyRoute>({
   routeTree,
-  caseSensitive,
+  caseSensitive = false,
 }: {
   routeTree: TRouteTree
   caseSensitive?: boolean

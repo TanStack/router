@@ -1331,8 +1331,7 @@ export class RouterCore<
     if (
       this.options.routeTree !== this.routeTree ||
       ((isServer ?? this.isServer) &&
-        (prevOptions?.caseSensitive !== this.options.caseSensitive ||
-          prevOptions?.routeMasks !== this.options.routeMasks))
+        prevOptions?.caseSensitive !== this.options.caseSensitive)
     ) {
       this.routeTree = this.options.routeTree as TRouteTree
       this.setRoutes(

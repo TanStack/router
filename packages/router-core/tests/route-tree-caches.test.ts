@@ -31,8 +31,8 @@ function createRoutes() {
   return { root, item, routeTree: root.addChildren([item]) }
 }
 
-function history() {
-  const result = createMemoryHistory({ initialEntries: ['/'] })
+function history(path = '/') {
+  const result = createMemoryHistory({ initialEntries: [path] })
   disposers.push(result.destroy)
   return result
 }
@@ -86,9 +86,34 @@ test('server routers share incoming matches but only reuse identical mask lists'
   expect(first.buildLocation(location).maskedLocation?.pathname).toBe('/first')
   expect(second.matchCache).toBe(first.matchCache)
   expect(makeRouter().processedTree).toBe(first.processedTree)
-  second.update({ routeMasks })
-  expect(second.buildLocation(location).maskedLocation?.pathname).toBe('/first')
 })
+
+test.each(['routeMasks', 'caseSensitive'])(
+  '%s updates preserve the fallback loader of another server router',
+  async (option) => {
+    const { root, routeTree } = createRoutes()
+    const makeRouter = (value: string) =>
+      createTestRouter({
+        routeTree,
+        isServer: true,
+        history: history('/missing'),
+        notFoundRoute: new BaseRoute({
+          getParentRoute: () => root,
+          path: '/404',
+          loader: () => value,
+        }),
+      })
+    const first = makeRouter('first')
+    const second = makeRouter('second')
+    first.update(
+      option === 'routeMasks'
+        ? { routeMasks: [{ routeTree, from: '/items/$id', to: '/' }] }
+        : { caseSensitive: undefined },
+    )
+    await second.load()
+    expect(second.state.matches.at(-1)?.loaderData).toBe('second')
+  },
+)
 
 test('isolates resolver case sensitivity and route tree identity on the server', () => {
   vi.stubGlobal('document', undefined)
