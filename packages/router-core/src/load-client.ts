@@ -42,9 +42,16 @@ export function replaceRouteChunk(
 
 export function preloadComponent(
   route: AnyRoute,
-  type: RouteComponentType,
+  type?: RouteComponentType,
 ): Promise<void> | undefined {
-  return (route.options[type] as any)?.preload?.()
+  if (type) {
+    return (route.options[type] as any)?.preload?.()
+  }
+  const component = preloadComponent(route, 'component')
+  const pending = preloadComponent(route, 'pendingComponent')
+  return component && pending
+    ? Promise.all([component, pending]).then(() => {})
+    : (component ?? pending)
 }
 
 export function preparePending(router: AnyRouter, route: AnyRoute) {
@@ -63,62 +70,60 @@ export function loadRouteChunk(
   if (componentType === false) {
     return loading
   }
-  const prepare = () => {
-    if (componentType) {
-      return preloadComponent(route, componentType)
-    }
-    const component = preloadComponent(route, 'component')
-    const pending = preloadComponent(route, 'pendingComponent')
-    return component && pending
-      ? Promise.all([component, pending]).then(() => {})
-      : (component ?? pending)
-  }
-  return loading ? loading.then(prepare) : prepare()
-}
-
-function loadOptions(route: AnyRoute): Promise<void> | undefined {
-  const current = route._lazy
-  if (current || !route.lazyFn) {
-    return current === true ? undefined : current
-  }
-
-  const promise = route.lazyFn().then(
-    (lazyRoute) => {
-      // HMR clears the owner before an obsolete import can settle.
-      if (process.env.NODE_ENV === 'production' || route._lazy === promise) {
-        const { id: _id, ...options } = lazyRoute.options
-        Object.assign(route.options, options)
-        route._lazy = true
-      }
-    },
-    (error) => {
-      if (process.env.NODE_ENV === 'production' || route._lazy === promise) {
-        route._lazy = undefined
-      }
-      throw error
-    },
-  )
-  route._lazy = promise
-  return promise
+  return loading
+    ? loading.then(() => preloadComponent(route, componentType))
+    : preloadComponent(route, componentType)
 }
 
 // A rejected import is retryable by the next load, not by another phase of this one.
 export type ChunkLane = { imports?: Map<AnyRoute, Promise<void>> }
 
-export function loadOnce(
-  lane: ChunkLane,
+export function loadOptions(
   route: AnyRoute,
+  lane?: ChunkLane,
 ): Promise<void> | undefined {
-  let loading = lane.imports?.get(route)
-  if (!loading && route.lazyFn && route._lazy !== true) {
-    try {
-      loading = loadOptions(route)!
-    } catch (cause) {
-      loading = Promise.reject(cause)
-    }
-    ;(lane.imports ??= new Map()).set(route, loading)
+  const original = lane?.imports?.get(route)
+  if (original || !route.lazyFn || route._lazy === true) {
+    return original
   }
-  return loading
+
+  let promise = route._lazy
+  if (!promise) {
+    try {
+      promise = route.lazyFn().then(
+        (lazyRoute) => {
+          // HMR clears the owner before an obsolete import can settle.
+          if (
+            process.env.NODE_ENV === 'production' ||
+            route._lazy === promise
+          ) {
+            const { id: _id, ...options } = lazyRoute.options
+            Object.assign(route.options, options)
+            route._lazy = true
+          }
+        },
+        (error) => {
+          if (
+            process.env.NODE_ENV === 'production' ||
+            route._lazy === promise
+          ) {
+            route._lazy = undefined
+          }
+          throw error
+        },
+      )
+      route._lazy = promise
+    } catch (cause) {
+      if (!lane) {
+        throw cause
+      }
+      promise = Promise.reject(cause)
+    }
+  }
+  if (lane) {
+    ;(lane.imports ??= new Map()).set(route, promise)
+  }
+  return promise
 }
 
 function hasOutlet(match: AnyRouteMatch) {
@@ -911,7 +916,8 @@ function createLoaderTask(
     loaded && !background && (match.status !== 'success' || !!routeLoader)
   const onReady = index >= retainedEnd ? options[7 /* onReady */] : undefined
   const signal = options[0].signal
-  const lazy = route.lazyFn && route._lazy !== true
+  const lazy =
+    route.lazyFn && (route._lazy !== true || lane.imports?.has(route))
   const needsChunk =
     lazy ||
     (route.options.component as any)?.preload ||
@@ -974,7 +980,8 @@ function createLoaderTask(
         ]
         let optionsFailure
         try {
-          const optionsChunk = lazy && !signal.aborted && loadOnce(lane, route)
+          const optionsChunk =
+            lazy && !signal.aborted && loadOptions(route, lane)
           if (optionsChunk) {
             await waitFor(optionsChunk, signal)
           }
@@ -1109,7 +1116,7 @@ async function discover(
     throw signal
   }
   try {
-    const loading = loadOnce(lane, route)
+    const loading = loadOptions(route, lane)
     if (loading) {
       await (signal ? waitFor(loading, signal) : loading)
     }
@@ -1477,49 +1484,43 @@ async function reduceLane(
     failure = [0, [ERROR, new Error('Too many redirects')]]
   }
 
-  const selection =
-    failure &&
-    (failure[2] ??
-      (await getBoundary(router, lane, matches, failure, controller.signal)))
-  const boundary = selection?.[0] ?? plannedBoundary
-  if (boundary >= 0) {
-    if (failure) {
-      if (plannedBoundary >= 0) {
-        matches[plannedBoundary]!._notFound = undefined
-      }
-      matches[boundary] = fallback ?? failureMatch(matches, failure, selection!)
-      if (failure[0] < boundary) {
-        const source = matches[failure[0]]!
-        const route = getRoute(router, source)
-        if (
-          source.cause === 'stay' &&
-          source.status === 'pending' &&
-          !source.invalid &&
-          !route.options.loader &&
-          !(route.options.component as any)?.preload &&
-          !source.searchError &&
-          (!route.options.context || source._ctx)
-        ) {
-          source.status = 'success'
-        }
-      }
-    } else {
-      onReady?.()
+  if (failure) {
+    if (plannedBoundary >= 0) {
+      matches[plannedBoundary]!._notFound = undefined
     }
-    const match = matches[boundary]!
-    try {
-      await waitFor(
-        ready ?? prepareFallback(router, match, controller.signal),
-        controller.signal,
-      )
-    } catch (cause) {
-      if (cause === controller.signal && controller.signal.aborted) {
-        discardBackground(router, lane)
-        return CANCELED_OUTCOME
+    fallback ??= failureMatch(
+      matches,
+      failure,
+      await getBoundary(router, lane, matches, failure, controller.signal),
+    )
+    matches[fallback.index] = fallback
+    if (failure[0] < fallback.index) {
+      const source = matches[failure[0]]!
+      const { options } = getRoute(router, source)
+      // A retried guard may target its child without starting any skipped work.
+      if (
+        source.cause === 'stay' &&
+        source.status === 'pending' &&
+        !source.invalid &&
+        !options.loader &&
+        !(options.component as any)?.preload &&
+        !source.searchError &&
+        (!options.context || source._ctx)
+      ) {
+        source.status = 'success'
       }
     }
+  } else if (plannedBoundary >= 0) {
+    fallback = matches[plannedBoundary]!
+    onReady?.()
+  }
+  if (fallback) {
+    await waitFor(
+      ready ?? prepareFallback(router, fallback, controller.signal),
+      controller.signal,
+    )
     if (!failure) {
-      match.status = 'success'
+      fallback.status = 'success'
     } else if (redirectLimitExceeded) {
       controller.abort()
       await Promise.all([
@@ -1736,14 +1737,7 @@ async function executeClientLane(
   if (isControl(reduced)) {
     return reduced
   }
-  return projectLane(
-    router,
-    reduced,
-    signal,
-    options[6 /* resolvedPrefix */] === matches.length
-      ? options[6 /* resolvedPrefix */]
-      : 0,
-  )
+  return projectLane(router, reduced, signal)
 }
 
 /**
@@ -2075,6 +2069,9 @@ async function runBackground(
     )
   } catch (cause) {
     transferMatchResources(router, next)
+    if (cause === tx[0].signal && tx[0].signal.aborted) {
+      return
+    }
     throw cause
   }
   if (isControl(reduced)) {

@@ -7,8 +7,7 @@ import {
   failureMatch,
   getBoundary,
   isTerminalMatch,
-  loadOnce,
-  loadRouteChunk,
+  loadOptions,
   preloadComponent,
   prepareFallback,
   preparePending,
@@ -545,16 +544,18 @@ async function loadNormalChunks(
     if (match.ssr !== true || match.status !== 'success') {
       continue
     }
+    signal?.throwIfAborted()
     const route = getRoute(router, match)
     try {
-      const prepare = () => {
-        signal?.throwIfAborted()
-        return selection || match._notFound
-          ? preloadComponent(route, 'component')
-          : loadRouteChunk(route)
-      }
-      const options = index !== selection?.[0] && loadOnce(lane, route)
-      const loading = options ? options.then(prepare) : prepare()
+      const type = selection || match._notFound ? 'component' : undefined
+      const options =
+        index !== selection?.[0] && route.lazyFn && loadOptions(route, lane)
+      const loading = options
+        ? options.then(() => {
+            signal?.throwIfAborted()
+            return preloadComponent(route, type)
+          })
+        : preloadComponent(route, type)
       if (loading) {
         const chunk = loading.then(
           () => {
