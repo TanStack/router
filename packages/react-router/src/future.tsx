@@ -44,8 +44,10 @@ type MatchLocation<THash extends boolean> = Pick<
 type Context<T> = { current: T; next: T; basepath: string }
 
 /** Reusable rules. Each Link evaluates them against its own destination. */
-export type ActiveLink = Presentation & {
-  readonly options: ActiveOptions
+export type ActiveLink = {
+  readonly options: ActiveOptions & Presentation
+  readonly ariaCurrent?: Presentation['ariaCurrent']
+  readonly apply: typeof applyActive
   readonly match: (
     context: Context<ParsedLocation<Record<string, unknown>>>,
     options: ActiveOptions,
@@ -59,30 +61,55 @@ function matchRoute(
   return resolveIsActive(current, next, options, basepath)
 }
 
-export function activeLink({
-  activeProps,
-  inactiveProps,
-  ariaCurrent,
-  ...options
-}: ActiveOptions & Presentation = {}): ActiveLink {
+export function activeLink(
+  options: ActiveOptions & Presentation = {},
+): ActiveLink {
   return {
     match: matchRoute,
-    activeProps,
-    inactiveProps,
-    ariaCurrent: ariaCurrent ?? (options.exact ? 'page' : false),
+    apply: applyActive,
     options,
+    ariaCurrent: options.ariaCurrent ?? (options.exact ? 'page' : false),
   }
 }
 
-export function customActiveLink<const THash extends boolean = false>({
-  includeHash,
-  ...behavior
-}: Presentation & { includeHash?: THash } & ([THash] extends [true]
-    ? { includeHash: true }
-    : {}) & {
-    match: (context: Context<MatchLocation<THash>>) => boolean
-  }): ActiveLink {
-  return { ...behavior, options: { includeHash } }
+export function customActiveLink<const THash extends boolean = false>(
+  options: Presentation & { includeHash?: THash } & ([THash] extends [true]
+      ? { includeHash: true }
+      : {}) & {
+      match: (context: Context<MatchLocation<THash>>) => boolean
+    },
+): ActiveLink {
+  return {
+    match: options.match,
+    options,
+    ariaCurrent: options.ariaCurrent,
+    apply: applyActive,
+  }
+}
+
+function applyActive(
+  this: ActiveLink,
+  props: Record<string, unknown>,
+  selected: boolean,
+) {
+  const { activeProps, inactiveProps } = this.options
+  const appearance = selected ? activeProps : inactiveProps
+  if (appearance) {
+    const { className, style } = props
+    Object.assign(props, appearance)
+    if (className) {
+      props.className = appearance.className
+        ? `${className} ${appearance.className}`
+        : className
+    }
+    if (style) {
+      props.style = appearance.style ? { ...style, ...appearance.style } : style
+    }
+  }
+  if (selected) {
+    props['data-status'] = 'active'
+    props['aria-current'] = this.ariaCurrent || undefined
+  }
 }
 
 type Behaviors = LinkPropsChildren & {
@@ -131,29 +158,34 @@ function resolve(
   current: ParsedLocation,
   disabled?: boolean,
   active?: ActiveLink,
+  previous?: Snapshot,
 ): Snapshot {
   const direct = resolveExternalLink(
     dest.href ?? dest.to,
     router.protocolAllowlist,
   )
-  if (direct !== undefined) {
-    return [disabled ? undefined : (direct ?? undefined)]
+  let href, selected, destination
+  if (direct === undefined) {
+    const next = router.buildLocation(dest)
+    href = getHrefOption(next, router, disabled)
+    if (disabled || (href && !getUrlScheme(href))) {
+      destination = next.href
+      selected = active
+        ? active.match(
+            { current, next, basepath: router.basepath },
+            active.options,
+          )
+        : false
+    }
+  } else if (!disabled && direct) {
+    href = direct
   }
-  const next = router.buildLocation(dest)
-  const href = getHrefOption(next, router, disabled)
-  if (!disabled && (!href || getUrlScheme(href))) {
-    return [href]
-  }
-  return [
-    href,
-    active
-      ? active.match(
-          { current, next, basepath: router.basepath },
-          active.options,
-        )
-      : false,
-    next.href,
-  ]
+  return previous &&
+    previous[0] === href &&
+    previous[1] === selected &&
+    previous[2] === destination
+    ? previous
+    : [href, selected, destination]
 }
 
 function useClientLink(
@@ -197,7 +229,8 @@ function useClientLink(
   } = input
   const search = useStable(input.search)
   const params = useStable(input.params)
-  const active = useStable(input.active)
+  const active = input.active
+  const rules = active?.options
   const routeId = React.useContext(matchContext)
   const scope = ((router.stores._linkScopes ??= {})[routeId!] ??=
     createLinkScope(router, routeId))
@@ -231,15 +264,14 @@ function useClientLink(
             .some((route) => route.id === routeId)
             ? (router.stores.resolvedLocation.get() ?? current)
             : current
-        const next = resolve(router, dest, dest._fromLocation, disabled, active)
-        if (
-          !snapshot ||
-          snapshot[0] !== next[0] ||
-          snapshot[1] !== next[1] ||
-          snapshot[2] !== next[2]
-        ) {
-          snapshot = next
-        }
+        snapshot = resolve(
+          router,
+          dest,
+          dest._fromLocation,
+          disabled,
+          active,
+          snapshot,
+        )
         source = current
       }
       return snapshot
@@ -247,7 +279,7 @@ function useClientLink(
     // A URL fragment isn't sent to the server. Match it only after hydration.
     const hydrate = () => {
       const current = scope[0]()
-      if (!current.hash && !active?.options.includeHash) {
+      if (!current.hash && !rules?.includeHash) {
         return read()
       }
       if (!hydration) {
@@ -257,13 +289,15 @@ function useClientLink(
           { ...dest, _fromLocation: location },
           location,
           disabled,
-          active?.options.includeHash ? undefined : active,
+          rules?.includeHash ? undefined : active,
         )
         snapshot = hydration
       }
       return hydration
     }
     return [dest, read, hydrate] as const
+    // Appearance is applied from the latest props, not from this selector.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     router,
     scope,
@@ -278,7 +312,11 @@ function useClientLink(
     mask,
     unsafeRelative,
     disabled,
-    active,
+    active?.match,
+    rules?.exact,
+    rules?.includeSearch,
+    rules?.includeHash,
+    rules?.explicitUndefined,
   ])
   const snapshot = React.useSyncExternalStore(scope[1], read, hydrate)
   // Bind to the live target even while hydrating a hashless server href.
@@ -382,24 +420,7 @@ export const Link = React.memo(
     }
     const [href, selected] = snapshot
     if (active && selected !== undefined) {
-      const appearance = selected ? active.activeProps : active.inactiveProps
-      if (appearance) {
-        Object.assign(props, appearance)
-        if (input.className) {
-          props.className = appearance.className
-            ? `${input.className} ${appearance.className}`
-            : input.className
-        }
-        if (input.style) {
-          props.style = appearance.style
-            ? { ...input.style, ...appearance.style }
-            : input.style
-        }
-      }
-      if (selected) {
-        props['data-status'] = 'active'
-        props['aria-current'] = active.ariaCurrent || undefined
-      }
+      active.apply(props, selected)
     }
     props.href = href
     if (!href) {
@@ -416,6 +437,9 @@ export const Link = React.memo(
     return jsx(host, props)
   },
   (prev, next) => {
+    if (prev.children !== next.children) {
+      return false
+    }
     let count = 0
     for (const key in next) {
       count++

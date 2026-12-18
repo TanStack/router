@@ -25,6 +25,11 @@ type TriggerEventName =
   | 'onTouchStart'
 
 type Handler = (event: { pointerType?: string }) => void
+type HostHandler = (event: {
+  currentTarget: Element
+  pointerType?: string
+  defaultPrevented: boolean
+}) => void
 type Batch = Map<AnyRoute, Promise<boolean>>
 
 /** @experimental A single subscription, disposed by aborting its signal. */
@@ -610,7 +615,7 @@ export type PreloadRef = {
   plan?: LinkPlan
   pending?: Set<() => void>
   destination?: NavigateOptions<AnyRouter, string, string>
-}
+} & Partial<Record<TriggerEventName, HostHandler>>
 
 /** @experimental Schedule code warming separately from full route preloading. */
 export interface PreloadPlan {
@@ -689,40 +694,38 @@ class LinkPlan {
 
   listen(
     ref: PreloadRef,
-    on: (
-      name: TriggerEventName,
-      handler: (event: {
-        currentTarget: Element
-        pointerType?: string
-        defaultPrevented: boolean
-      }) => void,
-    ) => void,
+    on: (name: TriggerEventName, handler: HostHandler) => void,
   ) {
     for (const name of this.events) {
-      on(name, (event) => {
-        if (
-          event.defaultPrevented &&
-          name !== 'onBlur' &&
-          name !== 'onPointerLeave'
-        ) {
-          return
-        }
-        // Autofocus can precede layout. A fallback taking focus must not
-        // reattach a hidden Link's subscriptions when it blurs.
-        if (name === 'onFocus') {
-          ref.activate?.(ref.current ?? event.currentTarget)
-        }
-        for (const binding of ref.bindings ?? []) {
-          const { trigger } = binding.step
-          if (!trigger.bind) {
-            if (binding.dispose && trigger.events.includes(name)) {
-              dispatchEvent(binding, trigger.options, name, event)
-            }
-          } else {
-            binding[name]?.(event)
+      // Only the event name and Link ref are stable. Activation and bindings
+      // are read at dispatch time, never from a speculative render.
+      on(
+        name,
+        (ref[name] ??= (event) => {
+          if (
+            event.defaultPrevented &&
+            name !== 'onBlur' &&
+            name !== 'onPointerLeave'
+          ) {
+            return
           }
-        }
-      })
+          // Autofocus can precede layout. A fallback taking focus must not
+          // reattach a hidden Link's subscriptions when it blurs.
+          if (name === 'onFocus') {
+            ref.activate?.(ref.current ?? event.currentTarget)
+          }
+          for (const binding of ref.bindings ?? []) {
+            const { trigger } = binding.step
+            if (!trigger.bind) {
+              if (binding.dispose && trigger.events.includes(name)) {
+                dispatchEvent(binding, trigger.options, name, event)
+              }
+            } else {
+              binding[name]?.(event)
+            }
+          }
+        }),
+      )
     }
   }
 

@@ -221,6 +221,27 @@ test('a route mounting its first Link during departure keeps its presented locat
   expect(await screen.findByText('Arrived')).toHaveAttribute('href', '/c')
 })
 
+test('appearance changes do not recompute an unchanged custom match', async () => {
+  const router = await setup('/posts/1')
+  const match = vi.fn(() => true)
+  const app = (className: string) => (
+    <RouterContextProvider router={router}>
+      <Link
+        to="/posts"
+        active={customActiveLink({ match, activeProps: { className } })}
+      >
+        Posts
+      </Link>
+    </RouterContextProvider>
+  )
+  const view = render(app('first'))
+  expect(screen.getByText('Posts')).toHaveClass('first')
+  match.mockClear()
+  view.rerender(app('second'))
+  expect(screen.getByText('Posts')).toHaveClass('second')
+  expect(match).not.toHaveBeenCalled()
+})
+
 test('undefined appearance values preserve the host class and style', async () => {
   const router = await setup('/posts')
   const appearance = {
