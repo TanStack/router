@@ -30,6 +30,7 @@ import {
   processRouteMasks,
   processRouteTree,
 } from './new-process-route-tree'
+import { getServerRouteTree } from './routeTree'
 import {
   compileDecodeCharMap,
   interpolatePath,
@@ -37,7 +38,6 @@ import {
   trimPath,
   trimPathRight,
 } from './path'
-import { createSieveCache } from './sieve-cache'
 import { isNotFound } from './not-found'
 import { setupScrollRestoration } from './scroll-restoration'
 import { defaultParseSearch, defaultStringifySearch } from './searchParams'
@@ -1053,12 +1053,6 @@ type LightweightRouteMatchCacheEntry = [
   result: LightweightRouteMatchResult,
 ]
 
-/** Indexes and caches rebuilt together when the route tree changes. */
-type RouteTreeCaches<TRouteTree extends AnyRoute> =
-  ProcessRouteTreeResult<TRouteTree> & {
-    resolvePathCache: SieveCache<string, string>
-  }
-
 export type CreateRouterFn = <
   TRouteTree extends AnyRoute,
   TTrailingSlashOption extends TrailingSlashOption = 'never',
@@ -1082,17 +1076,6 @@ export type CreateRouterFn = <
   TRouterHistory,
   TDehydrated
 >
-
-declare global {
-  // eslint-disable-next-line no-var
-  var __TSR_CACHE__:
-    | {
-        routeTree: AnyRoute
-        caseSensitive: boolean | undefined
-        processRouteTreeResult: RouteTreeCaches<AnyRoute>
-      }
-    | undefined
-}
 
 export interface RouterCore<
   in out TRouteTree extends AnyRoute,
@@ -1198,6 +1181,8 @@ export class RouterCore<
   routesById!: RoutesById<TRouteTree>
   routesByPath!: RoutesByPath<TRouteTree>
   processedTree!: ProcessedTree<TRouteTree, any, any>
+  /** @internal */
+  declare matchCache: ProcessRouteTreeResult<TRouteTree>['matchCache']
   resolvePathCache!: SieveCache<string, string>
   private lightweightCache!: WeakMap<
     ParsedLocation,
@@ -1346,35 +1331,19 @@ export class RouterCore<
     if (
       this.options.routeTree !== this.routeTree ||
       ((isServer ?? this.isServer) &&
-        prevOptions?.caseSensitive !== this.options.caseSensitive)
+        (prevOptions?.caseSensitive !== this.options.caseSensitive ||
+          prevOptions?.routeMasks !== this.options.routeMasks))
     ) {
       this.routeTree = this.options.routeTree as TRouteTree
-      let processRouteTreeResult: RouteTreeCaches<TRouteTree>
-      if (
-        process.env.NODE_ENV !== 'development' &&
-        (isServer ?? this.isServer) &&
-        globalThis.__TSR_CACHE__ &&
-        globalThis.__TSR_CACHE__.routeTree === this.routeTree &&
-        globalThis.__TSR_CACHE__.caseSensitive === this.options.caseSensitive
-      ) {
-        const cached = globalThis.__TSR_CACHE__
-        processRouteTreeResult = cached.processRouteTreeResult as any
-      } else {
-        processRouteTreeResult = this.buildRouteTree()
-        // only cache if nothing else is cached yet
-        if (
-          process.env.NODE_ENV !== 'development' &&
-          (isServer ?? this.isServer) &&
-          globalThis.__TSR_CACHE__ === undefined
-        ) {
-          globalThis.__TSR_CACHE__ = {
-            routeTree: this.routeTree,
-            caseSensitive: this.options.caseSensitive,
-            processRouteTreeResult: processRouteTreeResult as any,
-          }
-        }
-      }
-      this.setRoutes(processRouteTreeResult)
+      this.setRoutes(
+        process.env.NODE_ENV !== 'development' && (isServer ?? this.isServer)
+          ? getServerRouteTree(
+              this.routeTree,
+              this.options.caseSensitive,
+              this.options.routeMasks,
+            )
+          : this.buildRouteTree(),
+      )
     }
 
     if (!this.stores) {
@@ -1414,19 +1383,15 @@ export class RouterCore<
     )
   }
 
-  buildRouteTree = (): RouteTreeCaches<TRouteTree> => {
+  buildRouteTree = (): ProcessRouteTreeResult<TRouteTree> => {
     const result = processRouteTree(this.routeTree, this.options.caseSensitive)
     if (this.options.routeMasks) {
       processRouteMasks(this.options.routeMasks, result.processedTree)
     }
-
-    return {
-      ...result,
-      resolvePathCache: createSieveCache(1000),
-    }
+    return result
   }
 
-  setRoutes(caches: RouteTreeCaches<TRouteTree>) {
+  setRoutes(caches: ProcessRouteTreeResult<TRouteTree>) {
     Object.assign(this, caches)
     this.lightweightCache = new WeakMap()
     if (!(isServer ?? this.isServer)) {
@@ -2891,11 +2856,7 @@ function matchPathname(
   pathname: string,
   copy?: boolean,
 ): ReturnType<GetMatchRoutesFn> {
-  const match = findRouteMatch(
-    trimPathRight(pathname),
-    router.processedTree,
-    true,
-  )
+  const match = findRouteMatch(trimPathRight(pathname), router, true)
   const route = match?.route ?? router.routesById[rootRouteId]!
   const params = match?.rawParams
   return [

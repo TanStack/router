@@ -436,8 +436,6 @@ export type ProcessedTree<
   masksTree: AnySegmentNode<TFlat> | null
   /** @deprecated keep until v2 so that `router.matchRoute` can keep not caring about the actual route tree */
   singleCache: SieveCache<string, AnySegmentNode<TSingle>>
-  /** a cache of route matches from the `segmentTree` */
-  matchCache: SieveCache<string, RouteMatch<TTree> | null>
   /** a cache of route matches from the `masksTree` */
   flatCache: SieveCache<string, ReturnType<typeof findMatch<TFlat>>> | null
 }
@@ -542,18 +540,23 @@ type RouteMatch<T extends Extract<RouteLike, { fullPath: string }>> = {
   rawParams: Record<string, string>
 }
 
+interface RouteMatcher<T extends Extract<RouteLike, { fullPath: string }>> {
+  processedTree: ProcessedTree<T, any, any>
+  /** A cache belongs to one compiled tree, but a tree can serve multiple caches. */
+  matchCache: SieveCache<string, RouteMatch<T> | null>
+}
+
 export function findRouteMatch<
   T extends Extract<RouteLike, { fullPath: string }>,
 >(
   /** The path to match against the route tree. */
   path: string,
-  /** The `processedTree` returned by the initial `processRouteTree` call. */
-  processedTree: ProcessedTree<T, any, any>,
+  matcher: RouteMatcher<T>,
   /** If `true`, allows fuzzy matching (partial matches), i.e. which node in the tree would have been an exact match if the `path` had been shorter? */
   fuzzy = false,
 ): RouteMatch<T> | null {
   const key = fuzzy ? path : `nofuzz\0${path}` // the main use for `findRouteMatch` is fuzzy:true, so we optimize for that case
-  const cache = processedTree.matchCache
+  const cache = matcher.matchCache
   const cached = cache.get(key)
   if (cached !== undefined) {
     return cached
@@ -562,7 +565,7 @@ export function findRouteMatch<
   let result: RouteMatch<T> | null
 
   try {
-    result = findMatch(path, processedTree.segmentTree, fuzzy)
+    result = findMatch(path, matcher.processedTree.segmentTree, fuzzy)
   } catch (err) {
     if (err instanceof URIError) {
       result = null
@@ -577,13 +580,12 @@ export function findRouteMatch<
 
 export interface ProcessRouteTreeResult<
   TRouteLike extends Extract<RouteLike, { fullPath: string }> & { id: string },
-> {
-  /** Should be considered a black box, needs to be provided to all matching functions in this module. */
-  processedTree: ProcessedTree<TRouteLike, any, any>
+> extends RouteMatcher<TRouteLike> {
   /** A lookup map of routes by their unique IDs. */
   routesById: Record<string, TRouteLike>
   /** A lookup map of routes by their trimmed full paths. */
   routesByPath: Record<string, TRouteLike>
+  resolvePathCache: SieveCache<string, string>
 }
 
 /**
@@ -629,14 +631,15 @@ export function processRouteTree<
   const processedTree: ProcessedTree<TRouteLike, any, any> = {
     segmentTree,
     singleCache: createSieveCache<string, AnySegmentNode<any>>(1000),
-    matchCache: createSieveCache<string, RouteMatch<TRouteLike> | null>(1000),
     flatCache: null,
     masksTree: null,
   }
   return {
     processedTree,
+    matchCache: createSieveCache(1000),
     routesById,
     routesByPath,
+    resolvePathCache: createSieveCache(1000),
   }
 }
 

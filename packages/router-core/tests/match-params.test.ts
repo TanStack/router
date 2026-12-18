@@ -57,7 +57,7 @@ function createParsedRoute(path: string) {
 describe('params.parse route selection', () => {
   describe('basic matching', () => {
     it('matches route when params.parse returns params', () => {
-      const { processedTree } = processRouteTree(
+      const processedTree = processRouteTree(
         root([
           {
             id: '/$id',
@@ -78,7 +78,7 @@ describe('params.parse route selection', () => {
     })
 
     it('skips route when params.parse returns false and finds no alternative', () => {
-      const { processedTree } = processRouteTree(
+      const processedTree = processRouteTree(
         root([
           {
             id: '/$id',
@@ -98,7 +98,7 @@ describe('params.parse route selection', () => {
     })
 
     it('skips route when params.parse returns false and finds an alternative', () => {
-      const { processedTree } = processRouteTree(
+      const processedTree = processRouteTree(
         root([
           {
             id: '/$id',
@@ -124,7 +124,7 @@ describe('params.parse route selection', () => {
     })
 
     it('does not skip route when params.parse throws', () => {
-      const { processedTree } = processRouteTree(
+      const processedTree = processRouteTree(
         root([
           {
             id: '/$id',
@@ -156,7 +156,7 @@ describe('params.parse route selection', () => {
         if (id === 'boom') throw new Error('invalid id')
         return { id }
       })
-      const { processedTree } = processRouteTree(
+      const processedTree = processRouteTree(
         root([
           {
             id: '/$id',
@@ -241,7 +241,7 @@ describe('params.parse route selection', () => {
 
     it('calls params.parse during matching', () => {
       const parse = vi.fn((params: Record<string, string>) => params)
-      const { processedTree } = processRouteTree(
+      const processedTree = processRouteTree(
         root([
           {
             id: '/$id',
@@ -265,7 +265,7 @@ describe('params.parse route selection', () => {
 
   describe('priority', () => {
     it('params.parse routes take precedence over unguarded dynamic routes', () => {
-      const { processedTree } = processRouteTree(
+      const processedTree = processRouteTree(
         root([
           {
             id: '/$slug',
@@ -292,7 +292,7 @@ describe('params.parse route selection', () => {
     })
 
     it('static routes still take precedence over params.parse dynamic routes', () => {
-      const { processedTree } = processRouteTree(
+      const processedTree = processRouteTree(
         root([
           {
             id: '/settings',
@@ -380,7 +380,7 @@ describe('params.parse route selection', () => {
     )
 
     it('deep params.parse routes can fall back to a sibling route', () => {
-      const { processedTree } = processRouteTree(
+      const processedTree = processRouteTree(
         root([
           {
             id: '/$a/$b/$c',
@@ -409,7 +409,7 @@ describe('params.parse route selection', () => {
     })
 
     it('params.priority breaks ties between params.parse routes', () => {
-      const { processedTree } = processRouteTree(
+      const processedTree = processRouteTree(
         root([
           {
             id: '/$a',
@@ -450,7 +450,7 @@ describe('params.parse route selection', () => {
         },
       )
 
-      const { processedTree } = processRouteTree(
+      const processedTree = processRouteTree(
         root([
           {
             id: '/$default',
@@ -505,7 +505,7 @@ describe('params.parse route selection', () => {
       })
       const higherPriorityParse = vi.fn(() => false)
 
-      const { processedTree } = processRouteTree(
+      const processedTree = processRouteTree(
         root([
           {
             id: '/$number',
@@ -564,8 +564,7 @@ describe('params.parse route selection', () => {
         },
       ])
       expect(
-        findRouteMatch('/123', processRouteTree(routeTree).processedTree)?.route
-          .id,
+        findRouteMatch('/123', processRouteTree(routeTree))?.route.id,
       ).toBe('/$a')
     })
   })
@@ -574,7 +573,7 @@ describe('params.parse route selection', () => {
     it('matches UUID values before falling back to a slug route', () => {
       const uuidRegex =
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-      const { processedTree } = processRouteTree(
+      const processedTree = processRouteTree(
         root([
           {
             id: '/$uuid',
@@ -608,7 +607,7 @@ describe('params.parse route selection', () => {
         if (!date) return false
         return !Number.isNaN(new Date(date).getTime())
       }
-      const { processedTree } = processRouteTree(
+      const processedTree = processRouteTree(
         root([
           {
             id: '/posts/$date',
@@ -639,7 +638,7 @@ describe('params.parse route selection', () => {
 
   describe('nested routes', () => {
     it('parent params.parse failure prevents child matching', () => {
-      const { processedTree } = processRouteTree(
+      const processedTree = processRouteTree(
         root([
           {
             id: '/$orgId',
@@ -676,7 +675,7 @@ describe('params.parse route selection', () => {
     })
 
     it('child params.parse failure falls back to sibling route', () => {
-      const { processedTree } = processRouteTree(
+      const processedTree = processRouteTree(
         root([
           {
             id: '/users',
@@ -715,7 +714,7 @@ describe('params.parse route selection', () => {
 
   describe('pathless routes', () => {
     it('pathless layout with params.parse gates children', () => {
-      const { processedTree } = processRouteTree(
+      const processedTree = processRouteTree(
         root([
           {
             id: '/',
@@ -902,7 +901,7 @@ describe('params.parse route selection', () => {
 
     it('optional param with static fallback', () => {
       const validLangs = ['en', 'es', 'fr', 'de']
-      const { processedTree } = processRouteTree(
+      const processedTree = processRouteTree(
         root([
           {
             id: '/{-$lang}/home',
@@ -935,7 +934,7 @@ describe('params.parse route selection', () => {
 
     it('optional param at root can match or skip the optional segment', () => {
       const validLangs = ['en', 'es', 'fr', 'de']
-      const { processedTree } = processRouteTree(
+      const processedTree = processRouteTree(
         root([
           {
             id: '/{-$lang}',
@@ -1123,7 +1122,7 @@ describe('params.parse route selection', () => {
     })
 
     it('wildcard with params.parse falls back in fuzzy mode', () => {
-      const { processedTree } = processRouteTree(
+      const processedTree = processRouteTree(
         root([
           {
             id: '/files/$',
@@ -1157,7 +1156,7 @@ describe('params.parse route selection', () => {
     })
 
     it('index params.parse failure does not block wildcard sibling', () => {
-      const { processedTree } = processRouteTree(
+      const processedTree = processRouteTree(
         root([
           {
             id: '/a/',

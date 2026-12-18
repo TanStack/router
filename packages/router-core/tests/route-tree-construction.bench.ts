@@ -77,9 +77,7 @@ for (const count of [100, 1000, 10000]) {
               : '/mixed-0/one/items/two'
       const verify = () => {
         expect(Object.keys(result.routesById)).toHaveLength(count + 1)
-        expect(
-          findRouteMatch(expectedPath, result.processedTree),
-        ).not.toBeNull()
+        expect(findRouteMatch(expectedPath, result)).not.toBeNull()
       }
       verify()
 
