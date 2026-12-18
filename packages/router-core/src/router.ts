@@ -1383,7 +1383,7 @@ export class RouterCore<
     )
   }
 
-  buildRouteTree = (): ProcessRouteTreeResult<TRouteTree> => {
+  buildRouteTree(): ProcessRouteTreeResult<TRouteTree> {
     const result = processRouteTree(this.routeTree, this.options.caseSensitive)
     if (this.options.routeMasks) {
       processRouteMasks(this.options.routeMasks, result.processedTree)
