@@ -44,6 +44,8 @@ import { defaultParseSearch, defaultStringifySearch } from './searchParams'
 import { rootRouteId } from './root'
 import { isRedirect } from './redirect'
 import {
+  clearFailure,
+  hasNotFoundData,
   isTerminalMatch,
   loadClientRoute,
   loadRouteChunk,
@@ -1791,12 +1793,7 @@ export class RouterCore<
       const _notFound = _notFoundRouteId === route.id
       if (existingMatch && (match.invalid || isTerminalMatch(match))) {
         if (match.status === 'notFound' || match.status === 'error') {
-          match.status =
-            match.status === 'notFound' &&
-            !match.invalid &&
-            'loaderData' in match
-              ? 'success'
-              : 'pending'
+          match.status = hasNotFoundData(match) ? 'success' : 'pending'
           match.invalid = false
         } else if (
           route.options.loader &&
@@ -1805,7 +1802,7 @@ export class RouterCore<
         ) {
           match.status = 'pending'
         }
-        match._default = match._error = match.error = undefined
+        clearFailure(match)
       }
       match._notFound = _notFound
 

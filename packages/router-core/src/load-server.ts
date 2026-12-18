@@ -4,8 +4,8 @@ import { isNotFound } from './not-found'
 import { isRedirect, redirect } from './redirect'
 import { rootRouteId } from './root'
 import {
-  failureMatch,
   getBoundary,
+  installFailure,
   isTerminalMatch,
   loadOptions,
   preloadComponent,
@@ -45,6 +45,7 @@ type IndexedOutcome = [
   index: number,
   outcome: LoaderOutcome,
   boundary?: Boundary,
+  ready?: Promise<void>,
 ]
 
 type ContextualizedLane = ServerLane<'contextualized'> & {
@@ -578,10 +579,41 @@ function loadNormalChunks(
     const prepare = (layoutOnly = true): ServerChunk => {
       signal?.throwIfAborted()
       try {
-        return preloadComponent(
-          route,
-          layoutOnly ? 'component' : undefined,
-        )?.then(() => undefined, failed)
+        const component = preloadComponent(route, 'component')
+        if (
+          layoutOnly ||
+          !(route.options.pendingComponent as PreloadableObj | undefined)
+            ?.preload
+        ) {
+          return component?.then(() => undefined, failed)
+        }
+        if (!component) {
+          return preloadComponent(route, 'pendingComponent')?.then(
+            () => undefined,
+            failed,
+          )
+        }
+        // Keep the same component available if the pending import fails
+        // first and its onError targets a descendant.
+        const pending = async () => {
+          try {
+            await preloadComponent(route, 'pendingComponent')
+          } catch (cause) {
+            throw () => ({
+              ...failed(cause),
+              layout: () => component.then(() => undefined, failed),
+            })
+          }
+        }
+        return Promise.all([
+          component.catch((cause) => {
+            throw () => failed(cause)
+          }),
+          pending(),
+        ]).then(
+          () => undefined,
+          (report: () => ChunkFailure) => report(),
+        )
       } catch (cause) {
         return failed(cause)
       }
@@ -703,7 +735,7 @@ async function executeServerLane(
 
   let failure = lane.failure ?? loaderFailure
   const plannedBoundary = lane.matches.findIndex((match) => match._notFound)
-  let fallback: AnyRouteMatch | undefined
+  let selected: Awaited<ReturnType<typeof selectFailure>> | undefined
   let selection: Boundary | undefined
   // Start each visible layout once, in parallel. A retargeted miss can
   // extend the required prefix, but cannot restart a guard or a loader.
@@ -716,7 +748,7 @@ async function executeServerLane(
         abortMatches(lane.matches, 0, REDIRECT_ABORT_REASON)
         return { type: 'redirect', redirect: failure[1][1] }
       }
-      const selected = await selectFailure(
+      selected = await selectFailure(
         router,
         lane,
         lane.matches,
@@ -727,14 +759,16 @@ async function executeServerLane(
         lane.failure,
       )
       selection = selected[2]!
-      fallback = failureMatch(lane.matches, selected, selection)
-      if (fallback.ssr === true) {
-        selection[3] ??= prepareFallback(router, fallback, signal)
+      const owner = lane.matches[selection[0]]!
+      if (owner.ssr === true) {
+        selected[3] ??= prepareFallback(router, owner, signal, selected)
       }
     }
-    const end =
-      selection?.[1] ??
-      (plannedBoundary < 0 ? lane.matches.length : plannedBoundary + 1)
+    const end = selection
+      ? selection[1]
+      : plannedBoundary < 0
+        ? lane.matches.length
+        : plannedBoundary + 1
     if (end > started) {
       loadNormalChunks(router, lane, chunks, started, end, signal, selection)
       started = end
@@ -761,18 +795,17 @@ async function executeServerLane(
   }
 
   let boundary = plannedBoundary
-  if (fallback) {
+  if (selected) {
     if (plannedBoundary >= 0) {
       lane.matches[plannedBoundary]!._notFound = undefined
     }
-    boundary = fallback.index
-    lane.matches[boundary] = fallback
+    boundary = installFailure(lane.matches, selected).index
   }
   if (boundary >= 0) {
     abortMatches(lane.matches, boundary + 1)
     const match = lane.matches[boundary]!
     if (match.ssr === true) {
-      await (selection ? selection[3] : prepareFallback(router, match, signal))
+      await (selected ? selected[3] : prepareFallback(router, match, signal))
       signal?.throwIfAborted()
     }
   }
@@ -850,12 +883,7 @@ async function executeServerLane(
   signal?.throwIfAborted()
   return {
     type: 'render',
-    status:
-      boundary < 0
-        ? 200
-        : fallback && (fallback._error || fallback.status === 'error')
-          ? 500
-          : 404,
+    status: boundary < 0 ? 200 : selected?.[1][0] === ERROR ? 500 : 404,
     matches: lane.matches,
   }
 }

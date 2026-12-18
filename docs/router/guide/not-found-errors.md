@@ -170,6 +170,8 @@ For example, if `/posts/42/comments` is missing and only `/posts` has a handler,
 
 Pass `routeId` to start the search at a specific matched route. If that non-root route has a handler, its fallback replaces the entire route. Otherwise lookup continues toward the root. A healthy root always handles a child's miss in its outlet.
 
+A child targeting a layout does not invalidate that layout's successful loader result. If you leave and return, normal freshness and garbage collection rules apply. The inactive cache keeps the result, not the child's error or 404 payload. A layout whose own loader failed still needs to load successfully.
+
 ```tsx
 // _pathlessLayout.tsx
 export const Route = createFileRoute('/_pathlessLayout')({
