@@ -10,6 +10,53 @@ import {
 } from '../src'
 import { createTestRouter } from './routerTestUtils'
 
+test('a refresh shares the original layout import failure without reporting it twice', async () => {
+  const refresh = createControlledPromise<void>()
+  const error = new Error('layout unavailable')
+  const lazy = vi.fn(async () => {
+    throw error
+  })
+  const onError = vi.fn()
+  const head = vi.fn(() => ({}))
+  const root = new BaseRootRoute({})
+  const layout = new BaseRoute({
+    getParentRoute: () => root,
+    path: 'layout',
+    shouldReload: true,
+    loader: async ({ preload }) => {
+      if (preload) {
+        return 'ready'
+      }
+      await refresh
+      throw notFound({ routeId: child.id })
+    },
+    errorComponent: () => null,
+    onError,
+    head,
+  }).lazy(lazy)
+  const child = new BaseRoute({
+    getParentRoute: () => layout,
+    path: 'child',
+    notFoundComponent: () => null,
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([layout.addChildren([child])]),
+  })
+  const to = '/layout/child'
+  await router.load()
+  await router.preloadRoute({ to })
+  onError.mockClear()
+  lazy.mockClear()
+  await router.navigate({ to })
+  expect(router.state.matches[1]?.error).toBe(error)
+  head.mockClear()
+  refresh.resolve()
+  await vi.waitFor(() => expect(head).toHaveBeenCalledOnce())
+  expect(router.state.matches[1]).toMatchObject({ status: 'error', error })
+  expect(onError).toHaveBeenCalledExactlyOnceWith(error)
+  expect(lazy).toHaveBeenCalledOnce()
+})
+
 test.each(['success', 'error', 'notFound'] as const)(
   'departure after a background %s preserves lifecycle membership and current data',
   async (outcome) => {
