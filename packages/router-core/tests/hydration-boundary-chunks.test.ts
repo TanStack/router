@@ -80,6 +80,9 @@ describe('hydration route chunks below a server boundary', () => {
         getParentRoute: () => root,
         path: 'app',
         ssr: false,
+        validateSearch: (search: Record<string, unknown>) => ({
+          generation: Number(search.generation ?? 0),
+        }),
         loaderDeps: ({ search }) => ({ generation: search.generation }),
         loader: ({ deps }) => deps.generation,
       }).lazy(async () => ({
@@ -88,13 +91,19 @@ describe('hydration route chunks below a server boundary', () => {
       const known = new BaseRoute({ getParentRoute: () => app, path: 'known' })
       return createTestRouter({
         routeTree: root.addChildren([app.addChildren([known])]),
-        history: createMemoryHistory({ initialEntries: ['/app/missing'] }),
+        history: createMemoryHistory({
+          initialEntries: ['/app/missing?generation=0'],
+        }),
         isServer,
       })
     }
     mockWindow.$_TSR = await dehydrateToBootstrap(create(true), testManifest)
     const router = create(false)
     await hydrate(router)
+    expect(router.state.matches[1]).toMatchObject({
+      routeId: '/app',
+      status: 'pending',
+    })
     await router.navigate({ href: '/app/missing?generation=1' })
     expect(router.state.matches[1]).toMatchObject({
       routeId: '/app',

@@ -293,6 +293,8 @@ test.each([
   [true, 'failed'],
   [false, 'rejected'],
   [true, 'rejected'],
+  [false, 'pending'],
+  [true, 'pending'],
 ] as const)(
   'a retargeted miss prepares required layouts before first render (server=%s, layout=%s)',
   async (isServer, layout) => {
@@ -314,11 +316,24 @@ test.each([
       getParentRoute: () => root,
       path: 'outer',
       component:
-        layout === 'outer' ? lazyRouteComponent(loadLayout) : undefined,
+        layout === 'outer' || layout === 'pending'
+          ? lazyRouteComponent(loadLayout)
+          : undefined,
+      pendingComponent:
+        layout === 'pending'
+          ? Object.assign(() => null, {
+              preload: async () => {
+                throw new Error('pending import')
+              },
+            })
+          : undefined,
       onError: () => {
         throw notFound({ routeId: leaf.id, data: 'second' })
       },
     }).lazy(async () => {
+      if (layout === 'pending') {
+        return createLazyRoute('/outer')({})
+      }
       if (layout === 'rejected') {
         await gate
         await new Promise((resolve) => setTimeout(resolve, 0))
@@ -366,6 +381,9 @@ test.each([
       path: 'leaf',
       loader: () => {
         first.resolve()
+        if (layout === 'pending') {
+          return
+        }
         throw notFound({ routeId: item.id, data: 'first' })
       },
       notFoundComponent: ({ data }) => <p>{String(data)}</p>,
@@ -382,7 +400,7 @@ test.each([
     })
     const done = vi.fn()
     const load = router.load().then(done)
-    if (layout === 'item' || layout === 'outer') {
+    if (layout === 'item' || layout === 'outer' || layout === 'pending') {
       try {
         await vi.waitFor(() => expect(loadLayout).toHaveBeenCalledOnce())
         expect(done).not.toHaveBeenCalled()
@@ -464,6 +482,7 @@ test.each([false, true])(
 test.each([false, true])(
   'a root without data shows the intervening error inside its shell (server=%s)',
   async (isServer) => {
+    const onCatch = vi.fn()
     const root = createRootRoute({
       shellComponent: ({ children }) => <main>{children}</main>,
       loader: (): { name: string } => {
@@ -476,6 +495,7 @@ test.each([false, true])(
         </section>
       ),
       errorComponent: MyErrorComponent,
+      onCatch,
     })
     const item = createRoute({
       getParentRoute: () => root,
@@ -513,9 +533,11 @@ test.each([false, true])(
       )
       expect(doc.querySelector('main')?.textContent).toBe('Error: offline')
     } else {
-      await router.load()
       render(<RouterProvider router={router} />)
-      expect(screen.getByRole('main')).toHaveTextContent('Error: offline')
+      expect(await screen.findByRole('main')).toHaveTextContent(
+        'Error: offline',
+      )
+      expect(onCatch).not.toHaveBeenCalled()
     }
   },
 )
