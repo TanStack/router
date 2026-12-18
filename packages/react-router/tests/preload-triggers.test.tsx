@@ -9,6 +9,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  defaultParseSearch,
   lazyFn,
   lazyRouteComponent,
 } from '../src'
@@ -420,6 +421,30 @@ test('equivalent triggers share one subscription and full preloads stay repeatab
   expect(beforeLoad).toHaveBeenCalledTimes(2)
 })
 
+test('equivalent parsed search options preserve a custom trigger deadline', async () => {
+  vi.useFakeTimers()
+  const { router, beforeLoad } = setup()
+  const after = createTrigger(({ fire }, options: Record<string, unknown>) => {
+    const timeout = setTimeout(fire, Number(options.ms))
+    return () => clearTimeout(timeout)
+  })
+  const app = (label: string) => {
+    const options = defaultParseSearch('?ms=100')
+    return (
+      <RouterContextProvider router={router}>
+        <Link to="/products/1" preload={preloadPlan({ data: after(options) })}>
+          {label}
+        </Link>
+      </RouterContextProvider>
+    )
+  }
+  const view = render(app('Product'))
+  await vi.advanceTimersByTimeAsync(60)
+  view.rerender(app('Sale'))
+  await vi.advanceTimersByTimeAsync(40)
+  expect(beforeLoad).toHaveBeenCalledOnce()
+})
+
 test('replacement subscriptions can reuse the same element registration', () => {
   const { router, beforeLoad } = setup()
   const registry = new Map<Element, () => void>()
@@ -510,6 +535,49 @@ test.each(['disable', 'retarget'])(
   },
 )
 
+test.each(['onFocus', 'onFocusCapture'] as const)(
+  'suspending during %s cannot restart hidden subscriptions',
+  async (handler) => {
+    vi.useFakeTimers()
+    const { router, beforeLoad } = setup()
+    const wait = createControlledPromise<void>()
+    const subscribe = vi.fn()
+    const cleanup = vi.fn()
+    const custom = createTrigger(() => {
+      subscribe()
+      return cleanup
+    })
+    const plan = preloadPlan({ data: any(custom(), focus({ delay: 50 })) })
+    function Row() {
+      const [hidden, hide] = React.useState(false)
+      if (hidden) {
+        throw wait
+      }
+      return (
+        <Link
+          to="/products/1"
+          preload={plan}
+          {...{ [handler]: () => flushSync(() => hide(true)) }}
+        />
+      )
+    }
+    const view = render(
+      <RouterContextProvider router={router}>
+        <React.Suspense fallback="Loading">
+          <Row />
+        </React.Suspense>
+      </RouterContextProvider>,
+    )
+    fireEvent.focus(screen.getByRole('link'))
+    expect(screen.getByText('Loading')).toBeDefined()
+    await vi.advanceTimersByTimeAsync(50)
+    expect(beforeLoad).not.toHaveBeenCalled()
+    expect(subscribe).toHaveBeenCalledOnce()
+    view.unmount()
+    expect(cleanup).toHaveBeenCalledOnce()
+  },
+)
+
 test('a callback ref returning an assignment is cleared on unmount', () => {
   const { router } = setup()
   let current: HTMLAnchorElement | null = null
@@ -554,29 +622,46 @@ test('a React 19 function host keeps a pending wait across ref cleanup and repla
   expect(second.current).toBeNull()
 })
 
-test('ref focus uses the latest history state with an unchanged plan and URL', () => {
-  const { router, beforeLoad } = setup()
-  const plan = preloadPlan({ data: focus() })
-  const app = (selected: boolean) => (
-    <RouterContextProvider router={router}>
-      <Link
-        to="/products/1"
-        state={{ payload: { self: selected } }}
-        preload={plan}
-        ref={selected ? (element) => element?.focus() : undefined}
-      />
-    </RouterContextProvider>
-  )
-  const view = render(app(false))
-  view.rerender(app(true))
-  expect(beforeLoad).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({
-      location: expect.objectContaining({
-        state: expect.objectContaining({ payload: { self: true } }),
+test.each(['before', 'during'])(
+  'focus %s ref attachment uses the latest history state at the same URL',
+  (phase) => {
+    const { router, beforeLoad } = setup()
+    const plan = preloadPlan({ data: focus() })
+    const first = React.createRef<HTMLAnchorElement>()
+    function Earlier({ anchor }: { anchor: HTMLAnchorElement | null }) {
+      React.useLayoutEffect(() => anchor?.focus(), [anchor])
+      return null
+    }
+    const app = (anchor: HTMLAnchorElement | null) => (
+      <RouterContextProvider router={router}>
+        {phase === 'before' && <Earlier anchor={anchor} />}
+        <Link
+          to="/products/1"
+          state={{ payload: { self: !!anchor } }}
+          preload={plan}
+          ref={
+            anchor
+              ? (element) => {
+                  if (phase === 'during') {
+                    element?.focus()
+                  }
+                }
+              : first
+          }
+        />
+      </RouterContextProvider>
+    )
+    const view = render(app(null))
+    view.rerender(app(first.current))
+    expect(beforeLoad).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        location: expect.objectContaining({
+          state: expect.objectContaining({ payload: { self: true } }),
+        }),
       }),
-    }),
-  )
-})
+    )
+  },
+)
 
 test('a Link resumes its subscriptions when Suspense reveals it again', async () => {
   const { router, beforeLoad } = setup()
@@ -610,43 +695,54 @@ test('a Link resumes its subscriptions when Suspense reveals it again', async ()
   expect(beforeLoad).toHaveBeenCalledOnce()
 })
 
-test('a ref can focus the same Link when Suspense reveals it', async () => {
-  const { router, beforeLoad } = setup()
-  const wait = createControlledPromise<void>()
-  const focusRef = (element: HTMLAnchorElement | null) => element?.focus()
-  const subscribe = vi.fn()
-  const highlighted = createTrigger(({ element, signal, fire }) => {
-    subscribe()
-    element.addEventListener('highlight', fire, { signal })
-  })
-  const plan = preloadPlan({ data: any(focus(), highlighted()) })
-  function Sibling({ suspend }: { suspend: boolean }) {
-    if (suspend) {
-      throw wait
+test.each(['host', 'child'])(
+  'a %s ref can focus the same Link when Suspense reveals it',
+  async (source) => {
+    const { router, beforeLoad } = setup()
+    const wait = createControlledPromise<void>()
+    const focusRef = (element: HTMLAnchorElement | null) => element?.focus()
+    const subscribe = vi.fn()
+    const highlighted = createTrigger(({ element, signal, fire }) => {
+      subscribe()
+      element.addEventListener('highlight', fire, { signal })
+    })
+    const plan = preloadPlan({ data: any(focus(), highlighted()) })
+    function Sibling({ suspend }: { suspend: boolean }) {
+      if (suspend) {
+        throw wait
+      }
+      return null
     }
-    return null
-  }
-  const app = (suspend: boolean) => (
-    <RouterContextProvider router={router}>
-      <React.Suspense fallback={<button autoFocus>Loading</button>}>
-        <Link to="/products/1" preload={plan} ref={focusRef} />
-        <Sibling suspend={suspend} />
-      </React.Suspense>
-    </RouterContextProvider>
-  )
-  const view = render(app(false))
-  expect(beforeLoad).toHaveBeenCalledOnce()
-  view.rerender(app(true))
-  expect(screen.getByRole('button')).toHaveFocus()
-  expect(subscribe).toHaveBeenCalledOnce()
-  beforeLoad.mockClear()
-  await act(async () => {
-    view.rerender(app(false))
-    wait.resolve()
-  })
-  expect(screen.getByRole('link')).toHaveFocus()
-  expect(beforeLoad).toHaveBeenCalledOnce()
-})
+    const app = (suspend: boolean) => (
+      <RouterContextProvider router={router}>
+        <React.Suspense fallback={<button autoFocus>Loading</button>}>
+          <Link
+            to="/products/1"
+            preload={plan}
+            ref={source === 'host' ? focusRef : undefined}
+          >
+            {source === 'child' && (
+              <span ref={(node) => node?.closest('a')?.focus()} />
+            )}
+          </Link>
+          <Sibling suspend={suspend} />
+        </React.Suspense>
+      </RouterContextProvider>
+    )
+    const view = render(app(false))
+    expect(beforeLoad).toHaveBeenCalledOnce()
+    view.rerender(app(true))
+    expect(screen.getByRole('button')).toHaveFocus()
+    expect(subscribe).toHaveBeenCalledOnce()
+    beforeLoad.mockClear()
+    await act(async () => {
+      view.rerender(app(false))
+      wait.resolve()
+    })
+    expect(screen.getByRole('link')).toHaveFocus()
+    expect(beforeLoad).toHaveBeenCalledOnce()
+  },
+)
 
 test('failed setup releases both the previous and partially installed triggers', () => {
   const { router, beforeLoad } = setup()
@@ -694,27 +790,34 @@ test('plans without hover leave pointer handlers untouched', () => {
   expect(beforeLoad).not.toHaveBeenCalled()
 })
 
-test('a custom host can autofocus before its ref attaches', async () => {
-  vi.useFakeTimers()
-  const { router, beforeLoad } = setup()
-  function ButtonLink(props: React.ComponentPropsWithRef<'button'>) {
-    return <button {...props} autoFocus />
-  }
-  render(
-    <RouterContextProvider router={router}>
-      <Link
-        as={ButtonLink}
-        to="/products/1"
-        preload={preloadPlan({ data: focus({ delay: 50 }) })}
-      />
-    </RouterContextProvider>,
-  )
-  expect(screen.getByRole('button')).toHaveFocus()
-  await vi.advanceTimersByTimeAsync(50)
-  expect(beforeLoad).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ params: { id: '1' } }),
-  )
-})
+test.each(['initial', 'replacement'])(
+  'a custom host can autofocus before its %s ref attaches',
+  async (phase) => {
+    vi.useFakeTimers()
+    const { router, beforeLoad } = setup()
+    function ButtonLink(props: React.ComponentPropsWithRef<'button'>) {
+      return <button {...props} autoFocus />
+    }
+    const app = (button: boolean) => (
+      <RouterContextProvider router={router}>
+        <Link
+          as={button ? ButtonLink : 'a'}
+          to="/products/1"
+          preload={button && preloadPlan({ data: focus({ delay: 50 }) })}
+        />
+      </RouterContextProvider>
+    )
+    const view = render(app(phase === 'initial'))
+    if (phase === 'replacement') {
+      view.rerender(app(true))
+    }
+    expect(screen.getByRole('button')).toHaveFocus()
+    await vi.advanceTimersByTimeAsync(50)
+    expect(beforeLoad).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ params: { id: '1' } }),
+    )
+  },
+)
 
 test('an empty plan overrides the router default until preload is omitted', () => {
   const { router, beforeLoad } = setup(preloadPlan({ data: intent() }))

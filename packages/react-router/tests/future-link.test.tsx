@@ -242,6 +242,37 @@ test('appearance changes do not recompute an unchanged custom match', async () =
   expect(match).not.toHaveBeenCalled()
 })
 
+test('an abandoned render does not invalidate the displayed destination', async () => {
+  const router = await setup('/posts/1')
+  const wait = createControlledPromise<void>()
+  const match = vi.fn(() => true)
+  const active = customActiveLink({ match })
+  function Pending(): never {
+    throw wait
+  }
+  const app = (id: string, label: string) => (
+    <RouterContextProvider router={router}>
+      <React.Suspense fallback="Loading">
+        <Link to="/posts/$id" params={{ id }} active={active}>
+          {label}
+        </Link>
+        {id === '2' && <Pending />}
+      </React.Suspense>
+    </RouterContextProvider>
+  )
+  const view = render(app('1', 'First'))
+  match.mockClear()
+  await act(async () => {
+    React.startTransition(() => view.rerender(app('2', 'Second')))
+  })
+  expect(match).toHaveBeenCalled()
+  expect(screen.getByText('First')).toHaveAttribute('href', '/posts/1')
+  match.mockClear()
+  view.rerender(app('1', 'Updated'))
+  expect(screen.getByText('Updated')).toHaveAttribute('href', '/posts/1')
+  expect(match).not.toHaveBeenCalled()
+})
+
 test('undefined appearance values preserve the host class and style', async () => {
   const router = await setup('/posts')
   const appearance = {
