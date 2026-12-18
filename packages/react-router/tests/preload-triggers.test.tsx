@@ -445,6 +445,53 @@ test('equivalent parsed search options preserve a custom trigger deadline', asyn
   expect(beforeLoad).toHaveBeenCalledOnce()
 })
 
+test.each(['retained', 'replaced'])(
+  'ref attachment with a %s one-shot native focus trigger',
+  (policy) => {
+    const { router, beforeLoad } = setup()
+    const firstFocus = createTrigger(({ element, fire, signal }) => {
+      element.addEventListener('focus', fire, { signal, once: true })
+    })
+    function Row({ selected }: { selected: boolean }) {
+      const [settled, setSettled] = React.useState(false)
+      React.useLayoutEffect(() => {
+        if (selected) {
+          setSettled(true)
+        }
+      }, [selected])
+      return (
+        <Link
+          to="/products/1"
+          state={{ payload: { self: selected && !settled } }}
+          preload={preloadPlan({
+            data: selected && policy === 'replaced' ? hover() : firstFocus(),
+          })}
+          ref={selected ? (node) => node?.focus() : undefined}
+        />
+      )
+    }
+    const app = (selected: boolean) => (
+      <RouterContextProvider router={router}>
+        <Row selected={selected} />
+      </RouterContextProvider>
+    )
+    const view = render(app(false))
+    view.rerender(app(true))
+    expect(screen.getByRole('link')).toHaveFocus()
+    if (policy === 'replaced') {
+      expect(beforeLoad).not.toHaveBeenCalled()
+    } else {
+      expect(beforeLoad).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          location: expect.objectContaining({
+            state: expect.objectContaining({ payload: { self: true } }),
+          }),
+        }),
+      )
+    }
+  },
+)
+
 test('replacement subscriptions can reuse the same element registration', () => {
   const { router, beforeLoad } = setup()
   const registry = new Map<Element, () => void>()
