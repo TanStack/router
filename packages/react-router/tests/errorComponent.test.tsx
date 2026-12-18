@@ -291,6 +291,8 @@ test.each([
   [true, 'outer'],
   [false, 'failed'],
   [true, 'failed'],
+  [false, 'rejected'],
+  [true, 'rejected'],
 ] as const)(
   'a retargeted miss prepares required layouts before first render (server=%s, layout=%s)',
   async (isServer, layout) => {
@@ -317,12 +319,22 @@ test.each([
         throw notFound({ routeId: leaf.id, data: 'second' })
       },
     }).lazy(async () => {
+      if (layout === 'rejected') {
+        await gate
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      }
       throw new Error('outer import')
     })
     const posts = createRoute({
       getParentRoute: () => outer,
       path: 'posts',
-      notFoundComponent: () => <p>First miss</p>,
+      notFoundComponent: Object.assign(() => <p>First miss</p>, {
+        preload: async () => {
+          if (layout === 'rejected') {
+            gate.resolve()
+          }
+        },
+      }),
     })
     const loader = vi.fn(async () => {
       if (layout === 'failed') {
@@ -335,7 +347,17 @@ test.each([
       getParentRoute: () => posts,
       path: 'item',
       loader,
-      component: layout === 'item' ? lazyRouteComponent(loadLayout) : undefined,
+      component:
+        layout === 'item'
+          ? lazyRouteComponent(loadLayout)
+          : layout === 'rejected'
+            ? Object.assign(() => <Outlet />, {
+                preload: async () => {
+                  await gate
+                  throw new Error('layout import')
+                },
+              })
+            : undefined,
       errorComponent: () => <p>Missing data</p>,
     })
     const head = vi.fn(() => ({}))
@@ -360,15 +382,15 @@ test.each([
     })
     const done = vi.fn()
     const load = router.load().then(done)
-    try {
-      if (layout !== 'failed') {
+    if (layout === 'item' || layout === 'outer') {
+      try {
         await vi.waitFor(() => expect(loadLayout).toHaveBeenCalledOnce())
         expect(done).not.toHaveBeenCalled()
+      } finally {
+        gate.resolve()
       }
-    } finally {
-      gate.resolve()
-      await load
     }
+    await load
     const app = (
       <RouterContextProvider router={router}>
         <Match routeId={root.id} />
@@ -378,7 +400,7 @@ test.each([
       ? renderToString(app)
       : render(app).container.innerHTML
     expect(loader).toHaveBeenCalledOnce()
-    if (layout === 'failed') {
+    if (layout === 'failed' || layout === 'rejected') {
       expect(html).toContain('<p>Missing data</p>')
       expect(head).not.toHaveBeenCalled()
     } else {
