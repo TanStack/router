@@ -704,14 +704,13 @@ async function executeServerLane(
   let failure = lane.failure ?? loaderFailure
   const plannedBoundary = lane.matches.findIndex((match) => match._notFound)
   let fallback: AnyRouteMatch | undefined
-  let ready: Promise<void> | undefined
+  let selection: Boundary | undefined
   // Start each visible layout once, in parallel. A retargeted miss can
   // extend the required prefix, but cannot restart a guard or a loader.
   const chunks: Array<ServerChunk | (() => ServerChunk)> = []
   let started = 0
   let cursor = 0
   while (true) {
-    let selection: Boundary | undefined
     if (failure) {
       if (failure[1][0] === REDIRECTED) {
         abortMatches(lane.matches, 0, REDIRECT_ABORT_REASON)
@@ -729,10 +728,9 @@ async function executeServerLane(
       )
       selection = selected[2]!
       fallback = failureMatch(lane.matches, selected, selection)
-      ready =
-        fallback.ssr === true
-          ? prepareFallback(router, fallback, signal)
-          : undefined
+      if (fallback.ssr === true) {
+        selection[3] ??= prepareFallback(router, fallback, signal)
+      }
     }
     const end =
       selection?.[1] ??
@@ -774,7 +772,7 @@ async function executeServerLane(
     abortMatches(lane.matches, boundary + 1)
     const match = lane.matches[boundary]!
     if (match.ssr === true) {
-      await (ready ?? prepareFallback(router, match, signal))
+      await (selection ? selection[3] : prepareFallback(router, match, signal))
       signal?.throwIfAborted()
     }
   }
