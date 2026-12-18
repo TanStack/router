@@ -782,11 +782,11 @@ export function cacheLoaderMatch(
   const cached = {
     ...match,
     _notFound: undefined,
-    _error: undefined,
-    _default: undefined,
-    error: undefined,
     context: {},
   } as WorkMatch
+  if (hasOutlet(match) || match._default !== undefined) {
+    cached._error = cached._default = cached.error = undefined
+  }
   if (cached._flight) {
     cached._flight[2 /* leases */]++
   }
@@ -1381,6 +1381,38 @@ async function reduceLane(
 ): Promise<ReducedLane | ControlOutcome> {
   const matches = lane[1 /* matches */]
   let failure = await settlement
+  if (tasks[0]?.[3 /* candidate */]) {
+    for (const task of tasks) {
+      const index = task[0]
+      const candidate = task[3 /* candidate */]!
+      const match = matches[index]!
+      // A control result disposes the batch without waiting for siblings.
+      // Otherwise an ignored redirect must keep the accepted generation.
+      if (
+        (!failure || failure[1][0] < REDIRECTED) &&
+        (await task[1 /* outcome */])[0] === REDIRECTED
+      ) {
+        releaseFlight(router, candidate)
+        match.isFetching = false
+        continue
+      }
+      releaseFlight(router, match)
+      matches[index] =
+        !failure && isTerminalMatch(match)
+          ? {
+              ...candidate,
+              status: match.status,
+              error: match.error,
+              _error: match._error,
+              _notFound: match._notFound,
+              _default: match._default,
+            }
+          : candidate
+    }
+    if (!failure) {
+      return lane as ReducedLane
+    }
+  }
   let redirectLimitExceeded = false
   const plannedBoundary = matches.findIndex(hasOutlet)
   let readinessEnd = plannedBoundary < 0 ? matches.length : plannedBoundary + 1
@@ -2026,56 +2058,21 @@ async function runBackground(
   const base = foreground[1]
   const tasks = foreground[2]!
   const settlement = foreground[3]!
-  const failure = await settlement
-  if (router._tx !== tx || router._committed !== base) {
-    discardBackground(router, foreground)
-    return
-  }
-  let taskIndex = 0
-  const next = base.map((match: WorkMatch, index) => {
-    const task = tasks[taskIndex]
-    if (task?.[0] === index) {
-      taskIndex++
-      const candidate = task[3]
-      if (
-        candidate.status !== 'pending' ||
-        (failure && failure[1][0] >= REDIRECTED)
-      ) {
-        // Same navigation: fresh loader data doesn't retire a child's fallback.
-        return !failure && isTerminalMatch(match)
-          ? {
-              ...candidate,
-              status: match.status,
-              error: match.error,
-              _error: match._error,
-              _notFound: match._notFound,
-              _default: match._default,
-            }
-          : candidate
-      }
-      // An ignored redirect has no new loader result to publish.
-      releaseFlight(router, candidate)
-    }
-    if (match._flight) {
-      match._flight[2]++
-    }
-    return { ...match, isFetching: false as const }
-  })
+  const next = base.map((match) => ({ ...match }))
+  acquireMatchResources(next)
   // Phase jump: the clones inherit beforeLoad context from the committed
   // foreground lane, which already ran `contextualize` for these matches.
   const lane = [tx[2 /* location */], next] as ContextualizedLane
   lane.imports = foreground.imports
   let reduced: ReducedLane | ControlOutcome
   try {
-    reduced = failure
-      ? await reduceLane(
-          router,
-          lane,
-          tasks,
-          tx[0 /* controller */],
-          settlement,
-        )
-      : (lane as ReducedLane)
+    reduced = await reduceLane(
+      router,
+      lane,
+      tasks,
+      tx[0 /* controller */],
+      settlement,
+    )
   } catch (cause) {
     transferMatchResources(router, next)
     throw cause
@@ -2098,7 +2095,7 @@ async function runBackground(
     transferMatchResources(router, next)
     return
   }
-  for (const match of next) {
+  for (const match of next as Array<WorkMatch>) {
     const cached = router._cache.get(match.id) as WorkMatch | undefined
     if (cached?._flight && cached._flight === match._flight) {
       router._cache.delete(match.id)
