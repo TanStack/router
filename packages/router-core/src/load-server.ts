@@ -724,6 +724,8 @@ async function executeServerLane(
         tasks,
         failure,
         signal,
+        cursor,
+        lane.failure,
       )
       selection = selected[2]!
       fallback = failureMatch(lane.matches, selected, selection)
