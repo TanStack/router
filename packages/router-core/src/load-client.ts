@@ -986,7 +986,9 @@ function createLoaderTask(
             await waitFor(optionsChunk, signal)
           }
         } catch (cause) {
-          optionsFailure = () => chunkError(cause)
+          // Foreground and refresh share the import, including its onError result.
+          let reported: IndexedOutcome | undefined
+          optionsFailure = () => (reported ??= chunkError(cause))
         }
         let pendingFailure: (() => IndexedOutcome) | undefined
         const layout = (async () => {
@@ -1431,6 +1433,7 @@ async function reduceLane(
   // through the already-started tasks without replaying guards or loaders.
   let cursor = 0
   while (true) {
+    const incoming = failure
     if (failure) {
       const outcome = failure[1]
       if (outcome[0] === CANCELED || outcome[0] === REDIRECTED) {
@@ -1480,9 +1483,11 @@ async function reduceLane(
         index !== fallback?.index &&
         index !== planned?.index
       ) {
-        required = prepared.optionsFailure()
-        prepared.optionsFailure = undefined
-        break
+        const optionsFailure = prepared.optionsFailure()
+        if (optionsFailure !== incoming) {
+          required = optionsFailure
+          break
+        }
       }
       cursor++
       // Normal loading fails fast on either import. A fallback only needs its layouts.
