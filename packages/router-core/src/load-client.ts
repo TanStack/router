@@ -205,7 +205,7 @@ type Lane<TPhase extends LanePhase> = [
   matches: LaneMatches<TPhase>,
   background?: Array<BackgroundLoaderTask>,
   backgroundSettlement?: Promise<IndexedOutcome | undefined>,
-  fallback?: WorkMatch,
+  reportEnd?: number,
 ] &
   ChunkLane & { readonly [lanePhase]?: TPhase }
 
@@ -240,18 +240,18 @@ type RawLoaderOutcome =
 
 type LoaderOutcome = NonRedirectOutcome | RedirectOutcome
 
-// The layout prefix ends at the owner for replacement, or just after it for an outlet.
+// The owner is part of the required prefix only when it renders its outlet.
 export type Boundary = [
   index: number,
-  layoutEnd: number,
+  requiredEnd: number,
   useDefault?: boolean,
-  ready?: Promise<void>,
 ]
 
 type IndexedOutcome = [
   index: number,
   outcome: LoaderOutcome,
   boundary?: Boundary,
+  ready?: Promise<void>,
 ]
 
 export type LoaderFlight = [
@@ -308,11 +308,11 @@ type CoordinatorRouter = AnyRouter & {
 }
 
 type ChunkFailure = (() => IndexedOutcome) | void
-type Chunks = {
-  layout: Promise<ChunkFailure>
-  normal?: Promise<ChunkFailure>
-  optionsFailure?: () => IndexedOutcome
-}
+type Chunks = [
+  layout: Promise<ChunkFailure>,
+  normal?: Promise<ChunkFailure>,
+  optionsFailure?: () => IndexedOutcome,
+]
 
 type LoaderTask = [
   index: number,
@@ -774,10 +774,30 @@ function settleInto(
   }
 }
 
+// A child can replace its parent with a targeted 404 after the parent's
+// loader succeeded. Presence includes an accepted undefined result.
+export function hasNotFoundData(match: AnyRouteMatch) {
+  return match.status === 'notFound' && !match.invalid && 'loaderData' in match
+}
+
+function cacheCopy(match: WorkMatch) {
+  const cached = { ...match, context: {} }
+  if (isTerminalMatch(match)) {
+    cached.status = 'success'
+    clearFailure(cached)
+  }
+  return cached
+}
+
+export function clearFailure(match: AnyRouteMatch) {
+  match._notFound = match._error = match._default = match.error = undefined
+}
+
 export function cacheLoaderMatch(
   router: CoordinatorRouter,
   match: SettledMatch,
   planned: AnyRouteMatch | undefined,
+  preload = match.preload,
 ): void {
   const current = router._cache.get(match.id) as WorkMatch | undefined
   if (
@@ -790,14 +810,8 @@ export function cacheLoaderMatch(
   ) {
     return
   }
-  const cached = {
-    ...match,
-    _notFound: undefined,
-    context: {},
-  } as WorkMatch
-  if (hasOutlet(match) || match._default !== undefined) {
-    cached._error = cached._default = cached.error = undefined
-  }
+  const cached = cacheCopy(match)
+  cached.preload = preload
   if (cached._flight) {
     cached._flight[2 /* leases */]++
   }
@@ -868,8 +882,17 @@ function createLoaderTask(
               router.options.defaultPreloadStaleTime ??
               30_000)
             : (route.options.staleTime ?? router.options.defaultStaleTime ?? 0)
+        // A speculative child can reuse its visible parent's data without
+        // joining that parent's active background invalidation.
+        const visible = preload && match.invalid && options[2][index]
         reload = !!(
-          match.invalid ||
+          (match.invalid &&
+            !(
+              visible &&
+              visible.id === match.id &&
+              visible.abortController === router._tx?.[0] &&
+              visible.isFetching === 'loader'
+            )) ||
           configured ||
           (configured === undefined &&
             Date.now() - match.updatedAt >= staleAge &&
@@ -999,26 +1022,39 @@ function createLoaderTask(
         } catch (cause) {
           optionsFailure = chunkError(cause)
         }
-        let pendingFailure: (() => IndexedOutcome) | undefined
-        const layout = (async () => {
+        const withPending =
+          !optionsFailure &&
+          !signal.aborted &&
+          (route.options.pendingComponent as any)?.preload
+        let pendingFailed = false
+        const load = async (pending: boolean): Promise<ChunkFailure> => {
           try {
-            const component =
-              !signal.aborted && preloadComponent(route, 'component')
-            if (component) {
-              await waitFor(component, signal)
+            const chunk =
+              !signal.aborted &&
+              preloadComponent(
+                route,
+                pending ? 'pendingComponent' : 'component',
+              )
+            if (chunk) {
+              await waitFor(chunk, signal)
             }
           } catch (cause) {
-            const fallback = lane[4]
             const failure = chunkError(cause)
-            if (
-              !pendingFailure &&
-              (!fallback ||
-                index < fallback.index ||
-                (index === fallback.index && fallback._error))
-            ) {
+            if (pending) {
+              pendingFailed = true
+            } else if (!pendingFailed && index < (lane[4] ?? Infinity)) {
               failure()
             }
-            return failure
+            if (!withPending) {
+              return failure
+            }
+            throw failure
+          }
+          if (pending) {
+            if (lazy) {
+              onReady?.()
+            }
+            return
           }
           const result = await outcome
           if (
@@ -1031,32 +1067,23 @@ function createLoaderTask(
             onReady?.()
           }
           return
-        })()
-        const prepared: Chunks = { layout, optionsFailure }
-        if (
-          !optionsFailure &&
-          !signal.aborted &&
-          (route.options.pendingComponent as any)?.preload
-        ) {
-          const pending = (async () => {
-            try {
-              await waitFor(preloadComponent(route, 'pendingComponent'), signal)
-              if (lazy) {
-                onReady?.()
-              }
-            } catch (cause) {
-              return (pendingFailure = chunkError(cause))
-            }
-            return
-          })()
-          // Observe the first rejection now, even if both imports settle before the loader.
-          prepared.normal = Promise.race([layout, pending]).then(
-            async (first) => first || (await layout) || (await pending),
-          )
-        } else if (lazy && !optionsFailure && !signal.aborted) {
+        }
+        const layout = load(false)
+        if (withPending) {
+          // Observe both imports immediately. A selected fallback only waits
+          // for the same layout, never the pending UI.
+          return [
+            layout.catch((failure) => failure),
+            Promise.all([layout, load(true)]).then(
+              () => {},
+              (failure) => failure,
+            ),
+          ]
+        }
+        if (lazy && !optionsFailure && !signal.aborted) {
           onReady?.()
         }
-        return prepared
+        return [layout, undefined, optionsFailure]
       })()
     : undefined
   tasks.push([index, outcome, chunks])
@@ -1076,7 +1103,6 @@ function createLoaderTask(
     preload: false,
     _flight: donor,
   }
-  match.invalid = false
   const backgroundOutcome = loadResource(
     router,
     lane,
@@ -1100,44 +1126,23 @@ function createLoaderTask(
   )
 }
 
-function lookupStart(matches: Array<WorkMatch>, indexed?: IndexedOutcome) {
-  const source = indexed?.[0] ?? matches.length - 1
-  const outcome = indexed?.[1]
-  const target = outcome?.[0] === NOT_FOUND && outcome[1].routeId
-  return target && target !== matches[source]!.routeId
-    ? Math.max(
-        0,
-        matches.findIndex((match) => match.routeId === target),
-      )
-    : source
-}
-
-function handlerType(indexed?: IndexedOutcome) {
-  return indexed?.[1][0] === ERROR ? 'errorComponent' : 'notFoundComponent'
-}
-
-async function discover(
+export function getBoundary(
+  router: AnyRouter,
   lane: ChunkLane,
-  route: AnyRoute,
+  matches: Array<WorkMatch>,
+  indexed: IndexedOutcome | undefined,
   signal?: AbortSignal,
-) {
-  if (signal?.aborted) {
-    throw signal
-  }
-  try {
-    const loading = loadOptions(route, lane)
-    if (loading) {
-      await (signal ? waitFor(loading, signal) : loading)
-    }
-  } catch {
-    // Discovery alone cannot replace a failure. A required import still
-    // observes this same attempt during layout preparation.
-    if (signal?.aborted) {
-      throw signal
-    }
-  }
-}
-
+  fallback?: number,
+): Promise<Boundary>
+export function getBoundary(
+  router: AnyRouter,
+  lane: ChunkLane,
+  matches: Array<WorkMatch>,
+  indexed: IndexedOutcome,
+  signal: AbortSignal | undefined,
+  fallback: number,
+  required: number,
+): Promise<Boundary | undefined>
 export async function getBoundary(
   router: AnyRouter,
   lane: ChunkLane,
@@ -1145,19 +1150,54 @@ export async function getBoundary(
   indexed: IndexedOutcome | undefined,
   signal?: AbortSignal,
   fallback = 0,
-): Promise<Boundary> {
-  const start = lookupStart(matches, indexed)
-  const type = handlerType(indexed)
+  required = -1,
+): Promise<Boundary | undefined> {
+  const source = indexed?.[0] ?? matches.length - 1
+  const outcome = indexed?.[1]
+  const target = outcome?.[0] === NOT_FOUND && outcome[1].routeId
+  const start =
+    target && target !== matches[source]!.routeId
+      ? Math.max(
+          0,
+          matches.findIndex((match) => match.routeId === target),
+        )
+      : source
+  const missing = outcome?.[0] !== ERROR
+  let deferred = false
   let defaultIndex = start
   let index = start
   for (; index >= 0; index--) {
     const route = getRoute(router, matches[index]!)
     if (route.lazyFn && route._lazy !== true) {
-      await discover(lane, route, signal)
+      // Any known handler through a failed ancestor proves we need it.
+      // Only wait for the skipped descendants if that proof fails.
+      if (required >= 0 && required < source && index > required) {
+        deferred = true
+        continue
+      }
+      if (signal?.aborted) {
+        throw signal
+      }
+      try {
+        const loading = loadOptions(route, lane)!
+        await (signal ? waitFor(loading, signal) : loading)
+      } catch {
+        // A required layout observes the same attempt during preparation.
+        if (signal?.aborted) {
+          throw signal
+        }
+      }
     }
-    const component = route.options[type]
+    const component =
+      route.options[missing ? 'notFoundComponent' : 'errorComponent']
     if (component) {
+      if (deferred) {
+        return
+      }
       break
+    }
+    if (deferred && index === required) {
+      return getBoundary(router, lane, matches, indexed, signal)
     }
     if (index === defaultIndex && component === false) {
       defaultIndex--
@@ -1167,7 +1207,7 @@ export async function getBoundary(
   if (index < 0) {
     index = !indexed ? fallback : useDefault ? defaultIndex : start
   }
-  const outlet = !indexed || (index < indexed[0] && (!index || index < start))
+  const outlet = !indexed || (index < source && (!index || index < start))
   return [index, outlet ? index + 1 : index, useDefault]
 }
 
@@ -1183,8 +1223,6 @@ export async function selectFailure(
   start: number,
   guard?: IndexedOutcome,
 ) {
-  const resolve = (result: IndexedOutcome) =>
-    getBoundary(router, lane, matches, result, signal)
   const initial = failure
   // A failed guard is the last outcome, without a loader task. Include it
   // when a required import retargets past it, but never replay earlier work.
@@ -1204,48 +1242,45 @@ export async function selectFailure(
       continue
     }
     if (index && !failure[2]) {
-      // Any known handler at or below this ancestor proves it is required.
-      // Only the failed layout's own options may need discovery to prove it.
-      const target = lookupStart(matches, failure)
-      let required = false
-      if (index < failure[0] && index < target) {
-        const type = handlerType(failure)
-        for (let j = target; j >= index; j--) {
-          const route = getRoute(router, matches[j]!)
-          if (route.lazyFn && route._lazy !== true) {
-            if (j !== index) {
-              continue
-            }
-            await discover(lane, route, signal)
-          }
-          if (route.options[type]) {
-            required = true
-            break
-          }
-        }
-      }
-      if (!required) {
-        failure[2] = await resolve(failure)
-        if (index >= failure[2][1]) {
-          break
-        }
+      failure[2] = await getBoundary(
+        router,
+        lane,
+        matches,
+        failure,
+        signal,
+        0,
+        index,
+      )
+      if (failure[2] && index >= failure[2][1]) {
+        break
       }
     }
     // Retargeting can expose the original failure again, even after a retry.
     failure =
       index === initial[0] ? initial : tasks[i] ? [index, outcome] : guard!
   }
-  failure[2] ??= await resolve(failure)
+  const boundary = (failure[2] ??= await getBoundary(
+    router,
+    lane,
+    matches,
+    failure,
+    signal,
+  ))
+  const owner = matches[boundary[0]]!
+  // Determine which layouts are required before deciding whether the
+  // winning handler has data to render its own layout.
+  if (owner.invalid && !('loaderData' in owner)) {
+    boundary[1] = boundary[0]
+  }
   return failure
 }
 
-export function failureMatch(
+export function installFailure(
   matches: Array<AnyRouteMatch>,
-  [, outcome]: IndexedOutcome,
-  boundary: Boundary,
+  [, outcome, boundary]: IndexedOutcome,
 ) {
-  const [index, end, useDefault] = boundary
-  const outlet = end > index
+  const [index, end, useDefault] = boundary!
+  const outlet = index < end
   // Keep the parent's own loader result intact for parentMatchPromise.
   const match = { ...matches[index]! }
   const missing = outcome[0] === NOT_FOUND
@@ -1254,12 +1289,20 @@ export function failureMatch(
   match._error = outlet && !missing
   match.status = outlet ? 'success' : missing ? 'notFound' : 'error'
   match.error = missing ? { ...outcome[1], routeId: match.routeId } : outcome[1]
+  matches[index] = match
   return match
 }
 
-export function fallbackComponent(router: AnyRouter, match: AnyRouteMatch) {
-  const error = match._error || match.status === 'error'
-  if (match._default === undefined) {
+export function fallbackComponent(
+  router: AnyRouter,
+  match: AnyRouteMatch,
+  failure?: IndexedOutcome,
+) {
+  const error = failure
+    ? failure[1][0] === ERROR
+    : match._error || match.status === 'error'
+  const useDefault = failure ? failure[2]![2] : match._default
+  if (useDefault === undefined) {
     const component = getRoute(router, match).options[
       error ? 'errorComponent' : 'notFoundComponent'
     ]
@@ -1268,7 +1311,7 @@ export function fallbackComponent(router: AnyRouter, match: AnyRouteMatch) {
     }
   }
   return (
-    match._default !== false &&
+    useDefault !== false &&
     (router.options as any)[
       error ? 'defaultErrorComponent' : 'defaultNotFoundComponent'
     ]
@@ -1279,12 +1322,13 @@ export async function prepareFallback(
   router: AnyRouter,
   match: AnyRouteMatch,
   signal?: AbortSignal,
+  failure?: IndexedOutcome,
 ) {
   if (signal?.aborted) {
     return
   }
   try {
-    await fallbackComponent(router, match)?.preload?.()
+    await fallbackComponent(router, match, failure)?.preload?.()
   } catch {
     // The renderer handles a failed fallback, not this same boundary.
   }
@@ -1408,6 +1452,7 @@ async function reduceLane(
   settlement: Promise<IndexedOutcome | undefined>,
   onReady?: () => void,
   guard?: IndexedOutcome,
+  planned?: WorkMatch,
 ): Promise<ReducedLane | ControlOutcome> {
   const matches = lane[1 /* matches */]
   let failure = await settlement
@@ -1419,8 +1464,8 @@ async function reduceLane(
       // A control result disposes the batch without waiting for siblings.
       // Otherwise an ignored redirect must keep the accepted generation.
       if (
-        (!failure || failure[1][0] < REDIRECTED) &&
-        (await task[1 /* outcome */])[0] === REDIRECTED
+        candidate.status === 'pending' &&
+        (!failure || failure[1][0] < REDIRECTED)
       ) {
         releaseFlight(router, candidate)
         match.isFetching = false
@@ -1442,10 +1487,10 @@ async function reduceLane(
     if (!failure) {
       return lane as ReducedLane
     }
-    lane[4] = matches.find(hasOutlet)
+    planned = matches.find(hasOutlet)
   }
   let redirectLimitExceeded = false
-  const planned = lane[4]
+  let owner = planned?.index
   let readinessEnd = planned ? planned.index + 1 : matches.length
 
   // A required import can retarget a miss past the old boundary. Continue
@@ -1478,37 +1523,49 @@ async function reduceLane(
         guard,
       )
       const boundary = failure[2]!
+      owner = boundary[0]
       readinessEnd = boundary[1]
-      // Late imports see the cutoff immediately. Install only the final
-      // fallback so retargeting cannot change a parent loader snapshot.
-      lane[4] = failureMatch(matches, failure, boundary)
+      lane[4] = failure[1][0] === NOT_FOUND ? owner : readinessEnd
       // Retargeting can select the same failed guard again. Its original
       // fallback attempt belongs to this decision, even on rejection.
-      boundary[3] ??= prepareFallback(router, lane[4], controller.signal)
+      failure[3] ??= prepareFallback(
+        router,
+        matches[owner]!,
+        controller.signal,
+        failure,
+      )
     }
 
     let required: IndexedOutcome | undefined
-    while (cursor < tasks.length && tasks[cursor]![0] < readinessEnd) {
+    for (; cursor < tasks.length; cursor++) {
       const [index, , chunks] = tasks[cursor]!
+      if (index >= readinessEnd) {
+        break
+      }
       if (!chunks) {
-        cursor++
         continue
       }
-      const prepared = await chunks
-      if (prepared.optionsFailure && index !== lane[4]?.index) {
-        const optionsFailure = prepared.optionsFailure()
-        if (optionsFailure !== incoming) {
-          required = optionsFailure
+      const [layout, joined, optionsFailure] = await chunks
+      if (optionsFailure && index !== owner) {
+        const next = optionsFailure()
+        if (next !== incoming) {
+          required = next
           break
         }
       }
-      cursor++
-      // Normal loading fails fast on either import. A fallback only needs its layouts.
-      const result = await ((!failure && !planned && prepared.normal) ||
-        prepared.layout)
-      if (result && !(lane[4]?._notFound && index === lane[4].index)) {
-        required = result()
-        break
+      // A pending import can retarget through its own still-loading layout.
+      // Consume the normal join once, then only the layout if still required.
+      const normal = !failure && !planned && joined
+      const result = await (normal || layout)
+      if (result && index < (lane[4] ?? Infinity)) {
+        const next = result()
+        if (next !== incoming) {
+          required = next
+          if (!normal) {
+            cursor++
+          }
+          break
+        }
       }
     }
     if (!required) {
@@ -1517,12 +1574,11 @@ async function reduceLane(
     failure = required
   }
 
-  const fallback = lane[4]
-  if (fallback && failure) {
+  if (failure) {
     if (planned) {
-      planned._notFound = planned._default = undefined
+      clearFailure(planned)
     }
-    matches[fallback.index] = fallback
+    const fallback = installFailure(matches, failure)
     if (failure[0] < fallback.index) {
       const source = matches[failure[0]]!
       const { options } = getRoute(router, source)
@@ -1539,19 +1595,8 @@ async function reduceLane(
         source.status = 'success'
       }
     }
-  } else if (planned) {
-    onReady?.()
-  }
-  if (fallback) {
-    await waitFor(
-      failure
-        ? failure[2]![3]!
-        : prepareFallback(router, fallback, controller.signal),
-      controller.signal,
-    )
-    if (!failure) {
-      fallback.status = 'success'
-    } else if (redirectLimitExceeded) {
+    await waitFor(failure[3]!, controller.signal)
+    if (redirectLimitExceeded) {
       controller.abort()
       await Promise.all([
         ...tasks.map((task) => task[1 /* outcome */]),
@@ -1563,6 +1608,13 @@ async function reduceLane(
       discardBackground(router, lane)
       transferMatchResources(router, matches)
     }
+  } else if (planned) {
+    onReady?.()
+    await waitFor(
+      prepareFallback(router, planned, controller.signal),
+      controller.signal,
+    )
+    planned.status = 'success'
   }
 
   return lane as ReducedLane
@@ -1629,11 +1681,11 @@ async function executeClientLane(
     if (options[6] === matches.length) {
       return matched as ProjectedLane
     }
-    let plannedBoundary = matches.findIndex(hasOutlet)
+    let planned = matches.find(hasOutlet)
     if (
       options[6] === undefined &&
       router.options.notFoundMode !== 'root' &&
-      plannedBoundary >= 0
+      planned
     ) {
       const boundary = await getBoundary(
         router,
@@ -1641,19 +1693,19 @@ async function executeClientLane(
         matches as Array<WorkMatch>,
         undefined,
         signal,
-        plannedBoundary,
+        planned.index,
       )
-      matches[plannedBoundary]!._notFound = undefined
-      plannedBoundary = boundary[0]
-      matches[plannedBoundary]!._notFound = true
-      matches[plannedBoundary]!._default = boundary[2]
+      planned._notFound = undefined
+      planned = matches[boundary[0]]!
+      planned._notFound = true
+      planned._default = boundary[2]
     }
-    if (plannedBoundary >= 0) {
-      matched[4] = matches[plannedBoundary]
+    if (planned) {
+      matched[4] = planned._error ? planned.index + 1 : planned.index
     }
-    let end = plannedBoundary < 0 ? matches.length : plannedBoundary + 1
+    let end = planned ? planned.index + 1 : matches.length
     let retainedEnd = 0
-    while (retainedEnd < end && retainedEnd !== plannedBoundary) {
+    while (retainedEnd < end && matches[retainedEnd] !== planned) {
       const match = matches[retainedEnd]!
       const committed = options[2 /* base */][retainedEnd]
       const visible = presented[retainedEnd]
@@ -1747,6 +1799,7 @@ async function executeClientLane(
       settleTasks(tasks, failure, matched[2 /* background */]),
       options[7 /* onReady */],
       failure,
+      planned,
     )
     if (matched[2 /* background */]?.length) {
       matched[3 /* backgroundSettlement */] = settleTasks(
@@ -1969,7 +2022,10 @@ export function commitMatches(
       }
     }
     for (const match of [...previous, ...previousCached.values()]) {
-      if (match.status !== 'success' || superseded.has(match.id)) {
+      if (
+        (match.status !== 'success' && !hasNotFoundData(match)) ||
+        superseded.has(match.id)
+      ) {
         continue
       }
       const work = match as WorkMatch
@@ -1985,17 +2041,13 @@ export function commitMatches(
       ) {
         continue
       }
-      cached.set(
-        match.id,
-        previousCached.get(match.id) === match
-          ? match
-          : ({
-              ...match,
-              _flight: undefined,
-              isFetching: false,
-              context: {},
-            } as WorkMatch),
-      )
+      let entry = work
+      if (previousCached.get(match.id) !== match) {
+        entry = cacheCopy(work)
+        entry._flight = undefined
+        entry.isFetching = false
+      }
+      cached.set(match.id, entry)
     }
   }
   // The lane becomes committed before publication can synchronously reenter.
@@ -2606,16 +2658,11 @@ export async function hydrate(router: AnyRouter): Promise<void> {
       ) {
         cacheLoaderMatch(
           router,
-          // Phase jump: dehydrated server data is already past the loader
-          // phase — the guard above verified a settled success (or transported
-          // loaderData), so this clone is settled without a client settleInto.
-          {
-            ...match,
-            status: 'success',
-            error: undefined,
-            preload: true,
-          } as SettledMatch,
+          // The server already settled this loader. Only the cache copy
+          // becomes a preload; the original remains a hydration snapshot.
+          match as SettledMatch,
           router._cache.get(match.id),
+          true,
         )
       }
     }
@@ -2664,13 +2711,8 @@ export async function hydrate(router: AnyRouter): Promise<void> {
     if (candidate.ssr === false || candidate.ssr === 'data-only') {
       pendingBoundary ??= index
     }
-    if (
-      candidate.ssr === false &&
-      candidate.status !== 'error' &&
-      candidate.status !== 'notFound'
-    ) {
+    if (candidate.ssr === false && candidate.status === 'success') {
       candidate.status = 'pending'
-      break
     }
     if (candidate.status === 'pending') {
       pendingBoundary ??= index

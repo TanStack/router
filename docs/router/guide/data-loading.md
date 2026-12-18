@@ -588,6 +588,8 @@ When `beforeLoad` or `loader` fails, TanStack Router checks the route and then i
 
 A route's own failure replaces its component. A healthy parent that handles a child failure keeps its layout and renders the fallback in its `<Outlet />`, skipping any layouts in between. With no explicit handler, the fallback replaces the failed route.
 
+If the handling parent's own loader also failed and it has no previously accepted data, its error view replaces the layout. A root `shellComponent` still wraps that view.
+
 In TanStack Start, put the document, including `<html>`, `<head>`, `<body>` and scripts, in the root `shellComponent`. Render its children or default slot once. Return page content from the error and not-found views so a child failure never nests a second document. Keep UI that requires successful loader data in the route component.
 
 `ErrorComponentProps` defaults its `error` property to `unknown` in React and Vue, where you must narrow the value before accessing properties such as `message`. In Solid, it defaults to `Error`. `ErrorComponentProps<MyError>` can describe an error after you have narrowed it; it does not restrict what a route can throw. This applies to boundary components and `onCatch` callbacks, including `defaultOnCatch`; it does not change the `onError` callback.
