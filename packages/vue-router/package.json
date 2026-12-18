@@ -76,8 +76,7 @@
     "@tanstack/history": "workspace:*",
     "@tanstack/router-core": "workspace:*",
     "@tanstack/vue-store": "^0.11.2",
-    "@vue/runtime-dom": "^3.5.25",
-    "isbot": "catalog:"
+    "@vue/runtime-dom": "^3.5.25"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "catalog:",

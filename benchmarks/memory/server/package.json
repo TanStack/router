@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "clean:profiles": "rm -rf scenarios/*/*/.profiles"
+    "clean:profiles": "rm -rf scenarios/*/*/.profiles",
+    "test:unit": "node --test retention.test.ts"
   },
   "imports": {
     "#memory-server/benchmark": "./benchmark.ts",
@@ -23,7 +24,7 @@
     "vue": "^3.5.16"
   },
   "devDependencies": {
-    "@codspeed/vitest-plugin": "^6.0.1",
+    "@codspeed/vitest-plugin": "^6.1.1",
     "@datadog/pprof": "^5.13.2",
     "@platformatic/flame": "^1.6.0",
     "@vitejs/plugin-react": "^6.0.1",
@@ -38,6 +39,29 @@
   },
   "nx": {
     "targets": {
+      "test:unit": {
+        "dependsOn": [],
+        "inputs": [
+          "default",
+          "{workspaceRoot}/benchmarks/memory/turn.ts"
+        ]
+      },
+      "diagnose:retention": {
+        "executor": "nx:run-commands",
+        "cache": false,
+        "parallelism": false,
+        "dependsOn": [
+          {
+            "projects": [
+              "@benchmarks/memory-server-request-churn-react"
+            ],
+            "target": "build:ssr"
+          }
+        ],
+        "options": {
+          "command": "NODE_ENV=production node --expose-gc benchmarks/memory/server/retention.ts"
+        }
+      },
       "build:react": {
         "executor": "nx:noop",
         "cache": false,

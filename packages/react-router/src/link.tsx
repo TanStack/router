@@ -30,7 +30,11 @@ import type {
 
 // Undefined active state marks an external or blocked link.
 // Keep that classification with the href instead of parsing it again on render.
-type LinkState = [href: string | undefined, isActive?: boolean]
+type LinkState = [
+  href: string | undefined,
+  isActive?: boolean,
+  destination?: string,
+]
 
 // Keep referentially stable values while their contents are equal. Links
 // routinely pass inline `params` / `search` object literals, which would
@@ -47,22 +51,14 @@ type LinkState = [href: string | undefined, isActive?: boolean]
 // `explicitUndefined` is required: an explicit `undefined` clears an
 // inherited param or search key, so `{}` and `{ category: undefined }` build
 // different locations and must not be treated as equal here.
-function useStableValues<T extends ReadonlyArray<unknown>>(...values: T): T {
-  const ref = React.useRef<ReadonlyArray<unknown>>(values)
-  const stable = ref.current as Array<unknown>
+function useStableValues<T extends Array<unknown>>(...values: T): T {
+  const stable = React.useRef(values).current
   values.forEach((value, index) => {
     if (!deepEqual(stable[index], value, false, true)) {
       stable[index] = value
     }
   })
-  return ref.current as T
-}
-
-function preloadLink(router: AnyRouter, options: unknown) {
-  router.preloadRoute(options as any).catch((err) => {
-    console.warn(err)
-    console.warn(preloadWarning)
-  })
+  return stable
 }
 
 function resolveExternalLink(
@@ -234,11 +230,6 @@ export function useLinkProps<
     disabled,
     target,
     onClick,
-    onBlur,
-    onFocus,
-    onMouseEnter,
-    onMouseLeave,
-    onTouchStart,
   } = options as typeof options & { to?: string }
 
   // eslint-disable-next-line react-hooks/rules-of-hooks
@@ -300,9 +291,10 @@ export function useLinkProps<
         if (
           !state ||
           state[0 /* href */] !== href ||
-          state[1 /* isActive */] !== isActive
+          state[1 /* isActive */] !== isActive ||
+          state[2 /* destination */] !== next.href
         ) {
-          state = [href, isActive]
+          state = [href, isActive, next.href]
         }
         source = location
       }
@@ -318,7 +310,11 @@ export function useLinkProps<
         ((): LinkState => {
           const state = getLinkState()
           return state[1 /* isActive */]
-            ? (hydrationState ??= [state[0 /* href */], false])
+            ? (hydrationState ??= [
+                state[0 /* href */],
+                false,
+                state[2 /* destination */],
+              ])
             : state
         }),
     ] as const
@@ -340,16 +336,13 @@ export function useLinkProps<
   ])
 
   // eslint-disable-next-line react-hooks/rules-of-hooks
-  const [href, isActive] = React.useSyncExternalStore(
+  const [href, isActive, destination] = React.useSyncExternalStore(
     scope[1 /* subscribe */],
     getLinkState,
     getHydrationState || getLinkState,
   )
   const externalLink = isActive === undefined && href
   const linkDisabled = disabled || href === undefined
-
-  // eslint-disable-next-line react-hooks/rules-of-hooks
-  const hasRenderFetched = React.useRef(false)
 
   const preload =
     options.reloadDocument || externalLink || linkDisabled
@@ -358,69 +351,75 @@ export function useLinkProps<
   const preloadDelay =
     userPreloadDelay ?? router.options.defaultPreloadDelay ?? 0
 
-  // `preloadRoute` builds the location itself and only reads the options, so
-  // `dest` goes through as-is.
+  const runPreload = () => {
+    router.preloadRoute(dest).catch((err) => {
+      console.warn(err)
+      if (process.env.NODE_ENV !== 'production') {
+        console.warn(preloadWarning)
+      }
+    })
+  }
+  // Passive cleanup cancels the old URL's timer before this callback changes.
+  // A fresh state object alone doesn't end a hover.
   // eslint-disable-next-line react-hooks/rules-of-hooks
-  const enqueuePreload = React.useCallback(
-    (e?: React.MouseEvent | React.FocusEvent | IntersectionObserverEntry) => {
-      const isIntersecting = (e as IntersectionObserverEntry | undefined)
-        ?.isIntersecting
-      if (!(isIntersecting ?? preload === 'intent')) {
-        if (isIntersecting === false) {
-          cancelPreload(innerRef)
-        }
-        return
-      }
-
-      if (!preloadDelay) {
-        preloadLink(router, dest)
-        return
-      }
-
-      innerRef.t ??= setTimeout(() => {
-        innerRef.t = undefined
-        preloadLink(router, dest)
-      }, preloadDelay)
-    },
-    [router, dest, innerRef, preload, preloadDelay],
-  )
+  React.useEffect(() => {
+    innerRef.preload = runPreload
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the callback only uses these inputs
+  }, [router, dest])
+  const cancel = () => {
+    clearTimeout(innerRef.t)
+    innerRef.t = undefined
+  }
+  const startPreload = () => {
+    innerRef.t ??= setTimeout(() => {
+      innerRef.t = undefined
+      innerRef.preload!()
+    }, preloadDelay)
+  }
 
   // Preload side effects: `render` preloads once per link, `viewport` watches
   // the element. The cleanup also cancels a pending intent timer.
   // eslint-disable-next-line react-hooks/rules-of-hooks
   React.useEffect(() => {
-    // Disabled preloading creates neither an observer nor an intent timer.
-    if (!preload) {
+    if (preload === 'render' && !innerRef.r) {
+      innerRef.r = true
+      runPreload()
       return
     }
-    if (preload === 'render' && !hasRenderFetched.current) {
-      hasRenderFetched.current = true
-      preloadLink(router, dest)
-    }
-    let active = true
-    let observer: IntersectionObserver | undefined
     if (
       preload === 'viewport' &&
       innerRef.current &&
       typeof IntersectionObserver === 'function'
     ) {
-      observer = new IntersectionObserver(
+      let active = true
+      const observer = new IntersectionObserver(
         (entries) => {
           // A queued observer notification can arrive after disconnect().
           if (active) {
-            enqueuePreload(entries.pop())
+            const isIntersecting = entries.pop()?.isIntersecting
+            if (isIntersecting) {
+              if (preloadDelay) {
+                startPreload()
+              } else {
+                innerRef.preload!()
+              }
+            } else if (isIntersecting === false) {
+              cancel()
+            }
           }
         },
         { rootMargin: '100px' },
       )
       observer.observe(innerRef.current)
+      return () => {
+        active = false
+        observer.disconnect()
+        cancel()
+      }
     }
-    return () => {
-      active = false
-      observer?.disconnect()
-      cancelPreload(innerRef)
-    }
-  }, [router, dest, preload, enqueuePreload, innerRef])
+    return preload === 'intent' && preloadDelay ? cancel : undefined
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router, href, destination, preload, preloadDelay])
 
   const props = collectElementProps(options, host)
   props.ref = forwardedRef ? mergedRef : innerRef
@@ -447,7 +446,7 @@ export function useLinkProps<
       e.button === 0
     ) {
       e.preventDefault()
-      cancelPreload(innerRef)
+      cancel()
 
       // The current options carry the navigation controls; `dest` only
       // contributes the location the link displays. Navigation builds again
@@ -456,28 +455,33 @@ export function useLinkProps<
     }
   }
 
-  const handleTouchStart = () => {
-    if (preload === 'intent') {
-      preloadLink(router, dest)
-    }
-  }
-
-  const handleLeave = () => {
-    if (preload === 'intent') {
-      cancelPreload(innerRef)
-    }
-  }
-
   props.onClick = composeHandlers(onClick, handleClick)
-  props.onBlur = composeHandlers(onBlur, handleLeave)
-  props.onFocus = composeHandlers(onFocus, enqueuePreload)
-  props.onMouseEnter = composeHandlers(onMouseEnter, enqueuePreload)
-  props.onMouseLeave = composeHandlers(onMouseLeave, handleLeave)
-  props.onTouchStart = composeHandlers(onTouchStart, handleTouchStart)
+  const intent = preload === 'intent'
+  // Supplied handlers must still respect a cancelled event without preloading.
+  function bind(
+    name:
+      | 'onFocus'
+      | 'onBlur'
+      | 'onMouseEnter'
+      | 'onMouseLeave'
+      | 'onTouchStart',
+    preloadHandler: () => void,
+  ) {
+    const handler = options[name]
+    if (intent || handler) {
+      props[name] = composeHandlers(handler, intent ? preloadHandler : noop)
+    }
+  }
+  bind('onBlur', cancel)
+  bind('onMouseLeave', cancel)
+  const enter = preloadDelay ? startPreload : runPreload
+  bind('onFocus', enter)
+  bind('onMouseEnter', enter)
+  bind('onTouchStart', runPreload)
   return applyLinkState(props, options, isActive, href, linkDisabled, host)
 }
 
-const STATIC_EMPTY_OBJECT = {}
+const noop = () => {}
 const STATIC_ACTIVE_OBJECT = { className: 'active' }
 // Options the router consumes; they never reach the element. Every other
 // option is an element prop and passes through.
@@ -545,30 +549,26 @@ function applyLinkState(
   host: 'a' | React.ElementType | undefined,
 ): React.ComponentPropsWithRef<'a'> {
   const { activeProps, inactiveProps, className, style, target } = options
-  const stateProps: React.HTMLAttributes<HTMLAnchorElement> =
+  const stateProps: React.HTMLAttributes<HTMLAnchorElement> | undefined =
     functionalUpdate((isActive ? activeProps : inactiveProps) as any, {}) ??
-    (isActive ? STATIC_ACTIVE_OBJECT : STATIC_EMPTY_OBJECT)
-  Object.assign(props, stateProps)
+    (isActive ? STATIC_ACTIVE_OBJECT : undefined)
+  if (stateProps) {
+    Object.assign(props, stateProps)
+    // The state alone is already copied. Only merge a supplied base value.
+    if (style) {
+      props.style = stateProps.style ? { ...style, ...stateProps.style } : style
+    }
+    if (className) {
+      props.className = stateProps.className
+        ? `${className} ${stateProps.className}`
+        : className
+    }
+  }
   props.href = href
   if (host !== 'a') {
     props.disabled = linkDisabled
   }
   props.target = target
-  // Merge class and style with the state's. Links without either keep their
-  // props as given and carry no `undefined` keys.
-  const stateStyle = stateProps.style
-  if (style || stateStyle) {
-    props.style =
-      style && stateStyle ? { ...style, ...stateStyle } : style || stateStyle
-  }
-  const stateClassName = stateProps.className
-  if (className || stateClassName) {
-    props.className = className
-      ? stateClassName
-        ? `${className} ${stateClassName}`
-        : className
-      : stateClassName
-  }
   if (linkDisabled) {
     props.role = 'link'
     props['aria-disabled'] = true
@@ -639,15 +639,12 @@ function getServerLinkProps(
   )
 }
 
-// A Link's own ref also holds its pending intent preload timer.
+// A Link's own ref also holds its pending intent preload timer and render-preload flag.
 type LinkRef = React.RefObject<Element | null> & {
+  preload?: () => void
   t?: ReturnType<typeof setTimeout>
+  r?: boolean
 }
-const cancelPreload = (ref: LinkRef) => {
-  clearTimeout(ref.t)
-  ref.t = undefined
-}
-
 export const composeHandlers = (
   first: React.EventHandler<any> | undefined,
   second: React.EventHandler<any>,
@@ -863,7 +860,8 @@ export const Link: LinkComponent<'a'> = React.memo(
 // A Link's output depends only on its props, the router context and its
 // route's location source, which React tracks for memoized components, so a parent
 // re-render with equal props can skip it. Router options are compared by
-// value: destinations are usually inline object literals. Element props
+// value: destinations are usually inline object literals. History state
+// (including a mask's state) can be cyclic, so keep it opaque. Element props
 // (`children`, handlers, `style`, ...) are compared by reference only, since
 // they may hold arbitrary (even cyclic) data.
 function areLinkPropsEqual(
@@ -878,6 +876,8 @@ function areLinkPropsEqual(
     }
     if (
       !ROUTER_OPTION_KEYS.has(key) ||
+      key === 'state' ||
+      key === 'mask' ||
       !deepEqual(prev[key], next[key], false, true)
     ) {
       return false

@@ -48,7 +48,7 @@ interface TraceEvent {
 export interface TraceMetrics {
   /** Renderer main-thread busy time from the click to the marker paint, ms. */
   busy: number | null
-  /** Input delay + processing + rendering work until the interaction's first frame commits, ms. */
+  /** Click input delay + processing + renderer work through that click's frame commit, ms. */
   workToCommit: number | null
 }
 
@@ -84,9 +84,8 @@ const isNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value)
 
 /**
- * Matches each click (by its `performance.now()` timestamp, within 0.5 ms; JS
- * timestamps are coarsened while trace timestamps are not) to its trace
- * interaction and computes busy time and work to commit.
+ * Match a trusted click to its trace entry. JS timestamps are coarsened;
+ * pointerup often has the exact same timestamp as click.
  */
 export function analyzeTrace(
   trace: { traceEvents?: Array<TraceEvent> },
@@ -97,8 +96,10 @@ export function analyzeTrace(
     (event) =>
       event.name === 'EventTiming' &&
       event.ph === 'b' &&
+      event.args?.data?.type === 'click' &&
       isNumber(event.ts) &&
       isNumber(event.pid) &&
+      isNumber(event.tid) &&
       isNumber(event.args?.data?.timeStamp),
   )
   const mainThreadEvents = events.filter(
@@ -110,7 +111,6 @@ export function analyzeTrace(
   const mainThreads = new Set(
     mainThreadEvents.map((event) => `${event.pid}:${event.tid}`),
   )
-  const renderers = new Set(mainThreadEvents.map((event) => event.pid))
   const tasks = events.filter(
     (event) =>
       event.ph === 'X' &&
@@ -118,78 +118,61 @@ export function analyzeTrace(
       mainThreads.has(`${event.pid}:${event.tid}`) &&
       isNumber(event.ts) &&
       isNumber(event.dur),
-  ) as Array<TraceEvent & { ts: number; dur: number; pid: number }>
+  ) as Array<TraceEvent & { ts: number; dur: number }>
 
   return clicks.map(({ clickAt, paint }) => {
     const candidates = timings.filter(
       (event) => Math.abs(event.args!.data!.timeStamp! - clickAt) <= 0.5,
     )
-    const click =
-      candidates.find((event) => event.args?.data?.type === 'click') ??
-      candidates[0]
-    // Without the renderer's main thread there is no work to count, not zero.
-    if (!click || !renderers.has(click.pid)) {
+    const click = candidates[0]
+    if (!click || candidates.length !== 1) {
       return { busy: null, workToCommit: null }
     }
-    const pid = click.pid!
+    const pageTasks = tasks.filter(
+      (task) => task.pid === click.pid && task.tid === click.tid,
+    )
+    const {
+      timeStamp,
+      processingStart,
+      processingEnd,
+      commitFinishTime,
+      duration,
+    } = click.args!.data!
     // Trace clock (µs) = performance.now() (ms) × 1000 + offset, per page.
-    const offset = click.ts! - click.args!.data!.timeStamp! * 1000
+    const offset = click.ts! - timeStamp! * 1000
     const toTrace = (ms: number) => offset + ms * 1000
-    const pageTasks = tasks.filter((task) => task.pid === pid)
-
+    if (
+      !isNumber(processingStart) ||
+      !isNumber(processingEnd) ||
+      processingStart < timeStamp! ||
+      processingEnd < processingStart ||
+      !pageTasks.some(
+        (task) =>
+          task.ts < toTrace(processingEnd) &&
+          task.ts + task.dur > toTrace(processingStart),
+      )
+    ) {
+      return { busy: null, workToCommit: null }
+    }
     const busy =
       paint === null
         ? null
-        : busyTime(pageTasks, toTrace(clickAt), toTrace(clickAt + paint)) / 1000
-
-    // Merge the Event Timing entries of the interaction (pointerdown/up, click).
-    const interactionId = click.args?.data?.interactionId
-    const entries = interactionId
-      ? timings.filter(
-          (event) =>
-            event.pid === pid &&
-            event.args?.data?.interactionId === interactionId,
-        )
-      : [click]
-    let start = Infinity
-    let end = -Infinity
-    let processingStart = Infinity
-    let processingEnd = -Infinity
-    let commitFinish: number | undefined
-    for (const entry of entries) {
-      const data = entry.args!.data!
-      if (
-        !isNumber(data.duration) ||
-        !isNumber(data.processingStart) ||
-        !isNumber(data.processingEnd)
-      ) {
-        continue
-      }
-      start = Math.min(start, toTrace(data.timeStamp!))
-      end = Math.max(end, toTrace(data.timeStamp! + data.duration))
-      processingStart = Math.min(processingStart, toTrace(data.processingStart))
-      processingEnd = Math.max(processingEnd, toTrace(data.processingEnd))
-      if (isNumber(data.commitFinishTime)) {
-        commitFinish = Math.max(
-          commitFinish ?? -Infinity,
-          toTrace(data.commitFinishTime),
-        )
-      }
+        : busyTime(pageTasks, click.ts!, toTrace(clickAt + paint)) / 1000
+    if (
+      !isNumber(commitFinishTime) ||
+      !isNumber(duration) ||
+      commitFinishTime < processingEnd ||
+      commitFinishTime > timeStamp! + duration + 0.001
+    ) {
+      return { busy, workToCommit: null }
     }
-    const commitBoundary =
-      end <= processingEnd
-        ? end
-        : commitFinish === undefined || commitFinish <= processingEnd
-          ? undefined
-          : Math.min(commitFinish, end)
+    // Earlier events in the interaction can precede the click by an arbitrary
+    // idle gap. Count only this click, then the union of subsequent tasks.
     const workToCommit =
-      !isNumber(start) || commitBoundary === undefined
-        ? null
-        : (processingStart -
-            start +
-            (processingEnd - processingStart) +
-            busyTime(pageTasks, processingEnd, commitBoundary)) /
-          1000
+      processingEnd -
+      timeStamp! +
+      busyTime(pageTasks, toTrace(processingEnd), toTrace(commitFinishTime)) /
+        1000
     return { busy, workToCommit }
   })
 }

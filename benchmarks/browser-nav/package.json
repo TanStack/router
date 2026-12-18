@@ -12,11 +12,21 @@
   "nx": {
     "targets": {
       "test:types": {
+        "inputs": [
+          "...",
+          "{workspaceRoot}/benchmarks/machine.ts",
+          "{workspaceRoot}/benchmarks/revision.ts"
+        ],
         "dependsOn": [
           "^build"
         ]
       },
       "test:unit": {
+        "inputs": [
+          "...",
+          "{workspaceRoot}/benchmarks/machine.ts",
+          "{workspaceRoot}/benchmarks/revision.ts"
+        ],
         "dependsOn": []
       }
     }

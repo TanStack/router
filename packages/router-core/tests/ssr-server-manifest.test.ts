@@ -5,7 +5,7 @@ import { BaseRootRoute, BaseRoute } from '../src'
 import { GLOBAL_TSR } from '../src/ssr/constants'
 
 import { attachRouterServerSsrUtils } from '../src/ssr/ssr-server'
-import { createTestRouter } from './routerTestUtils'
+import { createTestRouter, dehydrateToBootstrap } from './routerTestUtils'
 import type { AnyRouter } from '../src'
 import type {
   ManifestCssLink,
@@ -83,8 +83,7 @@ async function dehydrateManifest() {
   await router.serverSsr!.dehydrate()
 
   const scripts = router.serverSsr!.takeInitialHydrationScriptTags()
-  expect(scripts?.boundary.children).toContain('$tsr-stream-boundary')
-  expect(scripts?.boundary.attrs).not.toHaveProperty('id')
+  expect(scripts?.boundary).toBeUndefined()
 
   return parseSerializedRouter(scripts!).manifest!
 }
@@ -101,8 +100,7 @@ function parseSerializedRouter(
   }
   context.self = context
 
-  expect(scripts.boundary.children).toContain('$tsr-stream-boundary')
-  expect(scripts.boundary.attrs).not.toHaveProperty('id')
+  expect(scripts.boundary).toBeUndefined()
 
   const streamParts = scripts.before
   expect(streamParts.length).toBeGreaterThan(0)
@@ -119,6 +117,33 @@ function parseSerializedRouter(
 }
 
 describe('attachRouterServerSsrUtils manifest dehydration', () => {
+  test('preserves shared match data and falsy loader results in the bootstrap', async () => {
+    const shared = { id: 1 }
+    const rootRoute = new BaseRootRoute({
+      beforeLoad: () => shared,
+      loader: () => shared,
+    })
+    const indexRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      ssr: 'data-only',
+      loader: () => false,
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([indexRoute]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      isServer: true,
+    })
+
+    const bootstrap = await dehydrateToBootstrap(router, buildManifest())
+    const [root, index] = bootstrap.router!.matches
+    expect(root!.b).toEqual(shared)
+    expect(root!.l).toBe(root!.b)
+    expect(index).toMatchObject({ l: false, ssr: 'data-only' })
+    expect(index).not.toHaveProperty('b')
+    expect(index).not.toHaveProperty('e')
+  })
+
   test.each([
     { label: 'false', value: false, expectedProperty: true },
     { label: 'zero', value: 0, expectedProperty: true },
@@ -391,19 +416,34 @@ describe('attachRouterServerSsrUtils manifest dehydration', () => {
 
     await router.load()
 
-    const first = router.ssr!.manifest
-    const second = router.ssr!.manifest
+    const first = router.ssr!.manifest!
+    requestAssets.css = ['/assets/rsc.css']
+    const second = router.ssr!.manifest!
     // The composed manifest is fresh because request assets are mutable, while
     // the immutable inline CSS preparation is reused for this route set.
-    expect(second).not.toBe(first)
-    expect(second?.inlineStyle).toBe(first?.inlineStyle)
-    expect(first?.inlineStyle).toMatchObject({
+    expect(second.routes).not.toBe(first.routes)
+    expect(second.inlineStyle).toBe(first.inlineStyle)
+    expect(first.inlineStyle).toMatchObject({
       children: '.shared{color:red}',
     })
-    expect(first?.routes.__root__?.preloads).toEqual([
+    expect(first.routes.__root__?.preloads).toEqual([
       '/assets/request.js',
       '/assets/root.js',
     ])
+    expect(first.routes.__root__?.css).toBeUndefined()
+    expect(second.routes.__root__?.css).toEqual(['/assets/rsc.css'])
+    expect(second.routes['/']?.css).toBeUndefined()
+    expect(Object.keys(second.routes)).toEqual(Object.keys(manifest.routes))
+    expect(second.routes['/posts']?.css).toEqual(['/assets/shared.css'])
+
+    requestAssets.preloads = []
+    requestAssets.css = []
+    const withoutAssets = router.ssr!.manifest!
+    expect(withoutAssets.routes.__root__).toEqual({
+      preloads: ['/assets/root.js'],
+    })
+    expect(router.ssr!.manifest!.routes).toBe(withoutAssets.routes)
+    expect(manifest.routes.__root__?.css).toEqual(['/assets/shared.css'])
   })
 
   test('refreshes the composed manifest when a stable request-assets object changes', async () => {

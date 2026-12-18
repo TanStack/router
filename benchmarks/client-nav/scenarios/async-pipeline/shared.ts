@@ -34,32 +34,24 @@ export function hopDelay(hops: number): Promise<void> {
 /** Number of 0ms hops every async loader/beforeLoad takes before resolving. */
 export const deferredHops = 2
 
-function checksum(seed: number) {
-  let value = seed | 0
-  for (let index = 0; index < 20; index++) {
-    value = (value * 1664525 + 1013904223 + index) >>> 0
-  }
-  return value
-}
-
 export function slowStateValue(id: string) {
-  return `state-${id}-${checksum(Number(id) * 71 + 3)}`
+  return `state-${id}`
 }
 
 export function ctxSeedValue(id: string) {
-  return checksum(Number(id) * 13 + 1)
+  return Number(id)
 }
 
 export function ctxStateValue(id: string) {
-  return `ctx-${id}-${checksum(ctxSeedValue(id) + 5)}`
+  return `ctx-${id}`
 }
 
 export function nestedLayoutValue() {
-  return `layout-${checksum(97)}`
+  return 'layout'
 }
 
 export function nestedStateValue(id: string) {
-  return `nested-${id}-${checksum(Number(id) * 41 + 11)}`
+  return `nested-${id}`
 }
 
 function markerText(testId: string) {

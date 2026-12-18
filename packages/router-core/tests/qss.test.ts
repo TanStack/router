@@ -101,6 +101,43 @@ describe('encode function', () => {
 })
 
 describe('decode function', () => {
+  it('skips the native parser but returns a fresh record for each empty query', () => {
+    const Original = URLSearchParams
+    const constructor = vi.fn(function () {
+      return new Original()
+    })
+    vi.stubGlobal('URLSearchParams', constructor)
+
+    const result = decode('')
+    expect(Object.getPrototypeOf(result)).toBeNull()
+    expect(Object.keys(result)).toEqual([])
+    expect(decode('')).not.toBe(result)
+    expect(constructor).not.toHaveBeenCalled()
+  })
+
+  it.each(['?', undefined])('returns an empty record for %j', (input) => {
+    const result = decode(input)
+    expect(Object.getPrototypeOf(result)).toBeNull()
+    expect(Object.keys(result)).toEqual([])
+  })
+
+  it.each([0, false])('preserves native coercion for %j', (input) => {
+    expect(decode(input)).toEqual({ [String(input)]: '' })
+  })
+
+  it('keeps repeated falsy values in input order', () => {
+    const params = new URLSearchParams(
+      '=0&=1&flag=false&flag=true&tag=&tag=x&tag=2',
+    )
+    const result = decode(params.entries())
+    expect(Object.getPrototypeOf(result)).toBeNull()
+    expect(result).toEqual({
+      '': [0, 1],
+      flag: [false, true],
+      tag: ['', 'x', 2],
+    })
+  })
+
   it('should decode a query string without a prefix', () => {
     const queryString = 'token=foo&key=value'
     const decodedObj = decode(queryString)
@@ -164,5 +201,36 @@ describe('decode function', () => {
     const queryString = 'q=%2540'
     const decodedObj = decode(queryString)
     expect(decodedObj).toEqual({ q: '%40' })
+  })
+
+  it.each([
+    '__proto__={"polluted":true}',
+    '__proto__[polluted]=true',
+    'constructor[prototype][polluted]=true',
+    'constructor={"prototype":{"polluted":true}}',
+    '__proto__=1&a=2',
+    'toString=evil&valueOf=evil&hasOwnProperty=evil',
+  ])(
+    'decodes prototype-pollution payload %s into a null-prototype object without polluting Object.prototype',
+    (payload) => {
+      const decodedObj = decode(payload)
+      expect(Object.getPrototypeOf(decodedObj)).toBeNull()
+      expect((Object.prototype as any).polluted).toBeUndefined()
+      expect((decodedObj as any).polluted).toBeUndefined()
+    },
+  )
+
+  it('stores own values and accumulates repeated keys for __proto__ and Object.prototype names', () => {
+    const decodedObj = decode(
+      '__proto__=1&__proto__=2&toString=a&toString=b&valueOf=c&hasOwnProperty=d',
+    )
+    expect(Object.getPrototypeOf(decodedObj)).toBeNull()
+    expect(Object.prototype.hasOwnProperty.call(decodedObj, '__proto__')).toBe(
+      true,
+    )
+    expect(decodedObj.__proto__).toEqual([1, 2])
+    expect(decodedObj.toString).toEqual(['a', 'b'])
+    expect(decodedObj.valueOf).toBe('c')
+    expect(decodedObj.hasOwnProperty).toBe('d')
   })
 })

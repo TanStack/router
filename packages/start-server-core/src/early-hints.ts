@@ -1,6 +1,5 @@
 import {
   getScriptPreloadAttrs,
-  getStylesheetHref,
   resolveManifestCssLink,
 } from '@tanstack/router-core'
 import type {
@@ -186,29 +185,19 @@ export function collectStaticHintsFromManifest(
 
     for (const link of routeManifest.preloads ?? []) {
       const attrs = getScriptPreloadAttrs(manifest, link)
-      const hint: EarlyHint = {
-        href: attrs.href,
-        rel: attrs.rel,
-        as: 'script',
-      }
-      addEarlyHintFetchAttrs(hint, attrs)
-      hints.push(hint)
+      attrs.as = 'script'
+      hints.push(attrs)
     }
 
     for (const link of routeManifest.css ?? []) {
-      const stylesheetHref = getStylesheetHref(link)
-      if (manifest.inlineCss?.styles[stylesheetHref] !== undefined) {
+      const { href, crossOrigin } = resolveManifestCssLink(link)
+      if (manifest.inlineCss?.styles[href] !== undefined) {
         continue
       }
-      const resolvedLink = resolveManifestCssLink(link)
 
-      const hint: EarlyHint = {
-        href: stylesheetHref,
-        rel: 'preload',
-        as: 'style',
-      }
-      if (resolvedLink.crossOrigin !== undefined) {
-        hint.crossOrigin = resolvedLink.crossOrigin
+      const hint: EarlyHint = { href, rel: 'preload', as: 'style' }
+      if (crossOrigin !== undefined) {
+        hint.crossOrigin = crossOrigin
       }
       hints.push(hint)
     }
@@ -264,21 +253,6 @@ export function createEarlyHintsEvent(opts: {
   }
 }
 
-export function createResponseLinkHeaderEntries(opts: {
-  phase: EarlyHintsPhase
-  hints: ReadonlyArray<EarlyHint>
-  sentLinks: Set<string>
-  entries: Array<ResponseLinkHeaderEntry>
-}) {
-  for (const hint of opts.hints) {
-    const link = serializeEarlyHint(hint)
-    if (opts.sentLinks.has(link)) continue
-
-    opts.sentLinks.add(link)
-    opts.entries.push({ phase: opts.phase, hint, link })
-  }
-}
-
 export function getResponseLinkHeaderEntries(opts: {
   entries: ReadonlyArray<ResponseLinkHeaderEntry>
   filter?: ResponseLinkHeaderFilter
@@ -330,16 +304,6 @@ function getResponseLinkHeaderFilter(
   return responseLinkHeader.filter
 }
 
-function appendResponseLinkHeaders(opts: {
-  responseHeaders: Headers
-  entries: ReadonlyArray<ResponseLinkHeaderEntry>
-  filter?: ResponseLinkHeaderFilter
-}) {
-  for (const link of getResponseLinkHeaderEntries(opts)) {
-    opts.responseHeaders.append('Link', link)
-  }
-}
-
 function collectResponseLinkHeaderEntries(opts: {
   phase: EarlyHintsPhase
   event: EarlyHintsEvent
@@ -362,36 +326,35 @@ function collectEarlyHintsPhase(opts: {
   onEarlyHints?: OnEarlyHints
   responseLinkHeaderEntries?: Array<ResponseLinkHeaderEntry>
 }) {
-  const event = opts.onEarlyHints
-    ? createEarlyHintsEvent({
-        phase: opts.phase,
-        hints: opts.hints,
-        sentLinks: opts.sentLinks,
-        sentHints: opts.sentHints!,
-      })
-    : undefined
-
-  if (event) {
-    notifyEarlyHints(opts.phase, event, opts.onEarlyHints!)
+  if (!opts.onEarlyHints) {
+    for (const hint of opts.hints) {
+      const link = serializeEarlyHint(hint)
+      if (opts.responseLinkHeaderEntries && !opts.sentLinks.has(link)) {
+        opts.responseLinkHeaderEntries.push({ phase: opts.phase, hint, link })
+      }
+      opts.sentLinks.add(link)
+    }
+    return
   }
 
-  if (!opts.responseLinkHeaderEntries) return
+  const event = createEarlyHintsEvent({
+    phase: opts.phase,
+    hints: opts.hints,
+    sentLinks: opts.sentLinks,
+    sentHints: opts.sentHints!,
+  })
+  if (!event) {
+    return
+  }
 
-  if (event) {
+  notifyEarlyHints(opts.phase, event, opts.onEarlyHints)
+  if (opts.responseLinkHeaderEntries) {
     collectResponseLinkHeaderEntries({
       phase: opts.phase,
       event,
       entries: opts.responseLinkHeaderEntries,
     })
-    return
   }
-
-  createResponseLinkHeaderEntries({
-    phase: opts.phase,
-    hints: opts.hints,
-    sentLinks: opts.sentLinks,
-    entries: opts.responseLinkHeaderEntries,
-  })
 }
 
 export function createEarlyHintsCollector(
@@ -411,12 +374,13 @@ export function createEarlyHintsCollector(
 
   const sentLinks = new Set<string>()
   const sentHints = opts.onEarlyHints ? new Array<EarlyHint>() : undefined
-  const responseLinkHeaderEntries = opts.responseLinkHeader
-    ? new Array<ResponseLinkHeaderEntry>()
-    : undefined
-  const responseLinkHeaderFilter = getResponseLinkHeaderFilter(
-    opts.responseLinkHeader,
-  )
+  const { responseLinkHeader } = opts
+  const filter = getResponseLinkHeaderFilter(responseLinkHeader)
+  // Only filters need the hint metadata, but callbacks can edit event.links.
+  const responseLinkHeaderEntries =
+    responseLinkHeader && (filter || opts.onEarlyHints)
+      ? new Array<ResponseLinkHeaderEntry>()
+      : undefined
 
   return {
     collectStatic: ({ manifest, matchedRoutes }) => {
@@ -442,13 +406,18 @@ export function createEarlyHintsCollector(
       })
     },
     appendResponseHeaders: (headers) => {
-      if (!responseLinkHeaderEntries?.length) return
-
-      appendResponseLinkHeaders({
-        responseHeaders: headers,
-        entries: responseLinkHeaderEntries,
-        filter: responseLinkHeaderFilter,
-      })
+      if (!responseLinkHeader || responseLinkHeaderEntries?.length === 0) {
+        return
+      }
+      const links = responseLinkHeaderEntries
+        ? getResponseLinkHeaderEntries({
+            entries: responseLinkHeaderEntries,
+            filter,
+          })
+        : sentLinks
+      for (const link of links) {
+        headers.append('Link', link)
+      }
     },
   }
 }

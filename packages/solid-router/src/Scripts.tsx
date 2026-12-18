@@ -21,7 +21,7 @@ export const Scripts = () => {
     (previous: Array<RouterManagedTag> | undefined) => {
       const next = composeSsrBodyScripts(
         getSsrBodyScriptParts(
-          router.stores.matches.get(),
+          router.stores.published.get(),
           router.ssr?.manifest,
           nonce,
         ),

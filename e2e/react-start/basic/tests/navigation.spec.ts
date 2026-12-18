@@ -56,7 +56,7 @@ test('Navigating nested layouts', async ({ page }) => {
 
 test('client side navigating to a route with scripts', async ({ page }) => {
   await page.goto('/')
-  await page.waitForURL('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
   await page.getByRole('link', { name: 'Scripts', exact: true }).click()
   await expect(page.getByTestId('scripts-test-heading')).toBeInViewport()
   await page.waitForFunction(() => (window as any).SCRIPT_1 === true)

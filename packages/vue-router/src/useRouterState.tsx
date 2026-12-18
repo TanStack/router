@@ -1,6 +1,5 @@
 import * as Vue from 'vue'
-import { isServer } from '@tanstack/router-core/isServer'
-import { useSelector } from '@tanstack/vue-store'
+import { useRouterStore } from './routerStores'
 import { useRouter } from './useRouter'
 import type {
   AnyRouter,
@@ -36,21 +35,7 @@ export function useRouterState<
     >
   }
 
-  // During SSR we render exactly once and do not need reactivity.
-  // Avoid subscribing to the store on the server since the server store
-  // implementation does not provide subscribe() semantics.
-  // The expression must stay inlined in the `if` so bundlers fold the
-  // browser-build constant `isServer = false` and drop this server block.
-  if (isServer ?? router.isServer) {
-    const state = router.stores.__store.get() as RouterState<
-      TRouter['routeTree']
-    >
-    return Vue.ref(opts?.select ? opts.select(state) : state) as Vue.Ref<
-      UseRouterStateResult<TRouter, TSelected>
-    >
-  }
-
-  return useSelector(router.stores.__store, (state) => {
+  return useRouterStore(router, router.stores.__store, (state) => {
     if (opts?.select) {
       return opts.select(state)
     }

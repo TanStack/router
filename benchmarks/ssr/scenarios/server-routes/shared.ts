@@ -13,12 +13,6 @@ const apiRequestInit = {
   },
 } satisfies RequestInit
 
-export const serverRouteBenchOptions = {
-  warmupIterations: 100,
-  time: 10_000,
-  throws: true,
-}
-
 export function runServerRouteLoop(handler: StartRequestHandler) {
   return runRequestLoop(handler, {
     seed: benchmarkSeed,

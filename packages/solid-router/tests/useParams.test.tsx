@@ -1,14 +1,41 @@
 import { expect, test, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@solidjs/testing-library'
+import { createStore } from 'solid-js/store'
 import {
   Link,
   Outlet,
   RouterProvider,
+  createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
   useParams,
 } from '../src'
+
+test('useParams tracks a change from loose to strict params', async () => {
+  const [options, setOptions] = createStore<
+    { strict: false } | { strict: true; from: '__root__' }
+  >({ strict: false })
+  const root = createRootRoute({
+    component: () => {
+      const params = useParams(options)
+      return <div>{Object.keys(params()).join(',') || 'root only'}</div>
+    },
+  })
+  const page = createRoute({ getParentRoute: () => root, path: '/$id' })
+  const router = createRouter({
+    routeTree: root.addChildren([page]),
+    history: createMemoryHistory({ initialEntries: ['/one'] }),
+  })
+  const view = render(() => <RouterProvider router={router} />)
+  try {
+    await screen.findByText('id')
+    setOptions({ strict: true, from: root.id })
+    expect(screen.getByText('root only')).toBeVisible()
+  } finally {
+    view.unmount()
+  }
+})
 
 test('useParams must return parsed result if applicable.', async () => {
   const posts = [

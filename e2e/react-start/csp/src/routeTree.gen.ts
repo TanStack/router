@@ -10,33 +10,52 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ManagedScriptsRouteImport } from './routes/managed-scripts'
+import { Route as ManagedScriptsChildRouteImport } from './routes/managed-scripts.child'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ManagedScriptsRoute = ManagedScriptsRouteImport.update({
+  id: '/managed-scripts',
+  path: '/managed-scripts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ManagedScriptsChildRoute = ManagedScriptsChildRouteImport.update({
+  id: '/child',
+  path: '/child',
+  getParentRoute: () => ManagedScriptsRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/managed-scripts': typeof ManagedScriptsRouteWithChildren
+  '/managed-scripts/child': typeof ManagedScriptsChildRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/managed-scripts': typeof ManagedScriptsRouteWithChildren
+  '/managed-scripts/child': typeof ManagedScriptsChildRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/managed-scripts': typeof ManagedScriptsRouteWithChildren
+  '/managed-scripts/child': typeof ManagedScriptsChildRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths: '/' | '/managed-scripts' | '/managed-scripts/child'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to: '/' | '/managed-scripts' | '/managed-scripts/child'
+  id: '__root__' | '/' | '/managed-scripts' | '/managed-scripts/child'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ManagedScriptsRoute: typeof ManagedScriptsRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +67,38 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/managed-scripts': {
+      id: '/managed-scripts'
+      path: '/managed-scripts'
+      fullPath: '/managed-scripts'
+      preLoaderRoute: typeof ManagedScriptsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/managed-scripts/child': {
+      id: '/managed-scripts/child'
+      path: '/child'
+      fullPath: '/managed-scripts/child'
+      preLoaderRoute: typeof ManagedScriptsChildRouteImport
+      parentRoute: typeof ManagedScriptsRoute
+    }
   }
 }
 
+interface ManagedScriptsRouteChildren {
+  ManagedScriptsChildRoute: typeof ManagedScriptsChildRoute
+}
+
+const ManagedScriptsRouteChildren: ManagedScriptsRouteChildren = {
+  ManagedScriptsChildRoute: ManagedScriptsChildRoute,
+}
+
+const ManagedScriptsRouteWithChildren = ManagedScriptsRoute._addFileChildren(
+  ManagedScriptsRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ManagedScriptsRoute: ManagedScriptsRouteWithChildren,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

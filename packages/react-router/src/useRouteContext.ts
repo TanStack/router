@@ -1,4 +1,4 @@
-import { useMatch } from './useMatch'
+import { useMatchField } from './useMatch'
 import type {
   StructuralSharingOption,
   ValidateSelected,
@@ -80,9 +80,5 @@ export function useRouteContext<
     TStructuralSharing
   >,
 ): UseRouteContextResult<TRouter, TFrom, TStrict, TSelected> {
-  return useMatch({
-    ...(opts as any),
-    select: (match) =>
-      opts.select ? opts.select(match.context) : match.context,
-  }) as UseRouteContextResult<TRouter, TFrom, TStrict, TSelected>
+  return useMatchField(opts, 'context')
 }

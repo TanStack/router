@@ -13,7 +13,7 @@ export const METRICS = [
   'loaderAfterFrame',
   'staleFrame',
   'softNav',
-  'inp',
+  'clickDuration',
   'inputDelay',
   'processing',
   'presentationDelay',
@@ -24,23 +24,16 @@ export const METRICS = [
 export type MetricName = (typeof METRICS)[number]
 
 const RATES = new Set<MetricName>(['loaderAfterFrame', 'staleFrame'])
-/** Metrics only some clicks have; their coverage is reported. */
-const PARTIAL = new Set<MetricName>([
-  'softNav',
-  'inp',
-  'inputDelay',
-  'processing',
-  'presentationDelay',
-])
 
 export function isRate(metric: MetricName) {
   return RATES.has(metric)
 }
 
-/** Per-step metrics that get their own verdicts (one Holm family per cell). */
-const STEP_METRICS: Array<MetricName> = [
+/** Per-step metrics that get their own verdicts. */
+export const STEP_METRICS: Array<MetricName> = [
   'paint',
   'commit',
+  'busy',
   'loaderAfterFrame',
   'chunkStart',
 ]
@@ -121,8 +114,13 @@ export interface Row {
   state: CacheState
   metric: MetricName
   comparison: Comparison
-  /** Share of clicks with a value, per variant (partial metrics only). */
-  coverage?: { baseline: number; candidate: number }
+  /** Share of all clicks used after dropping unpaired steps. */
+  coverage?: {
+    baseline: number
+    candidate: number
+    steps: number
+    totalSteps: number
+  }
 }
 
 export interface StepRow extends Row {
@@ -158,7 +156,6 @@ export interface CellResult {
   frameIntervals: { baseline: number; candidate: number }
   /** Share of all CPU cores busy during each replica (this run included). */
   replicaBusy: Array<number>
-  /** Size of each Holm family that verdicts were adjusted over. */
   /** Sizes of the Holm families. */
   comparisons: { aggregate: number; gating: number; perStep: number }
   aggregate: Array<Row>
@@ -177,6 +174,9 @@ export interface CellResult {
  * can flip by a whole frame near a vsync boundary, so only `commit` gates.
  */
 export function primaryMetrics(cell: Cell): Array<MetricName> {
+  if (cell.net !== 'none') {
+    return ['paint']
+  }
   return cell.cpu > 1
     ? cell.scenario.primary.filter((metric) => metric === 'commit')
     : cell.scenario.primary
@@ -203,16 +203,28 @@ export function analyzeCell(
 ): CellResult {
   const states = statesOf(cell)
   const variants = ['baseline', 'candidate'] as const
-  const armsOf = (variant: string, replica: number) =>
-    arms.filter((arm) => arm.variant === variant && arm.replica === replica)
+  const paired = Array.from({ length: replicas }, (_, replica) => {
+    const pair = (variant: Arm['variant']) => {
+      const group = arms.filter(
+        (arm) => arm.variant === variant && arm.replica === replica,
+      )
+      if (group.length !== 2) {
+        throw new Error(
+          `Expected two ${variant} arms in replica ${replica}, got ${group.length}`,
+        )
+      }
+      return group
+    }
+    return { baseline: pair('baseline'), candidate: pair('candidate') }
+  })
 
   // Per variant: replica → step → value, averaged over the replica's two arms.
   function replicaSteps(state: CacheState, metric: MetricName) {
     return Object.fromEntries(
       variants.map((variant) => [
         variant,
-        Array.from({ length: replicas }, (_, replica) => {
-          const perArm = armsOf(variant, replica).map((arm) =>
+        paired.map((replica) => {
+          const perArm = replica[variant].map((arm) =>
             stepValues(arm, state, metric),
           )
           const merged = new Map<string, number>()
@@ -255,25 +267,18 @@ export function analyzeCell(
         subset: Array<string>,
       ) =>
         values[variant].map((map) => mean(subset.map((step) => map.get(step)!)))
-      let coverage: Row['coverage']
-      if (PARTIAL.has(metric)) {
-        const share = (variant: string) => {
-          const records = arms
-            .filter((arm) => arm.variant === variant)
-            .flatMap((arm) => arm.records)
-            .filter(
-              (record) =>
-                record.state === state && expected.includes(record.step),
-            )
-          return (
-            records.filter((record) => metricValue(record, metric) !== null)
-              .length / records.length
-          )
-        }
-        coverage = {
-          baseline: share('baseline'),
-          candidate: share('candidate'),
-        }
+      const share = (variant: Arm['variant']) => {
+        const records = arms
+          .filter((arm) => arm.variant === variant)
+          .flatMap((arm) => arm.records)
+          .filter((record) => record.state === state)
+        return (
+          records.filter(
+            (record) =>
+              steps.includes(record.step) &&
+              metricValue(record, metric) !== null,
+          ).length / records.length
+        )
       }
       aggregate.push({
         state,
@@ -283,7 +288,12 @@ export function analyzeCell(
           series('candidate', steps),
           metricBand,
         ),
-        coverage,
+        coverage: {
+          baseline: share('baseline'),
+          candidate: share('candidate'),
+          steps: steps.length,
+          totalSteps: expected.length,
+        },
       })
       for (const step of STEP_METRICS.includes(metric) ? steps : []) {
         perStep.push({
@@ -324,14 +334,19 @@ export function analyzeCell(
     }
   }
 
-  // Separate Holm families, so diagnostic rows do not cost the gating rows
-  // (warm primary metrics per step) their power.
-  const gates = (row: StepRow) =>
-    row.state === 'warm' && primaryMetrics(cell).includes(row.metric)
-  const gating = perStep.filter(gates)
-  applyHolm(aggregate.map((row) => row.comparison))
+  // Diagnostics (including --trace) must never change the regression gate.
+  const primary = primaryMetrics(cell)
+  const gates = (row: Row | StepRow) =>
+    primary.includes(row.metric) &&
+    (cell.net === 'none'
+      ? 'step' in row && row.state === 'warm'
+      : !('step' in row) && row.state === 'cold')
+  const gating = [...aggregate, ...perStep].filter(gates)
+  const aggregateDiagnostics = aggregate.filter((row) => !gates(row))
+  const stepDiagnostics = perStep.filter((row) => !gates(row))
+  applyHolm(aggregateDiagnostics.map((row) => row.comparison))
   applyHolm(gating.map((row) => row.comparison))
-  applyHolm(perStep.filter((row) => !gates(row)).map((row) => row.comparison))
+  applyHolm(stepDiagnostics.map((row) => row.comparison))
 
   const timeline: Array<TimelineRow> = []
   for (const state of states) {
@@ -361,31 +376,18 @@ export function analyzeCell(
     }
   }
 
-  const regressions: Array<string> = []
-  if (cell.net === 'none') {
-    for (const row of gating) {
-      if (row.comparison.verdict === 'slower') {
-        regressions.push(
-          `${cell.scenario.name} ${row.step}: warm ${row.metric} +${row.comparison.delta.toFixed(2)} ms`,
-        )
-      }
-    }
-  } else {
-    const row = aggregate.find(
-      (entry) => entry.state === 'cold' && entry.metric === 'paint',
-    )
-    if (row?.comparison.verdict === 'slower') {
-      regressions.push(
-        `${cell.scenario.name} (${cell.net}): cold paint +${row.comparison.delta.toFixed(2)} ms`,
-      )
-    }
-  }
+  const regressions = gating
+    .filter((row) => row.comparison.verdict === 'slower')
+    .map((row) => {
+      const target = 'step' in row ? row.step : `(${cell.net})`
+      return `${cell.scenario.name} ${target}: ${row.state} ${row.metric} +${row.comparison.delta.toFixed(2)} ms`
+    })
 
   return {
     scenario: cell.scenario.name,
     cpu: cell.cpu,
     net: cell.net,
-    primary: primaryMetrics(cell),
+    primary,
     states,
     frameInterval: median(arms.map((arm) => arm.frameInterval)),
     frameIntervals: {
@@ -402,9 +404,9 @@ export function analyzeCell(
     },
     replicaBusy,
     comparisons: {
-      aggregate: aggregate.length,
+      aggregate: aggregateDiagnostics.length,
       gating: gating.length,
-      perStep: perStep.length - gating.length,
+      perStep: stepDiagnostics.length,
     },
     aggregate,
     perStep,

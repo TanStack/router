@@ -22,15 +22,22 @@ test('identical replicas are the same', () => {
   assert.equal(result.high, 0)
 })
 
-test('a consistent one-frame delay is slower with a degenerate CI', () => {
+test('a short run of identical differences is not proof of a regression', () => {
   const result = compare([15, 15, 15, 15], [31.7, 31.7, 31.7, 31.7], band)
-  assert.equal(result.verdict, 'slower')
+  assert.equal(result.verdict, 'inconclusive')
   assert.ok(Math.abs(result.delta - 16.7) < 1e-9)
-  assert.equal(result.low, result.high)
+  assert.equal(result.p, 0.125)
+  assert.equal(compare([0, 50], [50, 100], band).verdict, 'inconclusive')
+  const a = [15, 16, 15, 16]
+  const b = [31.7, 32.7, 31.7, 32.7]
+  assert.equal(compare(a, b, band).p, 0.125)
+  assert.equal(compare(b, a, band).p, 0.125)
+  const elapsed = [1000, 2000, 3000, 4000].map((start) => start + 2.1 - start)
+  assert.equal(compare([1, 1, 1, 1], elapsed, band).p, 0.125)
 })
 
 test('a consistent improvement is faster', () => {
-  const result = compare([31, 32, 31, 32], [15, 16, 15, 16], band)
+  const result = compare([31, 32, 31, 32], [15, 16, 15, 16.1], band)
   assert.equal(result.verdict, 'faster')
   assert.ok(result.high < 0)
 })
@@ -38,6 +45,10 @@ test('a consistent improvement is faster', () => {
 test('a small significant change inside the band is not reported as slower', () => {
   const result = compare([10, 10, 10, 10], [10.2, 10.3, 10.2, 10.3], band)
   assert.equal(result.verdict, 'same')
+  const a = Array<number>(8).fill(3.4)
+  const b = Array<number>(8).fill(4.4)
+  assert.equal(compare(a, b, band).verdict, 'same')
+  assert.equal(compare(b, a, band).verdict, 'same')
 })
 
 test('noisy differences are inconclusive', () => {

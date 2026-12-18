@@ -103,3 +103,47 @@ test('analyzeTrace returns nulls for unmatched clicks', () => {
     [{ busy: null, workToCommit: null }],
   )
 })
+
+test('trace work starts at the click, not a previous pointer event or its idle gap', () => {
+  const pointer = {
+    name: 'EventTiming',
+    ph: 'b',
+    pid: 1,
+    tid: 7,
+    ts: origin + 60_000,
+    args: {
+      data: {
+        type: 'pointerdown',
+        interactionId: 9,
+        timeStamp: 60,
+        duration: 80,
+        processingStart: 61,
+        processingEnd: 62,
+        commitFinishTime: 130,
+      },
+    },
+  }
+  const [result] = analyzeTrace({ traceEvents: [pointer, ...traceEvents] }, [
+    { clickAt: 100, paint: 30 },
+  ])
+  assert.ok(Math.abs(result!.workToCommit! - 5.974) < 1e-6)
+})
+
+test('a nearby pointer event, ambiguous clicks, or missing tasks cannot establish renderer work', () => {
+  const [thread, click, ...tasks] = traceEvents
+  const pointer = {
+    ...click,
+    args: { data: { timeStamp: 100.026, type: 'pointerup' } },
+  }
+  for (const events of [
+    [thread!, pointer, ...tasks],
+    [...traceEvents, click!],
+    [thread!, click!],
+    [thread!, click!, tasks[2]!],
+  ]) {
+    assert.deepEqual(
+      analyzeTrace({ traceEvents: events }, [{ clickAt: 100, paint: 15 }]),
+      [{ busy: null, workToCommit: null }],
+    )
+  }
+})

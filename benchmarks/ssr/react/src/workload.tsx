@@ -2,30 +2,11 @@ import { Link, useParams, useSearch } from '@tanstack/react-router'
 
 const probes = Array.from({ length: 10 }, (_, index) => index)
 
-function runSelectorWork(input: string, salt: number) {
-  let value = salt
-
-  for (let index = 0; index < input.length; index++) {
-    value = (value * 33 + input.charCodeAt(index) + index) >>> 0
-  }
-
-  for (let index = 0; index < 16; index++) {
-    value = (value ^ (value << 13)) >>> 0
-    value = (value ^ (value >> 17)) >>> 0
-    value = (value ^ (value << 5)) >>> 0
-  }
-
-  return value
-}
-
 function ParamsProbe({ salt }: { salt: number }) {
   const params = useParams({
     strict: false,
     select: (nextParams) =>
-      runSelectorWork(
-        `${nextParams.a ?? ''}/${nextParams.b ?? ''}/${nextParams.c ?? ''}/${nextParams.d ?? ''}`,
-        salt,
-      ),
+      `${salt}:${nextParams.a ?? ''}/${nextParams.b ?? ''}/${nextParams.c ?? ''}/${nextParams.d ?? ''}`,
   })
 
   void params
@@ -36,7 +17,7 @@ function ParamsProbe({ salt }: { salt: number }) {
 function SearchProbe({ salt }: { salt: number }) {
   const search = useSearch({
     strict: false,
-    select: (nextSearch) => runSelectorWork(String(nextSearch.q ?? ''), salt),
+    select: (nextSearch) => `${salt}:${nextSearch.q ?? ''}`,
   })
 
   void search
