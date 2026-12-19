@@ -16,9 +16,12 @@ export function settleOwner(
 }
 
 export function Transitioner({
-  t,
+  t: [stored, store],
 }: {
-  t: React.Dispatch<React.SetStateAction<AnyRouter | undefined>>
+  t: [
+    AnyRouter | undefined,
+    React.Dispatch<React.SetStateAction<AnyRouter | undefined>>,
+  ]
 }) {
   const router = useRouter()
   const acknowledgement = (router._rendered ??= [])
@@ -32,7 +35,9 @@ export function Transitioner({
     new Promise((resolve) => {
       settleOwner(acknowledgement, false)
       acknowledgement.push(expected, resolve)
-      t(router)
+      if (stored !== router) {
+        store(router)
+      }
       React.startTransition(fn)
     })
 
