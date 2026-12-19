@@ -24,6 +24,8 @@ export interface Step {
   firstVisit: boolean
   /** Hover the link this long (ms) before clicking, e.g. so intent preloading can start. */
   hoverMs?: number
+  /** Expect one split module and one loader invocation for this interaction. */
+  splitPreload?: 'disabled' | 'intent' | 'idle-hover' | 'idle-hover-fast'
   /**
    * `data-testid` of a link clicked just before `click`: this step's click
    * interrupts that navigation, which is not measured and must never render.
@@ -89,7 +91,13 @@ export interface ClickRecord {
   presentationDelay: number | null
   /** performance.now() of the click (for trace matching). */
   clickAt: number
-  /** Completed `.js` resources started between this click and the next. */
+  /** Pointer entry and loader observations for split preloading steps. */
+  split?: {
+    hover: number
+    calls: number
+    source: 'click' | 'intent' | 'hover'
+  }
+  /** Completed `.js` resources; split preloads can start before the click. */
   js: Array<JsFetch>
 }
 

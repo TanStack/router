@@ -94,6 +94,104 @@ const router = createRouter({
 
 You can also set the `preloadDelay` prop on individual `<Link>` components to override the default behavior on a per-link basis.
 
+<!-- ::start:framework -->
+
+# React
+
+## Experimental: compose Link behavior
+
+The APIs in `@tanstack/react-router/future` and `@tanstack/react-router/triggers`, including the `defaultPreloadPlan` router option, are **experimental**.
+
+The new Link requires **React 19 or later**. Import `Link` from `@tanstack/react-router/future` to opt into active matching and preloading independently. A plain Link still updates its `href` when its destination changes. It doesn't match the current page or preload by default. React 18 applications can keep using `Link`, `createLink`, `useLinkProps` and `Route.Link` from the regular entry.
+
+```tsx
+import {
+  Link,
+  activeLink,
+  customActiveLink,
+} from '@tanstack/react-router/future'
+import {
+  any,
+  focus,
+  hover,
+  idle,
+  preloadPlan,
+} from '@tanstack/react-router/triggers'
+
+const product = preloadPlan({ code: idle(), data: any(hover(), focus()) })
+const page = activeLink({
+  exact: true,
+  activeProps: { className: 'selected' },
+  inactiveProps: { className: 'other' },
+})
+const section = customActiveLink({
+  match: ({ current, next }) =>
+    current.pathname === next.pathname ||
+    current.pathname.startsWith(`${next.pathname}/`),
+  activeProps: { className: 'expanded' },
+})
+
+function Menu({ id }: { id: string }) {
+  return (
+    <nav>
+      <Link to="/products" active={section}>
+        {({ isActive }) => (isActive ? 'Browsing products' : 'Products')}
+      </Link>
+      <Link to="/products/$id" params={{ id }} active={page} preload={product}>
+        View product
+      </Link>
+    </nav>
+  )
+}
+```
+
+`activeLink()` matches the destination path and descendants at segment boundaries. The root path `/` matches only itself. It compares search by default; set `includeSearch: false` to ignore it. A match sets `data-status="active"`. Only `exact: true` also sets `aria-current="page"` by default. For a section or custom match, set `ariaCurrent: 'location'` or `'page'` only if the match means that. Set `ariaCurrent: false` to suppress the announcement.
+
+Both factories merge class names and styles with the host props. A custom `match` must be a pure boolean function of `{ current, next, basepath }`. Narrow parsed search values before use. Set `includeHash: true` to read the hash; hash-sensitive links render inactive on the server and during hydration, then check the browser URL.
+
+`preloadPlan` accepts two independent targets:
+
+- `code` imports matched lazy routes, their normal and pending components, and split loaders without calling guards or loaders. It doesn't request error or not-found components separately. Module top-level code still runs. Successful warming can retire code waits; failed imports can retry.
+- `data` runs a normal full route preload, including any required code. It doesn't wait for `code`. If the same trigger requests both, the full preload wins.
+
+Set `defaultPreloadPlan` when creating the router to share a plan across future Links. Treat it as an initialization option. For dynamic changes, pass the `preload` prop. A supplied plan replaces the entire default. Use `preload={false}` or `preloadPlan({})` to opt out. String strategies, `defaultPreload` and `defaultPreloadDelay` belong to the regular Link only.
+
+Hoist a plan for repeated rows. Each Link owns its own waits. Inline plans preserve equivalent waits when rerendered. Changing the destination, disabling or unmounting a Link disposes its waits without aborting work already shared with another navigation.
+
+| Trigger                                       | When it fires                                                                           |
+| --------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `intent({ delay: 50 })`                       | Hover or focus with a shared 50 ms wait, or touch start immediately                     |
+| `any(hover({ delay: 50 }), focus())`          | Independent non-touch pointer and focus waits, cancelled on leave and blur respectively |
+| `touchStart()` or `mount()`                   | On touch start or client attachment, respectively                                       |
+| `idle({ timeout: 1000 })`                     | On a browser idle callback, if supported                                                |
+| `media('(min-width: 60rem)')`                 | When the query initially matches or starts matching                                     |
+| `visible({ rootMargin: '100px', delay: 50 })` | After the element stays inside the observer margin for 50 ms                            |
+| `whileVisible(hover())`                       | Listen for hover only while visible; leaving disposes the nested wait                   |
+
+Delays default to zero. Define custom triggers once with `createTrigger`. Use the signal or return a cleanup function. Options records are compared shallowly.
+
+```tsx
+import { createTrigger, preloadPlan } from '@tanstack/react-router/triggers'
+
+const highlighted = createTrigger(({ element, fire, signal }) => {
+  element.addEventListener('highlight', fire, { signal })
+})
+const plan = preloadPlan({ data: highlighted() })
+```
+
+To use a design-system anchor, pass `as={StoreAnchor}`. Forward the supplied props, including `ref`, to one stable element. A custom component receives `disabled` as a boolean. Its `href` must accept `undefined` for disabled or blocked destinations. Use function parameter defaults instead of `defaultProps`, as in React 19 JSX. Keep `active` for the matching behavior. If the host independently replaces its element, key the Link to remount it.
+
+```tsx
+function StoreAnchor({
+  disabled,
+  ...props
+}: React.ComponentPropsWithRef<'a'> & { disabled: boolean }) {
+  return <a {...props} data-disabled={disabled} />
+}
+```
+
+<!-- ::end:framework -->
+
 ## Built-in Preloading, Freshness, and Retention
 
 If you're using the built-in loaders, you can control how long preloaded data is considered fresh by setting either `routerOptions.defaultPreloadStaleTime` or `routeOptions.preloadStaleTime` to a number of milliseconds. **By default, preloaded data is considered fresh for 30 seconds.**

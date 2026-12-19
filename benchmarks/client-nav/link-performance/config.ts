@@ -6,9 +6,9 @@ import type { UserConfig } from 'vite'
 const root = fileURLToPath(new URL('.', import.meta.url))
 
 export function createLinkPerformanceConfig(
-  target: 'client' | 'ssr',
+  target: 'client' | 'client-preload' | 'ssr' | 'ssr-preload',
 ): UserConfig {
-  const server = target === 'ssr'
+  const server = target.startsWith('ssr')
 
   return {
     root,
@@ -62,7 +62,9 @@ export function createLinkPerformanceConfig(
       },
       include: [],
       benchmark: {
-        include: [`${target}.bench.ts`],
+        include: [
+          process.env.LINK_BASELINE ? 'catalog.bench.ts' : `${target}.bench.ts`,
+        ],
       },
     },
   }

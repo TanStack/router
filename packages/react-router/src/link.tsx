@@ -61,7 +61,7 @@ function useStableValues<T extends Array<unknown>>(...values: T): T {
   return stable
 }
 
-function resolveExternalLink(
+export function resolveExternalLink(
   to: string | undefined,
   protocolAllowlist: AnyRouter['protocolAllowlist'],
 ): string | null | undefined {
@@ -78,7 +78,7 @@ function resolveExternalLink(
   return to
 }
 
-function resolveIsActive(
+export function resolveIsActive(
   location: ParsedLocation,
   next: ParsedLocation,
   activeOptions: ActiveOptions | undefined,
@@ -485,7 +485,7 @@ const noop = () => {}
 const STATIC_ACTIVE_OBJECT = { className: 'active' }
 // Options the router consumes; they never reach the element. Every other
 // option is an element prop and passes through.
-const ROUTER_OPTION_KEYS = /* @__PURE__ */ new Set([
+export const ROUTER_OPTION_KEYS = /* @__PURE__ */ new Set([
   'to',
   'params',
   'search',
@@ -660,7 +660,7 @@ export const composeHandlers = (
     (first(event), event.defaultPrevented || second(event))
 }
 
-function getHrefOption(
+export function getHrefOption(
   next: ParsedLocation,
   router: AnyRouter,
   disabled: boolean | undefined,

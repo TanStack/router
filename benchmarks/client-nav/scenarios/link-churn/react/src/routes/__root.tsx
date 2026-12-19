@@ -1,4 +1,5 @@
-import { Link, Outlet, createRootRoute } from '@tanstack/react-router'
+import { Outlet, createRootRoute } from '@tanstack/react-router'
+import { Link, linkProps, track } from '../../../../../react/linkVariants'
 import { sortedSearch } from '../../../shared'
 
 export const Route = createRootRoute({
@@ -9,13 +10,23 @@ function RootComponent() {
   return (
     <>
       <nav>
-        <Link to="/hub/list" data-testid="go-list">
+        <Link
+          {...(track ? { active: linkProps.normal } : {})}
+          to="/hub/list"
+          data-testid="go-list"
+        >
           List
         </Link>
-        <Link to="/hub/list" search={sortedSearch} data-testid="go-list-sorted">
+        <Link
+          {...(track ? { active: linkProps.normal } : {})}
+          to="/hub/list"
+          search={sortedSearch}
+          data-testid="go-list-sorted"
+        >
           List sorted
         </Link>
         <Link
+          {...(track ? { active: linkProps.normal } : {})}
           to="/hub/detail/$id"
           params={{ id: '1' }}
           data-testid="go-detail-1"
@@ -23,13 +34,18 @@ function RootComponent() {
           Detail 1
         </Link>
         <Link
+          {...(track ? { active: linkProps.normal } : {})}
           to="/hub/detail/$id"
           params={{ id: '2' }}
           data-testid="go-detail-2"
         >
           Detail 2
         </Link>
-        <Link to="/other" data-testid="go-other">
+        <Link
+          {...(track ? { active: linkProps.normal } : {})}
+          to="/other"
+          data-testid="go-other"
+        >
           Other
         </Link>
       </nav>

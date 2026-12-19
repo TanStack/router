@@ -3,7 +3,9 @@ import { createLinkPerformanceConfig } from './config'
 
 afterEach(() => vi.unstubAllEnvs())
 
-describe.each(['client', 'ssr'] as const)('%s configuration', (target) => {
+const targets = ['client', 'client-preload', 'ssr', 'ssr-preload'] as const
+
+describe.each(targets)('%s configuration', (target) => {
   test('discovers only the requested suite', () => {
     const config = createLinkPerformanceConfig(target)
     expect(config.test?.benchmark?.include).toEqual([`${target}.bench.ts`])
@@ -11,11 +13,10 @@ describe.each(['client', 'ssr'] as const)('%s configuration', (target) => {
 
   test('builds production code for the correct environment', () => {
     const config = createLinkPerformanceConfig(target)
+    const client = target === 'client' || target === 'client-preload'
     expect(config.define?.['process.env.NODE_ENV']).toBe('"production"')
-    expect(config.resolve?.conditions).toContain(
-      target === 'ssr' ? 'node' : 'browser',
-    )
-    expect(config.build?.ssr).toBe(target === 'ssr')
+    expect(config.resolve?.conditions).toContain(client ? 'browser' : 'node')
+    expect(config.build?.ssr).toBe(!client)
     expect(config.build?.outDir).toBe(`./dist/${target}`)
     expect(config.build?.rolldownOptions?.platform).toBe('node')
     expect(config.build?.rolldownOptions?.external).toEqual([

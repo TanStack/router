@@ -226,6 +226,63 @@ export function validateClick(
       `${step.name}: invalid marker timing (commit ${commit}, paint ${paint}, present ${present})`,
     )
   }
+  const mode = step.splitPreload
+  if (!mode) {
+    return
+  }
+  const { split, loaderStart, loaderEnd, preloadStart, preloadEnd, js } = record
+  const source =
+    mode === 'disabled' ? 'click' : mode === 'intent' ? 'intent' : 'hover'
+  if (
+    !split ||
+    !(split.hover < 0) ||
+    split.calls !== 1 ||
+    split.source !== source
+  ) {
+    throw new Error(
+      `${step.name}: expected one ${source} loader after pointer entry, got ${JSON.stringify(split)}`,
+    )
+  }
+  if (source === 'click') {
+    if (
+      preloadStart !== null ||
+      loaderStart === null ||
+      loaderStart < 0 ||
+      loaderEnd === null ||
+      loaderEnd > commit
+    ) {
+      throw new Error(
+        `${step.name}: expected a blocking loader after the click`,
+      )
+    }
+  } else if (
+    loaderStart !== null ||
+    preloadStart === null ||
+    preloadStart < split.hover ||
+    preloadStart >= 0 ||
+    preloadEnd === null ||
+    preloadEnd > commit ||
+    (mode === 'idle-hover-fast' ? preloadEnd <= 0 : preloadEnd >= 0)
+  ) {
+    throw new Error(
+      `${step.name}: expected a single ${mode === 'idle-hover-fast' ? 'in-flight' : 'completed'} preload reused by the click (start ${preloadStart}, end ${preloadEnd}, commit ${commit})`,
+    )
+  }
+  const chunk = js[0]
+  if (
+    chunk &&
+    (js.length !== 1 ||
+      chunk.end > (preloadStart ?? loaderStart!) ||
+      (source === 'click'
+        ? chunk.start < 0
+        : source === 'intent'
+          ? chunk.start < split.hover
+          : chunk.end >= split.hover))
+  ) {
+    throw new Error(
+      `${step.name}: unexpected split chunk timing relative to hover (${split.hover}) and loader (${preloadStart ?? loaderStart}): ${JSON.stringify(js)}`,
+    )
+  }
 }
 
 async function runArm(
@@ -308,7 +365,12 @@ async function runArm(
       }
       if (step.hoverMs !== undefined) {
         await link.hover({ timeout: 10_000 })
-        await sleep(step.hoverMs)
+        // Keep the long dwells matched even when intent must fetch a cold module.
+        const latency =
+          step.splitPreload && step.hoverMs && cell.net !== 'none'
+            ? NETWORK[cell.net].latency
+            : 0
+        await sleep(step.hoverMs + latency)
       }
       const done = signals.next('done', 10_000, `${step.name} to paint`)
       await link.click({ timeout: 10_000 })
@@ -468,7 +530,10 @@ async function runArm(
   const issues = records
     .map((record) => checkFetches(record, cell))
     .filter((issue): issue is string => issue !== null)
-  if (issues.length && target.strict) {
+  if (
+    issues.length &&
+    (target.strict || scenario.steps.some((step) => step.splitPreload))
+  ) {
     throw new Error(
       `Fetch invariants failed for ${target.label}:\n${issues.join('\n')}`,
     )

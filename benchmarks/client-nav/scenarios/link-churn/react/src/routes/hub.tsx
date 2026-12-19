@@ -1,4 +1,10 @@
-import { Link, Outlet, createFileRoute } from '@tanstack/react-router'
+import { Outlet, createFileRoute } from '@tanstack/react-router'
+import {
+  Link,
+  future,
+  linkProps,
+  track,
+} from '../../../../../react/linkVariants'
 import {
   hubItemIds,
   hubRelativeTestId,
@@ -18,29 +24,50 @@ function HubLinks() {
         const page = Number(id)
         return (
           <div key={id}>
-            <Link to="/hub/detail/$id" params={{ id }}>
+            <Link
+              {...(track ? { active: linkProps.normal } : {})}
+              to="/hub/detail/$id"
+              params={{ id }}
+            >
               {`Detail ${id}`}
             </Link>
             <Link
               to="/hub/detail/$id"
               params={{ id }}
-              activeOptions={{ exact: true }}
-              activeProps={{ className: 'active-link' }}
+              {...(future
+                ? track
+                  ? { active: linkProps.selected }
+                  : {}
+                : {
+                    activeOptions: { exact: true },
+                    activeProps: { className: 'active-link' },
+                  })}
             >
               {`Detail ${id} exact`}
             </Link>
             <Link
               to="/hub/list"
               search={{ page }}
-              activeOptions={{ includeSearch: false }}
-              activeProps={{ className: 'active-link' }}
+              {...(future
+                ? track
+                  ? { active: linkProps.list }
+                  : {}
+                : {
+                    activeOptions: { includeSearch: false },
+                    activeProps: { className: 'active-link' },
+                  })}
             >
               {`List page ${id}`}
             </Link>
-            <Link to="/hub/list" search={(prev) => ({ ...prev, page })}>
+            <Link
+              {...(track ? { active: linkProps.normal } : {})}
+              to="/hub/list"
+              search={(prev) => ({ ...prev, page })}
+            >
               {`List keep ${id}`}
             </Link>
             <Link
+              {...(track ? { active: linkProps.normal } : {})}
               to="."
               search={(prev) => ({ ...prev, page })}
               data-testid={id === '1' ? hubRelativeTestId : undefined}

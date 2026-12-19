@@ -4,6 +4,9 @@ import { renderToString } from 'react-dom/server'
 import { getSourceUrl } from '../cases'
 import { assertStateUpdates, createLinkRouter } from './workload'
 import type { LinkCaseId } from '../cases'
+import type { FutureWorkload } from './workload'
+
+export { createCatalog } from './catalog'
 
 export const serverEnvironment: boolean | undefined = isServer
 
@@ -11,11 +14,12 @@ export async function renderScenario(
   caseId: LinkCaseId,
   stateIndex: number,
   verify = false,
+  future?: FutureWorkload,
 ) {
   const history = createMemoryHistory({
     initialEntries: [getSourceUrl(caseId, stateIndex)],
   })
-  const router = createLinkRouter(caseId, history, true)
+  const router = createLinkRouter(caseId, history, true, future)
   try {
     await router.load()
     const html = renderToString(<RouterProvider router={router} />)

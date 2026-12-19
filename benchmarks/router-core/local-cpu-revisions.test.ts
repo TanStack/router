@@ -173,7 +173,8 @@ function fixture(t: TestContext) {
     if (process.env.NODE_ENV !== 'production') throw Error('not production')
     if (process.argv.includes('--config')) {
       const app = dirname(process.argv.at(-1))
-      const out = join(app, app.includes('/ssr/') ? 'dist/server/server.js' : 'dist/app.js')
+      const mode = process.argv.includes('--mode') ? process.argv[process.argv.indexOf('--mode') + 1] : ''
+      const out = join(app, 'dist', app.includes('/ssr/') ? 'server/server.js' : join(mode, 'app.js'))
       fs.mkdirSync(dirname(out), { recursive: true })
       fs.writeFileSync(out, 'built ' + process.argv.at(-1))
     } else {
@@ -502,6 +503,80 @@ test('client file and SSR framework selections only build their requested apps',
     },
     cache,
   )
+})
+
+test('SSR Link comparisons pin the shared client fixture in both builds and their cache key', async (t) => {
+  const { cache, commit } = fixture(t)
+  const file = 'scenarios/links/react/speed.bench.ts'
+  write(`benchmarks/ssr/${file}`, '')
+  write(`benchmarks/ssr/${dirname(file)}/vite.config.ts`, 'export default {}')
+  const source = 'benchmarks/client-nav/link-performance/cases.ts'
+  const run = (value: string) => {
+    write(source, value)
+    commit()
+    return withCpuRevisions(
+      { ...options, suite: 'ssr', file },
+      async ({ baseline, candidate }) => {
+        for (const arm of [baseline, candidate]) {
+          const dir = join(arm.measurement().cwd, '../client-nav')
+          assert.equal(
+            fs.readFileSync(join(dir, 'link-performance/cases.ts'), 'utf8'),
+            value,
+          )
+          assert.ok(fs.existsSync(join(dir, 'node_modules/vite')))
+        }
+        return baseline.build.hit
+      },
+      cache,
+    )
+  }
+  assert.equal(await run('first'), false)
+  assert.equal(await run('second'), false)
+})
+
+test('paired React Link builds keep the legacy, plain and active apps distinct', async (t) => {
+  const { cache, commit } = fixture(t)
+  const project = 'scenarios/links/react'
+  write(`benchmarks/client-nav/${project}/vite.config.ts`, 'export default {}')
+  for (const name of [
+    'speed',
+    'speed-future-intent',
+    'speed-future-active-intent',
+  ]) {
+    write(`benchmarks/client-nav/${project}/${name}.bench.ts`, '')
+  }
+  commit()
+  for (const [name, testNamePattern, expected] of [
+    ['speed', undefined, []],
+    ['speed-future-intent', undefined, ['plain']],
+    ['speed-future-active-intent', undefined, ['active']],
+    [undefined, '^client-links$', []],
+    [undefined, '^client-links future active-intent$', ['active']],
+    [undefined, undefined, ['plain', 'active']],
+  ] as const) {
+    const file = name && `${project}/${name}.bench.ts`
+    await withCpuRevisions(
+      {
+        ...options,
+        suite: 'client-nav',
+        framework: 'react',
+        file,
+        testNamePattern,
+      },
+      ({ candidate }) => {
+        const dir = join(candidate.measurement().cwd, project, 'dist')
+        assert.ok(fs.existsSync(join(dir, 'app.js')))
+        assert.deepEqual(
+          ['plain', 'active'].filter((mode) =>
+            fs.existsSync(join(dir, mode, 'app.js')),
+          ),
+          expected,
+        )
+        return Promise.resolve()
+      },
+      cache,
+    )
+  }
 })
 
 test('SSR framework selection excludes other frameworks router-ssr-query wrappers', (t) => {
