@@ -1,4 +1,5 @@
 import { describe, expectTypeOf, test } from 'vitest'
+import { isNotFoundMatch } from '../src'
 import type {
   AnyRouteMatch,
   NotFoundRouteProps,
@@ -12,6 +13,9 @@ test('route readers are optional and publications contain complete matches', () 
   type MatchReader = RouterReadableStore<AnyRouteMatch | undefined>
   expectTypeOf(stores.getMatchStore('/posts')).toEqualTypeOf<MatchReader>()
   expectTypeOf(stores.published.get()).toEqualTypeOf<Array<AnyRouteMatch>>()
+  expectTypeOf(stores.matches.get().find(isNotFoundMatch)).toEqualTypeOf<
+    AnyRouteMatch | undefined
+  >()
 })
 
 describe('NotFoundRouteProps', () => {

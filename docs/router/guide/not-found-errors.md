@@ -23,6 +23,8 @@ There are 2 uses for not-found errors in TanStack Router:
 
 Under the hood, both of these cases are implemented using the same `notFound` function and `notFoundComponent` API.
 
+Use [`isNotFoundMatch`](../api/router/RouteMatchType.md#isnotfoundmatch) to check for not-found state recorded during path matching or route loading. A `notFound()` caught during rendering does not change the match state.
+
 ## The `notFoundMode` option
 
 When TanStack Router encounters a **pathname** that doesn't match any known route pattern **OR** partially matches a route pattern but with extra trailing pathname segments, it will automatically throw a not-found error.
