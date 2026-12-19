@@ -277,7 +277,11 @@ export const intent: EventTrigger = /* @__PURE__ */ eventTrigger(
 )
 
 const mounted: TriggerLeaf = {
-  open: openSubscription,
+  open(binding) {
+    // Code warming checks liveness after import, even without a subscription.
+    binding.dispose = cancelDwell
+    binding.step.run(binding)
+  },
   bind: ({ fire }) => {
     fire()
   },
