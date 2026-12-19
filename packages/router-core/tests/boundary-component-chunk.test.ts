@@ -173,44 +173,49 @@ describe('route boundary component preloads', () => {
       )
     },
   )
-  test('a pending import redirect survives a later page failure while the loader is blocked', async () => {
-    const data = createControlledPromise<void>()
-    const page = createControlledPromise<void>()
-    const spinner = createControlledPromise<void>()
-    pendingGates.push(data, page, spinner)
-    const failure = new Error('spinner')
-    const onError = vi.fn((cause) => {
-      if (cause === failure) {
-        throw redirect({ to: '/login' })
-      }
-    })
-    const root = new BaseRootRoute({})
-    const load = vi.fn(() => data)
-    const child = new BaseRoute({
-      getParentRoute: () => root,
-      path: 'child',
-      loader: load,
-      pendingComponent: Object.assign(() => null, { preload: () => spinner }),
-      component: Object.assign(() => null, { preload: () => page }),
-      onError,
-    })
-    const login = new BaseRoute({ getParentRoute: () => root, path: 'login' })
-    const router = createTestRouter({
-      routeTree: root.addChildren([child, login]),
-      history: createMemoryHistory({ initialEntries: ['/child'] }),
-    })
-    const loading = router.load()
-    pendingLoads.push(loading)
-    await vi.waitFor(() => expect(load).toHaveBeenCalledOnce())
-    spinner.reject(failure)
-    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith(failure))
-    page.reject(new Error('page'))
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    data.resolve()
-    await loading
-    expect(router.state.location.pathname).toBe('/login')
-    expect(onError).toHaveBeenCalledExactlyOnceWith(failure)
-  })
+  test.each(['route', 'parent'])(
+    'a pending import redirect survives a later page failure while the %s loader is blocked',
+    async (owner) => {
+      const data = createControlledPromise<void>()
+      const page = createControlledPromise<void>()
+      const spinner = createControlledPromise<void>()
+      pendingGates.push(data, page, spinner)
+      const failure = new Error('spinner')
+      const onError = vi.fn((cause) => {
+        if (cause === failure) {
+          throw redirect({ to: '/login' })
+        }
+      })
+      const load = vi.fn(() => data)
+      const root = new BaseRootRoute({
+        loader: owner === 'parent' ? load : undefined,
+      })
+      const child = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'child',
+        loader: owner === 'route' ? load : undefined,
+        pendingComponent: Object.assign(() => null, { preload: () => spinner }),
+        component: Object.assign(() => null, { preload: () => page }),
+        onError,
+      })
+      const login = new BaseRoute({ getParentRoute: () => root, path: 'login' })
+      const router = createTestRouter({
+        routeTree: root.addChildren([child, login]),
+        history: createMemoryHistory({ initialEntries: ['/child'] }),
+      })
+      const loading = router.load()
+      pendingLoads.push(loading)
+      await vi.waitFor(() => expect(load).toHaveBeenCalledOnce())
+      spinner.reject(failure)
+      await vi.waitFor(() => expect(onError).toHaveBeenCalledWith(failure))
+      page.reject(new Error('page'))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      data.resolve()
+      await loading
+      expect(router.state.location.pathname).toBe('/login')
+      expect(onError).toHaveBeenCalledExactlyOnceWith(failure)
+    },
+  )
   test.each([
     [false, true],
     [true, true],

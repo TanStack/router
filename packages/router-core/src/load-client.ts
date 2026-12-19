@@ -1076,7 +1076,20 @@ function createLoaderTask(
             layout.catch((failure) => failure),
             Promise.all([layout, load(true)]).then(
               () => {},
-              (failure) => failure,
+              (failure: () => IndexedOutcome) => {
+                // A loader above the pending UI can depend on this report.
+                // Once a fallback owns the branch only the layout matters.
+                if (
+                  pendingFailed &&
+                  lane[4] === undefined &&
+                  lane[1].some(
+                    (m) => m.index <= index && m.isFetching === 'loader',
+                  )
+                ) {
+                  failure()
+                }
+                return failure
+              },
             ),
           ]
         }
