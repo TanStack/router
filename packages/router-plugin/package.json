@@ -37,7 +37,7 @@
     "test:types:ts59": "node ../../node_modules/typescript59/lib/tsc.js",
     "test:types:ts60": "tsc6",
     "test:types:ts70": "tsc",
-    "test:build": "publint --strict && attw --ignore-rules no-resolution --pack .",
+    "test:build": "publint --strict && attw --ignore-rules no-resolution --pack . && node ../../scripts/check-published-types.mjs",
     "build": "vite build"
   },
   "type": "module",
@@ -123,6 +123,7 @@
     "@tanstack/router-core": "workspace:*",
     "@tanstack/router-generator": "workspace:*",
     "@tanstack/router-utils": "workspace:*",
+    "@tanstack/virtual-file-routes": "workspace:*",
     "chokidar": "catalog:",
     "unplugin": "^3.5.0",
     "zod": "catalog:"

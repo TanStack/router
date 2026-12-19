@@ -37,7 +37,7 @@
     "test:unit:dev": "pnpm run test:unit --watch",
     "test:perf": "vitest bench",
     "test:perf:dev": "pnpm run test:perf --watch --hideSkippedTests",
-    "test:build": "publint --strict && attw --ignore-rules no-resolution --pack .",
+    "test:build": "publint --strict && attw --ignore-rules no-resolution --pack . && node ../../scripts/check-published-types.mjs",
     "build": "vite build"
   },
   "type": "module",

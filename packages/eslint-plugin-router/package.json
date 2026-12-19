@@ -26,7 +26,7 @@
     "test:types:ts70": "tsc",
     "test:unit": "vitest",
     "test:unit:dev": "pnpm run test:unit --watch --typecheck",
-    "test:build": "publint --strict && attw --pack .",
+    "test:build": "publint --strict && attw --pack . && node ../../scripts/check-published-types.mjs",
     "build": "vite build && tsc --noEmit"
   },
   "type": "module",
