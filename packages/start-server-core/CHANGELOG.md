@@ -1,5 +1,34 @@
 # @tanstack/start-server-core
 
+## 1.170.0
+
+### Minor Changes
+
+- [#7714](https://github.com/TanStack/router/pull/7714) [`1739ee6`](https://github.com/TanStack/router/commit/1739ee61df3194adccca4d48a66b0dfcb45291ed) - Add an experimental `ssr.streaming` policy to TanStack Router and TanStack Start. Choose whether to send an early page shell or wait for the framework to finish rendering, using the request and loaded route matches. Requests without an explicit choice keep the bot-aware default.
+
+  The Vue streaming handler now sends completed HTML without waiting for unrelated deferred hydration data, including for bots. If serialization fails after the response starts, the response body reports the error.
+
+### Patch Changes
+
+- [#9210](https://github.com/TanStack/router/pull/9210) [`59b7e47`](https://github.com/TanStack/router/commit/59b7e473607ec03597d8cd48c5c7dc069e49f4ba) - Avoid copying inline CSS that a request opts out of and transform CSS URLs directly in the request's cloned manifest.
+
+- [#9120](https://github.com/TanStack/router/pull/9120) [`0040662`](https://github.com/TanStack/router/commit/00406620b20b0cbce778da6bedda6bf2421d6bb3) - Update `seroval` to `^1.8.3` and `seroval-plugins` to `^1.8.0`.
+
+- [#9219](https://github.com/TanStack/router/pull/9219) [`3dccbbc`](https://github.com/TanStack/router/commit/3dccbbc9df612fda7d26756f5d55ae8ac7253c37) - Reduce per-request work when TanStack Start collects static Early Hints for scripts and stylesheets.
+
+- [#9209](https://github.com/TanStack/router/pull/9209) [`8d51c04`](https://github.com/TanStack/router/commit/8d51c04e2fe750edd1ea3ea15fe3485ad44145f9) - Reduce per-request allocations when TanStack Start appends unfiltered response Link headers without an Early Hints callback.
+
+- [#9261](https://github.com/TanStack/router/pull/9261) [`ede75be`](https://github.com/TanStack/router/commit/ede75be002a6fdf18a056845b77500d45d35d802) - Reduce temporary allocations when combining route headers for server-rendered responses.
+
+- [#9215](https://github.com/TanStack/router/pull/9215) [`5fea98e`](https://github.com/TanStack/router/commit/5fea98e09e286d053f341d6d7b09ada22ea4ec83) - Avoid unnecessary promises when TanStack Start transforms asset URLs synchronously during SSR.
+
+- [#9221](https://github.com/TanStack/router/pull/9221) [`b78139e`](https://github.com/TanStack/router/commit/b78139e28f16b8cc257ef9e102b49e9007015e3e) - Skip an unnecessary promise and wait when TanStack Start creates a router synchronously for server routes, document rendering, or redirects.
+
+- Updated dependencies [[`942ccc4`](https://github.com/TanStack/router/commit/942ccc45d5d47ecf383b39fc55904af72eab3056), [`0040662`](https://github.com/TanStack/router/commit/00406620b20b0cbce778da6bedda6bf2421d6bb3), [`4bfe764`](https://github.com/TanStack/router/commit/4bfe764d73f402bb4600ce11d662a203159a1428), [`303725d`](https://github.com/TanStack/router/commit/303725d541469e606d594668fa664c202c43ca55), [`f6fff0a`](https://github.com/TanStack/router/commit/f6fff0ae3b1ad3a673d707631118da9022810bc2), [`5f653de`](https://github.com/TanStack/router/commit/5f653de7251d27e31737b36735ea93a15af89f85), [`1d19681`](https://github.com/TanStack/router/commit/1d19681b89bbbcfcf21d58e32051f9e0ee523faa), [`1739ee6`](https://github.com/TanStack/router/commit/1739ee61df3194adccca4d48a66b0dfcb45291ed), [`94e806f`](https://github.com/TanStack/router/commit/94e806f27baf390ccce70662980f2119a8fc418b), [`0bd6ca6`](https://github.com/TanStack/router/commit/0bd6ca632bc1b200024c89adc645d24e56d94178), [`3135a49`](https://github.com/TanStack/router/commit/3135a4989a26f8d8bb00d0638ff17f0fbc05f2b6), [`9e73876`](https://github.com/TanStack/router/commit/9e738761fb5c23dd9423ceb4ca5b61fde68e36b2), [`c184cce`](https://github.com/TanStack/router/commit/c184cceb2eba3fdecc6e12fccc419c3e4de065e4), [`cf64f1f`](https://github.com/TanStack/router/commit/cf64f1f379040f538526fc582363ac52db935076), [`ede75be`](https://github.com/TanStack/router/commit/ede75be002a6fdf18a056845b77500d45d35d802), [`e7fc948`](https://github.com/TanStack/router/commit/e7fc948baeb90ee4e1769cb42694ab4e16d6175b), [`0e69851`](https://github.com/TanStack/router/commit/0e6985197296b7a6a0a66ff5b52e78bff5643be0), [`50f9be6`](https://github.com/TanStack/router/commit/50f9be67b882cf4922cec9e9f0bef099dd237920), [`46f038e`](https://github.com/TanStack/router/commit/46f038ee1c5e6f77e405ab988379bd10e172ef7e), [`3b01780`](https://github.com/TanStack/router/commit/3b01780f2ac1def011fdcc57a46355d5f887b9e3), [`68ea0b6`](https://github.com/TanStack/router/commit/68ea0b6e3a8463d1f51433a7529f5f95ee296dd4), [`7c9765c`](https://github.com/TanStack/router/commit/7c9765c3c1f987869afc703b1ccbf5d0cbc7c726), [`f116a07`](https://github.com/TanStack/router/commit/f116a075d0904327097b9cd2d32f8038f5292069), [`592d53f`](https://github.com/TanStack/router/commit/592d53fe1797443fc259e065e520eb6598b1d692), [`4bfb1c1`](https://github.com/TanStack/router/commit/4bfb1c1b6d292ddd9964dcf817f16bb83bcac914), [`aa1564a`](https://github.com/TanStack/router/commit/aa1564ae045938f5796bb3e25ea4b7ee0bf3b93d), [`bb4ea03`](https://github.com/TanStack/router/commit/bb4ea031b7a35eb2b518bdcc4244d05d16f04f0c), [`8ebfa6c`](https://github.com/TanStack/router/commit/8ebfa6cda65e23440933fe59cd405d8eed6d266b), [`ec04b1f`](https://github.com/TanStack/router/commit/ec04b1f65bb3b28ae033d6d8232ec4de90d26eb1), [`55735fc`](https://github.com/TanStack/router/commit/55735fceb7932fb8c5687ac109e701ec965d8630), [`74e7c4d`](https://github.com/TanStack/router/commit/74e7c4d868eac78bdef92142694e01c8daa4e0cf), [`de1c093`](https://github.com/TanStack/router/commit/de1c093ce4a078fdbfcc5b749c42b60c6c7c849d), [`af05206`](https://github.com/TanStack/router/commit/af05206649cff91d3aaa41819c6a0884cb1b9347)]:
+  - @tanstack/router-core@1.173.0
+  - @tanstack/start-client-core@1.170.41
+  - @tanstack/start-storage-context@1.167.43
+
 ## 1.169.46
 
 ### Patch Changes
