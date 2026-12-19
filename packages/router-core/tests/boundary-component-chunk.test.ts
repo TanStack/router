@@ -5,8 +5,9 @@ import {
   BaseRoute,
   createControlledPromise,
   notFound,
+  redirect,
 } from '../src'
-import { createTestRouter } from './routerTestUtils'
+import { createTestRouter, loadServerResponse } from './routerTestUtils'
 
 /**
  * boundary component preloads should not be blocked by an unrelated
@@ -34,6 +35,138 @@ afterEach(async () => {
 })
 
 describe('route boundary component preloads', () => {
+  test.each(['none', 'plain', 'preload'])(
+    'a component failure notifies onError while its loader is blocked (pending UI=%s)',
+    async (pending) => {
+      const loader = createControlledPromise<void>()
+      pendingGates.push(loader)
+      const onError = vi.fn()
+      const root = new BaseRootRoute({})
+      const page = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'blocked',
+        loader: () => loader,
+        pendingComponent:
+          pending === 'none'
+            ? undefined
+            : Object.assign(() => null, {
+                preload: pending === 'preload' ? async () => {} : undefined,
+              }),
+        component: Object.assign(() => null, {
+          preload: async () => {
+            throw new Error('component')
+          },
+        }),
+        onError,
+      })
+      const router = createTestRouter({
+        routeTree: root.addChildren([page]),
+        history: createMemoryHistory({ initialEntries: ['/blocked'] }),
+      })
+      const loading = router.load()
+      pendingLoads.push(loading)
+      await vi.waitFor(() => expect(onError).toHaveBeenCalledOnce())
+      loader.resolve()
+      await loading
+      expect(onError).toHaveBeenCalledOnce()
+    },
+  )
+
+  test('a skipped preload stays pending above a child miss', async () => {
+    const head = vi.fn()
+    const root = new BaseRootRoute({ preload: false, loader: () => 'root' })
+    const child = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'child',
+      loader: () => notFound(),
+      notFoundComponent: () => null,
+      head,
+    })
+    const router = createTestRouter({ routeTree: root.addChildren([child]) })
+    const matches = await router.preloadRoute({ to: '/child' })
+    expect(matches?.[0]?.status).toBe('pending')
+    expect(head).not.toHaveBeenCalled()
+  })
+
+  test.each([false, true])(
+    'a root URL miss runs the guard before waiting for lazy options (server=%s)',
+    async (isServer) => {
+      const gate = createControlledPromise<void>()
+      pendingGates.push(gate)
+      const fallback = vi.fn(async () => {})
+      const beforeLoad = vi.fn()
+      const root = new BaseRootRoute({
+        beforeLoad: ({ location }) => {
+          beforeLoad()
+          if (location.pathname === '/missing') {
+            throw redirect({ to: '/login' })
+          }
+        },
+      }).lazy(async () => {
+        await gate
+        return {
+          options: {
+            id: '__root__',
+            notFoundComponent: Object.assign(() => null, { preload: fallback }),
+          },
+        }
+      })
+      const login = new BaseRoute({ getParentRoute: () => root, path: 'login' })
+      const router = createTestRouter({
+        routeTree: root.addChildren([login]),
+        history: createMemoryHistory({ initialEntries: ['/missing'] }),
+        notFoundMode: 'root',
+        isServer,
+      })
+      const load = isServer
+        ? loadServerResponse(router, '/missing')
+        : router.load()
+      pendingLoads.push(load)
+      await vi.waitFor(() => expect(beforeLoad).toHaveBeenCalled())
+      gate.resolve()
+      const response = await load
+      if (response) {
+        expect(response.status).toBe(307)
+        expect(response.headers.get('location')).toBe('/login')
+      } else {
+        expect(router.state.location.pathname).toBe('/login')
+      }
+      expect(fallback).not.toHaveBeenCalled()
+    },
+  )
+
+  test.each([false, true])(
+    'a root URL miss loads the lazy fallback after its guard allows it (server=%s)',
+    async (isServer) => {
+      const events: Array<string> = []
+      const root = new BaseRootRoute({
+        beforeLoad: () => {
+          events.push('guard')
+        },
+      }).lazy(async () => {
+        events.push('lazy')
+        return {
+          options: {
+            id: '__root__',
+            notFoundComponent: Object.assign(() => null, {
+              preload: async () => {
+                events.push('fallback')
+              },
+            }),
+          },
+        }
+      })
+      const router = createTestRouter({
+        routeTree: root,
+        history: createMemoryHistory({ initialEntries: ['/unknown'] }),
+        notFoundMode: 'root',
+        isServer,
+      })
+      await router.load()
+      expect(events).toEqual(['guard', 'lazy', 'fallback'])
+    },
+  )
+
   test('an ancestor selected by a guard miss uses its original lazy attempt', async () => {
     const lazy = vi.fn(async () => {
       throw new Error('layout import failed')
@@ -54,6 +187,39 @@ describe('route boundary component preloads', () => {
     await router.load()
     expect(fallback).toHaveBeenCalledOnce()
     expect(lazy).toHaveBeenCalledOnce()
+  })
+
+  test('a root URL miss starts its lazy layout and offers pending UI while the loader runs', async () => {
+    const data = createControlledPromise<void>()
+    pendingGates.push(data)
+    const preload = vi.fn(async () => {})
+    const root = new BaseRootRoute({
+      loader: () => data,
+      pendingMs: 0,
+      pendingMinMs: 0,
+    }).lazy(async () => ({
+      options: {
+        id: '__root__',
+        component: Object.assign(() => null, { preload }),
+        pendingComponent: () => null,
+        notFoundComponent: () => null,
+      },
+    }))
+    const router = createTestRouter({
+      routeTree: root,
+      history: createMemoryHistory({ initialEntries: ['/missing'] }),
+      notFoundMode: 'root',
+    })
+    const loading = router.load()
+    pendingLoads.push(loading)
+    await vi.waitFor(() => {
+      expect(preload).toHaveBeenCalledOnce()
+      expect(router.state.matches[0]?.status).toBe('pending')
+    })
+    data.resolve()
+    await loading
+    expect(preload).toHaveBeenCalledOnce()
+    expect(router.state.matches[0]?._notFound).toBe(true)
   })
 
   test('a guard-selected outlet starts the visible layout with its loader', async () => {
@@ -143,6 +309,177 @@ describe('route boundary component preloads', () => {
         error: layoutError,
       })
       expect(preload).toHaveBeenCalledOnce()
+    },
+  )
+
+  test('SSR handles a required ancestor import failure once and retries on the next request', async () => {
+    const cause = new Error('parent import')
+    const lazy = vi
+      .fn(async () => ({ options: { id: '/parent' } }))
+      .mockRejectedValueOnce(cause)
+    const onError = vi.fn(() => {
+      throw redirect({ to: '/login' })
+    })
+    const childError = new Error('child loader')
+    const childOnError = vi.fn()
+    const root = new BaseRootRoute({})
+    const parent = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'parent',
+      onError,
+    }).lazy(lazy)
+    const child = new BaseRoute({
+      getParentRoute: () => parent,
+      path: 'child',
+      loader: () => {
+        throw childError
+      },
+      onError: childOnError,
+    })
+    const login = new BaseRoute({ getParentRoute: () => root, path: 'login' })
+    const routeTree = root.addChildren([parent.addChildren([child]), login])
+    const request = (path: string) =>
+      loadServerResponse(createTestRouter({ routeTree, isServer: true }), path)
+
+    const response = await request('/parent/child')
+    expect(lazy).toHaveBeenCalledOnce()
+    expect(childOnError).toHaveBeenCalledExactlyOnceWith(childError)
+    expect(onError).toHaveBeenCalledExactlyOnceWith(cause)
+    expect(response.status).toBe(307)
+    expect(response.headers.get('location')).toBe('/login')
+
+    expect((await request('/parent')).status).toBe(200)
+    expect(lazy).toHaveBeenCalledTimes(2)
+  })
+
+  test.each(['lazy', 'onError'])(
+    'SSR resolves a shared %s redirect against each request independently',
+    async (source) => {
+      const loginRedirect = redirect({ to: '/login', search: true })
+      const lazy = vi.fn(async () => {
+        throw source === 'lazy' ? loginRedirect : new Error('parent import')
+      })
+      const root = new BaseRootRoute({})
+      const parent = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'parent',
+        onError: () => {
+          throw loginRedirect
+        },
+      }).lazy(lazy)
+      const child = new BaseRoute({
+        getParentRoute: () => parent,
+        path: 'child',
+        loader: () => {
+          throw new Error('child')
+        },
+      })
+      const login = new BaseRoute({ getParentRoute: () => root, path: 'login' })
+      const routeTree = root.addChildren([parent.addChildren([child]), login])
+      const responses = await Promise.all(
+        [1, 2].map((v) =>
+          loadServerResponse(
+            createTestRouter({ routeTree, isServer: true }),
+            `/parent/child?v=${v}`,
+          ),
+        ),
+      )
+      expect(lazy).toHaveBeenCalledOnce()
+      expect(responses.map((r) => r.headers.get('location'))).toEqual([
+        '/login?v=1',
+        '/login?v=2',
+      ])
+    },
+  )
+
+  test.each([false, true])(
+    'pending UI cannot block a required ancestor redirect after a child miss (server=%s)',
+    async (isServer) => {
+      const pending = createControlledPromise<void>()
+      pendingGates.push(pending)
+      const root = new BaseRootRoute({
+        pendingComponent: Object.assign(() => null, { preload: () => pending }),
+      })
+      const parent = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'parent',
+        onError: () => {
+          throw redirect({ to: '/login' })
+        },
+      }).lazy(async () => {
+        throw new Error('required parent')
+      })
+      const child = new BaseRoute({
+        getParentRoute: () => parent,
+        path: 'child',
+        loader: () => notFound(),
+        notFoundComponent: () => null,
+      })
+      const router = createTestRouter({
+        routeTree: root.addChildren([parent.addChildren([child])]),
+        history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+        isServer,
+      })
+      const load = isServer
+        ? loadServerResponse(router, '/parent/child')
+        : router.load()
+      const settled = vi.fn()
+      pendingLoads.push(load.then(settled))
+      await vi.waitFor(() => expect(settled).toHaveBeenCalledOnce())
+      const response = await load
+      expect(
+        response?.headers.get('location') ?? router.state.location.pathname,
+      ).toBe('/login')
+    },
+  )
+
+  test.each(['pending', 'lazy'])(
+    'a failed %s import cannot mask a required outlet layout failure',
+    async (source) => {
+      const cause = new Error('layout')
+      const onError = vi.fn((error: unknown) => {
+        if (error === cause) {
+          throw redirect({ to: '/login' })
+        }
+      })
+      const root = new BaseRootRoute({})
+      const parent = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'parent',
+        onError,
+        errorComponent: () => null,
+        component: Object.assign(() => null, {
+          preload: async () => {
+            await Promise.resolve()
+            throw cause
+          },
+        }),
+        pendingComponent: Object.assign(() => null, {
+          preload: async () => {
+            throw new Error('pending')
+          },
+        }),
+      })
+      if (source === 'lazy') {
+        parent.lazy(async () => {
+          throw new Error('discovery')
+        })
+      }
+      const child = new BaseRoute({
+        getParentRoute: () => parent,
+        path: 'child',
+        loader: () => {
+          throw new Error('child')
+        },
+      })
+      const login = new BaseRoute({ getParentRoute: () => root, path: 'login' })
+      const router = createTestRouter({
+        routeTree: root.addChildren([parent.addChildren([child]), login]),
+        history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+      })
+      await router.load()
+      expect(onError).toHaveBeenCalledExactlyOnceWith(cause)
+      expect(router.state.location.pathname).toBe('/login')
     },
   )
 

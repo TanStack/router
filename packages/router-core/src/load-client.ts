@@ -1,5 +1,6 @@
 // Keep this filename free of a secondary extension so declaration generation
 // can rewrite relative imports for both ESM and CJS.
+import { isServer } from '@tanstack/router-core/isServer'
 import { FALLBACK_DEFAULT, FALLBACK_NONE, FALLBACK_ROUTE } from './Matches'
 import { isNotFound } from './not-found'
 import { isRedirect } from './redirect'
@@ -333,10 +334,12 @@ type CoordinatorRouter = AnyRouter & {
   _refreshNextLoad?: boolean
 }
 
+type ChunkFailure = [cause: unknown, outcome?: LoaderOutcome]
+
 type LoaderTask = [
   index: number,
   outcome: Promise<LoaderOutcome>,
-  chunkFailure?: Promise<IndexedOutcome | undefined | void>,
+  chunkFailure?: Promise<ChunkFailure | void>,
   candidate?: WorkMatch,
 ] & {
   lazy?: Promise<void>
@@ -347,7 +350,7 @@ type LoaderTask = [
 type BackgroundLoaderTask = [
   index: number,
   outcome: Promise<LoaderOutcome>,
-  chunkFailure: Promise<IndexedOutcome | undefined | void>,
+  chunkFailure: Promise<ChunkFailure | void>,
   candidate: WorkMatch,
 ]
 
@@ -864,34 +867,58 @@ function createLoaderTask(
         reloadFailure ?? [SUCCESS, match.loaderData],
       )
 
-  // Keep thrown preloads and rejected chunks in the same task promise.
+  // Observe both imports immediately, even when only the layout will be used.
   const task: LoaderTask = [index, outcome]
-  const chunkFailure = (async (): Promise<IndexedOutcome | void> => {
+  const chunkFailure = (async (): Promise<ChunkFailure | void> => {
     if (outlet === false || signal.aborted) {
       return
     }
+    if (
+      outlet &&
+      (options[6 /* hydration */]?.[1 /* recordedEnd */] === index + 1 ||
+        (match._notFound && router.options.notFoundMode === 'root'))
+    ) {
+      try {
+        const lazy = loadLazy(route)
+        if (lazy) {
+          await (task.lazy = waitFor(lazy, signal))
+        }
+      } catch {
+        // Discovery alone cannot override a known outlet or fire onError.
+      }
+      if (task.lazy && !signal.aborted) {
+        onReady?.()
+      }
+      if (signal.aborted) {
+        return
+      }
+    }
     try {
-      // Only a transported outlet still needs client discovery.
-      const chunk = !outlet
-        ? loadRouteChunk(route, undefined, onReady, task)
-        : options[6 /* hydration */]?.[1 /* recordedEnd */] === index + 1
-          ? (task.lazy = loadLazy(route))
-          : loadComponents(route, 'component', task)
+      const chunk = outlet
+        ? loadComponents(route, 'component', task)
+        : loadRouteChunk(route, undefined, onReady, task)
       if (chunk) {
         await waitFor(chunk, signal)
       }
     } catch (cause) {
-      // Discovery alone cannot override the transported failure or fire onError.
-      if (outlet && !('layout' in task)) {
-        return
+      const failure: ChunkFailure = [cause]
+      if (!outlet && task.layout && !signal.aborted) {
+        // Notify a failed layout even while its loader is blocked. A pending
+        // import can reject first, so don't assume it was the layout.
+        void waitFor(task.layout, signal).catch((error) => {
+          const end = lifecycleEnd(lane[1 /* matches */])
+          if (Object.is(error, cause) && (!end || index + 1 < end)) {
+            failure[1] ??= normalizeLaneError(
+              router,
+              lane,
+              route,
+              cause,
+              options,
+            )
+          }
+        })
       }
-      const end = lifecycleEnd(lane[1 /* matches */])
-      if (!end || index + 1 < end) {
-        return [
-          index,
-          normalizeLaneError(router, lane, route, cause, options),
-        ] satisfies IndexedOutcome
-      }
+      return failure
     }
     // Readiness requires both the component chunk and loader data.
     if (
@@ -951,15 +978,14 @@ export async function getLoadBoundary(
   signal: AbortSignal | undefined,
   limit = matches.length - 1,
   tasks?: Array<LoaderTask> | false,
+  lazyErrors?: Map<AnyRoute, unknown>,
 ): Promise<number> {
   // A fuzzy miss searches the whole path but defaults to its eager owner.
   // A thrown miss starts and defaults at its target within the original cap.
   const outcome = indexed?.[1 /* outcome */]
   const error = outcome?.[0] === ERROR
   const routeId = outcome?.[0 /* kind */] === NOT_FOUND && outcome[1].routeId
-  const source =
-    indexed?.[0 /* index */] ??
-    (router.options.notFoundMode === 'root' ? 0 : matches.length - 1)
+  const source = indexed?.[0 /* index */] ?? matches.length - 1
   const target = routeId
     ? (findFirstRouteMatch(matches, routeId)?.index ?? 0)
     : source
@@ -973,12 +999,18 @@ export async function getLoadBoundary(
       const task = tasks && tasks.length && tasks[i - tasks[0]![0]]
       const loading = task
         ? task.lazy
-        : tasks !== false && !signal?.aborted && loadLazy(route)
+        : tasks !== false &&
+          !signal?.aborted &&
+          !((isServer ?? router.isServer) && lazyErrors?.has(route)) &&
+          loadLazy(route)
       if (loading) {
         await (signal ? waitFor(loading, signal) : loading)
       }
-    } catch {
+    } catch (cause) {
       // A failed lazy import can still have an eager boundary.
+      if (isServer ?? router.isServer) {
+        lazyErrors?.set(route, cause)
+      }
     }
     if (signal?.aborted) {
       throw signal
@@ -1073,11 +1105,29 @@ export async function loadBoundaryChunk(
   hydrate?: boolean,
 ) {
   const route = getRoute(router, match)
-  if (hydrate) {
-    // A client-only outlet already started its options alongside the loader.
-    const lazy = task ? task[2 /* chunkFailure */] : active() && loadLazy(route)
-    if (lazy) {
-      await lazy
+  // A known owner doesn't need discovery before its guards run.
+  if (
+    hydrate ||
+    (match._notFound &&
+      !match._fallback &&
+      router.options.notFoundMode === 'root')
+  ) {
+    try {
+      const lazy = task ? task.lazy : active() && loadLazy(route)
+      if (lazy) {
+        await lazy
+      }
+    } catch (cause) {
+      if (
+        hydrate &&
+        !task &&
+        (((match._notFound || match.status === 'success') &&
+          !route.options.component) ||
+          (match._fallback === FALLBACK_ROUTE &&
+            !_getLoadFallback(route, _getTerminalKind(match) === 404)))
+      ) {
+        throw cause
+      }
     }
   }
   if (!active()) {
@@ -1286,28 +1336,68 @@ async function reduceLane(
   let layoutChunk: LoaderTask | false | undefined
   for (const task of tasks) {
     const index = task[0 /* index */]
-    if (index > boundary) {
+    if (!foreground || index > boundary) {
       break
     }
     if (index === boundary) {
       layoutChunk = task
-      if (failure?.[1][0] !== ERROR || !failure[2] || !task.layout) {
+      if (failure?.[1][0] !== ERROR || !failure[2]) {
         break
       }
-      try {
-        await waitFor(task.layout, signal)
-        break
-      } catch {
-        // The original task already normalized this import failure, including redirects.
+      // Discovery can fail even when the selected layout is eager.
+      if (
+        !('layout' in task) &&
+        failure !== hydration?.[2 /* failure */] &&
+        !signal.aborted
+      ) {
+        loadComponents(getRoute(router, matches[index]!), 'component', task)
       }
     }
-    const chunk = await task[2 /* chunkFailure */]
-    if (chunk) {
-      failure = chunk
+    const match = matches[index]!
+    let error: ChunkFailure | void = undefined
+    try {
+      if (
+        boundary < matches.length &&
+        index < boundary &&
+        task.lazy &&
+        !('layout' in task)
+      ) {
+        await waitFor(task.lazy, signal)
+      }
+      if (boundary < matches.length && 'layout' in task) {
+        if (task.layout) {
+          await waitFor(task.layout, signal)
+        }
+        if ('loaderData' in match) {
+          match.status = 'success'
+        }
+      } else {
+        error = await task[2 /* chunkFailure */]
+      }
+    } catch (cause) {
+      const original = await task[2 /* chunkFailure */]
+      error = original && Object.is(original[0], cause) ? original : [cause]
+    }
+    if (error) {
+      const outcome = (error[1] ??= normalizeLaneError(
+        router,
+        lane,
+        getRoute(router, match),
+        error[0],
+        foreground,
+      ))
+      failure = [index, outcome]
       boundary =
-        chunk[1][0] >= REDIRECTED
+        outcome[0] >= REDIRECTED
           ? index
-          : await getLoadBoundary(router, matches, chunk, signal, limit, tasks)
+          : await getLoadBoundary(
+              router,
+              matches,
+              failure,
+              signal,
+              limit,
+              tasks,
+            )
       if (boundary <= index) {
         layoutChunk = false
       }
@@ -1460,13 +1550,15 @@ async function executeClientLane(
       if (plannedBoundary < 0) {
         plannedBoundary = end = matches.length
       } else {
-        plannedBoundary = await getLoadBoundary(
-          router,
-          matches,
-          undefined,
-          signal,
-          plannedBoundary,
-        )
+        if (router.options.notFoundMode !== 'root') {
+          plannedBoundary = await getLoadBoundary(
+            router,
+            matches,
+            undefined,
+            signal,
+            plannedBoundary,
+          )
+        }
         end = plannedBoundary + 1
       }
     }
@@ -1625,6 +1717,14 @@ async function executeClientLane(
 
     if (tx) {
       tx[7 /* planning */] = false
+    }
+    if (!failure && hydration?.[2 /* failure */]?.[2 /* outlet */] === false) {
+      // A recorded replacement skips its hooks, not its parent's new context.
+      const match = matches[end]!
+      match.context = {
+        ...(matches[end - 1]?.context ?? router.options.context),
+        ...match._ctx,
+      }
     }
     const lane = matched as ContextualizedLane
     const tasks: Array<LoaderTask> = []
@@ -2575,7 +2675,10 @@ export async function hydrate(router: AnyRouter): Promise<void> {
       match.updatedAt = dehydrated.u
       match.error = error
       match._notFound ||= dehydrated.g
-      match._fallback = dehydrated.f
+      // A server-rendered URL miss uses the route's live fallback. A miss
+      // found only on the client has no server outlet to hydrate.
+      match._fallback =
+        dehydrated.f ?? (dehydrated.g ? FALLBACK_ROUTE : undefined)
       terminal = isRenderBoundary(match)
       const dataOnly = ssr === 'data-only'
       if (pending || dataOnly || ssr === false) {
@@ -2749,7 +2852,6 @@ export async function hydrate(router: AnyRouter): Promise<void> {
       // Legacy outlet misses have a payload but no recorded handler.
       let failure: IndexedOutcome | undefined
       if (recorded >= prefix && last && (!last.g || last.e)) {
-        matches[recorded]!.context = candidates[recorded]!.context
         const cause = last.e
         failure = [
           recorded,

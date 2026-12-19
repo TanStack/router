@@ -591,6 +591,107 @@ describe('hydration route chunks below a server boundary', () => {
     },
   )
 
+  test('a required client-only layout can redirect while hydrating a child validation error', async () => {
+    const cause = new Error('parent layout')
+    const preload = vi.fn(async () => {}).mockRejectedValueOnce(cause)
+    const onError = vi.fn(() => {
+      throw redirect({ to: '/login' })
+    })
+    const router = await hydrateTree('/parent/invalid', () => {
+      const root = new BaseRootRoute({})
+      const parent = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'parent',
+        ssr: false,
+        component: Object.assign(() => null, { preload }),
+        errorComponent: () => null,
+        onError,
+      })
+      const child = new BaseRoute({
+        getParentRoute: () => parent,
+        path: '$id',
+        params: {
+          parse: ({ id }) => {
+            if (id === 'invalid') {
+              throw new Error('invalid id')
+            }
+            return { id }
+          },
+        },
+      })
+      const login = new BaseRoute({ getParentRoute: () => root, path: 'login' })
+      return root.addChildren([parent.addChildren([child]), login])
+    })
+    expect(preload).not.toHaveBeenCalled()
+    await router.load()
+    expect(preload).toHaveBeenCalledOnce()
+    expect(onError).toHaveBeenCalledExactlyOnceWith(cause)
+    expect(router.state.location.pathname).toBe('/login')
+
+    await router.navigate({ to: '/parent/valid' })
+    expect(router.state.matches[1]?.status).toBe('success')
+    expect(preload).toHaveBeenCalledTimes(2)
+  })
+
+  test('a recorded miss does not report an early layout rejection during client loading', async () => {
+    const onError = vi.fn()
+    const router = await hydrateTree('/app/invalid', () => {
+      const root = new BaseRootRoute({})
+      const app = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'app',
+        ssr: false,
+        loader: async () => 'layout',
+        component: Object.assign(() => null, {
+          preload: async () => {
+            throw new Error('layout')
+          },
+        }),
+        notFoundComponent: () => null,
+        onError,
+      })
+      const page = new BaseRoute({
+        getParentRoute: () => app,
+        path: '$id',
+        params: { parse: parseId },
+      })
+      return root.addChildren([app.addChildren([page])])
+    })
+    await router.load()
+    expect(router.state.matches[1]?.error).toMatchObject({ data: 'invalid id' })
+    expect(onError).not.toHaveBeenCalled()
+  })
+
+  test('failed optional discovery preserves the eagerly available server fallback', async () => {
+    const fallback = vi.fn(async () => {})
+    const hidden = vi.fn(() => redirect({ to: '/login' }))
+    const router = await hydrateTree('/child', (isServer) => {
+      const root = new BaseRootRoute({
+        component: () => null,
+        errorComponent: Object.assign(() => null, {
+          preload: isServer ? undefined : fallback,
+        }),
+      }).lazy(async () => {
+        if (!isServer) {
+          throw new Error('optional discovery')
+        }
+        return { options: { id: '__root__' } }
+      })
+      const child = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'child',
+        beforeLoad: isServer ? undefined : hidden,
+        loader: () => {
+          throw new Error('child')
+        },
+      })
+      return root.addChildren([child])
+    })
+    expect(router.state.resolvedLocation?.pathname).toBe('/child')
+    expect(fallback).toHaveBeenCalledOnce()
+    expect(hidden).not.toHaveBeenCalled()
+  })
+
   test.each(['error', 'redirect'])(
     'a failed options lookup cannot override a recorded child miss (%s)',
     async (kind) => {
@@ -728,34 +829,41 @@ describe('hydration route chunks below a server boundary', () => {
     }
   })
 
-  test('keeps settled fallback context but defers assets below a client-only layout', async () => {
-    const scripts = vi.fn(() => [{ children: 'child()' }])
-    const skipped = vi.fn()
-    const router = await hydrateTree('/invalid', () => {
-      const root = new BaseRootRoute({
-        ssr: false,
-        context: () => ({ tenant: 'acme' }),
+  test.each([false, true])(
+    'a fallback below a client-only layout inherits current context and defers assets (preload=%s)',
+    async (preload) => {
+      const scripts = vi.fn(() => [{ children: 'child()' }])
+      const skipped = vi.fn()
+      const tree = (isServer: boolean) => {
+        const root = new BaseRootRoute({
+          ssr: false,
+          context: () => ({ org: 'acme' }),
+          beforeLoad: () => ({ tenant: isServer ? 'server' : 'client' }),
+          loader: () => 'layout',
+        })
+        const child = new BaseRoute({
+          getParentRoute: () => root,
+          path: '$id',
+          scripts: isServer ? undefined : scripts,
+          beforeLoad: skipped,
+          loader: skipped,
+          context: () => ({ child: true }),
+          params: { parse: parseId },
+          notFoundComponent: () => null,
+        })
+        return root.addChildren([child])
+      }
+      const router = await hydrateTree('/invalid', tree, preload)
+      expect(scripts).not.toHaveBeenCalled()
+      await router.load()
+      expect(router.state.matches[1]).toMatchObject({
+        status: 'notFound',
+        context: { org: 'acme', tenant: 'client', child: true },
       })
-      const child = new BaseRoute({
-        getParentRoute: () => root,
-        path: '$id',
-        scripts,
-        beforeLoad: skipped,
-        context: () => ({ child: true }),
-        params: { parse: parseId },
-        notFoundComponent: () => null,
-      })
-      return root.addChildren([child])
-    })
-    expect(scripts).not.toHaveBeenCalled()
-    await router.load()
-    expect(router.state.matches[1]).toMatchObject({
-      status: 'notFound',
-      context: { tenant: 'acme', child: true },
-    })
-    expect(scripts).toHaveBeenCalledOnce()
-    expect(skipped).not.toHaveBeenCalled()
-  })
+      expect(scripts).toHaveBeenCalledOnce()
+      expect(skipped).not.toHaveBeenCalled()
+    },
+  )
 
   test('respects a child targeted by a parent guard after the pending root handoff', async () => {
     const skipped = vi.fn()
