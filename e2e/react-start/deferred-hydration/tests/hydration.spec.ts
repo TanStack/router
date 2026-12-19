@@ -369,6 +369,207 @@ test.describe('Hydrate HMR', () => {
   })
 })
 
+test.describe('Hydrate dev CSS', () => {
+  test.skip(!isDev, 'dev CSS coverage runs against the dev server only')
+
+  test('keeps direct and component CSS for never() boundaries after hydration without leaking CSS to other routes or fetching never() JS', async ({
+    page,
+  }) => {
+    await page.goto('/')
+    await expectClientRouterReady(page)
+    const homeStyleIds = await page.evaluate(() =>
+      Array.from(
+        document.querySelectorAll('style[data-vite-dev-id]'),
+        (el) => el.getAttribute('data-vite-dev-id') ?? '',
+      ),
+    )
+    expect(
+      homeStyleIds.some((id) => id.includes('never-only.module.css')),
+    ).toBe(false)
+    expect(homeStyleIds.some((id) => id.includes('never-card-plain.css'))).toBe(
+      false,
+    )
+
+    const requestedUrls: Array<string> = []
+    page.on('request', (req) => {
+      requestedUrls.push(req.url())
+    })
+
+    await page.goto('/css')
+    await expectClientRouterReady(page)
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        ),
+    )
+
+    await expectCssProperty(
+      page,
+      'css-never',
+      'background-color',
+      'rgb(34, 85, 119)',
+    )
+    await expectCssProperty(
+      page,
+      'css-never-card',
+      'background-color',
+      'rgb(88, 44, 110)',
+    )
+    await expectCssProperty(
+      page,
+      'css-never-card',
+      'border-bottom-color',
+      'rgb(15, 118, 110)',
+    )
+    if (isVite) {
+      expect(
+        requestedUrls.some((url) => url.includes('NeverStyledCard.tsx')),
+      ).toBe(false)
+    }
+  })
+
+  test('keeps never() CSS after an unrelated CSS HMR update', async ({
+    page,
+  }) => {
+    const editor = createHmrFileEditor({
+      rootDir: import.meta.dirname,
+      files: {
+        outerCss: '../src/routes/css/outer.module.css',
+      },
+    })
+    await editor.capturePromise
+    try {
+      await page.goto('/css')
+      await expectClientRouterReady(page)
+      await expectCssProperty(page, 'css-outer', 'color', 'rgb(12, 34, 56)')
+      await expectCssProperty(
+        page,
+        'css-never',
+        'background-color',
+        'rgb(34, 85, 119)',
+      )
+      await expectCssProperty(
+        page,
+        'css-never-card',
+        'background-color',
+        'rgb(88, 44, 110)',
+      )
+
+      await page.evaluate(() => {
+        ;(window as { sameDocument?: boolean }).sameDocument = true
+      })
+
+      await editor.replaceText(
+        'outerCss',
+        'color: rgb(12, 34, 56);',
+        'color: rgb(200, 10, 20);',
+      )
+
+      await hmrExpect
+        .poll(() =>
+          page
+            .getByTestId('css-outer')
+            .evaluate((el) => getComputedStyle(el).color),
+        )
+        .toBe('rgb(200, 10, 20)')
+
+      expect(
+        await page.evaluate(
+          () => (window as { sameDocument?: boolean }).sameDocument,
+        ),
+      ).toBe(true)
+
+      await expectCssProperty(
+        page,
+        'css-never',
+        'background-color',
+        'rgb(34, 85, 119)',
+      )
+      await expectCssProperty(
+        page,
+        'css-never-card',
+        'background-color',
+        'rgb(88, 44, 110)',
+      )
+    } finally {
+      await editor.restoreFiles()
+    }
+  })
+
+  test('applies CSS HMR edits to never() boundary stylesheets', async ({
+    page,
+  }) => {
+    const editor = createHmrFileEditor({
+      rootDir: import.meta.dirname,
+      files: {
+        plainCss: '../src/shared/never-card-plain.css',
+        neverCss: '../src/routes/css/never-only.module.css',
+      },
+    })
+    await editor.capturePromise
+    try {
+      await page.goto('/css')
+      await expectClientRouterReady(page)
+      await expectCssProperty(
+        page,
+        'css-never-card',
+        'border-bottom-color',
+        'rgb(15, 118, 110)',
+      )
+      await expectCssProperty(
+        page,
+        'css-never',
+        'background-color',
+        'rgb(34, 85, 119)',
+      )
+
+      await page.evaluate(() => {
+        ;(window as { sameDocument?: boolean }).sameDocument = true
+      })
+
+      await editor.replaceText(
+        'plainCss',
+        'border-bottom: 4px solid rgb(15, 118, 110);',
+        'border-bottom: 4px solid rgb(220, 38, 38);',
+      )
+
+      await hmrExpect
+        .poll(() =>
+          page
+            .getByTestId('css-never-card')
+            .evaluate((el) => getComputedStyle(el).borderBottomColor),
+        )
+        .toBe('rgb(220, 38, 38)')
+
+      expect(
+        await page.evaluate(
+          () => (window as { sameDocument?: boolean }).sameDocument,
+        ),
+      ).toBe(true)
+
+      // Vite's default CSS Modules content-hash class names, so editing a
+      // never() CSS Module changes its exported class name and requires a
+      // full reload to update the unhydrated SSR DOM (unlike plain CSS above).
+      await editor.replaceText(
+        'neverCss',
+        'background-color: rgb(34, 85, 119);',
+        'background-color: rgb(11, 122, 233);',
+      )
+
+      await hmrExpect
+        .poll(() =>
+          page
+            .getByTestId('css-never')
+            .evaluate((el) => getComputedStyle(el).backgroundColor),
+        )
+        .toBe('rgb(11, 122, 233)')
+    } finally {
+      await editor.restoreFiles()
+    }
+  })
+})
+
 test.describe('component-level Hydrate runtime strategies', () => {
   test.skip(
     isDev,

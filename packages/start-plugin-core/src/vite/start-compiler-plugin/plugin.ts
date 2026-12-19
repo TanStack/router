@@ -22,6 +22,7 @@ import {
 } from '../../hydrate-when-transform'
 import { resolveViteId } from '../../utils'
 import { appendIdQueryFlag, removeIdQueryFlag } from '../module-id'
+import { createHydrateDevCssPlugins } from './hydrate-dev-css'
 import {
   createViteDevServerFnModuleSpecifierEncoder,
   decodeViteDevServerModuleSpecifier,
@@ -581,6 +582,11 @@ export function startCompilerPlugin(
         },
       },
     },
+    ...createHydrateDevCssPlugins({
+      isClientEnvironment: (envName) =>
+        environmentByName.get(envName)?.type === 'client',
+      transformIdInclude: TRANSFORM_ID_REGEX,
+    }),
     // Validate server function ID in dev mode
     {
       name: 'tanstack-start-core:validate-server-fn-id',

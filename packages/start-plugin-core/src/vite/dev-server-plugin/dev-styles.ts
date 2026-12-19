@@ -19,11 +19,11 @@ const ESCAPE_CSS_COMMENT_END_REGEX = /\*\//g
 const NO_DEPENDENCIES: ReadonlyArray<EnvironmentModuleNode> = []
 const cssTransformCache = new WeakMap<object, string | null>()
 
-function isCssFile(file: string): boolean {
+export function isCssFile(file: string): boolean {
   return CSS_FILE_REGEX.test(file)
 }
 
-function hasCssSideEffectFreeParam(url: string): boolean {
+export function hasCssSideEffectFreeParam(url: string): boolean {
   const queryString = url.split('?')[1]
   if (!queryString) {
     return false
@@ -42,7 +42,7 @@ function hasCssSideEffectFreeParam(url: string): boolean {
  * Resolve a file path to a Vite dev server URL.
  * Files within the root directory use relative paths, files outside use /@fs prefix.
  */
-function resolveDevUrl(rootDirectory: string, filePath: string): string {
+export function resolveDevUrl(rootDirectory: string, filePath: string): string {
   const normalizedPath = filePath.replace(/\\/g, '/')
   const relativePath = path.posix.relative(
     rootDirectory.replace(/\\/g, '/'),

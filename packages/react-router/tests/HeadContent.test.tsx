@@ -5,6 +5,7 @@ import ReactDOMServer from 'react-dom/server'
 import {
   DEV_STYLES_ATTR,
   createInlineCssStyleAsset,
+  markDevStylesStale,
 } from '@tanstack/router-core'
 import {
   HeadContent,
@@ -584,7 +585,7 @@ describe('HeadContent SSR', () => {
     }
   })
 
-  test('HeadContent.dev hydrates SSR dev styles link without mismatches and cleans it up after hydration', async () => {
+  test('HeadContent.dev hydrates SSR dev styles link without mismatches and cleans it up once dev styles are marked stale', async () => {
     const createTree = () => {
       const rootRoute = createRootRoute({
         head: () => ({
@@ -709,6 +710,16 @@ describe('HeadContent SSR', () => {
       } finally {
         errorSpy.mockRestore()
       }
+
+      expect(
+        document.head.querySelector(
+          `link[${DEV_STYLES_ATTR}][href="/dev-styles.css"]`,
+        ),
+      ).not.toBeNull()
+
+      await act(() => {
+        markDevStylesStale()
+      })
 
       await waitFor(() => {
         expect(

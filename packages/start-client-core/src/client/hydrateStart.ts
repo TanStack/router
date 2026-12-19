@@ -1,3 +1,4 @@
+import { markDevStylesStale } from '@tanstack/router-core'
 import { hydrate } from '@tanstack/router-core/ssr/client'
 import { startInstance } from '#tanstack-start-entry'
 import {
@@ -12,6 +13,8 @@ import type { AnyStartInstanceOptions } from '../createStart'
 type HotContext = {
   data?: Record<string, unknown>
   dispose?: (cb: (data: Record<string, unknown>) => void) => void
+  // Vite (Rsbuild dev does not emit the dev styles link)
+  on?: (event: string, cb: (payload?: unknown) => void) => void
 }
 
 declare global {
@@ -57,6 +60,13 @@ async function hydrateStart(): Promise<AnyRouter> {
   }
 
   return router
+}
+
+if (process.env.NODE_ENV !== 'production') {
+  const hot = import.meta.hot ?? import.meta.webpackHot
+  // Tell HeadContent that the SSR dev styles snapshot is outdated, including
+  // when an HMR update lands before a delayed client bootstrap calls hydrateStart.
+  hot?.on?.('vite:afterUpdate', markDevStylesStale)
 }
 
 function hydrateStartWithHmr(): Promise<AnyRouter> {
