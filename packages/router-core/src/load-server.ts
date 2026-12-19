@@ -539,6 +539,24 @@ type ServerChunks = Array<Promise<void | IndexedOutcome> | undefined> & {
   pending?: Array<Promise<void>>
 }
 
+function prepareLayout(
+  route: AnyRoute,
+  chunks: ServerChunks,
+  index: number,
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted()
+  const page = preloadComponent(route.options.component)
+  if (route.options.pendingComponent) {
+    signal?.throwIfAborted()
+    const pending = preloadComponent(route.options.pendingComponent)
+    if (pending) {
+      ;(chunks.pending ??= [])[index] = pending
+    }
+  }
+  return page
+}
+
 function loadNormalChunks(
   router: AnyRouter,
   lane: ContextualizedLane,
@@ -557,34 +575,25 @@ function loadNormalChunks(
     const route = getRoute(router, match)
     const options =
       index !== selection?.[0] && route.lazyFn && loadOptions(route, lane)
-    const prepare = () => {
-      signal?.throwIfAborted()
-      const page = preloadComponent(route.options.component)
-      if (route.options.pendingComponent) {
-        signal?.throwIfAborted()
-        const pending = preloadComponent(route.options.pendingComponent)
-        if (pending) {
-          ;(chunks.pending ??= [])[index] = pending
-        }
-      }
-      return page
-    }
-    const chunk = options
-      ? options.then(
-          prepare,
-          (cause): IndexedOutcome => [
-            index,
-            stampNotFound(
-              match,
-              normalizeError(router, lane, route, cause, signal),
-            ),
-          ],
-        )
-      : prepare()
-    if (chunk) {
+    if (options) {
+      const chunk = options.then(
+        () => prepareLayout(route, chunks, index, signal),
+        (cause): IndexedOutcome => [
+          index,
+          stampNotFound(
+            match,
+            normalizeError(router, lane, route, cause, signal),
+          ),
+        ],
+      )
       // Route-order reduction can return before later options settle.
       void chunk.catch(() => {})
       chunks[index] = chunk
+    } else {
+      const page = prepareLayout(route, chunks, index, signal)
+      if (page) {
+        chunks[index] = page
+      }
     }
   }
 }
@@ -725,9 +734,11 @@ async function executeServerLane(
     // A failed options import may redirect the miss to a descendant.
     // Only then do we still need the failed route's eager layout.
     if (cursor < started && cursor < end) {
-      signal?.throwIfAborted()
-      chunks[cursor] = preloadComponent(
-        getRoute(router, lane.matches[cursor]!).options.component,
+      chunks[cursor] = prepareLayout(
+        getRoute(router, lane.matches[cursor]!),
+        chunks,
+        cursor,
+        signal,
       )
     }
     if (end > started) {
@@ -757,18 +768,6 @@ async function executeServerLane(
     }
     boundary = installFailure(lane.matches, selected).index
   }
-  if (chunks.pending) {
-    // A healthy handler can itself suspend. Ignore speculative pending UI
-    // beyond the visible layouts or from the failed route onward.
-    if (selected) {
-      chunks.pending.length = Math.min(
-        chunks.pending.length,
-        selected[2]![1],
-        selected[0],
-      )
-    }
-    await Promise.all(chunks.pending)
-  }
   if (boundary >= 0) {
     abortMatches(lane.matches, boundary + 1)
     const match = lane.matches[boundary]!
@@ -776,10 +775,19 @@ async function executeServerLane(
       const ready = selected
         ? selected[3]
         : prepareFallback(router, match, signal)
-      if (ready !== true) {
-        await ready
+      if (ready && ready !== true) {
+        await waitFor(ready, signal)
       }
-      signal?.throwIfAborted()
+    }
+  }
+  // Even the source of a targeted miss can still render a layout and suspend.
+  const pendingUI = chunks.pending
+  if (pendingUI) {
+    if (selection && pendingUI.length > selection[1]) {
+      pendingUI.length = selection[1]
+    }
+    if (pendingUI.length) {
+      await waitFor(Promise.all(pendingUI), signal)
     }
   }
 
