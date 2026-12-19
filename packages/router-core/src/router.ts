@@ -2223,8 +2223,13 @@ export class RouterCore<
 
     // A mask that reads the current location marks the whole result through
     // `usedCurrent`. Route masks belong to the route tree and options, whose
-    // updates replace the cache.
-    if (!(isServer ?? this.isServer) && !usedCurrent && opts._fromLocation) {
+    // updates replace the cache. Route matching builds one-shot options.
+    if (
+      !(isServer ?? this.isServer) &&
+      !usedCurrent &&
+      opts._fromLocation &&
+      !opts.leaveParams
+    ) {
       this.staticLocations!.set(opts, next)
     }
 
@@ -2695,8 +2700,19 @@ export class RouterCore<
     TDefaultStructuralSharingOption,
     TRouterHistory
   > = (location, opts) => {
+    const isPending = this.stores.status.get() === 'pending'
+    if (opts?.pending && !isPending) {
+      return false
+    }
+
+    const pending = opts?.pending ?? !isPending
+    const baseLocation = pending
+      ? this.latestLocation
+      : this.stores.resolvedLocation.get() || this.stores.location.get()
+
     const matchLocation = {
       ...location,
+      _fromLocation: baseLocation,
       to: location.to
         ? resolvePath(
             location.from || '',
@@ -2709,17 +2725,6 @@ export class RouterCore<
       leaveParams: true,
     }
     const next = this.buildLocation(matchLocation as any)
-
-    const isPending = this.stores.status.get() === 'pending'
-    if (opts?.pending && !isPending) {
-      return false
-    }
-
-    const pending = opts?.pending ?? !isPending
-
-    const baseLocation = pending
-      ? this.latestLocation
-      : this.stores.resolvedLocation.get() || this.stores.location.get()
 
     const match = findSingleMatch(
       next.pathname,
