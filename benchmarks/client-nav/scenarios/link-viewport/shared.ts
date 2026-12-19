@@ -43,23 +43,31 @@ export const scenarioSteps: ReadonlyArray<ScenarioStep> = stepDefs.map(
   (step) => step.testId,
 )
 
+const stubThresholds: ReadonlyArray<number> = [0]
+
 /**
- * Minimal `IntersectionObserver` that tracks its observed targets and never
- * invokes its callback, installed only between `before()` and `after()`.
- * Its counters let the untimed warm-up lap check that every mounted viewport
- * Link was observed exactly once and released on unmount, whether through
- * `unobserve` or `disconnect`.
+ * Minimal `IntersectionObserver` that never invokes its callback, installed
+ * only between `before()` and `after()`. Measured iterations only count
+ * observations, so per-Link and shared observers pay the same stub cost.
+ * During the untimed warm-up lap the stub also records targets, so each step
+ * can check that every mounted viewport Link is observed exactly once and
+ * released on unmount, whether through `unobserve` or `disconnect`. Teardown
+ * checks that no observation remains.
  */
 export function createViewportObserverStub() {
-  const counts = { observed: 0, released: 0, live: 0 }
+  let tracking = false
+  let live = 0
+  const counts = { observed: 0, released: 0 }
   let previous = { ...counts }
+  const liveTargets = new Set<Element>()
 
   class StubIntersectionObserver implements IntersectionObserver {
     readonly root = null
     readonly rootMargin: string
     readonly scrollMargin = '0px'
-    readonly thresholds: ReadonlyArray<number> = [0]
-    private readonly targets = new Set<Element>()
+    readonly thresholds = stubThresholds
+    private observed = 0
+    private targets?: Set<Element>
 
     constructor(
       _callback: IntersectionObserverCallback,
@@ -69,24 +77,33 @@ export function createViewportObserverStub() {
     }
 
     observe(target: Element) {
-      if (!this.targets.has(target)) {
-        this.targets.add(target)
+      this.observed++
+      live++
+      if (tracking) {
         counts.observed++
-        counts.live++
+        ;(this.targets ??= new Set()).add(target)
+        liveTargets.add(target)
       }
     }
 
     unobserve(target: Element) {
-      if (this.targets.delete(target)) {
+      this.observed--
+      live--
+      if (tracking) {
         counts.released++
-        counts.live--
+        this.targets?.delete(target)
+        liveTargets.delete(target)
       }
     }
 
     disconnect() {
-      counts.released += this.targets.size
-      counts.live -= this.targets.size
-      this.targets.clear()
+      live -= this.observed
+      if (tracking) {
+        counts.released += this.observed
+        this.targets?.forEach((target) => liveTargets.delete(target))
+        this.targets?.clear()
+      }
+      this.observed = 0
     }
 
     takeRecords(): Array<IntersectionObserverEntry> {
@@ -95,7 +112,21 @@ export function createViewportObserverStub() {
   }
 
   const globals = globalThis as { IntersectionObserver?: unknown }
-  let original: unknown
+  let original: PropertyDescriptor | undefined
+  let installed = false
+
+  function uninstall() {
+    if (!installed) {
+      return
+    }
+    installed = false
+    tracking = false
+    if (original) {
+      Object.defineProperty(globals, 'IntersectionObserver', original)
+    } else {
+      delete globals.IntersectionObserver
+    }
+  }
 
   function assertStepResult(stepIndex: number, container: HTMLElement) {
     const step = stepDefs[stepIndex]!
@@ -122,10 +153,12 @@ export function createViewportObserverStub() {
     if (
       observed !== step.linkCount ||
       released !== expectedReleased ||
-      counts.live !== step.linkCount
+      live !== step.linkCount ||
+      liveTargets.size !== step.linkCount ||
+      Array.from(links).some((link) => !liveTargets.has(link))
     ) {
       throw new Error(
-        `Expected ${step.linkCount} observe(s), ${expectedReleased} release(s) and ${step.linkCount} observed target(s) after step ${stepIndex}, received ${observed}, ${released} and ${counts.live}`,
+        `Expected each of the ${step.linkCount} mounted viewport link(s) to be observed once and ${expectedReleased} release(s) after step ${stepIndex}, received ${observed} observe(s), ${released} release(s) and ${liveTargets.size} observed target(s)`,
       )
     }
   }
@@ -139,14 +172,35 @@ export function createViewportObserverStub() {
       return {
         ...scenario,
         async before() {
-          original = globals.IntersectionObserver
+          original = Object.getOwnPropertyDescriptor(
+            globals,
+            'IntersectionObserver',
+          )
           globals.IntersectionObserver = StubIntersectionObserver
+          installed = true
+          tracking = true
+          live = 0
+          liveTargets.clear()
           previous = { ...counts }
-          await scenario.before()
+          try {
+            await scenario.before()
+          } catch (error) {
+            uninstall()
+            throw error
+          }
+          tracking = false
         },
         after() {
-          scenario.after()
-          globals.IntersectionObserver = original
+          try {
+            scenario.after()
+          } finally {
+            uninstall()
+          }
+          if (live !== 0) {
+            throw new Error(
+              `Expected no observed viewport targets after teardown, received ${live}`,
+            )
+          }
         },
       }
     },
