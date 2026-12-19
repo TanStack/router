@@ -126,6 +126,32 @@ describe('loader user-thrown abort values', () => {
     expect(render).not.toHaveBeenCalled()
   })
 
+  test('a queued request abort wins before a synchronous loader failure is reported', async () => {
+    const request = new AbortController()
+    const cancellation = new Error('request disconnected')
+    const onError = vi.fn()
+    const root = new BaseRootRoute({})
+    const child = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/',
+      loader: () => {
+        queueMicrotask(() => queueMicrotask(() => request.abort(cancellation)))
+        throw new Error('obsolete loader failure')
+      },
+      onError,
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([child]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      isServer: true,
+    })
+
+    await expect(loadServerResponse(router, '/', request.signal)).rejects.toBe(
+      cancellation,
+    )
+    expect(onError).not.toHaveBeenCalled()
+  })
+
   test.each(['direct', 'document'] as const)(
     'a canceled %s load aborts deferred data before it resumes after projection',
     async (mode) => {

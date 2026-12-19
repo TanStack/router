@@ -178,3 +178,38 @@ test('server parentMatchPromise exposes the error selected by onError', async ()
     error: selected,
   })
 })
+
+test('SSR publishes loaderless matches between child loader entry and its first continuation', async () => {
+  let readStatuses!: () => Array<string>
+  const rootRoute = new BaseRootRoute({
+    beforeLoad: ({ matches }) => {
+      readStatuses = () => matches.map((match) => match.status)
+    },
+  })
+  const parentRoute = new BaseRoute({
+    getParentRoute: () => rootRoute,
+    path: '/parent',
+    beforeLoad: () => ({}),
+  })
+  const childRoute = new BaseRoute({
+    getParentRoute: () => parentRoute,
+    path: '/child',
+    loader: async ({ parentMatchPromise }) => {
+      const entry = readStatuses()
+      await parentMatchPromise
+      return [entry, readStatuses()]
+    },
+  })
+  const router = createTestRouter({
+    routeTree: rootRoute.addChildren([parentRoute.addChildren([childRoute])]),
+    history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+    isServer: true,
+  })
+
+  await router.load()
+
+  expect(router.state.matches.at(-1)?.loaderData).toEqual([
+    ['pending', 'pending', 'pending'],
+    ['success', 'success', 'pending'],
+  ])
+})
