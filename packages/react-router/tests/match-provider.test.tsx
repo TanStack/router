@@ -174,9 +174,14 @@ test.each([false, true])(
   },
 )
 
-test.each([true, false])(
-  'SSR places scroll restoration after the page inside the document (shell: %s)',
-  async (shell) => {
+test.each([
+  [true, false],
+  [false, false],
+  [true, true],
+  [false, true],
+])(
+  'SSR restores scroll after the visible content (shell: %s, miss: %s)',
+  async (shell, missing) => {
     function Document({ children }: { children: React.ReactNode }) {
       return (
         <html>
@@ -186,6 +191,7 @@ test.each([true, false])(
     }
     const root = createRootRoute({
       shellComponent: shell ? Document : undefined,
+      notFoundComponent: () => <p>Missing</p>,
       component: shell
         ? Outlet
         : () => (
@@ -197,6 +203,11 @@ test.each([true, false])(
     const page = createRoute({
       getParentRoute: () => root,
       path: '/',
+      loader: () => {
+        if (missing) {
+          throw notFound()
+        }
+      },
       component: () => <p>Content</p>,
     })
     const router = createRouter({
@@ -208,8 +219,10 @@ test.each([true, false])(
     await router.load()
     const html = renderToString(<RouterProvider router={router} />)
     const key = 'tsr-scroll-restoration-v1_3'
+    const content = missing ? '<p>Missing</p>' : '<p>Content</p>'
+    expect(html).toContain(content)
     expect(html.split(key)).toHaveLength(2)
-    expect(html.indexOf(key)).toBeGreaterThan(html.indexOf('<p>Content</p>'))
+    expect(html.indexOf(key)).toBeGreaterThan(html.indexOf(content))
     expect(html.indexOf(key)).toBeLessThan(html.indexOf('</body>'))
   },
 )
@@ -238,10 +251,12 @@ test('the application Suspense boundary owns a suspended root outlet fallback', 
     history: createMemoryHistory(),
     defaultPendingComponent: () => <p>Router</p>,
     isServer: true,
+    scrollRestoration: true,
   })
   await router.load()
   const html = renderToString(<RouterProvider router={router} />)
   expect(html).toContain('<p>Application</p>')
+  expect(html).toContain('tsr-scroll-restoration-v1_3')
 })
 
 test('server shell and nested component read their nearest match context', async () => {

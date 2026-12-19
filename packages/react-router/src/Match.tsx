@@ -15,6 +15,7 @@ import { matchContext } from './matchContext'
 import { DefaultGlobalNotFound } from './not-found'
 import { ScrollRestoration } from './scroll-restoration'
 import { ClientOnly } from './ClientOnly'
+import { reactUse } from './utils'
 import {
   nonRouteComponentContext,
   wrapInNonRouteComponentContext,
@@ -171,13 +172,13 @@ export function matchView(
 
   const Shell =
     route.isRoot && (route.options as RootRouteOptions).shellComponent
-  // A shell-less layout can own <html> itself. React 18 closes the document
-  // before a sibling script, so in that case restore inside the root outlet.
+  // React 19 places trailing scripts before </body>. React 18 closes a
+  // shell-less root document first, so use its outlet when it renders.
   const scrollRestoration =
     (isServer ?? router.isServer) &&
     router.options.scrollRestoration &&
     route.isRoot &&
-    (Shell || match.status !== 'success') ? (
+    (Shell || reactUse || match.status !== 'success') ? (
       <ScrollRestoration />
     ) : null
   return Shell ? (
@@ -325,9 +326,10 @@ export const Outlet = React.memo(function OutletImpl() {
   }
   const scrollRestoration =
     (isServer ?? router.isServer) &&
+    !reactUse &&
     routeId === rootRouteId &&
     router.options.scrollRestoration &&
-    !router.routeTree.options.shellComponent ? (
+    !(router.routeTree.options as RootRouteOptions).shellComponent ? (
       <ScrollRestoration />
     ) : null
   if (child.routeId === routeId) {
