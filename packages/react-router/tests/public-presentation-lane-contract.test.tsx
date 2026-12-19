@@ -4,6 +4,7 @@ import { createControlledPromise } from '@tanstack/router-core'
 import {
   Outlet,
   RouterProvider,
+  createLazyRoute,
   createMemoryHistory,
   createRootRoute,
   createRoute,
@@ -133,7 +134,12 @@ describe('public presentation lane contracts', () => {
     }
   })
 
-  test('same-boundary takeover republishes successor search without restarting pendingMinMs', async () => {
+  test.each(['guard', 'lazy'])(
+    'same-boundary takeover republishes successor search without restarting pendingMinMs (%s)',
+    checkTakeover,
+  )
+
+  async function checkTakeover(source: string) {
     const firstGate = createControlledPromise<void>()
     const secondGate = createControlledPromise<void>()
 
@@ -152,13 +158,21 @@ describe('public presentation lane contracts', () => {
       pendingMs: 0,
       pendingMinMs: 100,
       pendingComponent: () => <div>Loading page</div>,
-      beforeLoad: ({ search }) =>
-        search.revision === 1 ? firstGate : secondGate,
+      beforeLoad:
+        source === 'guard'
+          ? ({ search }) => (search.revision === 1 ? firstGate : secondGate)
+          : undefined,
       component: () => {
         const search = pageRoute.useSearch()
         return <div>Page revision {search.revision}</div>
       },
     })
+    if (source === 'lazy') {
+      pageRoute.lazy(async () => {
+        await firstGate
+        return createLazyRoute('/page')({})
+      })
+    }
     const router = createRouter({
       routeTree: rootRoute.addChildren([indexRoute, pageRoute]),
       history: createMemoryHistory({ initialEntries: ['/'] }),
@@ -186,6 +200,9 @@ describe('public presentation lane contracts', () => {
       expect(router.state.matches.at(-1)?.search).toMatchObject({ revision: 1 })
 
       await act(async () => {
+        if (source === 'lazy') {
+          firstGate.resolve()
+        }
         await vi.advanceTimersByTimeAsync(25)
       })
 
@@ -241,7 +258,7 @@ describe('public presentation lane contracts', () => {
     }).toEqual({ settled: true, rendered: true })
     expect(screen.getByText('Page revision 2')).toBeInTheDocument()
     expect(screen.queryByText('Loading page')).not.toBeInTheDocument()
-  })
+  }
 
   test('an earlier pending-ineligible boundary retires a deeper pending minimum', async () => {
     const childReloadStarted = createControlledPromise<void>()

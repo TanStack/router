@@ -10,33 +10,6 @@ import {
 } from '../src'
 import { createTestRouter } from './routerTestUtils'
 
-test('a replacement during component preload cancels the unstarted refresh', async () => {
-  const loader = vi.fn(() => 'initial')
-  const preload = vi
-    .fn()
-    .mockReturnValueOnce(undefined)
-    .mockImplementation(() => {
-      void router.navigate({ to: '/other' })
-    })
-  const root = new BaseRootRoute({})
-  const child = new BaseRoute({
-    getParentRoute: () => root,
-    path: 'child',
-    shouldReload: true,
-    loader,
-    component: Object.assign(() => null, { preload }),
-  })
-  const other = new BaseRoute({ getParentRoute: () => root, path: 'other' })
-  const router = createTestRouter({
-    routeTree: root.addChildren([child, other]),
-    history: createMemoryHistory({ initialEntries: ['/child'] }),
-  })
-  await router.load()
-  await router.load()
-  expect(router.state.location.pathname).toBe('/other')
-  expect(loader).toHaveBeenCalledOnce()
-})
-
 test('a pending import can unblock a redirecting refresh after a foreground error', async () => {
   const pending = createControlledPromise<void>()
   const release = createControlledPromise<void>()

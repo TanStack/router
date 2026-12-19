@@ -482,8 +482,11 @@ describe('hydration asset currentness', () => {
 
   test('a replacement during layout preparation skips the old pending import', async () => {
     const pending = vi.fn()
+    const started = createControlledPromise<void>()
+    const layout = createControlledPromise<void>()
     const preload = vi.fn().mockImplementationOnce(() => {
-      void router.navigate({ to: '/new' })
+      started.resolve()
+      return layout
     })
     const root = new BaseRootRoute({
       component: Object.assign(() => null, { preload }),
@@ -509,8 +512,12 @@ describe('hydration asset currentness', () => {
         u: Date.now(),
       })),
     )
-    await hydrate(router)
-    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/new'))
+    const hydration = hydrate(router)
+    await started
+    await router.navigate({ to: '/new' })
+    layout.resolve()
+    await hydration
+    expect(router.state.location.pathname).toBe('/new')
     expect(pending).not.toHaveBeenCalled()
   })
 

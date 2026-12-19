@@ -14,25 +14,24 @@ afterEach(() => {
 })
 
 describe('public preload lane contracts', () => {
-  test('component preparation can preload the same in-flight loader', async () => {
+  test('a preload shares the active loader during component preparation', async () => {
     const loader = vi.fn(() => 'shared')
-    let preload: Promise<unknown> | undefined
+    const ready = createControlledPromise<void>()
     const root = new BaseRootRoute({})
     const page = new BaseRoute({
       getParentRoute: () => root,
       path: 'page',
       loader,
-      component: Object.assign(() => null, {
-        preload: vi.fn().mockImplementationOnce(() => {
-          preload = router.preloadRoute({ to: '/page' })
-        }),
-      }),
+      component: Object.assign(() => null, { preload: () => ready }),
     })
     const router = createTestRouter({
       routeTree: root.addChildren([page]),
       history: createMemoryHistory({ initialEntries: ['/page'] }),
     })
-    await router.load()
+    const load = router.load({ sync: true })
+    const preload = router.preloadRoute({ to: '/page' })
+    ready.resolve()
+    await load
     expect(await preload).toMatchObject([{}, { loaderData: 'shared' }])
     expect(loader).toHaveBeenCalledOnce()
     expect(router.state.matches.at(-1)?.loaderData).toBe('shared')

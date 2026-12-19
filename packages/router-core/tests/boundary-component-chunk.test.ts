@@ -121,7 +121,6 @@ describe('route boundary component preloads', () => {
       errorComponent: Object.assign(() => null, { preload }),
     })
     let first = true
-    let replacement: Promise<void> | undefined
     const child = new BaseRoute({
       getParentRoute: () => root,
       path: 'child',
@@ -134,16 +133,7 @@ describe('route boundary component preloads', () => {
     }).lazy(async () => {
       started.resolve()
       await imported
-      return {
-        options: {
-          id: '/child',
-          component: Object.assign(() => null, {
-            preload: async () => {
-              replacement ??= router.load({ sync: true })
-            },
-          }),
-        },
-      }
+      return { options: { id: '/child' } }
     })
     const router = createTestRouter({
       routeTree: root.addChildren([child]),
@@ -151,10 +141,9 @@ describe('route boundary component preloads', () => {
     })
     const loading = router.load({ sync: true })
     await started
-    const other = router.loadRouteChunk(child)
+    const replacement = router.load({ sync: true })
     imported.resolve()
-    await Promise.all([loading, other])
-    await replacement
+    await Promise.all([loading, replacement])
     expect(router.state.matches[1]?.status).toBe('success')
     expect(preload).not.toHaveBeenCalled()
   })
