@@ -138,9 +138,10 @@ describe('route boundary component preloads', () => {
     async (isServer) => {
       const pending = createControlledPromise<void>()
       pendingGates.push(pending)
+      const preload = vi.fn(() => pending)
       const root = new BaseRootRoute({
         onError: () => {
-          throw notFound({ routeId: child.id })
+          throw notFound({ routeId: parent.id })
         },
       })
       if (isServer) {
@@ -151,13 +152,12 @@ describe('route boundary component preloads', () => {
       const parent = new BaseRoute({
         getParentRoute: () => root,
         path: 'parent',
-        pendingMs: Infinity,
-        pendingComponent: Object.assign(() => null, { preload: () => pending }),
+        pendingComponent: Object.assign(() => null, { preload }),
+        notFoundComponent: () => null,
       })
       const child = new BaseRoute({
         getParentRoute: () => parent,
         path: 'child',
-        notFoundComponent: () => null,
       })
       if (!isServer) {
         child.lazy(async () => {
@@ -176,6 +176,7 @@ describe('route boundary component preloads', () => {
       const done = vi.fn()
       void load.then(done)
       await vi.waitFor(() => expect(done).toHaveBeenCalledOnce())
+      expect(preload).toHaveBeenCalledOnce()
       if (isServer) {
         expect((await load)?.status).toBe(404)
       } else {
@@ -183,6 +184,41 @@ describe('route boundary component preloads', () => {
       }
     },
   )
+
+  test('SSR cancels a hidden loader before waiting for the handling layout to render', async () => {
+    const pending = createControlledPromise<void>()
+    const started = createControlledPromise<void>()
+    const aborted = vi.fn()
+    pendingGates.push(pending)
+    const root = new BaseRootRoute({
+      pendingComponent: Object.assign(() => null, {
+        preload: () => {
+          started.resolve()
+          return pending
+        },
+      }),
+      errorComponent: () => null,
+    })
+    const child = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'child',
+      loader: ({ abortController }) => {
+        abortController.signal.addEventListener('abort', aborted)
+        throw new Error('offline')
+      },
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([child]),
+      isServer: true,
+    })
+    const response = loadServerResponse(router, '/child')
+    pendingLoads.push(response)
+    await started
+    await vi.waitFor(() => expect(aborted).toHaveBeenCalledOnce())
+    pending.resolve()
+    expect((await response).status).toBe(500)
+  })
+
   test('errorComponent preload resolves without waiting for a pending route component preload', async () => {
     const componentGate = createControlledPromise<void>()
     const errorComponentGate = createControlledPromise<void>()

@@ -22,23 +22,30 @@ import {
 afterEach(cleanup)
 
 test.each([
-  ['/', false],
-  ['/missing', true],
-  ['/known/missing', false],
-  ['/known', false],
-  ['/known', true],
-  ['/error', false],
-  ['/error', true],
+  ['/', 'normal'],
+  ['/missing', 'root'],
+  ['/known/missing', 'child'],
+  ['/known', 'child'],
+  ['/known', 'root'],
+  ['/error', 'child'],
+  ['/error', 'root'],
+  ['/target', 'root loader'],
+  ['/target', 'root lazy options'],
 ] as const)(
-  'a lazy pending component is ready when the root suspends during SSR at %s (root handler: %s)',
-  async (path, handleAtRoot) => {
+  'a lazy pending component is ready when the root suspends during SSR at %s (%s)',
+  async (path, scenario) => {
     const wait = createControlledPromise<string>()
+    const targetChild = () => {
+      throw notFound({ routeId: '/target' })
+    }
     const handlers = {
       notFoundComponent: () => <p>Missing</p>,
       errorComponent: () => <p>Error</p>,
     }
     const root = createRootRoute({
-      ...(handleAtRoot && handlers),
+      ...(scenario === 'root' && handlers),
+      loader: scenario === 'root loader' ? targetChild : undefined,
+      onError: scenario === 'root lazy options' ? targetChild : undefined,
       shellComponent: ({ children }) => (
         <html>
           <body>{children}</body>
@@ -52,7 +59,17 @@ test.each([
         <Await promise={wait}>{(value) => <p>{value}</p>}</Await>
       ),
     })
+    if (scenario === 'root lazy options') {
+      root.lazy(async () => {
+        throw new Error('route options')
+      })
+    }
     const index = createRoute({ getParentRoute: () => root, path: '/' })
+    const target = createRoute({
+      getParentRoute: () => root,
+      path: 'target',
+      ...handlers,
+    })
     const known = createRoute({
       getParentRoute: () => root,
       path: 'known',
@@ -62,7 +79,7 @@ test.each([
               throw notFound()
             }
           : undefined,
-      ...(!handleAtRoot && handlers),
+      ...(scenario === 'child' && handlers),
     })
     const error = createRoute({
       getParentRoute: () => root,
@@ -70,10 +87,10 @@ test.each([
       loader: () => {
         throw new Error('offline')
       },
-      ...(!handleAtRoot && handlers),
+      ...(scenario === 'child' && handlers),
     })
     const router = createRouter({
-      routeTree: root.addChildren([index, known, error]),
+      routeTree: root.addChildren([index, known, error, target]),
       history: createMemoryHistory({ initialEntries: [path] }),
       isServer: true,
     })
