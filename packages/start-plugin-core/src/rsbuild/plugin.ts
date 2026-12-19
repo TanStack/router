@@ -826,13 +826,19 @@ function seedResolveModules(
   }
 }
 
+/**
+ * Rebuilds the modules whose identifier contains `modulePath`. On Windows,
+ * Rspack's identifiers use backslashes while the virtual module paths join
+ * the root with forward slashes, so both sides are normalized.
+ */
 function rebuildModulesContaining(
   compilation: RspackCompilationExtended,
-  identifierFragment: string,
+  modulePath: string,
 ): Promise<void> {
+  const normalizedPath = normalizePath(modulePath)
   const rebuilds: Array<Promise<void>> = []
   for (const mod of compilation.modules) {
-    if (!mod.identifier().includes(identifierFragment)) {
+    if (!normalizePath(mod.identifier()).includes(normalizedPath)) {
       continue
     }
 
