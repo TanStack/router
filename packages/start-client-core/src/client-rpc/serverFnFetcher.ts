@@ -332,8 +332,11 @@ async function getResponse(fn: () => Promise<Response>) {
     throw new Error(await response.text())
   }
 
-  // Or return the response itself
-  return response
+  // The server tags every response it produces, so an untagged 2xx non-JSON
+  // response came from something in between (proxy, bot challenge, ...).
+  throw new Error(
+    `Unexpected server function response: ${response.status} ${contentType}`,
+  )
 }
 
 /** Processes the complete JSON values emitted by the frame decoder. */
