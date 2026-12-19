@@ -45,7 +45,7 @@ type IndexedOutcome = [
   index: number,
   outcome: LoaderOutcome,
   boundary?: Boundary,
-  ready?: Promise<void>,
+  ready?: Promise<void> | true,
 ]
 
 type ContextualizedLane = ServerLane<'contextualized'> & {
@@ -142,8 +142,11 @@ function materializeRedirect(
   }
   signal?.throwIfAborted()
   try {
-    const response = outcome[1].clone() as AnyRedirect
-    response.options = { ...outcome[1].options, _fromLocation: lane.location }
+    // Resolution mutates the headers and options. A shared redirect must
+    // never retain this request's location, even when it came from a loader.
+    const source = outcome[1]
+    const response = source.clone() as AnyRedirect
+    response.options = { ...source.options, _fromLocation: lane.location }
     router.resolveRedirect(response)
     signal?.throwIfAborted()
     return [REDIRECTED, response]
@@ -579,7 +582,7 @@ function loadNormalChunks(
     const prepare = (layoutOnly = true): ServerChunk => {
       signal?.throwIfAborted()
       try {
-        const component = preloadComponent(route, 'component')
+        const component = preloadComponent(route.options.component)
         if (
           layoutOnly ||
           !(route.options.pendingComponent as PreloadableObj | undefined)
@@ -588,7 +591,7 @@ function loadNormalChunks(
           return component?.then(() => undefined, failed)
         }
         if (!component) {
-          return preloadComponent(route, 'pendingComponent')?.then(
+          return preloadComponent(route.options.pendingComponent)?.then(
             () => undefined,
             failed,
           )
@@ -597,7 +600,7 @@ function loadNormalChunks(
         // first and its onError targets a descendant.
         const pending = async () => {
           try {
-            await preloadComponent(route, 'pendingComponent')
+            await preloadComponent(route.options.pendingComponent)
           } catch (cause) {
             throw () => ({
               ...failed(cause),
@@ -671,14 +674,14 @@ async function executeServerLane(
   if (lane.failure?.[1][0] === REDIRECTED) {
     loaderEnd = 0
   } else if (lane.failure?.[1][0] === NOT_FOUND) {
-    lane.failure[2] = await getBoundary(
+    const boundary = await getBoundary(
       router,
       lane,
       lane.matches,
       lane.failure,
       signal,
     )
-    loaderEnd = Math.min(loaderEnd, lane.failure[2][0] + 1)
+    loaderEnd = Math.min(loaderEnd, boundary[0] + 1)
   }
 
   const tasks: Array<LoaderTask> = []
@@ -805,7 +808,12 @@ async function executeServerLane(
     abortMatches(lane.matches, boundary + 1)
     const match = lane.matches[boundary]!
     if (match.ssr === true) {
-      await (selected ? selected[3] : prepareFallback(router, match, signal))
+      const ready = selected
+        ? selected[3]
+        : prepareFallback(router, match, signal)
+      if (ready !== true) {
+        await ready
+      }
       signal?.throwIfAborted()
     }
   }
