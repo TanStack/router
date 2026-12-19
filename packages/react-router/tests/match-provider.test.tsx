@@ -21,11 +21,24 @@ import {
 
 afterEach(cleanup)
 
-test.each(['/', '/known/missing', '/known', '/error'])(
-  'a lazy pending component is ready when the root suspends during SSR at %s',
-  async (path) => {
+test.each([
+  ['/', false],
+  ['/missing', true],
+  ['/known/missing', false],
+  ['/known', false],
+  ['/known', true],
+  ['/error', false],
+  ['/error', true],
+] as const)(
+  'a lazy pending component is ready when the root suspends during SSR at %s (root handler: %s)',
+  async (path, handleAtRoot) => {
     const wait = createControlledPromise<string>()
+    const handlers = {
+      notFoundComponent: () => <p>Missing</p>,
+      errorComponent: () => <p>Error</p>,
+    }
     const root = createRootRoute({
+      ...(handleAtRoot && handlers),
       shellComponent: ({ children }) => (
         <html>
           <body>{children}</body>
@@ -49,7 +62,7 @@ test.each(['/', '/known/missing', '/known', '/error'])(
               throw notFound()
             }
           : undefined,
-      notFoundComponent: () => <p>Missing</p>,
+      ...(!handleAtRoot && handlers),
     })
     const error = createRoute({
       getParentRoute: () => root,
@@ -57,7 +70,7 @@ test.each(['/', '/known/missing', '/known', '/error'])(
       loader: () => {
         throw new Error('offline')
       },
-      errorComponent: () => <p>Error</p>,
+      ...(!handleAtRoot && handlers),
     })
     const router = createRouter({
       routeTree: root.addChildren([index, known, error]),
