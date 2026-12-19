@@ -33,6 +33,9 @@ function RootComponent() {
         <Link to="/by-element" className="[&.active]:font-bold">
           By-Element
         </Link>
+        <Link to="/pending" preload={false} className="[&.active]:font-bold">
+          Pending
+        </Link>
       </div>
       <Outlet />
       <TanStackRouterDevtools />
@@ -255,12 +258,64 @@ function BarComponent() {
   )
 }
 
+const pendingRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/pending',
+  staleTime: 0,
+  gcTime: 0,
+  pendingMs: 0,
+  pendingMinMs: 0,
+  loader: () =>
+    new Promise<void>((resolve) => {
+      window.__resolvePendingLoader = resolve
+    }),
+  pendingComponent: PendingSkeletonComponent,
+  component: PendingLoadedComponent,
+})
+
+function PendingSkeletonComponent() {
+  return (
+    <div data-testid="pending-skeleton" className="p-2">
+      <h3 id="pending-top">Loading Pending Page...</h3>
+      <div className="space-y-2">
+        {Array.from({ length: 50 }).map((_, i) => (
+          <div
+            key={i}
+            className="h-[100px] p-2 rounded-lg bg-gray-200 dark:bg-gray-800 border"
+          >
+            Skeleton Item {i + 1}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function PendingLoadedComponent() {
+  return (
+    <div data-testid="pending-loaded" className="p-2">
+      <h3 id="greeting">Pending Page Loaded!</h3>
+      <div className="space-y-2">
+        {Array.from({ length: 50 }).map((_, i) => (
+          <div
+            key={i}
+            className="h-[100px] p-2 rounded-lg bg-gray-200 dark:bg-gray-800 border"
+          >
+            Loaded Item {i + 1}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   aboutRoute,
   byElementRoute,
   fooRoute,
   barRoute,
+  pendingRoute,
 ])
 
 const router = createRouter({
@@ -273,6 +328,7 @@ const router = createRouter({
 declare global {
   interface Window {
     invokeOrders: Array<string>
+    __resolvePendingLoader?: () => void
   }
 }
 window.invokeOrders = []

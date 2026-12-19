@@ -1569,10 +1569,14 @@ function offerPending(router: CoordinatorRouter, tx: LoadTransaction): void {
           rendered &&
           router.stores.published.get() === offered &&
           router._pending === session &&
-          session![4 /* ack */] === ack &&
-          !session![2 /* deadline */]
+          session![4 /* ack */] === ack
         ) {
-          session![2 /* deadline */] = Date.now() + min
+          if (!session![2 /* deadline */]) {
+            session![2 /* deadline */] = Date.now() + min
+          }
+          if (router._tx === tx) {
+            router._scroll.p?.(tx[2 /* location */])
+          }
         }
         return rendered
       }))
@@ -1937,12 +1941,17 @@ async function runClientTransaction(
     router.batch(() => {
       router.stores.resolvedLocation.set(toLocation)
       router.stores.status.set('idle')
+      if (router._scroll.d) {
+        router._scroll.d = 2
+      }
       if (router._tx === tx) {
         router.emit({ type: 'onResolved', ...changeInfo })
       }
       if (rendered && router._tx === tx) {
         router.emit({ type: 'onRendered', ...changeInfo })
       }
+      router._scroll.d = 0
+      router._scroll.u = undefined
     })
     if (router._tx !== tx) {
       return
