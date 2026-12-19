@@ -532,6 +532,10 @@ type Step = {
   run: (binding: Binding, batch?: Batch) => void
 }
 
+function sameStep(a: Step, b: Step) {
+  return a.run === b.run && sameLeaf(a.trigger, b.trigger)
+}
+
 type Binding = Timer & {
   step: Step
   router: AnyRouter
@@ -745,10 +749,7 @@ class LinkPlan {
   equals(other: LinkPlan) {
     return (
       this.steps.length === other.steps.length &&
-      this.steps.every(({ trigger, run }, i) => {
-        const step = other.steps[i]!
-        return step.run === run && sameLeaf(trigger, step.trigger)
-      })
+      this.steps.every((step, i) => sameStep(step, other.steps[i]!))
     )
   }
 
@@ -792,21 +793,13 @@ class LinkPlan {
       // Dispose obsolete subscriptions first: a replacement can use the same
       // element-keyed registration as the subscription it's replacing.
       previous?.forEach((old) => {
-        if (
-          !this.steps.some(
-            (step) =>
-              step.run === old.step.run &&
-              sameLeaf(step.trigger, old.step.trigger),
-          )
-        ) {
+        if (!this.steps.some((step) => sameStep(step, old.step))) {
           retire(old)
         }
       })
       for (const step of this.steps) {
-        const { trigger, run } = step
-        const existing = previous?.find(
-          (b) => b.step.run === run && sameLeaf(b.step.trigger, trigger),
-        )
+        const { trigger } = step
+        const existing = previous?.find((b) => sameStep(b.step, step))
         const binding: Binding = existing ?? { step, router, ref }
         bindings.push(binding)
         if (existing) {
