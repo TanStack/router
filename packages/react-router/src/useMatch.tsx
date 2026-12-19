@@ -6,6 +6,7 @@ import { invariant, replaceEqualDeep } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { dummyMatchContext, matchContext } from './matchContext'
 import { useRouter } from './useRouter'
+import { reactUse } from './utils'
 import type {
   StructuralSharingOption,
   ValidateSelected,
@@ -157,9 +158,11 @@ export function useMatchField(
   field?: keyof AnyRouteMatch,
 ) {
   const router = useRouter()
-  const nearestRouteId = React.useContext(
-    opts.from ? dummyMatchContext : matchContext,
-  )
+  const nearestRouteId =
+    (isServer ?? router.isServer) && reactUse
+      ? (opts.from ?? reactUse(matchContext))
+      : // eslint-disable-next-line react-hooks/rules-of-hooks -- environment and React version are static
+        React.useContext(opts.from ? dummyMatchContext : matchContext)
 
   const routeId = opts.from ?? nearestRouteId
   if (isServer ?? router.isServer) {
