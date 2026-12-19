@@ -1622,41 +1622,27 @@ export class RouterCore<
       // which is used to uniquely identify the route match in state
 
       const parentMatch = matches[index - 1]
-
-      let preMatchSearch: Record<string, any>
+      let preMatchSearch: Record<string, any> =
+        parentMatch?.search ?? next.search
       let strictMatchSearch: Record<string, any>
       let searchError: any
-      {
-        // Validate the search params and stabilize them
-        const parentSearch = parentMatch?.search ?? next.search
-        const parentStrictSearch = parentMatch?._strictSearch ?? undefined
-
-        try {
-          const strictSearch =
-            validateSearch(route.options.validateSearch, { ...parentSearch }) ??
-            undefined
-
-          preMatchSearch = {
-            ...parentSearch,
-            ...strictSearch,
-          }
-          strictMatchSearch = { ...parentStrictSearch, ...strictSearch }
-        } catch (err: any) {
-          let searchParamError = err
-          if (!(err instanceof SearchParamError)) {
-            searchParamError = new SearchParamError(err.message, {
-              cause: err,
-            })
-          }
-
-          if (opts?.throwOnError) {
-            throw searchParamError
-          }
-
-          preMatchSearch = parentSearch
-          strictMatchSearch = {}
-          searchError = searchParamError
+      try {
+        const validator = route.options.validateSearch
+        const strictSearch =
+          validator && validateSearch(validator, { ...preMatchSearch })
+        // Read the full search first, but keep the inherited value if either spread throws.
+        const search = { ...preMatchSearch, ...strictSearch }
+        strictMatchSearch = { ...parentMatch?._strictSearch, ...strictSearch }
+        preMatchSearch = search
+      } catch (err: any) {
+        searchError =
+          err instanceof SearchParamError
+            ? err
+            : new SearchParamError(err.message, { cause: err })
+        if (opts?.throwOnError) {
+          throw searchError
         }
+        strictMatchSearch = {}
       }
       // This is where we need to call route.options.loaderDeps() to get any additional
       // deps that the route's loader function might need to run. We need to do this
@@ -2857,32 +2843,29 @@ export function getInitialRouterState(
   }
 }
 
-function validateSearch(validateSearch: AnyValidator, input: unknown): unknown {
-  if (validateSearch == null) return {}
-
+function validateSearch(
+  validateSearch: NonNullable<AnyValidator>,
+  input: unknown,
+): AnySchema | null | undefined {
   if ('~standard' in validateSearch) {
     const result = validateSearch['~standard'].validate(input)
 
-    if (result instanceof Promise)
+    if (result instanceof Promise) {
       throw new SearchParamError('Async validation not supported')
+    }
 
-    if (result.issues)
+    if (result.issues) {
       throw new SearchParamError(JSON.stringify(result.issues, undefined, 2), {
         cause: result,
       })
+    }
 
     return result.value
   }
 
-  if ('parse' in validateSearch) {
-    return validateSearch.parse(input)
-  }
-
-  if (typeof validateSearch === 'function') {
-    return validateSearch(input)
-  }
-
-  return {}
+  return 'parse' in validateSearch
+    ? validateSearch.parse(input)
+    : validateSearch(input)
 }
 
 // Internal readers borrow cached URL params. Copy before exposing or parsing them.
