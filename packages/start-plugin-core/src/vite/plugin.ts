@@ -1,6 +1,6 @@
 import { realpathSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { crawlFrameworkPkgs } from 'vitefu'
+import { dirname, resolve } from 'node:path'
+import { crawlFrameworkPkgs, findDepPkgJsonPath } from 'vitefu'
 import {
   applyResolvedBaseAndOutput,
   applyResolvedRouterBasepath,
@@ -147,12 +147,13 @@ export function tanStackStartVite(
         // this is currently uncached; could be implemented similarly as vite handles lock file changes
         // see https://github.com/vitejs/vite/blob/557f797d29422027e8c451ca50dd84bf8c41b5f0/packages/vite/src/node/optimizer/index.ts#L1282
 
+        // (the configured root, which can be relative: resolved as Vite does,
+        // then physical, as Vite resolves the app's imports from there)
+        const appRoot = realpathSync(
+          viteConfig.root ? resolve(viteConfig.root) : process.cwd(),
+        )
         const crawlFrameworkPkgsResult = await crawlFrameworkPkgs({
-          // (the configured root, which can be relative: resolved as Vite does,
-          // then physical, as Vite resolves the app's imports from there)
-          root: realpathSync(
-            viteConfig.root ? resolve(viteConfig.root) : process.cwd(),
-          ),
+          root: appRoot,
           isBuild: command === 'build',
           isFrameworkPkgByJson(pkgJson) {
             const peerDependencies = pkgJson['peerDependencies']
@@ -169,6 +170,10 @@ export function tanStackStartVite(
             return false
           },
         })
+        const optimizeDepsExclude = await withoutLinkedPackages(
+          crawlFrameworkPkgsResult.optimizeDeps.exclude,
+          appRoot,
+        )
 
         const define = createViteDefineConfig({
           command,
@@ -192,7 +197,7 @@ export function tanStackStartVite(
           const testConfigPlan = createViteTestConfigPlan({
             framework: corePluginOpts.framework,
             entryPaths: configContext.resolveEntries().entryPaths,
-            optimizeDepsExclude: crawlFrameworkPkgsResult.optimizeDeps.exclude,
+            optimizeDepsExclude,
             noExternal: crawlFrameworkPkgsResult.ssr.noExternal.sort(),
           })
 
@@ -217,7 +222,7 @@ export function tanStackStartVite(
           clientOutputDirectory: resolvedStartConfig.outputDirectories.client,
           serverOutputDirectory: resolvedStartConfig.outputDirectories.server,
           serverFnProviderEnv,
-          optimizeDepsExclude: crawlFrameworkPkgsResult.optimizeDeps.exclude,
+          optimizeDepsExclude,
           noExternal: crawlFrameworkPkgsResult.ssr.noExternal.sort(),
         })
 
@@ -317,4 +322,42 @@ function createViteRscForwarder(strategy: ViteRscForwardSsrResolverStrategy) {
   const m = await import.meta.viteRsc.loadModule(${JSON.stringify(strategy.sourceEnvironmentName)}, ${JSON.stringify(strategy.sourceEntry)})
   return m[${JSON.stringify(strategy.exportName)}](id, access)
 }`
+}
+
+/**
+ * Vite never pre-bundles a linked package (its real path is outside
+ * `node_modules`), so excluding one would only stop the dependency scan from
+ * following its imports: their dependencies would then be found mid-run.
+ *
+ * A package can be reachable only from another one of these packages, and
+ * the exclusion is by name, so every copy is resolved from the app and from
+ * each copy found. A name stays excluded while any copy of it is installed.
+ */
+async function withoutLinkedPackages(packages: Array<string>, root: string) {
+  const copies = new Map<string, Set<string>>()
+  const pending = [root]
+  const visited = new Set<string>()
+  while (pending.length > 0) {
+    const dir = pending.pop()!
+    if (visited.has(dir)) {
+      continue
+    }
+    visited.add(dir)
+    for (const name of packages) {
+      const packageJsonPath = await findDepPkgJsonPath(name, dir)
+      if (packageJsonPath !== undefined) {
+        const found = copies.get(name) ?? new Set()
+        found.add(packageJsonPath)
+        copies.set(name, found)
+        pending.push(dirname(packageJsonPath))
+      }
+    }
+  }
+  return packages.filter((name) => {
+    const found = copies.get(name)
+    return (
+      found === undefined ||
+      [...found].some((copy) => /[\\/]node_modules[\\/]/.test(copy))
+    )
+  })
 }
