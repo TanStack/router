@@ -1,6 +1,14 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
+  Link,
   Outlet,
   RouterProvider,
   createControlledPromise,
@@ -947,6 +955,73 @@ test.each([false, true])(
     expect(screen.getByTestId('child')).toBeVisible()
   },
 )
+
+test('a fresh ancestor finishing after a guard failure cannot reveal a skipped child', async () => {
+  const inHead = createControlledPromise<void>()
+  const release = createControlledPromise<void>()
+  const skipped = vi.fn()
+  const root = createRootRoute({
+    validateSearch: (search: Record<string, unknown>) => ({
+      v: Number(search.v),
+    }),
+    loaderDeps: ({ search }) => ({ v: search.v }),
+    loader: ({ deps }) => deps.v,
+    head: async ({ loaderData }) => {
+      if (loaderData === 2) {
+        inHead.resolve()
+        await release
+      }
+      return {}
+    },
+  })
+  const gate = createRoute({
+    getParentRoute: () => root,
+    path: 'gate',
+    beforeLoad: ({ search }) => {
+      if (search.v === 2) {
+        throw new Error('blocked')
+      }
+    },
+    errorComponent: () => <p>Gate failed</p>,
+  })
+  const home = createRoute({
+    getParentRoute: () => gate,
+    path: 'home',
+    component: () => (
+      <Link to="/gate/child" search={{ v: 2 }} preload={false}>
+        Open child
+      </Link>
+    ),
+  })
+  const child = createRoute({
+    getParentRoute: () => gate,
+    path: 'child',
+    loader: skipped,
+    pendingMs: 0,
+    pendingMinMs: 0,
+    pendingComponent: () => <p>Child pending</p>,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([gate.addChildren([home, child])]),
+    history: createMemoryHistory({ initialEntries: ['/gate/home?v=1'] }),
+  })
+  render(<RouterProvider router={router} />)
+  const link = await screen.findByRole('link', { name: 'Open child' })
+  try {
+    await act(async () => {
+      fireEvent.click(link)
+      await inHead
+    })
+    expect(screen.queryByText('Child pending')).not.toBeInTheDocument()
+    expect(link).toBeVisible()
+  } finally {
+    await act(async () => {
+      release.resolve()
+    })
+  }
+  expect(await screen.findByText('Gate failed')).toBeVisible()
+  expect(skipped).not.toHaveBeenCalled()
+})
 
 test('a failure in the last retained guard suppresses descendant pending', async () => {
   const guardStarted = createControlledPromise<void>()

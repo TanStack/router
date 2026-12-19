@@ -1,10 +1,10 @@
 import {
   HeadContent,
   Link,
-  Outlet,
   Scripts,
   createRootRoute,
 } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
 
 export const Route = createRootRoute({
   head: () => ({
@@ -13,10 +13,10 @@ export const Route = createRootRoute({
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
     ],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
+function RootDocument({ children }: { children: ReactNode }) {
   return (
     <html>
       <head>
@@ -64,9 +64,7 @@ function RootComponent() {
           </Link>
         </nav>
 
-        <main style={{ padding: '20px' }}>
-          <Outlet />
-        </main>
+        <main style={{ padding: '20px' }}>{children}</main>
         <Scripts />
       </body>
     </html>

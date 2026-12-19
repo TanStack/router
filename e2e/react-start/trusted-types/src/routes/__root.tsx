@@ -1,10 +1,6 @@
-import {
-  createRootRoute,
-  HeadContent,
-  Outlet,
-  Scripts,
-} from '@tanstack/react-router'
+import { createRootRoute, HeadContent, Scripts } from '@tanstack/react-router'
 import { TanStackRouterDevtoolsInProd } from '@tanstack/react-router-devtools'
+import type { ReactNode } from 'react'
 
 // The devtools only pass the policy their own markup.
 const devtoolsPolicy =
@@ -26,17 +22,17 @@ export const Route = createRootRoute({
       { title: 'Trusted Types Test' },
     ],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
+function RootDocument({ children }: { children: ReactNode }) {
   return (
     <html>
       <head>
         <HeadContent />
       </head>
       <body>
-        <Outlet />
+        {children}
         <TanStackRouterDevtoolsInProd trustedTypesPolicy={devtoolsPolicy} />
         <Scripts />
       </body>

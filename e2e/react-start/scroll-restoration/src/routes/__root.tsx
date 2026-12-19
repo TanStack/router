@@ -53,14 +53,9 @@ export const Route = createRootRoute({
       { rel: 'icon', href: '/favicon.ico' },
     ],
   }),
-  errorComponent: (props) => {
-    return (
-      <RootDocument>
-        <DefaultCatchBoundary {...props} />
-      </RootDocument>
-    )
-  },
+  errorComponent: DefaultCatchBoundary,
   notFoundComponent: () => <NotFound />,
+  shellComponent: RootDocument,
   component: RootComponent,
 })
 
@@ -70,10 +65,10 @@ function RootComponent() {
   }, [])
 
   return (
-    <RootDocument>
+    <>
       <Outlet />
       <TanStackRouterDevtools />
-    </RootDocument>
+    </>
   )
 }
 

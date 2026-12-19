@@ -193,12 +193,12 @@ describe('ssr scripts', () => {
           type: 'module',
         },
       ],
-      component: () => (
+      shellComponent: ({ children }) => (
         <html>
           <head />
           <body>
             <main data-testid="content">content</main>
-            <Outlet />
+            {children}
             <Scripts />
           </body>
         </html>
@@ -616,18 +616,16 @@ describe('scripts with async/defer attributes', () => {
     } satisfies NonNullable<Manifest['routes'][string]['scripts']>[number]
 
     const rootRoute = createRootRoute({
-      component: () => {
-        return (
-          <html>
-            <head />
-            <body>
-              <main data-testid="content">content</main>
-              <Outlet />
-              <Scripts />
-            </body>
-          </html>
-        )
-      },
+      shellComponent: ({ children }) => (
+        <html>
+          <head />
+          <body>
+            <main data-testid="content">content</main>
+            {children}
+            <Scripts />
+          </body>
+        </html>
+      ),
     })
 
     const indexRoute = createRoute({

@@ -3,12 +3,12 @@ import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
 import {
   HeadContent,
   Link,
-  Outlet,
   Scripts,
   createRootRouteWithContext,
 } from '@tanstack/react-router'
 import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
 import { colors } from '~/utils/styles'
+import type { ReactNode } from 'react'
 
 export const Route = createRootRouteWithContext<{
   queryClient: QueryClient
@@ -19,10 +19,10 @@ export const Route = createRootRouteWithContext<{
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
     ],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
+function RootDocument({ children }: { children: ReactNode }) {
   return (
     <html>
       <head>
@@ -123,7 +123,7 @@ function RootComponent() {
           </div>
         </nav>
 
-        <Outlet />
+        {children}
         <TanStackRouterDevtools position="bottom-right" />
         <ReactQueryDevtools buttonPosition="bottom-left" />
         <Scripts />

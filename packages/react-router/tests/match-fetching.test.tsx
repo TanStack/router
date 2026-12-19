@@ -34,6 +34,7 @@ test('a standalone not-found fallback stays visible until the replacement is rea
   const missing = createRoute({
     getParentRoute: () => root,
     path: '/missing',
+    errorComponent: () => <p>Ordinary failure</p>,
     component: () => {
       throw notFound()
     },

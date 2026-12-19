@@ -1,9 +1,5 @@
-import {
-  HeadContent,
-  Outlet,
-  Scripts,
-  createRootRoute,
-} from '@tanstack/react-router'
+import { HeadContent, Scripts, createRootRoute } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
 import '../styles/app.css'
 
 export const Route = createRootRoute({
@@ -14,17 +10,17 @@ export const Route = createRootRoute({
       { title: 'Rsbuild custom server test' },
     ],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
+function RootDocument({ children }: { children: ReactNode }) {
   return (
     <html>
       <head>
         <HeadContent />
       </head>
       <body>
-        <Outlet />
+        {children}
         <Scripts />
       </body>
     </html>

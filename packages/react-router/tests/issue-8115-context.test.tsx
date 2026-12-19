@@ -26,6 +26,7 @@ import {
   createRequestHandler,
   renderRouterToString,
 } from '../src/ssr/server'
+import { readServerDocument } from './utils'
 
 declare module '@tanstack/history' {
   interface HistoryState {
@@ -433,21 +434,9 @@ test('#8115: hydration does not render a successful route with missing context w
       ),
     }),
   )
-  const html = await response.text()
-  const serverDocument = new DOMParser().parseFromString(html, 'text/html')
+  const serverDocument = readServerDocument(await response.text())
 
   expect(serverDocument.body.textContent).toContain('Locale: en')
-  const currentScriptSpy = vi.spyOn(document, 'currentScript', 'get')
-  try {
-    // These scripts come exclusively from this test's renderRouterToString output.
-    for (const script of serverDocument.querySelectorAll('script')) {
-      currentScriptSpy.mockReturnValue(script)
-      new Function(script.textContent ?? '')()
-      script.remove()
-    }
-  } finally {
-    currentScriptSpy.mockRestore()
-  }
   expect(window.$_TSR?.router?.matches.at(-1)?.s).toBe('success')
 
   serverPhase = false

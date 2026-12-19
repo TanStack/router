@@ -2,10 +2,10 @@ import { useState } from 'react'
 import {
   HeadContent,
   Link,
-  Outlet,
   Scripts,
   createRootRoute,
 } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
 
 export const Route = createRootRoute({
   head: () => ({
@@ -15,10 +15,10 @@ export const Route = createRootRoute({
       { title: 'Streaming policy' },
     ],
   }),
-  component: RootDocument,
+  shellComponent: RootDocument,
 })
 
-function RootDocument() {
+function RootDocument({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState('pending')
   return (
     <html>
@@ -34,7 +34,7 @@ function RootDocument() {
         </button>
         <span data-testid="hydration-status">{status}</span>
         <Link to="/">Home</Link>
-        <Outlet />
+        {children}
         <Scripts />
       </body>
     </html>

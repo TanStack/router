@@ -1,10 +1,6 @@
 /// <reference types="vite/client" />
-import {
-  HeadContent,
-  Outlet,
-  Scripts,
-  createRootRoute,
-} from '@tanstack/react-router'
+import { HeadContent, Scripts, createRootRoute } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
 
 import '~/styles/app.css'
 
@@ -20,10 +16,10 @@ export const Route = createRootRoute({
       },
     ],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
+function RootDocument({ children }: { children: ReactNode }) {
   return (
     <html>
       <head>
@@ -35,9 +31,7 @@ function RootComponent() {
         />
       </head>
       <body>
-        <div className="app-styled">
-          <Outlet />
-        </div>
+        <div className="app-styled">{children}</div>
         <Scripts />
       </body>
     </html>

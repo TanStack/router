@@ -2,7 +2,11 @@
 
 import * as React from 'react'
 import { useSelector } from '@tanstack/react-store'
-import { invariant, replaceEqualDeep } from '@tanstack/router-core'
+import {
+  _findFirstRouteMatch,
+  invariant,
+  replaceEqualDeep,
+} from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { dummyMatchContext, matchContext } from './matchContext'
 import { useRouter } from './useRouter'
@@ -163,7 +167,11 @@ export function useMatchField(
 
   const routeId = opts.from ?? nearestRouteId
   if (isServer ?? router.isServer) {
-    const match = router.stores.byRoute.get(routeId!)?.get()
+    // Field hooks read the rendered occurrence. useMatch keeps the public alias.
+    const match =
+      field && routeId === router.options.notFoundRoute?.id
+        ? _findFirstRouteMatch(router.stores.published.get(), routeId)
+        : router.stores.byRoute.get(routeId!)?.get()
     if (match) {
       const value = field ? match[field] : match
       return opts.select ? opts.select(value) : value
@@ -177,7 +185,7 @@ export function useMatchField(
     // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
     const result = useSelector(store, (value) => {
       const match = Array.isArray(value)
-        ? value.find((match) => match.routeId === routeId)
+        ? _findFirstRouteMatch(value, routeId)
         : value
       return match ? select(field ? match[field] : match) : dummyMatch
     })

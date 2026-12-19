@@ -2,7 +2,6 @@ import { useState } from 'react'
 import {
   HeadContent,
   Link,
-  Outlet,
   Scripts,
   createRootRouteWithContext,
 } from '@tanstack/react-router'
@@ -25,16 +24,8 @@ export const Route = createRootRouteWithContext<{
       },
     ],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
-
-function RootComponent() {
-  return (
-    <RootDocument>
-      <Outlet />
-    </RootDocument>
-  )
-}
 
 /**
  * Global hydration check component rendered in the root layout.

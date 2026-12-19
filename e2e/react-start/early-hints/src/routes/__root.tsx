@@ -2,7 +2,6 @@ import * as React from 'react'
 import {
   HeadContent,
   Link,
-  Outlet,
   Scripts,
   createRootRoute,
 } from '@tanstack/react-router'
@@ -18,10 +17,10 @@ export const Route = createRootRoute({
       { rel: 'preconnect', href: 'https://early-hints.test' },
     ],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
+function RootDocument({ children }: { children: React.ReactNode }) {
   return (
     <html>
       <head>
@@ -37,7 +36,7 @@ function RootComponent() {
           <Link to="/other/nested">Other/Nested</Link>
         </nav>
         <hr />
-        <Outlet />
+        {children}
         <Scripts />
       </body>
     </html>

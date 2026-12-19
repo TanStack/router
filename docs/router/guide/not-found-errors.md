@@ -221,6 +221,20 @@ export const Route = createFileRoute('/posts/$postId')({
 
 ### Throwing Not Found Errors in Components
 
+<!-- ::start:framework -->
+
+# React
+
+On the client, `notFound()` thrown during rendering goes to the nearest matching `notFoundComponent` or an explicit `<CatchNotFound>`. A route's `errorComponent` forwards the throw without changing its target. A route fallback replaces that route's component. To keep a layout visible, wrap its `<Outlet />` in `<CatchNotFound>`.
+
+React error boundaries don't catch render errors on the server. Throw from `beforeLoad` or `loader` when the server needs to return a 404.
+
+# Solid
+
+A `notFound()` thrown during rendering goes to a matching `notFoundComponent` or an explicit `<CatchNotFound>`. A route's `errorComponent` forwards the throw without assigning a target. The route fallback replaces that route's component. To keep a layout visible, wrap its `<Outlet />` in `<CatchNotFound>`.
+
+<!-- ::end:framework -->
+
 You can also throw not-found errors in components. However, **it is recommended to throw not-found errors in loader methods instead of components in order to correctly type loader data and prevent flickering.**
 
 TanStack Router exposes a `CatchNotFound` component similar to `CatchBoundary` that can be used to catch not-found errors in components and display UI accordingly.

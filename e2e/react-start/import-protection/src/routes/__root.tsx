@@ -3,9 +3,9 @@ import {
   HeadContent,
   Link,
   linkOptions,
-  Outlet,
   Scripts,
 } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
 
 export const Route = createRootRoute({
   head: () => ({
@@ -15,7 +15,7 @@ export const Route = createRootRoute({
       { title: 'Import Protection E2E Test' },
     ],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
 const navLinks = linkOptions([
@@ -33,7 +33,7 @@ const navLinks = linkOptions([
   { to: '/type-only-protected-import', label: 'Type-Only Protected Import' },
 ])
 
-function RootComponent() {
+function RootDocument({ children }: { children: ReactNode }) {
   return (
     <html>
       <head>
@@ -48,7 +48,7 @@ function RootComponent() {
             </span>
           ))}
         </nav>
-        <Outlet />
+        {children}
         <Scripts />
       </body>
     </html>

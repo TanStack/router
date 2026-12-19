@@ -3,7 +3,7 @@ id: catchNotFoundComponent
 title: CatchNotFound Component
 ---
 
-The `CatchNotFound` component is a component that catches not-found errors thrown by its children, renders a fallback component and optionally calls the `onCatch` callback. It resets when the pathname changes.
+`CatchNotFound` handles not-found errors thrown by its children during rendering, renders a fallback and optionally calls `onCatch`. In React, it resets when the router publishes the next set of matches.
 
 ## CatchNotFound props
 

@@ -1,16 +1,22 @@
 'use client'
 
 import * as React from 'react'
+import { _getTerminalKind, isNotFound } from '@tanstack/router-core'
 import { wrapInNonRouteComponentContext } from './nonRouteComponentContext'
 import type { ErrorRouteComponent } from './route'
+import type { AnyRouteMatch } from '@tanstack/router-core'
 import type { ErrorInfo } from 'react'
 
-export class CatchBoundary extends React.Component<{
+type CatchBoundaryProps = {
   getResetKey: () => unknown
   children: React.ReactNode
   errorComponent?: ErrorRouteComponent
   onCatch?: (error: unknown, errorInfo: ErrorInfo) => void
-}> {
+}
+
+type RouteCatchProps = CatchBoundaryProps & { _routeMatch?: AnyRouteMatch }
+
+export class CatchBoundary extends React.Component<CatchBoundaryProps> {
   // Wrapping caught values keeps every possible thrown value truthy.
   state = { error: 0 } as { error: [unknown] | 0; resetKey?: unknown }
 
@@ -34,13 +40,15 @@ export class CatchBoundary extends React.Component<{
   render() {
     const error = this.state.error
     if (error) {
-      const element = React.createElement(
-        this.props.errorComponent ?? ErrorComponent,
-        {
-          error: error[0],
-          reset: this.reset,
-        },
-      )
+      const { _routeMatch: match, errorComponent }: RouteCatchProps = this.props
+      // Let the parent handle a miss or a throwing load fallback before onCatch.
+      if (match && (isNotFound(error[0]) || _getTerminalKind(match) === 500)) {
+        throw error[0]
+      }
+      const element = React.createElement(errorComponent ?? ErrorComponent, {
+        error: error[0],
+        reset: this.reset,
+      })
 
       return process.env.NODE_ENV !== 'production'
         ? wrapInNonRouteComponentContext(element, 'errorComponent')
@@ -50,6 +58,10 @@ export class CatchBoundary extends React.Component<{
     return this.props.children
   }
 }
+
+// Only the router supplies a match; keep the public boundary props unchanged.
+export const RouteCatchBoundary: React.ComponentType<RouteCatchProps> =
+  CatchBoundary
 
 export function ErrorComponent({ error }: { error: unknown }) {
   const [show, setShow] = React.useState(process.env.NODE_ENV !== 'production')

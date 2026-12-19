@@ -86,6 +86,10 @@ const routeFileRestoreChecks: Partial<
     testId: 'root-component-marker',
     text: 'root-component-baseline',
     assert: async (page) => {
+      await expect(page.getByTestId('root-shell-marker')).toHaveText(
+        'root-shell-default',
+        { timeout: 500 },
+      )
       await expect(page.getByTestId('crumb-__root__')).toHaveText('Home', {
         timeout: 500,
       })
@@ -163,7 +167,7 @@ function normalizeRouteSource(routeFileKey: RouteFileKey, source: string) {
       'root-component-inline-updated',
     ]) {
       next = next.replace(
-        `  component: () => <RootDocument marker="${marker}"><RootContent /></RootDocument>,`,
+        `  component: () => <RootContent marker="${marker}" />,`,
         '  component: RootComponent,',
       )
     }
@@ -173,19 +177,19 @@ function normalizeRouteSource(routeFileKey: RouteFileKey, source: string) {
       'root-shell-inline-updated',
     ]) {
       next = next.replace(
-        `  shellComponent: ({ children }) => <RootShellDocument marker="${marker}">{children}</RootShellDocument>,\n  component: RootContent,`,
-        '  component: RootComponent,',
+        `  shellComponent: ({ children }) => <RootShellDocument marker="${marker}">{children}</RootShellDocument>,`,
+        '  shellComponent: RootShellDocument,',
       )
     }
 
     next = next.replace(
-      '  shellComponent: RootShell,\n  component: RootContent,',
-      '  component: RootComponent,',
+      '  shellComponent: RootShell,',
+      '  shellComponent: RootShellDocument,',
     )
 
     next = next.replace(
-      '  shellComponent: shellComponent,\n  component: RootContent,',
-      '  component: RootComponent,',
+      '  shellComponent: shellComponent,',
+      '  shellComponent: RootShellDocument,',
     )
 
     next = next.replace(
@@ -215,7 +219,7 @@ function normalizeRouteSource(routeFileKey: RouteFileKey, source: string) {
       'root-error-lowercase-updated',
     ]) {
       next = next.replace(
-        `function errorComponent() {\n  return (\n    <RootDocument marker="root-component-baseline">\n      <p data-testid="root-error-marker">${marker}</p>\n    </RootDocument>\n  )\n}\n\nfunction Breadcrumbs() {`,
+        `function errorComponent() {\n  return <p data-testid="root-error-marker">${marker}</p>\n}\n\nfunction Breadcrumbs() {`,
         'function Breadcrumbs() {',
       )
     }
@@ -515,6 +519,13 @@ async function waitForRestoredRouteFile(
 
   while (Date.now() < deadline) {
     try {
+      if (routeFileKey === 'root') {
+        await waitForServerRenderedText(
+          page,
+          restoreCheck.url,
+          'root-shell-default',
+        )
+      }
       await waitForHydrationSafeReload(
         page,
         restoreCheck.url,
@@ -1152,7 +1163,7 @@ test.describe('react-start hmr', () => {
       (source) =>
         source.replace(
           '  component: RootComponent,',
-          '  component: () => <RootDocument marker="root-component-inline-baseline"><RootContent /></RootDocument>,',
+          '  component: () => <RootContent marker="root-component-inline-baseline" />,',
         ),
       async () => {},
     )
@@ -1207,8 +1218,8 @@ test.describe('react-start hmr', () => {
       'root',
       (source) =>
         source.replace(
-          '  component: RootComponent,',
-          '  shellComponent: ({ children }) => <RootShellDocument marker="root-shell-inline-baseline">{children}</RootShellDocument>,\n  component: RootContent,',
+          '  shellComponent: RootShellDocument,',
+          '  shellComponent: ({ children }) => <RootShellDocument marker="root-shell-inline-baseline">{children}</RootShellDocument>,',
         ),
       async () => {},
     )
@@ -1246,8 +1257,8 @@ test.describe('react-start hmr', () => {
       (source) =>
         source
           .replace(
-            '  component: RootComponent,',
-            '  shellComponent: RootShell,\n  component: RootContent,',
+            '  shellComponent: RootShellDocument,',
+            '  shellComponent: RootShell,',
           )
           .replace(
             'function Breadcrumbs() {',
@@ -1289,8 +1300,8 @@ test.describe('react-start hmr', () => {
       (source) =>
         source
           .replace(
-            '  component: RootComponent,',
-            '  shellComponent: shellComponent,\n  component: RootContent,',
+            '  shellComponent: RootShellDocument,',
+            '  shellComponent: shellComponent,',
           )
           .replace(
             'function Breadcrumbs() {',
@@ -1341,7 +1352,7 @@ test.describe('react-start hmr', () => {
           )
           .replace(
             'function Breadcrumbs() {',
-            'function errorComponent() {\n  return (\n    <RootDocument marker="root-component-baseline">\n      <p data-testid="root-error-marker">root-error-lowercase-baseline</p>\n    </RootDocument>\n  )\n}\n\nfunction Breadcrumbs() {',
+            'function errorComponent() {\n  return <p data-testid="root-error-marker">root-error-lowercase-baseline</p>\n}\n\nfunction Breadcrumbs() {',
           ),
       async () => {
         await hmrExpect(page.getByTestId('root-error-marker')).toHaveText(
