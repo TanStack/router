@@ -1,7 +1,7 @@
 import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import * as React from 'react'
 import { Hydrate } from '@tanstack/react-start'
-import { interaction, media } from '@tanstack/react-start/hydration'
+import { interaction, media, prepare } from '@tanstack/react-start/hydration'
 import { EnhancedNestedWidget } from '../shared/EnhancedNestedWidget'
 
 type EnhancedSearch = {
@@ -115,7 +115,7 @@ function SplitPrefetchExample() {
       </button>
       <Hydrate
         when={clickIntent}
-        prefetch={async ({ waitFor, preload, signal, element }) => {
+        prefetch={prepare(async ({ waitFor, preload, signal, element }) => {
           mergeStatus(setStatus, {
             query: element ? 'element' : 'missing-element',
             wait: 'waiting',
@@ -129,7 +129,7 @@ function SplitPrefetchExample() {
           mergeStatus(setStatus, { preload: 'done' })
           await gate.promise
           mergeStatus(setStatus, { query: 'done' })
-        }}
+        })}
       >
         <InteractiveBox
           id="enhanced-procedural-split"
@@ -161,7 +161,7 @@ function FireAndForgetPrefetchExample() {
       </button>
       <Hydrate
         when={clickIntent}
-        prefetch={({ waitFor }) => {
+        prefetch={prepare(({ waitFor }) => {
           mergeStatus(setStatus, { wait: 'waiting' })
           void waitFor(pointerOverIntent).then((reason) => {
             mergeStatus(setStatus, { wait: reason })
@@ -172,7 +172,7 @@ function FireAndForgetPrefetchExample() {
               mergeStatus(setStatus, { query: 'done' })
             })
           })
-        }}
+        })}
       >
         <InteractiveBox
           id="enhanced-fire-and-forget"
@@ -191,9 +191,9 @@ function HydrateFirstPrefetchExample() {
       <p data-testid="enhanced-hydrate-first-reason">{reason}</p>
       <Hydrate
         when={clickIntent}
-        prefetch={async ({ waitFor }) => {
+        prefetch={prepare(async ({ waitFor }) => {
           setReason(await waitFor(doubleClickIntent))
-        }}
+        })}
       >
         <InteractiveBox id="enhanced-hydrate-first" label="hydrate first" />
       </Hydrate>
@@ -210,15 +210,19 @@ function MatchingMediaPrefetchExample() {
           release media prefetch
         </button>
       </ClientOnly>
-      <Hydrate when={media('all')} split={false} prefetch={() => gate.promise}>
+      <Hydrate
+        when={media('all')}
+        split={false}
+        prefetch={prepare(() => gate.promise)}
+      >
         <InteractiveBox id="media-required" label="required work" />
       </Hydrate>
       <Hydrate
         when={media('all')}
         split={false}
-        prefetch={() => {
+        prefetch={prepare(() => {
           void gate.promise
-        }}
+        })}
       >
         <InteractiveBox id="media-detached" label="optional work" />
       </Hydrate>
@@ -246,7 +250,7 @@ function RuntimeOnlyPrefetchExample() {
       <Hydrate
         when={clickIntent}
         split={false}
-        prefetch={async ({ waitFor, preload }) => {
+        prefetch={prepare(async ({ waitFor, preload }) => {
           mergeStatus(setStatus, { wait: 'waiting' })
           const reason = await waitFor(pointerOverIntent)
           mergeStatus(setStatus, { wait: reason })
@@ -255,7 +259,7 @@ function RuntimeOnlyPrefetchExample() {
           await gate.promise
           await preload()
           mergeStatus(setStatus, { ready: 'ready' })
-        }}
+        })}
       >
         <InteractiveBox
           id="enhanced-runtime-only"
@@ -282,10 +286,10 @@ function WaitForAbortExample() {
       {showBoundary ? (
         <Hydrate
           when={clickIntent}
-          prefetch={async ({ waitFor }) => {
+          prefetch={prepare(async ({ waitFor }) => {
             setReason('waiting')
             setReason(await waitFor(pointerOverIntent))
-          }}
+          })}
         >
           <InteractiveBox id="enhanced-wait-abort" label="wait abort" />
         </Hydrate>
@@ -310,7 +314,7 @@ function SignalAbortExample() {
       {showBoundary ? (
         <Hydrate
           when={clickIntent}
-          prefetch={async ({ signal }) => {
+          prefetch={prepare(async ({ signal }) => {
             setStatus('listening')
             await new Promise<void>((resolve) => {
               const onAbort = () => {
@@ -325,7 +329,7 @@ function SignalAbortExample() {
 
               signal.addEventListener('abort', onAbort, { once: true })
             })
-          }}
+          })}
         >
           <InteractiveBox id="enhanced-abort" label="abort" />
         </Hydrate>

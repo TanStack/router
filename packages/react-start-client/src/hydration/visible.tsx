@@ -18,21 +18,40 @@ import type {
 type VisibleGate = {
   p: Promise<void> & { status?: string }
   s: () => void
+  element: HTMLDivElement | null
+  request?: () => void
+  requested?: boolean
+  error?: unknown
+}
+
+function createGate(): VisibleGate {
+  let resolvePromise!: () => void
+  const gate: VisibleGate = {
+    element: null,
+    p: new Promise<void>((resolve) => {
+      resolvePromise = resolve
+    }),
+    s: () => {
+      gate.p.status = 'fulfilled'
+      resolvePromise()
+    },
+  }
+  return gate
 }
 
 /* @__NO_SIDE_EFFECTS__ */
 function HydrationBoundary(props: {
   g: VisibleGate
-  o?: () => void
+  latest: { current: InternalHydrateProps }
   children?: React.ReactNode
 }) {
   // Above the gate: a replay after `use` suspended can find the gate open and
   // skip `use`, and only `use` leaves the replay's dispatcher, which rejects a
   // hook the first attempt did not reach.
-  const { o } = props
+  const { latest } = props
   React.useEffect(() => {
-    o?.()
-  }, [o])
+    latest.current.onHydrated?.()
+  }, [latest])
 
   readPromise(props.g.p)
 
@@ -50,54 +69,87 @@ export function VisibleHydrate(
   }
 
   const strategy = this as ReactHydrationStrategy<'visible', true>
-  const prefetchStrategy = props.prefetch
-  const preload = (props as InternalHydrateProps).p
+  const { prefetch, p: preload } = props as InternalHydrateProps
+  const preparation = prefetch && '_p' in prefetch
+  const start = preparation ? prefetch._p : undefined
+  const prefetchStrategy = preparation ? undefined : prefetch
   // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-  const markerRef = React.useRef<HTMLDivElement | null>(null)
+  const [gate, setGate] = React.useState(createGate)
   // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-  const [gate] = React.useState<VisibleGate>(() => {
-    let resolvePromise!: () => void
-    const nextGate: VisibleGate = {
-      p: new Promise<void>((resolve) => {
-        resolvePromise = resolve
-      }),
-      s: () => {
-        nextGate.p.status = 'fulfilled'
-        resolvePromise()
-      },
-    }
-    return nextGate
-  })
+  const latest = React.useRef<InternalHydrateProps>(props)
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+  const Prepared = React.useRef(preparation ? prefetch._b : undefined).current
 
   // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-  React.useEffect(() => {
-    if (!preload || typeof prefetchStrategy === 'function') {
+  React.useLayoutEffect(() => {
+    if (gate.p.status === 'fulfilled') {
+      return
+    }
+    const { element } = gate
+    if (start) {
+      const { request, cleanup } = start({
+        element,
+        latest,
+        requested: !!gate.requested,
+        resolve: gate.s,
+        reject: (error) => setGate({ ...gate, error }),
+      })
+      // Intersection belongs to the boundary, not this effect connection.
+      gate.request = () => {
+        gate.requested = true
+        request()
+      }
+      return () => {
+        gate.request = undefined
+        cleanup()
+      }
+    }
+    if (gate.requested) {
+      gate.s()
+      return
+    }
+    if (preload) {
+      return prefetchStrategy?._s?.({ element, prefetch: preload })
+    }
+  }, [gate, start, prefetchStrategy, preload])
+
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+  React.useLayoutEffect(() => {
+    if (gate.requested || gate.p.status === 'fulfilled') {
       return
     }
 
-    return prefetchStrategy?._s?.({
-      element: markerRef.current,
-      prefetch: preload,
-    })
-  }, [prefetchStrategy, preload])
-
-  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-  React.useEffect(() => {
-    if (gate.p.status === 'fulfilled') return
-
     return strategy._s?.({
-      element: markerRef.current,
-      gate: gate as never,
+      element: gate.element,
+      prefetch: gate.request ?? gate.s,
     })
-  }, [gate, strategy])
+  }, [gate, strategy, start, preload])
 
+  if ('error' in gate) {
+    throw gate.error
+  }
+
+  const content = (
+    <React.Suspense fallback={props.fallback}>
+      <HydrationBoundary g={gate} latest={latest}>
+        {props.children}
+      </HydrationBoundary>
+    </React.Suspense>
+  )
   return (
-    <div ref={markerRef}>
-      <React.Suspense fallback={props.fallback}>
-        <HydrationBoundary g={gate} o={props.onHydrated}>
-          {props.children}
-        </HydrationBoundary>
-      </React.Suspense>
+    <div
+      ref={(element) => {
+        gate.element = element
+        latest.current = props
+      }}
+    >
+      {Prepared ? (
+        <Prepared pending={gate.p.status === 'fulfilled' ? undefined : true}>
+          {content}
+        </Prepared>
+      ) : (
+        content
+      )}
     </div>
   )
 }
@@ -111,24 +163,27 @@ export function visible(
   const threshold = options?.threshold ?? 0
 
   return {
-    _s: ({ element, gate, prefetch }) => {
-      const callback = prefetch || (gate as never as VisibleGate).s
-
+    _s: ({ element, prefetch }) => {
       if (!element) {
-        callback()
+        prefetch!()
         return
       }
 
       const observer = new IntersectionObserver(
         (entries) => {
-          if (!entries[0]!.isIntersecting) return
-          observer.disconnect()
-          callback()
+          if (entries.some((entry) => entry.isIntersecting)) {
+            observer.disconnect()
+            prefetch?.()
+          }
         },
         { rootMargin, threshold },
       )
       observer.observe(element)
-      return () => observer.disconnect()
+      return () => {
+        // disconnect() does not discard entries already queued for delivery.
+        prefetch = undefined
+        observer.disconnect()
+      }
     },
     _h: VisibleHydrate,
   }

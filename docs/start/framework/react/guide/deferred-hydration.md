@@ -210,13 +210,13 @@ export function SmallWidgetBoundary() {
 
 `prefetch` starts loading before the boundary hydrates. It has two forms:
 
-| Form                | Example                             | Use it for                                                     |
-| ------------------- | ----------------------------------- | -------------------------------------------------------------- |
-| Prefetch strategy   | `prefetch={idle()}`                 | Preloading the generated child chunk before hydration.         |
-| Procedural prefetch | `prefetch={async (ctx) => { ... }}` | Preloading the child chunk plus data or other async resources. |
+| Form                | Example                                      | Use it for                                                     |
+| ------------------- | -------------------------------------------- | -------------------------------------------------------------- |
+| Prefetch strategy   | `prefetch={idle()}`                          | Preloading the generated child chunk before hydration.         |
+| Procedural prefetch | `prefetch={prepare(async (ctx) => { ... })}` | Preloading the child chunk plus data or other async resources. |
 
-Both forms start work early, but they do not change when the boundary becomes
-interactive. That is still controlled by `when`.
+Neither form activates the boundary before `when` fires. If you return a
+promise from `prepare()`'s callback, hydration also waits for that promise.
 
 A prefetch strategy is the small, declarative form:
 
@@ -241,12 +241,13 @@ browser may already have the chunk by the time `when` resolves. Generated child
 chunks only exist when `split` is enabled, so TypeScript rejects strategy-form
 `prefetch` when `split={false}`.
 
-Use procedural prefetch when you need custom work:
+Use `prepare()` when you need custom work. Import it from
+`@tanstack/react-start/hydration` and pass it a callback:
 
 ```tsx
 import { noop, useQueryClient } from '@tanstack/react-query'
 import { Hydrate } from '@tanstack/react-start'
-import { visible } from '@tanstack/react-start/hydration'
+import { prepare, visible } from '@tanstack/react-start/hydration'
 
 function DeferredReviews() {
   const queryClient = useQueryClient()
@@ -254,12 +255,12 @@ function DeferredReviews() {
   return (
     <Hydrate
       when={visible()}
-      prefetch={async ({ preload }) => {
+      prefetch={prepare(async ({ preload }) => {
         await Promise.all([
           preload(),
           queryClient.query(reviewsQueryOptions).catch(noop),
         ])
-      }}
+      })}
     >
       <Reviews />
     </Hydrate>
@@ -270,6 +271,11 @@ function DeferredReviews() {
 Procedural prefetch also works with `split={false}`. In that case, `preload()`
 is a resolved no-op, but the function can still prepare data or other
 resources.
+
+> **Migrating from the earlier experimental API:** Change `prefetch={fn}` to
+> `prefetch={prepare(fn)}`. This applies to JavaScript too. A bare callback
+> is not invoked and reports a migration error in development.
+> Strategy props such as `prefetch={idle()}` need no changes.
 
 ## Common Recipes
 
@@ -380,19 +386,19 @@ Use `HydrateOptions` for reusable objects that you spread into `Hydrate`:
 ```tsx
 import { Hydrate } from '@tanstack/react-start'
 import type { HydrateOptions } from '@tanstack/react-start'
-import { visible } from '@tanstack/react-start/hydration'
+import { prepare, visible } from '@tanstack/react-start/hydration'
 
 const belowFoldProps = {
-  when: () => visible({ rootMargin: '800px' }),
+  when: visible({ rootMargin: '800px' }),
 } satisfies HydrateOptions
 
 export function Page() {
   return (
     <Hydrate
       {...belowFoldProps}
-      prefetch={async ({ preload }) => {
+      prefetch={prepare(async ({ preload }) => {
         await preload()
-      }}
+      })}
     >
       <Widget />
     </Hydrate>
@@ -400,23 +406,23 @@ export function Page() {
 }
 ```
 
-Inline `when` and `prefetch` functions are supported. You do not need to wrap
-them in `useCallback`; TanStack Start keeps the latest callback internally and
-does not re-register hydration listeners just because a function identity
-changed. If the meaning of a boundary changes, use a normal React `key` to
-create a new boundary.
+You can use `when` functions and `prepare()` inline without `useCallback`.
+Rerendering with a new callback does not restart work already in progress.
+You can also share one `prepare()` result across boundaries. Each boundary
+gets its own abort signal. If the meaning of a boundary changes, use a normal
+React `key` to create a new boundary.
 
 ## Hydrate Props Reference
 
 `Hydrate` accepts these props:
 
-| Prop         | Type                                                     | Notes                                                                                                                                                     |
-| ------------ | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `when`       | `HydrationStrategy \| () => HydrationStrategy`           | Required. Controls when the boundary hydrates. Function form is client-only and synchronous.                                                              |
-| `prefetch`   | `HydrationPrefetchStrategy \| HydrationPrefetchFunction` | Optional. Strategy form preloads the split child chunk. Function form can preload chunks, data, or other resources, and can be used with `split={false}`. |
-| `split`      | `boolean`                                                | Defaults to `true`. Set literal `false` to disable compiler extraction and only defer hydration work.                                                     |
-| `fallback`   | `ReactNode`                                              | Client-only loading UI for boundaries that mount after the app has already hydrated and then suspend on the child chunk or child `Suspense`.              |
-| `onHydrated` | `() => void`                                             | Fires once after the boundary has hydrated on the client.                                                                                                 |
+| Prop         | Type                                                | Notes                                                                                                                                        |
+| ------------ | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `when`       | `HydrationStrategy \| () => HydrationStrategy`      | Required. Controls when the boundary hydrates. Function form is client-only and synchronous.                                                 |
+| `prefetch`   | `HydrationPrefetchStrategy \| HydrationPreparation` | Optional. A strategy preloads the split child chunk. `prepare()` can load chunks, data, or other resources and works with `split={false}`.   |
+| `split`      | `boolean`                                           | Defaults to `true`. Set literal `false` to disable compiler extraction and only defer hydration work.                                        |
+| `fallback`   | `ReactNode`                                         | Client-only loading UI for boundaries that mount after the app has already hydrated and then suspend on the child chunk or child `Suspense`. |
+| `onHydrated` | `() => void`                                        | Fires once after the boundary has hydrated on the client.                                                                                    |
 
 ## Strategy Reference
 
@@ -482,7 +488,7 @@ export function CartRecommendationsBoundary() {
 
 ## Prefetch Reference
 
-Procedural prefetch receives a context object:
+The callback passed to `prepare()` receives a context object:
 
 | Property            | Meaning                                                                                 |
 | ------------------- | --------------------------------------------------------------------------------------- |
@@ -506,9 +512,9 @@ finishes:
 ```tsx
 <Hydrate
   when={visible()}
-  prefetch={async ({ preload }) => {
+  prefetch={prepare(async ({ preload }) => {
     await preload()
-  }}
+  })}
 >
   <Widget />
 </Hydrate>
@@ -519,9 +525,9 @@ Fire-and-forget work does not block hydration:
 ```tsx
 <Hydrate
   when={visible()}
-  prefetch={({ preload }) => {
+  prefetch={prepare(({ preload }) => {
     void preload()
-  }}
+  })}
 >
   <Widget />
 </Hydrate>

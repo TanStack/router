@@ -1,4 +1,8 @@
-import { createFileRoute } from '@tanstack/react-router'
+import {
+  ClientOnly,
+  createControlledPromise,
+  createFileRoute,
+} from '@tanstack/react-router'
 import * as React from 'react'
 import { Hydrate } from '@tanstack/react-start'
 import {
@@ -8,6 +12,7 @@ import {
   load,
   media,
   never,
+  prepare,
   visible,
 } from '@tanstack/react-start/hydration'
 
@@ -174,6 +179,34 @@ function ComponentHydrationPage() {
           <DelayedFallbackBox />
         </Hydrate>
       ) : null}
+      <VisiblePrefetchExample />
     </section>
+  )
+}
+
+function VisiblePrefetchExample() {
+  const [data] = React.useState(() => createControlledPromise<void>())
+  return (
+    <>
+      <ClientOnly>
+        <button data-testid="release-reviews" onClick={() => data.resolve()}>
+          release reviews
+        </button>
+      </ClientOnly>
+      <Hydrate
+        when={visible({ rootMargin: '0px' })}
+        prefetch={prepare(async ({ element, preload, waitFor }) => {
+          element?.setAttribute('data-reviews', 'waiting')
+          await waitFor(interaction({ events: 'pointerover' }))
+          await preload()
+          element?.setAttribute('data-reviews', 'preloaded')
+          const reason = await waitFor(media('(max-width: 1px)'))
+          element?.setAttribute('data-reviews', reason)
+          await data
+        })}
+      >
+        <InteractiveBox id="reviews" label="prefetched reviews widget" />
+      </Hydrate>
+    </>
   )
 }

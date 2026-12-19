@@ -13,15 +13,14 @@ import {
   hydrateWhenAttribute,
 } from '@tanstack/start-client-core/hydration/constants'
 import {
+  createGate,
   createResolvedGate,
   getFallbackHtml,
-  getOrCreateGate,
   onGateResolve,
   releaseGate,
   retainGate,
   runHydrationStrategyCleanup,
   saveFallbackHtml,
-  waitForHydrationPrefetchStrategy,
 } from '@tanstack/start-client-core/hydration/runtime'
 import { listenForDelegatedHydrationIntent } from '@tanstack/start-client-core/hydration'
 import type {
@@ -33,15 +32,6 @@ import type { HydrationGateRecord } from '@tanstack/start-client-core/hydration/
 import type { HydrateProps, InternalHydrateProps } from './Hydrate'
 
 type Gate = HydrationGateRecord & { promise: Promise<void> }
-type PrefetchController = {
-  abortController: AbortController
-  hydrationRequested: boolean
-  hydrationListeners: Set<() => void>
-  hydrationResolvePending: boolean
-  started: boolean
-  promise?: Promise<void>
-  cleanup?: () => void
-}
 
 const dynamicType = 'dynamic'
 const dynamicHydrateStrategy = {
@@ -53,24 +43,16 @@ function shouldDeferHydration(strategy: HydrationStrategy) {
   return strategy._d ? strategy._d() : strategy._t !== 'load'
 }
 
-function createPrefetchController(): PrefetchController {
-  return {
-    abortController: new AbortController(),
-    hydrationRequested: false,
-    hydrationListeners: new Set(),
-    hydrationResolvePending: false,
-    started: false,
-  }
-}
-
 function useLatest<T>(value: T) {
   const ref = React.useRef(value)
-  ref.current = value
+  // An existing trigger must not observe props from a suspended render.
+  useLayoutEffect(() => {
+    ref.current = value
+  }, [value])
   return ref
 }
 
 function useHydrationGate(props: InternalHydrateProps) {
-  const hydrated = useHydrated()
   const reactId = React.useId()
   const id = props.h ? `${props.h}${reactId}` : reactId
   const when = props.when
@@ -91,182 +73,150 @@ function useHydrationGate(props: InternalHydrateProps) {
   const markerHydrateType: HydrationWhen = isDynamicHydrate
     ? dynamicType
     : hydrateStrategy._t!
-  const [prefetchError, setPrefetchError] = React.useState<unknown>()
-  const latestRef = useLatest({
-    prefetch: props.prefetch,
-    preload: props.p,
-  })
+  const [prefetchError, setPrefetchError] = React.useState<{ error: unknown }>()
+  const latestRef = useLatest(props)
+  const { prefetch } = props
+  const preparing = prefetch && '_p' in prefetch
+  const start = preparing ? prefetch._p : undefined
   const gateRef = React.useRef<HydrationGateRecord | undefined>(undefined)
   const markerElementRef = React.useRef<HTMLDivElement | null>(null)
-  const shouldPreserveServerHTMLRef = React.useRef<boolean | undefined>(
-    undefined,
-  )
-  const shouldDeferInitialHydrationRef = React.useRef<boolean | undefined>(
-    undefined,
-  )
   const didPrefetchRef = React.useRef(false)
-  const prefetchControllerRef = React.useRef<PrefetchController | undefined>(
-    undefined,
-  )
+  // Intent belongs to the boundary; prefetch work belongs to one connection.
+  const requestedRef = React.useRef(false)
+  // Keep the subtree shape stable if preparation is later added or removed.
+  const shouldPreserveServerHTML = React.useRef(!useHydrated()).current
+  const Prepared = React.useRef(
+    shouldPreserveServerHTML &&
+      preparing &&
+      hydrateStrategy._t !== 'interaction'
+      ? prefetch._b
+      : undefined,
+  ).current
 
-  prefetchControllerRef.current ??= createPrefetchController()
-
-  shouldPreserveServerHTMLRef.current ??=
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-    (isServer ?? typeof window === 'undefined') || !hydrated
-  shouldDeferInitialHydrationRef.current ??=
-    !hydrated && shouldDeferHydration(hydrateStrategy)
+  const defer =
+    shouldPreserveServerHTML &&
+    !gateRef.current?.resolved &&
+    shouldDeferHydration(hydrateStrategy)
 
   if (!gateRef.current) {
     gateRef.current =
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
       (isServer ?? typeof window === 'undefined')
         ? createResolvedGate(id, hydrateStrategy._t!)
-        : getOrCreateGate(id, hydrateStrategy._t!)
+        : createGate(id, hydrateStrategy._t!)
+
+    // Only fresh client mounts and immediately ready boundaries can open
+    // during render. Later condition changes must commit before firing.
+    if (
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+      !(isServer ?? typeof window === 'undefined') &&
+      hydrateStrategy._t !== 'never' &&
+      (!shouldPreserveServerHTML || (!defer && !start))
+    ) {
+      gateRef.current.resolve()
+    }
   }
 
   gateRef.current.when = hydrateStrategy._t!
-
-  if (
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-    !(isServer ?? typeof window === 'undefined') &&
-    hydrateStrategy._t !== 'never' &&
-    (!shouldDeferInitialHydrationRef.current ||
-      !shouldDeferHydration(hydrateStrategy))
-  ) {
-    gateRef.current.resolve()
-  }
 
   const markerRef = React.useCallback(
     (element: HTMLDivElement | null) => {
       markerElementRef.current = element
       if (element) {
-        if (
-          hydrateStrategy._t === 'never' &&
-          !shouldPreserveServerHTMLRef.current
-        ) {
+        if (hydrateStrategy._t === 'never' && !shouldPreserveServerHTML) {
           element.replaceChildren()
         }
         saveFallbackHtml(id, element)
       }
     },
-    [hydrateStrategy._t, id],
+    [hydrateStrategy._t, id, shouldPreserveServerHTML],
   )
-
-  // Effects can disconnect and reconnect without a new render (StrictMode,
-  // a hidden Activity or Suspense boundary), so the gate and the prefetch
-  // controller are retained and replaced here rather than during render.
-  React.useEffect(() => {
-    const gate = retainGate(gateRef.current!)
-    // Releasing drops the fallback HTML, and React 18 doesn't rerun the
-    // marker ref on reconnect.
-    if (markerElementRef.current) {
-      saveFallbackHtml(gate.id, markerElementRef.current)
-    }
-    return () => {
-      const controller = prefetchControllerRef.current!
-      prefetchControllerRef.current = createPrefetchController()
-      controller.abortController.abort()
-      controller.cleanup?.()
-      controller.hydrationListeners.clear()
-      releaseGate(gate)
-    }
-  }, [])
-
-  React.useEffect(() => {
-    if (
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-      (isServer ?? typeof window === 'undefined') ||
-      !latestRef.current.prefetch
-    ) {
-      return
-    }
-
-    const controller = prefetchControllerRef.current!
-    if (controller.started) return
-    controller.started = true
-
-    const onHydrate = (listener: () => void) => {
-      if (controller.hydrationRequested) {
-        listener()
-        return () => {}
-      }
-
-      controller.hydrationListeners.add(listener)
-      return () => {
-        controller.hydrationListeners.delete(listener)
-      }
-    }
-
-    const preload = () => latestRef.current.preload?.() ?? Promise.resolve()
-    const prefetchInput = latestRef.current.prefetch
-
-    if (typeof prefetchInput === 'function') {
-      const promise = Promise.resolve()
-        .then(() =>
-          prefetchInput({
-            element: markerElementRef.current,
-            signal: controller.abortController.signal,
-            preload,
-            waitFor: (strategy) =>
-              waitForHydrationPrefetchStrategy(strategy, {
-                element: markerElementRef.current,
-                signal: controller.abortController.signal,
-                onHydrate,
-              }),
-          }),
-        )
-        .then(() => undefined)
-
-      controller.promise = promise
-      promise.catch((error) => {
-        if (!controller.abortController.signal.aborted) {
-          setPrefetchError(error)
-        }
-      })
-      return
-    }
-
-    if (!latestRef.current.preload) return
-
-    const prefetch = () => {
-      if (didPrefetchRef.current) return
-      didPrefetchRef.current = true
-      void preload()
-    }
-
-    controller.cleanup = runHydrationStrategyCleanup(
-      prefetchInput._s?.({
-        element: markerElementRef.current,
-        prefetch,
-      }),
-    )
-  }, [hydrateStrategy, latestRef])
 
   useLayoutEffect(() => {
     const gate = gateRef.current!
-    if (
-      !shouldDeferInitialHydrationRef.current ||
-      hydrateStrategy._t === 'never'
-    ) {
+    if (gate.resolved && requestedRef.current) {
+      return
+    }
+    const resolve = gate.resolve
+    const preparation = start?.({
+      element: markerElementRef.current,
+      latest: latestRef,
+      requested: requestedRef.current || gate.resolved,
+      resolve: () => {
+        requestedRef.current = true
+        resolve()
+      },
+      reject: (error) => setPrefetchError({ error }),
+    })
+    gate.resolve = () => {
+      requestedRef.current = true
+      if (preparation) {
+        preparation.request()
+      } else {
+        resolve()
+      }
+    }
+    if (!preparation && (requestedRef.current || gate.resolved)) {
+      gate.resolve()
+    }
+    return () => {
+      gate.resolve = resolve
+      preparation?.cleanup()
+    }
+  }, [start, latestRef])
+
+  // Consume captured intent after installing preparation but before arming
+  // listeners whose cleanup would discard intent for nested boundaries.
+  useLayoutEffect(() => {
+    const gate = retainGate(gateRef.current!)
+    // React 18 doesn't rerun the marker ref on reconnect.
+    if (markerElementRef.current) {
+      saveFallbackHtml(gate.id, markerElementRef.current)
+    }
+    return () => releaseGate(gate)
+  }, [])
+
+  React.useEffect(() => {
+    const { prefetch: strategy, p: preload } = latestRef.current
+    if (!strategy || '_p' in strategy || !preload || didPrefetchRef.current) {
       return
     }
 
-    if (gate.resolved) {
+    return runHydrationStrategyCleanup(
+      strategy._s?.({
+        element: markerElementRef.current,
+        prefetch: () => {
+          if (!didPrefetchRef.current) {
+            didPrefetchRef.current = true
+            void preload()
+          }
+        },
+      }),
+    )
+  }, [preparing, latestRef])
+
+  useLayoutEffect(() => {
+    const gate = gateRef.current!
+    const { current: requested } = requestedRef
+    if (gate.resolved || hydrateStrategy._t === 'never') {
+      return
+    }
+    // Interaction still needs to intercept clicks until preparation finishes.
+    if (requested && hydrateStrategy._t !== 'interaction') {
+      return
+    }
+    if (!defer) {
+      gate.resolve()
       return
     }
 
     const cleanups: Array<() => void> = []
     let removeResolveListener = () => {}
     let disposed = false
-    const resolveGate = gate.resolve
 
     const cleanup = () => {
       if (disposed) return
       disposed = true
-      if (gate.resolve === requestHydration) {
-        gate.resolve = resolveGate
-      }
       removeResolveListener()
       cleanups.forEach((fn) => fn())
     }
@@ -280,32 +230,6 @@ function useHydrationGate(props: InternalHydrateProps) {
       cleanups.push(fn)
     }
 
-    const requestHydration = () => {
-      const controller = prefetchControllerRef.current!
-      if (!controller.hydrationRequested) {
-        controller.hydrationRequested = true
-        controller.hydrationListeners.forEach((listener) => listener())
-        controller.hydrationListeners.clear()
-      }
-
-      if (!controller.promise) {
-        resolveGate()
-        return
-      }
-      if (controller.hydrationResolvePending) return
-      controller.hydrationResolvePending = true
-
-      controller.promise.then(
-        () => resolveGate(),
-        (error) => {
-          if (!controller.abortController.signal.aborted) {
-            setPrefetchError(error)
-          }
-        },
-      )
-    }
-
-    gate.resolve = requestHydration
     removeResolveListener = onGateResolve(gate, cleanup)
 
     const context: HydrationRuntimeContext = {
@@ -314,7 +238,7 @@ function useHydrationGate(props: InternalHydrateProps) {
     }
     addCleanup(runHydrationStrategyCleanup(hydrateStrategy._s?.(context)))
 
-    if (hydrateStrategy._t !== 'interaction') {
+    if (!requestedRef.current && hydrateStrategy._t !== 'interaction') {
       addCleanup(
         runHydrationStrategyCleanup(
           markerElementRef.current
@@ -328,7 +252,7 @@ function useHydrationGate(props: InternalHydrateProps) {
     }
 
     return cleanup
-  }, [hydrateStrategy, latestRef])
+  }, [hydrateStrategy, defer, start])
 
   return {
     gate: gateRef.current,
@@ -337,7 +261,10 @@ function useHydrationGate(props: InternalHydrateProps) {
     hydrateStrategy,
     markerHydrateType,
     prefetchError,
-    shouldPreserveServerHTML: shouldPreserveServerHTMLRef.current,
+    Prepared,
+    latestRef,
+    pending: !gateRef.current.resolved ? requestedRef.current : undefined,
+    shouldPreserveServerHTML,
   }
 }
 
@@ -383,15 +310,23 @@ export function GenericHydrate(props: HydrateProps): React.JSX.Element {
     markerElementRef,
     markerRef,
     prefetchError,
+    Prepared,
+    latestRef,
+    pending,
     shouldPreserveServerHTML,
   } = useHydrationGate(internalProps)
-  if (prefetchError) throw prefetchError
+  if (prefetchError) {
+    throw prefetchError.error
+  }
 
   const fallback = shouldPreserveServerHTML
     ? (() => {
         const html = getFallbackHtml(gate.id)
         return html ? (
           <div
+            ref={(element) => {
+              gate.fallbackRoot = element
+            }}
             style={{ display: 'contents' }}
             dangerouslySetInnerHTML={{ __html: html }}
           />
@@ -418,6 +353,23 @@ export function GenericHydrate(props: HydrateProps): React.JSX.Element {
     )
   }
 
+  const content = (
+    <React.Suspense fallback={fallback}>
+      <HydrationGate gate={gate}>
+        <HydratedBoundary
+          id={gate.id}
+          onHydrated={() => latestRef.current.onHydrated?.()}
+          onStrategyHydrated={(id) => {
+            markerElementRef.current?.removeAttribute(hydrateWhenAttribute)
+            hydrateStrategy._o?.(id)
+          }}
+        >
+          {props.children}
+        </HydratedBoundary>
+      </HydrationGate>
+    </React.Suspense>
+  )
+
   return (
     <div
       ref={markerRef}
@@ -427,20 +379,7 @@ export function GenericHydrate(props: HydrateProps): React.JSX.Element {
         ...markerAttributes,
       }}
     >
-      <React.Suspense fallback={fallback}>
-        <HydrationGate gate={gate}>
-          <HydratedBoundary
-            id={gate.id}
-            onHydrated={props.onHydrated}
-            onStrategyHydrated={(id) => {
-              markerElementRef.current?.removeAttribute(hydrateWhenAttribute)
-              hydrateStrategy._o?.(id)
-            }}
-          >
-            {props.children}
-          </HydratedBoundary>
-        </HydrationGate>
-      </React.Suspense>
+      {Prepared ? <Prepared pending={pending}>{content}</Prepared> : content}
     </div>
   )
 }
