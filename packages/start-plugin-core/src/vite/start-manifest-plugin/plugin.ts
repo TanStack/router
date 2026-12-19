@@ -1,4 +1,6 @@
+import { realpathSync } from 'node:fs'
 import { joinURL } from 'ufo'
+import { normalizePath } from 'vite'
 import { VIRTUAL_MODULES } from '@tanstack/start-server-core/virtual-modules'
 import { rootRouteId } from '@tanstack/router-core'
 import { DEV_CLIENT_ENTRY, START_ENVIRONMENT_NAMES } from '../../constants'
@@ -20,6 +22,7 @@ type StartManifestEnvironment = {
 
 export function startManifestPlugin(opts: {
   getConfig: GetConfigFn
+  getClientEntry?: () => string
 }): PluginOption {
   let clientBuild: NormalizedClientBuild | undefined
   let cssCodeSplitDisabledFileName: string | undefined
@@ -45,6 +48,14 @@ export function startManifestPlugin(opts: {
           throw new Error(
             `Unexpected environment for client build capture: ${this.environment.name}`,
           )
+        }
+
+        const expectedClientEntry = opts.getClientEntry?.()
+        if (
+          expectedClientEntry &&
+          !bundleContainsClientEntry(bundle, expectedClientEntry)
+        ) {
+          return
         }
 
         clientBuild = normalizeViteClientBuild(
@@ -188,4 +199,57 @@ function isClientBundledDev(environment: StartManifestEnvironment) {
     environment.config.environments?.[START_ENVIRONMENT_NAMES.client]
       ?.isBundled === true
   )
+}
+
+function tryRealpath(filePath: string): string | undefined {
+  try {
+    return normalizePath(realpathSync(filePath))
+  } catch {
+    return undefined
+  }
+}
+
+function bundleContainsClientEntry(
+  bundle: Rollup.OutputBundle,
+  clientEntry: string,
+): boolean {
+  const expectedIds = new Set<string>([normalizePath(clientEntry)])
+  const realClientEntry = tryRealpath(clientEntry)
+  if (realClientEntry) {
+    expectedIds.add(realClientEntry)
+  }
+
+  for (const fileName in bundle) {
+    const bundleEntry = bundle[fileName]!
+    if (bundleEntry.type !== 'chunk' || !bundleEntry.isEntry) {
+      continue
+    }
+
+    const facadeModuleId = bundleEntry.facadeModuleId
+    if (!facadeModuleId) {
+      continue
+    }
+
+    const normalizedFacadeId = normalizePath(facadeModuleId)
+    if (expectedIds.has(normalizedFacadeId)) {
+      return true
+    }
+
+    const queryIndex = normalizedFacadeId.indexOf('?')
+    const cleanFacadeId =
+      queryIndex >= 0
+        ? normalizedFacadeId.slice(0, queryIndex)
+        : normalizedFacadeId
+
+    if (expectedIds.has(cleanFacadeId)) {
+      return true
+    }
+
+    const realFacadeId = tryRealpath(cleanFacadeId)
+    if (realFacadeId && expectedIds.has(realFacadeId)) {
+      return true
+    }
+  }
+
+  return false
 }
