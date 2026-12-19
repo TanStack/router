@@ -809,7 +809,9 @@ export interface LinkComponentRoute<
 // value: destinations are usually inline object literals. History state
 // (including a mask's state) can be cyclic, so keep it opaque. Element props
 // (`children`, handlers, `style`, ...) are compared by reference only, since
-// they may hold arbitrary (even cyclic) data.
+// they may hold arbitrary (even cyclic) data. Every next prop must already
+// exist: an explicit `undefined` differs from an absent prop, which the key
+// count alone misses when one prop replaces another.
 function areLinkPropsEqual(
   prev: Record<string, unknown>,
   next: Record<string, unknown>,
@@ -817,6 +819,9 @@ function areLinkPropsEqual(
   let extraKeys = 0
   for (const key in next) {
     extraKeys++
+    if (!(key in prev)) {
+      return false
+    }
     if (prev[key] === next[key]) {
       continue
     }

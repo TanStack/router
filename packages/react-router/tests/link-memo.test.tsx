@@ -123,6 +123,31 @@ const refLinks = [
 ] as const
 
 test.each(refLinks)(
+  '%s re-renders when a removed prop is replaced by a new undefined one',
+  async (_name, TestLink) => {
+    const router = await createPostsRouter()
+    const view = render(
+      <RouterContextProvider router={router}>
+        <TestLink to="/posts/$postId" params={{ postId: '1' }} disabled>
+          Post
+        </TestLink>
+      </RouterContextProvider>,
+    )
+    expect(view.getByText('Post')).not.toHaveAttribute('href')
+
+    // Same key count, but `disabled` is gone: the Link must render again.
+    view.rerender(
+      <RouterContextProvider router={router}>
+        <TestLink to="/posts/$postId" params={{ postId: '1' }} ref={undefined}>
+          Post
+        </TestLink>
+      </RouterContextProvider>,
+    )
+    expect(view.getByText('Post')).toHaveAttribute('href', '/posts/1')
+  },
+)
+
+test.each(refLinks)(
   '%s notifies a forwarded callback ref once per element, not per render',
   async (_name, TestLink) => {
     const router = await createPostsRouter()
