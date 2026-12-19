@@ -419,9 +419,13 @@ export function deepEqual(
 
     for (const k in b) {
       if (explicitUndefined || b[k] !== undefined) {
+        if (aCount-- === 0) {
+          return false
+        }
+        const av = a[k]
         if (
-          aCount-- === 0 ||
-          !deepEqual(a[k], b[k], partial, explicitUndefined)
+          !deepEqual(av, b[k], partial, explicitUndefined) ||
+          (av === undefined && explicitUndefined && !(k in a))
         ) {
           return false
         }
