@@ -32,9 +32,11 @@ test('reuses one startup promise and hydrates the existing button in StrictMode'
   container.innerHTML = renderToString(<RouterProvider router={router} />)
   const button = container.querySelector('button')!
   const onRecoverableError = vi.fn()
+  const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  const diagnostics = vi.spyOn(console, 'error')
   let root: ReturnType<typeof hydrateRoot> | undefined
   try {
-    await act(() => {
+    await act(async () => {
       root = hydrateRoot(
         container,
         <StrictMode>
@@ -46,14 +48,17 @@ test('reuses one startup promise and hydrates the existing button in StrictMode'
     expect(coreHydrateStart).toHaveBeenCalledTimes(1)
     expect(container.querySelector('button')).toBe(button)
 
-    await act(() => startup.resolve(router))
+    await act(async () => startup.resolve(router))
     expect(coreHydrateStart).toHaveBeenCalledTimes(1)
     expect(container.querySelector('button')).toBe(button)
     button.click()
     expect(click).toHaveBeenCalledTimes(1)
     expect(onRecoverableError).not.toHaveBeenCalled()
+    expect(diagnostics).not.toHaveBeenCalled()
   } finally {
-    await act(() => root?.unmount())
+    await act(async () => root?.unmount())
     router.history.destroy()
+    diagnostics.mockRestore()
+    scroll.mockRestore()
   }
 })
