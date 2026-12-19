@@ -63,6 +63,8 @@ Each scenario isolates one Start server-side responsibility so benchmark changes
 
 The [static Early Hints case](./scenarios/assets/react/speed.static-early-hints.bench.ts) runs the shared TanStack Start collector in the React assets project. Each batch delivers script and CSS links to `onEarlyHints` for 32 fresh collectors using the same matched routes and manifest. It excludes rendering, asset transforms and HTTP 103 transmission.
 
+The [static hydration benchmarks](./react/static-hydration.tsx) render 12 `visible()` or `load()` boundaries in separate cases. Each builds the element tree before timing and checks the HTML against plain `div` and `Suspense` wrappers afterward.
+
 ## Nested React layouts
 
 The default React suite also measures TanStack Router's `renderRouterToString`,
