@@ -9,7 +9,7 @@ import {
   collectChanges,
   currentOverlay,
   repoRoot,
-  resolveMergeBase,
+  resolveVariantBase,
 } from './git-diff.mjs'
 import {
   buildScenario,
@@ -493,17 +493,17 @@ export async function buildPackageVariants(packageDirs, overlay, log) {
 }
 
 /**
- * Diffs package sources against the merge-base of HEAD and `ref`, dropping
+ * Diffs package sources against the selected baseline, dropping
  * changes to packages that none of the scenarios depend on.
  * @param {object} options
- * @param {string} options.ref
+ * @param {string} [options.ref]
  * @param {any[]} options.scenarios entries from SCENARIOS
  * @param {string} [options.paths] comma-separated git pathspecs
  * @param {number} [options.unified] diff context lines
  * @param {(message: string) => void} options.log
  */
 export function collectVariantChanges({ ref, scenarios, paths, unified, log }) {
-  const base = resolveMergeBase(ref)
+  const base = resolveVariantBase(ref, log)
   const used = scenarioPackageDirs(scenarios)
   const allChanges = collectChanges({ base, paths, unified })
   const changes = allChanges.filter((change) => used.has(change.packageDir))
@@ -515,7 +515,6 @@ export function collectVariantChanges({ ref, scenarios, paths, unified, log }) {
         .map((change) => change.packageDir),
     ),
   ]
-  log(`base: ${base.slice(0, 12)} (merge-base of HEAD and ${ref})`)
   log(
     `changed packages: ${packageDirs.length === 0 ? 'none' : packageDirs.map((dir) => `${dir} (${changes.filter((change) => change.packageDir === dir).length} files)`).join(', ')}`,
   )

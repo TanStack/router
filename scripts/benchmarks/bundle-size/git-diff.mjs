@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -27,18 +27,231 @@ export const repoRoot = fileURLToPath(new URL('../../../', import.meta.url))
  * @property {Hunk[]} hunks
  */
 
+const repository = 'TanStack/router'
+const guidance = 'Pass --base <ref> to choose the comparison explicitly.'
+
+// Partial clones must not fetch missing objects behind the user's back.
+const gitOptions = () => ({
+  cwd: repoRoot,
+  env: { ...process.env, GIT_NO_LAZY_FETCH: '1' },
+  maxBuffer: 256 * 1024 * 1024,
+})
+
 /** @param {string[]} args */
-export function git(args) {
-  return execFileSync('git', args, {
-    cwd: repoRoot,
-    encoding: 'utf8',
-    maxBuffer: 256 * 1024 * 1024,
-  })
+function localGit(...args) {
+  const result = spawnSync('git', args, { ...gitOptions(), encoding: 'utf8' })
+  if (result.error) {
+    throw result.error
+  }
+  return result
 }
 
-/** @param {string} ref */
-export function resolveMergeBase(ref) {
-  return git(['merge-base', 'HEAD', ref]).trim()
+/** @param {string[]} args */
+export function git(args) {
+  const result = localGit(...args)
+  if (result.status !== 0) {
+    throw new Error(
+      `${result.stderr.trim()} Fetch missing objects locally. ${guidance}`,
+    )
+  }
+  return result.stdout
+}
+
+/** @param {string} branch */
+function projectBranches(branch) {
+  // A pull upstream can be the parent branch, or a fork's refs/pull/.../head.
+  // Only consider branches whose push and pull remotes agree on the project.
+  const config = (/** @type {string} */ key) =>
+    localGit('config', '--get', `branch.${branch}.${key}`).stdout.trim()
+  const tracking = config('merge')
+  if (tracking && !tracking.startsWith('refs/heads/')) {
+    return undefined
+  }
+  const remote = config('remote') || 'origin'
+  const [push, mapped] = git([
+    'for-each-ref',
+    '--format=%(push:remotename)%00%(push:remoteref)',
+    `refs/heads/${branch}`,
+  ])
+    .trim()
+    .split('\0')
+  if (push && push !== remote) {
+    return undefined
+  }
+  const project =
+    /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)TanStack\/router(?:\.git)?\/?$/i
+  const url = (/** @type {string[]} */ ...flags) =>
+    localGit('remote', 'get-url', ...flags, '--', remote).stdout.trim()
+  if (!project.test(url()) || !project.test(url('--push', '--all'))) {
+    return undefined
+  }
+  // Git doesn't expand an abbreviated push source (e.g. top:published).
+  const specs = localGit('config', '--get-all', `remote.${remote}.push`).stdout
+  let destination = mapped
+  for (const spec of specs.split('\n')) {
+    const [source, target] = spec.replace(/^\+/, '').split(':')
+    if (
+      !target ||
+      (source !== branch &&
+        source !== 'HEAD' &&
+        source !== `refs/heads/${branch}`)
+    ) {
+      continue
+    }
+    if (destination && destination !== target) {
+      throw new Error(`Multiple push destinations for ${branch}. ${guidance}`)
+    }
+    destination = target
+  }
+  if (
+    destination.startsWith('refs/') &&
+    !destination.startsWith('refs/heads/')
+  ) {
+    throw new Error(`Push destination is not a branch. ${guidance}`)
+  }
+  return {
+    head: destination.replace(/^refs\/heads\//, '') || branch,
+    abbreviated: !!destination && !destination.startsWith('refs/heads/'),
+    upstream: destination ? '' : tracking.slice('refs/heads/'.length),
+  }
+}
+
+/** @param {string} head */
+function openPulls(head) {
+  // Filter by owner as well as branch: a fork can use the same branch name.
+  const query = new URLSearchParams({
+    head: `TanStack:${head}`,
+    state: 'open',
+    per_page: '2',
+  })
+  const endpoint = `repos/${repository}/pulls?${query}`
+  const result = spawnSync(
+    'gh',
+    ['api', '--hostname', 'github.com', endpoint],
+    {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      timeout: 5000,
+      env: { ...process.env, GH_PROMPT_DISABLED: '1' },
+    },
+  )
+  if (result.status !== 0) {
+    return undefined
+  }
+  let pulls
+  try {
+    pulls = JSON.parse(result.stdout)
+  } catch (cause) {
+    throw new Error(`Invalid gh response. ${guidance}`, { cause })
+  }
+  if (!Array.isArray(pulls) || pulls.length > 1) {
+    throw new Error(`Cannot identify a unique open PR for ${head}. ${guidance}`)
+  }
+  return pulls
+}
+
+/**
+ * @param {string | undefined} ref
+ * @param {(message: string) => void} log
+ */
+export function resolveVariantBase(ref, log) {
+  /** @param {string} target @param {string} reason */
+  function mergeBase(target, reason) {
+    const result = localGit('merge-base', '--', 'HEAD', target)
+    if (result.status !== 0) {
+      throw new Error(
+        `Cannot find a merge-base with ${target}. Fetch its history. ${guidance}`,
+      )
+    }
+    const sha = result.stdout.trim()
+    log(`base: ${sha} (merge-base of HEAD and ${target}; ${reason})`)
+    return sha
+  }
+  if (ref !== undefined) {
+    return mergeBase(ref, 'explicit ref')
+  }
+
+  const branch = git(['branch', '--show-current']).trim()
+  if (!branch) {
+    return mergeBase('origin/main', `detached HEAD. ${guidance}`)
+  }
+  if (branch === 'main') {
+    return mergeBase('origin/main', 'main branch')
+  }
+  const branches = projectBranches(branch)
+  if (!branches) {
+    return mergeBase('origin/main', `cannot verify GitHub remote. ${guidance}`)
+  }
+
+  const { upstream } = branches
+  let head = branches.head
+  let pulls = openPulls(head)
+  // A short push destination can name a remote tag rather than a branch.
+  if (branches.abbreviated && !pulls?.length) {
+    throw new Error(
+      `Cannot verify an open PR for abbreviated push destination ${head}. ${guidance}`,
+    )
+  }
+  let aliasSha
+  // A renamed PR checkout must match the published head exactly. Otherwise
+  // a new branch tracking its parent could report the grandparent's delta.
+  if (
+    pulls?.length === 0 &&
+    upstream &&
+    upstream !== head &&
+    upstream !== 'main'
+  ) {
+    const refs = localGit('rev-parse', 'HEAD', '@{upstream}')
+    const [current, tracked] = refs.stdout.trim().split('\n')
+    if (refs.status === 0 && current === tracked) {
+      aliasSha = current
+      head = upstream
+      pulls = openPulls(head)
+    } else {
+      return mergeBase(
+        'origin/main',
+        `no PR for ${branch}; tracking ${upstream} at a different revision. ${guidance}`,
+      )
+    }
+  }
+  if (pulls === undefined) {
+    return mergeBase('origin/main', `gh lookup unavailable. ${guidance}`)
+  }
+  if (pulls.length === 0) {
+    return mergeBase('origin/main', 'no open PR')
+  }
+  const [pr] = pulls
+  if (
+    pr?.state !== 'open' ||
+    pr.head?.repo?.full_name !== repository ||
+    pr.head.ref !== head ||
+    (aliasSha && pr.head.sha !== aliasSha) ||
+    pr.base?.repo?.full_name !== repository ||
+    typeof pr.base.ref !== 'string' ||
+    !pr.base.ref ||
+    !Number.isSafeInteger(pr.number) ||
+    typeof pr.head.sha !== 'string' ||
+    typeof pr.base.sha !== 'string' ||
+    !/^[0-9a-f]{40}$/.test(pr.head.sha) ||
+    !/^[0-9a-f]{40}$/.test(pr.base.sha)
+  ) {
+    throw new Error(`Cannot identify a unique open PR for ${head}. ${guidance}`)
+  }
+  if (pr.base.ref === 'main') {
+    return mergeBase('origin/main', `PR #${pr.number} targets main`)
+  }
+
+  // Allow local commits above the PR, never a stale fork point below its parent.
+  /** @param {string} from @param {string} to */
+  const ancestor = (from, to) =>
+    localGit('merge-base', '--is-ancestor', from, to).status === 0
+  if (!ancestor(pr.head.sha, 'HEAD') || !ancestor(pr.base.sha, pr.head.sha)) {
+    throw new Error(
+      `Cannot verify PR #${pr.number} and its parent ${pr.base.ref} (${pr.base.sha}) in local history. Fetch or rebase the stack. ${guidance}`,
+    )
+  }
+  log(`base: ${pr.base.sha} (PR #${pr.number} parent ${pr.base.ref})`)
+  return pr.base.sha
 }
 
 // Only package sources feed the package builds that scenarios consume.
@@ -322,9 +535,8 @@ export function collectChanges({ base, paths, unified = 3 }) {
   const baseContents = new Map()
   if (baseFiles.length > 0) {
     const output = execFileSync('git', ['cat-file', '--batch'], {
-      cwd: repoRoot,
+      ...gitOptions(),
       input: baseFiles.map((file) => `${base}:${file}\n`).join(''),
-      maxBuffer: 256 * 1024 * 1024,
     })
     let offset = 0
     for (const file of baseFiles) {
@@ -332,7 +544,9 @@ export function collectChanges({ base, paths, unified = 3 }) {
       const header = output.subarray(offset, headerEnd).toString('utf8')
       const parts = header.split(' ')
       if (parts[1] === 'missing') {
-        throw new Error(`Missing git object: ${base}:${file}`)
+        throw new Error(
+          `Missing git object: ${base}:${file}. Fetch missing objects locally. ${guidance}`,
+        )
       }
       const size = Number(parts[2])
       const contentStart = headerEnd + 1
