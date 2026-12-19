@@ -1,12 +1,12 @@
 name: Bundle Size
 
 on:
+  # PRs use `pull_request`, never `pull_request_target` or `workflow_run`, so fork PRs get a read-only token and no secrets.
+  # - `benchmark-pr` and `benchmark-base` install and build PR code with read-only permissions.
+  # - `comment-pr` installs and builds nothing. It renders the measurements and upserts the comment.
   pull_request:
-    types: [opened, reopened, synchronize, edited]
     paths:
       - '.github/workflows/bundle-size.yml'
-      - '.github/workflows/bundle-size-comment.yml'
-      - 'scripts/benchmarks/common/upsert-pr-comment.mjs'
       - 'packages/**'
       - 'benchmarks/**'
       - 'scripts/benchmarks/bundle-size/**'
@@ -25,7 +25,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.action == 'edited' && !github.event.changes.base && github.run_id || github.event.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -34,145 +34,123 @@ permissions:
 env:
   NX_NO_CLOUD: true
 jobs:
-  plan:
-    name: Select comparison
-    if: github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base)
-    runs-on: ubuntu-latest
-    outputs:
-      base: ${{ steps.plan.outputs.base }}
-      history: ${{ steps.plan.outputs.history }}
-      candidate: ${{ steps.plan.outputs.candidate }}
-      reporter: ${{ steps.plan.outputs.reporter }}
-    steps:
-      - name: Read parent commits and history
-        if: github.event.pull_request.head.repo.id == github.event.repository.id
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          ref: refs/heads/main
-          fetch-depth: 0
-          sparse-checkout: scripts/benchmarks
-          persist-credentials: false
-      - id: plan
-        if: github.event.pull_request.head.repo.id == github.event.repository.id
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          if [[ "$GITHUB_BASE_REF" == main ]]; then
-            # The PR payload can retain an older base after main advances.
-            parents=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq '.parents | map(.sha) | join(" ")')
-            read -r BASE_SHA merge_head <<< "$parents"
-            if [[ "$merge_head" != "$HEAD_SHA" ]]; then
-              echo "::error::The pinned test merge does not match the PR head."
-              exit 1
-            fi
-          else
-            echo "candidate=$HEAD_SHA" >> "$GITHUB_OUTPUT"
-          fi
-          echo "base=$BASE_SHA" >> "$GITHUB_OUTPUT"
-          if [[ ! -f scripts/benchmarks/bundle-size/pr-ci.mjs ]]; then
-            echo "::notice::Reporter not yet on main; measuring both revisions."
-            exit 0
-          fi
-          echo "reporter=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          if [[ "$GITHUB_BASE_REF" != main ]]; then
-            node scripts/benchmarks/bundle-size/pr-ci.mjs ancestry
-          elif ! node scripts/benchmarks/bundle-size/pr-ci.mjs history "$BASE_SHA"; then
-            echo "::warning::Cannot read bundle history; measuring the pinned base."
-          fi
-
   benchmark-pr:
     name: Benchmark PR
-    needs: plan
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     outputs:
-      snapshot: ${{ steps.capture.outputs.snapshot }}
+      current_json_b64: ${{ steps.capture.outputs.current_json_b64 }}
     steps:
-      - name: Checkout pinned candidate
+      - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: ${{ needs.plan.outputs.candidate || github.sha }}
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
-      - &checkout-error
-        name: Explain unavailable checkout
-        if: failure()
-        run: echo "::error::Could not check out the pinned revision. If it is no longer available, run the comparison on the updated PR."
-      - &setup
-        name: Setup Tools
+
+      - name: Setup Tools
         uses: TanStack/config/.github/setup@e3cc8e6ec57318842dd54ffba909c99357530f67 # v1.0.0
-      - &measure
-        name: Measure Bundle Size
-        # Older checkouts label reports with the event's merge SHA.
-        run: env -u GITHUB_SHA pnpm benchmark:bundle-size --outputStyle=stream --skipRemoteCache
-      - &capture
-        name: Capture metrics
+
+      - name: Measure Bundle Size
+        run: pnpm benchmark:bundle-size --outputStyle=stream --skipRemoteCache
+
+      - name: Capture Benchmark Outputs
         id: capture
         run: |
-          jq -c '{schemaVersion, sha, measuredAt, metrics: [.metrics[] |
-            {id, initialRawBytes, initialBrotliBytes, initialGzipBytes, rawBytes, brotliBytes, gzipBytes}
-          ]}' benchmarks/bundle-size/results/current.json | sed 's/^/snapshot=/' >> "$GITHUB_OUTPUT"
+          {
+            echo "current_json_b64=$(base64 -w 0 < benchmarks/bundle-size/results/current.json)"
+          } >> "$GITHUB_OUTPUT"
 
   benchmark-base:
     name: Benchmark base
-    needs: plan
-    if: github.event.pull_request.head.repo.id == github.event.repository.id && !needs.plan.outputs.history
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     outputs:
-      snapshot: ${{ steps.capture.outputs.snapshot }}
+      current_json_b64: ${{ steps.capture.outputs.current_json_b64 }}
     steps:
-      - name: Checkout pinned base
+      - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: ${{ needs.plan.outputs.base }}
+          fetch-depth: 2
           persist-credentials: false
-      - *checkout-error
-      - *setup
-      - *measure
-      - *capture
 
-  collect-pr:
-    name: Collect comparison
-    needs: [plan, benchmark-pr, benchmark-base]
-    if: >-
-      !cancelled() && github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.id == github.event.repository.id &&
-      github.event.pull_request.base.repo.id == github.event.repository.id &&
-      needs.plan.result == 'success' &&
-      needs.benchmark-pr.result == 'success' &&
-      (needs.plan.outputs.history || needs.benchmark-base.result == 'success')
+      # The test merge's first parent is exactly what the PR is merged into: the
+      # base branch tip, or the parent PR's test merge when GitHub stacks the
+      # merge on it. The event's base SHA can be older.
+      - name: Check out the test merge's base
+        run: git checkout --detach HEAD^1
+
+      - name: Setup Tools
+        uses: TanStack/config/.github/setup@e3cc8e6ec57318842dd54ffba909c99357530f67 # v1.0.0
+
+      - name: Measure Bundle Size
+        # Label the report with the base, not the event's merge SHA.
+        run: GITHUB_SHA="$(git rev-parse HEAD)" pnpm benchmark:bundle-size --outputStyle=stream --skipRemoteCache
+
+      - name: Capture Benchmark Outputs
+        id: capture
+        run: |
+          {
+            echo "current_json_b64=$(base64 -w 0 < benchmarks/bundle-size/results/current.json)"
+          } >> "$GITHUB_OUTPUT"
+
+  comment-pr:
+    name: Upsert PR Comment
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    needs: [benchmark-pr, benchmark-base]
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
-      - name: Checkout read-only summary tools
+      - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          # Use the planner's scenario inventory. Only bootstrap from PR code
-          # here, on a read-only runner, before the reporter lands on main.
-          ref: ${{ needs.plan.outputs.reporter || github.sha }}
           fetch-depth: 0
-          sparse-checkout: scripts/benchmarks
           persist-credentials: false
-      - name: Record event identity and measurements
+
+      - name: Restore Benchmark Outputs
         env:
-          BASE_SHA: ${{ needs.plan.outputs.base }}
-          CURRENT: ${{ needs.benchmark-pr.outputs.snapshot }}
-          BASELINE: ${{ needs.benchmark-base.outputs.snapshot }}
-          HISTORY: ${{ needs.plan.outputs.history }}
+          CURRENT_JSON_B64: ${{ needs.benchmark-pr.outputs.current_json_b64 }}
+          BASELINE_JSON_B64: ${{ needs.benchmark-base.outputs.current_json_b64 }}
         run: |
-          jq -ce '.pull_request | {
-            number, base: .base.ref, head: .head.ref, baseSha: env.BASE_SHA, headSha: .head.sha,
-            merge: env.GITHUB_SHA, current: (env.CURRENT | fromjson),
-            baseline: (if env.HISTORY != "" then env.HISTORY else env.BASELINE | fromjson end)
-          }' "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/bundle-size-$GITHUB_RUN_ATTEMPT.json"
-      - name: Show comparison in the PR run
-        run: node scripts/benchmarks/bundle-size/pr-ci.mjs summary
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          path: ${{ runner.temp }}/bundle-size-${{ github.run_attempt }}.json
-          archive: false
-          if-no-files-found: error
-          retention-days: 3
+          mkdir -p benchmarks/bundle-size/results
+          base64 -d <<< "$CURRENT_JSON_B64" > benchmarks/bundle-size/results/current.json
+          base64 -d <<< "$BASELINE_JSON_B64" > benchmarks/bundle-size/results/baseline.json
+
+      - name: Read Historical Data (if available)
+        run: |
+          mkdir -p benchmarks/bundle-size/results
+          if git fetch --depth=1 origin gh-pages; then
+            if git show origin/gh-pages:benchmarks/bundle-size/data.js > benchmarks/bundle-size/results/history-data.js 2>/dev/null; then
+              echo "Loaded bundle-size history from gh-pages."
+            else
+              rm -f benchmarks/bundle-size/results/history-data.js
+              echo "No bundle-size history found on gh-pages yet."
+            fi
+          fi
+
+      - name: Build PR Report
+        env:
+          REPOSITORY_NAME: ${{ github.event.repository.name }}
+          REPOSITORY_OWNER: ${{ github.repository_owner }}
+        run: |
+          node scripts/benchmarks/bundle-size/pr-report.mjs \
+            --current benchmarks/bundle-size/results/current.json \
+            --baseline benchmarks/bundle-size/results/baseline.json \
+            --history benchmarks/bundle-size/results/history-data.js \
+            --output benchmarks/bundle-size/results/pr-comment.md \
+            --dashboard-url "https://${REPOSITORY_OWNER}.github.io/${REPOSITORY_NAME}/benchmarks/bundle-size/"
+          cat benchmarks/bundle-size/results/pr-comment.md
+
+      - name: Upsert Sticky PR Comment
+        # Fork PRs have a read-only GITHUB_TOKEN, so they cannot update comments.
+        if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node scripts/benchmarks/common/upsert-pr-comment.mjs \
+            --pr "${{ github.event.pull_request.number }}" \
+            --body-file benchmarks/bundle-size/results/pr-comment.md
 
   benchmark-main:
     name: Publish Bundle Size History

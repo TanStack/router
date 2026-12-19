@@ -32,7 +32,6 @@ function parseArgs(argv) {
       output: { type: 'string' },
       'dashboard-url': { type: 'string' },
       'base-sha': { type: 'string' },
-      'head-sha': { type: 'string' },
       marker: { type: 'string' },
       'trend-points': { type: 'string' },
     },
@@ -45,7 +44,6 @@ function parseArgs(argv) {
     output: values.output,
     dashboardUrl: values['dashboard-url'],
     baseSha: values['base-sha'],
-    headSha: values['head-sha'],
     marker: values.marker ?? DEFAULT_MARKER,
     trendPoints: values['trend-points']
       ? Number.parseInt(values['trend-points'], 10)
@@ -167,7 +165,7 @@ function resolveBaseline(history, baseline, baseSha) {
   const ids = new Set(snapshots.map((entry) => entry.commit.id).filter(Boolean))
   const sha = findCommit(ids, requested)
   const match = sha && snapshots.find((entry) => entry.commit.id === sha)
-  const entry = match || (baseline || baseSha ? undefined : snapshots.at(-1))
+  const entry = match || (baseline ? undefined : snapshots.at(-1))
   const metrics = baseline
     ? metricsById(baseline)
     : (entry?.metrics ?? new Map())
@@ -180,7 +178,7 @@ function resolveBaseline(history, baseline, baseSha) {
   }
   return {
     source: baseline
-      ? `${baseline.source === 'history' ? 'history' : 'current'}:${formatShortSha(baseline.sha)}`
+      ? `current:${formatShortSha(baseline.sha)}`
       : entry
         ? `history:${formatShortSha(entry.commit.id)}`
         : 'none',
@@ -206,7 +204,7 @@ async function main() {
 
   const current = readJsonMaybeData(currentPath)
   const history = readOptionalJsonMaybeData(historyPath)
-  const baselineCurrent = baselinePath && readJsonMaybeData(baselinePath)
+  const baselineCurrent = readOptionalJsonMaybeData(baselinePath)
 
   const baseline = resolveBaseline(history, baselineCurrent, args.baseSha)
   const metrics = metricsById(current)
@@ -243,21 +241,6 @@ async function main() {
   lines.push(args.marker)
   lines.push('## Bundle Size Benchmarks')
   lines.push('')
-  if (args.headSha) {
-    lines.push(`- PR head: \`${formatShortSha(args.headSha)}\``)
-    lines.push(
-      `- Comparison: ${args.headSha === current.sha ? 'parent → head' : 'main → merge'}`,
-    )
-  }
-  lines.push(`- Commit: \`${formatShortSha(current.sha)}\``)
-  lines.push(
-    `- Measured at: \`${current.measuredAt || current.generatedAt || 'unknown'}\``,
-  )
-  lines.push(`- Baseline source: \`${baseline.source}\``)
-  if (args.dashboardUrl) {
-    lines.push(`- Dashboard: [bundle-size history](${args.dashboardUrl})`)
-  }
-  lines.push('')
 
   if (metrics.size > 0 && rows.length === 0) {
     lines.push(
@@ -266,6 +249,15 @@ async function main() {
   } else if (metrics.size === 0) {
     lines.push('No bundle-size scenarios were measured.')
   } else {
+    lines.push(`- Commit: \`${formatShortSha(current.sha)}\``)
+    lines.push(
+      `- Measured at: \`${current.measuredAt || current.generatedAt || 'unknown'}\``,
+    )
+    lines.push(`- Baseline source: \`${baseline.source}\``)
+    if (args.dashboardUrl) {
+      lines.push(`- Dashboard: [bundle-size history](${args.dashboardUrl})`)
+    }
+    lines.push('')
     lines.push(
       rows.some((row) => !row.comparable)
         ? 'These scenarios changed or lack baseline data or current measurements:'

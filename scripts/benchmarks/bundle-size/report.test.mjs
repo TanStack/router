@@ -67,7 +67,7 @@ test('refreshes commit metadata without modifying cached measurements or their t
   )
 })
 
-test('CLI records the checkout rather than the event merge SHA unless overridden', (t) => {
+test('CLI uses the current CI SHA, an explicit override, or the checkout SHA', (t) => {
   const { root } = fixture(t)
   const checkoutSha = execFileSync('git', ['rev-parse', 'HEAD'], {
     cwd: repoRoot,
@@ -75,7 +75,7 @@ test('CLI records the checkout rather than the event merge SHA unless overridden
   }).trim()
   /** @type {Array<[string, string[], string]>} */
   const cases = [
-    ['ci-commit', [], checkoutSha],
+    ['ci-commit', [], 'ci-commit'],
     ['ci-commit', ['--sha', 'explicit-commit'], 'explicit-commit'],
     ['', [], checkoutSha],
   ]
