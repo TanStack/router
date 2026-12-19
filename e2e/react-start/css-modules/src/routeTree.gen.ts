@@ -31,7 +31,7 @@ const BetaRoute = BetaRouteImport.update({
   id: '/beta',
   path: '/beta',
   getParentRoute: () => rootRouteImport,
-} as any)
+} as any).lazy(() => import('./routes/beta.lazy').then((d) => d.Route))
 const GammaRoute = GammaRouteImport.update({
   id: '/gamma',
   path: '/gamma',

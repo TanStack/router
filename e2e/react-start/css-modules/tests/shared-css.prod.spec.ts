@@ -57,26 +57,30 @@ function getScriptPreloadHrefs(html: string) {
     .filter((href): href is string => !!href)
 }
 
-test('alpha preloads the shared header chunk and the chunk it depends on', async ({
-  page,
-}) => {
-  const response = await page.request.get('/alpha')
-  expect(response.ok()).toBe(true)
+for (const route of ['alpha', 'beta']) {
+  test(`${route} preloads its component, shared header and transitive dependency`, async ({
+    page,
+  }) => {
+    const response = await page.request.get(`/${route}`)
+    expect(response.ok()).toBe(true)
 
-  const hrefs = getScriptPreloadHrefs(await response.text())
-  expect(hrefs.length).toBeGreaterThan(0)
+    const hrefs = getScriptPreloadHrefs(await response.text())
+    expect(new Set(hrefs).size).toBe(hrefs.length)
 
-  const scripts = await Promise.all(
-    hrefs.map(async (href) => {
-      const script = await page.request.get(href)
-      expect(script.ok()).toBe(true)
-      return script.text()
-    }),
-  )
+    const scripts = await Promise.all(
+      hrefs.map(async (href) => {
+        const script = await page.request.get(href)
+        expect(script.ok()).toBe(true)
+        return script.text()
+      }),
+    )
 
-  expect(scripts.some((code) => code.includes('shared-header'))).toBe(true)
-  expect(scripts.some((code) => code.includes('repro-format-title'))).toBe(true)
-})
+    const code = scripts.join('\n')
+    expect(code).toContain('route-page')
+    expect(code).toContain('shared-header')
+    expect(code).toContain('repro-format-title')
+  })
+}
 
 test('home does not load the shared header or route styles', async ({
   page,
