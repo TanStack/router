@@ -178,17 +178,23 @@ test.each([
   [false, true, 'loader'],
   [true, true, 'beforeLoad'],
   [false, true, 'beforeLoad'],
+  [true, false, 'eager layout'],
+  [false, false, 'eager layout'],
 ] as const)(
-  'required layout reports its original import failure (server=%s, retry=%s, hook=%s)',
-  async (isServer, retry, hook) => {
+  'required layout reports its original import failure (server=%s, retry=%s, %s)',
+  async (isServer, retry, source) => {
+    const eager = source === 'eager layout'
     const gate = createControlledPromise<void>()
     const started = createControlledPromise<void>()
     const ready = createControlledPromise<void>()
     const cause = new Error('section import')
-    const root = new BaseRootRoute({}).lazy(async () => {
-      await gate
-      return { options: { id: '__root__' } }
-    })
+    const root = new BaseRootRoute({})
+    if (!eager) {
+      root.lazy(async () => {
+        await gate
+        return { options: { id: '__root__' } }
+      })
+    }
     const onError = vi.fn(() => {
       throw redirect({ to: '/login' })
     })
@@ -196,19 +202,26 @@ test.each([
       .fn(async () => ({ options: { id: '/section' } }))
       .mockImplementationOnce(async () => {
         started.resolve()
-        await ready
+        if (!eager) {
+          await ready
+        }
         throw cause
       })
     const section = new BaseRoute({
       getParentRoute: () => root,
       path: 'section',
+      component: eager ? () => null : undefined,
       onError,
     }).lazy(lazy)
     const item = new BaseRoute({
       getParentRoute: () => section,
       path: 'item',
-      [hook]: () => {
-        throw hook === 'loader' ? new Error('item') : notFound()
+      notFoundComponent: eager ? () => null : undefined,
+      [eager ? 'loader' : source]: () => {
+        if (eager) {
+          return notFound()
+        }
+        throw source === 'loader' ? new Error('item') : notFound()
       },
     })
     const login = new BaseRoute({ getParentRoute: () => root, path: 'login' })
@@ -219,63 +232,22 @@ test.each([
       isServer,
     })
     const load = isServer ? loadServerResponse(router, path) : router.load()
-    await started
-    const joined = router.loadRouteChunk(section)
-    ready.resolve()
-    await expect(joined).rejects.toBe(cause)
-    if (retry) {
-      await router.loadRouteChunk(section)
+    if (!eager) {
+      await started
+      const joined = router.loadRouteChunk(section)
+      ready.resolve()
+      await expect(joined).rejects.toBe(cause)
+      if (retry) {
+        await router.loadRouteChunk(section)
+      }
+      gate.resolve()
     }
-    gate.resolve()
     const response = await load
     expect(
       response?.headers.get('Location') ?? router.state.location.pathname,
     ).toBe('/login')
     expect(onError).toHaveBeenCalledExactlyOnceWith(cause)
     expect(lazy).toHaveBeenCalledTimes(retry ? 2 : 1)
-  },
-)
-
-test.each([false, true])(
-  'a required layout import redirects even with an eager component (server=%s)',
-  async (isServer) => {
-    const root = new BaseRootRoute({})
-    const failure = new Error('failed to load options')
-    const lazy = vi.fn(async () => {
-      throw failure
-    })
-    const onError = vi.fn(() => {
-      throw redirect({ to: '/login' })
-    })
-    const parent = new BaseRoute({
-      getParentRoute: () => root,
-      path: 'parent',
-      component: () => null,
-      onError,
-    }).lazy(lazy)
-    const child = new BaseRoute({
-      getParentRoute: () => parent,
-      path: 'child',
-      loader: () => notFound(),
-      notFoundComponent: () => null,
-    })
-    const login = new BaseRoute({ getParentRoute: () => root, path: 'login' })
-    const path = '/parent/child'
-    const router = createTestRouter({
-      routeTree: root.addChildren([parent.addChildren([child]), login]),
-      history: createMemoryHistory({ initialEntries: [path] }),
-      isServer,
-    })
-    if (isServer) {
-      expect(
-        (await loadServerResponse(router, path)).headers.get('Location'),
-      ).toBe('/login')
-    } else {
-      await router.load()
-      expect(router.state.location.pathname).toBe('/login')
-    }
-    expect(lazy).toHaveBeenCalledOnce()
-    expect(onError).toHaveBeenCalledExactlyOnceWith(failure)
   },
 )
 

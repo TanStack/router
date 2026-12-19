@@ -33,7 +33,7 @@ describe('public preload lane contracts', () => {
       history: createMemoryHistory({ initialEntries: ['/page'] }),
     })
     await router.load()
-    await preload
+    expect(await preload).toMatchObject([{}, { loaderData: 'shared' }])
     expect(loader).toHaveBeenCalledOnce()
     expect(router.state.matches.at(-1)?.loaderData).toBe('shared')
   })

@@ -8,6 +8,7 @@ import {
   redirect,
 } from '../src'
 import { createTestRouter, loadServerResponse } from './routerTestUtils'
+import type { AnyRoute } from '../src'
 
 /**
  * boundary component preloads should not be blocked by an unrelated
@@ -22,6 +23,26 @@ import { createTestRouter, loadServerResponse } from './routerTestUtils'
 
 const pendingGates: Array<ReturnType<typeof createControlledPromise<void>>> = []
 const pendingLoads: Array<Promise<unknown>> = []
+
+async function expectLogin(
+  root: AnyRoute,
+  branch: AnyRoute,
+  path: string,
+  isServer = false,
+) {
+  const login = new BaseRoute({ getParentRoute: () => root, path: 'login' })
+  const router = createTestRouter({
+    routeTree: root.addChildren([branch, login]),
+    history: createMemoryHistory({ initialEntries: [path] }),
+    isServer,
+  })
+  const loading = isServer ? loadServerResponse(router, path) : router.load()
+  pendingLoads.push(loading)
+  const response = await loading
+  expect(
+    response?.headers.get('Location') ?? router.state.location.pathname,
+  ).toBe('/login')
+}
 
 afterEach(async () => {
   for (const gate of pendingGates) {
@@ -203,15 +224,11 @@ describe('route boundary component preloads', () => {
         path: 'item',
         loader: load,
       })
-      const login = new BaseRoute({ getParentRoute: () => root, path: 'login' })
-      const router = createTestRouter({
-        routeTree: root.addChildren([child.addChildren([item]), login]),
-        history: createMemoryHistory({
-          initialEntries: [owner === 'child' ? '/child/item' : '/child'],
-        }),
-      })
-      const loading = router.load()
-      pendingLoads.push(loading)
+      const loading = expectLogin(
+        root,
+        child.addChildren([item]),
+        owner === 'child' ? '/child/item' : '/child',
+      )
       await vi.waitFor(() => expect(load).toHaveBeenCalledOnce())
       spinner.reject(failure)
       await vi.waitFor(() => expect(onError).toHaveBeenCalledWith(failure))
@@ -219,7 +236,6 @@ describe('route boundary component preloads', () => {
       await new Promise((resolve) => setTimeout(resolve, 0))
       data.resolve()
       await loading
-      expect(router.state.location.pathname).toBe('/login')
       expect(onError).toHaveBeenCalledExactlyOnceWith(failure)
     },
   )
@@ -261,22 +277,7 @@ describe('route boundary component preloads', () => {
         }),
         onError,
       })
-      const login = new BaseRoute({ getParentRoute: () => root, path: 'login' })
-      const router = createTestRouter({
-        routeTree: root.addChildren([child, login]),
-        history: createMemoryHistory({ initialEntries: ['/child'] }),
-        isServer,
-      })
-      const loading = isServer
-        ? loadServerResponse(router, '/child')
-        : router.load()
-      const settled = vi.fn()
-      pendingLoads.push(loading.then(settled))
-      await vi.waitFor(() => expect(settled).toHaveBeenCalledOnce())
-      const response = await loading
-      expect(
-        response?.headers.get('Location') ?? router.state.location.pathname,
-      ).toBe('/login')
+      await expectLogin(root, child, '/child', isServer)
       expect(onError).toHaveBeenCalledExactlyOnceWith(failure)
     },
   )
@@ -303,26 +304,12 @@ describe('route boundary component preloads', () => {
         loader: () => notFound(),
         notFoundComponent: () => null,
       })
-      const login = new BaseRoute({ getParentRoute: () => root, path: 'login' })
-      const path = '/parent/group/child'
-      const router = createTestRouter({
-        routeTree: root.addChildren([
-          parent.addChildren([group.addChildren([child])]),
-          login,
-        ]),
-        history: createMemoryHistory({ initialEntries: [path] }),
+      await expectLogin(
+        root,
+        parent.addChildren([group.addChildren([child])]),
+        '/parent/group/child',
         isServer,
-      })
-      const settled = vi.fn()
-      const loading = isServer
-        ? loadServerResponse(router, path)
-        : router.load()
-      pendingLoads.push(loading.then(settled))
-      await vi.waitFor(() => expect(settled).toHaveBeenCalledOnce())
-      const response = await loading
-      expect(
-        response?.headers.get('Location') ?? router.state.location.pathname,
-      ).toBe('/login')
+      )
     },
   )
   test('errorComponent preload resolves without waiting for a pending route component preload', async () => {
@@ -555,22 +542,10 @@ describe('route boundary component preloads', () => {
           throw notFound({ routeId: root.id })
         },
       })
-      const login = new BaseRoute({ getParentRoute: () => root, path: 'login' })
-      const router = createTestRouter({
-        routeTree: root.addChildren([child, login]),
-        history: createMemoryHistory({ initialEntries: ['/child'] }),
-        isServer,
-      })
-      const load = isServer
-        ? loadServerResponse(router, '/child')
-        : router.load()
-      pendingLoads.push(load)
+      const load = expectLogin(root, child, '/child', isServer)
       await vi.waitFor(() => expect(preload).toHaveBeenCalledOnce())
       page.reject(failure)
-      const response = await load
-      expect(
-        response?.headers.get('Location') ?? router.state.location.pathname,
-      ).toBe('/login')
+      await load
       expect(onError).toHaveBeenCalledExactlyOnceWith(failure)
     },
   )
