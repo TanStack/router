@@ -903,20 +903,42 @@ test.describe('Hydrate CSS delivery', () => {
     }
   })
 
-  test('renders deferred content and omits never content after client-side navigation', async ({
+  test('loads never content only on a fresh client mount', async ({
     page,
+    request,
   }) => {
-    await page.goto('/')
-    await expectClientRouterReady(page)
+    const resources: Array<string> = []
+    page.on('request', (req) => {
+      if (isClientJavaScriptResource(req.url())) {
+        resources.push(req.url())
+      }
+    })
+
+    await page.goto('/css')
+    await expect(page.getByTestId('css-hydrated')).toBeAttached()
+    await page.getByTestId('css-never').click()
+    await expect(page.getByTestId('css-never')).toHaveText('Never CSS')
+    await page.getByRole('link', { name: 'Home', exact: true }).click()
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
+    await expect(
+      modulePreloadContentsContain(request, resources, 'css-never'),
+    ).resolves.toBe(false)
+
     await page.getByRole('link', { name: 'CSS', exact: true }).click()
     await expect(page).toHaveURL(/\/css$/)
+    await expect(page.getByTestId('css-hydrated')).toBeAttached()
 
     await expect(page.getByTestId('css-heading')).toHaveText(
       'CSS Deferred Hydration',
     )
     await expect(page.getByTestId('css-deferred')).toHaveText('Deferred CSS')
-    await expect(page.getByTestId('css-never')).toHaveCount(0)
-    await expect(page.getByTestId('css-nested')).toHaveCount(0)
+    await expect(page.getByTestId('css-never')).toHaveText('Never CSS')
+    await expect(page.getByTestId('css-nested')).toHaveText('Nested CSS')
+    await expect(
+      modulePreloadContentsContain(request, resources, 'css-never'),
+    ).resolves.toBe(true)
+    await page.getByTestId('css-never').click()
+    await expect(page.getByTestId('css-never')).toHaveText('Clicked')
 
     await expectCssProperty(
       page,
