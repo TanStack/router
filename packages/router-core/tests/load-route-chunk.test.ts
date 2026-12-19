@@ -44,3 +44,20 @@ test('router.loadRouteChunk exposes a failed lazy import and remains retryable',
 
   expect(route.options.component).toBe(component)
 })
+
+test('a synchronous pending failure does not leave the page rejection unhandled', async () => {
+  const pending = new Error('pending')
+  const root = new BaseRootRoute({
+    component: Object.assign(() => null, {
+      preload: () => Promise.reject(new Error('page')),
+    }),
+    pendingComponent: Object.assign(() => null, {
+      preload: () => {
+        throw pending
+      },
+    }),
+  })
+  const router = createTestRouter({ routeTree: root })
+  expect(() => router.loadRouteChunk(root)).toThrow(pending)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+})

@@ -42,6 +42,35 @@ test.each([false, true])(
   },
 )
 
+test('a reused loader redirect resolves against each request independently', async () => {
+  const shared = redirect({ to: '/target', search: true, statusCode: 308 })
+  shared.headers.set('x-redirect', 'shared')
+  const root = new BaseRootRoute({})
+  const source = new BaseRoute({
+    getParentRoute: () => root,
+    path: 'source',
+    loader: () => shared,
+  })
+  const target = new BaseRoute({ getParentRoute: () => root, path: 'target' })
+  const routeTree = root.addChildren([source, target])
+  const responses = await Promise.all(
+    [1, 2].map((v) =>
+      loadServerResponse(
+        createTestRouter({ routeTree, isServer: true }),
+        `/source?v=${v}`,
+      ),
+    ),
+  )
+  expect(responses.map((response) => response.headers.get('Location'))).toEqual(
+    ['/target?v=1', '/target?v=2'],
+  )
+  for (const response of responses) {
+    expect(response.headers.get('x-redirect')).toBe('shared')
+    expect(response.status).toBe(308)
+  }
+  expect(shared.headers.has('Location')).toBe(false)
+})
+
 test('the generic request handler returns a redirect without rendering', async () => {
   const rootRoute = new BaseRootRoute({})
   const sourceRoute = new BaseRoute({
