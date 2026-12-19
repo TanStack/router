@@ -11,7 +11,7 @@ declare module '@tanstack/router-core' {
     /**
      * The link scope of each route id that rendered links, keyed `undefined`
      * for links outside every match (route ids start with `/` or are the
-     * root id). A scope without links holds no location.
+     * root id).
      */
     _linkScopes?: Record<string, LinkScope>
   }
@@ -22,8 +22,7 @@ declare module '@tanstack/router-core' {
  * subscription for all of them while any is subscribed, and skips a
  * publication whose navigation removes the route: those links keep the
  * location their route still presents until it unmounts or a newer
- * publication keeps it. Without subscribers it holds nothing and reads the
- * live location.
+ * publication keeps it. An idle scope reads the live location.
  */
 export type LinkScope = [
   getSource: () => ParsedLocation,
@@ -38,7 +37,7 @@ export function createLinkScope(
   const store = router.stores.location
   const listeners = new Set<() => void>()
   let source: ParsedLocation | undefined
-  let unsubscribe: () => void
+  let unsubscribe: (() => void) | undefined
   // Defined outside `subscribe` so the store's subscription does not share a
   // closure with, and retain, the first listener after it unsubscribes.
   const update = (location: ParsedLocation) => {
@@ -47,10 +46,17 @@ export function createLinkScope(
       listeners.forEach((listener) => listener())
     }
   }
+  const release = () => {
+    if (!listeners.size && unsubscribe) {
+      unsubscribe()
+      unsubscribe = undefined
+      source = undefined
+    }
+  }
   return [
     () => source ?? store.get(),
     (listener) => {
-      if (!listeners.size) {
+      if (!unsubscribe) {
         source = store.get()
         unsubscribe = store.subscribe(update).unsubscribe
       }
@@ -58,8 +64,9 @@ export function createLinkScope(
       return () => {
         listeners.delete(listener)
         if (!listeners.size) {
-          unsubscribe()
-          source = undefined
+          // React cleans up old links before subscribing their replacements.
+          // Keep observing publications through that gap in the same flush.
+          queueMicrotask(release)
         }
       }
     },

@@ -388,6 +388,78 @@ describe('links in a departing match', () => {
     expect(t.isActive('a-extra')).toBe(true)
   })
 
+  test('replacing the only link while leaving keeps the latest orders filter', async () => {
+    const gate = deferred()
+    const preloads: Array<string> = []
+    const root = createRootRoute()
+    const orders = createRoute({
+      getParentRoute: () => root,
+      path: '/orders',
+      validateSearch: (search) => ({
+        filter: typeof search.filter === 'string' ? search.filter : undefined,
+      }),
+      loaderDeps: ({ search }) => ({ filter: search.filter }),
+      loader: ({ deps }) => (deps.filter ? gate.promise : undefined),
+      component: function Orders() {
+        const [review, setReview] = React.useState(false)
+        return (
+          <>
+            <button onClick={() => setReview(true)}>Show review</button>
+            <Link
+              key={review ? 'review' : 'summary'}
+              to="."
+              search={review ? true : undefined}
+              hash={review ? 'review' : undefined}
+              preload="intent"
+              preloadDelay={0}
+            >
+              {review ? 'Review order' : 'Summary'}
+            </Link>
+          </>
+        )
+      },
+      beforeLoad: ({ location, preload }) => {
+        if (preload) {
+          preloads.push(location.href)
+        }
+      },
+    })
+    const inbox = createRoute({
+      getParentRoute: () => root,
+      path: '/inbox',
+      loader: () => gate.promise,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([orders, inbox]),
+      history: createMemoryHistory({ initialEntries: ['/orders'] }),
+    })
+    render(<RouterProvider router={router} />)
+    const summary = await screen.findByRole('link', { name: 'Summary' })
+    await act(async () => {
+      void router.navigate({ to: '/orders', search: { filter: 'open' } })
+    })
+    expect(summary).toHaveAttribute('href', '/orders')
+    await act(async () => {
+      void router.navigate({ to: '/inbox' })
+    })
+    expect(router.state.location.href).toBe('/inbox')
+    expect(router.state.resolvedLocation?.href).toBe('/orders')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show review' }))
+    const review = screen.getByRole('link', { name: 'Review order' })
+    const expected = '/orders?filter=open#review'
+    expect(review).toHaveAttribute('href', expected)
+    fireEvent.focus(review)
+    await waitFor(() => expect(preloads).toEqual([expected]))
+    fireEvent.click(review)
+    expect(router.history.location.href).toBe(expected)
+    await act(async () => {
+      gate.resolve()
+    })
+    await waitFor(() => expect(router.state.status).toBe('idle'))
+    expect(router.state.location.href).toBe(expected)
+  })
+
   test('a pending navigation within the owner, then a departure, then back', async () => {
     const t = setup()
     await screen.findByText('A page')
