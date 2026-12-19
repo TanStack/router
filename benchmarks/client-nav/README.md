@@ -180,6 +180,33 @@ Land the benchmark independently to establish main's baseline before comparing a
 hydration optimization. Regenerate each revision's artifacts with identical
 fixture data and dependencies; do not pin an old hydration wire format forever.
 
+The React project also renders a smaller document with 32 memoized `useMatch`
+readers. These cases hydrate through `RouterClient` in a fresh realm, unlike
+the mixed-Link case which calls `hydrate` directly. The `from` and `nearest`
+cases select the same team ID from the parent
+and current match respectively. A React-only control hydrates the same markup
+and handlers with fixed data and a Suspense boundary, without bootstrap scripts
+or a router. It estimates a lower bound for this fixture, not the cost of a
+single hook. Unit tests count renders; the benchmarks check the loaded selection,
+click handlers and original DOM nodes after timing.
+
+The `bound` cases use `getRouteApi(...).useMatch()` for the same parent,
+with a selector and, for hydration only, without options.
+Render cases hydrate before timing, then click to change all rows' display mode.
+Update cases instead change the leaf's `loaderDeps` or navigate to a sibling
+with the same component, keeping the selected team ID unchanged. Only the
+nearest readers should render again on sibling navigation, so that case
+includes 32 extra renders, not just a different lookup.
+
+The lazy cases preload `lazyRouteComponent` on the server and check its HTML
+against the eager render. The client holds a fresh import for four scheduler
+turns. Unit tests also cover a pre-resolved wrapper and fresh zero- and
+one-turn imports, recording release order relative to each commit.
+One benchmark stops at the document shell's layout
+effect, then completes and verifies leaf hydration outside timing. The other
+includes the leaf layout effect and scheduler settlement. These measure work
+through each commit, not chunk download time or browser paint.
+
 ## Isolated route-tree construction
 
 `scenarios/route-tree-scale` measures navigation over an existing tree, not

@@ -3,10 +3,16 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { Script } from 'node:vm'
 import { JSDOM, VirtualConsole } from 'jsdom'
-import { clientUrl, hashLinkCount, ordinaryLinkCount } from './fixture'
+import {
+  clientUrl,
+  hashLinkCount,
+  ordinaryLinkCount,
+  readers,
+  initialSelection,
+} from './fixture'
 import { settleHydration } from './settle'
 import type { DOMWindow } from 'jsdom'
-import type { FixtureArtifact } from './fixture'
+import type { FixtureArtifact, Update, Workload } from './fixture'
 import type * as Client from './src/client'
 
 type ClientApp = typeof Client
@@ -31,22 +37,39 @@ const documentLoaded = (window: DOMWindow) =>
 // match timestamps, is unchanged.
 const schedulerTime = 1_000
 
-export function setup({ countRenders = false } = {}) {
+export function setup({
+  countRenders = false,
+  workload = 'links',
+  shell = false,
+  turns = 4,
+  update,
+}: {
+  countRenders?: boolean
+  workload?: Workload
+  shell?: boolean
+  turns?: number | 'cached'
+  update?: Update
+} = {}) {
+  const links = workload === 'links'
+  const file = links ? 'fixture' : workload === 'split' ? 'split' : 'matches'
   // Compile once, outside measurement. Evaluation below creates fresh objects
   // in each window's realm; neither the payload nor module state is reused.
   const artifact: FixtureArtifact = JSON.parse(
-    readFileSync(new URL('./dist/fixture.json', import.meta.url), 'utf8'),
+    readFileSync(new URL(`./dist/${file}.json`, import.meta.url), 'utf8'),
   )
   const clientPath = new URL('./dist/client/client.js', import.meta.url)
   const clientScript = new Script(readFileSync(clientPath, 'utf8'), {
     filename: fileURLToPath(clientPath),
   })
-  const bootstrapScripts = artifact.scripts.map(
-    (source, index) =>
-      new Script(source, {
-        filename: `hydration-bootstrap-${index}.js`,
-      }),
-  )
+  const bootstrapScripts =
+    workload === 'react'
+      ? []
+      : artifact.scripts.map(
+          (source, index) =>
+            new Script(source, {
+              filename: `hydration-bootstrap-${index}.js`,
+            }),
+        )
   let current: Awaited<ReturnType<typeof prepare>> | undefined
 
   async function prepare() {
@@ -65,6 +88,7 @@ export function setup({ countRenders = false } = {}) {
     const scheduler = { tasks: 0 }
     try {
       Object.assign(dom.window, {
+        Response,
         TextEncoder,
         TextDecoder,
         ReadableStream,
@@ -105,14 +129,31 @@ export function setup({ countRenders = false } = {}) {
       const scriptElements = Array.from(
         dom.window.document.querySelectorAll('script'),
       )
+      if (workload === 'react') {
+        // Match the DOM left by the self-removing bootstrap, without running it.
+        for (const script of scriptElements) {
+          script.remove()
+        }
+      }
       const executingScript = { current: null as HTMLScriptElement | null }
       Object.defineProperty(dom.window.document, 'currentScript', {
         configurable: true,
         get: () => executingScript.current,
       })
-      assert.equal(anchors.length, ordinaryLinkCount + hashLinkCount)
+      assert.equal(
+        anchors.length,
+        links ? ordinaryLinkCount + hashLinkCount : 0,
+      )
       const content = dom.window.document.getElementById('hydration-content')
       assert.ok(content)
+      const header = dom.window.document.getElementById('shell')
+      const rows = links ? [] : Array.from(content.querySelectorAll('span'))
+      const selection = dom.window.document.getElementById('selection')
+      if (!links) {
+        assert.ok(header)
+        assert.ok(selection)
+        assert.equal(rows.length, readers)
+      }
       // Finish jsdom's initial document lifecycle before opening the measure.
       await documentLoaded(dom.window)
       assert.equal(dom.window.document.readyState, 'complete')
@@ -123,6 +164,9 @@ export function setup({ countRenders = false } = {}) {
         app,
         anchors,
         content,
+        header,
+        selection,
+        rows,
         scriptElements,
         executingScript,
         immediates,
@@ -146,6 +190,52 @@ export function setup({ countRenders = false } = {}) {
       throw new Error('Previous hydration sample was not disposed')
     }
     current = await prepare()
+    if (update) {
+      try {
+        await hydrateSample(current)
+        validate()
+      } catch (error) {
+        current.failed = true
+        await after()
+        throw error
+      }
+    }
+  }
+
+  async function hydrateSample(sample: Awaited<ReturnType<typeof prepare>>) {
+    // HTML parsing/module evaluation are already done. Payload execution,
+    // router initialization/restoration and React hydration are measured.
+    for (let index = 0; index < bootstrapScripts.length; index++) {
+      // SSR bootstrap scripts remove their own script element after running.
+      sample.executingScript.current = sample.scriptElements[index]!
+      try {
+        bootstrapScripts[index]!.runInContext(sample.context)
+      } finally {
+        sample.executingScript.current = null
+      }
+    }
+    await settleHydration(
+      sample.app.start(countRenders, workload, shell, turns),
+      shell ? undefined : () => sample.immediates.size === 0,
+      () => {
+        const progress = sample.app.snapshot()
+        return JSON.stringify({
+          diagnostics: progress.diagnostics,
+          errors: [...sample.errors, ...progress.errors],
+          restoredMatches: progress.matches?.length,
+          pendingSchedulerCallbacks: sample.immediates.size,
+        })
+      },
+    )
+    if (sample.errors.length) {
+      throw new Error(sample.errors.join('\n'))
+    }
+    if (links) {
+      assert.ok(
+        sample.app.ready(),
+        'Hydration committed without the expected active links',
+      )
+    }
   }
 
   async function run() {
@@ -155,37 +245,15 @@ export function setup({ countRenders = false } = {}) {
     }
     sample.started = true
     try {
-      // HTML parsing/module evaluation are already done. Payload execution,
-      // router initialization/restoration and React hydration are measured.
-      for (let index = 0; index < bootstrapScripts.length; index++) {
-        // SSR bootstrap scripts remove their own script element after running.
-        sample.executingScript.current = sample.scriptElements[index]!
-        try {
-          bootstrapScripts[index]!.runInContext(sample.context)
-        } finally {
-          sample.executingScript.current = null
-        }
+      if (update) {
+        await settleHydration(
+          sample.app.update(update),
+          () => sample.immediates.size === 0,
+          () => 'update pending',
+        )
+      } else {
+        await hydrateSample(sample)
       }
-      await settleHydration(
-        sample.app.start(countRenders),
-        () => sample.immediates.size === 0,
-        () => {
-          const progress = sample.app.snapshot()
-          return JSON.stringify({
-            diagnostics: progress.diagnostics,
-            errors: [...sample.errors, ...progress.errors],
-            restoredMatches: progress.matches?.length,
-            pendingSchedulerCallbacks: sample.immediates.size,
-          })
-        },
-      )
-      if (sample.errors.length) {
-        throw new Error(sample.errors.join('\n'))
-      }
-      assert.ok(
-        sample.app.ready(),
-        'Hydration committed without the expected active links',
-      )
       sample.completed = true
     } catch (error) {
       sample.failed = true
@@ -210,20 +278,65 @@ export function setup({ countRenders = false } = {}) {
     return current.scheduler.tasks
   }
 
-  function validate() {
-    assert.ok(current?.started)
+  function validate(change?: Update) {
+    assert.ok(current)
     const { dom, anchors, content, errors } = current
     const doc = dom.window.document
     const result = snapshot()
     assert.deepEqual(errors, [])
     assert.deepEqual(result.errors, [])
     assert.equal(result.diagnostics.beforeLoads, 0)
-    assert.equal(result.diagnostics.loaders, 0)
     assert.equal(result.diagnostics.mounted, true)
-    assert.equal(result.location, clientUrl)
-    assert.equal(result.matches?.length, 3)
+    const navigation = change && change !== 'render'
+    const team = change === 'team' ? 'team-8' : 'team-7'
+    const section = change === 'sibling' ? 'archive' : 'items'
+    const view = change === 'loaderDeps' ? 'details' : 'summary'
+    assert.equal(result.diagnostics.loaders, navigation ? 1 : 0)
+    if (workload !== 'react') {
+      assert.equal(
+        result.location,
+        navigation
+          ? `/teams/${team}/${section}/item-42?view=${view}`
+          : clientUrl,
+      )
+      assert.equal(result.matches?.length, 3)
+      for (const match of result.matches) {
+        assert.equal(match.status, 'success')
+      }
+    }
+    assert.equal(doc.getElementById('hydration-content'), content)
+    if (!links) {
+      const selection = navigation
+        ? `${section}:item-42:${view}`
+        : initialSelection
+      if (workload !== 'react') {
+        assert.equal(result.matches?.[2]!.loaderData, selection)
+      }
+      const button = doc.getElementById('selection')!
+      assert.equal(button, current.selection)
+      assert.equal(button.textContent, selection)
+      button.click()
+      const clicked = current.app.snapshot().diagnostics
+      assert.equal(
+        clicked.selectionClicks,
+        result.diagnostics.selectionClicks + 1,
+      )
+      assert.equal(clicked.selection, selection)
+      assert.equal(result.diagnostics.mounts, 1)
+      assert.equal(result.diagnostics.shell, true)
+      assert.equal(result.diagnostics.chunkLoads, workload === 'split' ? 1 : 0)
+      assert.equal(doc.getElementById('shell'), current.header)
+      const rows = content.querySelectorAll('span')
+      assert.equal(rows.length, readers)
+      for (const [index, row] of current.rows.entries()) {
+        assert.equal(rows[index], row)
+        assert.equal(row.className, change === 'render' ? 'compact' : 'regular')
+        assert.equal(row.textContent, team)
+      }
+      return
+    }
+    assert.ok(result.matches)
     for (const match of result.matches) {
-      assert.equal(match.status, 'success')
       assert.deepEqual(match.context.viewer, {
         id: 'viewer-3',
         name: 'Ada',
@@ -251,7 +364,6 @@ export function setup({ countRenders = false } = {}) {
     assert.equal(data.owner, 'viewer-3')
     assert.equal(data.selected, 'item-42')
     assert.equal(data.rows.length, ordinaryLinkCount)
-    assert.equal(doc.getElementById('hydration-content'), content)
     assert.equal(doc.querySelectorAll('a').length, anchors.length)
     assert.equal(doc.getElementById('viewer')?.textContent, 'Ada')
     assert.equal(doc.getElementById('permission')?.textContent, 'Editable')
@@ -298,7 +410,24 @@ export function setup({ countRenders = false } = {}) {
     try {
       if (!sample.failed) {
         assert.ok(sample.completed, 'Hydration sample was not completed')
-        validate()
+        if (!links) {
+          const clicks = sample.app.snapshot().diagnostics.clicks
+          sample.header!.click()
+          assert.equal(sample.app.snapshot().diagnostics.clicks, clicks + 1)
+        }
+        if (shell) {
+          await settleHydration(
+            sample.app.leaf!,
+            () => sample.immediates.size === 0,
+            () => 'leaf pending',
+          )
+        }
+        validate(update)
+        if (shell && countRenders) {
+          const order = snapshot().diagnostics.order
+          assert.ok(order.indexOf('click') < order.indexOf('leaf'))
+          console.info(`Lazy import (${turns} turns): ${order.join(' -> ')}`)
+        }
       }
     } finally {
       current = undefined
