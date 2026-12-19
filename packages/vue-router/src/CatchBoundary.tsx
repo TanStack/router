@@ -7,14 +7,10 @@ import type { ErrorRouteComponent } from './route'
 
 type CatchBoundaryProps = {
   getResetKey: () => unknown
-  children?: Vue.VNode
+  children: Vue.VNode
   errorComponent?: ErrorRouteComponent | Vue.Component
   onCatch?: (error: unknown) => void
-  accept?: (error: unknown) => boolean
 }
-
-// Invoke the slot below the boundary without making its identity the component type.
-const Content: Vue.FunctionalComponent = (_, { slots }) => slots.default!()
 
 const VueErrorBoundary = Vue.defineComponent({
   name: 'VueErrorBoundary',
@@ -25,11 +21,7 @@ const VueErrorBoundary = Vue.defineComponent({
     children: null,
     errorComponent: null,
   },
-  setup(props, { slots }) {
-    const content = () =>
-      slots.default
-        ? Vue.h(Content, null, slots)
-        : (props.children as Vue.VNode)
+  setup(props) {
     if (
       isServer ??
       useRouter({ warn: false })?.isServer ??
@@ -44,7 +36,7 @@ const VueErrorBoundary = Vue.defineComponent({
         }
         return false
       })
-      return content
+      return () => props.children as Vue.VNode
     }
     const error = Vue.shallowRef<{ cause: unknown; rendered?: true }>()
 
@@ -81,7 +73,7 @@ const VueErrorBoundary = Vue.defineComponent({
 
     return () => {
       if (!error.value) {
-        return content()
+        return props.children as Vue.VNode
       }
 
       error.value.rendered = true
@@ -102,21 +94,21 @@ const VueErrorBoundary = Vue.defineComponent({
   },
 })
 
-export function CatchBoundary(
+export function renderCatchBoundary(
   props: CatchBoundaryProps,
-  context?: Pick<Vue.SetupContext, 'slots'>,
+  accept?: (error: unknown) => boolean,
 ) {
-  return Vue.h(
-    VueErrorBoundary,
-    {
-      resetKey: props.getResetKey() as any,
-      onError: props.onCatch,
-      accept: props.accept,
-      children: props.children,
-      errorComponent: props.errorComponent,
-    },
-    context?.slots,
-  )
+  return Vue.h(VueErrorBoundary, {
+    resetKey: props.getResetKey() as any,
+    onError: props.onCatch,
+    accept,
+    children: props.children,
+    errorComponent: props.errorComponent,
+  })
+}
+
+export function CatchBoundary(props: CatchBoundaryProps) {
+  return renderCatchBoundary(props)
 }
 CatchBoundary.inheritAttrs = false
 CatchBoundary.props = ['getResetKey', 'children', 'errorComponent', 'onCatch']

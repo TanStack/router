@@ -1,7 +1,7 @@
 import * as Vue from 'vue'
 import { isNotFound } from '@tanstack/router-core'
 import { useRouterStore } from './routerStores'
-import { CatchBoundary } from './CatchBoundary'
+import { renderCatchBoundary } from './CatchBoundary'
 import { useRouter } from './useRouter'
 import type { ErrorComponentProps, NotFoundError } from '@tanstack/router-core'
 
@@ -13,9 +13,10 @@ export const CatchNotFound = Vue.defineComponent({
     onCatch: Function as Vue.PropType<(error: NotFoundError) => void>,
     children: {
       type: Object as Vue.PropType<Vue.VNode>,
+      required: true,
     },
   },
-  setup(props, { slots }) {
+  setup(props) {
     const router = useRouter()
     const matches = useRouterStore(router, router.stores.published)
 
@@ -37,15 +38,14 @@ export const CatchNotFound = Vue.defineComponent({
     }
 
     return () =>
-      CatchBoundary(
+      renderCatchBoundary(
         {
           getResetKey: () => matches.value,
-          accept: isNotFound,
           onCatch: (error: unknown) => props.onCatch?.(error as NotFoundError),
           errorComponent: errorComponentFn,
           children: props.children,
         },
-        { slots },
+        isNotFound,
       )
   },
 })

@@ -7,7 +7,7 @@ import {
 } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { useRouterStore } from './routerStores'
-import { CatchBoundary, ErrorComponent } from './CatchBoundary'
+import { ErrorComponent, renderCatchBoundary } from './CatchBoundary'
 import { ClientOnly } from './ClientOnly'
 import { useRouter } from './useRouter'
 import { CatchNotFound, DefaultGlobalNotFound } from './not-found'
@@ -114,18 +114,20 @@ export const Match = Vue.defineComponent({
 
         // Wrap in error boundary if needed
         if (routeErrorComponent && match.status !== 'error') {
-          content = CatchBoundary({
-            getResetKey: () => match,
-            errorComponent: routeErrorComponent,
-            accept: (error) => !match._error && !isNotFound(error),
-            onCatch: (error: unknown) => {
-              if (process.env.NODE_ENV !== 'production') {
-                console.warn(`Warning: Error in route match: ${match.id}`)
-              }
-              routeOnCatch?.(error)
+          content = renderCatchBoundary(
+            {
+              getResetKey: () => match,
+              errorComponent: routeErrorComponent,
+              onCatch: (error: unknown) => {
+                if (process.env.NODE_ENV !== 'production') {
+                  console.warn(`Warning: Error in route match: ${match.id}`)
+                }
+                routeOnCatch?.(error)
+              },
+              children: content,
             },
-            children: content,
-          })
+            (error) => !match._error && !isNotFound(error),
+          )
         }
 
         return content
