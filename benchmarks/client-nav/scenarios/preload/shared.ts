@@ -7,15 +7,13 @@
  * flip cache-hit behavior mid-run; with 0 every hover re-runs the preload
  * work, keeping the loop stationary.
  *
- * Hover-intent preloading was verified manually per adapter (standalone jsdom
- * run inspecting the router's cached matches after dispatching `mouseover` on
- * a link). The harness hover step dispatches a single `mouseover`, which
+ * The harness hover step dispatches a single `mouseover`, which
  * triggers the preload pipeline exactly once in every adapter: React
  * synthesizes mouseEnter from it, Solid/Vue attach a native `mouseover`
  * handler. (Solid/Vue also listen to `mouseenter`; dispatching both events
  * would preload twice for them but once for React.)
  */
-import type { ScenarioStep } from '../harness'
+import type { ScenarioSetupOptions, ScenarioStep } from '../harness'
 
 export const sections = ['a', 'b', 'c', 'd', 'e'] as const
 
@@ -64,13 +62,7 @@ export function sectionMarker(section: string) {
 export const docsMarker = 'docs'
 export const homeMarker = 'home'
 
-interface StepDef {
-  step: ScenarioStep
-  /** Expected page marker after the step; undefined for non-navigation steps. */
-  marker?: string
-}
-
-export const stepDefs: ReadonlyArray<StepDef> = [
+export const stepDefs = [
   { step: { type: 'hover', testId: 's-a' } },
   { step: { type: 'hover', testId: 's-b' } },
   { step: 's-a', marker: sectionMarker('a') },
@@ -89,15 +81,32 @@ export const stepDefs: ReadonlyArray<StepDef> = [
   { step: { type: 'hover', testId: 's-e' } },
   { step: 'go-docs', marker: docsMarker },
   { step: 'go-home', marker: homeMarker },
-]
+] satisfies ReadonlyArray<{ step: ScenarioStep; marker?: string }>
 
 export const scenarioSteps: ReadonlyArray<ScenarioStep> = stepDefs.map(
   (def) => def.step,
 )
 
-export function assertStepResult(stepIndex: number, container: HTMLElement) {
+export const assertStepResult: NonNullable<
+  ScenarioSetupOptions['assertAfterStep']
+> = (stepIndex, container, _history, preloaded) => {
   const def = stepDefs[stepIndex]!
-  if (!def.marker) {
+  if (typeof def.step !== 'string') {
+    const section =
+      def.step.type === 'hover'
+        ? def.step.testId.slice('s-'.length)
+        : def.step.getOptions().params.section
+    const match = preloaded?.at(-1)
+    if (
+      match?.status !== 'success' ||
+      !match.preload ||
+      match.pathname !== `/sections/${section}` ||
+      match.loaderData?.checksum !== sectionChecksum(section)
+    ) {
+      throw new Error(
+        `Expected section ${section} to preload at step ${stepIndex}`,
+      )
+    }
     return
   }
 
