@@ -135,6 +135,22 @@ coreBench('buildLocation: static + dynamic params (32 links x 4)', () => {
   consumeBenchValue(runPublications(plainRouter, plainDests))
 })
 
+for (const [name, value] of [
+  ['separated', 'item /?#% caf\u00e9'],
+  ['adjacent', '\u65e5\u672c\u8a9e \u{1F680}'],
+] as const) {
+  const dests: Array<Dest> = Array.from({ length: LINKS }, (_, index) => ({
+    to: '/posts/$postId',
+    params: { postId: `${value}-${index}` },
+  }))
+  expect(plainRouter.buildLocation(dests[0]!).publicHref).toBe(
+    `/posts/${encodeURIComponent(value)}-0`,
+  )
+  coreBench(`buildLocation: ${name} Unicode and spaces (32 links x 4)`, () => {
+    consumeBenchValue(runPublications(plainRouter, dests))
+  })
+}
+
 coreBench('buildLocation: retainSearchParams middleware (32 links x 4)', () => {
   consumeBenchValue(runPublications(middlewareRouter, middlewareDests))
 })
