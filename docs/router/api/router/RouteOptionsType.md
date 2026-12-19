@@ -272,7 +272,7 @@ type loaderDeps = (opts: { search: TFullSearchSchema }) => Record<string, any>
 
 - Type: `(error: any) => void`
 - Optional
-- A function that will be called when an error is thrown during a navigation or preload event.
+- Called for route load errors, including failures in `beforeLoad`, `loader`, and `route.lazy()`. Lazy component imports surface errors when the component renders. Use `onCatch` for exceptions caught during rendering.
 - If this function throws a [`redirect`](./redirectFunction.md), the redirect replaces the original error and becomes control flow for the current navigation or preload operation. If it throws a not-found result, that result replaces the original error in the current match lane.
 
 ### `onEnter` property

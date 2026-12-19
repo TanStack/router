@@ -24,7 +24,6 @@ import type {
   AnyRoute,
   BeforeLoadContextOptions,
   LoaderFnContext,
-  PreloadableObj,
   RouteContextOptions,
   SsrContextOptions,
 } from './route'
@@ -536,16 +535,14 @@ function abortMatches(
   }
 }
 
-type ChunkFailure = {
-  failure: IndexedOutcome
-  layout?: () => ServerChunk
+type ServerChunks = Array<Promise<void | IndexedOutcome> | undefined> & {
+  pending?: Array<Promise<void>>
 }
-type ServerChunk = ChunkFailure | Promise<ChunkFailure | undefined> | undefined
 
 function loadNormalChunks(
   router: AnyRouter,
   lane: ContextualizedLane,
-  chunks: Array<ServerChunk | (() => ServerChunk)>,
+  chunks: ServerChunks,
   start: number,
   end: number,
   signal?: AbortSignal,
@@ -558,82 +555,35 @@ function loadNormalChunks(
     }
     signal?.throwIfAborted()
     const route = getRoute(router, match)
-    const layoutOnly = !!selection || !!match._notFound
     const options =
       index !== selection?.[0] && route.lazyFn && loadOptions(route, lane)
-    if (
-      !options &&
-      !(route.options.component as PreloadableObj | undefined)?.preload &&
-      (layoutOnly ||
-        !(route.options.pendingComponent as PreloadableObj | undefined)
-          ?.preload)
-    ) {
-      continue
-    }
-    const failed = (cause: unknown): ChunkFailure => ({
-      failure: [
-        index,
-        stampNotFound(
-          match,
-          normalizeError(router, lane, route, cause, signal),
-        ),
-      ],
-    })
-    const prepare = (layoutOnly = true): ServerChunk => {
+    const prepare = () => {
       signal?.throwIfAborted()
-      try {
-        const component = preloadComponent(route.options.component)
-        if (
-          layoutOnly ||
-          !(route.options.pendingComponent as PreloadableObj | undefined)
-            ?.preload
-        ) {
-          return component?.then(() => undefined, failed)
+      const page = preloadComponent(route.options.component)
+      if (route.options.pendingComponent) {
+        signal?.throwIfAborted()
+        const pending = preloadComponent(route.options.pendingComponent)
+        if (pending) {
+          ;(chunks.pending ??= [])[index] = pending
         }
-        if (!component) {
-          return preloadComponent(route.options.pendingComponent)?.then(
-            () => undefined,
-            failed,
-          )
-        }
-        // Keep the same component available if the pending import fails
-        // first and its onError targets a descendant.
-        const pending = async () => {
-          try {
-            await preloadComponent(route.options.pendingComponent)
-          } catch (cause) {
-            throw () => ({
-              ...failed(cause),
-              layout: () => component.then(() => undefined, failed),
-            })
-          }
-        }
-        return Promise.all([
-          component.catch((cause) => {
-            throw () => failed(cause)
-          }),
-          pending(),
-        ]).then(
-          () => undefined,
-          (report: () => ChunkFailure) => report(),
-        )
-      } catch (cause) {
-        return failed(cause)
       }
+      return page
     }
-    // If onError targets a descendant, this route's component is
-    // still required. Leave it unstarted until the new cutoff is known.
     const chunk = options
       ? options.then(
-          () => prepare(layoutOnly),
-          (cause) => ({ ...failed(cause), layout: prepare }),
+          prepare,
+          (cause): IndexedOutcome => [
+            index,
+            stampNotFound(
+              match,
+              normalizeError(router, lane, route, cause, signal),
+            ),
+          ],
         )
-      : prepare(layoutOnly)
+      : prepare()
     if (chunk) {
-      if (isPromise(chunk)) {
-        // Route-order reduction can return before later chunks settle.
-        void chunk.catch(() => {})
-      }
+      // Route-order reduction can return before later options settle.
+      void chunk.catch(() => {})
       chunks[index] = chunk
     }
   }
@@ -742,7 +692,7 @@ async function executeServerLane(
   let selection: Boundary | undefined
   // Start each visible layout once, in parallel. A retargeted miss can
   // extend the required prefix, but cannot restart a guard or a loader.
-  const chunks: Array<ServerChunk | (() => ServerChunk)> = []
+  const chunks: ServerChunks = []
   let started = 0
   let cursor = 0
   while (true) {
@@ -772,24 +722,27 @@ async function executeServerLane(
       : plannedBoundary < 0
         ? lane.matches.length
         : plannedBoundary + 1
+    // A failed options import may redirect the miss to a descendant.
+    // Only then do we still need the failed route's eager layout.
+    if (cursor < started && cursor < end) {
+      signal?.throwIfAborted()
+      chunks[cursor] = preloadComponent(
+        getRoute(router, lane.matches[cursor]!).options.component,
+      )
+    }
     if (end > started) {
       loadNormalChunks(router, lane, chunks, started, end, signal, selection)
       started = end
     }
     failure = undefined
     while (cursor < end && cursor < chunks.length) {
-      const entry = chunks[cursor]
-      const chunk = typeof entry === 'function' ? entry() : entry
-      const result = isPromise(chunk) ? await chunk : chunk
-      if (result?.layout) {
-        chunks[cursor] = result.layout
-      } else {
-        cursor++
-      }
+      const chunk = chunks[cursor]
+      const result = chunk && (await chunk)
       if (result) {
-        failure = result.failure
+        failure = result
         break
       }
+      cursor++
     }
     signal?.throwIfAborted()
     if (!failure) {
@@ -803,6 +756,18 @@ async function executeServerLane(
       lane.matches[plannedBoundary]!._notFound = undefined
     }
     boundary = installFailure(lane.matches, selected).index
+  }
+  if (chunks.pending) {
+    // A healthy handler can itself suspend. Ignore speculative pending UI
+    // beyond the visible layouts or from the failed route onward.
+    if (selected) {
+      chunks.pending.length = Math.min(
+        chunks.pending.length,
+        selected[2]![1],
+        selected[0],
+      )
+    }
+    await Promise.all(chunks.pending)
   }
   if (boundary >= 0) {
     abortMatches(lane.matches, boundary + 1)
@@ -835,13 +800,9 @@ async function executeServerLane(
       match.ssr !== true &&
       (match.index === 0 || lane.matches[match.index - 1]!.ssr === true)
     ) {
-      try {
-        const chunk = preparePending(router, route)
-        if (chunk) {
-          await chunk
-        }
-      } catch {
-        // Pending UI is optional and cannot replace a settled outcome.
+      const chunk = preparePending(router, route)
+      if (chunk) {
+        await chunk
       }
       signal?.throwIfAborted()
     }

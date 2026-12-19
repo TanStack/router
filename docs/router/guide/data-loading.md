@@ -21,12 +21,15 @@ Every time a URL/history update is detected, the router executes the following s
   - `route.onError`
     - `route.errorComponent` / `parentRoute.errorComponent` / `router.defaultErrorComponent`
 - Route Loading (Parallel)
-  - `route.component.preload?`
+  - `route.lazy()` (route options, when configured)
+  - `route.component.preload?` (prepares the component for rendering)
   - `route.loader`
     - `route.pendingComponent` (Optional)
     - `route.component`
   - `route.onError`
     - `route.errorComponent` / `parentRoute.errorComponent` / `router.defaultErrorComponent`
+
+Throwing or rejecting from a component's `preload` callback is unsupported. Use `beforeLoad` or `loader` for redirects and not-found results. A failed `route.lazy()` import is a route load error; a failed lazy component import surfaces when the component renders.
 
 ## To Router Cache or not to Router Cache?
 

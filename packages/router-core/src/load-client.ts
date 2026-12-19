@@ -37,21 +37,37 @@ export function replaceRouteChunk(
 
 export function preloadComponent(
   component: unknown,
+  signal?: AbortSignal,
+  notify?: () => void,
 ): Promise<void> | undefined {
-  return (component as PreloadableObj | undefined)?.preload?.()
+  if (signal?.aborted) {
+    return
+  }
+  const work = (component as PreloadableObj | undefined)?.preload?.()
+  if (!work) {
+    notify?.()
+    return
+  }
+  // Lazy components surface import errors at render time. The loader only
+  // needs to know when preparation settled, never the imported value.
+  const done = notify
+    ? () => {
+        if (!signal?.aborted) {
+          notify()
+        }
+      }
+    : ignoreResult
+  return (signal ? waitFor(work, signal) : work).then(done, done)
 }
+
+function ignoreResult() {}
 
 function preloadPair(page: unknown, fallback: unknown) {
   const first = preloadComponent(page)
-  try {
-    const second = preloadComponent(fallback)
-    return first && second
-      ? Promise.all([first, second]).then(() => {})
-      : (first ?? second)
-  } catch (cause) {
-    void first?.catch(() => {})
-    throw cause
-  }
+  const second = preloadComponent(fallback)
+  return first && second
+    ? Promise.all([first, second]).then(() => {})
+    : (first ?? second)
 }
 
 export function preparePending(router: AnyRouter, route: AnyRoute) {
@@ -207,7 +223,6 @@ type Lane<TPhase extends LanePhase> = [
   matches: LaneMatches<TPhase>,
   background?: Array<BackgroundLoaderTask>,
   backgroundSettlement?: Promise<IndexedOutcome | undefined>,
-  reportEnd?: number,
 ] &
   ChunkLane & { readonly [lanePhase]?: TPhase }
 
@@ -309,24 +324,21 @@ type CoordinatorRouter = AnyRouter & {
   _refreshNextLoad?: boolean
 }
 
-type ChunkFailure = () => IndexedOutcome
-type Chunks = [
-  layout?: Promise<void>,
-  normal?: Promise<unknown>,
-  optionsFailure?: ChunkFailure,
-]
+type ChunkWork = Promise<
+  void | [layout: Promise<void> | undefined, report: () => IndexedOutcome]
+>
 
 type LoaderTask = [
   index: number,
   outcome: Promise<LoaderOutcome> | undefined,
-  chunks?: Chunks | Promise<Chunks>,
+  chunks?: ChunkWork,
   candidate?: WorkMatch,
 ]
 
 type BackgroundLoaderTask = [
   index: number,
   outcome: Promise<LoaderOutcome>,
-  chunks: Chunks | Promise<Chunks> | undefined,
+  chunks: ChunkWork | undefined,
   candidate: WorkMatch,
 ]
 
@@ -920,7 +932,7 @@ function createLoaderTask(
     : blocking && loader
       ? startLoader()
       : undefined
-  let chunks: Chunks | Promise<Chunks> | undefined
+  let chunks: ChunkWork | undefined
   const lazy = route.lazyFn && !signal.aborted && loadOptions(route, lane)
   if (
     lazy ||
@@ -929,87 +941,36 @@ function createLoaderTask(
   ) {
     const pageReady = blocking && index >= retainedEnd ? ready : undefined
     waitingForBoth = !!pageReady
-    const open = (optionsFailure?: ChunkFailure): Chunks => {
-      let spinner: ChunkFailure | undefined
-      const start = (pending: boolean) => {
-        const reject = (cause: unknown) => {
-          const failure = failed(cause)
-          if (pending) {
-            spinner = failure
-          } else if (!spinner && index < (lane[4] ?? Infinity)) {
-            failure()
-          }
-          return failure
-        }
-        try {
-          const work =
-            !signal.aborted &&
-            preloadComponent(
-              route.options[pending ? 'pendingComponent' : 'component'],
-            )
-          if (work) {
-            return waitFor(work, signal).then(
-              pending ? (lazy ? onReady : undefined) : pageReady,
-              (cause) => {
-                throw reject(cause)
-              },
-            )
-          }
-        } catch (cause) {
-          return Promise.reject<void>(reject(cause))
-        }
-        return
+    const page = () =>
+      preloadComponent(route.options.component, signal, pageReady)
+    const open = () => {
+      const layout = page()
+      // A spinner may become visible during the load, but its code is not
+      // needed to commit the page or its fallback.
+      if (!signal.aborted) {
+        const notify = lazy ? onReady : undefined
+        void preloadComponent(
+          route.options.pendingComponent,
+          notify && signal,
+          notify,
+        )
       }
-      const layout = start(false)
-      if (!layout) {
-        pageReady?.()
-      }
-      const pending = !optionsFailure && start(true)
-      const normal = pending
-        ? layout
-          ? Promise.all([layout, pending])
-          : pending
-        : undefined
-      void (normal ?? layout)?.catch((report) => {
-        if (report === spinner && lane[4] === undefined) {
-          // A live loader, including a refresh that can still redirect, may
-          // depend on this notification. Failed work has left the registry.
-          const active = (m: WorkMatch) =>
-            m.isFetching === 'loader' &&
-            m._flight &&
-            m._flight === router._flights?.get(m.id)
-          if (
-            lane[1].some(active) ||
-            lane[2]?.some((task) => active(task[3]))
-          ) {
-            spinner?.()
-          }
-        }
-      })
-      if (lazy && !pending && !optionsFailure && !signal.aborted) {
-        onReady?.()
-      }
-      return [layout, normal, optionsFailure]
-    }
-    // Share one report between foreground and background on rejection only.
-    function failed(cause: unknown) {
-      let result: IndexedOutcome | undefined
-      return () =>
-        (result ??= [
-          index,
-          normalizeLaneError(router, lane, route, cause, options),
-        ])
+      return layout
     }
     if (lazy) {
-      chunks = waitFor(lazy, signal).then(
-        () => open(),
-        (cause) => open(failed(cause)),
-      )
+      chunks = waitFor(lazy, signal).then(open, (cause): Awaited<ChunkWork> => {
+        let result: IndexedOutcome | undefined
+        return [
+          page(),
+          () =>
+            (result ??= [
+              index,
+              normalizeLaneError(router, lane, route, cause, options),
+            ]),
+        ]
+      })
     } else {
-      const prepared = open()
-      if (prepared[0] || prepared[1]) {
-        chunks = prepared
-      }
+      chunks = open()
     }
   }
   if (background) {
@@ -1208,19 +1169,11 @@ export function prepareFallback(
   signal?: AbortSignal,
   failure?: IndexedOutcome,
 ): Promise<void> | true {
-  // A broken fallback belongs to the renderer. A synchronous completion
-  // also counts as prepared if a later failure re-exposes this boundary.
-  try {
-    return (
-      (!signal?.aborted &&
-        preloadComponent(fallbackComponent(router, match, failure))?.catch(
-          () => {},
-        )) ||
-      true
-    )
-  } catch {
-    return true
-  }
+  return (
+    (!signal?.aborted &&
+      preloadComponent(fallbackComponent(router, match, failure))) ||
+    true
+  )
 }
 
 function discardBackground(router: AnyRouter, lane: Lane<any>): void {
@@ -1377,13 +1330,24 @@ async function reduceLane(
   let owner = planned?.index
   let readinessEnd = planned ? planned.index + 1 : matches.length
 
-  // A required import can retarget a miss past the old boundary. Continue
-  // through the already-started tasks without replaying guards or loaders.
-  let cursor = 0
-  while (true) {
-    const incoming = failure
-    if (failure) {
-      const outcome = failure[1]
+  // A failed options import can change which layouts are required. Check it
+  // before waiting for that route's page; never replay earlier work.
+  for (let cursor = -1; cursor < tasks.length; cursor++) {
+    let next = failure
+    let work: Awaited<ChunkWork> = undefined
+    if (cursor >= 0) {
+      const [index, , chunks] = tasks[cursor]!
+      if (index >= readinessEnd) {
+        break
+      }
+      if (!chunks) {
+        continue
+      }
+      work = await chunks
+      next = work && index !== owner ? work[1]() : undefined
+    }
+    if (next) {
+      const outcome = next[1]
       if (outcome[0] === CANCELED || outcome[0] === REDIRECTED) {
         if (
           outcome[0] === CANCELED ||
@@ -1394,22 +1358,21 @@ async function reduceLane(
           return outcome
         }
         redirectLimitExceeded = true
-        failure = [0, [ERROR, new Error('Too many redirects')]]
+        next = [0, [ERROR, new Error('Too many redirects')]]
       }
       failure = await selectFailure(
         router,
         lane,
         matches,
         tasks,
-        failure,
+        next,
         controller.signal,
-        redirectLimitExceeded ? tasks.length : cursor,
+        redirectLimitExceeded ? tasks.length : Math.max(0, cursor),
         guard,
       )
       const boundary = failure[2]!
       owner = boundary[0]
       readinessEnd = boundary[1]
-      lane[4] = readinessEnd
       // Retargeting can select the same failed guard again. Its original
       // fallback attempt belongs to this decision, even on rejection.
       failure[3] ??= prepareFallback(
@@ -1419,51 +1382,14 @@ async function reduceLane(
         failure,
       )
     }
-
-    let required: IndexedOutcome | undefined
-    for (; cursor < tasks.length; cursor++) {
-      const [index, , chunks] = tasks[cursor]!
-      if (index >= readinessEnd) {
+    if (work) {
+      if (tasks[cursor]![0] >= readinessEnd) {
         break
       }
-      if (!chunks) {
-        continue
-      }
-      const [layout, joined, optionsFailure] = isPromise(chunks)
-        ? await chunks
-        : chunks
-      if (optionsFailure && index !== owner) {
-        const next = optionsFailure()
-        if (next !== incoming) {
-          required = next
-          break
-        }
-      }
-      // A pending import can retarget through its own still-loading layout.
-      // Consume the normal join once, then only the layout if still required.
-      const normal = !failure && !planned && joined
-      const ready = normal || layout
-      if (ready) {
-        try {
-          await ready
-        } catch (cause) {
-          if (index < (lane[4] ?? Infinity)) {
-            const next = (cause as ChunkFailure)()
-            if (next !== incoming) {
-              required = next
-              if (!normal) {
-                cursor++
-              }
-              break
-            }
-          }
-        }
+      if (work[0]) {
+        await work[0]
       }
     }
-    if (!required) {
-      break
-    }
-    failure = required
   }
 
   if (failure) {
@@ -1585,7 +1511,6 @@ async function executeClientLane(
         planned._notFound = true
         planned._default = boundary[2]
       }
-      matched[4] = urlMiss ? planned.index : planned.index + 1
     }
     let end = planned ? planned.index + 1 : matches.length
     let retainedEnd = planned?.index ?? end

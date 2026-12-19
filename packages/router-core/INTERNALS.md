@@ -711,11 +711,9 @@ is `'root'`, the search is bypassed but the same execution cap applies at root.
 
 ### Chunk readiness
 
-Normal route chunks needed before the selected cutoff are awaited. Although the
-work may start concurrently, readiness outcomes are consumed root-to-leaf. The
-first relevant chunk error replaces a deeper selected serial or loader failure
-because that boundary is no longer reachable; a redirect from relevant
-readiness remains control flow.
+Route options and components may load concurrently. Consume required route
+options root-to-leaf: a failed `route.lazy()` can make a deeper boundary
+unreachable, and its `onError` can throw a redirect or a targeted miss.
 
 A layout that hosts a child's fallback must load even for a 404. Prepare the
 fallback and layout together. An import used only to discover a handler, or a
@@ -724,8 +722,12 @@ pending component that the fallback does not use, cannot replace that outcome.
 The resolved boundary is retained while that selected failure remains current.
 A later lazy retry in the same lane cannot expand the required prefix after its
 readiness has already been consumed.
-Terminal boundary-component preloading is best effort during normal loading; it
-does not start a second failure-selection algorithm.
+
+Component preloads are readiness hints, not route hooks. Observe the promises
+immediately, but leave import errors to the component when it renders. A
+component preload cannot select a different handler or redirect a load.
+On the server, prepare pending UI for visible layouts, including a healthy
+handler: rendering that layout can still suspend above its outlet.
 
 On the client, lazy/chunk readiness starts independently of loader completion
 and notifies pending selection when it settles. A `pendingComponent` installed
@@ -1242,7 +1244,7 @@ Every executed context, `head`, and `scripts` hook nevertheless receives the
 complete locally matched candidate lane. Hook arguments describe structural
 membership; the accepted prefix describes execution authority.
 
-If a required chunk or route-context reconstruction fails, hydration preserves
+If required lazy options or route-context reconstruction fails, hydration preserves
 only the successfully reconstructed committed prefix. The public presentation
 still contains the complete locally matched lane, so a
 terminal server boundary does not make route membership disappear while its

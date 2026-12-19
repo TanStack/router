@@ -27,15 +27,8 @@ const VueErrorBoundary = Vue.defineComponent({
       useRouter({ warn: false })?.isServer ??
       typeof document === 'undefined'
     ) {
-      Vue.onErrorCaptured((err) => {
-        if (props.accept && !props.accept(err)) {
-          return
-        }
-        if (!isPromise(err)) {
-          props.onError?.(err)
-        }
-        return false
-      })
+      // A server render cannot replace a failed child after Vue has rendered
+      // it. Let the request renderer see the failure instead of an empty 200.
       return () => props.children as Vue.VNode
     }
     const error = Vue.shallowRef<{ cause: unknown; rendered?: true }>()
@@ -73,7 +66,9 @@ const VueErrorBoundary = Vue.defineComponent({
 
     return () => {
       if (!error.value) {
-        return props.children as Vue.VNode
+        // A reset can render the same children prop again. Keep it unmounted
+        // so Vue doesn't try to hydrate the detached failed subtree.
+        return Vue.cloneVNode(props.children as Vue.VNode)
       }
 
       error.value.rendered = true
