@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797684243175,
+  "lastUpdate": 1797685904970,
   "repoUrl": "https://github.com/TanStack/router",
   "entries": {
     "Benchmark": [
@@ -29055,6 +29055,138 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/TanStack/router/commit/cf22d3f18ca52f967a08e1823cdf0612bcf38cf0"
         },
         "date": 1797684242249,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "react-router.minimal",
+            "value": 294375,
+            "unit": "bytes",
+            "extra": "raw=294509; initial_brotli=82140; brotli=82241; initial_gzip=94399; gzip=94541"
+          },
+          {
+            "name": "react-router.full",
+            "value": 306309,
+            "unit": "bytes",
+            "extra": "raw=306443; initial_brotli=85259; brotli=85386; initial_gzip=98038; gzip=98177"
+          },
+          {
+            "name": "solid-router.minimal",
+            "value": 94359,
+            "unit": "bytes",
+            "extra": "raw=94474; initial_brotli=30763; brotli=30878; initial_gzip=33893; gzip=34020"
+          },
+          {
+            "name": "solid-router.full",
+            "value": 109474,
+            "unit": "bytes",
+            "extra": "raw=109589; initial_brotli=35135; brotli=35226; initial_gzip=38853; gzip=38978"
+          },
+          {
+            "name": "vue-router.minimal",
+            "value": 137303,
+            "unit": "bytes",
+            "extra": "raw=137421; initial_brotli=45741; brotli=45845; initial_gzip=50543; gzip=50669"
+          },
+          {
+            "name": "vue-router.full",
+            "value": 155891,
+            "unit": "bytes",
+            "extra": "raw=156009; initial_brotli=50866; brotli=50974; initial_gzip=56276; gzip=56403"
+          },
+          {
+            "name": "react-start.minimal",
+            "value": 337774,
+            "unit": "bytes",
+            "extra": "raw=337908; initial_brotli=94153; brotli=94261; initial_gzip=108684; gzip=108827"
+          },
+          {
+            "name": "react-start.query-integration",
+            "value": 365012,
+            "unit": "bytes",
+            "extra": "raw=365146; initial_brotli=100724; brotli=100858; initial_gzip=116272; gzip=116413"
+          },
+          {
+            "name": "react-start.deferred-hydration",
+            "value": 337812,
+            "unit": "bytes",
+            "extra": "raw=339297; initial_brotli=94290; brotli=95047; initial_gzip=108706; gzip=109555"
+          },
+          {
+            "name": "react-start.full",
+            "value": 347712,
+            "unit": "bytes",
+            "extra": "raw=347846; initial_brotli=97066; brotli=97195; initial_gzip=111931; gzip=112070"
+          },
+          {
+            "name": "react-start.rsbuild.minimal",
+            "value": 334538,
+            "unit": "bytes",
+            "extra": "raw=334721; initial_brotli=93715; brotli=93842; initial_gzip=109092; gzip=109251"
+          },
+          {
+            "name": "react-start.rsbuild.minimal-iife",
+            "value": 335527,
+            "unit": "bytes",
+            "extra": "raw=335708; initial_brotli=94203; brotli=94334; initial_gzip=109505; gzip=109665"
+          },
+          {
+            "name": "react-start.rsbuild.full",
+            "value": 344966,
+            "unit": "bytes",
+            "extra": "raw=345149; initial_brotli=96620; brotli=96747; initial_gzip=112588; gzip=112747"
+          },
+          {
+            "name": "solid-start.minimal",
+            "value": 137374,
+            "unit": "bytes",
+            "extra": "raw=137492; initial_brotli=43223; brotli=43318; initial_gzip=48507; gzip=48637"
+          },
+          {
+            "name": "solid-start.deferred-hydration",
+            "value": 137480,
+            "unit": "bytes",
+            "extra": "raw=145032; initial_brotli=43338; brotli=46233; initial_gzip=48552; gzip=51759"
+          },
+          {
+            "name": "solid-start.full",
+            "value": 152603,
+            "unit": "bytes",
+            "extra": "raw=152721; initial_brotli=47614; brotli=47710; initial_gzip=53641; gzip=53769"
+          },
+          {
+            "name": "vue-start.minimal",
+            "value": 189829,
+            "unit": "bytes",
+            "extra": "raw=189947; initial_brotli=60981; brotli=61094; initial_gzip=68303; gzip=68426"
+          },
+          {
+            "name": "vue-start.full",
+            "value": 202034,
+            "unit": "bytes",
+            "extra": "raw=202152; initial_brotli=64299; brotli=64400; initial_gzip=72158; gzip=72283"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6340397+schiller-manuel@users.noreply.github.com",
+            "name": "Manuel Schiller",
+            "username": "schiller-manuel"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "022a4e0a503597f6bf4ef1307bbb35799c526473",
+          "message": "test(benchmarks): measure React match rerenders across five fresh documents (#9298)\n\ntest(benchmarks): batch first React match renders on fresh documents\n\nMeasure one retained update in each of five separately hydrated windows. Check every tree independently and label the new batch totals separately from the single-click series.\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>",
+          "timestamp": "2026-12-19T14:07:54+01:00",
+          "tree_id": "2e67e1c96ea3268b121e206784b8dd7b784c623f",
+          "url": "https://github.com/TanStack/router/commit/022a4e0a503597f6bf4ef1307bbb35799c526473"
+        },
+        "date": 1797685901854,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
