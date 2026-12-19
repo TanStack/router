@@ -43,7 +43,9 @@ test.each(['pending', 'committed', 'masked reload'])(
       const root = createRootRoute({
         validateSearch: (search) => search,
         search: {
-          middlewares: [retainSearchParams<Record<string, unknown>>(['filter'])],
+          middlewares: [
+            retainSearchParams<Record<string, unknown>>(['filter']),
+          ],
         },
         component: () => (
           <>
