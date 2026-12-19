@@ -1657,17 +1657,8 @@ async function executeClientLane(
         if (signal.aborted) {
           return CANCELED_OUTCOME
         }
-        const outcome = materializeRedirect(
-          router,
-          matched,
-          route,
-          normalize(result, false, route.id),
-          options,
-        )
-        if (outcome[0] !== SUCCESS) {
-          releaseFlight(router, match)
-          failure = [index, outcome]
-          break
+        if (isRedirect(result) || isNotFound(result)) {
+          throw result
         }
         match.context = { ...match.context, ...result }
       } catch (cause) {
@@ -1737,17 +1728,17 @@ async function executeClientLane(
     // this turn. Serial failures never delay planning the required prefix.
     if (!preload && router._flights?.size) {
       await Promise.resolve()
-    }
-    if (!signal.aborted && !preload && router._flights?.size) {
-      const abort: Array<AbortController> = []
-      for (const [id, flight] of router._flights) {
-        if (!flight[2 /* leases */]) {
-          router._flights.delete(id)
-          abort.push(flight[1 /* controller */])
+      if (!signal.aborted) {
+        const abort: Array<AbortController> = []
+        for (const [id, flight] of router._flights) {
+          if (!flight[2 /* leases */]) {
+            router._flights.delete(id)
+            abort.push(flight[1 /* controller */])
+          }
         }
-      }
-      for (const controller of abort) {
-        controller.abort()
+        for (const controller of abort) {
+          controller.abort()
+        }
       }
     }
     const reduction = reduceLane(
