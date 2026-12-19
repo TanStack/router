@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import {
   cleanup,
@@ -15,6 +16,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  rootRouteId,
   useMatch,
 } from '../src'
 import type { RouteComponent, RouterHistory } from '../src'
@@ -99,6 +101,35 @@ describe('useMatch', () => {
       expect(postsTitle).toBeInTheDocument()
       expect(select).toHaveBeenCalled()
     })
+  })
+
+  test('SSR distinguishes the nearest match from explicit and bound ancestors', async () => {
+    const root = createRootRoute()
+    const posts = createRoute({ getParentRoute: () => root, path: 'posts' })
+    const index = createRoute({ getParentRoute: () => posts, path: '/' })
+    const select = vi.fn(() => 'index')
+    const page = createRoute({
+      getParentRoute: () => posts,
+      path: 'new',
+      component: function Page() {
+        const nearest = useMatch({ strict: false })
+        const explicit = useMatch({ from: rootRouteId })
+        const bound = posts.useMatch({ select: (match) => match.routeId })
+        const inactive = index.useMatch({ shouldThrow: false, select })
+        expect(inactive).toBeUndefined()
+        return <p>{`${nearest.routeId} ${explicit.routeId} ${bound}`}</p>
+      },
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([posts.addChildren([index, page])]),
+      history: createMemoryHistory({ initialEntries: ['/posts/new'] }),
+      isServer: true,
+    })
+    await router.load()
+    expect(renderToString(<RouterProvider router={router} />)).toContain(
+      '<p>/posts/new __root__ /posts</p>',
+    )
+    expect(select).not.toHaveBeenCalled()
   })
 
   test('switches subscriptions when the targeted route changes', async () => {
