@@ -762,6 +762,25 @@ test.describe('enhanced Hydrate API combinations', () => {
     )
   })
 
+  test('matching media waits for returned work but not detached work', async ({
+    page,
+  }) => {
+    await gotoEnhanced(page)
+    const release = page.getByTestId('release-media')
+    await expect(release).toBeAttached()
+    const detached = page.getByTestId('media-detached-button')
+    await expect(detached).toHaveAttribute('data-hydrated', 'true')
+    await detached.click()
+    await expect(page.getByTestId('media-detached-count')).toHaveText('1')
+
+    const required = page.getByTestId('media-required-button')
+    await expect(required).toHaveAttribute('data-hydrated', 'false')
+    await release.click()
+    await expect(required).toHaveAttribute('data-hydrated', 'true')
+    await required.click()
+    await expect(page.getByTestId('media-required-count')).toHaveText('1')
+  })
+
   test('split=false procedural prefetch blocks hydration without requiring a child preload chunk', async ({
     page,
   }) => {

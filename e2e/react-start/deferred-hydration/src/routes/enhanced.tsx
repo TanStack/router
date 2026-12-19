@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import * as React from 'react'
 import { Hydrate } from '@tanstack/react-start'
 import { interaction, media } from '@tanstack/react-start/hydration'
@@ -201,6 +201,31 @@ function HydrateFirstPrefetchExample() {
   )
 }
 
+function MatchingMediaPrefetchExample() {
+  const gate = useDeferredGate()
+  return (
+    <>
+      <ClientOnly>
+        <button data-testid="release-media" onClick={() => gate.resolve()}>
+          release media prefetch
+        </button>
+      </ClientOnly>
+      <Hydrate when={media('all')} split={false} prefetch={() => gate.promise}>
+        <InteractiveBox id="media-required" label="required work" />
+      </Hydrate>
+      <Hydrate
+        when={media('all')}
+        split={false}
+        prefetch={() => {
+          void gate.promise
+        }}
+      >
+        <InteractiveBox id="media-detached" label="optional work" />
+      </Hydrate>
+    </>
+  )
+}
+
 function RuntimeOnlyPrefetchExample() {
   const gate = useDeferredGate()
   const [status, setStatus] = React.useState({
@@ -330,6 +355,7 @@ function EnhancedHydrationPage() {
       <SplitPrefetchExample />
       <FireAndForgetPrefetchExample />
       <HydrateFirstPrefetchExample />
+      <MatchingMediaPrefetchExample />
       <RuntimeOnlyPrefetchExample />
       <WaitForAbortExample />
       <SignalAbortExample />

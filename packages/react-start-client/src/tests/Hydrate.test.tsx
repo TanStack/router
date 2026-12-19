@@ -10,6 +10,7 @@ import {
   waitFor,
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createControlledPromise } from '@tanstack/react-router'
 import { hydrateIdAttribute } from '@tanstack/start-client-core/hydration/constants'
 import { Hydrate } from '../Hydrate'
 import {
@@ -17,6 +18,7 @@ import {
   idle,
   interaction,
   load,
+  media,
   never,
   visible,
 } from '../hydration'
@@ -130,9 +132,10 @@ async function renderAsync(ui: React.ReactElement) {
 }
 
 async function hydrateFromServer(ui: React.ReactElement) {
+  const clientWindow = window
   vi.stubGlobal('window', undefined)
   const html = renderToString(ui)
-  vi.unstubAllGlobals()
+  vi.stubGlobal('window', clientWindow)
 
   const container = document.createElement('div')
   document.body.append(container)
@@ -655,6 +658,200 @@ describe('Hydrate', () => {
     }
   })
 
+  it.each([
+    { trigger: 'media', when: media('all'), required: true },
+    { trigger: 'media', when: media('all'), required: false },
+    { trigger: 'condition', when: condition(true), required: true },
+  ])(
+    'honors prefetch when $trigger matches immediately (required: $required)',
+    async ({ when, required }) => {
+      vi.stubGlobal('matchMedia', () =>
+        Object.assign(new EventTarget(), { matches: true }),
+      )
+      const work = createControlledPromise<void>()
+      const reasons: Array<string> = []
+      const { container, root } = await hydrateFromServer(
+        <Hydrate
+          when={when}
+          split={false}
+          prefetch={async ({ waitFor }) => {
+            reasons.push(await waitFor(interaction()))
+            if (required) {
+              await work
+            } else {
+              void work
+            }
+          }}
+        >
+          <InteractiveChild />
+        </Hydrate>,
+      )
+      try {
+        expect(reasons).toEqual(['hydrate'])
+        const button = () => screen.getByTestId('child')
+        expect(button().getAttribute('data-hydrated')).toBe(String(!required))
+        await act(async () => work.resolve())
+        expect(button().getAttribute('data-hydrated')).toBe('true')
+        fireEvent.click(button())
+        expect(button().textContent).toBe('1')
+      } finally {
+        await unmountHydratedRoot(root, container)
+      }
+    },
+  )
+
+  it.each(['resolve', 'reject'] as const)(
+    'ignores stale prefetch %s when an Activity reconnects after intent',
+    async (outcome) => {
+      const first = createControlledPromise<void>()
+      const current = createControlledPromise<void>()
+      const onHydrated = vi.fn()
+      const signals: Array<AbortSignal> = []
+      const boundary = (
+        <Hydrate
+          when={interaction()}
+          onHydrated={onHydrated}
+          prefetch={({ signal }) => {
+            signals.push(signal)
+            return signals.length === 1 ? first : current
+          }}
+        >
+          <InteractiveChild />
+        </Hydrate>
+      )
+      const app = (mode: 'visible' | 'hidden') => (
+        <React.Activity mode={mode}>{boundary}</React.Activity>
+      )
+      const { container, root } = await hydrateFromServer(app('visible'))
+      try {
+        await fireIntent(() => fireEvent.pointerEnter(getMarker()))
+        await act(() => root.render(app('hidden')))
+        expect(signals[0]!.aborted).toBe(true)
+        await act(() => root.render(app('visible')))
+        expect(signals).toHaveLength(2)
+        await act(async () => {
+          if (outcome === 'resolve') {
+            first.resolve()
+          } else {
+            first.reject(new Error('stale prefetch'))
+          }
+        })
+        expect(onHydrated).not.toHaveBeenCalled()
+        await act(async () => current.resolve())
+        expect(onHydrated).toHaveBeenCalledTimes(1)
+        fireEvent.click(screen.getByTestId('child'))
+        expect(screen.getByTestId('child').textContent).toBe('1')
+        await act(() => root.render(app('hidden')))
+        await act(() => root.render(app('visible')))
+        expect(signals).toHaveLength(2)
+      } finally {
+        await unmountHydratedRoot(root, container)
+      }
+    },
+  )
+
+  it.each(['suspended', 'committed', 'condition'])(
+    'only waits for committed prefetch (%s)',
+    async (update) => {
+      const suspended = update === 'suspended'
+      const when = interaction()
+      const work = createControlledPromise<void>()
+      const prefetch = vi.fn(() => work)
+      const { SuspendingChild } = createSuspendingChild()
+      const app = (updated: boolean) => (
+        <>
+          <Hydrate
+            when={update === 'condition' ? condition(updated) : when}
+            prefetch={updated ? prefetch : undefined}
+          >
+            <InteractiveChild />
+          </Hydrate>
+          {updated && suspended && <SuspendingChild />}
+        </>
+      )
+      const { container, root } = await hydrateFromServer(app(false))
+      try {
+        await act(() => React.startTransition(() => root.render(app(true))))
+        if (update !== 'condition') {
+          await fireIntent(() => fireEvent.pointerEnter(getMarker()))
+        }
+        expect(prefetch).toHaveBeenCalledTimes(suspended ? 0 : 1)
+        expect(screen.getByTestId('child').getAttribute('data-hydrated')).toBe(
+          String(suspended),
+        )
+        await act(async () => work.resolve())
+        fireEvent.click(screen.getByTestId('child'))
+        expect(screen.getByTestId('child').textContent).toBe('1')
+      } finally {
+        await unmountHydratedRoot(root, container)
+      }
+    },
+  )
+
+  it('surfaces a rejection from the active prefetch after intent', async () => {
+    const work = createControlledPromise<void>()
+    const error = new Error('prefetch failed')
+    const { container, root } = await hydrateFromServer(
+      <Hydrate when={interaction()} prefetch={() => work}>
+        <InteractiveChild />
+      </Hydrate>,
+    )
+    try {
+      await fireIntent(() => fireEvent.pointerEnter(getMarker()))
+      await expect(
+        act(async () => {
+          work.reject(error)
+        }),
+      ).rejects.toBe(error)
+    } finally {
+      await unmountHydratedRoot(root, container)
+    }
+  })
+
+  it('drops removed prefetch and does not start new work after activation', async () => {
+    const work = createControlledPromise<void>()
+    const when = interaction()
+    const prefetch = vi.fn(() => work)
+    const app = (enabled: boolean) => (
+      <Hydrate when={when} prefetch={enabled ? prefetch : undefined}>
+        <InteractiveChild />
+      </Hydrate>
+    )
+    const { container, root } = await hydrateFromServer(app(false))
+    try {
+      await act(() => root.render(app(true)))
+      await fireIntent(() => fireEvent.pointerEnter(getMarker()))
+      await act(() => root.render(app(false)))
+      fireEvent.click(screen.getByTestId('child'))
+      expect(screen.getByTestId('child').textContent).toBe('1')
+      await act(() => root.render(app(true)))
+      expect(prefetch).toHaveBeenCalledTimes(1)
+      await act(async () => work.reject(new Error('abandoned')))
+    } finally {
+      await unmountHydratedRoot(root, container)
+    }
+  })
+
+  it('does not delay a fresh client mount for required prefetch', async () => {
+    const work = createControlledPromise<void>()
+    const reasons: Array<string> = []
+    await renderAsync(
+      <Hydrate
+        when={interaction()}
+        prefetch={async ({ waitFor }) => {
+          reasons.push(await waitFor(interaction()))
+          await work
+        }}
+      >
+        <InteractiveChild />
+      </Hydrate>,
+    )
+    expect(reasons).toEqual(['hydrate'])
+    fireEvent.click(screen.getByTestId('child'))
+    expect(screen.getByTestId('child').textContent).toBe('1')
+    await act(async () => work.resolve())
+  })
+
   it('blocks hydration on awaited procedural prefetch work', async () => {
     const preload = vi.fn(() => Promise.resolve())
     let resolvePrefetch!: () => void
@@ -738,6 +935,7 @@ describe('Hydrate', () => {
 
   it('restarts procedural prefetch after StrictMode reconnects its effects', async () => {
     const waitReasons: Array<string> = []
+    const abortedAtStart: Array<boolean> = []
     const neverPrefetches = {
       _t: 'idle',
       _s: () => () => {},
@@ -747,7 +945,8 @@ describe('Hydrate', () => {
       <React.StrictMode>
         <Hydrate
           when={interaction()}
-          prefetch={async ({ waitFor }) => {
+          prefetch={async ({ waitFor, signal }) => {
+            abortedAtStart.push(signal.aborted)
             waitReasons.push(await waitFor(neverPrefetches))
           }}
         >
@@ -764,11 +963,14 @@ describe('Hydrate', () => {
       )
 
       await waitFor(() => expect(waitReasons.at(-1)).toBe('hydrate'))
+      expect(abortedAtStart).not.toContain(true)
       await waitFor(() =>
         expect(screen.getByTestId('child').getAttribute('data-hydrated')).toBe(
           'true',
         ),
       )
+      fireEvent.click(screen.getByTestId('child'))
+      expect(screen.getByTestId('child').textContent).toBe('1')
     } finally {
       await unmountHydratedRoot(root, container)
     }
