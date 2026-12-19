@@ -279,69 +279,62 @@ describe('Hydrate', () => {
     expect(screen.queryByTestId('fallback')).toBeNull()
   })
 
-  it('keeps initial never content inert until the boundary remounts', async () => {
-    const onHydrated = vi.fn()
-    const app = (key: string, label: string) => (
-      <Hydrate
-        key={key}
-        when={never()}
-        fallback={<div data-testid="fallback">fallback</div>}
-        onHydrated={onHydrated}
-      >
-        <span data-testid="label">{label}</span>
-        <InteractiveChild />
-      </Hydrate>
-    )
-    const { container, html, root } = await hydrateFromServer(
-      app('first', 'Original'),
-    )
-
-    try {
-      expect(html).toContain('data-testid="child"')
-      expect(html).not.toContain('data-testid="fallback"')
-      await act(async () => root.render(app('first', 'Updated')))
-      expect(screen.getByTestId('label').textContent).toBe('Original')
-      expect(screen.queryByTestId('fallback')).toBeNull()
-
-      await fireIntent(() => fireEvent.click(screen.getByTestId('child')))
-      expect(screen.getByTestId('child').getAttribute('data-hydrated')).toBe(
-        'false',
+  it.each(['standalone', 'inside load()'])(
+    'keeps initial never content inert until the boundary remounts (%s)',
+    async (placement) => {
+      const onHydrated = vi.fn()
+      const app = (key: string, label: string) => {
+        const boundary = (
+          <Hydrate
+            key={key}
+            when={never()}
+            fallback={<div data-testid="fallback">fallback</div>}
+            onHydrated={onHydrated}
+          >
+            <span data-testid="label">{label}</span>
+            <InteractiveChild key={label} />
+          </Hydrate>
+        )
+        return placement === 'standalone' ? (
+          boundary
+        ) : (
+          <Hydrate when={load()}>
+            <span data-testid="parent">{label}</span>
+            {boundary}
+          </Hydrate>
+        )
+      }
+      const { container, html, root } = await hydrateFromServer(
+        app('first', 'Original'),
       )
-      expect(screen.getByTestId('child').textContent).toBe('0')
-      expect(onHydrated).not.toHaveBeenCalled()
 
-      await act(async () => root.render(app('second', 'New')))
-      expect(screen.getByTestId('label').textContent).toBe('New')
-      fireEvent.click(screen.getByTestId('child'))
-      expect(screen.getByTestId('child').textContent).toBe('1')
-      expect(onHydrated).toHaveBeenCalledTimes(1)
-    } finally {
-      await unmountHydratedRoot(root, container)
-    }
-  })
+      try {
+        expect(html).toContain('data-testid="child"')
+        expect(html).not.toContain('data-testid="fallback"')
+        await act(async () => root.render(app('first', 'Updated')))
+        if (placement === 'inside load()') {
+          expect(screen.getByTestId('parent').textContent).toBe('Updated')
+        }
+        expect(screen.getByTestId('label').textContent).toBe('Original')
+        expect(screen.queryByTestId('fallback')).toBeNull()
 
-  it('keeps nested never content inert when its parent hydrates later', async () => {
-    const onHydrated = vi.fn()
-    const { container, root } = await hydrateFromServer(
-      <Hydrate when={interaction()} onHydrated={onHydrated}>
-        <Hydrate when={never()}>
-          <InteractiveChild />
-        </Hydrate>
-      </Hydrate>,
-    )
+        await fireIntent(() => fireEvent.click(screen.getByTestId('child')))
+        expect(screen.getByTestId('child').getAttribute('data-hydrated')).toBe(
+          'false',
+        )
+        expect(screen.getByTestId('child').textContent).toBe('0')
+        expect(onHydrated).not.toHaveBeenCalled()
 
-    try {
-      await fireIntent(() => fireEvent.click(getMarker()))
-      expect(onHydrated).toHaveBeenCalledTimes(1)
-      await fireIntent(() => fireEvent.click(screen.getByTestId('child')))
-      expect(screen.getByTestId('child').getAttribute('data-hydrated')).toBe(
-        'false',
-      )
-      expect(screen.getByTestId('child').textContent).toBe('0')
-    } finally {
-      await unmountHydratedRoot(root, container)
-    }
-  })
+        await act(async () => root.render(app('second', 'Updated')))
+        expect(screen.getByTestId('label').textContent).toBe('Updated')
+        fireEvent.click(screen.getByTestId('child'))
+        expect(screen.getByTestId('child').textContent).toBe('1')
+        expect(onHydrated).toHaveBeenCalledTimes(1)
+      } finally {
+        await unmountHydratedRoot(root, container)
+      }
+    },
+  )
 
   it('keeps repeated split boundaries independently gated', async () => {
     const { container, root } = await hydrateFromServer(
