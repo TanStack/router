@@ -861,6 +861,7 @@ function createLoaderTask(
     routeLoader &&
     reload &&
     match.status === 'success' &&
+    'loaderData' in match &&
     !preload &&
     !options[4 /* sync */] &&
     ((isLoaderFn ? undefined : routeLoader.staleReloadMode) ??
