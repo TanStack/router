@@ -64,7 +64,8 @@ catalog:
   rimraf: ^6.1.2
   solid-js: 1.9.12
   tinyglobby: ^0.2.17
-  vite: ^8.3.8
+  # DROP BEFORE MERGE: preview of vitejs/vite#24443 (renderBuiltUrl hook). Restore ^<release> once shipped.
+  vite: https://pkg.pr.new/vite@0db17aafd9d6ab0815bba6c04c97faa0ddfef263
   vite-plugin-solid: 2.11.10
   vitest: ^5.1.1
   vue: ^3.5.25

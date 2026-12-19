@@ -264,6 +264,7 @@ export function buildStartManifest(options: {
   clientBuild: NormalizedClientBuild
   routeTreeRoutes: RouteTreeRoutes
   basePath: string
+  assetQuery?: string
   inlineCss?: InlineCssOptions
   scriptFormat?: ScriptFormat
   additionalRouteAssets?: Partial<
@@ -274,6 +275,7 @@ export function buildStartManifest(options: {
   const assetResolvers = createManifestAssetResolvers(
     options.basePath,
     scannedChunks.chunksByFileName,
+    options.assetQuery,
   )
 
   const routes = buildRouteManifestRoutes({
@@ -316,7 +318,7 @@ export function buildStartManifest(options: {
   if (options.inlineCss?.enabled) {
     result.inlineCss = buildInlineCssManifestData({
       routes,
-      basePath: options.basePath,
+      getAssetPath: assetResolvers.getAssetPath,
       cssContentByFileName: options.clientBuild.cssContentByFileName,
       transformAssets: options.inlineCss.transformAssets,
     })
@@ -365,6 +367,7 @@ export function scanClientChunks(
 export function createManifestAssetResolvers(
   basePath: string,
   chunksByFileName: ReadonlyMap<string, NormalizedClientChunk>,
+  assetQuery?: string,
 ): ManifestAssetResolvers {
   const assetPathByFileName = new Map<string, string>()
   const stylesheetLinkByFileName = new Map<string, ManifestCssLink>()
@@ -381,7 +384,8 @@ export function createManifestAssetResolvers(
       return cachedPath
     }
 
-    const assetPath = joinURL(basePath, fileName)
+    const path = joinURL(basePath, fileName)
+    const assetPath = assetQuery ? `${path}?${assetQuery}` : path
     assetPathByFileName.set(fileName, assetPath)
     return assetPath
   }
@@ -497,7 +501,7 @@ export function createManifestAssetResolvers(
 
 function buildInlineCssManifestData(options: {
   routes: Record<string, RouteTreeRoute>
-  basePath: string
+  getAssetPath: (fileName: string) => string
   cssContentByFileName: ReadonlyMap<string, string> | undefined
   transformAssets: boolean
 }): StartManifest['inlineCss'] {
@@ -524,7 +528,7 @@ function buildInlineCssManifestData(options: {
   const missingHrefs = new Set(stylesheetHrefs)
 
   for (const [cssFile, css] of options.cssContentByFileName) {
-    const cssHref = joinURL(options.basePath, cssFile)
+    const cssHref = options.getAssetPath(cssFile)
     if (!stylesheetHrefs.has(cssHref)) {
       continue
     }
