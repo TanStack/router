@@ -266,10 +266,9 @@ export function useLinkProps<
     let state: LinkState
     let hydrationState: LinkState | undefined
 
-    const getLinkState = (): LinkState => {
+    const getLinkState = (location = scope[0 /* getSource */]()): LinkState => {
       // Read the location once and record it only after deriving: a
       // derivation that throws is retried instead of caching its state.
-      const location = scope[0 /* getSource */]()
       if (location !== source) {
         dest._fromLocation = location
         const next = router.buildLocation(dest)
@@ -304,12 +303,12 @@ export function useLinkProps<
     return [
       dest,
       getLinkState,
-      // Hydration renders the server's markup, which has no hash, so an active
-      // hash-sensitive link hydrates inactive and React rerenders it after.
-      stableActiveOptions?.includeHash &&
+      // Hydrate from the document's location, then let React compare the
+      // current scope. Hash-sensitive links are inactive on the server.
+      (router.ssr || stableActiveOptions?.includeHash) &&
         ((): LinkState => {
-          const state = getLinkState()
-          return state[1 /* isActive */]
+          const state = getLinkState(router.ssr?._location)
+          return stableActiveOptions?.includeHash && state[1 /* isActive */]
             ? (hydrationState ??= [
                 state[0 /* href */],
                 false,
