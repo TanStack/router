@@ -341,22 +341,30 @@ export const Outlet = React.memo(function OutletImpl() {
   if (!child) {
     return null
   }
+  const scrollRestoration =
+    (isServer ?? router.isServer) &&
+    routeId === rootRouteId &&
+    router.options.scrollRestoration &&
+    !router.routeTree.options.shellComponent ? (
+      <ScrollRestoration />
+    ) : null
+  if (child.routeId === routeId) {
+    return (
+      <>
+        {renderFallback(router, child)}
+        {scrollRestoration}
+      </>
+    )
+  }
   // The owner of Suspense must observe the publication even if the child
   // suspended before it could subscribe.
-  const nextMatch =
-    child.routeId === routeId
-      ? renderFallback(router, child)
-      : matchView(router, child)
+  const nextMatch = matchView(router, child)
 
   if (routeId === rootRouteId) {
     return (
       <React.Suspense fallback={renderPending(router)}>
         {nextMatch}
-        {(isServer ?? router.isServer) &&
-        router.options.scrollRestoration &&
-        !router.routeTree.options.shellComponent ? (
-          <ScrollRestoration />
-        ) : null}
+        {scrollRestoration}
       </React.Suspense>
     )
   }

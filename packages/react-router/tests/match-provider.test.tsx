@@ -322,6 +322,36 @@ test.each([true, false])(
   },
 )
 
+test('the application Suspense boundary owns a suspended root outlet fallback', async () => {
+  const wait = createControlledPromise<void>()
+  const root = createRootRoute({
+    component: () => (
+      <React.Suspense fallback={<p>Application</p>}>
+        <Outlet />
+      </React.Suspense>
+    ),
+    errorComponent: () => {
+      throw wait
+    },
+  })
+  const child = createRoute({
+    getParentRoute: () => root,
+    path: '/',
+    loader: () => {
+      throw new Error('offline')
+    },
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([child]),
+    history: createMemoryHistory(),
+    defaultPendingComponent: () => <p>Router</p>,
+    isServer: true,
+  })
+  await router.load()
+  const html = renderToString(<RouterProvider router={router} />)
+  expect(html).toContain('<p>Application</p>')
+})
+
 test('server shell and nested component read their nearest match context', async () => {
   const router = createTestRouter(false, true)
   await router.load()
