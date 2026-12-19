@@ -90,7 +90,7 @@ export const Match = Vue.defineComponent({
           : matchInner
 
         // Wrap in NotFound boundary if needed
-        if (routeNotFoundComponent) {
+        if (routeNotFoundComponent && match.status !== 'notFound') {
           content = Vue.h(CatchNotFound, {
             fallback: (error: any) => {
               if (

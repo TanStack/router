@@ -78,6 +78,7 @@ export const Match = React.memo(function MatchImpl({
 export function matchView(
   router: ReturnType<typeof useRouter>,
   match: AnyRouteMatch,
+  outletScript: React.ReactElement | null = null,
 ) {
   const routeId = match.routeId
   const route: AnyRoute = router.routesById[routeId]
@@ -198,7 +199,9 @@ export function matchView(
     route.isRoot &&
     (Shell || reactUse || match.status !== 'success') ? (
       <ScrollRestoration />
-    ) : null
+    ) : (
+      outletScript
+    )
   return Shell ? (
     <matchContext.Provider value={routeId}>
       <Shell>
@@ -358,15 +361,15 @@ export const Outlet = React.memo(function OutletImpl() {
       </>
     )
   }
+  // Use the provider's existing script slot, not an extra Suspense child.
+  const nextMatch = matchView(router, child, scrollRestoration)
+
   // The owner of Suspense must observe the publication even if the child
   // suspended before it could subscribe.
-  const nextMatch = matchView(router, child)
-
   if (routeId === rootRouteId) {
     return (
       <React.Suspense fallback={renderPending(router)}>
         {nextMatch}
-        {scrollRestoration}
       </React.Suspense>
     )
   }

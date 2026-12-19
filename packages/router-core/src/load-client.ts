@@ -743,6 +743,10 @@ function getParentSnapshot(
   return match
 }
 
+function isPresentedPending(match: AnyRouteMatch, visible?: AnyRouteMatch) {
+  return visible?.id === match.id && visible.status === 'pending'
+}
+
 function createLoaderTask(
   router: AnyRouter,
   lane: ContextualizedLane,
@@ -751,11 +755,14 @@ function createLoaderTask(
   parentTask: LoaderTask | undefined,
   options: ExecuteLaneOptions,
   retainedEnd: number,
+  visible: AnyRouteMatch | undefined,
 ): LoaderTask | undefined {
   const match = lane[1 /* matches */][index]!
   const route = getRoute(router, match)
   const preload = !!options[3 /* preload */]
-  const routeLoader = route.options.loader
+  const routeOptions = route.options
+  const routeLoader = routeOptions.loader
+  const successful = match.status === 'success'
   const plannedCacheMatch = routeLoader && router._cache.get(match.id)
   const signal = options[0].signal
   const parent = parentTask?.[3] ?? lane[1][index - 1]
@@ -768,11 +775,11 @@ function createLoaderTask(
       parentTask ? getParentSnapshot(parent, result) : parent,
     ))
   let configured
-  let reload = false
+  let reload = !successful
   let reloadFailure: LoaderOutcome | undefined
   try {
-    if (match.status === 'success') {
-      configured = route.options.shouldReload
+    if (successful) {
+      configured = routeOptions.shouldReload
       if (typeof configured === 'function') {
         configured = configured(
           getLoaderContext(
@@ -788,18 +795,13 @@ function createLoaderTask(
       }
       if (signal.aborted) {
         reloadFailure = CANCELED_OUTCOME
-      }
-    }
-    if (!reloadFailure) {
-      if (match.status !== 'success') {
-        reload = true
       } else {
         const staleAge =
           preload || match.preload
-            ? (route.options.preloadStaleTime ??
+            ? (routeOptions.preloadStaleTime ??
               router.options.defaultPreloadStaleTime ??
               30_000)
-            : (route.options.staleTime ?? router.options.defaultStaleTime ?? 0)
+            : (routeOptions.staleTime ?? router.options.defaultStaleTime ?? 0)
         // A speculative child can reuse its visible parent's data without
         // joining that parent's active background invalidation.
         const visible = preload && match.invalid && options[2][index]
@@ -831,35 +833,29 @@ function createLoaderTask(
   }
   const isLoaderFn = typeof routeLoader === 'function'
   const loader = isLoaderFn ? routeLoader : routeLoader?.handler
-  const preloadable = !preload || route.options.preload !== false
-  let donor =
+  const preloadable = !preload || routeOptions.preload !== false
+  // Normal navigation can adopt a running generation without starting a reload.
+  const flight =
+    !reloadFailure &&
     preloadable &&
     routeLoader &&
+    (reload || (!preload && configured === undefined)) &&
     !(process.env.NODE_ENV !== 'production' && router._tx?.[6 /* refresh */])
       ? router._flights?.get(match.id)
       : undefined
-  if (donor === match._flight || reloadFailure) {
-    donor = undefined
-  } else if (donor && !reload && !preload && configured === undefined) {
-    // Normal cache policy accepts an already-running generation even when this
-    // lane itself would not have started another loader.
-    reload = true
-  } else if (!reload) {
-    donor = undefined
-  }
+  const donor = flight === match._flight ? undefined : flight
+  const loaded = preloadable && (reload || !!donor)
   const background = !!(
+    loaded &&
     routeLoader &&
     'loaderData' in match &&
-    reload &&
-    match.status === 'success' &&
+    successful &&
     !preload &&
     !options[4 /* sync */] &&
     ((isLoaderFn ? undefined : routeLoader.staleReloadMode) ??
       router.options.defaultStaleReloadMode) !== 'blocking'
   )
-  const loaded = reload && preloadable
-  const blocking =
-    loaded && !background && (match.status !== 'success' || !!routeLoader)
+  const blocking = loaded && !background && (!successful || !!routeLoader)
   const onReady = index >= retainedEnd ? options[7 /* onReady */] : undefined
   if (loaded && !routeLoader) {
     match.invalid = false
@@ -877,7 +873,6 @@ function createLoaderTask(
     if (index >= retainedEnd) {
       match.status = 'pending'
     }
-    onReady?.()
   }
   // Whichever finishes first, the page and its data must both be ready
   // before pending UI can move on to the next match.
@@ -900,9 +895,11 @@ function createLoaderTask(
         cacheLoaderMatch(router, target, plannedCacheMatch)
       }
       if (waitingForBoth) {
+        waitingForBoth = false
         match.status = 'pending'
+      } else if (routeLoader) {
+        onReady?.()
       }
-      ready()
     }
     return result
   }
@@ -1025,6 +1022,14 @@ function createLoaderTask(
   }
   if (blocking && !outcome && !signal.aborted) {
     accept([SUCCESS, undefined])
+  }
+  // A warm match can take over an existing spinner, but must not offer
+  // pending UI for a descendant that hasn't been planned yet.
+  if (
+    blocking &&
+    (match.status === 'pending' || isPresentedPending(match, visible))
+  ) {
+    onReady?.()
   }
   if (outcome || chunks) {
     const task: LoaderTask = [index, outcome, chunks]
@@ -1722,6 +1727,7 @@ async function executeClientLane(
         parent,
         options,
         retainedEnd,
+        presented[i],
       )
     }
     // A synchronous successor can still claim an unused reservation during
@@ -1801,9 +1807,7 @@ function offerPending(router: CoordinatorRouter, tx: LoadTransaction): void {
   for (let index = 0; index < matches.length; index++) {
     const match = matches[index]!
     const success = !isTerminalMatch(match)
-    const presentedPending =
-      presented[index]?.id === match.id &&
-      presented[index]?.status === 'pending'
+    const presentedPending = isPresentedPending(match, presented[index])
     if (success && !presentedPending) {
       continue
     }
