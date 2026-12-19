@@ -3,6 +3,7 @@ import {
   hydrateInteractionEventsAttribute,
   hydrateWhenAttribute,
 } from './constants'
+import { replayEventsByGateId } from './replay'
 import {
   clearResolvedGateIdsInMarker,
   getMarkerGate,
@@ -19,13 +20,6 @@ export type InteractionHydrationOptions = {
 }
 
 const hydrateIdSelector = `[${hydrateIdAttribute}]`
-
-type PendingReplayEvent = {
-  marker: Element
-  targetPath: Array<number>
-  type: string
-  event: Event
-}
 
 const defaultInteractionEvents = [
   'pointerenter',
@@ -54,10 +48,6 @@ const interactionType = 'interaction'
 const dynamicType = 'dynamic'
 const interactionHydrateSelector = `[${hydrateWhenAttribute}="${interactionType}"]`
 const delegatedHydrateSelector = `${interactionHydrateSelector},[${hydrateWhenAttribute}="${dynamicType}"]`
-const replayEventsByGateId = /* @__PURE__ */ new Map<
-  string,
-  Array<PendingReplayEvent>
->()
 
 function getIntentListenerEvents(
   marker: Element,
@@ -112,7 +102,10 @@ function queueHydrationReplayEvent(marker: Element, event: Event) {
         targetPath = []
         break
       }
-      targetPath.push(Array.prototype.indexOf.call(parent.children, node))
+      // React removes the temporary server HTML wrapper when the gate opens.
+      if (!node.hasAttribute('data-ts-hydrate-fallback')) {
+        targetPath.push(Array.prototype.indexOf.call(parent.children, node))
+      }
       node = parent
     }
     targetPath.reverse()

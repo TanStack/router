@@ -143,6 +143,7 @@ export * from './history'
 export { lazyRouteComponent } from './lazyRouteComponent'
 
 export { useLinkProps, createLink, Link, linkOptions } from './link'
+export type { PreloadPlan } from '@tanstack/router-core/triggers'
 export type {
   InferDescendantToPaths,
   RelativeToPath,
@@ -200,6 +201,7 @@ export type {
   LazyRouteOptions,
   AnyRouter,
   RegisteredRouter,
+  PreloadTrigger,
   RouterContextOptions,
   ControllablePromise,
   RouterOptions,
@@ -272,7 +274,11 @@ export type {
 
 export { createRouter, Router } from './router'
 
-export { lazyFn, SearchParamError } from '@tanstack/router-core'
+export {
+  lazyFn,
+  preloadRouteCode,
+  SearchParamError,
+} from '@tanstack/router-core'
 
 export { RouterProvider, RouterContextProvider } from './RouterProvider'
 export type { RouterProps } from './RouterProvider'

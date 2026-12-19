@@ -1,19 +1,34 @@
 import { createScenarioSetup } from '../../harness'
+import { linkAppPath, verifyVariant } from '../../linkBenchmark'
 import { assertStepResult, createScenarioSteps, readyTestId } from '../shared'
+import type { CheckIntent } from '../../linkBenchmark'
+import type { LinkVariant } from '../../../react/linkVariants'
 import type { LinkMountPreload } from '../shared'
 import type * as App from './src/main'
 
-const appModulePath = './dist/app.js'
-const { mountIntentTestApp, mountTestApp, setLinksVisible } = (await import(
-  /* @vite-ignore */ appModulePath
-)) as typeof App
-
-export function setup(preload: LinkMountPreload = 'default') {
+export async function setup(
+  preload: LinkMountPreload = 'default',
+  variant: LinkVariant = 'legacy',
+  check?: CheckIntent,
+) {
+  const appModulePath = linkAppPath(variant)
+  const { mountIntentTestApp, mountTestApp, setLinksVisible, selectLinks } =
+    (await import(/* @vite-ignore */ appModulePath)) as typeof App
+  verifyVariant(variant, selectLinks(variant))
   return createScenarioSetup({
     frameworkLabel: 'React',
     mount: preload === 'intent' ? mountIntentTestApp : mountTestApp,
     steps: createScenarioSteps(setLinksVisible),
-    assertAfterStep: assertStepResult,
+    assertAfterStep(index, container) {
+      assertStepResult(index, container)
+      if (index === 0) {
+        check?.(container)
+      }
+    },
     readyTestId,
   })
+}
+
+export function setupFuture(variant: LinkVariant, check: CheckIntent) {
+  return setup('default', variant, check)
 }

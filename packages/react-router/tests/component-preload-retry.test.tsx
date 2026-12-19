@@ -6,11 +6,13 @@ import {
   Link,
   Outlet,
   RouterProvider,
+  createLazyRoute,
   createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
   lazyRouteComponent,
+  preloadRouteCode,
   useRouter,
 } from '../src'
 import type { ErrorComponentProps } from '../src'
@@ -55,6 +57,37 @@ test('a resolved client component preload is reused', async () => {
   expect(Page.preload).toBeUndefined()
   expect(importer).toHaveBeenCalledTimes(1)
 })
+
+test.each(['component', 'pendingComponent'] as const)(
+  'code warming retries a handled %s import failure without reloading its sibling',
+  async (key) => {
+    const failed = vi
+      .fn(async () => ({ default: () => null }))
+      .mockRejectedValueOnce(new Error('failed to download component'))
+    const sibling = vi.fn(async () => ({ default: () => null }))
+    const root = createRootRoute()
+    const page = createRoute({
+      getParentRoute: () => root,
+      path: '/page',
+    }).lazy(async () =>
+      createLazyRoute('/page')({
+        component: lazyRouteComponent(key === 'component' ? failed : sibling),
+        pendingComponent: lazyRouteComponent(
+          key === 'pendingComponent' ? failed : sibling,
+        ),
+      }),
+    )
+    const router = createRouter({
+      routeTree: root.addChildren([page]),
+      history: createMemoryHistory(),
+    })
+
+    await expect(preloadRouteCode(router, { to: '/page' })).resolves.toBe(false)
+    await expect(preloadRouteCode(router, { to: '/page' })).resolves.toBe(true)
+    expect(failed).toHaveBeenCalledTimes(2)
+    expect(sibling).toHaveBeenCalledOnce()
+  },
+)
 
 test('revisiting a resolved lazy component skips pending UI', async () => {
   const componentImport = createControlledPromise<{

@@ -5,6 +5,8 @@ import { getSourceUrl } from '../cases'
 import { assertStateUpdates, createLinkRouter } from './workload'
 import type { LinkCaseId } from '../cases'
 
+export { createCatalog } from './catalog'
+
 export const serverEnvironment: boolean | undefined = isServer
 
 export async function renderScenario(

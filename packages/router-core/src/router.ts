@@ -117,7 +117,12 @@ import type {
 } from './RouterProvider'
 import type { Manifest, ManifestRouteAssets } from './manifest'
 import type { AnySchema, AnyValidator } from './validators'
-import type { NavigateOptions, ResolveRelativePath, ToOptions } from './link'
+import type {
+  NavigateOptions,
+  PreloadOption,
+  ResolveRelativePath,
+  ToOptions,
+} from './link'
 import type {
   AnySerializationAdapter,
   ValidateSerializableInput,
@@ -226,14 +231,17 @@ export interface RouterOptions<
    *
    * If `'viewport'`, routes will be preloaded by default when they are within the viewport.
    *
+   * React (experimental): use `preloadPlan` to schedule `code` and `data` separately.
+   *
    * @default false
    * @link [API Docs](https://tanstack.com/router/latest/docs/framework/react/api/router/RouterOptionsType#defaultpreload-property)
    * @link [Guide](https://tanstack.com/router/latest/docs/framework/react/guide/preloading)
    */
-  defaultPreload?: false | 'intent' | 'viewport' | 'render'
+  defaultPreload?: PreloadOption
   /**
    * The delay in milliseconds before intent focus/hover and viewport preloading.
-   * Touch intent preloads immediately.
+   * Touch intent preloads immediately. Only applies to string strategies.
+   * React's `intent()` and `visible()` ignore this option and default to no delay.
    *
    * @default 50
    * @link [API Docs](https://tanstack.com/router/latest/docs/framework/react/api/router/RouterOptionsType#defaultpreloaddelay-property)
@@ -2687,7 +2695,7 @@ export class RouterCore<
     TDefaultStructuralSharingOption,
     TRouterHistory,
     TDehydrated
-  > = (opts) => preloadClientRoute(this, opts)
+  > = (opts) => preloadClientRoute(this, opts as Parameters<BuildLocationFn>[0])
 
   matchRoute: MatchRouteFn<
     TRouteTree,
@@ -2831,17 +2839,43 @@ function comparePaths(a: string, b: string) {
 /**
  * Lazily import a module function and forward arguments to it, retaining
  * parameter and return types for the selected export key.
+ * The returned function's `.preload()` method is experimental.
  */
 export function lazyFn<
   T extends Record<string, (...args: Array<any>) => any>,
   TKey extends keyof T = 'default',
->(fn: () => Promise<T>, key?: TKey) {
-  return async (
-    ...args: Parameters<T[TKey]>
-  ): Promise<Awaited<ReturnType<T[TKey]>>> => {
-    const imported = await fn()
+>(
+  fn: () => Promise<T>,
+  key?: TKey,
+): ((...args: Parameters<T[TKey]>) => Promise<Awaited<ReturnType<T[TKey]>>>) & {
+  /**
+   * Import the module without invoking the selected export.
+   * @experimental
+   */
+  preload: () => Promise<void>
+} {
+  let preloaded: Promise<T> | undefined
+  const lazy = async (...args: Parameters<T[TKey]>) => {
+    const imported = await (preloaded ?? fn())
     return imported[key || 'default'](...args)
   }
+  const preload = async () => {
+    if (preloaded) {
+      await preloaded
+      return
+    }
+    preloaded = fn()
+    try {
+      await preloaded
+    } catch (error) {
+      preloaded = undefined
+      throw error
+    }
+    if (process.env.NODE_ENV === 'development') {
+      preloaded = undefined
+    }
+  }
+  return Object.assign(lazy, { preload })
 }
 
 /** Create an initial RouterState from a parsed location. */

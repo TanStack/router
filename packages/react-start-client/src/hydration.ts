@@ -1,6 +1,6 @@
 'use client'
 
-export { condition, interaction, media } from './hydration/generic'
+export { condition, interaction, media, onTrigger } from './hydration/generic'
 export { idle } from './hydration/idle'
 export { load } from './hydration/load'
 export { never } from './hydration/never'
@@ -10,8 +10,6 @@ export type {
   HydrationInteractionEvent,
   HydrationInteractionEvents,
   IdleHydrationOptions,
-  HydrationPrefetchContext,
-  HydrationPrefetchFunction,
   HydrationPrefetchWhen,
   HydrationPrefetchStrategy,
   HydrationPrefetchWaitReason,
@@ -19,4 +17,9 @@ export type {
   HydrationWhen,
   VisibleHydrationOptions,
 } from '@tanstack/start-client-core/hydration'
-export type { HydrationStrategy, ReactHydrationStrategy } from './Hydrate'
+export type {
+  HydrationPrefetchContext,
+  HydrationPrefetchFunction,
+  HydrationStrategy,
+  ReactHydrationStrategy,
+} from './Hydrate'

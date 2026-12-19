@@ -1,4 +1,10 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
+import {
+  Link,
+  future,
+  linkProps,
+  track,
+} from '../../../../../react/linkVariants'
 import {
   listItemIds,
   listMarker,
@@ -20,24 +26,44 @@ function ListLinks() {
         const page = Number(id)
         return (
           <li key={id}>
-            <Link to="/hub/detail/$id" params={{ id }}>
+            <Link
+              {...(track ? { active: linkProps.normal } : {})}
+              to="/hub/detail/$id"
+              params={{ id }}
+            >
               {`Item ${id}`}
             </Link>
-            <Link to="/hub/detail/$id" params={{ id }} search={ascSearch}>
+            <Link
+              {...(track ? { active: linkProps.normal } : {})}
+              to="/hub/detail/$id"
+              params={{ id }}
+              search={ascSearch}
+            >
               {`Item ${id} asc`}
             </Link>
             <Link
               to="/hub/detail/$id"
               params={{ id }}
-              activeOptions={{ exact: true }}
-              activeProps={{ className: 'active-link' }}
+              {...(future
+                ? track
+                  ? { active: linkProps.selected }
+                  : {}
+                : {
+                    activeOptions: { exact: true },
+                    activeProps: { className: 'active-link' },
+                  })}
             >
               {`Item ${id} exact`}
             </Link>
-            <Link to="/hub/list" search={(prev) => ({ ...prev, page })}>
+            <Link
+              {...(track ? { active: linkProps.normal } : {})}
+              to="/hub/list"
+              search={(prev) => ({ ...prev, page })}
+            >
               {`Page ${id}`}
             </Link>
             <Link
+              {...(track ? { active: linkProps.normal } : {})}
               to="."
               search={(prev) => ({ ...prev, page, sort: 'asc' as const })}
               data-testid={id === '1' ? listRelativeTestId : undefined}

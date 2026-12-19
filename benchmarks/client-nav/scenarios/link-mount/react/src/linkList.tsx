@@ -1,6 +1,6 @@
 import { Fragment, useLayoutEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Link } from '@tanstack/react-router'
+import { Link, future, linkProps, track } from '../../../../react/linkVariants'
 import { linkListTestId, linkRows } from '../../shared'
 
 let linksVisible = false
@@ -26,12 +26,18 @@ function LinkList() {
     <div data-testid={linkListTestId}>
       {linkRows.map(({ postId, page }) => (
         <Fragment key={postId}>
-          <Link to="/about">About</Link>
+          <Link {...(track ? { active: linkProps.normal } : {})} to="/about">
+            About
+          </Link>
           <Link
             to="/posts/$postId"
             params={{ postId }}
             search={{ page }}
-            activeProps={{ className: 'active-link' }}
+            {...(future
+              ? track
+                ? { active: linkProps.styled }
+                : {}
+              : { activeProps: { className: 'active-link' } })}
           >
             {`Post ${postId}`}
           </Link>

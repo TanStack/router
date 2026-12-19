@@ -206,21 +206,62 @@ background, which hides loader scheduling.
 Opt-in scenarios (`extra: true`) run only when named, e.g.
 `--scenario search,preload`. `list` and `--help` mark them:
 
-| Scenario      | What it covers                                                                                                                                   | Default CPU |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------- |
-| `probe`       | One route per mechanism: async loader, sync and async `beforeLoad`, `head`, search params, deep nesting, a 50 ms guard over split chunks         | 1x          |
-| `swr`         | Default caching: warm revisits render cached data while 20 ms loaders reload in the background. Markers are keyed to the mounting click          | 1x          |
-| `layouts`     | Sibling list/detail visits under staying layouts with sync and async guards, route data readers, active navigation and head tags                 | 4x          |
-| `traverse`    | History back/forward (`popstate`) versus `<Link>` navigation                                                                                     | 1x          |
-| `links-fetch` | `links-heavy` with list loaders that resolve after 20 ms, so the active-link re-render competes with a pending loader                            | 4x          |
-| `search`      | Search and hash changes that keep the route: on a route without a loader, and on one whose `loaderDeps` include one search param but not another | 1x          |
-| `interrupt`   | A click while another navigation's 200 ms loader is pending; the timeline shows when the superseded loader was aborted and settled               | 1x          |
-| `preload`     | A 100 ms loader reached without preloading, with `intent` preloading after 0, 100, and 300 ms hover dwells, and with `viewport` preloading       | 1x          |
-| `entry`       | `router.navigate()` from a button, redirects thrown in `beforeLoad` and in a loader, and a form submit                                           | 1x          |
+| Scenario           | What it covers                                                                                                                                   | Default CPU |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------- |
+| `probe`            | One route per mechanism: async loader, sync and async `beforeLoad`, `head`, search params, deep nesting, a 50 ms guard over split chunks         | 1x          |
+| `swr`              | Default caching: warm revisits render cached data while 20 ms loaders reload in the background. Markers are keyed to the mounting click          | 1x          |
+| `layouts`          | Sibling list/detail visits under staying layouts with sync and async guards, route data readers, active navigation and head tags                 | 4x          |
+| `traverse`         | History back/forward (`popstate`) versus `<Link>` navigation                                                                                     | 1x          |
+| `links-fetch`      | `links-heavy` with list loaders that resolve after 20 ms, so the active-link re-render competes with a pending loader                            | 4x          |
+| `search`           | Search and hash changes that keep the route: on a route without a loader, and on one whose `loaderDeps` include one search param but not another | 1x          |
+| `interrupt`        | A click while another navigation's 200 ms loader is pending; the timeline shows when the superseded loader was aborted and settled               | 1x          |
+| `preload`          | A 100 ms loader reached without preloading, with `intent` preloading after 0, 100, and 300 ms hover dwells, and with `viewport` preloading       | 1x          |
+| `preload-triggers` | Matched split routes: disabled, legacy intent, idle code + hover data, and a synthetic in-flight click                                           | 1x          |
+| `entry`            | `router.navigate()` from a button, redirects thrown in `beforeLoad` and in a loader, and a form submit                                           | 1x          |
 
 Scenario definitions live in `scenarios/<name>/scenario.ts`: steps, kinds,
 code-split groupings (one `kinds` table drives the plugin's `splitBehavior`),
 and primary metrics.
+
+### Preload plans
+
+Only `preload-triggers` imports `@tanstack/react-router/triggers`. Pass an
+explicit compatible `--baseline` such as `5266c4eb1b` if the merge-base
+predates `preloadPlan`. Older baselines still work with the other apps.
+From the repo root:
+
+```sh
+node benchmarks/browser-nav/src/cli.ts --baseline 5266c4eb1b --scenario preload-triggers --quick
+node benchmarks/browser-nav/src/cli.ts --baseline 5266c4eb1b --scenario preload-triggers --net fast4g
+```
+
+`preload-triggers` mounts the links after emulation starts, on the prime
+navigation. Each destination splits its loader and component into one module.
+The first three steps use a 140 ms loader and hover for 240 ms (plus one
+emulated round trip on network runs). Both intent and `hover()` use zero
+delay. `none` must fetch code and run its loader on click; intent starts
+both on hover. `idle-hover`
+must fetch code **before** pointer entry and run data work **after** it.
+The runner checks that the preload finishes before the click. The fourth
+step (`idle-hover-fast`) clicks immediately after hover. Its loader waits
+for the click, then starts a **synthetic 40 ms delay**. This holds work in
+flight without letting Playwright's variable actionability wait shorten the
+delay. The preload must settle by commit. Every step requires exactly one
+loader invocation, including when the click joins an in-flight preload.
+A loader call before pointer entry fails the run even if the router retries.
+The loader simulates a fetch using an abortable timer; network emulation
+affects only the code.
+
+Read the cold and cached timelines for code ordering. The loader passes its
+split module's `import.meta.url` to the collector, so `chunk req` and `chunk
+end` can be negative when the import started several clicks earlier.
+Pre-click imports appear only on the timeline, not in chunk speed verdicts.
+Unmatched JavaScript requests starting at or after the prime click fail the run.
+`hover` shows pointer entry relative to click. `records[].split` also gives
+the loader count and source. Both builds must pass the fetch checks. Warm
+laps reuse modules, not data. Click-to-commit and click-to-paint
+exclude the dwell and any work done before the click; they don't measure the
+cost of unused preloads.
 
 ## Asset states, CPU, and network
 
@@ -370,9 +411,9 @@ Each scenario × CPU × network section has these tables:
 1. **Aggregate**: every metric and state, as a mean over steps.
 2. **Per step**: candidate value, Δ, and verdict for `paint`, `commit`,
    `loaderAfterFrame`, `busy` (with tracing), and `chunkStart`, per state.
-3. **Within build** (split-matrix): each kind minus the `none` kind, for each
-   variant. This shows what splitting itself costs, independent of the A/B
-   comparison.
+3. **Within build** (scenarios with a `none` control): each step minus the
+   control, for each variant. For example, in `split-matrix` this shows what
+   splitting itself costs, independent of the A/B comparison.
 4. **Timeline**: per step and state, the median time after the click of each
    lifecycle point, baseline → candidate: `navigate` (onBeforeNavigate),
    loader start, chunk request start and end, loader end (when the last
@@ -482,7 +523,8 @@ A run fails rather than reporting misleading numbers in these cases:
   or network emulation that is not active.
 
 The fetch check counts completed Resource Timing `.js` entries started from
-the click up to the next click (or collection for the last step). Expected
+the click up to the next click (or collection for the last step). The
+`preload-triggers` app instead attributes imports by module URL. Expected
 chunks must have finished by the marker commit. In-flight requests with no
 Resource Timing entry yet cannot be counted. The manual overlay only knows
 about requests completed when it updates.
@@ -560,8 +602,8 @@ overlay. For trace files from automatic runs, pass `--trace` and load
    on links and buttons are measured. Optional step fields:
    - `hoverMs`: hover the element this long before clicking, e.g. so intent
      preloading can start. The real dwell is about one frame longer, because
-     the click waits for the element to be stable. Split routes cannot be
-     hovered, since a preload would fetch their chunks before the click;
+     the click waits for the element to be stable. Split routes require a
+     `splitPreload` expectation and module URL tracking (see `preload-triggers`);
    - `interrupts`: the `data-testid` of a link clicked just before `click`.
      That navigation is not measured and must never render.
 5. Run `generate`. `test:types` type-checks every `scenarios/*/tsconfig.json`.
@@ -571,7 +613,8 @@ match the directory, a `/prime` route of kind `prime` must exist, every step's
 kind must be in `routes`, step names must be unique and have `click` and
 `expect`, primary metrics must be `paint` or `commit`, the scenario's
 `chunks` flag must match whether any route has its own chunk, `hoverMs` must
-be ≥ 0 and target an unsplit route, and `interrupts` must name another link.
+be ≥ 0 and target an unsplit route unless `splitPreload` is specified, and
+`interrupts` must name another link.
 A broken scenario stops the CLI with exit 2.
 
 The harness code must stay runnable by Node's type stripping: use erasable

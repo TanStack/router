@@ -1,9 +1,10 @@
+import { Outlet, createRootRoute, useMatchRoute } from '@tanstack/react-router'
 import {
   Link,
-  Outlet,
-  createRootRoute,
-  useMatchRoute,
-} from '@tanstack/react-router'
+  future,
+  linkProps,
+  track,
+} from '../../../../../react/linkVariants'
 import {
   itemIds,
   matchProbeIds,
@@ -50,6 +51,7 @@ function LinkGrid() {
       {itemIds.map((id) => (
         <div key={id}>
           <Link
+            {...(track ? { active: linkProps.normal } : {})}
             to="/items/$id"
             params={{ id }}
             data-testid={stepItemIds.includes(id) ? `go-item-${id}` : undefined}
@@ -59,9 +61,15 @@ function LinkGrid() {
           <Link
             to="/items/$id"
             params={{ id }}
-            activeOptions={{ exact: true }}
-            activeProps={{ className: 'active-link' }}
-            inactiveProps={{ className: 'inactive-link' }}
+            {...(future
+              ? track
+                ? { active: linkProps.grid }
+                : {}
+              : {
+                  activeOptions: { exact: true },
+                  activeProps: { className: 'active-link' },
+                  inactiveProps: { className: 'inactive-link' },
+                })}
           >
             {`Item ${id} exact`}
           </Link>
@@ -69,15 +77,35 @@ function LinkGrid() {
             to="/items/$id"
             params={{ id }}
             search={variantSearch}
-            activeOptions={{ includeSearch: false }}
+            {...(future
+              ? track
+                ? { active: linkProps.search }
+                : {}
+              : { activeOptions: { includeSearch: false } })}
           >
             {`Item ${id} search`}
           </Link>
-          <Link to="/items/$id" params={{ id }} hash={`section-${id}`}>
+          <Link
+            {...(track ? { active: linkProps.normal } : {})}
+            to="/items/$id"
+            params={{ id }}
+            hash={`section-${id}`}
+          >
             {`Item ${id} hash`}
           </Link>
-          <Link to="/items/$id" params={{ id }} activeOptions={{ exact: true }}>
-            {({ isActive }) => (isActive ? `Item ${id} on` : `Item ${id} off`)}
+          <Link
+            to="/items/$id"
+            params={{ id }}
+            {...(future
+              ? track
+                ? { active: linkProps.exact }
+                : {}
+              : { activeOptions: { exact: true } })}
+          >
+            {future && !track
+              ? `Item ${id} off`
+              : ({ isActive }) =>
+                  isActive ? `Item ${id} on` : `Item ${id} off`}
           </Link>
         </div>
       ))}
@@ -89,10 +117,18 @@ function RootComponent() {
   return (
     <>
       <nav>
-        <Link to="/" data-testid="go-home">
+        <Link
+          {...(track ? { active: linkProps.normal } : {})}
+          to="/"
+          data-testid="go-home"
+        >
           Home
         </Link>
-        <Link to="/about" data-testid="go-about">
+        <Link
+          {...(track ? { active: linkProps.normal } : {})}
+          to="/about"
+          data-testid="go-about"
+        >
           About
         </Link>
       </nav>

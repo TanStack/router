@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import * as React from 'react'
 import { Hydrate } from '@tanstack/react-start'
 import {
@@ -14,6 +14,23 @@ import {
 export const Route = createFileRoute('/components')({
   component: ComponentHydrationPage,
 })
+
+const ReadyContext = React.createContext(false)
+
+function ReadyProvider({ children }: React.PropsWithChildren) {
+  const [ready, setReady] = React.useState(false)
+  React.useEffect(() => setReady(true), [])
+  return (
+    <ReadyContext.Provider value={ready}>
+      {ready && (
+        <ClientOnly>
+          <span hidden data-testid="provider-ready" />
+        </ClientOnly>
+      )}
+      {children}
+    </ReadyContext.Provider>
+  )
+}
 
 function InteractiveBox(props: { id: string; label: string }) {
   const [count, setCount] = React.useState(0)
@@ -93,9 +110,11 @@ function ComponentHydrationPage() {
         <strong>visible</strong> hydrates only after this button enters the
         viewport.
       </p>
-      <Hydrate when={visible({ rootMargin: '0px' })}>
-        <InteractiveBox id="component-visible" label="visible" />
-      </Hydrate>
+      <ReadyProvider>
+        <Hydrate when={visible({ rootMargin: '0px' })}>
+          <InteractiveBox id="component-visible" label="visible" />
+        </Hydrate>
+      </ReadyProvider>
       <p className="dh-note">
         <strong>media</strong> hydrates when <code>(min-width: 1px)</code>
         matches. <strong>interaction</strong> hydrates on hover, focus, pointer

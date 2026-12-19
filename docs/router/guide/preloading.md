@@ -62,9 +62,148 @@ const router = createRouter({
 
 This will turn on `intent` preloading by default for all `<Link>` components in your application. You can also set the `preload` prop on individual `<Link>` components to override the default behavior.
 
+<!-- ::start:framework -->
+
+# React
+
+## Separate code and data schedules (experimental)
+
+> **Experimental:** Trigger factories, preload plans, the new `preload` and `defaultPreload` forms, and `preloadRouteCode` are subject to change. Existing string strategies keep their behavior.
+
+```tsx
+import { Link, createRouter, type PreloadPlan } from '@tanstack/react-router'
+import {
+  any,
+  focus,
+  hover,
+  idle,
+  preloadPlan,
+  visible,
+} from '@tanstack/react-router/triggers'
+
+const plan = {
+  code: idle(),
+  data: any(hover({ delay: 80 }), focus()),
+} satisfies PreloadPlan
+const router = createRouter({ routeTree, defaultPreload: preloadPlan(plan) })
+
+// Warm code on visibility instead. Keep the router's full preload on hover or focus.
+const product = (
+  <Link
+    to="/products/$id"
+    params={{ id: '42' }}
+    preload={preloadPlan({ ...plan, code: visible() })}
+  >
+    View product
+  </Link>
+)
+```
+
+`code` imports the matched branch's lazy route options, normal and pending components, and split loader modules. It evaluates module top-level code but doesn't call `beforeLoad` or execute loaders. `data` uses the same **full** preload implementation as `router.preloadRoute`, loading code as needed. It doesn't wait for `code`. For example, hovering before idle starts the full preload immediately. Navigation never waits for a trigger.
+
+If both targets use the same trigger, only the full preload runs. It can skip a split loader import when data is fresh or the route has `preload: false`. A `beforeLoad` can also stop the preload before it reaches a child route.
+
+Omit `preload` to inherit the whole router default. A plan **replaces** the default: `preloadPlan({ code: idle() })` never schedules data. `false` or a plan with no enabled targets disables speculation. To reuse part of a plan, spread the original options as above. `createLink` accepts the same inputs. Forward the ref and element props to a stable anchor. If the host needs to replace that element, key the Link so it remounts too.
+
+Use `preloadPlan` for all experimental Link strategies, even a single trigger like `preloadPlan({ data: focus() })`. It prepares the triggers without starting work. Hoist the result to share it between Links or pass it to `defaultPreload`. Each Link still owns its timers, subscriptions and destination.
+
+React Link compares `preload` by reference. An inline plan can rerender Link and its custom host, but equivalent triggers keep their pending waits. For large lists or server rendering, hoist a static plan or use `defaultPreload`. Link does no preloading on the server, but JSX still evaluates inline options before calling Link. React Compiler can reuse values across updates; don't rely on it to share work across list items or server requests.
+
+In a React Server Component, don't pass triggers or prepared plans across the Flight boundary. Define them in a `'use client'` wrapper, omit `preload` to inherit the client router default, or pass a legacy string such as `'intent'`.
+
+Import only the factories you use. Explicit triggers set their own delays, independent of `preloadDelay` and `defaultPreloadDelay`.
+
+A handled click cancels pending built-in delays and idle requests. If navigation is blocked, later hover and focus events still work. Custom triggers stay subscribed and own their timers. Retargeting, disabling or unmounting the Link disposes its subscriptions. Once all matched code is confirmed ready, code-only subscriptions stop; data subscriptions can fire again.
+
+| Trigger                                           | When it fires and what it needs                                                                                                                                                                                             |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hover({ delay: 80 })`, `focus()`, `touchStart()` | Non-touch pointer entry, focus, or touch start respectively. Hover and focus default to no delay. Leaving or blurring cancels a pending delay.                                                                              |
+| `intent({ delay: 50 })`                           | Hover or focus after the delay, or touch start immediately.                                                                                                                                                                 |
+| `idle()`                                          | Requires `requestIdleCallback` and `cancelIdleCallback`. No implicit timeout. `idle({ timeout: 2000 })` allows work after the deadline even if busy. Equivalent Links share a wakeup and warm shared routes once per batch. |
+| `visible()`                                       | Requires `IntersectionObserver`. Defaults to `rootMargin: '0px'` and no delay.                                                                                                                                              |
+| `mount()`, `media(query)`                         | Client mount, or a matching `matchMedia` query and subsequent changes.                                                                                                                                                      |
+| `any(visible(), idle())`                          | Either child can fire, even when the element is offscreen.                                                                                                                                                                  |
+| `whileVisible(idle())`                            | Arms idle only while intersecting. Leaving cancels a pending wait, not an import already started.                                                                                                                           |
+
+`whileVisible()` starts listening only after the browser reports visibility. It doesn't replay earlier events. Use `hover()` or `focus()` directly for a menu that someone might interact with as soon as it opens.
+
+Supply missing browser APIs with a polyfill or choose a different trigger. There is no timer fallback for idle. Define custom factories once and call them inline. Keep nested objects and callbacks stable: primitive options compare by value, and plain option records compare shallowly.
+
+```tsx
+import { createTrigger, preloadPlan } from '@tanstack/react-router/triggers'
+
+const highlighted = createTrigger(({ element, fire, signal }) => {
+  element.addEventListener('result-highlighted', fire, { signal })
+})
+const after = createTrigger(({ fire }, { ms }: { ms: number }) => {
+  const timer = setTimeout(fire, ms)
+  return () => clearTimeout(timer)
+})
+
+const search = (
+  <Link
+    to="/search"
+    preload={preloadPlan({ code: after({ ms: 500 }), data: highlighted() })}
+  >
+    Search
+  </Link>
+)
+```
+
+Use the binding's `AbortSignal` or return cleanup. A data trigger can fire repeatedly; the router decides whether its data is fresh. A code-only subscription stops after confirmed success for the current destination.
+
+To warm a branch without a Link, call `await preloadRouteCode(router, { to: '/products/$id', params: { id: '42' } })` from `@tanstack/react-router`. It returns `true` only if every match is confirmed ready. A component that handles its own import failure or retains a custom preload hook can leave readiness unconfirmed (`false`). Other import errors reject. Either case allows a later retry.
+
+### Identifying the preload trigger (experimental)
+
+The loader's optional `preloadTrigger` is the **factory function** that started the full preload. Compare it by reference, without registration. Define a custom factory once and share that export between the Link and the loader. Calling `createTrigger` again creates a different identity, even with the same setup callback.
+
+```tsx
+import {
+  any,
+  createTrigger,
+  hover,
+  idle,
+  preloadPlan,
+} from '@tanstack/react-router/triggers'
+import type { PreloadTrigger } from '@tanstack/react-router'
+
+export const highlighted = createTrigger(({ element, fire, signal }) => {
+  element.addEventListener('highlighted', fire, { signal })
+})
+
+export const preload = preloadPlan({
+  data: any(idle(), hover({ delay: 100 }), highlighted()),
+})
+
+export function freshness(trigger?: PreloadTrigger) {
+  if (trigger === idle) {
+    return 60_000
+  }
+  if (trigger === hover || trigger === highlighted) {
+    return 5_000
+  }
+  return 0 // Navigation, imperative preloads or an unfamiliar factory
+}
+```
+
+Use `<Link to="/posts" preload={preload} />`. In the loader, compare `preloadTrigger === hover`, not `hover()` or a name. `any()` and `whileVisible()` report the firing child. `intent()` reports `intent` for all its events. Different delays keep separate subscriptions but share the factory. Custom triggers still call `fire()` without arguments.
+
+`preload` stays a boolean and `cause` is unchanged. Navigation, legacy strategies and imperative preloads have no factory. If a click joins an in-flight hover preload, it doesn't rerun the loader or replace `hover`. The trigger doesn't affect cache identity.
+
+For a settled result, `shouldReload` sees the trigger of the **current** request. If idle finished and the user hovers, `shouldReload` sees `hover`, not `idle`. With TanStack Query, set `preloadStaleTime: 0` to let Query decide freshness after settlement, using `staleTime: freshness(preloadTrigger)` and the same query key.
+
+<!-- ::end:framework -->
+
 ## Preload Delay
 
-By default, intent focus/hover and viewport preloading start after **50ms**. Pending preloads are cancelled if focus or hover ends, or the link leaves the viewport. Touch intent preloads immediately. You can change this delay by setting the `defaultPreloadDelay` option on your router:
+The string strategies `'intent'` and `'viewport'` wait **50 ms** by default. Leaving the link, blurring it or leaving the viewport cancels the corresponding wait. Touch intent preloads immediately.
+
+The experimental React factories `intent()` and `visible()` have **no delay** by default and ignore `preloadDelay` and `defaultPreloadDelay`. To match the string strategies' default timing and viewport margin, use `intent({ delay: 50 })` and `visible({ rootMargin: '100px', delay: 50 })`. For hover, `intent()` uses non-touch pointer entry. Move any `onMouseEnter` guard that calls `preventDefault()` to `onPointerEnter`.
+
+React's `'render'` fires once per mounted Link. `mount()` fires on each new binding, for example when a recycled row changes destination. Strict Mode can replay setup in development. The router can reuse a pending or fresh load, so a trigger firing doesn't necessarily run the loader again.
+
+To change the delay for string strategies, set `defaultPreloadDelay` on your router:
 
 <!-- ::start:framework -->
 

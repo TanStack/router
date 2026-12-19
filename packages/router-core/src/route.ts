@@ -19,6 +19,7 @@ import type {
 import type { RootRouteId } from './root'
 import type { ParseRoute, RouteById, RouteIds, RoutePaths } from './routeInfo'
 import type { AnyRouter, Register, RegisteredRouter, SSROption } from './router'
+import type { PreloadTrigger } from './triggers'
 import type { BuildLocationFn, NavigateFn } from './RouterProvider'
 import type {
   Assign,
@@ -1491,7 +1492,11 @@ export interface LoaderFnContext<
   in out THandlers = undefined,
 > {
   abortController: AbortController
+  // TODO(v2): Consider `preload: { readonly trigger?: PreloadTrigger } | undefined`
+  // instead of v1's boolean and optional `preloadTrigger`.
   preload: boolean
+  /** @experimental The factory behind the current Link preload, for `shouldReload` and the loader. */
+  preloadTrigger?: PreloadTrigger
   params: Expand<ResolveAllParamsFromParent<TParentRoute, TParams>>
   deps: TLoaderDeps
   context: Expand<

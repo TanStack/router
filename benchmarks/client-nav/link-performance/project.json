@@ -17,6 +17,20 @@
         "cwd": "benchmarks/client-nav"
       }
     },
+    "build:client-preload": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": [
+        {
+          "projects": ["@tanstack/react-router"],
+          "target": "build"
+        }
+      ],
+      "options": {
+        "command": "NODE_ENV=production vite build --config ./link-performance/vite.client-preload.config.ts",
+        "cwd": "benchmarks/client-nav"
+      }
+    },
     "build:ssr": {
       "executor": "nx:run-commands",
       "cache": false,
@@ -31,6 +45,20 @@
         "cwd": "benchmarks/client-nav"
       }
     },
+    "build:ssr-preload": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": [
+        {
+          "projects": ["@tanstack/react-router"],
+          "target": "build"
+        }
+      ],
+      "options": {
+        "command": "NODE_ENV=production vite build --config ./link-performance/vite.ssr-preload.config.ts",
+        "cwd": "benchmarks/client-nav"
+      }
+    },
     "test:perf:client": {
       "executor": "nx:run-commands",
       "cache": false,
@@ -40,12 +68,30 @@
         "cwd": "benchmarks/client-nav"
       }
     },
+    "test:perf:client-preload": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build:client-preload"],
+      "options": {
+        "command": "NODE_ENV=production vitest bench --mode benchmark --config ./link-performance/vite.client-preload.config.ts",
+        "cwd": "benchmarks/client-nav"
+      }
+    },
     "test:perf:ssr": {
       "executor": "nx:run-commands",
       "cache": false,
       "dependsOn": ["build:ssr"],
       "options": {
         "command": "NODE_ENV=production vitest bench --mode benchmark --config ./link-performance/vite.ssr.config.ts",
+        "cwd": "benchmarks/client-nav"
+      }
+    },
+    "test:perf:ssr-preload": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build:ssr-preload"],
+      "options": {
+        "command": "NODE_ENV=production vitest bench --mode benchmark --config ./link-performance/vite.ssr-preload.config.ts",
         "cwd": "benchmarks/client-nav"
       }
     },

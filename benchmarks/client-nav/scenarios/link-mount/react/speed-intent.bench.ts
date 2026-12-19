@@ -6,7 +6,7 @@ import { setup } from './setup'
 // Separate file, so its worker's JIT feedback never mixes the two router
 // configurations.
 test('client-link-mount-intent', async ({ bench }) => {
-  const scenario = setup('intent')
+  const scenario = await setup('intent')
 
   await bench(
     'client-link-mount intent loop (react)',

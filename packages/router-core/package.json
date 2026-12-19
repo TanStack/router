@@ -68,6 +68,16 @@
         "default": "./dist/cjs/ssr/client.cjs"
       }
     },
+    "./triggers": {
+      "import": {
+        "types": "./dist/esm/triggers.d.ts",
+        "default": "./dist/esm/triggers.js"
+      },
+      "require": {
+        "types": "./dist/cjs/triggers.d.cts",
+        "default": "./dist/cjs/triggers.cjs"
+      }
+    },
     "./isServer": {
       "development": {
         "import": {

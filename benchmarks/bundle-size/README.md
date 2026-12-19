@@ -14,6 +14,7 @@ Each package has `minimal` and `full` scenarios:
 - `full`: Same route shape plus a broad root-level harness that imports/uses the full hooks/components surface
 - Start `full` scenarios also exercise `createServerFn`, `createMiddleware`, and `useServerFn`
 - Start `deferred-hydration` scenarios match the minimal route shape and wrap the index route content in `Hydrate`
+- `react-router.preload-control` and `react-router.preload-prepared` build the same Link and separately split product loader and component. Only `preload` changes: `false` or a hoisted `preloadPlan({ code: idle(), data: any(hover(), focus()) })`. Compare on the same revision for the cost of opting in, and unchanged scenarios across revisions for the cost to existing users.
 
 ## Design Notes
 

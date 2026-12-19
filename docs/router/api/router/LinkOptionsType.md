@@ -36,13 +36,14 @@ The `LinkOptions` object accepts/contains the following properties:
 - Type: `false | 'intent' | 'viewport' | 'render'`
 - Optional
 - If set, the link's preloading strategy will be set to this value.
+- **Experimental (React):** Also accepts the result of `preloadPlan(...)`. A plan replaces the whole router default. Configure trigger delays on the factory, not with `preloadDelay`.
 - See the [Preloading guide](../../guide/preloading.md) for more information.
 
 ### `preloadDelay`
 
 - Type: `number`
 - Optional
-- Delay focus, hover, and viewport preloading by this many milliseconds. Touch intent preloads immediately. If focus or hover ends, or the link leaves the viewport before the delay, the preload will be cancelled.
+- Applies only to `'intent'` and `'viewport'`. Touch intent preloads immediately. Leaving, blurring or exiting the viewport cancels the corresponding wait. React's `intent()` and `visible()` ignore this option and default to no delay. See [migrating the delay and viewport margin](../../guide/preloading.md#preload-delay).
 
 ### `disabled`
 

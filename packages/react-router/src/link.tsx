@@ -1,15 +1,21 @@
 'use client'
 
 import * as React from 'react'
+import { jsx } from 'react/jsx-runtime'
 import {
   deepEqual,
   functionalUpdate,
   getUrlScheme,
   isDangerousProtocol,
-  preloadWarning,
   removeTrailingSlash,
 } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
+import {
+  cancelDwell,
+  observe,
+  reportPreloadError,
+  startDwell,
+} from '@tanstack/router-core/triggers'
 import { useRouter } from './useRouter'
 import { createLinkScope, matchContext } from './matchContext'
 
@@ -22,6 +28,10 @@ import type {
   RegisteredRouter,
   RoutePaths,
 } from '@tanstack/router-core'
+import type {
+  PreloadRef,
+  TriggerEventName,
+} from '@tanstack/router-core/triggers'
 import type { ReactNode } from 'react'
 import type {
   ValidateLinkOptions,
@@ -51,17 +61,19 @@ type LinkState = [
 // `explicitUndefined` is required: an explicit `undefined` clears an
 // inherited param or search key, so `{}` and `{ category: undefined }` build
 // different locations and must not be treated as equal here.
-function useStableValues<T extends Array<unknown>>(...values: T): T {
+export function useStableValues<T extends Array<unknown>>(...values: T): T {
   const stable = React.useRef(values).current
-  values.forEach((value, index) => {
-    if (!deepEqual(stable[index], value, false, true)) {
-      stable[index] = value
+  if (stable !== values) {
+    for (let i = 0; i < values.length; i++) {
+      if (!deepEqual(stable[i], values[i], false, true)) {
+        stable[i] = values[i]
+      }
     }
-  })
+  }
   return stable
 }
 
-function resolveExternalLink(
+export function resolveExternalLink(
   to: string | undefined,
   protocolAllowlist: AnyRouter['protocolAllowlist'],
 ): string | null | undefined {
@@ -78,7 +90,7 @@ function resolveExternalLink(
   return to
 }
 
-function resolveIsActive(
+export function resolveIsActive(
   location: ParsedLocation,
   next: ParsedLocation,
   activeOptions: ActiveOptions | undefined,
@@ -261,7 +273,18 @@ export function useLinkProps<
       return [options, () => state] as const
     }
 
-    const dest = { ...options } as any
+    const dest = {
+      to,
+      from: options.from,
+      params: options.params,
+      search: options.search,
+      hash: options.hash,
+      href: options.href,
+      state: options.state,
+      mask: options.mask,
+      unsafeRelative: options.unsafeRelative,
+      _fromLocation: undefined,
+    } as any
     let source: ParsedLocation | undefined
     let state: LinkState
     let hydrationState: LinkState | undefined
@@ -348,34 +371,51 @@ export function useLinkProps<
     options.reloadDocument || externalLink || linkDisabled
       ? false
       : (userPreload ?? router.options.defaultPreload)
+  const plan = typeof preload === 'object' && preload
   const preloadDelay =
     userPreloadDelay ?? router.options.defaultPreloadDelay ?? 0
 
   const runPreload = () => {
-    router.preloadRoute(dest).catch((err) => {
-      console.warn(err)
-      if (process.env.NODE_ENV !== 'production') {
-        console.warn(preloadWarning)
-      }
-    })
+    router.preloadRoute(dest).catch(reportPreloadError)
   }
-  // Passive cleanup cancels the old URL's timer before this callback changes.
-  // A fresh state object alone doesn't end a hover.
+  // Suspense reconnects layout effects on reveal, but not passive effects.
+  // Tear down the old URL before a forwarded ref can focus its replacement.
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  React.useLayoutEffect(() => {
+    if (plan) {
+      return () => plan.stop(innerRef)
+    }
+    return
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router, href, destination, !!plan])
+
+  // A host can focus before layout, including during a Suspense reveal.
+  // Publish the committed inputs before refs attach; never subscribe here.
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  React.useInsertionEffect(() => {
+    if (plan) {
+      innerRef.activate = (element) =>
+        plan.commit(innerRef, router, dest, element)
+      return () => {
+        innerRef.activate = undefined
+      }
+    }
+    return
+  }, [plan, router, dest])
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  React.useLayoutEffect(() => {
+    innerRef.activate?.()
+  }, [router, href, destination, plan, dest])
+
+  // Legacy timers read the new callback only after old passive cleanup.
   // eslint-disable-next-line react-hooks/rules-of-hooks
   React.useEffect(() => {
     innerRef.preload = runPreload
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the callback only uses these inputs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router, dest])
-  const cancel = () => {
-    clearTimeout(innerRef.t)
-    innerRef.t = undefined
-  }
-  const startPreload = () => {
-    innerRef.t ??= setTimeout(() => {
-      innerRef.t = undefined
-      innerRef.preload!()
-    }, preloadDelay)
-  }
+  const intent = preload === 'intent'
+  const cancel = () => cancelDwell(innerRef)
+  const start = () => startDwell(innerRef, preloadDelay)
 
   // Preload side effects: `render` preloads once per link, `viewport` watches
   // the element. The cleanup also cancels a pending intent timer.
@@ -386,38 +426,15 @@ export function useLinkProps<
       runPreload()
       return
     }
-    if (
-      preload === 'viewport' &&
-      innerRef.current &&
-      typeof IntersectionObserver === 'function'
-    ) {
-      let active = true
-      const observer = new IntersectionObserver(
-        (entries) => {
-          // A queued observer notification can arrive after disconnect().
-          if (active) {
-            const isIntersecting = entries.pop()?.isIntersecting
-            if (isIntersecting) {
-              if (preloadDelay) {
-                startPreload()
-              } else {
-                innerRef.preload!()
-              }
-            } else if (isIntersecting === false) {
-              cancel()
-            }
-          }
-        },
-        { rootMargin: '100px' },
+    if (preload === 'viewport' && innerRef.current) {
+      return observe(
+        innerRef.current,
+        '100px',
+        preloadDelay ? start : () => innerRef.preload!(),
+        cancel,
       )
-      observer.observe(innerRef.current)
-      return () => {
-        active = false
-        observer.disconnect()
-        cancel()
-      }
     }
-    return preload === 'intent' && preloadDelay ? cancel : undefined
+    return intent && preloadDelay ? cancel : undefined
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router, href, destination, preload, preloadDelay])
 
@@ -447,6 +464,9 @@ export function useLinkProps<
     ) {
       e.preventDefault()
       cancel()
+      if (plan) {
+        plan.cancel(innerRef)
+      }
 
       // The current options carry the navigation controls; `dest` only
       // contributes the location the link displays. Navigation builds again
@@ -456,28 +476,25 @@ export function useLinkProps<
   }
 
   props.onClick = composeHandlers(onClick, handleClick)
-  const intent = preload === 'intent'
-  // Supplied handlers must still respect a cancelled event without preloading.
+  // Guard user handlers even without intent, but don't wrap a plan handler twice.
   function bind(
-    name:
-      | 'onFocus'
-      | 'onBlur'
-      | 'onMouseEnter'
-      | 'onMouseLeave'
-      | 'onTouchStart',
-    preloadHandler: () => void,
+    name: TriggerEventName | 'onMouseEnter' | 'onMouseLeave',
+    preloadHandler: React.EventHandler<any> | false,
   ) {
     const handler = options[name]
-    if (intent || handler) {
-      props[name] = composeHandlers(handler, intent ? preloadHandler : noop)
+    if (preloadHandler || (handler && props[name] === handler)) {
+      props[name] = composeHandlers(handler, preloadHandler || noop)
     }
   }
-  bind('onBlur', cancel)
-  bind('onMouseLeave', cancel)
-  const enter = preloadDelay ? startPreload : runPreload
+  if (plan) {
+    plan.listen(innerRef, bind)
+  }
+  bind('onBlur', intent && cancel)
+  bind('onMouseLeave', intent && cancel)
+  const enter = intent && (preloadDelay ? start : runPreload)
   bind('onFocus', enter)
   bind('onMouseEnter', enter)
-  bind('onTouchStart', runPreload)
+  bind('onTouchStart', intent && runPreload)
   return applyLinkState(props, options, isActive, href, linkDisabled, host)
 }
 
@@ -485,7 +502,7 @@ const noop = () => {}
 const STATIC_ACTIVE_OBJECT = { className: 'active' }
 // Options the router consumes; they never reach the element. Every other
 // option is an element prop and passes through.
-const ROUTER_OPTION_KEYS = /* @__PURE__ */ new Set([
+export const ROUTER_OPTION_KEYS = /* @__PURE__ */ new Set([
   'to',
   'params',
   'search',
@@ -534,7 +551,7 @@ function collectElementProps(
 // routing attributes. This is the one place that defines precedence: state
 // props override element props, `ref` and handlers; `href`, `disabled`,
 // `target` and the merged class and style always win.
-function applyLinkState(
+export function applyLinkState(
   props: Record<string, unknown>,
   options: {
     activeProps?: unknown
@@ -640,7 +657,7 @@ function getServerLinkProps(
 }
 
 // A Link's own ref also holds its pending intent preload timer and render-preload flag.
-type LinkRef = React.RefObject<Element | null> & {
+type LinkRef = PreloadRef & {
   preload?: () => void
   t?: ReturnType<typeof setTimeout>
   r?: boolean
@@ -660,7 +677,7 @@ export const composeHandlers = (
     (first(event), event.defaultPrevented || second(event))
 }
 
-function getHrefOption(
+export function getHrefOption(
   next: ParsedLocation,
   router: AnyRouter,
   disabled: boolean | undefined,
@@ -830,8 +847,8 @@ export function createLink<const TComp>(
  * and active-state styling.
  *
  * Props:
- * - `preload`: Controls route preloading (eg. 'intent', 'render', 'viewport', true/false)
- * - `preloadDelay`: Delay in ms before preloading on focus, hover, or viewport entry
+ * - `preload`: A string strategy, `false`, or an experimental `preloadPlan(...)`
+ * - `preloadDelay`: Delay in ms for `'intent'` and `'viewport'` only. Explicit triggers set their own delay.
  * - `activeProps`/`inactiveProps`: Additional props merged when link is active/inactive
  * - `resetScroll`/`hashScrollIntoView`: Control scroll behavior on navigation
  * - `viewTransition`/`startTransition`: Use View Transitions/React transitions for navigation
@@ -852,33 +869,48 @@ export const Link: LinkComponent<'a'> = React.memo(
           })
         : props.children
 
+    // React 19 can use this fresh props object directly. Keep createElement
+    // for custom hosts (defaultProps) and keys supplied by state props.
+    if (host === 'a' && !('key' in linkProps)) {
+      linkProps.children = children
+      return jsx(host, linkProps)
+    }
     return React.createElement(host, linkProps, children)
   }),
-  areLinkPropsEqual,
+  (isServer ?? typeof window === 'undefined') ? undefined : areLinkPropsEqual,
 ) as any
 
 // A Link's output depends only on its props, the router context and its
 // route's location source, which React tracks for memoized components, so a parent
 // re-render with equal props can skip it. Router options are compared by
 // value: destinations are usually inline object literals. History state
-// (including a mask's state) can be cyclic, so keep it opaque. Element props
+// (including a mask's state) can be cyclic, so keep it opaque. Prepared
+// plans are class instances, which deepEqual compares by reference. Element props
 // (`children`, handlers, `style`, ...) are compared by reference only, since
 // they may hold arbitrary (even cyclic) data.
-function areLinkPropsEqual(
+export function areLinkPropsEqual(
   prev: Record<string, unknown>,
   next: Record<string, unknown>,
 ): boolean {
+  if (prev.children !== next.children) {
+    return false
+  }
   let extraKeys = 0
   for (const key in next) {
     extraKeys++
-    if (prev[key] === next[key]) {
+    const value = next[key]
+    const previous = prev[key]
+    if (previous === value) {
+      if (value === undefined && !Object.hasOwn(prev, key)) {
+        return false
+      }
       continue
     }
     if (
       !ROUTER_OPTION_KEYS.has(key) ||
       key === 'state' ||
       key === 'mask' ||
-      !deepEqual(prev[key], next[key], false, true)
+      !deepEqual(previous, value, false, true)
     ) {
       return false
     }

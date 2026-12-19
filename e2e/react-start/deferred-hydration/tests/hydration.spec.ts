@@ -385,6 +385,7 @@ test.describe('component-level Hydrate runtime strategies', () => {
       'Component Deferred Hydration',
     )
 
+    await expect(page.getByTestId('provider-ready')).toBeAttached()
     await clickAndExpectCount(
       page,
       'component-load-button',
@@ -802,6 +803,7 @@ test.describe('enhanced Hydrate API combinations', () => {
     page,
   }) => {
     await gotoEnhanced(page)
+    await expect(page.getByTestId('enhanced-ready')).toBeAttached()
 
     await expectRouteToStayUnhydrated(page, 'enhanced-wait-abort-button')
     await expect(page.getByTestId('enhanced-wait-abort-reason')).toHaveText(
@@ -815,7 +817,11 @@ test.describe('enhanced Hydrate API combinations', () => {
     await expect(page.getByTestId('enhanced-abort-status')).toHaveText(
       'listening',
     )
+    await page.getByTestId('enhanced-abort-button').click()
+    await expectRouteToStayUnhydrated(page, 'enhanced-abort-button')
+    await expect(page.getByTestId('enhanced-abort-count')).toHaveText('0')
     await page.getByTestId('enhanced-hide-abort').click()
+    await expect(page.getByTestId('enhanced-abort-button')).toHaveCount(0)
     await expect(page.getByTestId('enhanced-abort-status')).toHaveText(
       'aborted',
     )

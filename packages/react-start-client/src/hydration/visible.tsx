@@ -4,6 +4,7 @@ import * as React from 'react'
 
 import { readPromise } from '@tanstack/react-router'
 import { isServer } from '@tanstack/router-core/isServer'
+import { prefetchStrategy, useStableInput } from './triggers'
 import type {
   HydrationPrefetchStrategy,
   VisibleHydrationOptions,
@@ -17,6 +18,7 @@ import type {
 type VisibleGate = {
   p: Promise<void> & { status?: string }
   s: () => void
+  stopPrefetch?: void | (() => void)
 }
 
 /* @__NO_SIDE_EFFECTS__ */
@@ -44,7 +46,9 @@ export function VisibleHydrate(
   props: HydrateProps,
 ): React.JSX.Element {
   const strategy = this as ReactHydrationStrategy<'visible', true>
-  const prefetchStrategy = props.prefetch
+  const prefetch = useStableInput(
+    typeof props.prefetch === 'function' ? undefined : props.prefetch,
+  )
   const preload = (props as InternalHydrateProps).p
   const markerRef = React.useRef<HTMLDivElement | null>(null)
   const [gate] = React.useState<VisibleGate>(() => {
@@ -56,6 +60,8 @@ export function VisibleHydrate(
       s: () => {
         nextGate.p.status = 'fulfilled'
         resolvePromise()
+        nextGate.stopPrefetch?.()
+        nextGate.stopPrefetch = undefined
       },
     }
     if (
@@ -70,33 +76,66 @@ export function VisibleHydrate(
   })
 
   React.useEffect(() => {
-    if (!preload || typeof prefetchStrategy === 'function') {
+    if (!preload || !prefetch || gate.p.status === 'fulfilled') {
       return
     }
 
-    return prefetchStrategy?._s?.({
+    gate.stopPrefetch = prefetchStrategy(prefetch)._s?.({
       element: markerRef.current,
       prefetch: preload,
     })
-  }, [prefetchStrategy, preload])
+    return () => {
+      gate.stopPrefetch?.()
+      gate.stopPrefetch = undefined
+    }
+  }, [gate, prefetch, preload])
 
   React.useEffect(() => {
     if (gate.p.status === 'fulfilled') return
 
     return strategy._s?.({
       element: markerRef.current,
-      gate: gate as never,
+      prefetch: gate.s,
     })
   }, [gate, strategy])
 
   return (
     <div ref={markerRef}>
-      <React.Suspense fallback={props.fallback}>
+      <React.Suspense
+        fallback={
+          <VisibleFallback marker={markerRef} gate={gate}>
+            {props.fallback}
+          </VisibleFallback>
+        }
+      >
         <HydrationBoundary g={gate} o={props.onHydrated}>
           {props.children}
         </HydrationBoundary>
       </React.Suspense>
     </div>
+  )
+}
+
+function VisibleFallback(props: {
+  marker: React.RefObject<HTMLDivElement | null>
+  gate: VisibleGate
+  children: React.ReactNode
+}) {
+  // An ancestor update can make React discard the dehydrated subtree.
+  // Only then retain its nodes, before React detaches them in the commit.
+  const [restore] = React.useState(() => {
+    const marker = props.marker.current
+    if (!marker || props.gate.p.status === 'fulfilled') {
+      return null
+    }
+    const nodes = Array.from(marker.childNodes)
+    return (element: HTMLDivElement | null) =>
+      element?.replaceChildren(...nodes)
+  })
+  return restore ? (
+    <div style={{ display: 'contents' }} ref={restore} />
+  ) : (
+    props.children
   )
 }
 
@@ -109,8 +148,9 @@ export function visible(
   const threshold = options?.threshold ?? 0
 
   return {
+    _t: 'visible',
     _s: ({ element, gate, prefetch }) => {
-      const callback = prefetch || (gate as never as VisibleGate).s
+      const callback = prefetch ?? gate!.resolve
 
       if (!element) {
         callback()

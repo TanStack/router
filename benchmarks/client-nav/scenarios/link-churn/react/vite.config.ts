@@ -1,13 +1,14 @@
 import { fileURLToPath } from 'node:url'
-import { defineConfig } from 'vitest/config'
+import { defineConfig, mergeConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import codspeedPlugin from '@codspeed/vitest-plugin'
 import { tanstackRouter } from '@tanstack/router-plugin/vite'
+import { linkBuild } from '../../../react/linkBuild'
 import { cpuSimulationExecArgv } from '../../../../cpu-simulation'
 
 const rootDir = fileURLToPath(new URL('.', import.meta.url))
 
-export default defineConfig({
+const config = defineConfig({
   root: rootDir,
   define: {
     'process.env.NODE_ENV': JSON.stringify('production'),
@@ -40,3 +41,5 @@ export default defineConfig({
     setupFiles: ['../../../vitest.setup.ts'],
   },
 })
+
+export default defineConfig(({ mode }) => mergeConfig(config, linkBuild(mode)))

@@ -1,5 +1,6 @@
 import { RouterCore } from '@tanstack/router-core'
 import { getStoreFactory } from './routerStores'
+import type { LinkPlan } from '@tanstack/router-core/triggers'
 import type { RouterHistory } from '@tanstack/history'
 import type {
   AnyRoute,
@@ -15,6 +16,11 @@ import type {
 } from './route'
 
 declare module '@tanstack/router-core' {
+  export interface PreloadExtensions {
+    /** @experimental */
+    react: LinkPlan
+  }
+
   export interface RouterOptionsExtensions {
     /**
      * The default `component` a route should use if no component is provided.
