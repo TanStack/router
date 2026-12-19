@@ -24,6 +24,70 @@ afterEach(() => {
 })
 
 test.each([false, true])(
+  'Link children override state children and custom hosts keep their defaults (server: %s)',
+  (server) => {
+    function Host(props: React.ComponentPropsWithoutRef<'a'>) {
+      return <a title={props.title}>{props.children}</a>
+    }
+    Host.defaultProps = { title: 'Default title' }
+    const CustomLink = createLink(Host)
+    const router = createRouter({
+      routeTree: createRootRoute(),
+      history: createMemoryHistory(),
+      isServer: server,
+    })
+    disposers.push(router.history.destroy)
+    const activeProps = { className: 'current', children: 'State label' }
+    const tree = (
+      <RouterContextProvider router={router}>
+        <Link to="/" activeProps={activeProps}>
+          {({ isActive }) => (isActive ? 'Current' : 'Other')}
+        </Link>
+        <CustomLink to="/">Custom</CustomLink>
+      </RouterContextProvider>
+    )
+    const container = server
+      ? document.createElement('div')
+      : render(tree).container
+    if (server) {
+      container.innerHTML = renderToString(tree)
+    }
+    const anchors = container.querySelectorAll('a')
+    expect(anchors[0]).toHaveClass('current')
+    expect(anchors[0]).toHaveTextContent('Current')
+    expect(anchors[1]).toHaveAttribute('title', 'Default title')
+  },
+)
+
+test('state keys remount the anchor without a JSX key-spread warning', () => {
+  const router = createRouter({
+    routeTree: createRootRoute(),
+    history: createMemoryHistory(),
+  })
+  disposers.push(router.history.destroy)
+  const content = (key: string | undefined) => {
+    const inactiveProps = { key, className: 'other' }
+    return (
+      <RouterContextProvider router={router}>
+        <Link to="/other" inactiveProps={inactiveProps}>
+          Other
+        </Link>
+      </RouterContextProvider>
+    )
+  }
+  const error = vi.spyOn(console, 'error')
+  try {
+    const view = render(content(undefined))
+    const first = view.getByText('Other')
+    view.rerender(content('next'))
+    expect(view.getByText('Other')).not.toBe(first)
+    expect(error).not.toHaveBeenCalled()
+  } finally {
+    error.mockRestore()
+  }
+})
+
+test.each([false, true])(
   'filters native and custom props without changing the hook result (server: %s)',
   async (server) => {
     type AnchorProps = React.ComponentPropsWithoutRef<'a'> & {
