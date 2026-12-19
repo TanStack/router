@@ -903,7 +903,7 @@ test.describe('Hydrate CSS delivery', () => {
     }
   })
 
-  test('loads never content only on a fresh client mount', async ({
+  test('keeps initial never content inert without fetching the children', async ({
     page,
     request,
   }) => {
@@ -918,12 +918,22 @@ test.describe('Hydrate CSS delivery', () => {
     await expect(page.getByTestId('css-hydrated')).toBeAttached()
     await page.getByTestId('css-never').click()
     await expect(page.getByTestId('css-never')).toHaveText('Never CSS')
+    await expect(page.getByTestId('css-nested')).toHaveText('Nested CSS')
     await page.getByRole('link', { name: 'Home', exact: true }).click()
     await expect(page.getByTestId('home-hydrated')).toBeAttached()
-    await expect(
-      modulePreloadContentsContain(request, resources, 'css-never'),
-    ).resolves.toBe(false)
+    for (const marker of ['css-never', 'css-nested']) {
+      await expect(
+        modulePreloadContentsContain(request, resources, marker),
+      ).resolves.toBe(false)
+    }
+  })
 
+  test('renders deferred and nested never content after client-side navigation', async ({
+    page,
+    request,
+  }) => {
+    await page.goto('/')
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
     await page.getByRole('link', { name: 'CSS', exact: true }).click()
     await expect(page).toHaveURL(/\/css$/)
     await expect(page.getByTestId('css-hydrated')).toBeAttached()
@@ -934,9 +944,16 @@ test.describe('Hydrate CSS delivery', () => {
     await expect(page.getByTestId('css-deferred')).toHaveText('Deferred CSS')
     await expect(page.getByTestId('css-never')).toHaveText('Never CSS')
     await expect(page.getByTestId('css-nested')).toHaveText('Nested CSS')
-    await expect(
-      modulePreloadContentsContain(request, resources, 'css-never'),
-    ).resolves.toBe(true)
+    for (const marker of ['css-never', 'css-nested']) {
+      await expect(
+        resourceContentsContain(
+          page,
+          request,
+          marker,
+          isClientJavaScriptResource,
+        ),
+      ).resolves.toBe(true)
+    }
     await page.getByTestId('css-never').click()
     await expect(page.getByTestId('css-never')).toHaveText('Clicked')
 
