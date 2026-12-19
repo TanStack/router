@@ -150,6 +150,8 @@ export interface ResolvedStartConfig {
    * router entry. An app always has one.
    */
   routerFilePath: string
+  /** Generated lazy import source to the owning route's manifest file path. */
+  lazyRouteFiles?: ReadonlyMap<string, string>
   srcDirectory: string
   basePaths: NormalizedBasePaths
   outputDirectories: NormalizedOutputDirectories

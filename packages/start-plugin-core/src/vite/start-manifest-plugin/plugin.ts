@@ -47,9 +47,11 @@ export function startManifestPlugin(opts: {
           )
         }
 
+        const { startConfig, resolvedStartConfig } = opts.getConfig()
         clientBuild = normalizeViteClientBuild(
           bundle,
-          opts.getConfig().startConfig.server.build.inlineCss.enabled,
+          startConfig.server.build.inlineCss.enabled,
+          resolvedStartConfig.lazyRouteFiles,
         )
         cssCodeSplitDisabledFileName = getAssetFileNameByName(
           bundle,

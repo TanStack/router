@@ -106,6 +106,8 @@ The import pattern you choose controls when Start can see the stylesheet.
 
 CSS from side-effect imports and CSS modules is discovered at build time. Start inspects the client build output, records CSS emitted for route chunks, and uses that manifest during SSR. Because Start already knows about these stylesheets before route loaders run, they can be sent in the `static` Early Hints phase as `rel=preload; as=style` links.
 
+This includes styles imported by a matched `.lazy.tsx` route file or its static dependencies. For example, CSS imported by `posts.lazy.tsx` applies to the server-rendered posts page even with JavaScript disabled.
+
 CSS imported with `?url` is different. Start sees that stylesheet only when route `head()` returns the link, which happens after `router.load()`. These links can still be sent as Early Hints, but only in the `dynamic` phase with other supported route `head().links` entries.
 
 Use this rule of thumb:

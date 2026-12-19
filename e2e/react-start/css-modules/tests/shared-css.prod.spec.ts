@@ -78,7 +78,7 @@ for (const route of ['alpha', 'beta', '']) {
     expect(scripts.some((code) => code.includes('lazy-beta-page'))).toBe(
       route === 'beta',
     )
-    expect(scripts.some((code) => code.includes('shared-header'))).toBe(
+    expect(scripts.some((code) => code.includes('save-shared-title'))).toBe(
       route !== '',
     )
     expect(scripts.some((code) => code.includes('repro-format-title'))).toBe(

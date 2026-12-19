@@ -5,7 +5,9 @@ export function Header({ title }: { title: string }) {
   return (
     <header className={styles.header} data-testid="shared-header">
       <h1>{formatTitle(title)}</h1>
-      <button type="button">Save</button>
+      <button type="button" data-testid="save-shared-title">
+        Save
+      </button>
     </header>
   )
 }

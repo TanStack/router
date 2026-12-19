@@ -6,6 +6,7 @@ import type { NormalizedClientBuild, NormalizedClientChunk } from '../../types'
 
 export function normalizeViteClientChunk(
   chunk: Rollup.OutputChunk,
+  lazyRouteFiles?: ReadonlyMap<string, string>,
 ): NormalizedClientChunk {
   return {
     fileName: chunk.fileName,
@@ -13,13 +14,17 @@ export function normalizeViteClientChunk(
     imports: chunk.imports,
     dynamicImports: chunk.dynamicImports,
     css: Array.from(chunk.viteMetadata?.importedCss ?? []),
-    routeFilePaths: getRouteFilePathsFromModuleIds(chunk.moduleIds),
+    routeFilePaths: getRouteFilePathsFromModuleIds(
+      chunk.moduleIds,
+      lazyRouteFiles,
+    ),
     hydrationIds: getHydrationIdsFromModuleIds(chunk.moduleIds),
   }
 }
 
 export function normalizeViteClientChunks(
   clientBundle: Rollup.OutputBundle,
+  lazyRouteFiles?: ReadonlyMap<string, string>,
 ): ReadonlyMap<string, NormalizedClientChunk> {
   const chunksByFileName = new Map<string, NormalizedClientChunk>()
 
@@ -29,7 +34,10 @@ export function normalizeViteClientChunks(
       continue
     }
 
-    const normalizedChunk = normalizeViteClientChunk(bundleEntry)
+    const normalizedChunk = normalizeViteClientChunk(
+      bundleEntry,
+      lazyRouteFiles,
+    )
     chunksByFileName.set(normalizedChunk.fileName, normalizedChunk)
   }
 
@@ -39,9 +47,13 @@ export function normalizeViteClientChunks(
 export function normalizeViteClientBuild(
   clientBundle: Rollup.OutputBundle,
   inlineCssEnabled = false,
+  lazyRouteFiles?: ReadonlyMap<string, string>,
 ): NormalizedClientBuild {
   let entryChunkFileName: string | undefined
-  const chunksByFileName = normalizeViteClientChunks(clientBundle)
+  const chunksByFileName = normalizeViteClientChunks(
+    clientBundle,
+    lazyRouteFiles,
+  )
   let cssContentByFileName: Map<string, string> | undefined
 
   for (const chunk of chunksByFileName.values()) {
@@ -85,28 +97,32 @@ export function normalizeViteClientBuild(
   }
 }
 
-export function getRouteFilePathsFromModuleIds(moduleIds: Array<string>) {
+export function getRouteFilePathsFromModuleIds(
+  moduleIds: Array<string>,
+  lazyRouteFiles?: ReadonlyMap<string, string>,
+) {
   let routeFilePaths: Array<string> | undefined
   let seenRouteFilePaths: Set<string> | undefined
 
   for (const moduleId of moduleIds) {
     const queryIndex = moduleId.indexOf('?')
 
+    let routeFilePath
     if (queryIndex < 0) {
-      continue
+      routeFilePath = lazyRouteFiles?.get(moduleId)
+      if (!routeFilePath) {
+        continue
+      }
+    } else {
+      const query = moduleId.slice(queryIndex + 1)
+      if (
+        !query.includes(tsrSplit) ||
+        !new URLSearchParams(query).has(tsrSplit)
+      ) {
+        continue
+      }
+      routeFilePath = moduleId.slice(0, queryIndex)
     }
-
-    const query = moduleId.slice(queryIndex + 1)
-
-    if (!query.includes(tsrSplit)) {
-      continue
-    }
-
-    if (!new URLSearchParams(query).has(tsrSplit)) {
-      continue
-    }
-
-    const routeFilePath = moduleId.slice(0, queryIndex)
 
     if (seenRouteFilePaths?.has(routeFilePath)) {
       continue

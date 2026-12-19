@@ -145,6 +145,49 @@ function makeWindowsCompilation(readCss: () => string | Uint8Array) {
 }
 
 describe('normalizeRspackClientBuild', () => {
+  test('only preloads the lazy route import, not a sibling containing a copy of its module', async () => {
+    const { clientBuild, directory } = await buildClientFixture(
+      {
+        'index.js': `
+          globalThis.posts = () => import(/* webpackChunkName: "posts" */ './posts.lazy.js')
+          globalThis.other = () => import(/* webpackChunkName: "other" */ './other.js')
+          globalThis.source = () => import(/* webpackChunkName: "source" */ './source.js')
+        `,
+        'posts.lazy.js': `export const title = 'Posts'`,
+        'other.js': `import './other.css'; export { title } from './posts.lazy.js'`,
+        'other.css': 'body{color:red}',
+        'source.js': `import source from './posts.lazy.js' with { type: 'text' }; export default source`,
+      },
+      {
+        module: {
+          rules: [
+            { test: /\.css$/, type: 'css' },
+            { with: { type: 'text' }, type: 'asset/source' },
+          ],
+        },
+      },
+      (compilation) => {
+        const root = compilation.options.context!
+        return normalizeRspackClientBuild(compilation, false, {
+          files: new Map([
+            [join(root, 'posts.lazy.js'), join(root, 'posts.js')],
+          ]),
+          generatedRouteTree: join(root, 'index.js'),
+        })
+      },
+    )
+    const manifest = buildStartManifest({
+      clientBuild,
+      routeTreeRoutes: {
+        __root__: { children: ['/posts'] },
+        '/posts': { filePath: join(directory, 'posts.js') },
+      },
+      basePath: '/',
+    })
+    expect(manifest.routes['/posts']?.preloads).toEqual(['/posts.js'])
+    expect(manifest.routes['/posts']?.css).toBeUndefined()
+  })
+
   test.each(
     ['shared', 'none', 'css-module', 'css-only'].flatMap((extraction) =>
       [false, true].flatMap((concatenateModules) =>

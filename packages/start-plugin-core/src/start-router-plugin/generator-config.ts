@@ -21,7 +21,8 @@ export function startGeneratorConfig(opts: {
   prerender: boolean
   clientRouteTree?: GeneratorPlugin
 }): Config {
-  const router = opts.getConfig().startConfig.router
+  const { startConfig, resolvedStartConfig } = opts.getConfig()
+  const router = startConfig.router
   return {
     ...router,
     target: opts.corePluginOpts.framework,
@@ -33,7 +34,7 @@ export function startGeneratorConfig(opts: {
       }),
     plugins: [
       ...(opts.clientRouteTree ? [opts.clientRouteTree] : []),
-      routesManifestPlugin(),
+      routesManifestPlugin(resolvedStartConfig),
       ...(opts.prerender ? [prerenderRoutesPlugin()] : []),
       ...(router.plugins ?? []),
     ],

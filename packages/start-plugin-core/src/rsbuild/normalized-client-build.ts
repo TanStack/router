@@ -15,6 +15,10 @@ type ProcessAssetsContext = Parameters<
 type RspackCompilation = Rspack.Compilation
 type RspackCompilationChunk = Rspack.Chunk
 type RspackModule = Rspack.Module
+type LazyRoutes = {
+  files: ReadonlyMap<string, string>
+  generatedRouteTree: string
+}
 
 const backslashRegex = /\\/g
 
@@ -28,11 +32,14 @@ function toPosixPath(filePath: string): string {
 /**
  * Extract route file paths from rspack module identifiers.
  *
- * In rspack, module identifiers contain query params similar to Vite's moduleIds.
- * We look for the `tsr-split` query to identify route-split chunks.
+ * Automatic splits use the `tsr-split` query. The generator identifies
+ * explicit lazy route files by their full paths instead.
  */
 function getRouteFilePathsFromModules(
   modules: Array<RspackModule>,
+  compilation: RspackCompilation,
+  chunk: RspackCompilationChunk,
+  lazyRoutes?: LazyRoutes,
 ): Array<string> {
   let routeFilePaths: Array<string> | undefined
   let seen: Set<string> | undefined
@@ -48,23 +55,41 @@ function getRouteFilePathsFromModules(
       lastBangIndex >= 0 ? identifier.slice(lastBangIndex + 1) : identifier
 
     const queryIndex = resourcePart.indexOf('?')
-    if (queryIndex < 0) continue
-
-    const query = resourcePart.slice(queryIndex + 1)
-    if (!query.includes(tsrSplit)) continue
-    if (!new URLSearchParams(query).has(tsrSplit)) continue
-
-    const nameForCondition = mod.nameForCondition()
-
-    // rspack reports module paths using the OS separator, while the generated route
-    // tree records every route `filePath` with POSIX separators. Normalize before the
-    // path becomes a manifest key, otherwise no route matches its chunk on Windows and
-    // every route loses its stylesheets and preloads.
-    const routeFilePath = toPosixPath(
-      nameForCondition ?? resourcePart.slice(0, queryIndex),
-    )
-
-    if (seen?.has(routeFilePath)) continue
+    // Rspack reports native paths; the generator uses POSIX paths on Windows too.
+    let routeFilePath
+    if (queryIndex < 0) {
+      if (!lazyRoutes) {
+        continue
+      }
+      routeFilePath = lazyRoutes.files.get(
+        toPosixPath(mod.nameForCondition() ?? resourcePart),
+      )
+      if (
+        routeFilePath &&
+        !isLazyRouteImport(
+          compilation,
+          chunk,
+          mod,
+          lazyRoutes.generatedRouteTree,
+        )
+      ) {
+        continue
+      }
+    } else {
+      const query = resourcePart.slice(queryIndex + 1)
+      if (
+        !query.includes(tsrSplit) ||
+        !new URLSearchParams(query).has(tsrSplit)
+      ) {
+        continue
+      }
+      routeFilePath = toPosixPath(
+        mod.nameForCondition() ?? resourcePart.slice(0, queryIndex),
+      )
+    }
+    if (!routeFilePath || seen?.has(routeFilePath)) {
+      continue
+    }
 
     if (!routeFilePaths || !seen) {
       routeFilePaths = []
@@ -76,6 +101,35 @@ function getRouteFilePathsFromModules(
   }
 
   return routeFilePaths ?? []
+}
+
+// The same file can be copied into another chunk or imported as an asset.
+// Only the group created by the generated import owns the route's assets.
+function isLazyRouteImport(
+  compilation: RspackCompilation,
+  chunk: RspackCompilationChunk,
+  mod: RspackModule,
+  generatedRouteTree: string,
+) {
+  const incoming = compilation.moduleGraph.getIncomingConnections(mod)
+  for (const group of chunk.groupsIterable) {
+    for (const origin of group.origins) {
+      if (
+        origin.module &&
+        origin.request &&
+        toPosixPath(origin.module.nameForCondition() ?? '') ===
+          generatedRouteTree &&
+        incoming.some(
+          (connection) =>
+            connection.originModule === origin.module &&
+            connection.dependency.request === origin.request,
+        )
+      ) {
+        return true
+      }
+    }
+  }
+  return false
 }
 
 function getHydrationIdsFromModules(
@@ -379,6 +433,7 @@ function computeCssOnlyDependencyFiles(
 export function normalizeRspackClientBuild(
   compilation: RspackCompilation,
   inlineCssEnabled = false,
+  lazyRoutes?: LazyRoutes,
 ): NormalizedClientBuild {
   const chunksByFileName = new Map<string, NormalizedClientChunk>()
   let cssContentByFileName: Map<string, string> | undefined
@@ -408,7 +463,12 @@ export function normalizeRspackClientBuild(
     const modules = getModulesIncludingConcatenated(
       compilation.chunkGraph.getChunkModules(chunk),
     )
-    const routeFilePaths = getRouteFilePathsFromModules(modules)
+    const routeFilePaths = getRouteFilePathsFromModules(
+      modules,
+      compilation,
+      chunk,
+      lazyRoutes,
+    )
     const hydrationIds = getHydrationIdsFromModules(modules)
     const cssFiles = getChunkCssFiles(chunk)
 
@@ -529,10 +589,16 @@ export function registerClientBuildCapture(
       environments: [RSBUILD_ENVIRONMENT_NAMES.client],
     },
     (context: ProcessAssetsContext) => {
+      const config = api.context.action !== 'dev' ? getConfig() : undefined
       clientBuild = normalizeRspackClientBuild(
         context.compilation,
-        api.context.action !== 'dev' &&
-          getConfig().startConfig.server.build.inlineCss.enabled,
+        config?.startConfig.server.build.inlineCss.enabled,
+        config?.resolvedStartConfig.lazyRouteFiles && {
+          files: config.resolvedStartConfig.lazyRouteFiles,
+          generatedRouteTree: toPosixPath(
+            config.startConfig.router.generatedRouteTree,
+          ),
+        },
       )
     },
   )
