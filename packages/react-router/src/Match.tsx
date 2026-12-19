@@ -74,27 +74,43 @@ export function matchView(
 ) {
   const routeId = match.routeId
   const route: AnyRoute = router.routesById[routeId]
-
-  const pendingElement = renderPending(router, route)
+  const { options } = route
+  const { wrapInSuspense, errorComponent } = options
+  const Shell = route.isRoot && (options as RootRouteOptions).shellComponent
 
   const routeErrorComponent =
-    route.options.errorComponent ?? router.options.defaultErrorComponent
+    errorComponent ?? router.options.defaultErrorComponent
 
   const routeNotFoundComponent =
-    route.options.notFoundComponent ??
+    options.notFoundComponent ??
     (route.isRoot && router.options.notFoundRoute?.options.component)
 
   const resolvedNoSsr = match.ssr === false || match.ssr === 'data-only'
   // A root component may render the document itself. Only place its Suspense
   // boundary in pure CSR, inside an explicit shell, or when explicitly opted in.
-  const wrapInSuspense =
-    canWrapInSuspense(router, route, match.ssr) &&
-    (route.options.wrapInSuspense ??
-      pendingElement ??
-      ((route.options.errorComponent as any)?.preload || resolvedNoSsr))
+  const canSuspend =
+    wrapInSuspense ?? canWrapInSuspense(router, route, match.ssr)
+  const pendingElement =
+    (canSuspend || resolvedNoSsr) && renderPending(router, route)
 
   const getResetKey = () => match
-  let content = <MatchInner match={match} />
+
+  // A shell can inspect its children. Keep its tree and any remount keys
+  // intact, but skip MatchInner's client memoization for ordinary SSR.
+  let content: React.JSX.Element
+  if (
+    (isServer ?? router.isServer) &&
+    match.status === 'success' &&
+    !resolvedNoSsr &&
+    !Shell &&
+    !options.remountDeps &&
+    !router.options.defaultRemountDeps
+  ) {
+    const Component = options.component ?? router.options.defaultComponent
+    content = Component ? <Component /> : <Outlet />
+  } else {
+    content = <MatchInner match={match} />
+  }
   if (resolvedNoSsr) {
     content = <ClientOnly fallback={pendingElement}>{content}</ClientOnly>
   }
@@ -146,7 +162,13 @@ export function matchView(
       </CatchBoundary>
     )
   }
-  if (wrapInSuspense) {
+  if (
+    canSuspend &&
+    (wrapInSuspense ||
+      pendingElement ||
+      (errorComponent as any)?.preload ||
+      resolvedNoSsr)
+  ) {
     content = (
       <React.Suspense fallback={pendingElement}>{content}</React.Suspense>
     )
@@ -159,8 +181,6 @@ export function matchView(
       <ScrollRestoration />
     ) : null
 
-  const Shell =
-    route.isRoot && (route.options as RootRouteOptions).shellComponent
   return Shell ? (
     <matchContext.Provider value={routeId}>
       <Shell>

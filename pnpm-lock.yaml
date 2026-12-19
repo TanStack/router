@@ -795,6 +795,9 @@ importers:
       '@types/react':
         specifier: ^19.2.8
         version: 19.2.9
+      '@types/react-dom':
+        specifier: ^19.2.3
+        version: 19.2.3(@types/react@19.2.9)
       '@typescript/native':
         specifier: npm:typescript@^7.0.2
         version: typescript@7.0.2

@@ -85,27 +85,135 @@ test('remount errors belong to the route that computes the key', async () => {
   }
 })
 
-test('client-only routes do not compute a remount key during SSR', async () => {
-  const remountDeps = vi.fn()
+test('a staying page only remounts when its selected search key changes', async () => {
+  const rendered = vi.fn()
+  let generation = 0
   const root = createRootRoute()
   const page = createRoute({
     getParentRoute: () => root,
     path: '/',
-    ssr: false,
-    pendingComponent: () => 'Loading',
-    remountDeps,
+    validateSearch: ({ tab, filter }) => ({ tab, filter }),
+    remountDeps: ({ search }) => ({ tab: search.tab }),
+    staleTime: Infinity,
+    loader: () => ++generation,
+    component: function Page() {
+      rendered()
+      const [count, setCount] = React.useState(0)
+      return (
+        <>
+          <button onClick={() => setCount(count + 1)}>Count {count}</button>
+          <Data />
+        </>
+      )
+    },
+  })
+  function Data() {
+    return <p>Generation {page.useLoaderData()}</p>
+  }
+  const router = createRouter({
+    routeTree: root.addChildren([page]),
+    history: createMemoryHistory({ initialEntries: ['/?tab=one'] }),
+  })
+  await router.load()
+  render(<RouterProvider router={router} />)
+  const button = screen.getByRole('button')
+  act(() => button.click())
+  rendered.mockClear()
+
+  await act(() =>
+    router.navigate({ to: '/', search: { tab: 'one', filter: 'new' } }),
+  )
+  expect(router.state.location.search).toEqual({ tab: 'one', filter: 'new' })
+  expect(screen.getByRole('button')).toBe(button)
+  expect(button).toHaveTextContent('Count 1')
+  await act(() => router.invalidate())
+  expect(screen.getByText('Generation 2')).toBeVisible()
+  expect(rendered).not.toHaveBeenCalled()
+
+  await act(() =>
+    router.navigate({ to: '/', search: { tab: 'two', filter: 'new' } }),
+  )
+  expect(screen.getByRole('button')).toHaveTextContent('Count 0')
+})
+
+test('a route that opts out of Suspense lets its parent show the fallback', async () => {
+  const gate = createControlledPromise<void>()
+  const root = createRootRoute()
+  const page = createRoute({
+    getParentRoute: () => root,
+    path: '/',
+    wrapInSuspense: false,
+    pendingComponent: () => 'Page pending',
+    component: () => {
+      throw gate
+    },
   })
   const router = createRouter({
     routeTree: root.addChildren([page]),
     history: createMemoryHistory(),
     isServer: true,
+    defaultPendingComponent: () => 'Parent pending',
   })
   await router.load()
   expect(renderToString(<RouterProvider router={router} />)).toContain(
-    'Loading',
+    'Parent pending',
   )
-  expect(remountDeps).not.toHaveBeenCalled()
 })
+
+test.each(['route', 'default', 'none'])(
+  'SSR renders the default component with remount dependencies: %s',
+  async (source) => {
+    const remountDeps = vi.fn()
+    const root = createRootRoute({ component: Outlet })
+    const page = createRoute({
+      getParentRoute: () => root,
+      path: '$id',
+      remountDeps: source === 'route' ? remountDeps : undefined,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([page]),
+      history: createMemoryHistory({ initialEntries: ['/page'] }),
+      isServer: true,
+      defaultComponent: () => 'Page content',
+      defaultRemountDeps: source === 'default' ? remountDeps : undefined,
+    })
+    await router.load()
+    expect(renderToString(<RouterProvider router={router} />)).toContain(
+      'Page content',
+    )
+    if (source !== 'none') {
+      expect(remountDeps).toHaveBeenCalledWith(
+        expect.objectContaining({ params: { id: 'page' } }),
+      )
+    }
+  },
+)
+
+test.each([false, 'data-only'] as const)(
+  'ssr: %s renders its fallback without computing a remount key even with Suspense disabled',
+  async (ssr) => {
+    const remountDeps = vi.fn()
+    const root = createRootRoute()
+    const page = createRoute({
+      getParentRoute: () => root,
+      path: '/',
+      ssr,
+      wrapInSuspense: false,
+      pendingComponent: () => 'Loading',
+      remountDeps,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([page]),
+      history: createMemoryHistory(),
+      isServer: true,
+    })
+    await router.load()
+    expect(renderToString(<RouterProvider router={router} />)).toContain(
+      'Loading',
+    )
+    expect(remountDeps).not.toHaveBeenCalled()
+  },
+)
 
 function NearestMatch({ name }: { name: string }) {
   const match = useMatch({ strict: false })

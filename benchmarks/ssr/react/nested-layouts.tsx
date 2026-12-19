@@ -5,6 +5,9 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  getRouteApi,
+  rootRouteId,
+  useMatch,
   useMatches,
 } from '@tanstack/react-router'
 import {
@@ -22,7 +25,13 @@ declare module '@tanstack/react-router' {
 }
 
 export function nestedLayoutBench(
-  scenario: 'outlets' | 'useMatches',
+  scenario:
+    | 'outlets'
+    | 'useMatches'
+    | 'useMatch from'
+    | 'useMatch nearest'
+    | 'useMatch bound'
+    | 'useMatch bound selected',
   depth: number,
 ) {
   const breadcrumbs = Array.from({ length: depth }, (_, index) =>
@@ -49,9 +58,38 @@ export function nestedLayoutBench(
       return render(staticData.breadcrumb)
     }
 
+    const from = index === 0 ? rootRouteId : '/section'.repeat(index)
+    const api = getRouteApi<string, AnyRouter>(from)
+    function BoundLayout() {
+      return render(api.useMatch<AnyRouter>().staticData.breadcrumb)
+    }
+
+    function SelectedLayout() {
+      return render(
+        api.useMatch<AnyRouter, string | undefined>({
+          select: (match) => match.staticData.breadcrumb,
+        }),
+      )
+    }
+
+    function TargetedLayout() {
+      return render(useMatch<AnyRouter, string>({ from }).staticData.breadcrumb)
+    }
+
+    function NearestLayout() {
+      return render(useMatch({ strict: false }).staticData.breadcrumb)
+    }
+
     return {
       staticData,
-      component: scenario === 'useMatches' ? MatchesLayout : OutletLayout,
+      component: {
+        outlets: OutletLayout,
+        useMatches: MatchesLayout,
+        'useMatch from': TargetedLayout,
+        'useMatch nearest': NearestLayout,
+        'useMatch bound': BoundLayout,
+        'useMatch bound selected': SelectedLayout,
+      }[scenario],
     }
   }
 

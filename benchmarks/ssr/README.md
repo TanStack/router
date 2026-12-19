@@ -63,6 +63,8 @@ Each scenario isolates one Start server-side responsibility so benchmark changes
 
 The [static Early Hints case](./scenarios/assets/react/speed.static-early-hints.bench.ts) runs the shared TanStack Start collector in the React assets project. Each batch delivers script and CSS links to `onEarlyHints` for 32 fresh collectors using the same matched routes and manifest. It excludes rendering, asset transforms and HTTP 103 transmission.
 
+The [static hydration benchmarks](./react/static-hydration.tsx) render 12 `visible()` or `load()` boundaries in separate cases. Each builds the element tree before timing and checks the HTML against plain `div` and `Suspense` wrappers afterward.
+
 ## React Links
 
 The regular React CodSpeed shards include [12 isolated Link workers](./scenarios/links/react)
@@ -94,6 +96,11 @@ matches, including the root. Every non-leaf renders
 an `Outlet`. `nested-outlets` reads each breadcrumb directly from the route's
 static data. `nested-matches` calls `useMatches()` at every level, including
 the leaf, and indexes the list once for that level's breadcrumb.
+At depth eight, `nested-from` and `nested-nearest` render the same breadcrumbs
+via `useMatch` with an explicit route ID and `useMatch({ strict: false })`
+respectively.
+`nested-bound` and `nested-bound-selected` use `getRouteApi(from).useMatch`
+at those same eight levels, without options and with a breadcrumb selector.
 
 Each render gets a fresh server router loaded once before timing. Afterward,
 the benchmark checks the match count and all rendered breadcrumbs in order.
