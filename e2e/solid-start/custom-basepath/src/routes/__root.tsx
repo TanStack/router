@@ -1,7 +1,6 @@
 import {
   HeadContent,
   Link,
-  Outlet,
   Scripts,
   createRootRoute,
 } from '@tanstack/solid-router'
@@ -11,6 +10,7 @@ import { HydrationScript } from 'solid-js/web'
 import { NotFound } from '~/components/NotFound'
 import appCss from '~/styles/app.css?url'
 import { seo } from '~/utils/seo'
+import type { JSX } from 'solid-js'
 
 export const Route = createRootRoute({
   head: () => ({
@@ -50,10 +50,10 @@ export const Route = createRootRoute({
   }),
   errorComponent: (props) => <p>{props.error.stack}</p>,
   notFoundComponent: () => <NotFound />,
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
+function RootDocument(props: { children: JSX.Element }) {
   return (
     <html>
       <head>
@@ -105,7 +105,7 @@ function RootComponent() {
             This Route Does Not Exist
           </Link>
         </div>
-        <Outlet />
+        {props.children}
         <TanStackRouterDevtoolsInProd />
         <Scripts />
       </body>

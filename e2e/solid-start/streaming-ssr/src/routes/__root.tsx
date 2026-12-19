@@ -2,12 +2,12 @@ import { createSignal } from 'solid-js'
 import {
   HeadContent,
   Link,
-  Outlet,
   Scripts,
   createRootRouteWithContext,
 } from '@tanstack/solid-router'
 import { HydrationScript } from 'solid-js/web'
 import type { QueryClient } from '@tanstack/solid-query'
+import type { JSX } from 'solid-js'
 
 export const Route = createRootRouteWithContext<{
   queryClient: QueryClient
@@ -19,10 +19,10 @@ export const Route = createRootRouteWithContext<{
       { title: 'Streaming SSR Tests' },
     ],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
+function RootDocument(props: { children: JSX.Element }) {
   return (
     <html>
       <head>
@@ -66,7 +66,7 @@ function RootComponent() {
             Concurrent
           </Link>
         </nav>
-        <Outlet />
+        {props.children}
         <Scripts />
       </body>
     </html>

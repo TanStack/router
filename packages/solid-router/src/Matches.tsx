@@ -1,15 +1,18 @@
 import * as Solid from 'solid-js'
-import { replaceEqualDeep, rootRouteId } from '@tanstack/router-core'
+import {
+  _getPendingComponent,
+  replaceEqualDeep,
+  rootRouteId,
+} from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
-import { CatchBoundary, ErrorComponent } from './CatchBoundary'
+import { CatchBoundary } from './CatchBoundary'
 import { useRouter } from './useRouter'
 import { Rendered, Transitioner } from './Transitioner'
 import { nearestMatchContext } from './matchContext'
 import { SafeFragment } from './SafeFragment'
-import { Match } from './Match'
+import { renderMatch } from './Match'
 import { renderInNonRouteComponentContext } from './nonRouteComponentContext'
 import type {
-  AnyRoute,
   AnyRouter,
   DeepPartial,
   Expand,
@@ -42,10 +45,10 @@ export function Matches() {
       ? SafeFragment
       : Solid.Suspense
 
-  const rootRoute: () => AnyRoute = () => router.routesById[rootRouteId]
-  const PendingComponent =
-    rootRoute().options.pendingComponent ??
-    router.options.defaultPendingComponent
+  const PendingComponent = _getPendingComponent(
+    router.routesById[rootRouteId].options,
+    router,
+  )
 
   const OptionalWrapper = router.options.InnerWrap || SafeFragment
 
@@ -80,30 +83,27 @@ function MatchesInner() {
   const match = () => router.stores.published.get()[0]
   const nearestMatch = [routeId, match] as const
 
-  const matchComponent = () => <Match routeId={routeId()!} />
+  const GlobalBoundary = router.options.disableGlobalCatchBoundary
+    ? SafeFragment
+    : CatchBoundary
 
   return (
     <nearestMatchContext.Provider value={nearestMatch}>
-      {router.options.disableGlobalCatchBoundary ? (
-        matchComponent()
-      ) : (
-        <CatchBoundary
-          getResetKey={match}
-          errorComponent={ErrorComponent}
-          onCatch={
-            process.env.NODE_ENV !== 'production'
-              ? (error) => {
-                  console.warn(
-                    `Warning: The following error wasn't caught by any route! At the very least, consider setting an 'errorComponent' in your RootRoute!`,
-                  )
-                  console.warn(`Warning: ${error.message || error.toString()}`)
-                }
-              : undefined
-          }
-        >
-          {matchComponent()}
-        </CatchBoundary>
-      )}
+      <GlobalBoundary
+        getResetKey={match}
+        onCatch={
+          process.env.NODE_ENV !== 'production'
+            ? (error: Error) => {
+                console.warn(
+                  `Warning: The following error wasn't caught by any route! At the very least, consider setting an 'errorComponent' in your RootRoute!`,
+                )
+                console.warn(`Warning: ${error.message || error.toString()}`)
+              }
+            : undefined
+        }
+      >
+        {renderMatch(routeId)}
+      </GlobalBoundary>
     </nearestMatchContext.Provider>
   )
 }

@@ -2,7 +2,6 @@
 import {
   HeadContent,
   Link,
-  Outlet,
   Scripts,
   createRootRoute,
 } from '@tanstack/solid-router'
@@ -15,18 +14,10 @@ export const Route = createRootRoute({
   head: () => ({
     links: [{ rel: 'stylesheet', href: appCss }],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
-  return (
-    <RootDocument>
-      <Outlet />
-    </RootDocument>
-  )
-}
-
-function RootDocument({ children }: { children: JSX.Element }) {
+function RootDocument(props: { children: JSX.Element }) {
   return (
     <html>
       <head>
@@ -46,7 +37,7 @@ function RootDocument({ children }: { children: JSX.Element }) {
           </Link>
         </div>
         <hr />
-        {children}
+        {props.children}
         <TanStackRouterDevtools position="bottom-right" />
         <Scripts />
       </body>

@@ -10,6 +10,7 @@ import {
 import { TanStackRouterDevtools } from '@tanstack/solid-router-devtools'
 import { HydrationScript } from 'solid-js/web'
 import type { JSX } from 'solid-js'
+import { ErrorCard } from '~/ErrorCard'
 import appCss from '~/styles/app.css?url'
 
 export const Route = createRootRoute({
@@ -29,6 +30,7 @@ export const Route = createRootRoute({
     links: [{ rel: 'stylesheet', href: appCss }],
   }),
   shellComponent: RootDocument,
+  errorComponent: ErrorCard,
   notFoundComponent: (e) => <div>404 - Not Found {JSON.stringify(e.data)}</div>,
 })
 

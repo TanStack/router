@@ -1,5 +1,6 @@
 import * as Solid from 'solid-js'
-import { Dynamic } from 'solid-js/web'
+import { isServer } from '@tanstack/router-core/isServer'
+import { createDynamic } from 'solid-js/web'
 import { renderInNonRouteComponentContext } from './nonRouteComponentContext'
 import type { ErrorRouteComponent } from './route'
 
@@ -11,42 +12,57 @@ export function CatchBoundary(
     onCatch?: (error: Error) => void
   } & Solid.ParentProps,
 ) {
+  return renderBoundary(
+    props,
+    () => props.getResetKey,
+    (error, reset) => {
+      props.onCatch?.(error)
+      return () =>
+        createDynamic<ErrorRouteComponent>(
+          () => props.errorComponent ?? ErrorComponent,
+          { error, reset },
+        )
+    },
+  )
+}
+
+export function renderBoundary(
+  props: { children: Solid.JSX.Element },
+  resetSource: () => () => unknown,
+  capture: (error: Error, reset: () => void) => () => Solid.JSX.Element,
+) {
   return (
     <Solid.ErrorBoundary
       fallback={(error, reset) => {
-        props.onCatch?.(error)
+        // Classify and report the throw before a lazy fallback can suspend.
+        const Fallback = capture(error, reset)
 
-        Solid.createEffect(
-          Solid.on(props.getResetKey, () => reset(), { defer: true }),
-        )
+        if (!(isServer ?? typeof window === 'undefined')) {
+          const getResetKey = resetSource()
+          // Subscribe on the first run; only subsequent publications reset.
+          Solid.createEffect<() => void>((retry) => {
+            getResetKey()
+            retry?.()
+            return reset
+          })
+        }
 
-        // A lazy error component can suspend after the route enters its
-        // error state. Keep that suspension here so it does not render the
-        // route's pending fallback again.
+        // Do not re-enter the route's pending fallback.
         if (process.env.NODE_ENV !== 'production') {
           return (
             <Solid.Suspense>
               {renderInNonRouteComponentContext(
                 () => (
-                  <Dynamic
-                    component={props.errorComponent ?? ErrorComponent}
-                    error={error}
-                    reset={reset}
-                  />
+                  <Fallback />
                 ),
                 'errorComponent',
               )}
             </Solid.Suspense>
           )
         }
-
         return (
           <Solid.Suspense>
-            <Dynamic
-              component={props.errorComponent ?? ErrorComponent}
-              error={error}
-              reset={reset}
-            />
+            <Fallback />
           </Solid.Suspense>
         )
       }}

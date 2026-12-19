@@ -1,7 +1,6 @@
 import {
   HeadContent,
   Link,
-  Outlet,
   Scripts,
   createRootRoute,
   linkOptions,
@@ -11,6 +10,7 @@ import { TanStackRouterDevtools } from '@tanstack/solid-router-devtools'
 import { NotFound } from '~/components/NotFound'
 import appCss from '~/styles/app.css?url'
 import { seo } from '~/utils/seo'
+import type { JSX } from 'solid-js'
 
 export const Route = createRootRoute({
   head: () => ({
@@ -55,10 +55,10 @@ export const Route = createRootRoute({
     return <p>{props.error.stack}</p>
   },
   notFoundComponent: () => <NotFound />,
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
+function RootDocument(props: { children: JSX.Element }) {
   return (
     <html>
       <head>
@@ -68,7 +68,7 @@ function RootComponent() {
         <HeadContent />
         <Nav type="header" />
         <hr />
-        <Outlet />
+        {props.children}
         <hr />
         <Nav type="footer" />
         <TanStackRouterDevtools position="bottom-right" />

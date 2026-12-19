@@ -1,6 +1,7 @@
 import { HeadContent, Scripts, createRootRoute } from '@tanstack/solid-router'
 import { HydrationScript } from 'solid-js/web'
 import { AppShell } from '~/components/AppShell'
+import type { JSX } from 'solid-js'
 
 export const Route = createRootRoute({
   head: () => ({
@@ -10,10 +11,11 @@ export const Route = createRootRoute({
       { title: 'TanStack Start Manifest Bloat E2E' },
     ],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
+  component: AppShell,
 })
 
-function RootComponent() {
+function RootDocument(props: { children: JSX.Element }) {
   return (
     <html lang="en">
       <head>
@@ -21,7 +23,7 @@ function RootComponent() {
         <HeadContent />
       </head>
       <body>
-        <AppShell />
+        {props.children}
         <Scripts />
       </body>
     </html>

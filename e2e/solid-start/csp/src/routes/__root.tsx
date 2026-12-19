@@ -1,10 +1,6 @@
-import {
-  createRootRoute,
-  HeadContent,
-  Outlet,
-  Scripts,
-} from '@tanstack/solid-router'
+import { createRootRoute, HeadContent, Scripts } from '@tanstack/solid-router'
 import { HydrationScript } from 'solid-js/web'
+import type { JSX } from 'solid-js'
 
 export const Route = createRootRoute({
   headers: ({ ssr }) => {
@@ -30,10 +26,10 @@ export const Route = createRootRoute({
       { children: '.inline-styled { color: green; font-weight: bold; }' },
     ],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
+function RootDocument(props: { children: JSX.Element }) {
   return (
     <html>
       <head>
@@ -41,7 +37,7 @@ function RootComponent() {
         <HeadContent />
       </head>
       <body>
-        <Outlet />
+        {props.children}
         <Scripts />
       </body>
     </html>
