@@ -37,14 +37,14 @@ const documentLoaded = (window: DOMWindow) =>
 // match timestamps, is unchanged.
 const schedulerTime = 1_000
 
-// Simulation measures one invocation. Keep every click the first display
-// change on its own hydrated tree, rather than warming one tree with toggles.
-export const renderSamples = 5
+// Simulation measures one invocation. Give each tree its first update
+// rather than warming one tree with repeated clicks or navigations.
+export const updateSamples = 5
 
-export function setupRender(options: Parameters<typeof setup>[0]) {
-  const samples = Array.from({ length: renderSamples }, () =>
-    setup({ ...options, update: 'render' }),
-  )
+export function setupUpdates(
+  options: Parameters<typeof setup>[0] & { update: Update },
+) {
+  const samples = Array.from({ length: updateSamples }, () => setup(options))
 
   async function each(step: 'before' | 'run') {
     try {

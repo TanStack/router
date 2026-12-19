@@ -193,16 +193,19 @@ click handlers and original DOM nodes after timing.
 
 The `bound` cases use `getRouteApi(...).useMatch()` for the same parent,
 with a selector and, for hydration only, without options.
-Render cases measure five first display-mode changes per invocation. Setup
-hydrates five independent documents before timing. Each click updates all 32
-rows and settles before the next document's click. This keeps the first update
-on every tree while reducing the impact of one-off costs in a single simulation
-sample. The `5 fresh documents` results are batch totals, not comparable to
-the previous single-click series.
-Update cases instead change the leaf's `loaderDeps` or navigate to a sibling
-with the same component, keeping the selected team ID unchanged. The nearest
-readers can render again when the sibling changes their route context. A
-separate test changes the team ID to check that all readers still update.
+Render and update cases hydrate five independent documents before timing.
+Each document gets one click or navigation, which settles before the next
+document's update starts. This measures the first update on every tree while
+reducing the impact of a cost incurred by just one document. Costs shared
+by every update still count in full. The `5 fresh documents` results are
+batch totals, not comparable to the previous single-click or single-navigation
+series.
+
+Render cases change the display mode of all 32 rows. Update cases change the
+leaf's `loaderDeps` or navigate to a sibling with the same component, keeping
+the selected team ID unchanged. The nearest readers may render again when
+the sibling changes their route context. A separate test changes the team
+ID to check that all readers still update.
 
 The lazy cases preload `lazyRouteComponent` on the server and check its HTML
 against the eager render. The client holds a fresh import for four scheduler
