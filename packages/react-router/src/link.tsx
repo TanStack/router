@@ -665,8 +665,8 @@ function createViewportObserver(): ViewportObserver {
           const registration = registrations.get(entry.target)
           const final = registration?.[1]
           if (final) {
-            registration![1] = undefined
-            registration![0](final.isIntersecting)
+            registration[1] = undefined
+            registration[0](final.isIntersecting)
           }
         })
       },
