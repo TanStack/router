@@ -57,7 +57,9 @@ export async function start(
       router = fixture.router
       if (turns === 'cached') {
         await fixture.preload()
-        diagnostics.order.push('cached')
+        if (!diagnostics.chunkReady) {
+          throw new Error('Expected the component to load before hydration')
+        }
       }
     } else {
       router = createFixtureRouter(false, diagnostics, resolveHydrated)

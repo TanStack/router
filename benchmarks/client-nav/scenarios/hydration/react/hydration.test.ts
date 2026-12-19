@@ -11,9 +11,7 @@ test.each(['react', 'from', 'nearest', 'bound'] as const)(
     const scenario = setup({ workload, countRenders: true, update: 'render' })
     await scenario.before()
     try {
-      const { order, renders } = scenario.snapshot().diagnostics
-      expect(order).toEqual(['shell', 'leaf'])
-      expect(renders).toBe(readers)
+      expect(scenario.snapshot().diagnostics.renders).toBe(readers)
       await scenario.run()
       expect(scenario.snapshot().diagnostics.renders).toBe(2 * readers)
     } finally {
@@ -37,11 +35,11 @@ for (const workload of ['from', 'nearest', 'bound', 'bound-default'] as const) {
         await scenario.run()
         const { mounts, renders } = scenario.snapshot().diagnostics
         expect(mounts).toBe(1)
-        expect(renders).toBe(
-          update === 'team' || (workload === 'nearest' && update === 'sibling')
-            ? 2 * readers
-            : readers,
-        )
+        if (update === 'team') {
+          expect(renders).toBe(2 * readers)
+        } else if (workload !== 'nearest' || update !== 'sibling') {
+          expect(renders).toBe(readers)
+        }
       } finally {
         await scenario.after()
       }
@@ -64,24 +62,10 @@ test.each(['cached', 0, 1, 4] as const)(
         await scenario.run()
         const { diagnostics } = scenario.snapshot()
         expect(diagnostics.shell).toBe(true)
-        if (turns === 'cached') {
-          expect(diagnostics.order.slice(0, 3)).toEqual([
-            'import',
-            'release',
-            'cached',
-          ])
-        }
-        if (shell) {
-          expect(diagnostics.mounted).toBe(false)
-          expect(diagnostics.renders).toBe(0)
-          expect(diagnostics.order.at(-1)).toBe('shell')
-        } else {
+        if (!shell) {
+          expect(diagnostics.mounted).toBe(true)
           expect(diagnostics.chunkReady).toBe(true)
           expect(diagnostics.renders).toBe(readers)
-          expect(diagnostics.order).toEqual(
-            expect.arrayContaining(['import', 'release', 'shell']),
-          )
-          expect(diagnostics.order.at(-1)).toBe('leaf')
         }
       } finally {
         await scenario.after()

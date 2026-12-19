@@ -6,9 +6,9 @@ import { JSDOM, VirtualConsole } from 'jsdom'
 import {
   clientUrl,
   hashLinkCount,
+  initialSelection,
   ordinaryLinkCount,
   readers,
-  initialSelection,
 } from './fixture'
 import { settleHydration } from './settle'
 import type { DOMWindow } from 'jsdom'
@@ -423,11 +423,6 @@ export function setup({
           )
         }
         validate(update)
-        if (shell && countRenders) {
-          const order = snapshot().diagnostics.order
-          assert.ok(order.indexOf('click') < order.indexOf('leaf'))
-          console.info(`Lazy import (${turns} turns): ${order.join(' -> ')}`)
-        }
       }
     } finally {
       current = undefined

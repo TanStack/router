@@ -27,7 +27,6 @@ export interface Diagnostics {
   shell: boolean
   chunkLoads: number
   chunkReady: boolean
-  order: Array<string>
   mounts: number
   renders: number
 }
@@ -45,7 +44,6 @@ export function createDiagnostics(countRenders = false): Diagnostics {
     shell: false,
     chunkLoads: 0,
     chunkReady: false,
-    order: [],
     mounts: 0,
     renders: 0,
   }

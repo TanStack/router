@@ -60,7 +60,6 @@ export function createMatchView(
   function Document({ children }: { children: ReactNode }) {
     useLayoutEffect(() => {
       diagnostics.shell = true
-      diagnostics.order.push('shell')
       onShell?.()
     }, [])
     return (
@@ -71,7 +70,6 @@ export function createMatchView(
             id="shell"
             onClick={() => {
               diagnostics.clicks++
-              diagnostics.order.push('click')
             }}
           >
             Teams
@@ -112,7 +110,6 @@ export function createMatchView(
     useLayoutEffect(() => {
       diagnostics.mounts++
       diagnostics.mounted = true
-      diagnostics.order.push('leaf')
       onLeaf?.()
     }, [])
     return (
@@ -155,13 +152,11 @@ export function createMatchRouter(
     turns !== undefined
       ? lazyRouteComponent(async () => {
           diagnostics.chunkLoads++
-          diagnostics.order.push('import')
           // Hold the import across scheduler turns, not a wall-clock delay.
           for (let turn = 0; turn < turns; turn++) {
             await new Promise<void>((resolve) => setImmediate(resolve))
           }
           diagnostics.chunkReady = true
-          diagnostics.order.push('release')
           return { default: List }
         })
       : List
@@ -187,6 +182,8 @@ export function createMatchRouter(
       initialEntries: [server ? serverUrl : clientUrl],
     }),
     isServer: server,
+    // Hydration restores build-time timestamps, even when reusing an old fixture.
+    defaultGcTime: Infinity,
     defaultHashScrollIntoView: false,
     scrollRestoration: false,
   })
