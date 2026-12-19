@@ -76,13 +76,30 @@ jobs:
       # The test merge's first parent is exactly what the PR is merged into: the
       # base branch tip, or the parent PR's test merge when GitHub stacks the
       # merge on it. The event's base SHA can be older.
+      - name: Reuse published sizes of the test merge's base
+        id: published
+        run: |
+          if git fetch --depth=1 origin gh-pages &&
+            git show FETCH_HEAD:benchmarks/bundle-size/data.js > "$RUNNER_TEMP/history.js"; then
+            node scripts/benchmarks/bundle-size/recorded-baseline.mjs \
+              --history "$RUNNER_TEMP/history.js" \
+              --sha "$(git rev-parse HEAD^1)" \
+              --output benchmarks/bundle-size/results/current.json
+          fi
+          if [[ -f benchmarks/bundle-size/results/current.json ]]; then
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Check out the test merge's base
+        if: steps.published.outputs.hit != 'true'
         run: git checkout --detach HEAD^1
 
       - name: Setup Tools
+        if: steps.published.outputs.hit != 'true'
         uses: TanStack/config/.github/setup@e3cc8e6ec57318842dd54ffba909c99357530f67 # v1.0.0
 
       - name: Measure Bundle Size
+        if: steps.published.outputs.hit != 'true'
         # Label the report with the base, not the event's merge SHA.
         run: GITHUB_SHA="$(git rev-parse HEAD)" pnpm benchmark:bundle-size --outputStyle=stream --skipRemoteCache
 
