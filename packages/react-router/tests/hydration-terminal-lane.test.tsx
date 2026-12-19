@@ -138,4 +138,39 @@ describe('hydration terminal lane', () => {
     })
     expect(screen.getByText('Missing page')).toBeInTheDocument()
   })
+
+  test('runs root loader on client before rendering an unmatched URL when ssr is false', async () => {
+    const rootLoader = vi.fn(() => ({ name: 'hydrated-root' }))
+    const rootRoute = createRootRoute({
+      ssr: false,
+      loader: rootLoader,
+      component: () => (
+        <div>
+          <span>root:{rootRoute.useLoaderData().name}</span>
+          <Outlet />
+        </div>
+      ),
+      notFoundComponent: () => <p>Not found</p>,
+    })
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ['/nope'] }),
+      routeTree: rootRoute,
+    })
+    const matches = router.matchRoutes(router.state.location)
+    bootstrap([
+      {
+        match: matches[0]!,
+        status: 'pending',
+        ssr: false,
+        notFound: true,
+      },
+    ])
+
+    await hydrate(router)
+    render(<RouterProvider router={router} />)
+
+    expect(await screen.findByText('root:hydrated-root')).toBeInTheDocument()
+    expect(screen.getByText('Not found')).toBeInTheDocument()
+    expect(rootLoader).toHaveBeenCalledTimes(1)
+  })
 })
