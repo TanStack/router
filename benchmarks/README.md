@@ -78,9 +78,13 @@ the wrapper skips coordination when it runs in CI. Nested commands reuse
 the outer reservation. Use one foreground job at a time, not a shell that
 launches parallel or background tasks.
 
+Local wrappers queue in arrival order. An older checkout without queue
+support still respects the same lock, but can jump ahead between polls.
 `--lock-timeout` takes **minutes** (default 10). Pass `--lock-timeout 0`
-before `--` to fail immediately. While waiting, stderr shows the current
-workload, PID, phase when available, seconds held and seconds waited.
+before `--` to fail immediately if the lock is held or someone is already
+waiting. While waiting, stderr shows the current workload, PID, phase when
+available, seconds held and seconds waited. Between holders it identifies
+the earlier waiter by PID. The next contender skips dead or expired waiters.
 Each new holder is reported on the next poll. Phase updates are limited to
 once every 15 seconds, with a reminder after a minute without an update.
 A handoff doesn't restart the timeout. If it expires, the error identifies
