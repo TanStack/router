@@ -324,7 +324,13 @@ Caveats:
 
 ## CI Reporting
 
-The sticky PR comment shows initial and total JS, Brotli and gzip with deltas against the base commit when available, otherwise the latest recorded snapshot. Each raw trend follows its graph through that baseline and ends with the PR. Missing values and trends without a prior measurement show `n/a`. Full runs include scenarios missing from either side. Targeted runs compare only the scenarios measured.
+For PRs targeting `main`, CI compares the pinned test merge against its first parent. This is the exact `main` revision used by the merge, even if the PR metadata still lists an older SHA. CI uses a complete history snapshot for that exact base SHA or measures the base in a separate job. For dependent PRs targeting another branch, CI measures the parent branch tip and the PR head in parallel. This includes every commit in the layer, not earlier layers or the stack's synthetic merge. If the head does not contain the parent, restack or rebase and push again.
+
+The sticky comment identifies both revisions even when no sizes changed. It shows initial and total JS, Brotli and gzip deltas. Raw trends end with the PR and include earlier `main` history only for an exact history hit. Missing values and trends without a prior measurement show `n/a`. Full runs include scenarios missing from either side. Targeted runs compare only the scenarios measured.
+
+PR builds run read-only. Forks get a merge build but no comment job. For same-repository PRs, the comparison appears in the run summary even before the publisher lands on `main`. A separate `workflow_run` workflow pinned to `main` verifies the originating run and PR, reads only bounded JSON and renders its own report. It checks that the PR is still open with the same branches and commits before enabling the writer and again before posting. If a comparison is stale, push an updated revision to trigger a new run.
+
+CI pins the chart revision on a history hit, so a later chart update cannot change that comparison. If a pinned commit is no longer available, CI reports the missing revision instead of substituting another one. To retry a failed comment, select **Re-run all jobs** on **Bundle Size Comment**. Retrying only the writer skips it because the previous attempt's verification is stale. If the comparison artifact has expired after three days, rerun **Bundle Size** instead.
 
 Pushes to `main` publish `Bundle Size (initial raw)` to GitHub Pages via `benchmark-action/github-action-benchmark`. Its chart value is `initialRawBytes`; `extra` carries `raw`, `initial_brotli`, `brotli`, `initial_gzip` and `gzip`. The existing `Bundle Size (gzip)` chart stays separate. Readers use its value only as total gzip and recover other metrics from its recorded extras. They never substitute gzip or total bytes for missing initial raw measurements.
 

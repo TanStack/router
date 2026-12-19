@@ -1,0 +1,77 @@
+name: Bundle Size Comment
+
+on:
+  # Only verified same-repository runs pass data to the default-branch reporter.
+  # No PR checkout, artifact extraction or PR-provided Markdown in either job.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [Bundle Size]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  verify:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.path == '.github/workflows/bundle-size.yml' &&
+      github.event.workflow_run.workflow_id == github.event.workflow.id &&
+      github.event.workflow.path == '.github/workflows/bundle-size.yml' &&
+      github.event.workflow_run.repository.id == github.event.repository.id &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id &&
+      github.event.workflow_run.pull_requests[0].head.repo.id == github.event.repository.id &&
+      github.event.workflow_run.pull_requests[0].base.repo.id == github.event.repository.id &&
+      !github.event.workflow_run.pull_requests[1]
+    outputs:
+      report: ${{ steps.verify.outputs.report }}
+      candidate: ${{ steps.verify.outputs.candidate }}
+      base: ${{ steps.verify.outputs.base }}
+      attempt: ${{ steps.verify.outputs.attempt }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    steps:
+      # workflow_run pins github.sha to the default branch, not the PR.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          sparse-checkout: scripts/benchmarks
+          persist-credentials: false
+      - name: Verify run, render metrics and check current revisions
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/benchmarks/bundle-size/pr-ci.mjs verify
+
+  comment:
+    needs: verify
+    # Rerun all publisher jobs after a failure: partial reruns reuse stale verification.
+    if: >-
+      github.event.workflow_run.head_repository.id == github.event.repository.id &&
+      needs.verify.outputs.attempt == github.run_attempt &&
+      needs.verify.outputs.report && needs.verify.outputs.candidate && needs.verify.outputs.base
+    concurrency:
+      group: bundle-size-comment-${{ github.event.workflow_run.pull_requests[0].number }}
+      queue: max
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: scripts/benchmarks
+          persist-credentials: false
+      - name: Recheck current revisions and update sticky comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPORT: ${{ needs.verify.outputs.report }}
+          CANDIDATE: ${{ needs.verify.outputs.candidate }}
+          BASE_SHA: ${{ needs.verify.outputs.base }}
+        run: node scripts/benchmarks/bundle-size/pr-ci.mjs post
+      - if: failure()
+        run: echo "::error::Re-run all jobs on Bundle Size Comment to verify the PR again. If the three-day artifact has expired, rerun Bundle Size instead."
