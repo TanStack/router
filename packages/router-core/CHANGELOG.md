@@ -1,5 +1,80 @@
 # @tanstack/router-core
 
+## 1.173.0
+
+### Minor Changes
+
+- [#7714](https://github.com/TanStack/router/pull/7714) [`1739ee6`](https://github.com/TanStack/router/commit/1739ee61df3194adccca4d48a66b0dfcb45291ed) - Add an experimental `ssr.streaming` policy to TanStack Router and TanStack Start. Choose whether to send an early page shell or wait for the framework to finish rendering, using the request and loaded route matches. Requests without an explicit choice keep the bot-aware default.
+
+  The Vue streaming handler now sends completed HTML without waiting for unrelated deferred hydration data, including for bots. If serialization fails after the response starts, the response body reports the error.
+
+### Patch Changes
+
+- [#9206](https://github.com/TanStack/router/pull/9206) [`942ccc4`](https://github.com/TanStack/router/commit/942ccc45d5d47ecf383b39fc55904af72eab3056) - Avoid scanning already released hydration sources when a streamed SSR script finishes encoding.
+
+- [#9120](https://github.com/TanStack/router/pull/9120) [`0040662`](https://github.com/TanStack/router/commit/00406620b20b0cbce778da6bedda6bf2421d6bb3) - Update `seroval` to `^1.8.3` and `seroval-plugins` to `^1.8.0`.
+
+- [#9216](https://github.com/TanStack/router/pull/9216) [`4bfe764`](https://github.com/TanStack/router/commit/4bfe764d73f402bb4600ce11d662a203159a1428) - Reduce client JavaScript and temporary allocations when building script preload links from the SSR manifest.
+
+- [#9260](https://github.com/TanStack/router/pull/9260) [`303725d`](https://github.com/TanStack/router/commit/303725d541469e606d594668fa664c202c43ca55) - Avoid allocating a property table for each route match during server-side dehydration.
+
+- [#9088](https://github.com/TanStack/router/pull/9088) [`f6fff0a`](https://github.com/TanStack/router/commit/f6fff0ae3b1ad3a673d707631118da9022810bc2) - Skip creating `URLSearchParams` for empty search strings in TanStack Router.
+
+- [#9046](https://github.com/TanStack/router/pull/9046) [`5f653de`](https://github.com/TanStack/router/commit/5f653de7251d27e31737b36735ea93a15af89f85) - Keep TanStack Router SSR streaming on the fast path while waiting for late hydration scripts, skip interior `</script>` scanning when nothing is queued, accelerate boundary/close scanning with native `Buffer.indexOf` and a sync-first stream pull loop, and copy per-request `DOCTYPE` bytes in Vue SSR streaming.
+
+- [#9092](https://github.com/TanStack/router/pull/9092) [`1d19681`](https://github.com/TanStack/router/commit/1d19681b89bbbcfcf21d58e32051f9e0ee523faa) - Prevent `__proto__` prototype hijacking when accumulating `validateSearch` results during location matching and building.
+
+- [#9222](https://github.com/TanStack/router/pull/9222) [`94e806f`](https://github.com/TanStack/router/commit/94e806f27baf390ccce70662980f2119a8fc418b) - Avoid copying the router's initial options twice during server rendering.
+
+- [#9224](https://github.com/TanStack/router/pull/9224) [`0bd6ca6`](https://github.com/TanStack/router/commit/0bd6ca632bc1b200024c89adc645d24e56d94178) - Reduce allocations when evaluating route `ssr` options on the server.
+
+- [#9200](https://github.com/TanStack/router/pull/9200) [`3135a49`](https://github.com/TanStack/router/commit/3135a4989a26f8d8bb00d0638ff17f0fbc05f2b6) - Reduce allocations when HTML closing tags span server-rendered chunks by tracking the matched document-close prefix length.
+
+- [#9211](https://github.com/TanStack/router/pull/9211) [`9e73876`](https://github.com/TanStack/router/commit/9e738761fb5c23dd9423ceb4ca5b61fde68e36b2) - Release redirected server route matches after cancellation so request cleanup does not abort them a second time.
+
+- [#9264](https://github.com/TanStack/router/pull/9264) [`c184cce`](https://github.com/TanStack/router/commit/c184cceb2eba3fdecc6e12fccc419c3e4de065e4) - Avoid allocating a hydration script queue for server requests that redirect or end before hydration.
+
+- [#8500](https://github.com/TanStack/router/pull/8500) [`cf64f1f`](https://github.com/TanStack/router/commit/cf64f1f379040f538526fc582363ac52db935076) - Keep custom scroll-restoration keys isolated from object prototypes.
+
+- [#9261](https://github.com/TanStack/router/pull/9261) [`ede75be`](https://github.com/TanStack/router/commit/ede75be002a6fdf18a056845b77500d45d35d802) - Reduce temporary allocations when combining route headers for server-rendered responses.
+
+- [#9193](https://github.com/TanStack/router/pull/9193) [`e7fc948`](https://github.com/TanStack/router/commit/e7fc948baeb90ee4e1769cb42694ab4e16d6175b) - Reduce route matching allocations and skip redundant optional parameter bindings once an exact match rules them out.
+
+- [#9212](https://github.com/TanStack/router/pull/9212) [`0e69851`](https://github.com/TanStack/router/commit/0e6985197296b7a6a0a66ff5b52e78bff5643be0) - Avoid copying fresh route matches and replacing their abort controllers during server rendering.
+
+- [#9266](https://github.com/TanStack/router/pull/9266) [`50f9be6`](https://github.com/TanStack/router/commit/50f9be67b882cf4922cec9e9f0bef099dd237920) - Avoid parsing the request URL again to determine the origin during standalone server rendering.
+
+- [#9228](https://github.com/TanStack/router/pull/9228) [`46f038e`](https://github.com/TanStack/router/commit/46f038ee1c5e6f77e405ab988379bd10e172ef7e) - Reuse the published route matches during server rendering instead of rebuilding the match list on every read.
+
+- [#9132](https://github.com/TanStack/router/pull/9132) [`3b01780`](https://github.com/TanStack/router/commit/3b01780f2ac1def011fdcc57a46355d5f887b9e3) - Reduce TanStack Router core bundle size by deduplicating `parseLocation`, `buildLocation` field resolution, `matchRoutes` search sharing, `createNull()` reuse, `qss.decode`, and `isModuleNotFoundError`.
+
+- [#9259](https://github.com/TanStack/router/pull/9259) [`68ea0b6`](https://github.com/TanStack/router/commit/68ea0b6e3a8463d1f51433a7529f5f95ee296dd4) - Skip building navigation event payloads during server rendering when the router has no subscribers.
+
+- [#9213](https://github.com/TanStack/router/pull/9213) [`7c9765c`](https://github.com/TanStack/router/commit/7c9765c3c1f987869afc703b1ccbf5d0cbc7c726) - Avoid creating parent match snapshots during server rendering when no child loader can use them.
+
+- [#9194](https://github.com/TanStack/router/pull/9194) [`f116a07`](https://github.com/TanStack/router/commit/f116a075d0904327097b9cd2d32f8038f5292069) - Reuse route branches across URLs and avoid copying raw params for read-only match and link lookups.
+
+- [#9265](https://github.com/TanStack/router/pull/9265) [`592d53f`](https://github.com/TanStack/router/commit/592d53fe1797443fc259e065e520eb6598b1d692) - Build the server-side serialization plugin list without an intermediate array and skip adapter tracking when no adapters are configured.
+
+- [#9226](https://github.com/TanStack/router/pull/9226) [`4bfb1c1`](https://github.com/TanStack/router/commit/4bfb1c1b6d292ddd9964dcf817f16bb83bcac914) - Avoid copying the full SSR route map twice when inlining CSS and adding request-specific assets.
+
+- [#9263](https://github.com/TanStack/router/pull/9263) [`aa1564a`](https://github.com/TanStack/router/commit/aa1564ae045938f5796bb3e25ea4b7ee0bf3b93d) - Avoid copying the router context twice during SSR when the root route has no `context` hook.
+
+- [#9060](https://github.com/TanStack/router/pull/9060) [`bb4ea03`](https://github.com/TanStack/router/commit/bb4ea031b7a35eb2b518bdcc4244d05d16f04f0c) - - Omit the TanStack Router SSR stream boundary `<script>` tag when serialization is already complete at `<Scripts />` render time.
+  - Call `setRenderFinished()` before arming the serialization timeout so synchronous completion avoids timer allocation.
+  - Add an O(1) tail-byte lookup in `getExactBytesPrefixAtEnd`.
+  - Defer the first React readable-stream pull until `stream.allReady` settles for bot requests in `renderRouterToStream` while keeping `transformReadableStreamWithRouter` as the single lifecycle owner (preserving one lifetime budget and prompt hydration failure/abort/cleanup while inlining resolved `<Suspense>` content without fallback `<template>` or `$RC` patch scripts).
+
+- [#9183](https://github.com/TanStack/router/pull/9183) [`8ebfa6c`](https://github.com/TanStack/router/commit/8ebfa6cda65e23440933fe59cd405d8eed6d266b) - Skip `params.parse` calls on route branches that cannot outrank an exact match.
+
+- [#9225](https://github.com/TanStack/router/pull/9225) [`55735fc`](https://github.com/TanStack/router/commit/55735fceb7932fb8c5687ac109e701ec965d8630) - Run synchronous route `head`, `scripts`, and `headers` hooks back-to-back during server rendering without waiting between matches.
+
+- [#9214](https://github.com/TanStack/router/pull/9214) [`74e7c4d`](https://github.com/TanStack/router/commit/74e7c4d868eac78bdef92142694e01c8daa4e0cf) - Avoid creating promises for unused trailing route asset results during server rendering.
+
+- [#9205](https://github.com/TanStack/router/pull/9205) [`de1c093`](https://github.com/TanStack/router/commit/de1c093ce4a078fdbfcc5b749c42b60c6c7c849d) - Avoid rescanning split HTML closing tags when tracking where to insert hydration scripts in React SSR streams.
+
+- [#9165](https://github.com/TanStack/router/pull/9165) [`af05206`](https://github.com/TanStack/router/commit/af05206649cff91d3aaa41819c6a0884cb1b9347) - Keep layouts and error boundaries stable while an asynchronous `beforeLoad` or loader is fetching. `useMatch`, `useMatches` and router state still expose progress. Synchronous guards no longer publish a transient fetching phase.
+
 ## 1.172.0
 
 ### Minor Changes
