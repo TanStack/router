@@ -12,6 +12,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  notFound,
   rootRouteId,
   useMatch,
 } from '../src'
@@ -281,6 +282,46 @@ test.each([false, true])(
   },
 )
 
+test.each([true, false])(
+  'SSR places scroll restoration after the page inside the document (shell: %s)',
+  async (shell) => {
+    function Document({ children }: { children: React.ReactNode }) {
+      return (
+        <html>
+          <body>{children}</body>
+        </html>
+      )
+    }
+    const root = createRootRoute({
+      shellComponent: shell ? Document : undefined,
+      component: shell
+        ? Outlet
+        : () => (
+            <Document>
+              <Outlet />
+            </Document>
+          ),
+    })
+    const page = createRoute({
+      getParentRoute: () => root,
+      path: '/',
+      component: () => <p>Content</p>,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([page]),
+      history: createMemoryHistory(),
+      isServer: true,
+      scrollRestoration: true,
+    })
+    await router.load()
+    const html = renderToString(<RouterProvider router={router} />)
+    const key = 'tsr-scroll-restoration-v1_3'
+    expect(html.split(key)).toHaveLength(2)
+    expect(html.indexOf(key)).toBeGreaterThan(html.indexOf('<p>Content</p>'))
+    expect(html.indexOf(key)).toBeLessThan(html.indexOf('</body>'))
+  },
+)
+
 test('server shell and nested component read their nearest match context', async () => {
   const router = createTestRouter(false, true)
   await router.load()
@@ -290,29 +331,49 @@ test('server shell and nested component read their nearest match context', async
   expect(html).toContain('data-testid="leaf-match">/first')
 })
 
-test('SSR keeps the child of a route also used as the legacy fallback', async () => {
-  const root = createRootRoute()
-  const fallback = createRoute({
-    getParentRoute: () => root,
-    path: '/404',
-  })
-  const details = createRoute({
-    getParentRoute: () => fallback,
-    path: 'details',
-    component: () => <p>Details</p>,
-  })
-  const router = createRouter({
-    routeTree: root.addChildren([fallback.addChildren([details])]),
-    history: createMemoryHistory({ initialEntries: ['/404/details/extra'] }),
-    isServer: true,
-  })
-  router.update({ notFoundRoute: fallback })
-  await router.load()
-  // Public matches resolve both occurrences through the last route entry.
-  expect(router.state.matches.map((match) => match.index)).toEqual([0, 3, 2, 3])
-  expect(renderToString(<RouterProvider router={router} />)).toContain(
-    'Details',
-  )
-  router.update({ notFoundRoute: undefined })
-  expect(router.state.matches.map((match) => match.index)).toEqual([0, 3, 2, 3])
-})
+test.each([false, true])(
+  'SSR keeps the rendered layout when it is also the legacy fallback (miss: %s)',
+  async (missing) => {
+    const root = createRootRoute()
+    const layout = createRoute({
+      getParentRoute: () => root,
+      path: '/404',
+      loader: () => 'Sidebar',
+      component: () => (
+        <main>
+          {layout.useLoaderData()}
+          <Outlet />
+        </main>
+      ),
+      notFoundComponent: () => <b>Missing</b>,
+    })
+    const details = createRoute({
+      getParentRoute: () => layout,
+      path: 'details',
+      beforeLoad: () => {
+        if (missing) {
+          throw notFound()
+        }
+      },
+      component: () => <p>Details</p>,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([layout.addChildren([details])]),
+      history: createMemoryHistory({ initialEntries: ['/404/details/extra'] }),
+      isServer: true,
+    })
+    router.update({ notFoundRoute: layout })
+    await router.load()
+    // Public matches resolve both occurrences through the last route entry.
+    expect(router.state.matches.map((match) => match.index)).toEqual([
+      0, 3, 2, 3,
+    ])
+    const html = renderToString(<RouterProvider router={router} />)
+    expect(html).toContain('Sidebar')
+    expect(html).toContain(missing ? 'Missing' : 'Details')
+    router.update({ notFoundRoute: undefined })
+    expect(router.state.matches.map((match) => match.index)).toEqual([
+      0, 3, 2, 3,
+    ])
+  },
+)

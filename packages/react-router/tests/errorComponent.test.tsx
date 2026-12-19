@@ -542,6 +542,37 @@ test.each([false, true])(
   },
 )
 
+test('an error thrown by a load fallback reaches the outer route', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const offline = new Error('offline')
+  const root = createRootRoute({ errorComponent: MyErrorComponent })
+  const section = createRoute({
+    getParentRoute: () => root,
+    path: 'section',
+    errorComponent: ({ error }) => {
+      if (error === offline) {
+        throw new Error('fallback failed')
+      }
+      return <p>Re-entered the failed fallback</p>
+    },
+  })
+  const child = createRoute({
+    getParentRoute: () => section,
+    path: 'child',
+    loader: () => {
+      throw offline
+    },
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([section.addChildren([child])]),
+    history: createMemoryHistory({ initialEntries: ['/section/child'] }),
+  })
+  await router.load()
+  render(<RouterProvider router={router} />)
+  expect(screen.getByText('Error: fallback failed')).toBeVisible()
+})
+
 test('a lazy load fallback keeps the layout and retries only on invalidation', async () => {
   const onCatch = vi.fn()
   const loader = vi

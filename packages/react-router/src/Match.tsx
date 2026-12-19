@@ -191,12 +191,7 @@ export function matchView(
 
   const scrollRestoration =
     (isServer ?? router.isServer) &&
-    (route.parentRoute?.id === rootRouteId ||
-      (route.isRoot &&
-        (match._error ||
-          match._notFound ||
-          match.status === 'error' ||
-          match.status === 'notFound'))) &&
+    route.isRoot &&
     router.options.scrollRestoration ? (
       <ScrollRestoration />
     ) : null
@@ -262,6 +257,8 @@ export const MatchInner = React.memo(function MatchInnerImpl({
   return match.status === 'success' ? out : renderFallback(router, match)
 })
 
+// Keep the boundary mounted around the layout, but let a broken fallback
+// escape instead of asking it to handle its own render error.
 function rethrow({ error }: { error: unknown }): never {
   throw error
 }
