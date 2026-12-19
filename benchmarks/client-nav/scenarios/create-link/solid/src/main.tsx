@@ -5,6 +5,7 @@ import { resetLinkListState } from './linkList'
 import { routeTree } from './routeTree.gen'
 
 export { setLinkListState } from './linkList'
+export { setDestinationRecorder } from '../../shared'
 
 export function createTestRouter(history: RouterHistory) {
   return createRouter({

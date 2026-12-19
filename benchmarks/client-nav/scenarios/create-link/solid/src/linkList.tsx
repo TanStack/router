@@ -5,6 +5,7 @@ import {
   linkListRevision,
   linkListTestId,
   linkRows,
+  perRevision,
 } from '../../shared'
 import type { ComponentProps } from 'solid-js'
 import type { LinkListState } from '../../shared'
@@ -47,8 +48,8 @@ function LinkList(props: { revision: number }) {
             <CustomLink to="/about">About</CustomLink>
             <CustomLink
               to="/posts/$postId"
-              params={{ postId }}
-              search={{ page }}
+              params={perRevision(props.revision, postId, { postId })}
+              search={perRevision(props.revision, postId, { page })}
               activeProps={{ class: 'active-link' }}
             >
               {`Post ${postId}`}
@@ -61,7 +62,7 @@ function LinkList(props: { revision: number }) {
 }
 
 // Unkeyed `Show` keeps the list mounted between `mounted` and `rerendered`;
-// only its reactive revision updates.
+// the revision change re-evaluates every Link's `params` and `search`.
 export function LinkListToggle() {
   return (
     <Show when={linkListState() !== 'hidden'}>

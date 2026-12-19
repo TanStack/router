@@ -9,8 +9,8 @@
  * Every Link wraps a plain anchor component through `createLink`. Two shapes
  * cover both `buildLocation` paths: a plain `to="/about"` and a
  * `to="/posts/$postId"` Link with `params`, `search` and `activeProps`. The
- * re-render step changes only the list's own attribute, so every Link gets
- * new but equal props, including fresh inline `params` and `search` objects.
+ * re-render step updates the mounted Links in place with new but equal props,
+ * including fresh inline `params` and `search` objects.
  */
 import type { ScenarioStep } from '../harness'
 
@@ -47,6 +47,35 @@ const stepStates: ReadonlyArray<LinkListState> = [
   'hidden',
 ]
 
+/** Receives a param Link's `params` or `search` object during warm-up. */
+export type DestinationRecorder = (postId: string, value: object) => void
+
+let destinationRecorder: DestinationRecorder | undefined
+
+/**
+ * Call through the app bundle: its copy of this module is the one the Links
+ * use, not the copy the harness imports.
+ */
+export function setDestinationRecorder(
+  recorder: DestinationRecorder | undefined,
+) {
+  destinationRecorder = recorder
+}
+
+/**
+ * Passes through a param Link's inline `params` or `search` object. Taking the
+ * list revision makes Solid re-evaluate the prop when the list re-renders, as
+ * React and Vue re-renders do.
+ */
+export function perRevision<T extends object>(
+  _revision: number,
+  postId: string,
+  value: T,
+): T {
+  destinationRecorder?.(postId, value)
+  return value
+}
+
 export function createScenarioSteps(
   setLinkListState: SetLinkListState,
 ): ReadonlyArray<ScenarioStep> {
@@ -67,47 +96,117 @@ const sampledHrefs: ReadonlyArray<readonly [number, string]> = [
   [expectedLinkCount - 1, `/posts/${LINK_ROW_COUNT}?page=5`],
 ]
 
-export function assertStepResult(stepIndex: number, container: HTMLElement) {
-  const state = stepStates[stepIndex]!
-  const list = container.querySelector<HTMLElement>(
-    `[data-testid="${linkListTestId}"]`,
-  )
+/**
+ * Warm-up lap checks. Call `attach` before every mount and `release` once the
+ * warm-up lap ends or fails, so timed laps record and retain nothing.
+ */
+export function createStepAssertions(
+  setRecorder: (recorder: DestinationRecorder | undefined) => void,
+) {
+  let destinations = new Map<string, Array<object>>()
+  let previousDestinations = new Set<object>()
+  let mountedAnchors: ReadonlyArray<HTMLAnchorElement> = []
 
-  if (state === 'hidden') {
-    if (list !== null) {
-      throw new Error('Expected the Link list to be unmounted')
+  const record: DestinationRecorder = (postId, value) => {
+    const values = destinations.get(postId)
+    if (values) {
+      values.push(value)
+    } else {
+      destinations.set(postId, [value])
     }
-    return
   }
 
-  if (!list) {
-    throw new Error('Expected the Link list to be mounted')
+  // Every param Link must receive a `params` and a `search` object that no
+  // earlier step passed, so a re-render cannot reuse its previous props.
+  function assertFreshDestinations() {
+    for (const { postId } of linkRows) {
+      const values = destinations.get(postId) ?? []
+      if (
+        !values.some((value) => 'postId' in value) ||
+        !values.some((value) => 'page' in value) ||
+        values.some((value) => previousDestinations.has(value))
+      ) {
+        throw new Error(
+          `Expected Link ${postId} to receive fresh params and search objects`,
+        )
+      }
+    }
+    previousDestinations = new Set(Array.from(destinations.values()).flat())
+    destinations = new Map()
   }
-  const revision = String(linkListRevision(state))
-  if (list.dataset.revision !== revision) {
-    throw new Error(
-      `Expected Link list revision ${revision}, received ${list.dataset.revision}`,
+
+  function assertAfterStep(stepIndex: number, container: HTMLElement) {
+    const state = stepStates[stepIndex]!
+    const list = container.querySelector<HTMLElement>(
+      `[data-testid="${linkListTestId}"]`,
     )
-  }
-  const anchors = list.querySelectorAll('a')
-  if (anchors.length !== expectedLinkCount) {
-    throw new Error(
-      `Expected ${expectedLinkCount} mounted Links, received ${anchors.length}`,
-    )
-  }
-  if (list.querySelectorAll(`a.${customLinkClass}`).length !== anchors.length) {
-    throw new Error('Expected every Link to render the custom anchor component')
-  }
-  for (const [index, href] of sampledHrefs) {
-    const actual = anchors[index]!.getAttribute('href')
-    if (actual !== href) {
+
+    if (state === 'hidden') {
+      if (list !== null) {
+        throw new Error('Expected the Link list to be unmounted')
+      }
+      return
+    }
+
+    if (!list) {
+      throw new Error('Expected the Link list to be mounted')
+    }
+    assertFreshDestinations()
+    const revision = String(linkListRevision(state))
+    if (list.dataset.revision !== revision) {
       throw new Error(
-        `Expected Link ${index} to have href "${href}", received "${actual}"`,
+        `Expected Link list revision ${revision}, received ${list.dataset.revision}`,
       )
     }
+    const anchors = list.querySelectorAll('a')
+    if (anchors.length !== expectedLinkCount) {
+      throw new Error(
+        `Expected ${expectedLinkCount} mounted Links, received ${anchors.length}`,
+      )
+    }
+    if (
+      list.querySelectorAll(`a.${customLinkClass}`).length !== anchors.length
+    ) {
+      throw new Error(
+        'Expected every Link to render the custom anchor component',
+      )
+    }
+    for (const [index, href] of sampledHrefs) {
+      const actual = anchors[index]!.getAttribute('href')
+      if (actual !== href) {
+        throw new Error(
+          `Expected Link ${index} to have href "${href}", received "${actual}"`,
+        )
+      }
+    }
+    if (list.querySelector('a.active-link') !== null) {
+      throw new Error('Expected no active Link on the index route')
+    }
+
+    // The re-render updates the mounted Links in place instead of remounting.
+    if (state === 'mounted') {
+      mountedAnchors = Array.from(anchors)
+    } else if (
+      mountedAnchors.some((anchor, index) => anchor !== anchors[index])
+    ) {
+      throw new Error('Expected the re-render to keep every mounted anchor')
+    }
   }
-  if (list.querySelector('a.active-link') !== null) {
-    throw new Error('Expected no active Link on the index route')
+
+  function release() {
+    setRecorder(undefined)
+    destinations = new Map()
+    previousDestinations = new Set()
+    mountedAnchors = []
+  }
+
+  return {
+    attach() {
+      release()
+      setRecorder(record)
+    },
+    release,
+    assertAfterStep,
   }
 }
 

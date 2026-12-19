@@ -5,6 +5,7 @@ import {
   linkListRevision,
   linkListTestId,
   linkRows,
+  perRevision,
 } from '../../shared'
 import type { LinkListState } from '../../shared'
 
@@ -49,8 +50,8 @@ const LinkList = Vue.defineComponent({
             <CustomLink to="/about">About</CustomLink>
             <CustomLink
               to="/posts/$postId"
-              params={{ postId }}
-              search={{ page }}
+              params={perRevision(props.revision, postId, { postId })}
+              search={perRevision(props.revision, postId, { page })}
               activeProps={{ class: 'active-link' }}
             >
               {`Post ${postId}`}

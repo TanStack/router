@@ -6,6 +6,7 @@ import {
   linkListRevision,
   linkListTestId,
   linkRows,
+  perRevision,
 } from '../../shared'
 import type { AnchorHTMLAttributes } from 'react'
 import type { LinkListState } from '../../shared'
@@ -54,8 +55,8 @@ function LinkList({ revision }: { revision: number }) {
           <CustomLink to="/about">About</CustomLink>
           <CustomLink
             to="/posts/$postId"
-            params={{ postId }}
-            search={{ page }}
+            params={perRevision(revision, postId, { postId })}
+            search={perRevision(revision, postId, { page })}
             activeProps={{ className: 'active-link' }}
           >
             {`Post ${postId}`}

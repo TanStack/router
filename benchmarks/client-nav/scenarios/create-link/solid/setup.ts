@@ -1,18 +1,35 @@
 import { createScenarioSetup } from '../../harness'
-import { assertStepResult, createScenarioSteps, readyTestId } from '../shared'
+import {
+  createScenarioSteps,
+  createStepAssertions,
+  readyTestId,
+} from '../shared'
 import type * as App from './src/main'
 
 const appModulePath = './dist/app.js'
-const { mountTestApp, setLinkListState } = (await import(
-  /* @vite-ignore */ appModulePath
-)) as typeof App
+const { mountTestApp, setDestinationRecorder, setLinkListState } =
+  (await import(/* @vite-ignore */ appModulePath)) as typeof App
 
 export function setup() {
-  return createScenarioSetup({
+  const assertions = createStepAssertions(setDestinationRecorder)
+  const scenario = createScenarioSetup({
     frameworkLabel: 'Solid',
-    mount: mountTestApp,
+    mount: (container, history) => {
+      assertions.attach()
+      return mountTestApp(container, history)
+    },
     steps: createScenarioSteps(setLinkListState),
-    assertAfterStep: assertStepResult,
+    assertAfterStep: assertions.assertAfterStep,
     readyTestId,
   })
+  return {
+    ...scenario,
+    async before() {
+      try {
+        await scenario.before()
+      } finally {
+        assertions.release()
+      }
+    },
+  }
 }
