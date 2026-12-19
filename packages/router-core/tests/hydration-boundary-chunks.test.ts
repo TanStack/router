@@ -121,9 +121,8 @@ describe('hydration route chunks below a server boundary', () => {
         ssr,
         notFoundComponent: () => 'not found',
       })
-      const serverNotFound = notFound({ routeId: serverParentRoute.id })
       const serverChildLoader = vi.fn(() => {
-        throw serverNotFound
+        throw notFound({ routeId: serverParentRoute.id })
       })
       const serverChildRoute = new BaseRoute({
         getParentRoute: () => serverParentRoute,

@@ -550,13 +550,13 @@ TanStack Router provides a few ways to handle errors that occur during the route
 
 ### Handling Errors with `routeOptions.onError`
 
-The `routeOptions.onError` option is a function that is called when an error occurs during the route loading.
+TanStack Router calls `routeOptions.onError` on the route whose load failed. To redirect in response, throw `redirect(...)` from `onError` instead of calling `router.navigate()`.
 
 ```tsx
 // src/routes/posts.tsx
 export const Route = createFileRoute('/posts')({
   loader: () => fetchPosts(),
-  onError: ({ error }) => {
+  onError: (error) => {
     // Log the error
     console.error(error)
   },

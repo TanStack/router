@@ -4,6 +4,7 @@ import {
   BaseRootRoute,
   BaseRoute,
   createControlledPromise,
+  isNotFoundMatch,
   notFound,
   redirect,
 } from '../src'
@@ -22,6 +23,104 @@ const requiredPrefixModes = [
 ] as const
 
 describe('concurrent route failure ordering', () => {
+  test.each(['client', 'server', 'client retry', 'server retry'])(
+    'a later descendant target preserves the original layout selection (%s)',
+    async (mode) => {
+      const isServer = mode.startsWith('server')
+      const retry = mode.endsWith('retry')
+      const first = createControlledPromise<void>()
+      const expanded = createControlledPromise<void>()
+      const late = vi.fn(async () => {})
+      const lazy = vi
+        .fn(async () => ({
+          options: {
+            id: '/parent/a',
+            notFoundComponent: Object.assign(() => null, { preload: late }),
+          },
+        }))
+        .mockRejectedValueOnce(new Error('options unavailable'))
+      const root = new BaseRootRoute({})
+      const parent = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'parent',
+        loader: async () => {
+          await first
+          await new Promise<void>((resolve) => setTimeout(resolve, 0))
+          expanded.resolve()
+          throw notFound({ routeId: '/parent/a/c' })
+        },
+      })
+      const layout = new BaseRoute({
+        getParentRoute: () => parent,
+        path: 'a',
+        loader: () => {
+          first.resolve()
+          throw notFound({ data: 'first' })
+        },
+      }).lazy(lazy)
+      const child = new BaseRoute({
+        getParentRoute: () => layout,
+        path: 'c',
+        notFoundComponent: () => null,
+      })
+      if (retry) {
+        child.lazy(async () => {
+          await expanded
+          // Let the initial selection settle before a separate retry installs a handler.
+          await new Promise<void>((resolve) => setTimeout(resolve, 0))
+          await router.loadRouteChunk(layout)
+          return { options: { id: child.id } }
+        })
+      }
+      const router = createTestRouter({
+        isServer,
+        routeTree: root.addChildren([
+          parent.addChildren([layout.addChildren([child])]),
+        ]),
+        history: createMemoryHistory({ initialEntries: ['/parent/a/c'] }),
+      })
+      await router.load()
+      expect(router.state.matches[2]?.error).toMatchObject({ data: 'first' })
+      expect(lazy).toHaveBeenCalledTimes(retry ? 2 : 1)
+      expect(late).not.toHaveBeenCalled()
+    },
+  )
+
+  test.each([false, true])(
+    'a later root 404 targeting a child still requires its parent (isServer=%s)',
+    async (isServer) => {
+      const failed = createControlledPromise<void>()
+      const error = new Error('parent failed')
+      const root = new BaseRootRoute({
+        loader: async () => {
+          await failed
+          throw notFound({ routeId: '/a/b' })
+        },
+      })
+      const parent = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'a',
+        loader: () => {
+          throw error
+        },
+        onError: () => failed.resolve(),
+      })
+      const child = new BaseRoute({ getParentRoute: () => parent, path: 'b' })
+      const router = createTestRouter({
+        routeTree: root.addChildren([parent.addChildren([child])]),
+        history: createMemoryHistory({ initialEntries: ['/a/b'] }),
+        isServer,
+      })
+      if (isServer) {
+        expect((await loadServerResponse(router, '/a/b')).status).toBe(500)
+      } else {
+        await router.load()
+      }
+      expect(router.state.matches[1]).toMatchObject({ status: 'error', error })
+      expect(router.state.matches.some(isNotFoundMatch)).toBe(false)
+    },
+  )
+
   test.each(requiredPrefixModes)(
     'selects the reachable failure (parentData=%s, parent=%s, isServer=%s, order=%s)',
     async (parentData, parentOutcome, isServer, settlementOrder) => {
@@ -238,7 +337,6 @@ describe('concurrent route failure ordering', () => {
     async (isServer, phase) => {
       const lazyError = new Error('lazy boundary lookup failed')
       const notFoundError = notFound()
-      const resolveAt = phase === 'beforeLoad' ? 2 : 3
       let lazyCalls = 0
       const rootRoute = new BaseRootRoute({
         notFoundComponent: () => null,
@@ -248,7 +346,7 @@ describe('concurrent route failure ordering', () => {
         path: '/intermediate',
       }).lazy(() => {
         lazyCalls++
-        if (lazyCalls < resolveAt) {
+        if (lazyCalls === 1) {
           return Promise.reject(lazyError)
         }
         return Promise.resolve({
@@ -281,11 +379,12 @@ describe('concurrent route failure ordering', () => {
       if (isServer) {
         expect(response?.status).toBe(404)
       }
-      expect(lazyCalls).toBe(!isServer && phase === 'loader' ? 2 : 1)
-      expect(
-        router.state.matches.find((match) => match.error === notFoundError)
-          ?.routeId,
-      ).toBe(rootRoute.id)
+      expect(lazyCalls).toBe(1)
+      expect(router.state.matches.find(isNotFoundMatch)).toMatchObject({
+        routeId: rootRoute.id,
+        error: { routeId: rootRoute.id },
+      })
+      expect(notFoundError.routeId).toBeUndefined()
     },
   )
 

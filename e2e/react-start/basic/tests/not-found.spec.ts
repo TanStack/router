@@ -94,6 +94,7 @@ test.describe('not-found', () => {
       await page.goto('/not-found/parent-boundary/via-beforeLoad')
       await page.waitForLoadState('networkidle')
 
+      await expect(page.getByTestId('parent-boundary-wrapper')).toHaveCount(0)
       await expect(
         page.getByTestId('parent-boundary-notFound-component'),
       ).toBeInViewport()
@@ -113,7 +114,9 @@ test.describe('not-found', () => {
       await page.waitForLoadState('networkidle')
 
       await expect(
-        page.getByTestId('parent-boundary-notFound-component'),
+        page
+          .getByTestId('parent-boundary-wrapper')
+          .getByTestId('parent-boundary-notFound-component'),
       ).toBeInViewport()
       await expect(page.getByTestId('parent-loader-data')).toHaveText('ready')
       await expect(

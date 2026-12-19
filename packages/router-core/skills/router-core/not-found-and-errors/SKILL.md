@@ -94,7 +94,7 @@ function PostComponent() {
 
 ### Targeting a Specific Route with `notFound({ routeId })`
 
-You can force a specific parent route to handle the not-found error:
+When a child loader or `beforeLoad` throws `notFound()`, a catching parent renders the fallback inside its `<Outlet />`. Target a non-root parent explicitly to replace its layout instead:
 
 ```tsx
 // src/routes/_layout/posts.$postId.tsx
@@ -127,17 +127,17 @@ export const Route = createFileRoute('/posts/$postId')({
 
 ### `fuzzy` (default)
 
-The router finds the nearest parent route with children and a `notFoundComponent`. Preserves as much parent layout as possible.
+The router renders the fallback inside the nearest matching route with a `notFoundComponent`.
 
 Given routes: `__root__` → `posts` → `$postId`, accessing `/posts/1/edit`:
 
 - `<Root>` renders
 - `<Posts>` renders
-- `<Posts.notFoundComponent>` renders (nearest parent with children + notFoundComponent)
+- `<Posts.notFoundComponent>` renders if `posts` is the closest match with a `notFoundComponent`
 
 ### `root`
 
-All not-found errors go to the root route's `notFoundComponent`, regardless of matching:
+Unmatched paths go to the root route's `notFoundComponent`. This does not change how `notFound()` from `loader` or `beforeLoad` resolves:
 
 ```tsx
 const router = createRouter({
@@ -392,19 +392,9 @@ notFoundComponent: () => {
 }
 ```
 
-### 3. MEDIUM: Leaf routes cannot handle not-found errors
+### 3. MEDIUM: Omitting the outlet from a catching layout
 
-Only routes with children (and therefore an `<Outlet>`) can render `notFoundComponent`. Leaf routes (routes without children) will never catch not-found errors — the error bubbles up to the nearest parent with children.
-
-```tsx
-// This route has NO children — notFoundComponent here will not catch
-// unmatched child paths (there are no child paths to unmatch)
-export const Route = createFileRoute('/posts/$postId')({
-  // notFoundComponent here only works for notFound() thrown in THIS route's loader
-  // It does NOT catch path-based not-founds
-  notFoundComponent: () => <p>Not found</p>,
-})
-```
+A route handling its own `loader` or `beforeLoad` failure renders the fallback instead of its component. A layout handling a child's failure needs an `<Outlet />` to display the fallback. This includes the root. Keep the document in `shellComponent` and return content only from both fallbacks.
 
 ### 4. MEDIUM: Expecting masked URLs to survive sharing
 

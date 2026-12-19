@@ -4,6 +4,7 @@ import {
   BaseRootRoute,
   BaseRoute,
   createControlledPromise,
+  isNotFoundMatch,
   notFound,
 } from '../src'
 import { createTestRouter } from './routerTestUtils'
@@ -130,8 +131,9 @@ test('a background boundary keeps the matched branch and its lifecycle stable', 
 
 test('a background notFound stays private until its parent boundary is ready', async () => {
   const boundaryReady = createControlledPromise<void>()
+  const preload = vi.fn(() => boundaryReady)
   const ParentNotFound = Object.assign(() => null, {
-    preload: () => boundaryReady,
+    preload,
   })
   let childLoads = 0
 
@@ -160,7 +162,9 @@ test('a background notFound stays private until its parent boundary is ready', a
   await router.invalidate({
     filter: (match) => match.routeId === childRoute.id,
   })
-  await vi.waitFor(() => expect(childLoads).toBe(2))
+  await vi.waitFor(() => expect(preload).toHaveBeenCalledOnce())
+  expect(childLoads).toBe(2)
+  expect(router.state.matches.some(isNotFoundMatch)).toBe(false)
 
   expect(router.state.matches.map((match) => match.status)).toEqual([
     'success',
@@ -175,8 +179,85 @@ test('a background notFound stays private until its parent boundary is ready', a
       parentRoute.id,
       childRoute.id,
     ])
-    expect(router.state.matches[1]?.status).toBe('notFound')
+    expect(router.state.matches.find(isNotFoundMatch)).toMatchObject({
+      routeId: parentRoute.id,
+      status: 'success',
+    })
     expect(router.state.matches[2]?.status).toBe('success')
+  })
+})
+
+test.each([undefined, '/posts'] as const)(
+  'a layout refresh preserves the child miss targeting %s',
+  async (routeId) => {
+    const refresh = createControlledPromise<string>()
+    const root = new BaseRootRoute({})
+    const layout = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'posts',
+      shouldReload: ({ location }) => location.pathname === '/posts/missing',
+      loader: ({ location }) =>
+        location.pathname === '/posts' ? 'old' : refresh,
+      notFoundComponent: () => null,
+    })
+    const child = new BaseRoute({
+      getParentRoute: () => layout,
+      path: 'missing',
+      loader: () => {
+        throw notFound({ routeId, data: 'post' })
+      },
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([layout.addChildren([child])]),
+      history: createMemoryHistory({ initialEntries: ['/posts'] }),
+    })
+    await router.load()
+    await router.navigate({ to: '/posts/missing' })
+    const owner = () => router.state.matches.find(isNotFoundMatch)
+    expect(owner()).toMatchObject({
+      loaderData: 'old',
+      isFetching: 'loader',
+      error: { routeId: layout.id, data: 'post' },
+    })
+    refresh.resolve('new')
+    await expect.poll(() => owner()?.loaderData).toBe('new')
+    expect(owner()).toMatchObject({
+      status: routeId ? 'notFound' : 'success',
+      error: { data: 'post' },
+    })
+    if (!routeId) {
+      await router.navigate({ href: '/posts/unknown' })
+      expect(owner()).toMatchObject({
+        routeId: layout.id,
+        loaderData: 'new',
+        error: undefined,
+      })
+    }
+  },
+)
+
+test('a successful refresh keeps the URL miss but retires the loader miss', async () => {
+  let revision = 0
+  const root = new BaseRootRoute({
+    loader: () => {
+      if (++revision === 2) {
+        throw notFound({ data: 'old' })
+      }
+      return revision
+    },
+  })
+  const router = createTestRouter({
+    routeTree: root,
+    history: createMemoryHistory({ initialEntries: ['/missing'] }),
+  })
+  await router.load()
+  await router.invalidate({ sync: true })
+  expect(router.state.matches[0]?.error).toMatchObject({ data: 'old' })
+  await router.invalidate()
+  await expect.poll(() => router.state.matches[0]?.loaderData).toBe(3)
+  expect(router.state.matches.find(isNotFoundMatch)).toMatchObject({
+    loaderData: 3,
+    error: undefined,
   })
 })
 

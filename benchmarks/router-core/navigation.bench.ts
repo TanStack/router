@@ -1,8 +1,11 @@
 import { test } from 'vitest'
 import { cpuBenchmark } from '../cpu-simulation'
-import { setupNavigation, setupPreload } from './navigation'
+import { setupNavigation, setupNotFound, setupPreload } from './navigation'
 
-function navigationBench(name: string, setup: typeof setupNavigation) {
+function navigationBench(
+  name: string,
+  setup: typeof setupNavigation | typeof setupNotFound,
+) {
   test(name, async ({ bench, onTestFinished }) => {
     const { router, hooks, run } = await setup()
     onTestFinished(() => router.history.destroy())
@@ -19,4 +22,9 @@ navigationBench(
 navigationBench(
   'navigation: headless preloadRoute fresh + cache hit (16 preloads)',
   setupPreload,
+)
+
+navigationBench(
+  'navigation: headless layout not-found + recovery (16 navigations)',
+  setupNotFound,
 )

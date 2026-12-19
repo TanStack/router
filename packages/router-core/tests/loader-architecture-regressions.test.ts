@@ -575,10 +575,40 @@ test('an ancestor beforeLoad failure releases an unconsumed background loader', 
   expect(router.state.matches.at(-1)?.loaderData).toBe(1)
 })
 
-test('reentrant navigation from onError cancels stale serial work', async () => {
+test('a same-turn successor can still claim a refresh skipped by the intervening load', async () => {
+  const data = createControlledPromise<string>()
+  const started = createControlledPromise<void>()
+  let reload = true
+  const loader = vi
+    .fn(() => {
+      started.resolve()
+      return data
+    })
+    .mockResolvedValueOnce('original')
+  const root = new BaseRootRoute({
+    shouldReload: () => reload,
+    loader,
+  })
+  const router = createTestRouter({
+    history: createMemoryHistory(),
+    routeTree: root,
+  })
+  await router.load()
+  const first = router.load({ sync: true })
+  await started
+  reload = false
+  const skipped = router.load({ sync: true })
+  reload = true
+  const last = router.load({ sync: true })
+  data.resolve('fresh')
+  await Promise.all([first, skipped, last])
+  expect(router.state.matches[0]?.loaderData).toBe('fresh')
+  expect(loader).toHaveBeenCalledTimes(2)
+})
+
+test('a redirect thrown by onError stops serial work before loading ancestors', async () => {
   const failure = new Error('stale context failed')
   const parentLoader = vi.fn(() => 'parent data')
-  let successor: Promise<void> | undefined
 
   const rootRoute = new BaseRootRoute({})
   const indexRoute = new BaseRoute({
@@ -597,7 +627,7 @@ test('reentrant navigation from onError cancels stale serial work', async () => 
       throw failure
     },
     onError: () => {
-      successor ??= router.navigate({ to: '/target' })
+      throw redirect({ to: '/target' })
     },
   })
   const targetRoute = new BaseRoute({
@@ -615,7 +645,6 @@ test('reentrant navigation from onError cancels stale serial work', async () => 
 
   await router.load()
   await router.navigate({ to: '/parent/child' })
-  await successor
 
   expect(router.state.location.pathname).toBe('/target')
   expect(router.state.matches.at(-1)?.routeId).toBe(targetRoute.id)
@@ -1028,6 +1057,55 @@ test('server response headers stop at the terminal render boundary', async () =>
   expect(response.headers.get('x-parent')).toBe('parent')
   expect(response.headers.get('x-child')).toBeNull()
   expect(response.headers.get('content-type')).toBe('text/html; charset=UTF-8')
+})
+
+test('a late pending import cannot report an ancestor error after a document redirect', async () => {
+  const started = createControlledPromise<void>()
+  const ready = createControlledPromise<void>()
+  const replace = vi.fn()
+  const onError = vi.fn()
+  const root = new BaseRootRoute({})
+  const app = new BaseRoute({
+    getParentRoute: () => root,
+    path: 'app',
+    loader: async () => {
+      await started
+      return redirect({ to: '/login', reloadDocument: true })
+    },
+    onError,
+  }).lazy(async () => ({
+    options: {
+      id: '/app',
+      pendingComponent: Object.assign(() => null, {
+        preload: () => {
+          started.resolve()
+          return ready
+        },
+      }),
+    },
+  }))
+  const child = new BaseRoute({
+    getParentRoute: () => app,
+    path: 'child',
+    beforeLoad: () => {
+      throw new Error('child failed')
+    },
+  })
+  const router = createTestRouter({
+    history: createMemoryHistory({ initialEntries: ['/app/child'] }),
+    routeTree: root.addChildren([app.addChildren([child])]),
+  })
+  vi.stubGlobal('window', { location: { replace }, scrollTo: vi.fn() })
+  try {
+    await router.load()
+    expect(replace).toHaveBeenCalledWith('/login')
+    ready.resolve()
+    await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    expect(onError).not.toHaveBeenCalled()
+  } finally {
+    ready.resolve()
+    vi.unstubAllGlobals()
+  }
 })
 
 test('a superseded load settles without waiting for its normal component chunk', async () => {

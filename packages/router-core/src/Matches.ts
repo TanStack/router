@@ -115,6 +115,17 @@ export interface DefaultRouteMatchExtensions {
 
 export interface RouteMatchExtensions extends DefaultRouteMatchExtensions {}
 
+// All recorded sources are truthy, including an explicit opt-out. Older
+// documents omit the source and resolve the route's current options.
+export const FALLBACK_ROUTE = 1
+export const FALLBACK_DEFAULT = 2
+export const FALLBACK_NONE = 3
+
+export type FallbackSource =
+  | typeof FALLBACK_ROUTE
+  | typeof FALLBACK_DEFAULT
+  | typeof FALLBACK_NONE
+
 export interface RouteMatch<
   out TRouteId,
   out TFullPath,
@@ -154,6 +165,8 @@ export interface RouteMatch<
   invalid: boolean
   headers?: Record<string, string>
   _notFound?: boolean
+  /** The selected load handler. The status still describes the layout's own data. */
+  _fallback?: FallbackSource
   staticData: StaticDataRouteOption
   /** This attribute is not reactive */
   ssr?: SSROption

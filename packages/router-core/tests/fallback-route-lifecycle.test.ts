@@ -3,8 +3,78 @@ import { expect, test, vi } from 'vitest'
 import { BaseRootRoute, BaseRoute, notFound } from '../src'
 import { createTestRouter, loadServerResponse } from './routerTestUtils'
 
+test.each([
+  'ready',
+  'resolved lazy options',
+  'pending component',
+  'loader',
+  'import',
+  'validation',
+  'context',
+  'forcePending',
+] as const)(
+  'a descendant miss respects outstanding layout work (%s)',
+  async (mode) => {
+    const skipped = vi.fn()
+    let retry = false
+    const miss = () => notFound(retry ? { routeId: '/child' } : {})
+    const fail = (): Record<string, unknown> => {
+      throw miss()
+    }
+    const root = new BaseRootRoute({
+      beforeLoad: mode === 'context' || mode === 'validation' ? skipped : miss,
+      ...(mode === 'context' ? { context: fail } : {}),
+      ...(mode === 'validation' ? { validateSearch: fail, onError: fail } : {}),
+      ...(mode === 'loader' ? { loader: skipped } : {}),
+      ...(mode === 'import'
+        ? { component: Object.assign(() => null, { preload: skipped }) }
+        : {}),
+      ...(mode === 'pending component'
+        ? { pendingComponent: Object.assign(() => null, { preload: skipped }) }
+        : {}),
+      notFoundComponent:
+        mode === 'resolved lazy options' ? undefined : () => null,
+    })
+    if (mode === 'resolved lazy options') {
+      root.lazy(async () => ({
+        options: { id: root.id, notFoundComponent: () => null },
+      }))
+    }
+    const child = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'child',
+      beforeLoad: skipped,
+      loader: skipped,
+      notFoundComponent: () => null,
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([child]),
+      history: createMemoryHistory({ initialEntries: ['/child'] }),
+    })
+    await router.load()
+    retry = true
+    if (mode === 'forcePending') {
+      await router.invalidate({ forcePending: true })
+    } else {
+      await router.load()
+    }
+    expect(router.state.matches[0]).toMatchObject({
+      status:
+        mode === 'ready' ||
+        mode === 'resolved lazy options' ||
+        mode === 'pending component'
+          ? 'success'
+          : 'pending',
+      error: undefined,
+    })
+    expect(router.state.matches[1]?.status).toBe('notFound')
+    expect(skipped).not.toHaveBeenCalled()
+  },
+)
+
 test('an explicitly targeted not-found owner remains lifecycle-active', async () => {
   const onEnter = vi.fn()
+  const loader = vi.fn()
   const rootRoute = new BaseRootRoute({
     beforeLoad: () => {
       throw notFound({ routeId: '/child' })
@@ -14,6 +84,7 @@ test('an explicitly targeted not-found owner remains lifecycle-active', async ()
     getParentRoute: () => rootRoute,
     path: '/child',
     notFoundComponent: () => null,
+    loader,
     onEnter,
   })
   const history = createMemoryHistory({ initialEntries: ['/child'] })
@@ -24,6 +95,8 @@ test('an explicitly targeted not-found owner remains lifecycle-active', async ()
   try {
     await router.load()
     expect(onEnter).toHaveBeenCalledOnce()
+    expect(loader).not.toHaveBeenCalled()
+    expect(router.state.matches[1]?.status).toBe('notFound')
   } finally {
     history.destroy()
   }

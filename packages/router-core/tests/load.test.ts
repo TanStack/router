@@ -719,9 +719,12 @@ describe('loader skip or exec', () => {
 
   test('navigation shares a pending preload loader notFound', async () => {
     const loaderGate = createControlledPromise<void>()
+    const missing = Object.freeze(notFound({ data: 'missing' }))
     const loader: Loader = vi.fn(async ({ preload }) => {
       await loaderGate
-      if (preload) throw notFound()
+      if (preload) {
+        throw missing
+      }
     })
     const router = setup({
       loader,
@@ -734,9 +737,12 @@ describe('loader skip or exec', () => {
     expect(loader).toHaveBeenCalledOnce()
 
     loaderGate.resolve()
-    await Promise.all([preload, navigation])
+    const [preloaded] = await Promise.all([preload, navigation])
 
     expect(router.state.location.pathname).toBe('/foo')
+    const failure = preloaded?.find(isNotFoundMatch)?.error
+    expect(failure).toMatchObject({ routeId: '/foo', data: 'missing' })
+    expect(failure).not.toBe(router.state.matches.at(-1)?.error)
     expect(router.state.matches.at(-1)).toMatchObject({
       routeId: '/foo',
       status: 'notFound',
@@ -1951,7 +1957,10 @@ describe('head execution', () => {
           }),
         )
 
-        if (scenario.expectedBoundaryIndex === 0) {
+        if (
+          scenario.expectedBoundaryIndex === 0 &&
+          !scenario.parentFailures[0]
+        ) {
           expect(boundary.status).toBe('success')
           expect(boundary._notFound).toBe(true)
         } else {
@@ -2009,6 +2018,17 @@ describe('head execution', () => {
       )
     })
 
+    test('a catching layout still needs its own loader data', async () => {
+      const { router, routes } = setupScenario({
+        throwAtIndex: 2,
+        parentFailures: { 1: 'error' },
+      })
+      routes[1].update({ notFoundComponent: () => null })
+      await router.load()
+      expect(router.state.matches[1]?.status).toBe('error')
+      expect(router.state.matches.some(isNotFoundMatch)).toBe(false)
+    })
+
     test('clears stale root _notFound when the root loader is skipped on a successful reload', async () => {
       const { router, routes, loaders } = setupScenario({
         throwAtIndex: 3,
@@ -2049,6 +2069,47 @@ describe('head execution', () => {
     })
   })
 })
+
+test.each(['beforeLoad', 'loader'] as const)(
+  'leaving a %s miss loads the first root result despite shouldReload: false',
+  async (hook) => {
+    const childLoader = vi.fn()
+    const root = new BaseRootRoute({
+      shouldReload: false,
+      beforeLoad: ({ location }) => {
+        if (hook === 'beforeLoad' && location.pathname === '/missing') {
+          throw notFound()
+        }
+      },
+      loader: ({ location }) => {
+        if (location.pathname === '/missing') {
+          throw notFound({ routeId: '/missing' })
+        }
+        return 'ready'
+      },
+    })
+    const missing = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'missing',
+      loader: childLoader,
+      notFoundComponent: () => null,
+    })
+    const valid = new BaseRoute({ getParentRoute: () => root, path: 'valid' })
+    const router = createTestRouter({
+      routeTree: root.addChildren([missing, valid]),
+      history: createMemoryHistory({ initialEntries: ['/missing'] }),
+    })
+    await router.load()
+    expect(childLoader).toHaveBeenCalledTimes(hook === 'beforeLoad' ? 0 : 1)
+    expect(router.state.matches.find(isNotFoundMatch)?.routeId).toBe(
+      hook === 'beforeLoad' ? root.id : missing.id,
+    )
+    const onLoad = vi.fn(() => router.state.matches[0]?.loaderData)
+    router.subscribe('onLoad', onLoad)
+    await router.navigate({ to: '/valid' })
+    expect(onLoad).toHaveReturnedWith('ready')
+  },
+)
 
 describe('params.parse notFound', () => {
   test('throws notFound on invalid params', async () => {
