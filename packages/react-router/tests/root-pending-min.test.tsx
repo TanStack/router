@@ -113,12 +113,17 @@ test('root route hydration without a pending boundary preserves component state'
   const rootRoute = createRootRoute({
     pendingComponent: () => <div>Root pending</div>,
     component: function RootComponent() {
-      const [value] = React.useState(initializers)
+      const id = React.useId()
+      const [value, setValue] = React.useState(initializers)
       React.useEffect(() => {
         mounts()
         return unmounts
       }, [])
-      return <div data-testid="root-content">{value}</div>
+      return (
+        <button id={id} onClick={() => setValue('clicked')}>
+          {id}:{value}
+        </button>
+      )
     },
   })
   const router = createRouter({
@@ -138,6 +143,8 @@ test('root route hydration without a pending boundary preserves component state'
 
   const container = document.createElement('div')
   container.innerHTML = html
+  const button = container.querySelector('button')!
+  const serverId = button.id
   document.body.appendChild(container)
   const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
   let root!: ReturnType<typeof hydrateRoot>
@@ -151,7 +158,10 @@ test('root route hydration without a pending boundary preserves component state'
     await Promise.resolve()
   })
 
-  expect(container).toHaveTextContent('preserved')
+  expect(container.querySelector('button')).toBe(button)
+  expect(button).toHaveTextContent(`${serverId}:preserved`)
+  act(() => button.click())
+  expect(button).toHaveTextContent(`${serverId}:clicked`)
   // One initializer belongs to the server render and one to client hydration.
   expect(initializers).toHaveBeenCalledTimes(2)
   expect(mounts).toHaveBeenCalledTimes(1)
