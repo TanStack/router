@@ -94,6 +94,38 @@ test.each([false, true])(
   },
 )
 
+test('custom hosts keep their defaultProps and remount for a state-provided key', () => {
+  class Host extends React.Component<React.ComponentProps<'a'>> {
+    static defaultProps = { title: 'Default title' }
+    render() {
+      return <a {...this.props} />
+    }
+  }
+  const CustomLink = createLink(Host)
+  const router = createRouter({
+    routeTree: createRootRoute(),
+    history: createMemoryHistory(),
+  })
+  disposers.push(router.history.destroy)
+  const content = (key: string | undefined) => {
+    const inactiveProps = { key, className: 'other' }
+    return (
+      <RouterContextProvider router={router}>
+        <CustomLink to="/other" inactiveProps={inactiveProps}>
+          Other
+        </CustomLink>
+      </RouterContextProvider>
+    )
+  }
+  const view = render(content(undefined))
+  const first = view.getByText('Other')
+  expect(first).toHaveAttribute('title', 'Default title')
+  expect(first).toHaveClass('other')
+
+  view.rerender(content('next'))
+  expect(view.getByText('Other')).not.toBe(first)
+})
+
 test('blocked custom links keep the validated routing props and apply state props like any inactive link', () => {
   const CustomLink = createLink(
     React.forwardRef<
