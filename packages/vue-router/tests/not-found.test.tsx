@@ -248,6 +248,27 @@ test('defaultNotFoundComponent and notFoundComponent receives data props via spr
   expect(errorMessageComponent).toHaveTextContent(customData.message)
 })
 
+test('a replaced route cannot catch a new miss from its own fallback', async () => {
+  const root = createRootRoute({
+    component: Outlet,
+    notFoundComponent: () => <span>Outer fallback</span>,
+  })
+  const child = createRoute({
+    getParentRoute: () => root,
+    path: '/child',
+    loader: () => {
+      throw notFound()
+    },
+    notFoundComponent: () => {
+      throw notFound()
+    },
+  })
+  const router = createRouter({ routeTree: root.addChildren([child]), history })
+  render(<RouterProvider router={router} />)
+  await router.navigate({ to: '/child' })
+  expect(await screen.findByText('Outer fallback')).toBeInTheDocument()
+})
+
 test('component-thrown bare notFound renders current route notFoundComponent', async () => {
   const rootRoute = createRootRoute({
     component: () => <Outlet />,
