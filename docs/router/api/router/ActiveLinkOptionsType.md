@@ -21,6 +21,8 @@ type ActiveLinkOptions = LinkOptions & {
 
 Pass `onClick` and `ref` directly to `Link`, not in `activeProps` or `inactiveProps`.
 
+In Vue, a ref on `Link` points to the component instance. For the default anchor, use the instance's `$el`.
+
 ### `activeProps`
 
 - Type: `ActiveLinkProps | (() => ActiveLinkProps)`

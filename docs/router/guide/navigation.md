@@ -600,6 +600,8 @@ function Component() {
 
 Use `activeProps` and `inactiveProps` to set attributes based on whether the link is active. Each accepts an object or a function that returns one. State props can override attributes such as `title` and `data-*`. `Link` merges styles and combines classes. Pass `onClick` and `ref` directly to `Link`, not in the state props.
 
+In Vue, a ref on `Link` gives you the component instance. If you're using the default anchor, access it through the instance's `$el`.
+
 Here's an example:
 
 ```tsx
