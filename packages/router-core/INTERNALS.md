@@ -666,8 +666,7 @@ prefix is checked root-to-leaf. The first failed ancestor without its own accept
 `loaderData` property replaces a deeper failure because that deeper boundary is
 not reachable. Locally retained loader data, including an accepted `undefined`,
 keeps the ancestor renderable with stale data and preserves settlement
-chronology. An `undefined` result reconstructed from SSR is intentionally absent
-under the transport policy above.
+chronology.
 
 A redirect is control flow and wins even after an ancestor loader has already
 failed. Reduction therefore waits for started descendant loader work to reveal
@@ -717,6 +716,10 @@ work may start concurrently, readiness outcomes are consumed root-to-leaf. The
 first relevant chunk error replaces a deeper selected serial or loader failure
 because that boundary is no longer reachable; a redirect from relevant
 readiness remains control flow.
+
+A layout that hosts a child's fallback must load even for a 404. Prepare the
+fallback and layout together. An import used only to discover a handler, or a
+pending component that the fallback does not use, cannot replace that outcome.
 
 The resolved boundary is retained while that selected failure remains current.
 A later lazy retry in the same lane cannot expand the required prefix after its
