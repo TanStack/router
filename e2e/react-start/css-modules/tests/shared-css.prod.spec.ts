@@ -57,8 +57,8 @@ function getScriptPreloadHrefs(html: string) {
     .filter((href): href is string => !!href)
 }
 
-for (const route of ['alpha', 'beta']) {
-  test(`${route} preloads its component, shared header and transitive dependency`, async ({
+for (const route of ['alpha', 'beta', '']) {
+  test(`/${route} preloads only its own route code and static dependencies`, async ({
     page,
   }) => {
     const response = await page.request.get(`/${route}`)
@@ -75,10 +75,15 @@ for (const route of ['alpha', 'beta']) {
       }),
     )
 
-    const code = scripts.join('\n')
-    expect(code).toContain('route-page')
-    expect(code).toContain('shared-header')
-    expect(code).toContain('repro-format-title')
+    expect(scripts.some((code) => code.includes('lazy-beta-page'))).toBe(
+      route === 'beta',
+    )
+    expect(scripts.some((code) => code.includes('shared-header'))).toBe(
+      route !== '',
+    )
+    expect(scripts.some((code) => code.includes('repro-format-title'))).toBe(
+      route !== '',
+    )
   })
 }
 

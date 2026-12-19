@@ -685,6 +685,7 @@ describe('normalizeRspackClientBuild', () => {
     async ({ action, enabled, captureCss }) => {
       const processAssets = vi.fn<RsbuildPluginAPI['processAssets']>()
       const getConfig = () => ({
+        resolvedStartConfig: {},
         startConfig: { server: { build: { inlineCss: { enabled } } } },
       })
       const { getClientBuild } = registerClientBuildCapture(

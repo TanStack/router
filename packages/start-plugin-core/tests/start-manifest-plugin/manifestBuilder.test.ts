@@ -86,6 +86,24 @@ function getManifestCssHref(link: ManifestCssLink) {
 }
 
 describe('getRouteFilePathsFromModuleIds', () => {
+  test('only attributes the generated lazy module to its owning route', () => {
+    const files = new Map([
+      ['/routes/posts.lazy.tsx', '/routes/posts.tsx'],
+      ['/routes/tasks.lazy.tsx', '/routes/tasks.tsx'],
+    ])
+    expect(
+      getRouteFilePathsFromModuleIds(
+        [
+          '/routes/tasks.lazy.tsx?raw',
+          '/other.lazy.tsx',
+          '/routes/posts.lazy.tsx',
+          '/routes/posts.lazy.tsx',
+        ],
+        files,
+      ),
+    ).toEqual(['/routes/posts.tsx'])
+  })
+
   test('returns unique route file paths only for tsr split modules', () => {
     expect(
       getRouteFilePathsFromModuleIds([
