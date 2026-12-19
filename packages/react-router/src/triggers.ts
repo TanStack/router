@@ -44,7 +44,6 @@ type BindingContext = Omit<TriggerContext, 'fire'> & {
   on: (name: TriggerEventName, handler: Handler) => void
   owner: AnyRouter
   ref: PreloadRef
-  pending: Set<() => void>
 }
 
 type Cleanup = void | (() => void)
@@ -197,7 +196,8 @@ export function any(...triggers: Array<Trigger>): Trigger {
 }
 
 // A handled click cancels pending waits, not their subscriptions.
-function trackWait({ pending, signal }: BindingContext, cancel: () => void) {
+function trackWait({ ref, signal }: BindingContext, cancel: () => void) {
+  const pending = (ref.pending ??= new Set())
   pending.add(cancel)
   onAbort(signal, () => {
     pending.delete(cancel)
@@ -220,16 +220,6 @@ function cancelDwell(state: Timer) {
     clearTimeout(state.t)
     state.t = undefined
   }
-}
-
-function dwell(context: BindingContext, delay: number) {
-  const fire = () => context.fire()
-  const state = { preload: fire }
-  const cancel = () => cancelDwell(state)
-  if (delay) {
-    trackWait(context, cancel)
-  }
-  return { enter: delay ? () => startDwell(state, delay) : fire, cancel }
 }
 
 function dispatchEvent(
@@ -392,7 +382,7 @@ function observe(
   element: Element,
   rootMargin: string,
   enter: () => void,
-  leave: () => void,
+  leave?: () => void,
 ) {
   if (typeof IntersectionObserver === 'function') {
     let active = true
@@ -405,7 +395,7 @@ function observe(
           if (entry.isIntersecting) {
             enter()
           } else {
-            leave()
+            leave?.()
           }
         }
       },
@@ -415,7 +405,7 @@ function observe(
     return () => {
       active = false
       observer.disconnect()
-      leave()
+      leave?.()
     }
   }
   return
@@ -425,8 +415,19 @@ function bindVisible(
   context: BindingContext,
   options: { delay: number; rootMargin: string },
 ) {
-  const { enter, cancel } = dwell(context, options.delay)
-  return observe(context.element, options.rootMargin, enter, cancel)
+  const { delay, rootMargin } = options
+  if (!delay) {
+    return observe(context.element, rootMargin, context.fire)
+  }
+  const state = { preload: context.fire }
+  const cancel = () => cancelDwell(state)
+  trackWait(context, cancel)
+  return observe(
+    context.element,
+    rootMargin,
+    () => startDwell(state, delay),
+    cancel,
+  )
 }
 
 const defaultVisible: TriggerLeaf = {
@@ -559,7 +560,6 @@ function openSubscription(
   bindLeaf(this, {
     owner: router,
     ref,
-    pending: (ref.pending ??= new Set()),
     element,
     signal: controller.signal,
     fire(batch) {
