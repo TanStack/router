@@ -203,7 +203,7 @@ describe('route boundary component preloads', () => {
     pendingLoads.push(loading)
     await vi.waitFor(() => expect(load).toHaveBeenCalledOnce())
     spinner.reject(failure)
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith(failure))
     page.reject(new Error('page'))
     await new Promise((resolve) => setTimeout(resolve, 0))
     data.resolve()
