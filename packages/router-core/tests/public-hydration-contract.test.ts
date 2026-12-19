@@ -805,6 +805,7 @@ describe('public hydration contracts', () => {
 
   test('keeps hydrated route context alive when the initial load is synchronously superseded', async () => {
     let capturedSignal: AbortSignal | undefined
+    let guardSignal: AbortSignal | undefined
     const beforeLoadGate = createControlledPromise<void>()
     const rootRoute = new BaseRootRoute({
       context: ({ abortController }) => {
@@ -816,7 +817,8 @@ describe('public hydration contracts', () => {
       getParentRoute: () => rootRoute,
       path: '/page',
       ssr: false,
-      beforeLoad: async () => {
+      beforeLoad: async ({ abortController }) => {
+        guardSignal = abortController.signal
         await beforeLoadGate
       },
     })
@@ -860,7 +862,10 @@ describe('public hydration contracts', () => {
     await winningLoad
 
     expect(capturedSignal?.aborted).toBe(false)
+    expect(guardSignal).toBe(capturedSignal)
     expect(router.state.resolvedLocation?.pathname).toBe('/page')
+    await router.navigate({ to: '/' })
+    expect(guardSignal?.aborted).toBe(true)
   })
 
   test('does not hand transported context to a reentrant navigation for another location', async () => {

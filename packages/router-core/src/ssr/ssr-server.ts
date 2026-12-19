@@ -8,7 +8,7 @@ import {
 import { decodePath, isPromise } from '../utils'
 import { createSieveCache } from '../sieve-cache'
 import { rootRouteId } from '../root'
-import { _getRenderedMatches } from '../load-client'
+import { _getRenderedMatches, getRoute } from '../load-client'
 import {
   MATCH_SETTLED_ABORT_REASON,
   isProjectionBoundary,
@@ -75,8 +75,15 @@ export function dehydrateMatch(match: AnyRouteMatch): DehydratedMatch {
   if (match.__beforeLoadContext !== undefined) {
     dehydratedMatch.b = match.__beforeLoadContext
   }
-  if (match.loaderData !== undefined) {
+  // A failed load may have no result, or a previously accepted undefined.
+  if (
+    match.loaderData !== undefined ||
+    ((match.error !== undefined || match.invalid) && 'loaderData' in match)
+  ) {
     dehydratedMatch.l = match.loaderData
+  }
+  if (match.invalid) {
+    dehydratedMatch.invalid = true
   }
   if (match.error !== undefined) {
     dehydratedMatch.e = match.error
@@ -86,6 +93,9 @@ export function dehydrateMatch(match: AnyRouteMatch): DehydratedMatch {
   }
   if (match._notFound) {
     dehydratedMatch.g = true
+  }
+  if (match._fallback) {
+    dehydratedMatch.f = match._fallback
   }
   return dehydratedMatch
 }
@@ -402,7 +412,7 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
 
       let prepared
       if (manifest.inlineCss) {
-        const matches = _getRenderedMatches(router.stores.matches.get())
+        const matches = _getRenderedMatches(router.stores.published.get())
         const cacheKey = getMatchedRoutesCacheKey(matches)
         if (memoizedPreparedManifest?.cacheKey !== cacheKey) {
           const preparedManifest = getPreparedMatchedManifestRoutes(
@@ -518,13 +528,28 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
       }
       opts?.signal?.throwIfAborted()
       dehydrationPhase = 'started'
-      let matchesToDehydrate = _getRenderedMatches(router.stores.matches.get())
+      let matchesToDehydrate = _getRenderedMatches(
+        router.stores.published.get(),
+      )
       const isShell = router.isShell()
       if (isShell) {
         // In SPA mode we only want to dehydrate the root match
         matchesToDehydrate = matchesToDehydrate.slice(0, 1)
       }
-      const matches = matchesToDehydrate.map(dehydrateMatch)
+      const matches = matchesToDehydrate.map((match, index) => {
+        const result = dehydrateMatch(match)
+        // A preload can leave the client-only boundary successful on the server.
+        if (
+          match.ssr === false &&
+          (!index || matchesToDehydrate[index - 1]!.ssr === true)
+        ) {
+          const route = getRoute(router, match)
+          if (route._lazy === true && route.options.pendingComponent) {
+            result.p = true
+          }
+        }
+        return result
+      })
 
       let manifestToDehydrate: Manifest | undefined = undefined
       // Only currently matched routes are dehydrated. Other route assets are

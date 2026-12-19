@@ -68,6 +68,7 @@ import type {
 import type { SearchParser, SearchSerializer } from './searchParams'
 import type { AnyRedirect, ResolvedRedirect } from './redirect'
 import type {
+  HydrationContinuation,
   LoadTransaction,
   LoaderFlight,
   PendingSession,
@@ -1141,10 +1142,9 @@ export interface RouterCore<
     | undefined
 }
 
-export type HydrationHandoff = [
-  claim: () => AbortController | undefined,
-  finish: (matches?: Array<AnyRouteMatch>) => number | undefined,
-]
+export type HydrationHandoff = (
+  matches?: Array<AnyRouteMatch>,
+) => HydrationContinuation | undefined
 
 /**
  * Core, framework-agnostic router engine that powers TanStack Router.

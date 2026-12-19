@@ -11,6 +11,11 @@ export interface DehydratedMatch {
   s: MakeRouteMatch['status']
   ssr?: MakeRouteMatch['ssr']
   g?: true
+  f?: MakeRouteMatch['_fallback']
+  /** The server resolved lazy options for the visible pending component. */
+  p?: true
+  /** The loader result is stale. */
+  invalid?: true
 }
 
 export interface DehydratedRouter {
