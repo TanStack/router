@@ -955,13 +955,7 @@ export async function getLoadBoundary(
   // A fuzzy miss searches the whole path but defaults to its eager owner.
   // A thrown miss starts and defaults at its target within the original cap.
   const outcome = indexed?.[1 /* outcome */]
-  if (indexed && outcome?.[0] === ERROR) {
-    const provisional = matches.find((match) => match._notFound)
-    if (provisional) {
-      provisional._notFound = undefined
-    }
-    return indexed[0 /* index */]
-  }
+  const error = outcome?.[0] === ERROR
   const routeId = outcome?.[0 /* kind */] === NOT_FOUND && outcome[1].routeId
   const source =
     indexed?.[0 /* index */] ??
@@ -970,7 +964,9 @@ export async function getLoadBoundary(
     ? (findFirstRouteMatch(matches, routeId)?.index ?? 0)
     : source
   let boundary = Math.min(target, limit)
-  let handler: FallbackSource = FALLBACK_DEFAULT
+  // A miss uses the default unless a route handles it. An error must first
+  // find an eligible default, and an explicit ancestor still takes priority.
+  let handler: FallbackSource = error ? FALLBACK_NONE : FALLBACK_DEFAULT
   for (let i = indexed ? boundary : target; i >= 0; i--) {
     const route = getRoute(router, matches[i]!)
     try {
@@ -987,16 +983,33 @@ export async function getLoadBoundary(
     if (signal?.aborted) {
       throw signal
     }
-    if (_getLoadFallback(route, true)) {
+    const component = _getLoadFallback(route, !error)
+    if (component) {
       boundary = i
       handler = FALLBACK_ROUTE
       break
+    }
+    if (
+      handler === FALLBACK_NONE &&
+      component !== false &&
+      (i === boundary ||
+        (router.options as { defaultErrorComponent?: unknown })
+          .defaultErrorComponent)
+    ) {
+      boundary = i
+      handler = FALLBACK_DEFAULT
     }
   }
   if (indexed) {
     indexed[2 /* outlet */] =
       boundary < source && (boundary < target || !boundary)
     indexed[3 /* handler */] = handler
+    if (error) {
+      const provisional = matches.find((match) => match._notFound)
+      if (provisional) {
+        provisional._notFound = undefined
+      }
+    }
   } else if (boundary !== limit) {
     matches[limit]!._notFound = undefined
     matches[boundary]!._notFound = true
@@ -1069,9 +1082,6 @@ export async function loadBoundaryChunk(
   }
   if (!active()) {
     return
-  }
-  if (!hydrate && match.status === 'error') {
-    return loadRouteChunk(route, 'errorComponent')
   }
   const component = _getLoadFallback(
     route,
@@ -1281,7 +1291,15 @@ async function reduceLane(
     }
     if (index === boundary) {
       layoutChunk = task
-      break
+      if (failure?.[1][0] !== ERROR || !failure[2] || !task.layout) {
+        break
+      }
+      try {
+        await waitFor(task.layout, signal)
+        break
+      } catch {
+        // The original task already normalized this import failure, including redirects.
+      }
     }
     const chunk = await task[2 /* chunkFailure */]
     if (chunk) {

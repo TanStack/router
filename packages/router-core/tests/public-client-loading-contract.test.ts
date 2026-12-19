@@ -624,6 +624,54 @@ describe('public client loading contracts', () => {
     ).toMatchObject({ loaderData: { parentRevision: 2 } })
   })
 
+  test.each(['root', 'posts'])(
+    'a background redirect after a root fallback respects the visible branch (%s)',
+    async (source) => {
+      const refresh = createControlledPromise<void>()
+      const loader = vi
+        .fn(async () => 'ready')
+        .mockResolvedValueOnce('ready')
+        .mockImplementationOnce(async () => {
+          await refresh
+          throw redirect({ to: '/login' })
+        })
+      const failure = new Error('item failed')
+      const root = new BaseRootRoute({
+        ...(source === 'root' && { loader, shouldReload: true }),
+        errorComponent: () => null,
+      })
+      const posts = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'posts',
+        ...(source === 'posts' && { loader, shouldReload: true }),
+      })
+      const item = new BaseRoute({
+        getParentRoute: () => posts,
+        path: 'item',
+        loader: () => {
+          throw failure
+        },
+      })
+      const login = new BaseRoute({ getParentRoute: () => root, path: 'login' })
+      const router = createTestRouter({
+        routeTree: root.addChildren([posts.addChildren([item]), login]),
+        history: createMemoryHistory({ initialEntries: ['/posts'] }),
+      })
+      await router.load()
+      await router.navigate({ to: '/posts/item' })
+      expect(loader).toHaveBeenCalledTimes(2)
+      expect(router.state.matches[0]?.error).toBe(failure)
+      refresh.resolve()
+      await new Promise<void>((resolve) => setTimeout(resolve, 0))
+      expect(router.state.location.pathname).toBe(
+        source === 'root' ? '/login' : '/posts/item',
+      )
+      if (source === 'posts') {
+        expect(router.state.matches[0]?.error).toBe(failure)
+      }
+    },
+  )
+
   test('a background descendant redirect wins after a blocking ancestor loader fails', async () => {
     const childStarted = createControlledPromise<void>()
     const childRedirect = createControlledPromise<void>()

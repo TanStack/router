@@ -582,7 +582,17 @@ export const Route = createFileRoute('/posts')({
 The `routeOptions.errorComponent` option is a component that is rendered when an error occurs during the route loading or rendering lifecycle. It is rendered with the following props:
 
 - `error` - The caught value (`unknown` in React and Vue; `Error` in Solid)
-- `reset` - A function to reset the internal `CatchBoundary`
+- `reset` - Retries rendering after a render exception. For a directly rendered load failure, calling it leaves the fallback mounted and does not rerun the loader.
+
+If `beforeLoad` or `loader` fails, TanStack Router checks the failing route and its ancestors for an explicit `errorComponent` before considering `defaultErrorComponent`. Set `errorComponent: false` to skip that route, including its default, without disabling parent handlers.
+
+A route handling its own load error displays the fallback instead of its normal component. A healthy parent layout handling a child error keeps its data and displays the fallback in its `<Outlet />`. Layouts between the handler and the failed route are not rendered.
+
+In TanStack Start, move `<html>`, `<head>`, `<body>` and document scripts into the root's `shellComponent`. Render the shell's children (or default slot) once. Keep UI that reads root loader data in the root component, and return only page content from `errorComponent` and `notFoundComponent`. This avoids nesting documents when a child fails and keeps the document intact if the root itself fails.
+
+TanStack Router renders a known load failure directly, including during SSR and hydration. Use `onError` on the failing route for load errors. `onCatch` runs only when a boundary catches a render exception. Call `router.invalidate()` to retry a load.
+
+If the fallback hides a route whose loader is refreshing in the background, a later redirect from that refresh is ignored. A background refresh on a layout that stays visible can still redirect.
 
 `ErrorComponentProps` defaults its `error` property to `unknown` in React and Vue, where you must narrow the value before accessing properties such as `message`. In Solid, it defaults to `Error`. `ErrorComponentProps<MyError>` can describe an error after you have narrowed it; it does not restrict what a route can throw. This applies to boundary components and `onCatch` callbacks, including `defaultOnCatch`; it does not change the `onError` callback.
 
@@ -599,7 +609,7 @@ export const Route = createFileRoute('/posts')({
 })
 ```
 
-The `reset` function can be used to allow the user to retry rendering the error boundaries normal children:
+After a render exception, call `reset()` to retry rendering the boundary's children:
 
 ```tsx
 // src/routes/posts.tsx
@@ -623,13 +633,13 @@ export const Route = createFileRoute('/posts')({
 })
 ```
 
-If the error was the result of a route load, you should instead call `router.invalidate()`, which will coordinate both a router reload and an error boundary reset:
+For a `beforeLoad` or `loader` failure, call `router.invalidate()` to retry the load. This applies to React, Solid, and Vue. If your Vue app used `reset()` to retry a load, switch that button to `router.invalidate()`:
 
 ```tsx
 // src/routes/posts.tsx
 export const Route = createFileRoute('/posts')({
   loader: () => fetchPosts(),
-  errorComponent: ({ error, reset }) => {
+  errorComponent: ({ error }) => {
     const router = useRouter()
 
     return (
@@ -637,7 +647,6 @@ export const Route = createFileRoute('/posts')({
         {error instanceof Error ? error.message : String(error)}
         <button
           onClick={() => {
-            // Invalidate the route to reload the loader, which will also reset the error boundary
             router.invalidate()
           }}
         >

@@ -488,6 +488,7 @@ async function loadNormalChunks(
   lane: ContextualizedLane,
   end: number,
   signal?: AbortSignal,
+  layout?: boolean,
 ): Promise<IndexedOutcome | undefined> {
   const chunks: Array<IndexedOutcome | Promise<IndexedOutcome | undefined>> = []
   for (let index = 0; index < lane.matches.length; index++) {
@@ -497,7 +498,10 @@ async function loadNormalChunks(
     }
     const route = getRoute(router, match)
     try {
-      const loading = loadRouteChunk(route)
+      const loading =
+        layout && index + 1 === end
+          ? preloadComponent(route.options.component)
+          : loadRouteChunk(route)
       if (loading) {
         const chunk = loading.then(
           () => {
@@ -673,7 +677,14 @@ async function executeServerLane(
       }
     }
   }
-  const requiredFailure = await loadNormalChunks(router, lane, boundary, signal)
+  const layout = failure?.[1][0] === ERROR && failure[2]
+  const requiredFailure = await loadNormalChunks(
+    router,
+    lane,
+    layout ? boundary + 1 : boundary,
+    signal,
+    layout,
+  )
   signal?.throwIfAborted()
   if (requiredFailure) {
     if (requiredFailure[1][0] === REDIRECTED) {
@@ -710,7 +721,9 @@ async function executeServerLane(
           router,
           match,
           () => !signal?.aborted && router.serverSsr === serverSsr,
-          requiredFailure && boundary <= requiredFailure[0] ? false : undefined,
+          layout || (requiredFailure && boundary <= requiredFailure[0])
+            ? false
+            : undefined,
         )
       } catch {}
     }
