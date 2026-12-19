@@ -168,6 +168,8 @@ export function useMatchField(
 
   const routeId = opts.from ?? nearestRouteId
   if (isServer ?? router.isServer) {
+    // The legacy fallback can repeat a layout's ID. Field hooks read the
+    // rendered occurrence on both server and client, not the skipped suffix.
     const match =
       field && routeId === router.options.notFoundRoute?.id
         ? router.stores.published
