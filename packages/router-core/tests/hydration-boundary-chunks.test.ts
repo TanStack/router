@@ -4,6 +4,7 @@ import {
   BaseRootRoute,
   BaseRoute,
   isNotFound,
+  isNotFoundMatch,
   notFound,
   redirect,
 } from '../src'
@@ -25,6 +26,38 @@ describe('hydration route chunks below a server boundary', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  test('a shell leaves fuzzy 404 selection to the lazy client routes', async () => {
+    const create = (isServer: boolean) => {
+      const root = new BaseRootRoute({})
+      const parent = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'parent',
+        notFoundComponent: () => null,
+      })
+      const child = new BaseRoute({
+        getParentRoute: () => parent,
+        path: 'child',
+      }).lazy(async () => ({
+        options: { id: '/parent/child', notFoundComponent: () => null },
+      }))
+      return createTestRouter({
+        routeTree: root.addChildren([parent.addChildren([child])]),
+        history: createMemoryHistory({
+          initialEntries: [isServer ? '/parent' : '/parent/child/missing'],
+        }),
+        isServer,
+        isShell: isServer,
+      })
+    }
+    mockWindow.$_TSR = await dehydrateToBootstrap(create(true), testManifest)
+    const router = create(false)
+    await hydrate(router)
+    await router.load()
+    expect(
+      router.state.matches.filter(isNotFoundMatch).map((m) => m.routeId),
+    ).toEqual(['/parent/child'])
   })
 
   test.each([false, true])(
@@ -112,49 +145,56 @@ describe('hydration route chunks below a server boundary', () => {
     })
   })
 
-  test('a required client-only layout can redirect after child validation fails', async () => {
-    const failure = new Error('missing layout')
-    const preload = vi.fn(async () => {
-      throw failure
-    })
-    const onError = vi.fn(() => {
-      throw redirect({ to: '/login' })
-    })
-    const create = (isServer: boolean) => {
-      const root = new BaseRootRoute({})
-      const app = new BaseRoute({
-        getParentRoute: () => root,
-        path: 'app',
-        ssr: false,
-        component: Object.assign(() => null, { preload }),
-        errorComponent: () => null,
-        onError,
+  test.each(['error', 'notFound'])(
+    'a required client-only layout can redirect after child validation fails with %s',
+    async (kind) => {
+      const failure = new Error('missing layout')
+      const preload = vi.fn(async () => {
+        throw failure
       })
-      const page = new BaseRoute({
-        getParentRoute: () => app,
-        path: '$id',
-        params: {
-          parse: (): { id: string } => {
-            throw new Error('invalid id')
+      const onError = vi.fn(() => {
+        throw redirect({ to: '/login' })
+      })
+      const create = (isServer: boolean) => {
+        const root = new BaseRootRoute({})
+        const app = new BaseRoute({
+          getParentRoute: () => root,
+          path: 'app',
+          ssr: false,
+          component: Object.assign(() => null, { preload }),
+          errorComponent: () => null,
+          notFoundComponent: () => null,
+          onError,
+        })
+        const page = new BaseRoute({
+          getParentRoute: () => app,
+          path: '$id',
+          params: {
+            parse: (): { id: string } => {
+              throw kind === 'error' ? new Error('invalid id') : notFound()
+            },
           },
-        },
-      })
-      const login = new BaseRoute({ getParentRoute: () => root, path: 'login' })
-      return createTestRouter({
-        routeTree: root.addChildren([app.addChildren([page]), login]),
-        history: createMemoryHistory({ initialEntries: ['/app/invalid'] }),
-        isServer,
-      })
-    }
-    mockWindow.$_TSR = await dehydrateToBootstrap(create(true), testManifest)
-    const router = create(false)
-    await hydrate(router)
-    expect(preload).not.toHaveBeenCalled()
-    await router.load()
-    expect(router.state.location.pathname).toBe('/login')
-    expect(preload).toHaveBeenCalledOnce()
-    expect(onError).toHaveBeenCalledExactlyOnceWith(failure)
-  })
+        })
+        const login = new BaseRoute({
+          getParentRoute: () => root,
+          path: 'login',
+        })
+        return createTestRouter({
+          routeTree: root.addChildren([app.addChildren([page]), login]),
+          history: createMemoryHistory({ initialEntries: ['/app/invalid'] }),
+          isServer,
+        })
+      }
+      mockWindow.$_TSR = await dehydrateToBootstrap(create(true), testManifest)
+      const router = create(false)
+      await hydrate(router)
+      expect(preload).not.toHaveBeenCalled()
+      await router.load()
+      expect(router.state.location.pathname).toBe('/login')
+      expect(preload).toHaveBeenCalledOnce()
+      expect(onError).toHaveBeenCalledExactlyOnceWith(failure)
+    },
+  )
 
   test('hydrates an error boundary without requiring its normal component chunk', async () => {
     const serverError = new Error('server beforeLoad failed')

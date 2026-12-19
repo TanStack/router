@@ -10,6 +10,103 @@ import {
 } from '../src'
 import { createTestRouter } from './routerTestUtils'
 
+test('a pending import can unblock a redirecting refresh after a foreground error', async () => {
+  const pending = createControlledPromise<void>()
+  const release = createControlledPromise<void>()
+  const failure = new Error('pending import')
+  const root = new BaseRootRoute({})
+  const parent = new BaseRoute({
+    getParentRoute: () => root,
+    path: 'parent',
+    loader: {
+      staleReloadMode: 'blocking',
+      handler: vi
+        .fn()
+        .mockReturnValueOnce('parent')
+        .mockRejectedValue(new Error('refresh')),
+    },
+    onError: () => pending.reject(failure),
+  })
+  const onError = vi.fn(() => release.resolve())
+  const child = new BaseRoute({
+    getParentRoute: () => parent,
+    path: 'child',
+    pendingComponent: Object.assign(() => null, {
+      preload: vi.fn().mockReturnValueOnce(undefined).mockReturnValue(pending),
+    }),
+    onError,
+    loader: vi
+      .fn()
+      .mockReturnValueOnce('child')
+      .mockImplementation(async () => {
+        await release
+        throw redirect({ to: '/login' })
+      }),
+  })
+  const login = new BaseRoute({ getParentRoute: () => root, path: 'login' })
+  const router = createTestRouter({
+    routeTree: root.addChildren([parent.addChildren([child]), login]),
+    history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+  })
+  await router.load()
+  const refresh = router.invalidate()
+  try {
+    await vi.waitFor(() =>
+      expect(onError).toHaveBeenCalledExactlyOnceWith(failure),
+    )
+  } finally {
+    release.resolve()
+    await refresh
+  }
+  expect(router.state.location.pathname).toBe('/login')
+})
+
+test('a late page cannot hide a child error behind a stale layout', async () => {
+  const page = createControlledPromise<void>()
+  const failed = createControlledPromise<void>()
+  const childFailure = new Error('child')
+  const root = new BaseRootRoute({})
+  const layout = new BaseRoute({
+    getParentRoute: () => root,
+    path: 'layout',
+    shouldReload: true,
+    component: Object.assign(() => null, {
+      preload: vi.fn().mockReturnValueOnce(undefined).mockReturnValue(page),
+    }),
+    loader: {
+      staleReloadMode: 'blocking',
+      handler: async ({ preload }) => {
+        if (preload) {
+          return 'accepted'
+        }
+        await failed
+        throw new Error('refresh')
+      },
+    },
+    onError: () => setTimeout(() => page.resolve(), 0),
+  })
+  const child = new BaseRoute({
+    getParentRoute: () => layout,
+    path: 'child',
+    loader: () => {
+      throw childFailure
+    },
+    onError: () => failed.resolve(),
+    errorComponent: () => null,
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([layout.addChildren([child])]),
+    history: createMemoryHistory(),
+  })
+  await router.preloadRoute({ to: '/layout' })
+  await router.navigate({ to: '/layout/child' })
+  expect(router.state.matches[1]).toMatchObject({
+    status: 'success',
+    loaderData: 'accepted',
+  })
+  expect(router.state.matches[2]?.error).toBe(childFailure)
+})
+
 test.each(['options', 'component'])(
   'a refresh shares the %s failure without reporting it twice',
   async (source) => {
