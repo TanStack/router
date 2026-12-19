@@ -5,6 +5,7 @@ import {
   createRouter,
   useLoaderData,
 } from '../src'
+import type { JSONValidationError } from '@tanstack/router-core'
 
 test('when there is no loaders', () => {
   const rootRoute = createRootRoute()
@@ -301,7 +302,9 @@ test('when there are multiple loaders', () => {
     .exclude<undefined>()
     .toHaveProperty('select')
     .exclude<undefined>()
-    .returns.toEqualTypeOf<{ func: 'Function is not serializable' }>()
+    .returns.toEqualTypeOf<{
+      func: JSONValidationError<'Function is not JSON-serializable; set structuralSharing: false'>
+    }>()
 
   expectTypeOf(
     useLoaderData<DefaultRouter, '/invoices', true, { func: () => void }, true>,
@@ -331,7 +334,7 @@ test('when there are multiple loaders', () => {
     .toHaveProperty('select')
     .exclude<undefined>()
     .returns.toEqualTypeOf<{
-      func: 'Function is not serializable'
+      func: JSONValidationError<'Function is not JSON-serializable; set structuralSharing: false'>
     }>()
 
   expectTypeOf(
