@@ -502,6 +502,43 @@ describe('renderRouterToStream - sync setup failures', () => {
     }
   })
 
+  test('an unhandled render error after setup errors the response body', async () => {
+    rendererMocks.renderToWebStream.mockImplementationOnce(
+      actualVueServerRenderer.renderToWebStream,
+    )
+    const router = await buildRouter()
+    const gate = createControlledPromise<void>()
+    const failure = new Error('late render')
+    const Child = defineComponent({
+      async setup() {
+        await gate
+        return () => {
+          throw failure
+        }
+      },
+    })
+    const response = unwrapResponse(
+      await renderRouterToStream({
+        request: new Request('http://localhost/'),
+        router,
+        responseHeaders: new Headers(),
+        App: {
+          render: () => (
+            <html>
+              <body>
+                <Child />
+              </body>
+            </html>
+          ),
+        },
+      }),
+    )
+    const body = response.text()
+    gate.resolve()
+    await expect(body).rejects.toBe(failure)
+    expect(router.serverSsr).toBeUndefined()
+  })
+
   test('request abort drops later Vue writes and terminates the response', async () => {
     const vue = createManualVueStream()
     rendererMocks.renderToWebStream.mockReturnValueOnce(vue.stream)

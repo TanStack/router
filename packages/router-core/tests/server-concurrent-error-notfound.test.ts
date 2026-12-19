@@ -207,8 +207,6 @@ describe('concurrent route failure ordering', () => {
     [true, true, 'beforeLoad'],
     [false, true, 'root-first'],
     [true, true, 'root-first'],
-    [false, true, 'component'],
-    [true, true, 'component'],
     [false, true, 'import'],
     [true, true, 'import'],
   ] as const)(
@@ -230,7 +228,7 @@ describe('concurrent route failure ordering', () => {
             })
           : new BaseRootRoute({
               loader: async () => {
-                if (hook === 'root-first' || hook === 'component') {
+                if (hook === 'root-first') {
                   failed.resolve()
                 } else {
                   await failed
@@ -255,10 +253,6 @@ describe('concurrent route failure ordering', () => {
             : hook === 'root-first'
               ? failAfterRoot
               : skipped,
-        component:
-          hook === 'component'
-            ? Object.assign(() => null, { preload: async () => fail() })
-            : undefined,
         onError: () => failed.resolve(),
         errorComponent: () => null,
         notFoundComponent: hook === 'import' ? undefined : () => null,

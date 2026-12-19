@@ -3,6 +3,7 @@ import { act, cleanup, render, screen } from '@testing-library/react'
 import { renderToString } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
+  Await,
   Match,
   Outlet,
   RouterContextProvider,
@@ -12,12 +13,67 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   notFound,
   rootRouteId,
   useMatch,
 } from '../src'
 
 afterEach(cleanup)
+
+test.each(['/', '/known/missing', '/known', '/error'])(
+  'a lazy pending component is ready when the root suspends during SSR at %s',
+  async (path) => {
+    const wait = createControlledPromise<string>()
+    const root = createRootRoute({
+      shellComponent: ({ children }) => (
+        <html>
+          <body>{children}</body>
+        </html>
+      ),
+      pendingComponent: lazyRouteComponent(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        return { default: () => <p>Loading root</p> }
+      }),
+      component: () => (
+        <Await promise={wait}>{(value) => <p>{value}</p>}</Await>
+      ),
+    })
+    const index = createRoute({ getParentRoute: () => root, path: '/' })
+    const known = createRoute({
+      getParentRoute: () => root,
+      path: 'known',
+      loader:
+        path === '/known'
+          ? () => {
+              throw notFound()
+            }
+          : undefined,
+      notFoundComponent: () => <p>Missing</p>,
+    })
+    const error = createRoute({
+      getParentRoute: () => root,
+      path: 'error',
+      loader: () => {
+        throw new Error('offline')
+      },
+      errorComponent: () => <p>Error</p>,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([index, known, error]),
+      history: createMemoryHistory({ initialEntries: [path] }),
+      isServer: true,
+    })
+    await router.load()
+    try {
+      expect(renderToString(<RouterProvider router={router} />)).toContain(
+        'Loading root',
+      )
+    } finally {
+      wait.resolve('ready')
+    }
+  },
+)
 
 test('rendering the root Match directly retains its shell', async () => {
   const router = createTestRouter()

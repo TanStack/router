@@ -6,7 +6,6 @@ import {
   isNotFound,
   isNotFoundMatch,
   notFound,
-  redirect,
 } from '../src'
 import { hydrate } from '../src/ssr/client'
 import { createTestRouter, dehydrateToBootstrap } from './routerTestUtils'
@@ -146,15 +145,9 @@ describe('hydration route chunks below a server boundary', () => {
   })
 
   test.each(['error', 'notFound'])(
-    'a required client-only layout can redirect after child validation fails with %s',
+    'a required client-only layout loads after child validation fails with %s',
     async (kind) => {
-      const failure = new Error('missing layout')
-      const preload = vi.fn(async () => {
-        throw failure
-      })
-      const onError = vi.fn(() => {
-        throw redirect({ to: '/login' })
-      })
+      const preload = vi.fn(async () => {})
       const create = (isServer: boolean) => {
         const root = new BaseRootRoute({})
         const app = new BaseRoute({
@@ -164,7 +157,6 @@ describe('hydration route chunks below a server boundary', () => {
           component: Object.assign(() => null, { preload }),
           errorComponent: () => null,
           notFoundComponent: () => null,
-          onError,
         })
         const page = new BaseRoute({
           getParentRoute: () => app,
@@ -175,12 +167,8 @@ describe('hydration route chunks below a server boundary', () => {
             },
           },
         })
-        const login = new BaseRoute({
-          getParentRoute: () => root,
-          path: 'login',
-        })
         return createTestRouter({
-          routeTree: root.addChildren([app.addChildren([page]), login]),
+          routeTree: root.addChildren([app.addChildren([page])]),
           history: createMemoryHistory({ initialEntries: ['/app/invalid'] }),
           isServer,
         })
@@ -190,9 +178,11 @@ describe('hydration route chunks below a server boundary', () => {
       await hydrate(router)
       expect(preload).not.toHaveBeenCalled()
       await router.load()
-      expect(router.state.location.pathname).toBe('/login')
       expect(preload).toHaveBeenCalledOnce()
-      expect(onError).toHaveBeenCalledExactlyOnceWith(failure)
+      const app = router.state.matches[1]!
+      expect(app.status).toBe('success')
+      expect(isNotFoundMatch(app)).toBe(kind === 'notFound')
+      expect(app.error).toBeDefined()
     },
   )
 

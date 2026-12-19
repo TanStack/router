@@ -9,27 +9,12 @@ import {
 } from '../src'
 import { createTestRouter, loadServerResponse } from './routerTestUtils'
 
-/**
- * A primary route chunk failure observed by the server loader phase (a route
- * component preload or lazyFn rejection) must go through the same route
- * failure lifecycle as loader failures: the route's onError runs,
- * redirect/notFound conversion applies, and the errorComponent boundary
- * chunk is loaded. Only boundary component chunk failures commit directly
- * without recursing into another boundary chunk.
- *
- * These tests use real server router loads and public component preload/lazy
- * route APIs.
- */
-
 describe('server route chunk failure lifecycle', () => {
-  test('calls route onError once and loads the errorComponent chunk when the route component chunk rejects', async () => {
-    const chunkError = new Error('component chunk failed')
+  test('calls onError once and loads the errorComponent when lazy options reject', async () => {
+    const chunkError = new Error('route options failed')
     const capturedErrors: Array<unknown> = []
     const events: Array<string> = []
 
-    const FailingComponent = Object.assign(() => null, {
-      preload: () => Promise.reject(chunkError),
-    })
     const ErrorBoundary = Object.assign(() => null, {
       preload: () => {
         events.push('errorComponent-preload')
@@ -45,9 +30,8 @@ describe('server route chunk failure lifecycle', () => {
         capturedErrors.push(error)
         events.push('onError')
       },
-      component: FailingComponent as any,
       errorComponent: ErrorBoundary as any,
-    })
+    }).lazy(() => Promise.reject(chunkError))
     const router = createTestRouter({
       routeTree: rootRoute.addChildren([chunkedRoute]),
       history: createMemoryHistory({ initialEntries: ['/chunked'] }),
@@ -67,11 +51,7 @@ describe('server route chunk failure lifecycle', () => {
   })
 
   test('a notFound thrown from onError for a route chunk failure sets 404 instead of 500', async () => {
-    const chunkError = new Error('component chunk failed')
-
-    const FailingComponent = Object.assign(() => null, {
-      preload: () => Promise.reject(chunkError),
-    })
+    const chunkError = new Error('route options failed')
 
     const rootRoute = new BaseRootRoute({})
     const chunkedRoute = new BaseRoute({
@@ -80,9 +60,8 @@ describe('server route chunk failure lifecycle', () => {
       onError: () => {
         throw notFound()
       },
-      component: FailingComponent as any,
       notFoundComponent: () => null,
-    })
+    }).lazy(() => Promise.reject(chunkError))
     const router = createTestRouter({
       routeTree: rootRoute.addChildren([chunkedRoute]),
       history: createMemoryHistory({ initialEntries: ['/chunked'] }),
@@ -100,30 +79,23 @@ describe('server route chunk failure lifecycle', () => {
   })
 
   test.each([false, true])(
-    'the first route-order chunk failure wins (server=%s)',
+    'the first route-order lazy options failure wins (server=%s)',
     async (isServer) => {
-      const rootError = new Error('root component failed')
-      const rootChunkGate = createControlledPromise<void>()
-      const childConverted = createControlledPromise<void>()
-      const RootComponent = Object.assign(() => null, {
-        preload: () => rootChunkGate,
-      })
-      const ChildComponent = Object.assign(() => null, {
-        preload: () => Promise.reject(new Error('child component failed')),
-      })
-
+      const rootError = new Error('root options failed')
+      const rootChunkGate = createControlledPromise<never>()
+      const childStarted = createControlledPromise<void>()
       const rootRoute = new BaseRootRoute({
-        component: RootComponent as any,
         errorComponent: () => null,
-      })
+      }).lazy(() => rootChunkGate)
       const childRoute = new BaseRoute({
         getParentRoute: () => rootRoute,
         path: '/child',
-        component: ChildComponent as any,
         onError: () => {
-          childConverted.resolve()
           throw redirect({ to: '/elsewhere' })
         },
+      }).lazy(async () => {
+        childStarted.resolve()
+        throw new Error('child options failed')
       })
       const router = createTestRouter({
         routeTree: rootRoute.addChildren([childRoute]),
@@ -134,7 +106,7 @@ describe('server route chunk failure lifecycle', () => {
       const responsePromise = isServer
         ? loadServerResponse(router, '/child')
         : router.load()
-      await childConverted
+      await childStarted
       rootChunkGate.reject(rootError)
       const response = await responsePromise
 
@@ -152,18 +124,12 @@ describe('server route chunk failure lifecycle', () => {
   )
 
   test('does not leave later chunk rejections unhandled after request abort', async () => {
-    const rootError = new Error('root component failed')
+    const rootError = new Error('root options failed')
     const abortError = new Error('request closed')
-    const rootChunkGate = createControlledPromise<void>()
+    const rootChunkGate = createControlledPromise<never>()
     const childChunkGate = createControlledPromise<void>()
     const rootChunkStarted = createControlledPromise<void>()
     const childChunkStarted = createControlledPromise<void>()
-    const RootComponent = Object.assign(() => null, {
-      preload: () => {
-        rootChunkStarted.resolve()
-        return rootChunkGate
-      },
-    })
     const ChildComponent = Object.assign(() => null, {
       preload: () => {
         childChunkStarted.resolve()
@@ -171,8 +137,10 @@ describe('server route chunk failure lifecycle', () => {
       },
     })
     const rootRoute = new BaseRootRoute({
-      component: RootComponent as any,
       errorComponent: () => null,
+    }).lazy(() => {
+      rootChunkStarted.resolve()
+      return rootChunkGate
     })
     const childRoute = new BaseRoute({
       getParentRoute: () => rootRoute,

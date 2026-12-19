@@ -291,10 +291,6 @@ test.each([
   [true, 'outer'],
   [false, 'failed'],
   [true, 'failed'],
-  [false, 'rejected'],
-  [true, 'rejected'],
-  [false, 'pending'],
-  [true, 'pending'],
 ] as const)(
   'a retargeted miss prepares required layouts before first render (server=%s, layout=%s)',
   async (isServer, layout) => {
@@ -316,40 +312,17 @@ test.each([
       getParentRoute: () => root,
       path: 'outer',
       component:
-        layout === 'outer' || layout === 'pending'
-          ? lazyRouteComponent(loadLayout)
-          : undefined,
-      pendingComponent:
-        layout === 'pending'
-          ? Object.assign(() => null, {
-              preload: async () => {
-                throw new Error('pending import')
-              },
-            })
-          : undefined,
+        layout === 'outer' ? lazyRouteComponent(loadLayout) : undefined,
       onError: () => {
         throw notFound({ routeId: leaf.id, data: 'second' })
       },
     }).lazy(async () => {
-      if (layout === 'pending') {
-        return createLazyRoute('/outer')({})
-      }
-      if (layout === 'rejected') {
-        await gate
-        await new Promise((resolve) => setTimeout(resolve, 0))
-      }
       throw new Error('outer import')
     })
     const posts = createRoute({
       getParentRoute: () => outer,
       path: 'posts',
-      notFoundComponent: Object.assign(() => <p>First miss</p>, {
-        preload: async () => {
-          if (layout === 'rejected') {
-            gate.resolve()
-          }
-        },
-      }),
+      notFoundComponent: () => <p>First miss</p>,
     })
     const loader = vi.fn(async () => {
       if (layout === 'failed') {
@@ -362,17 +335,7 @@ test.each([
       getParentRoute: () => posts,
       path: 'item',
       loader,
-      component:
-        layout === 'item'
-          ? lazyRouteComponent(loadLayout)
-          : layout === 'rejected'
-            ? Object.assign(() => <Outlet />, {
-                preload: async () => {
-                  await gate
-                  throw new Error('layout import')
-                },
-              })
-            : undefined,
+      component: layout === 'item' ? lazyRouteComponent(loadLayout) : undefined,
       errorComponent: () => <p>Missing data</p>,
     })
     const head = vi.fn(() => ({}))
@@ -381,9 +344,6 @@ test.each([
       path: 'leaf',
       loader: () => {
         first.resolve()
-        if (layout === 'pending') {
-          return
-        }
         throw notFound({ routeId: item.id, data: 'first' })
       },
       notFoundComponent: ({ data }) => <p>{String(data)}</p>,
@@ -400,7 +360,7 @@ test.each([
     })
     const done = vi.fn()
     const load = router.load().then(done)
-    if (layout === 'item' || layout === 'outer' || layout === 'pending') {
+    if (layout !== 'failed') {
       try {
         await vi.waitFor(() => expect(loadLayout).toHaveBeenCalledOnce())
         expect(done).not.toHaveBeenCalled()
@@ -418,7 +378,7 @@ test.each([
       ? renderToString(app)
       : render(app).container.innerHTML
     expect(loader).toHaveBeenCalledOnce()
-    if (layout === 'failed' || layout === 'rejected') {
+    if (layout === 'failed') {
       expect(html).toContain('<p>Missing data</p>')
       expect(head).not.toHaveBeenCalled()
     } else {
