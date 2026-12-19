@@ -1,3 +1,4 @@
+import { setImmediate } from 'node:timers/promises'
 import { createScenarioSetup } from '../../harness'
 import { assertStepResult, scenarioSteps } from '../shared'
 import type * as App from './src/main'
@@ -12,6 +13,8 @@ export function setup() {
     frameworkLabel: 'React',
     mount: mountTestApp,
     steps: scenarioSteps,
+    // Without a task boundary, React coalesces scheduler work across clicks.
+    afterPreload: setImmediate,
     assertAfterStep: assertStepResult,
   })
 }

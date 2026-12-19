@@ -5,12 +5,15 @@ import {
 } from '@tanstack/history'
 import { JSDOM } from 'jsdom'
 import { getRequiredLink, waitForRequiredLink } from '../setup-helpers.ts'
+import type { AnyRouteMatch } from '@tanstack/router-core'
+
+type PreloadResult = Array<AnyRouteMatch> | undefined
 
 export interface ScenarioRouter {
   load: () => Promise<void>
   subscribe: (eventType: 'onRendered', callback: () => void) => () => void
   navigate: (options: any) => Promise<void>
-  preloadRoute: (options: any) => Promise<any>
+  preloadRoute: (options: any) => Promise<PreloadResult>
   invalidate: () => Promise<void>
   history: {
     back: () => void
@@ -27,9 +30,8 @@ export interface MountedScenarioApp {
 /**
  * A single benchmark step. Plain strings are link-click steps (the common
  * case). Steps that change the router location (`click`, `navigate`, `back`,
- * `forward`, `go`) are awaited through the router's `onRendered` event; steps
- * that do background work (`hover`, `preload`, `invalidate`) are awaited
- * through a fixed number of 0ms timer hops so the loop stays deterministic.
+ * `forward`, `go`) are awaited through the router's `onRendered` event.
+ * Intent and programmatic preloads await the router's preload promise.
  */
 export type ScenarioStep =
   | string
@@ -53,11 +55,10 @@ export type ScenarioStep =
        * `mouseEnter` from `mouseover`, and Solid/Vue attach a native
        * `mouseover` preload handler. (Solid/Vue also listen to `mouseenter` —
        * dispatching both events would run the preload pipeline twice for them
-       * but only once for React.) Then settles via counted 0ms hops.
+       * but only once for React.) Requires `defaultPreloadDelay: 0`.
        */
       type: 'hover'
       testId: string
-      settleHops?: number
     }
   | {
       /**
@@ -69,11 +70,41 @@ export type ScenarioStep =
       run: () => void | Promise<void>
     }
   | { type: 'navigate'; getOptions: () => object }
-  | { type: 'preload'; getOptions: () => object; settleHops?: number }
+  | { type: 'preload'; getOptions: () => object }
   | { type: 'invalidate'; settleHops?: number }
   | { type: 'back' }
   | { type: 'forward' }
   | { type: 'go'; delta: number }
+
+async function hoverLink(
+  router: ScenarioRouter,
+  link: HTMLAnchorElement,
+  testId: string,
+) {
+  // dispatchEvent doesn't return the handler's promise. Observe just this
+  // synchronous dispatch without triggering a second preload.
+  const preload = router.preloadRoute
+  const calls: Array<Promise<PreloadResult>> = []
+  router.preloadRoute = (options) => {
+    const result = preload.call(router, options)
+    calls.push(result)
+    return result
+  }
+  try {
+    link.dispatchEvent(
+      new MouseEvent('mouseover', { bubbles: true, cancelable: true }),
+    )
+  } finally {
+    router.preloadRoute = preload
+  }
+  if (calls.length !== 1) {
+    await Promise.all(calls)
+    throw new Error(
+      `Hover "${testId}" started ${calls.length} preloads; expected one`,
+    )
+  }
+  return calls[0]!
+}
 
 /**
  * One macrotask turn via `setImmediate` rather than `setTimeout(0)`: both
@@ -269,11 +300,14 @@ export interface ScenarioSetupOptions {
    * end at the starting location for the next lap.
    */
   steps: ReadonlyArray<ScenarioStep>
+  /** Yield to framework work queued by the preceding navigation, if needed. */
+  afterPreload?: () => Promise<void>
   /** Sanity check run once per step during the warm-up lap in `before()`. */
   assertAfterStep?: (
     stepIndex: number,
     container: HTMLElement,
     history: RouterHistory,
+    preloaded: PreloadResult,
   ) => void
   /**
    * URL used to initialize the fresh history before mounting (default '/').
@@ -311,7 +345,7 @@ export function createScenarioSetup(options: ScenarioSetupOptions) {
 
   const notInitialized = () =>
     Promise.reject(new Error('Benchmark not initialized'))
-  let next: () => Promise<void> = notInitialized
+  let next: () => Promise<PreloadResult> = notInitialized
   let teardown: (() => void) | undefined
 
   async function before() {
@@ -375,7 +409,7 @@ export function createScenarioSetup(options: ScenarioSetupOptions) {
         resolveRendered = resolveNext
       })
 
-    const runStep = async (step: ScenarioStep) => {
+    const runStep = async (step: ScenarioStep): Promise<PreloadResult> => {
       if (typeof step === 'string') {
         step = { type: 'click', testId: step }
       }
@@ -401,13 +435,20 @@ export function createScenarioSetup(options: ScenarioSetupOptions) {
           }
           return
         }
-        case 'hover': {
-          const link = getRequiredLink(container, step.testId, cachedLinks)
-          link.dispatchEvent(
-            new MouseEvent('mouseover', { bubbles: true, cancelable: true }),
-          )
-          await settle(step.settleHops ?? 4)
-          return
+        case 'hover':
+        case 'preload': {
+          const matches =
+            step.type === 'hover'
+              ? await hoverLink(
+                  router,
+                  getRequiredLink(container, step.testId, cachedLinks),
+                  step.testId,
+                )
+              : await router.preloadRoute(step.getOptions())
+          if (options.afterPreload) {
+            await options.afterPreload()
+          }
+          return matches
         }
         case 'run': {
           await step.run()
@@ -417,11 +458,6 @@ export function createScenarioSetup(options: ScenarioSetupOptions) {
           const renderedPromise = rendered()
           router.navigate(step.getOptions())
           await renderedPromise
-          return
-        }
-        case 'preload': {
-          await router.preloadRoute(step.getOptions())
-          await settle(step.settleHops ?? 2)
           return
         }
         case 'invalidate': {
@@ -473,8 +509,13 @@ export function createScenarioSetup(options: ScenarioSetupOptions) {
     // One warm-up lap that also sanity-checks each step's observable output,
     // so measurement starts from a known state.
     for (const [index, step] of options.steps.entries()) {
-      await runStep(step)
-      options.assertAfterStep?.(index, container, historyResource.history)
+      const preloaded = await runStep(step)
+      options.assertAfterStep?.(
+        index,
+        container,
+        historyResource.history,
+        preloaded,
+      )
     }
     await finishBatch()
 
