@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { Component } from 'react'
+import { renderToString } from 'react-dom/server'
 import {
   RouterProvider,
   createBrowserHistory,
@@ -75,6 +76,32 @@ function createTestRouter(disableGlobalCatchBoundary: boolean) {
 }
 
 describe('disableGlobalCatchBoundary option', () => {
+  test.each([false, true])(
+    'SSR keeps InnerWrap around an empty tree and a route error (disabled: %s)',
+    async (disableGlobalCatchBoundary) => {
+      const router = createRouter({
+        routeTree: createRootRoute({
+          loader: () => {
+            throw new Error('Load failed')
+          },
+          errorComponent: () => <p>Route error</p>,
+        }),
+        history,
+        isServer: true,
+        disableGlobalCatchBoundary,
+        InnerWrap: ({ children }) => <main>{children}</main>,
+      })
+
+      expect(renderToString(<RouterProvider router={router} />)).toBe(
+        '<main></main>',
+      )
+      await router.load()
+      expect(renderToString(<RouterProvider router={router} />)).toBe(
+        '<main><p>Route error</p></main>',
+      )
+    },
+  )
+
   test('catches errors in global boundary when disableGlobalCatchBoundary is false', async () => {
     const router = createTestRouter(false)
 
