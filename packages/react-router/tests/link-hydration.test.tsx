@@ -42,7 +42,9 @@ test.each(['pending', 'committed', 'masked reload'])(
     function routes(LateFooter: React.ComponentType) {
       const root = createRootRoute({
         validateSearch: (search) => search,
-        search: { middlewares: [retainSearchParams(['filter'])] },
+        search: {
+          middlewares: [retainSearchParams<Record<string, unknown>>(['filter'])],
+        },
         component: () => (
           <>
             <Link to="/about" hash={phase === 'committed' ? 'section' : ''}>
