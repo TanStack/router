@@ -2,14 +2,20 @@
 
 import * as React from 'react'
 import { useSelector } from '@tanstack/react-store'
-import { isNotFound, rootRouteId } from '@tanstack/router-core'
+import {
+  _getFallbackComponent,
+  isNotFound,
+  isNotFoundMatch,
+  rootRouteId,
+} from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { CatchBoundary, ErrorComponent } from './CatchBoundary'
 import { useRouter } from './useRouter'
 import { matchContext } from './matchContext'
-import { renderRouteNotFound } from './renderRouteNotFound'
+import { DefaultGlobalNotFound } from './not-found'
 import { ScrollRestoration } from './scroll-restoration'
 import { ClientOnly } from './ClientOnly'
+import { reactUse } from './utils'
 import {
   nonRouteComponentContext,
   wrapInNonRouteComponentContext,
@@ -17,6 +23,7 @@ import {
 import type {
   AnyRoute,
   AnyRouteMatch,
+  NotFoundRouteProps,
   RootRouteOptions,
 } from '@tanstack/router-core'
 
@@ -119,7 +126,11 @@ export function matchView(
       <CatchBoundary
         getResetKey={getResetKey}
         errorComponent={({ error }) => {
-          if (!isNotFound(error) || (error.routeId ??= routeId) !== routeId) {
+          if (
+            isNotFoundMatch(match) ||
+            !isNotFound(error) ||
+            (error.routeId ??= routeId) !== routeId
+          ) {
             throw error
           }
           const notFoundElement = React.createElement(
@@ -142,11 +153,14 @@ export function matchView(
     content = (
       <CatchBoundary
         getResetKey={getResetKey}
-        errorComponent={routeErrorComponent as any}
+        errorComponent={
+          match._error || match.status === 'error'
+            ? rethrow
+            : routeErrorComponent
+        }
         onCatch={(error, errorInfo) => {
           // Not-found errors belong to the enclosing not-found boundary.
           if (isNotFound(error)) {
-            error.routeId ??= routeId
             throw error
           }
           if (process.env.NODE_ENV !== 'production') {
@@ -166,7 +180,9 @@ export function matchView(
     canSuspend &&
     (wrapInSuspense ||
       pendingElement ||
-      (errorComponent as any)?.preload ||
+      // A warmed lazy component clears the value, not the property.
+      // Keep Suspense in place so the layout doesn't remount.
+      (errorComponent && 'preload' in errorComponent) ||
       resolvedNoSsr)
   ) {
     content = (
@@ -174,13 +190,15 @@ export function matchView(
     )
   }
 
+  // React 19 places trailing scripts before </body>. React 18 closes a
+  // shell-less root document first, so use its outlet when it renders.
   const scrollRestoration =
     (isServer ?? router.isServer) &&
-    route.parentRoute?.id === rootRouteId &&
-    router.options.scrollRestoration ? (
+    router.options.scrollRestoration &&
+    route.isRoot &&
+    (Shell || reactUse || match.status !== 'success') ? (
       <ScrollRestoration />
     ) : null
-
   return Shell ? (
     <matchContext.Provider value={routeId}>
       <Shell>
@@ -239,34 +257,50 @@ export const MatchInner = React.memo(function MatchInnerImpl({
     return renderPending(router, route)
   }
 
-  if (match.status === 'notFound') {
-    return renderRouteNotFound(router, route, match.error)
-  }
-
-  if (match.status === 'error') {
-    if (isServer ?? router.isServer) {
-      const RouteErrorComponent =
-        (route.options.errorComponent ??
-          router.options.defaultErrorComponent) ||
-        ErrorComponent
-      const errorElement = (
-        <RouteErrorComponent
-          error={match.error}
-          reset={undefined as any}
-          info={{
-            componentStack: '',
-          }}
-        />
-      )
-      return process.env.NODE_ENV !== 'production'
-        ? wrapInNonRouteComponentContext(errorElement, 'errorComponent')
-        : errorElement
-    }
-    throw match.error
-  }
-
-  return out
+  return match.status === 'success' ? out : renderFallback(router, match)
 })
+
+// Keep the boundary mounted around the layout, but let a broken fallback
+// escape instead of asking it to handle its own render error.
+function rethrow({ error }: { error: unknown }): never {
+  throw error
+}
+
+function renderFallback(
+  router: ReturnType<typeof useRouter>,
+  match: AnyRouteMatch,
+) {
+  const Component = _getFallbackComponent(router, match)
+  const missing = isNotFoundMatch(match)
+  if (!Component) {
+    if (missing) {
+      if (process.env.NODE_ENV !== 'production') {
+        console.warn(
+          `Warning: A notFoundError was encountered on the route with ID "${match.routeId}", but a notFoundComponent option was not configured, nor was a router level defaultNotFoundComponent configured. Consider configuring at least one of these to avoid TanStack Router's overly generic defaultNotFoundComponent (<p>Not Found</p>)`,
+        )
+      }
+      return <DefaultGlobalNotFound />
+    }
+    if (
+      !(isServer ?? router.isServer) &&
+      router.options.disableGlobalCatchBoundary
+    ) {
+      throw match.error
+    }
+  }
+  const View = Component || ErrorComponent
+  const element = missing ? (
+    <View {...(match.error as NotFoundRouteProps)} />
+  ) : (
+    <View error={match.error} reset={() => {}} info={{ componentStack: '' }} />
+  )
+  return process.env.NODE_ENV !== 'production'
+    ? wrapInNonRouteComponentContext(
+        element,
+        missing ? 'notFoundComponent' : 'errorComponent',
+      )
+    : element
+}
 
 /**
  * Render the next child match in the route tree. Typically used inside
@@ -294,7 +328,10 @@ export const Outlet = React.memo(function OutletImpl() {
       routeId !== router.options.notFoundRoute?.id
         ? router.stores.byRoute.get(routeId)?.get()
         : matches.find((match) => match.routeId === routeId)
-    return parent && (parent._notFound ? parent : matches[parent.index + 1])
+    return (
+      parent &&
+      (parent._notFound || parent._error ? parent : matches[parent.index + 1])
+    )
   }
   const child =
     (isServer ?? router.isServer)
@@ -305,10 +342,22 @@ export const Outlet = React.memo(function OutletImpl() {
   if (!child) {
     return null
   }
+  const scrollRestoration =
+    (isServer ?? router.isServer) &&
+    !reactUse &&
+    routeId === rootRouteId &&
+    router.options.scrollRestoration &&
+    !(router.routeTree.options as RootRouteOptions).shellComponent ? (
+      <ScrollRestoration />
+    ) : null
   if (child.routeId === routeId) {
-    return renderRouteNotFound(router, router.routesById[routeId], child.error)
+    return (
+      <>
+        {renderFallback(router, child)}
+        {scrollRestoration}
+      </>
+    )
   }
-
   // The owner of Suspense must observe the publication even if the child
   // suspended before it could subscribe.
   const nextMatch = matchView(router, child)
@@ -317,6 +366,7 @@ export const Outlet = React.memo(function OutletImpl() {
     return (
       <React.Suspense fallback={renderPending(router)}>
         {nextMatch}
+        {scrollRestoration}
       </React.Suspense>
     )
   }

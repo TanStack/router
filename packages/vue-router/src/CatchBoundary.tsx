@@ -1,27 +1,55 @@
 import * as Vue from 'vue'
+import { isPromise } from '@tanstack/router-core'
+import { isServer } from '@tanstack/router-core/isServer'
 import { renderInNonRouteComponentContext } from './nonRouteComponentContext'
+import { useRouter } from './useRouter'
 import type { ErrorRouteComponent } from './route'
 
 type CatchBoundaryProps = {
   getResetKey: () => unknown
-  children: Vue.VNode
+  children?: Vue.VNode
   errorComponent?: ErrorRouteComponent | Vue.Component
   onCatch?: (error: unknown) => void
+  accept?: (error: unknown) => boolean
 }
+
+// Invoke the slot below the boundary without making its identity the component type.
+const Content: Vue.FunctionalComponent = (_, { slots }) => slots.default!()
 
 const VueErrorBoundary = Vue.defineComponent({
   name: 'VueErrorBoundary',
   props: {
     onError: Function,
+    accept: Function,
     resetKey: [String, Number, Object],
     children: null,
     errorComponent: null,
   },
-  setup(props) {
-    const error = Vue.shallowRef<[unknown] | 0>(0)
+  setup(props, { slots }) {
+    const content = () =>
+      slots.default
+        ? Vue.h(Content, null, slots)
+        : (props.children as Vue.VNode)
+    if (
+      isServer ??
+      useRouter({ warn: false })?.isServer ??
+      typeof document === 'undefined'
+    ) {
+      Vue.onErrorCaptured((err) => {
+        if (props.accept && !props.accept(err)) {
+          return
+        }
+        if (!isPromise(err)) {
+          props.onError?.(err)
+        }
+        return false
+      })
+      return content
+    }
+    const error = Vue.shallowRef<{ cause: unknown; rendered?: true }>()
 
     const reset = () => {
-      error.value = 0
+      error.value = undefined
     }
 
     Vue.watch(
@@ -34,14 +62,15 @@ const VueErrorBoundary = Vue.defineComponent({
     )
 
     Vue.onErrorCaptured((err: unknown) => {
-      if (
-        err instanceof Promise ||
-        (err && typeof (err as any).then === 'function')
-      ) {
+      if (error.value?.rendered || (props.accept && !props.accept(err))) {
+        return
+      }
+      // Vue may render after setup throws. Only a failing fallback should escape.
+      if (error.value || isPromise(err)) {
         return false
       }
 
-      error.value = [err]
+      error.value = { cause: err }
 
       if (props.onError) {
         props.onError(err)
@@ -52,12 +81,13 @@ const VueErrorBoundary = Vue.defineComponent({
 
     return () => {
       if (!error.value) {
-        return props.children as Vue.VNode
+        return content()
       }
 
+      error.value.rendered = true
       const errorComponent = props.errorComponent ?? ErrorComponent
       const errorProps = {
-        error: error.value[0],
+        error: error.value.cause,
         reset,
       }
 
@@ -72,13 +102,21 @@ const VueErrorBoundary = Vue.defineComponent({
   },
 })
 
-export function CatchBoundary(props: CatchBoundaryProps) {
-  return Vue.h(VueErrorBoundary, {
-    resetKey: props.getResetKey() as any,
-    onError: props.onCatch,
-    children: props.children,
-    errorComponent: props.errorComponent,
-  })
+export function CatchBoundary(
+  props: CatchBoundaryProps,
+  context?: Pick<Vue.SetupContext, 'slots'>,
+) {
+  return Vue.h(
+    VueErrorBoundary,
+    {
+      resetKey: props.getResetKey() as any,
+      onError: props.onCatch,
+      accept: props.accept,
+      children: props.children,
+      errorComponent: props.errorComponent,
+    },
+    context?.slots,
+  )
 }
 CatchBoundary.inheritAttrs = false
 CatchBoundary.props = ['getResetKey', 'children', 'errorComponent', 'onCatch']

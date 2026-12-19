@@ -99,50 +99,57 @@ describe('server route chunk failure lifecycle', () => {
     expect(match?.error).toEqual(expect.objectContaining({ isNotFound: true }))
   })
 
-  test('the first route-order chunk failure determines the response', async () => {
-    const rootError = new Error('root component failed')
-    const rootChunkGate = createControlledPromise<void>()
-    const childConverted = createControlledPromise<void>()
-    const RootComponent = Object.assign(() => null, {
-      preload: () => rootChunkGate,
-    })
-    const ChildComponent = Object.assign(() => null, {
-      preload: () => Promise.reject(new Error('child component failed')),
-    })
+  test.each([false, true])(
+    'the first route-order chunk failure wins (server=%s)',
+    async (isServer) => {
+      const rootError = new Error('root component failed')
+      const rootChunkGate = createControlledPromise<void>()
+      const childConverted = createControlledPromise<void>()
+      const RootComponent = Object.assign(() => null, {
+        preload: () => rootChunkGate,
+      })
+      const ChildComponent = Object.assign(() => null, {
+        preload: () => Promise.reject(new Error('child component failed')),
+      })
 
-    const rootRoute = new BaseRootRoute({
-      component: RootComponent as any,
-      errorComponent: () => null,
-    })
-    const childRoute = new BaseRoute({
-      getParentRoute: () => rootRoute,
-      path: '/child',
-      component: ChildComponent as any,
-      onError: () => {
-        childConverted.resolve()
-        throw redirect({ to: '/elsewhere' })
-      },
-    })
-    const router = createTestRouter({
-      routeTree: rootRoute.addChildren([childRoute]),
-      history: createMemoryHistory({ initialEntries: ['/child'] }),
-      isServer: true,
-    })
+      const rootRoute = new BaseRootRoute({
+        component: RootComponent as any,
+        errorComponent: () => null,
+      })
+      const childRoute = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/child',
+        component: ChildComponent as any,
+        onError: () => {
+          childConverted.resolve()
+          throw redirect({ to: '/elsewhere' })
+        },
+      })
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([childRoute]),
+        history: createMemoryHistory({ initialEntries: ['/child'] }),
+        isServer,
+      })
 
-    const responsePromise = loadServerResponse(router, '/child')
-    await childConverted
-    rootChunkGate.reject(rootError)
-    const response = await responsePromise
+      const responsePromise = isServer
+        ? loadServerResponse(router, '/child')
+        : router.load()
+      await childConverted
+      rootChunkGate.reject(rootError)
+      const response = await responsePromise
 
-    expect(response.status).toBe(500)
-    expect(response.headers.get('Location')).toBeNull()
-    expect(router.state.matches).toHaveLength(2)
-    expect(router.state.matches[0]).toMatchObject({
-      routeId: rootRoute.id,
-      status: 'error',
-      error: rootError,
-    })
-  })
+      if (response) {
+        expect(response.status).toBe(500)
+        expect(response.headers.get('Location')).toBeNull()
+      }
+      expect(router.state.matches).toHaveLength(2)
+      expect(router.state.matches[0]).toMatchObject({
+        routeId: rootRoute.id,
+        status: 'error',
+        error: rootError,
+      })
+    },
+  )
 
   test('does not leave later chunk rejections unhandled after request abort', async () => {
     const rootError = new Error('root component failed')

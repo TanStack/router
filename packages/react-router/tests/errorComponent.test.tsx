@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { renderToString } from 'react-dom/server'
 
 import {
   CatchBoundary,
   ErrorComponent,
   HeadContent,
   Link,
+  Match,
   Outlet,
+  RouterContextProvider,
   RouterProvider,
   Scripts,
   createBrowserHistory,
@@ -16,6 +19,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   notFound,
 } from '../src'
 import {
@@ -279,6 +283,343 @@ describe.each([true, false])(
     })
   },
 )
+
+test.each([
+  [false, 'item'],
+  [true, 'item'],
+  [false, 'outer'],
+  [true, 'outer'],
+  [false, 'failed'],
+  [true, 'failed'],
+  [false, 'rejected'],
+  [true, 'rejected'],
+  [false, 'pending'],
+  [true, 'pending'],
+] as const)(
+  'a retargeted miss prepares required layouts before first render (server=%s, layout=%s)',
+  async (isServer, layout) => {
+    const gate = createControlledPromise<void>()
+    const first = createControlledPromise<void>()
+    const loadLayout = vi.fn(async () => {
+      await gate
+      return {
+        default: () => (
+          <main>
+            Layout
+            <Outlet />
+          </main>
+        ),
+      }
+    })
+    const root = createRootRoute()
+    const outer = createRoute({
+      getParentRoute: () => root,
+      path: 'outer',
+      component:
+        layout === 'outer' || layout === 'pending'
+          ? lazyRouteComponent(loadLayout)
+          : undefined,
+      pendingComponent:
+        layout === 'pending'
+          ? Object.assign(() => null, {
+              preload: async () => {
+                throw new Error('pending import')
+              },
+            })
+          : undefined,
+      onError: () => {
+        throw notFound({ routeId: leaf.id, data: 'second' })
+      },
+    }).lazy(async () => {
+      if (layout === 'pending') {
+        return createLazyRoute('/outer')({})
+      }
+      if (layout === 'rejected') {
+        await gate
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      }
+      throw new Error('outer import')
+    })
+    const posts = createRoute({
+      getParentRoute: () => outer,
+      path: 'posts',
+      notFoundComponent: Object.assign(() => <p>First miss</p>, {
+        preload: async () => {
+          if (layout === 'rejected') {
+            gate.resolve()
+          }
+        },
+      }),
+    })
+    const loader = vi.fn(async () => {
+      if (layout === 'failed') {
+        await first
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        throw new Error('missing data')
+      }
+    })
+    const item = createRoute({
+      getParentRoute: () => posts,
+      path: 'item',
+      loader,
+      component:
+        layout === 'item'
+          ? lazyRouteComponent(loadLayout)
+          : layout === 'rejected'
+            ? Object.assign(() => <Outlet />, {
+                preload: async () => {
+                  await gate
+                  throw new Error('layout import')
+                },
+              })
+            : undefined,
+      errorComponent: () => <p>Missing data</p>,
+    })
+    const head = vi.fn(() => ({}))
+    const leaf = createRoute({
+      getParentRoute: () => item,
+      path: 'leaf',
+      loader: () => {
+        first.resolve()
+        if (layout === 'pending') {
+          return
+        }
+        throw notFound({ routeId: item.id, data: 'first' })
+      },
+      notFoundComponent: ({ data }) => <p>{String(data)}</p>,
+      head,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([
+        outer.addChildren([posts.addChildren([item.addChildren([leaf])])]),
+      ]),
+      history: createMemoryHistory({
+        initialEntries: ['/outer/posts/item/leaf'],
+      }),
+      isServer,
+    })
+    const done = vi.fn()
+    const load = router.load().then(done)
+    if (layout === 'item' || layout === 'outer' || layout === 'pending') {
+      try {
+        await vi.waitFor(() => expect(loadLayout).toHaveBeenCalledOnce())
+        expect(done).not.toHaveBeenCalled()
+      } finally {
+        gate.resolve()
+      }
+    }
+    await load
+    const app = (
+      <RouterContextProvider router={router}>
+        <Match routeId={root.id} />
+      </RouterContextProvider>
+    )
+    const html = isServer
+      ? renderToString(app)
+      : render(app).container.innerHTML
+    expect(loader).toHaveBeenCalledOnce()
+    if (layout === 'failed' || layout === 'rejected') {
+      expect(html).toContain('<p>Missing data</p>')
+      expect(head).not.toHaveBeenCalled()
+    } else {
+      expect(html).toContain('Layout')
+      expect(html).toContain('<p>second</p>')
+      expect(head).toHaveBeenCalledOnce()
+    }
+  },
+)
+
+test.each([false, true])(
+  'a guard that remains the handler does not restart a rejected lazy fallback (server=%s)',
+  async (isServer) => {
+    const rootImport = createControlledPromise<void>()
+    const retry = createControlledPromise<void>()
+    const importer = vi
+      .fn(async () => {
+        await retry
+        return { default: MyErrorComponent }
+      })
+      .mockRejectedValueOnce(new Error('fallback failed'))
+    const root = createRootRoute({
+      onError: () => {
+        throw notFound({ routeId: child.id })
+      },
+    }).lazy(async () => {
+      await rootImport
+      throw new Error('root import')
+    })
+    const item = createRoute({
+      getParentRoute: () => root,
+      path: 'item',
+      beforeLoad: throwFn,
+      errorComponent: lazyRouteComponent(importer),
+    })
+    const child = createRoute({
+      getParentRoute: () => item,
+      path: 'child',
+      notFoundComponent: () => null,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([item.addChildren([child])]),
+      history: createMemoryHistory({ initialEntries: ['/item/child'] }),
+      isServer,
+    })
+    const done = vi.fn()
+    const load = router.load().then(done)
+    try {
+      await vi.waitFor(() => expect(importer).toHaveBeenCalledOnce())
+      rootImport.resolve()
+      await vi.waitFor(() => expect(done).toHaveBeenCalledOnce())
+      expect(importer).toHaveBeenCalledOnce()
+    } finally {
+      rootImport.resolve()
+      retry.resolve()
+      await load
+    }
+  },
+)
+
+test.each([false, true])(
+  'a root without data shows the intervening error inside its shell (server=%s)',
+  async (isServer) => {
+    const onCatch = vi.fn()
+    const root = createRootRoute({
+      shellComponent: ({ children }) => <main>{children}</main>,
+      loader: (): { name: string } => {
+        throw notFound({ routeId: '/item/child' })
+      },
+      component: () => (
+        <section>
+          {root.useLoaderData().name}
+          <Outlet />
+        </section>
+      ),
+      errorComponent: MyErrorComponent,
+      onCatch,
+    })
+    const item = createRoute({
+      getParentRoute: () => root,
+      path: 'item',
+      loader: () => {
+        throw new Error('offline')
+      },
+    })
+    const child = createRoute({
+      getParentRoute: () => item,
+      path: 'child',
+      notFoundComponent: () => <p>Missing</p>,
+    })
+    const path = '/item/child'
+    const router = createRouter({
+      routeTree: root.addChildren([item.addChildren([child])]),
+      history: createMemoryHistory({ initialEntries: [path] }),
+      isServer,
+    })
+    if (isServer) {
+      const response = await createRequestHandler({
+        request: new Request(`http://localhost${path}`),
+        createRouter: () => router,
+      })(({ router, responseHeaders }) =>
+        renderRouterToString({
+          router,
+          responseHeaders,
+          children: <RouterServer router={router} />,
+        }),
+      )
+      expect(response.status).toBe(500)
+      const doc = new DOMParser().parseFromString(
+        await response.text(),
+        'text/html',
+      )
+      expect(doc.querySelector('main')?.textContent).toBe('Error: offline')
+    } else {
+      render(<RouterProvider router={router} />)
+      expect(await screen.findByRole('main')).toHaveTextContent(
+        'Error: offline',
+      )
+      expect(onCatch).not.toHaveBeenCalled()
+    }
+  },
+)
+
+test('an error thrown by a load fallback reaches the outer route', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const offline = new Error('offline')
+  const root = createRootRoute({ errorComponent: MyErrorComponent })
+  const section = createRoute({
+    getParentRoute: () => root,
+    path: 'section',
+    errorComponent: ({ error }) => {
+      if (error === offline) {
+        throw new Error('fallback failed')
+      }
+      return <p>Re-entered the failed fallback</p>
+    },
+  })
+  const child = createRoute({
+    getParentRoute: () => section,
+    path: 'child',
+    loader: () => {
+      throw offline
+    },
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([section.addChildren([child])]),
+    history: createMemoryHistory({ initialEntries: ['/section/child'] }),
+  })
+  await router.load()
+  render(<RouterProvider router={router} />)
+  expect(screen.getByText('Error: fallback failed')).toBeVisible()
+})
+
+test('a lazy load fallback keeps the layout and retries only on invalidation', async () => {
+  const onCatch = vi.fn()
+  const loader = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue('ready')
+  const root = createRootRoute({})
+  const section = createRoute({
+    getParentRoute: () => root,
+    path: 'section',
+    component: () => (
+      <main>
+        <input />
+        <Outlet />
+      </main>
+    ),
+    errorComponent: lazyRouteComponent(async () => ({
+      default: ({ reset }: ErrorComponentProps) => (
+        <button onClick={reset}>Offline</button>
+      ),
+    })),
+    onCatch,
+  })
+  const child = createRoute({
+    getParentRoute: () => section,
+    path: 'child',
+    loader,
+    component: () => <p>Ready</p>,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([section.addChildren([child])]),
+    history: createMemoryHistory({ initialEntries: ['/section'] }),
+    defaultErrorComponent: MyErrorComponent,
+  })
+  await router.load()
+  render(<RouterProvider router={router} />)
+  const input = screen.getByRole('textbox')
+  await act(() => router.navigate({ to: '/section/child' }))
+  const fallback = screen.getByText('Offline')
+  fireEvent.click(fallback)
+  expect(screen.getByText('Offline')).toBe(fallback)
+  expect(loader).toHaveBeenCalledOnce()
+  expect(onCatch).not.toHaveBeenCalled()
+  await act(() => router.invalidate())
+  expect(screen.getByText('Ready')).toBeVisible()
+  expect(screen.getByRole('textbox')).toBe(input)
+})
 
 test('global catch boundary resets when a background child generation recovers', async () => {
   const refresh = createControlledPromise<number>()

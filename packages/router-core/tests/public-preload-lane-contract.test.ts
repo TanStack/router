@@ -14,6 +14,47 @@ afterEach(() => {
 })
 
 describe('public preload lane contracts', () => {
+  test('component preparation can preload the same in-flight loader', async () => {
+    const loader = vi.fn(() => 'shared')
+    let preload: Promise<unknown> | undefined
+    const root = new BaseRootRoute({})
+    const page = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'page',
+      loader,
+      component: Object.assign(() => null, {
+        preload: vi.fn().mockImplementationOnce(() => {
+          preload = router.preloadRoute({ to: '/page' })
+        }),
+      }),
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([page]),
+      history: createMemoryHistory({ initialEntries: ['/page'] }),
+    })
+    await router.load()
+    await preload
+    expect(loader).toHaveBeenCalledOnce()
+    expect(router.state.matches.at(-1)?.loaderData).toBe('shared')
+  })
+
+  test('clearing a failing preload from onError also cancels its head', async () => {
+    const head = vi.fn(() => ({}))
+    const root = new BaseRootRoute({})
+    const child = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'child',
+      beforeLoad: () => {
+        throw new Error('canceled')
+      },
+      onError: () => router.clearCache(),
+      head,
+    })
+    const router = createTestRouter({ routeTree: root.addChildren([child]) })
+    expect(await router.preloadRoute({ to: '/child' })).toBeUndefined()
+    expect(head).not.toHaveBeenCalled()
+  })
+
   test('completed preload matches retain context without caching beforeLoad context', async () => {
     let beforeLoadGeneration = 0
     const loader = vi.fn(() => 'loader data')

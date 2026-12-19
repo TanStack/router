@@ -172,6 +172,23 @@ describe.each([true, false])(
   },
 )
 
+test('the built-in fallback displays the latest error on revalidation', async () => {
+  let attempt = 0
+  const root = createRootRoute({
+    loader: () => {
+      throw new Error(`attempt ${++attempt}`)
+    },
+  })
+  const router = createRouter({
+    routeTree: root,
+    history: createMemoryHistory(),
+  })
+  render(() => <RouterProvider router={router} />)
+  await screen.findByText('attempt 1')
+  await router.invalidate()
+  expect(screen.getByText('attempt 2')).toBeVisible()
+})
+
 test('global catch boundary resets when a background child generation recovers', async () => {
   const refresh = createControlledPromise<number>()
   let loaderCalls = 0

@@ -140,8 +140,8 @@ hooks and devtools. Both views have the same membership and order.
 Before `pendingMs` expires it can still contain the source presentation. Once
 pending presentation is published, it contains the whole destination lane,
 including descendants that are still loading. Terminal publication follows the
-same membership rule: an error is retained at the throwing match, while
-not-found is moved to its selected boundary, but neither removes
+same membership rule: errors and not-found results are published on the
+selected boundary, but neither removes
 structurally matched descendants. The framework renderer derives its cutoff
 from the first pending or terminal boundary instead of requiring core to hide
 descendants.
@@ -415,6 +415,12 @@ lane uses that data or requires a loader generation. A discoverable same-ID
 flight may satisfy that requirement, including when `shouldReload` returns
 `true`.
 
+An explicitly targeted child 404 replaces the layout on screen, not its
+successful loader generation. When the layout leaves, the inactive copy
+retains the data but not the child failure or its presentation markers.
+Active refreshes keep the visible fallback. Starting a refresh does not
+make invalidated data fresh.
+
 Every eligible successful blocking loader task from a foreground navigation,
 development refresh, or preload attempts cache admission immediately after loader
 settlement. It does not wait for component readiness, whole-lane reduction,
@@ -458,11 +464,9 @@ client loader tasks. There, `loaderData` membership together with
 terminal boundary state is attached to the match. Hydration normalizes that copy
 before passing it through the same cache identity and lease rules.
 
-The dehydrated payload omits `loaderData` both when no loader result exists and
-when the accepted result is `undefined`. This deliberately keeps the HTML
-payload smaller at the cost of making those states indistinguishable after
-transport. Reconstruction preserves the absence and does not treat an omitted
-value as reusable loader success during hydration retry.
+An accepted `undefined` result normally needs no separate payload. A 404
+can represent either a successful layout or a failed loader, so the server
+includes an explicit loader-data key for a successful loader in that case.
 
 The cache may deliberately contain a successful generation with the same match
 ID as a committed match. For example, a navigation can finish an ancestor
@@ -662,8 +666,7 @@ prefix is checked root-to-leaf. The first failed ancestor without its own accept
 `loaderData` property replaces a deeper failure because that deeper boundary is
 not reachable. Locally retained loader data, including an accepted `undefined`,
 keeps the ancestor renderable with stale data and preserves settlement
-chronology. An `undefined` result reconstructed from SSR is intentionally absent
-under the transport policy above.
+chronology.
 
 A redirect is control flow and wins even after an ancestor loader has already
 failed. Reduction therefore waits for started descendant loader work to reveal
@@ -685,9 +688,12 @@ render. Every non-selected failed attempt stays invalid and must reload rather
 than becoming fresh cache data. Semantic `parentMatchPromise` snapshots still
 expose each loader's own outcome to its descendants.
 
-No error-over-not-found sort is performed. The selected not-found is moved to
-its effective not-found boundary; an untargeted not-found searches eligible
-ancestors, while a targeted not-found respects its target.
+No error-over-not-found sort is performed. Both kinds of failure search for an
+explicit handler starting at the source or the matched not-found target.
+A healthy handling ancestor stays successful and renders the fallback in its
+outlet (`_error` or `_notFound`), even for an undefined payload. A failed route
+or explicitly targeted non-root handler is replaced. The match records whether
+a default was selected so a concurrent import cannot change this load.
 
 A global path miss is terminal by `_notFound` even when the selected match
 remains successful and has no error attached. An explicit not-found reduced to
@@ -710,6 +716,10 @@ work may start concurrently, readiness outcomes are consumed root-to-leaf. The
 first relevant chunk error replaces a deeper selected serial or loader failure
 because that boundary is no longer reachable; a redirect from relevant
 readiness remains control flow.
+
+A layout that hosts a child's fallback must load even for a 404. Prepare the
+fallback and layout together. An import used only to discover a handler, or a
+pending component that the fallback does not use, cannot replace that outcome.
 
 The resolved boundary is retained while that selected failure remains current.
 A later lazy retry in the same lane cannot expand the required prefix after its

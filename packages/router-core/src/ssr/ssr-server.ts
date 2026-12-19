@@ -65,7 +65,10 @@ function waitForStreaming<T>(
   })
 }
 
-export function dehydrateMatch(match: AnyRouteMatch): DehydratedMatch {
+export function dehydrateMatch(
+  this: AnyRouter | void,
+  match: AnyRouteMatch,
+): DehydratedMatch {
   const dehydratedMatch: DehydratedMatch = {
     i: dehydrateSsrMatchId(match.id),
     u: match.updatedAt,
@@ -75,7 +78,12 @@ export function dehydrateMatch(match: AnyRouteMatch): DehydratedMatch {
   if (match.__beforeLoadContext !== undefined) {
     dehydratedMatch.b = match.__beforeLoadContext
   }
-  if (match.loaderData !== undefined) {
+  if (
+    match.loaderData !== undefined ||
+    ((match._notFound || match.status === 'notFound') &&
+      'loaderData' in match &&
+      this?.routesById[match.routeId]?.options.loader)
+  ) {
     dehydratedMatch.l = match.loaderData
   }
   if (match.error !== undefined) {
@@ -83,9 +91,24 @@ export function dehydrateMatch(match: AnyRouteMatch): DehydratedMatch {
   }
   if (match.ssr !== undefined) {
     dehydratedMatch.ssr = match.ssr
+    if (
+      match.ssr !== true &&
+      this?.routesById[match.routeId]?.options.pendingComponent
+    ) {
+      dehydratedMatch.p = true
+    }
   }
   if (match._notFound) {
     dehydratedMatch.g = true
+  }
+  if (match._error) {
+    dehydratedMatch.x = true
+  }
+  if (match._default !== undefined) {
+    dehydratedMatch.d = match._default
+  }
+  if (match.invalid) {
+    dehydratedMatch.v = true
   }
   return dehydratedMatch
 }
@@ -518,13 +541,15 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
       }
       opts?.signal?.throwIfAborted()
       dehydrationPhase = 'started'
-      let matchesToDehydrate = _getRenderedMatches(router.stores.matches.get())
+      let matchesToDehydrate = _getRenderedMatches(
+        router.stores.published.get(),
+      )
       const isShell = router.isShell()
       if (isShell) {
         // In SPA mode we only want to dehydrate the root match
         matchesToDehydrate = matchesToDehydrate.slice(0, 1)
       }
-      const matches = matchesToDehydrate.map(dehydrateMatch)
+      const matches = matchesToDehydrate.map(dehydrateMatch, router)
 
       let manifestToDehydrate: Manifest | undefined = undefined
       // Only currently matched routes are dehydrated. Other route assets are
