@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
@@ -51,6 +53,17 @@ test('hashes the full build-plugin closure for scenario caching', () => {
   assert.ok(startDirs.has('packages/router-utils'))
 })
 
+test('does not require a fresh React build for other frameworks via the plugin peer', () => {
+  for (const scenario of resolveVariantScenarios(
+    'solid-router.minimal,vue-start.full',
+  )) {
+    const dirs = scenarioCachePackageDirs(scenario)
+    assert.ok(dirs.has('packages/router-plugin'))
+    assert.ok(dirs.has(`packages/${scenario.framework}-router`))
+    assert.ok(!dirs.has('packages/react-router'))
+  }
+})
+
 test('rejects a scenario list without ids', () => {
   assert.throws(() => resolveVariantScenarios(' , '), /at least one scenario/)
 })
@@ -62,6 +75,153 @@ test('keeps the requested ranking scenario first, including aliases', () => {
     ).map((scenario) => scenario.id),
     ['solid-router.minimal', 'react-router.full'],
   )
+})
+
+/** @param {import('node:test').TestContext} t */
+function adapterFixture(t) {
+  const root = fs.mkdtempSync(
+    path.join(fs.realpathSync(os.tmpdir()), 'bundle-variants-'),
+  )
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const scripts = path.join(root, 'scripts/benchmarks/bundle-size')
+  fs.cpSync(import.meta.dirname, scripts, { recursive: true })
+  /**
+   * @param {string} file
+   * @param {string} content
+   */
+  function write(file, content) {
+    const target = path.join(root, file)
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.writeFileSync(target, content)
+    return target
+  }
+  write('pnpm-lock.yaml', '')
+  write('tsconfig.json', '{}')
+  write('benchmarks/bundle-size/tsconfig.json', '{}')
+  write('benchmarks/bundle-size/scenarios/react-router-minimal/index.html', '')
+  write(
+    'packages/react-router/package.json',
+    JSON.stringify({
+      name: '@tanstack/react-router',
+      dependencies: { '@tanstack/router-core': '*' },
+    }),
+  )
+  write('packages/router-core/package.json', '{"name":"@tanstack/router-core"}')
+  const source = write('packages/react-router/src/index.js', 'old')
+  const dist = write('packages/react-router/dist/index.js', '')
+  const replacement = path.join(root, 'replacement.js')
+
+  // Stand in for `pnpm exec nx ...` and Vite in this isolated workspace.
+  write(
+    'exec',
+    `if (process.argv.some(arg => arg.includes('@tanstack/react-router'))) {
+      require('node:fs').copyFileSync('packages/react-router/src/index.js', 'packages/react-router/dist/index.js')
+    }`,
+  )
+  write('node_modules/vite/package.json', '{"exports":"./index.mjs"}')
+  write(
+    'node_modules/vite/index.mjs',
+    `import fs from 'node:fs'
+    export function loadConfigFromFile() {}
+    export function build({ build: { outDir, write } }) {
+      const file = 'index.js'
+      const dist = ${JSON.stringify(dist)}
+      const replacement = ${JSON.stringify(replacement)}
+      if (!write && fs.existsSync(replacement)) {
+        fs.renameSync(replacement, dist)
+      }
+      const code = fs.readFileSync(dist, 'utf8')
+      const manifest = JSON.stringify({ index: { file, isEntry: true } })
+      if (write) {
+        fs.mkdirSync(outDir + '/.vite', { recursive: true })
+        fs.writeFileSync(outDir + '/.vite/manifest.json', manifest)
+        fs.writeFileSync(outDir + '/' + file, code)
+      }
+      return { output: [
+        { type: 'asset', fileName: '.vite/manifest.json', source: manifest },
+        { type: 'chunk', fileName: file, code },
+      ] }
+    }`,
+  )
+  const probeScript = write(
+    'probe.mjs',
+    `import { measureScenarioVariant, resolveVariantScenarios } from './scripts/benchmarks/bundle-size/variants.mjs'
+    const [scenario] = resolveVariantScenarios('react-router.minimal')
+    const measure = () => measureScenarioVariant({
+      scenario,
+      packageOutDirs: new Map([['packages/router-core', 'core']]),
+      label: 'probe-current',
+    })
+    console.log(JSON.stringify(await measure()))`,
+  )
+  const probe = () =>
+    JSON.parse(
+      execFileSync(process.execPath, [probeScript], {
+        cwd: root,
+        encoding: 'utf8',
+        stdio: 'pipe',
+      }),
+    )
+  /** @param {string[]} args */
+  const build = (...args) =>
+    execFileSync(
+      process.execPath,
+      [
+        path.join(scripts, 'measure.mjs'),
+        '--measurements-only',
+        '--scenario',
+        'react-router.minimal',
+        ...args,
+      ],
+      { cwd: root, env: { ...process.env, npm_execpath: process.execPath } },
+    )
+
+  return { build, probe, source, dist, replacement }
+}
+
+const staleAdapter =
+  /packages\/react-router.*benchmark:bundle-size:run.*react-router\.minimal/
+
+test('checks the unchanged adapter before reusing a warm core-only measurement', (t) => {
+  const { build, probe, source, dist } = adapterFixture(t)
+  build()
+  assert.equal(probe().rawBytes, 3)
+  assert.equal(probe().cached, true)
+  fs.writeFileSync(source, 'new')
+  fs.utimesSync(source, 1, 1)
+  assert.throws(probe, staleAdapter)
+  build('--skip-package-builds')
+  assert.throws(probe, staleAdapter)
+  build('--build-projects', '@tanstack/router-core')
+  assert.throws(probe, staleAdapter)
+  build()
+  assert.equal(probe().cached, false)
+  fs.writeFileSync(source, 'old')
+  assert.throws(probe, staleAdapter)
+  assert.equal(fs.readFileSync(dist, 'utf8'), 'new')
+})
+
+test('rejects unverified and replaced dist even with matching size and mtime', (t) => {
+  const { build, probe, dist } = adapterFixture(t)
+  fs.writeFileSync(dist, 'old')
+  assert.throws(probe, staleAdapter)
+  build()
+  fs.utimesSync(dist, 1, 1)
+  assert.equal(probe().cached, false)
+  fs.writeFileSync(dist, 'bad')
+  fs.utimesSync(dist, 1, 1)
+  assert.throws(probe, staleAdapter)
+  fs.writeFileSync(dist, 'old')
+  assert.equal(probe().cached, true)
+})
+
+test('does not cache a measurement if dist changes during the build', (t) => {
+  const { build, probe, replacement } = adapterFixture(t)
+  build()
+  fs.writeFileSync(replacement, 'changed')
+  assert.throws(probe, staleAdapter)
+  build()
+  assert.equal(probe().cached, false)
 })
 
 test('resolves relative imports to the variant before stale shared dist files', async (t) => {

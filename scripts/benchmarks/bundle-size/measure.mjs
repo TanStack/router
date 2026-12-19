@@ -16,6 +16,7 @@ import {
   benchmarkRow,
   parseMaybeDataJs,
 } from './history-data.mjs'
+import { recordPackageBuilds } from './package-inputs.mjs'
 
 let viteModulePromise
 function loadVite() {
@@ -501,10 +502,12 @@ function buildRequiredPackages({
     args.push('--skipNxCache')
   }
 
-  execFileSync(process.env.npm_execpath || 'pnpm', args, {
-    cwd: repoRoot,
-    stdio: 'inherit',
-    env: process.env,
+  recordPackageBuilds(projects, () => {
+    execFileSync(process.env.npm_execpath || 'pnpm', args, {
+      cwd: repoRoot,
+      stdio: 'inherit',
+      env: process.env,
+    })
   })
 
   return projects
