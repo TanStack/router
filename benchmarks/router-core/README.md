@@ -22,17 +22,17 @@ keeps the original test name in both modes. Only manual walltime profiles
 add a suffix to the benchmark label. Navigation and preload keep their
 per-invocation hooks in every mode.
 
-| File                          | Work per invocation                                                                                                                                                      |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `route-tree.bench.ts`         | Construct eight fresh 100-route trees and routers, either mixed or nested.                                                                                               |
-| `match-routes.bench.ts`       | Match 64 warm paths or 64 cold paths with nested params, optional and affixed params, or encoded splats and misses.                                                      |
-| `param-copies.bench.ts`       | Read 64 warm paths with two dynamic params through `getMatchedRoutes`, which returns fresh public params even on cache hits.                                             |
-| `optional-matching.bench.ts`  | Match 16 cold paths where a static route competes with a parsing sibling with eight optional segments. Cover static, mixed, optional and tied-suffix winners.            |
-| `build-location.bench.ts`     | Build 32 links four times: static and dynamic, Unicode and spaces, search middleware, or basepath and output rewrites. Fresh options avoid identity-cache hits.          |
-| `search-params.bench.ts`      | Parse 256 empty queries, parse or stringify 256 mixed inputs, or run 128 round trips.                                                                                    |
-| `structural-sharing.bench.ts` | Run 512 unchanged or partially changed `replaceEqualDeep` calls, or 512 mixed `deepEqual` calls.                                                                         |
-| `rewrites.bench.ts`           | Apply 512 composed input rewrites or parse 256 locations with a basepath and rewrite.                                                                                    |
-| `navigation.bench.ts`         | Await 16 replace navigations or 16 preloads.                                                                                                                             |
+| File                          | Work per invocation                                                                                                                                             |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `route-tree.bench.ts`         | Construct eight fresh 100-route trees and routers, either mixed or nested.                                                                                      |
+| `match-routes.bench.ts`       | Match 64 warm paths or 64 cold paths with nested params, optional and affixed params, or encoded splats and misses.                                             |
+| `param-copies.bench.ts`       | Read 64 warm paths with two dynamic params through `getMatchedRoutes`, which returns fresh public params even on cache hits.                                    |
+| `optional-matching.bench.ts`  | Match 16 cold paths where a static route competes with a parsing sibling with eight optional segments. Cover static, mixed, optional and tied-suffix winners.   |
+| `build-location.bench.ts`     | Build 32 links four times: static and dynamic, Unicode and spaces, search middleware, or basepath and output rewrites. Fresh options avoid identity-cache hits. |
+| `search-params.bench.ts`      | Parse 256 empty queries, parse or stringify 256 mixed inputs, or run 128 round trips.                                                                           |
+| `structural-sharing.bench.ts` | Run 512 unchanged or partially changed `replaceEqualDeep` calls, or 512 mixed `deepEqual` calls.                                                                |
+| `rewrites.bench.ts`           | Apply 512 composed input rewrites or parse 256 locations with a basepath and rewrite.                                                                           |
+| `navigation.bench.ts`         | Await 16 replace navigations or 16 preloads.                                                                                                                    |
 
 ## Cache and loader behavior
 
