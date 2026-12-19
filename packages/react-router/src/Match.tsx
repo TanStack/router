@@ -169,15 +169,17 @@ export function matchView(
     )
   }
 
-  const scrollRestoration =
-    (isServer ?? router.isServer) &&
-    route.isRoot &&
-    router.options.scrollRestoration ? (
-      <ScrollRestoration />
-    ) : null
-
   const Shell =
     route.isRoot && (route.options as RootRouteOptions).shellComponent
+  // A shell-less layout can own <html> itself. React 18 closes the document
+  // before a sibling script, so in that case restore inside the root outlet.
+  const scrollRestoration =
+    (isServer ?? router.isServer) &&
+    router.options.scrollRestoration &&
+    route.isRoot &&
+    (Shell || match.status !== 'success') ? (
+      <ScrollRestoration />
+    ) : null
   return Shell ? (
     <matchContext.Provider value={routeId}>
       <Shell>
@@ -321,18 +323,22 @@ export const Outlet = React.memo(function OutletImpl() {
   if (!child) {
     return null
   }
-  if (child.routeId === routeId) {
-    return renderFallback(router, child)
-  }
-
   // The owner of Suspense must observe the publication even if the child
   // suspended before it could subscribe.
-  const nextMatch = matchView(router, child)
+  const nextMatch =
+    child.routeId === routeId
+      ? renderFallback(router, child)
+      : matchView(router, child)
 
   if (routeId === rootRouteId) {
     return (
       <React.Suspense fallback={renderPending(router)}>
         {nextMatch}
+        {(isServer ?? router.isServer) &&
+        router.options.scrollRestoration &&
+        !router.routeTree.options.shellComponent ? (
+          <ScrollRestoration />
+        ) : null}
       </React.Suspense>
     )
   }
