@@ -147,6 +147,39 @@ test.each(refLinks)(
   },
 )
 
+test('a removed prop replaced by an inherited name still re-renders', async () => {
+  const Host = React.forwardRef<
+    HTMLAnchorElement,
+    React.ComponentProps<'a'> & { toString?: () => string }
+  >(({ toString: _toString, ...props }, ref) => <a {...props} ref={ref} />)
+  const CustomLink = createLink(Host)
+  const router = await createPostsRouter()
+  const params = { postId: '1' }
+  const view = render(
+    <RouterContextProvider router={router}>
+      <CustomLink to="/posts/$postId" params={params} disabled>
+        Post
+      </CustomLink>
+    </RouterContextProvider>,
+  )
+  expect(view.getByText('Post')).not.toHaveAttribute('href')
+
+  // `toString` is inherited by every props object, so only an own-key check
+  // notices that `disabled` was replaced.
+  view.rerender(
+    <RouterContextProvider router={router}>
+      <CustomLink
+        to="/posts/$postId"
+        params={params}
+        toString={Object.prototype.toString}
+      >
+        Post
+      </CustomLink>
+    </RouterContextProvider>,
+  )
+  expect(view.getByText('Post')).toHaveAttribute('href', '/posts/1')
+})
+
 test.each(refLinks)(
   '%s notifies a forwarded callback ref once per element, not per render',
   async (_name, TestLink) => {
