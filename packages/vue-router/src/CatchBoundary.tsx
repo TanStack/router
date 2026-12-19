@@ -110,6 +110,7 @@ export const ErrorComponent = Vue.defineComponent({
             Vue.h(
               'button',
               {
+                type: 'button',
                 style: {
                   appearance: 'none',
                   fontSize: '.6em',
