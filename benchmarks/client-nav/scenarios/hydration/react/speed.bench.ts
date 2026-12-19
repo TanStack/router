@@ -17,3 +17,39 @@ test('client-hydration', async ({ bench }) => {
     throws: true,
   })
 })
+
+function matchBench(name: string, options: Parameters<typeof setup>[0]) {
+  test(`react-match: ${name}`, async ({ bench }) => {
+    const scenario = setup(options)
+    await bench(
+      name,
+      { beforeEach: scenario.before, afterEach: scenario.after },
+      async () => {
+        await scenario.run()
+      },
+    ).run({ warmupIterations: 5, iterations: 30, time: 500, throws: true })
+  })
+}
+
+matchBench('hydrate React only', { workload: 'react' })
+matchBench('hydrate useMatch bound without options', {
+  workload: 'bound-default',
+})
+matchBench('render React only', { workload: 'react', update: 'render' })
+for (const workload of ['from', 'nearest', 'bound'] as const) {
+  matchBench(`hydrate useMatch ${workload}`, { workload })
+  matchBench(`render useMatch ${workload}`, { workload, update: 'render' })
+  if (workload !== 'bound') {
+    for (const update of ['loaderDeps', 'sibling'] as const) {
+      matchBench(`update useMatch ${workload} on ${update}`, {
+        workload,
+        update,
+      })
+    }
+  }
+}
+matchBench('hydrate lazy route through shell commit', {
+  workload: 'split',
+  shell: true,
+})
+matchBench('hydrate lazy route through leaf commit', { workload: 'split' })
