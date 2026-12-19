@@ -914,7 +914,7 @@ function createLoaderTask(
       lane,
       target,
       route,
-      loader!,
+      loader,
       readParent(),
       options,
     ).then(accept)
