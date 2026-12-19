@@ -151,41 +151,33 @@ function getScrollToTopElements(
 }
 
 export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
-  // Keep hash/top scrolling active even when sessionStorage is unavailable.
-  const shouldSetupScrollRestoration = force ?? router.options.scrollRestoration
-  const scroll = router._scroll
-
-  if (shouldSetupScrollRestoration) {
-    scroll.e = true
-  }
-
   if (isServer ?? router.isServer) {
     return
   }
 
+  const scroll = router._scroll
   const getKey =
     router.options.getScrollRestorationKey || defaultGetScrollRestorationKey
-  const trackedScrollTargets = new Set<Document | Element>()
 
-  // Snapshot the current page's tracked scroll targets before navigation or unload.
-  const snapshotCurrentScrollTargets = (restoreKey: string) => {
-    const keyEntry = (scrollRestorationCache[restoreKey] ||=
-      {} as ScrollRestorationByElement)
+  if ((force ?? router.options.scrollRestoration) && !scroll.s) {
+    const trackedScrollTargets = (scroll.s = new Set<Document | Element>())
 
-    for (const target of trackedScrollTargets) {
-      if (target === document) {
-        keyEntry[windowScrollTarget] = { scrollX, scrollY }
-      } else if ((target as Element).isConnected) {
-        keyEntry[getScrollRestorationSelector(target as Element)] = {
-          scrollX: (target as Element).scrollLeft,
-          scrollY: (target as Element).scrollTop,
+    const snapshotCurrentScrollTargets = (restoreKey: string) => {
+      const keyEntry = (scrollRestorationCache[restoreKey] ||=
+        {} as ScrollRestorationByElement)
+
+      for (const target of trackedScrollTargets) {
+        if (target === document) {
+          keyEntry[windowScrollTarget] = { scrollX, scrollY }
+        } else if ((target as Element).isConnected) {
+          keyEntry[getScrollRestorationSelector(target as Element)] = {
+            scrollX: (target as Element).scrollLeft,
+            scrollY: (target as Element).scrollTop,
+          }
         }
       }
     }
-  }
 
-  if (shouldSetupScrollRestoration && !scroll.s) {
-    scroll.s = true
     ignoreScroll = false
 
     history.scrollRestoration = 'manual'
@@ -255,7 +247,8 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
     const shouldResetScroll = scroll.n
     const hashNavigation = scroll.h
     let scrollToTopElements: Set<Element> | undefined
-    trackedScrollTargets.clear()
+    // A hook may enable tracking after the render listener was installed.
+    scroll.s?.clear()
     scroll.n = true
     scroll.h = false
 
@@ -269,7 +262,7 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
     const cacheKey = getKey(event.toLocation)
     const fromCacheKey = event.fromLocation && getKey(event.fromLocation)
 
-    if (scroll.e && fromCacheKey && fromCacheKey !== cacheKey) {
+    if (scroll.s && fromCacheKey && fromCacheKey !== cacheKey) {
       const fromElementEntries = scrollRestorationCache[fromCacheKey]
 
       if (fromElementEntries) {
@@ -322,7 +315,7 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
         const skipWindowRestore =
           hash && hashScrollIntoViewOptions && hashNavigation
 
-        const elementEntries = scroll.e
+        const elementEntries = scroll.s
           ? scrollRestorationCache[cacheKey]
           : undefined
 
