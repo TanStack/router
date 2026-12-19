@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
-import { Component } from 'react'
+import { Component, createContext, useContext } from 'react'
 import { renderToString } from 'react-dom/server'
 import {
   RouterProvider,
@@ -77,27 +77,30 @@ function createTestRouter(disableGlobalCatchBoundary: boolean) {
 
 describe('disableGlobalCatchBoundary option', () => {
   test.each([false, true])(
-    'SSR keeps InnerWrap around an empty tree and a route error (disabled: %s)',
+    'SSR renders the route error with InnerWrap context (disabled: %s)',
     async (disableGlobalCatchBoundary) => {
+      const Message = createContext('Missing provider')
       const router = createRouter({
         routeTree: createRootRoute({
           loader: () => {
             throw new Error('Load failed')
           },
-          errorComponent: () => <p>Route error</p>,
+          errorComponent: function RouteError() {
+            return <p>{useContext(Message)}</p>
+          },
         }),
         history,
         isServer: true,
         disableGlobalCatchBoundary,
-        InnerWrap: ({ children }) => <main>{children}</main>,
+        InnerWrap: ({ children }) => (
+          <Message.Provider value="Route error">{children}</Message.Provider>
+        ),
       })
 
-      expect(renderToString(<RouterProvider router={router} />)).toBe(
-        '<main></main>',
-      )
+      expect(renderToString(<RouterProvider router={router} />)).toBe('')
       await router.load()
       expect(renderToString(<RouterProvider router={router} />)).toBe(
-        '<main><p>Route error</p></main>',
+        '<p>Route error</p>',
       )
     },
   )
