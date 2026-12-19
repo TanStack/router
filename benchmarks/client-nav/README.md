@@ -192,7 +192,12 @@ click handlers and original DOM nodes after timing.
 
 The `bound` cases use `getRouteApi(...).useMatch()` for the same parent,
 with a selector and, for hydration only, without options.
-Render cases hydrate before timing, then click to change all rows' display mode.
+Render cases measure five first display-mode changes per invocation. Setup
+hydrates five independent documents before timing. Each click updates all 32
+rows and settles before the next document's click. This keeps the first update
+on every tree while reducing the impact of one-off costs in a single simulation
+sample. The `5 fresh documents` results are batch totals, not comparable to
+the previous single-click series.
 Update cases instead change the leaf's `loaderDeps` or navigate to a sibling
 with the same component, keeping the selected team ID unchanged. The nearest
 readers can render again when the sibling changes their route context. A
