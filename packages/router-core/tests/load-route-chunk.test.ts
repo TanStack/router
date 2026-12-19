@@ -1,7 +1,23 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute } from '../src'
 import { createTestRouter } from './routerTestUtils'
+
+test('a synchronous page preload failure stops loadRouteChunk before pending UI', () => {
+  const error = new Error('page')
+  const pending = vi.fn()
+  const root = new BaseRootRoute({
+    component: Object.assign(() => null, {
+      preload: () => {
+        throw error
+      },
+    }),
+    pendingComponent: Object.assign(() => null, { preload: pending }),
+  })
+  const router = createTestRouter({ routeTree: root })
+  expect(() => router.loadRouteChunk(root)).toThrow(error)
+  expect(pending).not.toHaveBeenCalled()
+})
 
 test('router.loadRouteChunk exposes a failed lazy import and remains retryable', async () => {
   const chunkError = new TypeError('Failed to fetch lazy route')

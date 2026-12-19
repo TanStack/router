@@ -173,7 +173,7 @@ describe('route boundary component preloads', () => {
       )
     },
   )
-  test.each(['route', 'parent'])(
+  test.each(['route', 'parent', 'child'])(
     'a pending import redirect survives a later page failure while the %s loader is blocked',
     async (owner) => {
       const data = createControlledPromise<void>()
@@ -198,10 +198,17 @@ describe('route boundary component preloads', () => {
         component: Object.assign(() => null, { preload: () => page }),
         onError,
       })
+      const item = new BaseRoute({
+        getParentRoute: () => child,
+        path: 'item',
+        loader: load,
+      })
       const login = new BaseRoute({ getParentRoute: () => root, path: 'login' })
       const router = createTestRouter({
-        routeTree: root.addChildren([child, login]),
-        history: createMemoryHistory({ initialEntries: ['/child'] }),
+        routeTree: root.addChildren([child.addChildren([item]), login]),
+        history: createMemoryHistory({
+          initialEntries: [owner === 'child' ? '/child/item' : '/child'],
+        }),
       })
       const loading = router.load()
       pendingLoads.push(loading)
@@ -221,6 +228,8 @@ describe('route boundary component preloads', () => {
     [true, true],
     [false, false],
     [true, false],
+    [false, 'rejected'],
+    [true, 'rejected'],
   ] as const)(
     'a pending import failure can redirect without waiting for its page (server=%s, gated=%s)',
     async (isServer, gated) => {
@@ -235,10 +244,18 @@ describe('route boundary component preloads', () => {
         getParentRoute: () => root,
         path: 'child',
         component: Object.assign(() => null, {
-          preload: gated ? () => page : undefined,
+          preload:
+            gated === 'rejected'
+              ? () => Promise.reject(new Error('page'))
+              : gated
+                ? () => page
+                : undefined,
         }),
         pendingComponent: Object.assign(() => null, {
-          preload: async () => {
+          preload: () => {
+            if (gated !== 'rejected') {
+              return Promise.reject(failure)
+            }
             throw failure
           },
         }),
