@@ -8,6 +8,7 @@ import {
   linkOptions,
 } from '../src'
 import type {
+  ActiveLinkOptions,
   CreateLinkProps,
   ResolveRelativePath,
   SearchSchemaInput,
@@ -3694,6 +3695,20 @@ test('when navigating to a route with SearchSchemaInput', () => {
     .toHaveProperty('search')
     .parameter(0)
     .toEqualTypeOf<{ rootPage?: number; page?: number; linesPage: number }>()
+})
+
+test('Link owns the click handler and ref in both states', () => {
+  type StateProps = { title?: string; onClick?: never; ref?: never }
+  expectTypeOf<
+    ActiveLinkOptions['activeProps' | 'inactiveProps']
+  >().toMatchTypeOf<StateProps | (() => StateProps) | undefined>()
+})
+
+test('state props preserve named attributes on indexed custom hosts', () => {
+  type Host = (props: { tone: 'red' | 'blue'; [key: string]: unknown }) => void
+  expectTypeOf<ActiveLinkOptions<Host>['inactiveProps']>()
+    .returns.toHaveProperty('tone')
+    .toEqualTypeOf<'red' | 'blue' | undefined>()
 })
 
 test('when passing a component with props to createLink and navigating to the root', () => {

@@ -206,6 +206,9 @@ function createLinkProps(
     base.href = href
     base.disabled = disabled
     base.target = options.target
+    // Solid delegates both spellings to the same listener. Dropping the
+    // lowercase key when styles change would also clear the composed onClick.
+    base.onclick = options.onclick
     if (disabled) {
       Object.assign(base, STATIC_DISABLED_PROPS)
     }
@@ -243,7 +246,7 @@ function createLinkProps(
     return {
       ...base,
       ...stateProps,
-      // State props can override element props, but not routing options.
+      onclick: base.onclick,
       href,
       disabled,
       target: base.target,
@@ -256,7 +259,6 @@ function createLinkProps(
   // Keep the guard inline so browser builds can drop the server return.
   if (isServer ?? router.isServer) {
     const props = resolveLinkStateProps(linkState(), {
-      onClick: options.onClick,
       onBlur: options.onBlur,
       onFocus: options.onFocus,
       onMouseEnter: options.onMouseEnter,
@@ -264,8 +266,9 @@ function createLinkProps(
       onMouseOut: options.onMouseOut,
       onMouseOver: options.onMouseOver,
       onTouchStart: options.onTouchStart,
-      ref: options.ref,
     })
+    props.onClick = options.onClick
+    props.ref = options.ref
     // Avoid creating merged-prop getters for absent server event handlers.
     for (const key of STATIC_EVENT_PROPS) {
       if (props[key] === undefined) {
@@ -403,21 +406,16 @@ function createLinkProps(
     handleTouchStart,
   )
 
-  // One ref callback per element. The selected state props' ref, else the
-  // Link's own, receives the element once; a state change does not re-call it.
   const linkRef = (el: Element) => {
     setRef(el)
-    const ref = resolved.ref ?? options.ref
+    const ref = options.ref
     if (typeof ref === 'function') {
       ref(el as HTMLAnchorElement)
     }
   }
 
-  // `mergeProps` memoizes this itself; the ref reads its latest result.
-  let resolved: Solid.ComponentProps<'a'>
   const resolvedProps = () =>
-    (resolved = resolveLinkStateProps(linkState(), {
-      onClick,
+    resolveLinkStateProps(linkState(), {
       onBlur,
       onFocus,
       onMouseEnter,
@@ -425,11 +423,10 @@ function createLinkProps(
       onMouseLeave,
       onMouseOut,
       onTouchStart,
-    }))
+    })
 
-  // The ref sits after the memo so reading it does not track the memo: the
-  // element's ref effect then runs once.
   return Solid.mergeProps(propsSafeToSpread, resolvedProps, {
+    onClick,
     ref: linkRef,
   }) as any
 }
@@ -487,6 +484,7 @@ const LINK_OPTION_KEYS = [
 const LINK_ELEMENT_KEYS = [...LINK_OPTION_KEYS, '_asChild', 'children', 'type']
 const STATIC_EVENT_PROPS = [
   'onClick',
+  'onclick',
   'onBlur',
   'onFocus',
   'onMouseEnter',
@@ -557,17 +555,21 @@ type ActiveLinkProps<TComp> = Partial<
   LinkComponentSolidProps<TComp> & {
     [key: `data-${string}`]: unknown
   }
->
+> & {
+  onClick?: never
+  onclick?: never
+  ref?: never
+}
 
 export interface ActiveLinkOptionProps<TComp = 'a'> {
   /**
-   * A function that returns additional props for the `active` state of this link.
-   * These props override other props passed to the link (`style`'s are merged, `class`'s are concatenated)
+   * Additional props for the active link. Styles merge and classes combine.
+   * Pass `onClick` and `ref` directly to `Link`.
    */
   activeProps?: ActiveLinkProps<TComp> | (() => ActiveLinkProps<TComp>)
   /**
-   * A function that returns additional props for the `inactive` state of this link.
-   * These props override other props passed to the link (`style`'s are merged, `class`'s are concatenated)
+   * Additional props for the inactive link. Styles merge and classes combine.
+   * Pass `onClick` and `ref` directly to `Link`.
    */
   inactiveProps?: ActiveLinkProps<TComp> | (() => ActiveLinkProps<TComp>)
 }

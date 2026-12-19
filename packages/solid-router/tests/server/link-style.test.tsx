@@ -14,15 +14,10 @@ import {
 } from '../../src/ssr/server'
 
 test('preserves routing options, selected state props, and styling during SSR', async () => {
-  const activeRef = vi.fn()
-  const inactiveRef = vi.fn()
-  let resolvedActiveRef: unknown
-  let resolvedInactiveRef: unknown
   const active = vi.fn(() => ({
     class: 'selected',
     style: { color: 'blue' },
     title: 'selected',
-    ref: activeRef,
     href: '/state-active',
     target: '_self',
     disabled: true,
@@ -30,7 +25,6 @@ test('preserves routing options, selected state props, and styling during SSR', 
   const inactive = {
     class: 'idle',
     'data-state': 'idle',
-    ref: inactiveRef,
     href: '/state-inactive',
     target: '_self',
     disabled: true,
@@ -52,8 +46,6 @@ test('preserves routing options, selected state props, and styling during SSR', 
         activeProps: unused,
         inactiveProps: inactive,
       })
-      resolvedActiveRef = activeProps.ref
-      resolvedInactiveRef = inactiveProps.ref
       return (
         <>
           <a {...activeProps}>Active</a>
@@ -92,13 +84,11 @@ test('preserves routing options, selected state props, and styling during SSR', 
     expect(links[0]!.getAttribute('href')).toBe('/')
     expect(links[0]!.getAttribute('target')).toBe('_blank')
     expect(links[0]!.hasAttribute('disabled')).toBe(false)
-    expect(resolvedActiveRef).toBe(activeRef)
     expect([...links[1]!.classList]).toEqual(['idle'])
     expect(links[1]!.getAttribute('data-state')).toBe('idle')
     expect(links[1]!.getAttribute('href')).toBe('/other')
     expect(links[1]!.getAttribute('target')).toBe('_blank')
     expect(links[1]!.hasAttribute('disabled')).toBe(false)
-    expect(resolvedInactiveRef).toBe(inactiveRef)
     expect([...links[2]!.classList]).toEqual(['active'])
     expect([...links[3]!.classList]).toEqual([])
     expect(active).toHaveBeenCalled()

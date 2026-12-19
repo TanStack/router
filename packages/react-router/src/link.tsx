@@ -423,10 +423,11 @@ export function useLinkProps<
   }, [router, href, destination, preload, preloadDelay])
 
   const props = collectElementProps(options, host)
-  props.ref = forwardedRef ? mergedRef : innerRef
+  const ref = forwardedRef ? mergedRef : innerRef
   // External links get no router behavior: element props pass through as given.
   if (externalLink) {
     props.href = externalLink
+    props.ref = ref
     return props
   }
 
@@ -456,7 +457,6 @@ export function useLinkProps<
     }
   }
 
-  props.onClick = composeHandlers(onClick, handleClick)
   const intent = preload === 'intent'
   // Supplied handlers must still respect a cancelled event without preloading.
   function bind(
@@ -479,7 +479,10 @@ export function useLinkProps<
   bind('onFocus', enter)
   bind('onMouseEnter', enter)
   bind('onTouchStart', runPreload)
-  return applyLinkState(props, options, isActive, href, linkDisabled, host)
+  applyLinkState(props, options, isActive, href, linkDisabled, host)
+  props.ref = ref
+  props.onClick = composeHandlers(onClick, handleClick)
+  return props
 }
 
 const noop = () => {}
@@ -530,10 +533,7 @@ function collectElementProps(
   return props
 }
 
-// Finishes a router-controlled link: the selected state props, then the
-// routing attributes. This is the one place that defines precedence: state
-// props override element props, `ref` and handlers; `href`, `disabled`,
-// `target` and the merged class and style always win.
+// Apply state props before the Link's routing attributes, ref and click handler.
 function applyLinkState(
   props: Record<string, unknown>,
   options: {
@@ -547,7 +547,7 @@ function applyLinkState(
   href: string | undefined,
   linkDisabled: boolean,
   host: 'a' | React.ElementType | undefined,
-): React.ComponentPropsWithRef<'a'> {
+): void {
   const { activeProps, inactiveProps, className, style, target } = options
   const stateProps: React.HTMLAttributes<HTMLAnchorElement> | undefined =
     functionalUpdate((isActive ? activeProps : inactiveProps) as any, {}) ??
@@ -577,7 +577,6 @@ function applyLinkState(
     props['data-status'] = 'active'
     props['aria-current'] = 'page'
   }
-  return props
 }
 
 // Server render of a Link: static props only, no hooks. Only server bundles
@@ -611,32 +610,26 @@ function getServerLinkProps(
     (hrefOption && getUrlScheme(hrefOption) ? hrefOption : undefined)
 
   const props = collectElementProps(options, host)
-  props.ref = forwardedRef
   if (externalLink) {
     props.href = externalLink
-    return props
+  } else {
+    const blockedLink = !disabled && !hrefOption
+    // Hash is not available on the server: hash-sensitive links are inactive.
+    const isActive =
+      !!next &&
+      !blockedLink &&
+      !activeOptions?.includeHash &&
+      resolveIsActive(
+        router.stores.location.get(),
+        next,
+        activeOptions,
+        router.basepath,
+      )
+    applyLinkState(props, options, isActive, hrefOption, linkDisabled, host)
+    props.onClick = options.onClick
   }
-
-  const blockedLink = !disabled && !hrefOption
-  // Hash is not available on the server: hash-sensitive links are inactive.
-  const isActive =
-    !!next &&
-    !blockedLink &&
-    !activeOptions?.includeHash &&
-    resolveIsActive(
-      router.stores.location.get(),
-      next,
-      activeOptions,
-      router.basepath,
-    )
-  return applyLinkState(
-    props,
-    options,
-    isActive,
-    hrefOption,
-    linkDisabled,
-    host,
-  )
+  props.ref = forwardedRef
+  return props
 }
 
 // A Link's own ref also holds its pending intent preload timer and render-preload flag.
@@ -715,17 +708,20 @@ type ActiveLinkProps<TComp> = Partial<
   LinkComponentReactProps<TComp> & {
     [key: `data-${string}`]: unknown
   }
->
+> & {
+  onClick?: never
+  ref?: never
+}
 
 export interface ActiveLinkOptionProps<TComp = 'a'> {
   /**
-   * A function that returns additional props for the `active` state of this link.
-   * These props override other props passed to the link (`style`'s are merged, `className`'s are concatenated)
+   * Additional props for the active link. Styles merge and classes combine.
+   * Pass `onClick` and `ref` directly to `Link`.
    */
   activeProps?: ActiveLinkProps<TComp> | (() => ActiveLinkProps<TComp>)
   /**
-   * A function that returns additional props for the `inactive` state of this link.
-   * These props override other props passed to the link (`style`'s are merged, `className`'s are concatenated)
+   * Additional props for the inactive link. Styles merge and classes combine.
+   * Pass `onClick` and `ref` directly to `Link`.
    */
   inactiveProps?: ActiveLinkProps<TComp> | (() => ActiveLinkProps<TComp>)
 }

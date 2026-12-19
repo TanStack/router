@@ -53,14 +53,8 @@ function renderLinks(Links: Solid.Component) {
 test.each([true, false])(
   'selected state props override element props but not routing options (active: %s)',
   async (active) => {
-    const baseClick = vi.fn()
-    const selectedClick = vi.fn((event: MouseEvent) => event.preventDefault())
-    const unusedClick = vi.fn()
-    const selectedRef = vi.fn()
     const stateProps = {
-      ref: selectedRef,
       title: 'state title',
-      onClick: selectedClick,
       class: 'state-class',
       style: { color: 'blue' },
       href: '/state-href',
@@ -72,30 +66,44 @@ test.each([true, false])(
         to={active ? '/target' : '/'}
         target="_blank"
         title="base title"
-        onClick={baseClick}
         class="base"
         style={{ color: 'red', 'margin-top': '2px' }}
-        activeProps={active ? stateProps : { onClick: unusedClick }}
-        inactiveProps={active ? { onClick: unusedClick } : stateProps}
+        activeProps={active ? stateProps : undefined}
+        inactiveProps={active ? undefined : stateProps}
       >
         Override
       </Link>
     ))
     const link = await screen.findByRole('link', { name: 'Override' })
-    expect(selectedRef).toHaveBeenCalledOnce()
-    expect(selectedRef.mock.calls[0]?.[0]).toBe(link)
     expect(link).toHaveAttribute('title', 'state title')
     expect(link).toHaveAttribute('href', active ? '/target' : '/')
     expect(link).toHaveAttribute('target', '_blank')
     expect(link).not.toHaveAttribute('disabled')
     expect(link).toHaveClass('base', 'state-class')
     expect(link.style).toMatchObject({ color: 'blue', marginTop: '2px' })
-    fireEvent.click(link)
-    expect(selectedClick).toHaveBeenCalledOnce()
-    expect(baseClick).not.toHaveBeenCalled()
-    expect(unusedClick).not.toHaveBeenCalled()
   },
 )
+
+test('removing state props keeps the click handler and navigation', async () => {
+  const [styled, setStyled] = Solid.createSignal(true)
+  const onClick = vi.fn()
+  const router = renderLinks(() => (
+    <Link
+      to="/"
+      onClick={onClick}
+      inactiveProps={styled() ? { class: 'idle' } : undefined}
+    >
+      Home
+    </Link>
+  ))
+  const link = await screen.findByRole('link', { name: 'Home' })
+  expect(link).toHaveClass('idle')
+  setStyled(false)
+  expect(link).not.toHaveClass('idle')
+  fireEvent.click(link)
+  expect(onClick).toHaveBeenCalledOnce()
+  await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+})
 
 test('tracks additions to an initially empty state-only style store', async () => {
   const [style, setStyle] = createStore<Solid.JSX.CSSProperties>({})

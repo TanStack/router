@@ -140,8 +140,6 @@ test('blocked custom links keep the validated routing props and apply state prop
     history: createMemoryHistory(),
   })
   const ref = React.createRef<HTMLAnchorElement>()
-  const stateRef = vi.fn()
-  const stateClick = vi.fn()
   const baseClick = vi.fn()
   const search = vi.fn(() => ({}))
   const buildLocation = vi.spyOn(router, 'buildLocation')
@@ -149,8 +147,6 @@ test('blocked custom links keep the validated routing props and apply state prop
     href: 'javascript:override()',
     disabled: false,
     target: '_blank',
-    ref: stateRef,
-    onClick: stateClick,
     className: 'inactive-state',
     title: 'Inactive',
   }))
@@ -183,13 +179,9 @@ test('blocked custom links keep the validated routing props and apply state prop
     expect(anchor).not.toHaveAttribute('target')
     expect(anchor).toHaveClass('inactive-state')
     expect(anchor).toHaveAttribute('title', 'Inactive')
-    // The selected state props win over the forwarded ref and base handlers,
-    // exactly as they do on any other inactive link.
-    expect(stateRef).toHaveBeenCalledWith(anchor)
-    expect(ref.current).toBeNull()
+    expect(ref.current).toBe(anchor)
     fireEvent.click(anchor)
-    expect(stateClick).toHaveBeenCalledOnce()
-    expect(baseClick).not.toHaveBeenCalled()
+    expect(baseClick).toHaveBeenCalledOnce()
     expect(inactiveProps).toHaveBeenCalled()
     expect(buildLocation).not.toHaveBeenCalled()
     expect(search).not.toHaveBeenCalled()
@@ -520,19 +512,10 @@ test.each([
   { active: true, server: true },
   { active: false, server: true },
 ])(
-  'selected state props override base props (active: $active, server: $server)',
+  'selected state props override title and merge styles (active: $active, server: $server)',
   async ({ active, server }) => {
-    const baseClick = vi.fn()
-    const selectedClick = vi.fn((event: React.MouseEvent) =>
-      event.preventDefault(),
-    )
-    const unusedClick = vi.fn()
-    const stateRef = React.createRef<HTMLAnchorElement>()
-    let resolvedRef: React.Ref<HTMLAnchorElement> | undefined
     const stateProps = {
-      ref: stateRef,
       title: 'state title',
-      onClick: selectedClick,
       className: 'state-class',
       style: { color: 'blue' },
     }
@@ -541,16 +524,12 @@ test.each([
     function TestLink() {
       const props = useLinkProps({
         to: active ? '/target' : '/',
-        target: '_blank',
         title: 'base title',
-        onClick: baseClick,
         className: 'base',
         style: { color: 'red', marginTop: 2 },
-        activeProps: active ? stateProps : { onClick: unusedClick },
-        inactiveProps: active ? { onClick: unusedClick } : stateProps,
-        preload: false,
+        activeProps: active ? stateProps : undefined,
+        inactiveProps: active ? undefined : stateProps,
       })
-      resolvedRef = props.ref
       return <a {...props}>Override</a>
     }
     const root = createRootRoute({ component: TestLink })
@@ -580,15 +559,8 @@ test.each([
       link = await screen.findByRole('link', { name: 'Override' })
     }
 
-    expect(resolvedRef).toBe(stateRef)
     expect(link).toHaveAttribute('title', 'state title')
     expect(link).toHaveClass('base', 'state-class')
     expect(link.style).toMatchObject({ color: 'blue', marginTop: '2px' })
-    if (!server) {
-      fireEvent.click(link)
-      expect(selectedClick).toHaveBeenCalledOnce()
-      expect(baseClick).not.toHaveBeenCalled()
-      expect(unusedClick).not.toHaveBeenCalled()
-    }
   },
 )
