@@ -158,6 +158,8 @@ export function useMatchField(
   field?: keyof AnyRouteMatch,
 ) {
   const router = useRouter()
+  // TODO(v2): Once React 19 is required, remove the React 18 fallback and
+  // dummyMatchContext. Use `opts.from ?? React.use(matchContext)` on client and server.
   const nearestRouteId =
     (isServer ?? router.isServer) && reactUse
       ? (opts.from ?? reactUse(matchContext))
