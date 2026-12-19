@@ -343,11 +343,7 @@ const router = createRouter({
   InnerWrap: ({ children }) => {
     const routerState = useRouterState()
 
-    return (
-      <MyContext.Provider value={myContext}>
-        {children}
-      </MyContext.Provider>
-    )
+    return <MyContext.Provider value={myContext}>{children}</MyContext.Provider>
   },
 })
 ```
