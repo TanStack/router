@@ -824,6 +824,21 @@ export function createLink<const TComp>(
   }) as any
 }
 
+// React's server renderer unwraps memo without comparing props.
+const LinkImpl = React.forwardRef<Element, any>((props, ref) => {
+  const host = props._asChild || 'a'
+  const linkProps = useLinkProps(props as any, ref, host)
+
+  const children =
+    typeof props.children === 'function'
+      ? props.children({
+          isActive: (linkProps as any)['data-status'] === 'active',
+        })
+      : props.children
+
+  return React.createElement(host, linkProps, children)
+})
+
 /**
  * A strongly-typed anchor component for declarative navigation.
  * Handles path, search, hash and state updates with optional route preloading
@@ -840,21 +855,10 @@ export function createLink<const TComp>(
  * @returns An anchor-like element that navigates without full page reloads.
  * @link https://tanstack.com/router/latest/docs/framework/react/api/router/linkComponent
  */
-export const Link: LinkComponent<'a'> = React.memo(
-  React.forwardRef<Element, any>((props, ref) => {
-    const host = props._asChild || 'a'
-    const linkProps = useLinkProps(props as any, ref, host)
-
-    const children =
-      typeof props.children === 'function'
-        ? props.children({
-            isActive: (linkProps as any)['data-status'] === 'active',
-          })
-        : props.children
-
-    return React.createElement(host, linkProps, children)
-  }),
-  areLinkPropsEqual,
+export const Link: LinkComponent<'a'> = (
+  isServer && process.env.NODE_ENV === 'production'
+    ? LinkImpl
+    : React.memo(LinkImpl, areLinkPropsEqual)
 ) as any
 
 // A Link's output depends only on its props, the router context and its
