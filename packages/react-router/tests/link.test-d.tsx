@@ -3706,6 +3706,13 @@ test('Link owns the click handler and ref in both states', () => {
   >().toMatchTypeOf<StateProps | (() => StateProps) | undefined>()
 })
 
+test('state props accept styles typed as native anchor props', () => {
+  const selected: React.ComponentPropsWithoutRef<'a'> = {
+    className: 'selected',
+  }
+  return <Link to="/" activeProps={selected} inactiveProps={() => selected} />
+})
+
 test('when passing a component with props to createLink and navigating to the root', () => {
   const MyLink = createLink((props: { additionalProps: number }) => (
     <Link {...(props as any)} />
@@ -3991,11 +3998,9 @@ test('when passing a component with props to createLink and navigating to the ro
     .parameter(0)
     .toHaveProperty('activeProps')
     .exclude<(...args: Array<any>) => any>()
-    .branded.toEqualTypeOf<
+    .toEqualTypeOf<
       | {
           [x: `data-${string}`]: unknown
-          onClick?: never
-          ref?: never
           additionalProps?: number | undefined
           key?: React.Key | null | undefined
         }
@@ -4006,10 +4011,8 @@ test('when passing a component with props to createLink and navigating to the ro
     .parameter(0)
     .toHaveProperty('activeProps')
     .extract<(...args: Array<any>) => any>()
-    .returns.branded.toEqualTypeOf<{
+    .returns.toEqualTypeOf<{
       [x: `data-${string}`]: unknown
-      onClick?: never
-      ref?: never
       additionalProps?: number | undefined
       key?: React.Key | null | undefined
     }>()

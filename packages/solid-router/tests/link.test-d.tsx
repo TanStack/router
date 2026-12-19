@@ -7,6 +7,7 @@ import {
   createRouter,
   linkOptions,
 } from '../src'
+import type { ComponentProps } from 'solid-js'
 import type {
   ActiveLinkOptions,
   CreateLinkProps,
@@ -3707,6 +3708,14 @@ test('Link owns the click handler and ref in both states', () => {
   expectTypeOf<
     ActiveLinkOptions['activeProps' | 'inactiveProps']
   >().toMatchTypeOf<StateProps | (() => StateProps) | undefined>()
+})
+
+test('state props accept styles typed as native anchor props', () => {
+  const selected: Partial<ComponentProps<'a'>> = { class: 'selected' }
+  expectTypeOf(selected).toMatchTypeOf<ActiveLinkOptions['activeProps']>()
+  expectTypeOf(() => selected).toMatchTypeOf<
+    ActiveLinkOptions['inactiveProps']
+  >()
 })
 
 test('state props retain attributes specific to one of the possible hosts', () => {

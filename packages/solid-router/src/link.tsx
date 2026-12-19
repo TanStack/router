@@ -551,14 +551,13 @@ export type ActiveLinkOptions<
 > = LinkOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo> &
   ActiveLinkOptionProps<TComp>
 
-type ActiveLinkProps<TComp> = Partial<
-  LinkComponentSolidProps<TComp> & {
+type ActiveLinkProps<
+  TComp,
+  TProps = LinkComponentSolidProps<TComp> & {
     [key: `data-${string}`]: unknown
-  }
-> & {
-  onClick?: never
-  onclick?: never
-  ref?: never
+  },
+> = {
+  [K in keyof TProps as Exclude<K, 'onClick' | 'onclick' | 'ref'>]?: TProps[K]
 }
 
 export interface ActiveLinkOptionProps<TComp = 'a'> {

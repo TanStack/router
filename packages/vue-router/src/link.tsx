@@ -749,14 +749,13 @@ export type ActiveLinkOptions<
 > = LinkOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo> &
   ActiveLinkOptionProps<TComp>
 
-type ActiveLinkProps<TComp> = Partial<
-  (TComp extends keyof HTMLElementTagNameMap
+type ActiveLinkProps<
+  TComp,
+  TProps = TComp extends keyof HTMLElementTagNameMap
     ? LinkHTMLAttributes
-    : PropsOfComponent<TComp>) &
-    DataAttributes
-> & {
-  onClick?: never
-  ref?: never
+    : PropsOfComponent<TComp> & DataAttributes,
+> = {
+  [K in keyof TProps as Exclude<K, 'onClick' | 'ref'>]?: TProps[K]
 }
 
 export interface ActiveLinkOptionProps<TComp = 'a'> {

@@ -6,9 +6,8 @@ title: ActiveLinkOptions type
 The `ActiveLinkOptions` type extends the [`LinkOptions`](./LinkOptionsType.md) type and contains additional options that can be used to describe how a link should be styled when it is active.
 
 ```tsx
-type ActiveLinkProps = React.AnchorHTMLAttributes<HTMLAnchorElement> & {
-  onClick?: never
-  ref?: never
+type ActiveLinkProps = Omit<React.ComponentProps<'a'>, 'onClick' | 'ref'> & {
+  [key: `data-${string}`]: unknown
 }
 
 type ActiveLinkOptions = LinkOptions & {
