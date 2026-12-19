@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { jsx } from 'react/jsx-runtime'
 import {
   deepEqual,
   functionalUpdate,
@@ -852,6 +853,12 @@ export const Link: LinkComponent<'a'> = React.memo(
           })
         : props.children
 
+    // React 19 can reuse this fresh props object. Keep createElement for
+    // custom host defaults and for state keys, which warn when spread in JSX.
+    if (host === 'a' && !('key' in linkProps)) {
+      linkProps.children = children
+      return jsx('a', linkProps)
+    }
     return React.createElement(host, linkProps, children)
   }),
   areLinkPropsEqual,
