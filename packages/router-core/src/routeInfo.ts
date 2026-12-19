@@ -4,18 +4,20 @@ import type { AnyRoute } from './route'
 import type { AnyRouter, TrailingSlashOption } from './router'
 import type { PartialMergeAll } from './utils'
 
-export type ParseRoute<TRouteTree, TAcc = TRouteTree> = TRouteTree extends {
-  types: { children: infer TChildren }
-}
-  ? unknown extends TChildren
-    ? TAcc
-    : TChildren extends ReadonlyArray<any>
-      ? ParseRoute<TChildren[number], TAcc | TChildren[number]>
-      : ParseRoute<
-          TChildren[keyof TChildren],
-          TAcc | TChildren[keyof TChildren]
-        >
-  : TAcc
+export type ParseRoute<TRouteTree, TAcc = TRouteTree> = [TRouteTree] extends [
+  never,
+]
+  ? TAcc
+  : TRouteTree extends { types: { children: infer TChildren } }
+    ? unknown extends TChildren
+      ? TAcc
+      : TChildren extends ReadonlyArray<any>
+        ? ParseRoute<TChildren[number], TAcc | TChildren[number]>
+        : ParseRoute<
+            TChildren[keyof TChildren],
+            TAcc | TChildren[keyof TChildren]
+          >
+    : TAcc
 
 export type ParseRouteWithoutBranches<TRouteTree> =
   ParseRoute<TRouteTree> extends infer TRoute extends AnyRoute

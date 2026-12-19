@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
-import { BaseRootRoute, BaseRoute } from '../src'
+import { BaseRootRoute, BaseRoute, createRouteResolver } from '../src'
 import * as routeTreeUtils from '../src/new-process-route-tree'
 import { createRequestHandler } from '../src/ssr/createRequestHandler'
 import { createTestRouter } from './routerTestUtils'
@@ -10,7 +10,7 @@ const disposers: Array<() => void> = []
 
 beforeEach(() => {
   vi.stubEnv('NODE_ENV', 'production')
-  vi.stubGlobal('__TSR_CACHE__', undefined)
+  vi.stubGlobal('__TSR_CACHE_V2__', undefined)
 })
 
 afterEach(() => {
@@ -31,11 +31,128 @@ function createRoutes() {
   return { root, item, routeTree: root.addChildren([item]) }
 }
 
-function history() {
-  const result = createMemoryHistory({ initialEntries: ['/'] })
+function history(path = '/') {
+  const result = createMemoryHistory({ initialEntries: [path] })
   disposers.push(result.destroy)
   return result
 }
+
+test.each([true, false])(
+  'shares the server tree and path lookup (resolver first: %s)',
+  (resolverFirst) => {
+    vi.stubGlobal('document', undefined)
+    const { root, item, routeTree } = createRoutes()
+    const parse = vi.fn((params: { id: string }) => params)
+    item.options.params = { parse }
+    const init = vi.spyOn(root, 'init')
+    const path = '/items/42'
+    const early = resolverFirst ? createRouteResolver({ routeTree }) : undefined
+    if (early) {
+      expect(early(`${path}/`)).toBe(item)
+    }
+    const router = createTestRouter({
+      routeTree,
+      isServer: true,
+      history: history(),
+    })
+    expect(router.getMatchedRoutes(path)[2]).toBe(item)
+    const resolve = early ?? createRouteResolver({ routeTree })
+    expect(resolve(path)).toBe(item)
+    expect(parse).toHaveBeenCalledOnce()
+    expect(init).toHaveBeenCalledOnce()
+  },
+)
+
+test('server routers share incoming matches but only reuse identical mask lists', () => {
+  vi.stubGlobal('document', undefined)
+  const { item, routeTree } = createRoutes()
+  const masks = (to: string) => [{ routeTree, from: '/items/$id' as const, to }]
+  const routeMasks = masks('/first')
+  const makeRouter = (list = routeMasks) =>
+    createTestRouter({
+      routeTree,
+      isServer: true,
+      history: history(),
+      routeMasks: list,
+    })
+  const resolve = createRouteResolver({ routeTree })
+  expect(resolve('/items/42')).toBe(item)
+  const first = makeRouter()
+  const second = makeRouter(masks('/second'))
+  const location = { to: '/items/$id', params: { id: '42' } } as const
+  expect(second.buildLocation(location).maskedLocation?.pathname).toBe(
+    '/second',
+  )
+  expect(first.buildLocation(location).maskedLocation?.pathname).toBe('/first')
+  expect(second.matchCache).toBe(first.matchCache)
+  expect(makeRouter().processedTree).toBe(first.processedTree)
+})
+
+test('sharing resolver matches keeps fallback loaders and relative URLs local to each router', async () => {
+  vi.stubGlobal('document', undefined)
+  const { root, routeTree } = createRoutes()
+  const resolve = createRouteResolver({ routeTree })
+  expect(resolve('/items/42')?.fullPath).toBe('/items/$id')
+  // The resolver, not the first (case-sensitive) router, owns the shared slot.
+  createTestRouter({ routeTree, isServer: true, caseSensitive: true })
+  const makeRouter = (trailingSlash: 'always' | 'never') =>
+    createTestRouter({
+      routeTree,
+      isServer: true,
+      history: history(trailingSlash === 'always' ? '/missing/' : '/missing'),
+      trailingSlash,
+      notFoundRoute: new BaseRoute({
+        getParentRoute: () => root,
+        path: '/404',
+        loader: () => trailingSlash,
+      }),
+    })
+  const first = makeRouter('always')
+  const second = makeRouter('never')
+  expect(first.matchCache).toBe(second.matchCache)
+  const location = {
+    from: '/items/$id',
+    to: '.',
+    params: { id: '42' },
+  } as const
+  expect(first.buildLocation(location).pathname).toBe('/items/42/')
+  expect(second.buildLocation(location).pathname).toBe('/items/42')
+  await first.load()
+  await second.load()
+  expect(first.state.matches.at(-1)?.loaderData).toBe('always')
+  expect(second.state.matches.at(-1)?.loaderData).toBe('never')
+})
+
+test('isolates resolver case sensitivity and route tree identity on the server', () => {
+  vi.stubGlobal('document', undefined)
+  const { item, routeTree } = createRoutes()
+  const resolve = createRouteResolver({ routeTree })
+  const strict = createRouteResolver({ routeTree, caseSensitive: true })
+  const other = createRoutes()
+  const resolveOther = createRouteResolver({ routeTree: other.routeTree })
+
+  expect(resolve('/ITEMS/42')).toBe(item)
+  expect(strict('/ITEMS/42')).toBeUndefined()
+  expect(strict('/items/42')).toBe(item)
+  expect(resolveOther('/ITEMS/42')).toBe(other.item)
+})
+
+test.each(['development', 'client'])(
+  'rebuilds the resolver when route options change in %s',
+  (mode) => {
+    if (mode === 'development') {
+      vi.stubEnv('NODE_ENV', 'development')
+      vi.stubGlobal('document', undefined)
+    }
+    const { item, routeTree } = createRoutes()
+    const resolve = createRouteResolver({ routeTree })
+    expect(resolve('/ITEMS/42')).toBe(item)
+    item.update({ caseSensitive: true })
+    const current =
+      mode === 'development' ? resolve : createRouteResolver({ routeTree })
+    expect(current('/ITEMS/42')).toBeUndefined()
+  },
+)
 
 test.each([false, true])(
   'shares the route branch but isolates params across paths (server: %s)',
@@ -180,7 +297,7 @@ test.each([
     })
     expect(first.resolvePathCache).not.toBe(second.resolvePathCache)
     expect(first['lightweightCache']).not.toBe(second['lightweightCache'])
-    expect(globalThis.__TSR_CACHE__).toBeUndefined()
+    expect(globalThis.__TSR_CACHE_V2__).toBeUndefined()
   },
 )
 
@@ -214,14 +331,16 @@ test.each(['production', 'development'])(
         search: true,
       })
       const previousTree = router.processedTree
+      const previousMatches = router.matchCache
       const previousResolve = router.resolvePathCache
       const previousLightweight = router['lightweightCache']
-      expect(previousTree.matchCache.get('/ITEMS/one')).toBeDefined()
+      expect(previousMatches.get('/ITEMS/one')).toBeDefined()
       expect(previousLightweight.get(router.latestLocation)).toBeDefined()
 
       router.update({ caseSensitive })
 
       expect(router.processedTree).not.toBe(previousTree)
+      expect(router.matchCache).not.toBe(previousMatches)
       expect(router.resolvePathCache).not.toBe(previousResolve)
       expect(router['lightweightCache']).not.toBe(previousLightweight)
       expect(router.getMatchedRoutes('/ITEMS/one')[2] === item).toBe(
@@ -285,7 +404,7 @@ test('never accesses the server cache on the client', () => {
   const setCache = vi.fn(() => {
     throw new Error('Client wrote the server cache')
   })
-  Object.defineProperty(globalThis, '__TSR_CACHE__', {
+  Object.defineProperty(globalThis, '__TSR_CACHE_V2__', {
     configurable: true,
     get: getCache,
     set: setCache,

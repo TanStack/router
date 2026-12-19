@@ -146,6 +146,7 @@ export { rootRouteId } from './root'
 export type { RootRouteId } from './root'
 
 export { BaseRoute, BaseRouteApi, BaseRootRoute } from './route'
+export { createRouteResolver } from './routeTree'
 export type {
   AnyPathParams,
   SearchSchemaInput,

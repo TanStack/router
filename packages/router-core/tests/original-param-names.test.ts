@@ -20,7 +20,7 @@ test('keeps original names when different templates share a trie prefix', () => 
         fullPath: '/{$name}/second',
       },
     ],
-  }).processedTree
+  })
   expect(findRouteMatch('/one/first', tree)?.rawParams).toEqual({ id: 'one' })
   expect(findRouteMatch('/two/second', tree)?.rawParams).toEqual({
     name: 'two',
@@ -50,7 +50,7 @@ test("keeps a terminal route's names when a later alias adds a parser", () => {
         ],
       },
     ],
-  }).processedTree
+  })
   const match = findRouteMatch('/abc/detail', tree)
   expect(match?.route.id).toBe('/$id/detail')
   expect(match?.rawParams).toEqual({ id: 'abc' })
@@ -89,7 +89,7 @@ test('resumes through a route-less parse gate with skipped optional names', () =
         ],
       },
     ],
-  }).processedTree
+  })
   expect(findRouteMatch('/one/post', tree)?.rawParams).toEqual({
     id: 'one',
     slug: 'post',

@@ -1,6 +1,7 @@
 export * from './index'
 
 export {
+  createRouteResolver,
   notFound,
   isNotFound,
   redirect,

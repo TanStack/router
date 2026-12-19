@@ -8,7 +8,7 @@ import {
 } from './helpers'
 
 const BATCH_SIZE = 64
-// `processedTree.matchCache` is a 1000-entry SIEVE cache; cycling 32 x 64 = 2048
+// The pathname cache is a 1000-entry SIEVE cache; cycling 32 x 64 = 2048
 // distinct paths guarantees every cold-match call misses the cache and walks
 // the segment trie + param extraction instead of measuring cache hits.
 const COLD_POOL_BATCHES = 32

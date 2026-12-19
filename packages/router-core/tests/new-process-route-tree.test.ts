@@ -4,6 +4,7 @@ import {
   findRouteMatch,
   processRouteMasks,
 } from '../src/new-process-route-tree'
+import { createSieveCache } from '../src/sieve-cache'
 import { processTestRouteTree as processRouteTree } from './routerTestUtils'
 import type { AnyRoute, RouteMask } from '../src'
 
@@ -18,10 +19,49 @@ function makeTree(routes: Array<string>) {
       fullPath: route,
       path: route,
     })),
-  }).processedTree
+  })
 }
 
 describe('findRouteMatch', () => {
+  it('caches hits and misses independently for the same compiled tree', () => {
+    const parse = vi.fn((params: Record<string, string>) =>
+      params.id === 'skip' ? false : params,
+    )
+    const first = processRouteTree({
+      id: '__root__',
+      isRoot: true,
+      fullPath: '/',
+      children: [
+        {
+          id: '/$id',
+          path: '$id',
+          fullPath: '/$id',
+          options: { params: { parse } },
+        },
+      ],
+    })
+    const second: typeof first = { ...first, matchCache: createSieveCache(2) }
+    const lookup = (matcher: typeof first) => {
+      expect(findRouteMatch('/skip', matcher, true)).toBeNull()
+      return findRouteMatch('/a%2Fb', matcher, true)
+    }
+
+    const hit = lookup(first)
+    expect(hit?.rawParams).toEqual({ id: 'a/b' })
+    expect(lookup(first)).toBe(hit)
+    expect(parse).toHaveBeenCalledTimes(2)
+    const other = lookup(second)
+    expect(other?.route).toBe(hit?.route)
+    expect(other?.rawParams).not.toBe(hit?.rawParams)
+    expect(lookup(second)).toBe(other)
+    expect(parse).toHaveBeenCalledTimes(4)
+    first.matchCache.clear()
+    expect(lookup(second)).toBe(other)
+    expect(parse).toHaveBeenCalledTimes(4)
+    expect(lookup(first)).not.toBe(hit)
+    expect(parse).toHaveBeenCalledTimes(6)
+  })
+
   describe('routesByPath', () => {
     it('uses exact route-template keys while matching duplicate bare aliases by insertion order', () => {
       const routeTree = {
@@ -48,7 +88,8 @@ describe('findRouteMatch', () => {
         ],
       }
 
-      const { processedTree, routesByPath } = processRouteTree(routeTree)
+      const processedTree = processRouteTree(routeTree)
+      const { routesByPath } = processedTree
 
       expect(routesByPath['/$id']?.id).toBe('/$id')
       expect(routesByPath['/{$id}']?.id).toBe('/{$id}')
@@ -178,18 +219,19 @@ describe('findRouteMatch', () => {
             },
           ],
         }
-        const { processedTree } = processRouteTree(routeTree)
-        const branch = processedTree.segmentTree.staticInsensitive?.get('a')
+        const matcher = processRouteTree(routeTree)
+        const { segmentTree } = matcher.processedTree
+        const branch = segmentTree.staticInsensitive?.get('a')
 
         expect(branch?.[siblingKind]).toHaveLength(2)
-        expect(findRouteMatch('/a/prewinsuf', processedTree)?.route.id).toBe(
+        expect(findRouteMatch('/a/prewinsuf', matcher)?.route.id).toBe(
           `high-${siblingKind}`,
         )
 
         acceptHigherPriority = false
-        expect(
-          findRouteMatch('/a/prefallbacksuf', processedTree)?.route.id,
-        ).toBe(`low-${siblingKind}`)
+        expect(findRouteMatch('/a/prefallbacksuf', matcher)?.route.id).toBe(
+          `low-${siblingKind}`,
+        )
       }
     })
 
@@ -198,7 +240,7 @@ describe('findRouteMatch', () => {
         '/a/{-$first}/first-child',
         '/a/{-$second}/second-child',
       ])
-      const branch = tree.segmentTree.staticInsensitive?.get('a')
+      const branch = tree.processedTree.segmentTree.staticInsensitive?.get('a')
 
       expect(branch?.optional).toHaveLength(1)
       expect(findRouteMatch('/a/value/first-child', tree)?.route.id).toBe(
@@ -211,7 +253,7 @@ describe('findRouteMatch', () => {
 
     it('keeps same-shaped wildcard aliases as separate match candidates', () => {
       const tree = makeTree(['/a/$', '/a/{$}'])
-      const branch = tree.segmentTree.staticInsensitive?.get('a')
+      const branch = tree.processedTree.segmentTree.staticInsensitive?.get('a')
 
       expect(branch?.wildcard).toHaveLength(2)
       expect(findRouteMatch('/a/value', tree)?.route.id).toBe('/a/$')
@@ -497,15 +539,14 @@ describe('findRouteMatch', () => {
           },
         ],
       }
-      const { processedTree } = processRouteTree(tree)
-      const docs = processedTree.segmentTree.staticInsensitive?.get('docs')
+      const matcher = processRouteTree(tree)
+      const { segmentTree } = matcher.processedTree
+      const docs = segmentTree.staticInsensitive?.get('docs')
 
-      expect(processedTree.segmentTree.staticInsensitive?.size).toBe(1)
+      expect(segmentTree.staticInsensitive?.size).toBe(1)
       expect(docs?.staticInsensitive?.size).toBe(2)
-      expect(findRouteMatch('/DOCS/api', processedTree)?.route.id).toBe(
-        '/Docs/API',
-      )
-      expect(findRouteMatch('/Docs/GUIDE', processedTree)?.route.id).toBe(
+      expect(findRouteMatch('/DOCS/api', matcher)?.route.id).toBe('/Docs/API')
+      expect(findRouteMatch('/Docs/GUIDE', matcher)?.route.id).toBe(
         '/docs/guide',
       )
     })
@@ -529,7 +570,7 @@ describe('findRouteMatch', () => {
           },
         ],
       }
-      const { processedTree } = processRouteTree(tree, true)
+      const processedTree = processRouteTree(tree, true)
 
       expect(findRouteMatch('/Strict', processedTree)?.route.id).toBe('/Strict')
       expect(findRouteMatch('/strict', processedTree)).toBeNull()
@@ -570,7 +611,7 @@ describe('findRouteMatch', () => {
           },
         ],
       }
-      const { processedTree } = processRouteTree(tree)
+      const processedTree = processRouteTree(tree)
       expect(findRouteMatch('/foo/a', processedTree)?.route.id).toBe('/Foo/a')
       expect(findRouteMatch('/foo/b', processedTree)?.route.id).toBe('/foo/b')
     })
@@ -595,7 +636,7 @@ describe('findRouteMatch', () => {
           },
         ],
       }
-      const { processedTree } = processRouteTree(tree)
+      const processedTree = processRouteTree(tree)
       expect(findRouteMatch('/FOO', processedTree)?.route.id).toBe('/FOO')
       expect(findRouteMatch('/Foo', processedTree)?.route.id).toBe('/foo')
       expect(findRouteMatch('/foo', processedTree)?.route.id).toBe('/foo')
@@ -621,7 +662,7 @@ describe('findRouteMatch', () => {
           },
         ],
       }
-      const { processedTree } = processRouteTree(tree)
+      const processedTree = processRouteTree(tree)
       expect(findRouteMatch('/AfooB', processedTree)?.route.id).toBe('/A{$id}B')
       expect(findRouteMatch('/AAABBB', processedTree)?.route.id).toBe(
         '/A{$id}B',
@@ -648,7 +689,7 @@ describe('findRouteMatch', () => {
           },
         ],
       }
-      const { processedTree } = processRouteTree(tree)
+      const processedTree = processRouteTree(tree)
 
       expect(findRouteMatch('/value', processedTree)?.route.id).toBe('/$first')
     })
@@ -836,7 +877,7 @@ describe('findRouteMatch', () => {
           },
         ],
       }
-      const { processedTree } = processRouteTree(tree)
+      const processedTree = processRouteTree(tree)
       const res = findRouteMatch('/a/b/foo', processedTree, true)
       expect(res?.route.id).toBe('/a/b/$')
       expect(res?.rawParams).toEqual({ _splat: 'foo', '*': 'foo' })
@@ -895,7 +936,7 @@ describe('findRouteMatch', () => {
         },
       ],
     }
-    const { processedTree } = processRouteTree(routeTree)
+    const processedTree = processRouteTree(routeTree)
     it('matches the deepest route', () => {
       expect(findRouteMatch('/a/b/c/d', processedTree)?.route.id).toBe(
         '/a/b/c/d',
@@ -986,11 +1027,7 @@ describe('findRouteMatch', () => {
         ],
       }
       const processed = processRouteTree(tree)
-      const match = findRouteMatch(
-        '/dashboard/foo',
-        processed.processedTree,
-        true,
-      )
+      const match = findRouteMatch('/dashboard/foo', processed, true)
       expect(match?.route.id).toBe('/dashboard')
       expect(match?.rawParams).toEqual({ '**': 'foo' })
     })
@@ -1025,11 +1062,7 @@ describe('findRouteMatch', () => {
         ],
       }
       const processed = processRouteTree(tree)
-      const match = findRouteMatch(
-        '/dashboard/foo',
-        processed.processedTree,
-        true,
-      )
+      const match = findRouteMatch('/dashboard/foo', processed, true)
       expect(match).toBeNull()
     })
 
@@ -1058,14 +1091,10 @@ describe('findRouteMatch', () => {
         ],
       }
       const processed = processRouteTree(tree)
-      const match = findRouteMatch(
-        '/dashboard/foo',
-        processed.processedTree,
-        true,
-      )
+      const match = findRouteMatch('/dashboard/foo', processed, true)
       expect(match?.route.id).toBe('/dashboard')
       expect(match?.rawParams).toEqual({ '**': 'foo' })
-      const actualMatch = findRouteMatch('/dashboard', processed.processedTree)
+      const actualMatch = findRouteMatch('/dashboard', processed)
       expect(actualMatch?.route.id).toBe('/dashboard/')
     })
 
@@ -1103,7 +1132,7 @@ describe('findRouteMatch', () => {
           },
         ],
       }
-      const { processedTree } = processRouteTree(tree)
+      const processedTree = processRouteTree(tree)
       const match = findRouteMatch('/a/b/c', processedTree, true)
       expect(match?.route.id).toBe('/a')
       expect(match?.rawParams).toEqual({ '**': 'b/c' })
@@ -1136,7 +1165,7 @@ describe('findRouteMatch', () => {
           },
         ],
       }
-      const { processedTree } = processRouteTree(tree)
+      const processedTree = processRouteTree(tree)
       expect(findRouteMatch('/a', processedTree)?.route.id).toBe('/a')
     })
   })
@@ -1222,7 +1251,7 @@ describe('findRouteMatch', () => {
             },
           ],
         }
-        const { processedTree } = processRouteTree(tree)
+        const processedTree = processRouteTree(tree)
         const result = findRouteMatch(`/sv`, processedTree)
         expect(result?.route.id).toBe('/_pathless/{-$language}/')
         expect(result?.rawParams).toEqual({ language: 'sv' })
@@ -1244,7 +1273,7 @@ describe('findRouteMatch', () => {
             },
           ],
         }
-        const { processedTree } = processRouteTree(tree)
+        const processedTree = processRouteTree(tree)
         const result = findRouteMatch(`/bar/rest`, processedTree)
         expect(result?.route.id).toBe('/{-$foo}/bar/$')
         expect(result?.rawParams).toEqual({ '*': 'rest', _splat: 'rest' })
@@ -1274,7 +1303,7 @@ describe('findRouteMatch', () => {
             },
           ],
         }
-        const { processedTree } = processRouteTree(tree)
+        const processedTree = processRouteTree(tree)
         const result = findRouteMatch('/a/rest', processedTree)
         expect(result?.route.id).toBe('/a/$')
         expect(result?.rawParams).toEqual({ '*': 'rest', _splat: 'rest' })
@@ -1310,7 +1339,7 @@ describe('findRouteMatch', () => {
             },
           ],
         }
-        const { processedTree } = processRouteTree(tree)
+        const processedTree = processRouteTree(tree)
         const result = findRouteMatch('/a/foobar', processedTree)
         expect(result?.route.id).toBe('/a/$')
         expect(result?.rawParams).toEqual({ '*': 'foobar', _splat: 'foobar' })
@@ -1352,7 +1381,7 @@ describe('findRouteMatch', () => {
             },
           ],
         }
-        const { processedTree } = processRouteTree(tree)
+        const processedTree = processRouteTree(tree)
         const result = findRouteMatch('/a/fooxbar', processedTree)
         expect(result?.route.id).toBe('/a/foo{$}')
         expect(result?.rawParams).toEqual({ '*': 'xbar', _splat: 'xbar' })
@@ -1397,7 +1426,7 @@ describe('findRouteMatch', () => {
             },
           ],
         }
-        const { processedTree } = processRouteTree(tree)
+        const processedTree = processRouteTree(tree)
         const result = findRouteMatch('/a/foobar', processedTree)
         expect(result?.route.id).toBe('/a/foo{$}')
         expect(result?.rawParams).toEqual({ '*': 'bar', _splat: 'bar' })
@@ -1436,7 +1465,7 @@ describe('findRouteMatch', () => {
             },
           ],
         }
-        const { processedTree } = processRouteTree(tree)
+        const processedTree = processRouteTree(tree)
         const result = findRouteMatch('/a/b', processedTree)
         expect(result?.route.id).toBe('/a/b')
         expect(calls).toBe(0)
@@ -1473,7 +1502,7 @@ describe('findRouteMatch', () => {
             },
           ],
         }
-        const { processedTree } = processRouteTree(tree)
+        const processedTree = processRouteTree(tree)
         const result = findRouteMatch('/a', processedTree)
         expect(result?.route.id).toBe('/a/')
         expect(calls).toBe(0)
@@ -1503,7 +1532,7 @@ describe('findRouteMatch', () => {
             },
           ],
         }
-        const { processedTree } = processRouteTree(tree)
+        const processedTree = processRouteTree(tree)
         const result = findRouteMatch('/a/foo/bar', processedTree)
         expect(result?.route.id).toBe('/a/$')
         expect(result?.rawParams).toEqual({ '*': 'foo/bar', _splat: 'foo/bar' })
@@ -1537,7 +1566,7 @@ describe('findRouteMatch', () => {
           },
         ],
       }
-      const { processedTree } = processRouteTree(tree)
+      const processedTree = processRouteTree(tree)
       expect(findRouteMatch('/a/b', processedTree)?.route.id).toBe(
         '/_layout/a/b',
       )
@@ -1572,7 +1601,7 @@ describe('findRouteMatch', () => {
           },
         ],
       }
-      const { processedTree } = processRouteTree(tree)
+      const processedTree = processRouteTree(tree)
 
       expect(findRouteMatch('/a', processedTree)?.route.id).toBe('/_layout/a')
     })
@@ -1911,7 +1940,7 @@ describe('findRouteMatch', () => {
           },
         ],
       }
-      const { processedTree } = processRouteTree(tree)
+      const processedTree = processRouteTree(tree)
       const result = findRouteMatch('/abc/def', processedTree)
       expect(result?.route.id).toBe('/$foo/_layout/$bar')
       expect(result?.rawParams).toEqual({ foo: 'abc', bar: 'def' })
@@ -1944,7 +1973,7 @@ describe('findRouteMatch', () => {
           },
         ],
       }
-      const { processedTree } = processRouteTree(tree)
+      const processedTree = processRouteTree(tree)
       // match first, skip second
       {
         const result = findRouteMatch('/one_value/baz', processedTree)

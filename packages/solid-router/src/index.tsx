@@ -19,6 +19,7 @@ export {
   createControlledPromise,
   retainSearchParams,
   stripSearchParams,
+  createRouteResolver,
   createSerializationAdapter,
 } from '@tanstack/router-core'
 

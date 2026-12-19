@@ -136,7 +136,7 @@ describe('curly params smoke tests', () => {
       ],
     }
     const processed = processRouteTree(tree)
-    const res = findRouteMatch(nav, processed.processedTree)
+    const res = findRouteMatch(nav, processed)
     expect(res?.rawParams).toEqual(params)
   })
 })
