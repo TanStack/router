@@ -100,7 +100,9 @@ You can also set the `preloadDelay` prop on individual `<Link>` components to ov
 
 ## Experimental: compose Link behavior
 
-The experimental Link requires **React 19 or later**. Import `Link` from `@tanstack/react-router/future` to opt into active matching and preloading independently. A plain Link still updates its `href` when its destination changes. It doesn't match the current page or preload by default. React 18 applications can keep using `Link`, `createLink`, `useLinkProps` and `Route.Link` from the regular entry.
+The APIs in `@tanstack/react-router/future` and `@tanstack/react-router/triggers`, including the `defaultPreloadPlan` router option, are **experimental**.
+
+The new Link requires **React 19 or later**. Import `Link` from `@tanstack/react-router/future` to opt into active matching and preloading independently. A plain Link still updates its `href` when its destination changes. It doesn't match the current page or preload by default. React 18 applications can keep using `Link`, `createLink`, `useLinkProps` and `Route.Link` from the regular entry.
 
 ```tsx
 import {

@@ -33,8 +33,11 @@ type Appearance = Pick<
 > &
   React.AriaAttributes & { [name: `data-${string}`]: string | number | boolean }
 type Presentation = {
+  /** @experimental Host props to merge when the Link matches. */
   activeProps?: Appearance
+  /** @experimental Host props to merge when the Link does not match. */
   inactiveProps?: Appearance
+  /** @experimental Announce the current page or location, or disable the announcement. */
   ariaCurrent?: 'page' | 'location' | false
 }
 type MatchLocation<THash extends boolean> = Pick<
@@ -43,7 +46,7 @@ type MatchLocation<THash extends boolean> = Pick<
 >
 type Context<T> = { current: T; next: T; basepath: string }
 
-/** Reusable rules. Each Link evaluates them against its own destination. */
+/** @experimental Reusable rules. Each Link evaluates them against its own destination. */
 export type ActiveLink = {
   readonly options: ActiveOptions & Presentation
   readonly ariaCurrent?: Presentation['ariaCurrent']
@@ -61,6 +64,7 @@ function matchRoute(
   return resolveIsActive(current, next, options, basepath)
 }
 
+/** @experimental Match a Link using the router's path and search rules. */
 export function activeLink(
   options: ActiveOptions & Presentation = {},
 ): ActiveLink {
@@ -72,6 +76,7 @@ export function activeLink(
   }
 }
 
+/** @experimental Match a Link with a custom predicate. */
 export function customActiveLink<const THash extends boolean = false>(
   options: Presentation & { includeHash?: THash } & ([THash] extends [true]
       ? { includeHash: true }
@@ -113,8 +118,11 @@ function applyActive(
 }
 
 type Behaviors = LinkPropsChildren & {
+  /** @experimental Opt into active matching and styling. */
   active?: ActiveLink
+  /** @experimental Replace the default preload plan or disable it with false. */
   preload?: LinkPlan | false
+  /** @experimental Disable navigation and preloading. */
   disabled?: boolean
 }
 
@@ -136,7 +144,10 @@ type LinkComponent = <
   THost extends React.ElementType = 'a',
 >(
   props: NavigateOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo> &
-    Behaviors & { as?: THost } & HostProps<React.ComponentPropsWithRef<THost>>,
+    Behaviors & {
+      /** @experimental Host that forwards props and the ref to one stable element. */
+      as?: THost
+    } & HostProps<React.ComponentPropsWithRef<THost>>,
 ) => React.ReactElement
 
 type Props = NavigateOptions<AnyRouter, string, string> &
@@ -417,7 +428,7 @@ const LinkImpl = function Link(input: Props) {
   return jsx(host, props)
 }
 
-/** React 19+. Opt into matching and preloading independently. */
+/** @experimental React 19+. Opt into matching and preloading independently. */
 export const Link = (
   (isServer ?? typeof window === 'undefined')
     ? LinkImpl

@@ -11,7 +11,7 @@ type Factory<T extends Array<unknown> = []> = (...args: T) => TriggerLeaf
 
 declare module '@tanstack/router-core' {
   interface RouterOptionsExtensions {
-    /** Initial default for Links imported from @tanstack/react-router/future only. */
+    /** @experimental Initial default for Links imported from @tanstack/react-router/future only. */
     defaultPreloadPlan?: LinkPlan | false
   }
 }
@@ -702,9 +702,9 @@ function dispatch(ref: PreloadRef, name: TriggerEventName, event: HostEvent) {
 
 /** @experimental Schedule code warming separately from full route preloading. */
 export interface PreloadPlan {
-  /** Import the matched modules without executing loaders. */
+  /** @experimental Import the matched modules without executing loaders. */
   code?: Trigger | false
-  /** Run a full route preload, loading code as needed. */
+  /** @experimental Run a full route preload, loading code as needed. */
   data?: Trigger | false
 }
 
@@ -739,8 +739,10 @@ export function preloadPlan(plan: PreloadPlan): LinkPlan | false {
   return steps.length ? new LinkPlan(steps, events ?? []) : false
 }
 
+/** @experimental The prepared plan type returned by preloadPlan. */
 export type { LinkPlan }
 
+/** @experimental A prepared Link preload plan. */
 class LinkPlan {
   private readonly steps: ReadonlyArray<Step>
   private readonly events: Events
