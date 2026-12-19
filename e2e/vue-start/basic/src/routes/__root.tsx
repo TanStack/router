@@ -6,7 +6,6 @@ import {
   HeadContent,
   Html,
   Link,
-  Outlet,
   Scripts,
   createRootRoute,
   useRouterState,
@@ -17,8 +16,8 @@ import { NotFound } from '~/components/NotFound'
 import '~/styles/app.css'
 import { seo } from '~/utils/seo'
 
-const RootComponent = defineComponent({
-  setup() {
+const RootDocument = defineComponent({
+  setup(_, { slots }) {
     const routerState = useRouterState({
       select: (state) => ({ isLoading: state.isLoading, status: state.status }),
     })
@@ -120,7 +119,7 @@ const RootComponent = defineComponent({
               <b data-testid="router-status">{routerState.value.status}</b>
             </div>
           </ClientOnly>
-          <Outlet />
+          {slots.default?.()}
           <div class="inline-div">This is an inline styled div</div>
           <TanStackRouterDevtoolsInProd />
           <Scripts />
@@ -182,5 +181,5 @@ export const Route = createRootRoute({
     </p>
   ),
   notFoundComponent: () => <NotFound />,
-  component: RootComponent,
+  shellComponent: RootDocument,
 })

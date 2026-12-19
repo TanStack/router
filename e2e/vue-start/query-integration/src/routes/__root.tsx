@@ -4,7 +4,6 @@ import {
   HeadContent,
   Html,
   Link,
-  Outlet,
   Scripts,
   createRootRouteWithContext,
 } from '@tanstack/vue-router'
@@ -12,6 +11,7 @@ import { VueQueryDevtools } from '@tanstack/vue-query-devtools'
 import { TanStackRouterDevtoolsInProd } from '@tanstack/vue-router-devtools'
 import type { QueryClient } from '@tanstack/vue-query'
 import appCss from '~/styles/app.css?url'
+import type { Slots } from 'vue'
 
 export const Route = createRootRouteWithContext<{
   queryClient: QueryClient
@@ -24,10 +24,10 @@ export const Route = createRootRouteWithContext<{
     ],
     links: [{ rel: 'stylesheet', href: appCss }],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
+function RootDocument(_: unknown, { slots }: { slots: Slots }) {
   return (
     <Html>
       <head>
@@ -71,7 +71,7 @@ function RootComponent() {
           </Link>{' '}
         </div>
         <hr />
-        <Outlet />
+        {slots.default?.()}
         <TanStackRouterDevtoolsInProd position="bottom-right" />
         <VueQueryDevtools buttonPosition="bottom-left" />
         <Scripts />

@@ -1,63 +1,47 @@
 import * as Vue from 'vue'
 import { isNotFound } from '@tanstack/router-core'
 import { useRouterStore } from './routerStores'
-import { CatchBoundary } from './CatchBoundary'
+import { boundaryChild, renderBoundary } from './CatchBoundary'
 import { useRouter } from './useRouter'
 import type { ErrorComponentProps, NotFoundError } from '@tanstack/router-core'
 
-export const CatchNotFound = Vue.defineComponent({
+export const CatchNotFound = /* @__PURE__ */ Vue.defineComponent({
   name: 'CatchNotFound',
   inheritAttrs: false,
   props: {
     fallback: Function as Vue.PropType<(error: NotFoundError) => Vue.VNode>,
     onCatch: Function as Vue.PropType<(error: NotFoundError) => void>,
-    children: {
-      type: Object as Vue.PropType<Vue.VNode>,
-      required: true,
-    },
+    children: Object as Vue.PropType<Vue.VNode>,
   },
-  setup(props) {
+  setup(props, ctx) {
     const router = useRouter()
     const matches = useRouterStore(router, router.stores.published)
 
-    // Create a function that returns a VNode to match the SyncRouteComponent signature
-    const errorComponentFn = (componentProps: ErrorComponentProps) => {
-      const error = componentProps.error
-
-      if (isNotFound(error)) {
-        // If a fallback is provided, use it
-        if (props.fallback) {
-          return props.fallback(error)
-        }
-        // Otherwise return a default not found message
-        return Vue.h('p', null, 'Not Found')
-      } else {
-        // Re-throw non-NotFound errors
-        throw error
+    const onError = (error: unknown) => {
+      if (!isNotFound(error)) {
+        return false
       }
+      props.onCatch?.(error)
+      return true
     }
+    const fallback = ({ error }: ErrorComponentProps) =>
+      props.fallback?.(error as NotFoundError) ?? renderDefaultNotFound()
 
     return () =>
-      Vue.h(CatchBoundary, {
-        getResetKey: () => matches.value,
-        onCatch: (error: unknown) => {
-          if (isNotFound(error)) {
-            if (props.onCatch) {
-              props.onCatch(error)
-            }
-          } else {
-            throw error
-          }
-        },
-        errorComponent: errorComponentFn,
-        children: props.children,
-      })
+      renderBoundary(
+        boundaryChild(props, ctx),
+        matches.value,
+        fallback,
+        onError,
+      )
   },
 })
 
-export const DefaultGlobalNotFound = Vue.defineComponent({
+export function renderDefaultNotFound() {
+  return Vue.h('p', 'Not Found')
+}
+
+export const DefaultGlobalNotFound = /* @__PURE__ */ Vue.defineComponent({
   name: 'DefaultGlobalNotFound',
-  setup() {
-    return () => Vue.h('p', null, 'Not Found')
-  },
+  render: renderDefaultNotFound,
 })

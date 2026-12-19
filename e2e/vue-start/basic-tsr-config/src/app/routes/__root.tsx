@@ -2,11 +2,11 @@ import {
   Body,
   HeadContent,
   Html,
-  Outlet,
   Scripts,
   createRootRoute,
 } from '@tanstack/vue-router'
 import { TanStackRouterDevtools } from '@tanstack/vue-router-devtools'
+import type { Slots } from 'vue'
 
 export const Route = createRootRoute({
   head: () => ({
@@ -23,17 +23,17 @@ export const Route = createRootRoute({
       },
     ],
   }),
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
+function RootDocument(_: unknown, { slots }: { slots: Slots }) {
   return (
     <Html>
       <head>
         <HeadContent />
       </head>
       <Body>
-        <Outlet />
+        {slots.default?.()}
         <TanStackRouterDevtools position="bottom-right" />
         <Scripts />
       </Body>

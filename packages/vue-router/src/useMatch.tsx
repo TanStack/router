@@ -1,5 +1,5 @@
 import * as Vue from 'vue'
-import { invariant } from '@tanstack/router-core'
+import { _findFirstRouteMatch, invariant } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { useSelector } from '@tanstack/vue-store'
 import { serverRef } from './routerStores'
@@ -106,7 +106,11 @@ export function useMatchField(
 
   if (isServer ?? router.isServer) {
     const value = select(
-      routeId ? router.stores.byRoute.get(routeId)?.get() : undefined,
+      routeId && field && routeId === router.options.notFoundRoute?.id
+        ? _findFirstRouteMatch(router.stores.published.get(), routeId)
+        : routeId
+          ? router.stores.byRoute.get(routeId)?.get()
+          : undefined,
     )
     return serverRef(value)
   }
@@ -116,7 +120,7 @@ export function useMatchField(
     ? owned
       ? nearest?.[1 /* match */]
       : useSelector(router.stores.published, (matches) =>
-          matches.find((match) => match.routeId === routeId),
+          _findFirstRouteMatch(matches, routeId),
         )
     : routeId
       ? useSelector(router.stores.getMatchStore(routeId))

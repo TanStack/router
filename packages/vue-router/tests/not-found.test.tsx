@@ -1,15 +1,18 @@
-import { defineComponent } from 'vue'
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { defineComponent, h } from 'vue'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/vue'
 
 import {
+  CatchNotFound,
   Link,
   Outlet,
   RouterProvider,
   createBrowserHistory,
+  createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   notFound,
   rootRouteId,
 } from '../src'
@@ -323,6 +326,121 @@ test('component-thrown bare notFound falls back to nearest ancestor notFoundComp
   expect(await screen.findByTestId('parent-not-found')).toBeInTheDocument()
   expect(screen.queryByTestId('root-not-found')).not.toBeInTheDocument()
 })
+
+test('an error-only child forwards a render miss without assigning its own ID', async () => {
+  const root = createRootRoute({
+    notFoundComponent: ({ routeId, data }) => <p>{`${routeId}: ${data}`}</p>,
+  })
+  const child = createRoute({
+    getParentRoute: () => root,
+    path: '/',
+    component: () => {
+      throw notFound({ data: 'missing' })
+    },
+    errorComponent: () => <p>Wrong boundary</p>,
+  })
+  const router = createRouter({ routeTree: root.addChildren([child]), history })
+  render(<RouterProvider router={router} />)
+  expect(await screen.findByText(`${rootRouteId}: missing`)).toBeInTheDocument()
+})
+
+test('CatchNotFound handles a slot miss and forwards an ordinary error after navigation', async () => {
+  const onCatch = vi.fn()
+  const root = createRootRoute({
+    errorComponent: ({ error }) => <p>{String(error)}</p>,
+    component: () =>
+      h(
+        CatchNotFound,
+        {
+          onCatch,
+          fallback: (error) => <p>{String(error.data)}</p>,
+          children: <p>Legacy</p>,
+        },
+        {
+          default: () => {
+            if (history.location.pathname === '/') {
+              throw notFound({ data: 'Direct slot' })
+            }
+            throw new Error('ordinary failure')
+          },
+        },
+      ),
+  })
+  const next = createRoute({ getParentRoute: () => root, path: 'next' })
+  const router = createRouter({ routeTree: root.addChildren([next]), history })
+  render(<RouterProvider router={router} />)
+  await screen.findByText('Direct slot')
+  await router.navigate({ to: '/next' })
+  expect(await screen.findByText('Error: ordinary failure')).toBeInTheDocument()
+  expect(onCatch).toHaveBeenCalledOnce()
+})
+
+test('a failed route import still shows the declared layout and lazy 404 on first render', async () => {
+  const root = createRootRoute()
+  const posts = createRoute({
+    getParentRoute: () => root,
+    path: 'posts',
+    component: () => (
+      <section>
+        Posts
+        <Outlet />
+      </section>
+    ),
+    notFoundComponent: lazyRouteComponent(async () => ({
+      default: () => <p>Missing post</p>,
+    })),
+  }).lazy(async () => {
+    throw new Error('Route chunk unavailable')
+  })
+  const post = createRoute({
+    getParentRoute: () => posts,
+    path: '$id',
+    loader: () => {
+      throw notFound()
+    },
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([posts.addChildren([post])]),
+    history: createMemoryHistory({ initialEntries: ['/posts/1'] }),
+  })
+  await router.load()
+  render(<RouterProvider router={router} />)
+  expect(screen.getByText('Posts')).toContainElement(
+    screen.getByText('Missing post'),
+  )
+})
+
+test.each(['beforeLoad', 'loader'] as const)(
+  '%s can target a matched descendant not-found boundary',
+  async (source) => {
+    const onEnter = vi.fn()
+    const root = createRootRoute({
+      [source]: () => {
+        throw notFound({ routeId: '/child', data: 'Missing' })
+      },
+    })
+    const child = createRoute({
+      getParentRoute: () => root,
+      path: 'child',
+      onEnter,
+      notFoundComponent: ({ data }) => <p>Child: {String(data)}</p>,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([child]),
+      history: createMemoryHistory({ initialEntries: ['/child'] }),
+    })
+    await router.load()
+    expect(router.state.matches[1]).toMatchObject({
+      status: 'notFound',
+      error: { routeId: child.id, data: 'Missing' },
+    })
+    expect(onEnter).toHaveBeenCalledOnce()
+    if (source === 'loader') {
+      render(<RouterProvider router={router} />)
+      expect(await screen.findByText('Child: Missing')).toBeInTheDocument()
+    }
+  },
+)
 
 test('beforeLoad notFound with routeId targets root notFoundComponent', async () => {
   const rootRoute = createRootRoute({

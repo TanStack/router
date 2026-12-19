@@ -17,9 +17,11 @@ The `CatchBoundary` component accepts the following props:
 
 ### `props.children` prop
 
-- Type: `React.ReactNode`
-- Required
+- Type: `React.ReactNode` in React; `Vue.VNode` in Vue
+- Required in React. In Vue, the default slot takes precedence over the legacy `children` prop.
 - The component's children to render when there is no error
+
+In Vue, `<CatchBoundary :get-reset-key="getResetKey"><MyComponent /></CatchBoundary>` catches render errors from the slot itself and from `MyComponent`. Its `reset` callback retries rendering without reloading route data.
 
 ### `props.errorComponent` prop
 

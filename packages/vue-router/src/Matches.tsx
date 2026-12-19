@@ -1,11 +1,11 @@
 import * as Vue from 'vue'
 import { isServer } from '@tanstack/router-core/isServer'
 import { useRouterStore } from './routerStores'
-import { CatchBoundary } from './CatchBoundary'
+import { renderBoundary } from './CatchBoundary'
 import { useRouter } from './useRouter'
 import { useTransitionerSetup } from './Transitioner'
 import { matchContext } from './matchContext'
-import { Match, renderPending } from './Match'
+import { Match } from './Match'
 import type {
   AnyRouter,
   DeepPartial,
@@ -39,23 +39,14 @@ export const Matches = Vue.defineComponent({
     useTransitionerSetup()
 
     return () => {
-      // Do not render a root Suspense during SSR or hydrating from SSR
+      // Match owns pending UI. Suspense only tracks async setup on the client.
       const inner =
-        (isServer ?? router.isServer) ||
-        (typeof document !== 'undefined' && router.ssr)
+        (isServer ?? router.isServer) || router.ssr
           ? Vue.h(MatchesInner)
-          : Vue.h(
-              Vue.Suspense,
-              { fallback: renderPending(router) ?? null },
-              {
-                default: () => Vue.h(MatchesInner),
-              },
-            )
+          : Vue.h(Vue.Suspense, () => Vue.h(MatchesInner))
 
       const InnerWrap = router.options.InnerWrap
-      return InnerWrap
-        ? Vue.h(InnerWrap, null, { default: () => inner })
-        : inner
+      return InnerWrap ? Vue.h(InnerWrap, () => inner) : inner
     }
   },
 })
@@ -65,7 +56,7 @@ const errorComponentFn: ErrorRouteComponentType = (
   props: ErrorComponentProps,
 ) => {
   return Vue.h('div', { class: 'error' }, [
-    Vue.h('h1', null, 'Error'),
+    Vue.h('h1', 'Error'),
     Vue.h(
       'p',
       null,
@@ -81,11 +72,32 @@ const MatchesInner = Vue.defineComponent({
   setup() {
     const router = useRouter()
 
+    const onError =
+      process.env.NODE_ENV !== 'production'
+        ? (error: unknown) => {
+            console.warn(
+              `Warning: The following error wasn't caught by any route! At the very least, consider setting an 'errorComponent' in your RootRoute!`,
+            )
+            console.warn('Warning:', error)
+          }
+        : undefined
+
+    // Server rendering cannot retry. Keep the shell and leave render errors
+    // to the application when it opts out of the global boundary.
+    if (isServer ?? router.isServer) {
+      if (!router.options.disableGlobalCatchBoundary) {
+        Vue.onErrorCaptured((error) => {
+          onError?.(error)
+          return false
+        })
+      }
+      const routeId = router.stores.ids.get()[0]
+      return () => (routeId ? Vue.h(Match, { routeId }) : Vue.h('div'))
+    }
     const matches = useRouterStore(router, router.stores.published)
-    const rootRouteId = Vue.computed(() => matches.value[0]?.routeId)
 
     return () => {
-      const routeId = rootRouteId.value
+      const routeId = matches.value[0]?.routeId
       const childElement = routeId ? Vue.h(Match, { routeId }) : Vue.h('div')
 
       // If disableGlobalCatchBoundary is true, don't wrap in CatchBoundary
@@ -93,20 +105,12 @@ const MatchesInner = Vue.defineComponent({
         return childElement
       }
 
-      return Vue.h(CatchBoundary, {
-        getResetKey: () => matches.value,
-        errorComponent: errorComponentFn,
-        onCatch:
-          process.env.NODE_ENV !== 'production'
-            ? (error: unknown) => {
-                console.warn(
-                  `Warning: The following error wasn't caught by any route! At the very least, consider setting an 'errorComponent' in your RootRoute!`,
-                )
-                console.warn('Warning:', error)
-              }
-            : undefined,
-        children: childElement,
-      })
+      return renderBoundary(
+        childElement,
+        matches.value,
+        errorComponentFn,
+        onError,
+      )
     }
   },
 })

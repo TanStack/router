@@ -1,6 +1,24 @@
 import { expectTypeOf, test } from 'vitest'
-import { createRootRoute, createRouter } from '../src'
-import type { ErrorComponentProps } from '../src'
+import {
+  CatchBoundary,
+  CatchNotFound,
+  createRootRoute,
+  createRouter,
+} from '../src'
+import type { ErrorComponentProps, NotFoundError } from '../src'
+
+test('boundary slots infer the error passed to onCatch', () => (
+  <CatchBoundary
+    getResetKey={() => 0}
+    onCatch={(error) => expectTypeOf(error).toEqualTypeOf<unknown>()}
+  >
+    <CatchNotFound
+      onCatch={(error) => expectTypeOf(error).toEqualTypeOf<NotFoundError>()}
+    >
+      <p />
+    </CatchNotFound>
+  </CatchBoundary>
+))
 
 test('only boundary errors default to unknown', () => {
   expectTypeOf<ErrorComponentProps['error']>().toEqualTypeOf<unknown>()
