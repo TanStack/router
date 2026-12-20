@@ -1,4 +1,12 @@
-import { createRootRoute, createRouter } from '@tanstack/react-router'
+import {
+  Link,
+  Outlet,
+  RouterProvider,
+  createRootRoute,
+  createRoute,
+  createRouter,
+} from '@tanstack/react-router'
+import { createRoot } from 'react-dom/client'
 import { expect, test, vi } from 'vitest'
 import { createScenarioSetup } from './scenarios/harness'
 import { makeLoaderData } from './scenarios/loaders/shared'
@@ -89,4 +97,65 @@ test('failed mounts restore the environment without relying on after hooks', asy
   expect(document.body.childElementCount).toBe(0)
   document.dispatchEvent(new Event('scroll'))
   expect(onScroll).not.toHaveBeenCalled()
+})
+
+test('a click with settle hops ends after the background reload it starts', async () => {
+  // The harness drives React without act(), as the benchmarks do.
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false)
+  let runs = 0
+  const rootRoute = createRootRoute({
+    component: () => (
+      <>
+        <Link to="/cached" data-testid="go-cached" />
+        <Link to="/other" data-testid="go-other" />
+        <Outlet />
+      </>
+    ),
+  })
+  const cachedRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/cached',
+    loader: () => ++runs,
+    staleTime: 1e9,
+    gcTime: 1e9,
+    component: () => <p data-testid="runs">{cachedRoute.useLoaderData()}</p>,
+  })
+  const otherRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/other',
+  })
+  const scenario = createScenarioSetup({
+    frameworkLabel: 'React',
+    mount(container, history) {
+      const router = createRouter({
+        history,
+        routeTree: rootRoute.addChildren([cachedRoute, otherRoute]),
+      })
+      const root = createRoot(container)
+      root.render(<RouterProvider router={router} />)
+      return { router, unmount: () => root.unmount() }
+    },
+    steps: [
+      { type: 'click', testId: 'go-cached', settleHops: 2 },
+      'go-other',
+      // Marks the cached match invalid, so the next visit shows it at once and
+      // reloads it in the background.
+      { type: 'invalidate' },
+    ],
+  })
+
+  await scenario.before()
+  try {
+    expect(runs).toBe(1)
+
+    await scenario.tick()
+
+    expect(runs).toBe(2)
+    expect(document.querySelector('[data-testid="runs"]')?.textContent).toBe(
+      '2',
+    )
+  } finally {
+    scenario.after()
+    vi.unstubAllGlobals()
+  }
 })
