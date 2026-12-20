@@ -651,15 +651,15 @@ describe('Hydrate', () => {
     }
   })
 
-  it.each(['plain', 'prepared', 'nested'])(
+  it.each(['plain', 'prepared', 'nested', 'static prepared'])(
     'replays a click captured before Hydrate mounts (%s)',
     async (kind) => {
-      const prepared = kind === 'prepared'
+      const prepared = kind === 'prepared' || kind === 'static prepared'
       const when = () => interaction({ events: 'click' })
       const work = createControlledPromise<void>()
       const buttonBoundary = (
         <Hydrate
-          when={when}
+          when={kind === 'static prepared' ? when() : when}
           prefetch={prepared ? prepare(() => work) : undefined}
         >
           <InteractiveChild />
@@ -760,6 +760,15 @@ describe('Hydrate', () => {
     const onInner = vi.fn()
     const onClick = vi.fn()
     const onHydrated = vi.fn()
+    function StatusButton({ status }: { status: string }) {
+      const id = React.useId()
+      return (
+        <button id={id} onClick={() => onClick(status, id)}>
+          Check status
+        </button>
+      )
+    }
+
     function Parent() {
       const [status, setStatus] = React.useState('idle')
       return (
@@ -774,7 +783,7 @@ describe('Hydrate', () => {
             })}
           >
             <input defaultValue="server" />
-            <button onClick={() => onClick(status)}>Check status</button>
+            <StatusButton status={status} />
             <Hydrate when={condition(false)} onHydrated={onInner}>
               <InteractiveChild />
             </Hydrate>
@@ -793,6 +802,7 @@ describe('Hydrate', () => {
     container.innerHTML = html
     const input = container.querySelector('input')!
     const button = container.querySelector('button')!
+    const serverId = button.id
     input.value = 'typed'
     const onRecoverableError = vi.fn()
     const root = await act(async () =>
@@ -810,7 +820,7 @@ describe('Hydrate', () => {
     expect(onHydrated.mock.calls).toEqual([['loading']])
     expect(container.querySelector('button')).toBe(button)
     fireEvent.click(button)
-    expect(onClick).toHaveBeenCalledWith('loading')
+    expect(onClick).toHaveBeenCalledWith('loading', serverId)
   })
 
   it('captures a click after pointer intent updates preparation status', async () => {
