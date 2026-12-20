@@ -361,6 +361,8 @@ function releaseOwnedFlight(
   router: AnyRouter,
   match: WorkMatch,
   flight?: LoaderFlight,
+  // `clearCache` retires a loader even when a successor could still adopt it.
+  force?: boolean,
 ): AbortController | undefined {
   if (!flight || --flight[2 /* leases */]) {
     return
@@ -368,6 +370,7 @@ function releaseOwnedFlight(
   if (router._flights?.get(match.id) === flight) {
     const current = router._tx
     if (
+      !force &&
       current?.[7 /* planning */] &&
       current[3 /* matches */].some(
         (candidate) => candidate !== match && candidate.id === match.id,
@@ -388,18 +391,19 @@ function releaseFlight(router: AnyRouter, match: WorkMatch): void {
   releaseOwnedFlight(router, match, flight)?.abort()
 }
 /** Releases the loaders of matches that are no longer used. */
-function transferMatchResources(
+export function transferMatchResources(
   router: AnyRouter,
   previous: Array<AnyRouteMatch>,
   retained?: Map<string, AnyRouteMatch>,
   previousCache?: Map<string, AnyRouteMatch>,
+  force?: boolean,
 ): void {
   const abort: Array<AbortController> = []
   const detach = (match: WorkMatch) => {
     const flight = match._flight
     if (flight && retained?.get(match.id) !== match) {
       match._flight = undefined
-      const controller = releaseOwnedFlight(router, match, flight)
+      const controller = releaseOwnedFlight(router, match, flight, force)
       if (controller) {
         abort.push(controller)
       }

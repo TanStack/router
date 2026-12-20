@@ -49,6 +49,7 @@ import {
   preloadClientRoute,
   refreshClientRoute,
   replaceRouteChunk,
+  transferMatchResources,
 } from './load-client'
 import {
   executeRewriteInput,
@@ -1285,8 +1286,9 @@ export class RouterCore<
         ? (newOptions as typeof this.options)
         : { ...prevOptions, ...newOptions }
 
-    this.isServer =
-      this.options.isServer ?? isServer ?? typeof document === 'undefined'
+    // Resolved on its own so that a bundle folds its `isServer` constant.
+    const detected = isServer ?? typeof document === 'undefined'
+    this.isServer = this.options.isServer ?? detected
     // `isServer` is a per-bundle constant, so server builds drop the cache.
     if (!(isServer ?? this.isServer)) {
       this.staticLocations = new WeakMap()
@@ -1602,14 +1604,6 @@ export class RouterCore<
     const matches = new Array<AnyRouteMatch>(matchedRoutes.length)
     let missing!: AnyRouteMatch
     const committed = this._committed
-    const previousAt = (route: AnyRoute, index: number) => {
-      const match = committed[index]
-      return match?.routeId === route.id
-        ? match
-        : route === this.options.notFoundRoute
-          ? committed.find((candidate) => candidate.routeId === route.id)
-          : undefined
-    }
 
     let strictParams: AnyRouteMatch['_strictParams'] | undefined
     for (let index = 0; index < matchedRoutes.length; index++) {
@@ -1629,12 +1623,12 @@ export class RouterCore<
       {
         // Validate the search params and stabilize them
         const parentSearch = parentMatch?.search ?? next.search
-        const parentStrictSearch = parentMatch?._strictSearch ?? undefined
+        const parentStrictSearch = parentMatch?._strictSearch
 
         try {
-          const strictSearch =
-            validateSearch(route.options.validateSearch, { ...parentSearch }) ??
-            undefined
+          const strictSearch = validateSearch(route.options.validateSearch, {
+            ...parentSearch,
+          }) as Record<string, unknown> | undefined
 
           preMatchSearch = {
             ...parentSearch,
@@ -1700,7 +1694,13 @@ export class RouterCore<
         // explicit deps
         loaderDepsHash
 
-      const previousMatch = previousAt(route, index)
+      const committedMatch = committed[index]
+      const previousMatch =
+        committedMatch?.routeId === route.id
+          ? committedMatch
+          : route === this.options.notFoundRoute
+            ? committed.find((candidate) => candidate.routeId === route.id)
+            : undefined
       const existingMatch =
         process.env.NODE_ENV !== 'production' && opts?._rematerialize
           ? undefined
@@ -1732,11 +1732,10 @@ export class RouterCore<
       }
 
       const cause = previousMatch ? 'stay' : 'enter'
-      const search = previousMatch
-        ? nullReplaceEqualDeep(previousMatch.search, preMatchSearch)
-        : existingMatch
-          ? nullReplaceEqualDeep(existingMatch.search, preMatchSearch)
-          : preMatchSearch
+      const earlierMatch = previousMatch ?? existingMatch
+      const search = earlierMatch
+        ? nullReplaceEqualDeep(earlierMatch.search, preMatchSearch)
+        : preMatchSearch
 
       let match: AnyRouteMatch
 
@@ -1845,26 +1844,7 @@ export class RouterCore<
     //   _includeValidateSearch: true,
     // })
 
-    // Accumulate search validation through route chain
-    // Object spread defines own `__proto__` as a data property while preserving
-    // `Object.prototype` for `validateSearch` and `buildLocation` callers.
-    let accumulatedSearch: Record<string, unknown> = { ...location.search }
-    for (const route of matchedRoutes) {
-      const validator = route.options.validateSearch
-      if (validator) {
-        try {
-          accumulatedSearch = {
-            ...accumulatedSearch,
-            ...(validateSearch(validator, accumulatedSearch) as Record<
-              string,
-              unknown
-            >),
-          }
-        } catch {
-          // Ignore errors, we're not actually routing
-        }
-      }
-    }
+    const accumulatedSearch = validateChain(matchedRoutes, location.search)
 
     // Determine params: reuse from state if possible, otherwise parse
     const canReuseParams =
@@ -2098,24 +2078,7 @@ export class RouterCore<
       const fromSearch = () => {
         let search = currentMatch()[2 /* search */]
         if (opts._includeValidateSearch && this.options.search?.strict) {
-          let validatedSearch: Record<string, unknown> = {}
-          for (const route of destRoutes) {
-            const validator = route.options.validateSearch
-            if (validator) {
-              try {
-                validatedSearch = {
-                  ...validatedSearch,
-                  ...(validateSearch(validator, {
-                    ...validatedSearch,
-                    ...search,
-                  }) as Record<string, unknown>),
-                }
-              } catch {
-                // ignore errors here because they are already handled in matchRoutes
-              }
-            }
-          }
-          search = validatedSearch
+          search = validateChain(destRoutes, search, true)
         }
         return search
       }
@@ -2256,7 +2219,7 @@ export class RouterCore<
     }
 
     const nextLocation = next.maskedLocation ?? next
-    if (nextLocation.external && !(isServer ?? this.isServer)) {
+    if (nextLocation.external) {
       return documentNavigation(this, nextLocation.publicHref, {
         replace: next.replace,
         ignoreBlocker,
@@ -2271,16 +2234,15 @@ export class RouterCore<
         _getUserHistoryState(this.latestLocation.state),
       )
 
-    const previousCommitPromise = this._commitPromise
-    let resolve!: () => void
-    const commitPromise = new Promise<void>((done) => {
-      resolve = done
-    }) as Promise<void> & { resolve: () => void }
-    commitPromise.resolve = () => {
-      resolve()
-      previousCommitPromise?.resolve()
+    // Every commit shares one promise until a load settles it.
+    if (!this._commitPromise) {
+      let resolve!: () => void
+      const commitPromise = new Promise<void>((done) => {
+        resolve = done
+      }) as Promise<void> & { resolve: () => void }
+      commitPromise.resolve = resolve
+      this._commitPromise = commitPromise
     }
-    this._commitPromise = commitPromise
 
     // Don't commit to history if nothing changed
     if (isSameLocation) {
@@ -2351,48 +2313,6 @@ export class RouterCore<
     return this._commitPromise
   }
 
-  /** Convenience helper: build a location from options, then commit it. */
-  buildAndCommitLocation = ({
-    replace,
-    resetScroll,
-    hashScrollIntoView,
-    viewTransition,
-    ignoreBlocker,
-    ...rest
-  }: BuildNextOptions & CommitLocationOptions = {}): Promise<void> => {
-    if (isServer ?? this.isServer) {
-      return Promise.resolve()
-    }
-
-    const location = this.buildLocation({
-      ...(rest as any),
-      _includeValidateSearch: true,
-    })
-
-    this._pendingLocation = location as ParsedLocation<
-      FullSearchSchema<TRouteTree>
-    >
-
-    const commitPromise = this.commitLocation({
-      ...location,
-      viewTransition,
-      replace,
-      resetScroll,
-      hashScrollIntoView,
-      ignoreBlocker,
-    })
-
-    // Clear pending location after commit starts
-    // We do this on next microtask to allow synchronous navigate calls to chain
-    queueMicrotask(() => {
-      if (this._pendingLocation === location) {
-        this._pendingLocation = undefined
-      }
-    })
-
-    return commitPromise
-  }
-
   /**
    * Imperatively navigate using standard `NavigateOptions`. When `reloadDocument`
    * or an absolute `href` is provided, performs a full document navigation.
@@ -2433,12 +2353,36 @@ export class RouterCore<
       return documentNavigation(this, reloadHref, rest)
     }
 
-    return this.buildAndCommitLocation({
+    const location = this.buildLocation({
       ...rest,
       href,
       to: to as string,
       _isNavigate: true,
+      _includeValidateSearch: true,
+    } as any)
+
+    this._pendingLocation = location as ParsedLocation<
+      FullSearchSchema<TRouteTree>
+    >
+
+    const commitPromise = this.commitLocation({
+      ...location,
+      viewTransition: rest.viewTransition,
+      replace: rest.replace,
+      resetScroll: rest.resetScroll,
+      hashScrollIntoView: rest.hashScrollIntoView,
+      ignoreBlocker: rest.ignoreBlocker,
     })
+
+    // Clear pending location after commit starts
+    // We do this on next microtask to allow synchronous navigate calls to chain
+    queueMicrotask(() => {
+      if (this._pendingLocation === location) {
+        this._pendingLocation = undefined
+      }
+    })
+
+    return commitPromise
   }
 
   load: LoadFn = async (opts): Promise<void> => {
@@ -2665,18 +2609,7 @@ export class RouterCore<
     }
     // clearCache is a force-retirement boundary, so a final discarded lease
     // must not use the normal zero-owner handoff window.
-    for (const match of discarded as Array<
-      AnyRouteMatch & { _flight?: LoaderFlight }
-    >) {
-      const flight = match._flight
-      match._flight = undefined
-      if (flight && !--flight[2 /* leases */]) {
-        if (this._flights?.get(match.id) === flight) {
-          this._flights.delete(match.id)
-        }
-        abort.push(flight[1 /* controller */])
-      }
-    }
+    transferMatchResources(this, discarded, undefined, undefined, true)
     for (const controller of abort) {
       controller.abort()
     }
@@ -2859,6 +2792,38 @@ export function getInitialRouterState(
     location,
     matches: [],
   }
+}
+
+/**
+ * The search after every route's validator has seen it, parent first. Without
+ * `strict` the result keeps the keys no validator returned. A validator that
+ * throws is skipped: matching reports its error.
+ */
+function validateChain(
+  routes: ReadonlyArray<AnyRoute>,
+  search: Record<string, unknown>,
+  strict?: boolean,
+) {
+  // Object spread defines own `__proto__` as a data property while preserving
+  // `Object.prototype` for `validateSearch` and `buildLocation` callers.
+  let result: Record<string, unknown> = strict ? {} : { ...search }
+  for (const route of routes) {
+    const validator = route.options.validateSearch
+    if (validator) {
+      try {
+        result = {
+          ...result,
+          ...(validateSearch(
+            validator,
+            strict ? { ...result, ...search } : result,
+          ) as Record<string, unknown>),
+        }
+      } catch {
+        // Skipped.
+      }
+    }
+  }
+  return result
 }
 
 function validateSearch(validateSearch: AnyValidator, input: unknown): unknown {

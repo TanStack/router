@@ -5,7 +5,7 @@ import { createTestRouter } from './routerTestUtils'
 
 /**
  * A history blocker can discard a navigation commit AFTER
- * buildAndCommitLocation set router._pendingLocation (it is cleared a
+ * navigate set router._pendingLocation (it is cleared a
  * microtask later). A continuation of the still-current in-flight load that
  * resumes inside that window must not treat the merely-built location as
  * ownership loss: a blocked commit never starts a replacement load, so

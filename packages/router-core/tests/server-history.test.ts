@@ -222,7 +222,6 @@ test('server navigation entry points resolve without building or loading', async
   await router.navigate({ to: '/' })
   await router.navigate({ href: 'https://example.com', reloadDocument: true })
   await router.navigate({ to: '/', reloadDocument: true, replace: true })
-  await router.buildAndCommitLocation({ to: '/' })
   await router.commitLocation(location)
 
   expect(build).not.toHaveBeenCalled()
