@@ -169,14 +169,18 @@ async function executeServerLane(
               false,
             )
           : undefined
-      match.context = {
-        ...parentContext,
-        ...options.context?.({
-          ...hook!,
-          deps: match.loaderDeps,
-          context: parentContext,
-        }),
-      }
+      // Only a root without a `context` hook can own the router's snapshot.
+      match.context =
+        index || options.context
+          ? {
+              ...parentContext,
+              ...options.context?.({
+                ...hook!,
+                deps: match.loaderDeps,
+                context: parentContext,
+              }),
+            }
+          : parentContext
       const invalid = match.paramsError ?? match.searchError
       if (invalid !== undefined) {
         throw invalid
@@ -340,11 +344,14 @@ async function executeServerLane(
         let scripts = options.scripts?.(context)
         let headers = options.headers?.(context)
         if (isPromise(head) || isPromise(scripts) || isPromise(headers)) {
-          ;[head, scripts, headers] = await Promise.all([
-            head,
-            scripts,
-            headers,
-          ])
+          // Only the results up to the last one a route has are awaited.
+          ;[head, scripts, headers] = await Promise.all(
+            headers !== undefined
+              ? [head, scripts, headers]
+              : scripts !== undefined
+                ? [head, scripts]
+                : [head],
+          )
           signal?.throwIfAborted()
         }
         match.meta = head?.meta
@@ -423,6 +430,10 @@ export async function loadServerRoute(
     const loading = executeServerLane(router, next, matches, opts)
     result = await (signal ? waitForReason(loading, signal) : loading)
     signal?.throwIfAborted()
+    if (result.type === 'redirect') {
+      // A redirect aborted every match: cleanup has nothing left to cancel.
+      lane = undefined
+    }
   } catch (cause) {
     signal?.throwIfAborted()
     if (!isRedirect(cause)) {
