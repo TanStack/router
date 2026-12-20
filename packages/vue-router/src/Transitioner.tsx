@@ -47,10 +47,10 @@ export function useTransitionerSetup() {
       resolvedLocation?.href === router.latestLocation.href &&
       resolvedLocation.state.__TSR_key === router.latestLocation.state.__TSR_key
     ) {
-      router.emit({
-        type: 'onRendered',
-        ...getLocationChangeInfo(resolvedLocation, resolvedLocation),
-      })
+      router.emit(
+        'onRendered',
+        getLocationChangeInfo(resolvedLocation, resolvedLocation),
+      )
     } else if (!router._tx) {
       router.load().catch(console.error)
     }

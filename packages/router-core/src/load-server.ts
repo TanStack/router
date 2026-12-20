@@ -428,8 +428,8 @@ export async function loadServerRoute(
 
     if (router.subscribers.size) {
       const changeInfo = getLocationChangeInfo(next)
-      router.emit({ type: 'onBeforeNavigate', ...changeInfo })
-      router.emit({ type: 'onBeforeLoad', ...changeInfo })
+      router.emit('onBeforeNavigate', changeInfo)
+      router.emit('onBeforeLoad', changeInfo)
     }
     signal?.throwIfAborted()
     const matches = router.matchRoutes(next)

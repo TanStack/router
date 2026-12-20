@@ -776,7 +776,10 @@ export type GetMatchRoutesFn = (pathname: string) => [
   foundRoute: AnyRoute | undefined,
 ]
 
-export type EmitFn = (routerEvent: RouterEvent) => void
+export type EmitFn = (
+  type: keyof RouterEvents,
+  info: NavigationEventInfo,
+) => void
 
 export type LoadFn = (opts?: {
   sync?: boolean
@@ -1470,11 +1473,11 @@ export class RouterCore<
     }
   }
 
-  emit: EmitFn = (routerEvent) => {
+  emit: EmitFn = (type, info) => {
     for (const listener of this.subscribers) {
-      if (listener.eventType === routerEvent.type) {
+      if (listener.eventType === type) {
         try {
-          listener.fn(routerEvent)
+          listener.fn({ type, ...info })
         } catch (e) {
           console.error(e)
         }

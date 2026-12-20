@@ -82,10 +82,10 @@ export function Transitioner({
       // suspended. Acknowledge whichever publication actually mounts.
       acknowledgement.push(undefined, (rendered) => {
         if (rendered) {
-          router.emit({
-            type: 'onRendered',
-            ...getLocationChangeInfo(resolvedLocation, resolvedLocation),
-          })
+          router.emit(
+            'onRendered',
+            getLocationChangeInfo(resolvedLocation, resolvedLocation),
+          )
         }
       })
     } else if (!router._tx) {

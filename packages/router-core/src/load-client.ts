@@ -1674,9 +1674,9 @@ async function runClientTransaction(
       if (router._tx !== tx) {
         return
       }
-      router.emit({ type: 'onLoad', ...changeInfo })
+      router.emit('onLoad', changeInfo)
       if (router._tx === tx) {
-        router.emit({ type: 'onBeforeRouteMount', ...changeInfo })
+        router.emit('onBeforeRouteMount', changeInfo)
       }
     }
     const rendered = await router.startTransition(commit, matches)
@@ -1694,10 +1694,10 @@ async function runClientTransaction(
       router.stores.resolvedLocation.set(toLocation)
       router.stores.status.set('idle')
       if (router._tx === tx) {
-        router.emit({ type: 'onResolved', ...changeInfo })
+        router.emit('onResolved', changeInfo)
       }
       if (rendered && router._tx === tx) {
-        router.emit({ type: 'onRendered', ...changeInfo })
+        router.emit('onRendered', changeInfo)
       }
     })
     if (router._tx !== tx) {
@@ -1738,9 +1738,9 @@ export async function loadClientRoute(
   // aborts its predecessor, so a live signal is the sole authority here.
   if (!preflight.signal.aborted) {
     const changeInfo = getLocationChangeInfo(location, resolvedLocation)
-    router.emit({ type: 'onBeforeNavigate', ...changeInfo })
+    router.emit('onBeforeNavigate', changeInfo)
     if (!preflight.signal.aborted) {
-      router.emit({ type: 'onBeforeLoad', ...changeInfo })
+      router.emit('onBeforeLoad', changeInfo)
     }
   }
   if (preflight.signal.aborted) {

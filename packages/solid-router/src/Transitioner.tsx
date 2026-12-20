@@ -101,10 +101,10 @@ export function Rendered() {
   Solid.onMount(() => {
     const resolvedLocation = getResolvedLocation(router)
     if (resolvedLocation) {
-      router.emit({
-        type: 'onRendered',
-        ...getLocationChangeInfo(resolvedLocation, resolvedLocation),
-      })
+      router.emit(
+        'onRendered',
+        getLocationChangeInfo(resolvedLocation, resolvedLocation),
+      )
     }
   })
   return null
