@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797719716714,
+  "lastUpdate": 1797725112974,
   "repoUrl": "https://github.com/TanStack/router",
   "entries": {
     "Benchmark": [
@@ -29715,6 +29715,138 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/TanStack/router/commit/bd2cf74766d5330b4f41d36ba3052b1583b1992f"
         },
         "date": 1797719715820,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "react-router.minimal",
+            "value": 294410,
+            "unit": "bytes",
+            "extra": "raw=294544; initial_brotli=82160; brotli=82259; initial_gzip=94422; gzip=94560"
+          },
+          {
+            "name": "react-router.full",
+            "value": 306258,
+            "unit": "bytes",
+            "extra": "raw=306392; initial_brotli=85258; brotli=85382; initial_gzip=98044; gzip=98185"
+          },
+          {
+            "name": "solid-router.minimal",
+            "value": 94403,
+            "unit": "bytes",
+            "extra": "raw=94518; initial_brotli=30751; brotli=30843; initial_gzip=33911; gzip=34037"
+          },
+          {
+            "name": "solid-router.full",
+            "value": 109518,
+            "unit": "bytes",
+            "extra": "raw=109633; initial_brotli=35198; brotli=35297; initial_gzip=38871; gzip=38998"
+          },
+          {
+            "name": "vue-router.minimal",
+            "value": 137347,
+            "unit": "bytes",
+            "extra": "raw=137465; initial_brotli=45776; brotli=45879; initial_gzip=50559; gzip=50688"
+          },
+          {
+            "name": "vue-router.full",
+            "value": 155935,
+            "unit": "bytes",
+            "extra": "raw=156053; initial_brotli=50833; brotli=50936; initial_gzip=56296; gzip=56422"
+          },
+          {
+            "name": "react-start.minimal",
+            "value": 337810,
+            "unit": "bytes",
+            "extra": "raw=337944; initial_brotli=94170; brotli=94294; initial_gzip=108700; gzip=108840"
+          },
+          {
+            "name": "react-start.query-integration",
+            "value": 365048,
+            "unit": "bytes",
+            "extra": "raw=365182; initial_brotli=100740; brotli=100839; initial_gzip=116294; gzip=116434"
+          },
+          {
+            "name": "react-start.deferred-hydration",
+            "value": 337848,
+            "unit": "bytes",
+            "extra": "raw=339333; initial_brotli=94203; brotli=94962; initial_gzip=108720; gzip=109574"
+          },
+          {
+            "name": "react-start.full",
+            "value": 347657,
+            "unit": "bytes",
+            "extra": "raw=347791; initial_brotli=96984; brotli=97112; initial_gzip=111930; gzip=112069"
+          },
+          {
+            "name": "react-start.rsbuild.minimal",
+            "value": 334513,
+            "unit": "bytes",
+            "extra": "raw=334696; initial_brotli=93804; brotli=93931; initial_gzip=109078; gzip=109237"
+          },
+          {
+            "name": "react-start.rsbuild.minimal-iife",
+            "value": 335502,
+            "unit": "bytes",
+            "extra": "raw=335683; initial_brotli=94052; brotli=94183; initial_gzip=109492; gzip=109652"
+          },
+          {
+            "name": "react-start.rsbuild.full",
+            "value": 344952,
+            "unit": "bytes",
+            "extra": "raw=345135; initial_brotli=96693; brotli=96820; initial_gzip=112596; gzip=112755"
+          },
+          {
+            "name": "solid-start.minimal",
+            "value": 137418,
+            "unit": "bytes",
+            "extra": "raw=137536; initial_brotli=43252; brotli=43347; initial_gzip=48522; gzip=48650"
+          },
+          {
+            "name": "solid-start.deferred-hydration",
+            "value": 137524,
+            "unit": "bytes",
+            "extra": "raw=145076; initial_brotli=43327; brotli=46219; initial_gzip=48570; gzip=51775"
+          },
+          {
+            "name": "solid-start.full",
+            "value": 152647,
+            "unit": "bytes",
+            "extra": "raw=152765; initial_brotli=47671; brotli=47765; initial_gzip=53658; gzip=53787"
+          },
+          {
+            "name": "vue-start.minimal",
+            "value": 189873,
+            "unit": "bytes",
+            "extra": "raw=189991; initial_brotli=61014; brotli=61117; initial_gzip=68329; gzip=68458"
+          },
+          {
+            "name": "vue-start.full",
+            "value": 202078,
+            "unit": "bytes",
+            "extra": "raw=202196; initial_brotli=64344; brotli=64448; initial_gzip=72176; gzip=72304"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6340397+schiller-manuel@users.noreply.github.com",
+            "name": "Manuel Schiller",
+            "username": "schiller-manuel"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "48672a55f9362b56f8d464129cd196f219523ccc",
+          "message": "fix(benchmarks): compare local bundle sizes with the stacked PR parent (#9231)\n\n* fix(benchmarks): compare local bundle sizes with the stacked PR parent\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* fix(benchmarks): honor the published branch and isolate fixture Git config\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n* fix(benchmarks): require a verified PR for abbreviated push destinations\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>\n\n---------\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>",
+          "timestamp": "2026-12-20T01:02:44+01:00",
+          "tree_id": "a41e6c8e23e83b78ba42382bcea4242f8a2f99a5",
+          "url": "https://github.com/TanStack/router/commit/48672a55f9362b56f8d464129cd196f219523ccc"
+        },
+        "date": 1797725112027,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
