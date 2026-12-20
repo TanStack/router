@@ -198,7 +198,7 @@ test('the built-in fallback displays the latest error on revalidation', async ()
 })
 
 test.each(['beforeLoad', 'loader'] as const)(
-  'a layout and the error it displays stay mounted while a failing %s is retried',
+  'a layout stays mounted while a failing %s is retried',
   async (hook) => {
     let attempt = 0
     const root = createRootRoute()
@@ -227,15 +227,61 @@ test.each(['beforeLoad', 'loader'] as const)(
       history: createMemoryHistory({ initialEntries: ['/posts/1'] }),
     })
     render(() => <RouterProvider router={router} />)
-    const failure = await screen.findByText('attempt 1')
+    expect(await screen.findByText('attempt 1')).toBeVisible()
     const page = screen.getByTestId('layout')
 
     await router.invalidate()
-    expect(await screen.findByText('attempt 2')).toBe(failure)
+    expect(await screen.findByText('attempt 2')).toBeVisible()
 
     await router.invalidate()
     expect(await screen.findByTestId('post')).toBeVisible()
     expect(screen.queryByText('attempt 2')).not.toBeInTheDocument()
+    expect(screen.getByTestId('layout')).toBe(page)
+  },
+)
+
+test.each(['route', 'layout'] as const)(
+  'an errorComponent that reads its props once shows every new failure (errorComponent on the %s)',
+  async (handler) => {
+    let attempt = 0
+    // Solid components run once: destructured props keep their first value.
+    const ErrorView = ({ error }: ErrorComponentProps) => (
+      <p>{getErrorMessage(error)}</p>
+    )
+    const root = createRootRoute()
+    const layout = createRoute({
+      getParentRoute: () => root,
+      path: '/posts',
+      component: () => (
+        <div data-testid="layout">
+          <Outlet />
+        </div>
+      ),
+      errorComponent: handler === 'layout' ? ErrorView : undefined,
+    })
+    const post = createRoute({
+      getParentRoute: () => layout,
+      path: '$id',
+      loader: () => {
+        throw new Error(`attempt ${++attempt}`)
+      },
+      errorComponent: handler === 'route' ? ErrorView : undefined,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([layout.addChildren([post])]),
+      history: createMemoryHistory({ initialEntries: ['/posts/1'] }),
+    })
+    render(() => <RouterProvider router={router} />)
+    expect(await screen.findByText('attempt 1')).toBeVisible()
+    const page = screen.getByTestId('layout')
+
+    // The same match fails again.
+    await router.invalidate()
+    expect(await screen.findByText('attempt 2')).toBeVisible()
+
+    // Another match of the same route fails.
+    await router.navigate({ to: '/posts/$id', params: { id: '2' } })
+    expect(await screen.findByText('attempt 3')).toBeVisible()
     expect(screen.getByTestId('layout')).toBe(page)
   },
 )

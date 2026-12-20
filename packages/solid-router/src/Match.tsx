@@ -205,6 +205,14 @@ function matchView(routeId: string) {
   }
 }
 
+// Match Solid.ErrorBoundary without changing the value exposed by the router.
+const asError = (thrown: unknown) =>
+  thrown instanceof Error
+    ? thrown
+    : new Error(typeof thrown === 'string' ? thrown : 'Unknown error', {
+        cause: thrown,
+      })
+
 function renderFallback(router: AnyRouter, current: () => AnyRouteMatch) {
   const match = current()
   const Component = _getFallbackComponent(router, match)
@@ -231,18 +239,19 @@ function renderFallback(router: AnyRouter, current: () => AnyRouteMatch) {
   ) {
     throw match.error
   }
-  // Match Solid.ErrorBoundary without changing the value exposed by the router.
-  const error = () => {
-    const thrown = current().error
-    return thrown instanceof Error
-      ? thrown
-      : new Error(typeof thrown === 'string' ? thrown : 'Unknown error', {
-          cause: thrown,
-        })
-  }
   const ErrorView = Component || ErrorComponent
   const render = () => (
-    <ErrorView error={error()} reset={() => {}} info={{ componentStack: '' }} />
+    // Like an error boundary, one view displays one error: a component may
+    // read its props once.
+    <Solid.Show when={asError(current().error)} keyed>
+      {(error) => (
+        <ErrorView
+          error={error}
+          reset={() => {}}
+          info={{ componentStack: '' }}
+        />
+      )}
+    </Solid.Show>
   )
   return process.env.NODE_ENV !== 'production'
     ? renderInNonRouteComponentContext(render, 'errorComponent')
@@ -265,8 +274,8 @@ export const Outlet = () => {
   const routeId = nearestParentMatch[0 /* route id */]
   const route = router.routesById[routeId()!]!
 
-  // The child route, or a number while this route displays a failure in its
-  // place: one kind of failure keeps its view mounted across retries.
+  // The child route, or a number for the kind of failure that this route
+  // displays in its place.
   const outlet = () => {
     const parent = parentMatch()
     return (
