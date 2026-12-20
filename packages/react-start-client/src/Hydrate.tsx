@@ -94,8 +94,8 @@ function ServerDynamicHydrate(props: HydrateProps): React.JSX.Element {
 /* @__NO_SIDE_EFFECTS__ */
 export function Hydrate(props: HydrateProps): React.JSX.Element {
   if (
-    process.env.NODE_ENV !== 'production' &&
-    typeof props.prefetch === 'function'
+    typeof props.prefetch === 'function' &&
+    process.env.NODE_ENV !== 'production'
   ) {
     throw new Error(
       'Wrap procedural Hydrate prefetch callbacks in prepare() from @tanstack/react-start/hydration.',

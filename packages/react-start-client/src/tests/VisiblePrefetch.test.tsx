@@ -38,9 +38,35 @@ function observeVisibility(entries = [{ isIntersecting: true }]) {
 }
 
 async function mount(ui: React.ReactElement) {
-  const { rerender } = await act(async () => render(ui))
+  const clientWindow = window
+  vi.stubGlobal('window', undefined)
+  const html = renderToString(ui)
+  vi.stubGlobal('window', clientWindow)
+  const container = document.body.appendChild(document.createElement('div'))
+  container.innerHTML = html
+  const { rerender } = await act(async () =>
+    render(ui, { container, hydrate: true }),
+  )
   return (next: React.ReactElement) => act(async () => rerender(next))
 }
+
+it('does not hold a fresh client mount after intersection', async () => {
+  const observers = observeVisibility()
+  const data = createControlledPromise<void>()
+  const click = vi.fn()
+  const { getByRole, queryByRole } = await act(async () =>
+    render(
+      <Hydrate when={visible()} split={false} prefetch={prepare(() => data)}>
+        <button onClick={click}>reviews</button>
+      </Hydrate>,
+    ),
+  )
+  expect(queryByRole('button')).toBeNull()
+  await act(() => observers.get('600px')!())
+  getByRole('button').click()
+  expect(click).toHaveBeenCalledTimes(1)
+  await act(() => data.resolve())
+})
 
 it.each(['awaited', 'detached'])(
   'hydrates the original button after visibility with %s data and split=false',

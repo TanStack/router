@@ -574,6 +574,11 @@ allow if state, props, context, or store updates outside the boundary require
 React to reconcile inside it before the gate opens. This preserves correctness
 and avoids showing stale server HTML after the surrounding app has changed.
 
+Keep editable controls outside an `interaction()` boundary if users might type
+before it hydrates. React can replace the displayed HTML during activation,
+so a replayed click does not guarantee that an uncontrolled input retains
+what the user typed.
+
 `never()` is the exception for initial document hydration. Treat it as
 intentionally static SSR HTML. Do not rely on parent updates to make a `never()`
 boundary interactive. If the same boundary mounts later during client-side

@@ -18,11 +18,14 @@ import type {
 type VisibleGate = {
   p: Promise<void> & { status?: string }
   s: () => void
+  clientMount?: boolean
   element: HTMLDivElement | null
   request?: () => void
   requested?: boolean
   error?: unknown
 }
+
+const subscribe = () => () => {}
 
 function createGate(): VisibleGate {
   let resolvePromise!: () => void
@@ -75,6 +78,13 @@ export function VisibleHydrate(
   const prefetchStrategy = preparation ? undefined : prefetch
   // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
   const [gate, setGate] = React.useState(createGate)
+  // A changing snapshot would replace the dehydrated subtree with fallback.
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+  gate.clientMount = React.useSyncExternalStore(
+    subscribe,
+    () => gate.clientMount ?? true,
+    () => false,
+  )
   // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
   const latest = React.useRef<InternalHydrateProps>(props)
   // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
@@ -98,6 +108,9 @@ export function VisibleHydrate(
       gate.request = () => {
         gate.requested = true
         request()
+        if (gate.clientMount) {
+          gate.s()
+        }
       }
       return () => {
         gate.request = undefined
