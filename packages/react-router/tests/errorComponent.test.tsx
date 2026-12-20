@@ -24,6 +24,7 @@ import {
   createRequestHandler,
   renderRouterToString,
 } from '../src/ssr/server'
+import { sleep } from './utils'
 import type { ErrorComponentProps, RouterHistory } from '../src'
 
 function MyErrorComponent(props: ErrorComponentProps) {
@@ -288,6 +289,35 @@ describe.each([true, false])(
     })
   },
 )
+
+test('the first render after load() shows a failed child in the lazy error component of its layout', async () => {
+  const root = createRootRoute()
+  const parent = createRoute({
+    getParentRoute: () => root,
+    path: 'parent',
+    component: () => (
+      <main>
+        <Outlet />
+      </main>
+    ),
+    errorComponent: lazyRouteComponent(async () => {
+      await sleep(0)
+      return { default: MyErrorComponent }
+    }),
+  })
+  const child = createRoute({
+    getParentRoute: () => parent,
+    path: 'child',
+    loader: throwFn,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([parent.addChildren([child])]),
+    history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+  })
+  await router.load()
+  render(<RouterProvider router={router} />)
+  expect(screen.getByRole('main')).toHaveTextContent('Error: error thrown')
+})
 
 test('a lazy load fallback keeps the layout and retries only on invalidation', async () => {
   const onCatch = vi.fn()
