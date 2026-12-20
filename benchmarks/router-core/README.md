@@ -1,6 +1,6 @@
 # Headless TanStack Router benchmarks
 
-These 27 cases isolate CPU work in `@tanstack/router-core`. They use memory
+These 28 cases isolate CPU work in `@tanstack/router-core`. They use memory
 history and reactive `@tanstack/store` atoms, without a DOM or framework adapter.
 Use [client-nav](../client-nav/README.md) for rendering workloads.
 
@@ -16,7 +16,7 @@ isolated Node workers. Both Vite and Node select the `browser` condition; Node
 loads the built ESM packages directly. Setup supplies `self` and fails unless
 `isServer === false` and `NODE_ENV === 'production'`.
 
-Use `coreBench` for synchronous cases and `navigationBench` for the two
+Use `coreBench` for synchronous cases and `navigationBench` for the
 async workloads. The [CodSpeed registration policy](../README.md#manual-walltime-profiling)
 keeps the original test name in both modes. Only manual walltime profiles
 add a suffix to the benchmark label. Navigation and preload keep their
@@ -32,7 +32,7 @@ per-invocation hooks in every mode.
 | `search-params.bench.ts`      | Parse 256 empty queries, parse or stringify 256 mixed inputs, or run 128 round trips.                                                                           |
 | `structural-sharing.bench.ts` | Run 512 unchanged or partially changed `replaceEqualDeep` calls, or 512 mixed `deepEqual` calls.                                                                |
 | `rewrites.bench.ts`           | Apply 512 composed input rewrites or parse 256 locations with a basepath and rewrite.                                                                           |
-| `navigation.bench.ts`         | Await 16 replace navigations or 16 preloads.                                                                                                                    |
+| `navigation.bench.ts`         | Await 16 replace navigations, 16 preloads, or 16 navigations that alternate layout 404s with a valid page.                                                      |
 
 ## Cache and loader behavior
 
@@ -59,6 +59,11 @@ samples. Preloaded results stay fresh indefinitely. After each invocation,
 the hook checks both passes: eight successful loads in order, then the same
 eight results with no additional loader calls. Neither validation nor history
 cleanup is timed.
+
+The not-found lap alternates a `beforeLoad` miss and a loader miss with visits
+to a valid sibling, below a layout that has a `notFoundComponent`. After each
+lap, the harness checks that the layout kept its loader data on all 16
+navigations and carried a not-found error only for the two missing posts.
 
 ## Local SSR promise counts
 
