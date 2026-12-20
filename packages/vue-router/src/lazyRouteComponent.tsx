@@ -1,8 +1,6 @@
 import * as Vue from 'vue'
 import { isModuleNotFoundError } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
-import { Outlet } from './Match'
-import { ClientOnly } from './ClientOnly'
 import type { AsyncRouteComponent } from './route'
 
 export function lazyRouteComponent<
@@ -11,7 +9,6 @@ export function lazyRouteComponent<
 >(
   importer: () => Promise<T>,
   exportName?: TKey,
-  ssr?: () => boolean,
 ): T[TKey] extends (props: infer TProps) => any
   ? AsyncRouteComponent<TProps>
   : never {
@@ -21,11 +18,6 @@ export function lazyRouteComponent<
   let attemptedReload = false
 
   const load = () => {
-    // If we're on the server and SSR is disabled for this component
-    if ((isServer ?? typeof document === 'undefined') && ssr?.() === false) {
-      return Promise.resolve()
-    }
-
     // Use existing promise or create new one
     if (!loadPromise) {
       loadPromise = importer()
@@ -67,18 +59,6 @@ export function lazyRouteComponent<
           }
           throw error
         }
-        if (ssr?.() === false) {
-          return Vue.h(
-            ClientOnly,
-            {
-              fallback: Vue.h(Outlet),
-            },
-            {
-              default: () => Vue.h(comp!, props),
-            },
-          )
-        }
-
         return comp ? Vue.h(comp, props) : Vue.h('div')
       }
       // A prior render still needs the last failure during a concurrent retry.

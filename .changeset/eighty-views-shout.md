@@ -27,3 +27,5 @@ Load failures follow simpler rules:
 A `notFound()` thrown while rendering a route that has an `errorComponent` but no `notFoundComponent` is displayed by the nearest parent `notFoundComponent`, like one thrown by a route without an `errorComponent`. It used to end in the router's top-level error view.
 
 The built-in error view is a `<details>` element without inline styles.
+
+Vue's `lazyRouteComponent` no longer accepts its undocumented third argument.
