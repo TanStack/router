@@ -53,10 +53,11 @@ async function mount(ui: React.ReactElement) {
 it('does not hold a fresh client mount after intersection', async () => {
   const observers = observeVisibility()
   const data = createControlledPromise<void>()
+  const prefetch = vi.fn(() => data)
   const click = vi.fn()
   const { getByRole, queryByRole } = await act(async () =>
     render(
-      <Hydrate when={visible()} split={false} prefetch={prepare(() => data)}>
+      <Hydrate when={visible()} split={false} prefetch={prepare(prefetch)}>
         <button onClick={click}>reviews</button>
       </Hydrate>,
     ),
@@ -65,6 +66,7 @@ it('does not hold a fresh client mount after intersection', async () => {
   await act(() => observers.get('600px')!())
   getByRole('button').click()
   expect(click).toHaveBeenCalledTimes(1)
+  expect(prefetch).toHaveBeenCalled()
   await act(() => data.resolve())
 })
 
