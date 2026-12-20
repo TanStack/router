@@ -392,6 +392,50 @@ test.each(['invalidate', 'return', 'descend'] as const)(
   },
 )
 
+test.each(['section', 'posts'] as const)(
+  'a route whose shouldReload threw loads again on the next visit (errorComponent on %s)',
+  async (handler) => {
+    let broken = false
+    const loader = vi.fn(() => 'data')
+    const root = new BaseRootRoute({})
+    const section = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'section',
+      errorComponent: handler === 'section' ? () => null : undefined,
+    })
+    const posts = new BaseRoute({
+      getParentRoute: () => section,
+      path: 'posts',
+      loader,
+      errorComponent: handler === 'posts' ? () => null : undefined,
+      shouldReload: () => {
+        if (broken) {
+          throw new Error('shouldReload failed')
+        }
+        return false
+      },
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([section.addChildren([posts])]),
+      history: createMemoryHistory({ initialEntries: ['/section/posts'] }),
+    })
+    await router.load()
+    const displaying = handler === 'section' ? 1 : 2
+
+    broken = true
+    await router.navigate({ to: '/section/posts', hash: 'a' })
+    expect(router.state.matches[displaying]!.error).toEqual(
+      new Error('shouldReload failed'),
+    )
+    expect(loader).toHaveBeenCalledOnce()
+
+    broken = false
+    await router.navigate({ to: '/section/posts', hash: 'b' })
+    expect(router.state.matches[displaying]!.error).toBeUndefined()
+    expect(loader).toHaveBeenCalledTimes(2)
+  },
+)
+
 test('a guard failure stays with the layout that was chosen to display it', async () => {
   const failure = new Error('guard')
   const gate = createControlledPromise<void>()
