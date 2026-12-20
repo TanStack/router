@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/vue'
-import { defineComponent, ref } from 'vue'
+import { Suspense, defineComponent, ref } from 'vue'
 import { createControlledPromise } from '@tanstack/router-core'
 
 import {
@@ -205,6 +205,45 @@ test('a render error after a failed setup stays in the same boundary', async () 
   render(<RouterProvider router={router} />)
   expect(await screen.findByText('Error: setup failed')).toBeVisible()
   expect(caught).toHaveBeenCalledOnce()
+})
+
+test('a late failure of a removed sibling stays out of the outer boundary', async () => {
+  const first = createControlledPromise<void>()
+  const second = createControlledPromise<void>()
+  const Pending = defineComponent({
+    props: { gate: { type: Object, required: true } },
+    async setup(props) {
+      await props.gate
+      return () => <div>ready</div>
+    },
+  })
+  const root = createRootRoute({
+    errorComponent: () => <div>Unexpected outer error</div>,
+  })
+  const child = createRoute({
+    getParentRoute: () => root,
+    path: '/',
+    component: () => (
+      <Suspense>
+        <div>
+          <Pending gate={first} />
+          <Pending gate={second} />
+        </div>
+      </Suspense>
+    ),
+    errorComponent: MyErrorComponent,
+  })
+  const router = createRouter({ routeTree: root.addChildren([child]) })
+  render(<RouterProvider router={router} />)
+  await router.load()
+
+  first.reject(new Error('first failed'))
+  expect(await screen.findByText('Error: first failed')).toBeVisible()
+  second.reject(new Error('second failed'))
+  await new Promise((resolve) => setTimeout(resolve, 20))
+
+  expect(screen.queryByText('Unexpected outer error')).not.toBeInTheDocument()
+  expect(screen.getByText('Error: first failed')).toBeVisible()
 })
 
 test('a load failure bypasses the application catch until the selected fallback throws', async () => {
