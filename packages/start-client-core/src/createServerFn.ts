@@ -517,16 +517,21 @@ export type ValidateValidatorInput<
   ServerFnStrictInput<TStrict> extends false
     ? ResolveValidatorInput<TInputValidator>
     : TMethod extends 'POST'
-      ? ResolveValidatorInput<TInputValidator> extends FormData
-        ? ResolveValidatorInput<TInputValidator>
-        : ValidateSerializable<
-            ResolveValidatorInput<TInputValidator>,
-            RegisteredSerializableInput<TRegister>
-          >
+      ? ValidatePostInput<
+          ResolveValidatorInput<TInputValidator>,
+          RegisteredSerializableInput<TRegister>
+        >
       : ValidateSerializable<
           ResolveValidatorInput<TInputValidator>,
           RegisteredSerializableInput<TRegister>
         >
+
+// `TInput` is a naked type parameter so the check distributes over unions:
+// `FormData | { title: string }` keeps `FormData` as is and only validates
+// the other members as serializable.
+type ValidatePostInput<TInput, TSerializable> = TInput extends FormData
+  ? TInput
+  : ValidateSerializable<TInput, TSerializable>
 
 export type ValidateValidator<
   TRegister,
