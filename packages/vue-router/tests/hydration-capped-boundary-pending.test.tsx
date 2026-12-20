@@ -61,6 +61,50 @@ describe('hydrating a server-capped boundary lane', () => {
   }
 
   test.each([true, false])(
+    'a page hydrates in place when scroll restoration is on (shell: %s)',
+    async (shell) => {
+      const { container, hydrate } = await renderServer((isServer) => {
+        const root = createRootRoute({
+          shellComponent: shell
+            ? Vue.defineComponent(
+                (_, { slots }) =>
+                  () =>
+                    Vue.h('main', [
+                      ...slots.default!(),
+                      Vue.h('footer', 'End'),
+                    ]),
+              )
+            : undefined,
+          component: shell
+            ? undefined
+            : () => (
+                <main>
+                  <Outlet />
+                  <footer>End</footer>
+                </main>
+              ),
+        })
+        const page = createRoute({
+          getParentRoute: () => root,
+          path: '/',
+          component: () => <p>Content</p>,
+        })
+        return createRouter({
+          routeTree: root.addChildren([page]),
+          history: createMemoryHistory(),
+          scrollRestoration: true,
+          isServer,
+        })
+      })
+      const original = container.querySelector('main > p')
+      expect(container.querySelectorAll('main > script')).toHaveLength(1)
+      await hydrate()
+      expect(container).toHaveTextContent('ContentEnd')
+      expect(container.querySelector('main > p')).toBe(original)
+    },
+  )
+
+  test.each([true, false])(
     'hydrates a lazy error view in the root outlet in place (shell: %s)',
     async (shell) => {
       const { container, hydrate } = await renderServer((isServer) => {

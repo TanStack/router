@@ -130,12 +130,13 @@ export const Match = Vue.defineComponent({
           return content
         }
 
-        return Vue.h(Vue.Fragment, null, [
-          content,
+        return Vue.h(
+          Vue.Fragment,
+          null,
           (isServer ?? router.isServer) && router.options.scrollRestoration
-            ? Vue.h(ScrollRestoration)
-            : null,
-        ])
+            ? [content, Vue.h(ScrollRestoration)]
+            : [content],
+        )
       }
 
       if (!ShellComponent) {
