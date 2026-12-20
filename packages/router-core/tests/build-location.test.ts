@@ -1732,7 +1732,7 @@ describe('buildLocation - relative paths', () => {
 })
 
 describe('buildLocation - basepath', () => {
-  test('basepath should be included in href but not pathname', async () => {
+  test('basepath should be included in publicHref but not pathname or href', async () => {
     const rootRoute = new BaseRootRoute({})
     const postsRoute = new BaseRoute({
       getParentRoute: () => rootRoute,
@@ -1753,10 +1753,9 @@ describe('buildLocation - basepath', () => {
       to: '/posts',
     })
 
-    // pathname is the route path without basepath
     expect(location.pathname).toBe('/posts')
-    // href includes the basepath
-    expect(location.href).toBe('/app/posts')
+    expect(location.href).toBe('/posts')
+    expect(location.publicHref).toBe('/app/posts')
   })
 
   test('basepath should work with nested routes', async () => {
@@ -1788,7 +1787,8 @@ describe('buildLocation - basepath', () => {
     })
 
     expect(location.pathname).toBe('/posts/123')
-    expect(location.href).toBe('/app/posts/123')
+    expect(location.href).toBe('/posts/123')
+    expect(location.publicHref).toBe('/app/posts/123')
   })
 
   test('basepath with trailing slash should work correctly', async () => {
@@ -1812,9 +1812,9 @@ describe('buildLocation - basepath', () => {
       to: '/posts',
     })
 
-    // Should normalize the basepath correctly
     expect(location.pathname).toBe('/posts')
-    expect(location.href).toBe('/app/posts')
+    expect(location.href).toBe('/posts')
+    expect(location.publicHref).toBe('/app/posts')
   })
 
   test('navigating to root with basepath', async () => {
@@ -1839,8 +1839,102 @@ describe('buildLocation - basepath', () => {
     })
 
     expect(location.pathname).toBe('/')
-    // Root with basepath includes trailing slash
-    expect(location.href).toBe('/app/')
+    expect(location.href).toBe('/')
+    expect(location.publicHref).toBe('/app/')
+  })
+
+  test('keeps href in-app with basepath when navigating from route matching basepath', async () => {
+    const rootRoute = new BaseRootRoute({})
+    const indexRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+    })
+    const appRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/app',
+    })
+    const otherRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/other',
+    })
+
+    const routeTree = rootRoute.addChildren([indexRoute, appRoute, otherRoute])
+
+    const router = createTestRouter({
+      routeTree,
+      basepath: '/app',
+      history: createMemoryHistory({ initialEntries: ['/app/app'] }),
+    })
+
+    await router.load()
+
+    const rootLocation = router.buildLocation({ to: '/' })
+    expect(rootLocation.pathname).toBe('/')
+    expect(rootLocation.href).toBe('/')
+    expect(rootLocation.publicHref).toBe('/app/')
+
+    const otherLocation = router.buildLocation({ to: '/other' })
+    expect(otherLocation.pathname).toBe('/other')
+    expect(otherLocation.href).toBe('/other')
+    expect(otherLocation.publicHref).toBe('/app/other')
+
+    await router.navigate({ to: '/' })
+    expect(router.state.location.pathname).toBe('/')
+    expect(router.history.location.pathname).toBe('/app/')
+
+    await router.navigate({ to: '/other' })
+    expect(router.state.location.pathname).toBe('/other')
+    expect(router.history.location.pathname).toBe('/app/other')
+
+    const historyLength = router.history.length
+    await router.navigate({ to: '/other' })
+    expect(router.history.length).toBe(historyLength)
+  })
+
+  test('preserves real location when navigating with a route mask and basepath', async () => {
+    const rootRoute = new BaseRootRoute({})
+    const indexRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+    })
+    const appRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/app',
+    })
+    const prettyRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/pretty',
+    })
+
+    const routeTree = rootRoute.addChildren([indexRoute, appRoute, prettyRoute])
+
+    const router = createTestRouter({
+      routeTree,
+      basepath: '/app',
+      history: createMemoryHistory({ initialEntries: ['/app/'] }),
+    })
+
+    await router.load()
+
+    await router.navigate({
+      to: '/app',
+      mask: { to: '/pretty' },
+    })
+
+    expect(router.history.location.pathname).toBe('/app/pretty')
+    expect(router.state.location.pathname).toBe('/app')
+    expect(router.state.location.href).toBe('/app')
+    expect(router.state.location.publicHref).toBe('/app/app')
+
+    const reparsed = router.parseLocation(router.history.location)
+    expect(reparsed.pathname).toBe('/app')
+    expect(reparsed.href).toBe('/app')
+    expect(reparsed.publicHref).toBe('/app/app')
+
+    await router.load()
+    expect(router.state.location.pathname).toBe('/app')
+    expect(router.state.location.href).toBe('/app')
+    expect(router.state.location.publicHref).toBe('/app/app')
   })
 })
 

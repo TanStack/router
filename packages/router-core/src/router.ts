@@ -2159,8 +2159,8 @@ export class RouterCore<
         // With rewrite, we need to construct URL to apply the rewrite
         const url = new URL(fullPath, this.origin)
         const origin = url.origin
-        const rewrittenUrl = executeRewriteOutput(this.rewrite, url)
         href = getUrlPath(url)
+        const rewrittenUrl = executeRewriteOutput(this.rewrite, url)
         // If rewrite changed the origin, publicHref needs full URL
         // Otherwise just use the path components
         if (isExternalUrl(rewrittenUrl, origin)) {
@@ -2293,6 +2293,7 @@ export class RouterCore<
             __tempKey: undefined,
             __tempLocation: {
               ...nextHistory,
+              href: nextHistory.publicHref,
               search: nextHistory.searchStr,
               state: {
                 ...nextHistory.state,
