@@ -63,6 +63,50 @@ describe('hydration route chunks below a server boundary', () => {
     },
   )
 
+  test.each(['/missing', '/app/missing', '/app/known'])(
+    'a client-only route runs its hooks once in the browser on %s',
+    async (path) => {
+      const beforeLoad = vi.fn(() => ({ user: 'client' }))
+      const loader = vi.fn(() => 'ready')
+      const index = path === '/missing' ? 0 : 1
+      const create = (isServer: boolean) => {
+        const options = {
+          ssr: false as const,
+          beforeLoad,
+          loader,
+          notFoundComponent: () => null,
+        }
+        const root = new BaseRootRoute(index ? {} : options)
+        const app = new BaseRoute({
+          getParentRoute: () => root,
+          path: 'app',
+          ...options,
+        })
+        const known = new BaseRoute({
+          getParentRoute: () => app,
+          path: 'known',
+        })
+        return createTestRouter({
+          routeTree: root.addChildren([app.addChildren([known])]),
+          history: createMemoryHistory({ initialEntries: [path] }),
+          isServer,
+        })
+      }
+      mockWindow.$_TSR = await dehydrateToBootstrap(create(true), testManifest)
+      const router = create(false)
+      await hydrate(router)
+      expect(loader).not.toHaveBeenCalled()
+      expect(router.state.matches[index]?.status).toBe('pending')
+      await router.load()
+      expect(beforeLoad).toHaveBeenCalledOnce()
+      expect(loader).toHaveBeenCalledOnce()
+      expect(router.state.matches[index]).toMatchObject({
+        status: 'success',
+        loaderData: 'ready',
+      })
+    },
+  )
+
   test('hydrates an error boundary without requiring its normal component chunk', async () => {
     const serverError = new Error('server beforeLoad failed')
     const serverBeforeLoad = vi.fn(() => {
