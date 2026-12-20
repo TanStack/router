@@ -221,7 +221,9 @@ function Component() {
         params: { id: 1 },
       })
 
-      const routeFailure = matches?.find((match) => match.error !== undefined)
+      const routeFailure = matches?.find(
+        (match) => match.status === 'error' || match.error !== undefined,
+      )
 
       if (routeFailure) {
         // Inspect routeFailure.error
@@ -248,7 +250,9 @@ function Component() {
         params: { id: 1 },
       })
 
-      const routeFailure = matches?.find((match) => match.error !== undefined)
+      const routeFailure = matches?.find(
+        (match) => match.status === 'error' || match.error !== undefined,
+      )
 
       if (routeFailure) {
         // Inspect routeFailure.error

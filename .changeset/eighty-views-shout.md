@@ -5,7 +5,7 @@
 '@tanstack/vue-router': minor
 ---
 
-Render load errors and not-found views in the nearest handling layout's outlet on the client and server. The layout keeps its data and its `status` stays `'success'`: the failure is its `error`, so `isNotFound(match.error)` identifies a 404. Use `onError` to report load errors and `router.invalidate()` to retry. Move document markup shared by layouts and fallbacks to `shellComponent`.
+Render load errors and not-found views in the nearest handling layout's outlet on the client and server. The layout keeps its data and its `status` stays `'success'`: the failure is its `error`, so `isNotFound(match.error)` identifies a 404. A route's own failure still replaces the route and sets its `status` to `'error'` or `'notFound'`, and so does a `notFound({ routeId })` that targets a layout below the root. Use `onError` to report load errors and `router.invalidate()` to retry. Move document markup shared by layouts and fallbacks to `shellComponent`.
 
 Lazy component import errors surface during rendering. Use `beforeLoad` or `loader` for redirects, not component `preload` callbacks. Failures in `route.lazy()` still count as route load errors.
 

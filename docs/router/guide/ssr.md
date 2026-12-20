@@ -369,7 +369,11 @@ const handler = createRequestHandler({
   createRouter,
   ssr: {
     streaming: ({ request, matches }) => {
-      if (matches.some((match) => match.error !== undefined)) {
+      if (
+        matches.some(
+          (match) => match.status === 'error' || match.error !== undefined,
+        )
+      ) {
         return { render: false }
       }
       if (request.headers.get('x-app-render') === 'progressive') {

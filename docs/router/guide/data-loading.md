@@ -593,7 +593,7 @@ A route's own failure replaces its component. A healthy parent that handles a ch
 
 If several routes fail in the same load, the failure closest to the root is shown. If the handling parent's own loader also failed, its error view replaces the layout. A root `shellComponent` still wraps that view.
 
-When `beforeLoad` fails, the loaders of the routes that the fallback hides do not run. The loaders of the routes that stay visible still do.
+When `beforeLoad` fails, the loaders of the routes that the fallback hides do not run. The routes that stay visible load under the usual cache rules.
 
 In TanStack Start, put the document, including `<html>`, `<head>`, `<body>` and scripts, in the root `shellComponent`. Render its children or default slot once. Return page content from the error and not-found views so a child failure never nests a second document. Keep UI that requires successful loader data in the route component.
 
