@@ -70,6 +70,7 @@ export function Transitioner() {
       params: true,
       hash: true,
       state: true,
+      leaveParams: true,
       _includeValidateSearch: true,
     })
 

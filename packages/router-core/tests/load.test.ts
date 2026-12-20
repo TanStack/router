@@ -53,7 +53,7 @@ describe('redirect resolution', () => {
   })
 
   test.each(['/$a', '/$toString', '/$__proto__'])(
-    'server startup redirects initial path %s to /undefined',
+    'server startup serves initial path %s without redirecting',
     async (initialPath) => {
       const rootRoute = new BaseRootRoute({})
       const slugRoute = new BaseRoute({
@@ -71,8 +71,12 @@ describe('redirect resolution', () => {
 
       const response = await loadServerResponse(router, initialPath)
 
-      expect(response.status).toBe(307)
-      expect(response.headers.get('Location')).toBe('/undefined')
+      expect(response.status).toBe(200)
+      expect(response.headers.get('Location')).toBeNull()
+      expect(
+        router.state.matches.find((match) => match.routeId === slugRoute.id)
+          ?.params,
+      ).toEqual({ slug: initialPath.slice(1) })
     },
   )
 

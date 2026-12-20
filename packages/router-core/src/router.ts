@@ -1986,7 +1986,7 @@ export class RouterCore<
         trimPathRight(nextTo) as keyof typeof this.routesByPath
       ] as AnyRoute | undefined
 
-      const isTemplate = nextTo.includes('$')
+      const isTemplate = !opts.leaveParams && nextTo.includes('$')
       let destRoutes: ReadonlyArray<AnyRoute>
       if (destRoute) {
         destRoutes = destRoute._branch ??= buildRouteBranch(destRoute)

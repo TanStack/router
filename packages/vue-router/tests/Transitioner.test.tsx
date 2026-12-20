@@ -14,6 +14,36 @@ afterEach(() => {
 })
 
 describe('Transitioner', () => {
+  it.each(['/posts/$postId', '/docs/$slug', '/$postId'])(
+    'keeps the literal $ of %s on mount',
+    async (path) => {
+      const rootRoute = createRootRoute({
+        notFoundComponent: () => <div>Not found</div>,
+      })
+      const postRoute = createRoute({
+        getParentRoute: () => rootRoute,
+        path: '/posts/$postId',
+      })
+      const docsRoute = createRoute({
+        getParentRoute: () => rootRoute,
+        path: '/docs/$',
+      })
+      const history = createMemoryHistory({ initialEntries: [path] })
+      const router = createRouter({
+        routeTree: rootRoute.addChildren([postRoute, docsRoute]),
+        history,
+      })
+
+      render(<RouterProvider router={router} />)
+
+      await waitFor(() => {
+        expect(router.state.resolvedLocation).toBeDefined()
+        expect(router.state.status).toBe('idle')
+      })
+      expect(history.location.pathname).toBe(path)
+    },
+  )
+
   it('loads the initial route when the provider mounts', async () => {
     const loader = vi.fn()
     const rootRoute = createRootRoute()

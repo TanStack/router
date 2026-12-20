@@ -899,6 +899,7 @@ export async function loadServerRoute(
       params: true,
       hash: true,
       state: true,
+      leaveParams: true,
       _includeValidateSearch: true,
     })
     if (next.publicHref !== canonical.publicHref) {
