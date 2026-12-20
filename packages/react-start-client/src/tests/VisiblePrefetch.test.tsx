@@ -145,7 +145,10 @@ it('keeps a typed input while visible preparation reports progress', async () =>
   await act(async () => render(<Reviews />, { container, hydrate: true }))
   expect(container.querySelector('input')).toBe(input)
   await act(() => observers.get('600px')!())
-  await act(() => work.resolve())
+  await act(() => {
+    work.resolve()
+    return work
+  })
   expect(container.querySelector('input')).toBe(input)
   expect(input.value).toBe('typed')
 })

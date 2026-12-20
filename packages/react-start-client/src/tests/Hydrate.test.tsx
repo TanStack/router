@@ -24,6 +24,7 @@ import {
   visible,
 } from '../hydration'
 import type { HydrateProps, HydrationPrefetchStrategy } from '../Hydrate'
+import type { ControlledPromise } from '@tanstack/react-router'
 
 const InternalHydrate = Hydrate as React.ComponentType<
   HydrateProps & { p?: () => Promise<void>; h?: string }
@@ -165,6 +166,13 @@ async function mountDeferred(ui: React.ReactElement) {
   const { container, root } = await hydrateFromServer(ui)
   onTestFinished(() => unmountHydratedRoot(root, container))
   return root
+}
+
+function resolvePreparation(work: ControlledPromise<void>) {
+  return act(() => {
+    work.resolve()
+    return work
+  })
 }
 
 function expectInteractiveChild() {
@@ -670,7 +678,7 @@ describe('Hydrate', () => {
             screen.getByTestId('child').getAttribute('data-hydrated'),
           ).toBe('false')
           expect(screen.getByTestId('child').textContent).toBe('0')
-          await act(() => work.resolve())
+          await resolvePreparation(work)
         }
         await waitFor(() =>
           expect(
@@ -718,7 +726,7 @@ describe('Hydrate', () => {
       expect(screen.getByTestId('child').getAttribute('data-hydrated')).toBe(
         String(!required),
       )
-      await act(() => work.resolve())
+      await resolvePreparation(work)
       expectInteractiveChild()
     },
   )
@@ -762,7 +770,7 @@ describe('Hydrate', () => {
     const root = await act(async () => hydrateRoot(container, ui))
     onTestFinished(() => unmountHydratedRoot(root, container))
     expect(container.querySelector('input')).toBe(input)
-    await act(() => work.resolve())
+    await resolvePreparation(work)
     expect(container.querySelector('input')).toBe(input)
     expect(input.value).toBe('typed')
     expect(onInner).not.toHaveBeenCalled()
@@ -797,7 +805,7 @@ describe('Hydrate', () => {
     expect(screen.getByText('loading')).toBeDefined()
     expect(fireEvent.click(screen.getByTestId('child'))).toBe(false)
     expect(screen.getByTestId('child').textContent).toBe('0')
-    await act(() => work.resolve())
+    await resolvePreparation(work)
     await waitFor(() =>
       expect(screen.getByTestId('child').textContent).toBe('1'),
     )
@@ -813,7 +821,7 @@ describe('Hydrate', () => {
       </Hydrate>,
     )
     await fireIntent(() => fireEvent.pointerEnter(screen.getByTestId('child')))
-    await act(() => work.resolve())
+    await resolvePreparation(work)
     expect(screen.getByTestId('child').getAttribute('data-hydrated')).toBe(
       'true',
     )
@@ -856,7 +864,7 @@ describe('Hydrate', () => {
         }
       })
       expect(onHydrated).not.toHaveBeenCalled()
-      await act(() => current.resolve())
+      await resolvePreparation(current)
       expect(onHydrated).toHaveBeenCalledTimes(1)
       expectInteractiveChild()
       await act(() => root.render(app('hidden')))
@@ -897,7 +905,7 @@ describe('Hydrate', () => {
       expect(screen.getByTestId('child').getAttribute('data-hydrated')).toBe(
         String(suspended),
       )
-      await act(() => work.resolve())
+      await resolvePreparation(work)
       expectInteractiveChild()
     },
   )
@@ -975,7 +983,10 @@ describe('Hydrate', () => {
       const root = await mountDeferred(app(!immediate))
       if (!immediate) {
         await fireIntent(() => fireEvent.pointerEnter(getMarker()))
-        await act(() => root.render(app(false)))
+        await act(async () => {
+          root.render(app(false))
+          await Promise.resolve()
+        })
         await act(() => work.reject(new Error('abandoned')))
       }
       expectInteractiveChild()
