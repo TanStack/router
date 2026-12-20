@@ -430,7 +430,7 @@ export {
 } from './redirect'
 
 export type { NotFoundError } from './not-found'
-export { isNotFound, isNotFoundMatch, notFound } from './not-found'
+export { isNotFound, notFound } from './not-found'
 
 export {
   defaultGetScrollRestorationKey,

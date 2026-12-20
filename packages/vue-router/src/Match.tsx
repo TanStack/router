@@ -2,7 +2,6 @@ import * as Vue from 'vue'
 import {
   _getFallbackComponent,
   isNotFound,
-  isNotFoundMatch,
   rootRouteId,
 } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
@@ -93,10 +92,7 @@ export const Match = Vue.defineComponent({
         if (routeNotFoundComponent && match.status !== 'notFound') {
           content = Vue.h(CatchNotFound, {
             fallback: (error: any) => {
-              if (
-                isNotFoundMatch(match) ||
-                (error.routeId ??= routeId) !== routeId
-              ) {
+              if ((error.routeId ??= routeId) !== routeId) {
                 throw error
               }
 
@@ -113,7 +109,7 @@ export const Match = Vue.defineComponent({
         }
 
         // Wrap in error boundary if needed
-        if (routeErrorComponent && match.status !== 'error') {
+        if (routeErrorComponent) {
           content = renderCatchBoundary(
             {
               getResetKey: () => match,
@@ -126,7 +122,7 @@ export const Match = Vue.defineComponent({
               },
               children: content,
             },
-            (error) => !match._error && !isNotFound(error),
+            (error) => !isNotFound(error),
           )
         }
 
@@ -151,7 +147,10 @@ export const Match = Vue.defineComponent({
         default: () =>
           (isServer ?? router.isServer) &&
           router.options.scrollRestoration &&
-          (match._error || isNotFoundMatch(match) || match.status === 'error')
+          (match._error ||
+            match._notFound ||
+            match.status === 'error' ||
+            match.status === 'notFound')
             ? [renderMatchContent(), Vue.h(ScrollRestoration)]
             : renderMatchContent(),
       })
@@ -207,7 +206,7 @@ function MatchInner({ match }: { match: AnyRouteMatch }): VNode | null {
 
 function renderFallback(router: AnyRouter, match: AnyRouteMatch) {
   const Component = _getFallbackComponent(router, match)
-  const missing = isNotFoundMatch(match)
+  const missing = match.status === 'notFound' || match._notFound
   if (!Component) {
     if (missing) {
       if (process.env.NODE_ENV !== 'production') {

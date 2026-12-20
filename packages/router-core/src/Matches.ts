@@ -156,8 +156,6 @@ export interface RouteMatch<
   _notFound?: boolean
   /** A successful layout displaying an ordinary error in its outlet. */
   _error?: boolean
-  /** @internal Use a router default (true) or skip it (false) instead of a route handler. */
-  _default?: boolean
   staticData: StaticDataRouteOption
   /** This attribute is not reactive */
   ssr?: SSROption

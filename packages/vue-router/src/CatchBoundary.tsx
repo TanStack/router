@@ -115,67 +115,10 @@ export const ErrorComponent = Vue.defineComponent({
     reset: Function,
   },
   setup(props) {
-    const show = Vue.ref(process.env.NODE_ENV !== 'production')
-
-    const toggleShow = () => {
-      show.value = !show.value
-    }
-
     return () =>
-      Vue.h('div', { style: { padding: '.5rem', maxWidth: '100%' } }, [
-        Vue.h(
-          'div',
-          { style: { display: 'flex', alignItems: 'center', gap: '.5rem' } },
-          [
-            Vue.h(
-              'strong',
-              { style: { fontSize: '1rem' } },
-              'Something went wrong!',
-            ),
-            Vue.h(
-              'button',
-              {
-                style: {
-                  appearance: 'none',
-                  fontSize: '.6em',
-                  border: '1px solid currentColor',
-                  padding: '.1rem .2rem',
-                  fontWeight: 'bold',
-                  borderRadius: '.25rem',
-                },
-                onClick: toggleShow,
-              },
-              show.value ? 'Hide Error' : 'Show Error',
-            ),
-          ],
-        ),
-        Vue.h('div', { style: { height: '.25rem' } }),
-        show.value
-          ? Vue.h('div', {}, [
-              Vue.h(
-                'pre',
-                {
-                  style: {
-                    fontSize: '.7em',
-                    border: '1px solid red',
-                    borderRadius: '.25rem',
-                    padding: '.3rem',
-                    color: 'red',
-                    overflow: 'auto',
-                  },
-                },
-                [
-                  (props.error as { message?: string } | null)?.message
-                    ? Vue.h(
-                        'code',
-                        {},
-                        (props.error as { message: string }).message,
-                      )
-                    : null,
-                ],
-              ),
-            ])
-          : null,
+      Vue.h('details', { open: process.env.NODE_ENV !== 'production' }, [
+        Vue.h('summary', 'Something went wrong!'),
+        Vue.h('pre', (props.error as { message?: string } | null)?.message),
       ])
   },
 })

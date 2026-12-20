@@ -30,7 +30,6 @@ type StreamingMatchFields<TMatch> = {
 type IncompleteMatch =
   | { readonly status: Exclude<AnyRouteMatch['status'], 'success'> }
   | { readonly ssr: false }
-  | { readonly _notFound: true }
 
 type IncompleteContext<T extends AnyRoute['types']> = PartialMergeAllObject<
   | BeforeLoadContextParameter<
@@ -47,14 +46,13 @@ type StreamingParams<
   TBranch = InferAllParams<ParseRoute<T>>,
 > = Readonly<Pick<TBranch, keyof T['types']['allParams'] & keyof TBranch>>
 
-// A root not-found can have success status without completing beforeLoad.
+// A layout that displays a child's failure is itself a complete success.
 type StreamingMatch<T extends AnyRoute> = T extends AnyRoute
   ? StreamingMatchFields<MakeRouteMatchFromRoute<T>> &
       (
         | {
             readonly status: 'success'
             readonly ssr: true | 'data-only'
-            readonly _notFound?: false
             readonly context: Readonly<T['types']['allContext']>
             readonly params: StreamingParams<T>
             readonly search: Readonly<T['types']['fullSearchSchema']>

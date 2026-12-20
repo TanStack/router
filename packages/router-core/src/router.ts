@@ -44,9 +44,6 @@ import { defaultParseSearch, defaultStringifySearch } from './searchParams'
 import { rootRouteId } from './root'
 import { isRedirect } from './redirect'
 import {
-  clearFailure,
-  hasNotFoundData,
-  isTerminalMatch,
   loadClientRoute,
   loadRouteChunk,
   preloadClientRoute,
@@ -1113,6 +1110,8 @@ export interface RouterCore<
   _lifecycleEnd?: number
   /** Current client load transaction and owner of navigation writes. */
   _tx?: LoadTransaction
+  /** Redirects followed so far, for the load that a redirect starts. */
+  _redirects?: number
   /** Joinable in-flight loader generations keyed by match ID. */
   _flights?: Map<string, LoaderFlight>
   /** Active speculative lanes retained for cancellation, invalidation, and cache clearing. */
@@ -1789,22 +1788,15 @@ export class RouterCore<
         }
       }
 
-      // If we have a global not found, mark the right match as global not found
-      const _notFound = _notFoundRouteId === route.id
-      if (existingMatch && (match.invalid || isTerminalMatch(match))) {
-        if (match.status === 'notFound' || match.status === 'error') {
-          match.status = hasNotFoundData(match) ? 'success' : 'pending'
-          match.invalid = false
-        } else if (
-          route.options.loader &&
-          !('loaderData' in match) &&
-          !_notFound
-        ) {
+      // A failure belongs to the load that placed it: the route loads again.
+      if (existingMatch) {
+        if (match.status !== 'success') {
           match.status = 'pending'
         }
-        clearFailure(match)
+        match._error = match.error = undefined
       }
-      match._notFound = _notFound
+      // If we have a global not found, mark the right match as global not found
+      match._notFound = _notFoundRouteId === route.id
 
       matches[index] = match
     }
@@ -2687,10 +2679,8 @@ export class RouterCore<
     }
   }
 
-  loadRouteChunk: (
-    route: AnyRoute,
-    componentType?: 'errorComponent' | 'notFoundComponent' | false,
-  ) => Promise<void> | undefined = loadRouteChunk
+  loadRouteChunk: (route: AnyRoute) => Promise<void> | undefined =
+    loadRouteChunk
 
   preloadRoute: PreloadRouteFn<
     TRouteTree,

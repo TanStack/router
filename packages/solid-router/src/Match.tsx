@@ -1,9 +1,5 @@
 import * as Solid from 'solid-js'
-import {
-  _getFallbackComponent,
-  isNotFoundMatch,
-  rootRouteId,
-} from '@tanstack/router-core'
+import { _getFallbackComponent, rootRouteId } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { Dynamic } from 'solid-js/web'
 import { CatchBoundary, ErrorComponent } from './CatchBoundary'
@@ -36,8 +32,9 @@ const renderScrollRestoration =
         (route.parentRoute?.id === rootRouteId ||
           (route.isRoot &&
             (match._error ||
-              isNotFoundMatch(match) ||
-              match.status === 'error'))) ? (
+              match._notFound ||
+              match.status === 'error' ||
+              match.status === 'notFound'))) ? (
           <ScrollRestoration />
         ) : null
 
@@ -124,9 +121,6 @@ function matchView(routeId: string) {
             getResetKey={currentMatch}
             errorComponent={routeErrorComponent()}
             onCatch={(error: Error) => {
-              if (currentMatch()._error || currentMatch().status === 'error') {
-                throw error
-              }
               // Forward not found errors (we don't want to show the error component for these)
               const notFoundError = getNotFound(error)
               if (notFoundError) {
@@ -143,10 +137,7 @@ function matchView(routeId: string) {
                 routeNotFoundComponent() ? CatchNotFound : SafeFragment
               }
               fallback={(notFoundError: NotFoundError) => {
-                if (
-                  isNotFoundMatch(currentMatch()) ||
-                  (notFoundError.routeId ??= route.id) !== route.id
-                ) {
+                if ((notFoundError.routeId ??= route.id) !== route.id) {
                   throw notFoundError
                 }
                 const props = notFoundError as NotFoundRouteProps
@@ -183,11 +174,7 @@ function matchView(routeId: string) {
       return renderPending()
     }
     if (status !== 'success') {
-      return (
-        <Solid.Show when={currentMatch().id} keyed>
-          {(_id) => renderFallback(router, currentMatch)}
-        </Solid.Show>
-      )
+      return renderFallback(router, currentMatch)
     }
 
     const componentKey = () => {
@@ -221,7 +208,7 @@ function matchView(routeId: string) {
 function renderFallback(router: AnyRouter, current: () => AnyRouteMatch) {
   const match = current()
   const Component = _getFallbackComponent(router, match)
-  if (isNotFoundMatch(match)) {
+  if (match.status === 'notFound' || match._notFound) {
     if (!Component) {
       if (process.env.NODE_ENV !== 'production') {
         console.warn(
@@ -278,26 +265,26 @@ export const Outlet = () => {
   const routeId = nearestParentMatch[0 /* route id */]
   const route = router.routesById[routeId()!]!
 
-  const childRouteId = () => {
+  // The child route, or a number while this route displays a failure in its
+  // place: one kind of failure keeps its view mounted across retries.
+  const outlet = () => {
     const parent = parentMatch()
-    if (parent && !parent._notFound && !parent._error) {
-      return router.stores.ids.get()[parent.index + 1]
-    }
-    return
+    return (
+      parent &&
+      (parent._notFound
+        ? 1
+        : parent._error
+          ? 2
+          : router.stores.ids.get()[parent.index + 1])
+    )
   }
 
   return (
-    <Solid.Show
-      when={childRouteId()}
-      keyed
-      fallback={
-        parentMatch()?._notFound || parentMatch()?._error
-          ? renderFallback(router, () => parentMatch()!)
-          : undefined
-      }
-    >
-      {(child: string) => {
-        return route.isRoot ? (
+    <Solid.Show when={outlet()} keyed>
+      {(child: string | number) => {
+        return typeof child !== 'string' ? (
+          renderFallback(router, parentMatch as () => AnyRouteMatch)
+        ) : route.isRoot ? (
           <Solid.Suspense
             fallback={(() => {
               if (process.env.NODE_ENV !== 'production') {
