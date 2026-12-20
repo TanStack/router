@@ -60,18 +60,17 @@ describe('Transitioner canonical location', () => {
       component: () => <div>Modal</div>,
     })
     const routeTree = rootRoute.addChildren([photoRoute, modalRoute])
+    const routeMask = createRouteMask({
+      routeTree,
+      from: '/photos/$photoId/modal',
+      to: '/photos/$photoId',
+    })
     const history = createMemoryHistory({
       initialEntries: ['/photos/123/modal'],
     })
     const router = createRouter({
       routeTree,
-      routeMasks: [
-        createRouteMask({
-          routeTree,
-          from: '/photos/$photoId/modal',
-          to: '/photos/$photoId',
-        }),
-      ],
+      routeMasks: [routeMask],
       history,
     })
 
