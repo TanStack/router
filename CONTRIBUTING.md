@@ -87,6 +87,12 @@ pnpm nx run @tanstack/react-router:test:unit -- tests/link.test.tsx -t "preloadi
 
 Add appropriate unit tests for isolated behavior and end-to-end tests for browser or application workflows. Test relevant example applications when the change affects them.
 
+### Checking a pull request
+
+With `gh` signed in, run `node scripts/pr-checks.ts 123` for a read-only snapshot or `node scripts/pr-checks.ts 123 --head "$(git rev-parse HEAD)" --watch 1800` to wait up to 30 minutes. Without `--head`, the first response pins the revision. A rebase stops the watch; run it again for the new head.
+
+The command waits for the applicable PR workflows and, for benchmark changes, CodSpeed Performance Analysis separately from the upload jobs. Watch mode retries failed reads and only prints changes. Exit codes: `0` passed, `1` failed or cancelled, `8` pending, `2` unverified (including a changed head, timeout or more than 100 files or checks).
+
 ## Documentation
 
 Update the relevant documentation for user-facing changes. Documentation lives in the `docs/` directory, with separate sections for Router and Start. Use relative links within the `docs/` directory, such as `./guide/data-loading`.
