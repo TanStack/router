@@ -14,6 +14,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  notFound,
   useMatch,
   useMatches,
 } from '../src'
@@ -207,44 +208,51 @@ test('a render error after a failed setup stays in the same boundary', async () 
   expect(caught).toHaveBeenCalledOnce()
 })
 
-test('a late failure of a removed sibling stays out of the outer boundary', async () => {
-  const first = createControlledPromise<void>()
-  const second = createControlledPromise<void>()
-  const Pending = defineComponent({
-    props: { gate: { type: Object, required: true } },
-    async setup(props) {
-      await props.gate
-      return () => <div>ready</div>
-    },
-  })
-  const root = createRootRoute({
-    errorComponent: () => <div>Unexpected outer error</div>,
-  })
-  const child = createRoute({
-    getParentRoute: () => root,
-    path: '/',
-    component: () => (
-      <Suspense>
-        <div>
-          <Pending gate={first} />
-          <Pending gate={second} />
-        </div>
-      </Suspense>
-    ),
-    errorComponent: MyErrorComponent,
-  })
-  const router = createRouter({ routeTree: root.addChildren([child]) })
-  render(<RouterProvider router={router} />)
-  await router.load()
+test.each([
+  ['error', () => new Error('second failed')],
+  ['notFound()', () => notFound()],
+])(
+  'a late %s of a removed sibling stays out of the outer boundaries',
+  async (_, lateFailure) => {
+    const first = createControlledPromise<void>()
+    const second = createControlledPromise<void>()
+    const Pending = defineComponent({
+      props: { gate: { type: Object, required: true } },
+      async setup(props) {
+        await props.gate
+        return () => <div>ready</div>
+      },
+    })
+    const root = createRootRoute({
+      errorComponent: () => <div>Unexpected outer error</div>,
+      notFoundComponent: () => <div>Unexpected outer not found</div>,
+    })
+    const child = createRoute({
+      getParentRoute: () => root,
+      path: '/',
+      component: () => (
+        <Suspense>
+          <div>
+            <Pending gate={first} />
+            <Pending gate={second} />
+          </div>
+        </Suspense>
+      ),
+      errorComponent: MyErrorComponent,
+    })
+    const router = createRouter({ routeTree: root.addChildren([child]) })
+    render(<RouterProvider router={router} />)
+    await router.load()
 
-  first.reject(new Error('first failed'))
-  expect(await screen.findByText('Error: first failed')).toBeVisible()
-  second.reject(new Error('second failed'))
-  await new Promise((resolve) => setTimeout(resolve, 20))
+    first.reject(new Error('first failed'))
+    expect(await screen.findByText('Error: first failed')).toBeVisible()
+    second.reject(lateFailure())
+    await new Promise((resolve) => setTimeout(resolve, 20))
 
-  expect(screen.queryByText('Unexpected outer error')).not.toBeInTheDocument()
-  expect(screen.getByText('Error: first failed')).toBeVisible()
-})
+    expect(screen.queryByText(/Unexpected outer/)).not.toBeInTheDocument()
+    expect(screen.getByText('Error: first failed')).toBeVisible()
+  },
+)
 
 test('a load failure bypasses the application catch until the selected fallback throws', async () => {
   const caught = vi.fn()

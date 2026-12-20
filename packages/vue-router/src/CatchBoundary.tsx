@@ -48,10 +48,12 @@ const VueErrorBoundary = Vue.defineComponent({
 
     Vue.onErrorCaptured((err: unknown, origin) => {
       if (
-        // A failing fallback escapes. A child that was removed with the failed
-        // subtree may still report late and stays here.
-        (error.value?.rendered && !origin?.$.isUnmounted) ||
-        (props.accept && !props.accept(err))
+        error.value?.rendered
+          ? // A failing fallback escapes. A child that was removed with the
+            // failed subtree may still report late and stays here, whatever
+            // it throws.
+            !origin?.$.isUnmounted
+          : props.accept && !props.accept(err)
       ) {
         return
       }
