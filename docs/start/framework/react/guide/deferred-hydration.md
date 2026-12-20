@@ -446,7 +446,7 @@ Strategy options:
 | `visible`     | `{ rootMargin?: string; threshold?: number \| Array<number> }`, default margin `600px`. |
 | `media`       | Query string, for example `media('(min-width: 800px)')`.                                |
 | `interaction` | `{ events?: supported event or readonly array of supported events }`.                   |
-| `condition`   | Boolean or boolean-returning function.                                                  |
+| `condition`   | Boolean or a function that returns a boolean. The function runs only on the client.     |
 
 Supported interaction events are `auxclick`, `click`, `contextmenu`,
 `dblclick`, `focusin`, `keydown`, `keyup`, `mousedown`, `mouseenter`,

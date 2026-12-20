@@ -14,7 +14,6 @@ import {
 } from '@tanstack/start-client-core/hydration/constants'
 import {
   createGate,
-  createResolvedGate,
   getFallbackHtml,
   onGateResolve,
   releaseGate,
@@ -29,15 +28,11 @@ import type {
   HydrationWhen,
 } from '@tanstack/start-client-core/hydration'
 import type { HydrationGateRecord } from '@tanstack/start-client-core/hydration/runtime'
-import type { HydrateProps, InternalHydrateProps } from './Hydrate'
+import type { InternalHydrateProps } from './Hydrate'
 
 type Gate = HydrationGateRecord & { promise: Promise<void> }
 
 const dynamicType = 'dynamic'
-const dynamicHydrateStrategy = {
-  _t: dynamicType,
-  _d: () => true,
-} satisfies HydrationStrategy<typeof dynamicType, false>
 
 function shouldDeferHydration(strategy: HydrationStrategy) {
   return strategy._d ? strategy._d() : strategy._t !== 'load'
@@ -52,20 +47,14 @@ function useLatest<T>(value: T) {
   return ref
 }
 
-function useHydrationGate(props: InternalHydrateProps) {
-  const reactId = React.useId()
-  const id = props.h ? `${props.h}${reactId}` : reactId
+function useHydrationGate(props: InternalHydrateProps, id: string) {
   const when = props.when
   const isDynamicHydrate = typeof when === 'function'
   const dynamicHydrateStrategyRef = React.useRef<HydrationStrategy | undefined>(
     undefined,
   )
   if (isDynamicHydrate) {
-    dynamicHydrateStrategyRef.current ??=
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-      (isServer ?? typeof window === 'undefined')
-        ? dynamicHydrateStrategy
-        : when()
+    dynamicHydrateStrategyRef.current ??= when()
   }
   const hydrateStrategy = isDynamicHydrate
     ? dynamicHydrateStrategyRef.current!
@@ -99,17 +88,11 @@ function useHydrationGate(props: InternalHydrateProps) {
     shouldDeferHydration(hydrateStrategy)
 
   if (!gateRef.current) {
-    gateRef.current =
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-      (isServer ?? typeof window === 'undefined')
-        ? createResolvedGate(id, hydrateStrategy._t!)
-        : createGate(id, hydrateStrategy._t!)
+    gateRef.current = createGate(id, hydrateStrategy._t!)
 
     // Only fresh client mounts and immediately ready boundaries can open
     // during render. Later condition changes must commit before firing.
     if (
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-      !(isServer ?? typeof window === 'undefined') &&
       hydrateStrategy._t !== 'never' &&
       (!shouldPreserveServerHTML || (!defer && !start))
     ) {
@@ -269,14 +252,6 @@ function useHydrationGate(props: InternalHydrateProps) {
 }
 
 function HydrationGate(props: { gate: Gate; children: React.ReactNode }) {
-  if (
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-    isServer ??
-    typeof window === 'undefined'
-  ) {
-    return props.children as React.JSX.Element
-  }
-
   readPromise(props.gate.promise)
 
   return props.children as React.JSX.Element
@@ -301,8 +276,28 @@ function HydratedBoundary(props: {
   return props.children as React.JSX.Element
 }
 
-export function GenericHydrate(props: HydrateProps): React.JSX.Element {
-  const internalProps = props as InternalHydrateProps
+export function GenericHydrate(
+  this: HydrationStrategy,
+  props: InternalHydrateProps,
+): React.JSX.Element {
+  const id = (props.h ?? '') + React.useId()
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+  if (isServer ?? typeof window === 'undefined') {
+    return (
+      <div
+        {...{
+          [hydrateIdAttribute]: id,
+          [hydrateWhenAttribute]: this._t,
+          ...this._a?.(),
+        }}
+      >
+        <React.Suspense fallback={null}>{props.children}</React.Suspense>
+      </div>
+    )
+  }
+
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+  const state = useHydrationGate(props, id)
   const {
     gate,
     hydrateStrategy,
@@ -314,7 +309,7 @@ export function GenericHydrate(props: HydrateProps): React.JSX.Element {
     latestRef,
     pending,
     shouldPreserveServerHTML,
-  } = useHydrationGate(internalProps)
+  } = state
   if (prefetchError) {
     throw prefetchError.error
   }
