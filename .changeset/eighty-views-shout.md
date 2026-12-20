@@ -5,6 +5,25 @@
 '@tanstack/vue-router': minor
 ---
 
-Render load errors and not-found views in the nearest handling layout's outlet on the client and server. The layout keeps its data. Use `isNotFoundMatch` to identify a 404, `onError` to report load errors, and `router.invalidate()` to retry. Move document markup shared by layouts and fallbacks to `shellComponent`.
+Render load errors and not-found views in the nearest handling layout's outlet on the client and server. The layout keeps its data and its `status` stays `'success'`: the failure is its `error`, so `isNotFound(match.error)` identifies a 404. Use `onError` to report load errors and `router.invalidate()` to retry. Move document markup shared by layouts and fallbacks to `shellComponent`.
 
 Lazy component import errors surface during rendering. Use `beforeLoad` or `loader` for redirects, not component `preload` callbacks. Failures in `route.lazy()` still count as route load errors.
+
+Load failures follow simpler rules:
+
+- When several routes fail in one load, the failure closest to the root is shown.
+- `notFound({ routeId })` accepts the throwing route or one of its matched parents. Any other ID is ignored.
+- The handler is chosen from the route options available when the failure is placed. A `beforeLoad` or validation failure is placed before a `route.lazy()` file is imported, so declare the `errorComponent` or `notFoundComponent` for those failures in the route's main file.
+- When `beforeLoad` fails, loaders of routes hidden by the fallback do not run. Stale data of the routes above it refreshes in the background.
+- A `beforeLoad` that returns synchronously no longer waits a microtask before the next guard runs. To leave the route, throw `redirect()` instead of queueing a navigation from the hook.
+- For a load failure, `errorComponent: false` and `notFoundComponent: false` count as not set: the next parent with a handler displays it, otherwise the router default does.
+- Without an `errorComponent` on the route, its parents or the router, the built-in error view replaces the failed route only. Its layouts stay mounted.
+- Exceeding the redirect limit is a load error of the redirecting route.
+- A `Promise` thrown by `beforeLoad` or a loader is the route's error as thrown.
+- `parentMatchPromise` no longer exposes a failed parent's error. It resolves with the parent match once the parent's loader settled.
+- On the server, a value thrown by a functional `ssr` option is a load error of its route.
+- `hydrate()` rejects when the `route.lazy()` file of a server-rendered route cannot be imported.
+
+A `notFound()` thrown while rendering a route that has an `errorComponent` but no `notFoundComponent` is displayed by the nearest parent `notFoundComponent`, like one thrown by a route without an `errorComponent`. It used to end in the router's top-level error view.
+
+The built-in error view is a `<details>` element without inline styles.

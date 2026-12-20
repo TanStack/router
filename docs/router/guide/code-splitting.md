@@ -113,6 +113,9 @@ These are the only options that `createLazyFileRoute` supports:
 | `pendingComponent`  | The component to render while the route is loading.                   |
 | `notFoundComponent` | The component to render if a not-found error gets thrown.             |
 
+> [!NOTE]
+> A failure in `beforeLoad`, or a search or params validation error, is handled before the `.lazy.tsx` file is imported. On the first visit, an `errorComponent` or `notFoundComponent` that only exists in that file cannot handle it, so a parent route or the router default does. Declare the component in the route's main file if it has to handle those failures. Loader failures are not affected, and neither is automatic code splitting.
+
 ### Example code splitting with `.lazy.tsx`
 
 When you are using `.lazy.tsx`, you can split your route into two files to enable code splitting:

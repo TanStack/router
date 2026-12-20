@@ -37,13 +37,13 @@ When a parent handles a child failure in its outlet, its `status` stays
 follows the same rule. Use the source route's `onError` to report load
 errors, including `throw undefined`.
 
-`isNotFoundMatch(match)` checks both a replacement 404 and a 404 in a
-layout's outlet. To check a thrown value instead, use `isNotFound(error)`.
+A thrown `notFound()` is the `error` of the match that displays it, whether
+the view replaces the route or renders in its outlet:
 
 ```ts
-import { isNotFoundMatch } from '@tanstack/react-router'
+import { isNotFound } from '@tanstack/react-router'
 
-const missing = router.state.matches.find(isNotFoundMatch)
+const missing = router.state.matches.find((match) => isNotFound(match.error))
 ```
 
 The router state can contain matches below the pending, error, or not-found

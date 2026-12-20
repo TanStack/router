@@ -587,11 +587,13 @@ The `routeOptions.errorComponent` option is a component that is rendered when an
 - `error` - The caught value (`unknown` in React and Vue; `Error` in Solid)
 - `reset` - Retries a caught render exception. For a load error, calling `reset()` leaves the fallback mounted and does not retry the request.
 
-When `beforeLoad` or `loader` fails, TanStack Router checks the route and then its parents for an explicit `errorComponent` before using `defaultErrorComponent` or the built-in view. Set `errorComponent: false` to skip the route and its default without disabling parent handlers.
+When `beforeLoad` or `loader` fails, TanStack Router checks the route and then its parents for an `errorComponent` before using `defaultErrorComponent` or the built-in view.
 
 A route's own failure replaces its component. A healthy parent that handles a child failure keeps its layout and renders the fallback in its `<Outlet />`, skipping any layouts in between. With no explicit handler, the fallback replaces the failed route.
 
-If the handling parent's own loader also failed and it has no previously accepted data, its error view replaces the layout. A root `shellComponent` still wraps that view.
+If several routes fail in the same load, the failure closest to the root is shown. If the handling parent's own loader also failed, its error view replaces the layout. A root `shellComponent` still wraps that view.
+
+When `beforeLoad` fails, the loaders of the routes that the fallback hides do not run. The loaders of the routes that stay visible still do.
 
 In TanStack Start, put the document, including `<html>`, `<head>`, `<body>` and scripts, in the root `shellComponent`. Render its children or default slot once. Return page content from the error and not-found views so a child failure never nests a second document. Keep UI that requires successful loader data in the route component.
 

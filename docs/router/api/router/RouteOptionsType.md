@@ -35,8 +35,8 @@ The `RouteOptions` type accepts an object with the following properties:
 
 ### `errorComponent` property
 
-- Type: `ErrorRouteComponent`, `false` or `null`
-- Optional. Load errors search the route and then its parents for an explicit handler before using `routerOptions.defaultErrorComponent`. `false` skips this route and its default; `null` uses normal lookup.
+- Type: `ErrorRouteComponent` or `LazyRouteComponent`
+- Optional. A load error looks for an `errorComponent` on the failed route and then on its parents before using `routerOptions.defaultErrorComponent`.
 - An error in this route replaces its component. A healthy route handling a child's load failure renders this view inside its outlet.
 
 ### `pendingComponent` property
@@ -122,7 +122,7 @@ type beforeLoad = (
 
 - Optional
 - [`ParsedLocation`](./ParsedLocationType.md)
-- Runs before loading. If it fails, the route's loader and its descendants will not run. Ordinary errors go to this route's `onError`. The match displaying the fallback receives the error. During a preload, `preloadRoute` returns the matches with the failure instead of rejecting.
+- Runs before loading. If it fails, the route's loader and its descendants will not run. Loaders of parent routes that the fallback hides do not run either. Ordinary errors go to this route's `onError`. The match displaying the fallback receives the error. During a preload, `preloadRoute` returns the matches with the failure instead of rejecting.
 - If this function returns a promise, the route can show its `pendingComponent` after `pendingMs` until the promise settles.
 - If this function returns a `TRouteContext` object, that object will be merged into the route's context and be made available in the `loader` and other related route components/methods.
 - It's common to use this function to check if a user is authenticated and redirect them to a login page if they are not. To do this, you can either return or throw a `redirect` object from this function.
@@ -272,7 +272,7 @@ type loaderDeps = (opts: { search: TFullSearchSchema }) => Record<string, any>
 
 - Type: `(error: any) => void`
 - Optional
-- Called for route load errors, including failures in `beforeLoad`, `loader`, and `route.lazy()`. Lazy component imports surface errors when the component renders. Use `onCatch` for exceptions caught during rendering.
+- Called for route load errors, including failures in `beforeLoad`, `loader`, and `route.lazy()`, and for a redirect thrown by this route that cannot be followed. Lazy component imports surface errors when the component renders. Use `onCatch` for exceptions caught during rendering.
 - If this function throws a [`redirect`](./redirectFunction.md), the redirect replaces the original error and becomes control flow for the current navigation or preload operation. If it throws a not-found result, that result replaces the original error in the current match lane.
 
 ### `onEnter` property
