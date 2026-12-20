@@ -325,17 +325,17 @@ export const Outlet = React.memo(function OutletImpl() {
     return null
   }
   if (child.routeId === routeId) {
-    const fallback = renderFallback(router, child)
-    // The root's outlet restores scroll like the page it replaces.
-    return (isServer ?? router.isServer) &&
-      routeId === rootRouteId &&
-      router.options.scrollRestoration ? (
+    // The root's outlet restores scroll like the page it replaces. The client
+    // renders the same two slots, otherwise `useId` differs below.
+    return (
       <>
-        {fallback}
-        <ScrollRestoration />
+        {renderFallback(router, child)}
+        {(isServer ?? router.isServer) &&
+        routeId === rootRouteId &&
+        router.options.scrollRestoration ? (
+          <ScrollRestoration />
+        ) : null}
       </>
-    ) : (
-      fallback
     )
   }
 

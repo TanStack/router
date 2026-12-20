@@ -351,14 +351,15 @@ test.each([false, true])(
   },
 )
 
-test.each([
-  [true, false],
-  [false, false],
-  [true, true],
-  [false, true],
-])(
-  'SSR restores scroll after the visible content (shell: %s, miss: %s)',
-  async (shell, missing) => {
+test.each(
+  [true, false].flatMap((shell) =>
+    (['ready', 'missing', 'failed'] as const).map(
+      (child) => [shell, child] as const,
+    ),
+  ),
+)(
+  'SSR restores scroll after the visible content (shell: %s, child: %s)',
+  async (shell, kind) => {
     function Document({ children }: { children: React.ReactNode }) {
       return (
         <html>
@@ -369,6 +370,7 @@ test.each([
     const root = createRootRoute({
       shellComponent: shell ? Document : undefined,
       notFoundComponent: () => <p>Missing</p>,
+      errorComponent: () => <p>Failed</p>,
       component: shell
         ? Outlet
         : () => (
@@ -381,8 +383,11 @@ test.each([
       getParentRoute: () => root,
       path: '/',
       loader: () => {
-        if (missing) {
+        if (kind === 'missing') {
           throw notFound()
+        }
+        if (kind === 'failed') {
+          throw new Error('Unavailable')
         }
       },
       component: () => <p>Content</p>,
@@ -396,7 +401,12 @@ test.each([
     await router.load()
     const html = renderToString(<RouterProvider router={router} />)
     const key = 'tsr-scroll-restoration-v1_3'
-    const content = missing ? '<p>Missing</p>' : '<p>Content</p>'
+    const content =
+      kind === 'ready'
+        ? '<p>Content</p>'
+        : kind === 'missing'
+          ? '<p>Missing</p>'
+          : '<p>Failed</p>'
     expect(html).toContain(content)
     expect(html.split(key)).toHaveLength(2)
     expect(html.indexOf(key)).toBeGreaterThan(html.indexOf(content))
