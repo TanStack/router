@@ -14,7 +14,6 @@ import {
   renderInNonRouteComponentContext,
 } from './nonRouteComponentContext'
 import type {
-  AnyRoute,
   AnyRouteMatch,
   AnyRouter,
   NotFoundError,
@@ -26,15 +25,10 @@ import type {
 const renderScrollRestoration =
   isServer === false
     ? undefined
-    : (router: AnyRouter, route: AnyRoute, match: AnyRouteMatch) =>
+    : (router: AnyRouter, restore: boolean | undefined) =>
         (isServer ?? router.isServer) &&
-        router.options.scrollRestoration &&
-        (route.parentRoute?.id === rootRouteId ||
-          (route.isRoot &&
-            (match._error ||
-              match._notFound ||
-              match.status === 'error' ||
-              match.status === 'notFound'))) ? (
+        restore &&
+        router.options.scrollRestoration ? (
           <ScrollRestoration />
         ) : null
 
@@ -164,8 +158,9 @@ function matchView(routeId: string) {
             </Dynamic>
           </Dynamic>
         </Solid.Suspense>
-        {renderScrollRestoration?.(router, route, currentMatch())}
       </nearestMatchContext.Provider>
+
+      {renderScrollRestoration?.(router, route.parentRoute?.id === rootRouteId)}
     </ShellComponent>
   )
 
@@ -291,9 +286,17 @@ export const Outlet = () => {
   return (
     <Solid.Show when={outlet()} keyed>
       {(child: string | number) => {
-        return typeof child !== 'string' ? (
-          renderFallback(router, parentMatch as () => AnyRouteMatch)
-        ) : route.isRoot ? (
+        if (typeof child !== 'string') {
+          const fallback = renderFallback(
+            router,
+            parentMatch as () => AnyRouteMatch,
+          )
+          // The root's outlet restores scroll like the page it replaces.
+          return renderScrollRestoration
+            ? [fallback, renderScrollRestoration(router, route.isRoot)]
+            : fallback
+        }
+        return route.isRoot ? (
           <Solid.Suspense
             fallback={(() => {
               if (process.env.NODE_ENV !== 'production') {

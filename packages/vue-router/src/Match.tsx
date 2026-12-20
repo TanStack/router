@@ -126,33 +126,26 @@ export const Match = Vue.defineComponent({
           )
         }
 
-        return content
+        if (route.parentRoute?.id !== rootRouteId) {
+          return content
+        }
+
+        return Vue.h(Vue.Fragment, null, [
+          content,
+          (isServer ?? router.isServer) && router.options.scrollRestoration
+            ? Vue.h(ScrollRestoration)
+            : null,
+        ])
       }
 
       if (!ShellComponent) {
-        const content = renderMatchContent()
-        return route.parentRoute?.id === rootRouteId
-          ? Vue.h(Vue.Fragment, null, [
-              content,
-              (isServer ?? router.isServer) && router.options.scrollRestoration
-                ? Vue.h(ScrollRestoration)
-                : null,
-            ])
-          : content
+        return renderMatchContent()
       }
 
       return Vue.h(ShellComponent, null, {
         // Important: return a fresh VNode on each slot invocation so that shell
         // components can re-render without reusing a cached VNode instance.
-        default: () =>
-          (isServer ?? router.isServer) &&
-          router.options.scrollRestoration &&
-          (match._error ||
-            match._notFound ||
-            match.status === 'error' ||
-            match.status === 'notFound')
-            ? [renderMatchContent(), Vue.h(ScrollRestoration)]
-            : renderMatchContent(),
+        default: renderMatchContent,
       })
     }
   },
@@ -282,7 +275,18 @@ export const Outlet = Vue.defineComponent({
     return (): VNode | null => {
       const child = outlet.value
       if (typeof child === 'object') {
-        return renderFallback(router, child)
+        const fallback = renderFallback(router, child)
+        // The root's outlet restores scroll like the page it replaces. The
+        // script removes itself, so the client hydrates the fallback alone.
+        return Vue.h(
+          Vue.Fragment,
+          null,
+          (isServer ?? router.isServer) &&
+            parentRouteId === rootRouteId &&
+            router.options.scrollRestoration
+            ? [fallback, Vue.h(ScrollRestoration)]
+            : [fallback],
+        )
       }
       if (!child) {
         return null

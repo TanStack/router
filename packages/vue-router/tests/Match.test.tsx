@@ -3,15 +3,91 @@ import { renderToString } from 'vue/server-renderer'
 import { afterEach, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/vue'
 import {
+  Body,
+  Html,
   Outlet,
   RouterProvider,
   createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
+  notFound,
 } from '../src'
 
 afterEach(cleanup)
+
+test.each(
+  [true, false].flatMap((shell) =>
+    (['ready', 'missing', 'failed'] as const).map(
+      (child) => [shell, child] as const,
+    ),
+  ),
+)(
+  'SSR restores scroll after the visible content (shell: %s, child: %s)',
+  async (shell, kind) => {
+    const Document = Vue.defineComponent({
+      setup(_, { slots }) {
+        return () => (
+          <Html>
+            <Body>{slots.default?.()}</Body>
+          </Html>
+        )
+      },
+    })
+    const root = createRootRoute({
+      shellComponent: shell ? Document : undefined,
+      notFoundComponent: () => <p>Missing</p>,
+      errorComponent: () => <p>Failed</p>,
+      component: shell
+        ? Outlet
+        : () => (
+            <Document>
+              <Outlet />
+            </Document>
+          ),
+    })
+    const page = createRoute({
+      getParentRoute: () => root,
+      path: '/',
+      loader: () => {
+        if (kind === 'missing') {
+          throw notFound()
+        }
+        if (kind === 'failed') {
+          throw new Error('Unavailable')
+        }
+      },
+      component: () => <p>Content</p>,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([page]),
+      history: createMemoryHistory(),
+      isServer: true,
+      scrollRestoration: true,
+    })
+    await router.load()
+    let html: string
+    vi.stubGlobal('window', undefined)
+    try {
+      html = await renderToString(
+        Vue.createSSRApp(() => <RouterProvider router={router} />),
+      )
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    const key = 'tsr-scroll-restoration-v1_3'
+    const content =
+      kind === 'ready'
+        ? '<p>Content</p>'
+        : kind === 'missing'
+          ? '<p>Missing</p>'
+          : '<p>Failed</p>'
+    expect(html).toContain(content)
+    expect(html.split(key)).toHaveLength(2)
+    expect(html.indexOf(key)).toBeGreaterThan(html.indexOf(content))
+    expect(html.indexOf(key)).toBeLessThan(html.indexOf('</body>'))
+  },
+)
 
 test('SSR keeps the error of a route also used as the legacy fallback', async () => {
   const root = createRootRoute()
