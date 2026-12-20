@@ -357,6 +357,19 @@ export function hookContext(
   }
 }
 
+let abortReason: unknown
+
+/**
+ * Aborts with the reason of the first abort. Without a reason every `abort()`
+ * builds a new exception and captures a stack for it.
+ */
+export function abort(controller?: AbortController): void {
+  if (controller && !controller.signal.aborted) {
+    controller.abort(abortReason)
+    abortReason ??= controller.signal.reason
+  }
+}
+
 function releaseOwnedFlight(
   router: AnyRouter,
   match: WorkMatch,
@@ -388,7 +401,7 @@ function releaseOwnedFlight(
 function releaseFlight(router: AnyRouter, match: WorkMatch): void {
   const flight = match._flight
   match._flight = undefined
-  releaseOwnedFlight(router, match, flight)?.abort()
+  abort(releaseOwnedFlight(router, match, flight))
 }
 /** Releases the loaders of matches that are no longer used. */
 export function transferMatchResources(
@@ -398,21 +411,18 @@ export function transferMatchResources(
   previousCache?: Map<string, AnyRouteMatch>,
   force?: boolean,
 ): void {
-  const abort: Array<AbortController> = []
+  const retired: Array<AbortController | undefined> = []
   const detach = (match: WorkMatch) => {
     const flight = match._flight
     if (flight && retained?.get(match.id) !== match) {
       match._flight = undefined
-      const controller = releaseOwnedFlight(router, match, flight, force)
-      if (controller) {
-        abort.push(controller)
-      }
+      retired.push(releaseOwnedFlight(router, match, flight, force))
     }
   }
   previousCache?.forEach(detach)
   previous.forEach(detach)
-  for (const controller of abort) {
-    controller.abort()
+  for (const controller of retired) {
+    abort(controller)
   }
 }
 
@@ -785,7 +795,7 @@ async function executeClientLane(
           ) {
             router._flights!.delete(match.id)
             if (!flight![2 /* leases */]) {
-              abortController.abort()
+              abort(abortController)
             }
           }
           return result[0 /* kind */] === ERROR && flight![2 /* leases */]
@@ -930,7 +940,7 @@ async function executeClientLane(
     if (blocking) {
       const acceptedFlight = match._flight
       match._flight = donor
-      releaseOwnedFlight(router, match, acceptedFlight)?.abort()
+      abort(releaseOwnedFlight(router, match, acceptedFlight))
       // A mounted success remains renderable while its loader revalidates. Every
       // non-retained blocking generation presents pending state.
       if (index >= retainedEnd) {
@@ -1262,15 +1272,15 @@ async function executeClientLane(
     if (tx && router._flights?.size) {
       await Promise.resolve()
       if (!signal.aborted) {
-        const abort: Array<AbortController> = []
+        const retired: Array<AbortController> = []
         for (const [id, flight] of router._flights) {
           if (!flight[2 /* leases */]) {
             router._flights.delete(id)
-            abort.push(flight[1 /* controller */])
+            retired.push(flight[1 /* controller */])
           }
         }
-        for (const abortController of abort) {
-          abortController.abort()
+        for (const abortController of retired) {
+          abort(abortController)
         }
       }
     }
@@ -1723,7 +1733,7 @@ export async function loadClientRoute(
   if (!rematerialize && !hydrationController) {
     handoff?.[1 /* finish */]()
   }
-  previousPreflight?.abort()
+  abort(previousPreflight)
   // The preflight controller is not exposed to route hooks. Every replacement
   // aborts its predecessor, so a live signal is the sole authority here.
   if (!preflight.signal.aborted) {
@@ -1753,7 +1763,7 @@ export async function loadClientRoute(
   if (resolvedPrefix !== undefined) {
     controller = hydrationController!
   } else {
-    hydrationController?.abort()
+    abort(hydrationController)
   }
   if (preflight.signal.aborted) {
     transferMatchResources(router, matches)
@@ -1792,7 +1802,7 @@ export async function loadClientRoute(
         setFetching(router, match, false)
       }
     }
-    previousOwner[0 /* controller */].abort()
+    abort(previousOwner[0 /* controller */])
     // The current transaction may adopt the loaders it shares with this one.
     transferMatchResources(router, previousOwner[3 /* matches */])
   }
@@ -1907,7 +1917,7 @@ export async function preloadClientRoute<
           ).delete(controller)
           transferMatchResources(router, matches!)
         }
-        controller.abort()
+        abort(controller)
       }
       // Only a redirect or a cancellation is a tuple.
       if (typeof result !== 'object') {
@@ -1979,7 +1989,7 @@ export async function hydrate(router: AnyRouter): Promise<void> {
   const controller = new AbortController()
   const previousPreflight = router._preflight
   router._preflight = controller
-  previousPreflight?.abort()
+  abort(previousPreflight)
   // Only a new slot owner supersedes hydration.
   const isCurrent = () => router._preflight === controller
 
@@ -2234,7 +2244,7 @@ export async function hydrate(router: AnyRouter): Promise<void> {
         !claim() ||
         committedMatches.some((match, index) => match.id !== matches[index]?.id)
       ) {
-        controller.abort()
+        abort(controller)
         return
       }
       const clones = committedMatches.map((match) => ({ ...match }))

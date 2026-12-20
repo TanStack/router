@@ -44,6 +44,7 @@ import { defaultParseSearch, defaultStringifySearch } from './searchParams'
 import { rootRouteId } from './root'
 import { isRedirect } from './redirect'
 import {
+  abort,
   loadClientRoute,
   loadRouteChunk,
   preloadClientRoute,
@@ -2483,11 +2484,11 @@ export class RouterCore<
     this._cache.forEach(consider)
     preloads?.forEach((matches) => matches.forEach(consider))
     this._tx?.[3 /* matches */].forEach(consider)
-    const abort: Array<AbortController> = []
+    const retired: Array<AbortController> = []
     for (const [controller, matches] of preloads ?? []) {
       if (matches.some((match) => invalidIds.has(match.id))) {
         preloads!.delete(controller)
-        abort.push(controller)
+        retired.push(controller)
       }
     }
     const invalidate = (d: MakeRouteMatch<TRouteTree>) => {
@@ -2525,11 +2526,11 @@ export class RouterCore<
       this._flights?.delete(id)
       // A reserved discovery has no remaining match owner to retire it later.
       if (flight && !flight[2 /* leases */]) {
-        abort.push(flight[1 /* controller */])
+        retired.push(flight[1 /* controller */])
       }
     }
-    for (const controller of abort) {
-      controller.abort()
+    for (const controller of retired) {
+      abort(controller)
     }
 
     this.shouldViewTransition = false
@@ -2590,10 +2591,10 @@ export class RouterCore<
         discarded.push(match)
       }
     }
-    const abort: Array<AbortController> = []
+    const retired: Array<AbortController> = []
     for (const [controller, matches] of preloads ?? []) {
       if (!filter || matches.some(filter as any)) {
-        abort.push(controller)
+        retired.push(controller)
         discarded.push(...matches)
       }
     }
@@ -2604,14 +2605,14 @@ export class RouterCore<
     for (const id of discardedIds) {
       cached.delete(id)
     }
-    for (const controller of abort) {
+    for (const controller of retired) {
       preloads!.delete(controller)
     }
     // clearCache is a force-retirement boundary, so a final discarded lease
     // must not use the normal zero-owner handoff window.
     transferMatchResources(this, discarded, undefined, undefined, true)
-    for (const controller of abort) {
-      controller.abort()
+    for (const controller of retired) {
+      abort(controller)
     }
   }
 
