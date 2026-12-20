@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { cleanup, render, screen } from '@solidjs/testing-library'
 import { ErrorBoundary } from 'solid-js'
 import {
+  Outlet,
   RouterProvider,
   createRootRoute,
   createRoute,
@@ -74,4 +75,42 @@ describe('disableGlobalCatchBoundary option', () => {
     )
     expect(externalErrorElement).toBeInTheDocument()
   })
+
+  test.each([
+    [false, 'Load failed', true],
+    [true, 'External Error Boundary Caught: Load failed', false],
+  ])(
+    'a load error without an errorComponent (disabled: %s) shows "%s"',
+    async (disableGlobalCatchBoundary, message, keepsLayout) => {
+      const rootRoute = createRootRoute({
+        component: () => (
+          <>
+            <h1>App</h1>
+            <Outlet />
+          </>
+        ),
+      })
+      const indexRoute = createRoute({
+        getParentRoute: () => rootRoute,
+        path: '/',
+        loader: () => {
+          throw new Error('Load failed')
+        },
+      })
+      const router = createRouter({
+        routeTree: rootRoute.addChildren([indexRoute]),
+        disableGlobalCatchBoundary,
+      })
+
+      render(() => (
+        <TestErrorBoundary>
+          <RouterProvider router={router} />
+        </TestErrorBoundary>
+      ))
+
+      // The built-in view replaces the failed route, not its layout.
+      expect(await screen.findByText(message)).toBeInTheDocument()
+      expect(screen.queryByText('App') !== null).toBe(keepsLayout)
+    },
+  )
 })

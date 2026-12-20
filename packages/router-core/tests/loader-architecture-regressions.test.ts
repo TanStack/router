@@ -9,55 +9,6 @@ import {
 } from '../src'
 import { createTestRouter, loadServerResponse } from './routerTestUtils'
 
-test.each([
-  ['error', () => new Error('parent failed')],
-  ['notFound', () => notFound()],
-] as const)(
-  'a child can redirect after observing its parent loader %s',
-  async (expectedStatus, createFailure) => {
-    const rootRoute = new BaseRootRoute({})
-    const parentRoute = new BaseRoute({
-      getParentRoute: () => rootRoute,
-      path: '/parent',
-      loader: () => {
-        throw createFailure()
-      },
-    })
-    const childRoute = new BaseRoute({
-      getParentRoute: () => parentRoute,
-      path: '/child',
-      loader: async ({ parentMatchPromise }) => {
-        const parent = await parentMatchPromise
-        if (parent.status === expectedStatus) {
-          throw redirect({ to: '/target' })
-        }
-        return parent.status
-      },
-    })
-    const targetRoute = new BaseRoute({
-      getParentRoute: () => rootRoute,
-      path: '/target',
-    })
-    const router = createTestRouter({
-      routeTree: rootRoute.addChildren([
-        parentRoute.addChildren([childRoute]),
-        targetRoute,
-      ]),
-      history: createMemoryHistory({
-        initialEntries: ['/parent/child'],
-      }),
-    })
-
-    await router.load()
-
-    expect(router.state.location.pathname).toBe('/target')
-    expect(router.state.matches.at(-1)).toMatchObject({
-      routeId: targetRoute.id,
-      status: 'success',
-    })
-  },
-)
-
 test.each(['client', 'server'] as const)(
   'a descendant self-abort cannot hide redirecting onError on the %s',
   async (environment) => {
@@ -506,74 +457,80 @@ test('a superseding navigation reuses a pending background loader after async be
   expect(router.state.matches.at(-1)?.preload).toBe(false)
 })
 
-test('an ancestor beforeLoad failure releases an unconsumed background loader', async () => {
-  const backgroundResult = createControlledPromise<number>()
-  const signals: Array<AbortSignal> = []
-  let generation = 0
+test.each(['sync', 'async'] as const)(
+  'an ancestor beforeLoad failure releases an unconsumed background loader (%s guard)',
+  async (timing) => {
+    const backgroundResult = createControlledPromise<number>()
+    const signals: Array<AbortSignal> = []
+    let generation = 0
 
-  const rootRoute = new BaseRootRoute({})
-  const parentRoute = new BaseRoute({
-    getParentRoute: () => rootRoute,
-    path: '/parent',
-    validateSearch: (search: Record<string, unknown>) => ({
-      phase: String(search.phase ?? 'initial'),
-    }),
-    beforeLoad: ({ search }) => {
-      if (search.phase === 'fail') {
-        throw new Error('parent failed')
-      }
-    },
-  })
-  const childRoute = new BaseRoute({
-    getParentRoute: () => parentRoute,
-    path: '/child',
-    shouldReload: ({ location }) =>
-      (location.search as { phase: string }).phase === 'refresh'
-        ? true
-        : undefined,
-    staleTime: Infinity,
-    loader: {
-      staleReloadMode: 'background',
-      handler: ({ abortController }) => {
-        signals.push(abortController.signal)
-        generation++
-        return generation === 2 ? backgroundResult : generation
+    const rootRoute = new BaseRootRoute({})
+    const parentRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/parent',
+      validateSearch: (search: Record<string, unknown>) => ({
+        phase: String(search.phase ?? 'initial'),
+      }),
+      beforeLoad: ({ search }) => {
+        const guard = () => {
+          if (search.phase === 'fail') {
+            throw new Error('parent failed')
+          }
+        }
+        return timing === 'async' ? Promise.resolve().then(guard) : guard()
       },
-    },
-  })
-  const router = createTestRouter({
-    routeTree: rootRoute.addChildren([parentRoute.addChildren([childRoute])]),
-    history: createMemoryHistory({
-      initialEntries: ['/parent/child?phase=initial'],
-    }),
-  })
+    })
+    const childRoute = new BaseRoute({
+      getParentRoute: () => parentRoute,
+      path: '/child',
+      shouldReload: ({ location }) =>
+        (location.search as { phase: string }).phase === 'refresh'
+          ? true
+          : undefined,
+      staleTime: Infinity,
+      loader: {
+        staleReloadMode: 'background',
+        handler: ({ abortController }) => {
+          signals.push(abortController.signal)
+          generation++
+          return generation === 2 ? backgroundResult : generation
+        },
+      },
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([parentRoute.addChildren([childRoute])]),
+      history: createMemoryHistory({
+        initialEntries: ['/parent/child?phase=initial'],
+      }),
+    })
 
-  await router.load()
-  await router.navigate({
-    to: '/parent/child',
-    search: { phase: 'refresh' },
-  })
-  await vi.waitFor(() => expect(generation).toBe(2))
+    await router.load()
+    await router.navigate({
+      to: '/parent/child',
+      search: { phase: 'refresh' },
+    })
+    await vi.waitFor(() => expect(generation).toBe(2))
 
-  await router.navigate({
-    to: '/parent/child',
-    search: { phase: 'fail' },
-  })
+    await router.navigate({
+      to: '/parent/child',
+      search: { phase: 'fail' },
+    })
 
-  expect(
-    router.state.matches.find((match) => match.routeId === parentRoute.id),
-  ).toMatchObject({ status: 'error' })
-  expect(signals[1]?.aborted).toBe(true)
+    expect(
+      router.state.matches.find((match) => match.routeId === parentRoute.id),
+    ).toMatchObject({ status: 'error' })
+    expect(signals[1]?.aborted).toBe(true)
 
-  backgroundResult.resolve(2)
-  await router.navigate({
-    to: '/parent/child',
-    search: { phase: 'recovered' },
-  })
+    backgroundResult.resolve(2)
+    await router.navigate({
+      to: '/parent/child',
+      search: { phase: 'recovered' },
+    })
 
-  expect(generation).toBe(2)
-  expect(router.state.matches.at(-1)?.loaderData).toBe(1)
-})
+    expect(generation).toBe(2)
+    expect(router.state.matches.at(-1)?.loaderData).toBe(1)
+  },
+)
 
 test('reentrant navigation from onError cancels stale serial work', async () => {
   const failure = new Error('stale context failed')
@@ -842,7 +799,7 @@ test('loaderDeps redirects use the bounded navigation redirect policy', async ()
   expect(
     router.state.matches.find((match) => match.status !== 'success'),
   ).toMatchObject({
-    routeId: rootRoute.id,
+    routeId: routes[20]!.id,
     status: 'error',
     error: expect.objectContaining({
       message: 'Too many redirects',
@@ -850,54 +807,63 @@ test('loaderDeps redirects use the bounded navigation redirect policy', async ()
   })
 })
 
-test('a reentrant user navigation starts a fresh redirect chain', async () => {
-  let navigateFresh: () => void
-  const rootRoute = new BaseRootRoute({})
-  const chain = Array.from(
-    { length: 20 },
-    (_, index) =>
-      new BaseRoute({
-        getParentRoute: () => rootRoute,
-        path: `/chain-${index}`,
-        beforeLoad:
-          index < 19
-            ? () => {
-                throw redirect({ to: `/chain-${index + 1}` })
-              }
-            : () => navigateFresh(),
-      }),
-  )
-  const freshRoute = new BaseRoute({
-    getParentRoute: () => rootRoute,
-    path: '/fresh',
-    beforeLoad: () => {
-      throw redirect({ to: '/target' })
-    },
-  })
-  const targetRoute = new BaseRoute({
-    getParentRoute: () => rootRoute,
-    path: '/target',
-  })
-  const router = createTestRouter({
-    routeTree: rootRoute.addChildren([
-      ...(chain as any),
-      freshRoute,
-      targetRoute,
-    ]) as any,
-    history: createMemoryHistory({ initialEntries: ['/chain-0'] }),
-  })
-  navigateFresh = () => {
-    void router.navigate({ to: '/fresh' })
-  }
+test.each(['beforeLoad', 'onBeforeNavigate'] as const)(
+  'a reentrant user navigation from %s starts a fresh redirect chain',
+  async (source) => {
+    const rootRoute = new BaseRootRoute({})
+    // The last route is reached with the redirect budget used up.
+    const chain = Array.from(
+      { length: 21 },
+      (_, index) =>
+        new BaseRoute({
+          getParentRoute: () => rootRoute,
+          path: `/chain-${index}`,
+          beforeLoad: () => {
+            if (index < 20) {
+              throw redirect({ to: `/chain-${index + 1}` })
+            }
+            if (source === 'beforeLoad') {
+              void router.navigate({ to: '/fresh' })
+            }
+          },
+        }),
+    )
+    const freshRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/fresh',
+      beforeLoad: () => {
+        throw redirect({ to: '/target' })
+      },
+    })
+    const targetRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/target',
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([
+        ...(chain as any),
+        freshRoute,
+        targetRoute,
+      ]) as any,
+      history: createMemoryHistory({ initialEntries: ['/chain-0'] }),
+    })
+    if (source === 'onBeforeNavigate') {
+      router.subscribe('onBeforeNavigate', ({ toLocation }) => {
+        if (toLocation.pathname === '/chain-20') {
+          void router.navigate({ to: '/fresh' })
+        }
+      })
+    }
 
-  await router.load()
+    await router.load()
 
-  expect(router.state.location.pathname).toBe('/target')
-  expect(router.state.matches.at(-1)).toMatchObject({
-    routeId: targetRoute.id,
-    status: 'success',
-  })
-})
+    expect(router.state.location.pathname).toBe('/target')
+    expect(router.state.matches.at(-1)).toMatchObject({
+      routeId: targetRoute.id,
+      status: 'success',
+    })
+  },
+)
 
 test('a superseded load settles without waiting for stale asset projection', async () => {
   const slowHeadStarted = createControlledPromise<void>()

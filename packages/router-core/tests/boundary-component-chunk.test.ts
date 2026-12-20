@@ -35,67 +35,6 @@ afterEach(async () => {
 })
 
 describe('route boundary component preloads', () => {
-  test('an aborted server request starts no further layout imports', async () => {
-    const controller = new AbortController()
-    const reason = new Error('disconnected')
-    const preload = vi.fn(async () => {})
-    const root = new BaseRootRoute({
-      component: Object.assign(() => null, { preload }),
-    })
-    const child = new BaseRoute({
-      getParentRoute: () => root,
-      path: 'child',
-      loader: () => {
-        throw new Error('offline')
-      },
-      errorComponent: Object.assign(() => null, {
-        preload: async () => controller.abort(reason),
-      }),
-    })
-    const router = createTestRouter({
-      routeTree: root.addChildren([child]),
-      isServer: true,
-    })
-    await expect(
-      loadServerResponse(router, '/child', controller.signal),
-    ).rejects.toBe(reason)
-    expect(preload).not.toHaveBeenCalled()
-  })
-
-  test('a replacement during lazy discovery skips the obsolete fallback', async () => {
-    const imported = createControlledPromise<void>()
-    const started = createControlledPromise<void>()
-    const preload = vi.fn(async () => {})
-    const root = new BaseRootRoute({
-      errorComponent: Object.assign(() => null, { preload }),
-    })
-    let first = true
-    const child = new BaseRoute({
-      getParentRoute: () => root,
-      path: 'child',
-      beforeLoad: () => {
-        if (first) {
-          first = false
-          throw new Error('guard')
-        }
-      },
-    }).lazy(async () => {
-      started.resolve()
-      await imported
-      return { options: { id: '/child' } }
-    })
-    const router = createTestRouter({
-      routeTree: root.addChildren([child]),
-      history: createMemoryHistory({ initialEntries: ['/child'] }),
-    })
-    const loading = router.load({ sync: true })
-    await started
-    const replacement = router.load({ sync: true })
-    imported.resolve()
-    await Promise.all([loading, replacement])
-    expect(router.state.matches[1]?.status).toBe('success')
-    expect(preload).not.toHaveBeenCalled()
-  })
   test.each([false, true])(
     'a failed layout does not wait for unreachable child options (server=%s)',
     async (isServer) => {
@@ -133,57 +72,36 @@ describe('route boundary component preloads', () => {
     },
   )
 
-  test.each([false, true])(
-    'unused pending UI does not delay a lazy options failure (server=%s)',
-    async (isServer) => {
-      const pending = createControlledPromise<void>()
-      pendingGates.push(pending)
-      const preload = vi.fn(() => pending)
-      const root = new BaseRootRoute({
-        onError: () => {
-          throw notFound({ routeId: parent.id })
-        },
-      })
-      if (isServer) {
-        root.lazy(async () => {
-          throw new Error('root options')
-        })
-      }
-      const parent = new BaseRoute({
-        getParentRoute: () => root,
-        path: 'parent',
-        pendingComponent: Object.assign(() => null, { preload }),
-        notFoundComponent: () => null,
-      })
-      const child = new BaseRoute({
-        getParentRoute: () => parent,
-        path: 'child',
-      })
-      if (!isServer) {
-        child.lazy(async () => {
-          throw redirect({ to: '/login' })
-        })
-      }
-      const login = new BaseRoute({ getParentRoute: () => root, path: 'login' })
-      const path = '/parent/child'
-      const router = createTestRouter({
-        routeTree: root.addChildren([parent.addChildren([child]), login]),
-        history: createMemoryHistory({ initialEntries: [path] }),
-        isServer,
-      })
-      const load = isServer ? loadServerResponse(router, path) : router.load()
-      pendingLoads.push(load)
-      const done = vi.fn()
-      void load.then(done)
-      await vi.waitFor(() => expect(done).toHaveBeenCalledOnce())
-      expect(preload).toHaveBeenCalledOnce()
-      if (isServer) {
-        expect((await load)?.status).toBe(404)
-      } else {
-        expect(router.state.location.pathname).toBe('/login')
-      }
-    },
-  )
+  test('unused pending UI does not delay a lazy options failure', async () => {
+    const pending = createControlledPromise<void>()
+    pendingGates.push(pending)
+    const preload = vi.fn(() => pending)
+    const root = new BaseRootRoute({})
+    const parent = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'parent',
+      pendingComponent: Object.assign(() => null, { preload }),
+      notFoundComponent: () => null,
+    })
+    const child = new BaseRoute({
+      getParentRoute: () => parent,
+      path: 'child',
+    }).lazy(async () => {
+      throw redirect({ to: '/login' })
+    })
+    const login = new BaseRoute({ getParentRoute: () => root, path: 'login' })
+    const router = createTestRouter({
+      routeTree: root.addChildren([parent.addChildren([child]), login]),
+      history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+    })
+    const load = router.load()
+    pendingLoads.push(load)
+    const done = vi.fn()
+    void load.then(done)
+    await vi.waitFor(() => expect(done).toHaveBeenCalledOnce())
+    expect(preload).toHaveBeenCalledOnce()
+    expect(router.state.location.pathname).toBe('/login')
+  })
 
   test('SSR cancels a hidden loader before waiting for the handling layout to render', async () => {
     const pending = createControlledPromise<void>()

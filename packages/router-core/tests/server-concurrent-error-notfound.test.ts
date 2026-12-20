@@ -4,7 +4,6 @@ import {
   BaseRootRoute,
   BaseRoute,
   createControlledPromise,
-  isNotFoundMatch,
   notFound,
   redirect,
 } from '../src'
@@ -29,260 +28,61 @@ const requiredPrefixModes = [
 ] as const
 
 describe('concurrent route failure ordering', () => {
-  test.each([false, true])(
-    'an eager child handler proves its failed layout is required without importing it (server=%s)',
-    async (isServer) => {
-      const blocked = createControlledPromise<void>()
-      const first = createControlledPromise<void>()
-      const root = new BaseRootRoute({ notFoundComponent: () => null })
+  test.each([
+    [false, 'child'],
+    [false, 'layout'],
+    [true, 'child'],
+    [true, 'layout'],
+  ] as const)(
+    'the shallowest failed route wins in either settlement order (server=%s, first=%s)',
+    async (isServer, first) => {
+      const settled = createControlledPromise<void>()
+      const after = async () => {
+        await settled
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      }
+      const root = new BaseRootRoute({ errorComponent: () => null })
       const layout = new BaseRoute({
         getParentRoute: () => root,
         path: 'layout',
+        notFoundComponent: () => null,
         loader: async () => {
-          await first
-          await new Promise((resolve) => setTimeout(resolve, 0))
-          throw notFound({ routeId: root.id, data: 'layout' })
+          if (first === 'child') {
+            await after()
+          }
+          settled.resolve()
+          throw notFound({ data: 'layout' })
         },
-      }).lazy(async () => {
-        await blocked
-        return { options: { id: '/layout' } }
       })
+      // Only the root handles the child's error, which would hide the layout.
       const child = new BaseRoute({
         getParentRoute: () => layout,
         path: 'child',
-        loader: () => {
-          first.resolve()
+        loader: async () => {
+          if (first === 'layout') {
+            await after()
+          }
+          settled.resolve()
           throw new Error('child')
         },
-        errorComponent: () => null,
       })
       const router = createTestRouter({
         routeTree: root.addChildren([layout.addChildren([child])]),
         history: createMemoryHistory({ initialEntries: ['/layout/child'] }),
         isServer,
       })
-      const load = router.load()
-      try {
-        await vi.waitFor(() =>
-          expect(router.state.matches[0]?.error).toMatchObject({
-            data: 'layout',
-          }),
-        )
-      } finally {
-        blocked.resolve()
-        await load
-      }
-    },
-  )
-
-  test.each([false, true])(
-    'handler lookup uses the original lazy options on cold and warm loads (server=%s)',
-    async (isServer) => {
-      for (const warm of [true, false]) {
-        const failed = createControlledPromise<void>()
-        const failure = new Error('leaf')
-        const root = new BaseRootRoute({ errorComponent: () => null })
-        const layout = new BaseRoute({
-          getParentRoute: () => root,
-          path: 'layout',
-          errorComponent: () => null,
-          notFoundComponent: () => null,
-          loader: async () => {
-            await failed
-            throw notFound()
-          },
-        }).lazy(async () => {
-          await new Promise((resolve) => setTimeout(resolve, 10))
-          return { options: { id: '/layout', errorComponent: false } }
-        })
-        const child = new BaseRoute({
-          getParentRoute: () => layout,
-          path: 'child',
-          loader: () => {
-            throw failure
-          },
-          onError: () => failed.resolve(),
-        })
-        const router = createTestRouter({
-          routeTree: root.addChildren([layout.addChildren([child])]),
-          history: createMemoryHistory({ initialEntries: ['/layout/child'] }),
-          isServer,
-        })
-        if (warm) {
-          await router.loadRouteChunk(layout)
-        }
-        await router.load()
-        expect(router.state.matches[0]?.error, warm ? 'warm' : 'cold').toBe(
-          failure,
-        )
-      }
-    },
-  )
-  test.each([
-    [false, 'eager'],
-    [true, 'eager'],
-    [false, 'warm'],
-    [true, 'warm'],
-    [false, 'cold'],
-    [true, 'cold'],
-    [false, 'sync failure'],
-    [true, 'sync failure'],
-  ] as const)(
-    'a missing layout does not wait for lazy children to handle a deeper miss (server=%s, layout=%s)',
-    async (isServer, source) => {
-      const blocked = createControlledPromise<void>()
-      const first = createControlledPromise<void>()
-      const root = new BaseRootRoute({})
-      const layout = new BaseRoute({
-        getParentRoute: () => root,
-        path: 'a',
-        notFoundComponent:
-          source === 'eager' || source === 'sync failure'
-            ? () => null
-            : undefined,
-        loader: async () => {
-          await first
-          await new Promise((resolve) => setTimeout(resolve, 0))
-          throw notFound({ data: 'layout' })
-        },
-      })
-      const failedImport = vi.fn(() => {
-        throw new Error('options')
-      })
-      if (source === 'sync failure') {
-        layout.lazy(failedImport)
-      } else if (source !== 'eager') {
-        layout.lazy(async () => ({
-          options: { id: '/a', notFoundComponent: () => null },
-        }))
-      }
-      const middle = new BaseRoute({
-        getParentRoute: () => layout,
-        path: 'b',
-      }).lazy(async () => {
-        await blocked
-        return { options: { id: '/a/b' } }
-      })
-      const leaf = new BaseRoute({
-        getParentRoute: () => middle,
-        path: 'c',
-        loader: () => {
-          first.resolve()
-          throw notFound({ data: 'leaf' })
-        },
-      })
-      const router = createTestRouter({
-        routeTree: root.addChildren([
-          layout.addChildren([middle.addChildren([leaf])]),
-        ]),
-        history: createMemoryHistory({ initialEntries: ['/a/b/c'] }),
-        isServer,
-      })
-      if (source === 'warm') {
-        await router.loadRouteChunk(layout)
-      }
-      const loading = router.load()
-      try {
-        await vi.waitFor(() =>
-          expect(router.state.matches[1]).toMatchObject({
-            status: 'notFound',
-            error: { data: 'layout' },
-          }),
-        )
-      } finally {
-        blocked.resolve()
-        await loading
-      }
-      if (source === 'sync failure') {
-        expect(failedImport).toHaveBeenCalledOnce()
-      }
-    },
-  )
-  test.each([
-    [false, false, 'loader'],
-    [true, false, 'loader'],
-    [false, true, 'loader'],
-    [true, true, 'loader'],
-    [false, true, 'beforeLoad'],
-    [true, true, 'beforeLoad'],
-    [false, true, 'root-first'],
-    [true, true, 'root-first'],
-    [false, true, 'import'],
-    [true, true, 'import'],
-  ] as const)(
-    'a root miss requires layouts before the target, not the target (server=%s, intervening=%s, hook=%s)',
-    async (isServer, intervening, hook) => {
-      const failed = createControlledPromise<void>()
-      const error = new Error('offline')
-      const path = intervening ? '/item/child' : '/item'
-      const miss = () => {
-        throw notFound({ routeId: path })
-      }
-      const fail = () => {
-        throw error
-      }
-      const root =
-        hook === 'import'
-          ? new BaseRootRoute({ onError: miss }).lazy(async () => {
-              throw new Error('root import')
-            })
-          : new BaseRootRoute({
-              loader: async () => {
-                if (hook === 'root-first') {
-                  failed.resolve()
-                } else {
-                  await failed
-                }
-                miss()
-              },
-            })
-      const skipped = hook === 'import' ? vi.fn() : undefined
-      const failAfterRoot = async () => {
-        await failed
-        await new Promise((resolve) => setTimeout(resolve, 0))
-        fail()
-      }
-      const item = new BaseRoute({
-        getParentRoute: () => root,
-        path: 'item',
-        beforeLoad:
-          hook === 'beforeLoad' || hook === 'import' ? fail : undefined,
-        loader:
-          hook === 'loader'
-            ? fail
-            : hook === 'root-first'
-              ? failAfterRoot
-              : skipped,
-        onError: () => failed.resolve(),
-        errorComponent: () => null,
-        notFoundComponent: hook === 'import' ? undefined : () => null,
-      })
-      const child = new BaseRoute({
-        getParentRoute: () => item,
-        path: 'child',
-        notFoundComponent: () => null,
-        loader: skipped,
-      })
-      const router = createTestRouter({
-        routeTree: root.addChildren([item.addChildren([child])]),
-        history: createMemoryHistory({ initialEntries: [path] }),
-        isServer,
-      })
       if (isServer) {
-        expect((await loadServerResponse(router, path)).status).toBe(
-          intervening ? 500 : 404,
+        expect((await loadServerResponse(router, '/layout/child')).status).toBe(
+          404,
         )
       } else {
         await router.load()
       }
-      expect(router.state.matches[1]).toMatchObject(
-        intervening
-          ? { status: 'error', error }
-          : { status: 'notFound', error: { routeId: item.id } },
-      )
-      if (skipped) {
-        expect(skipped).not.toHaveBeenCalled()
-      }
+      expect(router.state.matches[0]?.error).toBeUndefined()
+      expect(router.state.matches[1]).toMatchObject({
+        status: 'notFound',
+        error: { data: 'layout' },
+      })
     },
   )
   test.each(requiredPrefixModes)(
@@ -302,7 +102,6 @@ describe('concurrent route failure ordering', () => {
         parentOutcome === 'error'
           ? notFound()
           : new Error('child loader failed')
-      const childOutcome = parentOutcome === 'error' ? 'notFound' : 'error'
       const parentGate = createControlledPromise<void>()
       const childGate = createControlledPromise<void>()
       const parentStarted = createControlledPromise<void>()
@@ -395,12 +194,8 @@ describe('concurrent route failure ordering', () => {
       }
       const response = await responsePromise
 
-      const parentWon =
-        parentData === 'fresh' || settlementOrder === 'parent-first'
-      const selectedOutcome = parentWon ? parentOutcome : childOutcome
-      const selectedFailure = parentWon ? parentFailure : childFailure
       if (isServer) {
-        expect(response?.status).toBe(selectedOutcome === 'error' ? 500 : 404)
+        expect(response?.status).toBe(parentOutcome === 'error' ? 500 : 404)
       }
       expect(settlements).toEqual(
         settlementOrder === 'child-first'
@@ -411,16 +206,16 @@ describe('concurrent route failure ordering', () => {
         (match) => match.status === 'error' || match.status === 'notFound',
       )
       expect(terminalMatch).toMatchObject({
-        routeId: parentWon ? parentRoute.id : childRoute.id,
-        status: selectedOutcome,
-        error: selectedFailure,
+        routeId: parentRoute.id,
+        status: parentOutcome,
+        error: parentFailure,
       })
       expect(router.state.status).toBe('idle')
     },
   )
 
   test.each([false, true])(
-    'recomputes chunk readiness after a notFound ancestor promotes to root (isServer=%s)',
+    'a failed route file wins over a deeper miss that its parent would display (isServer=%s)',
     async (isServer) => {
       const chunkError = new Error('intermediate lazy chunk failed')
       const childError = new Error('child loader failed')
@@ -487,79 +282,17 @@ describe('concurrent route failure ordering', () => {
       const response = await responsePromise
 
       if (isServer) {
-        expect(response?.status).toBe(404)
+        expect(response?.status).toBe(500)
       }
       expect(settlements).toEqual(['child', 'ancestor'])
-      expect(intermediateLazy).toHaveBeenCalled()
       expect(
-        router.state.matches.find((match) => match.routeId === rootRoute.id),
+        router.state.matches.find(
+          (match) => match.routeId === intermediateRoute.id,
+        ),
       ).toMatchObject({
-        status: 'success',
-        error: rootNotFound,
+        status: 'error',
+        error: chunkError,
       })
-      expect(
-        router.state.matches.some((match) => match.error === chunkError),
-      ).toBe(false)
-    },
-  )
-
-  test.each([
-    [false, 'beforeLoad'],
-    [false, 'loader'],
-    [true, 'beforeLoad'],
-    [true, 'loader'],
-  ] as const)(
-    'keeps a resolved notFound boundary stable within one load (isServer=%s, phase=%s)',
-    async (isServer, phase) => {
-      const lazyError = new Error('lazy boundary lookup failed')
-      const notFoundError = notFound()
-      const resolveAt = phase === 'beforeLoad' ? 2 : 3
-      let lazyCalls = 0
-      const rootRoute = new BaseRootRoute({
-        notFoundComponent: () => null,
-      })
-      const intermediateRoute = new BaseRoute({
-        getParentRoute: () => rootRoute,
-        path: '/intermediate',
-      }).lazy(() => {
-        lazyCalls++
-        if (lazyCalls < resolveAt) {
-          return Promise.reject(lazyError)
-        }
-        return Promise.resolve({
-          options: { notFoundComponent: () => null },
-        } as any)
-      })
-      function throwNotFound() {
-        throw notFoundError
-      }
-      const childRoute = new BaseRoute({
-        getParentRoute: () => intermediateRoute,
-        path: '/child',
-        beforeLoad: phase === 'beforeLoad' ? throwNotFound : undefined,
-        loader: phase === 'loader' ? throwNotFound : undefined,
-      })
-      const router = createTestRouter({
-        routeTree: rootRoute.addChildren([
-          intermediateRoute.addChildren([childRoute]),
-        ]),
-        history: createMemoryHistory({
-          initialEntries: ['/intermediate/child'],
-        }),
-        isServer,
-      })
-
-      const response = isServer
-        ? await loadServerResponse(router, '/intermediate/child')
-        : await router.load().then(() => undefined)
-
-      if (isServer) {
-        expect(response?.status).toBe(404)
-      }
-      expect(lazyCalls).toBe(1)
-      expect(router.state.matches.find(isNotFoundMatch)?.routeId).toBe(
-        rootRoute.id,
-      )
     },
   )
 

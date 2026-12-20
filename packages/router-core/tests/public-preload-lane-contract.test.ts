@@ -274,7 +274,7 @@ describe('public preload lane contracts', () => {
     expect(
       router.state.matches.find((match) => match.status !== 'success'),
     ).toMatchObject({
-      routeId: rootRoute.id,
+      routeId: sharedRoute.id,
       status: 'error',
       error: expect.objectContaining({ message: 'Too many redirects' }),
     })
@@ -1417,7 +1417,7 @@ describe('public preload lane contracts', () => {
 
     expect(beforeLoad).toHaveBeenCalledTimes(21)
     expect(matches?.find((match) => match.status !== 'success')).toMatchObject({
-      routeId: rootRoute.id,
+      routeId: hopRoute.id,
       status: 'error',
       error: expect.objectContaining({
         message: 'Too many redirects',
@@ -1453,7 +1453,7 @@ describe('public preload lane contracts', () => {
 
     expect(beforeLoad).toHaveBeenCalledTimes(21)
     expect(matches?.find((match) => match.status !== 'success')).toMatchObject({
-      routeId: rootRoute.id,
+      routeId: hopRoute.id,
       status: 'error',
       error: expect.objectContaining({ message: 'Too many redirects' }),
     })
@@ -1488,7 +1488,7 @@ describe('public preload lane contracts', () => {
     expect(matches).toBeUndefined()
   })
 
-  test('reports a chunk redirect limit at root', async () => {
+  test('reports a chunk redirect limit', async () => {
     const chunkError = new Error('route chunk failed')
     const rootRoute = new BaseRootRoute({})
     const loopRoute = new BaseRoute({
@@ -1507,7 +1507,7 @@ describe('public preload lane contracts', () => {
 
     const terminal = matches?.find((match) => match.status !== 'success')
     expect(terminal).toMatchObject({
-      routeId: rootRoute.id,
+      routeId: loopRoute.id,
       status: 'error',
       error: expect.objectContaining({ message: 'Too many redirects' }),
     })

@@ -98,6 +98,10 @@ describe.each([true, false])(
                 routeTree,
                 defaultPreload: options.preload,
               })
+              if (isUsingLazyError && caller === 'beforeLoad') {
+                // A guard failure is placed before the lazy file is requested.
+                await router.loadRouteChunk(aboutRoute)
+              }
 
               render(<RouterProvider router={router} />)
 
@@ -153,6 +157,10 @@ describe.each([true, false])(
                 routeTree,
                 defaultPreload: options.preload,
               })
+              if (isUsingLazyError && caller === 'beforeLoad') {
+                // A guard failure is placed before the lazy file is requested.
+                await router.loadRouteChunk(indexRoute)
+              }
 
               render(<RouterProvider router={router} />)
 
@@ -224,6 +232,51 @@ test('a load failure bypasses the application catch until the selected fallback 
   expect(await screen.findByText('Error: fallback failed')).toBeVisible()
   expect(caught).toHaveBeenCalledOnce()
 })
+
+test.each(['beforeLoad', 'loader'] as const)(
+  'a layout and the error it displays stay mounted while a failing %s is retried',
+  async (hook) => {
+    let attempt = 0
+    const root = createRootRoute()
+    const layout = createRoute({
+      getParentRoute: () => root,
+      path: '/posts',
+      component: () => (
+        <div data-testid="layout">
+          <Outlet />
+        </div>
+      ),
+      errorComponent: (props: ErrorComponentProps) => (
+        <p>{getErrorMessage(props.error)}</p>
+      ),
+    })
+    const post = createRoute({
+      getParentRoute: () => layout,
+      path: '$id',
+      [hook]: () => {
+        if (++attempt < 3) {
+          throw new Error(`attempt ${attempt}`)
+        }
+      },
+      component: () => <p data-testid="post">Post</p>,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([layout.addChildren([post])]),
+      history: createMemoryHistory({ initialEntries: ['/posts/1'] }),
+    })
+    render(<RouterProvider router={router} />)
+    const failure = await screen.findByText('attempt 1')
+    const page = screen.getByTestId('layout')
+
+    await router.invalidate()
+    expect(await screen.findByText('attempt 2')).toBe(failure)
+
+    await router.invalidate()
+    expect(await screen.findByTestId('post')).toBeVisible()
+    expect(screen.queryByText('attempt 2')).not.toBeInTheDocument()
+    expect(screen.getByTestId('layout')).toBe(page)
+  },
+)
 
 test('global catch boundary resets when a background child generation recovers', async () => {
   const refresh = createControlledPromise<number>()
@@ -383,22 +436,22 @@ test.each([
 test.each([
   [new Error('Error message'), 'Error message'],
   [{ message: 'Serialized message' }, 'Serialized message'],
-  [{ message: 0 }, undefined],
-  ['Thrown string', undefined],
-  [false, undefined],
-  [0, undefined],
-  [0n, undefined],
-  ['', undefined],
-  [null, undefined],
-  [undefined, undefined],
-  [NaN, undefined],
-  [Symbol('error'), undefined],
-  [Object.create(null), undefined],
+  [{ message: 0 }, '0'],
+  ['Thrown string', ''],
+  [false, ''],
+  [0, ''],
+  [0n, ''],
+  ['', ''],
+  [null, ''],
+  [undefined, ''],
+  [NaN, ''],
+  [Symbol('error'), ''],
+  [Object.create(null), ''],
 ])('default error details render %s', (error, expected) => {
   const { container } = render(<ErrorComponent error={error} />)
 
   expect(screen.getByText('Something went wrong!')).toBeInTheDocument()
-  expect(container.querySelector('code')?.textContent).toBe(expected)
+  expect(container.querySelector('pre')?.textContent).toBe(expected)
 })
 
 test.each([false, 0, -0, 0n, '', null, undefined, NaN, { message: 'object' }])(

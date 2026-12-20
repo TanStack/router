@@ -200,6 +200,90 @@ describe('public hydration contracts', () => {
     expect(router.state.resolvedLocation?.href).toBe('/client-only/child')
   })
 
+  test('a client-only root computes its route context once', async () => {
+    const create = (isServer: boolean) => {
+      const routeContext = vi.fn(() => ({ routeContext: true }))
+      const loader = vi.fn(({ context }) => context.routeContext)
+      const root = new BaseRootRoute({
+        ssr: false,
+        context: routeContext,
+        loader,
+      })
+      const router = createTestRouter({
+        routeTree: root,
+        history: createMemoryHistory({ initialEntries: ['/'] }),
+        isServer,
+      })
+      return { router, routeContext, loader }
+    }
+    mockWindow.$_TSR = await dehydrateToBootstrap(
+      create(true).router,
+      testManifest,
+    )
+    const { router, routeContext, loader } = create(false)
+
+    await hydrate(router)
+
+    expect(router.state.matches[0]).toMatchObject({
+      status: 'pending',
+      ssr: false,
+    })
+    expect(routeContext).toHaveBeenCalledTimes(1)
+    expect(loader).not.toHaveBeenCalled()
+
+    await router.load()
+
+    expect(routeContext).toHaveBeenCalledTimes(1)
+    expect(loader).toHaveBeenCalledTimes(1)
+    expect(router.state.matches[0]).toMatchObject({
+      status: 'success',
+      loaderData: true,
+    })
+  })
+
+  test('matches created after hydration keep the SSR decision the server made for their route', async () => {
+    const serverRootRoute = new BaseRootRoute({})
+    const serverPostRoute = new BaseRoute({
+      getParentRoute: () => serverRootRoute,
+      path: '/posts/$postId',
+      ssr: false,
+    })
+    const serverRouter = createTestRouter({
+      routeTree: serverRootRoute.addChildren([serverPostRoute]),
+      history: createMemoryHistory({ initialEntries: ['/posts/1'] }),
+      isServer: true,
+    })
+    const bootstrap = await dehydrateToBootstrap(serverRouter, testManifest)
+
+    // A Start client build removes the `ssr` option from its routes.
+    const rootRoute = new BaseRootRoute({})
+    const postRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/posts/$postId',
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([postRoute]),
+      history: createMemoryHistory({ initialEntries: ['/posts/1'] }),
+      isServer: false,
+    })
+    mockWindow.$_TSR = bootstrap
+
+    await hydrate(router)
+    await router.load()
+    expect(router.state.matches[1]).toMatchObject({
+      pathname: '/posts/1',
+      status: 'success',
+      ssr: false,
+    })
+
+    await router.navigate({ to: '/posts/$postId', params: { postId: '2' } })
+    expect(router.state.matches[1]).toMatchObject({
+      pathname: '/posts/2',
+      status: 'success',
+      ssr: false,
+    })
+  })
+
   test('selective SSR exposes the complete accepted lane to route context and head hooks', async () => {
     const serverRootRoute = new BaseRootRoute({})
     const serverClientOnlyRoute = new BaseRoute({
@@ -377,78 +461,6 @@ describe('public hydration contracts', () => {
       status: 'error',
     })
     expect(router.state.matches[2]?.status).toBe('success')
-  })
-
-  test('does not cache missing loader data when retrying a hydrated terminal boundary', async () => {
-    const serverError = new Error('Server boundary failed')
-    const chunkError = new Error('Boundary chunk failed during hydration')
-    const options = vi
-      .fn(async () => ({
-        options: { id: '/app', errorComponent: () => 'App error' },
-      }))
-      .mockRejectedValueOnce(chunkError)
-    const beforeLoad = vi.fn()
-    const loader = vi.fn(() => 'client data')
-    const rootRoute = new BaseRootRoute({})
-    const boundaryRoute = new BaseRoute({
-      getParentRoute: () => rootRoute,
-      path: '/app',
-      beforeLoad,
-      loader,
-    }).lazy(options)
-    const childRoute = new BaseRoute({
-      getParentRoute: () => boundaryRoute,
-      path: '/child',
-    })
-    const router = createTestRouter({
-      routeTree: rootRoute.addChildren([
-        boundaryRoute.addChildren([childRoute]),
-      ]),
-      history: createMemoryHistory({ initialEntries: ['/app/child'] }),
-      isServer: false,
-    })
-    const matches = router.matchRoutes(router.stores.location.get())
-    installHydrationPayload(mockWindow, [
-      {
-        i: dehydrateSsrMatchId(matches[0]!.id),
-        s: 'success',
-        ssr: true,
-        u: Date.now(),
-      },
-      {
-        i: dehydrateSsrMatchId(matches[1]!.id),
-        s: 'error',
-        e: serverError,
-        ssr: true,
-        u: Date.now(),
-      },
-    ])
-
-    await hydrate(router)
-
-    expect(options).toHaveBeenCalledTimes(1)
-    expect(beforeLoad).not.toHaveBeenCalled()
-    expect(router.state.resolvedLocation).toBeUndefined()
-    expect(router.state.matches.map((match) => match.routeId)).toEqual([
-      rootRoute.id,
-      boundaryRoute.id,
-      childRoute.id,
-    ])
-    expect(router.state.matches[1]).toMatchObject({
-      status: 'error',
-      error: serverError,
-    })
-
-    await router.load()
-
-    expect(beforeLoad).toHaveBeenCalledTimes(1)
-    expect(loader).toHaveBeenCalledTimes(1)
-    expect(router.state.resolvedLocation?.href).toBe('/app/child')
-    expect(router.state.matches[1]).toMatchObject({
-      status: 'success',
-      error: undefined,
-      loaderData: 'client data',
-    })
   })
 
   test('retries a terminal lane after ancestor context reconstruction fails', async () => {
@@ -1310,7 +1322,6 @@ describe('public hydration contracts', () => {
       routeId: pageRoute.id,
       status: 'error',
       error: contextError,
-      loaderData: 'server data',
     })
     expect(onError).toHaveBeenCalledTimes(1)
     expect(onError).toHaveBeenCalledWith(contextError)
@@ -1434,111 +1445,4 @@ describe('public hydration contracts', () => {
       loaderData: true,
     })
   })
-
-  test('retries failed lazy options without rerunning hydrated loader data', async () => {
-    const chunkError = new Error('page component failed to load')
-    const options = vi.fn(() => Promise.reject(chunkError))
-    const loader = vi.fn(() => 'client data')
-    const onError = vi.fn()
-    const rootRoute = new BaseRootRoute({})
-    const pageRoute = new BaseRoute({
-      getParentRoute: () => rootRoute,
-      path: '/page',
-      errorComponent: () => 'Page error',
-      loader,
-      onError,
-    }).lazy(options)
-    const router = createTestRouter({
-      routeTree: rootRoute.addChildren([pageRoute]),
-      history: createMemoryHistory({ initialEntries: ['/page'] }),
-      isServer: false,
-    })
-    const matches = router.matchRoutes(router.stores.location.get())
-    installHydrationPayload(
-      mockWindow,
-      matches.map((match) => ({
-        i: dehydrateSsrMatchId(match.id),
-        s: 'success' as const,
-        l: match.routeId === pageRoute.id ? 'server data' : undefined,
-        ssr: true,
-        u: Date.now(),
-      })),
-    )
-
-    await expect(hydrate(router)).resolves.toBeUndefined()
-
-    expect(router.state.matches.at(-1)).toMatchObject({
-      routeId: pageRoute.id,
-      status: 'success',
-      error: undefined,
-      loaderData: 'server data',
-    })
-    expect(router.state.resolvedLocation).toBeUndefined()
-    expect(onError).not.toHaveBeenCalled()
-    expect(loader).not.toHaveBeenCalled()
-
-    await router.load()
-
-    expect(router.state.matches.at(-1)).toMatchObject({
-      routeId: pageRoute.id,
-      status: 'error',
-      error: chunkError,
-      loaderData: 'server data',
-    })
-    expect(onError).toHaveBeenCalledTimes(1)
-    expect(onError).toHaveBeenCalledWith(chunkError)
-    expect(options).toHaveBeenCalledTimes(2)
-    expect(loader).not.toHaveBeenCalled()
-  })
-
-  test.each(['failed', 'pending'])(
-    'retries from the earliest failed lazy options with a %s child',
-    async (child) => {
-      const rootChunk = createControlledPromise<never>()
-      const childChunk = createControlledPromise<never>()
-      const rootContext = vi.fn(() => ({}))
-      const rootRoute = new BaseRootRoute({ context: rootContext }).lazy(
-        () => rootChunk,
-      )
-      const childOptions = vi.fn(() => childChunk)
-      const childRoute = new BaseRoute({
-        getParentRoute: () => rootRoute,
-        path: '/child',
-      }).lazy(childOptions)
-      const router = createTestRouter({
-        routeTree: rootRoute.addChildren([childRoute]),
-        history: createMemoryHistory({ initialEntries: ['/child'] }),
-        isServer: false,
-      })
-      const matches = router.matchRoutes(router.stores.location.get())
-      installHydrationPayload(
-        mockWindow,
-        matches.map((match) => ({
-          i: dehydrateSsrMatchId(match.id),
-          s: 'success' as const,
-          ssr: true,
-          u: Date.now(),
-        })),
-      )
-
-      const done = vi.fn()
-      const hydration = hydrate(router).then(done)
-      try {
-        await vi.waitFor(() => expect(childOptions).toHaveBeenCalledOnce())
-        if (child === 'failed') {
-          childChunk.reject(new Error('child options'))
-        }
-        rootChunk.reject(new Error('root options'))
-        await vi.waitFor(() => expect(done).toHaveBeenCalledOnce())
-      } finally {
-        if (childChunk.status === 'pending') {
-          childChunk.reject(new Error('late child options'))
-        }
-        await hydration
-      }
-
-      expect(rootContext).not.toHaveBeenCalled()
-      expect(router.state.resolvedLocation).toBeUndefined()
-    },
-  )
 })

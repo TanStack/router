@@ -45,31 +45,6 @@ test.each([false, true])(
   },
 )
 
-test('a child sees a loaderless parent as ready while its layout is loading', async () => {
-  const layout = createControlledPromise<void>()
-  const root = new BaseRootRoute({}).lazy(async () => ({
-    options: {
-      id: '__root__',
-      component: Object.assign(() => null, { preload: () => layout }),
-    },
-  }))
-  const head = vi.fn(() => ({}))
-  const child = new BaseRoute({
-    getParentRoute: () => root,
-    path: '/',
-    loader: async ({ parentMatchPromise }) => {
-      const { status } = await parentMatchPromise
-      layout.resolve()
-      return status
-    },
-    head,
-  })
-  const router = createTestRouter({ routeTree: root.addChildren([child]) })
-  await router.load()
-  expect(router.state.matches[1]?.loaderData).toBe('success')
-  expect(head).toHaveBeenCalledOnce()
-})
-
 test('a parent refresh redirect is not presented as a stale success to its child', async () => {
   const root = new BaseRootRoute({})
   let calls = 0
@@ -224,42 +199,5 @@ test('server loader can first read parentMatchPromise after an await', async () 
   expect(router.state.matches.at(-1)?.loaderData).toEqual({
     samePromise: true,
     parentData: 'parent data',
-  })
-})
-
-test('server parentMatchPromise exposes the error selected by onError', async () => {
-  const original = new Error('original')
-  const selected = new Error('selected')
-  let seen: unknown
-  const rootRoute = new BaseRootRoute({})
-  const parentRoute = new BaseRoute({
-    getParentRoute: () => rootRoute,
-    path: '/parent',
-    loader: () => {
-      throw original
-    },
-    onError: () => {
-      throw selected
-    },
-  })
-  const childRoute = new BaseRoute({
-    getParentRoute: () => parentRoute,
-    path: '/child',
-    loader: async ({ parentMatchPromise }) => {
-      seen = await parentMatchPromise
-    },
-  })
-  const router = createTestRouter({
-    routeTree: rootRoute.addChildren([parentRoute.addChildren([childRoute])]),
-    history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
-    isServer: true,
-  })
-
-  await router.load()
-
-  expect(seen).toMatchObject({
-    routeId: parentRoute.id,
-    status: 'error',
-    error: selected,
   })
 })

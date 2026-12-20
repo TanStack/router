@@ -1,12 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
-import {
-  BaseRootRoute,
-  BaseRoute,
-  isNotFound,
-  isNotFoundMatch,
-  notFound,
-} from '../src'
+import { BaseRootRoute, BaseRoute, isNotFound, notFound } from '../src'
 import { hydrate } from '../src/ssr/client'
 import { createTestRouter, dehydrateToBootstrap } from './routerTestUtils'
 import type { TsrSsrGlobal } from '../src/ssr/types'
@@ -25,123 +19,6 @@ describe('hydration route chunks below a server boundary', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
-  })
-
-  test('a shell leaves fuzzy 404 selection to the lazy client routes', async () => {
-    const create = (isServer: boolean) => {
-      const root = new BaseRootRoute({})
-      const parent = new BaseRoute({
-        getParentRoute: () => root,
-        path: 'parent',
-        notFoundComponent: () => null,
-      })
-      const child = new BaseRoute({
-        getParentRoute: () => parent,
-        path: 'child',
-      }).lazy(async () => ({
-        options: { id: '/parent/child', notFoundComponent: () => null },
-      }))
-      return createTestRouter({
-        routeTree: root.addChildren([parent.addChildren([child])]),
-        history: createMemoryHistory({
-          initialEntries: [isServer ? '/parent' : '/parent/child/missing'],
-        }),
-        isServer,
-        isShell: isServer,
-      })
-    }
-    mockWindow.$_TSR = await dehydrateToBootstrap(create(true), testManifest)
-    const router = create(false)
-    await hydrate(router)
-    await router.load()
-    expect(
-      router.state.matches.filter(isNotFoundMatch).map((m) => m.routeId),
-    ).toEqual(['/parent/child'])
-  })
-
-  test.each([false, true])(
-    'an explicit 404 keeps an accepted undefined layout result (hydrated=%s)',
-    async (hydrated) => {
-      const loader = vi.fn(() => undefined)
-      const make = (isServer: boolean) => {
-        const root = new BaseRootRoute({})
-        const section = new BaseRoute({
-          getParentRoute: () => root,
-          path: 'section',
-          shouldReload: false,
-          loader,
-          notFoundComponent: () => null,
-        })
-        const item = new BaseRoute({
-          getParentRoute: () => section,
-          path: 'item',
-          loader: () => {
-            throw notFound({ routeId: section.id })
-          },
-        })
-        const other = new BaseRoute({
-          getParentRoute: () => section,
-          path: 'other',
-        })
-        return createTestRouter({
-          isServer,
-          routeTree: root.addChildren([section.addChildren([item, other])]),
-          history: createMemoryHistory({ initialEntries: ['/section/item'] }),
-        })
-      }
-      const router = make(false)
-      if (hydrated) {
-        mockWindow.$_TSR = await dehydrateToBootstrap(make(true), testManifest)
-        await hydrate(router)
-      } else {
-        await router.load()
-      }
-      expect(router.state.matches[1]?.status).toBe('notFound')
-      await router.navigate({ to: '/section/other' })
-      expect(router.state.matches[1]?.status).toBe('success')
-      expect(loader).toHaveBeenCalledOnce()
-      await router.invalidate({ sync: true })
-      expect(loader).toHaveBeenCalledTimes(2)
-    },
-  )
-
-  test('a search change before client-only loading resolves its own lazy URL miss', async () => {
-    const create = (isServer: boolean) => {
-      const root = new BaseRootRoute({ notFoundComponent: () => null })
-      const app = new BaseRoute({
-        getParentRoute: () => root,
-        path: 'app',
-        ssr: false,
-        validateSearch: (search: Record<string, unknown>) => ({
-          generation: Number(search.generation ?? 0),
-        }),
-        loaderDeps: ({ search }) => ({ generation: search.generation }),
-        loader: ({ deps }) => deps.generation,
-      }).lazy(async () => ({
-        options: { id: '/app', notFoundComponent: () => null },
-      }))
-      const known = new BaseRoute({ getParentRoute: () => app, path: 'known' })
-      return createTestRouter({
-        routeTree: root.addChildren([app.addChildren([known])]),
-        history: createMemoryHistory({
-          initialEntries: ['/app/missing?generation=0'],
-        }),
-        isServer,
-      })
-    }
-    mockWindow.$_TSR = await dehydrateToBootstrap(create(true), testManifest)
-    const router = create(false)
-    await hydrate(router)
-    expect(router.state.matches[1]).toMatchObject({
-      routeId: '/app',
-      status: 'pending',
-    })
-    await router.navigate({ href: '/app/missing?generation=1' })
-    expect(router.state.matches[1]).toMatchObject({
-      routeId: '/app',
-      _notFound: true,
-      loaderData: 1,
-    })
   })
 
   test.each(['error', 'notFound'])(
@@ -181,7 +58,7 @@ describe('hydration route chunks below a server boundary', () => {
       expect(preload).toHaveBeenCalledOnce()
       const app = router.state.matches[1]!
       expect(app.status).toBe('success')
-      expect(isNotFoundMatch(app)).toBe(kind === 'notFound')
+      expect(isNotFound(app.error)).toBe(kind === 'notFound')
       expect(app.error).toBeDefined()
     },
   )

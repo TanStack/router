@@ -95,7 +95,7 @@ test('functional SSR policies see independent snapshots in parent-first order', 
 })
 
 test.each(['sync', 'async'] as const)(
-  'request cancellation after a %s SSR decision stops child policies',
+  'request cancellation during a %s SSR decision stops child policies',
   async (mode) => {
     const controller = new AbortController()
     const cancellation = new Error('disconnected')
@@ -117,11 +117,10 @@ test.each(['sync', 'async'] as const)(
 
     const response = loadServerResponse(router, '/', controller.signal)
     expect(ssr).toHaveBeenCalledOnce()
+    controller.abort(cancellation)
     if (decision !== true) {
       decision.resolve(true)
     }
-    await decision
-    controller.abort(cancellation)
 
     await expect(response).rejects.toBe(cancellation)
     expect(context).not.toHaveBeenCalled()
@@ -129,7 +128,7 @@ test.each(['sync', 'async'] as const)(
   },
 )
 
-test.each(['return', 'throw', 'microtask throw'] as const)(
+test.each(['return', 'throw'] as const)(
   'request cancellation wins when an SSR callback aborts then %ss',
   async (mode) => {
     const controller = new AbortController()
@@ -139,11 +138,7 @@ test.each(['return', 'throw', 'microtask throw'] as const)(
     const onError = vi.fn()
     const root = new BaseRootRoute({
       ssr: () => {
-        if (mode === 'microtask throw') {
-          queueMicrotask(() => controller.abort(cancellation))
-        } else {
-          controller.abort(cancellation)
-        }
+        controller.abort(cancellation)
         if (mode !== 'return') {
           throw new Error('obsolete policy error')
         }

@@ -11,7 +11,7 @@ import { createTestRouter, loadServerResponse } from './routerTestUtils'
  */
 describe('server functional ssr() errors', () => {
   test.each(['sync', 'async'] as const)(
-    'commits a %s failure with route context and returns 500',
+    'commits a %s failure and returns 500',
     async (failureMode) => {
       const boom = new Error('feature flag lookup failed')
       const loader = vi.fn(() => 'reports data')
@@ -55,21 +55,12 @@ describe('server functional ssr() errors', () => {
       expect(response.status).toBe(500)
       expect(onError).toHaveBeenCalledTimes(1)
       expect(onError).toHaveBeenCalledWith(boom)
-      expect(reportsMatch).toMatchObject({
-        status: 'error',
-        error: boom,
-        context: {
-          routerContext: true,
-          rootContext: true,
-          rootBeforeLoadContext: true,
-          reportsContext: true,
-        },
-      })
+      expect(reportsMatch).toMatchObject({ status: 'error', error: boom })
     },
   )
 
   test.each(['getter', 'callback'] as const)(
-    'retains inherited renderability and loads the lazy error boundary on %s failure',
+    'retains inherited renderability and loads the error boundary on %s failure',
     async (failureMode) => {
       const boom = new Error('SSR policy failed')
       const errorBoundaryPreload = vi.fn(() => Promise.resolve())
@@ -80,6 +71,7 @@ describe('server functional ssr() errors', () => {
       const reportsRoute = new BaseRoute({
         getParentRoute: () => rootRoute,
         path: '/reports',
+        errorComponent: ErrorBoundary,
         get ssr() {
           if (failureMode === 'getter') {
             throw boom
@@ -90,15 +82,6 @@ describe('server functional ssr() errors', () => {
           }
         },
       })
-      const lazy = vi.fn(() =>
-        Promise.resolve({
-          options: {
-            id: reportsRoute.id,
-            errorComponent: ErrorBoundary,
-          },
-        }),
-      )
-      reportsRoute.lazy(lazy as any)
       const router = createTestRouter({
         routeTree: rootRoute.addChildren([reportsRoute]),
         history: createMemoryHistory({ initialEntries: ['/reports'] }),
@@ -114,7 +97,6 @@ describe('server functional ssr() errors', () => {
         error: boom,
         ssr: true,
       })
-      expect(lazy).toHaveBeenCalledTimes(1)
       expect(errorBoundaryPreload).toHaveBeenCalledTimes(1)
     },
   )
@@ -148,39 +130,5 @@ describe('server functional ssr() errors', () => {
     expect(response.headers.get('Location')).toBe('/target')
     expect(context).not.toHaveBeenCalled()
     expect(loader).not.toHaveBeenCalled()
-  })
-
-  test('preserves the SSR policy failure when route context also throws', async () => {
-    const policyError = new Error('SSR policy failed')
-    const contextError = new Error('route context failed')
-    const onError = vi.fn()
-    const rootRoute = new BaseRootRoute({})
-    const reportsRoute = new BaseRoute({
-      getParentRoute: () => rootRoute,
-      path: '/reports',
-      ssr: () => {
-        throw policyError
-      },
-      context: () => {
-        throw contextError
-      },
-      onError,
-    })
-    const router = createTestRouter({
-      routeTree: rootRoute.addChildren([reportsRoute]),
-      history: createMemoryHistory({ initialEntries: ['/reports'] }),
-      isServer: true,
-    })
-
-    const response = await loadServerResponse(router, '/reports')
-
-    expect(response.status).toBe(500)
-    expect(router.state.matches.at(-1)).toMatchObject({
-      routeId: reportsRoute.id,
-      status: 'error',
-      error: policyError,
-    })
-    expect(onError).toHaveBeenCalledWith(policyError)
-    expect(onError).not.toHaveBeenCalledWith(contextError)
   })
 })

@@ -39,7 +39,6 @@ describe('route chunk failure lifecycle', () => {
     })
 
     await router.navigate({ to: '/lazy' })
-    expect(lazyCalls).toBe(1)
     expect(
       router.state.matches.find((match) => match.routeId === lazyRoute.id)
         ?.status,

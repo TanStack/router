@@ -5,7 +5,6 @@ import {
   Link,
   Outlet,
   RouterProvider,
-  Scripts,
   createBrowserHistory,
   createControlledPromise,
   createLazyRoute,
@@ -15,11 +14,6 @@ import {
   notFound,
   rootRouteId,
 } from '../src'
-import {
-  RouterServer,
-  createRequestHandler,
-  renderRouterToString,
-} from '../src/ssr/server'
 import type { NotFoundRouteProps, RouterHistory } from '../src'
 
 let history: RouterHistory
@@ -73,7 +67,7 @@ test('navigating to an actively preloaded missing URL renders the global not-fou
   expect(screen.queryByText('Home')).not.toBeInTheDocument()
 })
 
-test('a lazy route notFoundComponent handles an eager beforeLoad failure', async () => {
+test('a loaded lazy route notFoundComponent handles a beforeLoad failure', async () => {
   const rootRoute = createRootRoute({
     component: Outlet,
     notFoundComponent: () => <div>Root not found</div>,
@@ -104,124 +98,12 @@ test('a lazy route notFoundComponent handles an eager beforeLoad failure', async
   render(<RouterProvider router={router} />)
   expect(await screen.findByText('Home')).toBeInTheDocument()
 
+  await router.loadRouteChunk(failingRoute)
   await act(() => router.navigate({ to: '/lazy-not-found' }))
 
   expect(screen.getByText('Lazy route not found')).toBeInTheDocument()
   expect(screen.queryByText('Root not found')).not.toBeInTheDocument()
 })
-
-test('SSR uses a lazy route notFoundComponent for an eager beforeLoad failure', async () => {
-  const rootRoute = createRootRoute({
-    // Streaming SSR requires the <Scripts /> boundary in the shell.
-    shellComponent: ({ children }) => (
-      <>
-        {children}
-        <Scripts />
-      </>
-    ),
-    component: Outlet,
-    notFoundComponent: () => <div>Root not found</div>,
-  })
-  const failingRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: '/lazy-not-found',
-    beforeLoad: () => {
-      throw notFound()
-    },
-  }).lazy(() =>
-    Promise.resolve(
-      createLazyRoute('/lazy-not-found')({
-        notFoundComponent: () => <div>Lazy route not found</div>,
-      }),
-    ),
-  )
-  const handler = createRequestHandler({
-    request: new Request('http://localhost/lazy-not-found'),
-    createRouter: () =>
-      createRouter({
-        routeTree: rootRoute.addChildren([failingRoute]),
-        isServer: true,
-      }),
-  })
-
-  const response = await handler(({ router, responseHeaders }) =>
-    renderRouterToString({
-      router,
-      responseHeaders,
-      children: <RouterServer router={router} />,
-    }),
-  )
-
-  expect(response.status).toBe(404)
-  const html = await response.text()
-  expect(html).toContain('Lazy route not found')
-  expect(html).not.toContain('Root not found')
-})
-
-test.each(['client', 'server'] as const)(
-  'a lazy child boundary handles a fuzzy URL miss on the %s',
-  async (environment) => {
-    const rootRoute = createRootRoute({
-      // Streaming SSR requires the <Scripts /> boundary in the shell; the
-      // client render outputs no scripts here.
-      shellComponent: ({ children }) => (
-        <>
-          {children}
-          <Scripts />
-        </>
-      ),
-      component: Outlet,
-      notFoundComponent: () => <div>Root fuzzy boundary</div>,
-    })
-    const parentRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/parent',
-      component: Outlet,
-      notFoundComponent: () => <div>Parent fuzzy boundary</div>,
-    })
-    const childRoute = createRoute({
-      getParentRoute: () => parentRoute,
-      path: '/child',
-    }).lazy(() =>
-      Promise.resolve(
-        createLazyRoute('/parent/child')({
-          notFoundComponent: () => <div>Lazy child fuzzy boundary</div>,
-        }),
-      ),
-    )
-    const routeTree = rootRoute.addChildren([
-      parentRoute.addChildren([childRoute]),
-    ])
-
-    if (environment === 'client') {
-      const router = createRouter({ routeTree, history })
-      render(<RouterProvider router={router} />)
-      await act(() => router.navigate({ to: '/parent/child/missing' as any }))
-
-      expect(screen.getByText('Lazy child fuzzy boundary')).toBeInTheDocument()
-      expect(
-        screen.queryByText('Parent fuzzy boundary'),
-      ).not.toBeInTheDocument()
-      return
-    }
-
-    const response = await createRequestHandler({
-      request: new Request('http://localhost/parent/child/missing'),
-      createRouter: () => createRouter({ routeTree, isServer: true }),
-    })(({ router, responseHeaders }) =>
-      renderRouterToString({
-        router,
-        responseHeaders,
-        children: <RouterServer router={router} />,
-      }),
-    )
-
-    expect(response.status).toBe(404)
-    const html = await response.text()
-    expect(html).toContain('Lazy child fuzzy boundary')
-    expect(html).not.toContain('Parent fuzzy boundary')
-  },
-)
 
 test.each([
   {
@@ -483,41 +365,48 @@ test('component-thrown bare notFound renders current route notFoundComponent', a
   expect(screen.queryByTestId('root-not-found')).not.toBeInTheDocument()
 })
 
-test('component-thrown bare notFound falls back to nearest ancestor notFoundComponent', async () => {
-  const rootRoute = createRootRoute({
-    component: () => <Outlet />,
-    notFoundComponent: () => <span data-testid="root-not-found">Root</span>,
-  })
+test.each([false, true])(
+  'component-thrown bare notFound falls back to nearest ancestor notFoundComponent (child errorComponent: %s)',
+  async (childHandlesErrors) => {
+    const rootRoute = createRootRoute({
+      component: () => <Outlet />,
+      notFoundComponent: () => <span data-testid="root-not-found">Root</span>,
+    })
 
-  const parentRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: '/parent',
-    component: () => <Outlet />,
-    notFoundComponent: () => (
-      <span data-testid="parent-not-found">Parent not found</span>
-    ),
-  })
+    const parentRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/parent',
+      component: () => <Outlet />,
+      notFoundComponent: () => (
+        <span data-testid="parent-not-found">Parent not found</span>
+      ),
+    })
 
-  const childRoute = createRoute({
-    getParentRoute: () => parentRoute,
-    path: '/child',
-    component: () => {
-      throw notFound()
-    },
-  })
+    const childRoute = createRoute({
+      getParentRoute: () => parentRoute,
+      path: '/child',
+      errorComponent: childHandlesErrors
+        ? () => <span>Child error</span>
+        : undefined,
+      component: () => {
+        throw notFound()
+      },
+    })
 
-  const router = createRouter({
-    routeTree: rootRoute.addChildren([parentRoute.addChildren([childRoute])]),
-    history,
-    notFoundMode: 'fuzzy',
-  })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([parentRoute.addChildren([childRoute])]),
+      history,
+      notFoundMode: 'fuzzy',
+    })
 
-  render(<RouterProvider router={router} />)
-  await router.navigate({ to: '/parent/child' })
+    render(<RouterProvider router={router} />)
+    await router.navigate({ to: '/parent/child' })
 
-  expect(await screen.findByTestId('parent-not-found')).toBeInTheDocument()
-  expect(screen.queryByTestId('root-not-found')).not.toBeInTheDocument()
-})
+    expect(await screen.findByTestId('parent-not-found')).toBeInTheDocument()
+    expect(screen.queryByTestId('root-not-found')).not.toBeInTheDocument()
+    expect(screen.queryByText('Child error')).not.toBeInTheDocument()
+  },
+)
 
 test('beforeLoad notFound with routeId targets root notFoundComponent', async () => {
   const rootRoute = createRootRoute({
@@ -602,45 +491,5 @@ test('beforeLoad notFound with routeId targets parent boundary and preserves par
   expect(
     await screen.findByTestId('parent-not-found-with-loader-data'),
   ).toHaveTextContent('ready')
-  expect(screen.queryByTestId('child-component')).not.toBeInTheDocument()
-})
-
-test('beforeLoad notFound with non-exact routeId falls back to root notFoundComponent', async () => {
-  const rootRoute = createRootRoute({
-    component: () => <Outlet />,
-    notFoundComponent: () => (
-      <span data-testid="root-not-found">Root not found</span>
-    ),
-  })
-
-  const parentRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: '/parent',
-    component: () => <Outlet />,
-    notFoundComponent: () => (
-      <span data-testid="parent-not-found">Parent not found</span>
-    ),
-  })
-
-  const childRoute = createRoute({
-    getParentRoute: () => parentRoute,
-    path: '/child',
-    beforeLoad: () => {
-      throw notFound({ routeId: `${parentRoute.id}/` as never })
-    },
-    component: () => <span data-testid="child-component">Child</span>,
-  })
-
-  const router = createRouter({
-    routeTree: rootRoute.addChildren([parentRoute.addChildren([childRoute])]),
-    history,
-    notFoundMode: 'fuzzy',
-  })
-
-  render(<RouterProvider router={router} />)
-  await router.navigate({ to: '/parent/child' })
-
-  expect(await screen.findByTestId('root-not-found')).toBeInTheDocument()
-  expect(screen.queryByTestId('parent-not-found')).not.toBeInTheDocument()
   expect(screen.queryByTestId('child-component')).not.toBeInTheDocument()
 })

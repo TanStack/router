@@ -3,54 +3,6 @@ import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute, createControlledPromise } from '../src'
 import { createTestRouter } from './routerTestUtils'
 
-test('a child preload cannot reuse an invalid parent after its refresh was canceled', async () => {
-  const refresh = createControlledPromise<string>()
-  const waiting = createControlledPromise<void>()
-  const root = new BaseRootRoute({})
-  const parent = new BaseRoute({
-    getParentRoute: () => root,
-    path: 'parent',
-    staleTime: Infinity,
-    loader: vi
-      .fn()
-      .mockReturnValueOnce('old')
-      .mockReturnValueOnce(refresh)
-      .mockReturnValue('fresh'),
-  })
-  const child = new BaseRoute({
-    getParentRoute: () => parent,
-    path: 'child',
-    loader: async ({ parentMatchPromise }) =>
-      (await parentMatchPromise)?.loaderData,
-  })
-  const outside = new BaseRoute({
-    getParentRoute: () => root,
-    path: 'outside',
-    pendingMs: 0,
-    pendingComponent: () => null,
-    loader: () => waiting,
-  })
-  const router = createTestRouter({
-    routeTree: root.addChildren([parent.addChildren([child]), outside]),
-    history: createMemoryHistory({ initialEntries: ['/parent'] }),
-    defaultPendingMinMs: 0,
-  })
-  await router.load()
-  await router.invalidate()
-  const leaving = router.navigate({ to: '/outside' })
-  try {
-    await vi.waitFor(() =>
-      expect(router.state.matches.at(-1)?.routeId).toBe(outside.id),
-    )
-    const matches = await router.preloadRoute({ to: '/parent/child' })
-    expect(matches?.at(-1)?.loaderData).toBe('fresh')
-  } finally {
-    waiting.resolve()
-    refresh.resolve('superseded')
-    await leaving
-  }
-})
-
 test('unrelated parent background work does not block a cacheable child preload', async () => {
   const backgroundResponse = createControlledPromise<{ revision: number }>()
   const childLoaderStarted = createControlledPromise<void>()

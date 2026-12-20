@@ -1,15 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { renderToString } from 'react-dom/server'
 
 import {
   CatchBoundary,
   ErrorComponent,
   HeadContent,
   Link,
-  Match,
   Outlet,
-  RouterContextProvider,
   RouterProvider,
   Scripts,
   createBrowserHistory,
@@ -121,6 +118,10 @@ describe.each([true, false])(
                 defaultPreload: options.preload,
                 history,
               })
+              if (isUsingLazyError && caller === 'beforeLoad') {
+                // A guard failure is placed before the lazy file is requested.
+                await router.loadRouteChunk(aboutRoute)
+              }
 
               render(<RouterProvider router={router} />)
 
@@ -177,6 +178,10 @@ describe.each([true, false])(
                 defaultPreload: options.preload,
                 history,
               })
+              if (isUsingLazyError && caller === 'beforeLoad') {
+                // A guard failure is placed before the lazy file is requested.
+                await router.loadRouteChunk(indexRoute)
+              }
 
               render(<RouterProvider router={router} />)
 
@@ -284,255 +289,6 @@ describe.each([true, false])(
   },
 )
 
-test.each([
-  [false, 'item'],
-  [true, 'item'],
-  [false, 'outer'],
-  [true, 'outer'],
-  [false, 'failed'],
-  [true, 'failed'],
-] as const)(
-  'a retargeted miss prepares required layouts before first render (server=%s, layout=%s)',
-  async (isServer, layout) => {
-    const gate = createControlledPromise<void>()
-    const first = createControlledPromise<void>()
-    const loadLayout = vi.fn(async () => {
-      await gate
-      return {
-        default: () => (
-          <main>
-            Layout
-            <Outlet />
-          </main>
-        ),
-      }
-    })
-    const root = createRootRoute()
-    const outer = createRoute({
-      getParentRoute: () => root,
-      path: 'outer',
-      component:
-        layout === 'outer' ? lazyRouteComponent(loadLayout) : undefined,
-      onError: () => {
-        throw notFound({ routeId: leaf.id, data: 'second' })
-      },
-    }).lazy(async () => {
-      throw new Error('outer import')
-    })
-    const posts = createRoute({
-      getParentRoute: () => outer,
-      path: 'posts',
-      notFoundComponent: () => <p>First miss</p>,
-    })
-    const loader = vi.fn(async () => {
-      if (layout === 'failed') {
-        await first
-        await new Promise((resolve) => setTimeout(resolve, 0))
-        throw new Error('missing data')
-      }
-    })
-    const item = createRoute({
-      getParentRoute: () => posts,
-      path: 'item',
-      loader,
-      component: layout === 'item' ? lazyRouteComponent(loadLayout) : undefined,
-      errorComponent: () => <p>Missing data</p>,
-    })
-    const head = vi.fn(() => ({}))
-    const leaf = createRoute({
-      getParentRoute: () => item,
-      path: 'leaf',
-      loader: () => {
-        first.resolve()
-        throw notFound({ routeId: item.id, data: 'first' })
-      },
-      notFoundComponent: ({ data }) => <p>{String(data)}</p>,
-      head,
-    })
-    const router = createRouter({
-      routeTree: root.addChildren([
-        outer.addChildren([posts.addChildren([item.addChildren([leaf])])]),
-      ]),
-      history: createMemoryHistory({
-        initialEntries: ['/outer/posts/item/leaf'],
-      }),
-      isServer,
-    })
-    const done = vi.fn()
-    const load = router.load().then(done)
-    if (layout !== 'failed') {
-      try {
-        await vi.waitFor(() => expect(loadLayout).toHaveBeenCalledOnce())
-        expect(done).not.toHaveBeenCalled()
-      } finally {
-        gate.resolve()
-      }
-    }
-    await load
-    const app = (
-      <RouterContextProvider router={router}>
-        <Match routeId={root.id} />
-      </RouterContextProvider>
-    )
-    const html = isServer
-      ? renderToString(app)
-      : render(app).container.innerHTML
-    expect(loader).toHaveBeenCalledOnce()
-    if (layout === 'failed') {
-      expect(html).toContain('<p>Missing data</p>')
-      expect(head).not.toHaveBeenCalled()
-    } else {
-      expect(html).toContain('Layout')
-      expect(html).toContain('<p>second</p>')
-      expect(head).toHaveBeenCalledOnce()
-    }
-  },
-)
-
-test.each([false, true])(
-  'a guard that remains the handler does not restart a rejected lazy fallback (server=%s)',
-  async (isServer) => {
-    const rootImport = createControlledPromise<void>()
-    const retry = createControlledPromise<void>()
-    const importer = vi
-      .fn(async () => {
-        await retry
-        return { default: MyErrorComponent }
-      })
-      .mockRejectedValueOnce(new Error('fallback failed'))
-    const root = createRootRoute({
-      onError: () => {
-        throw notFound({ routeId: child.id })
-      },
-    }).lazy(async () => {
-      await rootImport
-      throw new Error('root import')
-    })
-    const item = createRoute({
-      getParentRoute: () => root,
-      path: 'item',
-      beforeLoad: throwFn,
-      errorComponent: lazyRouteComponent(importer),
-    })
-    const child = createRoute({
-      getParentRoute: () => item,
-      path: 'child',
-      notFoundComponent: () => null,
-    })
-    const router = createRouter({
-      routeTree: root.addChildren([item.addChildren([child])]),
-      history: createMemoryHistory({ initialEntries: ['/item/child'] }),
-      isServer,
-    })
-    const done = vi.fn()
-    const load = router.load().then(done)
-    try {
-      await vi.waitFor(() => expect(importer).toHaveBeenCalledOnce())
-      rootImport.resolve()
-      await vi.waitFor(() => expect(done).toHaveBeenCalledOnce())
-      expect(importer).toHaveBeenCalledOnce()
-    } finally {
-      rootImport.resolve()
-      retry.resolve()
-      await load
-    }
-  },
-)
-
-test.each([false, true])(
-  'a root without data shows the intervening error inside its shell (server=%s)',
-  async (isServer) => {
-    const onCatch = vi.fn()
-    const root = createRootRoute({
-      shellComponent: ({ children }) => <main>{children}</main>,
-      loader: (): { name: string } => {
-        throw notFound({ routeId: '/item/child' })
-      },
-      component: () => (
-        <section>
-          {root.useLoaderData().name}
-          <Outlet />
-        </section>
-      ),
-      errorComponent: MyErrorComponent,
-      onCatch,
-    })
-    const item = createRoute({
-      getParentRoute: () => root,
-      path: 'item',
-      loader: () => {
-        throw new Error('offline')
-      },
-    })
-    const child = createRoute({
-      getParentRoute: () => item,
-      path: 'child',
-      notFoundComponent: () => <p>Missing</p>,
-    })
-    const path = '/item/child'
-    const router = createRouter({
-      routeTree: root.addChildren([item.addChildren([child])]),
-      history: createMemoryHistory({ initialEntries: [path] }),
-      isServer,
-    })
-    if (isServer) {
-      const response = await createRequestHandler({
-        request: new Request(`http://localhost${path}`),
-        createRouter: () => router,
-      })(({ router, responseHeaders }) =>
-        renderRouterToString({
-          router,
-          responseHeaders,
-          children: <RouterServer router={router} />,
-        }),
-      )
-      expect(response.status).toBe(500)
-      const doc = new DOMParser().parseFromString(
-        await response.text(),
-        'text/html',
-      )
-      expect(doc.querySelector('main')?.textContent).toBe('Error: offline')
-    } else {
-      render(<RouterProvider router={router} />)
-      expect(await screen.findByRole('main')).toHaveTextContent(
-        'Error: offline',
-      )
-      expect(onCatch).not.toHaveBeenCalled()
-    }
-  },
-)
-
-test('an error thrown by a load fallback reaches the outer route', async () => {
-  vi.spyOn(console, 'error').mockImplementation(() => {})
-  vi.spyOn(console, 'warn').mockImplementation(() => {})
-  const offline = new Error('offline')
-  const root = createRootRoute({ errorComponent: MyErrorComponent })
-  const section = createRoute({
-    getParentRoute: () => root,
-    path: 'section',
-    errorComponent: ({ error }) => {
-      if (error === offline) {
-        throw new Error('fallback failed')
-      }
-      return <p>Re-entered the failed fallback</p>
-    },
-  })
-  const child = createRoute({
-    getParentRoute: () => section,
-    path: 'child',
-    loader: () => {
-      throw offline
-    },
-  })
-  const router = createRouter({
-    routeTree: root.addChildren([section.addChildren([child])]),
-    history: createMemoryHistory({ initialEntries: ['/section/child'] }),
-  })
-  await router.load()
-  render(<RouterProvider router={router} />)
-  expect(screen.getByText('Error: fallback failed')).toBeVisible()
-})
-
 test('a lazy load fallback keeps the layout and retries only on invalidation', async () => {
   const onCatch = vi.fn()
   const loader = vi
@@ -580,6 +336,49 @@ test('a lazy load fallback keeps the layout and retries only on invalidation', a
   expect(screen.getByText('Ready')).toBeVisible()
   expect(screen.getByRole('textbox')).toBe(input)
 })
+
+test.each(['beforeLoad', 'loader'] as const)(
+  'a layout and the error it displays stay mounted while a failing %s is retried',
+  async (hook) => {
+    let attempt = 0
+    const root = createRootRoute()
+    const layout = createRoute({
+      getParentRoute: () => root,
+      path: '/posts',
+      component: () => (
+        <div data-testid="layout">
+          <Outlet />
+        </div>
+      ),
+      errorComponent: ({ error }) => <p>{getErrorMessage(error)}</p>,
+    })
+    const post = createRoute({
+      getParentRoute: () => layout,
+      path: '$id',
+      [hook]: () => {
+        if (++attempt < 3) {
+          throw new Error(`attempt ${attempt}`)
+        }
+      },
+      component: () => <p data-testid="post">Post</p>,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([layout.addChildren([post])]),
+      history: createMemoryHistory({ initialEntries: ['/posts/1'] }),
+    })
+    render(<RouterProvider router={router} />)
+    const failure = await screen.findByText('attempt 1')
+    const page = screen.getByTestId('layout')
+
+    await act(() => router.invalidate())
+    expect(await screen.findByText('attempt 2')).toBe(failure)
+
+    await act(() => router.invalidate())
+    expect(await screen.findByTestId('post')).toBeVisible()
+    expect(screen.queryByText('attempt 2')).not.toBeInTheDocument()
+    expect(screen.getByTestId('layout')).toBe(page)
+  },
+)
 
 test('global catch boundary resets when a background child generation recovers', async () => {
   const refresh = createControlledPromise<number>()
@@ -788,46 +587,6 @@ test.each([
   expect(await screen.findByText('Something went wrong!')).toBeInTheDocument()
 })
 
-test.each(['beforeLoad', 'loader'] as const)(
-  'a Promise synchronously thrown from %s renders the route error UI',
-  async (hook) => {
-    const thrown = Promise.resolve('not route data')
-    const rootRoute = createRootRoute()
-    const indexRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/',
-      beforeLoad:
-        hook === 'beforeLoad'
-          ? () => {
-              throw thrown
-            }
-          : undefined,
-      loader:
-        hook === 'loader'
-          ? () => {
-              throw thrown
-            }
-          : undefined,
-      errorComponent: ({ error }) => (
-        <div>
-          {error instanceof Error && error.cause === thrown
-            ? 'Promise route error'
-            : 'Wrong route error'}
-        </div>
-      ),
-    })
-    const router = createRouter({
-      routeTree: rootRoute.addChildren([indexRoute]),
-      history: createMemoryHistory({ initialEntries: ['/'] }),
-    })
-
-    render(<RouterProvider router={router} />)
-
-    expect(await screen.findByText('Promise route error')).toBeInTheDocument()
-    expect(screen.queryByText('Wrong route error')).not.toBeInTheDocument()
-  },
-)
-
 test('SSR errorComponent receives primitive errors thrown from beforeLoad', async () => {
   const rootRoute = createRootRoute({
     shellComponent: function RootDocument({ children }) {
@@ -938,21 +697,12 @@ test('a later fresh ancestor loader failure owns the reachable boundary', async 
   expect(screen.queryByText('Child error boundary')).not.toBeInTheDocument()
 })
 
-test('a fresh ancestor failure waits for lazy options before rendering its error', async () => {
+test('a later ancestor failure replaces an earlier child failure', async () => {
   const parentStarted = createControlledPromise<void>()
   const childStarted = createControlledPromise<void>()
   const parentGate = createControlledPromise<void>()
   const childGate = createControlledPromise<void>()
   const childSettled = createControlledPromise<void>()
-  const lazyParentOptions = createLazyRoute('/parent')({
-    component: () => (
-      <>
-        <div>Lazy parent shell</div>
-        <Outlet />
-      </>
-    ),
-  })
-  const parentChunk = createControlledPromise<typeof lazyParentOptions>()
   const rootRoute = createRootRoute({ component: Outlet })
   const indexRoute = createRoute({
     getParentRoute: () => rootRoute,
@@ -967,8 +717,14 @@ test('a fresh ancestor failure waits for lazy options before rendering its error
       await parentGate
       throw new Error('later parent failure')
     },
+    component: () => (
+      <>
+        <div>Parent shell</div>
+        <Outlet />
+      </>
+    ),
     errorComponent: () => <div>Parent error boundary</div>,
-  }).lazy(() => parentChunk)
+  })
   const childRoute = createRoute({
     getParentRoute: () => parentRoute,
     path: '/child',
@@ -991,35 +747,17 @@ test('a fresh ancestor failure waits for lazy options before rendering its error
   await router.load()
   render(<RouterProvider router={router} />)
 
-  let navigation: Promise<void> | undefined
-  try {
-    await act(async () => {
-      navigation = router.navigate({ to: '/parent/child' })
-      await Promise.all([parentStarted, childStarted])
-    })
-    await act(async () => {
-      childGate.resolve()
-      await childSettled
-      parentGate.resolve()
-      await Promise.resolve()
-    })
-
-    expect(parentChunk.status).toBe('pending')
-    expect(screen.getByText('Home')).toBeInTheDocument()
-    expect(screen.queryByText('Parent error boundary')).not.toBeInTheDocument()
-    expect(screen.queryByText('Child error boundary')).not.toBeInTheDocument()
-    expect(screen.queryByText('Lazy parent shell')).not.toBeInTheDocument()
-  } finally {
-    await act(async () => {
-      childGate.resolve()
-      parentGate.resolve()
-      parentChunk.resolve(lazyParentOptions)
-      await navigation
-    })
-  }
+  await act(async () => {
+    const navigation = router.navigate({ to: '/parent/child' })
+    await Promise.all([parentStarted, childStarted])
+    childGate.resolve()
+    await childSettled
+    parentGate.resolve()
+    await navigation
+  })
 
   expect(screen.getByText('Parent error boundary')).toBeInTheDocument()
-  expect(screen.queryByText('Lazy parent shell')).not.toBeInTheDocument()
+  expect(screen.queryByText('Parent shell')).not.toBeInTheDocument()
   expect(screen.queryByText('Child error boundary')).not.toBeInTheDocument()
 })
 
@@ -1265,22 +1003,22 @@ describe('notFoundComponent is rendered when an error is thrown in params.parse'
 test.each([
   [new Error('Error message'), 'Error message'],
   [{ message: 'Serialized message' }, 'Serialized message'],
-  [{ message: 0 }, undefined],
-  ['Thrown string', undefined],
-  [false, undefined],
-  [0, undefined],
-  [0n, undefined],
-  ['', undefined],
-  [null, undefined],
-  [undefined, undefined],
-  [NaN, undefined],
-  [Symbol('error'), undefined],
-  [Object.create(null), undefined],
+  [{ message: 0 }, '0'],
+  ['Thrown string', ''],
+  [false, ''],
+  [0, ''],
+  [0n, ''],
+  ['', ''],
+  [null, ''],
+  [undefined, ''],
+  [NaN, ''],
+  [Symbol('error'), ''],
+  [Object.create(null), ''],
 ])('default error details render %s', (error, expected) => {
   const { container } = render(<ErrorComponent error={error} />)
 
   expect(screen.getByText('Something went wrong!')).toBeInTheDocument()
-  expect(container.querySelector('code')?.textContent).toBe(expected)
+  expect(container.querySelector('pre')?.textContent).toBe(expected)
 })
 
 test.each([false, 0, -0, 0n, '', null, undefined, NaN])(

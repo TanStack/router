@@ -4,7 +4,7 @@ import {
   BaseRootRoute,
   BaseRoute,
   createControlledPromise,
-  isNotFoundMatch,
+  isNotFound,
   notFound,
   redirect,
   rootRouteId,
@@ -1859,33 +1859,33 @@ describe('head execution', () => {
           }),
       },
       {
-        name: 'falls back to root boundary when beforeLoad notFound uses unknown routeId',
-        throwAtIndex: 3 as const,
+        name: 'ignores an explicit routeId that names a descendant of the thrower',
+        throwAtIndex: 1 as const,
         parentFailures: {} as ParentFailureMap,
         expectedErrorKind: 'notFound' as const,
-        expectedErrorSource: 'beforeLoad-invalid-route',
-        expectedBoundaryIndex: 0,
+        expectedErrorSource: 'beforeLoad-explicit-level3',
+        expectedBoundaryIndex: 1,
         expectedLoaderCount: 1,
-        expectedHeadTitles: ['Root'],
-        beforeLoadNotFoundFactory: () =>
+        expectedHeadTitles: ['Root', 'Level 1'],
+        beforeLoadNotFoundFactory: (routes) =>
           notFound({
-            routeId: '/does-not-exist' as never,
-            data: { source: 'beforeLoad-invalid-route' },
+            routeId: routes[3].id as never,
+            data: { source: 'beforeLoad-explicit-level3' },
           }),
       },
       {
-        name: 'falls back to root boundary when beforeLoad notFound uses non-exact routeId',
+        name: 'ignores an explicit routeId that names no matched route',
         throwAtIndex: 3 as const,
         parentFailures: {} as ParentFailureMap,
         expectedErrorKind: 'notFound' as const,
-        expectedErrorSource: 'beforeLoad-non-exact-route',
-        expectedBoundaryIndex: 0,
-        expectedLoaderCount: 1,
-        expectedHeadTitles: ['Root'],
-        beforeLoadNotFoundFactory: (routes) =>
+        expectedErrorSource: 'beforeLoad-explicit-unknown',
+        expectedBoundaryIndex: 3,
+        expectedLoaderCount: 3,
+        expectedHeadTitles: ['Root', 'Level 1', 'Level 2', 'Level 3'],
+        beforeLoadNotFoundFactory: () =>
           notFound({
-            routeId: `${routes[1].id}/` as never,
-            data: { source: 'beforeLoad-non-exact-route' },
+            routeId: '/unknown' as never,
+            data: { source: 'beforeLoad-explicit-unknown' },
           }),
       },
       {
@@ -1939,7 +1939,7 @@ describe('head execution', () => {
         expect(matches.some((match) => match.error !== undefined)).toBe(false)
         expect(matches.some((match) => match._notFound)).toBe(false)
       } else {
-        const boundary = matches.find(isNotFoundMatch)!
+        const boundary = matches.find((match) => isNotFound(match.error))!
         expect(boundary.routeId).toBe(
           routes[scenario.expectedBoundaryIndex!]!.id,
         )

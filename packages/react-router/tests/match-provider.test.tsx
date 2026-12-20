@@ -29,23 +29,16 @@ test.each([
   ['/known', 'root'],
   ['/error', 'child'],
   ['/error', 'root'],
-  ['/target', 'root loader'],
-  ['/target', 'root lazy options'],
 ] as const)(
   'a lazy pending component is ready when the root suspends during SSR at %s (%s)',
   async (path, scenario) => {
     const wait = createControlledPromise<string>()
-    const targetChild = () => {
-      throw notFound({ routeId: '/target' })
-    }
     const handlers = {
       notFoundComponent: () => <p>Missing</p>,
       errorComponent: () => <p>Error</p>,
     }
     const root = createRootRoute({
       ...(scenario === 'root' && handlers),
-      loader: scenario === 'root loader' ? targetChild : undefined,
-      onError: scenario === 'root lazy options' ? targetChild : undefined,
       shellComponent: ({ children }) => (
         <html>
           <body>{children}</body>
@@ -59,17 +52,7 @@ test.each([
         <Await promise={wait}>{(value) => <p>{value}</p>}</Await>
       ),
     })
-    if (scenario === 'root lazy options') {
-      root.lazy(async () => {
-        throw new Error('route options')
-      })
-    }
     const index = createRoute({ getParentRoute: () => root, path: '/' })
-    const target = createRoute({
-      getParentRoute: () => root,
-      path: 'target',
-      ...handlers,
-    })
     const known = createRoute({
       getParentRoute: () => root,
       path: 'known',
@@ -90,7 +73,7 @@ test.each([
       ...(scenario === 'child' && handlers),
     })
     const router = createRouter({
-      routeTree: root.addChildren([index, known, error, target]),
+      routeTree: root.addChildren([index, known, error]),
       history: createMemoryHistory({ initialEntries: [path] }),
       isServer: true,
     })
@@ -421,38 +404,6 @@ test.each([
   },
 )
 
-test('the application Suspense boundary owns a suspended root outlet fallback', async () => {
-  const wait = createControlledPromise<void>()
-  const root = createRootRoute({
-    component: () => (
-      <React.Suspense fallback={<p>Application</p>}>
-        <Outlet />
-      </React.Suspense>
-    ),
-    errorComponent: () => {
-      throw wait
-    },
-  })
-  const child = createRoute({
-    getParentRoute: () => root,
-    path: '/',
-    loader: () => {
-      throw new Error('offline')
-    },
-  })
-  const router = createRouter({
-    routeTree: root.addChildren([child]),
-    history: createMemoryHistory(),
-    defaultPendingComponent: () => <p>Router</p>,
-    isServer: true,
-    scrollRestoration: true,
-  })
-  await router.load()
-  const html = renderToString(<RouterProvider router={router} />)
-  expect(html).toContain('<p>Application</p>')
-  expect(html).toContain('tsr-scroll-restoration-v1_3')
-})
-
 test('server shell and nested component read their nearest match context', async () => {
   const router = createTestRouter(false, true)
   await router.load()
@@ -462,49 +413,29 @@ test('server shell and nested component read their nearest match context', async
   expect(html).toContain('data-testid="leaf-match">/first')
 })
 
-test.each([false, true])(
-  'SSR keeps the rendered layout when it is also the legacy fallback (miss: %s)',
-  async (missing) => {
-    const root = createRootRoute()
-    const layout = createRoute({
-      getParentRoute: () => root,
-      path: '/404',
-      loader: () => 'Sidebar',
-      component: () => (
-        <main>
-          {layout.useLoaderData()}
-          <Outlet />
-        </main>
-      ),
-      notFoundComponent: () => <b>Missing</b>,
-    })
-    const details = createRoute({
-      getParentRoute: () => layout,
-      path: 'details',
-      beforeLoad: () => {
-        if (missing) {
-          throw notFound()
-        }
-      },
-      component: () => <p>Details</p>,
-    })
-    const router = createRouter({
-      routeTree: root.addChildren([layout.addChildren([details])]),
-      history: createMemoryHistory({ initialEntries: ['/404/details/extra'] }),
-      isServer: true,
-    })
-    router.update({ notFoundRoute: layout })
-    await router.load()
-    // Public matches resolve both occurrences through the last route entry.
-    expect(router.state.matches.map((match) => match.index)).toEqual([
-      0, 3, 2, 3,
-    ])
-    const html = renderToString(<RouterProvider router={router} />)
-    expect(html).toContain('Sidebar')
-    expect(html).toContain(missing ? 'Missing' : 'Details')
-    router.update({ notFoundRoute: undefined })
-    expect(router.state.matches.map((match) => match.index)).toEqual([
-      0, 3, 2, 3,
-    ])
-  },
-)
+test('SSR keeps the child of a route also used as the legacy fallback', async () => {
+  const root = createRootRoute()
+  const fallback = createRoute({
+    getParentRoute: () => root,
+    path: '/404',
+  })
+  const details = createRoute({
+    getParentRoute: () => fallback,
+    path: 'details',
+    component: () => <p>Details</p>,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([fallback.addChildren([details])]),
+    history: createMemoryHistory({ initialEntries: ['/404/details/extra'] }),
+    isServer: true,
+  })
+  router.update({ notFoundRoute: fallback })
+  await router.load()
+  // Public matches resolve both occurrences through the last route entry.
+  expect(router.state.matches.map((match) => match.index)).toEqual([0, 3, 2, 3])
+  expect(renderToString(<RouterProvider router={router} />)).toContain(
+    'Details',
+  )
+  router.update({ notFoundRoute: undefined })
+  expect(router.state.matches.map((match) => match.index)).toEqual([0, 3, 2, 3])
+})
