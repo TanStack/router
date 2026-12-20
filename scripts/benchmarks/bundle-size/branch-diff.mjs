@@ -25,7 +25,8 @@ base (branch code) and bytes that map to unchanged lines (pre-existing code),
 ranked by initial then total minified bytes per changed file and hunk.
 
   --scenario <ids>      Comma-separated Vite scenarios (required)
-  --base <ref>          Base ref; the merge-base with HEAD is used (default: origin/main)
+  --base <ref>          Use the merge-base with HEAD instead of automatic selection
+                        (stacked PR parent, otherwise merge-base with origin/main)
   --paths <pathspecs>   Comma-separated git pathspecs to diff (default: packages)
   --files <specs>       Comma-separated glob[:from[-to]] specs; only changed lines
                         they select count as branch code, and all other
@@ -41,7 +42,7 @@ async function main() {
     allowPositionals: false,
     options: {
       scenario: { type: 'string' },
-      base: { type: 'string', default: 'origin/main' },
+      base: { type: 'string' },
       paths: { type: 'string' },
       files: { type: 'string' },
       source: { type: 'string' },
