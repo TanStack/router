@@ -2344,53 +2344,40 @@ export class RouterCore<
     return loadClientRoute(this, opts)
   }
 
-  startViewTransition = (fn: () => Promise<void>) => {
-    // Determine if we should start a view transition from the navigation
-    // or from the router default
-    const shouldViewTransition =
+  startViewTransition = (
+    fn: () => Promise<void>,
+    changeInfo: NavigationEventInfo,
+  ): Promise<void> => {
+    // The navigation decides, otherwise the router default.
+    const transition =
       this.shouldViewTransition ?? this.options.defaultViewTransition
-
-    // Reset the view transition flag
     this.shouldViewTransition = undefined
 
-    // Attempt to start a view transition (or just apply the changes if we can't)
     if (
-      shouldViewTransition &&
+      transition &&
       !(isServer ?? typeof document === 'undefined') &&
       typeof (document as any).startViewTransition === 'function'
     ) {
       // lib.dom.ts doesn't support viewTransition types variant yet.
       // TODO: Fix this when dom types are updated
-      let startViewTransitionParams: any
+      let update: any = fn
 
       if (
-        typeof shouldViewTransition === 'object' &&
+        typeof transition === 'object' &&
         window.CSS?.supports?.('selector(:active-view-transition-type(a))')
       ) {
-        const next = this.latestLocation
-        const prevLocation = this.stores.resolvedLocation.get()
+        const types =
+          typeof transition.types === 'function'
+            ? transition.types(changeInfo)
+            : transition.types
 
-        const resolvedViewTransitionTypes =
-          typeof shouldViewTransition.types === 'function'
-            ? shouldViewTransition.types(
-                getLocationChangeInfo(next, prevLocation),
-              )
-            : shouldViewTransition.types
-
-        if (resolvedViewTransitionTypes === false) {
+        if (types === false) {
           return fn()
         }
-
-        startViewTransitionParams = {
-          update: fn,
-          types: resolvedViewTransitionTypes,
-        }
-      } else {
-        startViewTransitionParams = fn
+        update = { update: fn, types }
       }
 
-      return (document as any).startViewTransition(startViewTransitionParams)
-        .updateCallbackDone
+      return (document as any).startViewTransition(update).updateCallbackDone
     }
     return fn()
   }
@@ -2578,57 +2565,38 @@ export class RouterCore<
     TDefaultStructuralSharingOption,
     TRouterHistory
   > = (location, opts) => {
-    const matchLocation = {
-      ...location,
-      to: location.to
-        ? resolvePath(
-            location.from || '',
-            location.to as string,
-            this.options.trailingSlash,
-            this.resolvePathCache,
-          )
-        : undefined,
-      params: location.params || {},
-      leaveParams: true,
-    }
-    const next = this.buildLocation(matchLocation as any)
-
     const isPending = this.stores.status.get() === 'pending'
     if (opts?.pending && !isPending) {
       return false
     }
 
-    const pending = opts?.pending ?? !isPending
+    const next = this.buildLocation({
+      ...location,
+      // A relative `to` without `from` starts at the root.
+      from: location.to ? location.from || '' : location.from,
+      params: location.params || {},
+      leaveParams: true,
+    } as any)
 
-    const baseLocation = pending
-      ? this.latestLocation
-      : this.stores.resolvedLocation.get() || this.stores.location.get()
+    const baseLocation =
+      (opts?.pending ?? !isPending)
+        ? this.latestLocation
+        : this.stores.resolvedLocation.get() || this.stores.location.get()
 
     const match = findSingleMatch(
       next.pathname,
-      opts?.caseSensitive ?? false,
-      opts?.fuzzy ?? false,
+      !!opts?.caseSensitive,
+      opts?.fuzzy,
       baseLocation.pathname,
       this.processedTree,
     )
 
-    if (!match) {
-      return false
-    }
-
-    if (location.params) {
-      if (!deepEqual(match.rawParams, location.params, true)) {
-        return false
-      }
-    }
-
-    if (opts?.includeSearch ?? true) {
-      return deepEqual(baseLocation.search, next.search, true)
-        ? match.rawParams
-        : false
-    }
-
-    return match.rawParams
+    return match &&
+      (!location.params || deepEqual(match.rawParams, location.params, true)) &&
+      (opts?.includeSearch === false ||
+        deepEqual(baseLocation.search, next.search, true))
+      ? match.rawParams
+      : false
   }
 
   ssr?: {

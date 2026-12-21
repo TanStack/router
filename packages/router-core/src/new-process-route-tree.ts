@@ -521,7 +521,7 @@ export function findFlatMatch<T extends Extract<RouteLike, { from: string }>>(
 export function findSingleMatch(
   from: string,
   caseSensitive: boolean,
-  fuzzy: boolean,
+  fuzzy: boolean | undefined,
   path: string,
   processedTree: ProcessedTree<any, any, { from: string }>,
 ) {

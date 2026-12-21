@@ -1696,7 +1696,7 @@ async function runClientTransaction(
         router.emit('onRendered', changeInfo)
       }
     })
-  })
+  }, changeInfo)
 }
 
 export async function loadClientRoute(
