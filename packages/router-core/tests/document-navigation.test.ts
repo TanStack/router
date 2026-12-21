@@ -141,7 +141,7 @@ describe('document navigation', () => {
       expect(replaceHistory).not.toHaveBeenCalled()
       expect(loader).not.toHaveBeenCalled()
       expect(router.state.location).toBe(location)
-      expect(router._commitPromise).toBeUndefined()
+      expect(router._settled).toBeUndefined()
     },
   )
 

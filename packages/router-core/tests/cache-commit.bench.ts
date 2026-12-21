@@ -63,7 +63,6 @@ for (const family of ['snapshots', 'mixed flights', 'preload flights']) {
           undefined,
           [],
           0,
-          Promise.resolve(),
         ] as unknown as LoadTransaction
         const router = {
           _tx: tx,

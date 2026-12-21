@@ -227,7 +227,7 @@ test('server navigation entry points resolve without building or loading', async
   expect(build).not.toHaveBeenCalled()
   expect(load).not.toHaveBeenCalled()
   expect(router._pendingLocation).toBeUndefined()
-  expect(router._commitPromise).toBeUndefined()
+  expect(router._settled).toBeUndefined()
 })
 
 test('server navigation listeners can subscribe to the upcoming load', async () => {

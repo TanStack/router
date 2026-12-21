@@ -239,8 +239,8 @@ export const MatchInner = React.memo(function MatchInnerImpl({
       // Hydrated matches retain their prior data, so keep rendering it.
       return out
     }
-    if (router._tx) {
-      throw router._tx[5]
+    if (router._settled) {
+      throw router._settled
     }
     return renderPending(router, route)
   }

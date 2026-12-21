@@ -237,7 +237,6 @@ export type LoadTransaction = [
   location: ParsedLocation,
   matches: Array<AnyRouteMatch>,
   startedAt: number,
-  done: Promise<void>,
   /**
    * Dev-only HMR refresh mode. Presence forces successor rematerialization
    * until this publication is acknowledged. The optional hydration handoff is
@@ -384,7 +383,7 @@ function releaseOwnedFlight(
     const current = router._tx
     if (
       !force &&
-      current?.[7 /* planning */] &&
+      current?.[6 /* planning */] &&
       current[3 /* matches */].some(
         (candidate) => candidate !== match && candidate.id === match.id,
       )
@@ -908,7 +907,7 @@ async function executeClientLane(
         preloadable &&
         (reload || (!preload && configured === undefined)) &&
         !(
-          process.env.NODE_ENV !== 'production' && router._tx?.[6 /* refresh */]
+          process.env.NODE_ENV !== 'production' && router._tx?.[5 /* refresh */]
         )
       ) {
         const flight = router._flights?.get(match.id)
@@ -1262,7 +1261,7 @@ async function executeClientLane(
     }
     // Claim predecessor flights before yielding on a synchronous branch.
     if (tx) {
-      tx[7 /* planning */] = false
+      tx[6 /* planning */] = false
     }
     for (let index = start; index < end && !signal.aborted; index++) {
       plan(index)
@@ -1504,7 +1503,7 @@ export function commitMatches(
     }
   }
   const cached = new Map<string, AnyRouteMatch>()
-  if (process.env.NODE_ENV === 'production' || !tx[6 /* refresh */]) {
+  if (process.env.NODE_ENV === 'production' || !tx[5 /* refresh */]) {
     const now = Date.now()
     const keep = (match: WorkMatch) => {
       if (match.status !== 'success' || superseded.has(match.id)) {
@@ -1543,7 +1542,7 @@ export function commitMatches(
   // Retained cache objects keep their leases; only departing owners need handoff.
   transferMatchResources(router, previous, cached, previousCached)
   if (process.env.NODE_ENV !== 'production') {
-    const handoff = tx[6 /* refresh */]?.[0 /* handoff */]
+    const handoff = tx[5 /* refresh */]?.[0 /* handoff */]
     if (handoff && router._handoff === handoff) {
       handoff[1 /* finish */]()
     }
@@ -1552,20 +1551,19 @@ export function commitMatches(
 }
 
 /**
- * Resolve once the router has settled on a transaction other than `owner`.
- * Each transaction's completion follows its current successor, so all waiters
- * share the same chain instead of polling every successor independently.
+ * Every commit and every load waits for this one promise. It resolves when a
+ * load ends that no other load has replaced.
  */
-async function awaitCurrent(
-  router: CoordinatorRouter,
-  owner?: LoadTransaction,
-): Promise<void> {
-  let current = router._tx
-  while (current && current !== owner) {
-    owner = current
-    await current[5 /* done */]
-    current = router._tx
-  }
+export function settling(
+  router: AnyRouter,
+): NonNullable<AnyRouter['_settled']> {
+  let resolve!: () => void
+  return (router._settled ??= Object.assign(
+    new Promise<void>((done) => {
+      resolve = done
+    }),
+    { resolve },
+  ))
 }
 
 function followRedirect(
@@ -1631,7 +1629,7 @@ async function runClientTransaction(
       finishPending(router, tx)
       return
     }
-    if (process.env.NODE_ENV !== 'production' && tx[6 /* refresh */]) {
+    if (process.env.NODE_ENV !== 'production' && tx[5 /* refresh */]) {
       router._refreshNextLoad = true
     }
     await followRedirect(router, tx, result)
@@ -1680,8 +1678,8 @@ async function runClientTransaction(
       }
     }
     const rendered = await router.startTransition(commit, matches)
-    if (process.env.NODE_ENV !== 'production' && tx[6 /* refresh */]) {
-      tx[6 /* refresh */] = undefined
+    if (process.env.NODE_ENV !== 'production' && tx[5 /* refresh */]) {
+      tx[5 /* refresh */] = undefined
     }
     // Publish background matches only after the foreground acknowledgement.
     // Otherwise fast work can replace the acknowledged generation
@@ -1700,11 +1698,6 @@ async function runClientTransaction(
         router.emit('onRendered', changeInfo)
       }
     })
-    if (router._tx !== tx) {
-      return
-    }
-    router._commitPromise?.resolve()
-    router._commitPromise = undefined
   })
 }
 
@@ -1714,7 +1707,7 @@ export async function loadClientRoute(
 ): Promise<void> {
   let rematerialize = false
   if (process.env.NODE_ENV !== 'production') {
-    rematerialize = !!router._refreshNextLoad || !!router._tx?.[6 /* refresh */]
+    rematerialize = !!router._refreshNextLoad || !!router._tx?.[5 /* refresh */]
   }
   const previousOwner = router._tx
   const resolvedLocation = router.stores.resolvedLocation.get()
@@ -1744,8 +1737,7 @@ export async function loadClientRoute(
     }
   }
   if (preflight.signal.aborted) {
-    await awaitCurrent(router, previousOwner)
-    return
+    return router._settled
   }
   const sameHref = previousLocation.href === location.href
   let controller = preflight
@@ -1767,29 +1759,26 @@ export async function loadClientRoute(
   }
   if (preflight.signal.aborted) {
     transferMatchResources(router, matches)
-    await awaitCurrent(router, previousOwner)
-    return
+    return router._settled
   }
   router._preflight = undefined
 
-  let settle: ((value: void | PromiseLike<void>) => void) | undefined
   const run = () =>
     runClientTransaction(router, tx, sameHref, opts?.sync, resolvedPrefix)
-  const done = opts?.sync
-    ? new Promise<void>((resolve) => (settle = resolve))
-    : Promise.resolve().then(run)
+  // Starts before the stores tell a framework to render the new location.
+  const running = opts?.sync ? undefined : Promise.resolve().then(run)
   const tx: LoadTransaction = [
     controller,
     redirects,
     location,
     matches,
     Date.now(),
-    done.then(() => awaitCurrent(router, tx)),
     undefined,
     resolvedPrefix !== matches.length,
   ]
+  const settled = settling(router)
   if (process.env.NODE_ENV !== 'production' && rematerialize) {
-    tx[6 /* refresh */] = [handoff]
+    tx[5 /* refresh */] = [handoff]
     router._refreshNextLoad = undefined
   }
   router._tx = tx
@@ -1809,9 +1798,7 @@ export async function loadClientRoute(
   if (router._tx !== tx) {
     transferMatchResources(router, tx[3 /* matches */])
     tx[3 /* matches */] = []
-    settle?.()
-    await awaitCurrent(router, tx)
-    return
+    return settled
   }
   router.batch(() => {
     router.stores.status.set('pending')
@@ -1821,9 +1808,16 @@ export async function loadClientRoute(
   if (resolvedPrefix) {
     offerPending(router, tx)
   }
-  // Let explicit synchronous loads publish ready pending work before paint.
-  settle?.(run())
-  await tx[5 /* done */]
+  try {
+    // An explicit synchronous load publishes ready pending work before paint.
+    await (running ?? run())
+  } finally {
+    if (router._tx === tx) {
+      router._settled = undefined
+      settled.resolve()
+    }
+  }
+  return settled
 }
 
 export async function refreshClientRoute(
@@ -1832,13 +1826,10 @@ export async function refreshClientRoute(
   const pending = router._tx
   if (
     pending &&
-    !pending[6 /* refresh */] &&
+    !pending[5 /* refresh */] &&
     router.stores.status.get() === 'pending'
   ) {
-    await pending[5 /* done */]
-    if (router._tx !== pending) {
-      await awaitCurrent(router, pending)
-    }
+    await router._settled
   }
   // Existing owners remain presented but cannot donate stale work.
   router._flights?.clear()
@@ -1882,7 +1873,7 @@ export async function preloadClientRoute<
   if (
     process.env.NODE_ENV !== 'production' &&
     ((router as CoordinatorRouter)._refreshNextLoad ||
-      router._tx?.[6 /* refresh */])
+      router._tx?.[5 /* refresh */])
   ) {
     return
   }
@@ -1929,7 +1920,7 @@ export async function preloadClientRoute<
         result.length < 3 ||
         (process.env.NODE_ENV !== 'production' &&
           ((router as CoordinatorRouter)._refreshNextLoad ||
-            router._tx?.[6 /* refresh */]))
+            router._tx?.[5 /* refresh */]))
       ) {
         return
       }

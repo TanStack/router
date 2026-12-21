@@ -33,7 +33,6 @@ function setup(
     undefined,
     next,
     0,
-    Promise.resolve(),
   ] as unknown as LoadTransaction
   const publish = vi.fn()
   const router = {

@@ -300,9 +300,6 @@ Once planning succeeds, the router installs one `_tx`. The transaction owns:
 
 - the destination and its private matches,
 - one lane cancellation controller,
-- `done`, the transaction-completion promise used by current transaction
-  waiters and by React to retain the Suspense source tree while a published
-  pending match is still loading,
 - redirect depth for the chain currently being executed, and
 - any pending session transferred to it.
 
@@ -313,13 +310,18 @@ shape avoids repeating property names throughout the client loader. Changing a
 slot means updating the tuple declaration and every typed consumer together;
 it must not introduce a second owner or completion signal.
 
-Throwing `done` from a pending React match does not stop the transaction's work.
-Once the lane has reduced and projected, its successful destination is
-published inside the framework transition; that render acknowledgement then
-allows `done` to settle. `_commitPromise` is the internal promise backing public
-history/navigation completion. Current completion resolves it, and a
-superseding transaction can chain it forward, but it is also not permission to
-publish. These promises describe different wait relationships; `_tx` remains
+Completion has one promise for the whole router, `_settled`. Every commit and
+every load waits for it, and it resolves when a load ends that no other load has
+replaced, whether that load committed, was canceled by its own hook, or threw.
+The load that threw rejects its own caller. A replaced load ends without
+touching the promise, so nothing keeps its transaction alive while its callers
+wait for the successor.
+
+React throws `_settled` from a pending match to retain the Suspense source tree.
+That does not stop the transaction's work. Once the lane has reduced and
+projected, its successful destination is published inside the framework
+transition; that render acknowledgement then allows the load to end. The promise
+is a wait relationship, not permission to publish: `_tx` remains
 the only client writer authority.
 
 Redirect depth transfers only through `router._redirects`. `followRedirect`
@@ -1037,9 +1039,9 @@ checkpoint.
 
 A rapid successor refresh rematerializes again, settles the older framework
 receipt as `false`, and owns convergence and public completion through the same
-`_tx` and `awaitCurrent` chain as ordinary navigation. The older transaction
+`_tx` and `_settled` promise as ordinary navigation. The older transaction
 releases only private background work that did not transfer. No refresh has
-authority to restore a predecessor or resolve a successor's commit promise.
+authority to restore a predecessor or settle the router for a successor.
 
 ## Speculative preloading
 
@@ -1438,7 +1440,7 @@ Useful assertions include:
 - absence of stale data/assets after supersession; and
 - framework acknowledgement tied to the actual rendered destination.
 
-While `tx.done` suspends a pending React destination, React may retain the previous
+While `_settled` suspends a pending React destination, React may retain the previous
 source tree in the DOM but hide it. Pending tests should assert visible user
 content, not physical absence of the old route's nodes.
 

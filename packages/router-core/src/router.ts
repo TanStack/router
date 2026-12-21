@@ -50,6 +50,7 @@ import {
   preloadClientRoute,
   refreshClientRoute,
   replaceRouteChunk,
+  settling,
   transferMatchResources,
 } from './load-client'
 import {
@@ -1115,6 +1116,8 @@ export interface RouterCore<
   _lifecycleEnd?: number
   /** Current client load transaction and owner of navigation writes. */
   _tx?: LoadTransaction
+  /** What every commit and load waits for while the router is busy. */
+  _settled?: Promise<void> & { resolve: () => void }
   /** Redirects followed so far, for the load that a redirect starts. */
   _redirects?: number
   /** Joinable in-flight loader generations keyed by match ID. */
@@ -2207,8 +2210,6 @@ export class RouterCore<
     return next
   }
 
-  _commitPromise: (Promise<void> & { resolve: () => void }) | undefined
-
   /**
    * Commit a previously built location to history (push/replace), optionally
    * using view transitions and scroll restoration options.
@@ -2237,16 +2238,6 @@ export class RouterCore<
         _getUserHistoryState(next.state),
         _getUserHistoryState(this.latestLocation.state),
       )
-
-    // Every commit shares one promise until a load settles it.
-    if (!this._commitPromise) {
-      let resolve!: () => void
-      const commitPromise = new Promise<void>((done) => {
-        resolve = done
-      }) as Promise<void> & { resolve: () => void }
-      commitPromise.resolve = resolve
-      this._commitPromise = commitPromise
-    }
 
     // Don't commit to history if nothing changed
     if (isSameLocation) {
@@ -2314,7 +2305,7 @@ export class RouterCore<
 
     this._scroll.n = next.resetScroll ?? true
 
-    return this._commitPromise
+    return settling(this)
   }
 
   /**
@@ -2399,7 +2390,7 @@ export class RouterCore<
       this._scroll.h =
         opts.action.type === 'PUSH' || opts.action.type === 'REPLACE'
     }
-    await loadClientRoute(this, opts)
+    return loadClientRoute(this, opts)
   }
 
   startViewTransition = (fn: () => Promise<void>) => {
