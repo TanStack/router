@@ -17,6 +17,8 @@ export interface DehydratedRouter {
   manifest: Manifest | undefined
   dehydratedData?: any
   matches: Array<DehydratedMatch>
+  /** Encoded rendered public URL; omitted for shells. */
+  href?: string
 }
 
 export interface TsrSsrGlobal {
