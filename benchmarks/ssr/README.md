@@ -13,6 +13,14 @@ Keep one `ssrBench` per `speed*.bench.ts` file, with sanity checks outside the c
 preserves `test('ssr', ...)` and applies the [CodSpeed naming and timing policy](../README.md#manual-walltime-profiling).
 Both aggregate and framework-specific targets run isolated files serially.
 
+During CodSpeed analysis, nested React layouts wait one event-loop turn
+before setting up each router. Split-close drains instead collect before
+preparing the next stream. CodSpeed already collects just before measurement,
+but not between warmups. These setup steps are outside timing and do not run
+in local sampling or walltime mode. In [six fresh processes per revision](https://app.codspeed.io/TanStack/router/runs/6b29787e019791ae1b641339),
+the two 16-match renders and the split-close drain each varied by less than
+0.35% across both revisions.
+
 ## Layout
 
 - `react/` - React Start baseline benchmark + Vitest config

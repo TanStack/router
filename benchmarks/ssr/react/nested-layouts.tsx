@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { setImmediate } from 'node:timers/promises'
 import {
   Outlet,
   createMemoryHistory,
@@ -15,6 +16,7 @@ import {
   attachRouterServerSsrUtils,
   renderRouterToString,
 } from '@tanstack/react-router/ssr/server'
+import { isCodSpeedAnalysis } from '../../cpu-simulation'
 import { ssrBench } from '../bench'
 import type { AnyRoute, AnyRouter } from '@tanstack/react-router'
 
@@ -121,6 +123,10 @@ export function nestedLayoutBench(
     },
     {
       async beforeEach() {
+        // End the previous warmup's job before setting up the next render.
+        if (isCodSpeedAnalysis()) {
+          await setImmediate()
+        }
         router = createRouter({
           routeTree,
           history: createMemoryHistory({ initialEntries: [path] }),
