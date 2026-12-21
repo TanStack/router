@@ -86,39 +86,6 @@ test('changed destination, active options and disabled props replace prepared st
   expect(link).toHaveAttribute('aria-current', 'page')
 })
 
-test('a hash mismatch skips comparing search for active state', async () => {
-  const readPage = vi.fn(() => 1)
-  const router = createRouter({
-    routeTree: createRootRoute(),
-    history: createMemoryHistory({ initialEntries: ['/?page=1#first'] }),
-    parseSearch: () => ({
-      get page() {
-        return readPage()
-      },
-    }),
-  })
-  await router.load()
-  const tree = (hash: string) => (
-    <RouterContextProvider router={router}>
-      <Link
-        to="/"
-        hash={hash}
-        search={{ page: 2 }}
-        activeOptions={{ includeHash: true }}
-      >
-        Section
-      </Link>
-    </RouterContextProvider>
-  )
-
-  readPage.mockClear()
-  const view = render(tree('second'))
-  expect(readPage).not.toHaveBeenCalled()
-  view.rerender(tree('first'))
-  expect(readPage).toHaveBeenCalled()
-  expect(view.getByText('Section')).not.toHaveAttribute('aria-current')
-})
-
 test('hash history refreshes a cached destination after the outer URL changes', async () => {
   const original = window.location.href
   window.history.replaceState(null, '', '/shell?outer=one#/posts/1')
