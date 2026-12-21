@@ -1,0 +1,181 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { createMemoryHistory } from '@tanstack/history'
+import { BaseRootRoute, BaseRoute } from '../src'
+import { createTestRouter } from './routerTestUtils'
+
+beforeEach(() => {
+  vi.useFakeTimers()
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+const wait = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+function setup(
+  options: { guardMs?: number; loaderMs?: number; pendingMinMs?: number } = {},
+) {
+  const { guardMs = 0, loaderMs = 1000, pendingMinMs = 0 } = options
+  const root = new BaseRootRoute({})
+  const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+  // Has no pending component of its own.
+  const parent = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/parent',
+    beforeLoad: () => (guardMs ? wait(guardMs) : undefined),
+  })
+  const child = new BaseRoute({
+    getParentRoute: () => parent,
+    path: '/child',
+    validateSearch: (search: Record<string, unknown>) => ({
+      revision: Number(search.revision ?? 0),
+    }),
+    loader: () => wait(loaderMs),
+    gcTime: 0,
+    pendingMs: 100,
+    pendingMinMs,
+    pendingComponent: () => null,
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([home, parent.addChildren([child])]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  const visit = (revision: number) =>
+    router.navigate({ to: '/parent/child', search: { revision } })
+  const shown = () => {
+    const match = router.state.matches.at(-1)!
+    return match.routeId === child.id
+      ? [match.status, match.search.revision]
+      : match.routeId
+  }
+  return { router, visit, shown, home }
+}
+
+describe('pending UI timing', () => {
+  test.each([
+    { revisits: 0, name: 'a single navigation' },
+    { revisits: 1, name: 'a navigation that replaces another one' },
+    { revisits: 3, name: 'a navigation that replaces several others' },
+  ])(
+    'a page shows its pending UI below a parent without one: $name',
+    async ({ revisits }) => {
+      const { router, visit, shown, home } = setup({ guardMs: 10 })
+      await router.load()
+
+      let navigation = visit(0)
+      for (let revision = 1; revision <= revisits; revision++) {
+        await vi.advanceTimersByTimeAsync(20)
+        navigation = visit(revision)
+      }
+      const elapsed = revisits * 20
+
+      // A replacement keeps the time at which the first navigation asked for it.
+      await vi.advanceTimersByTimeAsync(99 - elapsed)
+      expect(shown()).toBe(home.id)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(shown()).toEqual(['pending', revisits])
+
+      await vi.runAllTimersAsync()
+      await navigation
+      expect(shown()).toEqual(['success', revisits])
+    },
+  )
+
+  test('visible pending UI follows a replacement navigation once its parent is ready', async () => {
+    const { router, visit, shown } = setup({ guardMs: 10 })
+    await router.load()
+
+    void visit(1)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(shown()).toEqual(['pending', 1])
+
+    const navigation = visit(2)
+    await vi.advanceTimersByTimeAsync(5)
+    expect(shown()).toEqual(['pending', 1])
+    await vi.advanceTimersByTimeAsync(5)
+    expect(shown()).toEqual(['pending', 2])
+
+    await vi.runAllTimersAsync()
+    await navigation
+    expect(shown()).toEqual(['success', 2])
+  })
+
+  test.each([
+    { replaced: false, name: 'the last one finished' },
+    { replaced: true, name: 'another page replaced its pending UI' },
+  ])('a visit waits for pendingMs after $name', async ({ replaced }) => {
+    const { router, visit, shown, home } = setup()
+    await router.load()
+
+    for (const revision of [1, 2]) {
+      const navigation = visit(revision)
+      await vi.advanceTimersByTimeAsync(99)
+      expect(shown()).toBe(home.id)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(shown()).toEqual(['pending', revision])
+      if (!replaced) {
+        await vi.runAllTimersAsync()
+        await navigation
+        expect(shown()).toEqual(['success', revision])
+      }
+      await router.navigate({ to: '/' })
+    }
+  })
+
+  test('a failed load shows no pending UI while a view transition delays it', async () => {
+    const root = new BaseRootRoute({})
+    const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+    const page = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/page',
+      loader: async () => {
+        await wait(90)
+        throw new Error('failed')
+      },
+      errorComponent: () => null,
+      pendingMs: 100,
+      pendingComponent: () => null,
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([home, page]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      defaultViewTransition: true,
+    })
+    await router.load()
+    // The browser updates the page once it has captured the old one.
+    const browser = document as any
+    browser.startViewTransition = (update: () => Promise<void>) => ({
+      updateCallbackDone: wait(20).then(update),
+    })
+    try {
+      const navigation = router.navigate({ to: '/page' })
+      await vi.advanceTimersByTimeAsync(105)
+      expect(router.state.matches.at(-1)?.routeId).toBe(home.id)
+      await vi.advanceTimersByTimeAsync(5)
+      await navigation
+      expect(router.state.matches.at(-1)).toMatchObject({
+        routeId: page.id,
+        status: 'error',
+      })
+    } finally {
+      delete browser.startViewTransition
+    }
+  })
+
+  test('a load that finishes before pendingMs shows no pending UI later', async () => {
+    const { router, visit, shown, home } = setup({ loaderMs: 50 })
+    await router.load()
+
+    const navigation = visit(1)
+    await vi.advanceTimersByTimeAsync(49)
+    expect(shown()).toBe(home.id)
+    await vi.advanceTimersByTimeAsync(1)
+    await navigation
+    for (let elapsed = 50; elapsed < 200; elapsed += 10) {
+      expect(shown()).toEqual(['success', 1])
+      await vi.advanceTimersByTimeAsync(10)
+    }
+  })
+})

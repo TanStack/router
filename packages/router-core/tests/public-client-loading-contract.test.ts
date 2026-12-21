@@ -211,6 +211,44 @@ describe('public client loading contracts', () => {
     expect(loading.isFetching).toBe('loader')
   })
 
+  test('a finished background refresh of a replaced navigation is not reused', async () => {
+    let loads = 0
+    const root = new BaseRootRoute({})
+    const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+    const page = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/page',
+      loader: () => ++loads,
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([home, page]),
+      history: createMemoryHistory(),
+    })
+    const loaded = () => router.state.matches.at(-1)?.loaderData
+    // The browser updates the page once it has captured the old one.
+    const captured = createControlledPromise<void>()
+    const browser = document as any
+    browser.startViewTransition = (update: () => Promise<void>) => ({
+      updateCallbackDone: captured.then(update),
+    })
+    try {
+      await router.load()
+      await router.navigate({ to: '/page' })
+      await router.navigate({ to: '/' })
+
+      const replaced = router.navigate({ to: '/page', viewTransition: true })
+      await vi.waitFor(() => expect(loads).toBe(2))
+      await router.navigate({ to: '/' })
+      captured.resolve()
+      await replaced
+
+      await router.navigate({ to: '/page' })
+      await vi.waitFor(() => expect(loaded()).toBe(3))
+    } finally {
+      delete browser.startViewTransition
+    }
+  })
+
   test('a replacement started by an abort listener can still adopt the first loader', async () => {
     const gate = createControlledPromise<string>()
     const loader = vi.fn(() => gate)

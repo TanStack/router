@@ -838,6 +838,11 @@ There is one pending session in `router._pending` and one absolute deadline:
 reveal deadline -> exact render acknowledgement -> minimum-visible deadline
 ```
 
+A session belongs to one match ID and ends when a load commits. A load that is
+replaced or redirected leaves it to its successor, which either takes it over or
+selects another match and starts its own. A timer that fires for a replaced load
+does nothing.
+
 The session also remembers the pending component identity. An active client
 lane loading a lazy route chunk can install a more specific `pendingComponent`
 after the default fallback has already rendered. Once that pending component is
@@ -855,9 +860,11 @@ publication rendered. A deferred callback that lost ownership cannot install
 its snapshot or start a minimum, even if the adapter settles as rendered.
 
 Core considers actual non-success matches and an exact pending presentation in
-route order. An earlier ineligible successor boundary therefore retires the old
-clock without replacing the painted fallback, and a later occurrence of that
-old boundary in the same transaction cannot resurrect its minimum.
+route order. An earlier boundary without pending UI therefore ends the minimum
+of a deeper fallback that is already painted, without replacing it. Once the
+deeper boundary is the first unresolved one again, core publishes the lane of
+the current transaction there, but the minimum does not start again. A fallback
+that was never shown keeps its reveal deadline.
 
 Hydration or a redirect can leave an already visible pending presentation
 without a pending session that owns its original acknowledgement. When there is

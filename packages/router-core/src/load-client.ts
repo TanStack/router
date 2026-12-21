@@ -247,12 +247,15 @@ export type LoadTransaction = [
 ]
 
 export type PendingSession = [
-  generation: LoadTransaction,
-  boundaryId: string,
-  /** Pending reveal time until acknowledged, then minimum-visible-until time. */
+  matchId: string,
+  /**
+   * When to show the fallback. Once shown: until when it has to stay, or 0
+   * while it has not rendered.
+   */
   deadline: number,
   revealTimer?: ReturnType<typeof setTimeout>,
-  ack?: Promise<boolean> | true,
+  // The load and the component that the shown fallback comes from.
+  shownBy?: LoadTransaction,
   component?: unknown,
 ]
 
@@ -1330,133 +1333,92 @@ function offerPending(router: AnyRouter, tx: LoadTransaction): void {
   }
   const matches = tx[3 /* matches */]
   const presented = router.stores.published.get()
-  let session = router._pending
-  for (let index = 0; index < matches.length; index++) {
-    const match = matches[index]!
-    const success = !isTerminalMatch(match)
-    const presentedPending = isPresentedPending(match, presented[index])
-    if (success && !presentedPending) {
-      continue
-    }
-    const route = getRoute(router, match as WorkMatch)
-    const delay =
-      success || match.invalid
-        ? 0
-        : (route.options.pendingMs ?? router.options.defaultPendingMs)
-    const component =
-      route.options.pendingComponent ??
-      (router.options as any).defaultPendingComponent
-    if (!component || typeof delay !== 'number' || delay === Infinity) {
-      if (session) {
-        session[0 /* generation */] = tx
-        session[2 /* deadline */] = 0
-        session[4 /* ack */] = true
-      }
-      return
-    }
-    const min =
-      route.options.pendingMinMs ?? router.options.defaultPendingMinMs ?? 0
-    let tookOver = false
-    if (session?.[1 /* boundaryId */] === match.id) {
-      tookOver = session[0 /* generation */] !== tx
-      session[0 /* generation */] = tx
-    } else {
-      clearTimeout(session?.[3 /* revealTimer */])
-      router._pending = session = undefined
-    }
-    if (!session) {
-      // Hydration and redirects can preserve pending presentation without a session.
-      // Do not delay it again; conservatively start pendingMinMs from now.
-      router._pending = session = [
-        tx,
-        match.id,
-        presentedPending ? Date.now() + min : tx[4 /* startedAt */] + delay,
-        undefined,
-        presentedPending || undefined,
-        component,
-      ]
-    }
-    if (
-      session[4 /* ack */] &&
-      !tookOver &&
-      session[5 /* component */] === component
-    ) {
-      return
-    }
-    session[5 /* component */] = component
-    if (!session[4 /* ack */]) {
-      clearTimeout(session[3 /* revealTimer */])
-      const remaining = session[2 /* deadline */] - Date.now()
-      if (remaining > 0) {
-        session[3 /* revealTimer */] = setTimeout(
-          () => offerPending(router, tx),
-          remaining,
-        )
-        return
-      }
-      session[2 /* deadline */] = 0
-    }
-    // Adapters may defer the transition until after the guard or loader
-    // starts. Snapshot at publication, retaining the exact offered identity.
-    const offered: Array<WorkMatch> = []
-    const ack = (session[4 /* ack */] = router
-      .startTransition(() => {
-        if (router._tx !== tx) {
-          return
-        }
-        for (const candidate of matches) {
-          offered.push({ ...candidate, _flight: undefined })
-        }
-        offered[index]!.status = 'pending'
-        router.stores.setMatches(offered)
-      }, offered)
-      .then((rendered) => {
-        if (
-          rendered &&
-          router.stores.published.get() === offered &&
-          router._pending === session &&
-          session![4 /* ack */] === ack &&
-          !session![2 /* deadline */]
-        ) {
-          session![2 /* deadline */] = Date.now() + min
-        }
-        return rendered
-      }))
+  const index = matches.findIndex(
+    (match, position) =>
+      isTerminalMatch(match) || isPresentedPending(match, presented[position]),
+  )
+  const match = matches[index] as WorkMatch | undefined
+  if (!match) {
     return
   }
-}
-
-/**
- * Cancels pending UI timing unless the current successor can take over the
- * same boundary that remains painted.
- */
-function finishPending(router: CoordinatorRouter, tx: LoadTransaction): void {
-  const session = router._pending
-  if (
-    router._tx === tx ||
-    !router._tx?.[3 /* matches */].some(
-      (match) => match.id === session?.[1 /* boundaryId */],
-    )
-  ) {
-    clearTimeout(session?.[3 /* revealTimer */])
-    router._pending = undefined
+  const options = getRoute(router, match).options
+  const component =
+    options.pendingComponent ?? (router.options as any).defaultPendingComponent
+  const delay =
+    match.invalid || !isTerminalMatch(match)
+      ? 0
+      : (options.pendingMs ?? router.options.defaultPendingMs)
+  let session = router._pending
+  if (!component || !(delay! < Infinity)) {
+    if (session?.[3 /* shownBy */]) {
+      // The fallback of a deeper match stays, but nothing waits for it.
+      session[1 /* deadline */] = Date.now()
+    }
+    return
   }
+  const min = options.pendingMinMs ?? router.options.defaultPendingMinMs ?? 0
+  if (session?.[0 /* matchId */] !== match.id) {
+    // Hydration and redirects can preserve pending presentation without a session.
+    // Do not delay it again; conservatively start pendingMinMs from now.
+    router._pending = session = isPresentedPending(match, presented[index])
+      ? [match.id, Date.now() + min, undefined, tx, component]
+      : [match.id, tx[4 /* startedAt */] + delay!]
+  }
+  if (!session[3 /* shownBy */]) {
+    clearTimeout(session[2 /* revealTimer */])
+    const remaining = session[1 /* deadline */] - Date.now()
+    if (remaining > 0) {
+      session[2 /* revealTimer */] = setTimeout(
+        () => offerPending(router, tx),
+        remaining,
+      )
+      return
+    }
+    session[1 /* deadline */] = 0
+  } else if (
+    session[3 /* shownBy */] === tx &&
+    session[4 /* component */] === component
+  ) {
+    return
+  }
+  session[3 /* shownBy */] = tx
+  session[4 /* component */] = component
+  // Adapters may defer the transition until after the guard or loader
+  // starts. Snapshot at publication, retaining the exact offered identity.
+  const offered: Array<WorkMatch> = []
+  void router
+    .startTransition(() => {
+      if (router._tx !== tx) {
+        return
+      }
+      for (const candidate of matches) {
+        offered.push({ ...candidate, _flight: undefined })
+      }
+      offered[index]!.status = 'pending'
+      router.stores.setMatches(offered)
+    }, offered)
+    .then((rendered) => {
+      // A load that was replaced in the meantime offered nothing.
+      if (rendered && offered.length && !session[1 /* deadline */]) {
+        session[1 /* deadline */] = Date.now() + min
+      }
+    })
 }
 
-/** The time an acknowledged pending fallback must still stay visible. */
+/** The time a rendered pending fallback must still stay visible. */
 function pendingMinimum(
   router: CoordinatorRouter,
   tx: LoadTransaction,
 ): Promise<unknown> | undefined {
   const session = router._pending
   if (router._tx === tx && session) {
-    clearTimeout(session[3 /* revealTimer */])
-    const remaining = session[2 /* deadline */] - Date.now()
+    clearTimeout(session[2 /* revealTimer */])
+    const remaining = session[1 /* deadline */] - Date.now()
     if (
-      session[4 /* ack */] &&
+      session[3 /* shownBy */] &&
       remaining > 0 &&
       _getRenderedMatches(tx[3 /* matches */]).some(
-        (match) => match.id === session[1 /* boundaryId */],
+        (match) => match.id === session[0 /* matchId */],
       )
     ) {
       let timer: ReturnType<typeof setTimeout> | undefined
@@ -1614,29 +1576,19 @@ async function runClientTransaction(
 
   // Only a redirect or a cancellation is a tuple.
   if (typeof result === 'object') {
-    const follow = result[0 /* kind */] === REDIRECTED && router._tx === tx
-    if (!follow || !result[2 /* location */]) {
-      finishPending(router, tx)
-    }
-    transferMatchResources(router, tx[3 /* matches */])
+    transferMatchResources(router, matches)
     tx[3 /* matches */] = []
-    if (!follow) {
-      return
+    if (result[0 /* kind */] === REDIRECTED && router._tx === tx) {
+      if (process.env.NODE_ENV !== 'production' && tx[5 /* refresh */]) {
+        router._refreshNextLoad = true
+      }
+      await followRedirect(router, tx, result)
     }
-    if (router._tx !== tx) {
-      finishPending(router, tx)
-      return
-    }
-    if (process.env.NODE_ENV !== 'production' && tx[5 /* refresh */]) {
-      router._refreshNextLoad = true
-    }
-    await followRedirect(router, tx, result)
     return
   }
+  // The load that replaced this one already released its matches.
   const superseded = () => {
     if (router._tx !== tx) {
-      finishPending(router, tx)
-      transferMatchResources(router, matches)
       void result?.()
       return true
     }
@@ -1665,7 +1617,7 @@ async function runClientTransaction(
       return
     }
     const commit = () => {
-      finishPending(router, tx)
+      router._pending = undefined
       commitMatches(router, tx, matches, resolvedPrefix)
       if (router._tx !== tx) {
         return
