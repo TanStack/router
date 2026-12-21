@@ -312,6 +312,12 @@ Both paths use the same script-close profile.
 Both paths set `progressiveChunkSize` to positive infinity so React does not split completed Suspense boundaries into separate patches based only on output size.
 The adapter does not inspect the React version.
 
+For a held readable render, the adapter and the transform's `start` share
+one abortable wait for React's `allReady`. The transform owns the reader and
+observes failures immediately, but does not pull before React can inline
+the completed Suspense content. Readiness failure cancels the renderer
+through the same finalizer as a stream failure.
+
 ### Solid
 
 The Solid adapter preserves each complete shell or patch string as one renderer record.
