@@ -232,6 +232,8 @@ export const nullReplaceEqualDeep: typeof replaceEqualDeep = (prev, next) =>
  * Return `prev` for deeply equal values; otherwise return an object already
  * containing the resolved children or create a copy with the shared children.
  * Getters and own `__proto__` keys in ordinary object copies are unsupported.
+ * Any compared object may have its getters or Proxy traps called, even when
+ * hidden keys or symbols mean `next` is returned as is.
  * Do not use this with signals.
  */
 export function replaceEqualDeep<T>(
@@ -354,9 +356,9 @@ function replaceContainers(
   }
 
   const copy: any = nullProto ? createNull() : {}
-  for (let i = 0; i < length; i++) {
-    const key = nextKeys[i]
-    copy[key] = i < prefix ? next[key] : prevKeys[i]
+  for (let j = 0; j < length; j++) {
+    const key = nextKeys[j]
+    copy[key] = j < prefix ? next[key] : prevKeys[j]
   }
   return copy
 }
