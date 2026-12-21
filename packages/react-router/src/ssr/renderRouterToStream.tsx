@@ -10,6 +10,10 @@ import {
 import type { AnyRouter } from '@tanstack/router-core'
 import type { ReactNode } from 'react'
 
+// React 19 emits the document close as a postamble. React 18 can still
+// append Suspense patches after it, even on the readable renderer.
+const documentCloseAtEnd = ReactDOMServer.version?.startsWith('19.')
+
 const noop = () => {}
 
 function createCleanupAbortError() {
@@ -71,6 +75,7 @@ export const renderRouterToStream = async ({
         installingTransform = true
         responseStream = transformReadableStreamWithRouter(router, stream, {
           rendererSafePoint: 'script-close',
+          _documentCloseAtEnd: documentCloseAtEnd,
           signal,
           _rendererReady: ready,
           onAbort(reason) {
@@ -131,6 +136,7 @@ export const renderRouterToStream = async ({
           Readable.toWeb(reactAppPassthrough),
           {
             rendererSafePoint: 'script-close',
+            _documentCloseAtEnd: documentCloseAtEnd,
             signal,
             onAbort: abortPipeable,
           },

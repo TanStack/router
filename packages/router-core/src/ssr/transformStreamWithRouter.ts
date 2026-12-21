@@ -47,6 +47,8 @@ export type TransformStreamWithRouterOptions = {
 }
 
 type ReadableTransformOptions = TransformStreamWithRouterOptions & {
+  /** @private The renderer emits no bytes after a canonical document close. */
+  _documentCloseAtEnd?: boolean
   /** @private Delay the first renderer read, not the stream's lifetime or cancellation. */
   _rendererReady?: Promise<void>
 }
@@ -748,7 +750,9 @@ function makeMergeStream(
     const matchStart = (documentCloseIndex ??= findExactBytes(
       value,
       DOCUMENT_CLOSE_BYTES,
-      appOffset,
+      opts?._documentCloseAtEnd
+        ? Math.max(appOffset, value.length - DOCUMENT_CLOSE_BYTES.length)
+        : appOffset,
       DOCUMENT_CLOSE_ANCHOR_INDEX,
       value.length,
       DOCUMENT_CLOSE_ANCHOR_NEEDLE,
