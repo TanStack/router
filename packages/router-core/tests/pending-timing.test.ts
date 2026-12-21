@@ -111,6 +111,27 @@ describe('pending UI timing', () => {
     expect(shown()).toEqual(['success', 2])
   })
 
+  test('visible pending UI follows a replacement navigation that already has its data', async () => {
+    const { router, visit, shown } = setup({ loaderMs: 110, pendingMinMs: 100 })
+    renderUpdates(router)
+    await router.load()
+
+    void visit(1)
+    await vi.advanceTimersByTimeAsync(150)
+    expect(shown()).toEqual(['pending', 1])
+
+    const navigation = visit(2)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(shown()).toEqual(['pending', 2])
+
+    // The replacement does not start pendingMinMs again.
+    await vi.advanceTimersByTimeAsync(49)
+    expect(shown()).toEqual(['pending', 2])
+    await vi.advanceTimersByTimeAsync(1)
+    await navigation
+    expect(shown()).toEqual(['success', 2])
+  })
+
   test('a page with a synchronous guard and nothing to load shows no pending UI', async () => {
     const root = new BaseRootRoute({})
     const home = new BaseRoute({ getParentRoute: () => root, path: '/' })

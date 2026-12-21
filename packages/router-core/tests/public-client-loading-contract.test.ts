@@ -309,6 +309,72 @@ describe('public client loading contracts', () => {
     }
   })
 
+  test('a page whose component has to be prepared shows its refreshed data', async () => {
+    const loader = vi
+      .fn()
+      .mockReturnValueOnce('first')
+      .mockReturnValue('second')
+    const root = new BaseRootRoute({})
+    const page = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/',
+      loader,
+      component: Object.assign(() => null, { preload: async () => {} }),
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([page]),
+      history: createMemoryHistory(),
+    })
+    await router.load()
+    await router.load()
+    await vi.waitFor(() =>
+      expect(router.state.matches.at(-1)?.loaderData).toBe('second'),
+    )
+  })
+
+  test('a page stays stale when a preload and the navigation to it share a loader', async () => {
+    vi.useFakeTimers()
+    const refresh = createControlledPromise<string>()
+    const loader = vi
+      .fn()
+      .mockReturnValueOnce('first')
+      .mockReturnValueOnce(refresh)
+      .mockReturnValue('third')
+    const root = new BaseRootRoute({})
+    const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+    const page = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/page',
+      loader,
+      staleTime: 0,
+      preloadStaleTime: 30_000,
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([home, page]),
+      history: createMemoryHistory({ initialEntries: ['/page'] }),
+    })
+    const loaded = () => router.state.matches.at(-1)?.loaderData
+    await router.load()
+    await router.navigate({ to: '/' })
+
+    // The cached data is too old for a preload as well.
+    vi.advanceTimersByTime(30_000)
+    const preload = router.preloadRoute({ to: '/page' })
+    await router.navigate({ to: '/page' })
+    expect(loaded()).toBe('first')
+    refresh.resolve('second')
+    await preload
+    await vi.advanceTimersByTimeAsync(0)
+    expect(loaded()).toBe('second')
+    expect(loader).toHaveBeenCalledTimes(2)
+
+    // The page was visited, so preloadStaleTime no longer applies to it.
+    await router.navigate({ to: '/' })
+    await router.navigate({ to: '/page' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(loaded()).toBe('third')
+  })
+
   test('a replacement started by an abort listener can still adopt the first loader', async () => {
     const gate = createControlledPromise<string>()
     const loader = vi.fn(() => gate)

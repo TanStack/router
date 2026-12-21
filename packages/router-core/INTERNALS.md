@@ -508,7 +508,8 @@ settles; existing leases keep that outcome alive only for consumers that already
 joined, while later planners start a fresh generation. Releasing the last lease
 removes a successful generation only if it is still the current registry entry,
 then aborts its controller. Every copied semantic match that retains a flight
-must acquire a lease, and every discarded match must release one exactly once.
+must acquire a lease or take over the one of the match it replaces, and every
+discarded match must release one exactly once.
 
 There is one short exception to normal zero-lease cleanup. When one navigation
 replaces another with the same match ID, the predecessor's loader flight can
@@ -951,17 +952,17 @@ start until the foreground transition acknowledgement settles. A fast refresh
 therefore cannot replace the exact generation that the framework still needs to
 acknowledge.
 
-When background tasks exist, the lane starts observing their settlement as
-soon as its foreground work is reduced and returns the function that finishes
-the refresh. The transaction calls it after the foreground acknowledgement, so
-a refresh that already settled publishes at once. A redirect from a refreshing
-match must be seen when it settles, which is why the observer is not created
-later. The function checks ownership itself; holding it does not grant
-permission to publish or define when the lane is complete.
+When background tasks exist, the lane returns the function that finishes the
+refresh. The transaction calls it after the foreground acknowledgement, so a
+refresh that already settled publishes at once. The function checks ownership
+itself; holding it does not grant permission to publish or define when the lane
+is complete.
 
 Background work starts from an exact committed base. Before projection it uses a
 fully private lane, including clones of untouched matches, so asynchronous asset
-hooks cannot mutate committed objects without a store publication.
+hooks cannot mutate committed objects without a store publication. The clones
+hold no leases of their own. Once published, they take over those of the
+matches they replace.
 
 Final background publication requires both:
 
@@ -971,7 +972,7 @@ router._committed is the exact base
 ```
 
 If either check fails, the entire staged lane is discarded and all candidate
-and clone resources are released. A successful background publication replaces
+resources are released. A successful background publication replaces
 the semantic/presented lane atomically but does not change location, foreground
 status, or foreground navigation lifecycle events.
 
@@ -1083,8 +1084,10 @@ it compares the current cache entry for its match ID with the entry captured whe
 that task was planned. It cannot overwrite a cache generation installed since
 that plan. Admission does not wait for whole-lane success. A distinct successful
 generation may coexist with an older committed same-ID generation; this changes
-future planning precedence, not current presentation. A duplicate sharing the
-already accepted flight is discarded.
+future planning precedence, not current presentation. A preload that shares the
+loader of a stale cached page with the navigation to it admits nothing once that
+navigation committed: the commit removed the entry the preload was planned with.
+Otherwise the visited page would be as fresh as a preloaded one.
 
 `preloadRoute` also works on a server router. It runs the same speculative
 protocol with `preload: true`, returns its matches, and does not replace the

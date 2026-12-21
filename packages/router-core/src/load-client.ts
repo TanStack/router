@@ -468,18 +468,15 @@ function settleInto(
   result: LoaderOutcome,
   preload: boolean,
 ): asserts match is SettledMatch {
-  if (result[0 /* kind */] === REDIRECTED) {
-    return
-  }
-  // Reduction installs only the selected terminal failure. Every other
-  // settled attempt remains a renderable, stale match in that lane.
-  match.status = 'success'
   if (result[0 /* kind */] === SUCCESS) {
     match.loaderData = result[1 /* data */]
     match.invalid = false
     match.updatedAt = Date.now()
     match.preload = preload
-  } else {
+  } else if (result[0 /* kind */] !== REDIRECTED) {
+    // Reduction installs only the selected terminal failure. Every other
+    // settled attempt remains a renderable, stale match in that lane.
+    match.status = 'success'
     match.invalid = true
   }
 }
@@ -490,17 +487,11 @@ function cacheLoaderMatch(
   planned: AnyRouteMatch | undefined,
 ): void {
   const current = router._cache.get(match.id) as WorkMatch | undefined
-  if (
-    current !== planned ||
-    router._committed.some(
-      (candidate) =>
-        candidate.id === match.id &&
-        (candidate as WorkMatch)._flight === match._flight,
-    )
-  ) {
+  if (current !== planned) {
     return
   }
-  const cached = { ...match, context: {} }
+  // The page of a loaded match can still be missing its code.
+  const cached = { ...match, status: 'success' as const, context: {} }
   if (cached._flight) {
     cached._flight[2 /* leases */]++
   }
@@ -680,35 +671,32 @@ async function projectLane(
  */
 async function executeClientLane(
   router: AnyRouter,
-  controller: AbortController,
-  redirects: number,
-  location: ParsedLocation,
-  matches: Array<WorkMatch>,
-  // The committed matches this lane was matched against.
-  base: Array<AnyRouteMatch>,
-  // Only a navigation has a transaction: a preload has none.
-  tx?: LoadTransaction,
+  tx: LoadTransaction,
+  // The transaction of a preload never becomes the current one.
+  preload: boolean,
   sync?: boolean,
   forceStaleReload?: boolean,
   resolvedPrefix?: number,
 ): Promise<ControlOutcome | Refresh | undefined> {
+  const [controller, redirects, location] = tx
+  const matches: Array<WorkMatch> = tx[3 /* matches */]
   if (resolvedPrefix === matches.length) {
     return
   }
   const signal = controller.signal
-  const preload = !tx
+  // The committed matches this lane was matched against.
+  const base = router._committed
   const presented = router.stores.published.get()
-  const onReady = tx && (() => offerPending(router, tx))
+  const onReady = () => offerPending(router, tx)
   const tasks: Array<LoaderTask> = []
   // Page code that the matches of the lane render with.
   const pages: Array<[index: number, ready: Promise<void>]> = []
   // Loaders that refresh stale data while the lane already shows it.
   const refreshes: Array<RefreshTask> = []
-  let refreshed: Promise<IndexedOutcome | undefined>
   let retainedEnd: number
   // What the loader of the next planned match is handed as its parent.
   let parentLoad: Promise<LoaderOutcome> | undefined
-  let parentCandidate: WorkMatch | undefined
+  let parentTarget: WorkMatch | undefined
 
   // A redirect that cannot be followed is an error of its route.
   const resolve = (route: AnyRoute, outcome: LoaderOutcome): LoaderOutcome => {
@@ -849,27 +837,23 @@ async function executeClientLane(
     const routeOptions = route.options
     const routeLoader = routeOptions.loader
     const successful = match.status === 'success'
-    const preloadable = !preload || routeOptions.preload !== false
-    const parent = parentCandidate ?? matches[index - 1]
+    const parent = parentTarget ?? matches[index - 1]
     const parentLoaded = parentLoad
-    parentLoad = parentCandidate = undefined
-    let semanticParent: Promise<WorkMatch> | undefined
     // Even a warm parent delivers asynchronously so observers cannot
     // supersede this lane before the child loader starts.
     const readParent = () =>
-      parent &&
-      (semanticParent ??= Promise.resolve(parentLoaded).then(() => parent))
+      parent && Promise.resolve(parentLoaded).then(() => parent)
     // A match that is new to the lane always loads.
     let reload = !successful
-    let reloadFailure: LoaderOutcome | undefined
     let loader: RouteLoaderFn<any> | undefined
+    let outcome: Promise<LoaderOutcome> | undefined
     let plannedCacheMatch: AnyRouteMatch | undefined
     // A loader that another lane already runs for this match.
     let donor: LoaderFlight | undefined
     let background = false
     if (routeLoader) {
-      const isLoaderFn = typeof routeLoader === 'function'
-      loader = isLoaderFn ? routeLoader : routeLoader.handler
+      loader =
+        typeof routeLoader === 'function' ? routeLoader : routeLoader.handler
       plannedCacheMatch = router._cache.get(match.id)
       let configured
       if (successful) {
@@ -902,13 +886,12 @@ async function executeClientLane(
         } catch (cause) {
           match.invalid = true
           releaseFlight(router, match)
-          reloadFailure = fail(route, cause)
+          outcome = Promise.resolve(fail(route, cause))
         }
       }
       // Normal navigation can adopt a running generation without starting a reload.
       if (
-        !reloadFailure &&
-        preloadable &&
+        !outcome &&
         (reload || (!preload && configured === undefined)) &&
         !(
           process.env.NODE_ENV !== 'production' && router._tx?.[5 /* refresh */]
@@ -921,22 +904,23 @@ async function executeClientLane(
       }
       // Stale data stays on screen while its loader runs.
       background = !!(
-        preloadable &&
         (reload || donor) &&
         'loaderData' in match &&
         successful &&
         !preload &&
         !sync &&
-        ((isLoaderFn ? undefined : routeLoader.staleReloadMode) ??
+        ((routeLoader as { staleReloadMode?: string }).staleReloadMode ??
           router.options.defaultStaleReloadMode) !== 'blocking'
       )
     } else {
       // Without a loader there is nothing to refresh.
       match.invalid = false
     }
-    const blocking = preloadable && (reload || !!donor) && !background
-    // Pending UI only follows matches that are not on screen yet.
-    const notify = index >= retainedEnd ? onReady : undefined
+    if (preload && routeOptions.preload === false) {
+      reload = false
+      donor = undefined
+    }
+    const blocking = (reload || !!donor) && !background
     if (donor) {
       donor[2 /* leases */]++
     }
@@ -949,62 +933,53 @@ async function executeClientLane(
         match.status = 'pending'
       }
     }
-    // Whichever finishes first, the page and its data must both be ready
-    // before pending UI can move on to the next match.
-    let waitingForBoth = false
-    const ready = () => {
-      if (waitingForBoth) {
-        waitingForBoth = false
-      } else {
-        match.status = 'success'
-        notify?.()
-      }
-    }
     const target = background
       ? { ...match, status: 'pending' as const, preload: false, _flight: donor }
       : match
-    const accept = (result: LoaderOutcome) => {
-      settleInto(target, result, preload)
-      if (!background && result[0 /* kind */] === SUCCESS && !signal.aborted) {
-        if (routeLoader) {
-          cacheLoaderMatch(router, target, plannedCacheMatch)
-        }
-        if (waitingForBoth) {
-          waitingForBoth = false
-          match.status = 'pending'
-        } else if (routeLoader) {
-          notify?.()
-        }
+    // Pending UI moves on to the next match once the data of this one and the
+    // code of its page are there, whichever comes first.
+    let missing = 1
+    const arrived = () => {
+      if (!--missing) {
+        target.status = 'success'
+        onReady()
       }
-      return result
     }
-    // Component preparation may join a blocking flight or supersede the
-    // navigation before its private refresh starts.
-    const startLoader = () =>
-      load(target, route, loader!, readParent()).then(accept)
-    const outcome = reloadFailure
-      ? Promise.resolve(reloadFailure)
-      : blocking && loader
-        ? startLoader()
-        : undefined
+    if (loader && (blocking || background)) {
+      outcome = load(target, route, loader, readParent()).then((result) => {
+        settleInto(target, result, preload)
+        if (result[0 /* kind */] === SUCCESS) {
+          if (blocking && !signal.aborted) {
+            cacheLoaderMatch(router, target, plannedCacheMatch)
+          }
+          arrived()
+        }
+        return result
+      })
+    }
     const lazy = loadOptions(route)
     if (
       lazy ||
       (routeOptions.component as PreloadableObj | undefined)?.preload ||
       (routeOptions.pendingComponent as PreloadableObj | undefined)?.preload
     ) {
-      const pageReady = blocking && index >= retainedEnd ? ready : undefined
-      waitingForBoth = !!pageReady
+      if (blocking) {
+        missing++
+      }
       const open = () => {
         // A spinner may become visible during the load, but its code is not
         // needed to commit the page or its fallback.
-        const shown = lazy ? notify : undefined
+        const shown = lazy ? onReady : undefined
         void preloadComponent(
           routeOptions.pendingComponent,
           shown && signal,
           shown,
         )
-        return preloadComponent(routeOptions.component, signal, pageReady)
+        return preloadComponent(
+          routeOptions.component,
+          signal,
+          blocking ? arrived : undefined,
+        )
       }
       let page: Promise<void> | undefined
       if (lazy) {
@@ -1028,25 +1003,22 @@ async function executeClientLane(
     }
     if (background) {
       match.invalid = false
-      parentCandidate = target
-      refreshes.push([index, (parentLoad = startLoader()), target])
-      return
+      refreshes.push([index, outcome!, target])
+    } else if (outcome) {
+      tasks.push([index, outcome])
+    } else if (blocking && !--missing) {
+      match.status = 'success'
     }
-    if (blocking && !outcome) {
-      accept([SUCCESS, undefined])
-    }
-    // A warm match can take over an existing spinner, but must not offer
-    // pending UI for a descendant that hasn't been planned yet.
+    // Later matches are not planned yet: only offer pending UI for this one.
+    // A fallback that an earlier load shows follows this load at once.
     if (
-      blocking &&
-      (match.status === 'pending' ||
-        isPresentedPending(match, presented[index]))
+      match.status === 'pending' ||
+      isPresentedPending(match, presented[index])
     ) {
-      notify?.()
+      onReady()
     }
-    if (outcome) {
-      tasks.push([index, (parentLoad = outcome)])
-    }
+    parentLoad = outcome
+    parentTarget = target
   }
 
   // Puts a failure on the match that displays it and waits for the code that
@@ -1064,7 +1036,7 @@ async function executeClientLane(
       end = (failure[2 /* boundary */] ?? getBoundary(router, lane, failure))[1]
       planned = installFailure(lane, failure)
     } else if (planned) {
-      onReady?.()
+      onReady()
     }
     // The fallback and the pages above it load together.
     const fallback =
@@ -1085,72 +1057,59 @@ async function executeClientLane(
   const drop = () =>
     transferMatchResources(
       router,
-      refreshes.splice(0).map((task) => task[2 /* candidate */]),
+      refreshes.map((task) => task[2 /* candidate */]),
     )
 
   const refresh: Refresh = async () => {
     // Only the lane that is still on screen can be refreshed.
-    const current = () => router._tx === tx && router._committed === matches
-    const failure = current() ? await refreshed : undefined
-    const control =
-      failure && failure[1 /* outcome */][0 /* kind */] >= REDIRECTED
-        ? failure[1 /* outcome */]
-        : undefined
-    if (control || !current()) {
-      drop()
-      if (control?.[0 /* kind */] === REDIRECTED && current()) {
-        await followRedirect(router, tx!, control)
-      }
-      return
-    }
-    // The committed matches stay as they are: the refresh publishes copies.
-    const next: Array<WorkMatch> = matches.map((match) => ({ ...match }))
-    acquireMatchResources(next)
-    for (const [index, , candidate] of refreshes) {
-      const match = next[index]!
-      if (candidate.status === 'pending') {
-        // The redirect of a match that is not shown keeps the accepted data.
-        releaseFlight(router, candidate)
-        match.isFetching = false
-        continue
-      }
-      releaseFlight(router, match)
-      next[index] =
-        !failure && isTerminalMatch(match)
-          ? {
-              ...candidate,
-              status: match.status,
-              error: match.error,
-              _error: match._error,
-              _notFound: match._notFound,
-            }
-          : candidate
-    }
-    try {
+    const current = () => !signal.aborted && router._committed === matches
+    const failure = current()
+      ? await settleTasks(
+          refreshes,
+          undefined,
+          _getRenderedMatches(matches).length,
+        )
+      : undefined
+    const outcome = failure?.[1 /* outcome */]
+    if (current() && !(outcome && outcome[0 /* kind */] >= REDIRECTED)) {
+      // The committed matches stay as they are: the refresh publishes copies.
+      const next: Array<WorkMatch> = matches.map((match) => ({
+        ...match,
+        isFetching: false,
+      }))
+      const released = refreshes.map(([index, , candidate]) => {
+        const match = next[index]!
+        if (candidate.status === 'pending') {
+          // The redirect of a match that is not shown keeps the accepted data.
+          return candidate
+        }
+        next[index] =
+          !failure && isTerminalMatch(match)
+            ? {
+                ...candidate,
+                status: match.status,
+                error: match.error,
+                _error: match._error,
+                _notFound: match._notFound,
+              }
+            : candidate
+        return matches[index]!
+      })
       if (failure) {
-        await place(next, failure)
+        // A fallback that cannot be prepared fails when it renders.
+        await place(next, failure).catch(() => {})
       }
-    } catch (cause) {
-      transferMatchResources(router, next)
-      if (cause === signal) {
+      await projectLane(router, next, signal)
+      if (current()) {
+        publishMatches(router, next)
+        transferMatchResources(router, released)
         return
       }
-      throw cause
     }
-    await projectLane(router, next, signal)
-    if (!current()) {
-      transferMatchResources(router, next)
-      return
+    drop()
+    if (outcome?.[0 /* kind */] === REDIRECTED && current()) {
+      await followRedirect(router, tx, outcome)
     }
-    for (const match of next) {
-      const cached = router._cache.get(match.id) as WorkMatch | undefined
-      if (cached?._flight && cached._flight === match._flight) {
-        router._cache.delete(match.id)
-        releaseFlight(router, cached)
-      }
-    }
-    publishMatches(router, next)
-    transferMatchResources(router, matches)
   }
 
   try {
@@ -1226,7 +1185,7 @@ async function executeClientLane(
           setFetching(router, match, 'beforeLoad', controller)
           if (index >= retainedEnd) {
             match.status = 'pending'
-            onReady?.()
+            onReady()
           }
           result = await waitFor(result, signal)
         }
@@ -1260,9 +1219,7 @@ async function executeClientLane(
     for (let index = start; index < end && !signal.aborted; index++) {
       plan(index)
     }
-    if (tx) {
-      releaseReserved(router, tx)
-    }
+    releaseReserved(router, tx)
     // A lane without loaders, imports or failures is ready as matched.
     if (tasks.length || pages.length || failure || planned) {
       const control = await place(
@@ -1285,14 +1242,6 @@ async function executeClientLane(
   if (signal.aborted) {
     drop()
     return CANCELED_OUTCOME
-  }
-  if (refreshes.length) {
-    // Settles while the lane commits, so a finished refresh publishes at once.
-    refreshed = settleTasks(
-      refreshes,
-      undefined,
-      _getRenderedMatches(matches).length,
-    )
   }
   await projectLane(router, matches, signal)
   return refreshes.length ? refresh : undefined
@@ -1547,12 +1496,8 @@ async function runClientTransaction(
   const matches = tx[3 /* matches */]
   const result = await executeClientLane(
     router,
-    tx[0 /* controller */],
-    tx[1 /* redirects */],
-    tx[2 /* location */],
-    matches,
-    router._committed,
     tx,
+    false,
     sync,
     forceStaleReload,
     resolvedPrefix,
@@ -1813,7 +1758,6 @@ export async function preloadClientRoute<
     opts as Parameters<typeof router.buildLocation>[0],
   )
   for (let redirects = 0; ; redirects++) {
-    const base = router._committed
     const controller = new AbortController()
     let matches: Array<AnyRouteMatch> | undefined
     let active: boolean | Map<AbortController, Array<AnyRouteMatch>> | undefined
@@ -1827,11 +1771,8 @@ export async function preloadClientRoute<
         active = (router._preloads ??= new Map()).set(controller, matches)
         result = await executeClientLane(
           router,
-          controller,
-          redirects,
-          location,
-          matches,
-          base,
+          [controller, redirects, location, matches, 0],
+          true,
         )
       } finally {
         if (active) {
