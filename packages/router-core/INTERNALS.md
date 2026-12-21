@@ -300,8 +300,9 @@ Once planning succeeds, the router installs one `_tx`. The transaction owns:
 
 - the destination and its private matches,
 - one lane cancellation controller,
-- redirect depth for the chain currently being executed, and
-- any pending session transferred to it.
+- redirect depth for the chain currently being executed,
+- the copies of stale matches that its background refresh fills, and
+- the running loaders it may still join.
 
 `LoadTransaction`, loader outcomes and tasks, and the pending session are
 labeled TypeScript tuples. They are deliberately not runtime state machines:
@@ -313,9 +314,8 @@ it must not introduce a second owner or completion signal.
 Completion has one promise for the whole router, `_settled`. Every commit and
 every load waits for it, and it resolves when a load ends that no other load has
 replaced, whether that load committed, was canceled by its own hook, or threw.
-The load that threw rejects its own caller. A replaced load ends without
-touching the promise, so nothing keeps its transaction alive while its callers
-wait for the successor.
+The load that threw rejects its own caller. A replaced load never touches the
+promise: its callers wait for the successor, not for the work it left behind.
 
 React throws `_settled` from a pending match to retain the Suspense source tree.
 That does not stop the transaction's work. Once the lane has reduced and
@@ -334,9 +334,14 @@ The latest `_tx` remains installed after it settles. Its presence is writer
 identity, not a loading flag; public loading state comes from router `status`
 and per-match `isFetching`.
 
-Installing a successor removes the predecessor's publication authority. The
-predecessor must still settle and release everything it owns; cancellation is a
-liveness mechanism, not a license to abandon cleanup.
+Installing a successor ends the predecessor. The successor aborts its controller
+and releases everything it still holds: private matches, refresh copies and
+reserved loaders. Nothing interrupts the replaced lane. It checks its signal
+after each wait and then returns without calling user code, publishing, or
+releasing anything. A wait that never settles therefore holds up nobody. The
+abort alone is not enough to end a lane: whoever aborts it also releases its
+work. That is `loadClientRoute` for a replaced load, `followRedirect` for a
+redirect that leaves the app, and `invalidate` or `clearCache` for a preload.
 
 Commit and cache handoff install the accepted semantic/cache recipients before
 releasing replaced resources. Releasing the last flight lease aborts a public
@@ -357,13 +362,13 @@ uses the active preload entry as its additional authority.
 
 `beforeLoad` context is not a cache.
 
-Client `beforeLoad` only publishes a fetching phase and installs a cancellable
-wait for thenables. A synchronous return or throw has no observable busy interval
-and costs no turn: the next guard runs in the same task. The cancellation check
-after the call covers a hook that navigates synchronously. A replacement that a
+Client `beforeLoad` only publishes a fetching phase and waits for thenables. A
+synchronous return or throw has no observable busy interval and costs no turn:
+the next guard runs in the same task. The lane checks its signal before every
+guard, which covers a hook that navigates synchronously. A replacement that a
 hook queues for a later microtask takes over at the lane's next wait: the guards
 that return synchronously have run by then, but no loader has started, because
-a loader checks for cancellation right before it starts.
+a loader that lost its last lease is skipped right before it starts.
 Promise detection assumes ordinary Promise behavior.
 
 A completed client preload never stores reusable `beforeLoad` output. When its
@@ -522,12 +527,15 @@ This decision does not depend on public `isFetching`. Merely having a current
 
 The reservation ends as soon as the lane has planned its loaders. Flights that
 it did not join and that nothing else uses leave the registry and are aborted.
-A lane that fails or is replaced before that point ends its reservation in the
-same way, so the next load keeps only what it reserved itself. A lane without
-`beforeLoad` plans before contextualization yields; an asynchronous `beforeLoad`
-extends the reservation until it settles. Preloads reserve nothing. An explicit
-`shouldReload: false` declines the flight, while invalidation removes discovery
-for selected IDs before starting the replacement load.
+A lane that fails before that point ends its reservation in the same way. When a
+lane is replaced, its successor first makes its own list and then ends the old
+reservation, so only the flights that the successor may join survive. A redirect
+within the app is replaced like any other load: the loaders of layouts that both
+destinations share keep running. A lane without `beforeLoad` plans before
+contextualization yields; an asynchronous `beforeLoad` extends the reservation
+until it settles. Preloads reserve nothing. An explicit `shouldReload: false`
+declines the flight, while invalidation removes discovery for selected IDs before
+starting the replacement load.
 
 Releasing a set of matches is deliberately two-phase. First every outgoing
 match drops its `_flight` lease and every zero-owner generation not reserved by
@@ -565,10 +573,10 @@ positive leases until the preload settles or is canceled, so another lane can
 discover and acquire the flight without adopting the preload lane.
 
 Consumers already joined to one loader flight observe its single normalized
-outcome, including error and not-found. Per-lane cancellation can stop only that
-consumer's wait. A non-success flight retires from discovery at settlement, so
-only lanes planned afterward retry. Redirect remains control flow and is never
-cached as loader data.
+outcome, including error and not-found. A replaced lane loses its lease and
+ignores that outcome; the other consumers do not notice. A non-success flight
+retires from discovery at settlement, so only lanes planned afterward retry.
+Redirect remains control flow and is never cached as loader data.
 
 ### Semantic parent chain
 
@@ -619,7 +627,7 @@ The component of the selected view is then prepared before the lane commits.
 Internal work normalizes returned and thrown values into a small closed set:
 
 ```text
-success | error | not-found | redirect | canceled/skipped
+success | error | not-found | redirect | skipped (server only)
 ```
 
 Redirect and cancellation are control flow, not committed match statuses.
@@ -645,14 +653,14 @@ discarded the work: a still-owned loader may fulfill or reject afterward, and
 that settlement is normalized normally. On the client, zero flight leases prove
 that an aborted generation was discarded. On the server, the request signal
 proves request cancellation, while the already selected failure/control outcome
-proves that an aborted descendant is obsolete. The client calls a discarded
-non-result `canceled`, while the server calls it `skipped`; neither is a
-publishable terminal state.
+proves that an aborted descendant is obsolete. The server calls such a
+non-result `skipped`; it is not a publishable terminal state. The client needs
+no outcome for it, because a lane that was replaced does not look at what its
+waits return.
 The transaction controller exposed to client `context` and `beforeLoad` is
-router-owned; route code may observe its signal but must not abort it. A canceled
-client lane has therefore already lost writer authority to a successor.
-Canceled client lanes release only their private work; the transaction that
-superseded them owns presentation and completion.
+router-owned; route code may observe its signal but must not abort it. An aborted
+client lane has therefore already lost writer authority to a successor, which
+owns its remaining work, presentation and completion.
 
 The client and server use the same failure selection and placement rules.
 
@@ -971,8 +979,9 @@ router._tx is the owner
 router._committed is the exact base
 ```
 
-If either check fails, the entire staged lane is discarded and all candidate
-resources are released. A successful background publication replaces
+If either check fails, the entire staged lane is discarded; the load that
+replaced this one has already released its candidates. A successful background
+publication takes them out of the transaction and replaces
 the semantic/presented lane atomically but does not change location, foreground
 status, or foreground navigation lifecycle events.
 
@@ -1000,15 +1009,16 @@ Filtered invalidation evaluates committed, cached, active-transaction, and
 active-preload matches and collects the selected match IDs. Every committed and
 cached generation with one of those IDs is made invalid. Cached matches are
 already settled successes, so their data owner is marked invalid in place.
-Matching active preload owners are retired first, which prevents older
-speculative work from clearing that stale mark or publishing fresh cache data;
-the lane signal remains the publication fence if its loader outcome already
-fulfilled. The loader discovery entry is also detached before the superseding
-load. Unselected preload lanes remain active. This ID-wide rule prevents a
-cache-first or in-flight same-ID generation from escaping invalidation merely
-because a different generation was the one passed to the filter. Route context
-retains same-ID cacheability across this replacement and needs no separate
-invalidation marker.
+Matching active preload owners are retired and their matches released first,
+which prevents older speculative work from clearing that stale mark or
+publishing fresh cache data; the lane signal remains the publication fence if
+its loader outcome already fulfilled. A retired preload resolves with nothing
+once its current wait settles. The loader discovery entry is also detached
+before the superseding load. Unselected preload lanes remain active. This
+ID-wide rule prevents a cache-first or in-flight same-ID generation from
+escaping invalidation merely because a different generation was the one passed
+to the filter. Route context retains same-ID cacheability across this
+replacement and needs no separate invalidation marker.
 
 Invalidated successful data may remain visible until pending or terminal
 publication, depending on reload mode. Error/not-found generations reset through
@@ -1045,9 +1055,9 @@ checkpoint.
 
 A rapid successor refresh rematerializes again, settles the older framework
 receipt as `false`, and owns convergence and public completion through the same
-`_tx` and `_settled` promise as ordinary navigation. The older transaction
-releases only private background work that did not transfer. No refresh has
-authority to restore a predecessor or settle the router for a successor.
+`_tx` and `_settled` promise as ordinary navigation. Taking over also releases
+the private background work of the older transaction. No refresh has authority to
+restore a predecessor or settle the router for a successor.
 
 ## Speculative preloading
 
@@ -1401,9 +1411,9 @@ algorithm here.
 - Are redirects materialized while their source route owns target-construction
   errors, with shared flights retaining only the raw redirect and each lane
   building its own target once?
-- Is a lane canceled only by a wait that rejected with its own signal, and does
-  a canceled lane release every private background candidate without changing
-  presentation?
+- Does a replaced lane end after its current wait without calling user code,
+  publishing, or releasing anything? Does the code that aborts a lane also
+  release its matches, refresh copies, and reserved loaders?
 - Does pending or terminal publication retain the complete structural branch
   while rendering and outputs apply their relevant cutoff, including the
   selective-SSR hydration asset-prefix exception?

@@ -405,6 +405,77 @@ describe('public client loading contracts', () => {
     expect(loader).toHaveBeenCalledOnce()
   })
 
+  test('a redirect target joins a loader that the redirecting load still runs', async () => {
+    const data = createControlledPromise<string>()
+    const signals: Array<AbortSignal> = []
+    const loader = vi.fn(
+      ({ abortController }: { abortController: AbortController }) => {
+        signals.push(abortController.signal)
+        return data
+      },
+    )
+    const root = new BaseRootRoute({})
+    const layout = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/app',
+      loader,
+    })
+    const oldPage = new BaseRoute({
+      getParentRoute: () => layout,
+      path: '/old',
+      loader: () => {
+        throw redirect({ to: '/app/new' })
+      },
+    })
+    const newPage = new BaseRoute({
+      getParentRoute: () => layout,
+      path: '/new',
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([layout.addChildren([oldPage, newPage])]),
+      history: createMemoryHistory({ initialEntries: ['/app/old'] }),
+    })
+    const initial = router.load()
+    await vi.waitFor(() =>
+      expect(router.state.location.pathname).toBe('/app/new'),
+    )
+    data.resolve('ready')
+    await initial
+    expect(router.state.matches).toMatchObject([
+      {},
+      { status: 'success', loaderData: 'ready' },
+      { routeId: newPage.id },
+    ])
+    expect(loader).toHaveBeenCalledOnce()
+    expect(signals[0]!.aborted).toBe(false)
+  })
+
+  test('a visited page is no longer a preload, also when its refresh fails', async () => {
+    const loader = vi
+      .fn()
+      .mockReturnValueOnce('first')
+      .mockRejectedValue(new Error('offline'))
+    const root = new BaseRootRoute({})
+    const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+    const page = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/page',
+      loader,
+      preloadStaleTime: 0,
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([home, page]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+    })
+    await router.load()
+    await router.preloadRoute({ to: '/page' })
+    await router.navigate({ to: '/page' })
+    await vi.waitFor(() =>
+      expect(router.state.matches.at(-1)?.status).toBe('error'),
+    )
+    expect(router.state.matches.at(-1)?.preload).toBe(false)
+  })
+
   test.each([
     [
       'a failed loader retried by invalidate()',

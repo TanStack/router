@@ -2417,10 +2417,12 @@ export class RouterCore<
     preloads?.forEach((matches) => matches.forEach(consider))
     this._tx?.[3 /* matches */].forEach(consider)
     const retired: Array<AbortController> = []
+    const discarded: Array<AnyRouteMatch> = []
     for (const [controller, matches] of preloads ?? []) {
       if (matches.some((match) => invalidIds.has(match.id))) {
         preloads!.delete(controller)
         retired.push(controller)
+        discarded.push(...matches)
       }
     }
     const invalidate = (d: MakeRouteMatch<TRouteTree>) => {
@@ -2456,6 +2458,7 @@ export class RouterCore<
     for (const id of invalidIds) {
       this._flights?.delete(id)
     }
+    transferMatchResources(this, discarded)
     for (const controller of retired) {
       abort(controller)
     }

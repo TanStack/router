@@ -221,6 +221,36 @@ describe('pending UI timing', () => {
     }
   })
 
+  test('a navigation that is replaced during pendingMinMs starts no view transition', async () => {
+    const { router, visit, shown, home } = setup({
+      loaderMs: 110,
+      pendingMinMs: 100,
+    })
+    renderUpdates(router)
+    router.update({ ...router.options, defaultViewTransition: true })
+    await router.load()
+    const startViewTransition = vi.fn((update: () => Promise<void>) => ({
+      updateCallbackDone: update(),
+    }))
+    const browser = document as any
+    browser.startViewTransition = startViewTransition
+    try {
+      const replaced = visit(1)
+      await vi.advanceTimersByTimeAsync(150)
+      expect(shown()).toEqual(['pending', 1])
+      expect(startViewTransition).not.toHaveBeenCalled()
+
+      await router.navigate({ to: '/' })
+      expect(startViewTransition).toHaveBeenCalledOnce()
+      await vi.runAllTimersAsync()
+      await replaced
+      expect(startViewTransition).toHaveBeenCalledOnce()
+      expect(shown()).toBe(home.id)
+    } finally {
+      delete browser.startViewTransition
+    }
+  })
+
   test('a load that finishes before pendingMs shows no pending UI later', async () => {
     const { router, visit, shown, home } = setup({ loaderMs: 50 })
     await router.load()

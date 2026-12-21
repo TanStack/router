@@ -10,6 +10,8 @@ import { createTestRouter } from './routerTestUtils'
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 // More turns than any wait of a load needs to notice that it is over.
@@ -23,17 +25,23 @@ async function pass(count: number) {
 
 const settleTimers = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-type Work = () => unknown
+const never = () => new Promise<never>(() => {})
 
-function setup(work: { beforeLoad?: Work; loader?: Work; head?: Work }) {
+type Loader = (context: { abortController: AbortController }) => unknown
+
+function setup(page: {
+  beforeLoad?: () => unknown
+  loader?: Loader
+  [option: string]: unknown
+}) {
   const login = vi.fn()
   const root = new BaseRootRoute({})
   const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
-  const page = new BaseRoute({
+  const pageRoute = new BaseRoute({
     getParentRoute: () => root,
     path: '/page',
     staleTime: Infinity,
-    ...(work as {}),
+    ...(page as {}),
   })
   const other = new BaseRoute({
     getParentRoute: () => root,
@@ -46,10 +54,10 @@ function setup(work: { beforeLoad?: Work; loader?: Work; head?: Work }) {
     beforeLoad: login,
   })
   const router = createTestRouter({
-    routeTree: root.addChildren([home, page, other, loginRoute]),
+    routeTree: root.addChildren([home, pageRoute, other, loginRoute]),
     history: createMemoryHistory({ initialEntries: ['/'] }),
   })
-  return { router, login, page, other }
+  return { router, login, home, other }
 }
 
 /** The last navigation wins, no matter what the replaced load receives. */
@@ -75,8 +83,8 @@ async function expectOther(
   })
 }
 
-describe('a navigation that starts while the previous load finishes', () => {
-  const outcomes: Array<[name: string, finish: Work]> = [
+const outcomes: Array<[name: string, finish: (search?: () => {}) => unknown]> =
+  [
     ['succeeds', () => ({ ready: true })],
     [
       'fails',
@@ -86,72 +94,225 @@ describe('a navigation that starts while the previous load finishes', () => {
     ],
     [
       'redirects',
-      () => {
-        throw redirect({ to: '/login' })
+      (search) => {
+        throw redirect({ to: '/login', search })
       },
     ],
   ]
 
-  describe.each(outcomes)('and its work %s', (_name, finish) => {
-    test.each(['beforeLoad', 'loader', 'head'] as const)(
-      'wins over %s',
-      async (kind) => {
-        for (const count of turns) {
-          const gate = createControlledPromise<void>()
-          const started = vi.fn()
-          const context = setup({
-            [kind]: () => {
-              started()
-              return gate.then(finish)
-            },
-          })
-          await context.router.load()
-          const first = context.router.navigate({ to: '/page' })
-          await vi.waitFor(() => expect(started).toHaveBeenCalledOnce())
-
-          gate.resolve()
-          await pass(count)
-          await expectOther(context, [first])
-        }
-      },
-    )
-
-    test('wins over a background refresh', async () => {
+describe.each(outcomes)('work of a replaced load that %s', (_name, finish) => {
+  test.each(['beforeLoad', 'loader', 'head'] as const)(
+    'at any time around the replacement does not win over it: %s',
+    async (kind) => {
       for (const count of turns) {
         const gate = createControlledPromise<void>()
-        const loader = vi
-          .fn()
-          .mockReturnValueOnce('first')
-          .mockImplementationOnce(() => gate.then(finish))
-        const context = setup({ loader })
-        await context.router.navigate({ to: '/page' })
-        await context.router.invalidate()
-        await vi.waitFor(() => expect(loader).toHaveBeenCalledTimes(2))
+        const started = vi.fn()
+        const context = setup({
+          [kind]: () => {
+            started()
+            return gate.then(() => finish())
+          },
+        })
+        await context.router.load()
+        const first = context.router.navigate({ to: '/page' })
+        await vi.waitFor(() => expect(started).toHaveBeenCalledOnce())
 
         gate.resolve()
         await pass(count)
-        await expectOther(context, [])
+        await expectOther(context, [first])
       }
-    })
-  })
+    },
+  )
 
-  test('does not keep data from before an invalidation', async () => {
+  test('at any time around the replacement does not win over it: background refresh', async () => {
     for (const count of turns) {
-      const gate = createControlledPromise<string>()
-      const loader = vi.fn().mockReturnValueOnce(gate).mockReturnValue('new')
-      const { router } = setup({ loader })
-      await router.load()
-      void router.navigate({ to: '/page' })
-      await vi.waitFor(() => expect(loader).toHaveBeenCalledOnce())
+      const gate = createControlledPromise<void>()
+      const loader = vi
+        .fn()
+        .mockReturnValueOnce('first')
+        .mockImplementationOnce(() => gate.then(() => finish()))
+      const context = setup({ loader })
+      await context.router.navigate({ to: '/page' })
+      await context.router.invalidate()
+      await vi.waitFor(() => expect(loader).toHaveBeenCalledTimes(2))
 
-      gate.resolve('old')
+      gate.resolve()
       await pass(count)
-      void router.invalidate()
-      await router.navigate({ to: '/' })
-      await router.navigate({ to: '/page' })
-      await vi.waitFor(() =>
-        expect(router.state.matches.at(-1)?.loaderData).toBe('new'),
-      )
+      await expectOther(context, [])
     }
   })
+
+  test.each(['beforeLoad', 'loader', 'head'] as const)(
+    'after the replacement calls no more user code: %s',
+    async (kind) => {
+      const gate = createControlledPromise<void>()
+      const started = vi.fn()
+      const late = vi.fn()
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const context = setup({
+        loader: kind === 'beforeLoad' ? late : undefined,
+        head: late,
+        onError: late,
+        errorComponent: Object.assign(() => null, { preload: late }),
+        [kind]: () => {
+          started()
+          return gate.then(() => finish(late))
+        },
+      })
+      await context.router.load()
+      const first = context.router.navigate({ to: '/page' })
+      await vi.waitFor(() => expect(started).toHaveBeenCalledOnce())
+      // It does not wait for the work of the first one either.
+      await expectOther(context, [first])
+
+      gate.resolve()
+      await settleTimers()
+      expect(late).not.toHaveBeenCalled()
+      expect(log).not.toHaveBeenCalled()
+      expect(context.router.state.location.pathname).toBe('/other')
+    },
+  )
+})
+
+test('data from before an invalidation does not survive it', async () => {
+  for (const count of turns) {
+    const gate = createControlledPromise<string>()
+    const loader = vi.fn().mockReturnValueOnce(gate).mockReturnValue('new')
+    const { router } = setup({ loader })
+    await router.load()
+    void router.navigate({ to: '/page' })
+    await vi.waitFor(() => expect(loader).toHaveBeenCalledOnce())
+
+    gate.resolve('old')
+    await pass(count)
+    void router.invalidate()
+    await router.navigate({ to: '/' })
+    await router.navigate({ to: '/page' })
+    await vi.waitFor(() =>
+      expect(router.state.matches.at(-1)?.loaderData).toBe('new'),
+    )
+  }
+})
+
+test('a load that shouldReload replaces starts no loader', async () => {
+  let leave = false
+  const loader = vi.fn(() => 'data')
+  const context = setup({
+    loader,
+    shouldReload: () => {
+      if (leave) {
+        leave = false
+        void context.router.navigate({ to: '/other' })
+      }
+      return true
+    },
+  })
+  await context.router.navigate({ to: '/page' })
+  await context.router.navigate({ to: '/' })
+  leave = true
+  await context.router.navigate({ to: '/page' })
+  await settleTimers()
+  expect(context.router.state.location.pathname).toBe('/other')
+  expect(loader).toHaveBeenCalledOnce()
+})
+
+describe('loaders that nothing uses anymore are aborted', () => {
+  test('when a load is replaced before it could join them', async () => {
+    const signals: Array<AbortSignal> = []
+    let guard: Promise<never> | undefined
+    const { router } = setup({
+      beforeLoad: () => guard,
+      loader: ({ abortController }) => {
+        signals.push(abortController.signal)
+        return never()
+      },
+    })
+    void router.navigate({ to: '/page' })
+    await vi.waitFor(() => expect(signals).toHaveLength(1))
+
+    guard = never()
+    void router.load()
+    await settleTimers()
+    expect(signals[0]!.aborted).toBe(false)
+
+    await router.navigate({ to: '/other' })
+    expect(signals).toHaveLength(1)
+    expect(signals[0]!.aborted).toBe(true)
+  })
+
+  test('when an invalidation cancels their preload', async () => {
+    const signals: Array<AbortSignal> = []
+    const { router } = setup({
+      loader: ({ abortController }) => {
+        signals.push(abortController.signal)
+        return never()
+      },
+    })
+    await router.load()
+    void router.preloadRoute({ to: '/page' })
+    await vi.waitFor(() => expect(signals).toHaveLength(1))
+
+    await router.invalidate()
+    expect(signals[0]!.aborted).toBe(true)
+  })
+
+  test('but not while refreshed data is still on screen', async () => {
+    const signals: Array<AbortSignal> = []
+    const guard = createControlledPromise<void>()
+    const { router } = setup({
+      loader: ({ abortController }) => {
+        signals.push(abortController.signal)
+        return signals.length
+      },
+    })
+    router.routesByPath['/other'].options.beforeLoad = () => guard
+    await router.navigate({ to: '/page' })
+    await router.invalidate()
+    await vi.waitFor(() =>
+      expect(router.state.matches.at(-1)?.loaderData).toBe(2),
+    )
+
+    const next = router.navigate({ to: '/other' })
+    await settleTimers()
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, false])
+    guard.resolve()
+    await next
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, true])
+  })
+})
+
+test('a redirect that leaves the app ends the load without pending UI', async () => {
+  vi.useFakeTimers()
+  let signal: AbortSignal | undefined
+  const root = new BaseRootRoute({})
+  const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+  const layout = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/layout',
+    pendingMs: 100,
+    pendingComponent: () => null,
+    loader: ({ abortController }) => {
+      signal = abortController.signal
+      return never()
+    },
+  })
+  const page = new BaseRoute({
+    getParentRoute: () => layout,
+    path: '/page',
+    loader: () => redirect({ href: 'https://other.example/' }),
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([home, layout.addChildren([page])]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  await router.load()
+  const replace = vi.fn()
+  vi.stubGlobal('window', { location: { replace } })
+
+  void router.navigate({ to: '/layout/page' })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(replace).toHaveBeenCalledExactlyOnceWith('https://other.example/')
+  expect(signal?.aborted).toBe(true)
+  await vi.advanceTimersByTimeAsync(200)
+  expect(router.state.matches.at(-1)?.routeId).toBe(home.id)
 })
