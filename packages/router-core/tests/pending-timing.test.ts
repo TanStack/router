@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute } from '../src'
 import { createTestRouter } from './routerTestUtils'
+import type { AnyRouter } from '../src'
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -13,6 +14,14 @@ afterEach(() => {
 
 const wait = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+/** Reports every update as rendered, like a framework adapter. */
+function renderUpdates(router: AnyRouter) {
+  router.startTransition = async (publish) => {
+    publish()
+    return true
+  }
+}
 
 function setup(
   options: { guardMs?: number; loaderMs?: number; pendingMinMs?: number } = {},
@@ -100,6 +109,33 @@ describe('pending UI timing', () => {
     await vi.runAllTimersAsync()
     await navigation
     expect(shown()).toEqual(['success', 2])
+  })
+
+  test('a page with a synchronous guard and nothing to load shows no pending UI', async () => {
+    const root = new BaseRootRoute({})
+    const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+    const page = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/page',
+      beforeLoad: () => ({ user: 'user' }),
+      pendingMs: 0,
+      pendingMinMs: 500,
+      pendingComponent: () => null,
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([home, page]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+    })
+    renderUpdates(router)
+    await router.load()
+
+    const navigation = router.navigate({ to: '/page' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(router.state.matches.at(-1)).toMatchObject({
+      routeId: page.id,
+      status: 'success',
+    })
+    await navigation
   })
 
   test.each([

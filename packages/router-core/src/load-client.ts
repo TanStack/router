@@ -1215,19 +1215,19 @@ async function executeClientLane(
         if (!beforeLoad || signal.aborted) {
           continue
         }
-        if (index >= retainedEnd) {
-          match.status = 'pending'
-          onReady?.()
-        }
         let result = beforeLoad({
           ...common!,
           search: match.search,
           context: match.context,
           ...router.options.additionalContext,
         })
-        // A synchronous guard costs no turn.
+        // A synchronous guard costs no turn and needs no pending UI.
         if (isPromise(result)) {
           setFetching(router, match, 'beforeLoad', controller)
+          if (index >= retainedEnd) {
+            match.status = 'pending'
+            onReady?.()
+          }
           result = await waitFor(result, signal)
         }
         if (isRedirect(result) || isNotFound(result)) {
