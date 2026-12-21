@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute } from '../src'
 import { createTestRouter } from './routerTestUtils'
-import type { RouteMask } from '../src'
+import type { LocationRewrite, RouteMask } from '../src'
 
 describe('buildLocation - route masks', () => {
   const setup = (routeMasks?: Array<RouteMask<any>>) => {
@@ -842,4 +842,74 @@ describe('buildLocation - masked locations and the static location cache', () =>
     expect(afterUpdate).not.toBe(first)
     expect(afterUpdate!.maskedLocation).toBeUndefined()
   })
+})
+
+describe('navigate - masked locations', () => {
+  const setup = (rewrite?: LocationRewrite, entry = '/shown') => {
+    const rootRoute = new BaseRootRoute({})
+    const realRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/tenant/real',
+    })
+    const shownRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/tenant/shown',
+    })
+    return createTestRouter({
+      routeTree: rootRoute.addChildren([realRoute, shownRoute]),
+      history: createMemoryHistory({ initialEntries: [entry] }),
+      rewrite,
+    })
+  }
+
+  test('keeps the hash of the real location', async () => {
+    const router = setup(undefined, '/tenant/shown')
+    await router.load()
+
+    await router.navigate({
+      to: '/tenant/real',
+      search: { page: 1 },
+      hash: 'section',
+      mask: { to: '/tenant/shown' },
+    })
+
+    expect(router.state.location).toMatchObject({
+      pathname: '/tenant/real',
+      hash: 'section',
+      href: '/tenant/real?page=1#section',
+      publicHref: '/tenant/real?page=1#section',
+      maskedLocation: { publicHref: '/tenant/shown' },
+    })
+  })
+
+  // Rewrites may change the URL they are given or return another one.
+  test.each(['the same URL', 'a new URL'])(
+    'keeps the real location with a rewrite that returns %s',
+    async (returns) => {
+      const change = (url: URL, pathname: string) => {
+        const result = returns === 'a new URL' ? new URL(url) : url
+        result.pathname = pathname
+        return result
+      }
+      const router = setup({
+        input: ({ url }) => change(url, `/tenant${url.pathname}`),
+        output: ({ url }) => change(url, url.pathname.replace(/^\/tenant/, '')),
+      })
+      await router.load()
+
+      await router.navigate({
+        to: '/tenant/real',
+        hash: 'section',
+        mask: { to: '/tenant/shown' },
+      })
+
+      expect(router.state.location).toMatchObject({
+        pathname: '/tenant/real',
+        hash: 'section',
+        publicHref: '/real#section',
+        maskedLocation: { publicHref: '/shown' },
+      })
+      expect(router.state.matches.at(-1)?.fullPath).toBe('/tenant/real')
+    },
+  )
 })

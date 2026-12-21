@@ -1584,11 +1584,9 @@ function followRedirect(
   // The load that this commit starts takes over the redirect count.
   router._redirects = tx[1 /* redirects */] + 1
   return router.commitLocation({
+    ...options,
     ...location,
-    viewTransition: options.viewTransition,
     replace: true,
-    resetScroll: options.resetScroll,
-    hashScrollIntoView: options.hashScrollIntoView,
     ignoreBlocker: true,
   })
 }

@@ -792,11 +792,9 @@ export type LoadFn = (opts?: {
   _skipLocationUpdate?: boolean
 }) => Promise<void>
 
-export type CommitLocationFn = ({
-  viewTransition,
-  ignoreBlocker,
-  ...next
-}: ParsedLocation & CommitLocationOptions) => Promise<void>
+export type CommitLocationFn = (
+  next: ParsedLocation & CommitLocationOptions,
+) => Promise<void>
 
 export type StartTransitionFn = (
   fn: () => void,
@@ -2199,92 +2197,67 @@ export class RouterCore<
    * Commit a previously built location to history (push/replace), optionally
    * using view transitions and scroll restoration options.
    */
-  commitLocation: CommitLocationFn = async ({
-    viewTransition,
-    ignoreBlocker,
-    ...next
-  }) => {
+  commitLocation: CommitLocationFn = async (next) => {
     if (isServer ?? this.isServer) {
       return
     }
 
-    const nextLocation = next.maskedLocation ?? next
-    if (nextLocation.external) {
-      return documentNavigation(this, nextLocation.publicHref, {
-        replace: next.replace,
-        ignoreBlocker,
-      })
+    // The URL shows the mask. The real location travels in the history state.
+    const { maskedLocation } = next
+    const shown = maskedLocation ?? next
+    if (shown.external) {
+      return documentNavigation(this, shown.publicHref, next)
     }
 
-    let historyAction: HistoryAction | undefined
-    const isSameLocation =
+    // Don't commit to history if nothing changed
+    if (
       trimPathRight(this.latestLocation.href) === trimPathRight(next.href) &&
       deepEqual(
         _getUserHistoryState(next.state),
         _getUserHistoryState(this.latestLocation.state),
       )
-
-    // Don't commit to history if nothing changed
-    if (isSameLocation) {
+    ) {
       this.load()
     } else {
-      let {
-        // eslint-disable-next-line prefer-const
-        maskedLocation,
-        // eslint-disable-next-line prefer-const
-        hashScrollIntoView,
-        ...nextHistory
-      } = next
+      const state: ParsedHistoryState = {
+        ...shown.state,
+        __hashScrollIntoViewOptions:
+          next.hashScrollIntoView ??
+          this.options.defaultHashScrollIntoView ??
+          true,
+      }
 
       if (maskedLocation) {
-        nextHistory = {
-          ...maskedLocation,
+        state.__tempLocation = {
+          // Parsed with the input rewrite, which cannot revert another origin.
+          href: next.external ? next.href : next.publicHref,
+          pathname: next.pathname,
+          search: next.searchStr,
+          hash: next.hash && `#${next.hash}`,
           state: {
-            ...maskedLocation.state,
+            ...next.state,
             __tempKey: undefined,
-            __tempLocation: {
-              ...nextHistory,
-              search: nextHistory.searchStr,
-              state: {
-                ...nextHistory.state,
-                __tempKey: undefined!,
-                __tempLocation: undefined!,
-                __TSR_key: undefined!,
-                key: undefined!, // TODO: Remove in v2 - use __TSR_key instead
-              },
-            },
+            __tempLocation: undefined,
+            __TSR_key: undefined!,
+            key: undefined!, // TODO: Remove in v2 - use __TSR_key instead
           },
         }
-
-        if (
-          nextHistory.unmaskOnReload ??
-          this.options.unmaskOnReload ??
-          false
-        ) {
-          nextHistory.state.__tempKey = this.tempLocationKey
-        }
+        state.__tempKey =
+          (maskedLocation.unmaskOnReload ?? this.options.unmaskOnReload)
+            ? this.tempLocationKey
+            : undefined
       }
 
-      nextHistory.state = {
-        ...nextHistory.state,
-        __hashScrollIntoViewOptions:
-          hashScrollIntoView ?? this.options.defaultHashScrollIntoView ?? true,
-      }
+      this.shouldViewTransition = next.viewTransition
 
-      this.shouldViewTransition = viewTransition
-
-      historyAction = next.replace ? 'REPLACE' : 'PUSH'
-
-      this.history[historyAction === 'REPLACE' ? 'replace' : 'push'](
-        nextHistory.publicHref,
-        nextHistory.state,
-        { ignoreBlocker },
-      )
+      this.history[next.replace ? 'replace' : 'push'](shown.publicHref, state, {
+        ignoreBlocker: next.ignoreBlocker,
+      })
 
       // Without a subscribed adapter the history commit cannot trigger the
       // load itself. The same-location branch already loads directly.
       if (!this.history.subscribers.size) {
-        this.load({ action: { type: historyAction } })
+        this.load({ action: { type: next.replace ? 'REPLACE' : 'PUSH' } })
       }
     }
 
@@ -2345,14 +2318,7 @@ export class RouterCore<
       FullSearchSchema<TRouteTree>
     >
 
-    const commitPromise = this.commitLocation({
-      ...location,
-      viewTransition: rest.viewTransition,
-      replace: rest.replace,
-      resetScroll: rest.resetScroll,
-      hashScrollIntoView: rest.hashScrollIntoView,
-      ignoreBlocker: rest.ignoreBlocker,
-    })
+    const commitPromise = this.commitLocation({ ...rest, ...location })
 
     // Clear pending location after commit starts
     // We do this on next microtask to allow synchronous navigate calls to chain
