@@ -217,7 +217,12 @@ export function hasKeys(obj: Record<string, unknown>) {
   return false
 }
 
-export const createNull = () => Object.create(null)
+// Starting with a literal keeps small search and params records on V8's
+// fast property path when the same keys recur across navigations.
+export const createNull = () =>
+  (isServer ?? typeof window === 'undefined')
+    ? Object.create(null)
+    : Object.setPrototypeOf({}, null)
 // Search and params objects use null prototypes so keys like `__proto__` stay data.
 export const nullReplaceEqualDeep: typeof replaceEqualDeep = (prev, next) =>
   replaceEqualDeep(prev, next, true)
@@ -248,106 +253,110 @@ export function replaceEqualDeep(
     return prev
   }
 
-  if (_depth++ > 500) {
+  if (typeof prev !== 'object' || !prev || _depth > 500) {
     return next
   }
 
-  const array = Array.isArray(prev) && Array.isArray(next)
+  return replaceContainers(prev, next, _nullProto, _depth + 1)
+}
 
-  if (!array && !(isPlainObject(prev) && isPlainObject(next))) {
-    return next
-  }
-
-  const prevKeys: Array<any> = Object.keys(prev)
-  const previousCount = prevKeys.length
-  const nextKeys: Array<any> = Object.keys(next)
-  const length = nextKeys.length
-  // Hidden object keys and symbols on next make the value opaque. Arrays
-  // must have only dense enumerable indices: a hole and an extra key can
-  // cancel out in the count, so also check the last key of both arrays.
+function replaceContainers(
+  prev: any,
+  next: any,
+  nullProto: boolean | undefined,
+  depth: number,
+): any {
+  const isArray = Array.isArray
+  const array = isArray(prev)
   if (
-    array
-      ? previousCount !== prev.length ||
-        length !== next.length ||
-        (previousCount && last(prevKeys) !== `${previousCount - 1}`) ||
-        (length && last(nextKeys) !== `${length - 1}`)
-      : previousCount !== Object.getOwnPropertyNames(prev).length ||
-        length !== Object.getOwnPropertyNames(next).length ||
-        Object.getOwnPropertySymbols(next).length
+    array !== isArray(next) ||
+    (!array && !(isPlainObject(prev) && isPlainObject(next)))
   ) {
     return next
   }
 
+  const keys = Object.keys
+  const prevKeys: Array<any> = keys(prev)
+  const nextKeys: Array<any> = keys(next)
+  const previousCount = prevKeys.length
+  const length = nextKeys.length
+  let equal = previousCount === length
   let i = 0
-  let child: any
-  let previous: any
-  let key: any
 
   if (array) {
-    // Entries before the first difference already resolve to prev.
-    for (; i < length; i++) {
-      key = i
-      previous = prev[key]
-      child = next[key]
-      child =
-        previous === child
-          ? previous
-          : typeof previous === 'object'
-            ? replaceEqualDeep(previous, child, _nullProto, _depth)
-            : child
-      if (child !== previous) {
-        break
-      }
-    }
-    if (i === length && previousCount === length) {
-      return prev
-    }
-  } else {
-    let equal = previousCount === length
-    let unchanged = true
-    for (; i < length; i++) {
-      key = nextKeys[i]!
-      previous = prev[key]
-      const incoming = next[key]
-      child =
-        previous === incoming
-          ? previous
-          : typeof previous === 'object'
-            ? replaceEqualDeep(previous, incoming, _nullProto, _depth)
-            : incoming
-      equal &&=
-        child === previous && (prevKeys[i] === key || hasOwn.call(prev, key))
-      unchanged &&= Object.is(child, incoming)
-      // This key has been checked; its private slot can hold the result.
-      prevKeys[i] = child
-    }
-    if (equal) {
-      return Object.getOwnPropertySymbols(prev).length ? next : prev
-    }
-    if (unchanged) {
+    // A hole and an extra key can cancel out in the count.
+    if (
+      previousCount !== prev.length ||
+      length !== next.length ||
+      (previousCount && last(prevKeys) !== `${previousCount - 1}`) ||
+      (length && last(nextKeys) !== `${length - 1}`)
+    ) {
       return next
     }
+    // Even a changed primitive array needs an ordinary copy without metadata.
+    // Use the dense key list and keep the previous sign for equal zeros.
+    for (; i < length && prev[i] === next[i]; i++) {
+      nextKeys[i] = prev[i]
+    }
+    for (; i < length; i++) {
+      const previous = prev[i]
+      const child = replaceEqualDeep(previous, next[i], nullProto, depth)
+      equal &&= child === previous
+      nextKeys[i] = child
+    }
+    return equal ? prev : nextKeys
   }
 
-  // Reuse the validated array key list; it is private and has the right length.
-  const copy: any = array ? nextKeys.fill(0) : _nullProto ? createNull() : {}
-  for (let j = 0; j < length; j++) {
-    key = array ? j : nextKeys[j]!
-    if (array) {
-      previous = prev[key]
-      if (j > i) {
-        child = next[key]
-        child =
-          previous === child
-            ? previous
-            : typeof previous === 'object'
-              ? replaceEqualDeep(previous, child, _nullProto, _depth)
-              : child
-      }
-      copy[key] = j < i ? previous : child
-    } else {
-      copy[key] = prevKeys[j]
+  // Aligned primitive fields resolve to next, except for signed zero.
+  // A flat change can return next without checking for hidden keys.
+  for (; i < length; i++) {
+    const key = nextKeys[i]
+    if (prevKeys[i] !== key) {
+      break
     }
+    const previous = prev[key]
+    if (previous === 0 || (previous && typeof previous === 'object')) {
+      break
+    }
+    equal &&= previous === next[key]
+  }
+
+  // Validate before recursing, even when a changed field was already found.
+  const names = Object.getOwnPropertyNames
+  const symbols = Object.getOwnPropertySymbols
+  if (
+    (i === length && !equal) ||
+    previousCount !== names(prev).length ||
+    length !== names(next).length ||
+    symbols(next).length
+  ) {
+    return next
+  }
+
+  // Store resolved children in spent key slots. The prefix can come from next.
+  const prefix = i
+  let unchanged = true
+  for (; i < length; i++) {
+    const key = nextKeys[i]
+    const previous = prev[key]
+    const incoming = next[key]
+    const child = replaceEqualDeep(previous, incoming, nullProto, depth)
+    equal &&=
+      child === previous && (prevKeys[i] === key || hasOwn.call(prev, key))
+    unchanged &&= Object.is(child, incoming)
+    prevKeys[i] = child
+  }
+  if (equal) {
+    return symbols(prev).length ? next : prev
+  }
+  if (unchanged) {
+    return next
+  }
+
+  const copy: any = nullProto ? createNull() : {}
+  for (let i = 0; i < length; i++) {
+    const key = nextKeys[i]
+    copy[key] = i < prefix ? next[key] : prevKeys[i]
   }
   return copy
 }
