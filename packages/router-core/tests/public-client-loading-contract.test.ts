@@ -211,6 +211,66 @@ describe('public client loading contracts', () => {
     expect(loading.isFetching).toBe('loader')
   })
 
+  test.each([false, true])(
+    'a navigation from an abort listener wins over the load that aborted (sync: %s)',
+    async (sync) => {
+      let replacement: Promise<void> | undefined
+      let signal: AbortSignal | undefined
+      const root = new BaseRootRoute({})
+      const page = new BaseRoute({
+        getParentRoute: () => root,
+        path: '/page',
+        beforeLoad: vi.fn().mockImplementationOnce(({ abortController }) => {
+          abortController.signal.addEventListener('abort', () => {
+            replacement = router.navigate({ to: '/other' })
+          })
+        }),
+        loader: ({ abortController }) => {
+          signal = abortController.signal
+          return new Promise(() => {})
+        },
+      })
+      const other = new BaseRoute({
+        getParentRoute: () => root,
+        path: '/other',
+      })
+      const router = createTestRouter({
+        routeTree: root.addChildren([page, other]),
+        history: createMemoryHistory({ initialEntries: ['/page'] }),
+      })
+      const initial = router.load()
+      await vi.waitFor(() => expect(signal).toBeDefined())
+
+      const second = router.load({ sync })
+      expect(replacement).toBeDefined()
+      expect(router.state.location.pathname).toBe('/other')
+      await Promise.all([initial, second, replacement])
+
+      expect(router.state.location.pathname).toBe('/other')
+      expect(router.state.matches.at(-1)?.routeId).toBe(other.id)
+      // Nothing needs the loader that the second load could have joined.
+      expect(signal?.aborted).toBe(true)
+    },
+  )
+
+  test('a load that is replaced before it starts calls no route hooks', async () => {
+    const context = vi.fn(() => ({}))
+    const beforeLoad = vi.fn()
+    const root = new BaseRootRoute({ context, beforeLoad })
+    const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+    const page = new BaseRoute({ getParentRoute: () => root, path: '/page' })
+    const router = createTestRouter({
+      routeTree: root.addChildren([home, page]),
+      history: createMemoryHistory(),
+    })
+
+    await Promise.all([router.load(), router.navigate({ to: '/page' })])
+
+    expect(router.state.matches.at(-1)?.routeId).toBe(page.id)
+    expect(context).toHaveBeenCalledOnce()
+    expect(beforeLoad).toHaveBeenCalledOnce()
+  })
+
   test('a finished background refresh of a replaced navigation is not reused', async () => {
     let loads = 0
     const root = new BaseRootRoute({})

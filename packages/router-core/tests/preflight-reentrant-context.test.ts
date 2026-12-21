@@ -3,9 +3,10 @@ import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute } from '../src'
 import { createTestRouter } from './routerTestUtils'
 
-test('synchronous navigation from route context stops abandoned descendant context work', async () => {
+test('synchronous navigation from route context calls no further hooks of the abandoned load', async () => {
   let redirected = false
   let redirectNavigation: Promise<void> | undefined
+  const parentBeforeLoad = vi.fn()
   const childContext = vi.fn(() => ({ child: true }))
 
   const rootRoute = new BaseRootRoute({})
@@ -23,6 +24,7 @@ test('synchronous navigation from route context stops abandoned descendant conte
       }
       return { parent: true }
     },
+    beforeLoad: parentBeforeLoad,
   })
   const childRoute = new BaseRoute({
     getParentRoute: () => parentRoute,
@@ -47,6 +49,7 @@ test('synchronous navigation from route context stops abandoned descendant conte
   await redirectNavigation
 
   expect(router.state.location.pathname).toBe('/target')
+  expect(parentBeforeLoad).not.toHaveBeenCalled()
   expect(childContext).not.toHaveBeenCalled()
 })
 

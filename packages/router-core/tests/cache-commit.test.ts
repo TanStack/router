@@ -8,8 +8,8 @@ import type { LoaderFlight, LoadTransaction } from '../src/load-client'
 
 type Match = AnyRouteMatch & { _flight?: LoaderFlight }
 
-function resource(leases = 1): LoaderFlight {
-  return [Promise.resolve([0, undefined]), new AbortController(), leases]
+function resource(id: string, leases = 1): LoaderFlight {
+  return [Promise.resolve([0, undefined]), new AbortController(), leases, id]
 }
 
 function match(id: string, flight?: LoaderFlight): Match {
@@ -76,7 +76,7 @@ describe('commit cache ownership', () => {
         'pending',
         'failed',
         'unrelated',
-      ].map((id) => match(id, resource()))
+      ].map((id) => match(id, resource(id)))
       const next = cached.slice(0, -1).map((entry) => match(entry.id))
       if (boundaryKind === 'global not found') {
         next[1]!._notFound = true
@@ -106,8 +106,8 @@ describe('commit cache ownership', () => {
   )
 
   test('retains cached identities and releases the committed owner cloned into cache', () => {
-    const retainedFlight = resource()
-    const departedFlight = resource()
+    const retainedFlight = resource('retained')
+    const departedFlight = resource('departed')
     const retained = match('retained', retainedFlight)
     const departed = match('departed', departedFlight)
     const { router, commit } = setup([departed], [retained])
@@ -125,7 +125,7 @@ describe('commit cache ownership', () => {
   })
 
   test('keeps a retained generation alive when a departing generation shares its flight', () => {
-    const shared = resource(2)
+    const shared = resource('same', 2)
     const departed = match('same', shared)
     const retained = match('same', shared)
     const { router, commit } = setup([departed], [retained])
@@ -140,8 +140,8 @@ describe('commit cache ownership', () => {
   })
 
   test('releases the old same-id generation without releasing its replacement', () => {
-    const oldFlight = resource()
-    const newFlight = resource()
+    const oldFlight = resource('same')
+    const newFlight = resource('same')
     const old = match('same', oldFlight)
     const replacement = match('same', newFlight)
     const { router, commit } = setup([], [old], [replacement])
@@ -157,7 +157,7 @@ describe('commit cache ownership', () => {
   })
 
   test('detaches all expired owners before abort listeners run, including duplicate objects', () => {
-    const shared = resource(2)
+    const shared = resource('first', 2)
     const first = match('first', shared)
     const second = match('second', shared)
     first.status = second.status = 'error'
@@ -176,33 +176,34 @@ describe('commit cache ownership', () => {
     expect(shared[2]).toBe(0)
     expect(onAbort).toHaveBeenCalledOnce()
   })
+})
 
-  test('uses cache contents after synchronous publication mutation', () => {
-    const retainedFlight = resource()
-    const retained = match('retained', retainedFlight)
-    const { router, publish, commit } = setup([], [retained])
-    publish.mockImplementation(() => router._cache.delete('retained'))
-
-    commit()
-
-    expect(retained._flight).toBeUndefined()
-    expect(retainedFlight[1].signal.aborted).toBe(true)
+test('clearing the cache while a navigation publishes aborts what it cached', async () => {
+  let signal: AbortSignal | undefined
+  const root = new BaseRootRoute({})
+  const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+  const other = new BaseRoute({ getParentRoute: () => root, path: '/other' })
+  const preloaded = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/preloaded',
+    loader: ({ abortController }) => {
+      signal = abortController.signal
+    },
   })
-
-  test('uses the captured cache if publication replaces the router cache', () => {
-    const retainedFlight = resource()
-    const retained = match('retained', retainedFlight)
-    const { router, publish, commit } = setup([], [retained])
-    publish.mockImplementation(() => {
-      router._cache = new Map()
-    })
-
-    commit()
-
-    expect(router._cache.size).toBe(0)
-    expect(retained._flight).toBe(retainedFlight)
-    expect(retainedFlight[1].signal.aborted).toBe(false)
+  const router = createTestRouter({
+    routeTree: root.addChildren([home, other, preloaded]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
   })
+  await router.load()
+  await router.preloadRoute({ to: '/preloaded' })
+  router.subscribe('onLoad', () => router.clearCache())
+
+  const navigation = router.navigate({ to: '/other' })
+  expect(signal?.aborted).toBe(false)
+  await navigation
+
+  expect(signal?.aborted).toBe(true)
+  expect(router.state.matches.at(-1)?.routeId).toBe(other.id)
 })
 
 test('an unrelated navigation retains a fresh preload flight and evicts an expired one', async () => {

@@ -2454,12 +2454,7 @@ export class RouterCore<
     // The superseding load must not discover any same-ID generation selected
     // for replacement. Existing owners release it in their normal order.
     for (const id of invalidIds) {
-      const flight = this._flights?.get(id)
       this._flights?.delete(id)
-      // A reserved discovery has no remaining match owner to retire it later.
-      if (flight && !flight[2 /* leases */]) {
-        retired.push(flight[1 /* controller */])
-      }
     }
     for (const controller of retired) {
       abort(controller)
@@ -2542,7 +2537,7 @@ export class RouterCore<
     }
     // clearCache is a force-retirement boundary, so a final discarded lease
     // must not use the normal zero-owner handoff window.
-    transferMatchResources(this, discarded, undefined, undefined, true)
+    transferMatchResources(this, discarded, true)
     for (const controller of retired) {
       abort(controller)
     }

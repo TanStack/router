@@ -216,6 +216,7 @@ export type LoaderFlight = [
   outcome: Promise<LoaderOutcome>,
   controller: AbortController,
   leases: number,
+  matchId: string,
 ]
 
 type WorkMatch = AnyRouteMatch & {
@@ -243,7 +244,8 @@ export type LoadTransaction = [
    * retired when the refresh publishes.
    */
   refresh?: [handoff: NonNullable<AnyRouter['_handoff']> | undefined],
-  planning?: boolean,
+  /** Loaders this load may still join. They stay alive until it planned its own. */
+  reserved?: Array<LoaderFlight | undefined>,
 ]
 
 export type PendingSession = [
@@ -372,30 +374,18 @@ export function abort(controller?: AbortController): void {
   }
 }
 
-function releaseOwnedFlight(
+/** Ends a loader without users, unless the current load may still join it. */
+function retireFlight(
   router: AnyRouter,
-  match: WorkMatch,
-  flight?: LoaderFlight,
-  // `clearCache` retires a loader even when a successor could still adopt it.
+  flight: LoaderFlight,
+  // `clearCache` retires a loader even when the current load could join it.
   force?: boolean,
 ): AbortController | undefined {
-  if (!flight || --flight[2 /* leases */]) {
-    return
-  }
-  if (router._flights?.get(match.id) === flight) {
-    const current = router._tx
-    if (
-      !force &&
-      current?.[6 /* planning */] &&
-      current[3 /* matches */].some(
-        (candidate) => candidate !== match && candidate.id === match.id,
-      )
-    ) {
-      // A transaction that has not planned its loaders yet may still adopt
-      // this one. Planning retires what it did not adopt.
+  if (router._flights?.get(flight[3 /* matchId */]) === flight) {
+    if (!force && router._tx?.[6 /* reserved */]?.includes(flight)) {
       return
     }
-    router._flights.delete(match.id)
+    router._flights.delete(flight[3 /* matchId */])
   }
   return flight[1 /* controller */]
 }
@@ -403,26 +393,36 @@ function releaseOwnedFlight(
 function releaseFlight(router: AnyRouter, match: WorkMatch): void {
   const flight = match._flight
   match._flight = undefined
-  abort(releaseOwnedFlight(router, match, flight))
+  if (flight && !--flight[2 /* leases */]) {
+    abort(retireFlight(router, flight))
+  }
 }
+
+/** Aborts the loaders that a load reserved and nothing joined. */
+function releaseReserved(router: AnyRouter, tx: LoadTransaction): void {
+  const reserved = tx[6 /* reserved */]
+  tx[6 /* reserved */] = undefined
+  for (const flight of reserved ?? []) {
+    if (flight && !flight[2 /* leases */]) {
+      abort(retireFlight(router, flight))
+    }
+  }
+}
+
 /** Releases the loaders of matches that are no longer used. */
 export function transferMatchResources(
   router: AnyRouter,
-  previous: Array<AnyRouteMatch>,
-  retained?: Map<string, AnyRouteMatch>,
-  previousCache?: Map<string, AnyRouteMatch>,
+  matches: Array<WorkMatch>,
   force?: boolean,
 ): void {
   const retired: Array<AbortController | undefined> = []
-  const detach = (match: WorkMatch) => {
+  for (const match of matches) {
     const flight = match._flight
-    if (flight && retained?.get(match.id) !== match) {
-      match._flight = undefined
-      retired.push(releaseOwnedFlight(router, match, flight, force))
+    match._flight = undefined
+    if (flight && !--flight[2 /* leases */]) {
+      retired.push(retireFlight(router, flight, force))
     }
   }
-  previousCache?.forEach(detach)
-  previous.forEach(detach)
   for (const controller of retired) {
     abort(controller)
   }
@@ -825,6 +825,7 @@ async function executeClientLane(
             ),
           abortController,
           1,
+          match.id,
         ]
         ;(router._flights ??= new Map()).set(match.id, flight)
       }
@@ -940,9 +941,8 @@ async function executeClientLane(
       donor[2 /* leases */]++
     }
     if (blocking) {
-      const acceptedFlight = match._flight
+      releaseFlight(router, match)
       match._flight = donor
-      abort(releaseOwnedFlight(router, match, acceptedFlight))
       // A mounted success remains renderable while its loader revalidates. Every
       // non-retained blocking generation presents pending state.
       if (index >= retainedEnd) {
@@ -1166,7 +1166,7 @@ async function executeClientLane(
     let end = planned ? planned.index + 1 : matches.length
     retainedEnd = planned?.index ?? end
     let failure: IndexedOutcome | undefined
-    for (let index = 0; index < end; index++) {
+    for (let index = 0; index < end && !signal.aborted; index++) {
       const match = matches[index]!
       if (index < retainedEnd) {
         const committed = base[index]
@@ -1206,15 +1206,13 @@ async function executeClientLane(
             } satisfies RouteContextOptions<any, any, any, any, any>) || {}
         }
         match.context = { ...parentContext, ...match._ctx }
-        if (signal.aborted) {
-          return CANCELED_OUTCOME
-        }
         const validation = match.paramsError ?? match.searchError
         if (validation !== undefined) {
           throw validation
         }
         const beforeLoad = route.options.beforeLoad
-        if (!beforeLoad) {
+        // `context` can start another navigation.
+        if (!beforeLoad || signal.aborted) {
           continue
         }
         if (index >= retainedEnd) {
@@ -1231,9 +1229,6 @@ async function executeClientLane(
         if (isPromise(result)) {
           setFetching(router, match, 'beforeLoad', controller)
           result = await waitFor(result, signal)
-        }
-        if (signal.aborted) {
-          return CANCELED_OUTCOME
         }
         if (isRedirect(result) || isNotFound(result)) {
           throw result
@@ -1262,29 +1257,11 @@ async function executeClientLane(
         end = Math.min(source, getBoundary(router, matches, failure)[0] + 1)
       }
     }
-    // Claim predecessor flights before yielding on a synchronous branch.
-    if (tx) {
-      tx[6 /* planning */] = false
-    }
     for (let index = start; index < end && !signal.aborted; index++) {
       plan(index)
     }
-    // A synchronous successor can still claim an unused reservation during
-    // this turn. Serial failures never delay planning the required prefix.
-    if (tx && router._flights?.size) {
-      await Promise.resolve()
-      if (!signal.aborted) {
-        const retired: Array<AbortController> = []
-        for (const [id, flight] of router._flights) {
-          if (!flight[2 /* leases */]) {
-            router._flights.delete(id)
-            retired.push(flight[1 /* controller */])
-          }
-        }
-        for (const abortController of retired) {
-          abort(abortController)
-        }
-      }
+    if (tx) {
+      releaseReserved(router, tx)
     }
     // A lane without loaders, imports or failures is ready as matched.
     if (tasks.length || pages.length || failure || planned) {
@@ -1465,35 +1442,43 @@ export function commitMatches(
     }
   }
   const cached = new Map<string, AnyRouteMatch>()
+  // Committed matches are cached as copies without their loader.
+  const departing = [...previous]
   if (process.env.NODE_ENV === 'production' || !tx[5 /* refresh */]) {
     const now = Date.now()
-    const keep = (match: WorkMatch) => {
-      if (match.status !== 'success' || superseded.has(match.id)) {
-        return
-      }
-      const route = getRoute(router, match)
+    const keep = (match: WorkMatch, isCached?: boolean) => {
+      const { options } = getRoute(router, match)
       if (
-        !route.options.loader ||
-        now - match.updatedAt >=
+        match.status === 'success' &&
+        !superseded.has(match.id) &&
+        options.loader &&
+        now - match.updatedAt <
           (match.preload
-            ? (route.options.preloadGcTime ??
+            ? (options.preloadGcTime ??
               router.options.defaultPreloadGcTime ??
               300_000)
-            : (route.options.gcTime ?? router.options.defaultGcTime ?? 300_000))
+            : (options.gcTime ?? router.options.defaultGcTime ?? 300_000))
       ) {
-        return
+        cached.set(
+          match.id,
+          isCached
+            ? match
+            : ({
+                ...match,
+                context: {},
+                _flight: undefined,
+                isFetching: false,
+              } as WorkMatch),
+        )
+      } else if (isCached) {
+        departing.push(match)
       }
-      let entry = match
-      if (previousCached.get(match.id) !== match) {
-        entry = { ...match, context: {} }
-        entry._flight = undefined
-        entry.isFetching = false
-      }
-      cached.set(match.id, entry)
     }
     // A newer cached generation wins over a same-ID departure.
-    previous.forEach(keep)
-    previousCached.forEach(keep)
+    previous.forEach((match) => keep(match))
+    previousCached.forEach((match) => keep(match, true))
+  } else {
+    departing.push(...previousCached.values())
   }
   // The lane becomes committed before publication can synchronously reenter.
   tx[3 /* matches */] = []
@@ -1501,8 +1486,7 @@ export function commitMatches(
   // Publish lifecycle membership with its branch before observers can reenter.
   const nextEnd = (router._lifecycleEnd = lifecycleEnd(matches))
   publishMatches(router, matches)
-  // Retained cache objects keep their leases; only departing owners need handoff.
-  transferMatchResources(router, previous, cached, previousCached)
+  transferMatchResources(router, departing)
   if (process.env.NODE_ENV !== 'production') {
     const handoff = tx[5 /* refresh */]?.[0 /* handoff */]
     if (handoff && router._handoff === handoff) {
@@ -1724,7 +1708,7 @@ export async function loadClientRoute(
     matches,
     Date.now(),
     undefined,
-    resolvedPrefix !== matches.length,
+    matches.map((match) => router._flights?.get(match.id)),
   ]
   const settled = settling(router)
   if (process.env.NODE_ENV !== 'production' && rematerialize) {
@@ -1742,21 +1726,19 @@ export async function loadClientRoute(
       }
     }
     abort(previousOwner[0 /* controller */])
-    // The current transaction may adopt the loaders it shares with this one.
+    // This load may still join the loaders that it shares with that one.
     transferMatchResources(router, previousOwner[3 /* matches */])
   }
-  if (router._tx !== tx) {
-    transferMatchResources(router, tx[3 /* matches */])
-    tx[3 /* matches */] = []
-    return settled
-  }
-  router.batch(() => {
-    router.stores.status.set('pending')
-    router.stores.location.set(location)
-  })
-  // Hydration already shows the fallback of its first unresolved match.
-  if (resolvedPrefix) {
-    offerPending(router, tx)
+  // An abort listener can start another load.
+  if (router._tx === tx) {
+    router.batch(() => {
+      router.stores.status.set('pending')
+      router.stores.location.set(location)
+    })
+    // Hydration already shows the fallback of its first unresolved match.
+    if (resolvedPrefix) {
+      offerPending(router, tx)
+    }
   }
   try {
     // An explicit synchronous load publishes ready pending work before paint.

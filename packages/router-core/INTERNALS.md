@@ -513,22 +513,20 @@ must acquire a lease, and every discarded match must release one exactly once.
 There is one short exception to normal zero-lease cleanup. When one navigation
 replaces another with the same match ID, the predecessor's loader flight can
 reach zero leases before the successor finishes `beforeLoad` and decides whether
-to reuse it. The direct transfer into the successor's private matches and its
-unconsumed loader plan both allow the flight to remain discoverable. The same
-grace period applies if another same-ID flight loses its final lease while the
-plan waits for a guard. This decision does not depend on public `isFetching`.
-Merely having a current `_tx` is not enough to retain a zero-lease flight.
+to reuse it. A transaction therefore starts with a list of `reserved` flights:
+those that new consumers could join for its match IDs at that moment, whoever
+started them. A reserved flight stays in the registry when its last lease ends.
+This decision does not depend on public `isFetching`. Merely having a current
+`_tx` is not enough to retain a zero-lease flight.
 
-The transaction's `planning` slot represents this grace period. It is set when
-the transaction is created and cleared synchronously before its loaders are
-planned. The successor either acquires the discoverable flight or one sweep
-removes and aborts it. A lane with no `beforeLoad` reaches loader planning
-before contextualization yields; an asynchronous `beforeLoad` keeps the grace
-period visible until it settles. Preloads neither create nor sweep this
-navigation-only reservation. An explicit `shouldReload: false` declines the
-flight, while invalidation removes discovery for selected IDs before starting
-the replacement load. No counter or completion promise represents the grace
-period.
+The reservation ends as soon as the lane has planned its loaders. Flights that
+it did not join and that nothing else uses leave the registry and are aborted.
+A lane that fails or is replaced before that point ends its reservation in the
+same way, so the next load keeps only what it reserved itself. A lane without
+`beforeLoad` plans before contextualization yields; an asynchronous `beforeLoad`
+extends the reservation until it settles. Preloads reserve nothing. An explicit
+`shouldReload: false` declines the flight, while invalidation removes discovery
+for selected IDs before starting the replacement load.
 
 Releasing a set of matches is deliberately two-phase. First every outgoing
 match drops its `_flight` lease and every zero-owner generation not reserved by

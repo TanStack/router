@@ -32,11 +32,13 @@ for (const family of ['snapshots', 'mixed flights', 'preload flights']) {
             ? [
                 Promise.resolve([0, undefined]),
                 {
+                  signal: { aborted: false },
                   abort: () => {
                     aborts++
                   },
                 } as AbortController,
                 1,
+                String(index),
               ]
             : undefined
           const match = {
