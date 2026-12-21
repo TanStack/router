@@ -1249,8 +1249,6 @@ export class RouterCore<
       defaultPendingMinMs: 500,
       context: undefined!,
       ...options,
-      caseSensitive: options.caseSensitive ?? false,
-      notFoundMode: options.notFoundMode ?? 'fuzzy',
       stringifySearch: options.stringifySearch ?? defaultStringifySearch,
       parseSearch: options.parseSearch ?? defaultParseSearch,
       protocolAllowlist:
@@ -1288,54 +1286,41 @@ export class RouterCore<
     const prevOptions = this.options
 
     // The constructor already made a fresh options object with defaults.
-    this.options =
+    const options = (this.options =
       !prevOptions && (isServer ?? newOptions.isServer)
         ? (newOptions as typeof this.options)
-        : { ...prevOptions, ...newOptions }
+        : { ...prevOptions, ...newOptions })
 
     // Resolved on its own so that a bundle folds its `isServer` constant.
     const detected = isServer ?? typeof document === 'undefined'
-    this.isServer = this.options.isServer ?? detected
+    this.isServer = options.isServer ?? detected
     // `isServer` is a per-bundle constant, so server builds drop the cache.
     if (!(isServer ?? this.isServer)) {
       this.staticLocations = new WeakMap()
     }
 
-    this.protocolAllowlist = new Set(this.options.protocolAllowlist)
+    this.protocolAllowlist = new Set(options.protocolAllowlist)
 
-    if (
-      !this.history ||
-      (this.options.history && this.options.history !== this.history)
-    ) {
-      if (!this.options.history) {
-        if (!(isServer ?? this.isServer)) {
-          this.history = createBrowserHistory() as TRouterHistory
-        }
-      } else {
-        this.history = this.options.history
-      }
+    this.history = options.history ?? this.history
+    if (!(isServer ?? this.isServer)) {
+      this.history ??= createBrowserHistory() as TRouterHistory
     }
 
-    this.origin = this.options.origin!
-    if (!this.origin) {
-      if (
-        !(isServer ?? this.isServer) &&
-        window?.origin &&
-        window.origin !== 'null'
-      ) {
-        this.origin = window.origin
-      } else {
-        // fallback for the server, can be overridden by calling router.update({origin}) on the server
-        this.origin = 'http://localhost'
-      }
-    }
+    this.origin =
+      options.origin ||
+      (!(isServer ?? this.isServer) &&
+        // Documents without an origin report the string 'null'.
+        window.origin !== 'null' &&
+        window.origin) ||
+      // fallback for the server, can be overridden by calling router.update({origin}) on the server
+      'http://localhost'
 
-    const nextBasepath = this.options.basepath ?? '/'
-    const nextRewriteOption = this.options.rewrite
+    const nextBasepath = options.basepath ?? '/'
+    const nextRewriteOption = options.rewrite
     const rewriteChanged =
       this.basepath !== nextBasepath ||
       prevOptions?.rewrite !== nextRewriteOption ||
-      prevOptions?.caseSensitive !== this.options.caseSensitive
+      prevOptions?.caseSensitive !== options.caseSensitive
 
     if (rewriteChanged) {
       this.basepath = nextBasepath
@@ -1344,7 +1329,7 @@ export class RouterCore<
         nextBasepath !== '/' && trimPath(nextBasepath)
           ? rewriteBasepath(
               nextBasepath,
-              this.options.caseSensitive,
+              options.caseSensitive,
               nextRewriteOption,
             )
           : nextRewriteOption
@@ -1356,18 +1341,18 @@ export class RouterCore<
     }
 
     if (
-      this.options.routeTree !== this.routeTree ||
+      options.routeTree !== this.routeTree ||
       ((isServer ?? this.isServer) &&
-        prevOptions?.caseSensitive !== this.options.caseSensitive)
+        prevOptions?.caseSensitive !== options.caseSensitive)
     ) {
-      this.routeTree = this.options.routeTree as TRouteTree
+      this.routeTree = options.routeTree as TRouteTree
       let processRouteTreeResult: RouteTreeCaches<TRouteTree>
       if (
         process.env.NODE_ENV !== 'development' &&
         (isServer ?? this.isServer) &&
         globalThis.__TSR_CACHE__ &&
         globalThis.__TSR_CACHE__.routeTree === this.routeTree &&
-        globalThis.__TSR_CACHE__.caseSensitive === this.options.caseSensitive
+        globalThis.__TSR_CACHE__.caseSensitive === options.caseSensitive
       ) {
         const cached = globalThis.__TSR_CACHE__
         processRouteTreeResult = cached.processRouteTreeResult as any
@@ -1381,7 +1366,7 @@ export class RouterCore<
         ) {
           globalThis.__TSR_CACHE__ = {
             routeTree: this.routeTree,
-            caseSensitive: this.options.caseSensitive,
+            caseSensitive: options.caseSensitive,
             processRouteTreeResult: processRouteTreeResult as any,
           }
         }
