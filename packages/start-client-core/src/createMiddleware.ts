@@ -39,19 +39,16 @@ export const createMiddleware: CreateMiddlewareFn<{}> = (options, __opts) => {
   return {
     options: resolvedOptions,
     middleware: (middleware: any) => {
-      return createMiddleware(
-        {},
-        Object.assign(resolvedOptions, { middleware }),
-      )
+      return createMiddleware({}, { ...resolvedOptions, middleware })
     },
     validator: (validator: any) => {
-      return createMiddleware({}, Object.assign(resolvedOptions, { validator }))
+      return createMiddleware({}, { ...resolvedOptions, validator })
     },
     client: (client: any) => {
-      return createMiddleware({}, Object.assign(resolvedOptions, { client }))
+      return createMiddleware({}, { ...resolvedOptions, client })
     },
     server: (server: any) => {
-      return createMiddleware({}, Object.assign(resolvedOptions, { server }))
+      return createMiddleware({}, { ...resolvedOptions, server })
     },
   } as any
 }
