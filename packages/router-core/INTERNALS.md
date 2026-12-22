@@ -1049,7 +1049,9 @@ loader flights from discovery, discards active preloads and cache entries, and
 rematches with committed/cache reuse disabled so obsolete params, context,
 loader data, or projected assets cannot seed the refreshed lane. Selected cache
 and preload resources are detached before their controllers are aborted. A
-refresh also replaces the committed array, which refuses a hydration handoff.
+refresh also replaces the committed array, which refuses a hydration handoff. It
+forgets the parsed history entry as well, because the new route options can
+change the current location and the links on screen.
 
 Before publication, a failed or superseded refresh leaves the painted
 presentation alone because its candidate is still private. Once published, the

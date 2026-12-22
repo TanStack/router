@@ -131,6 +131,34 @@ test('the fallback stays for an unknown URL at another depth', async () => {
   expect(loader).toHaveBeenCalledTimes(1)
 })
 
+test('a fallback that is also a layout stays when its page changes', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const loader = vi.fn(() => ({}))
+  const root = new BaseRootRoute({})
+  const layout = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/layout',
+    loader,
+    staleTime: Infinity,
+    gcTime: 0,
+  })
+  const a = new BaseRoute({ getParentRoute: () => layout, path: '/a' })
+  const b = new BaseRoute({ getParentRoute: () => layout, path: '/b' })
+  const router = createTestRouter({
+    routeTree: root.addChildren([layout.addChildren([a, b])]),
+    notFoundRoute: layout as any,
+    history: createMemoryHistory({ initialEntries: ['/layout/a'] }),
+  })
+  await router.load()
+  await router.navigate({ to: '/layout/b' })
+  expect(loader).toHaveBeenCalledTimes(1)
+  expect(router.state.matches.map((match) => match.cause)).toEqual([
+    'stay',
+    'stay',
+    'enter',
+  ])
+})
+
 test('a link to an unknown URL follows the search rules of the fallback', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const root = new BaseRootRoute({

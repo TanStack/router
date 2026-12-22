@@ -1163,7 +1163,7 @@ export class RouterCore<
   origin!: string
   latestLocation!: ParsedLocation<FullSearchSchema<TRouteTree>>
   /** The history entry that `latestLocation` was parsed from. */
-  private _entry?: HistoryLocation
+  _entry?: HistoryLocation
   _pendingLocation?: ParsedLocation<FullSearchSchema<TRouteTree>>
   basepath!: string
   routeTree!: TRouteTree
@@ -1332,9 +1332,13 @@ export class RouterCore<
       return
     }
 
-    // Parse once, with the final options in place.
+    // Parse once, with the final options in place. An equal location keeps its
+    // identity: links and matches refer to it.
     this._entry = undefined
-    this.updateLatestLocation()
+    this.latestLocation = replaceEqualDeep(
+      this.latestLocation,
+      this.updateLatestLocation(),
+    )
 
     // Existing stores hold the location parsed with the previous rewrite, or
     // none on a server that had no history yet.
@@ -1538,7 +1542,7 @@ export class RouterCore<
       const options = route.options
       // The matches on screen keep the identity of equal values.
       const candidate =
-        committed[route === notFoundRoute ? committed.length - 1 : index]
+        committed[index < branch.length ? index : committed.length - 1]
       const previousMatch =
         candidate?.routeId === route.id ? candidate : undefined
 
@@ -1566,7 +1570,7 @@ export class RouterCore<
       let loaderDeps: any = ''
       let loaderDepsHash = ''
       try {
-        loaderDeps = options.loaderDeps?.({ search }) ?? ''
+        loaderDeps = options.loaderDeps?.({ search: { ...search } }) ?? ''
         loaderDepsHash = loaderDeps ? JSON.stringify(loaderDeps) || '' : ''
       } catch (cause) {
         searchError ??= cause
@@ -1619,7 +1623,12 @@ export class RouterCore<
       } else {
         let paramsError: unknown
         try {
-          extractStrictParams(route, strictParams!)
+          Object.assign(
+            strictParams!,
+            (options.params?.parse ?? options.parseParams)?.(
+              strictParams as Record<string, string>,
+            ),
+          )
         } catch (error: any) {
           paramsError =
             isNotFound(error) || isRedirect(error)
@@ -1708,7 +1717,7 @@ export class RouterCore<
     const build = (
       dest: BuildNextOptions & {
         unmaskOnReload?: boolean
-      } = {},
+      },
     ): ParsedLocation => {
       if (dest.href) {
         const parsed = parseHref(dest.href, {} as ParsedHistoryState)
@@ -1799,75 +1808,71 @@ export class RouterCore<
           isMissing && notFoundRoute ? [...branch, notFoundRoute] : branch
       }
 
-      // One parsed template serves both trailing-slash variants.
-      const interpolation = isTemplate
-        ? (destRoute?._interpolation ??
-          parseSegments(false, { fullPath: nextTo }, 0))
-        : undefined
+      let nextPathname = nextTo
+      // `matchRoute` matches against the template.
+      if (!opts.leaveParams) {
+        // One parsed template serves both trailing-slash variants.
+        const interpolation = isTemplate
+          ? (destRoute?._interpolation ??
+            parseSegments(false, { fullPath: nextTo }, 0))
+          : undefined
 
-      let nextParams: Record<string, unknown> | undefined
-      for (const route of destRoutes) {
-        const fn =
-          route.options.params?.stringify ?? route.options.stringifyParams
-        if (fn) {
-          // Stringifiers receive the merged params, so they always see inherited ones.
-          const fromParams = currentMatch()[3 /* params */]
-          nextParams ??= resolveNextParams(dest.params, fromParams)
-          if (!hasKeys(nextParams)) {
-            break
-          }
-          if (nextParams === fromParams) {
-            nextParams = copyParams(nextParams)
-          }
-          try {
-            Object.assign(nextParams, fn(nextParams))
-          } catch {
-            // Ignore errors here. When a paired parseParams is defined,
-            // extractStrictParams will re-throw during route matching,
-            // storing the error on the match and allowing the route's
-            // errorComponent to render. If no parseParams is defined,
-            // the stringify error is silently dropped.
+        let nextParams: Record<string, unknown> | undefined
+        for (const route of destRoutes) {
+          const fn =
+            route.options.params?.stringify ?? route.options.stringifyParams
+          if (fn) {
+            // Stringifiers receive the merged params, so they always see inherited ones.
+            const fromParams = currentMatch()[3 /* params */]
+            nextParams ??= resolveNextParams(dest.params, fromParams)
+            if (!hasKeys(nextParams)) {
+              break
+            }
+            if (nextParams === fromParams) {
+              nextParams = copyParams(nextParams)
+            }
+            try {
+              Object.assign(nextParams, fn(nextParams))
+            } catch {
+              // Ignore errors here. When a paired parseParams is defined,
+              // matching throws again and stores the error on the match, which
+              // renders the route's errorComponent. If no parseParams is
+              // defined, the stringify error is silently dropped.
+            }
           }
         }
-      }
-      nextParams ??= resolveNextParams(
-        dest.params,
-        needsInheritedParams(dest.params, interpolation)
-          ? currentMatch()[3 /* params */]
-          : EMPTY_RECORD,
-      )
+        nextParams ??= resolveNextParams(
+          dest.params,
+          needsInheritedParams(dest.params, interpolation)
+            ? currentMatch()[3 /* params */]
+            : EMPTY_RECORD,
+        )
 
-      const nextPathname = opts.leaveParams
-        ? // Keep path params uninterpolated for matchRoute/template matching.
-          nextTo
-        : normalizeProtocolRelative(
-            decodePath(
-              interpolation
-                ? interpolatePath(
-                    nextTo,
-                    interpolation,
-                    nextParams,
-                    this.pathParamsDecoder,
-                  )
-                : nextTo,
-            ),
-          )
+        nextPathname = normalizeProtocolRelative(
+          decodePath(
+            interpolation
+              ? interpolatePath(
+                  nextTo,
+                  interpolation,
+                  nextParams,
+                  this.pathParamsDecoder,
+                )
+              : nextTo,
+          ),
+        )
 
-      if (
-        process.env.NODE_ENV !== 'production' &&
-        destRoute &&
-        !opts.leaveParams
-      ) {
-        try {
-          const foundRoute = matchPathname(this, nextPathname)[2]
-          if (foundRoute?.id !== destRoute.id) {
-            console.warn(
-              `Generated path "${nextPathname}" for route "${destRoute.id}" matched route "${foundRoute?.id}" instead. This can happen when multiple route templates resolve to the same URL. Use the route template that matches the intended route, or adjust params.stringify if it changed the target path.`,
-            )
+        if (process.env.NODE_ENV !== 'production' && destRoute) {
+          try {
+            const foundRoute = matchPathname(this, nextPathname)[2]
+            if (foundRoute?.id !== destRoute.id) {
+              console.warn(
+                `Generated path "${nextPathname}" for route "${destRoute.id}" matched route "${foundRoute?.id}" instead. This can happen when multiple route templates resolve to the same URL. Use the route template that matches the intended route, or adjust params.stringify if it changed the target path.`,
+              )
+            }
+          } catch {
+            // Ignore roundtrip validation errors. The generated location will be
+            // handled by the normal navigation flow.
           }
-        } catch {
-          // Ignore roundtrip validation errors. The generated location will be
-          // handled by the normal navigation flow.
         }
       }
 
@@ -1962,6 +1967,8 @@ export class RouterCore<
         hash: hash ?? '',
         external,
         unmaskOnReload: dest.unmaskOnReload,
+        // Options that were made from another location can still have its mask.
+        maskedLocation: undefined,
       }
     }
 
@@ -1978,17 +1985,13 @@ export class RouterCore<
         this.processedTree,
       )
       if (match) {
-        const params = copyParams(match.rawParams)
         const { from: _from, params: maskParams, ...maskProps } = match.route
-
-        // If mask has a params function, call it with the matched params as context
-        // Otherwise, use the matched params or the provided params value
-        const nextParams = resolveNextParams(maskParams, params)
 
         next.maskedLocation = build({
           from: opts.from,
           ...maskProps,
-          params: nextParams,
+          // The mask reads the params of the location that it hides.
+          params: resolveNextParams(maskParams, match.rawParams),
         })
       }
     }
@@ -2278,7 +2281,6 @@ export class RouterCore<
       ...location,
       // A relative `to` without `from` starts at the root.
       from: location.to ? location.from || '' : location.from,
-      params: location.params || {},
       leaveParams: true,
     } as any)
 
@@ -2606,17 +2608,4 @@ function applySearchMiddleware(
   }
 
   return applyNext(0, search)
-}
-
-function extractStrictParams(
-  route: AnyRoute,
-  accumulatedParams: Record<string, unknown>,
-) {
-  const parseParams = route.options.params?.parse ?? route.options.parseParams
-  if (parseParams) {
-    Object.assign(
-      accumulatedParams,
-      parseParams(accumulatedParams as Record<string, string>),
-    )
-  }
 }

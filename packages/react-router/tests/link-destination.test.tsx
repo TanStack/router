@@ -166,6 +166,28 @@ describe('Link destination updates', () => {
     expect(link).toHaveAttribute('href', '/target/fixed#details')
   })
 
+  test('updates when a hot update changes route options', async () => {
+    vi.unstubAllEnvs()
+    const { router, rootRoute } = setupFixedLink()
+    render(<RouterProvider router={router} />)
+    await act(() =>
+      router.navigate({
+        to: '/items/$source',
+        params: { source: 'two' },
+        search: { retained: 'value' },
+      }),
+    )
+    const link = screen.getByTestId('fixed-link')
+    expect(link).toHaveAttribute('href', '/target/fixed#details')
+
+    rootRoute.update({
+      search: { middlewares: [retainSearchParams(true)] },
+    })
+    router.setRoutes(router.buildRouteTree())
+    await act(() => router._refreshRoute!())
+    expect(link).toHaveAttribute('href', '/target/fixed?retained=value#details')
+  })
+
   test.each(['fixed', 'changing'])(
     'updates the href and click destination when clearing a different search key with a %s label',
     async (label) => {

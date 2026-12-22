@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
-import { BaseRootRoute, BaseRoute, notFound } from '../src'
+import { BaseRootRoute, BaseRoute, notFound, retainSearchParams } from '../src'
 import { createTestRouter, loadServerResponse } from './routerTestUtils'
 import type { AnyRouter } from '../src'
 
@@ -244,6 +244,27 @@ describe('building from the current location', () => {
   })
 })
 
+test('links and matchRoute do not match the current location again after an update of the router', async () => {
+  const { options, validateRoot, clear } = setup()
+  // Every location that is built reads the current search.
+  options.routeTree.options.search = {
+    middlewares: [retainSearchParams(['theme'])],
+  }
+  const router = createTestRouter(options)
+  await router.load()
+  // Every render of a router provider does this.
+  router.update({ ...router.options, context: {} })
+  clear()
+  for (let row = 0; row < 5; row++) {
+    router.buildLocation({
+      to: '/other',
+      _fromLocation: router.stores.location.get(),
+    } as any)
+    router.matchRoute({ to: '/other' } as any)
+  }
+  expect(validateRoot).not.toHaveBeenCalled()
+})
+
 describe('the matches of the next page', () => {
   test('keep params and search that are equal', async () => {
     const { options, item } = setup()
@@ -274,6 +295,43 @@ describe('the matches of the next page', () => {
     })
   })
 
+  test('hand the search to loaderDeps as an ordinary object', async () => {
+    const { options, item, validateItem } = setup()
+    const prototypes: Array<unknown> = []
+    // The next search shares the equal filters with the current one.
+    validateItem.mockImplementation((search) => ({
+      page: Number(search.page ?? 1),
+      filters: ['new'],
+    }))
+    item.options.loaderDeps = ({ search }: any) => {
+      prototypes.push(Object.getPrototypeOf(search))
+      return { page: search.page }
+    }
+    const router = createTestRouter(options)
+    await router.load()
+    for (const page of [3, 3, 4]) {
+      await router.navigate({ to: '.', search: { page } } as any)
+    }
+    expect(prototypes.length).toBeGreaterThan(3)
+    expect(new Set(prototypes)).toEqual(new Set([Object.prototype]))
+  })
+
+  test('follow the page when an application changes the list of matches', async () => {
+    const { options } = setup()
+    const router = createTestRouter(options)
+    await router.load()
+    // `reverse` changes the array it is called on.
+    router.state.matches.reverse()
+    await router.navigate({ to: '.', search: { page: 3 } } as any)
+    expect(
+      router.state.matches.map(({ routeId, cause }) => [routeId, cause]),
+    ).toEqual([
+      ['__root__', 'stay'],
+      ['/items', 'stay'],
+      ['/items/$id', 'stay'],
+    ])
+  })
+
   test('have a search when a pathname is matched without one', () => {
     const { options } = setup()
     const router = createTestRouter(options)
@@ -282,6 +340,51 @@ describe('the matches of the next page', () => {
     )
     const plain = createTestRouter({ routeTree: new BaseRootRoute({}) })
     expect(plain.matchRoutes('/')[0]!.search).toEqual({})
+  })
+})
+
+test('a validator that changes its argument leaves the location and its parent alone', async () => {
+  const root = new BaseRootRoute({
+    validateSearch: (search: Record<string, unknown>) => ({
+      theme: String(search.theme ?? 'light'),
+    }),
+  })
+  const page = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/page',
+    validateSearch: (search: Record<string, unknown>) => {
+      delete search.theme
+      search.extra = true
+      return { page: Number(search.page) }
+    },
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([page]),
+    history: createMemoryHistory({
+      initialEntries: ['/page?theme=dark&page=1'],
+    }),
+  })
+  await router.load()
+  expect(router.state.location.search).toEqual({ theme: 'dark', page: 1 })
+  expect(router.state.matches.map((match) => match.search)).toEqual([
+    { theme: 'dark', page: 1 },
+    { theme: 'dark', page: 1 },
+  ])
+})
+
+test('matchRoute resolves a relative path without from at the root', async () => {
+  const root = new BaseRootRoute({})
+  const items = new BaseRoute({ getParentRoute: () => root, path: '/items' })
+  const item = new BaseRoute({ getParentRoute: () => items, path: '$id' })
+  const router = createTestRouter({
+    routeTree: root.addChildren([items.addChildren([item])]),
+    history: createMemoryHistory({ initialEntries: ['/items/1'] }),
+  })
+  await router.load()
+  expect(router.matchRoute({ to: 'items/$id' } as any)).toEqual({ id: '1' })
+  expect(router.matchRoute({ to: '$id' } as any)).toBe(false)
+  expect(router.matchRoute({ to: '$id', from: '/items' } as any)).toEqual({
+    id: '1',
   })
 })
 

@@ -1542,6 +1542,9 @@ export async function refreshClientRoute(
   ) {
     await router._settled
   }
+  // The changed route options can also change what the location and the links
+  // on screen are.
+  router._entry = undefined
   // Existing owners remain presented but cannot donate stale work.
   router._committed = [...router._committed]
   router._flights?.clear()

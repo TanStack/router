@@ -899,6 +899,27 @@ describe('navigate - masked locations', () => {
     expect(router.state.location.state).toMatchObject({ key, __TSR_key })
   })
 
+  test('a location that is handed to navigate does not bring its mask', async () => {
+    const router = setup(undefined, '/tenant/shown')
+    await router.load()
+    await router.navigate({
+      to: '/tenant/real',
+      mask: { to: '/tenant/shown' },
+    })
+    expect(router.history.location.href).toBe('/tenant/shown')
+
+    await router.navigate({
+      ...router.state.location,
+      href: '/tenant/real?page=2',
+    } as any)
+    expect(router.history.location.href).toBe('/tenant/real?page=2')
+    expect(router.state.location).toMatchObject({
+      pathname: '/tenant/real',
+      search: { page: 2 },
+    })
+    expect(router.state.location.maskedLocation).toBeUndefined()
+  })
+
   test('a mask that ended with a reload does not come back when its state is kept', async () => {
     const router = setup(undefined, '/tenant/shown')
     await router.load()
@@ -1011,4 +1032,72 @@ describe('navigate - masked locations', () => {
       expect(router.state.matches.at(-1)?.fullPath).toBe('/tenant/real')
     },
   )
+})
+
+test('opens the page of a masked entry that an earlier version wrote', async () => {
+  const root = new BaseRootRoute({})
+  const real = new BaseRoute({ getParentRoute: () => root, path: '/real' })
+  const shown = new BaseRoute({ getParentRoute: () => root, path: '/shown' })
+  const history = createMemoryHistory({ initialEntries: ['/shown'] })
+  const router = createTestRouter({
+    routeTree: root.addChildren([real, shown]),
+    history,
+  })
+  await router.load()
+  history.push('/shown', {
+    __tempLocation: {
+      pathname: '/real',
+      search: '?page=2',
+      hash: '#section',
+      href: '/real?page=2#section',
+      state: { from: 'list' },
+    },
+  } as any)
+  await router.load()
+  expect(router.state.location).toMatchObject({
+    pathname: '/real',
+    search: { page: 2 },
+    hash: 'section',
+    state: { from: 'list' },
+    maskedLocation: { pathname: '/shown' },
+  })
+  expect(router.state.matches.at(-1)?.routeId).toBe(real.id)
+})
+
+test('committing the current location again keeps the page and its mask', async () => {
+  const root = new BaseRootRoute({})
+  const real = new BaseRoute({ getParentRoute: () => root, path: '/real' })
+  const shown = new BaseRoute({ getParentRoute: () => root, path: '/shown' })
+  const router = createTestRouter({
+    routeTree: root.addChildren([real, shown]),
+    history: createMemoryHistory({ initialEntries: ['/tenant/shown'] }),
+    rewrite: {
+      input: ({ url }) => {
+        url.pathname = url.pathname.replace(/^\/tenant/, '')
+        return url
+      },
+      output: ({ url }) => {
+        url.pathname = `/tenant${url.pathname}`
+        return url
+      },
+    },
+  })
+  await router.load()
+  await router.navigate({
+    to: '/real',
+    search: { page: 2 },
+    mask: { to: '/shown' },
+  } as any)
+  await router.commitLocation({
+    ...router.state.location,
+    state: { saved: true },
+    replace: true,
+  } as any)
+  expect(router.history.location.href).toBe('/tenant/shown')
+  expect(router.state.location).toMatchObject({
+    pathname: '/real',
+    search: { page: 2 },
+    state: { saved: true },
+    maskedLocation: { pathname: '/shown' },
+  })
 })
