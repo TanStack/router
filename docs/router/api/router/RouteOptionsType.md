@@ -351,6 +351,7 @@ type headers = (opts: {
 
 - Optional
 - Allows you to specify custom HTTP headers to be sent when this route is rendered during SSR. The function receives the current match context and should return a plain object of header name/value pairs.
+- When a parent route displays the error or not-found view of this route, the `headers`, `head` and `scripts` of this route do not apply. Set headers that such a response needs, for example `Cache-Control`, on the parent route.
 
 ### `head` method
 
