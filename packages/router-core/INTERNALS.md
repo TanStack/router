@@ -428,7 +428,7 @@ Successful loader-backed matches can be cached by match ID. Staleness,
 invalidation, `shouldReload`, stale reload mode, and GC policy decide whether a
 lane uses that data or requires a loader generation. A discoverable same-ID
 flight may satisfy that requirement, including when `shouldReload` returns
-`true`.
+`true`. A `shouldReload` that throws fails like the loader itself.
 
 Every eligible successful blocking loader task from a foreground navigation,
 development refresh, or preload attempts cache admission immediately after loader
@@ -642,8 +642,8 @@ not run functional updaters twice.
 Client loader flights retain the raw redirect because a flight can be shared.
 Each consuming lane materializes that redirect against its own location and
 policy before exposing the lane-owned task outcome to settlement and reduction.
-The redirect object itself is not copied: a destination that an output rewrite
-moves to another origin is written to the thrown redirect.
+The redirect object itself is not copied: the lane writes the location it starts
+from, and the URL of a destination that loads a document, to the thrown redirect.
 Router cancellation and request abort bypass `onError`. Aborting the
 `AbortController` exposed to a loader is not by itself proof that the router
 discarded the work: a still-owned loader may fulfill or reject afterward, and
@@ -809,9 +809,10 @@ A match that is on screen as a success when a load starts stays there while its
 `beforeLoad` or a blocking loader runs again. This also holds in a presentation
 that is not committed, such as a layout above the pending UI of its page.
 `isFetching` exposes that work without replacing its rendered UI. A match whose
-newer data was only preloaded, a different match ID, or a success hidden below a
-terminal boundary is not on screen and remains eligible for pending UI. So does a
-match that `invalidate({ forcePending: true })` selected.
+newer data was only preloaded, a different match ID, or a success below an outlet
+in which the committed page shows a failure does not count as on screen and
+remains eligible for pending UI. So does a match that
+`invalidate({ forcePending: true })` selected.
 
 The initial pending offer for an unknown URL waits until the match that displays
 it is known. This prevents the pending UI of an ancestor from replacing the

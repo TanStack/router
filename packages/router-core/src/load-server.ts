@@ -302,7 +302,7 @@ async function executeServerLane(
     }
     visible = failure[2]![1]
     shown = installFailure(matches, failure)
-    status = failure[1][0] === ERROR ? 500 : 404
+    status = isNotFound(failure[1][1]) ? 404 : 500
   }
   if (shown) {
     // Nothing below the match that displays a failure is rendered.

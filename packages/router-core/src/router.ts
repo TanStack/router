@@ -49,9 +49,9 @@ import {
   loadRouteChunk,
   preloadClientRoute,
   refreshClientRoute,
+  releaseMatches,
   replaceRouteChunk,
   settling,
-  releaseMatches,
 } from './load-client'
 import {
   executeRewriteInput,
@@ -2614,7 +2614,7 @@ export class RouterCore<
   serverSsrLifecycle?: RouterSsrLifecycle
 }
 
-async function documentNavigation(
+export async function documentNavigation(
   router: AnyRouter,
   href: string,
   {

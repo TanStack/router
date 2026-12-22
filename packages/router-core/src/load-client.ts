@@ -3,6 +3,7 @@
 import { isNotFound } from './not-found'
 import { isRedirect } from './redirect'
 import {
+  documentNavigation,
   getLocationChangeInfo,
   lifecycleEnd,
   runRouteLifecycle,
@@ -14,7 +15,6 @@ import type { TsrSsrGlobal } from './ssr/types'
 import type { ParsedLocation } from './location'
 import type { NavigateOptions } from './link'
 import type { AnyRouteMatch } from './Matches'
-import type { NotFoundError } from './not-found'
 import type {
   AnyRoute,
   LoaderFnContext,
@@ -115,8 +115,9 @@ export function importViews(
   return files.some(Boolean) ? Promise.allSettled(files) : undefined
 }
 
-function hasOutlet(match: AnyRouteMatch) {
-  return match._notFound || match._error
+/** Whether the outlet of a match shows a failure. */
+function hasOutlet(match?: AnyRouteMatch) {
+  return match?._notFound || match?._error
 }
 
 export function isTerminalMatch(match: AnyRouteMatch) {
@@ -127,8 +128,8 @@ export function isTerminalMatch(match: AnyRouteMatch) {
 export function _getRenderedMatches(
   matches: Array<AnyRouteMatch>,
 ): Array<AnyRouteMatch> {
-  const end = matches.findIndex(isTerminalMatch) + 1
-  return end && end < matches.length ? matches.slice(0, end) : matches
+  const last = matches.find(isTerminalMatch)
+  return last ? matches.slice(0, last.index + 1) : matches
 }
 
 /**
@@ -157,41 +158,30 @@ export function _isRouteDeparting(
 export function _getAssetMatches(
   matches: Array<AnyRouteMatch>,
 ): Array<AnyRouteMatch> {
-  let end = matches.length
-  for (let index = 0; index < end; index++) {
-    const match = matches[index]!
-    // `_assetEnd` is only ever set on hydration presentation clones that are
-    // `status: 'pending'`, `ssr: 'data-only'`, error-free, and not not-found
-    // (see hydrate.ts), and commits clear it — so its presence alone is the guard.
-    if (match._assetEnd !== undefined) {
-      end = Math.min(end, Math.max(index + 1, match._assetEnd))
-      continue
-    }
-    if (isTerminalMatch(match)) {
-      end = index + 1
-      break
-    }
-  }
-  // `end` only ever shrinks to `index + 1 >= 1`, so no zero guard is needed.
-  return end < matches.length ? matches.slice(0, end) : matches
+  // Below a data-only match the server also rendered the assets of the page
+  // that the first client load shows. Hydration marks where they end.
+  const last = matches.find(
+    (match) => match._assetEnd || isTerminalMatch(match),
+  )
+  return last ? matches.slice(0, last._assetEnd ?? last.index + 1) : matches
 }
 
 export const SUCCESS = 0
+/** Everything that a boundary displays, a `notFound()` included. */
 export const ERROR = 1
-const NOT_FOUND = 2
-export const REDIRECTED = 3
+export const REDIRECTED = 2
 
 type RedirectOutcome = [
   kind: typeof REDIRECTED,
   redirect: AnyRedirect,
-  // Present once the redirect is resolved against the lane that threw it.
+  // Present once the redirect is resolved against the lane that threw it, unless
+  // it loads a document.
   location?: ParsedLocation,
 ]
 
 type LoaderOutcome =
   | [kind: typeof SUCCESS, data: unknown]
   | [kind: typeof ERROR, error: unknown]
-  | [kind: typeof NOT_FOUND, error: NotFoundError]
   | RedirectOutcome
 
 // The owner is part of the required prefix only when it renders its outlet.
@@ -260,30 +250,23 @@ export function getRoute(router: AnyRouter, match: WorkMatch): AnyRoute {
   return (router.routesById as Record<string, AnyRoute>)[match.routeId]!
 }
 
-function normalize(value: unknown, rejected: boolean): LoaderOutcome {
+// Redirects and not-founds count the same whether they are thrown or returned.
+function normalize(value: unknown, rejected?: boolean): LoaderOutcome {
   if (isRedirect(value)) {
     return [REDIRECTED, value]
   }
-  if (isNotFound(value)) {
-    return [NOT_FOUND, value]
-  }
-  if (!rejected) {
-    return [SUCCESS, value]
-  }
-  return [ERROR, value]
+  return [rejected || isNotFound(value) ? ERROR : SUCCESS, value]
 }
 
 export function normalizeError(route: AnyRoute, cause: unknown): LoaderOutcome {
-  let outcome = normalize(cause, true)
-  if (outcome[0 /* kind */] !== ERROR) {
-    return outcome
+  if (!isRedirect(cause) && !isNotFound(cause)) {
+    try {
+      route.options.onError?.(cause)
+    } catch (onErrorCause) {
+      cause = onErrorCause
+    }
   }
-  try {
-    route.options.onError?.(outcome[1 /* error */])
-  } catch (onErrorCause) {
-    outcome = normalize(onErrorCause, true)
-  }
-  return outcome
+  return normalize(cause, true)
 }
 
 // The fields every route hook and loader receives.
@@ -438,31 +421,30 @@ function startLoader(
   run: (controller: AbortController) => unknown,
 ): LoaderFlight {
   const controller = new AbortController()
-  const settle =
-    (rejected: boolean) =>
-    (value: unknown): LoaderOutcome => {
-      const result = normalize(value, rejected)
-      if (result[0 /* kind */] !== SUCCESS) {
-        // The next load calls the loader again.
-        retireFlight(router, flight, true)
-        if (!flight[2 /* leases */]) {
-          abort(controller)
-        }
-      }
-      // A failure that nothing waits for is not reported.
-      return result[0 /* kind */] === ERROR && flight[2 /* leases */]
-        ? normalizeError(route, result[1 /* error */])
-        : result
-    }
-  const flight: LoaderFlight = [
-    Promise.resolve()
+  const load = async (): Promise<LoaderOutcome> => {
+    let outcome: LoaderOutcome
+    try {
+      await null
       // Every load that wanted the data can be gone before the loader starts.
-      .then(() => (controller.signal.aborted ? undefined : run(controller)))
-      .then(settle(false), settle(true)),
-    controller,
-    0,
-    matchId,
-  ]
+      outcome = normalize(
+        controller.signal.aborted ? undefined : await run(controller),
+      )
+    } catch (cause) {
+      outcome = normalize(cause, true)
+    }
+    if (outcome[0 /* kind */] !== SUCCESS) {
+      // The next load calls the loader again.
+      retireFlight(router, flight, true)
+      if (!flight[2 /* leases */]) {
+        abort(controller)
+      } else if (outcome[0 /* kind */] === ERROR) {
+        // Only a failure that a load waits for is reported.
+        outcome = normalizeError(route, outcome[1 /* error */])
+      }
+    }
+    return outcome
+  }
+  const flight: LoaderFlight = [load(), controller, 0, matchId]
   ;(router._flights ??= new Map()).set(matchId, flight)
   return flight
 }
@@ -480,13 +462,12 @@ export function getBoundary(
   matches: Array<WorkMatch>,
   indexed: IndexedOutcome,
 ): Boundary {
-  const [source, outcome] = indexed
-  const missing = outcome[0] === NOT_FOUND
+  const [source, [, error]] = indexed
+  const missing = isNotFound(error)
   // Only an ancestor of the thrower can be handed its miss.
   const target = missing
     ? matches.findIndex(
-        (match, index) =>
-          index < source && match.routeId === outcome[1].routeId,
+        (match, index) => index < source && match.routeId === error.routeId,
       )
     : -1
   const start = target < 0 ? source : target
@@ -518,7 +499,10 @@ export function placeMiss<TMatch extends AnyRouteMatch>(
   matches: Array<TMatch>,
   miss: TMatch,
 ): TMatch {
-  const [index] = getBoundary(router, matches, [miss.index, [NOT_FOUND, {}]])
+  const [index] = getBoundary(router, matches, [
+    miss.index,
+    [ERROR, { isNotFound: true }],
+  ])
   miss._notFound = false
   matches[index]!._notFound = true
   return matches[index]!
@@ -526,17 +510,17 @@ export function placeMiss<TMatch extends AnyRouteMatch>(
 
 export function installFailure(
   matches: Array<AnyRouteMatch>,
-  [, outcome, boundary]: IndexedOutcome,
+  [, [, error], boundary]: IndexedOutcome,
 ) {
   const [index, end] = boundary!
   const outlet = index < end
   // Keep the parent's own loader result intact for parentMatchPromise.
   const match = { ...matches[index]! }
-  const missing = outcome[0] === NOT_FOUND
+  const missing = isNotFound(error)
   match._notFound = outlet && missing
   match._error = outlet && !missing
   match.status = outlet ? 'success' : missing ? 'notFound' : 'error'
-  match.error = missing ? { ...outcome[1], routeId: match.routeId } : outcome[1]
+  match.error = missing ? { ...error, routeId: match.routeId } : error
   matches[index] = match
   return match
 }
@@ -676,34 +660,32 @@ async function executeClientLane(
       return outcome
     }
     const redirect = outcome[1 /* redirect */]
-    const redirectOptions = redirect.options
+    const options: AnyRedirect['options'] & {
+      _includeValidateSearch?: boolean
+    } = redirect.options
     // A preload never follows a redirect that loads a document.
-    if (preload && redirectOptions.reloadDocument) {
+    if (preload && options.reloadDocument) {
       return outcome
     }
+    // Its URL is built like that of a navigation from the location that threw.
+    options._fromLocation = location
+    options._includeValidateSearch = true
     try {
-      if (redirectOptions.href || redirect.headers.has('Location')) {
+      if (options.reloadDocument || redirect.headers.has('Location')) {
         router.resolveRedirect(redirect)
-        if (redirectOptions.reloadDocument) {
-          return outcome
+      }
+      if (!options.reloadDocument) {
+        if (redirects >= 20) {
+          throw new Error('Too many redirects')
         }
-      }
-      const target = router.buildLocation({
-        ...redirectOptions,
-        _fromLocation: location,
-        _includeValidateSearch: true,
-      })
-      const publicLocation = target.maskedLocation ?? target
-      if (publicLocation.external || redirectOptions.reloadDocument) {
-        // A destination that leaves the app resolves to an href.
-        redirect.headers.set('Location', publicLocation.publicHref)
+        const target = router.buildLocation(options)
+        if (!(target.maskedLocation ?? target).external) {
+          return [REDIRECTED, redirect, target]
+        }
+        // An output rewrite moved the target to another origin.
         router.resolveRedirect(redirect)
-        return outcome
       }
-      if (redirects >= 20) {
-        throw new Error('Too many redirects')
-      }
-      return [REDIRECTED, redirect, target]
+      return outcome
     } catch (cause) {
       return failed
         ? [ERROR, cause]
@@ -737,7 +719,7 @@ async function executeClientLane(
     const route = getRoute(router, match)
     const routeOptions = route.options
     const routeLoader = routeOptions.loader
-    const successful = match.status === 'success'
+    let successful = match.status === 'success'
     const parent = parentTarget ?? matches[index - 1]
     const parentLoaded = parentLoad
     // Even a warm parent delivers asynchronously so observers cannot
@@ -776,18 +758,17 @@ async function executeClientLane(
             configured ||
             (configured === undefined &&
               Date.now() - match.updatedAt >= staleAge &&
-              (forceStaleReload ||
-                match.cause === 'enter' ||
-                base.some(
-                  (candidate) =>
-                    candidate.routeId === match.routeId &&
-                    candidate.id !== match.id,
-                )))
+              // Stale data that is already shown stays until its URL is visited
+              // again.
+              (forceStaleReload || base[index]?.id !== match.id))
           )
         } catch (cause) {
-          match.invalid = true
-          abort(detach(router, match))
-          outcome = Promise.resolve(fail(route, cause))
+          // Fails like the loader itself.
+          reload = true
+          successful = false
+          loader = () => {
+            throw cause
+          }
         }
         // `shouldReload` can start another navigation.
         if (signal.aborted) {
@@ -797,7 +778,6 @@ async function executeClientLane(
       // A navigation also joins a loader that already runs for data it would
       // not reload itself.
       if (
-        !outcome &&
         (reload || (!preload && configured === undefined)) &&
         !(
           process.env.NODE_ENV !== 'production' && router._tx?.[7 /* refresh */]
@@ -983,15 +963,14 @@ async function executeClientLane(
         // The redirect of a match that is not shown keeps the accepted data.
         return candidate
       }
-      next[index] = isTerminalMatch(match)
-        ? {
-            ...candidate,
-            status: match.status,
-            error: match.error,
-            _error: match._error,
-            _notFound: match._notFound,
-          }
-        : candidate
+      // New data does not change which failure is shown.
+      next[index] = {
+        ...candidate,
+        status: match.status,
+        error: match.error,
+        _error: match._error,
+        _notFound: match._notFound,
+      }
       return matches[index]!
     })
     if (failure) {
@@ -1031,7 +1010,7 @@ async function executeClientLane(
         (match.invalid && match.status === 'pending')
       ) {
         retainedEnd = index
-      } else if (hasOutlet(visible)) {
+      } else if (hasOutlet(base[index])) {
         retainedEnd = index + 1
       }
     }
@@ -1333,27 +1312,21 @@ function followRedirect(
   tx: LoadTransaction,
   [, redirect, location]: RedirectOutcome,
 ): Promise<void> {
-  const options = redirect.options
-  // A redirect that leaves the app was resolved to an href.
+  const next = {
+    ...redirect.options,
+    ...location,
+    replace: true,
+    ignoreBlocker: true,
+  }
   if (!location) {
     // No other load replaces this one.
     releaseLoad(router, tx)
     tx[3 /* matches */] = []
-    return router.navigate({
-      href: options.href,
-      reloadDocument: true,
-      replace: true,
-      ignoreBlocker: true,
-    } as any)
+    return documentNavigation(router, next.href!, next)
   }
   // The load that this commit starts takes over the redirect count.
   router._redirects = tx[1 /* redirects */] + 1
-  return router.commitLocation({
-    ...options,
-    ...location,
-    replace: true,
-    ignoreBlocker: true,
-  })
+  return router.commitLocation(next as typeof next & ParsedLocation)
 }
 
 async function runClientTransaction(
@@ -1384,6 +1357,14 @@ async function runClientTransaction(
     }
     return
   }
+  // A subscriber can start another load. The events of this one end there.
+  const emit = (
+    type: 'onLoad' | 'onBeforeRouteMount' | 'onResolved' | 'onRendered',
+  ) => {
+    if (router._tx === tx) {
+      router.emit(type, changeInfo)
+    }
+  }
   // Only an acknowledged fallback owns a minimum. Recheck at the commit
   // boundary because native view transitions can defer their update callback.
   let minimum = pendingMinimum(router, tx)
@@ -1401,18 +1382,12 @@ async function runClientTransaction(
     if (router._tx !== tx) {
       return
     }
-    const commit = () => {
+    const rendered = await router.startTransition(() => {
       router._pending = undefined
       commitMatches(router, tx, matches)
-      if (router._tx !== tx) {
-        return
-      }
-      router.emit('onLoad', changeInfo)
-      if (router._tx === tx) {
-        router.emit('onBeforeRouteMount', changeInfo)
-      }
-    }
-    const rendered = await router.startTransition(commit, matches)
+      emit('onLoad')
+      emit('onBeforeRouteMount')
+    }, matches)
     if (process.env.NODE_ENV !== 'production') {
       tx[7 /* refresh */] = false
     }
@@ -1426,11 +1401,9 @@ async function runClientTransaction(
     router.batch(() => {
       router.stores.resolvedLocation.set(changeInfo.toLocation)
       router.stores.status.set('idle')
-      if (router._tx === tx) {
-        router.emit('onResolved', changeInfo)
-      }
-      if (rendered && router._tx === tx) {
-        router.emit('onRendered', changeInfo)
+      emit('onResolved')
+      if (rendered) {
+        emit('onRendered')
       }
     })
   }, changeInfo)
