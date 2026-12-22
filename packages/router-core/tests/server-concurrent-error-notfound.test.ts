@@ -296,6 +296,58 @@ describe('concurrent route failure ordering', () => {
     },
   )
 
+  test.each([false, true])(
+    'keeps a resolved notFound boundary stable within one load (isServer=%s)',
+    async (isServer) => {
+      const lazyError = new Error('lazy boundary lookup failed')
+      let lazyCalls = 0
+      const rootRoute = new BaseRootRoute({
+        notFoundComponent: () => null,
+      })
+      const intermediateRoute = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/intermediate',
+      }).lazy(() => {
+        lazyCalls++
+        if (lazyCalls < 2) {
+          return Promise.reject(lazyError)
+        }
+        return Promise.resolve({
+          options: { notFoundComponent: () => null },
+        } as any)
+      })
+      const childRoute = new BaseRoute({
+        getParentRoute: () => intermediateRoute,
+        path: '/child',
+        beforeLoad: () => {
+          throw notFound()
+        },
+      })
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([
+          intermediateRoute.addChildren([childRoute]),
+        ]),
+        history: createMemoryHistory({
+          initialEntries: ['/intermediate/child'],
+        }),
+        isServer,
+      })
+
+      const response = isServer
+        ? await loadServerResponse(router, '/intermediate/child')
+        : await router.load().then(() => undefined)
+
+      if (isServer) {
+        expect(response?.status).toBe(404)
+      }
+      expect(lazyCalls).toBe(1)
+      expect(
+        router.state.matches.find((match) => match.error !== undefined)
+          ?.routeId,
+      ).toBe(rootRoute.id)
+    },
+  )
+
   test('a redirect aborts every generation in its discarded server lane', async () => {
     const signals: Array<AbortSignal> = []
     const rootRoute = new BaseRootRoute({

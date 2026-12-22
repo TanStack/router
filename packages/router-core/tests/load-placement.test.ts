@@ -151,41 +151,63 @@ test.each(['beforeLoad', 'loader'] as const)(
   },
 )
 
-test('every request of a server shows a guard failure in the layout whose lazy file has the view', async () => {
-  const failure = new Error('guard')
-  const root = new BaseRootRoute({ errorComponent: () => null })
-  // Route definitions are shared between requests.
-  const section = new BaseRoute({
-    getParentRoute: () => root,
-    path: 'section',
-    loader: () => 'section',
-  }).lazy(async () => ({ options: { errorComponent: () => null } }) as any)
-  const item = new BaseRoute({
-    getParentRoute: () => section,
-    path: 'item',
-    beforeLoad: () => {
+test.each([
+  ['a failed guard', false],
+  ['a failed guard', true],
+  ['a failed loader', false],
+  ['a failed loader', true],
+  ['a failed data-only loader', true],
+  ['an unknown URL', false],
+  ['an unknown URL', true],
+] as const)(
+  'the first load shows %s in the layout whose lazy file has the view, like later ones (server=%s)',
+  async (cause, isServer) => {
+    const failure = new Error('failed')
+    const fail = () => {
       throw failure
-    },
-  })
-  const routeTree = root.addChildren([section.addChildren([item])])
-
-  for (const request of ['first', 'second']) {
-    const router = createTestRouter({
-      routeTree,
-      history: createMemoryHistory({ initialEntries: ['/section/item'] }),
-      isServer: true,
+    }
+    const views = { errorComponent: () => null, notFoundComponent: () => null }
+    const root = new BaseRootRoute(views)
+    const section = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'section',
+      ssr: cause === 'a failed data-only loader' ? 'data-only' : true,
+      loader: () => 'section',
+    }).lazy(async () => ({ options: views }) as any)
+    const item = new BaseRoute({
+      getParentRoute: () => section,
+      path: 'item',
+      beforeLoad: cause === 'a failed guard' ? fail : undefined,
+      loader: cause.endsWith('loader') ? fail : undefined,
     })
-    const response = await loadServerResponse(router, '/section/item')
+    // The requests of a server share the route definitions.
+    const routeTree = root.addChildren([section.addChildren([item])])
+    const isMiss = cause === 'an unknown URL'
+    const path = isMiss ? '/section/unknown' : '/section/item'
 
-    expect(response.status, request).toBe(500)
-    expect(router.state.matches[0]!.error, request).toBeUndefined()
-    expect(router.state.matches[1], request).toMatchObject({
-      status: 'success',
-      error: failure,
-      loaderData: 'section',
-    })
-  }
-})
+    for (const load of ['first', 'second']) {
+      const router = createTestRouter({
+        routeTree,
+        history: createMemoryHistory({ initialEntries: [path] }),
+        isServer,
+      })
+      if (isServer) {
+        const response = await loadServerResponse(router, path)
+        expect(response.status, load).toBe(isMiss ? 404 : 500)
+      } else {
+        await router.load()
+      }
+
+      expect(router.state.matches[0]!.error, load).toBeUndefined()
+      // Only the routes down to the view load their data.
+      expect(router.state.matches[1], load).toMatchObject({
+        status: 'success',
+        error: isMiss ? undefined : failure,
+        loaderData: 'section',
+      })
+    }
+  },
+)
 
 test('a hidden route does not keep the failure of an earlier load', async () => {
   let parentFails = false
@@ -426,48 +448,6 @@ test.each(['section', 'posts'] as const)(
     expect(loader).toHaveBeenCalledTimes(2)
   },
 )
-
-test('a guard failure stays with the layout that was chosen to display it', async () => {
-  const failure = new Error('guard')
-  const gate = createControlledPromise<void>()
-  const rootLoader = vi.fn(() => gate)
-  const root = new BaseRootRoute({
-    errorComponent: () => null,
-    loader: rootLoader,
-  })
-  const loader = vi.fn(() => 'section')
-  const section = new BaseRoute({
-    getParentRoute: () => root,
-    path: 'section',
-    loader,
-  }).lazy(async () => ({ options: { errorComponent: () => null } }) as any)
-  const item = new BaseRoute({
-    getParentRoute: () => section,
-    path: 'item',
-    beforeLoad: () => {
-      throw failure
-    },
-  })
-  const router = createTestRouter({
-    routeTree: root.addChildren([section.addChildren([item])]),
-    history: createMemoryHistory({ initialEntries: ['/section/item'] }),
-  })
-
-  const load = router.load()
-  await vi.waitFor(() => expect(rootLoader).toHaveBeenCalledOnce())
-  // A hover preload imports the section's route file in the meantime.
-  await router.loadRouteChunk(section)
-  gate.resolve()
-  await load
-
-  expect(router.state.matches[0]).toMatchObject({
-    status: 'success',
-    error: failure,
-  })
-  // The section is hidden: it never loaded for this navigation.
-  expect(router.state.matches[1]!.status).toBe('pending')
-  expect(loader).not.toHaveBeenCalled()
-})
 
 test.each(['root', 'section'] as const)(
   'a load error of the route that displays a URL miss wins over the miss (handler on %s)',

@@ -548,6 +548,93 @@ test('a cold global not-found presents pending only while its terminal component
   expect(screen.queryByTestId('pending')).not.toBeInTheDocument()
 })
 
+test('lazy fuzzy-boundary relocation retains the mounted parent', async () => {
+  const lazyStarted = deferred()
+  const lazyRoute = deferred()
+  const parentReloadStarted = deferred()
+  const parentReload = deferred()
+  let parentLoads = 0
+
+  const rootRoute = createRootRoute({
+    component: Outlet,
+    notFoundComponent: () => <div data-testid="root-missing">Root missing</div>,
+  })
+  const parentRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/parent',
+    beforeLoad: async () => {
+      if (++parentLoads > 1) {
+        parentReloadStarted.resolve()
+        await parentReload.promise
+      }
+    },
+    component: () => (
+      <div>
+        <div data-testid="parent-content">Parent content</div>
+        <Outlet />
+      </div>
+    ),
+    pendingComponent: () => (
+      <div data-testid="parent-pending">Parent pending</div>
+    ),
+    notFoundComponent: () => (
+      <div data-testid="parent-missing">Parent missing</div>
+    ),
+  })
+  const childRoute = createRoute({
+    getParentRoute: () => parentRoute,
+    path: '/child',
+  }).lazy(async () => {
+    lazyStarted.resolve()
+    await lazyRoute.promise
+    return createLazyRoute('/parent/child')({
+      notFoundComponent: () => (
+        <div data-testid="child-missing">Child missing</div>
+      ),
+    })
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([parentRoute.addChildren([childRoute])]),
+    history: createMemoryHistory({ initialEntries: ['/parent'] }),
+    defaultPendingComponent: () => (
+      <div data-testid="default-pending">Pending</div>
+    ),
+    defaultPendingMs: 0,
+    defaultPendingMinMs: 1,
+  })
+
+  render(<RouterProvider router={router} />)
+  expect(await screen.findByTestId('parent-content')).toBeVisible()
+
+  let navigation!: Promise<void>
+  await act(async () => {
+    navigation = router.navigate({ to: '/parent/child/missing' as any })
+    await lazyStarted.promise
+  })
+
+  expect(screen.getByTestId('parent-content')).toBeVisible()
+  expect(screen.queryByTestId('parent-pending')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('parent-missing')).not.toBeInTheDocument()
+
+  await act(async () => {
+    lazyRoute.resolve()
+    await parentReloadStarted.promise
+  })
+
+  expect(screen.getByTestId('parent-content')).toBeVisible()
+  expect(screen.queryByTestId('parent-pending')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('parent-missing')).not.toBeInTheDocument()
+
+  await act(async () => {
+    parentReload.resolve()
+    await navigation
+  })
+
+  expect(screen.getByTestId('child-missing')).toBeVisible()
+  expect(screen.queryByTestId('root-missing')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('parent-missing')).not.toBeInTheDocument()
+})
+
 test('a superseding navigation replaces an unrelated pending presentation', async () => {
   const otherStarted = deferred()
   const otherLoader = deferred()

@@ -11,6 +11,7 @@ import {
   getBoundary,
   getRoute,
   hookContext,
+  importViews,
   installFailure,
   isTerminalMatch,
   loadOptions,
@@ -19,7 +20,7 @@ import {
   preparePending,
 } from './load-client'
 import { waitForReason } from './await-signal'
-import { getLocationChangeInfo, lifecycleEnd } from './router'
+import { getLocationChangeInfo, lifecycleEnd, placeMiss } from './router'
 import { isPromise } from './utils'
 import type { IndexedOutcome } from './load-client'
 import type { ParsedLocation } from './location'
@@ -96,8 +97,17 @@ async function executeServerLane(
 ): Promise<ServerLoadResult> {
   const signal = opts?._signal
   const serverSsr = router.serverSsr
-  // Matching already placed a URL miss on the route that displays it.
+  // The first request of a process has to find a view in a `.lazy` file like
+  // every later one, and like the browser.
+  const findViews = (end?: number) =>
+    importViews(router, matches, end)?.then(() => signal?.throwIfAborted())
   let shown = matches.find((match) => match._notFound)
+  // Matching placed a URL miss with the views that were known.
+  let views = shown && findViews()
+  if (views) {
+    await views
+    shown = placeMiss(router, matches)
+  }
   // The matches that render their page.
   let visible = shown ? shown.index + 1 : matches.length
   let failure: IndexedOutcome | undefined
@@ -213,16 +223,9 @@ async function executeServerLane(
 
   if (!redirect) {
     if (failure) {
-      // The view for it can be in a `.lazy` file. The first request of a process
-      // has to find it like every later one, and like the browser.
-      const files = matches
-        .slice(0, end + 1)
-        .map(
-          (match) => match.ssr === true && loadOptions(getRoute(router, match)),
-        )
-      if (files.some(Boolean)) {
-        await Promise.allSettled(files)
-        signal?.throwIfAborted()
+      views = findViews(end + 1)
+      if (views) {
+        await views
       }
       // Nothing below the match that displays a guard failure is loaded.
       end = Math.min(end, getBoundary(router, matches, failure)[0] + 1)
@@ -294,7 +297,12 @@ async function executeServerLane(
 
   let status: 200 | 404 | 500 = shown ? 404 : 200
   if (failure) {
-    visible = getBoundary(router, matches, failure)[1]
+    // Loaders run without the route file of a `data-only` match.
+    views = failure[2] ? undefined : findViews(failure[0] + 1)
+    if (views) {
+      await views
+    }
+    visible = (failure[2] ?? getBoundary(router, matches, failure))[1]
     shown = installFailure(matches, failure)
     status = failure[1][0] === ERROR ? 500 : 404
   }

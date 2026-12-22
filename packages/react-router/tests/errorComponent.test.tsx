@@ -119,10 +119,6 @@ describe.each([true, false])(
                 defaultPreload: options.preload,
                 history,
               })
-              if (isUsingLazyError && caller === 'beforeLoad') {
-                // A guard failure is placed before the lazy file is requested.
-                await router.loadRouteChunk(aboutRoute)
-              }
 
               render(<RouterProvider router={router} />)
 
@@ -179,10 +175,6 @@ describe.each([true, false])(
                 defaultPreload: options.preload,
                 history,
               })
-              if (isUsingLazyError && caller === 'beforeLoad') {
-                // A guard failure is placed before the lazy file is requested.
-                await router.loadRouteChunk(indexRoute)
-              }
 
               render(<RouterProvider router={router} />)
 
@@ -727,12 +719,21 @@ test('a later fresh ancestor loader failure owns the reachable boundary', async 
   expect(screen.queryByText('Child error boundary')).not.toBeInTheDocument()
 })
 
-test('a later ancestor failure replaces an earlier child failure', async () => {
+test('a fresh ancestor failure waits for lazy options before rendering its error', async () => {
   const parentStarted = createControlledPromise<void>()
   const childStarted = createControlledPromise<void>()
   const parentGate = createControlledPromise<void>()
   const childGate = createControlledPromise<void>()
   const childSettled = createControlledPromise<void>()
+  const lazyParentOptions = createLazyRoute('/parent')({
+    component: () => (
+      <>
+        <div>Lazy parent shell</div>
+        <Outlet />
+      </>
+    ),
+  })
+  const parentChunk = createControlledPromise<typeof lazyParentOptions>()
   const rootRoute = createRootRoute({ component: Outlet })
   const indexRoute = createRoute({
     getParentRoute: () => rootRoute,
@@ -747,14 +748,8 @@ test('a later ancestor failure replaces an earlier child failure', async () => {
       await parentGate
       throw new Error('later parent failure')
     },
-    component: () => (
-      <>
-        <div>Parent shell</div>
-        <Outlet />
-      </>
-    ),
     errorComponent: () => <div>Parent error boundary</div>,
-  })
+  }).lazy(() => parentChunk)
   const childRoute = createRoute({
     getParentRoute: () => parentRoute,
     path: '/child',
@@ -777,17 +772,35 @@ test('a later ancestor failure replaces an earlier child failure', async () => {
   await router.load()
   render(<RouterProvider router={router} />)
 
-  await act(async () => {
-    const navigation = router.navigate({ to: '/parent/child' })
-    await Promise.all([parentStarted, childStarted])
-    childGate.resolve()
-    await childSettled
-    parentGate.resolve()
-    await navigation
-  })
+  let navigation: Promise<void> | undefined
+  try {
+    await act(async () => {
+      navigation = router.navigate({ to: '/parent/child' })
+      await Promise.all([parentStarted, childStarted])
+    })
+    await act(async () => {
+      childGate.resolve()
+      await childSettled
+      parentGate.resolve()
+      await Promise.resolve()
+    })
+
+    expect(parentChunk.status).toBe('pending')
+    expect(screen.getByText('Home')).toBeInTheDocument()
+    expect(screen.queryByText('Parent error boundary')).not.toBeInTheDocument()
+    expect(screen.queryByText('Child error boundary')).not.toBeInTheDocument()
+    expect(screen.queryByText('Lazy parent shell')).not.toBeInTheDocument()
+  } finally {
+    await act(async () => {
+      childGate.resolve()
+      parentGate.resolve()
+      parentChunk.resolve(lazyParentOptions)
+      await navigation
+    })
+  }
 
   expect(screen.getByText('Parent error boundary')).toBeInTheDocument()
-  expect(screen.queryByText('Parent shell')).not.toBeInTheDocument()
+  expect(screen.queryByText('Lazy parent shell')).not.toBeInTheDocument()
   expect(screen.queryByText('Child error boundary')).not.toBeInTheDocument()
 })
 

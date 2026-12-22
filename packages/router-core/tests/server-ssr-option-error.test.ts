@@ -60,7 +60,7 @@ describe('server functional ssr() errors', () => {
   )
 
   test.each(['getter', 'callback'] as const)(
-    'retains inherited renderability and loads the error boundary on %s failure',
+    'retains inherited renderability and loads the lazy error boundary on %s failure',
     async (failureMode) => {
       const boom = new Error('SSR policy failed')
       const errorBoundaryPreload = vi.fn(() => Promise.resolve())
@@ -71,7 +71,6 @@ describe('server functional ssr() errors', () => {
       const reportsRoute = new BaseRoute({
         getParentRoute: () => rootRoute,
         path: '/reports',
-        errorComponent: ErrorBoundary,
         get ssr() {
           if (failureMode === 'getter') {
             throw boom
@@ -82,6 +81,15 @@ describe('server functional ssr() errors', () => {
           }
         },
       })
+      const lazy = vi.fn(() =>
+        Promise.resolve({
+          options: {
+            id: reportsRoute.id,
+            errorComponent: ErrorBoundary,
+          },
+        }),
+      )
+      reportsRoute.lazy(lazy as any)
       const router = createTestRouter({
         routeTree: rootRoute.addChildren([reportsRoute]),
         history: createMemoryHistory({ initialEntries: ['/reports'] }),
@@ -97,6 +105,7 @@ describe('server functional ssr() errors', () => {
         error: boom,
         ssr: true,
       })
+      expect(lazy).toHaveBeenCalledTimes(1)
       expect(errorBoundaryPreload).toHaveBeenCalledTimes(1)
     },
   )

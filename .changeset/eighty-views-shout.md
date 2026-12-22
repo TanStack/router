@@ -15,7 +15,6 @@ Load failures follow simpler rules:
 
 - When several routes fail in one load, the failure closest to the root is shown.
 - `notFound({ routeId })` accepts the throwing route or one of its matched parents. Any other ID is ignored.
-- In the browser, a `beforeLoad` or validation failure is displayed without waiting for a `route.lazy()` file. Declare the `errorComponent` or `notFoundComponent` for those failures in the route's main file.
 - When `beforeLoad` fails, loaders of routes hidden by the fallback do not run. Stale data of the routes above it refreshes in the background.
 - A `beforeLoad` that returns synchronously no longer waits a microtask before the next guard runs. To leave the route, throw `redirect()` instead of queueing a navigation from the hook.
 - For a load failure, `errorComponent: false` and `notFoundComponent: false` count as not set: the next parent with a handler displays it, otherwise the router default does.
@@ -27,6 +26,8 @@ Load failures follow simpler rules:
 - `hydrate()` rejects when the `route.lazy()` file of a server-rendered route cannot be imported.
 
 A `notFound()` thrown while rendering a route that has an `errorComponent` but no `notFoundComponent` is displayed by the nearest parent `notFoundComponent`, like one thrown by a route without an `errorComponent`. It used to end in the router's top-level error view.
+
+An unknown URL below a layout whose `notFoundComponent` is in a `route.lazy()` file hydrates without a mismatch.
 
 The built-in error view is a `<details>` element without inline styles.
 

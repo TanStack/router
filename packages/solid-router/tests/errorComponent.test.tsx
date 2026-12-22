@@ -97,10 +97,6 @@ describe.each([true, false])(
                 routeTree,
                 defaultPreload: options.preload,
               })
-              if (isUsingLazyError && caller === 'beforeLoad') {
-                // A guard failure is placed before the lazy file is requested.
-                await router.loadRouteChunk(aboutRoute)
-              }
 
               render(() => <RouterProvider router={router} />)
 
@@ -156,10 +152,6 @@ describe.each([true, false])(
                 routeTree,
                 defaultPreload: options.preload,
               })
-              if (isUsingLazyError && caller === 'beforeLoad') {
-                // A guard failure is placed before the lazy file is requested.
-                await router.loadRouteChunk(indexRoute)
-              }
 
               render(() => <RouterProvider router={router} />)
 

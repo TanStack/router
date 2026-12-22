@@ -605,15 +605,13 @@ the normal component. This does not require retaining a component promise on
 the match: the route's lazy-option owner and the framework/module loader provide
 the necessary work identity.
 
-The search for the match that displays a failure is synchronous. It reads the
-route options that are installed at that moment and never starts or awaits a
-lazy import. A handler declared only in a `route.lazy()` file therefore counts
-once that file is loaded: loader failures are placed after the lazy options of
-the lane settled, guard failures are placed before they are requested. The
-server is the exception: it imports the files of the failed route and its
-parents first. Otherwise the first request of a process would render another
-view than later requests and the hydrating browser. The component of the
-selected handler is then prepared before the lane commits.
+An error or not-found view can be declared in a `route.lazy()` file. Before a
+match is chosen to display a failure or an unknown URL, client, server and
+hydration therefore import the missing files of the routes that can display it.
+Otherwise the view would depend on which files an earlier visit or request has
+imported. When no file is missing, the choice is synchronous. A file that cannot
+be imported at this point has no view to offer; it does not replace the failure.
+The component of the selected view is then prepared before the lane commits.
 
 ## Outcomes and failure selection
 
@@ -662,11 +660,10 @@ The client and server use the same failure selection and placement rules.
 Route context, validation, and `beforeLoad` run parent-first. The first terminal
 serial outcome stops descent.
 
-A serial error or not-found chooses the match that displays it right away,
-from the route options installed at that moment. The server first installs the
-lazy route options down to the throwing route. Loaders and lazy route options
-run for the matches through that displaying match, but never for the throwing
-route or anything between the two: those matches are not rendered. A failure
+A serial error or not-found chooses the match that displays it as soon as the
+lazy route options down to the throwing route are installed. Loaders run for the
+matches through that displaying match, but never for the throwing route or
+anything between the two: those matches are not rendered. A failure
 of one of the loaders that did run replaces the serial failure, because it is
 closer to the root. A serial redirect or cancellation starts no loader work.
 The failure does not wait for stale data: a layout above it that still shows
@@ -706,9 +703,10 @@ on the path has an explicit handler, the router default or the built-in view
 is displayed at the start of the search.
 A healthy handling ancestor stays successful and renders the fallback in its
 outlet (`_error` or `_notFound`), even for an undefined payload. A failed route
-or explicitly targeted non-root handler is replaced. The search is synchronous.
-On the client its result stays on the failure for the rest of the load, so a
-concurrent import cannot move it.
+or explicitly targeted non-root handler is replaced. The result of the search
+stays on the failure for the rest of the load: a file that could not be imported
+before the choice and is imported later cannot move the failure to a layout that
+has not loaded its data.
 
 A global path miss is terminal by `_notFound` even when the selected match
 remains successful and has no error attached. An explicit not-found reduced to
@@ -716,12 +714,14 @@ root also attaches its error there. Both forms cap rendering and hydration and
 produce a 404 response.
 
 For a fuzzy global miss, synchronous matching installs the best boundary visible
-from the route options installed at that moment. Serial hooks below that
-boundary do not run and no loader task starts there, while the complete
+from the route options installed at that moment. When files of the branch are
+missing, client and server import them before the serial phase and choose again,
+and hydration does so before it accepts the server's matches. Serial hooks below
+that boundary do not run and no loader task starts there, while the complete
 structural branch is retained. The historical deepest-route-with-children
 fallback still applies when no route supplies a not-found component. When
-`notFoundMode` is `'root'`, the search is bypassed but the same execution cap
-applies at root.
+`notFoundMode` is `'root'`, the miss always stays at root and the same execution
+cap applies there.
 
 ### Chunk readiness
 
@@ -808,6 +808,10 @@ success, a different match ID, or a success hidden below a terminal boundary has
 no retained presentation and remains eligible for pending UI. Explicit
 force-pending invalidation already changes the committed generation to pending
 and therefore overrides retention.
+
+The initial pending offer for a fuzzy not-found lane waits until lazy route
+options resolve its boundary. This prevents a provisional ancestor boundary
+from replacing the mounted presentation before ownership moves to a lazy child.
 
 The first unresolved boundary is the only pending candidate. Its route or the
 router default must provide a pending component, and its effective `pendingMs`

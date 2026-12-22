@@ -5,6 +5,7 @@ import { isRedirect } from './redirect'
 import {
   getLocationChangeInfo,
   lifecycleEnd,
+  placeMiss,
   runRouteLifecycle,
 } from './router'
 import { dehydrateSsrMatchId } from './ssr/ssr-match-id'
@@ -97,6 +98,22 @@ export function loadOptions(route: AnyRoute): Promise<void> | undefined {
     ))
   }
   return route._lazy
+}
+
+/**
+ * An error or not-found view can be in a `.lazy` file, and it can only be
+ * chosen once that file is there. Returns nothing when no file is missing.
+ */
+export function importViews(
+  router: AnyRouter,
+  matches: Array<AnyRouteMatch>,
+  end?: number,
+): Promise<unknown> | undefined {
+  const files = matches
+    .slice(0, end)
+    .map((match) => loadOptions(getRoute(router, match)))
+  // A file that cannot be imported has no view to offer.
+  return files.some(Boolean) ? Promise.allSettled(files) : undefined
 }
 
 function hasOutlet(match: AnyRouteMatch) {
@@ -482,8 +499,8 @@ function isPresentedPending(match: AnyRouteMatch, visible?: AnyRouteMatch) {
 }
 
 /**
- * Chooses the match that displays a failure, from the route options known
- * right now. The choice stays on the failure for the rest of the load.
+ * Chooses the match that displays a failure. The choice stays on the failure
+ * for the rest of the load: only the matches down to it load their data.
  */
 export function getBoundary(
   router: AnyRouter,
@@ -1107,8 +1124,13 @@ async function executeClientLane(
 
   try {
     const start = resolvedPrefix ?? 0
-    // Matching already placed a URL miss on its handling route.
-    const planned = matches.find(hasOutlet)
+    let planned = matches.find(hasOutlet)
+    // Matching placed a URL miss with the views that were known.
+    const views = planned && importViews(router, matches)
+    if (views) {
+      await waitFor(views, signal)
+      planned = placeMiss(router, matches)
+    }
     let end = planned ? planned.index + 1 : matches.length
     retainedEnd = planned?.index ?? end
     let failure: IndexedOutcome | undefined
@@ -1197,14 +1219,16 @@ async function executeClientLane(
       }
     }
     if (failure) {
-      // Nothing below the match that displays a guard failure is loaded.
-      end =
-        failure[1 /* outcome */][0 /* kind */] >= REDIRECTED
-          ? 0
-          : Math.min(
-              failure[0 /* index */],
-              getBoundary(router, matches, failure)[0] + 1,
-            )
+      end = 0
+      if (failure[1 /* outcome */][0 /* kind */] < REDIRECTED) {
+        const source = failure[0 /* index */]
+        const files = importViews(router, matches, source + 1)
+        if (files) {
+          await waitFor(files, signal)
+        }
+        // Nothing below the match that displays a guard failure is loaded.
+        end = Math.min(source, getBoundary(router, matches, failure)[0] + 1)
+      }
     }
     // Claim predecessor flights before yielding on a synchronous branch.
     if (tx) {
@@ -1962,6 +1986,14 @@ export async function hydrate(router: AnyRouter): Promise<void> {
     candidates = router.matchRoutes(location, {
       _controller: controller,
     })
+    // The server knew the views in the `.lazy` files.
+    const views =
+      candidates.some((match) => match._notFound) &&
+      importViews(router, candidates)
+    if (views) {
+      await waitFor(views, controller.signal)
+      placeMiss(router, candidates)
+    }
   } catch (cause) {
     if (isCurrent()) {
       router._preflight = undefined

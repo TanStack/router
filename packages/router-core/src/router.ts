@@ -1599,10 +1599,6 @@ export class RouterCore<
       }
     }
 
-    const _notFoundRouteId = isGlobalNotFound
-      ? findGlobalNotFoundRouteId(this.options.notFoundMode, matchedRoutes)
-      : undefined
-
     const matches = new Array<AnyRouteMatch>(matchedRoutes.length)
     const committed = this._committed
     const previousAt = (route: AnyRoute, index: number) => {
@@ -1795,8 +1791,7 @@ export class RouterCore<
         }
         match._error = match.error = undefined
       }
-      // If we have a global not found, mark the right match as global not found
-      match._notFound = _notFoundRouteId === route.id
+      match._notFound = false
 
       matches[index] = match
     }
@@ -1809,6 +1804,9 @@ export class RouterCore<
           : strictParams!
     }
 
+    if (isGlobalNotFound) {
+      placeMiss(this, matches)
+    }
     return matches
   }
 
@@ -3059,24 +3057,30 @@ function applySearchMiddleware(
   return applyNext(0, search)
 }
 
-function findGlobalNotFoundRouteId(
-  notFoundMode: 'root' | 'fuzzy' | undefined,
-  routes: ReadonlyArray<AnyRoute>,
-) {
-  if (notFoundMode !== 'root') {
-    let fallback
-    for (let i = routes.length - 1; i >= 0; i--) {
-      const route = routes[i]!
-      if (route.options.notFoundComponent) {
-        return route.id
-      }
-      fallback ||= route.children && route.id
-    }
-    if (fallback) {
-      return fallback
+/**
+ * Marks the match that displays a URL without a page: the deepest one with a
+ * `notFoundComponent`, else the deepest one that can have children.
+ */
+export function placeMiss<TMatch extends AnyRouteMatch>(
+  router: AnyRouter,
+  matches: Array<TMatch>,
+): TMatch {
+  let shown = matches[0]!
+  let hasView: unknown
+  for (const match of matches) {
+    const route: AnyRoute = router.routesById[match.routeId]
+    const view = route.options.notFoundComponent
+    match._notFound = false
+    if (
+      router.options.notFoundMode !== 'root' &&
+      (view || (route.children && !hasView))
+    ) {
+      shown = match
+      hasView = view
     }
   }
-  return rootRouteId
+  shown._notFound = true
+  return shown
 }
 
 function extractStrictParams(

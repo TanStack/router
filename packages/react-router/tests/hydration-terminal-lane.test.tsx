@@ -188,12 +188,17 @@ describe('hydration terminal lane', () => {
   )
 
   test.each([
-    ['error', 500],
-    ['notFound', 404],
+    ['error', '/section/page', 500],
+    ['notFound', '/section/page', 404],
+    ['notFound', '/section/unknown', 404],
   ] as const)(
-    'hydrates the view for the %s of a guard that only exists in a lazy route file',
-    async (failure, status) => {
+    'hydrates the %s view of a lazy route file in place at %s',
+    async (view, path, status) => {
       function makeRouter(isServer: boolean) {
+        const views = (owner: string) => ({
+          errorComponent: () => <p>error view of the {owner}</p>,
+          notFoundComponent: () => <p>notFound view of the {owner}</p>,
+        })
         const root = createRootRoute({
           shellComponent: ({ children }) => (
             <>
@@ -201,37 +206,35 @@ describe('hydration terminal lane', () => {
               <Scripts />
             </>
           ),
+          ...views('root'),
         })
-        const page = createRoute({
+        const section = createRoute({
           getParentRoute: () => root,
-          path: '/',
+          path: 'section',
+        }).lazy(async () => createLazyRoute('/section')(views('section')))
+        const page = createRoute({
+          getParentRoute: () => section,
+          path: 'page',
           beforeLoad: () => {
-            throw failure === 'error' ? new Error('guard failed') : notFound()
+            throw view === 'error' ? new Error('guard failed') : notFound()
           },
-        }).lazy(async () =>
-          createLazyRoute('/')({
-            errorComponent: () => <p>error of the page</p>,
-            notFoundComponent: () => <p>notFound of the page</p>,
-          }),
-        )
+        })
         return createRouter({
-          routeTree: root.addChildren([page]),
-          history: createMemoryHistory(),
+          routeTree: root.addChildren([section.addChildren([page])]),
+          history: createMemoryHistory({ initialEntries: [path] }),
           isServer,
           scrollRestoration: true,
-          defaultErrorComponent: () => <p>default view</p>,
-          defaultNotFoundComponent: () => <p>default view</p>,
         })
       }
 
-      // Nothing has imported the file before this request.
+      // Neither the server nor the browser has imported the file before.
       const container = await renderServer(makeRouter(true), status)
-      expect(container).toHaveTextContent(`${failure} of the page`)
-      const view = container.querySelector('p')
+      const element = container.querySelector('p')
+      expect(element).toHaveTextContent(`${view} view of the section`)
 
       await hydrateApp(container, makeRouter(false))
-      expect(container.querySelector('p')).toBe(view)
-      expect(container).toHaveTextContent(`${failure} of the page`)
+      expect(container.querySelector('p')).toBe(element)
+      expect(element).toHaveTextContent(`${view} view of the section`)
     },
   )
 
