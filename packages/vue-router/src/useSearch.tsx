@@ -1,4 +1,4 @@
-import { useMatch } from './useMatch'
+import { useMatchField } from './useMatch'
 import type * as Vue from 'vue'
 import type {
   AnyRouter,
@@ -63,12 +63,5 @@ export function useSearch<
 ): Vue.Ref<
   ThrowOrOptional<UseSearchResult<TRouter, TFrom, TStrict, TSelected>, TThrow>
 > {
-  return useMatch({
-    from: opts.from!,
-    strict: opts.strict,
-    shouldThrow: opts.shouldThrow,
-    select: (match) => {
-      return opts.select ? opts.select(match.search) : match.search
-    },
-  }) as any
+  return useMatchField(opts, 'search')
 }

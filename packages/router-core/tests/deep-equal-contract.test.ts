@@ -51,12 +51,15 @@ describe('deepEqual contract', () => {
     ).toBe(true)
   })
 
-  it('retains current undefined-key behavior rather than changing the contract', () => {
+  it('distinguishes undefined keys only in exact explicit comparisons', () => {
     expect(deepEqual({ a: undefined }, {})).toBe(true)
+    expect(deepEqual({ a: undefined }, { b: undefined })).toBe(true)
     expect(deepEqual({ a: undefined }, {}, false, true)).toBe(false)
-    // Existing quirk: this performance patch deliberately does NOT repair it.
-    expect(deepEqual({ a: undefined }, { b: undefined }, false, true)).toBe(
+    expect(deepEqual({ a: undefined }, { a: undefined }, false, true)).toBe(
       true,
+    )
+    expect(deepEqual({ a: undefined }, { b: undefined }, false, true)).toBe(
+      false,
     )
     expect(deepEqual({}, { a: undefined }, true, true)).toBe(true)
   })
@@ -69,7 +72,7 @@ describe('deepEqual contract', () => {
     ).toBe(true)
   })
 
-  it('preserves default-mode getter read order', () => {
+  it('preserves getter read order when comparing exact keys', () => {
     const reads: Array<string> = []
     const a = {
       get x() {
@@ -85,6 +88,9 @@ describe('deepEqual contract', () => {
     }
     expect(deepEqual(a, b)).toBe(true)
     expect(reads).toEqual(['a', 'b', 'a', 'b'])
+    reads.length = 0
+    expect(deepEqual(a, b, false, true)).toBe(true)
+    expect(reads).toEqual(['a', 'b'])
   })
 
   it('does not read an excess comparison value in exact-defined mode', () => {

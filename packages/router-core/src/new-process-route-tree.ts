@@ -1,7 +1,7 @@
 import { invariant } from './invariant'
 import { trimPathRight } from './path'
 import { createSieveCache } from './sieve-cache'
-import { last } from './utils'
+import { createNull, last } from './utils'
 import type { SieveCache } from './sieve-cache'
 import type { InterpolationSegment, RouteInterpolation } from './path'
 
@@ -61,7 +61,7 @@ export function parseSegment(
   end: number,
 ): InterpolationSegment {
   const part = path.slice(start, end)
-  if (part.charCodeAt(0) === 36) {
+  if (part[0] === '$') {
     return part.length === 1
       ? [SEGMENT_TYPE_WILDCARD, '_splat', '', undefined]
       : [SEGMENT_TYPE_PARAM, part.slice(1), '', '']
@@ -69,11 +69,11 @@ export function parseSegment(
   const open = part.indexOf('{')
   if (open >= 0) {
     const close = part.indexOf('}', open)
-    const optional = part.charCodeAt(open + 1) === 45
+    const optional = part[open + 1] === '-'
     const nameStart = open + (optional ? 3 : 2)
     if (
       close >= 0 &&
-      part.charCodeAt(nameStart - 1) === 36 &&
+      part[nameStart - 1] === '$' &&
       (!optional || nameStart < close)
     ) {
       const key = part.slice(nameStart, close)
@@ -128,32 +128,29 @@ export function parseSegments<TRouteLike extends RouteLike>(
   const literalEnd = path.endsWith('/') ? length - 1 : length
   const caseSensitive = options?.caseSensitive ?? defaultCaseSensitive
   const parseParams = options?.params?.parse ?? options?.parseParams
-  let interpolation: Array<InterpolationSegment> | undefined
+  const interpolation =
+    !node || path.includes('$')
+      ? (parentInterpolation?.slice() ?? [])
+      : undefined
   let literalStart = parentInterpolation ? start - 1 : 0
-  if (!node || path.includes('$')) {
-    interpolation = parentInterpolation?.slice() ?? []
-    const tail = last(interpolation)
-    if (
-      tail &&
-      typeof tail !== 'string' &&
-      tail[0 /* kind */] === SEGMENT_TYPE_WILDCARD
-    ) {
-      // A parent's wildcard consumes the child's template too.
-      // `start` follows that entire template, including its trailing slash.
-      interpolation[interpolation.length - 1] = [
-        tail[0 /* kind */],
-        tail[1 /* key */],
-        tail[2 /* prefix */],
-        tail[3 /* suffix */] === undefined
-          ? undefined
-          : tail[3 /* suffix */] +
-            path.substring(
-              start - (path[start - 2] === '/' ? 2 : 1),
-              literalEnd,
-            ),
-      ]
-      literalStart = length
+  const tail = parentInterpolation && last(parentInterpolation)
+  if (
+    interpolation &&
+    tail &&
+    typeof tail !== 'string' &&
+    tail[0] === SEGMENT_TYPE_WILDCARD
+  ) {
+    // A parent's wildcard consumes the child's template too, but the child
+    // still has its own matching nodes. Never change the parent's tuple.
+    const own: DynamicPathSegment = [...tail]
+    if (own[3] !== undefined) {
+      own[3] += path.substring(
+        start - (path[start - 2] === '/' ? 2 : 1),
+        literalEnd,
+      )
     }
+    interpolation[interpolation.length - 1] = own
+    literalStart = length
   }
   while (cursor < length) {
     const start = cursor
@@ -161,95 +158,78 @@ export function parseSegments<TRouteLike extends RouteLike>(
     let end = next === -1 ? length : next
     const segment = parseSegment(path, start, end)
     cursor = end + 1
-    let nextNode: AnySegmentNode<TRouteLike>
     if (typeof segment === 'string') {
-      if (!node) {
-        continue
-      }
-      let name = segment
-      let staticChildren: Map<string, StaticSegmentNode<TRouteLike>>
-      if (caseSensitive) {
-        staticChildren = node.static ??= new Map()
-      } else {
-        name = segment.toLowerCase()
-        staticChildren = node.staticInsensitive ??= new Map()
-      }
-      const existingNode = staticChildren.get(name)
-      if (existingNode) {
-        nextNode = existingNode
-      } else {
-        const next = createSegmentNode(node)
-        nextNode = next
-        staticChildren.set(name, next)
-      }
-    } else {
-      const kind = segment[0 /* kind */]
-      let prefix = segment[2 /* prefix */]
-      let suffix = segment[3 /* suffix */] ?? ''
-      if (kind === SEGMENT_TYPE_WILDCARD) {
-        end = length
-        cursor = end + 1
-      }
-      if (interpolation && literalStart < end) {
-        // Retain original spelling before matcher case folding.
-        if (literalStart < start - 1) {
-          interpolation.push(path.slice(literalStart, start - 1))
+      if (node) {
+        const children: Map<
+          string,
+          StaticSegmentNode<TRouteLike>
+        > = caseSensitive
+          ? (node.static ??= new Map())
+          : (node.staticInsensitive ??= new Map())
+        const key = caseSensitive ? segment : segment.toLowerCase()
+        let child = children.get(key)
+        if (!child) {
+          child = createSegmentNode(node)
+          children.set(key, child)
         }
-        segment[2 /* prefix */] = '/' + prefix
-        if (
-          kind === SEGMENT_TYPE_WILDCARD &&
-          segment[3 /* suffix */] !== undefined &&
-          literalEnd < length
-        ) {
-          segment[3 /* suffix */] = suffix.slice(0, -1)
-        }
-        interpolation.push(segment)
-        literalStart = end
+        node = child
       }
-      if (!node) {
-        continue
+      continue
+    }
+    const [kind, , prefix, suffix = ''] = segment
+    if (kind === SEGMENT_TYPE_WILDCARD) {
+      end = length
+      cursor = end + 1
+    }
+    if (interpolation && literalStart < end) {
+      if (literalStart < start - 1) {
+        interpolation.push(path.slice(literalStart, start - 1))
       }
-      const actuallyCaseSensitive = caseSensitive && !!(prefix || suffix)
-      if (!caseSensitive) {
-        prefix = prefix.toLowerCase()
-        suffix = suffix.toLowerCase()
+      segment[2] = '/' + prefix
+      if (
+        kind === SEGMENT_TYPE_WILDCARD &&
+        segment[3] !== undefined &&
+        literalEnd < length
+      ) {
+        segment[3] = suffix.slice(0, -1)
       }
-      const siblings =
+      interpolation.push(segment)
+      literalStart = end
+    }
+    if (node) {
+      const sensitive = caseSensitive && !!(prefix || suffix)
+      const before = sensitive ? prefix : prefix.toLowerCase()
+      const after = sensitive ? suffix : suffix.toLowerCase()
+      const siblings: Array<DynamicSegmentNode<TRouteLike>> =
         kind === SEGMENT_TYPE_PARAM
           ? (node.dynamic ??= [])
           : kind === SEGMENT_TYPE_OPTIONAL_PARAM
             ? (node.optional ??= [])
             : (node.wildcard ??= [])
-      const existingNode =
-        // Keep wildcard aliases as separate match candidates, even when
-        // they have the same shape and no parser.
-        kind !== SEGMENT_TYPE_WILDCARD &&
-        !parseParams &&
-        siblings.find(
-          (s) =>
-            !s.parse &&
-            s.caseSensitive === actuallyCaseSensitive &&
-            s.prefix === prefix &&
-            s.suffix === suffix,
-        )
-      if (existingNode) {
-        nextNode = existingNode
-      } else {
-        const next = createSegmentNode(
-          node,
-          kind,
-          actuallyCaseSensitive,
-          prefix,
-          suffix,
-        )
-        nextNode = next
-        siblings.push(next)
+      // Parsed branches and wildcard aliases compete separately.
+      let child: DynamicSegmentNode<TRouteLike> | undefined
+      if (!parseParams && kind !== SEGMENT_TYPE_WILDCARD) {
+        for (const sibling of siblings) {
+          if (
+            !sibling.parse &&
+            sibling.caseSensitive === sensitive &&
+            sibling.prefix === before &&
+            sibling.suffix === after
+          ) {
+            child = sibling
+            break
+          }
+        }
+      }
+      if (!child) {
+        child = createSegmentNode(node, kind, sensitive, before, after)
+        siblings.push(child)
         if (siblings.length === 2) {
           dynamicListsToSort?.push(siblings)
         }
       }
+      node = child
     }
-    node = nextNode
   }
 
   if (interpolation && literalStart < literalEnd) {
@@ -261,13 +241,12 @@ export function parseSegments<TRouteLike extends RouteLike>(
     return segmentData!
   }
 
-  // create pathless node
   if (
     parseParams &&
     route.children &&
     !route.isRoot &&
     route.id &&
-    route.id.charCodeAt(route.id.lastIndexOf('/') + 1) === 95 /* '_' */
+    route.id[route.id.lastIndexOf('/') + 1] === '_'
   ) {
     const pathlessNode = createSegmentNode(node, SEGMENT_TYPE_PATHLESS)
     ;(node.pathless ??= []).push(pathlessNode)
@@ -275,11 +254,8 @@ export function parseSegments<TRouteLike extends RouteLike>(
   }
 
   const isLeaf = (route.path || !route.children) && !route.isRoot
-  // create index node
   if (isLeaf && literalEnd < length) {
-    const indexNode = createSegmentNode(node, SEGMENT_TYPE_INDEX)
-    node.index = indexNode
-    node = indexNode
+    node = node.index = createSegmentNode(node, SEGMENT_TYPE_INDEX)
   }
 
   node.parse = parseParams ?? null
@@ -294,43 +270,31 @@ export function parseSegments<TRouteLike extends RouteLike>(
   return [node, cursor, segmentData]
 }
 
-function sortDynamic(
-  a: {
-    prefix: string
-    suffix: string
-    caseSensitive: boolean
-    parse: null | ((params: Record<string, string>) => unknown)
-    priority: number
-  },
-  b: {
-    prefix: string
-    suffix: string
-    caseSensitive: boolean
-    parse: null | ((params: Record<string, string>) => unknown)
-    priority: number
-  },
+function sortDynamic<T extends RouteLike>(
+  a: DynamicSegmentNode<T>,
+  b: DynamicSegmentNode<T>,
 ) {
-  if (a.parse && !b.parse) return -1
-  if (!a.parse && b.parse) return 1
-  if (a.parse && b.parse && (a.priority || b.priority))
+  if (!!a.parse !== !!b.parse) {
+    return a.parse ? -1 : 1
+  }
+  if (a.parse && (a.priority || b.priority)) {
     return b.priority - a.priority
-  if (a.prefix && b.prefix && a.prefix !== b.prefix) {
-    if (a.prefix.startsWith(b.prefix)) return -1
-    if (b.prefix.startsWith(a.prefix)) return 1
   }
-  if (a.suffix && b.suffix && a.suffix !== b.suffix) {
-    if (a.suffix.endsWith(b.suffix)) return -1
-    if (b.suffix.endsWith(a.suffix)) return 1
-  }
-  if (a.prefix && !b.prefix) return -1
-  if (!a.prefix && b.prefix) return 1
-  if (a.suffix && !b.suffix) return -1
-  if (!a.suffix && b.suffix) return 1
-  if (a.caseSensitive && !b.caseSensitive) return -1
-  if (!a.caseSensitive && b.caseSensitive) return 1
-
-  // Equal specificity preserves route declaration order through stable sort.
-  return 0
+  const { prefix: aPrefix, suffix: aSuffix } = a
+  const { prefix: bPrefix, suffix: bSuffix } = b
+  // Compare nested affixes before presence. Unrelated spellings stay tied.
+  return (
+    (aPrefix &&
+      bPrefix &&
+      Number(bPrefix.startsWith(aPrefix)) -
+        Number(aPrefix.startsWith(bPrefix))) ||
+    (aSuffix &&
+      bSuffix &&
+      Number(bSuffix.endsWith(aSuffix)) - Number(aSuffix.endsWith(bSuffix))) ||
+    Number(!!bPrefix) - Number(!!aPrefix) ||
+    Number(!!bSuffix) - Number(!!aSuffix) ||
+    Number(b.caseSensitive) - Number(a.caseSensitive)
+  )
 }
 
 function createSegmentNode<T extends RouteLike>(
@@ -478,41 +442,53 @@ export type ProcessedTree<
   flatCache: SieveCache<string, ReturnType<typeof findMatch<TFlat>>> | null
 }
 
+function compileTree<T extends RouteLike>(
+  routes: Array<T>,
+  caseSensitive: boolean,
+  register?: (route: T) => void,
+) {
+  const root = createSegmentNode<T>()
+  const lists: Array<Array<DynamicSegmentNode<T>>> = []
+  function visit(
+    route: T,
+    start: number,
+    parentNode: AnySegmentNode<T>,
+    parentInterpolation?: RouteInterpolation,
+  ) {
+    register?.(route)
+    const [node, cursor, segments] = parseSegments(
+      caseSensitive,
+      route,
+      start,
+      parentNode,
+      lists,
+      parentInterpolation,
+    )
+    if (register) {
+      route._interpolation = segments
+    }
+    if (route.children) {
+      for (const child of route.children) {
+        visit(child as T, cursor, node, segments)
+      }
+    }
+  }
+  for (const route of routes) {
+    visit(route, 1, root)
+  }
+  for (const nodes of lists) {
+    nodes.sort(sortDynamic)
+  }
+  return root
+}
+
 export function processRouteMasks<
   TRouteLike extends Extract<RouteLike, { from: string }>,
 >(
   routeList: Array<TRouteLike>,
   processedTree: ProcessedTree<any, TRouteLike, any>,
 ) {
-  const segmentTree = createSegmentNode<TRouteLike>()
-  const dynamicListsToSort: Array<Array<DynamicSegmentNode<TRouteLike>>> = []
-  function visit(
-    route: TRouteLike,
-    start: number,
-    parentNode: AnySegmentNode<TRouteLike>,
-    parentInterpolation?: RouteInterpolation,
-  ) {
-    const [node, cursor, segments] = parseSegments(
-      false,
-      route,
-      start,
-      parentNode,
-      dynamicListsToSort,
-      parentInterpolation,
-    )
-    if (route.children) {
-      for (const child of route.children) {
-        visit(child as TRouteLike, cursor, node, segments)
-      }
-    }
-  }
-  for (const route of routeList) {
-    visit(route, 1, segmentTree)
-  }
-  for (const nodes of dynamicListsToSort) {
-    nodes.sort(sortDynamic)
-  }
-  processedTree.masksTree = segmentTree
+  processedTree.masksTree = compileTree(routeList, false)
   processedTree.flatCache = createSieveCache<
     string,
     ReturnType<typeof findMatch<TRouteLike>>
@@ -529,10 +505,13 @@ export function findFlatMatch<T extends Extract<RouteLike, { from: string }>>(
   processedTree: ProcessedTree<any, T, any>,
 ) {
   path ||= '/'
-  const cached = processedTree.flatCache!.get(path)
-  if (cached !== undefined) return cached
+  const cache = processedTree.flatCache!
+  const cached = cache.get(path)
+  if (cached !== undefined) {
+    return cached
+  }
   const result = findMatch(path, processedTree.masksTree!)
-  processedTree.flatCache!.set(path, result)
+  cache.set(path, result)
   return result
 }
 
@@ -549,13 +528,11 @@ export function findSingleMatch(
   from ||= '/'
   path ||= '/'
   const key = caseSensitive ? `case\0${from}` : from
-  let tree = processedTree.singleCache.get(key)
+  const cache = processedTree.singleCache
+  let tree = cache.get(key)
   if (!tree) {
-    // single flat routes (router.matchRoute) are not eagerly processed,
-    // if we haven't seen this route before, process it now
-    tree = createSegmentNode<{ from: string }>()
-    parseSegments(caseSensitive, { from }, 1, tree)
-    processedTree.singleCache.set(key, tree)
+    tree = compileTree([{ from }], caseSensitive)
+    cache.set(key, tree)
   }
   return findMatch(path, tree, fuzzy)
 }
@@ -563,7 +540,6 @@ export function findSingleMatch(
 type RouteMatch<T extends Extract<RouteLike, { fullPath: string }>> = {
   route: T
   rawParams: Record<string, string>
-  branch: ReadonlyArray<T>
 }
 
 export function findRouteMatch<
@@ -577,17 +553,16 @@ export function findRouteMatch<
   fuzzy = false,
 ): RouteMatch<T> | null {
   const key = fuzzy ? path : `nofuzz\0${path}` // the main use for `findRouteMatch` is fuzzy:true, so we optimize for that case
-  const cached = processedTree.matchCache.get(key)
-  if (cached !== undefined) return cached
+  const cache = processedTree.matchCache
+  const cached = cache.get(key)
+  if (cached !== undefined) {
+    return cached
+  }
   path ||= '/'
   let result: RouteMatch<T> | null
 
   try {
-    result = findMatch(
-      path,
-      processedTree.segmentTree,
-      fuzzy,
-    ) as RouteMatch<T> | null
+    result = findMatch(path, processedTree.segmentTree, fuzzy)
   } catch (err) {
     if (err instanceof URIError) {
       result = null
@@ -596,8 +571,7 @@ export function findRouteMatch<
     }
   }
 
-  if (result) result.branch = buildRouteBranch(result.route)
-  processedTree.matchCache.set(key, result)
+  cache.set(key, result)
   return result
 }
 
@@ -627,57 +601,31 @@ export function processRouteTree<
   /** Whether matching should be case sensitive by default (overridden by individual route options). */
   caseSensitive: boolean = false,
 ): ProcessRouteTreeResult<TRouteLike> {
-  const segmentTree = createSegmentNode<TRouteLike>()
-  const dynamicListsToSort: Array<Array<DynamicSegmentNode<TRouteLike>>> = []
   const routesById = {} as Record<string, TRouteLike>
   const routesByPath = {} as Record<string, TRouteLike>
   let index = 0
-  function visit(
-    route: TRouteLike,
-    start: number,
-    parentNode: AnySegmentNode<TRouteLike>,
-    parentInterpolation?: RouteInterpolation,
-  ) {
+  const segmentTree = compileTree([routeTree], caseSensitive, (route) => {
     route.init(index)
-
-    if (route.id in routesById) {
+    const { id, fullPath } = route
+    if (id in routesById) {
       if (process.env.NODE_ENV !== 'production') {
         throw new Error(
-          `Invariant failed: Duplicate routes found with id: ${String(route.id)}`,
+          `Invariant failed: Duplicate routes found with id: ${String(id)}`,
         )
       }
 
       invariant()
     }
 
-    routesById[route.id] = route
+    routesById[id] = route
     if (index !== 0 && route.path) {
-      const trimmedFullPath = trimPathRight(route.fullPath)
-      if (!routesByPath[trimmedFullPath] || route.fullPath.endsWith('/')) {
+      const trimmedFullPath = trimPathRight(fullPath)
+      if (!routesByPath[trimmedFullPath] || fullPath.endsWith('/')) {
         routesByPath[trimmedFullPath] = route
       }
     }
     index++
-
-    const [node, cursor, segments] = parseSegments(
-      caseSensitive,
-      route,
-      start,
-      parentNode,
-      dynamicListsToSort,
-      parentInterpolation,
-    )
-    route._interpolation = segments
-    if (route.children) {
-      for (const child of route.children) {
-        visit(child as TRouteLike, cursor, node, segments)
-      }
-    }
-  }
-  visit(routeTree, 1, segmentTree)
-  for (const nodes of dynamicListsToSort) {
-    nodes.sort(sortDynamic)
-  }
+  })
   const processedTree: ProcessedTree<TRouteLike, any, any> = {
     segmentTree,
     singleCache: createSieveCache<string, AnySegmentNode<any>>(1000),
@@ -692,543 +640,371 @@ export function processRouteTree<
   }
 }
 
-function findMatch<T extends RouteLike>(
-  path: string,
-  segmentTree: AnySegmentNode<T>,
-  fuzzy = false,
-): {
-  route: T
-  /**
-   * The raw (unparsed) params extracted from the path.
-   * This will be the exhaustive list of all params defined in the route's path.
-   */
-  rawParams: Record<string, string>
-} | null {
-  const parts = path.split('/')
-  const leaf = getNodeMatch(path, parts, segmentTree, fuzzy)
-  if (!leaf) return null
-  const [rawParams] = extractParams(path, parts, leaf)
-  return {
-    route: leaf.node.route!,
-    rawParams,
-  }
-}
-
-type ParamExtractionState = {
-  part: number
-  node: number
-  path: number
-  param: number
-}
-
-/**
- * This function is "resumable":
- * - the `leaf` input can contain `extract` and `rawParams` properties from a previous `extractParams` call
- * - the returned `state` can be passed back as `extract` in a future call to continue extracting params from where we left off
- *
- * Inputs are *not* mutated.
- */
-function extractParams<T extends RouteLike>(
-  path: string,
-  parts: Array<string>,
-  leaf: {
-    node: AnySegmentNode<T>
-    skipped: number
-    extract?: ParamExtractionState
-    rawParams?: Record<string, string>
-  },
-): [rawParams: Record<string, string>, state: ParamExtractionState] {
-  const list = buildBranch(leaf.node)
-  const names = leaf.node.data && getParamNames(leaf.node.data)
-  const rawParams: Record<string, string> = Object.create(null)
-  /** which segment of the path we're currently processing */
-  let partIndex = leaf.extract?.part ?? 0
-  /** which node of the route tree branch we're currently processing */
-  let nodeIndex = leaf.extract?.node ?? 0
-  /** index of the 1st character of the segment we're processing in the path string */
-  let pathIndex = leaf.extract?.path ?? 0
-  /** Next original parameter name, independent of pathless/static nodes. */
-  let paramIndex = leaf.extract?.param ?? 0
-  for (; nodeIndex < list.length; partIndex++, nodeIndex++, pathIndex++) {
-    const node = list[nodeIndex]!
-    // index nodes are terminating nodes, nothing to extract, just leave
-    if (node.kind === SEGMENT_TYPE_INDEX) break
-    // pathless nodes do not consume a path segment
-    if (node.kind === SEGMENT_TYPE_PATHLESS) {
-      partIndex--
-      pathIndex--
-      continue
-    }
-    const part = parts[partIndex]
-    const currentPathIndex = pathIndex
-    if (part) pathIndex += part.length
-    if (
-      node.kind === SEGMENT_TYPE_PARAM ||
-      node.kind === SEGMENT_TYPE_OPTIONAL_PARAM
-    ) {
-      const name = names![paramIndex++]!
-      if (
-        node.kind === SEGMENT_TYPE_OPTIONAL_PARAM &&
-        leaf.skipped & (1 << nodeIndex)
-      ) {
-        partIndex-- // stay on the same part
-        pathIndex = currentPathIndex - 1 // undo pathIndex advancement; -1 to account for loop increment
-        continue
-      }
-      const value =
-        node.suffix || node.prefix
-          ? part!.substring(
-              node.prefix.length,
-              part!.length - node.suffix.length,
-            )
-          : part!
-      if (value || node.kind === SEGMENT_TYPE_PARAM) {
-        rawParams[name] = decodeURIComponent(value)
-      }
-    } else if (node.kind === SEGMENT_TYPE_WILDCARD) {
-      const n = node
-      const value = path.substring(
-        currentPathIndex + n.prefix.length,
-        path.length - n.suffix.length,
-      )
-      const splat = decodeURIComponent(value)
-      // TODO: Deprecate *
-      rawParams['*'] = splat
-      rawParams._splat = splat
-      break
-    }
-  }
-  if (leaf.rawParams) Object.assign(rawParams, leaf.rawParams)
-  return [
-    rawParams,
-    {
-      part: partIndex,
-      node: nodeIndex,
-      path: pathIndex,
-      param: paramIndex,
-    },
-  ]
-}
-
 export function buildRouteBranch<T extends RouteLike>(route: T) {
   const list = [route]
   while (route.parentRoute) {
     route = route.parentRoute as T
     list.push(route)
   }
-  list.reverse()
-  return list
+  return list.reverse()
 }
 
-function buildBranch<T extends RouteLike>(node: AnySegmentNode<T>) {
-  const list: Array<AnySegmentNode<T>> = Array(node.depth + 1)
-  do {
-    list[node.depth] = node
-    node = node.parent!
-  } while (node)
-  return list
+type Capture = {
+  depth: number
+  part: number
+  param: number
+  splat: number | undefined
+  params: Record<string, string>
 }
 
-type MatchStackFrame<T extends RouteLike> = {
+type Candidate<T extends RouteLike> = {
   node: AnySegmentNode<T>
-  /** index of the segment of path */
+  skip: boolean
   index: number
-  /**
-   * Bitmask of skipped optional segments.
-   *
-   * This is a very performant way of storing an "array of booleans", but it means beyond 32 segments we can't track skipped optionals.
-   * If we really really need to support more than 32 segments we can switch to using a `BigInt` here. It's about 2x slower in worst case scenarios.
-   */
+  /** Existing 32-bit mask: depths 32 apart share a skip bit. */
   skipped: number
-  /** Positional bitmasks tracking which consumed URL segments matched each segment kind. */
   statics: number
   dynamics: number
   optionals: number
-  /** intermediary state for param extraction */
-  extract?: ParamExtractionState
-  /** intermediary params from param extraction */
-  rawParams?: Record<string, string>
+  capture?: Capture
 }
 
-function getNodeMatch<T extends RouteLike>(
-  path: string,
-  parts: Array<string>,
-  segmentTree: AnySegmentNode<T>,
-  fuzzy: boolean,
+// An accepted leaf fixes the positions of its required suffix. Rebinding the
+// adjacent optionals can only tie it. Stop at any other exit or earlier run:
+// another suffix, index or alignment there can still win.
+function discardTies<T extends RouteLike>(
+  leaf: AnySegmentNode<T>,
+  stack: Array<Candidate<T>>,
 ) {
-  // quick check for root index
-  // this is an optimization, algorithm should work correctly without this block
-  if (path === '/' && segmentTree.index)
-    return { node: segmentTree.index, skipped: 0 } as Pick<
-      Frame,
-      'node' | 'skipped'
-    >
-
-  const trailingSlash = !last(parts)
-  const pathIsIndex = trailingSlash && path !== '/'
-  const partsLength = parts.length - (trailingSlash ? 1 : 0)
-
-  type Frame = MatchStackFrame<T>
-
-  // use a stack to explore all possible paths (params cause branching)
-  // iterate "backwards" (low priority first) so that we can push() each candidate, and pop() the highest priority candidate first
-  // - pros: it is depth-first, so we find full matches faster
-  // - cons: we cannot short-circuit, because highest priority matches are at the end of the loop (for loop with i--) (but we have no good short-circuiting anyway)
-  // other possible approaches:
-  // - shift instead of pop (measure performance difference), this allows iterating "forwards" (effectively breadth-first)
-  // - never remove from the stack, keep a cursor instead. Then we can push "forwards" and avoid reversing the order of candidates (effectively breadth-first)
-  const stack: Array<Frame> = [
-    {
-      node: segmentTree,
-      index: 1,
-      skipped: 0,
-      statics: 0,
-      dynamics: 0,
-      optionals: 0,
-    },
-  ]
-
-  let bestFuzzy: Frame | null = null
-  let bestMatch: Frame | null = null
-
-  while (stack.length) {
-    const frame = stack.pop()!
-    const { node, index, skipped, statics, dynamics, optionals } = frame
-    let { extract, rawParams } = frame
-
-    // Wildcard candidates are pushed speculatively as fallbacks in case a
-    // higher-priority wildcard later fails params.parse. If a better wildcard
-    // has already validated and become bestMatch, lower-priority wildcard
-    // fallbacks cannot win anymore and should not run params.parse.
+  let optional = false
+  for (let n: AnySegmentNode<T> | undefined = leaf; n; n = n.parent) {
     if (
-      node.kind === SEGMENT_TYPE_WILDCARD &&
-      node.route &&
-      !isFrameMoreSpecific(bestMatch, frame)
+      n.pathless ||
+      n.wildcard ||
+      (n !== leaf && n.route && n.index !== leaf) ||
+      (n.dynamic?.length ?? 0) +
+        (n.optional?.length ?? 0) +
+        (n.static?.size ?? 0) +
+        (n.staticInsensitive?.size ?? 0) +
+        Number(!!n.index) !==
+        Number(n !== leaf)
     ) {
-      continue
+      break
     }
-
-    if (node.parse) {
-      const result = validateParseParams(path, parts, frame)
-      if (!result) continue
-      rawParams = frame.rawParams
-      extract = frame.extract
-    }
-
-    // In fuzzy mode, track the best partial match we've found so far
-    if (
-      fuzzy &&
-      node.route &&
-      node.kind !== SEGMENT_TYPE_INDEX &&
-      isFrameMoreSpecific(bestFuzzy, frame)
-    ) {
-      bestFuzzy = frame
-    }
-
-    const isBeyondPath = index === partsLength
-    if (isBeyondPath) {
-      if (
-        node.route &&
-        (!pathIsIndex ||
-          node.kind === SEGMENT_TYPE_INDEX ||
-          node.kind === SEGMENT_TYPE_WILDCARD) &&
-        isFrameMoreSpecific(bestMatch, frame)
-      ) {
-        bestMatch = frame
+    if (n.kind === SEGMENT_TYPE_OPTIONAL_PARAM) {
+      optional = true
+      if (last(stack)?.node === n) {
+        stack.pop()
       }
-      // beyond the length of the path parts, only some segment types can match
-      if (!node.optional && !node.wildcard && !node.index && !node.pathless)
-        continue
+    } else if (optional || n.kind === SEGMENT_TYPE_WILDCARD) {
+      break
     }
+  }
+}
 
-    const part = isBeyondPath ? undefined : parts[index]!
-    let lowerPart: string
+function findMatch<T extends RouteLike>(
+  path: string,
+  root: AnySegmentNode<T>,
+  fuzzy = false,
+) {
+  if (path === '/' && root.index) {
+    return {
+      route: root.index.route!,
+      rawParams: createNull() as Record<string, string>,
+    }
+  }
+  const parts = path.split('/')
+  const trailing = !last(parts)
+  const end = parts.length - Number(trailing)
+  let frame: Candidate<T> = {
+    node: root,
+    skip: false,
+    index: 1,
+    skipped: 0,
+    statics: 0,
+    dynamics: 0,
+    optionals: 0,
+    capture: undefined,
+  }
+  const stack: Array<Candidate<T>> = []
+  let next: Candidate<T> | undefined = frame
+  let best: Candidate<T> | undefined
+  let exact = false
+  let branch: Array<AnySegmentNode<T>> | undefined
+  let lower: string | undefined
 
-    // 0. Try index match
-    if (isBeyondPath && node.index) {
-      const indexFrame = {
-        node: node.index,
-        index,
-        skipped,
-        statics,
-        dynamics,
-        optionals,
-        extract,
-        rawParams,
-      }
-      let indexValid = true
-      if (node.index.parse) {
-        const result = validateParseParams(path, parts, indexFrame)
-        if (!result) indexValid = false
-      }
-      if (indexValid) {
-        // perfect match, no need to continue
-        // this is an optimization, algorithm should work correctly without this block
-        if (
-          !dynamics &&
-          !optionals &&
-          !skipped &&
-          isPerfectStaticMatch(statics, partsLength)
-        ) {
-          return indexFrame
+  // Continue in place until a fork or a saved match needs the same frame.
+  function push(child: AnySegmentNode<T>, omit = false) {
+    if (next) {
+      stack.push(next)
+    }
+    if (next || frame === best) {
+      frame = { ...frame }
+    }
+    frame.node = child
+    frame.skip = omit
+    next = frame
+  }
+
+  function pushAll(children: Array<AnySegmentNode<T>>, omit = false) {
+    const { index } = frame
+    const part = parts[index]!
+    for (let i = children.length - 1; i >= 0; i--) {
+      const child = children[i]!
+      const { prefix, suffix, caseSensitive } = child
+      if (!omit && (prefix || suffix)) {
+        if (index === end) {
+          continue
         }
-        if (isFrameMoreSpecific(bestMatch, indexFrame)) {
-          // index matches skip the stack because they cannot have children
-          bestMatch = indexFrame
-        }
-      }
-    }
-
-    // 5. Try wildcard match
-    if (node.wildcard) {
-      for (let i = node.wildcard.length - 1; i >= 0; i--) {
-        const segment = node.wildcard[i]!
-        const { prefix, suffix } = segment
-        if (prefix) {
-          if (isBeyondPath) continue
-          const casePart = segment.caseSensitive
+        const wildcard = child.kind === SEGMENT_TYPE_WILDCARD
+        const text =
+          caseSensitive || (wildcard && !prefix)
             ? part
-            : (lowerPart ??= part!.toLowerCase())
-          if (!casePart!.startsWith(prefix)) continue
+            : (lower ??= part.toLowerCase())
+        if (prefix && !text.startsWith(prefix)) {
+          continue
         }
         if (suffix) {
-          if (isBeyondPath) continue
-          const end = parts.slice(index).join('/')
-          const suffixPart = end.slice(-suffix.length)
-          const casePart = segment.caseSensitive
-            ? suffixPart
-            : suffixPart.toLowerCase()
-          if (
-            casePart !== suffix ||
-            end.length - suffix.length < prefix.length
-          ) {
-            continue
-          }
-        }
-        // wildcard matches consume the rest of the URL and cannot have children
-        stack.push({
-          node: segment,
-          index: partsLength,
-          skipped,
-          statics,
-          dynamics,
-          optionals,
-          extract,
-          rawParams,
-        })
-      }
-    }
-
-    // 4. Try optional match
-    if (node.optional) {
-      // A skipped optional is keyed by the child node's trie depth.
-      const nextSkipped = skipped | (1 << (node.depth + 1))
-      for (let i = node.optional.length - 1; i >= 0; i--) {
-        const segment = node.optional[i]!
-        // when skipping, the node advances by 1, but the index doesn't
-        stack.push({
-          node: segment,
-          index,
-          skipped: nextSkipped,
-          statics,
-          dynamics,
-          optionals,
-          extract,
-          rawParams,
-        }) // enqueue skipping the optional
-      }
-      if (!isBeyondPath) {
-        for (let i = node.optional.length - 1; i >= 0; i--) {
-          const segment = node.optional[i]!
-          const { prefix, suffix } = segment
-          if (prefix || suffix) {
-            const casePart = segment.caseSensitive
-              ? part!
-              : (lowerPart ??= part!.toLowerCase())
-            if (prefix && !casePart.startsWith(prefix)) continue
+          if (wildcard) {
+            // Slice before folding: Unicode lowercasing can change length.
+            const tail = path.slice(-suffix.length)
             if (
-              suffix &&
-              casePart.indexOf(suffix, casePart.length - suffix.length) <
-                prefix.length
+              (caseSensitive ? tail : tail.toLowerCase()) !== suffix ||
+              path.length - offset(index) < prefix!.length + suffix.length
             ) {
               continue
             }
-          }
-          stack.push({
-            node: segment,
-            index: index + 1,
-            skipped,
-            statics,
-            dynamics,
-            optionals: optionals + segmentScore(partsLength, index),
-            extract,
-            rawParams,
-          })
-        }
-      }
-    }
-
-    // 3. Try dynamic match
-    if (!isBeyondPath && node.dynamic && part) {
-      for (let i = node.dynamic.length - 1; i >= 0; i--) {
-        const segment = node.dynamic[i]!
-        const { prefix, suffix } = segment
-        if (prefix || suffix) {
-          const casePart = segment.caseSensitive
-            ? part
-            : (lowerPart ??= part.toLowerCase())
-          if (prefix && !casePart.startsWith(prefix)) continue
-          if (
-            suffix &&
-            casePart.indexOf(suffix, casePart.length - suffix.length) <
-              prefix.length
+          } else if (
+            text.indexOf(suffix, text.length - suffix.length) < prefix!.length
           ) {
             continue
           }
         }
-        stack.push({
-          node: segment,
-          index: index + 1,
-          skipped,
-          statics,
-          dynamics: dynamics + segmentScore(partsLength, index),
-          optionals,
-          extract,
-          rawParams,
-        })
+      }
+      push(child, omit)
+    }
+  }
+
+  let partIndex = 0
+  let cursor = 0
+  function offset(index: number) {
+    while (partIndex < index) {
+      cursor += parts[partIndex++]!.length + 1
+    }
+    while (partIndex > index) {
+      cursor -= parts[--partIndex]!.length + 1
+    }
+    return cursor
+  }
+
+  // Build a branch only for a parser or the winner. Different alignments
+  // of the same template reuse the branch but never a parser's input.
+  function extract(candidate: Candidate<T>, validating = false) {
+    const { node, skipped, capture: previous } = candidate
+    // Keep fast properties on V8 for repeated copies of the same route's keys.
+    const params: Record<string, string> = Object.setPrototypeOf({}, null)
+    let depth = previous?.depth ?? 1
+    let part = previous?.part ?? 1
+    let param = previous?.param ?? 0
+    let splat = previous?.splat
+    if (node.data && depth <= node.depth) {
+      const names = getParamNames(node.data)
+      if (!branch || last(branch) !== node) {
+        branch = new Array<AnySegmentNode<T>>(node.depth + 1)
+        for (let n = node; n.parent; n = n.parent) {
+          branch[n.depth] = n
+        }
+      }
+      for (; depth <= node.depth; depth++) {
+        const n = branch[depth]!
+        const { kind } = n
+        if (kind === SEGMENT_TYPE_WILDCARD) {
+          // A splat advances the character cursor, but not the segment.
+          // On resume, decode it again before copying inherited keys.
+          const start = splat ?? offset(part)
+          splat = start + (parts[part]?.length ?? 0)
+          const value = decodeURIComponent(
+            path.substring(
+              start + n.prefix.length,
+              path.length - n.suffix.length,
+            ),
+          )
+          params['*'] = value
+          params._splat = value
+          break
+        }
+        if (
+          kind === SEGMENT_TYPE_PARAM ||
+          kind === SEGMENT_TYPE_OPTIONAL_PARAM
+        ) {
+          const key = names[param++]!
+          if (kind === SEGMENT_TYPE_OPTIONAL_PARAM && skipped & (1 << depth)) {
+            continue
+          }
+          const text = parts[part]!
+          const value =
+            n.prefix || n.suffix
+              ? text.substring(n.prefix.length, text.length - n.suffix.length)
+              : text
+          if (value || kind === SEGMENT_TYPE_PARAM) {
+            params[key] = value.includes('%')
+              ? decodeURIComponent(value)
+              : value
+          }
+        }
+        if (kind !== SEGMENT_TYPE_PATHLESS && kind !== SEGMENT_TYPE_INDEX) {
+          part++
+        }
+      }
+    }
+    if (previous) {
+      Object.assign(params, previous.params)
+    }
+    if (validating) {
+      candidate.capture = { params, depth, part, param, splat }
+    }
+    return params
+  }
+
+  function accepts(candidate: Candidate<T>) {
+    let params
+    try {
+      params = extract(candidate, true)
+    } catch {
+      return false
+    }
+    try {
+      return candidate.node.parse!(params) !== false
+    } catch {
+      // Only false rejects. The selected route surfaces parser errors.
+      return true
+    }
+  }
+
+  function outranks(candidate: Candidate<T>, prev: Candidate<T>) {
+    return (
+      (candidate.statics - prev.statics ||
+        candidate.dynamics - prev.dynamics ||
+        candidate.optionals - prev.optionals ||
+        Number(candidate.node.kind === SEGMENT_TYPE_INDEX) -
+          Number(prev.node.kind === SEGMENT_TYPE_INDEX) ||
+        candidate.node.depth - prev.node.depth) > 0
+    )
+  }
+
+  while (next || stack.length) {
+    frame = next ?? stack.pop()!
+    next = undefined
+    const { node } = frame
+    const { kind } = node
+    const wildcard = kind === SEGMENT_TYPE_WILDCARD
+    if (frame.skip) {
+      frame.skipped |= 1 << node.depth
+    } else if (wildcard) {
+      frame.index = end
+    } else if (node.parent && kind !== SEGMENT_TYPE_PATHLESS) {
+      const weight = score(end - ++frame.index)
+      if (kind === SEGMENT_TYPE_PATHNAME) {
+        frame.statics += weight
+      } else if (kind === SEGMENT_TYPE_PARAM) {
+        frame.dynamics += weight
+      } else {
+        frame.optionals += weight
+      }
+    }
+    const { index, statics, dynamics, optionals } = frame
+    const done = index === end
+    // Even an all-static suffix cannot recover a lost higher bit. Preserve
+    // the rounded sum for long URLs, and keep ties for the lower scores.
+    if (
+      exact &&
+      best &&
+      (wildcard && node.route
+        ? !outranks(frame, best)
+        : best.statics > statics &&
+          best.statics > statics + (score(end - index) - 1))
+    ) {
+      continue
+    }
+    if (node.parse && !accepts(frame)) {
+      continue
+    }
+    // An accepted index always beats its parent. Its capture cannot flow
+    // into the parent's other children, which still compete on depth.
+    let candidate = frame
+    if (done && node.index) {
+      const child = { ...frame, node: node.index }
+      if (!node.index.parse || accepts(child)) {
+        if (
+          !dynamics &&
+          !optionals &&
+          !frame.skipped &&
+          statics === score(end - 1) - 1
+        ) {
+          best = child
+          exact = true
+          break
+        }
+        candidate = child
+      }
+    }
+    const full =
+      done && (!trailing || path === '/' || candidate !== frame || wildcard)
+    if (candidate.node.route && (full || (fuzzy && !exact))) {
+      if (!best || (full && !exact) || outranks(candidate, best)) {
+        best = candidate
+        exact = full
+      }
+      if (full && optionals && stack.length) {
+        discardTies(candidate.node, stack)
       }
     }
 
-    // 2. Try case insensitive static match
-    if (!isBeyondPath && node.staticInsensitive) {
-      const match = node.staticInsensitive.get(
-        (lowerPart ??= part!.toLowerCase()),
+    // Push in reverse priority order. A skipped optional stays at this URL
+    // position and must follow *all* the consuming siblings.
+    lower = undefined
+    if (node.wildcard) {
+      pushAll(node.wildcard)
+    }
+    if (node.optional) {
+      pushAll(node.optional, true)
+      if (!done) {
+        pushAll(node.optional)
+      }
+    }
+    if (!done) {
+      const part = parts[index]!
+      if (part && node.dynamic) {
+        pushAll(node.dynamic)
+      }
+      const insensitive = node.staticInsensitive?.get(
+        lower ?? part.toLowerCase(),
       )
-      if (match) {
-        stack.push({
-          node: match,
-          index: index + 1,
-          skipped,
-          statics: statics + segmentScore(partsLength, index),
-          dynamics,
-          optionals,
-          extract,
-          rawParams,
-        })
+      if (insensitive) {
+        push(insensitive)
+      }
+      const sensitive = node.static?.get(part)
+      if (sensitive) {
+        push(sensitive)
       }
     }
-
-    // 1. Try static match
-    if (!isBeyondPath && node.static) {
-      const match = node.static.get(part!)
-      if (match) {
-        stack.push({
-          node: match,
-          index: index + 1,
-          skipped,
-          statics: statics + segmentScore(partsLength, index),
-          dynamics,
-          optionals,
-          extract,
-          rawParams,
-        })
-      }
-    }
-
-    // 0. Try pathless match
     if (node.pathless) {
-      for (let i = node.pathless.length - 1; i >= 0; i--) {
-        const segment = node.pathless[i]!
-        stack.push({
-          node: segment,
-          index,
-          skipped,
-          statics,
-          dynamics,
-          optionals,
-          extract,
-          rawParams,
-        })
-      }
+      pushAll(node.pathless)
     }
   }
-
-  if (bestMatch) return bestMatch
-
-  if (fuzzy && bestFuzzy) {
-    let sliceIndex = bestFuzzy.index
-    for (let i = 0; i < bestFuzzy.index; i++) {
-      sliceIndex += parts[i]!.length
-    }
-    const splat = sliceIndex === path.length ? '/' : path.slice(sliceIndex)
-    bestFuzzy.rawParams ??= Object.create(null)
-    bestFuzzy.rawParams!['**'] = decodeURIComponent(splat)
-    return bestFuzzy
-  }
-
-  return null
-}
-
-function segmentScore(partsLength: number, index: number): number {
-  // The specificity scores are bitmasks over consumed URL segments. Earlier
-  // URL segments should dominate later ones when comparing scores, so the
-  // first real segment gets the highest bit and the last gets bit 0. Since
-  // `parts[0]` is the empty string before the leading slash, real URL segments
-  // are [1, partsLength), making this segment's bit `partsLength - index - 1`.
-  return 2 ** (partsLength - index - 1)
-}
-
-function isPerfectStaticMatch(statics: number, partsLength: number): boolean {
-  return statics === 2 ** (partsLength - 1) - 1
-}
-
-function validateParseParams<T extends RouteLike>(
-  path: string,
-  parts: Array<string>,
-  frame: MatchStackFrame<T>,
-) {
-  let rawParams: Record<string, string>
-  let state: ParamExtractionState
-
-  try {
-    ;[rawParams, state] = extractParams(path, parts, frame)
-  } catch {
+  if (!best) {
     return null
   }
-
-  frame.rawParams = rawParams
-  frame.extract = state
-
-  if (!frame.node.parse) return true
-
-  try {
-    if (frame.node.parse(rawParams) === false) return null
-  } catch {
-    // Thrown parse errors should be surfaced on the selected match by
-    // extractStrictParams, not used as fallback route selection.
+  const rawParams = extract(best)
+  if (!exact) {
+    const start = offset(best.index)
+    rawParams['**'] = decodeURIComponent(
+      start === path.length ? '/' : path.slice(start),
+    )
   }
-
-  return true
+  return { route: best.node.route!, rawParams }
 }
 
-function isFrameMoreSpecific(
-  // the stack frame previously saved as "best match"
-  prev: MatchStackFrame<any> | null,
-  // the candidate stack frame
-  next: MatchStackFrame<any>,
-): boolean {
-  if (!prev) return true
-  return (
-    next.statics > prev.statics ||
-    (next.statics === prev.statics &&
-      (next.dynamics > prev.dynamics ||
-        (next.dynamics === prev.dynamics &&
-          (next.optionals > prev.optionals ||
-            (next.optionals === prev.optionals &&
-              ((next.node.kind === SEGMENT_TYPE_INDEX) >
-                (prev.node.kind === SEGMENT_TYPE_INDEX) ||
-                ((next.node.kind === SEGMENT_TYPE_INDEX) ===
-                  (prev.node.kind === SEGMENT_TYPE_INDEX) &&
-                  next.node.depth > prev.node.depth)))))))
-  )
+function score(bit: number) {
+  return bit < 31 ? 1 << bit : 2 ** bit
 }

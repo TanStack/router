@@ -237,7 +237,14 @@ export const Route = createRootRoute({})
     root,
     configFile: false,
     logLevel: 'silent',
-    server: { port: 0, strictPort: false },
+    server: {
+      port: 0,
+      strictPort: false,
+      // On macOS, FSEvents can deliver delayed events for files written before
+      // the watcher started (such as `routeTree.gen.ts` from `configResolved`),
+      // causing Vite to send a spurious `full-reload` during `edit()`.
+      watch: { useFsEvents: false, usePolling: false },
+    },
     // A dependency optimisation would reload the page on its own.
     optimizeDeps: { noDiscovery: true, include: [] },
     plugins: [
@@ -292,6 +299,18 @@ export const Route = createRootRoute({})
       served,
       /** Writes `code` to `file`; resolves with Vite's first reaction. */
       async edit(file: string, code: string) {
+        const targetDir = path.resolve(server.config.root, path.dirname(file))
+        const targetBase = path.basename(file)
+        const isWatched = Object.entries(server.watcher.getWatched()).some(
+          ([dir, watchedFiles]) =>
+            path.resolve(dir) === targetDir &&
+            watchedFiles.includes(targetBase),
+        )
+        if (!isWatched) {
+          await new Promise<void>((resolve) => {
+            server.watcher.once('ready', resolve)
+          })
+        }
         const seen = messages.length
         await writeFile(path.join(root, file), code)
         const deadline = Date.now() + 10_000

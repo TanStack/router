@@ -15,33 +15,62 @@ export function isCodSpeedAnalysis() {
   )
 }
 
-/** Extra worker flags for CodSpeed CPU simulation, not walltime benchmarks. */
-export function cpuSimulationExecArgv() {
+const budgets = {
+  'router-core': {
+    local: { warmupTime: 250, time: 1_500 },
+    walltime: {
+      warmupTime: 500,
+      warmupIterations: 10,
+      time: 1_500,
+      iterations: 30,
+    },
+  },
+  ssr: {
+    local: { warmupIterations: 100, time: 10_000 },
+    walltime: {
+      warmupTime: 1_500,
+      warmupIterations: 10,
+      time: 3_500,
+      iterations: 40,
+    },
+  },
+}
+
+// CodSpeed includes both the Vitest test name and the benchmark label in
+// the URI. Only the latter changes when profiling the same work on bare metal.
+export function cpuBenchmark(
+  suite: keyof typeof budgets,
+  name: string,
+  run: () => void | Promise<void>,
+) {
+  const walltime = codspeedRunnerMode() === 'walltime'
+  const budget = budgets[suite][walltime ? 'walltime' : 'local']
+  return {
+    label: walltime ? `${name} [walltime]` : name,
+    options: { ...budget, throws: true },
+    // CodSpeed awaits only AsyncFunctions. SSR loops return promises, while
+    // core callbacks must retain their original sync or async timing window.
+    fn: suite === 'ssr' ? async () => run() : run,
+  }
+}
+
+export function cpuSimulationExecArgv(...simulationFlags: Array<string>) {
   const mode = codspeedRunnerMode()
   if (mode === 'simulation' || mode === 'instrumentation') {
-    // CodSpeed supplies --no-opt, which only disables TurboFan on Node 24.
-    // Maglev can still compile and inline hot functions between measured runs.
-    // Compile baseline code on first use, so warmup does not leave functions
-    // near Sparkplug's later tier-up/batch-compilation thresholds.
-    // V8 renamed --scavenge-task in Node 20; CodSpeed's old flag is omitted.
-    // Keep minor GC tied to allocations instead of scheduled foreground tasks.
-    // Fix the initial/minimum old-generation allocation budget. This can skip
-    // automatic full collections below the budget; minor GC remains enabled.
-    return [
-      '--no-maglev',
-      '--always-sparkplug',
-      '--no-minor-gc-task',
-      '--initial-old-space-size=512',
-    ]
+    // CodSpeed 6.1.1 supplies the compiler and minor-GC flags on Node 26.
+    return ['--initial-old-space-size=512', ...simulationFlags]
+  }
+  if (mode === 'walltime') {
+    // Give hot functions in short-lived, isolated workers time to tier up.
+    return ['--invocation-count-for-turbofan=1000']
   }
   return []
 }
 
 /**
  * Per-bench lifecycle for apps that a bench prepares and disposes outside
- * timing. CodSpeed measures one invocation, so each invocation gets fresh
- * state. Tinybench samples thousands of iterations and keeps one instance per
- * warmup/run phase instead of preparing it for every iteration.
+ * timing. Analysis measures one invocation after warmups, so each invocation
+ * gets fresh state. Local and walltime runs reuse one app per Tinybench phase.
  */
 export function benchLifecycle(hooks: {
   before: () => Promise<void> | void

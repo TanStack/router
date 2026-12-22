@@ -1,8 +1,7 @@
-import { test } from 'vitest'
+import { ssrBench } from '../../../bench'
 import {
   assertServerRouteMiddlewareResponse,
   runServerRouteMiddlewareLoop,
-  serverRouteMiddlewareBenchOptions,
 } from '../shared'
 import type { StartRequestHandler } from '../shared'
 
@@ -16,8 +15,6 @@ const { default: handler } = (await import(
 
 await assertServerRouteMiddlewareResponse(handler)
 
-test('ssr', async ({ bench }) => {
-  await bench('ssr server-route middleware (react)', async () =>
-    runServerRouteMiddlewareLoop(handler),
-  ).run(serverRouteMiddlewareBenchOptions)
-})
+ssrBench('ssr server-route middleware (react)', () =>
+  runServerRouteMiddlewareLoop(handler),
+)

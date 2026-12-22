@@ -151,7 +151,7 @@ export interface Comparison {
   percent: number | null
   replicas: number
   band: number
-  /** Two-sided p-value of the paired t-test (before multiple-comparison adjustment). */
+  /** Two-sided paired p-value before multiple-comparison adjustment. */
   p: number
   verdict: Verdict
 }
@@ -179,30 +179,35 @@ export function compare(
   const variance =
     diffs.reduce((sum, value) => sum + (value - delta) ** 2, 0) /
     (diffs.length - 1)
-  const margin =
-    tCritical95(diffs.length - 1) * Math.sqrt(variance / diffs.length)
   const standardError = Math.sqrt(variance / diffs.length)
-  const p =
-    standardError === 0
-      ? delta === 0
-        ? 1
-        : 0
-      : tTestP(delta / standardError, diffs.length - 1)
+  const margin = tCritical95(diffs.length - 1) * standardError
   const baselineMean = mean(baseline)
+  const candidateMean = mean(candidate)
+  // Subtracting large page timestamps can introduce round-off far below
+  // the clock's resolution. Ignore differences below a nanosecond.
+  const tolerance = 1e-6
+  // Identical nonzero differences are common for frame-quantized timings and
+  // rates. The t statistic is undefined; all signs agree in either direction
+  // with probability 2 / 2^n under the paired sign-test null.
+  const p = diffs.every((value) => Math.abs(value - delta) <= tolerance)
+    ? Math.abs(delta) <= tolerance
+      ? 1
+      : 2 ** (1 - diffs.length)
+    : tTestP(delta / standardError, diffs.length - 1)
   const width = Math.max(band.ms, (band.percent / 100) * Math.abs(baselineMean))
   const low = delta - margin
   const high = delta + margin
   let verdict: Verdict = 'inconclusive'
-  if (low >= -width && high <= width) {
+  if (low >= -width - tolerance && high <= width + tolerance) {
     verdict = 'same'
-  } else if (low > 0 && delta >= width) {
+  } else if (low > tolerance && delta >= width - tolerance && p <= 0.05) {
     verdict = 'slower'
-  } else if (high < 0 && -delta >= width) {
+  } else if (high < -tolerance && -delta >= width - tolerance && p <= 0.05) {
     verdict = 'faster'
   }
   return {
     baseline: baselineMean,
-    candidate: mean(candidate),
+    candidate: candidateMean,
     delta,
     low,
     high,

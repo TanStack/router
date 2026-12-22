@@ -14,6 +14,8 @@ const requiredPrefixModes = [
   ['fresh', 'error', true, 'child-first'],
   ['fresh', 'notFound', false, 'child-first'],
   ['fresh', 'notFound', true, 'child-first'],
+  ['preloaded', 'error', true, 'child-first'],
+  ['preloaded', 'notFound', true, 'child-first'],
   ['retained', 'error', false, 'child-first'],
   ['retained', 'notFound', false, 'child-first'],
   ['retained', 'error', false, 'parent-first'],
@@ -83,9 +85,11 @@ describe('concurrent route failure ordering', () => {
         defaultStaleReloadMode: 'blocking',
       })
 
-      if (parentData === 'retained') {
-        await router.load()
-        const parentMatch = router.state.matches.find(
+      if (parentData !== 'fresh') {
+        const matches = isServer
+          ? await router.preloadRoute({ to: '/parent/child' })
+          : await router.load().then(() => router.state.matches)
+        const parentMatch = matches?.find(
           (match) => match.routeId === parentRoute.id,
         )
         expect(parentMatch).toMatchObject({
@@ -364,33 +368,36 @@ describe('concurrent route failure ordering', () => {
     expect(response.headers.get('Location')).toBe('/target')
   })
 
-  test('a redirect does not abort a later server generation on the same router', async () => {
-    let generation = 0
+  test('a redirect only aborts matches from its own request', async () => {
+    const signals: Array<AbortSignal> = []
     const rootRoute = new BaseRootRoute({})
     const pageRoute = new BaseRoute({
       getParentRoute: () => rootRoute,
       path: '/page',
-      loader: () => {
-        generation++
-        if (generation === 2) {
+      loader: ({ abortController }) => {
+        signals.push(abortController.signal)
+        if (signals.length === 2) {
           throw redirect({ to: '/target' })
         }
-        return `data ${generation}`
+        return `data ${signals.length}`
       },
     })
     const targetRoute = new BaseRoute({
       getParentRoute: () => rootRoute,
       path: '/target',
     })
-    const router = createTestRouter({
-      routeTree: rootRoute.addChildren([pageRoute, targetRoute]),
-      history: createMemoryHistory({ initialEntries: ['/page'] }),
-      isServer: true,
-    })
+    const routeTree = rootRoute.addChildren([pageRoute, targetRoute])
+    const createRouter = () => createTestRouter({ routeTree, isServer: true })
 
+    expect((await loadServerResponse(createRouter(), '/page')).status).toBe(200)
+    expect((await loadServerResponse(createRouter(), '/page')).status).toBe(307)
+    const router = createRouter()
     expect((await loadServerResponse(router, '/page')).status).toBe(200)
-    expect((await loadServerResponse(router, '/page')).status).toBe(307)
-    expect((await loadServerResponse(router, '/page')).status).toBe(200)
+    expect(signals.map((signal) => signal.aborted)).toEqual([
+      false,
+      true,
+      false,
+    ])
 
     expect(router.state.matches.at(-1)).toMatchObject({
       routeId: pageRoute.id,

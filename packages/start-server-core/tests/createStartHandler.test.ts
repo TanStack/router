@@ -12,6 +12,7 @@ import {
   BaseRootRoute,
   BaseRoute,
   RouterCore,
+  createControlledPromise,
   createNonReactiveMutableStore,
   createNonReactiveReadonlyStore,
   createSerializationAdapter,
@@ -53,6 +54,7 @@ import type { AnyRoute, AnyRouter } from '@tanstack/router-core'
 import type {
   HandlersFnOpts,
   RouteMethodHandlerFn,
+  RouterEntry,
 } from '@tanstack/start-client-core'
 
 type TestRouteHandlerFn<TContext = undefined> = RouteMethodHandlerFn<
@@ -82,7 +84,7 @@ const startMocks = vi.hoisted(() => {
       | ((opts: { serverFnId: string }) => unknown),
     serverFnCalls: [] as Array<{ context?: unknown }>,
     router: undefined as undefined | AnyRouter,
-    routerFactory: undefined as undefined | (() => AnyRouter),
+    routerFactory: undefined as undefined | RouterEntry['getRouter'],
     serializationAdapters: [] as Array<any>,
   }
 })
@@ -162,15 +164,14 @@ function makeRouter(routeOptions: Record<string, unknown> = {}) {
     component: () => null,
     ...routeOptions,
   })
-  const router = new RouterCore(
+  return new RouterCore(
     {
+      isServer: true,
       history: createMemoryHistory({ initialEntries: ['/'] }),
       routeTree: rootRoute.addChildren([indexRoute]),
     },
     getStoreConfig,
   )
-  router.isServer = true
-  return router
 }
 
 function makeRouterWithRouteWork(routeWork: {
@@ -1473,8 +1474,8 @@ describe('createStartHandler redirect safety', () => {
     },
   )
 
-  it('resolves route-based early redirects through the router', async () => {
-    const factory = vi.fn(() => makeRouterWithRouteWork({}))
+  it('awaits an async router for route-based early redirects', async () => {
+    const factory = vi.fn(async () => makeRouterWithRouteWork({}))
     startMocks.routerFactory = factory
     startMocks.requestMiddleware = [
       createMiddleware().server(() =>
@@ -2006,6 +2007,26 @@ it('keeps the request URL when server code attempts navigation', async () => {
   expect(load).toHaveBeenCalledTimes(1)
 })
 
+it('keeps the default HTML type and owns the response headers on each render', async () => {
+  const routeHeaders = new Headers({ 'x-route': 'original' })
+  startMocks.routerFactory = () => makeRouter({ headers: () => routeHeaders })
+  const handler = createStartHandler(({ responseHeaders }) => {
+    const value = responseHeaders.get('x-route')
+    responseHeaders.set('x-route', 'rendered')
+    return new Response(value, { headers: responseHeaders })
+  })
+
+  for (let i = 0; i < 2; i++) {
+    const response = await handler(new Request('http://localhost/'), {})
+    expect(await response.text()).toBe('original')
+    expect(response.headers.get('x-route')).toBe('rendered')
+    expect(response.headers.get('content-type')).toBe(
+      'text/html; charset=utf-8',
+    )
+  }
+  expect(routeHeaders.has('content-type')).toBe(false)
+})
+
 describe('createStartHandler router request Accept handling', () => {
   it('returns 406 JSON for router requests that do not accept HTML', async () => {
     startMocks.routerFactory = vi.fn(makeRouter)
@@ -2044,6 +2065,230 @@ describe('createStartHandler router request Accept handling', () => {
       expect(response.status).not.toBe(406)
       expect(await response.text()).toBe('ok')
       expect(render).toHaveBeenCalledTimes(1)
+    },
+  )
+})
+
+describe('createStartHandler SSR streaming', () => {
+  const browser =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+  const bot = 'Googlebot'
+
+  function documentRequest(userAgent: string, signal?: AbortSignal) {
+    return new Request('http://localhost/', {
+      headers: { 'User-Agent': userAgent },
+      signal,
+    })
+  }
+
+  function renderDecision({ router }: { router: AnyRouter }) {
+    return Response.json(router.serverSsr!.shouldStream('render'))
+  }
+
+  const policies = [
+    ['default', undefined, true, false],
+    ['static true', { render: true }, true, true],
+    ['static false', { render: false }, false, false],
+    ['sync true', () => ({ render: true }), true, true],
+    ['sync false', () => ({ render: false }), false, false],
+    ['sync default', () => undefined, true, false],
+    ['async true', async () => ({ render: true }), true, true],
+    ['async false', async () => ({ render: false }), false, false],
+    ['async default', async () => undefined, true, false],
+  ] as const
+
+  it.each(policies)(
+    'applies the %s policy to browser and bot requests',
+    async (_, policy, forBrowser, forBot) => {
+      startMocks.routerFactory = makeRouter
+      const streaming =
+        typeof policy === 'function' ? vi.fn(() => policy()) : policy
+      const handle = createTestStartHandler(
+        streaming
+          ? { handler: renderDecision, ssr: { streaming } }
+          : renderDecision,
+      )
+
+      for (const [agent, expected] of [
+        [browser, forBrowser],
+        [bot, forBot],
+      ] as const) {
+        const request = documentRequest(agent)
+        const get = vi.spyOn(request.headers, 'get')
+        const response = await handle(request, { ssr: {} })
+        expect(await response.json()).toBe(expected)
+        if (forBrowser === forBot) {
+          expect(get).not.toHaveBeenCalledWith(
+            expect.stringMatching(/^user-agent$/i),
+          )
+        }
+        if (typeof streaming === 'function') {
+          expect(streaming).toHaveBeenCalledOnce()
+          streaming.mockClear()
+        }
+      }
+    },
+  )
+
+  it.each([true, false])(
+    'overrides the policy with %s without affecting a concurrent request',
+    async (render) => {
+      startMocks.routerFactory = makeRouter
+      const inherited = documentRequest(render ? browser : bot)
+      const decision = createControlledPromise<{ render: boolean }>()
+      const streaming = vi.fn(({ request }: { request: Request }) => {
+        if (request !== inherited) {
+          throw new Error('An override should bypass the policy')
+        }
+        return decision
+      })
+      const handle = createTestStartHandler({
+        handler: renderDecision,
+        ssr: { streaming },
+      })
+
+      const pending = handle(inherited)
+      const overridden = await handle(documentRequest(render ? bot : browser), {
+        ssr: { streaming: { render } },
+      })
+      decision.resolve({ render: !render })
+
+      const original = await pending
+      expect(await overridden.json()).toBe(render)
+      expect(await original.json()).toBe(!render)
+      expect(streaming).toHaveBeenCalledOnce()
+    },
+  )
+
+  it('does not start a document after middleware returned during manifest resolution', async () => {
+    const started = createControlledPromise<void>()
+    const inlineCss = createControlledPromise<boolean>()
+    const loader = vi.fn()
+    const streaming = vi.fn(() => ({ render: true }))
+    const render = vi.fn(renderDecision)
+    startMocks.router = makeRouter({ loader })
+    startMocks.requestMiddleware = [
+      createMiddleware().server(({ next }) =>
+        Promise.race([next(), started.then(() => new Response('fallback'))]),
+      ),
+    ]
+    const handle = createStartHandler({
+      handler: render,
+      ssr: { streaming },
+      inlineCss: () => {
+        started.resolve()
+        return inlineCss
+      },
+    })
+
+    const response = await handle(documentRequest(browser))
+    inlineCss.resolve(true)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(await response.text()).toBe('fallback')
+    expect(loader).not.toHaveBeenCalled()
+    expect(streaming).not.toHaveBeenCalled()
+    expect(render).not.toHaveBeenCalled()
+  })
+
+  it('skips the policy for redirects, direct routes and server functions', async () => {
+    const streaming = vi.fn(() => ({ render: false }))
+    const handle = createStartHandler({
+      handler: renderDecision,
+      ssr: { streaming },
+    })
+    startMocks.router = makeRouter({
+      loader: () => {
+        throw redirect({ to: '/login' })
+      },
+    })
+    const response = await handle(documentRequest(browser))
+    expect(response.status).toBe(307)
+    expect(response.headers.get('Location')).toBe('/login')
+
+    startMocks.router = makeRouter({
+      component: undefined,
+      server: { handlers: { GET: () => new Response('direct') } },
+    })
+    const direct = await handle(documentRequest(browser))
+    expect(await direct.text()).toBe('direct')
+
+    startMocks.serverFnResult = new Response('rpc')
+    const rpc = await handle(createProtocolRequest())
+    expect(await rpc.text()).toBe('rpc')
+    expect(streaming).not.toHaveBeenCalled()
+  })
+
+  it.each(['throws', 'rejects'])(
+    'propagates a policy that %s and cancels deferred loader work before head',
+    async (failure) => {
+      const error = new Error('policy failed')
+      const head = vi.fn()
+      const render = vi.fn(renderDecision)
+      let signal!: AbortSignal
+      startMocks.router = makeRouter({
+        loader: ({ abortController }: { abortController: AbortController }) => {
+          signal = abortController.signal
+          return { deferred: waitForAbortOrRelease(signal) }
+        },
+        head,
+      })
+      const handle = createStartHandler({
+        handler: render,
+        ssr: {
+          streaming: () => {
+            if (failure === 'throws') {
+              throw error
+            }
+            return Promise.reject(error)
+          },
+        },
+      })
+
+      await expect(handle(documentRequest(browser))).rejects.toBe(error)
+      expect(signal.aborted).toBe(true)
+      expect(head).not.toHaveBeenCalled()
+      expect(render).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each(['resolves', 'rejects'])(
+    'abandons a pending policy that %s after abort and serves the next request',
+    async (settlement) => {
+      const head = vi.fn()
+      const render = vi.fn(renderDecision)
+      startMocks.routerFactory = () => makeRouter({ head })
+      const controller = new AbortController()
+      const first = documentRequest(browser, controller.signal)
+      const reason = new Error('request disconnected')
+      const started = createControlledPromise<void>()
+      const decision = createControlledPromise<{ render: boolean }>()
+      const handle = createStartHandler({
+        handler: render,
+        ssr: {
+          streaming: ({ request }) => {
+            if (request === first) {
+              started.resolve()
+              return decision
+            }
+            return { render: false }
+          },
+        },
+      })
+
+      const pending = handle(first)
+      await Promise.race([started, pending])
+      controller.abort(reason)
+      await expect(pending).rejects.toBe(reason)
+      if (settlement === 'resolves') {
+        decision.resolve({ render: true })
+      } else {
+        decision.reject(new Error('late failure'))
+      }
+
+      const response = await handle(documentRequest(browser))
+      expect(await response.json()).toBe(false)
+      expect(head).toHaveBeenCalledOnce()
+      expect(render).toHaveBeenCalledOnce()
     },
   )
 })
@@ -3282,6 +3527,24 @@ describe('createStartHandler SSR cleanup ownership', () => {
 })
 
 describe('createStartHandler router initialization', () => {
+  it('dispatches a server route without yielding after a synchronous router factory', async () => {
+    const calls: Array<string> = []
+    const GET = () => {
+      calls.push('handler')
+      return new Response('ok')
+    }
+    startMocks.routerFactory = () => {
+      queueMicrotask(() => calls.push('microtask'))
+      return makeRouter({ component: undefined, server: { handlers: { GET } } })
+    }
+    const handler = createStartHandler(() => new Response('unused'))
+
+    const response = await handler(new Request('http://localhost/'), {})
+
+    expect(await response.text()).toBe('ok')
+    expect(calls).toEqual(['handler', 'microtask'])
+  })
+
   it('keeps adapter order and router adapters isolated to their request', async () => {
     const adapter = (key: string) =>
       createSerializationAdapter({
@@ -3409,62 +3672,150 @@ describe('createStartHandler router initialization', () => {
     expect(startMocks.serverFnCalls).toHaveLength(0)
   })
 
-  it('shares one router between concurrent request-context reads', async () => {
-    let factoryCalls = 0
-    let instances: Array<AnyRouter> = []
-    startMocks.routerFactory = () => {
-      factoryCalls++
+  it('keeps the rendered router after a lookup inside the factory', async () => {
+    startMocks.routerFactory = vi.fn(makeRouter).mockImplementationOnce(() => {
+      void getRouterInstance()
       return makeRouter()
-    }
-    startMocks.serverFnHandler = async () => {
-      instances = await Promise.all([getRouterInstance(), getRouterInstance()])
-      return new Response('ok')
-    }
+    })
+    const handler = createStartHandler(async ({ router }) => {
+      const current = await getRouterInstance()
+      return Response.json({ sameRouter: current === router })
+    })
 
-    const handler = createTestStartHandler(() => new Response('unused'))
-    const response = await handler(
-      new Request('http://localhost/_serverFn/test', {
-        headers: { 'x-tsr-serverFn': 'true' },
-      }),
-      {},
-    )
+    const response = await handler(new Request('http://localhost/'), {})
 
-    await expect(response.text()).resolves.toBe('ok')
-    expect(factoryCalls).toBe(1)
-    expect(instances[0]).toBe(instances[1])
+    expect(await response.json()).toEqual({ sameRouter: true })
   })
 
-  it('shares one router failure between sequential request-context reads', async () => {
-    const factoryError = new Error('router factory failed')
-    const errors: Array<unknown> = []
-    let factoryCalls = 0
-    startMocks.routerFactory = () => {
-      factoryCalls++
-      throw factoryError
-    }
-    startMocks.serverFnHandler = async () => {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          await getRouterInstance()
-        } catch (error) {
-          errors.push(error)
+  it('does not resolve a redirect with a nested router when setup fails', async () => {
+    const failure = redirect({ to: '/login' })
+    const router = makeRouter()
+    router.update({
+      parseSearch: (search) => {
+        if (search) {
+          void getRouterInstance()
+          throw failure
         }
-      }
-      return new Response('ok')
-    }
+        return {}
+      },
+    })
+    startMocks.routerFactory = vi.fn(makeRouter).mockReturnValueOnce(router)
+    const handler = createStartHandler(() => new Response('unused'))
 
-    const handler = createTestStartHandler(() => new Response('unused'))
-    const response = await handler(
-      new Request('http://localhost/_serverFn/test', {
-        headers: { 'x-tsr-serverFn': 'true' },
-      }),
-      {},
-    )
-
-    await expect(response.text()).resolves.toBe('ok')
-    expect(factoryCalls).toBe(1)
-    expect(errors).toEqual([factoryError, factoryError])
+    await expect(
+      handler(new Request('http://localhost/?test=1'), {}),
+    ).rejects.toBe(failure)
   })
+
+  it.each(['sync', 'async'])(
+    'shares the router promise across request-context reads (%s)',
+    async (factory) => {
+      const router = makeRouter()
+      const getRouter = vi.fn(() =>
+        factory === 'sync' ? router : Promise.resolve(router),
+      )
+      startMocks.routerFactory = getRouter
+      const instances: Array<ReturnType<typeof getRouterInstance>> = []
+      startMocks.serverFnHandler = async () => {
+        instances.push(getRouterInstance(), getRouterInstance())
+        await instances[0]
+        instances.push(getRouterInstance())
+        return new Response('ok')
+      }
+
+      const handler = createTestStartHandler(() => new Response('unused'))
+      const response = await handler(createProtocolRequest(), {})
+
+      await expect(response.text()).resolves.toBe('ok')
+      expect(getRouter).toHaveBeenCalledOnce()
+      await expect(instances[0]).resolves.toBe(router)
+      expect(instances[0]).toBe(instances[1])
+      expect(instances[0]).toBe(instances[2])
+    },
+  )
+
+  it.each(['throw', 'reject'])(
+    'reuses a failed router factory across reads (%s)',
+    async (failure) => {
+      const factoryError = new Error('router factory failed')
+      const errors: Array<unknown> = []
+      let factoryCalls = 0
+      startMocks.routerFactory = () => {
+        factoryCalls++
+        if (failure === 'reject') {
+          return Promise.reject(factoryError)
+        }
+        throw factoryError
+      }
+      startMocks.serverFnHandler = async () => {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            await getRouterInstance()
+          } catch (error) {
+            errors.push(error)
+          }
+        }
+        return new Response('ok')
+      }
+
+      const handler = createTestStartHandler(() => new Response('unused'))
+      const response = await handler(createProtocolRequest(), {})
+
+      await expect(response.text()).resolves.toBe('ok')
+      expect(factoryCalls).toBe(1)
+      expect(errors).toEqual([factoryError, factoryError])
+    },
+  )
+
+  it('stops waiting on a pending router when the request aborts', async () => {
+    const started = createControlledPromise<void>()
+    const pending = createControlledPromise<AnyRouter>()
+    startMocks.routerFactory = () => {
+      started.resolve()
+      return pending
+    }
+    const controller = new AbortController()
+    const request = new Request('http://localhost/', {
+      signal: controller.signal,
+    })
+    const handler = createStartHandler(() => new Response('unused'))
+    const response = handler(request, {})
+
+    await started
+    controller.abort()
+    await expect(response).rejects.toBe(request.signal.reason)
+    pending.resolve(makeRouter())
+  })
+
+  it.each(['sync', 'async'])(
+    'reuses the %s router on the first lookup after stream handoff',
+    async (factory) => {
+      const router = makeRouter()
+      const getRouter = vi.fn(() =>
+        factory === 'sync' ? router : Promise.resolve(router),
+      )
+      startMocks.routerFactory = getRouter
+      const read = createControlledPromise<void>()
+      let lateRouter: AnyRouter | undefined
+      const handler = createStartHandler(({ router: requestRouter }) => {
+        const stream = new ReadableStream({
+          async start(controller) {
+            await read
+            lateRouter = await getRouterInstance()
+            controller.close()
+            requestRouter.serverSsr!.cleanup()
+          },
+        })
+        return createSsrStreamResponse(requestRouter, new Response(stream))
+      })
+      const response = await handler(new Request('http://localhost/'), {})
+
+      read.resolve()
+      await response.text()
+      expect(lateRouter).toBe(router)
+      expect(getRouter).toHaveBeenCalledOnce()
+    },
+  )
 
   it('does not start the router factory from a continuation after request abort', async () => {
     const requestController = new AbortController()

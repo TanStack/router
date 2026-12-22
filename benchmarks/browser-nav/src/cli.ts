@@ -2,6 +2,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
+import {
+  BusyMachineError,
+  acquireLock,
+  waitForQuietMachine,
+} from '../../machine.ts'
 import { scenario as splitMatrix } from '../scenarios/split-matrix/scenario.ts'
 import { analyzeCell, statesOf } from './analyze.ts'
 import { browserModes, describeBrowser, launchBrowsers } from './browser.ts'
@@ -15,18 +20,15 @@ import {
   prepare,
   selectScenarios,
 } from './prepare.ts'
-import { formatCell } from './report.ts'
+import { formatCell, summarizeRun } from './report.ts'
 import { NETWORK, runCell } from './run.ts'
 import {
-  BusyMachineError,
   UsageError,
-  acquireLock,
   cacheDir,
   log,
   onCleanup,
   resultsDir,
   runCleanups,
-  waitForQuietMachine,
 } from './util.ts'
 import {
   buildWorktreePackages,
@@ -36,6 +38,7 @@ import {
   resolveVariant,
 } from './variants.ts'
 import type { CellResult } from './analyze.ts'
+import type { BrowserInfo } from './browser.ts'
 import type { Arm, Cell, NetPreset } from './run.ts'
 
 const USAGE = `TanStack Router browser navigation benchmark (local only, real Chromium)
@@ -147,6 +150,15 @@ function number(
   return parsed
 }
 
+async function reserve(values: Values, command: string) {
+  const lock = await acquireLock(
+    `browser-nav:${command}`,
+    number(values, 'lock-timeout', 10) * 60_000,
+  )
+  onCleanup(lock.release)
+  return lock.progress
+}
+
 function planCells(values: Values) {
   const scenarios = selectScenarios(values.scenario)
   if (values.matrix && (values.cpu || values.net)) {
@@ -223,7 +235,7 @@ function minutes(seconds: number) {
   return `${(seconds / 60).toFixed(1)} min`
 }
 
-function environment(browsers: Record<string, unknown>) {
+function environment<T extends Record<string, BrowserInfo>>(browsers: T) {
   const cpus = os.cpus()
   return {
     browsers,
@@ -265,43 +277,11 @@ function writeResults(
   markdown: string,
 ) {
   fs.mkdirSync(outDir, { recursive: true })
-  fs.writeFileSync(
-    path.join(outDir, 'result.json'),
-    JSON.stringify(report, null, 2),
-  )
+  const resultJson = path.join(outDir, 'result.json')
+  fs.writeFileSync(resultJson, JSON.stringify(report, null, 2))
   fs.writeFileSync(path.join(outDir, 'result.md'), `${markdown}\n`)
   log(`Results: ${path.join(outDir, 'result.md')} and result.json`)
-}
-
-/** Compact machine-readable summary for `--json` (result.json has everything). */
-function summaryOf(cells: Array<{ result: CellResult }>) {
-  return cells.map(({ result }) => ({
-    scenario: result.scenario,
-    cpu: result.cpu,
-    net: result.net,
-    primary: result.primary,
-    regressions: result.regressions,
-    aggregate: result.aggregate.map((row) => ({
-      metric: `${row.state}.${row.metric}`,
-      ...row.comparison,
-      coverage: row.coverage,
-    })),
-    perStep: result.perStep
-      .filter((row) =>
-        ['paint', 'commit', 'loaderAfterFrame'].includes(row.metric),
-      )
-      .map((row) => ({
-        step: row.step,
-        metric: `${row.state}.${row.metric}`,
-        ...row.comparison,
-      })),
-    withinBuild: result.withinBuild,
-    timeline: result.timeline,
-    replicaBusy: result.replicaBusy,
-    comparisons: result.comparisons,
-    issues: result.issues,
-    outliers: result.outliers,
-  }))
+  return resultJson
 }
 
 /** One-line progress summary of a cell's primary metrics. */
@@ -318,7 +298,7 @@ function headline(result: CellResult) {
     )
     .concat(
       result.regressions.length
-        ? [`${result.regressions.length} per-step regressions`]
+        ? [`${result.regressions.length} regressions`]
         : [],
     )
     .join(' · ')
@@ -367,8 +347,10 @@ async function runCommand(values: Values) {
     return 0
   }
   setGlobalTimeout(timeoutMinutes)
-  await acquireLock(number(values, 'lock-timeout', 10) * 60_000)
+  const progress = await reserve(values, 'run')
+  progress('checking CPU before building')
   const busyBefore = await gate.wait('before building')
+  progress('building')
   const started = Date.now()
   const outDir = path.resolve(
     values.out ??
@@ -414,7 +396,12 @@ async function runCommand(values: Values) {
           laps,
           trace: values.trace,
           outDir,
-          beforeReplica: gate.beforeReplica,
+          beforeReplica: (replica) => {
+            progress(
+              `${cell.scenario.name} ${done.length + 1}/${cells.length}, replica ${replica + 1}/${replicas}`,
+            )
+            return gate.beforeReplica(replica)
+          },
         },
       )
     } catch (error) {
@@ -462,11 +449,11 @@ async function runCommand(values: Values) {
     regressions,
     cells: done.map(({ result, arms }) => ({ ...result, arms })),
   }
-  writeResults(outDir, report, markdown)
+  const resultJson = writeResults(outDir, report, markdown)
   if (values.json) {
     log(`\n${markdown}\n`)
     process.stdout.write(
-      `${JSON.stringify({ resultDir: outDir, stoppedEarly: busy?.message, regressions, cells: summaryOf(done) }, null, 2)}\n`,
+      `${JSON.stringify(summarizeRun(resultJson, report), null, 2)}\n`,
     )
   } else {
     process.stdout.write(`${markdown}\n`)
@@ -490,8 +477,10 @@ async function selftest(values: Values) {
     number(values, 'timeout', 30, { min: 0.1, max: MAX_TIMEOUT_MINUTES }),
   )
   const gate = loadGate(values)
-  await acquireLock(number(values, 'lock-timeout', 10) * 60_000)
+  const progress = await reserve(values, 'selftest')
+  progress('checking CPU before building')
   await gate.wait('before building')
+  progress('building')
   const outDir = path.resolve(
     values.out ??
       path.join(
@@ -543,11 +532,11 @@ async function selftest(values: Values) {
       verify: (result: CellResult) => {
         const paint = none(result, 'paint')
         const frame = result.frameInterval
-        return paint.verdict === 'slower' &&
-          paint.delta >= 0.5 * frame &&
-          paint.delta <= 1.5 * frame
+        // Calibration checks accuracy against a known input, not the power
+        // of a regression test with only four paired replicas.
+        return paint.low >= 0.5 * frame && paint.high <= 1.5 * frame
           ? null
-          : `expected none.paint slower by 0.5–1.5 × ${frame.toFixed(1)} ms, got ${paint.verdict} ${paint.delta.toFixed(2)} ms`
+          : `expected none.paint within 0.5–1.5 × ${frame.toFixed(1)} ms, got [${paint.low.toFixed(2)}, ${paint.high.toFixed(2)}] ms`
       },
     },
     {
@@ -555,11 +544,9 @@ async function selftest(values: Values) {
       inject: 'spin',
       verify: (result: CellResult) => {
         const commit = none(result, 'commit')
-        return commit.verdict === 'slower' &&
-          commit.delta >= 2 &&
-          commit.delta <= 4.5
+        return commit.low >= 2 && commit.high <= 4.5
           ? null
-          : `expected none.commit slower by 2–4.5 ms, got ${commit.verdict} ${commit.delta.toFixed(2)} ms`
+          : `expected none.commit within 2–4.5 ms, got [${commit.low.toFixed(2)}, ${commit.high.toFixed(2)}] ms`
       },
     },
   ]
@@ -578,14 +565,39 @@ async function selftest(values: Values) {
       {
         replicas,
         laps,
-        trace: false,
-        outDir,
+        trace: values.trace,
+        outDir: path.join(outDir, check.inject ?? 'control'),
         inject: check.inject,
-        beforeReplica: gate.beforeReplica,
+        beforeReplica: (replica) => {
+          progress(`${check.name}, replica ${replica + 1}/${replicas}`)
+          return gate.beforeReplica(replica)
+        },
       },
     )
     const result = analyzeCell(cell, run, replicas, band)
-    const error = check.verify(result)
+    let error = check.verify(result)
+    if (!error && values.trace) {
+      const work = result.aggregate.find(
+        (row) => row.state === 'warm' && row.metric === 'busy',
+      )
+      if (
+        !work ||
+        work.coverage?.baseline !== 1 ||
+        work.coverage.candidate !== 1
+      ) {
+        error = 'missing warm renderer tasks for traced clicks'
+      } else {
+        const busy = none(result, 'busy').delta
+        if (
+          check.inject === 'frame' &&
+          Math.abs(busy) > 0.5 * result.frameInterval
+        ) {
+          error = `frame wait counted as ${busy.toFixed(2)} ms of renderer work`
+        } else if (check.inject === 'spin' && (busy < 2 || busy > 4.5)) {
+          error = `expected 2–4.5 ms more renderer work, got ${busy.toFixed(2)} ms`
+        }
+      }
+    }
     outcomes.push({ check: check.name, error, result })
     const section = `## Selftest: ${check.name} — ${error ? `FAIL: ${error}` : 'PASS'}\n\n${formatCell(result, { replicas, laps })}`
     sections.push(section)
@@ -647,7 +659,7 @@ async function main(): Promise<number> {
       if (!name) {
         throw new UsageError('Usage: pin <name>')
       }
-      await acquireLock(number(values, 'lock-timeout', 10) * 60_000)
+      await reserve(values, command)
       await pin(name, { build: !values['no-build'] })
       return 0
     }
@@ -670,6 +682,7 @@ async function main(): Promise<number> {
       return 0
     }
     case 'generate': {
+      await reserve(values, command)
       process.env.NODE_ENV = 'production'
       if (!values['no-build']) {
         await buildWorktreePackages()
@@ -687,7 +700,7 @@ async function main(): Promise<number> {
     }
     case 'clean':
       // A running benchmark may still load cached builds.
-      await acquireLock(number(values, 'lock-timeout', 10) * 60_000)
+      await reserve(values, command)
       cleanCache({ pins: values.pins })
       return 0
     default:

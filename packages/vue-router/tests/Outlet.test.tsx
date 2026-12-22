@@ -4,6 +4,7 @@ import { createMemoryHistory } from '@tanstack/history'
 import { createControlledPromise, notFound } from '@tanstack/router-core'
 import {
   Outlet,
+  RouterContextProvider,
   RouterProvider,
   createRootRoute,
   createRoute,
@@ -18,6 +19,23 @@ const outletWarning = (
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+})
+
+test('renders nothing inside a router but outside a route match', async () => {
+  const router = createRouter({
+    routeTree: createRootRoute({ component: () => <span>Root</span> }),
+    history: createMemoryHistory(),
+  })
+  await router.load()
+
+  const { container } = render(
+    <RouterContextProvider router={router}>
+      <span>Shell</span>
+      <Outlet />
+    </RouterContextProvider>,
+  )
+
+  expect(container.textContent).toBe('Shell')
 })
 
 test('does not warn when Outlet is rendered inside a route component', async () => {

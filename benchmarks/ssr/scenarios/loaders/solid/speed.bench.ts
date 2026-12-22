@@ -1,7 +1,6 @@
-import { test } from 'vitest'
+import { ssrBench } from '../../../bench'
 import {
   assertLoadersSanity,
-  benchOptions,
   runLoadersLoop,
   type StartRequestHandler,
 } from '../shared-bench'
@@ -16,8 +15,4 @@ const { default: handler } = (await import(
 
 await assertLoadersSanity(handler)
 
-test('ssr', async ({ bench }) => {
-  await bench('ssr loaders (solid)', async () => runLoadersLoop(handler)).run(
-    benchOptions,
-  )
-})
+ssrBench('ssr loaders (solid)', () => runLoadersLoop(handler))

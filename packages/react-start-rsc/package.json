@@ -110,7 +110,7 @@
     "@rspack/core": "2.2.7",
     "@testing-library/react": "catalog:",
     "@vitejs/plugin-react": "catalog:",
-    "@vitejs/plugin-rsc": "^0.5.39",
+    "@vitejs/plugin-rsc": "^0.5.41",
     "react-server-dom-rspack": "^0.1.1",
     "@tanstack/vite-config": "catalog:",
     "vitest": "catalog:",

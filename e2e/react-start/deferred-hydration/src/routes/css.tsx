@@ -1,4 +1,5 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { useState } from 'react'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { Hydrate } from '@tanstack/react-start'
 import { media, never, visible } from '@tanstack/react-start/hydration'
 import outerStyles from './css/outer.module.css'
@@ -10,8 +11,13 @@ export const Route = createFileRoute('/css')({
 })
 
 function CssHydrationPage() {
+  const [clicked, setClicked] = useState(false)
+
   return (
     <section className="dh-page">
+      <ClientOnly>
+        <span data-testid="css-hydrated" />
+      </ClientOnly>
       <header className="dh-hero dh-css">
         <h1 data-testid="css-heading" className={outerStyles.heading}>
           CSS Deferred Hydration
@@ -38,12 +44,13 @@ function CssHydrationPage() {
         </div>
       </Hydrate>
       <Hydrate when={never()}>
-        <div
+        <button
           data-testid="css-never"
           className={`${deferredStyles.neverBox} ${sharedStyles.sharedBox}`}
+          onClick={() => setClicked(true)}
         >
-          Never CSS
-        </div>
+          {clicked ? 'Clicked' : 'Never CSS'}
+        </button>
       </Hydrate>
       <Hydrate when={media('(max-width: 1px)')}>
         <Hydrate when={never()}>

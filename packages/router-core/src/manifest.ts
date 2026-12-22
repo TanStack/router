@@ -35,29 +35,35 @@ export function getManifestScriptFormat(
   return manifest?.scriptFormat ?? 'module'
 }
 
-export function getScriptPreloadAttrs(
-  manifest: { scriptFormat?: ScriptFormat } | undefined,
-  link: ManifestAssetLink,
-  assetCrossOrigin?: AssetCrossOriginConfig,
-): {
+type ScriptPreloadAttrs = {
   rel: 'modulepreload' | 'preload'
   as?: 'script'
   href: string
   fetchPriority: 'low'
   crossOrigin?: AssetCrossOrigin
-} {
-  const preloadLink = resolveManifestAssetLink(link)
-  const crossOrigin =
-    getAssetCrossOrigin(assetCrossOrigin, 'script') ?? preloadLink.crossOrigin
+}
 
-  return {
-    ...(getManifestScriptFormat(manifest) === 'iife'
+export function getScriptPreloadAttrs(
+  manifest: { scriptFormat?: ScriptFormat } | undefined,
+  link: ManifestAssetLink,
+  assetCrossOrigin?: AssetCrossOriginConfig,
+): ScriptPreloadAttrs {
+  const isString = typeof link === 'string'
+  const crossOrigin =
+    getAssetCrossOrigin(assetCrossOrigin, 'script') ??
+    (isString ? undefined : link.crossOrigin)
+
+  const attrs: ScriptPreloadAttrs = {
+    ...(manifest?.scriptFormat === 'iife'
       ? { rel: 'preload', as: 'script' }
       : { rel: 'modulepreload' }),
-    href: preloadLink.href,
+    href: isString ? link : link.href,
     fetchPriority: 'low',
-    ...(crossOrigin ? { crossOrigin } : {}),
   }
+  if (crossOrigin) {
+    attrs.crossOrigin = crossOrigin
+  }
+  return attrs
 }
 
 export function resolveManifestAssetLink(link: ManifestAssetLink) {

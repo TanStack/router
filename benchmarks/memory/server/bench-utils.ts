@@ -1,4 +1,13 @@
-export { memoryBenchHooks } from '../turn'
+import { isMemoryInstrumented, memoryBenchHooks } from '../turn.ts'
+
+export { memoryBenchHooks }
+
+// CodSpeed collects before measurement but not between warmup batches.
+export function isolatedBatchHooks() {
+  return memoryBenchHooks(
+    isMemoryInstrumented() ? { before: () => global.gc!() } : undefined,
+  )
+}
 
 export interface StartRequestHandler {
   fetch: (request: Request) => Promise<Response> | Response

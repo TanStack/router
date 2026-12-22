@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 
-import { reactUse, useHydrated } from '@tanstack/react-router'
+import { readPromise, useHydrated } from '@tanstack/react-router'
 import { isServer } from '@tanstack/router-core/isServer'
 import {
   never as coreNever,
@@ -16,6 +16,7 @@ import {
   getFallbackHtml,
   saveFallbackHtml,
 } from '@tanstack/start-client-core/hydration/runtime'
+import { LoadHydrate } from './load'
 import type {
   HydrateProps,
   InternalHydrateProps,
@@ -34,56 +35,48 @@ function NeverGate(props: { children: React.ReactNode }) {
     return props.children as React.JSX.Element
   }
 
-  if (!reactUse) {
-    throw neverPromise
-  }
-
-  reactUse(neverPromise)
+  readPromise(neverPromise)
 
   return props.children as React.JSX.Element
 }
 
 export function NeverHydrate(props: HydrateProps): React.JSX.Element {
   const internalProps = props as InternalHydrateProps
-  const hydrated = useHydrated()
+  // Only the first snapshot distinguishes a fresh mount from server HTML.
+  const [clientMount] = React.useState(useHydrated())
   const reactId = React.useId()
   const id = internalProps.h ? `${internalProps.h}${reactId}` : reactId
-  const shouldPreserveServerHTMLRef = React.useRef<boolean | undefined>(
-    undefined,
-  )
-  shouldPreserveServerHTMLRef.current ??=
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-    (isServer ?? typeof window === 'undefined') || !hydrated
   const markerRef = React.useCallback(
     (element: HTMLDivElement | null) => {
-      if (!element) return
-      if (!shouldPreserveServerHTMLRef.current) {
-        element.replaceChildren()
-      } else {
+      if (element) {
         saveFallbackHtml(id, element)
       }
     },
     [id],
   )
-  const markerProps = {
-    ref: markerRef,
-    [hydrateIdAttribute]: id,
-    [hydrateWhenAttribute]: neverType,
+
+  if (clientMount) {
+    return LoadHydrate(props)
   }
-  const fallback = (() => {
-    const html = getFallbackHtml(id)
-    return html ? (
-      <div
-        style={{ display: 'contents' }}
-        dangerouslySetInnerHTML={{ __html: html }}
-      />
-    ) : (
-      (props.fallback ?? null)
-    )
-  })()
+
+  const html = getFallbackHtml(id)
+  const fallback = html ? (
+    <div
+      style={{ display: 'contents' }}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  ) : (
+    (props.fallback ?? null)
+  )
 
   return (
-    <div {...markerProps}>
+    <div
+      ref={markerRef}
+      {...{
+        [hydrateIdAttribute]: id,
+        [hydrateWhenAttribute]: neverType,
+      }}
+    >
       <React.Suspense fallback={fallback}>
         <NeverGate>{props.children}</NeverGate>
       </React.Suspense>

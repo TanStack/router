@@ -42,6 +42,7 @@ export function run(argv, execute = spawnSync) {
     allowPositionals: false,
     options: {
       name: { type: 'string' },
+      overwrite: { type: 'boolean' },
       baseline: { type: 'string' },
       'test-projects': { type: 'string' },
       scenario: { type: 'string' },
@@ -51,6 +52,7 @@ export function run(argv, execute = spawnSync) {
       sourcemap: { type: 'boolean' },
       timings: { type: 'boolean' },
       'skip-package-builds': { type: 'boolean' },
+      'build-projects': { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
   })
@@ -59,7 +61,8 @@ export function run(argv, execute = spawnSync) {
     console.log(`Usage: pnpm benchmark:bundle-size:run [options] [-- test arguments]
 
   --scenario <ids>          Comma-separated scenarios; omit for all scenarios
-  --name <name>             Save a named run; existing results are not overwritten
+  --name <name>             Save a named run; replacing one requires --overwrite
+  --overwrite               Replace an existing named run
   --baseline <name|file>    Compare against a named run or a current.json file
   --test-projects <names>   Run Nx unit tests before measurement
   --results-dir <dir>       Results root (default: benchmarks/bundle-size/results)
@@ -68,6 +71,8 @@ export function run(argv, execute = spawnSync) {
   --sourcemap              Emit hidden source maps
   --timings                Record fresh phase timings in measure.log
   --skip-package-builds    Reuse package builds only when they are unchanged
+  --build-projects <names>  Build only these Nx projects (and their dependencies)
+                            instead of every package the scenarios use
 
 Named runs use <results-root>/runs/<name>/current.json.
 Without --name, current.json is replaced in the results root.
@@ -92,6 +97,12 @@ Arguments after -- go to the selected unit tests, not the measurement.`)
   ) {
     throw new Error('--scenario requires at least one scenario.')
   }
+  if (
+    values['build-projects'] !== undefined &&
+    !values['build-projects'].split(',').some((name) => name.trim())
+  ) {
+    throw new Error('--build-projects requires at least one project.')
+  }
 
   const resultsRoot = values['results-dir']
     ? path.resolve(values['results-dir'])
@@ -103,8 +114,22 @@ Arguments after -- go to the selected unit tests, not the measurement.`)
   const currentPath = path.join(resultsDir, 'current.json')
   let baselinePath
 
-  if (values.name !== undefined && fs.existsSync(currentPath)) {
-    throw new Error(`Named run already exists: ${values.name}`)
+  if (values.overwrite && values.name === undefined) {
+    throw new Error('--overwrite requires --name.')
+  }
+  if (
+    values.name !== undefined &&
+    !values.overwrite &&
+    fs.existsSync(currentPath)
+  ) {
+    throw new Error(
+      `Named run already exists: ${values.name}. Pass --overwrite to replace it.`,
+    )
+  }
+  if (values['skip-package-builds'] && values['build-projects'] !== undefined) {
+    throw new Error(
+      '--build-projects cannot be combined with --skip-package-builds.',
+    )
   }
   if (values.baseline !== undefined) {
     baselinePath = fs.realpathSync(
@@ -126,6 +151,10 @@ Arguments after -- go to the selected unit tests, not the measurement.`)
     }
   }
 
+  if (values.name !== undefined && values.overwrite) {
+    // Drop logs from the replaced run so they cannot be mistaken for new ones.
+    fs.rmSync(resultsDir, { recursive: true, force: true })
+  }
   fs.mkdirSync(resultsDir, { recursive: true })
   const env = {
     ...process.env,
@@ -203,6 +232,7 @@ Arguments after -- go to the selected unit tests, not the measurement.`)
   ]
   for (const [option, value] of Object.entries({
     scenario: values.scenario,
+    'build-projects': values['build-projects'],
     'dist-dir':
       values['dist-dir'] === undefined
         ? undefined

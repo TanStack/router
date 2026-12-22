@@ -1,5 +1,18 @@
 import { describe, expectTypeOf, test } from 'vitest'
-import type { NotFoundRouteProps, RegisteredRouter, RouteIds } from '../src'
+import type {
+  AnyRouteMatch,
+  NotFoundRouteProps,
+  RegisteredRouter,
+  RouteIds,
+  RouterReadableStore,
+} from '../src'
+
+test('route readers are optional and publications contain complete matches', () => {
+  const stores = {} as RegisteredRouter['stores']
+  type MatchReader = RouterReadableStore<AnyRouteMatch | undefined>
+  expectTypeOf(stores.getMatchStore('/posts')).toEqualTypeOf<MatchReader>()
+  expectTypeOf(stores.published.get()).toEqualTypeOf<Array<AnyRouteMatch>>()
+})
 
 describe('NotFoundRouteProps', () => {
   test('should have correct basic property types', () => {

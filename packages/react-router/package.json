@@ -96,8 +96,7 @@
   "dependencies": {
     "@tanstack/history": "workspace:*",
     "@tanstack/react-store": "^0.11.2",
-    "@tanstack/router-core": "workspace:*",
-    "isbot": "catalog:"
+    "@tanstack/router-core": "workspace:*"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "catalog:",

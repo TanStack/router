@@ -4,7 +4,12 @@ import fs from 'node:fs'
 import { promises as fsp } from 'node:fs'
 import path from 'node:path'
 import { parseArgs as parseNodeArgs } from 'node:util'
-import vm from 'node:vm'
+import {
+  findCommit,
+  historyEntries,
+  parseMaybeDataJs,
+} from './history-data.mjs'
+import { metricKeys } from './metrics.mjs'
 
 const DEFAULT_MARKER = '<!-- bundle-size-benchmark -->'
 const INT_FORMAT = new Intl.NumberFormat('en-US', {
@@ -14,7 +19,6 @@ const FIXED_1_FORMAT = new Intl.NumberFormat('en-US', {
   minimumFractionDigits: 1,
   maximumFractionDigits: 1,
 })
-const METRIC_KEYS = ['gzipBytes', 'initialGzipBytes', 'rawBytes', 'brotliBytes']
 
 function parseArgs(argv) {
   const { values } = parseNodeArgs({
@@ -59,18 +63,6 @@ function parseArgs(argv) {
   }
 
   return args
-}
-
-function parseMaybeDataJs(raw) {
-  const trimmed = raw.trim()
-
-  if (trimmed.startsWith('window.BENCHMARK_DATA')) {
-    const sandbox = { window: {} }
-    vm.runInNewContext(trimmed, sandbox, { timeout: 1000 })
-    return sandbox.window.BENCHMARK_DATA
-  }
-
-  return JSON.parse(trimmed)
 }
 
 function readJsonMaybeData(filePath) {
@@ -126,14 +118,12 @@ function formatDelta(current, baseline) {
 }
 
 function formatMetricCell(current, baseline) {
-  return `${formatBytes(current)}<br>${formatDelta(current, baseline)}`
+  return Number.isFinite(current)
+    ? `${formatBytes(current)} (${formatDelta(current, baseline)})`
+    : 'n/a'
 }
 
 function sparkline(values) {
-  if (!values.length) {
-    return 'n/a'
-  }
-
   const blocks = '▁▂▃▄▅▆▇█'
   const min = Math.min(...values)
   const max = Math.max(...values)
@@ -154,112 +144,46 @@ function sparkline(values) {
     .join('')
 }
 
-function normalizeHistoryEntries(history, benchmarkName) {
-  if (!history || typeof history !== 'object' || !history.entries) {
-    return []
+function rawTrend(entries, metric, key, points) {
+  if (!Number.isFinite(metric[key])) {
+    return 'n/a'
   }
-
-  const byName = history.entries[benchmarkName]
-  if (Array.isArray(byName)) {
-    return byName
-  }
-
-  const firstEntry = Object.values(history.entries).find((value) =>
-    Array.isArray(value),
-  )
-  return Array.isArray(firstEntry) ? firstEntry : []
+  const values = entries
+    .map((entry) => entry.metrics.get(metric.id)?.[key])
+    .filter(Number.isFinite)
+    .slice(1 - points)
+  return values.length ? `\`${sparkline([...values, metric[key]])}\`` : 'n/a'
 }
 
-function buildSeriesByScenario(historyEntries) {
-  const map = new Map()
-
-  for (const entry of historyEntries) {
-    for (const bench of entry?.benches || []) {
-      if (typeof bench?.name !== 'string' || !Number.isFinite(bench?.value)) {
-        continue
-      }
-
-      if (!map.has(bench.name)) {
-        map.set(bench.name, [])
-      }
-
-      map.get(bench.name).push(Number(bench.value))
-    }
-  }
-
-  return map
+function metricsById(result) {
+  return new Map((result.metrics || []).map((metric) => [metric.id, metric]))
 }
 
-function parseBenchmarkExtra(extra) {
-  if (typeof extra !== 'string') {
-    return {}
+function resolveBaseline(history, baseline, baseSha) {
+  const requested = baseline?.sha ?? baseSha
+  const snapshots = historyEntries(history, requested)
+  const ids = new Set(snapshots.map((entry) => entry.commit.id).filter(Boolean))
+  const sha = findCommit(ids, requested)
+  const match = sha && snapshots.find((entry) => entry.commit.id === sha)
+  const entry = match || (baseline ? undefined : snapshots.at(-1))
+  const metrics = baseline
+    ? metricsById(baseline)
+    : (entry?.metrics ?? new Map())
+  // Tied commit timestamps don't establish which commit came first.
+  const trend = entry
+    ? snapshots.filter((point) => point.date < entry.date)
+    : []
+  if (entry || baseline) {
+    trend.push({ metrics })
   }
-
-  const values = {}
-  for (const part of extra.split(';')) {
-    const [key, rawValue] = part.trim().split('=')
-    const value = Number(rawValue)
-    if (key && Number.isFinite(value)) {
-      values[key] = value
-    }
-  }
-
   return {
-    rawBytes: values.raw,
-    brotliBytes: values.brotli,
-    initialGzipBytes: values.initial_gzip,
-  }
-}
-
-function resolveBaselineFromHistory(historyEntries, baseSha) {
-  if (!historyEntries.length) {
-    return {
-      source: 'none',
-      benchesByName: new Map(),
-    }
-  }
-
-  const baseEntry =
-    (baseSha &&
-      historyEntries.find(
-        (entry) =>
-          entry?.commit?.id === baseSha ||
-          entry?.commit?.id?.startsWith(baseSha),
-      )) ||
-    historyEntries[historyEntries.length - 1]
-
-  const benchesByName = new Map()
-  for (const bench of baseEntry?.benches || []) {
-    if (typeof bench?.name === 'string' && Number.isFinite(bench?.value)) {
-      benchesByName.set(bench.name, {
-        gzipBytes: Number(bench.value),
-        ...parseBenchmarkExtra(bench.extra),
-      })
-    }
-  }
-
-  const commitId = baseEntry?.commit?.id || 'unknown'
-
-  return {
-    source: `history:${commitId.slice(0, 12)}`,
-    benchesByName,
-  }
-}
-
-function resolveBaselineFromCurrentJson(currentJson) {
-  const benchesByName = new Map()
-  for (const metric of currentJson?.metrics || []) {
-    if (typeof metric?.id === 'string' && Number.isFinite(metric?.gzipBytes)) {
-      benchesByName.set(metric.id, metric)
-    }
-  }
-
-  const sourceSha =
-    typeof currentJson?.sha === 'string' ? currentJson.sha : 'unknown'
-
-  return {
-    source: `current:${sourceSha.slice(0, 12)}`,
-    benchesByName,
+    source: baseline
+      ? `${baseline.source === 'history' ? 'history' : 'current'}:${formatShortSha(baseline.sha)}`
+      : entry
+        ? `history:${formatShortSha(entry.commit.id)}`
+        : 'none',
+    metrics,
+    trend,
   }
 }
 
@@ -282,60 +206,35 @@ async function main() {
   const history = readOptionalJsonMaybeData(historyPath)
   const baselineCurrent = readOptionalJsonMaybeData(baselinePath)
 
-  const historyEntries = normalizeHistoryEntries(history, current.benchmarkName)
-  const seriesByScenario = buildSeriesByScenario(historyEntries)
-
-  const baseline =
-    baselineCurrent != null
-      ? resolveBaselineFromCurrentJson(baselineCurrent)
-      : resolveBaselineFromHistory(historyEntries, args.baseSha)
-
-  const metrics = current.metrics || []
+  const baseline = resolveBaseline(history, baselineCurrent, args.baseSha)
+  const metrics = metricsById(current)
+  if (
+    !current.status?.scenarioFilter &&
+    current.generatedBy !== 'benchmark:bundle-size:probe'
+  ) {
+    for (const id of baseline.metrics.keys()) {
+      if (!metrics.has(id)) {
+        metrics.set(id, { id })
+      }
+    }
+  }
   const rows = []
 
-  for (const metric of metrics) {
-    const baselineMetric = baseline.benchesByName.get(metric.id)
-    const hasBaseline = METRIC_KEYS.every((key) =>
-      Number.isFinite(baselineMetric?.[key]),
+  for (const metric of metrics.values()) {
+    const baselineMetric = baseline.metrics.get(metric.id)
+    const comparable = metricKeys.every(
+      (key) =>
+        Number.isFinite(baselineMetric?.[key]) && Number.isFinite(metric[key]),
     )
 
     if (
-      hasBaseline &&
-      METRIC_KEYS.every((key) => metric[key] === baselineMetric[key])
+      comparable &&
+      metricKeys.every((key) => metric[key] === baselineMetric[key])
     ) {
       continue
     }
 
-    const historySeries = (seriesByScenario.get(metric.id) || []).slice(
-      // Reserve one slot for the current metric so the sparkline stays at trendPoints.
-      -args.trendPoints + 1,
-    )
-
-    if (
-      !historySeries.length ||
-      historySeries[historySeries.length - 1] !== metric.gzipBytes
-    ) {
-      historySeries.push(metric.gzipBytes)
-    }
-
-    rows.push({
-      id: metric.id,
-      currentCell: formatMetricCell(
-        metric.gzipBytes,
-        baselineMetric?.gzipBytes,
-      ),
-      initialCell: formatMetricCell(
-        metric.initialGzipBytes,
-        baselineMetric?.initialGzipBytes,
-      ),
-      rawCell: formatMetricCell(metric.rawBytes, baselineMetric?.rawBytes),
-      brotliCell: formatMetricCell(
-        metric.brotliBytes,
-        baselineMetric?.brotliBytes,
-      ),
-      hasBaseline,
-      trendCell: sparkline(historySeries.slice(-args.trendPoints)),
-    })
+    rows.push({ metric, baselineMetric, comparable })
   }
 
   const lines = []
@@ -343,11 +242,11 @@ async function main() {
   lines.push('## Bundle Size Benchmarks')
   lines.push('')
 
-  if (metrics.length > 0 && rows.length === 0) {
+  if (metrics.size > 0 && rows.length === 0) {
     lines.push(
       'This pull request does not affect bundle size in any measured scenario.',
     )
-  } else if (metrics.length === 0) {
+  } else if (metrics.size === 0) {
     lines.push('No bundle-size scenarios were measured.')
   } else {
     lines.push(`- Commit: \`${formatShortSha(current.sha)}\``)
@@ -360,25 +259,25 @@ async function main() {
     }
     lines.push('')
     lines.push(
-      rows.some((row) => !row.hasBaseline)
-        ? 'The following scenarios have bundle-size changes or lack baseline data for comparison:'
+      rows.some((row) => !row.comparable)
+        ? 'These scenarios changed or lack baseline data or current measurements:'
         : 'The following scenarios have bundle-size changes compared with the baseline:',
     )
     lines.push('')
-    lines.push(
-      '| Scenario | Current (gzip) | Initial (gzip) | Raw | Brotli | Trend |',
-    )
-    lines.push('| --- | ---: | ---: | ---: | ---: | --- |')
+    lines.push('| Scenario | Graph | Raw JS | Brotli | gzip | Raw trend |')
+    lines.push('| --- | --- | ---: | ---: | ---: | --- |')
 
-    for (const row of rows) {
+    for (const { metric, baselineMetric } of rows) {
+      const cell = (key) => formatMetricCell(metric[key], baselineMetric?.[key])
       lines.push(
-        `| \`${row.id}\` | ${row.currentCell} | ${row.initialCell} | ${row.rawCell} | ${row.brotliCell} | <pre>${row.trendCell}</pre> |`,
+        `| \`${metric.id}\` | Initial | ${cell('initialRawBytes')} | ${cell('initialBrotliBytes')} | ${cell('initialGzipBytes')} | ${rawTrend(baseline.trend, metric, 'initialRawBytes', args.trendPoints)} |`,
+        `| | Total | ${cell('rawBytes')} | ${cell('brotliBytes')} | ${cell('gzipBytes')} | ${rawTrend(baseline.trend, metric, 'rawBytes', args.trendPoints)} |`,
       )
     }
 
     lines.push('')
     lines.push(
-      '_Current gzip tracks all emitted client JS chunks. Initial gzip tracks only the entry/import graph. Trend sparkline is historical current gzip ending with this PR measurement; lower is better._',
+      '_Raw JS is minified code before compression. Initial covers the entry and its static imports; total includes lazy chunks. Parentheses show changes from baseline. Trends show available raw sizes ending with this PR. Brotli and gzip estimate transfer for these fixtures._',
     )
   }
 

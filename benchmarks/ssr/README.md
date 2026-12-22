@@ -6,7 +6,20 @@ Cross-framework SSR request-loop benchmarks for:
 - `@tanstack/solid-start`
 - `@tanstack/vue-start`
 
-Each benchmark builds a Start app with file-based routes and runs Vitest benches against the built server handler.
+Most benchmarks build a TanStack Start app with file-based routes and run Vitest against the built server handler.
+The [React split-close case](./scenarios/streaming/react/speed.split-close.bench.ts) instead feeds 64 patch scripts directly to the built TanStack Router SSR transform. Each `</script>` is split after `</`. The `beforeEach` hook prepares a fresh router and pending serializer outside timing; the timed drain finishes serialization at renderer EOF.
+The [hydration-owner case](./scenarios/streaming/react/speed.hydration-owner.bench.ts) runs once in the React suite. It times only the drain of 4,095 flat 4 KiB sources plus the completion marker from the built TanStack Router owner. An untimed preflight checks the output against the [streaming worker](../../packages/router-core/benchmarks/ssr-streaming/worker.ts).
+Keep one `ssrBench` per `speed*.bench.ts` file, with sanity checks outside the callback. The [registration helper](./bench.ts)
+preserves `test('ssr', ...)` and applies the [CodSpeed naming and timing policy](../README.md#manual-walltime-profiling).
+Both aggregate and framework-specific targets run isolated files serially.
+
+During CodSpeed analysis, nested React layouts wait one event-loop turn
+before setting up each router. Split-close drains instead collect before
+preparing the next stream. CodSpeed already collects just before measurement,
+but not between warmups. These setup steps are outside timing and do not run
+in local sampling or walltime mode. In [six fresh processes per revision](https://app.codspeed.io/TanStack/router/runs/6b29787e019791ae1b641339),
+the two 16-match renders and the split-close drain each varied by less than
+0.35% across both revisions.
 
 ## Layout
 
@@ -31,6 +44,8 @@ scenarios/<scenario>/<framework>/
 
 Each scenario uses one app per framework instead of sharing routes in the baseline app. This keeps route-tree size, middleware, Start options, and generated route trees isolated so one scenario cannot shift another scenario's numbers. The existing baseline apps and bench names stay stable for CodSpeed continuity.
 
+The [router construction benchmark](./react/speed.router-construction.bench.ts) reuses the React baseline's generated route tree and primes the server cache before timing. Each batch creates 32 fresh routers and calls `router.update()` on each with a new server history, the request origin and TanStack Start options. It excludes route-tree construction, HTTP handling, loading and rendering.
+
 ## Scenario Responsibilities
 
 Each scenario isolates one Start server-side responsibility so benchmark changes can be attributed to a specific feature area.
@@ -44,6 +59,7 @@ Each scenario isolates one Start server-side responsibility so benchmark changes
 | `global-middleware`                      | Global `createStart` middleware registration: request middleware wrapping document SSR, server-function, and server-route requests, plus global function middleware on server functions.                                  |
 | `head`                                   | Nested route `head` evaluation, title/meta/link serialization, and head-entry deduplication during SSR.                                                                                                                   |
 | `loaders`                                | Nested route loader execution, loader deps from search params, router context reads, and dehydrated loader payload generation.                                                                                            |
+| `query-integration`                      | TanStack Start SSR with TanStack Query integration (`setupRouterSsrQueryIntegration`): loader `ensureQueryData` prefetching, staggered `<Suspense>` query streaming, query-stream dehydration, and per-request cleanup.   |
 | `rewrites`                               | Composed location rewrites from router `basepath` plus locale input/output rewrites; unprefixed URLs redirect to `/app/*` when the basepath output rewrite canonicalizes them.                                            |
 | `serialization`                          | Dehydration and RPC serialization of rich non-plain-JSON types: seroval native types in loader payloads, custom serialization adapters, and shallow-error serialization.                                                  |
 | `selective-ssr`                          | Route-level `ssr` modes: rendered server HTML with `ssr: true`, dehydrated data without HTML with `ssr: 'data-only'`, and client-only omission with `ssr: false`.                                                         |
@@ -53,20 +69,45 @@ Each scenario isolates one Start server-side responsibility so benchmark changes
 | `server-routes-middleware`               | Server route request middleware chains, middleware-provided context merging, and handler access to accumulated context.                                                                                                   |
 | `streaming`                              | Deferred loader data, `Await`/Suspense fallback output, larger streamed HTML body scanning, streamed HTML ordering, and later dehydration payload emission.                                                               |
 
-## Run
+The [static Early Hints case](./scenarios/assets/react/speed.static-early-hints.bench.ts) runs the shared TanStack Start collector in the React assets project. Each batch delivers script and CSS links to `onEarlyHints` for 32 fresh collectors using the same matched routes and manifest. It excludes rendering, asset transforms and HTTP 103 transmission.
 
-Run all benchmarks through Nx so dependency builds are part of the graph:
+The [static hydration benchmarks](./react/static-hydration.tsx) render 12 `visible()` or `load()` boundaries in separate cases. Each builds the element tree before timing and checks the HTML against plain `div` and `Suspense` wrappers afterward.
+
+## Nested React layouts
+
+The default React suite also measures TanStack Router's `renderRouterToString`,
+including HTML response creation, without hydration or TanStack Start request
+handling. Each pair renders the same nested sections at 4, 8, 16 or 32
+matches, including the root. Every non-leaf renders
+an `Outlet`. `nested-outlets` reads each breadcrumb directly from the route's
+static data. `nested-matches` calls `useMatches()` at every level, including
+the leaf, and indexes the list once for that level's breadcrumb.
+At depth eight, `nested-from` and `nested-nearest` render the same breadcrumbs
+via `useMatch` with an explicit route ID and `useMatch({ strict: false })`
+respectively.
+`nested-bound` and `nested-bound-selected` use `getRouteApi(from).useMatch`
+at those same eight levels, without options and with a breadcrumb selector.
+
+Each render gets a fresh server router loaded once before timing. Afterward,
+the benchmark checks the match count and all rendered breadcrumbs in order.
+Each scenario and depth has its own file and worker. For example:
 
 ```bash
-pnpm nx run @benchmarks/ssr:test:perf --outputStyle=stream --skipRemoteCache
+pnpm benchmark:ssr react/speed.nested-outlets-16.bench.ts
+pnpm benchmark:ssr react/speed.nested-matches-16.bench.ts
 ```
 
-Run framework-specific benchmarks:
+## Run
+
+The [local CPU runner](../README.md#local-cpu-benchmarks) builds through Nx
+before running all apps, one framework or a single benchmark file:
 
 ```bash
-pnpm nx run @benchmarks/ssr:test:perf:react --outputStyle=stream --skipRemoteCache
-pnpm nx run @benchmarks/ssr:test:perf:solid --outputStyle=stream --skipRemoteCache
-pnpm nx run @benchmarks/ssr:test:perf:vue --outputStyle=stream --skipRemoteCache
+pnpm benchmark:ssr
+pnpm benchmark:ssr --framework react
+pnpm benchmark:ssr react/speed.router-construction.bench.ts
+pnpm benchmark:ssr scenarios/loaders/vue/speed.bench.ts
+pnpm benchmark:ssr scenarios/assets/react/speed.static-early-hints.bench.ts
 ```
 
 Build framework-specific benchmark apps:
@@ -77,7 +118,18 @@ pnpm nx run @benchmarks/ssr:build:solid --outputStyle=stream --skipRemoteCache
 pnpm nx run @benchmarks/ssr:build:vue --outputStyle=stream --skipRemoteCache
 ```
 
-Typecheck benchmark sources:
+PR checks select each changed app's `test:types` target. It depends on the
+same `test:types:ssr` task as the full suite, so Nx runs the compiler once
+per app without building or timing the benchmark. When adding an app, keep
+both targets and include `speed*.bench.ts` in its `tsconfig.json`.
+
+Inspect the PR task graph for one benchmark without running any tasks:
+
+```bash
+pnpm test:pr --files=benchmarks/ssr/scenarios/assets/react/speed.assets-linked-css-control.bench.ts --graph=stdout
+```
+
+Typecheck the entire SSR suite:
 
 ```bash
 pnpm nx run @benchmarks/ssr:test:types --outputStyle=stream --skipRemoteCache
@@ -98,6 +150,7 @@ Use `react`, `solid`, or `vue` for `<framework>`. The baseline projects use `@be
 - Server-function loops must include `sec-fetch-site: same-origin` so the default CSRF middleware accepts the request.
 - Loops that expect non-200 responses pass a custom `validateResponse` to `runRequestLoop`.
 - Bench loops must build deterministic requests from the seeded random helper and consume response bodies through `runRequestLoop` or `runSsrRequestLoop`.
+- Keep payload construction out of the way of serialization. The streaming fixture prepares 96 templates of 192 characters once, and the `query-integration` fixture prepares its summary and section item templates once, then stamps fresh per-request payloads with the request ID. Compare runs with the same fixtures: removing data-generation work changes the baseline, not the speed of TanStack Start.
 
 ## Optional React Link workloads
 

@@ -3,6 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
+import { formatSizes } from './metrics.mjs'
 
 const { values } = parseArgs({
   allowPositionals: false,
@@ -33,11 +34,8 @@ if (values.json) {
     process.stdout.write(
       [
         metric.id,
-        `gzip=${metric.gzipBytes}`,
-        `initial=${metric.initialGzipBytes}`,
-        `raw=${metric.rawBytes}`,
-        `brotli=${metric.brotliBytes}`,
-        `dist=${metric.outDir || metric.scenarioDir}`,
+        formatSizes(metric),
+        `dist=${metric.outDir || metric.scenarioDir || 'n/a'}`,
         `files=${(metric.jsFiles || []).join(',')}`,
       ].join(' ') + '\n',
     )

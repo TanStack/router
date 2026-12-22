@@ -1,6 +1,8 @@
+import { Suspense } from 'react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { attachRouterServerSsrUtils } from '@tanstack/router-core/ssr/server'
 import { createMemoryHistory, createRootRoute, createRouter } from '../src'
+import type { ReactNode } from 'react'
 import type { RouterManagedTag } from '@tanstack/router-core'
 import type * as RouterSsrServer from '@tanstack/router-core/ssr/server'
 import type * as ReactDomServer from 'react-dom/server'
@@ -12,7 +14,7 @@ type ReadableRenderOptions = NonNullable<
 const reactDomServerMocks = vi.hoisted(() => ({
   renderToReadableStream: undefined as
     | undefined
-    | ((children: unknown, options: ReadableRenderOptions) => unknown),
+    | ((children: ReactNode, options: ReadableRenderOptions) => unknown),
   renderToPipeableStream: vi.fn(),
 }))
 const routerTransformMocks = vi.hoisted(() => ({
@@ -89,7 +91,9 @@ function takeInitialScriptHtml(
   router: Awaited<ReturnType<typeof buildRouter>>,
 ) {
   const scripts = router.serverSsr!.takeInitialHydrationScriptTags()!
-  return [...scripts.before, scripts.boundary].map(renderScript).join('')
+  return [...scripts.before, ...(scripts.boundary ? [scripts.boundary] : [])]
+    .map(renderScript)
+    .join('')
 }
 
 async function readWithTimeout(
@@ -511,14 +515,26 @@ describe('renderRouterToStream - renderer selection and pipeable errors', () => 
     const allReady = new Promise<void>((resolve) => {
       resolveReady = resolve
     })
-    const cancelReadable = vi.fn(() => new Promise<void>(() => {}))
+    let renderOptions: ReadableRenderOptions | undefined
+    const pullReadable = vi.fn()
+    const cancelReadable = vi.fn((reason: unknown) => {
+      renderOptions?.onError?.(reason, { componentStack: '' })
+      return new Promise<void>(() => {})
+    })
     const readableStream = Object.assign(
-      new ReadableStream<Uint8Array>({ cancel: cancelReadable }),
+      new ReadableStream<Uint8Array>(
+        {
+          pull: pullReadable,
+          cancel: cancelReadable,
+        },
+        { highWaterMark: 0 },
+      ),
       { allReady },
     )
-    reactDomServerMocks.renderToReadableStream = vi.fn(() =>
-      Promise.resolve(readableStream),
-    )
+    reactDomServerMocks.renderToReadableStream = vi.fn((_children, options) => {
+      renderOptions = options
+      return Promise.resolve(readableStream)
+    })
 
     const router = await buildRouter()
     const owner = router.serverSsr!
@@ -530,6 +546,7 @@ describe('renderRouterToStream - renderer selection and pipeable errors', () => 
     const resolved = vi.fn()
     const rejected = vi.fn()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.useFakeTimers()
     const pending = renderRouterToStream({
       request,
@@ -541,6 +558,14 @@ describe('renderRouterToStream - renderer selection and pipeable errors', () => 
     try {
       await Promise.resolve()
       expect(routerTransformMocks.readableOptions).toHaveBeenCalledOnce()
+      expect(routerTransformMocks.readableOptions).toHaveBeenCalledWith(
+        expect.objectContaining({
+          rendererSafePoint: 'script-close',
+          signal: request.signal,
+          onAbort: expect.any(Function),
+        }),
+      )
+      expect(pullReadable).not.toHaveBeenCalled()
       expect(rejected).not.toHaveBeenCalled()
       await vi.advanceTimersByTimeAsync(120_000)
 
@@ -553,6 +578,8 @@ describe('renderRouterToStream - renderer selection and pipeable errors', () => 
       expect(request.signal.aborted).toBe(false)
       expect(cleanup).toHaveBeenCalledOnce()
       expect(router.serverSsr).toBeUndefined()
+      expect(warn).toHaveBeenCalledOnce()
+      expect(errorSpy).not.toHaveBeenCalled()
 
       resolveReady()
       await vi.advanceTimersByTimeAsync(0)
@@ -563,6 +590,748 @@ describe('renderRouterToStream - renderer selection and pipeable errors', () => 
       owner.cleanup()
       vi.useRealTimers()
       warn.mockRestore()
+      errorSpy.mockRestore()
+    }
+  })
+
+  test('external router.serverSsr.cleanup cancels and unblocks the readable bot wait without logging', async () => {
+    let cancelOptions: ReadableRenderOptions | undefined
+    const pullReadable = vi.fn()
+    const cancelReadable = vi.fn((reason: unknown) => {
+      cancelOptions?.onError?.(reason, { componentStack: '' })
+      return new Promise<void>(() => {})
+    })
+    const readableStream = Object.assign(
+      new ReadableStream<Uint8Array>(
+        {
+          pull: pullReadable,
+          cancel: cancelReadable,
+        },
+        { highWaterMark: 0 },
+      ),
+      { allReady: new Promise<void>(() => {}) },
+    )
+    reactDomServerMocks.renderToReadableStream = vi.fn((_children, options) => {
+      cancelOptions = options
+      return Promise.resolve(readableStream)
+    })
+
+    const router = await buildRouter()
+    const owner = router.serverSsr!
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const responsePromise = renderRouterToStream({
+        request: new Request('http://localhost/', {
+          headers: { 'User-Agent': 'Googlebot' },
+        }),
+        router,
+        responseHeaders: new Headers(),
+        children: null,
+      })
+
+      await Promise.resolve()
+      expect(pullReadable).not.toHaveBeenCalled()
+      owner.cleanup()
+
+      await expect(responsePromise).rejects.toMatchObject({
+        name: 'AbortError',
+      })
+      expect(cancelReadable).toHaveBeenCalledOnce()
+      expect(readableStream.locked).toBe(false)
+      expect(router.serverSsr).toBeUndefined()
+      expect(errorSpy).not.toHaveBeenCalled()
+    } finally {
+      errorSpy.mockRestore()
+      owner.cleanup()
+    }
+  })
+
+  test('bot requests wait for stream.allReady before reading so Suspense content is inlined without fallback templates or $RC patches', async () => {
+    reactDomServerMocks.renderToReadableStream =
+      actualReactDomServer.renderToReadableStream
+
+    let resolveAsync!: (value: string) => void
+    const asyncPromise = new Promise<string>((resolve) => {
+      resolveAsync = resolve
+    })
+    let resolvedValue: string | undefined
+    const pending = asyncPromise.then((value) => {
+      resolvedValue = value
+    })
+    function AsyncContent() {
+      if (resolvedValue === undefined) {
+        throw pending
+      }
+      return <p>{resolvedValue}</p>
+    }
+
+    const router = await buildRouter()
+    const settled = vi.fn()
+    try {
+      const responsePromise = renderRouterToStream({
+        request: new Request('http://localhost/', {
+          headers: { 'User-Agent': 'Googlebot' },
+        }),
+        router,
+        responseHeaders: new Headers(),
+        children: (
+          <html>
+            <body>
+              <Suspense fallback={<p>loading-fallback</p>}>
+                <AsyncContent />
+              </Suspense>
+            </body>
+          </html>
+        ),
+      })
+      void responsePromise.then(settled, settled)
+
+      await vi.waitFor(() =>
+        expect(routerTransformMocks.readableOptions).toHaveBeenCalledOnce(),
+      )
+      expect(settled).not.toHaveBeenCalled()
+      resolveAsync('resolved-bot-content')
+
+      const response = unwrapResponse(await responsePromise)
+      const html = await response.text()
+
+      expect(html).toContain('<p>resolved-bot-content</p>')
+      expect(html).not.toContain('loading-fallback')
+      expect(html).not.toContain('<template')
+      expect(html).not.toContain('$RC(')
+    } finally {
+      resolveAsync('resolved-bot-content')
+      router.serverSsr?.cleanup()
+    }
+  })
+
+  test('hydration failure rejects the readable bot wait immediately while an unrelated Suspense boundary is still pending', async () => {
+    reactDomServerMocks.renderToReadableStream =
+      actualReactDomServer.renderToReadableStream
+
+    let resolveDeferred!: (value: unknown) => void
+    const deferredData = new Promise<unknown>((resolve) => {
+      resolveDeferred = resolve
+    })
+    let loaderSignal: AbortSignal | undefined
+    const rootRoute = createRootRoute({
+      loader: ({ abortController }) => {
+        loaderSignal = abortController.signal
+        return { deferred: deferredData }
+      },
+      component: () => null,
+    })
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      routeTree: rootRoute,
+    })
+    router.isServer = true
+    attachRouterServerSsrUtils({ router, manifest: undefined })
+    await router.load()
+    await router.serverSsr!.dehydrate()
+
+    const owner = router.serverSsr!
+    const onCleanup = vi.fn()
+    owner.onCleanup(onCleanup)
+
+    const neverResolving = new Promise<void>(() => {})
+    function SuspendedContent(): never {
+      throw neverResolving
+    }
+
+    const settled = vi.fn()
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const responsePromise = renderRouterToStream({
+        request: new Request('http://localhost/', {
+          headers: { 'User-Agent': 'Googlebot' },
+        }),
+        router,
+        responseHeaders: new Headers(),
+        children: (
+          <html>
+            <body>
+              <Suspense fallback={<p>loading-fallback</p>}>
+                <SuspendedContent />
+              </Suspense>
+            </body>
+          </html>
+        ),
+      })
+      void responsePromise.then(settled, settled)
+
+      await vi.waitFor(() =>
+        expect(routerTransformMocks.readableOptions).toHaveBeenCalledOnce(),
+      )
+      expect(settled).not.toHaveBeenCalled()
+      expect(onCleanup).not.toHaveBeenCalled()
+      expect(loaderSignal?.aborted).toBe(false)
+      expect(router.serverSsr).toBe(owner)
+
+      // Functions are unsupported by Seroval, triggering an asynchronous
+      // hydration failure while React's allReady stays pending forever.
+      resolveDeferred(() => {})
+
+      await expect(
+        Promise.race([
+          responsePromise,
+          new Promise<never>((_resolve, reject) => {
+            setTimeout(
+              () =>
+                reject(
+                  new Error(
+                    'Timed out waiting for hydration failure to reject bot wait',
+                  ),
+                ),
+              1000,
+            )
+          }),
+        ]),
+      ).rejects.toThrow(/cannot be parsed\/serialized/i)
+
+      expect(onCleanup).toHaveBeenCalledExactlyOnceWith(false)
+      expect(loaderSignal?.aborted).toBe(true)
+      expect(router.serverSsr).toBeUndefined()
+    } finally {
+      owner.cleanup()
+      errorSpy.mockRestore()
+    }
+  })
+
+  test('readable bot wait and body drain share a single stream lifetime budget', async () => {
+    let resolveReady!: () => void
+    const allReady = new Promise<void>((resolve) => {
+      resolveReady = resolve
+    })
+    let renderOptions: ReadableRenderOptions | undefined
+    const encoder = new TextEncoder()
+    let pulls = 0
+    const pullReadable = vi.fn(
+      (controller: ReadableStreamDefaultController) => {
+        if (pulls++ === 0) {
+          controller.enqueue(encoder.encode('<html><body><p>bot</p>'))
+        }
+        // Subsequent pull leaves the body open without closing.
+      },
+    )
+    const cancelReadable = vi.fn((reason: unknown) => {
+      renderOptions?.onError?.(reason, { componentStack: '' })
+      return new Promise<void>(() => {})
+    })
+    const readableStream = Object.assign(
+      new ReadableStream<Uint8Array>(
+        {
+          pull: pullReadable,
+          cancel: cancelReadable,
+        },
+        { highWaterMark: 0 },
+      ),
+      { allReady },
+    )
+    reactDomServerMocks.renderToReadableStream = vi.fn((_children, options) => {
+      renderOptions = options
+      return Promise.resolve(readableStream)
+    })
+
+    const router = await buildRouter()
+    const owner = router.serverSsr!
+    const cleanup = vi.fn()
+    owner.onCleanup(cleanup)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.useFakeTimers()
+
+    const responsePromise = renderRouterToStream({
+      request: new Request('http://localhost/', {
+        headers: { 'User-Agent': 'Googlebot' },
+      }),
+      router,
+      responseHeaders: new Headers(),
+      children: null,
+    })
+
+    try {
+      await vi.advanceTimersByTimeAsync(80_000)
+      expect(pullReadable).not.toHaveBeenCalled()
+      expect(warn).not.toHaveBeenCalled()
+
+      resolveReady()
+      const response = unwrapResponse(await responsePromise)
+      const bodySettled = vi.fn()
+      const bodyRejected = vi.fn()
+      const bodyPromise = response.text().then(bodySettled, bodyRejected)
+
+      await vi.advanceTimersByTimeAsync(0)
+      expect(pullReadable).toHaveBeenCalled()
+      expect(bodyRejected).not.toHaveBeenCalled()
+
+      // Only 40s remain from the single 120s stream lifetime budget.
+      await vi.advanceTimersByTimeAsync(40_000)
+      await bodyPromise
+
+      const expectedError = expect.objectContaining({
+        message: 'Stream lifetime exceeded',
+      })
+      expect(bodySettled).not.toHaveBeenCalled()
+      expect(bodyRejected).toHaveBeenCalledExactlyOnceWith(expectedError)
+      expect(cancelReadable).toHaveBeenCalledExactlyOnceWith(expectedError)
+      expect(readableStream.locked).toBe(false)
+      expect(cleanup).toHaveBeenCalledOnce()
+      expect(router.serverSsr).toBeUndefined()
+      expect(warn).toHaveBeenCalledOnce()
+      expect(errorSpy).not.toHaveBeenCalled()
+    } finally {
+      void responsePromise.catch(() => {})
+      resolveReady()
+      owner.cleanup()
+      vi.useRealTimers()
+      warn.mockRestore()
+      errorSpy.mockRestore()
+    }
+  })
+
+  test('external cleanup or request abort during renderToReadableStream handoff preserves cancellation reason', async () => {
+    // Case 1: external owner.cleanup() during renderToReadableStream handoff
+    {
+      let renderOptions: ReadableRenderOptions | undefined
+      const cancelReadable = vi.fn((reason: unknown) => {
+        renderOptions?.onError?.(reason, { componentStack: '' })
+      })
+      const readableStream = Object.assign(
+        new ReadableStream<Uint8Array>(
+          { cancel: cancelReadable },
+          { highWaterMark: 0 },
+        ),
+        { allReady: new Promise<void>(() => {}) },
+      )
+      const router = await buildRouter()
+      const owner = router.serverSsr!
+      reactDomServerMocks.renderToReadableStream = vi.fn(
+        (_children, options) => {
+          renderOptions = options
+          owner.cleanup()
+          return Promise.resolve(readableStream)
+        },
+      )
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        await expect(
+          renderRouterToStream({
+            request: new Request('http://localhost/', {
+              headers: { 'User-Agent': 'Googlebot' },
+            }),
+            router,
+            responseHeaders: new Headers(),
+            children: null,
+          }),
+        ).rejects.toMatchObject({ name: 'AbortError' })
+        expect(cancelReadable).toHaveBeenCalledOnce()
+        expect(readableStream.locked).toBe(false)
+        expect(errorSpy).not.toHaveBeenCalled()
+      } finally {
+        errorSpy.mockRestore()
+      }
+    }
+
+    // Case 2: request abort + owner.cleanup() during renderToReadableStream handoff
+    {
+      const controller = new AbortController()
+      const abortReason = new Error('client-disconnected-mid-shell')
+      let renderOptions: ReadableRenderOptions | undefined
+      const cancelReadable = vi.fn((reason: unknown) => {
+        renderOptions?.onError?.(reason, { componentStack: '' })
+      })
+      const readableStream = Object.assign(
+        new ReadableStream<Uint8Array>(
+          { cancel: cancelReadable },
+          { highWaterMark: 0 },
+        ),
+        { allReady: new Promise<void>(() => {}) },
+      )
+      const router = await buildRouter()
+      const owner = router.serverSsr!
+      reactDomServerMocks.renderToReadableStream = vi.fn(
+        (_children, options) => {
+          renderOptions = options
+          controller.abort(abortReason)
+          owner.cleanup()
+          return Promise.resolve(readableStream)
+        },
+      )
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        await expect(
+          renderRouterToStream({
+            request: new Request('http://localhost/', {
+              headers: { 'User-Agent': 'Googlebot' },
+              signal: controller.signal,
+            }),
+            router,
+            responseHeaders: new Headers(),
+            children: null,
+          }),
+        ).rejects.toBe(abortReason)
+        expect(cancelReadable).toHaveBeenCalledExactlyOnceWith(abortReason)
+        expect(readableStream.locked).toBe(false)
+        expect(errorSpy).not.toHaveBeenCalled()
+      } finally {
+        errorSpy.mockRestore()
+      }
+    }
+  })
+
+  test('pre-existing hydration failure does not log a spurious renderToReadableStream error', async () => {
+    for (const userAgent of ['Googlebot', undefined] as const) {
+      reactDomServerMocks.renderToReadableStream =
+        actualReactDomServer.renderToReadableStream
+
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const rootRoute = createRootRoute({
+        loader: () => ({ invalid: Promise.resolve(() => {}) }),
+        component: () => null,
+      })
+      const router = createRouter({
+        history: createMemoryHistory({ initialEntries: ['/'] }),
+        routeTree: rootRoute,
+      })
+      router.isServer = true
+      attachRouterServerSsrUtils({ router, manifest: undefined })
+      await router.load()
+      await router.serverSsr!.dehydrate()
+      // Let Seroval fail before renderRouterToStream runs.
+      await new Promise<void>((resolve) => setTimeout(resolve, 10))
+
+      const neverResolving = new Promise<void>(() => {})
+      function SuspendedContent(): never {
+        throw neverResolving
+      }
+
+      try {
+        await expect(
+          renderRouterToStream({
+            request: new Request(
+              'http://localhost/',
+              userAgent ? { headers: { 'User-Agent': userAgent } } : undefined,
+            ),
+            router,
+            responseHeaders: new Headers(),
+            children: (
+              <html>
+                <body>
+                  <Suspense fallback={<p>loading</p>}>
+                    <SuspendedContent />
+                  </Suspense>
+                </body>
+              </html>
+            ),
+          }),
+        ).rejects.toThrow(/cannot be parsed\/serialized/i)
+
+        const loggedMessages = errorSpy.mock.calls.map((args) =>
+          String(args[0]),
+        )
+        expect(
+          loggedMessages.some((msg) =>
+            msg.includes('Error in renderToReadableStream:'),
+          ),
+        ).toBe(false)
+        expect(router.serverSsr).toBeUndefined()
+      } finally {
+        router.serverSsr?.cleanup()
+        errorSpy.mockRestore()
+      }
+    }
+  })
+
+  test('bot teardown racing after stream.allReady fulfillment rejects instead of returning a 200 Response', async () => {
+    for (const raceKind of ['cleanup', 'abort'] as const) {
+      let resolveAllReady!: () => void
+      const allReady = new Promise<void>((resolve) => {
+        resolveAllReady = resolve
+      })
+      const controller = new AbortController()
+      const pullReadable = vi.fn()
+      const cancelReadable = vi.fn()
+      const readableStream = Object.assign(
+        new ReadableStream<Uint8Array>(
+          { pull: pullReadable, cancel: cancelReadable },
+          { highWaterMark: 0 },
+        ),
+        { allReady },
+      )
+      reactDomServerMocks.renderToReadableStream = vi.fn(() =>
+        Promise.resolve(readableStream),
+      )
+
+      const router = await buildRouter()
+      const owner = router.serverSsr!
+      const abortReason = new Error('race-abort')
+      try {
+        const responsePromise = renderRouterToStream({
+          request: new Request('http://localhost/', {
+            headers: { 'User-Agent': 'Googlebot' },
+            signal: controller.signal,
+          }),
+          router,
+          responseHeaders: new Headers(),
+          children: null,
+        })
+
+        await Promise.resolve()
+        resolveAllReady()
+        queueMicrotask(() => {
+          if (raceKind === 'cleanup') {
+            owner.cleanup()
+          } else {
+            controller.abort(abortReason)
+          }
+        })
+
+        if (raceKind === 'cleanup') {
+          await expect(responsePromise).rejects.toThrow(/cleanup/i)
+        } else {
+          await expect(responsePromise).rejects.toBe(abortReason)
+        }
+        expect(pullReadable).not.toHaveBeenCalled()
+        expect(cancelReadable).toHaveBeenCalledOnce()
+        expect(readableStream.locked).toBe(false)
+        expect(router.serverSsr).toBeUndefined()
+      } finally {
+        owner.cleanup()
+      }
+    }
+  })
+
+  test('already-missing router.serverSsr rejects before starting React rendering', async () => {
+    for (const userAgent of [undefined, 'Googlebot'] as const) {
+      const renderMock = vi.fn()
+      reactDomServerMocks.renderToReadableStream = renderMock
+
+      const router = await buildRouter()
+      router.serverSsr!.cleanup()
+      expect(router.serverSsr).toBeUndefined()
+
+      await expect(
+        renderRouterToStream({
+          request: new Request(
+            'http://localhost/',
+            userAgent ? { headers: { 'User-Agent': userAgent } } : undefined,
+          ),
+          router,
+          responseHeaders: new Headers(),
+          children: null,
+        }),
+      ).rejects.toThrow('Invariant failed: router.serverSsr is required')
+
+      expect(renderMock).not.toHaveBeenCalled()
+    }
+  })
+
+  test('stream.allReady rejection during bot wait cleans up, cancels stream, and disarms timers', async () => {
+    let rejectAllReady!: (error: unknown) => void
+    const allReady = new Promise<void>((_resolve, reject) => {
+      rejectAllReady = reject
+    })
+    let renderOptions: ReadableRenderOptions | undefined
+    const pullReadable = vi.fn()
+    const cancelReadable = vi.fn((reason: unknown) => {
+      renderOptions?.onError?.(reason, { componentStack: '' })
+    })
+    const readableStream = Object.assign(
+      new ReadableStream<Uint8Array>(
+        { pull: pullReadable, cancel: cancelReadable },
+        { highWaterMark: 0 },
+      ),
+      { allReady },
+    )
+    reactDomServerMocks.renderToReadableStream = vi.fn((_children, options) => {
+      renderOptions = options
+      return Promise.resolve(readableStream)
+    })
+
+    const router = await buildRouter()
+    const owner = router.serverSsr!
+    const onCleanup = vi.fn()
+    owner.onCleanup(onCleanup)
+    const unhandled: Array<unknown> = []
+    const onUnhandled = (error: unknown) => unhandled.push(error)
+    process.on('unhandledRejection', onUnhandled)
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.useFakeTimers()
+
+    const renderErr = new Error('bot-suspense-failure')
+    const responsePromise = renderRouterToStream({
+      request: new Request('http://localhost/', {
+        headers: { 'User-Agent': 'Googlebot' },
+      }),
+      router,
+      responseHeaders: new Headers(),
+      children: null,
+    })
+
+    try {
+      await Promise.resolve()
+      expect(pullReadable).not.toHaveBeenCalled()
+      rejectAllReady(renderErr)
+
+      await expect(responsePromise).rejects.toBe(renderErr)
+      expect(pullReadable).not.toHaveBeenCalled()
+      expect(cancelReadable).toHaveBeenCalledExactlyOnceWith(renderErr)
+      expect(readableStream.locked).toBe(false)
+      expect(onCleanup).toHaveBeenCalledOnce()
+      expect(router.serverSsr).toBeUndefined()
+      expect(errorSpy).not.toHaveBeenCalled()
+
+      // Lifetime timer must have been disarmed (no warning after 120s).
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(warnSpy).not.toHaveBeenCalled()
+      expect(unhandled).toEqual([])
+    } finally {
+      process.off('unhandledRejection', onUnhandled)
+      owner.cleanup()
+      vi.useRealTimers()
+      warnSpy.mockRestore()
+      errorSpy.mockRestore()
+    }
+  })
+
+  test('unread bot response stream cancels and unlocks React stream on abort and body cancel', async () => {
+    for (const mode of ['cancel', 'abort'] as const) {
+      const controller = new AbortController()
+      const encoder = new TextEncoder()
+      let pulls = 0
+      const cancelReadable = vi.fn()
+      const readableStream = Object.assign(
+        new ReadableStream<Uint8Array>(
+          {
+            pull(c) {
+              pulls++
+              c.enqueue(encoder.encode('<html><body><p>unread-bot</p>'))
+            },
+            cancel: cancelReadable,
+          },
+          { highWaterMark: 0 },
+        ),
+        { allReady: Promise.resolve() },
+      )
+      reactDomServerMocks.renderToReadableStream = vi.fn(() =>
+        Promise.resolve(readableStream),
+      )
+
+      const router = await buildRouter()
+      const owner = router.serverSsr!
+      const reason = new Error(`unread-bot-${mode}`)
+      try {
+        const response = unwrapResponse(
+          await renderRouterToStream({
+            request: new Request('http://localhost/', {
+              headers: { 'User-Agent': 'Googlebot' },
+              signal: controller.signal,
+            }),
+            router,
+            responseHeaders: new Headers(),
+            children: null,
+          }),
+        )
+        // Allow deferred first pull to start without ever reading response.body.
+        await new Promise<void>((resolve) => setTimeout(resolve, 0))
+        expect(pulls).toBe(1)
+
+        if (mode === 'cancel') {
+          await response.body!.cancel(reason)
+        } else {
+          controller.abort(reason)
+          await new Promise<void>((resolve) => setTimeout(resolve, 0))
+        }
+
+        expect(cancelReadable).toHaveBeenCalledExactlyOnceWith(reason)
+        expect(readableStream.locked).toBe(false)
+        expect(router.serverSsr).toBeUndefined()
+      } finally {
+        owner.cleanup()
+      }
+    }
+  })
+
+  test('empty closed bot stream completes cleanly without cancelling upstream', async () => {
+    const cancelReadable = vi.fn()
+    const readableStream = Object.assign(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.close()
+        },
+        cancel: cancelReadable,
+      }),
+      { allReady: Promise.resolve() },
+    )
+    reactDomServerMocks.renderToReadableStream = vi.fn(() =>
+      Promise.resolve(readableStream),
+    )
+
+    const router = await buildRouter()
+    try {
+      const response = unwrapResponse(
+        await renderRouterToStream({
+          request: new Request('http://localhost/', {
+            headers: { 'User-Agent': 'Googlebot' },
+          }),
+          router,
+          responseHeaders: new Headers(),
+          children: null,
+        }),
+      )
+      await response.text()
+      expect(readableStream.locked).toBe(false)
+      expect(cancelReadable).not.toHaveBeenCalled()
+      expect(router.serverSsr).toBeUndefined()
+    } finally {
+      router.serverSsr?.cleanup()
+    }
+  })
+
+  test('mid-stream bot error after allReady propagates, unlocks stream, and cleans up SSR', async () => {
+    const streamError = new Error('mid-stream-bot-boom')
+    let pulls = 0
+    const readableStream = Object.assign(
+      new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            if (pulls++ === 0) {
+              controller.enqueue(new TextEncoder().encode('<html><body>'))
+              return
+            }
+            controller.error(streamError)
+          },
+        },
+        { highWaterMark: 0 },
+      ),
+      { allReady: Promise.resolve() },
+    )
+    reactDomServerMocks.renderToReadableStream = vi.fn(() =>
+      Promise.resolve(readableStream),
+    )
+
+    const router = await buildRouter()
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const response = unwrapResponse(
+        await renderRouterToStream({
+          request: new Request('http://localhost/', {
+            headers: { 'User-Agent': 'Googlebot' },
+          }),
+          router,
+          responseHeaders: new Headers(),
+          children: null,
+        }),
+      )
+
+      await expectBodyRejects(response, 'mid-stream-bot-boom')
+      expect(readableStream.locked).toBe(false)
+      expect(router.serverSsr).toBeUndefined()
+    } finally {
+      errorSpy.mockRestore()
+      router.serverSsr?.cleanup()
     }
   })
 
@@ -890,6 +1659,41 @@ describe('renderRouterToStream - renderer selection and pipeable errors', () => 
       expect(router.serverSsr).toBeUndefined()
     } finally {
       originalServerSsr.cleanup()
+    }
+  })
+
+  test('pipeable teardown racing after readiness fulfillment rejects before piping', async () => {
+    let options:
+      | Parameters<typeof actualReactDomServer.renderToPipeableStream>[1]
+      | undefined
+    const pipe = vi.fn()
+    const abort = vi.fn()
+    reactDomServerMocks.renderToPipeableStream.mockImplementationOnce(
+      (_children, nextOptions) => {
+        options = nextOptions
+        return { abort, pipe }
+      },
+    )
+
+    const router = await buildRouter()
+    const owner = router.serverSsr!
+    try {
+      const responsePromise = renderRouterToStream({
+        request: new Request('http://localhost/'),
+        router,
+        responseHeaders: new Headers(),
+        children: null,
+      })
+
+      options!.onShellReady!()
+      queueMicrotask(() => owner.cleanup())
+
+      await expect(responsePromise).rejects.toThrow(/cleanup/i)
+      expect(pipe).not.toHaveBeenCalled()
+      expect(abort).toHaveBeenCalledOnce()
+      expect(router.serverSsr).toBeUndefined()
+    } finally {
+      owner.cleanup()
     }
   })
 })

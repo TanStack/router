@@ -1,10 +1,12 @@
 {
   "extends": "../../../tsconfig.json",
   "compilerOptions": {
+    "allowImportingTsExtensions": true,
     "types": ["node", "vite/client", "vitest/globals"]
   },
   "include": [
     "bench-utils.ts",
+    "retention*.ts",
     "scenarios/*/shared.ts",
     "../runtime.ts",
     "vitest.setup.ts"
