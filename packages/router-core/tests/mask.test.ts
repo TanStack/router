@@ -882,6 +882,60 @@ describe('navigate - masked locations', () => {
     })
   })
 
+  // The history state only keeps the href of the real location.
+  test.each([
+    { name: 'plain', q: 'plain', hash: 'plain' },
+    { name: 'ä ö', q: 'ä ö', hash: 'ä ö' },
+    { name: '100%', q: '100%', hash: '100%' },
+    { name: 'a/b?c#d', q: 'a/b?c#d', hash: 'a/b?c#d' },
+    { name: '%2F%23', q: '%2F%23', hash: '%2F%23' },
+    { name: '//evil.example', q: '//evil.example', hash: '//evil.example' },
+  ])(
+    'ends at the location of a navigation without a mask: $name',
+    async ({ name, q, hash }) => {
+      const locationAfter = async (mask?: { to: string }) => {
+        const rootRoute = new BaseRootRoute({})
+        const router = createTestRouter({
+          routeTree: rootRoute.addChildren([
+            new BaseRoute({
+              getParentRoute: () => rootRoute,
+              path: '/files/$name',
+            }),
+            new BaseRoute({ getParentRoute: () => rootRoute, path: '/shown' }),
+          ]),
+          history: createMemoryHistory({ initialEntries: ['/shown'] }),
+        })
+        await router.load()
+        await router.navigate({
+          to: '/files/$name',
+          params: { name },
+          search: { q, nested: { q } },
+          hash,
+          state: { from: 'test' } as any,
+          mask,
+        })
+        const { maskedLocation, state, ...location } = router.state.location
+        const { params } = router.state.matches.at(-1)!
+        return {
+          shown: maskedLocation?.publicHref,
+          real: { ...location, params, from: (state as any).from },
+        }
+      }
+
+      const masked = await locationAfter({ to: '/shown' })
+      const unmasked = await locationAfter()
+
+      expect(masked.shown).toBe('/shown')
+      expect(unmasked.shown).toBeUndefined()
+      expect(masked.real).toEqual(unmasked.real)
+      expect(masked.real).toMatchObject({
+        params: { name },
+        search: { q, nested: { q } },
+        from: 'test',
+      })
+    },
+  )
+
   // Rewrites may change the URL they are given or return another one.
   test.each(['the same URL', 'a new URL'])(
     'keeps the real location with a rewrite that returns %s',

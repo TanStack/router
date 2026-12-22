@@ -1432,10 +1432,13 @@ export class RouterCore<
     locationToParse: HistoryLocation,
     previousLocation?: ParsedLocation<FullSearchSchema<TRouteTree>>,
   ): ParsedLocation<FullSearchSchema<TRouteTree>> {
-    const parse = (
-      { pathname, search, hash, href }: HistoryLocation,
-      state: HistoryLocation['state'],
-    ): ParsedLocation<FullSearchSchema<TRouteTree>> => {
+    const parse = ({
+      pathname,
+      search,
+      hash,
+      href,
+      state,
+    }: HistoryLocation): ParsedLocation<FullSearchSchema<TRouteTree>> => {
       let url: URL | undefined
       // Most paths need no URL: there is no rewrite and nothing to encode, which
       // are spaces, high unicode and control characters.
@@ -1476,7 +1479,7 @@ export class RouterCore<
       }
     }
 
-    const location = parse(locationToParse, locationToParse.state)
+    const location = parse(locationToParse)
 
     const { __tempLocation, __tempKey } = location.state
 
@@ -1484,12 +1487,13 @@ export class RouterCore<
       // A masked entry stores the real location in its state. That location is
       // presented, adopting the committed entry's keys, while the URL that was
       // written to history remains available as `maskedLocation`.
-      const parsedTempLocation = parse(__tempLocation, {
-        ...__tempLocation.state,
-        __tempLocation: undefined,
-        key: location.state.key, // TODO: Remove in v2 - use __TSR_key instead
-        __TSR_key: location.state.__TSR_key,
-      })
+      const parsedTempLocation = parse(
+        parseHref(__tempLocation.href, {
+          ...__tempLocation.state,
+          key: location.state.key, // TODO: Remove in v2 - use __TSR_key instead
+          __TSR_key: location.state.__TSR_key,
+        }),
+      )
       parsedTempLocation.maskedLocation = location
       return parsedTempLocation
     }
@@ -2029,9 +2033,6 @@ export class RouterCore<
         state.__tempLocation = {
           // Parsed with the input rewrite, which cannot revert another origin.
           href: next.external ? next.href : next.publicHref,
-          pathname: next.pathname,
-          search: next.searchStr,
-          hash: next.hash && `#${next.hash}`,
           state: {
             ...next.state,
             __tempKey: undefined,
