@@ -352,6 +352,146 @@ describe('useBlocker', () => {
     })
   })
 
+  test('gives the unmasked search to shouldBlockFn for masked locations', async () => {
+    const rootRoute = createRootRoute()
+
+    const shouldBlockFn = vi.fn().mockReturnValue(false)
+
+    const IndexComponent = () => {
+      useBlocker({ shouldBlockFn })
+
+      return <h1>Index</h1>
+    }
+
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: IndexComponent,
+    })
+
+    const photoRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/photos/$id',
+      validateSearch: (search: Record<string, unknown>) => ({
+        tab: search.tab as string | undefined,
+      }),
+      component: function PhotoComponent() {
+        useBlocker({ shouldBlockFn })
+
+        return <h1>Photo</h1>
+      },
+    })
+
+    const feedRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/feed',
+      component: () => <h1>Feed</h1>,
+    })
+
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute, photoRoute, feedRoute]),
+      history,
+    })
+
+    render(<RouterProvider router={router} />)
+
+    await screen.findByRole('heading', { name: 'Index' })
+
+    await router.navigate({
+      to: '/photos/$id',
+      params: { id: '1' },
+      search: { tab: 'comments' },
+      mask: { to: '/feed' },
+    })
+
+    await screen.findByRole('heading', { name: 'Photo' })
+    expect(window.location.pathname).toBe('/feed')
+
+    // next location is masked
+    expect(shouldBlockFn).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        next: expect.objectContaining({
+          routeId: photoRoute.id,
+          pathname: '/photos/1',
+          search: { tab: 'comments' },
+        }),
+      }),
+    )
+
+    shouldBlockFn.mockClear()
+
+    await router.navigate({ to: '/' })
+
+    await screen.findByRole('heading', { name: 'Index' })
+
+    // current location is masked
+    expect(shouldBlockFn).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        current: expect.objectContaining({
+          routeId: photoRoute.id,
+          pathname: '/photos/1',
+          search: { tab: 'comments' },
+        }),
+      }),
+    )
+  })
+
+  test('gives the rewritten search to shouldBlockFn', async () => {
+    const rootRoute = createRootRoute()
+
+    const shouldBlockFn = vi.fn().mockReturnValue(false)
+
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: () => <h1>Index</h1>,
+    })
+
+    const photoRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/photos/$id',
+      component: function PhotoComponent() {
+        useBlocker({ shouldBlockFn })
+
+        return <h1>Photo</h1>
+      },
+    })
+
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute, photoRoute]),
+      history: createMemoryHistory({
+        initialEntries: ['/photos/1?t=comments'],
+      }),
+      rewrite: {
+        input: ({ url }) => {
+          const tab = url.searchParams.get('t')
+          if (tab) {
+            url.searchParams.delete('t')
+            url.searchParams.set('tab', tab)
+          }
+          return url
+        },
+      },
+    })
+
+    render(<RouterProvider router={router} />)
+
+    await screen.findByRole('heading', { name: 'Photo' })
+
+    await router.navigate({ to: '/' })
+
+    await screen.findByRole('heading', { name: 'Index' })
+
+    expect(shouldBlockFn).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        current: expect.objectContaining({
+          routeId: photoRoute.id,
+          search: { tab: 'comments' },
+        }),
+      }),
+    )
+  })
+
   test('conditionally blocking navigation works', async () => {
     const rootRoute = createRootRoute()
 
