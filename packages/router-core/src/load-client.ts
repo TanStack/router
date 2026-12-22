@@ -157,11 +157,9 @@ export function _isRouteDeparting(
 export function _getAssetMatches(
   matches: Array<AnyRouteMatch>,
 ): Array<AnyRouteMatch> {
-  // Below a data-only match the server also rendered the assets of the page
-  // that the first client load shows. Hydration marks where they end.
-  const last = matches.find(
-    (match) => match._assetEnd || isTerminalMatch(match),
-  )
+  const last = matches.find(isTerminalMatch)
+  // Below the pending UI of a hydrated page the document can already have the
+  // assets of what the first client load shows. Hydration marks where they end.
   return last ? matches.slice(0, last._assetEnd ?? last.index + 1) : matches
 }
 
@@ -1711,9 +1709,11 @@ export async function hydrate(router: AnyRouter): Promise<void> {
     dehydratedMatches.length > (missing || candidates.length)
       ? missing
       : dehydratedMatches.length
-  // How many matches the server finished, and how many it knew.
+  // How many matches the server finished, how many it knew, and how many of
+  // them have assets in the document.
   let accepted = 0
   let verified = 0
+  let assetEnd = 0
   // The match that shows its pending UI until the first client load is done.
   let boundary: number | undefined
   let isTerminal: boolean | undefined
@@ -1723,7 +1723,7 @@ export async function hydrate(router: AnyRouter): Promise<void> {
     if (dehydrated.i !== dehydrateSsrMatchId(candidate.id)) {
       break
     }
-    verified++
+    assetEnd = ++verified
     const route = getRoute(router, candidate)
     if (
       'l' in dehydrated ||
@@ -1739,10 +1739,12 @@ export async function hydrate(router: AnyRouter): Promise<void> {
     if (candidate.ssr === false || candidate.ssr === 'data-only') {
       boundary ??= accepted
     }
-    if (candidate.ssr === false && candidate.status === 'success') {
-      candidate.status = 'pending'
-    }
-    if (candidate.status === 'pending') {
+    if (
+      candidate.status === 'pending' ||
+      (candidate.ssr === false && candidate.status === 'success')
+    ) {
+      // The document has the assets up to the first match with work to do.
+      assetEnd = _getAssetMatches(candidates).length
       break
     }
     accepted++
@@ -1835,21 +1837,17 @@ export async function hydrate(router: AnyRouter): Promise<void> {
   // Below a failure the matches are committed like those of a client load.
   const committed = isTerminal ? candidates : candidates.slice(0, accepted)
   const presented = candidates.slice()
+  // Without a boundary nothing is left to load.
   if (boundary !== undefined) {
     const match = candidates[boundary]!
-    if (verified > boundary + 1) {
-      // The server also rendered the assets of the matches below a data-only
-      // boundary.
-      match._assetEnd = verified
+    if (assetEnd > boundary + 1) {
+      match._assetEnd = assetEnd
     }
     presented[boundary] = {
       ...match,
       status: 'pending',
       ssr: match.ssr === 'data-only' ? 'data-only' : false,
     }
-  }
-  // Without a handoff the next load takes over like from any other load.
-  if (boundary !== undefined) {
     router._preflight = undefined
     router._handoff = () => {
       router._handoff = undefined

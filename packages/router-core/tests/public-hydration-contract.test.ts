@@ -243,6 +243,76 @@ describe('public hydration contracts', () => {
     })
   })
 
+  const splitPage = Object.assign(() => null, { preload: async () => {} })
+  test.each<
+    [
+      name: string,
+      root: Record<string, unknown>,
+      layout: Record<string, unknown>,
+      assets: Array<string>,
+    ]
+  >([
+    [
+      'a client-only root without work',
+      { ssr: false },
+      {},
+      ['__root__', '/layout', '/layout/page'],
+    ],
+    [
+      'a client-only root above a layout with split code',
+      { ssr: false },
+      { component: splitPage },
+      ['__root__', '/layout'],
+    ],
+    [
+      'a client-only root with a loader',
+      { ssr: false, loader: () => 'data' },
+      {},
+      ['__root__'],
+    ],
+    [
+      'a client-only layout below a data-only root',
+      { ssr: 'data-only' },
+      { ssr: false },
+      ['__root__', '/layout', '/layout/page'],
+    ],
+  ])(
+    'the hydrated page has the assets of the document: %s',
+    async (_name, rootOptions, layoutOptions, expected) => {
+      const create = (isServer: boolean) => {
+        const rootRoute = new BaseRootRoute(rootOptions as {})
+        const layoutRoute = new BaseRoute({
+          getParentRoute: () => rootRoute,
+          path: '/layout',
+          ...(layoutOptions as {}),
+        })
+        const pageRoute = new BaseRoute({
+          getParentRoute: () => layoutRoute,
+          path: '/page',
+          component: splitPage,
+        } as any)
+        return createTestRouter({
+          routeTree: rootRoute.addChildren([
+            layoutRoute.addChildren([pageRoute]),
+          ]),
+          history: createMemoryHistory({ initialEntries: ['/layout/page'] }),
+          isServer,
+        })
+      }
+      const assets = (router: ReturnType<typeof create>) =>
+        _getAssetMatches(router.stores.published.get()).map(
+          (match) => match.routeId,
+        )
+      const serverRouter = create(true)
+      mockWindow.$_TSR = await dehydrateToBootstrap(serverRouter, testManifest)
+      expect(assets(serverRouter)).toEqual(expected)
+
+      const router = create(false)
+      await hydrate(router)
+      expect(assets(router)).toEqual(expected)
+    },
+  )
+
   test('matches created after hydration keep the SSR decision the server made for their route', async () => {
     const serverRootRoute = new BaseRootRoute({})
     const serverPostRoute = new BaseRoute({
@@ -979,6 +1049,52 @@ describe('public hydration contracts', () => {
     expect(rootBeforeLoad).toHaveBeenCalledTimes(1)
     expect(newLoader).toHaveBeenCalledTimes(1)
     expect(router.state.matches.at(-1)?.loaderData).toBe('client')
+  })
+
+  test('keeps the data of the server when another history entry is loaded first', async () => {
+    const guard = vi.fn()
+    const loader = vi.fn(() => 'client data')
+    const rootRoute = new BaseRootRoute({ beforeLoad: guard })
+    const layoutRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/layout',
+      loader,
+      staleTime: Infinity,
+    })
+    const pageRoute = new BaseRoute({
+      getParentRoute: () => layoutRoute,
+      path: '/page',
+      ssr: false,
+      loader: () => 'page data',
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([layoutRoute.addChildren([pageRoute])]),
+      history: createMemoryHistory({ initialEntries: ['/layout/page'] }),
+      isServer: false,
+    })
+    const matches = router.matchRoutes(router.stores.location.get())
+    installHydrationPayload(
+      mockWindow,
+      (['success', 'success', 'pending'] as const).map((status, index) => ({
+        i: dehydrateSsrMatchId(matches[index]!.id),
+        s: status,
+        l: index === 1 ? 'server data' : undefined,
+        ssr: status === 'success',
+        u: Date.now(),
+      })),
+    )
+
+    await hydrate(router)
+    router.history.replace('/layout/page', { changed: true } as any)
+    await router.load()
+
+    expect(guard).toHaveBeenCalledTimes(1)
+    expect(loader).not.toHaveBeenCalled()
+    expect(router.state.matches.map((match) => match.loaderData)).toEqual([
+      undefined,
+      'server data',
+      'page data',
+    ])
   })
 
   test('does not hand transported context to a reentrant history-state change', async () => {

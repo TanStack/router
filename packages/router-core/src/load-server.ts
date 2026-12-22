@@ -147,6 +147,8 @@ async function executeServerLane(
     const route = getRoute(router, match)
     const options = route.options
     const parentSsr = matches[index - 1]?.ssr
+    // Also what the view of a failed policy or `context` hook reads.
+    match.context = parentContext
     try {
       if (router.isShell()) {
         match.ssr = route.id === rootRouteId
@@ -181,17 +183,16 @@ async function executeServerLane(
             )
           : undefined
       // Only a root without a `context` hook can own the router's snapshot.
-      match.context =
-        index || options.context
-          ? {
-              ...parentContext,
-              ...options.context?.({
-                ...hook!,
-                deps: match.loaderDeps,
-                context: parentContext,
-              }),
-            }
-          : parentContext
+      if (index || options.context) {
+        match.context = {
+          ...parentContext,
+          ...options.context?.({
+            ...hook!,
+            deps: match.loaderDeps,
+            context: parentContext,
+          }),
+        }
+      }
       const invalid = match.paramsError ?? match.searchError
       if (invalid !== undefined) {
         throw invalid
@@ -393,19 +394,6 @@ async function executeServerLane(
   return { type: 'render', status, matches }
 }
 
-// Nothing is entered below a failure.
-function lifecycleEnd(matches: Array<AnyRouteMatch>) {
-  return (
-    matches.findIndex(
-      (match) =>
-        match.status === 'error' ||
-        match.status === 'notFound' ||
-        match._error ||
-        match._notFound,
-    ) + 1
-  )
-}
-
 type ServerLoadOptions = NonNullable<Parameters<AnyRouter['load']>[0]>
 
 export async function loadServerRoute(
@@ -495,11 +483,17 @@ export async function loadServerRoute(
     }
   })
   if (result.type === 'render') {
-    const { matches } = result
-    const end = lifecycleEnd(matches) || matches.length
-    for (let index = 0; index < end; index++) {
-      const match = matches[index]!
+    for (const match of result.matches) {
       getRoute(router, match).options.onEnter?.(match)
+      // Nothing is entered below a failure.
+      if (
+        match.status === 'error' ||
+        match.status === 'notFound' ||
+        match._error ||
+        match._notFound
+      ) {
+        break
+      }
     }
   }
 }

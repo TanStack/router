@@ -153,10 +153,11 @@ descendants.
 The render cutoff also bounds route response headers, SSR manifest assets,
 dehydration, and cache exclusion during commit. Framework construction of head
 and scripts uses the closely related asset cutoff. It normally stops at the
-same boundary, with one selective-SSR hydration exception: a verified
-`'data-only'` prefix can carry `_assetEnd`, allowing already-projected assets
-from verified descendants to remain active past a pending render boundary until
-the client continuation commits. A structural descendant below the relevant
+same boundary, with one selective-SSR hydration exception. The document also has
+assets below a `'data-only'` match, and below a client-only match that has no work
+to do. While hydration shows the pending UI of such a match, its `_assetEnd` keeps
+these assets active until the client continuation commits. A structural
+descendant below the relevant
 cutoff remains observable in state, but it cannot contribute that output or
 evict a newer cache generation merely because it is present in the lane.
 
@@ -1201,7 +1202,7 @@ If a functional `ssr` option throws, the inherited/default policy is established
 before calling it. The failure therefore retains the correct boundary
 renderability instead of leaving `ssr` undefined. A value thrown by the policy
 is an ordinary serial failure of its route: route context and `beforeLoad` of
-that route do not run.
+that route do not run, and its error view reads the context of its parents.
 
 Shell mode resolves and dehydrates the root semantic match while the presented
 server lane may include the first client-only pending boundary and its
