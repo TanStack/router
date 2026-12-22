@@ -1281,12 +1281,12 @@ membership; the accepted prefix describes execution authority.
 If route-context reconstruction fails, hydration commits only the matches above
 the failed one. The public presentation still contains the complete locally
 matched lane, so a terminal server boundary does not make route membership
-disappear while its client reconstruction is retried. There is no handoff: the
-initial client load matches again, runs every guard, reuses the loader data of
-the committed matches and reports the failure like any other. Transported loader
-data of the matches below is dropped. Only a match that shows its own failure is
-kept without its context. A layout that displays the failure of a descendant
-still renders its page, so it is retried like any other match.
+disappear while its client reconstruction is retried. The initial client load
+continues from the failed match: it calls `context` again and reports a failure
+like any other. The guards of the committed matches do not run again. Only a
+match that shows its own failure is kept without its context. A layout that
+displays the failure of a descendant still renders its page, so it is retried
+like any other match.
 
 For a non-terminal selective-SSR handoff, the semantic committed prefix is the
 complete contiguous transported prefix accepted as resolved. The first

@@ -1797,7 +1797,6 @@ export async function hydrate(router: AnyRouter): Promise<void> {
 
   // The pending UI of the boundary can read its route context. Its guard and
   // loader run in the first client load. Every hook sees the complete lane.
-  let isRestored = true
   const contextEnd = boundary === accepted ? accepted + 1 : verified
   for (let index = 0; index < contextEnd && !signal.aborted; index++) {
     const match = candidates[index]!
@@ -1821,13 +1820,13 @@ export async function hydrate(router: AnyRouter): Promise<void> {
           }) || {}
       } catch {
         // Only a match that shows its own failure can do without its context.
-        // Otherwise the first client load runs every guard again and reports
-        // the failure.
+        // Otherwise the first client load calls the hook again and reports the
+        // failure.
         if (index < accepted && match.status === 'success') {
           boundary = Math.min(boundary ?? index, index)
           accepted = index
           verified = index + 1
-          isTerminal = isRestored = false
+          isTerminal = false
           break
         }
       }
@@ -1861,7 +1860,7 @@ export async function hydrate(router: AnyRouter): Promise<void> {
     }
   }
   // Without a handoff the next load takes over like from any other load.
-  if (boundary !== undefined && isRestored) {
+  if (boundary !== undefined) {
     router._preflight = undefined
     router._handoff = () => {
       router._handoff = undefined

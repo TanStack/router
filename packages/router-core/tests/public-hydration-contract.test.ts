@@ -11,6 +11,7 @@ import { createBrowserHistory, createMemoryHistory } from '@tanstack/history'
 import {
   BaseRootRoute,
   BaseRoute,
+  _getAssetMatches,
   createControlledPromise,
   notFound,
   redirect,
@@ -1331,45 +1332,98 @@ describe('public hydration contracts', () => {
     expect(loader).not.toHaveBeenCalled()
   })
 
-  test('a route-context failure keeps the loader data of the routes above it', async () => {
-    const rootLoader = vi.fn(() => 'client root')
-    const pageLoader = vi.fn(() => 'client page')
-    const rootRoute = new BaseRootRoute({ loader: rootLoader })
+  test.each([
+    ['fails again', 'error'],
+    ['works the second time', 'success'],
+  ])(
+    'a route-context failure that %s repeats no other work of the server',
+    async (_, status) => {
+      const rootGuard = vi.fn()
+      const rootLoader = vi.fn(() => 'client root')
+      const pageLoader = vi.fn(() => 'client page')
+      const rootRoute = new BaseRootRoute({
+        beforeLoad: rootGuard,
+        loader: rootLoader,
+      })
+      const context = vi.fn(() => {
+        if (status === 'error' || context.mock.calls.length === 1) {
+          throw new Error('client context failed')
+        }
+        return {}
+      })
+      const pageRoute = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/page',
+        context,
+        loader: pageLoader,
+        staleTime: Infinity,
+        errorComponent: () => 'Page error',
+      })
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([pageRoute]),
+        history: createMemoryHistory({ initialEntries: ['/page'] }),
+        isServer: false,
+      })
+      const matches = router.matchRoutes(router.stores.location.get())
+      installHydrationPayload(
+        mockWindow,
+        matches.map((match) => ({
+          i: dehydrateSsrMatchId(match.id),
+          s: 'success' as const,
+          l: `server ${match.routeId}`,
+          ssr: true,
+          u: Date.now(),
+        })),
+      )
+
+      await hydrate(router)
+      await router.load()
+
+      expect(router.state.matches).toMatchObject([
+        { status: 'success', loaderData: `server ${rootRoute.id}` },
+        { status, loaderData: `server ${pageRoute.id}` },
+      ])
+      expect(context).toHaveBeenCalledTimes(2)
+      expect(rootGuard).not.toHaveBeenCalled()
+      expect(rootLoader).not.toHaveBeenCalled()
+      expect(pageLoader).not.toHaveBeenCalled()
+    },
+  )
+
+  test('a page that the server did not know shows its pending UI with its route context and assets', async () => {
+    const rootRoute = new BaseRootRoute({ context: () => ({ root: 'root' }) })
     const pageRoute = new BaseRoute({
       getParentRoute: () => rootRoute,
       path: '/page',
-      context: () => {
-        throw new Error('client context failed')
-      },
-      loader: pageLoader,
-      errorComponent: () => 'Page error',
+      context: ({ context }) => ({ page: `page of ${context.root}` }),
+      loader: () => 'client page',
+      pendingComponent: () => 'Loading',
     })
     const router = createTestRouter({
       routeTree: rootRoute.addChildren([pageRoute]),
       history: createMemoryHistory({ initialEntries: ['/page'] }),
       isServer: false,
     })
-    const matches = router.matchRoutes(router.stores.location.get())
-    installHydrationPayload(
-      mockWindow,
-      matches.map((match) => ({
-        i: dehydrateSsrMatchId(match.id),
-        s: 'success' as const,
-        l: `server ${match.routeId}`,
+    const [root] = router.matchRoutes(router.stores.location.get())
+    installHydrationPayload(mockWindow, [
+      {
+        i: dehydrateSsrMatchId(root!.id),
+        s: 'success',
         ssr: true,
         u: Date.now(),
-      })),
-    )
+      },
+    ])
 
     await hydrate(router)
-    await router.load()
 
-    expect(router.state.matches).toMatchObject([
-      { status: 'success', loaderData: `server ${rootRoute.id}` },
-      { status: 'error' },
-    ])
-    expect(rootLoader).not.toHaveBeenCalled()
-    expect(pageLoader).not.toHaveBeenCalled()
+    expect(router.state.matches.at(-1)).toMatchObject({
+      routeId: pageRoute.id,
+      status: 'pending',
+      context: { root: 'root', page: 'page of root' },
+    })
+    expect(
+      _getAssetMatches(router.state.matches).map((match) => match.routeId),
+    ).toEqual([rootRoute.id, pageRoute.id])
   })
 
   test('preserves route-context redirect control during hydration reconstruction', async () => {
