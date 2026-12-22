@@ -470,10 +470,33 @@ describe('public client loading contracts', () => {
     await router.load()
     await router.preloadRoute({ to: '/page' })
     await router.navigate({ to: '/page' })
+    expect(router.state.matches.at(-1)).toMatchObject({
+      loaderData: 'first',
+      preload: false,
+    })
     await vi.waitFor(() =>
       expect(router.state.matches.at(-1)?.status).toBe('error'),
     )
     expect(router.state.matches.at(-1)?.preload).toBe(false)
+  })
+
+  test('an invalidation is over after the next load, also for routes without a loader', async () => {
+    const root = new BaseRootRoute({})
+    const page = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/',
+      loader: () => 'data',
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([page]),
+      history: createMemoryHistory(),
+    })
+    await router.load()
+    await router.invalidate({ sync: true })
+    expect(router.state.matches.map((match) => match.invalid)).toEqual([
+      false,
+      false,
+    ])
   })
 
   test.each([

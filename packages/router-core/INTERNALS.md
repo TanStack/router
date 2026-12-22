@@ -487,10 +487,9 @@ use that newer loader generation. Its merged context and `beforeLoad`
 contribution have been removed; the merged chain is rebuilt from current parents
 and same-ID route-local context before `beforeLoad` reruns.
 
-Commit removes a cache entry when the accepted render prefix contains that ID,
-or when a successful match anywhere in the committed lane contains it. A
-non-success descendant below the render cutoff is only structural membership;
-it must not evict a newer same-ID cache generation.
+Commit removes the cache entry of every match in the committed lane that is not
+pending. Only a match below a failure can still be pending there: the load has
+nothing for it, so it must not evict a cache generation with the same ID.
 
 ### Same-ID in-flight work
 

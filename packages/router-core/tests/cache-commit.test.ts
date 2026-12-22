@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
-import { BaseRootRoute, BaseRoute } from '../src'
+import { BaseRootRoute, BaseRoute, createControlledPromise } from '../src'
 import { commitMatches } from '../src/load-client'
 import { createTestRouter } from './routerTestUtils'
 import type { AnyRouteMatch, AnyRouter } from '../src'
@@ -66,7 +66,7 @@ function setup(
 }
 
 describe('commit cache ownership', () => {
-  test.each(['error', 'notFound', 'pending', 'global not found'] as const)(
+  test.each(['error', 'notFound', 'global not found'] as const)(
     'only supersedes the rendered prefix and settled descendants at a %s boundary',
     (boundaryKind) => {
       const cached = [
@@ -74,7 +74,6 @@ describe('commit cache ownership', () => {
         'boundary',
         'settled',
         'pending',
-        'failed',
         'unrelated',
       ].map((id) => match(id, resource(id)))
       const next = cached.slice(0, -1).map((entry) => match(entry.id))
@@ -84,16 +83,11 @@ describe('commit cache ownership', () => {
         next[1]!.status = boundaryKind
       }
       next[3]!.status = 'pending'
-      next[4]!.status = 'error'
       const { router, commit } = setup([], cached, next)
 
       commit()
 
-      expect([...router._cache.keys()]).toEqual([
-        'pending',
-        'failed',
-        'unrelated',
-      ])
+      expect([...router._cache.keys()]).toEqual(['pending', 'unrelated'])
       for (const [index, entry] of cached.entries()) {
         if (index < 3) {
           expect(entry._flight).toBeUndefined()
@@ -176,6 +170,48 @@ describe('commit cache ownership', () => {
     expect(shared[2]).toBe(0)
     expect(onAbort).toHaveBeenCalledOnce()
   })
+})
+
+test('data that was preloaded while a navigation waited for its failing guard is kept', async () => {
+  const guard = createControlledPromise<void>()
+  const beforeLoad = vi.fn().mockReturnValueOnce(guard)
+  const loader = vi.fn(() => 'data')
+  const root = new BaseRootRoute({})
+  const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+  const layout = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/layout',
+    beforeLoad,
+  })
+  const page = new BaseRoute({
+    getParentRoute: () => layout,
+    path: '/page',
+    loader,
+    staleTime: Infinity,
+    preloadStaleTime: Infinity,
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([home, layout.addChildren([page])]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  await router.load()
+  const navigation = router.navigate({ to: '/layout/page' })
+  await vi.waitFor(() => expect(beforeLoad).toHaveBeenCalledOnce())
+  await router.preloadRoute({ to: '/layout/page' })
+  expect(loader).toHaveBeenCalledOnce()
+
+  guard.reject(new Error('denied'))
+  await navigation
+  expect(router.state.matches).toMatchObject([
+    { status: 'success' },
+    { status: 'error' },
+    { status: 'pending' },
+  ])
+
+  await router.navigate({ to: '/' })
+  await router.navigate({ to: '/layout/page' })
+  expect(router.state.matches.at(-1)?.loaderData).toBe('data')
+  expect(loader).toHaveBeenCalledOnce()
 })
 
 test('clearing the cache while a navigation publishes aborts what it cached', async () => {

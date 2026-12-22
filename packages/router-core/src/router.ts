@@ -51,7 +51,7 @@ import {
   refreshClientRoute,
   replaceRouteChunk,
   settling,
-  transferMatchResources,
+  releaseMatches,
 } from './load-client'
 import {
   executeRewriteInput,
@@ -2458,7 +2458,7 @@ export class RouterCore<
     for (const id of invalidIds) {
       this._flights?.delete(id)
     }
-    transferMatchResources(this, discarded)
+    releaseMatches(this, discarded)
     for (const controller of retired) {
       abort(controller)
     }
@@ -2540,7 +2540,7 @@ export class RouterCore<
     }
     // clearCache is a force-retirement boundary, so a final discarded lease
     // must not use the normal zero-owner handoff window.
-    transferMatchResources(this, discarded, true)
+    releaseMatches(this, discarded, true)
     for (const controller of retired) {
       abort(controller)
     }

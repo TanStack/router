@@ -216,6 +216,46 @@ test('a load that shouldReload replaces starts no loader', async () => {
   expect(loader).toHaveBeenCalledOnce()
 })
 
+test('a loader that its load planned right before it was replaced serves the next load', async () => {
+  let reload = false
+  const loader = vi.fn(() => 'layout')
+  const root = new BaseRootRoute({})
+  const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+  const layout = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/layout',
+    loader,
+    gcTime: 0,
+  })
+  const page = new BaseRoute({
+    getParentRoute: () => layout,
+    path: '/page',
+    loader: () => 'page',
+    shouldReload: () => {
+      if (reload) {
+        reload = false
+        void router.load()
+      }
+      return false
+    },
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([home, layout.addChildren([page])]),
+    history: createMemoryHistory({ initialEntries: ['/layout/page'] }),
+  })
+  await router.load()
+  await router.navigate({ to: '/' })
+  loader.mockClear()
+  reload = true
+  await router.navigate({ to: '/layout/page' })
+  expect(router.state.matches.map((match) => match.loaderData)).toEqual([
+    undefined,
+    'layout',
+    'page',
+  ])
+  expect(loader).toHaveBeenCalledOnce()
+})
+
 describe('loaders that nothing uses anymore are aborted', () => {
   test('when a load is replaced before it could join them', async () => {
     const signals: Array<AbortSignal> = []
@@ -235,6 +275,25 @@ describe('loaders that nothing uses anymore are aborted', () => {
     await settleTimers()
     expect(signals[0]!.aborted).toBe(false)
 
+    await router.navigate({ to: '/other' })
+    expect(signals).toHaveLength(1)
+    expect(signals[0]!.aborted).toBe(true)
+  })
+
+  test('when a preload of a route without preloading ran in between', async () => {
+    const signals: Array<AbortSignal> = []
+    const { router } = setup({
+      preload: false,
+      loader: ({ abortController }) => {
+        signals.push(abortController.signal)
+        return never()
+      },
+    })
+    await router.load()
+    void router.navigate({ to: '/page' })
+    await vi.waitFor(() => expect(signals).toHaveLength(1))
+
+    await router.preloadRoute({ to: '/page' })
     await router.navigate({ to: '/other' })
     expect(signals).toHaveLength(1)
     expect(signals[0]!.aborted).toBe(true)
