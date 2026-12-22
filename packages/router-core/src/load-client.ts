@@ -1078,7 +1078,8 @@ async function executeClientLane(
       }
     }
   }
-  if (failure) {
+  // A guard that fails after its page was left needs no view.
+  if (failure && !signal.aborted) {
     end = 0
     if (failure[1 /* outcome */][0 /* kind */] !== REDIRECTED) {
       const source = failure[0 /* index */]
@@ -1697,8 +1698,6 @@ async function restoreLane(
   if (signal.aborted) {
     return
   }
-  // The first client load continues this lane if it loads the same entry.
-  const entry = router.history.location
   const location = router.updateLatestLocation()
   router.stores.location.set(location)
   const candidates = router.matchRoutes(location, { _controller: controller })
@@ -1853,7 +1852,8 @@ async function restoreLane(
     router._handoff = () => {
       router._handoff = undefined
       if (
-        router.history.location === entry &&
+        // Another history entry or another rewrite is parsed again.
+        router.latestLocation === location &&
         router._committed === committed &&
         !signal.aborted
       ) {

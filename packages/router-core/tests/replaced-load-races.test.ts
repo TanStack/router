@@ -159,6 +159,10 @@ describe.each(outcomes)('work of a replaced load that %s', (_name, finish) => {
           return gate.then(() => finish(late))
         },
       })
+      if (kind === 'beforeLoad') {
+        // The route file is only needed once the guard is done.
+        context.router.routesByPath['/page'].lazy(late)
+      }
       await context.router.load()
       const first = context.router.navigate({ to: '/page' })
       await vi.waitFor(() => expect(started).toHaveBeenCalledOnce())

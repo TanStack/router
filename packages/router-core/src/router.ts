@@ -1665,7 +1665,7 @@ export class RouterCore<
         }
       }
       const error = searchError ?? match.paramsError
-      if (opts?.throwOnError && error) {
+      if (opts?.throwOnError && error !== undefined) {
         throw error
       }
       match._notFound = false

@@ -416,14 +416,14 @@ in selective SSR; the unresolved client suffix follows normal navigation
 rules.
 
 Hydration is not a general `beforeLoad` cache. Its handoff is valid only for the
-first client load, for the history entry that was hydrated, and while the
-committed prefix is the one that hydration published; rejection, invalidation,
-or any later load returns to normal serial execution. That first load continues
-the hydrated lane without matching again and keeps its transported context while
-it completes a selective-SSR suffix. A preload never claims the lane. Frameworks
-must start the initial client load before descendant route code can preload;
-invoking a preload in the gap after raw `hydrate()` and before that load is
-outside the supported handoff protocol.
+first client load, for the parsed location that was hydrated, and while the
+committed prefix is the one that hydration published; rejection, another history
+entry or `rewrite`, invalidation, or any later load returns to normal serial
+execution. That first load continues the hydrated lane without matching again and
+keeps its transported context while it completes a selective-SSR suffix. A
+preload never claims the lane. Frameworks must start the initial client load
+before descendant route code can preload; invoking a preload in the gap after raw
+`hydrate()` and before that load is outside the supported handoff protocol.
 
 ## Loader data, cache entries, and flights
 
