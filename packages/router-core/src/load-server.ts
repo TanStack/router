@@ -413,6 +413,8 @@ export async function loadServerRoute(
   }
   let result: ServerLoadResult
   try {
+    // The canonical URL is built from these matches.
+    const matches = router.matchRoutes(next)
     const canonical = router.buildLocation({
       to: next.pathname,
       search: true,
@@ -432,7 +434,6 @@ export async function loadServerRoute(
       router.emit('onBeforeLoad', changeInfo)
     }
     signal?.throwIfAborted()
-    const matches = router.matchRoutes(next)
     // Keep forwarding cancellation until the awaited lane is accepted.
     lane = matches
     signal?.addEventListener('abort', abortLane, { once: true })

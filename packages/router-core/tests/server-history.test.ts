@@ -250,10 +250,10 @@ test('server navigation listeners can subscribe to the upcoming load', async () 
   expect(events).toEqual(['onBeforeNavigate', 'onBeforeLoad', 'beforeLoad'])
 })
 
-test('server loads without listeners still check cancellation before matching', async () => {
+test('server loads without listeners still check cancellation before loading', async () => {
   const controller = new AbortController()
   const cancellation = new Error('disconnected')
-  const loaderDeps = vi.fn(() => ({}))
+  const beforeLoad = vi.fn()
   const router = createTestRouter({
     isServer: true,
     routeTree: new BaseRootRoute({
@@ -261,14 +261,14 @@ test('server loads without listeners still check cancellation before matching', 
         controller.abort(cancellation)
         return {}
       },
-      loaderDeps,
+      beforeLoad,
     }),
   })
 
   await expect(loadServerResponse(router, '/', controller.signal)).rejects.toBe(
     cancellation,
   )
-  expect(loaderDeps).not.toHaveBeenCalled()
+  expect(beforeLoad).not.toHaveBeenCalled()
 })
 
 test.each(['beforeLoad', 'loader'] as const)(
