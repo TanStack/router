@@ -302,64 +302,6 @@ test('a cached success retries through pending UI when an error is mounted', asy
   expect(screen.getByTestId('content')).toHaveTextContent('retried')
 })
 
-test('a cache-only success retries through pending UI over mounted success', async () => {
-  const retryStarted = deferred()
-  const retry = deferred()
-  let loaderCalls = 0
-
-  const rootRoute = createRootRoute({ component: Outlet })
-  const pageRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: '/page',
-    shouldReload: true,
-    loader: {
-      staleReloadMode: 'blocking',
-      handler: () => {
-        const generation = ++loaderCalls
-        if (generation === 3) {
-          retryStarted.resolve()
-          return retry.promise.then(() => `generation ${generation}`)
-        }
-        return `generation ${generation}`
-      },
-    },
-    component: () => (
-      <div data-testid="content">{pageRoute.useLoaderData()}</div>
-    ),
-    pendingComponent: () => <div data-testid="pending">Pending</div>,
-  })
-  const router = createRouter({
-    routeTree: rootRoute.addChildren([pageRoute]),
-    history: createMemoryHistory({ initialEntries: ['/page'] }),
-    defaultPendingMs: 0,
-    defaultPendingMinMs: 1,
-  })
-
-  render(<RouterProvider router={router} />)
-  expect(await screen.findByTestId('content')).toHaveTextContent('generation 1')
-
-  await router.preloadRoute({ to: '/page' })
-  expect(loaderCalls).toBe(2)
-  expect(screen.getByTestId('content')).toHaveTextContent('generation 1')
-
-  let navigation!: Promise<void>
-  await act(async () => {
-    navigation = router.navigate({ to: '/page' })
-    await retryStarted.promise
-  })
-
-  expect(await screen.findByTestId('pending')).toBeVisible()
-  expect(screen.getByTestId('content')).not.toBeVisible()
-
-  await act(async () => {
-    retry.resolve()
-    await navigation
-  })
-
-  expect(screen.queryByTestId('pending')).not.toBeInTheDocument()
-  expect(screen.getByTestId('content')).toHaveTextContent('generation 3')
-})
-
 test('a success hidden below an error boundary retries through pending UI', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.spyOn(console, 'warn').mockImplementation(() => {})

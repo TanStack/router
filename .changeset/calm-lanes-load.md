@@ -24,6 +24,7 @@ Changes:
 
 - `router.invalidate()` and loading the current URL again keep the same `location` object, so components that only read the location do not render again.
 - `useMatch` in React and Solid runs `select` when its own match changes, not when another route starts or ends loading.
+- A page that is on screen no longer makes room for its pending component when newer data for it was only preloaded, for example by hovering a link to it.
 - `router.preloadRoute()` resolves only after its running loaders have settled, also when the preload is canceled. It rejects when its location cannot be matched, like `router.navigate()`.
 - `href` wins over `to` in `navigate({ href, to, reloadDocument: true })`, like in every other navigation.
 - A `validateSearch` object with neither `parse` nor `~standard` is a search validation error. It used to be ignored.

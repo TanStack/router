@@ -1004,7 +1004,6 @@ async function executeClientLane(
       if (
         visible?.id !== match.id ||
         visible.status !== 'success' ||
-        match.preload ||
         // `invalidate` can ask for pending UI.
         (match.invalid && match.status === 'pending')
       ) {

@@ -819,11 +819,10 @@ Pending UI is presentation, not partial semantic commit.
 A match that is on screen as a success when a load starts stays there while its
 `beforeLoad` or a blocking loader runs again. This also holds in a presentation
 that is not committed, such as a layout above the pending UI of its page.
-`isFetching` exposes that work without replacing its rendered UI. A match whose
-newer data was only preloaded, a different match ID, or a success below an outlet
-in which the committed page shows a failure does not count as on screen and
-remains eligible for pending UI. So does a match that
-`invalidate({ forcePending: true })` selected.
+`isFetching` exposes that work without replacing its rendered UI. A different
+match ID, or a success below an outlet in which the committed page shows a
+failure, does not count as on screen and remains eligible for pending UI. So
+does a match that `invalidate({ forcePending: true })` selected.
 
 The initial pending offer for an unknown URL waits until the match that displays
 it is known. This prevents the pending UI of an ancestor from replacing the
