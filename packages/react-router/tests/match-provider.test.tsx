@@ -136,6 +136,35 @@ test('a staying page only remounts when its selected search key changes', async 
   expect(screen.getByRole('button')).toHaveTextContent('Count 0')
 })
 
+test('a page remounts when its remount key changes between falsy values', async () => {
+  const root = createRootRoute()
+  const page = createRoute({
+    getParentRoute: () => root,
+    path: '/',
+    validateSearch: (search: Record<string, unknown>) => ({
+      page: search.page as number | boolean | string | undefined,
+    }),
+    remountDeps: ({ search }) => search.page,
+    component: function Page() {
+      const [count, setCount] = React.useState(0)
+      return <button onClick={() => setCount(count + 1)}>Count {count}</button>
+    },
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([page]),
+    history: createMemoryHistory(),
+  })
+  await router.load()
+  render(<RouterProvider router={router} />)
+
+  for (const value of [0, false, '', undefined, 0]) {
+    act(() => screen.getByRole('button').click())
+    expect(screen.getByRole('button')).toHaveTextContent('Count 1')
+    await act(() => router.navigate({ to: '/', search: { page: value } }))
+    expect(screen.getByRole('button')).toHaveTextContent('Count 0')
+  }
+})
+
 test('a route that opts out of Suspense lets its parent show the fallback', async () => {
   const gate = createControlledPromise<void>()
   const root = createRootRoute()
