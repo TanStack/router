@@ -53,7 +53,7 @@ const canWrapInSuspense = (
   ssr === 'data-only' ||
   !((isServer ?? router.isServer) || router.ssr)
 
-export const Match = React.memo(function MatchImpl({
+export const Match = /* @__PURE__ */ React.memo(function MatchImpl({
   routeId,
 }: {
   routeId: string
@@ -206,24 +206,15 @@ export const MatchInner = React.memo(function MatchInnerImpl({
   const router = useRouter()
   const routeId = match.routeId
   const route = router.routesById[routeId] as AnyRoute
-  const key = React.useMemo(() => {
-    const remountFn =
-      route.options.remountDeps ?? router.options.defaultRemountDeps
-    const remountDeps = remountFn?.({
-      routeId,
-      loaderDeps: match.loaderDeps,
-      params: match._strictParams,
-      search: match._strictSearch,
-    })
-    return remountDeps ? JSON.stringify(remountDeps) : undefined
-  }, [
+  const remountDeps = (
+    route.options.remountDeps ?? router.options.defaultRemountDeps
+  )?.({
     routeId,
-    match.loaderDeps,
-    match._strictParams,
-    match._strictSearch,
-    route.options.remountDeps,
-    router.options.defaultRemountDeps,
-  ])
+    loaderDeps: match.loaderDeps,
+    params: match._strictParams,
+    search: match._strictSearch,
+  })
+  const key = remountDeps ? JSON.stringify(remountDeps) : undefined
   const out = React.useMemo(() => {
     const Comp = route.options.component ?? router.options.defaultComponent
     return Comp ? <Comp key={key} /> : <Outlet />
