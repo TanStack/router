@@ -35,42 +35,36 @@ afterEach(async () => {
 })
 
 describe('route boundary component preloads', () => {
-  test.each([false, true])(
-    'a failed layout does not wait for unreachable child options (server=%s)',
-    async (isServer) => {
-      const options = createControlledPromise<void>()
-      pendingGates.push(options)
-      const failure = new Error('layout')
-      const root = new BaseRootRoute({})
-      const layout = new BaseRoute({
-        getParentRoute: () => root,
-        path: 'app',
-        errorComponent: () => null,
-        loader: () => {
-          throw failure
-        },
-      })
-      const child = new BaseRoute({
-        getParentRoute: () => layout,
-        path: 'child',
-        beforeLoad: () => {
-          throw new Error('guard')
-        },
-      }).lazy(async () => {
-        await options
-        return { options: { id: '/app/child' } }
-      })
-      const router = createTestRouter({
-        routeTree: root.addChildren([layout.addChildren([child])]),
-        history: createMemoryHistory({ initialEntries: ['/app/child'] }),
-        isServer,
-      })
-      pendingLoads.push(router.load())
-      await vi.waitFor(() =>
-        expect(router.state.matches[1]?.error).toBe(failure),
-      )
-    },
-  )
+  test('a failed layout does not wait for unreachable child options', async () => {
+    const options = createControlledPromise<void>()
+    pendingGates.push(options)
+    const failure = new Error('layout')
+    const root = new BaseRootRoute({})
+    const layout = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'app',
+      errorComponent: () => null,
+      loader: () => {
+        throw failure
+      },
+    })
+    const child = new BaseRoute({
+      getParentRoute: () => layout,
+      path: 'child',
+      beforeLoad: () => {
+        throw new Error('guard')
+      },
+    }).lazy(async () => {
+      await options
+      return { options: { id: '/app/child' } }
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([layout.addChildren([child])]),
+      history: createMemoryHistory({ initialEntries: ['/app/child'] }),
+    })
+    pendingLoads.push(router.load())
+    await vi.waitFor(() => expect(router.state.matches[1]?.error).toBe(failure))
+  })
 
   test('unused pending UI does not delay a lazy options failure', async () => {
     const pending = createControlledPromise<void>()

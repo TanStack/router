@@ -7,11 +7,13 @@ import {
   Outlet,
   RouterProvider,
   Scripts,
+  createLazyRoute,
   createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
   lazyRouteComponent,
+  notFound,
   useRouter,
 } from '../src'
 import { createRequestHandler, renderRouterToString } from '../src/ssr/server'
@@ -182,6 +184,54 @@ describe('hydration terminal lane', () => {
       await vi.waitFor(() => expect(container).toHaveTextContent('Recovered'))
       expect(container.querySelector('main')).toBe(layout)
       expect(loader).toHaveBeenCalledTimes(2)
+    },
+  )
+
+  test.each([
+    ['error', 500],
+    ['notFound', 404],
+  ] as const)(
+    'hydrates the view for the %s of a guard that only exists in a lazy route file',
+    async (failure, status) => {
+      function makeRouter(isServer: boolean) {
+        const root = createRootRoute({
+          shellComponent: ({ children }) => (
+            <>
+              {children}
+              <Scripts />
+            </>
+          ),
+        })
+        const page = createRoute({
+          getParentRoute: () => root,
+          path: '/',
+          beforeLoad: () => {
+            throw failure === 'error' ? new Error('guard failed') : notFound()
+          },
+        }).lazy(async () =>
+          createLazyRoute('/')({
+            errorComponent: () => <p>error of the page</p>,
+            notFoundComponent: () => <p>notFound of the page</p>,
+          }),
+        )
+        return createRouter({
+          routeTree: root.addChildren([page]),
+          history: createMemoryHistory(),
+          isServer,
+          scrollRestoration: true,
+          defaultErrorComponent: () => <p>default view</p>,
+          defaultNotFoundComponent: () => <p>default view</p>,
+        })
+      }
+
+      // Nothing has imported the file before this request.
+      const container = await renderServer(makeRouter(true), status)
+      expect(container).toHaveTextContent(`${failure} of the page`)
+      const view = container.querySelector('p')
+
+      await hydrateApp(container, makeRouter(false))
+      expect(container.querySelector('p')).toBe(view)
+      expect(container).toHaveTextContent(`${failure} of the page`)
     },
   )
 

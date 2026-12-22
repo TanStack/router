@@ -213,6 +213,17 @@ async function executeServerLane(
 
   if (!redirect) {
     if (failure) {
+      // The view for it can be in a `.lazy` file. The first request of a process
+      // has to find it like every later one, and like the browser.
+      const files = matches
+        .slice(0, end + 1)
+        .map(
+          (match) => match.ssr === true && loadOptions(getRoute(router, match)),
+        )
+      if (files.some(Boolean)) {
+        await Promise.allSettled(files)
+        signal?.throwIfAborted()
+      }
       // Nothing below the match that displays a guard failure is loaded.
       end = Math.min(end, getBoundary(router, matches, failure)[0] + 1)
     }
@@ -283,8 +294,7 @@ async function executeServerLane(
 
   let status: 200 | 404 | 500 = shown ? 404 : 200
   if (failure) {
-    // A guard failure keeps the match that was chosen before the loaders ran.
-    visible = (failure[2] ?? getBoundary(router, matches, failure))[1]
+    visible = getBoundary(router, matches, failure)[1]
     shown = installFailure(matches, failure)
     status = failure[1][0] === ERROR ? 500 : 404
   }

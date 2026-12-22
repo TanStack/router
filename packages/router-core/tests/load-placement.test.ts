@@ -151,20 +151,14 @@ test.each(['beforeLoad', 'loader'] as const)(
   },
 )
 
-test('a server guard failure stays with the layout that was chosen to display it', async () => {
+test('every request of a server shows a guard failure in the layout whose lazy file has the view', async () => {
   const failure = new Error('guard')
-  const gate = createControlledPromise<void>()
-  const rootLoader = vi.fn<() => unknown>().mockReturnValueOnce(gate)
-  const root = new BaseRootRoute({
-    errorComponent: () => null,
-    loader: rootLoader,
-  })
-  const loader = vi.fn(() => 'section')
+  const root = new BaseRootRoute({ errorComponent: () => null })
   // Route definitions are shared between requests.
   const section = new BaseRoute({
     getParentRoute: () => root,
     path: 'section',
-    loader,
+    loader: () => 'section',
   }).lazy(async () => ({ options: { errorComponent: () => null } }) as any)
   const item = new BaseRoute({
     getParentRoute: () => section,
@@ -174,26 +168,23 @@ test('a server guard failure stays with the layout that was chosen to display it
     },
   })
   const routeTree = root.addChildren([section.addChildren([item])])
-  const request = (path: string) => {
+
+  for (const request of ['first', 'second']) {
     const router = createTestRouter({
       routeTree,
-      history: createMemoryHistory({ initialEntries: [path] }),
+      history: createMemoryHistory({ initialEntries: ['/section/item'] }),
       isServer: true,
     })
-    return [router, loadServerResponse(router, path)] as const
+    const response = await loadServerResponse(router, '/section/item')
+
+    expect(response.status, request).toBe(500)
+    expect(router.state.matches[0]!.error, request).toBeUndefined()
+    expect(router.state.matches[1], request).toMatchObject({
+      status: 'success',
+      error: failure,
+      loaderData: 'section',
+    })
   }
-
-  const [router, response] = request('/section/item')
-  await vi.waitFor(() => expect(rootLoader).toHaveBeenCalledOnce())
-  // Another request imports the section's route file in the meantime.
-  await request('/section')[1]
-  gate.resolve()
-
-  expect((await response).status).toBe(500)
-  expect(router.state.matches[0]!.error).toBe(failure)
-  // The section is hidden: it never loaded for this request.
-  expect(router.state.matches[1]!.status).toBe('pending')
-  expect(loader).toHaveBeenCalledOnce()
 })
 
 test('a hidden route does not keep the failure of an earlier load', async () => {

@@ -610,7 +610,10 @@ route options that are installed at that moment and never starts or awaits a
 lazy import. A handler declared only in a `route.lazy()` file therefore counts
 once that file is loaded: loader failures are placed after the lazy options of
 the lane settled, guard failures are placed before they are requested. The
-component of the selected handler is then prepared before the lane commits.
+server is the exception: it imports the files of the failed route and its
+parents first. Otherwise the first request of a process would render another
+view than later requests and the hydrating browser. The component of the
+selected handler is then prepared before the lane commits.
 
 ## Outcomes and failure selection
 
@@ -660,7 +663,8 @@ Route context, validation, and `beforeLoad` run parent-first. The first terminal
 serial outcome stops descent.
 
 A serial error or not-found chooses the match that displays it right away,
-from the route options installed at that moment. Loaders and lazy route options
+from the route options installed at that moment. The server first installs the
+lazy route options down to the throwing route. Loaders and lazy route options
 run for the matches through that displaying match, but never for the throwing
 route or anything between the two: those matches are not rendered. A failure
 of one of the loaders that did run replaces the serial failure, because it is
@@ -702,9 +706,9 @@ on the path has an explicit handler, the router default or the built-in view
 is displayed at the start of the search.
 A healthy handling ancestor stays successful and renders the fallback in its
 outlet (`_error` or `_notFound`), even for an undefined payload. A failed route
-or explicitly targeted non-root handler is replaced. The search is synchronous
-and its result stays on the failure for the rest of the load, so a concurrent
-import cannot move it.
+or explicitly targeted non-root handler is replaced. The search is synchronous.
+On the client its result stays on the failure for the rest of the load, so a
+concurrent import cannot move it.
 
 A global path miss is terminal by `_notFound` even when the selected match
 remains successful and has no error attached. An explicit not-found reduced to

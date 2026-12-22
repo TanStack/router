@@ -13,7 +13,7 @@ Load failures follow simpler rules:
 
 - When several routes fail in one load, the failure closest to the root is shown.
 - `notFound({ routeId })` accepts the throwing route or one of its matched parents. Any other ID is ignored.
-- The handler is chosen from the route options available when the failure is placed. A `beforeLoad` or validation failure is placed before a `route.lazy()` file is imported, so declare the `errorComponent` or `notFoundComponent` for those failures in the route's main file.
+- In the browser, a `beforeLoad` or validation failure is displayed without waiting for a `route.lazy()` file. Declare the `errorComponent` or `notFoundComponent` for those failures in the route's main file.
 - When `beforeLoad` fails, loaders of routes hidden by the fallback do not run. Stale data of the routes above it refreshes in the background.
 - A `beforeLoad` that returns synchronously no longer waits a microtask before the next guard runs. To leave the route, throw `redirect()` instead of queueing a navigation from the hook.
 - For a load failure, `errorComponent: false` and `notFoundComponent: false` count as not set: the next parent with a handler displays it, otherwise the router default does.
