@@ -702,7 +702,7 @@ async function executeClientLane(
     const route = getRoute(router, match)
     const routeOptions = route.options
     const routeLoader = routeOptions.loader
-    let successful = match.status === 'success'
+    const successful = match.status === 'success'
     const parent = parentTarget ?? matches[index - 1]
     const parentLoaded = parentLoad
     // Even a warm parent delivers asynchronously so observers cannot
@@ -748,7 +748,6 @@ async function executeClientLane(
         } catch (cause) {
           // Fails like the loader itself.
           reload = true
-          successful = false
           loader = () => {
             throw cause
           }
@@ -1514,10 +1513,6 @@ export async function loadClientRoute(
       router.stores.status.set('pending')
       router.stores.location.set(location)
     })
-    // Hydration already shows the fallback of its first unresolved match.
-    if (resolvedPrefix) {
-      offerPending(router, tx)
-    }
   }
   try {
     // An explicit synchronous load publishes ready pending work before paint.

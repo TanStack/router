@@ -1390,6 +1390,117 @@ describe('public hydration contracts', () => {
     },
   )
 
+  test('a layout whose context fails is neither skipped nor hidden from what follows', async () => {
+    // The server sent an error page. The browser fails above it, once.
+    const context = vi.fn(() => {
+      if (context.mock.calls.length === 1) {
+        throw new Error('client context failed')
+      }
+      return { user: 'Ada' }
+    })
+    const head = vi.fn(
+      ({ match }: { match: { context: { user: string } } }) => ({
+        meta: [{ title: `Hello ${match.context.user.toUpperCase()}` }],
+      }),
+    )
+    const rootRoute = new BaseRootRoute({})
+    const layoutRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/layout',
+      context,
+    })
+    const pageRoute = new BaseRoute({
+      getParentRoute: () => layoutRoute,
+      path: '/page',
+      loader: () => 'client page',
+      head: head as any,
+      errorComponent: () => 'Page error',
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([layoutRoute.addChildren([pageRoute])]),
+      history: createMemoryHistory({ initialEntries: ['/layout/page'] }),
+      isServer: false,
+    })
+    const matches = router.matchRoutes(router.stores.location.get())
+    installHydrationPayload(
+      mockWindow,
+      matches.map((match) => ({
+        i: dehydrateSsrMatchId(match.id),
+        ...(match.routeId === pageRoute.id
+          ? { s: 'error' as const, e: new Error('server page failed') }
+          : { s: 'success' as const }),
+        ssr: true,
+        u: Date.now(),
+      })),
+    )
+
+    await hydrate(router)
+    // Without the context of its layout, the page cannot render its head.
+    expect(head).not.toHaveBeenCalled()
+
+    await router.load()
+    expect(router.state.matches).toMatchObject([
+      { status: 'success' },
+      { status: 'success', context: { user: 'Ada' } },
+      {
+        status: 'success',
+        loaderData: 'client page',
+        meta: [{ title: 'Hello ADA' }],
+      },
+    ])
+  })
+
+  test('a data-only layout keeps its pending UI when the context of its page fails', async () => {
+    const context = vi.fn(() => {
+      if (context.mock.calls.length === 1) {
+        throw new Error('client context failed')
+      }
+      return {}
+    })
+    const rootRoute = new BaseRootRoute({})
+    const layoutRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/layout',
+      ssr: 'data-only',
+      pendingComponent: () => 'Loading',
+    })
+    const pageRoute = new BaseRoute({
+      getParentRoute: () => layoutRoute,
+      path: '/page',
+      context,
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([layoutRoute.addChildren([pageRoute])]),
+      history: createMemoryHistory({ initialEntries: ['/layout/page'] }),
+      isServer: false,
+    })
+    const matches = router.matchRoutes(router.stores.location.get())
+    installHydrationPayload(
+      mockWindow,
+      matches.map((match, index) => ({
+        i: dehydrateSsrMatchId(match.id),
+        s: 'success' as const,
+        ssr: index ? ('data-only' as const) : true,
+        u: Date.now(),
+      })),
+    )
+
+    await hydrate(router)
+    // The server rendered the pending UI of the layout.
+    expect(router.state.matches[1]).toMatchObject({
+      routeId: layoutRoute.id,
+      status: 'pending',
+      ssr: 'data-only',
+    })
+
+    await router.load()
+    expect(router.state.matches.map((match) => match.status)).toEqual([
+      'success',
+      'success',
+      'success',
+    ])
+  })
+
   test('a page that the server did not know shows its pending UI with its route context and assets', async () => {
     const rootRoute = new BaseRootRoute({ context: () => ({ root: 'root' }) })
     const pageRoute = new BaseRoute({
@@ -1412,6 +1523,14 @@ describe('public hydration contracts', () => {
         ssr: true,
         u: Date.now(),
       },
+      // The server rendered another page. Its guard says nothing about this one.
+      {
+        i: 'another page',
+        s: 'success',
+        b: { secret: 'of the other page' },
+        ssr: true,
+        u: Date.now(),
+      },
     ])
 
     await hydrate(router)
@@ -1419,7 +1538,10 @@ describe('public hydration contracts', () => {
     expect(router.state.matches.at(-1)).toMatchObject({
       routeId: pageRoute.id,
       status: 'pending',
-      context: { root: 'root', page: 'page of root' },
+    })
+    expect(router.state.matches.at(-1)!.context).toEqual({
+      root: 'root',
+      page: 'page of root',
     })
     expect(
       _getAssetMatches(router.state.matches).map((match) => match.routeId),
