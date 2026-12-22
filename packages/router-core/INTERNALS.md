@@ -73,7 +73,8 @@ The main authorities are:
 | `_tx`                        | The client navigation allowed to commit and publish foreground flow |
 | `_preflight`                 | The current client plan or asynchronous hydration reconstruction    |
 | `_handoff`                   | The one-time offer of a hydrated lane to the first client load      |
-| `_committed`                 | The accepted current lane and lifecycle/background identity base    |
+| `_committed`                 | The accepted current lane, base of planning and background work     |
+| `_entered`                   | The matches that the last navigation rendered, for lifecycle hooks  |
 | `stores.published`           | The exact match array offered to the renderer                       |
 | `stores.matches`             | The same presentation with live fetching progress for users         |
 | `router._cache`              | Off-screen loader generations preferred during same-ID planning     |
@@ -119,9 +120,11 @@ The rewrite deliberately separates two views of matches.
 
 ### Semantic matches
 
-`_committed` is the accepted current semantic lane. It supplies lifecycle
-identity and is the exact base checked before a background publication. Pending
-presentation never replaces it as a planning base.
+`_committed` is the accepted current semantic lane and the base for planning and
+background work. Pending presentation never replaces it. Users can hold its
+objects, so a change such as a new `isFetching` phase replaces the match with a
+copy. `_entered` keeps the matches that the last navigation rendered: lifecycle
+hooks compare navigations, not background refreshes in between.
 
 For an individual match ID, matching first consults `router._cache` and then
 falls back to `_committed`. A cached loader generation can therefore shadow the
@@ -198,6 +201,12 @@ only after the framework transition acknowledgement settles. Settlement, not a
 result separately permits `onRendered` and pending minimum timing. Server
 publication and hydration perform their request/initial-load handoffs directly,
 as described below.
+
+`_base` holds what `buildLocation` reads from the location it starts from: the
+full path of its deepest route, its search, and its params. Matching a location
+sets it, so relative links cost no second match once the location is loaded.
+Preloads leave it alone. Before a build reads another location, that location is
+matched first.
 
 ### Canonical locations and rewrites
 
@@ -349,14 +358,13 @@ signal and can synchronously reenter user code, so an old generation must never
 be released while it still appears to be the accepted owner. The committed lane
 is also removed from the transaction's private ownership before publication.
 
-Every asynchronous navigation or presentation publication checks `_tx`
-immediately before the write. Background publication additionally checks the
-exact committed base array from which it was derived. Per-match cache admission
-is not lane publication: it requires the producing lane's controller to remain
-live and the cache entry captured during planning to remain the exact current
-entry. Navigation lanes use their transaction controller, while preloads use
-their independently owned controller. Private preload redirect continuation
-uses the active preload entry as its additional authority.
+Every asynchronous navigation, background or presentation publication checks
+`_tx`, or the signal of its transaction, immediately before the write. Per-match
+cache admission is not lane publication: it requires the producing lane's
+controller to remain live and the cache entry captured during planning to remain
+the exact current entry. Navigation lanes use their transaction controller,
+while preloads use their independently owned controller. Private preload
+redirect continuation uses the active preload entry as its additional authority.
 
 ## `beforeLoad`: execution and hydration
 
@@ -935,9 +943,9 @@ strand the acknowledgement promise.
 `isFetching` is public presentation state. It is observable during asynchronous
 `beforeLoad`, normal loaders, and background loader refreshes. A phase change
 replaces only the matching live route atom, not a previous snapshot or the
-renderer's publication. New plans start with no inherited fetching phase.
-When filtering an invalidation of the displayed committed lane, use its live
-progress, not the phase captured when it was offered.
+renderer's publication. The committed match changes its phase together with the
+presented one, so the filter of an invalidation sees live progress. New plans
+start with no inherited fetching phase.
 
 For a foreground navigation this means the destination match exposes its phase
 once the destination lane is presented. Before pending publication, a
@@ -969,24 +977,18 @@ hooks cannot mutate committed objects without a store publication. The clones
 hold no leases of their own. Once published, they take over those of the
 matches they replace.
 
-Final background publication requires both:
-
-```text
-router._tx is the owner
-router._committed is the exact base
-```
-
-If either check fails, the entire staged lane is discarded; the load that
-replaced this one has already released its candidates. A successful background
-publication takes them out of the transaction and replaces
-the semantic/presented lane atomically but does not change location, foreground
-status, or foreground navigation lifecycle events.
+Final background publication requires that the transaction is still current.
+Whatever else replaces the committed lane starts a load, and that load ends this
+one. The entire staged lane is then discarded; the new load has already released
+its candidates. A successful background publication takes them out of the
+transaction and replaces the semantic/presented lane atomically but does not
+change location, foreground status, or foreground navigation lifecycle events.
 
 Foreground completion does not join background publication. After the
 foreground acknowledgement, the refresh continues independently and may publish
 before or after `resolvedLocation`, `idle`, and `onResolved`. Active work
 remains publicly observable through `isFetching`; any later publication still
-requires the owner/base identity check.
+requires the check of the transaction.
 
 An error or not-found from background work also stays private through reduction
 and projection, then may atomically replace the successful base with the full
@@ -1004,14 +1006,13 @@ transaction path. It does not turn `stores.matches` into a planning lane.
 
 Filtered invalidation evaluates committed, cached, active-transaction, and
 active-preload matches and collects the selected match IDs. Every committed and
-cached generation with one of those IDs is made invalid. Cached matches are
-already settled successes, so their data owner is marked invalid in place.
-Matching active preload owners are retired and their matches released first,
-which prevents older speculative work from clearing that stale mark or
-publishing fresh cache data; the lane signal remains the publication fence if
+cached generation with one of those IDs is replaced by an invalid copy, which
+takes over its flight lease. The loader discovery entries are detached, and
+matching active preloads are retired with their matches, before the superseding
+load starts. This prevents older speculative work from clearing the stale mark
+or publishing fresh cache data; the lane signal remains the publication fence if
 its loader outcome already fulfilled. A retired preload resolves with nothing
-once its current wait settles. The loader discovery entry is also detached
-before the superseding load. Unselected preload lanes remain active. This
+once its current wait settles. Unselected preload lanes remain active. This
 ID-wide rule prevents a cache-first or in-flight same-ID generation from
 escaping invalidation merely because a different generation was the one passed
 to the filter. Route context retains same-ID cacheability across this
@@ -1041,8 +1042,7 @@ loader flights from discovery, discards active preloads and cache entries, and
 rematches with committed/cache reuse disabled so obsolete params, context,
 loader data, or projected assets cannot seed the refreshed lane. Selected cache
 and preload resources are detached before their controllers are aborted. A
-refresh also replaces the committed array, which refuses a hydration handoff and
-drops a background refresh of the old lane.
+refresh also replaces the committed array, which refuses a hydration handoff.
 
 Before publication, a failed or superseded refresh leaves the painted
 presentation alone because its candidate is still private. Once published, the
@@ -1347,8 +1347,8 @@ algorithm here.
 - Does every asynchronous write recheck its exact owner immediately before the
   write: `_tx`, `_preflight`, `_handoff`, an active-preload controller, or the
   request signal?
-- Does a background publication check both its `_tx` and the exact `_committed`
-  base from which it was derived?
+- Does a background publication check that its `_tx` is still current? Does
+  everything else that replaces `_committed` start a load?
 - If an abort, lifecycle callback, or store publication can synchronously
   reenter, are replacement owners installed and discarded resources detached
   before that callback can run?

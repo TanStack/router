@@ -5,8 +5,6 @@ import { isRedirect } from './redirect'
 import {
   documentNavigation,
   getLocationChangeInfo,
-  lifecycleEnd,
-  runRouteLifecycle,
 } from './router'
 import { dehydrateSsrMatchId } from './ssr/ssr-match-id'
 import { isPromise } from './utils'
@@ -396,18 +394,19 @@ function setFetching(
     if (router._tx !== tx) {
       return
     }
-    // A background candidate and its still-private foreground match must
-    // change phase together. The transaction releases this array at commit.
+    // The foreground match of a background copy. The commit empties the lane.
     const foreground = tx[3 /* matches */][match.index]
     if (foreground) {
       foreground.isFetching = value
     }
   }
-  const store = router.stores.byRoute.get(match.routeId)
-  const presented = store?.get()
-  if (presented?.id === match.id && presented.isFetching !== value) {
-    store!.set({ ...presented, isFetching: value })
-  }
+  // Matches that a user can already hold never change: copies replace them.
+  const update = <T extends AnyRouteMatch | undefined>(current: T): T =>
+    current?.id === match.id && current.isFetching !== value
+      ? { ...current, isFetching: value }
+      : current
+  router._committed = router._committed.map(update)
+  router.stores.byRoute.get(match.routeId)?.set(update)
 }
 
 /**
@@ -952,9 +951,8 @@ async function executeClientLane(
       return followRedirect(router, tx, outcome)
     }
     // The committed matches stay as they are: the refresh publishes copies.
-    const next: Array<WorkMatch> = matches.map((match) => ({
+    const next: Array<WorkMatch> = router._committed.map((match) => ({
       ...match,
-      isFetching: false,
     }))
     const released = refreshing.map((candidate) => {
       const index = candidate.index
@@ -977,8 +975,7 @@ async function executeClientLane(
       await place(next, failure)
     }
     await projectLane(router, next, signal)
-    // Only the lane that is still on screen can be refreshed.
-    if (!signal.aborted && router._committed === matches) {
+    if (!signal.aborted) {
       tx[5 /* refreshing */] = []
       publishMatches(router, next)
       releaseMatches(router, released)
@@ -1229,7 +1226,6 @@ export function commitMatches(
   matches: Array<AnyRouteMatch>,
 ): void {
   const previous = router._committed
-  const previousEnd = router._lifecycleEnd
   const previousCached = router._cache
   const superseded = new Set<string>()
   for (const match of matches) {
@@ -1268,7 +1264,6 @@ export function commitMatches(
                 ...match,
                 context: {},
                 _flight: undefined,
-                isFetching: false,
               } as WorkMatch),
         )
       } else if (isCached) {
@@ -1284,11 +1279,43 @@ export function commitMatches(
   // The lane becomes committed before publication can synchronously reenter.
   tx[3 /* matches */] = []
   router._cache = cached
-  // Publish lifecycle membership with its branch before observers can reenter.
-  const nextEnd = (router._lifecycleEnd = lifecycleEnd(matches))
+  const entered = router._entered ?? []
+  const rendered = (router._entered = _getRenderedMatches(matches))
   publishMatches(router, matches)
   releaseMatches(router, departing)
-  runRouteLifecycle(router, previous, matches, previousEnd, nextEnd, tx)
+  runRouteLifecycle(router, tx, previous, entered, rendered)
+}
+
+/**
+ * Calls `onLeave`, then `onEnter` and `onStay`, from the root down. A hook can
+ * start another load, which ends this one.
+ */
+export function runRouteLifecycle(
+  router: AnyRouter,
+  tx: LoadTransaction,
+  // The entered matches with everything that changed since.
+  previous: Array<AnyRouteMatch>,
+  entered: Array<AnyRouteMatch>,
+  rendered: Array<AnyRouteMatch>,
+): void {
+  for (const { index, routeId } of entered) {
+    if (
+      router._tx === tx &&
+      !rendered.some((match) => match.routeId === routeId)
+    ) {
+      const match = previous[index]!
+      getRoute(router, match).options.onLeave?.(match)
+    }
+  }
+  for (const match of rendered) {
+    if (router._tx === tx) {
+      getRoute(router, match).options[
+        entered.some(({ routeId }) => routeId === match.routeId)
+          ? 'onStay'
+          : 'onEnter'
+      ]?.(match)
+    }
+  }
 }
 
 /**
@@ -1417,6 +1444,7 @@ export async function loadClientRoute(
   if (process.env.NODE_ENV !== 'production') {
     rematerialize = !!router._refreshNextLoad || !!router._tx?.[7 /* refresh */]
   }
+  router.updateLatestLocation()
   const location = router.latestLocation
   // Only the load that a redirect starts continues its count.
   const redirects = router._redirects || 0
@@ -1483,7 +1511,10 @@ export async function loadClientRoute(
   // An abort listener can start another load.
   if (router._tx === tx) {
     router.batch(() => {
-      for (const match of router.stores.matches.get()) {
+      for (const match of [
+        ...router._committed,
+        ...router.stores.matches.get(),
+      ]) {
         if (match.isFetching) {
           setFetching(router, match, false)
         }
@@ -1850,7 +1881,7 @@ export async function hydrate(router: AnyRouter): Promise<void> {
     }
   }
   router._committed = committed
-  router._lifecycleEnd = lifecycleEnd(committed)
+  router._entered = candidates.slice(0, accepted)
   router.batch(() => {
     router.stores.setMatches(presented)
     router.stores.status.set('idle')

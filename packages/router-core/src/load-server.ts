@@ -21,7 +21,7 @@ import {
   preparePending,
 } from './load-client'
 import { waitForReason } from './await-signal'
-import { getLocationChangeInfo, lifecycleEnd } from './router'
+import { getLocationChangeInfo } from './router'
 import { isPromise } from './utils'
 import type { IndexedOutcome } from './load-client'
 import type { ParsedLocation } from './location'
@@ -391,6 +391,19 @@ async function executeServerLane(
     }
   }
   return { type: 'render', status, matches }
+}
+
+// Nothing is entered below a failure.
+function lifecycleEnd(matches: Array<AnyRouteMatch>) {
+  return (
+    matches.findIndex(
+      (match) =>
+        match.status === 'error' ||
+        match.status === 'notFound' ||
+        match._error ||
+        match._notFound,
+    ) + 1
+  )
 }
 
 type ServerLoadOptions = NonNullable<Parameters<AnyRouter['load']>[0]>

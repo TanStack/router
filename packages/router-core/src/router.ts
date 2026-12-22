@@ -16,7 +16,6 @@ import {
   hasKeys,
   hasOwn,
   isDangerousProtocol,
-  last,
   nullReplaceEqualDeep,
   replaceEqualDeep,
 } from './utils'
@@ -108,7 +107,6 @@ import type {
 } from './routeInfo'
 import type {
   AnyRouteMatch,
-  MakeRouteMatch,
   MakeRouteMatchUnion,
   MatchRouteOptions,
 } from './Matches'
@@ -118,7 +116,7 @@ import type {
   NavigateFn,
 } from './RouterProvider'
 import type { Manifest, ManifestRouteAssets } from './manifest'
-import type { AnySchema, AnyValidator } from './validators'
+import type { AnySchema } from './validators'
 import type { NavigateOptions, ResolveRelativePath, ToOptions } from './link'
 import type {
   AnySerializationAdapter,
@@ -649,6 +647,37 @@ export interface MatchRoutesOpts {
   _rematerialize?: boolean
 }
 
+type Preload = [controller: AbortController, matches: Array<AnyRouteMatch>]
+
+function findPreloads(
+  router: AnyRouter,
+  filter: (match: AnyRouteMatch) => boolean,
+): Array<Preload> {
+  return [...(router._preloads ?? [])].filter(([, matches]) =>
+    matches.some((match) => filter(match)),
+  )
+}
+
+/**
+ * Cancels preloads and releases their loaders together with those of
+ * `discarded`. An abort listener can use the router, so nothing is left in its
+ * registries by then.
+ */
+function cancelPreloads(
+  router: AnyRouter,
+  preloads: Array<Preload>,
+  discarded: Array<AnyRouteMatch> = [],
+): void {
+  for (const [controller, matches] of preloads) {
+    router._preloads!.delete(controller)
+    discarded.push(...matches)
+  }
+  releaseMatches(router, discarded, true)
+  for (const [controller] of preloads) {
+    abort(controller)
+  }
+}
+
 function routeNeedsLoad(route: AnyRoute): unknown {
   return (
     route.options.loader ||
@@ -981,70 +1010,6 @@ export function _getUserHistoryState({
   return state
 }
 
-export function lifecycleEnd(matches: Array<AnyRouteMatch>) {
-  return (
-    matches.findIndex(
-      (match) =>
-        match.status === 'error' ||
-        match.status === 'notFound' ||
-        match._error ||
-        match._notFound,
-    ) + 1
-  )
-}
-
-// A stored background phase is only a snapshot. Read the live phase while
-// this exact generation is displayed and report idle after it leaves.
-function committedView(router: AnyRouter, match: AnyRouteMatch): AnyRouteMatch {
-  if (!match.isFetching) {
-    return match
-  }
-  return router.stores.published.get()[match.index] === match
-    ? router.stores.matches.get()[match.index]!
-    : { ...match, isFetching: false }
-}
-
-/** Run route lifecycle callbacks in leave/enter/stay phases. */
-export function runRouteLifecycle(
-  router: AnyRouter,
-  previous: Array<AnyRouteMatch>,
-  matches: Array<AnyRouteMatch>,
-  previousEnd: number | undefined,
-  nextEnd: number,
-  owner?: LoadTransaction,
-): void {
-  // Zero or undefined means the full branch; copy only at a fallback.
-  if (previousEnd) {
-    previous = previous.slice(0, previousEnd)
-  }
-  if (nextEnd) {
-    matches = matches.slice(0, nextEnd)
-  }
-  for (const match of previous) {
-    if (owner && router._tx !== owner) {
-      return
-    }
-    if (!matches.some((candidate) => candidate.routeId === match.routeId)) {
-      ;(router.routesById as Record<string, AnyRoute>)[
-        match.routeId
-      ]!.options.onLeave?.(committedView(router, match))
-    }
-  }
-  for (const match of matches) {
-    if (owner && router._tx !== owner) {
-      return
-    }
-    const route = (router.routesById as Record<string, AnyRoute>)[
-      match.routeId
-    ]!
-    route.options[
-      previous.some((candidate) => candidate.routeId === match.routeId)
-        ? 'onStay'
-        : 'onEnter'
-    ]?.(match)
-  }
-}
-
 /** Indexes and caches rebuilt together when the route tree changes. */
 type RouteTreeCaches<TRouteTree extends AnyRoute> =
   ProcessRouteTreeResult<TRouteTree> & {
@@ -1094,11 +1059,8 @@ export interface RouterCore<
   in out TDehydrated extends Record<string, any> = Record<string, any>,
 > {
   shouldViewTransition?: boolean | ViewTransitionOptions
-  /**
-   * Foreground lifecycle boundary survives invalidation/background statuses.
-   * Zero or undefined means the whole branch participates.
-   */
-  _lifecycleEnd?: number
+  /** The matches that the last navigation rendered, for the lifecycle hooks. */
+  _entered?: Array<AnyRouteMatch>
   /** Current client load transaction and owner of navigation writes. */
   _tx?: LoadTransaction
   /** What every commit and load waits for while the router is busy. */
@@ -2169,7 +2131,6 @@ export class RouterCore<
       return loadServerRoute(this, opts)
     }
 
-    this.updateLatestLocation()
     if (opts?.action) {
       this._scroll.h =
         opts.action.type === 'PUSH' || opts.action.type === 'REPLACE'
@@ -2234,67 +2195,43 @@ export class RouterCore<
       TDehydrated
     >
   > = (opts) => {
-    const committedMatches = this._committed
     const filter = opts?.filter
-    const preloads = this._preloads
-    const invalidIds = new Set<string>()
-    const consider = (match: AnyRouteMatch) => {
+    const selected = new Set<string>()
+    const select = (match: AnyRouteMatch) => {
       if (!filter || filter(match as MakeRouteMatchUnion<this>)) {
-        invalidIds.add(match.id)
+        selected.add(match.id)
       }
     }
-    for (const match of committedMatches) {
-      consider(filter ? committedView(this, match) : match)
-    }
-    this._cache.forEach(consider)
-    preloads?.forEach((matches) => matches.forEach(consider))
-    this._tx?.[3 /* matches */].forEach(consider)
-    const retired: Array<AbortController> = []
-    const discarded: Array<AnyRouteMatch> = []
-    for (const [controller, matches] of preloads ?? []) {
-      if (matches.some((match) => invalidIds.has(match.id))) {
-        preloads!.delete(controller)
-        retired.push(controller)
-        discarded.push(...matches)
-      }
-    }
-    const invalidate = (d: MakeRouteMatch<TRouteTree>) => {
-      if (invalidIds.has(d.id)) {
-        const route = this.routesById[d.routeId] as AnyRoute
-        const next = {
-          ...d,
-          invalid: true,
-          ...(opts?.forcePending && routeNeedsLoad(route)
-            ? ({ status: 'pending', error: undefined } as const)
-            : undefined),
-        }
-        // Invalidation replaces this owner; it does not create another lease.
-        ;(d as AnyRouteMatch & { _flight?: LoaderFlight })._flight = undefined
-        return next
-      }
-      return d
-    }
+    this._committed.forEach(select)
+    this._cache.forEach(select)
+    this._preloads?.forEach((matches) => matches.forEach(select))
+    this._tx?.[3 /* matches */].forEach(select)
 
-    this._committed = committedMatches.map(invalidate)
-    // Cache entries are settled successes. Retiring matching active preload
-    // owners makes an in-place stale mark sufficient while preserving data.
-    for (const [id, match] of this._cache) {
-      if (invalidIds.has(id)) {
-        match.invalid = true
-        if (opts?.forcePending) {
-          match.status = 'pending'
-        }
+    const mark = (match: AnyRouteMatch & { _flight?: LoaderFlight }) => {
+      if (!selected.has(match.id)) {
+        return match
       }
+      const next = { ...match, invalid: true }
+      // The copy takes over the loader.
+      match._flight = undefined
+      if (
+        opts?.forcePending &&
+        routeNeedsLoad(this.routesById[match.routeId] as AnyRoute)
+      ) {
+        next.status = 'pending'
+      }
+      return next
     }
-    // The superseding load must not discover any same-ID generation selected
-    // for replacement. Existing owners release it in their normal order.
-    for (const id of invalidIds) {
+    this._committed = this._committed.map(mark)
+    this._cache.forEach((match, id) => this._cache.set(id, mark(match)))
+    // The next load calls the loaders of the selected matches again.
+    for (const id of selected) {
       this._flights?.delete(id)
     }
-    releaseMatches(this, discarded)
-    for (const controller of retired) {
-      abort(controller)
-    }
+    cancelPreloads(
+      this,
+      findPreloads(this, (match) => selected.has(match.id)),
+    )
 
     this.shouldViewTransition = false
     return this.load({ sync: opts?.sync })
@@ -2338,40 +2275,16 @@ export class RouterCore<
   }
 
   clearCache: ClearCacheFn<this> = (opts) => {
-    const cached = this._cache
-    const preloads = this._preloads
-    const filter = opts?.filter
-    const discarded: Array<AnyRouteMatch> = []
-    const discardedIds: Array<string> = []
-    for (const [id, match] of cached) {
-      if (!filter || filter(match as MakeRouteMatchUnion<this>)) {
-        discardedIds.push(id)
-        discarded.push(match)
-      }
+    const filter = (opts?.filter ?? (() => true)) as (
+      match: AnyRouteMatch,
+    ) => boolean
+    // Every filter runs before anything changes.
+    const discarded = [...this._cache.values()].filter((match) => filter(match))
+    const preloads = findPreloads(this, filter)
+    for (const match of discarded) {
+      this._cache.delete(match.id)
     }
-    const retired: Array<AbortController> = []
-    for (const [controller, matches] of preloads ?? []) {
-      if (!filter || matches.some(filter as any)) {
-        retired.push(controller)
-        discarded.push(...matches)
-      }
-    }
-
-    // Run every public filter before changing authority, then prune both maps
-    // before releasing a public loader
-    // signal, whose abort listeners can synchronously reenter the router.
-    for (const id of discardedIds) {
-      cached.delete(id)
-    }
-    for (const controller of retired) {
-      preloads!.delete(controller)
-    }
-    // clearCache is a force-retirement boundary, so a final discarded lease
-    // must not use the normal zero-owner handoff window.
-    releaseMatches(this, discarded, true)
-    for (const controller of retired) {
-      abort(controller)
-    }
+    cancelPreloads(this, preloads, discarded)
   }
 
   loadRouteChunk: (route: AnyRoute) => Promise<void> | undefined =
@@ -2485,7 +2398,6 @@ if (process.env.NODE_ENV !== 'production') {
   RouterCore.prototype._replaceRouteChunk = replaceRouteChunk
   RouterCore.prototype._refreshRoute = async function () {
     this._serverResult = undefined
-    this.updateLatestLocation()
     await refreshClientRoute(this)
   }
 }

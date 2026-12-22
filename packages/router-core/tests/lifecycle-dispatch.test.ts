@@ -1,82 +1,148 @@
 import { expect, test } from 'vitest'
-import { lifecycleEnd, runRouteLifecycle } from '../src/router'
-import type { AnyRouteMatch, AnyRouter } from '../src'
-import type { LoadTransaction } from '../src/load-client'
+import { createMemoryHistory } from '@tanstack/history'
+import { BaseRootRoute, BaseRoute } from '../src'
+import { createTestRouter } from './routerTestUtils'
+import type { AnyRouteMatch } from '../src'
 
-test.each(['onLeave', 'onEnter', 'onStay'] as const)(
-  '%s supersession stops remaining lifecycle callbacks',
-  (callback) => {
-    const events: Array<string> = []
-    const owner = {} as LoadTransaction
-    const matches = ['parent', 'child'].map((routeId) => ({
-      routeId,
-      status: 'success',
-    })) as Array<AnyRouteMatch>
-    const router = {
-      _tx: owner,
-      routesById: Object.fromEntries(
-        matches.map(({ routeId }) => [
-          routeId,
-          {
-            options: {
-              [callback]: () => {
-                events.push(routeId)
-                router._tx = {} as LoadTransaction
-              },
-            },
-          },
-        ]),
-      ),
-    } as unknown as AnyRouter
-    const previous = callback === 'onEnter' ? [] : matches
-    const next = callback === 'onLeave' ? [] : matches
-    runRouteLifecycle(
-      router,
-      previous,
-      next,
-      lifecycleEnd(previous),
-      lifecycleEnd(next),
-      owner,
+type Hook = 'onEnter' | 'onStay' | 'onLeave'
+
+function setup(options: {
+  initialEntry: string
+  parentLoader?: () => unknown
+  onHook?: (event: string) => void
+}) {
+  const events: Array<string> = []
+  const hooks = (name: string) => {
+    const hook = (type: Hook) => (match: AnyRouteMatch) => {
+      const event = `${type}:${name}`
+      events.push(`${event}:${match.loaderData ?? ''}`)
+      options.onHook?.(event)
+    }
+    return {
+      onEnter: hook('onEnter'),
+      onStay: hook('onStay'),
+      onLeave: hook('onLeave'),
+    } as any
+  }
+  const root = new BaseRootRoute({})
+  const parent = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/parent',
+    loader: options.parentLoader,
+    errorComponent: {},
+    ...hooks('parent'),
+  })
+  const child = new BaseRoute({
+    getParentRoute: () => parent,
+    path: 'child',
+    ...hooks('child'),
+  })
+  const page = (name: string) =>
+    new BaseRoute({
+      getParentRoute: () => root,
+      path: `/${name}`,
+      ...hooks(name),
+    })
+  const router = createTestRouter({
+    routeTree: root.addChildren([
+      parent.addChildren([child]),
+      page('other'),
+      page('final'),
+    ]),
+    history: createMemoryHistory({ initialEntries: [options.initialEntry] }),
+  })
+  return { router, events }
+}
+
+test.each([
+  ['onLeave', '/parent/child', '/other'],
+  ['onEnter', '/other', '/parent/child'],
+  ['onStay', '/parent/child', '/parent/child?again=1'],
+] as const)(
+  'a navigation started by %s ends the remaining hooks of its load',
+  async (hook, from, to) => {
+    let navigation: Promise<void> | undefined
+    const { router, events } = setup({
+      initialEntry: from,
+      onHook: (event) => {
+        if (event === `${hook}:parent` && !navigation) {
+          navigation = router.navigate({ to: '/final' } as any)
+        }
+      },
+    })
+    await router.load()
+    events.length = 0
+    navigation = undefined
+
+    router.history.push(to)
+    await router.load()
+    await navigation
+    expect(router.state.location.pathname).toBe('/final')
+    // The page of the replaced load was already published, so it is left.
+    expect(events).toEqual(
+      {
+        onLeave: ['onLeave:parent:', 'onLeave:other:', 'onEnter:final:'],
+        onEnter: [
+          'onLeave:other:',
+          'onEnter:parent:',
+          'onLeave:parent:',
+          'onLeave:child:',
+          'onEnter:final:',
+        ],
+        onStay: [
+          'onStay:parent:',
+          'onLeave:parent:',
+          'onLeave:child:',
+          'onEnter:final:',
+        ],
+      }[hook],
     )
-    expect(events).toEqual(['parent'])
-    expect(matches).toHaveLength(2)
   },
 )
 
-test('saved fallback membership survives statuses changing before dispatch', () => {
-  const events: Array<string> = []
-  const previous = [
-    { routeId: 'parent', status: 'notFound' },
-    { routeId: 'child', status: 'success' },
-  ] as Array<AnyRouteMatch>
-  const previousEnd = lifecycleEnd(previous)
-  previous[0]!.status = 'pending'
-  const matches = previous.map((match) => ({
-    ...match,
-    status: 'success' as const,
-  }))
-  const router = {
-    routesById: Object.fromEntries(
-      matches.map(({ routeId }) => [
-        routeId,
-        {
-          options: {
-            onEnter: () => events.push(`enter:${routeId}`),
-            onStay: () => events.push(`stay:${routeId}`),
-            onLeave: () => events.push(`leave:${routeId}`),
-          },
-        },
-      ]),
-    ),
-  } as unknown as AnyRouter
-  runRouteLifecycle(
-    router,
-    previous,
-    matches,
-    previousEnd,
-    lifecycleEnd(matches),
-  )
-  expect(events).toEqual(['stay:parent', 'enter:child'])
-  expect(previous).toHaveLength(2)
-  expect(previous[0]!.status).toBe('pending')
+test('a match below a failure is entered once it shows', async () => {
+  let fails = true
+  const { router, events } = setup({
+    initialEntry: '/parent/child',
+    parentLoader: () => {
+      if (fails) {
+        throw new Error('parent failed')
+      }
+      return 'parent data'
+    },
+  })
+  await router.load()
+  expect(events).toEqual(['onEnter:parent:'])
+
+  fails = false
+  events.length = 0
+  // Marks the failed match as pending before the next load commits.
+  await router.invalidate({ forcePending: true })
+  expect(events).toEqual(['onStay:parent:parent data', 'onEnter:child:'])
+
+  events.length = 0
+  await router.navigate({ to: '/other' } as any)
+  expect(events).toEqual([
+    'onLeave:parent:parent data',
+    'onLeave:child:',
+    'onEnter:other:',
+  ])
+})
+
+test('onLeave receives the data of the latest background refresh', async () => {
+  let calls = 0
+  const { router, events } = setup({
+    initialEntry: '/parent/child',
+    parentLoader: () => `data ${++calls}`,
+  })
+  await router.load()
+  await router.invalidate()
+  await expect.poll(() => router.state.matches[1]!.loaderData).toBe('data 2')
+  events.length = 0
+  await router.navigate({ to: '/other' } as any)
+  expect(events).toEqual([
+    'onLeave:parent:data 2',
+    'onLeave:child:',
+    'onEnter:other:',
+  ])
 })
