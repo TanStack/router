@@ -43,7 +43,10 @@ export function preloadComponent(
   // Lazy components surface import errors at render time. The loader only
   // needs to know when preparation settled, never the imported value.
   const done = () => notify?.()
-  const work = (component as PreloadableObj | undefined)?.preload?.()
+  let work: Promise<void> | undefined
+  try {
+    work = (component as PreloadableObj | undefined)?.preload?.()
+  } catch {}
   if (!work) {
     done()
     return

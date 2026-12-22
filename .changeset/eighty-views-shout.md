@@ -9,7 +9,7 @@ Render load errors and not-found views in the nearest handling layout's outlet o
 
 When a layout displays the failure of a route below it, the `head`, `scripts` and `headers` of the failed route do not apply. Set response headers that the error page needs, such as `Cache-Control` or a content security policy, on the layout.
 
-Lazy component import errors surface during rendering. Use `beforeLoad` or `loader` for redirects, not component `preload` callbacks. Failures in `route.lazy()` still count as route load errors.
+Lazy component import errors surface during rendering. An error in a component's own `preload()` no longer fails the load, and the component renders. Use `beforeLoad` or `loader` for redirects, not component `preload` callbacks. Failures in `route.lazy()` still count as route load errors.
 
 Load failures follow simpler rules:
 
