@@ -2111,8 +2111,8 @@ export async function hydrate(router: AnyRouter): Promise<void> {
         if (!isCurrent()) {
           return
         }
-        if (!isTerminalMatch(match)) {
-          // Never present transported success without reconstructed context.
+        // Only a match that shows its own failure can do without its context.
+        if (match.status === 'success') {
           pendingBoundary = Math.min(pendingBoundary ?? index, index)
           retryFrom(index)
           break

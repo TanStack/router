@@ -12,6 +12,7 @@ import {
   BaseRootRoute,
   BaseRoute,
   createControlledPromise,
+  notFound,
   redirect,
 } from '../src'
 import { hydrate } from '../src/ssr/client'
@@ -764,6 +765,59 @@ describe('public hydration contracts', () => {
     expect(beforeLoad).not.toHaveBeenCalled()
     expect(loader).not.toHaveBeenCalled()
   })
+
+  test.each(['error', 'notFound'])(
+    'a layout that shows the %s of its page reports a context that fails in the browser',
+    async (failure) => {
+      const contextError = new Error('client context failed')
+      const onError = vi.fn()
+      const create = (isServer: boolean) => {
+        const rootRoute = new BaseRootRoute({})
+        const layoutRoute = new BaseRoute({
+          getParentRoute: () => rootRoute,
+          path: '/layout',
+          // For example a browser that blocks the storage API.
+          context: () => {
+            if (!isServer) {
+              throw contextError
+            }
+            return { user: 'Ada' }
+          },
+          onError,
+          errorComponent: () => 'Layout error',
+          notFoundComponent: () => 'Layout not found',
+        })
+        const pageRoute = new BaseRoute({
+          getParentRoute: () => layoutRoute,
+          path: '/page',
+          loader: () => {
+            throw failure === 'error' ? new Error('page failed') : notFound()
+          },
+        })
+        return createTestRouter({
+          routeTree: rootRoute.addChildren([
+            layoutRoute.addChildren([pageRoute]),
+          ]),
+          history: createMemoryHistory({ initialEntries: ['/layout/page'] }),
+          isServer,
+        })
+      }
+      mockWindow.$_TSR = await dehydrateToBootstrap(create(true), testManifest)
+      expect(onError).not.toHaveBeenCalled()
+      const router = create(false)
+
+      await hydrate(router)
+      // The provider only loads a location that is not resolved yet.
+      expect(router.state.resolvedLocation).toBeUndefined()
+      await router.load()
+
+      expect(onError.mock.calls).toEqual([[contextError]])
+      expect(router.state.matches[1]).toMatchObject({
+        status: 'error',
+        error: contextError,
+      })
+    },
+  )
 
   test('aborts the hydrated route context generation when the route is later left', async () => {
     const capturedSignals: Array<AbortSignal> = []

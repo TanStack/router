@@ -1257,7 +1257,9 @@ contains the complete locally matched lane, so a terminal server boundary does
 not make route membership disappear while its client reconstruction is
 retried. Transported loader data of the retired matches is dropped. Because
 `resolvedLocation` remains unset, normal initial client loading runs the failed
-route and the unresolved suffix again.
+route and the unresolved suffix again. Only a match that shows its own failure
+is kept without its context. A layout that displays the failure of a descendant
+still renders its page, so it is retried like any other match.
 
 For a non-terminal selective-SSR handoff, the semantic committed prefix is the
 complete contiguous transported prefix accepted as resolved. The first
