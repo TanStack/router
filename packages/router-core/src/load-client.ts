@@ -629,8 +629,12 @@ async function executeClientLane(
   const [controller, redirects, location] = tx
   const matches: Array<WorkMatch> = tx[3 /* matches */]
   const refreshing: Array<WorkMatch> = tx[5 /* refreshing */]
-  if (resolvedPrefix === matches.length) {
-    return
+  if (resolvedPrefix !== undefined) {
+    // Hydration left the pending UI of the first unresolved match on screen.
+    offerPending(router, tx)
+    if (resolvedPrefix === matches.length) {
+      return
+    }
   }
   const signal = controller.signal
   // The committed matches this lane was matched against.
@@ -1120,7 +1124,8 @@ function offerPending(router: AnyRouter, tx: LoadTransaction): void {
       isTerminalMatch(match) || isPresentedPending(match, presented[position]),
   )
   const match = matches[index] as WorkMatch | undefined
-  if (!match) {
+  // A failure that is already placed never makes room for pending UI.
+  if (!match || (match.error && !isPresentedPending(match, presented[index]))) {
     return
   }
   const options = getRoute(router, match).options
@@ -1199,9 +1204,7 @@ function pendingMinimum(
     if (
       session[3 /* shownBy */] &&
       remaining > 0 &&
-      _getRenderedMatches(tx[3 /* matches */]).some(
-        (match) => match.id === session[0 /* matchId */],
-      )
+      tx[3 /* matches */].some((match) => match.id === session[0 /* matchId */])
     ) {
       return new Promise((resolve) => setTimeout(resolve, remaining))
     }

@@ -832,6 +832,10 @@ A successful route without a loader still participates in chunk readiness and
 projection, but is not changed back to pending merely because a descendant has
 blocking work.
 
+A failure that a lane has already placed on its boundary never makes room for
+pending UI. The failure is shown as soon as the code of the visible pages is
+there, also when that code arrives last.
+
 When pending is offered:
 
 - the owning transition takes a flight-free snapshot of the complete
@@ -873,7 +877,8 @@ route order. An earlier boundary without pending UI therefore ends the minimum
 of a deeper fallback that is already painted, without replacing it. Once the
 deeper boundary is the first unresolved one again, core publishes the lane of
 the current transaction there, but the minimum does not start again. A fallback
-that was never shown keeps its reveal deadline.
+that was never shown keeps its reveal deadline. A failure that a layout above
+the fallback displays does not end the minimum.
 
 Hydration or a redirect can leave an already visible pending presentation
 without a pending session that owns its original acknowledgement. When there is
