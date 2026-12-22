@@ -1022,17 +1022,16 @@ async function executeClientLane(
   for (let index = 0; index < end && !signal.aborted; index++) {
     const match = matches[index]!
     if (index < retainedEnd) {
-      const committed = base[index]
       const visible = presented[index]
       if (
-        committed?.id !== match.id ||
-        committed.status !== 'success' ||
-        match.preload ||
         visible?.id !== match.id ||
-        visible.status !== 'success'
+        visible.status !== 'success' ||
+        match.preload ||
+        // `invalidate` can ask for pending UI.
+        (match.invalid && match.status === 'pending')
       ) {
         retainedEnd = index
-      } else if (hasOutlet(committed)) {
+      } else if (hasOutlet(visible)) {
         retainedEnd = index + 1
       }
     }

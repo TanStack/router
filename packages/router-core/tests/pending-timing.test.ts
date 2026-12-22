@@ -132,6 +132,88 @@ describe('pending UI timing', () => {
     expect(shown()).toEqual(['success', 2])
   })
 
+  test('a layout above a loading page stays while a newer navigation runs its guard again', async () => {
+    const pending = { pendingMs: 10, pendingComponent: () => null }
+    let guardMs = 0
+    const root = new BaseRootRoute({})
+    const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+    const layout = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/app',
+      beforeLoad: () => wait(guardMs),
+      ...pending,
+    })
+    const [one, two] = (['/one', '/two'] as const).map(
+      (path) =>
+        new BaseRoute({
+          getParentRoute: () => layout,
+          path,
+          loader: () => wait(1000),
+          ...pending,
+        }),
+    )
+    const router = createTestRouter({
+      routeTree: root.addChildren([home, layout.addChildren([one!, two!])]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+    })
+    renderUpdates(router)
+    await router.load()
+    const shown = () =>
+      router.state.matches
+        .slice(1)
+        .map((match) => `${match.routeId} ${match.status}`)
+
+    void router.navigate({ to: '/app/one' })
+    await vi.advanceTimersByTimeAsync(200)
+    expect(shown()).toEqual(['/app success', '/app/one pending'])
+
+    guardMs = 100
+    const navigation = router.navigate({ to: '/app/two' })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(shown()).toEqual(['/app success', '/app/one pending'])
+
+    await vi.advanceTimersByTimeAsync(100)
+    expect(shown()).toEqual(['/app success', '/app/two pending'])
+
+    await vi.advanceTimersByTimeAsync(1000)
+    await navigation
+    expect(shown()).toEqual(['/app success', '/app/two success'])
+  })
+
+  test.each([
+    { forcePending: false, status: 'success' },
+    { forcePending: true, status: 'pending' },
+  ])(
+    'a visible page is $status while its guard runs again with forcePending: $forcePending',
+    async ({ forcePending, status }) => {
+      const root = new BaseRootRoute({})
+      const page = new BaseRoute({
+        getParentRoute: () => root,
+        path: '/',
+        beforeLoad: () => wait(1000),
+        pendingMs: 0,
+        pendingComponent: () => null,
+      })
+      const router = createTestRouter({
+        routeTree: root.addChildren([page]),
+        history: createMemoryHistory({ initialEntries: ['/'] }),
+      })
+      renderUpdates(router)
+      const load = router.load()
+      await vi.advanceTimersByTimeAsync(1000)
+      await load
+      expect(router.state.matches[1]!.status).toBe('success')
+
+      const reload = router.invalidate({ forcePending })
+      await vi.advanceTimersByTimeAsync(500)
+      expect(router.state.matches[1]!.status).toBe(status)
+
+      await vi.advanceTimersByTimeAsync(500)
+      await reload
+      expect(router.state.matches[1]!.status).toBe('success')
+    },
+  )
+
   test('a page with a synchronous guard and nothing to load shows no pending UI', async () => {
     const root = new BaseRootRoute({})
     const home = new BaseRoute({ getParentRoute: () => root, path: '/' })

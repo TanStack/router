@@ -805,14 +805,13 @@ the client reconstructs hidden descendants without executing them.
 
 Pending UI is presentation, not partial semantic commit.
 
-An exact successful match remains successful while `beforeLoad` or a blocking
-loader revalidates it only when the same successful, non-not-found prefix is in
-both the transaction's committed base and its starting presentation.
-`isFetching` exposes that work without replacing its rendered UI. A cache-only
-success, a different match ID, or a success hidden below a terminal boundary has
-no retained presentation and remains eligible for pending UI. Explicit
-force-pending invalidation already changes the committed generation to pending
-and therefore overrides retention.
+A match that is on screen as a success when a load starts stays there while its
+`beforeLoad` or a blocking loader runs again. This also holds in a presentation
+that is not committed, such as a layout above the pending UI of its page.
+`isFetching` exposes that work without replacing its rendered UI. A match whose
+newer data was only preloaded, a different match ID, or a success hidden below a
+terminal boundary is not on screen and remains eligible for pending UI. So does a
+match that `invalidate({ forcePending: true })` selected.
 
 The initial pending offer for an unknown URL waits until the match that displays
 it is known. This prevents the pending UI of an ancestor from replacing the
