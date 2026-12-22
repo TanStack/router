@@ -24,7 +24,7 @@ export type StructuralSharingOption<
   ? OptionalStructuralSharing<TStructuralSharing, boolean>
   : unknown extends TRouter['routeTree']
     ? OptionalStructuralSharing<TStructuralSharing, boolean>
-    : TSelected extends ValidateJSON<TSelected>
+    : [TSelected] extends [ValidateJSON<TSelected>]
       ? OptionalStructuralSharing<TStructuralSharing, boolean>
       : DefaultStructuralSharingEnabled<TRouter> extends true
         ? RequiredStructuralSharing<TStructuralSharing, false>

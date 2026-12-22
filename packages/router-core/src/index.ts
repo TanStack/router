@@ -360,6 +360,7 @@ export type {
   UnionToIntersection,
   MergeAllObjects,
   MergeAll,
+  JSONValidationError,
   ValidateJSON,
   StrictOrFrom,
   LooseReturnType,

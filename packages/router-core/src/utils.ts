@@ -165,11 +165,63 @@ export type MergeAll<TUnion> =
   | MergeAllObjects<TUnion>
   | ExtractPrimitives<TUnion>
 
-export type ValidateJSON<T> = ((...args: Array<any>) => any) extends T
-  ? unknown extends T
-    ? never
-    : 'Function is not serializable'
-  : { [K in keyof T]: ValidateJSON<T[K]> }
+declare const JSON_VALIDATION_ERROR: unique symbol
+
+export interface JSONValidationError<in out TMessage extends string> {
+  [JSON_VALIDATION_ERROR]: TMessage
+}
+
+type JSONPrimitive =
+  | string
+  | number
+  | boolean
+  | bigint
+  | symbol
+  | null
+  | undefined
+  | void
+
+type JSONNonPlainObject =
+  | Date
+  | RegExp
+  | ReadonlyMap<any, any>
+  | ReadonlySet<any>
+  | WeakMap<any, any>
+  | WeakSet<any>
+  | PromiseLike<any>
+  | ArrayBuffer
+  | ArrayBufferView
+
+type ValidateJSONArray<T extends ReadonlyArray<any>> =
+  T extends Array<infer TItem>
+    ? Array<TItem> extends T
+      ? Array<ValidateJSON<TItem>>
+      : ValidateJSONMapped<T>
+    : T extends ReadonlyArray<infer TItem>
+      ? ReadonlyArray<TItem> extends T
+        ? ReadonlyArray<ValidateJSON<TItem>>
+        : ValidateJSONMapped<T>
+      : never
+
+type ValidateJSONMapped<T> = {
+  [K in keyof T]: ValidateJSON<T[K]>
+}
+
+export type ValidateJSON<T> = T extends JSONPrimitive
+  ? T
+  : T extends Function
+    ? JSONValidationError<'Function is not JSON-serializable; set structuralSharing: false'>
+    : T extends ReadonlyArray<any>
+      ? ValidateJSONArray<T>
+      : T extends JSONNonPlainObject
+        ? JSONValidationError<'Type is not JSON-serializable; set structuralSharing: false'>
+        : T extends object
+          ? [keyof T] extends [never]
+            ? string extends T
+              ? T
+              : JSONValidationError<'Type may not be JSON-serializable; set structuralSharing: false'>
+            : ValidateJSONMapped<T>
+          : JSONValidationError<'Type may not be JSON-serializable; set structuralSharing: false'>
 
 export type LooseReturnType<T> = T extends (
   ...args: Array<any>
