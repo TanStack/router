@@ -310,7 +310,12 @@ The adapter uses `renderToReadableStream` when that function exists.
 Otherwise, it uses `renderToPipeableStream`.
 Both paths use the same script-close profile.
 Both paths set `progressiveChunkSize` to positive infinity so React does not split completed Suspense boundaries into separate patches based only on output size.
-The adapter does not inspect the React version.
+React DOM 19 emits the structural document close after its Suspense patches.
+For both renderers the adapter tells the transform that a complete close
+can only be a chunk suffix. A split close still uses the normal prefix
+carry and a complete close still waits for late hydration. React DOM 18
+can write patches after the close, so it and unknown versions keep the
+full search. Renderer selection does not depend on the version.
 
 For a held readable render, the adapter and the transform's `start` share
 one abortable wait for React's `allReady`. The transform owns the reader and

@@ -2185,6 +2185,41 @@ describe('transformReadableStreamWithRouter — cleanup side-effects', () => {
     },
   )
 
+  test.each([DOCUMENT_CLOSE.length, '</body>'.length])(
+    'holds a terminal close with %i bytes in the patch chunk until late hydration drains',
+    async (splitAt) => {
+      const late = createDeferred<string>()
+      const router = createRealSsrRouter({ late: late.promise })
+      const ssr = attachRouterServerSsrUtils({ router, manifest: undefined })
+      await router.load()
+      await ssr.dehydrate()
+      const shell = renderInitialScripts(ssr.takeInitialHydrationScriptTags()!)
+      ssr.onRenderFinished(() => late.resolve('after-patch'))
+      const upstream = makeManualUpstream()
+      const output = transformReadableStreamWithRouter(
+        router,
+        upstream.stream,
+        {
+          rendererSafePoint: 'script-close',
+          _documentCloseAtEnd: true,
+        },
+      )
+      const patch = '<script>applyPatch()</script>'
+      upstream.push(shell + patch + DOCUMENT_CLOSE.slice(0, splitAt))
+      if (splitAt < DOCUMENT_CLOSE.length) {
+        upstream.push(DOCUMENT_CLOSE.slice(splitAt))
+      }
+      upstream.close()
+
+      const html = await readAll(output)
+      expect(html.startsWith(shell + patch)).toBe(true)
+      expect(html.indexOf('after-patch')).toBeGreaterThan(html.indexOf(patch))
+      expect(html.indexOf(DOCUMENT_CLOSE)).toBe(
+        html.length - DOCUMENT_CLOSE.length,
+      )
+    },
+  )
+
   test.each(
     ['', '</body>'].flatMap((prefix) =>
       internalSplitOffsets(prefix + DOCUMENT_CLOSE).map((splitAt) => ({
