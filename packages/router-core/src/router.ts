@@ -594,7 +594,7 @@ export interface BuildNextOptions {
   href?: string
   _fromLocation?: ParsedLocation
   unsafeRelative?: 'path'
-  _isNavigate?: boolean
+  _includeValidateSearch?: boolean
 }
 
 type NavigationEventInfo = {
@@ -1122,9 +1122,7 @@ export class RouterCore<
   in out TDehydrated extends Record<string, any> = Record<string, any>,
 > {
   // Option-independent properties
-  tempLocationKey: string | undefined = `${Math.round(
-    Math.random() * 10000000,
-  )}`
+  tempLocationKey = `${Math.random()}`
   _scroll: {
     n: boolean // Reset scroll on the next render.
     // True until the current PUSH/REPLACE renders, so its hash owns window scroll.
@@ -1141,7 +1139,6 @@ export class RouterCore<
 
   // Must build in constructor
   stores!: RouterStores<TRouteTree>
-  private getStoreConfig!: GetStoreConfig
   batch!: (fn: () => void) => void
 
   options!: PickAsRequired<
@@ -1196,7 +1193,6 @@ export class RouterCore<
     >,
     getStoreConfig: GetStoreConfig,
   ) {
-    this.getStoreConfig = getStoreConfig
     if (options.pathParamsAllowedCharacters?.length) {
       this.pathParamsDecoder = compileDecodeCharMap(
         options.pathParamsAllowedCharacters,
@@ -1214,15 +1210,28 @@ export class RouterCore<
         options.protocolAllowlist ?? DEFAULT_PROTOCOL_ALLOWLIST,
     })
 
+    const config = getStoreConfig(this)
+    this.batch = config.batch
+    this.stores = createRouterStores(
+      this.latestLocation,
+      (isServer ?? this.isServer)
+        ? {
+            router: this,
+            createMutableStore: config.createMutableStore,
+            createReadonlyStore: config.createReadonlyStore,
+            batch: config.batch,
+          }
+        : config,
+    )
+    if (!(isServer ?? this.isServer)) {
+      setupScrollRestoration(this)
+    }
+
     if (!(isServer ?? typeof document === 'undefined')) {
       self.__TSR_ROUTER__ = this
     }
   }
 
-  startTransition: StartTransitionFn = async (fn) => {
-    fn()
-    return false
-  }
   isShell() {
     return !!this.options.isShell
   }
@@ -1330,27 +1339,10 @@ export class RouterCore<
     this._entry = undefined
     this.updateLatestLocation()
 
-    if (!this.stores) {
-      const config = this.getStoreConfig(this)
-      this.batch = config.batch
-      this.stores = createRouterStores(
-        this.latestLocation,
-        (isServer ?? this.isServer)
-          ? {
-              router: this,
-              createMutableStore: config.createMutableStore,
-              createReadonlyStore: config.createReadonlyStore,
-              batch: config.batch,
-            }
-          : config,
-      )
-
-      if (!(isServer ?? this.isServer)) {
-        setupScrollRestoration(this)
-      }
-    } else if (rewriteChanged) {
-      // Existing stores hold the location parsed with the previous rewrite.
-      this.stores.location.set(this.latestLocation)
+    // Existing stores hold the location parsed with the previous rewrite, or
+    // none on a server that had no history yet.
+    if (rewriteChanged || (isServer ?? this.isServer)) {
+      this.stores?.location.set(this.latestLocation)
     }
   }
 
@@ -1358,7 +1350,18 @@ export class RouterCore<
     return this.stores.__store.get()
   }
 
-  updateLatestLocation = () => {
+  // Methods that are not documented live on the prototype. The documented ones
+  // are bound to the instance, so that they can be destructured.
+
+  async startTransition(
+    fn: () => void,
+    _expected?: Array<AnyRouteMatch>,
+  ): Promise<boolean> {
+    fn()
+    return false
+  }
+
+  updateLatestLocation(): void {
     const entry = this.history.location
     // An entry never changes. Without this check, a load of the same entry
     // would tell every observer of the location about an equal one.
@@ -1368,7 +1371,7 @@ export class RouterCore<
     }
   }
 
-  buildRouteTree = (): RouteTreeCaches<TRouteTree> => {
+  buildRouteTree(): RouteTreeCaches<TRouteTree> {
     const result = processRouteTree(this.routeTree, this.options.caseSensitive)
     if (this.options.routeMasks) {
       processRouteMasks(this.options.routeMasks, result.processedTree)
@@ -1383,7 +1386,8 @@ export class RouterCore<
   setRoutes(caches: RouteTreeCaches<TRouteTree>) {
     Object.assign(this, caches)
     this._base = undefined
-    if (!(isServer ?? this.isServer)) {
+    // `update` starts a new cache itself. Hot reloading only comes here.
+    if (process.env.NODE_ENV !== 'production' && this.staticLocations) {
       this.staticLocations = new WeakMap()
     }
 
@@ -1418,7 +1422,7 @@ export class RouterCore<
     }
   }
 
-  emit: EmitFn = (type, info) => {
+  emit(type: keyof RouterEvents, info: NavigationEventInfo): void {
     for (const listener of this.subscribers) {
       if (listener.eventType === type) {
         try {
@@ -1434,10 +1438,10 @@ export class RouterCore<
    * Parse a HistoryLocation into a strongly-typed ParsedLocation using the
    * current router options, rewrite rules and search parser/stringifier.
    */
-  parseLocation: ParseLocationFn<TRouteTree> = (
-    locationToParse,
-    previousLocation,
-  ) => {
+  parseLocation(
+    locationToParse: HistoryLocation,
+    previousLocation?: ParsedLocation<FullSearchSchema<TRouteTree>>,
+  ): ParsedLocation<FullSearchSchema<TRouteTree>> {
     const parse = (
       { pathname, search, hash, href }: HistoryLocation,
       state: HistoryLocation['state'],
@@ -1674,8 +1678,9 @@ export class RouterCore<
     return matches
   }
 
-  getMatchedRoutes: GetMatchRoutesFn = (pathname) =>
-    matchPathname(this, pathname, true)
+  getMatchedRoutes(pathname: string): ReturnType<GetMatchRoutesFn> {
+    return matchPathname(this, pathname, true)
+  }
 
   /**
    * Build the next ParsedLocation from navigation options without committing.
@@ -1739,7 +1744,7 @@ export class RouterCore<
       if (
         process.env.NODE_ENV !== 'production' &&
         dest.from &&
-        dest._isNavigate
+        dest._includeValidateSearch
       ) {
         const [allFromMatches] = matchPathname(this, dest.from)
         const [matchedRoutes] = matchPathname(this, currentLocation.pathname)
@@ -2090,7 +2095,6 @@ export class RouterCore<
 
     const location = this.buildLocation({
       ...options,
-      _isNavigate: true,
       _includeValidateSearch: true,
     })
 
@@ -2123,10 +2127,10 @@ export class RouterCore<
     return loadClientRoute(this, opts)
   }
 
-  startViewTransition = (
+  startViewTransition(
     update: () => Promise<void>,
     changeInfo: NavigationEventInfo,
-  ): Promise<void> => {
+  ): Promise<void> {
     // The navigation decides, otherwise the router default.
     const transition: any =
       this.shouldViewTransition ?? this.options.defaultViewTransition
@@ -2217,7 +2221,7 @@ export class RouterCore<
     return this.load({ sync: opts?.sync })
   }
 
-  resolveRedirect = (redirect: AnyRedirect): AnyRedirect => {
+  resolveRedirect(redirect: AnyRedirect): AnyRedirect {
     const options = redirect.options
     let href = redirect.headers.get('Location') || options.href
 

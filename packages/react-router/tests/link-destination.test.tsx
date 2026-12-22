@@ -132,6 +132,8 @@ describe('Link destination updates', () => {
   })
 
   test('updates when the route tree is rebuilt after route options change', async () => {
+    // Only hot reloading does this, and it does not exist in production.
+    vi.unstubAllEnvs()
     const { router, rootRoute } = setupFixedLink()
     render(<RouterProvider router={router} />)
 
