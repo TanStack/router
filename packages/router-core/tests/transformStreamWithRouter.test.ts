@@ -529,7 +529,8 @@ describe('transformReadableStreamWithRouter — real SSR scripts', () => {
     await router.serverSsr!.dehydrate()
 
     const initialScripts = router.serverSsr!.takeInitialHydrationScriptTags()!
-    for (const tag of [...initialScripts.before, initialScripts.boundary]) {
+    expect(initialScripts.boundary).toBeDefined()
+    for (const tag of [...initialScripts.before, initialScripts.boundary!]) {
       expect(tag.attrs).toMatchObject({ nonce: 'late-nonce' })
     }
 
