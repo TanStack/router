@@ -667,15 +667,17 @@ function discard(
   for (const { id } of cached) {
     cache!.delete(id)
   }
-  if (cache) {
-    // The current load joins none of the discarded loaders either.
-    users.push(...(router._tx?.[6 /* reserved */] ?? []))
-  }
   for (const [controller, matches] of preloads) {
     router._preloads!.delete(controller)
     users.push(...matches)
   }
-  releaseLoaders(router, users)
+  releaseLoaders(router, [
+    ...users,
+    // The current load joins none of the discarded loaders either.
+    ...(router._tx?.[6 /* reserved */] ?? []).filter(({ _flight }) =>
+      users.some((user) => user._flight === _flight),
+    ),
+  ])
   for (const [controller] of preloads) {
     abort(controller)
   }

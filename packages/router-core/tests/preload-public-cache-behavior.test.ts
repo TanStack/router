@@ -376,6 +376,39 @@ test('clearCache that cancels another preload lets a navigation join its loader'
   expect(loader).toHaveBeenCalledOnce()
 })
 
+test('clearCache that selects nothing lets a navigation join the loader of the load it replaced', async () => {
+  const guard = createControlledPromise<void>()
+  const data = createControlledPromise<string>()
+  const beforeLoad = vi.fn<() => Promise<void> | undefined>()
+  beforeLoad.mockReturnValueOnce(undefined).mockReturnValue(guard)
+  const loader = vi.fn(() => data)
+  const root = new BaseRootRoute({})
+  const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+  const page = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/page',
+    beforeLoad,
+    loader,
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([home, page]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  await router.load()
+  void router.navigate({ to: '/page' })
+  await vi.waitFor(() => expect(loader).toHaveBeenCalledOnce())
+  const navigation = router.navigate({ to: '/page', hash: 'details' })
+  await vi.waitFor(() => expect(beforeLoad).toHaveBeenCalledTimes(2))
+
+  router.clearCache({ filter: () => false })
+  guard.resolve()
+  data.resolve('data')
+  await navigation
+
+  expect(router.state.matches.at(-1)?.loaderData).toBe('data')
+  expect(loader).toHaveBeenCalledOnce()
+})
+
 test('clearCache does not abort loader work still used by a navigation', async () => {
   const loaderGate = createControlledPromise<string>()
   let loaderSignal: AbortSignal | undefined

@@ -174,6 +174,28 @@ describe.each(outcomes)('work of a replaced load that %s', (_name, finish) => {
   )
 })
 
+test('a route file that arrives after its page was left imports no component', async () => {
+  const file = createControlledPromise<any>()
+  const requested = createControlledPromise<void>()
+  const preload = vi.fn(async () => {})
+  const { router } = setup({})
+  router.routesByPath['/page'].lazy(() => {
+    requested.resolve()
+    return file
+  })
+  await router.load()
+
+  void router.navigate({ to: '/page' })
+  await requested
+  await router.navigate({ to: '/other' })
+  file.resolve({
+    options: { component: Object.assign(() => null, { preload }) },
+  })
+  await settleTimers()
+
+  expect(preload).not.toHaveBeenCalled()
+})
+
 test('data from before an invalidation does not survive it', async () => {
   for (const count of turns) {
     const gate = createControlledPromise<string>()

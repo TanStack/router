@@ -764,11 +764,10 @@ async function executeClientLane(
               (forceStaleReload || base[index]?.id !== match.id))
           )
         } catch (cause) {
-          // Fails like the loader itself.
-          reload = true
-          loader = () => {
-            throw cause
-          }
+          // Fails like the loader itself, even while one already runs.
+          releaseLoaders(router, [match])
+          match.invalid = true
+          outcome = Promise.resolve(fail(route, cause))
         }
         // `shouldReload` can start another navigation.
         if (signal.aborted) {
@@ -894,7 +893,9 @@ async function executeClientLane(
         index,
         lazy.then(
           () => {
-            open()
+            if (!signal.aborted) {
+              open()
+            }
             return [SUCCESS, undefined]
           },
           // A failed options import is the load error of its route.

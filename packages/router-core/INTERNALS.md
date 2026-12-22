@@ -436,7 +436,8 @@ Successful loader-backed matches can be cached by match ID. Staleness,
 invalidation, `shouldReload`, stale reload mode, and GC policy decide whether a
 lane uses that data or requires a loader generation. A discoverable same-ID
 flight may satisfy that requirement, including when `shouldReload` returns
-`true`. A `shouldReload` that throws fails like the loader itself.
+`true`. A `shouldReload` that throws is a loader failure of its route. No running
+flight can replace it.
 
 Every eligible successful blocking loader task from a foreground navigation,
 development refresh, or preload attempts cache admission immediately after loader
@@ -1038,13 +1039,14 @@ the same loading protocol rather than becoming cache successes.
 
 Cache clearing first snapshots every selected cache match and active preload so
 a throwing public filter changes no authority. It then prunes both authorities
-and releases every discarded match lease together with the reservations of the
-current load: a navigation that still runs its guards must not join a cleared
-loader. Only after all leases and discovery entries are detached does it abort
-the collected flight and preload-lane controllers. A public loader signal can
-synchronously reenter from its abort listener; that reentrant load must observe
-the cleared authorities and every removed lease as already detached. Unselected
-concurrent preloads keep shared flights discoverable, and every later cache
+and releases every discarded match lease together with the reservations that the
+current load has for the same flights: a navigation that still runs its guards
+must not join a cleared loader. Only after all leases and discovery entries are
+detached does it abort the collected flight and preload-lane controllers. A
+public loader signal can synchronously reenter from its abort listener; that
+reentrant load must observe the cleared authorities and every removed lease as
+already detached. Unselected concurrent preloads and reservations keep their
+flights discoverable, and every later cache
 admission must still have a live producing-lane signal and pass the per-match
 cache-entry identity check captured during planning. Cache clearing does not
 cancel the current transaction, so an active navigation loader that settles
