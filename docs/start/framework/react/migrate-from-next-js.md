@@ -185,3 +185,34 @@ Move server-only environment variables into the server runtime. Audit any public
 5. Monitor error rates, login and mutation failures, response status, indexing signals, and application conversion events after cutover. Compare against the baseline rather than assuming a framework change will improve search traffic.
 
 Remove Next.js and its unused configuration after the migrated behavior and rollback plan are verified. Retain historical redirects and any assets still referenced by public content.
+
+## Addendum: automate a first pass (experimental)
+
+> [!WARNING]
+> `next-to-tanstack-start` is a new third-party codemod published through [Codemod](https://codemod.com/blog/next-to-tanstack-start). TanStack does not maintain it and has not validated its output. Treat it as an optional starting point, not a replacement for the steps above.
+
+The [codemod](https://app.codemod.com/registry/next-to-tanstack-start) targets Next.js 16 App Router applications. It needs Node 22 or newer and a clean Git tree. Start with its report, which lists blockers and review items without changing your source or installing dependencies:
+
+```sh
+npx codemod@latest next-to-tanstack-start --param reportOnly=true
+```
+
+In a monorepo, add `--param app=apps/web` to select the application. You can use the report to cross-check your inventory even if you migrate by hand or with a coding agent.
+
+To apply the migration, work on a separate branch and keep the original Next.js app runnable for comparison:
+
+```sh
+npx codemod@latest next-to-tanstack-start
+```
+
+The run asks before executing shell commands. Coding agents should get the user's approval before applying the migration or passing `--approve=shell --no-interactive`. If the codemod refuses an application, resolve the reported reason instead of bypassing it.
+
+After it runs, read `src/start/REPORT.md` and check these areas yourself:
+
+- **Compatibility code:** Calls it cannot convert keep using generated stand-ins for `next/*` under `src/start`. Some of that code depends on Start internals. Replace stand-ins with Router and Start APIs where you can, and retest before upgrading the TanStack versions it pins.
+- **Server Components:** Async Server Components use Start's experimental [RSC support](./guide/server-components). Move them to loaders and server functions if you do not want that dependency.
+- **Caching:** `"use cache"`, `cacheLife`, and `cacheTag` no longer cache anything, and affected functions may not be reported individually. Search for them and choose a replacement for each.
+- **Server Actions:** Inline actions do not run, forms do not submit an action before hydration, and production error text can reach the browser. Check authorization inside every action.
+- **Unconverted features:** Pages Router pages are not moved, and `next/image` becomes a plain `<img>` without optimization.
+
+Then run the same contract checks against both apps, and follow the cutover steps above. A successful build does not show that behavior was preserved.
