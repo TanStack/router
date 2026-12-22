@@ -10,7 +10,7 @@ There are 2 uses for not-found errors in TanStack Router:
 
 - **Non-matching route paths**: When a path does not match any known route matching pattern **OR** when it partially matches a route, but with extra path segments
   - The **router** will automatically throw a not-found error when a path does not match any known route matching pattern
-  - If the router's `notFoundMode` is set to `fuzzy`, the nearest matching route with a `notFoundComponent` will handle the error. If the router's `notFoundMode` is set to `root`, the root route will handle the error.
+  - If the router's `notFoundMode` is set to `fuzzy`, the nearest matching route with children and a `notFoundComponent` will handle the error. If the router's `notFoundMode` is set to `root`, the root route will handle the error.
   - Examples:
     - Attempting to access `/users` when there is no `/users` route
     - Attempting to access `/posts/1/edit` when the route tree only handles `/posts/$postId`
@@ -34,13 +34,14 @@ Depending on the `notFoundMode` option, the router will handle these automatic e
 
 ### `notFoundMode: 'fuzzy'`
 
-By default, the router's `notFoundMode` is set to `fuzzy`, which indicates that if a pathname doesn't match any known route, the router will attempt to use the closest matching route with a configured `notFoundComponent`.
+By default, the router's `notFoundMode` is set to `fuzzy`, which indicates that if a pathname doesn't match any known route, the router will attempt to use the closest matching route with children (and therefore an `Outlet`) and a configured `notFoundComponent`.
 
 > **❓ Why is this the default?** Fuzzy matching to preserve as much parent layout as possible for the user gives them more context to navigate to a useful location based on where they thought they would arrive.
 
 The nearest suitable route is found using the following criteria:
 
-- The route must have a `notFoundComponent` configured or the router must have a `defaultNotFoundComponent` configured
+- The route must have children and therefore an `Outlet` to render the `notFoundComponent`
+- The route must have a `notFoundComponent` configured. If no matching route has one, the deepest matching route with children renders the router's `defaultNotFoundComponent`
 
 For example, consider the following route tree:
 
@@ -52,10 +53,9 @@ If provided the path of `/posts/1/edit`, the following component structure will 
 
 - `<Root>`
   - `<Posts>`
-    - `<Post>`
-      - `<Post.notFoundComponent>`
+    - `<Posts.notFoundComponent>`
 
-The `notFoundComponent` of the `$postId` route will be rendered because it is the **nearest matching route with a `notFoundComponent` configured**.
+The `notFoundComponent` of the `posts` route will be rendered because it is the **nearest matching route with children (and therefore an outlet) and a `notFoundComponent` configured**. The `$postId` route has no children, so its `notFoundComponent` only handles a `notFound()` that is thrown while the post loads.
 
 ### `notFoundMode: 'root'`
 
@@ -123,7 +123,7 @@ export const Route = createFileRoute('/posts/$postId')({
 
 You may want to provide a default not-found component for every route in your app with child routes.
 
-> Why only routes with children? **Leaf-node routes (routes without children) will never render an `Outlet` and therefore are not able to handle not-found errors.**
+> Why only routes with children? **Leaf-node routes (routes without children) will never render an `Outlet` and therefore are not able to handle unmatched paths.** When a leaf-node route throws `notFound()` itself and no route has a `notFoundComponent`, the default component replaces it.
 
 To do this, pass a `defaultNotFoundComponent` to the `createRouter` function:
 

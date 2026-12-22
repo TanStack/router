@@ -189,8 +189,13 @@ test.each(['client', 'server'] as const)(
         }),
       ),
     )
+    // Only a route with children can display an unknown URL.
+    const detailRoute = createRoute({
+      getParentRoute: () => childRoute,
+      path: '/detail',
+    })
     const routeTree = rootRoute.addChildren([
-      parentRoute.addChildren([childRoute]),
+      parentRoute.addChildren([childRoute.addChildren([detailRoute])]),
     ])
 
     if (environment === 'client') {
@@ -220,6 +225,66 @@ test.each(['client', 'server'] as const)(
     const html = await response.text()
     expect(html).toContain('Lazy child fuzzy boundary')
     expect(html).not.toContain('Parent fuzzy boundary')
+  },
+)
+
+test.each(['client', 'server'] as const)(
+  'an unknown URL below a page without children does not show that page on the %s',
+  async (environment) => {
+    const rootRoute = createRootRoute({
+      shellComponent: ({ children }) => (
+        <>
+          {children}
+          <Scripts />
+        </>
+      ),
+      component: Outlet,
+    })
+    const postsRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/posts',
+      component: () => (
+        <section>
+          <h1>Posts</h1>
+          <Outlet />
+        </section>
+      ),
+      notFoundComponent: () => <p>No such page in posts</p>,
+    })
+    const postRoute = createRoute({
+      getParentRoute: () => postsRoute,
+      path: '$postId',
+      component: () => <p>Post page</p>,
+      // For a missing post. This page has no outlet to show it in.
+      notFoundComponent: () => <p>Missing post</p>,
+    })
+    const routeTree = rootRoute.addChildren([
+      postsRoute.addChildren([postRoute]),
+    ])
+    let content: string
+    if (environment === 'client') {
+      const router = createRouter({ routeTree, history })
+      const { container } = render(<RouterProvider router={router} />)
+      await act(() => router.navigate({ to: '/posts/1/edit' as any }))
+      content = container.innerHTML
+    } else {
+      const response = await createRequestHandler({
+        request: new Request('http://localhost/posts/1/edit'),
+        createRouter: () => createRouter({ routeTree, isServer: true }),
+      })(({ router, responseHeaders }) =>
+        renderRouterToString({
+          router,
+          responseHeaders,
+          children: <RouterServer router={router} />,
+        }),
+      )
+      expect(response.status).toBe(404)
+      content = await response.text()
+    }
+    expect(content).toContain(
+      '<section><h1>Posts</h1><p>No such page in posts</p></section>',
+    )
+    expect(content).not.toContain('Post page')
   },
 )
 

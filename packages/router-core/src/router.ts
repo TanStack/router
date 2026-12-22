@@ -1600,6 +1600,7 @@ export class RouterCore<
     }
 
     const matches = new Array<AnyRouteMatch>(matchedRoutes.length)
+    let missing!: AnyRouteMatch
     const committed = this._committed
     const previousAt = (route: AnyRoute, index: number) => {
       const match = committed[index]
@@ -1792,6 +1793,9 @@ export class RouterCore<
         match._error = match.error = undefined
       }
       match._notFound = false
+      if (!index || (route.children && this.options.notFoundMode !== 'root')) {
+        missing = match
+      }
 
       matches[index] = match
     }
@@ -1805,7 +1809,8 @@ export class RouterCore<
     }
 
     if (isGlobalNotFound) {
-      placeMiss(this, matches)
+      // The deepest route that can have children has none for this URL.
+      missing._notFound = true
     }
     return matches
   }
@@ -3055,32 +3060,6 @@ function applySearchMiddleware(
   }
 
   return applyNext(0, search)
-}
-
-/**
- * Marks the match that displays a URL without a page: the deepest one with a
- * `notFoundComponent`, else the deepest one that can have children.
- */
-export function placeMiss<TMatch extends AnyRouteMatch>(
-  router: AnyRouter,
-  matches: Array<TMatch>,
-): TMatch {
-  let shown = matches[0]!
-  let hasView: unknown
-  for (const match of matches) {
-    const route: AnyRoute = router.routesById[match.routeId]
-    const view = route.options.notFoundComponent
-    match._notFound = false
-    if (
-      router.options.notFoundMode !== 'root' &&
-      (view || (route.children && !hasView))
-    ) {
-      shown = match
-      hasView = view
-    }
-  }
-  shown._notFound = true
-  return shown
 }
 
 function extractStrictParams(

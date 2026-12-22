@@ -51,6 +51,11 @@ test.each(['client', 'server'] as const)(
           ...callbacks('child'),
           ...boundaryOptions('child'),
         })
+        // Only a route with children can display an unknown URL.
+        const detailRoute = new BaseRoute({
+          getParentRoute: () => childRoute,
+          path: 'detail',
+        })
         const otherRoute = new BaseRoute({
           getParentRoute: () => rootRoute,
           path: '/other',
@@ -59,7 +64,7 @@ test.each(['client', 'server'] as const)(
         const history = createMemoryHistory({ initialEntries: ['/other'] })
         const router = createTestRouter({
           routeTree: rootRoute.addChildren([
-            parentRoute.addChildren([childRoute]),
+            parentRoute.addChildren([childRoute.addChildren([detailRoute])]),
             otherRoute,
           ]),
           history,

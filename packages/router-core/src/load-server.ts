@@ -16,11 +16,12 @@ import {
   isTerminalMatch,
   loadOptions,
   normalizeError,
+  placeMiss,
   preloadComponent,
   preparePending,
 } from './load-client'
 import { waitForReason } from './await-signal'
-import { getLocationChangeInfo, lifecycleEnd, placeMiss } from './router'
+import { getLocationChangeInfo, lifecycleEnd } from './router'
 import { isPromise } from './utils'
 import type { IndexedOutcome } from './load-client'
 import type { ParsedLocation } from './location'
@@ -99,14 +100,14 @@ async function executeServerLane(
   const serverSsr = router.serverSsr
   // The first request of a process has to find a view in a `.lazy` file like
   // every later one, and like the browser.
-  const findViews = (end?: number) =>
-    importViews(router, matches, end)?.then(() => signal?.throwIfAborted())
+  const findViews = async (index: number) => {
+    await importViews(router, matches, index)
+    signal?.throwIfAborted()
+  }
   let shown = matches.find((match) => match._notFound)
-  // Matching placed a URL miss with the views that were known.
-  let views = shown && findViews()
-  if (views) {
-    await views
-    shown = placeMiss(router, matches)
+  if (shown) {
+    await findViews(shown.index)
+    shown = placeMiss(router, matches, shown)
   }
   // The matches that render their page.
   let visible = shown ? shown.index + 1 : matches.length
@@ -223,10 +224,7 @@ async function executeServerLane(
 
   if (!redirect) {
     if (failure) {
-      views = findViews(end + 1)
-      if (views) {
-        await views
-      }
+      await findViews(end)
       // Nothing below the match that displays a guard failure is loaded.
       end = Math.min(end, getBoundary(router, matches, failure)[0] + 1)
     }
@@ -297,12 +295,12 @@ async function executeServerLane(
 
   let status: 200 | 404 | 500 = shown ? 404 : 200
   if (failure) {
-    // Loaders run without the route file of a `data-only` match.
-    views = failure[2] ? undefined : findViews(failure[0] + 1)
-    if (views) {
-      await views
+    if (!failure[2]) {
+      // Loaders run without the route file of a `data-only` match.
+      await findViews(failure[0])
+      getBoundary(router, matches, failure)
     }
-    visible = (failure[2] ?? getBoundary(router, matches, failure))[1]
+    visible = failure[2]![1]
     shown = installFailure(matches, failure)
     status = failure[1][0] === ERROR ? 500 : 404
   }

@@ -27,6 +27,8 @@ Load failures follow simpler rules:
 
 A `notFound()` thrown while rendering a route that has an `errorComponent` but no `notFoundComponent` is displayed by the nearest parent `notFoundComponent`, like one thrown by a route without an `errorComponent`. It used to end in the router's top-level error view.
 
+Only routes with children display unknown URLs. When only `/posts/$postId` exists, `/posts/1/edit` renders the nearest parent `notFoundComponent`. If the post page had a `notFoundComponent` of its own, it used to render as if the URL existed.
+
 An unknown URL below a layout whose `notFoundComponent` is in a `route.lazy()` file hydrates without a mismatch.
 
 The built-in error view is a `<details>` element without inline styles.

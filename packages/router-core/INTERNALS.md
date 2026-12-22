@@ -713,15 +713,14 @@ remains successful and has no error attached. An explicit not-found reduced to
 root also attaches its error there. Both forms cap rendering and hydration and
 produce a 404 response.
 
-For a fuzzy global miss, synchronous matching installs the best boundary visible
-from the route options installed at that moment. When files of the branch are
-missing, client and server import them before the serial phase and choose again,
-and hydration does so before it accepts the server's matches. Serial hooks below
-that boundary do not run and no loader task starts there, while the complete
-structural branch is retained. The historical deepest-route-with-children
-fallback still applies when no route supplies a not-found component. When
-`notFoundMode` is `'root'`, the miss always stays at root and the same execution
-cap applies there.
+An unknown URL is handled like a `notFound()` of the deepest matched route that
+can have children: a route without children has no outlet that could render the
+view. Matching marks that route, or the root when `notFoundMode` is `'root'`.
+Client and server move the mark before the serial phase, and hydration does so
+before it accepts the server's matches: they import the missing route files down
+to the marked route and then search for the match that displays the miss, like
+for a thrown `notFound()`. Serial hooks below that match do not run and no loader
+task starts there, while the complete structural branch is retained.
 
 ### Chunk readiness
 
@@ -809,9 +808,9 @@ no retained presentation and remains eligible for pending UI. Explicit
 force-pending invalidation already changes the committed generation to pending
 and therefore overrides retention.
 
-The initial pending offer for a fuzzy not-found lane waits until lazy route
-options resolve its boundary. This prevents a provisional ancestor boundary
-from replacing the mounted presentation before ownership moves to a lazy child.
+The initial pending offer for an unknown URL waits until the match that displays
+it is known. This prevents the pending UI of an ancestor from replacing the
+mounted presentation before a lazy route file names a deeper match.
 
 The first unresolved boundary is the only pending candidate. Its route or the
 router default must provide a pending component, and its effective `pendingMs`

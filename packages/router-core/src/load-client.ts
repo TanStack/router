@@ -5,7 +5,6 @@ import { isRedirect } from './redirect'
 import {
   getLocationChangeInfo,
   lifecycleEnd,
-  placeMiss,
   runRouteLifecycle,
 } from './router'
 import { dehydrateSsrMatchId } from './ssr/ssr-match-id'
@@ -101,16 +100,17 @@ export function loadOptions(route: AnyRoute): Promise<void> | undefined {
 }
 
 /**
- * An error or not-found view can be in a `.lazy` file, and it can only be
- * chosen once that file is there. Returns nothing when no file is missing.
+ * The view for a failure of the match at `index` can be in a `.lazy` file, and
+ * it can only be chosen once that file is there. Returns nothing when no file
+ * is missing.
  */
 export function importViews(
   router: AnyRouter,
   matches: Array<AnyRouteMatch>,
-  end?: number,
+  index: number,
 ): Promise<unknown> | undefined {
   const files = matches
-    .slice(0, end)
+    .slice(0, index + 1)
     .map((match) => loadOptions(getRoute(router, match)))
   // A file that cannot be imported has no view to offer.
   return files.some(Boolean) ? Promise.allSettled(files) : undefined
@@ -534,6 +534,21 @@ export function getBoundary(
     index,
     index < source && (!index || index < start) ? index + 1 : index,
   ])
+}
+
+/**
+ * An unknown URL is a `notFound()` of the deepest route that can have children.
+ * Matching marks that route, this moves the mark to the match that displays it.
+ */
+export function placeMiss<TMatch extends AnyRouteMatch>(
+  router: AnyRouter,
+  matches: Array<TMatch>,
+  miss: TMatch,
+): TMatch {
+  const [index] = getBoundary(router, matches, [miss.index, [NOT_FOUND, {}]])
+  miss._notFound = false
+  matches[index]!._notFound = true
+  return matches[index]!
 }
 
 export function installFailure(
@@ -1125,11 +1140,12 @@ async function executeClientLane(
   try {
     const start = resolvedPrefix ?? 0
     let planned = matches.find(hasOutlet)
-    // Matching placed a URL miss with the views that were known.
-    const views = planned && importViews(router, matches)
-    if (views) {
-      await waitFor(views, signal)
-      planned = placeMiss(router, matches)
+    if (planned) {
+      const files = importViews(router, matches, planned.index)
+      if (files) {
+        await waitFor(files, signal)
+      }
+      planned = placeMiss(router, matches, planned)
     }
     let end = planned ? planned.index + 1 : matches.length
     retainedEnd = planned?.index ?? end
@@ -1222,7 +1238,7 @@ async function executeClientLane(
       end = 0
       if (failure[1 /* outcome */][0 /* kind */] < REDIRECTED) {
         const source = failure[0 /* index */]
-        const files = importViews(router, matches, source + 1)
+        const files = importViews(router, matches, source)
         if (files) {
           await waitFor(files, signal)
         }
@@ -1986,13 +2002,13 @@ export async function hydrate(router: AnyRouter): Promise<void> {
     candidates = router.matchRoutes(location, {
       _controller: controller,
     })
-    // The server knew the views in the `.lazy` files.
-    const views =
-      candidates.some((match) => match._notFound) &&
-      importViews(router, candidates)
-    if (views) {
-      await waitFor(views, controller.signal)
-      placeMiss(router, candidates)
+    const miss = candidates.find((match) => match._notFound)
+    if (miss) {
+      await waitFor(
+        importViews(router, candidates, miss.index),
+        controller.signal,
+      )
+      placeMiss(router, candidates, miss)
     }
   } catch (cause) {
     if (isCurrent()) {
