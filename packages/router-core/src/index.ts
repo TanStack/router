@@ -252,7 +252,6 @@ export {
   lazyFn,
   SearchParamError,
   PathParamError,
-  getInitialRouterState,
   trailingSlashOptions,
 } from './router'
 

@@ -2181,13 +2181,12 @@ export class RouterCore<
     this._preloads?.forEach((matches) => matches.forEach(select))
     this._tx?.[3 /* matches */].forEach(select)
 
-    const mark = (match: AnyRouteMatch & { _flight?: LoaderFlight }) => {
+    // The copies take over the loaders of the matches that they replace.
+    const mark = (match: AnyRouteMatch) => {
       if (!selected.has(match.id)) {
         return match
       }
       const next = { ...match, invalid: true }
-      // The copy takes over the loader.
-      match._flight = undefined
       if (
         opts?.forcePending &&
         routeNeedsLoad(this.routesById[match.routeId] as AnyRoute)
@@ -2405,19 +2404,6 @@ export function lazyFn<
   ): Promise<Awaited<ReturnType<T[TKey]>>> => {
     const imported = await fn()
     return imported[key || 'default'](...args)
-  }
-}
-
-/** Create an initial RouterState from a parsed location. */
-export function getInitialRouterState(
-  location: ParsedLocation,
-): RouterState<any> {
-  return {
-    isLoading: false,
-    status: 'idle',
-    resolvedLocation: undefined,
-    location,
-    matches: [],
   }
 }
 
