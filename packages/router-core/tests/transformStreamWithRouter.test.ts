@@ -414,6 +414,36 @@ function createRealSsrRouter(dehydratedData: Record<string, any>) {
 }
 
 describe('transformReadableStreamWithRouter — real SSR scripts', () => {
+  test('renderer readiness failure cancels the source without reading it', async () => {
+    const router = createRealSsrRouter({})
+    attachRouterServerSsrUtils({ router, manifest: undefined })
+    router.serverSsr!.disableHydration()
+    const ready = createDeferred<void>()
+    const pull = vi.fn()
+    const cancel = vi.fn()
+    const source = new ReadableStream<Uint8Array>(
+      { pull, cancel },
+      { highWaterMark: 0 },
+    )
+    const output = transformReadableStreamWithRouter(router, source, {
+      _rendererReady: ready.promise,
+    })
+
+    try {
+      await flush()
+      expect(pull).not.toHaveBeenCalled()
+      const failure = new Error('render failed')
+      ready.reject(failure)
+      await expect(readAll(output)).rejects.toBe(failure)
+      expect(cancel).toHaveBeenCalledExactlyOnceWith(failure)
+      expect(source.locked).toBe(false)
+      expect(router.serverSsr).toBeUndefined()
+    } finally {
+      ready.resolve()
+      router.serverSsr?.cleanup()
+    }
+  })
+
   test('uses pass-through after Scripts takes all eager hydration scripts', async () => {
     const router = createRealSsrRouter({ eager: 'loader-data' })
     attachRouterServerSsrUtils({ router, manifest: undefined })
