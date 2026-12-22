@@ -214,6 +214,7 @@ export function Explorer({
         isCompositeWithSlots() ? (
           <>
             <button
+              type="button"
               class="tsrd-explorer-expand-button"
               onClick={() => toggleExpanded()}
             >
@@ -262,6 +263,7 @@ export function Explorer({
       ) : subEntryPages().length ? (
         <>
           <button
+            type="button"
             class="tsrd-explorer-expand-button"
             onClick={() => toggleExpanded()}
           >
@@ -284,6 +286,7 @@ export function Explorer({
                     <div>
                       <div class="tsrd-explorer-entry">
                         <button
+                          type="button"
                           class={`${'tsrd-explorer-label-button'} labelButton`}
                           onClick={() =>
                             setExpandedPages((old) =>
@@ -317,6 +320,7 @@ export function Explorer({
           <Explorer
             label={
               <button
+                type="button"
                 onClick={refreshValueSnapshot}
                 class="tsrd-explorer-refresh-value-btn"
               >

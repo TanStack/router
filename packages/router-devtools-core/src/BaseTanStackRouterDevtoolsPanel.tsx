@@ -80,7 +80,7 @@ const HISTORY_LIMIT = 15
 
 function Logo(props: any) {
   return (
-    <button {...props} class="tsrd-logo">
+    <button type="button" {...props} class="tsrd-logo">
       <div class="tsrd-tanstack-logo">TANSTACK</div>
       <div class="tsrd-router-logo">TanStack Router v1</div>
     </button>
@@ -414,6 +414,7 @@ export const BaseTanStackRouterDevtoolsPanel =
             floating devtools position. An embedded panel closes via the logo. */}
         {handleDragStart ? (
           <button
+            type="button"
             class="tsrd-panel-close-btn"
             onClick={(e: any) => {
               if (setIsOpen) {
