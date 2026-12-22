@@ -2709,6 +2709,41 @@ describe('buildLocation - splat params', () => {
 
     expect(location.pathname).toBe('/files/prefixpath/to/file')
   })
+
+  test.each([
+    ['always', '/docs/{$}', 'intro', '/docs/intro/'],
+    ['always', '/files/{$}.json', 'a/b', '/files/a/b.json/'],
+    ['preserve', '/docs/{$}/', 'intro', '/docs/intro/'],
+    ['preserve', '/files/{$}.json/', 'a/b', '/files/a/b.json/'],
+    ['preserve', '/files/{$}.json', 'a/b', '/files/a/b.json'],
+    ['never', '/files/{$}.json/', 'a/b', '/files/a/b.json'],
+  ] as const)(
+    "braced splat adds one trailing slash (trailingSlash: '%s', to: '%s')",
+    (trailingSlash, to, splat, expected) => {
+      const rootRoute = new BaseRootRoute({})
+      const docsRoute = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/docs/{$}',
+      })
+      const filesRoute = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/files/{$}.json',
+      })
+
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([docsRoute, filesRoute]),
+        history: createMemoryHistory({ initialEntries: ['/'] }),
+        trailingSlash,
+      })
+
+      const location = router.buildLocation({
+        to,
+        params: { _splat: splat },
+      })
+
+      expect(location.pathname).toBe(expected)
+    },
+  )
 })
 
 describe('buildLocation - _fromLocation override', () => {

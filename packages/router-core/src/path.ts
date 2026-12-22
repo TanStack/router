@@ -274,10 +274,8 @@ export function interpolatePath(
       joined += part
       continue
     }
-    const [kind, key, prefix, rawSuffix] = part
+    const [kind, key, prefix, suffix] = part
     const splat = kind === SEGMENT_TYPE_WILDCARD
-    const suffix =
-      splat && rawSuffix !== undefined ? rawSuffix + trailingSlash : rawSuffix
     let paramValue = params[key]
     // An omitted optional contributes neither a segment nor used-param metadata.
     if (kind === SEGMENT_TYPE_OPTIONAL_PARAM && paramValue == null) {
