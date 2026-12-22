@@ -94,6 +94,45 @@ describe('pending UI timing', () => {
     },
   )
 
+  test.each(['beforeLoad', 'validateSearch'] as const)(
+    'a page shows its pending UI while the file with its error view loads after a failed %s',
+    async (hook) => {
+      const root = new BaseRootRoute({})
+      const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+      const page = new BaseRoute({
+        getParentRoute: () => root,
+        path: '/page',
+        pendingMs: 100,
+        pendingComponent: () => null,
+        [hook]: () => {
+          throw new Error('unavailable')
+        },
+      }).lazy(async () => {
+        await wait(1000)
+        return { options: { errorComponent: () => null } } as any
+      })
+      const router = createTestRouter({
+        routeTree: root.addChildren([home, page]),
+        history: createMemoryHistory({ initialEntries: ['/'] }),
+      })
+      await router.load()
+      const shown = () => {
+        const { routeId, status } = router.state.matches.at(-1)!
+        return [routeId, status]
+      }
+
+      const navigation = router.navigate({ to: '/page' })
+      await vi.advanceTimersByTimeAsync(99)
+      expect(shown()).toEqual([home.id, 'success'])
+      await vi.advanceTimersByTimeAsync(1)
+      expect(shown()).toEqual([page.id, 'pending'])
+
+      await vi.runAllTimersAsync()
+      await navigation
+      expect(shown()).toEqual([page.id, 'error'])
+    },
+  )
+
   test('visible pending UI follows a replacement navigation once its parent is ready', async () => {
     const { router, visit, shown } = setup({ guardMs: 10 })
     await router.load()

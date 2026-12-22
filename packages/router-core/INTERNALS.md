@@ -826,7 +826,9 @@ does a match that `invalidate({ forcePending: true })` selected.
 
 The initial pending offer for an unknown URL waits until the match that displays
 it is known. This prevents the pending UI of an ancestor from replacing the
-mounted presentation before a lazy route file names a deeper match.
+mounted presentation before a lazy route file names a deeper match. After a
+failed guard the wait for these files does offer pending UI: the failed route is
+still the first unresolved boundary.
 
 The first unresolved boundary is the only pending candidate. Its route or the
 router default must provide a pending component, and its effective `pendingMs`
