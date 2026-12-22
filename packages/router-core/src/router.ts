@@ -18,7 +18,6 @@ import {
   isDangerousProtocol,
   last,
   nullReplaceEqualDeep,
-  protocolRelativePrefixRegex,
   replaceEqualDeep,
 } from './utils'
 import {
@@ -1253,7 +1252,6 @@ export class RouterCore<
       defaultPreloadDelay: 50,
       defaultPendingMs: 1000,
       defaultPendingMinMs: 500,
-      context: undefined!,
       ...options,
       stringifySearch: options.stringifySearch ?? defaultStringifySearch,
       parseSearch: options.parseSearch ?? defaultParseSearch,
@@ -1307,10 +1305,10 @@ export class RouterCore<
 
     this.protocolAllowlist = new Set(options.protocolAllowlist)
 
-    this.history = options.history ?? this.history
-    if (!(isServer ?? this.isServer)) {
-      this.history ??= createBrowserHistory() as TRouterHistory
-    }
+    this.history =
+      options.history ??
+      this.history ??
+      ((isServer ?? this.isServer) ? undefined : createBrowserHistory())
 
     this.origin =
       options.origin ||
@@ -1339,11 +1337,6 @@ export class RouterCore<
               nextRewriteOption,
             )
           : nextRewriteOption
-    }
-
-    // Parse once, with the final rewrite in place.
-    if (this.history) {
-      this.updateLatestLocation()
     }
 
     if (
@@ -1380,25 +1373,31 @@ export class RouterCore<
       this.setRoutes(processRouteTreeResult)
     }
 
-    if (!this.stores) {
-      if (this.latestLocation) {
-        const config = this.getStoreConfig(this)
-        this.batch = config.batch
-        this.stores = createRouterStores(
-          this.latestLocation,
-          (isServer ?? this.isServer)
-            ? {
-                router: this,
-                createMutableStore: config.createMutableStore,
-                createReadonlyStore: config.createReadonlyStore,
-                batch: config.batch,
-              }
-            : config,
-        )
+    // A server can hand the history of the request to `update` later.
+    if ((isServer ?? this.isServer) && !this.history) {
+      return
+    }
 
-        if (!(isServer ?? this.isServer)) {
-          setupScrollRestoration(this)
-        }
+    // Parse once, with the final rewrite in place.
+    this.updateLatestLocation()
+
+    if (!this.stores) {
+      const config = this.getStoreConfig(this)
+      this.batch = config.batch
+      this.stores = createRouterStores(
+        this.latestLocation,
+        (isServer ?? this.isServer)
+          ? {
+              router: this,
+              createMutableStore: config.createMutableStore,
+              createReadonlyStore: config.createReadonlyStore,
+              batch: config.batch,
+            }
+          : config,
+      )
+
+      if (!(isServer ?? this.isServer)) {
+        setupScrollRestoration(this)
       }
     } else if (rewriteChanged) {
       // Existing stores hold the location parsed with the previous rewrite.
@@ -2246,8 +2245,6 @@ export class RouterCore<
             ...next.state,
             __tempKey: undefined,
             __tempLocation: undefined,
-            __TSR_key: undefined!,
-            key: undefined!, // TODO: Remove in v2 - use __TSR_key instead
           },
         }
         state.__tempKey =
@@ -2265,7 +2262,7 @@ export class RouterCore<
       // Without a subscribed adapter the history commit cannot trigger the
       // load itself. The same-location branch already loads directly.
       if (!this.history.subscribers.size) {
-        this.load({ action: { type: next.replace ? 'REPLACE' : 'PUSH' } })
+        this.load({ action: { type: 'PUSH' } })
       }
     }
 
@@ -2281,52 +2278,31 @@ export class RouterCore<
    *
    * @link https://tanstack.com/router/latest/docs/framework/react/api/router/NavigateOptionsType
    */
-  navigate: NavigateFn = async ({
-    to,
-    reloadDocument,
-    href,
-    publicHref,
-    ...rest
-  }) => {
+  navigate: NavigateFn = async (options: any) => {
     if (isServer ?? this.isServer) {
       return
     }
 
-    const hrefScheme = href ? getUrlScheme(href) : undefined
-
-    if (hrefScheme || reloadDocument) {
-      // When to is provided, always build a location to get the proper publicHref
-      // (this handles redirects where href might be an internal path from resolveRedirect)
-      // When only href is provided (no to), use it directly as it should already
-      // be a complete path (possibly with basepath)
-      if (to !== undefined || !href) {
-        const location = this.buildLocation({ to, ...rest } as any)
-        const publicLocation = location.maskedLocation ?? location
-        // Use publicHref which contains the path (origin-stripped is fine for reload)
-        href ??= publicLocation.publicHref
-        publicHref ??= publicLocation.publicHref
+    let { href } = options
+    if (options.reloadDocument || (href && getUrlScheme(href))) {
+      if (!href) {
+        const location = this.buildLocation(options)
+        href = (location.maskedLocation ?? location).publicHref
       }
-
-      // Use publicHref when available and href is not a full URL,
-      // otherwise use href directly (which may already include basepath)
-      const reloadHref = !hrefScheme && publicHref ? publicHref : href
-
-      return documentNavigation(this, reloadHref, rest)
+      return documentNavigation(this, href, options)
     }
 
     const location = this.buildLocation({
-      ...rest,
-      href,
-      to: to as string,
+      ...options,
       _isNavigate: true,
       _includeValidateSearch: true,
-    } as any)
+    })
 
     this._pendingLocation = location as ParsedLocation<
       FullSearchSchema<TRouteTree>
     >
 
-    const commitPromise = this.commitLocation({ ...rest, ...location })
+    const commitPromise = this.commitLocation({ ...options, ...location })
 
     // Clear pending location after commit starts
     // We do this on next microtask to allow synchronous navigate calls to chain
@@ -2339,7 +2315,7 @@ export class RouterCore<
     return commitPromise
   }
 
-  load: LoadFn = async (opts): Promise<void> => {
+  load: LoadFn = (opts) => {
     if (isServer ?? this.isServer) {
       return loadServerRoute(this, opts)
     }
@@ -2484,13 +2460,7 @@ export class RouterCore<
       href = (location.maskedLocation ?? location).publicHref || '/'
     }
 
-    let scheme: string | undefined
-    // Reject protocol-relative URLs such as "//evil.example", including
-    // backslash and control-character variants, before checking the protocol.
-    if (
-      protocolRelativePrefixRegex.test(href) ||
-      ((scheme = getUrlScheme(href)) && !this.protocolAllowlist.has(scheme))
-    ) {
+    if (isDangerousProtocol(href, this.protocolAllowlist)) {
       throw new Error(
         process.env.NODE_ENV !== 'production'
           ? `Redirect blocked: unsafe protocol in href "${href}". Allowed protocols: ${Array.from(this.protocolAllowlist).join(', ')}.`
@@ -2498,6 +2468,7 @@ export class RouterCore<
       )
     }
 
+    let scheme = getUrlScheme(href)
     if (scheme === 'http:' || scheme === 'https:') {
       const url = new URL(href)
       if (url.pathname.startsWith('//')) {
@@ -2633,17 +2604,15 @@ export async function documentNavigation(
 
   // Check blockers for external URLs unless ignoreBlocker is true
   if (!ignoreBlocker) {
-    const blockers = router.history._getBlockers()
-    for (const blocker of blockers) {
-      if (blocker?.blockerFn) {
-        const shouldBlock = await blocker.blockerFn({
+    for (const blocker of router.history._getBlockers()) {
+      if (
+        await blocker.blockerFn({
           currentLocation: router.history.location,
           nextLocation: router.history.location, // External URLs don't have a next location in our router
           action: replace ? 'REPLACE' : 'PUSH',
         })
-        if (shouldBlock) {
-          return
-        }
+      ) {
+        return
       }
     }
   }
@@ -2656,7 +2625,6 @@ export async function documentNavigation(
   } else {
     window.location.href = href
   }
-  return
 }
 
 /**

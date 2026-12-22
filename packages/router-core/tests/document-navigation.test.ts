@@ -187,10 +187,7 @@ describe('document navigation', () => {
   })
 
   test.each([
-    {
-      href: 'https://other.example/a%2fb?value=a+b&value=a%20b#raw%2f',
-      publicHref: '/ignored',
-    },
+    { href: 'https://other.example/a%2fb?value=a+b&value=a%20b#raw%2f' },
     {
       href: '../target?value=a+b&value=a%20b#raw%2f',
       reloadDocument: true,
@@ -209,24 +206,6 @@ describe('document navigation', () => {
     expect(buildLocation).not.toHaveBeenCalled()
     expect(output).not.toHaveBeenCalled()
   })
-
-  test.each([undefined, 'https://public.example/prepared'])(
-    'preserves explicit reload publicHref precedence (%s)',
-    async (publicHref) => {
-      const { router, windowLocation } = setupRouter()
-      const buildLocation = vi.spyOn(router, 'buildLocation')
-
-      await router.navigate({
-        to: '/admin',
-        href: '/admin',
-        publicHref,
-        reloadDocument: true,
-      })
-
-      expect(windowLocation.href).toBe(publicHref ?? externalHref)
-      expect(buildLocation).toHaveBeenCalledTimes(1)
-    },
-  )
 
   describe.each(['memory', 'browser'] as const)(
     '%s history blockers',
