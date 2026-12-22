@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute, createControlledPromise } from '../src'
 import { createTestRouter } from './routerTestUtils'
@@ -69,6 +69,43 @@ describe('blocked navigation does not cancel the current load', () => {
       })
     } finally {
       unblock?.()
+      unsubscribe()
+    }
+  })
+
+  test('navigations of one task build on each other while a blocker decides', async () => {
+    const rootRoute = new BaseRootRoute({})
+    const listRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/list',
+      validateSearch: (search: { page?: number; sort?: string }) => search,
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([listRoute]),
+      history: createMemoryHistory({ initialEntries: ['/list'] }),
+    })
+    await router.load()
+    const unsubscribe = router.history.subscribe(router.load)
+    // Asked for every navigation, so none of them changes the URL at once.
+    const unblock = router.history.block({ blockerFn: () => false })
+
+    try {
+      await Promise.all([
+        router.navigate({
+          to: '/list',
+          search: (previous: object) => ({ ...previous, page: 2 }),
+        }),
+        router.navigate({
+          to: '/list',
+          search: (previous: object) => ({ ...previous, sort: 'name' }),
+        }),
+      ])
+
+      await vi.waitFor(() =>
+        expect(router.state.location.search).toEqual({ page: 2, sort: 'name' }),
+      )
+    } finally {
+      unblock()
       unsubscribe()
     }
   })
