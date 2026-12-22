@@ -1476,7 +1476,11 @@ async function executeClientLane(
  * A replacement load for the same match keeps the timer; choosing a different
  * match resets it. `pendingMinMs` starts after the fallback renders.
  */
-function offerPending(router: CoordinatorRouter, tx: LoadTransaction): void {
+function offerPending(
+  router: CoordinatorRouter,
+  tx: LoadTransaction,
+  loaded?: unknown,
+): void {
   if (router._tx !== tx) {
     return
   }
@@ -1506,6 +1510,15 @@ function offerPending(router: CoordinatorRouter, tx: LoadTransaction): void {
         session[2 /* deadline */] = 0
         session[4 /* ack */] = true
       }
+      return
+    }
+    // A fallback that suspends would reveal the boundary above it instead.
+    const loading = component !== loaded && component.preload?.()
+    if (loading) {
+      loading.then(
+        () => offerPending(router, tx, component),
+        () => {},
+      )
       return
     }
     const min =
@@ -1543,7 +1556,7 @@ function offerPending(router: CoordinatorRouter, tx: LoadTransaction): void {
       const remaining = session[2 /* deadline */] - Date.now()
       if (remaining > 0) {
         session[3 /* revealTimer */] = setTimeout(
-          () => offerPending(router, tx),
+          () => offerPending(router, tx, component),
           remaining,
         )
         return
