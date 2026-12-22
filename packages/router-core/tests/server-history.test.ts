@@ -210,6 +210,31 @@ test.each([false, true])(
   },
 )
 
+test('hooks find the location of the request in the router state', async () => {
+  const locations: Array<string> = []
+  const root = new BaseRootRoute()
+  const router = createTestRouter({
+    isServer: true,
+    routeTree: root.addChildren([
+      new BaseRoute({
+        getParentRoute: () => root,
+        path: '/posts',
+        beforeLoad: () => {
+          locations.push(router.state.location.href)
+        },
+      }),
+    ]),
+  })
+
+  const response = await createRequestHandler({
+    createRouter: () => router,
+    request: new Request('https://example.com/posts?page=2'),
+  })(() => new Response())
+
+  expect(response.status).toBe(200)
+  expect(locations).toEqual(['/posts?page=2'])
+})
+
 test('server navigation entry points resolve without building or loading', async () => {
   const router = createTestRouter({
     isServer: true,

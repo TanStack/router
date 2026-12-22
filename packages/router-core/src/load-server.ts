@@ -412,8 +412,7 @@ export async function loadServerRoute(
   router: AnyRouter,
   opts?: ServerLoadOptions,
 ): Promise<void> {
-  router.updateLatestLocation()
-  const next = router.latestLocation
+  const next = router.updateLatestLocation()
   const signal = opts?._signal
   let lane: Array<AnyRouteMatch> | undefined
   const abortLane = () => {

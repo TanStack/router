@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
-import { BaseRootRoute, BaseRoute } from '../src'
+import { BaseRootRoute, BaseRoute, retainSearchParams } from '../src'
 import { createTestRouter } from './routerTestUtils'
 import type { AnyRoute } from '../src'
 
@@ -129,6 +129,31 @@ test('the fallback stays for an unknown URL at another depth', async () => {
     loaderData: 'fallback data',
   })
   expect(loader).toHaveBeenCalledTimes(1)
+})
+
+test('a link to an unknown URL follows the search rules of the fallback', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const root = new BaseRootRoute({
+    validateSearch: (search: { lang?: string }) => search,
+  })
+  const posts = new BaseRoute({ getParentRoute: () => root, path: '/posts' })
+  const legacy = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/404',
+    search: { middlewares: [retainSearchParams<{ lang?: string }>(['lang'])] },
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([posts]),
+    notFoundRoute: legacy,
+    history: createMemoryHistory({ initialEntries: ['/posts?lang=de'] }),
+  })
+  await router.load()
+
+  expect(router.buildLocation({ to: '/posts' }).href).toBe('/posts')
+  expect(router.buildLocation({ to: '/missing' }).href).toBe('/missing?lang=de')
+  expect(router.buildLocation({ to: '/posts/missing' }).href).toBe(
+    '/posts/missing?lang=de',
+  )
 })
 
 test('refreshes fallback segments when the route tree is replaced', () => {

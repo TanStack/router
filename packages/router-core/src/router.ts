@@ -648,35 +648,42 @@ export interface MatchRoutesOpts {
   _rematerialize?: boolean
 }
 
-type Preload = [controller: AbortController, matches: Array<AnyRouteMatch>]
-
-function findPreloads(
+/**
+ * Cancels the preloads with a selected match and removes the selected matches
+ * from `cache`. Every filter runs before anything changes. An abort listener
+ * can use the router, so nothing is left in its registries by then.
+ */
+function discard(
   router: AnyRouter,
   filter: (match: AnyRouteMatch) => boolean,
-): Array<Preload> {
-  return [...(router._preloads ?? [])].filter(([, matches]) =>
-    matches.some((match) => filter(match)),
-  )
-}
-
-/**
- * Cancels preloads and releases their loaders together with those of
- * `discarded`. An abort listener can use the router, so nothing is left in its
- * registries by then.
- */
-function cancelPreloads(
-  router: AnyRouter,
-  preloads: Array<Preload>,
-  discarded: Array<LoaderUser> = [],
+  cache?: Map<string, AnyRouteMatch>,
 ): void {
+  const isSelected = (match: AnyRouteMatch) => filter(match)
+  const cached = [...(cache?.values() ?? [])].filter(isSelected)
+  const preloads = [...(router._preloads ?? [])].filter(([, matches]) =>
+    matches.some(isSelected),
+  )
+  const users: Array<LoaderUser> = [...cached]
+  for (const { id } of cached) {
+    cache!.delete(id)
+  }
+  if (cache) {
+    // The current load joins none of the discarded loaders either.
+    users.push(...(router._tx?.[6 /* reserved */] ?? []))
+  }
   for (const [controller, matches] of preloads) {
     router._preloads!.delete(controller)
-    discarded.push(...matches)
+    users.push(...matches)
   }
-  releaseLoaders(router, discarded)
+  releaseLoaders(router, users)
   for (const [controller] of preloads) {
     abort(controller)
   }
+}
+
+/** The location that the URL shows. */
+export function getShownLocation(location: ParsedLocation): ParsedLocation {
+  return location.maskedLocation ?? location
 }
 
 function routeNeedsLoad(route: AnyRoute): unknown {
@@ -1351,7 +1358,7 @@ export class RouterCore<
     return false
   }
 
-  updateLatestLocation(): void {
+  updateLatestLocation(): ParsedLocation<FullSearchSchema<TRouteTree>> {
     const entry = this.history.location
     // An entry never changes. Without this check, a load of the same entry
     // would tell every observer of the location about an equal one.
@@ -1359,6 +1366,7 @@ export class RouterCore<
       this._entry = entry
       this.latestLocation = this.parseLocation(entry, this.latestLocation)
     }
+    return this.latestLocation
   }
 
   buildRouteTree(): RouteTreeCaches<TRouteTree> {
@@ -2077,10 +2085,7 @@ export class RouterCore<
 
     let { href } = options
     if (options.reloadDocument || (href && getUrlScheme(href))) {
-      if (!href) {
-        const location = this.buildLocation(options)
-        href = (location.maskedLocation ?? location).publicHref
-      }
+      href ||= getShownLocation(this.buildLocation(options)).publicHref
       return documentNavigation(this, href, options)
     }
 
@@ -2202,10 +2207,7 @@ export class RouterCore<
     for (const id of selected) {
       this._flights?.delete(id)
     }
-    cancelPreloads(
-      this,
-      findPreloads(this, (match) => selected.has(match.id)),
-    )
+    discard(this, (match) => selected.has(match.id))
 
     this.shouldViewTransition = false
     return this.load({ sync: opts?.sync })
@@ -2213,12 +2215,10 @@ export class RouterCore<
 
   resolveRedirect(redirect: AnyRedirect): AnyRedirect {
     const options = redirect.options
-    let href = redirect.headers.get('Location') || options.href
-
-    if (!href) {
-      const location = this.buildLocation(options)
-      href = (location.maskedLocation ?? location).publicHref || '/'
-    }
+    let href =
+      redirect.headers.get('Location') ||
+      options.href ||
+      getShownLocation(this.buildLocation(options)).publicHref
 
     if (isDangerousProtocol(href, this.protocolAllowlist)) {
       throw new Error(
@@ -2249,20 +2249,11 @@ export class RouterCore<
   }
 
   clearCache: ClearCacheFn<this> = (opts) => {
-    const filter = (opts?.filter ?? (() => true)) as (
-      match: AnyRouteMatch,
-    ) => boolean
-    // Every filter runs before anything changes.
-    const discarded = [...this._cache.values()].filter((match) => filter(match))
-    const preloads = findPreloads(this, filter)
-    for (const match of discarded) {
-      this._cache.delete(match.id)
-    }
-    // The current load joins none of the discarded loaders either.
-    cancelPreloads(this, preloads, [
-      ...discarded,
-      ...(this._tx?.[6 /* reserved */] ?? []),
-    ])
+    discard(
+      this,
+      (opts?.filter ?? (() => true)) as (match: AnyRouteMatch) => boolean,
+      this._cache,
+    )
   }
 
   loadRouteChunk: (route: AnyRoute) => Promise<void> | undefined =

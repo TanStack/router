@@ -47,8 +47,7 @@ export function Transitioner({
       mounted.current = true
     }
 
-    router.updateLatestLocation()
-    const location = router.latestLocation
+    const location = router.updateLatestLocation()
     const nextLocation = router.buildLocation({
       to: location.pathname,
       search: true,

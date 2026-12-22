@@ -5,6 +5,7 @@ import { isRedirect } from './redirect'
 import {
   documentNavigation,
   getLocationChangeInfo,
+  getShownLocation,
 } from './router'
 import { dehydrateSsrMatchId } from './ssr/ssr-match-id'
 import { isPromise } from './utils'
@@ -674,7 +675,7 @@ async function executeClientLane(
           throw new Error('Too many redirects')
         }
         const target = router.buildLocation(options)
-        if (!(target.maskedLocation ?? target).external) {
+        if (!getShownLocation(target).external) {
           return [REDIRECTED, redirect, target]
         }
         // An output rewrite moved the target to another origin.
@@ -1440,8 +1441,7 @@ export async function loadClientRoute(
   if (process.env.NODE_ENV !== 'production') {
     rematerialize = !!router._refreshNextLoad || !!router._tx?.[7 /* refresh */]
   }
-  router.updateLatestLocation()
-  const location = router.latestLocation
+  const location = router.updateLatestLocation()
   // Only the load that a redirect starts continues its count.
   const redirects = router._redirects || 0
   router._redirects = 0
@@ -1489,16 +1489,10 @@ export async function loadClientRoute(
     matches,
     Date.now(),
     [],
-    [],
+    // Until it is planned, it can join the loaders that run for its matches.
+    matches.map(({ id }) => ({ _flight: router._flights?.get(id) })),
   ]
-  retainLoaders(matches)
-  for (const { id } of matches) {
-    const _flight = router._flights?.get(id)
-    if (_flight) {
-      _flight[2 /* leases */]++
-      tx[6 /* reserved */].push({ _flight })
-    }
-  }
+  retainLoaders([...matches, ...tx[6 /* reserved */]])
   const settled = settling(router)
   if (process.env.NODE_ENV !== 'production' && rematerialize) {
     tx[7 /* refresh */] = true
@@ -1695,8 +1689,7 @@ export async function hydrate(router: AnyRouter): Promise<void> {
   }
   // The first client load continues this lane if it loads the same entry.
   const entry = router.history.location
-  router.updateLatestLocation()
-  const location = router.latestLocation
+  const location = router.updateLatestLocation()
   router.stores.location.set(location)
   const candidates = router.matchRoutes(location, { _controller: controller })
 
