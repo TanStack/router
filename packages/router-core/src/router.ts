@@ -1473,7 +1473,8 @@ export class RouterCore<
         // Normalize it to "/evil.example" to keep it on the current origin.
         pathname = normalizeProtocolRelative(url.pathname)
       } else {
-        href = publicHref = pathname + searchStr + hash
+        // A custom serializer may return a search string that is not encoded.
+        href = publicHref = encodePathLikeUrl(pathname + searchStr + hash)
       }
 
       return {

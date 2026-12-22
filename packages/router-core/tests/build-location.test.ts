@@ -1482,6 +1482,31 @@ describe('buildLocation - no structural sharing with the current location', () =
     expect(router.state.location.href).toBe('/posts?b=2&a=1')
     expect(router.state.location.search).toEqual({ a: 1, b: 2 })
   })
+
+  test('navigating to the current URL adds no history entry when a custom serializer writes raw unicode', async () => {
+    const history = createMemoryHistory({
+      initialEntries: ['/posts?q=caf%C3%A9'],
+    })
+    const rootRoute = new BaseRootRoute({})
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([
+        new BaseRoute({ getParentRoute: () => rootRoute, path: '/posts' }),
+      ]),
+      history,
+      parseSearch: (search) => Object.fromEntries(new URLSearchParams(search)),
+      stringifySearch: (search) => `?q=${search.q}`,
+    })
+    await router.load()
+
+    await router.navigate({ to: '/posts', search: { q: 'café' } as any })
+
+    expect(history.length).toBe(1)
+
+    await router.navigate({ to: '/posts', search: { q: 'thé' } as any })
+
+    expect(history.length).toBe(2)
+    expect(history.location.href).toBe('/posts?q=th%C3%A9')
+  })
 })
 
 describe('buildLocation - relative paths', () => {
