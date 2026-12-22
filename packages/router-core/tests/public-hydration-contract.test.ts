@@ -593,10 +593,6 @@ describe('public hydration contracts', () => {
       boundaryRoute.id,
       childRoute.id,
     ])
-    expect(router.state.matches[1]).toMatchObject({
-      status: 'error',
-      error: serverError,
-    })
 
     await router.load()
 
@@ -611,6 +607,68 @@ describe('public hydration contracts', () => {
       error: clientError,
     })
   })
+
+  test.each(['error', 'notFound'])(
+    'loads the outlet of a layout again after an ancestor context failed (server %s)',
+    async (kind) => {
+      const context = vi
+        .fn<() => { clientContext: true }>()
+        .mockImplementationOnce(() => {
+          throw new Error('Root context failed during hydration')
+        })
+        .mockReturnValue({ clientContext: true })
+      const createRouteTree = (isServer: boolean) => {
+        const rootRoute = new BaseRootRoute({
+          context: isServer ? undefined : context,
+        })
+        const layoutRoute = new BaseRoute({
+          getParentRoute: () => rootRoute,
+          path: '/app',
+          loader: () => 'layout data',
+          errorComponent: () => 'App error',
+          notFoundComponent: () => 'App not found',
+        })
+        const pageRoute = new BaseRoute({
+          getParentRoute: () => layoutRoute,
+          path: '/page',
+          loader: () => {
+            if (isServer) {
+              throw kind === 'error' ? new Error('Server failed') : notFound()
+            }
+            return 'page data'
+          },
+        })
+        return rootRoute.addChildren([layoutRoute.addChildren([pageRoute])])
+      }
+      const createRouter = (isServer: boolean) =>
+        createTestRouter({
+          routeTree: createRouteTree(isServer),
+          history: createMemoryHistory({ initialEntries: ['/app/page'] }),
+          isServer,
+        })
+      mockWindow.$_TSR = await dehydrateToBootstrap(
+        createRouter(true),
+        testManifest,
+      )
+      const router = createRouter(false)
+
+      await hydrate(router)
+      expect(router.state.resolvedLocation).toBeUndefined()
+      await router.load()
+
+      expect(context).toHaveBeenCalledTimes(2)
+      expect(router.state.matches[1]).toMatchObject({
+        status: 'success',
+        loaderData: 'layout data',
+        error: undefined,
+      })
+      expect(router.state.matches[2]).toMatchObject({
+        status: 'success',
+        loaderData: 'page data',
+        context: { clientContext: true },
+      })
+    },
+  )
 
   test('does not repeat data-only assets during client continuation', async () => {
     const serverRootRoute = new BaseRootRoute({})

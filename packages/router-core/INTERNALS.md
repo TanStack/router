@@ -1252,16 +1252,16 @@ The high-level process is:
 2. match a fresh candidate lane for the browser location,
 3. accept the identity-compatible serialized lane as the ordered prefix
    guaranteed by the document protocol,
-4. copy server loader data, `beforeLoad` context, terminal state, and effective
-   SSR policy into private candidates, and install each transported effective
-   SSR value on its route so a functional server policy is not re-evaluated,
+4. match by match from the root, copy server loader data, `beforeLoad` context,
+   terminal state, and effective SSR policy into the private candidate, install
+   the transported effective SSR value on its route so a functional server policy
+   is not re-evaluated, and rebuild the route context,
 5. prepare the route code required by the accepted prefix, any selected
    terminal boundary and the pending UI of the first open match concurrently; a
    `route.lazy()` file that cannot be imported rejects `hydrate()`,
-6. rebuild route context parent-first,
-7. project client `head` and `scripts` through the same projection
+6. project client `head` and `scripts` through the same projection
    function used after a normal client load, and
-8. publish accepted semantic work and the complete structural presentation.
+7. publish accepted semantic work and the complete structural presentation.
 
 Hydration relies on the framework transport contract. For normal and selective
 SSR, the data was produced for the exact document URL by the same route build,
@@ -1302,10 +1302,12 @@ the failed one. The public presentation still contains the complete locally
 matched lane, so a terminal server boundary does not make route membership
 disappear while its client reconstruction is retried. The initial client load
 continues from the failed match: it calls `context` again and reports a failure
-like any other. The guards of the committed matches do not run again. Only a
-match that shows its own failure is kept without its context. A layout that
-displays the failure of a descendant still renders its page, so it is retried
-like any other match.
+like any other. The guards of the committed matches do not run again. Nothing
+that the server sent for the matches below the failed one is used, neither data
+nor a failure: they load like matches the server does not know. Only a match that
+shows its own failure is kept without its context. A layout that displays the
+failure of a descendant still renders its page, so it is retried like any other
+match.
 
 For a non-terminal selective-SSR handoff, the semantic committed prefix is the
 complete contiguous transported prefix accepted as resolved. The first

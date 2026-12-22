@@ -362,6 +362,47 @@ describe('hydration asset currentness', () => {
     },
   )
 
+  test.each(['a hydrate hook', 'a route file'])(
+    'ends with the navigation that replaced it when %s fails later',
+    async (work) => {
+      const started = createControlledPromise<void>()
+      const gate = createControlledPromise<any>()
+      const wait = () => {
+        started.resolve()
+        return gate
+      }
+      const root = new BaseRootRoute({})
+      const old = new BaseRoute({ getParentRoute: () => root, path: '/old' })
+      if (work === 'a route file') {
+        old.lazy(wait)
+      }
+      const next = new BaseRoute({ getParentRoute: () => root, path: '/new' })
+      const router = createTestRouter({
+        routeTree: root.addChildren([old, next]),
+        history: createMemoryHistory({ initialEntries: ['/old'] }),
+        hydrate: work === 'a hydrate hook' ? wait : undefined,
+      })
+      installHydrationPayload(
+        mockWindow,
+        router.matchRoutes(router.stores.location.get()).map((match) => ({
+          i: dehydrateSsrMatchId(match.id),
+          s: 'success' as const,
+          ssr: true,
+          u: Date.now(),
+        })),
+      )
+
+      const hydration = hydrate(router)
+      await started
+      await router.navigate({ to: '/new' })
+      gate.reject(new Error(`${work} failed`))
+
+      await expect(hydration).resolves.toBeUndefined()
+      expect(router.state.resolvedLocation?.pathname).toBe('/new')
+      expect(router.state.matches.at(-1)?.routeId).toBe(next.id)
+    },
+  )
+
   test('does not publish an old hydration lane after a newer navigation commits', async () => {
     const oldChunkGate = createControlledPromise<void>()
     const oldChunkStarted = createControlledPromise<void>()
@@ -637,6 +678,43 @@ describe('hydration asset currentness', () => {
     expect(oldHead).not.toHaveBeenCalled()
     expect(oldScripts).not.toHaveBeenCalled()
     expect(newHead).toHaveBeenCalled()
+  })
+
+  test('a context hook that navigates keeps the hooks below it from running', async () => {
+    const context = vi.fn(() => ({}))
+    const root = new BaseRootRoute({})
+    const layout = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/old',
+      context: ({ navigate }) => {
+        void navigate({ to: '/new' })
+        return {}
+      },
+    })
+    const page = new BaseRoute({
+      getParentRoute: () => layout,
+      path: '/page',
+      context,
+    })
+    const next = new BaseRoute({ getParentRoute: () => root, path: '/new' })
+    const router = createTestRouter({
+      routeTree: root.addChildren([layout.addChildren([page]), next]),
+      history: createMemoryHistory({ initialEntries: ['/old/page'] }),
+    })
+    installHydrationPayload(
+      mockWindow,
+      router.matchRoutes(router.stores.location.get()).map((match) => ({
+        i: dehydrateSsrMatchId(match.id),
+        s: 'success' as const,
+        ssr: true,
+        u: Date.now(),
+      })),
+    )
+
+    await hydrate(router)
+
+    expect(router.state.resolvedLocation?.pathname).toBe('/new')
+    expect(context).not.toHaveBeenCalled()
   })
 
   test('an adopted data-only error does not run its server-omitted descendants', async () => {

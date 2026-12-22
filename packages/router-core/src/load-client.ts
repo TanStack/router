@@ -1639,6 +1639,26 @@ declare global {
 }
 
 export async function hydrate(router: AnyRouter): Promise<void> {
+  // A load that starts now takes over and aborts this controller.
+  const controller = (router._preflight = new AbortController())
+  try {
+    await restoreLane(router, controller)
+  } catch (cause) {
+    if (!controller.signal.aborted) {
+      throw cause
+    }
+  }
+  if (controller.signal.aborted) {
+    // The app must not render without a page.
+    return router._settled
+  }
+}
+
+/** Presents what the server rendered, unless another load takes over. */
+async function restoreLane(
+  router: AnyRouter,
+  controller: AbortController,
+): Promise<void> {
   if (process.env.NODE_ENV !== 'production' && !window.$_TSR) {
     throw new Error(
       'Invariant failed: Expected to find bootstrap data on window.$_TSR, but we did not. Please file an issue!',
@@ -1671,15 +1691,11 @@ export async function hydrate(router: AnyRouter): Promise<void> {
   }
 
   const dehydratedMatches = dehydratedRouter!.matches
-
-  // A load that starts now takes over and aborts this controller. Hydration
-  // then ends with that load: the app must not render without a page.
-  const controller = (router._preflight = new AbortController())
   const signal = controller.signal
 
   await router.options.hydrate?.(dehydratedRouter!.dehydratedData)
   if (signal.aborted) {
-    return router._settled
+    return
   }
   // The first client load continues this lane if it loads the same entry.
   const entry = router.history.location
@@ -1687,21 +1703,14 @@ export async function hydrate(router: AnyRouter): Promise<void> {
   router.stores.location.set(location)
   const candidates = router.matchRoutes(location, { _controller: controller })
 
-  // Nothing below the match that displays an unknown URL belongs to this lane,
-  // and nothing at all does if the server's lane is longer for another reason.
-  let missing = 0
   const miss = candidates.find((match) => match._notFound)
   if (miss) {
     await importViews(router, candidates, miss.index)
     if (signal.aborted) {
-      return router._settled
+      return
     }
-    missing = placeMiss(router, candidates, miss).index + 1
+    placeMiss(router, candidates, miss)
   }
-  const shared =
-    dehydratedMatches.length > (missing || candidates.length)
-      ? missing
-      : dehydratedMatches.length
   // How many matches the server finished, how many it knew, and how many of
   // them have assets in the document.
   let accepted = 0
@@ -1709,48 +1718,94 @@ export async function hydrate(router: AnyRouter): Promise<void> {
   let assetEnd = 0
   // The match that shows its pending UI until the first client load is done.
   let boundary: number | undefined
-  let isTerminal: boolean | undefined
-  while (!isTerminal && accepted < shared) {
-    const candidate = candidates[accepted]!
-    const dehydrated = dehydratedMatches[accepted]!
-    if (dehydrated.i !== dehydrateSsrMatchId(candidate.id)) {
-      break
+  // Whether that load has work to do for the match after the accepted ones.
+  let isOpen: boolean | undefined
+  for (const match of candidates) {
+    const { index } = match
+    const route = getRoute(router, match)
+    // A longer lane of the server belongs to another page, unless this one ends
+    // at an unknown URL.
+    const dehydrated =
+      miss || dehydratedMatches.length <= candidates.length
+        ? dehydratedMatches[index]
+        : undefined
+    isOpen = dehydrated?.i !== dehydrateSsrMatchId(match.id)
+    if (isOpen) {
+      if (boundary !== undefined) {
+        // Not even its pending UI is visible yet.
+        break
+      }
+    } else {
+      assetEnd = ++verified
+      if (
+        'l' in dehydrated! ||
+        (dehydrated!.s === 'success' && route.options.loader)
+      ) {
+        match.loaderData = dehydrated!.l
+      }
+      match.status = dehydrated!.s
+      // A client build may not carry the route's `ssr` option. Later matches of
+      // the route render like this one, so its page stays mounted.
+      match.ssr = route.options.ssr = dehydrated!.ssr
+      match.updatedAt = dehydrated!.u
+      if (
+        match.status === 'pending' ||
+        (match.ssr === false && match.status === 'success')
+      ) {
+        // The document has the assets up to the first match with work to do.
+        assetEnd = _getAssetMatches(candidates).length
+        isOpen = true
+      }
     }
-    assetEnd = ++verified
-    const route = getRoute(router, candidate)
-    if (
-      'l' in dehydrated ||
-      (dehydrated.s === 'success' && route.options.loader)
-    ) {
-      candidate.loaderData = dehydrated.l
+    const parentContext =
+      candidates[index - 1]?.context ?? router.options.context ?? {}
+    if (route.options.context) {
+      try {
+        match._ctx =
+          route.options.context({
+            ...hookContext(
+              router,
+              location,
+              candidates,
+              match,
+              controller,
+              false,
+            ),
+            deps: match.loaderDeps,
+            context: parentContext,
+          }) || {}
+      } catch {
+        // Only a match that shows its own failure can do without its context.
+        // Otherwise the first client load calls the hook again and reports the
+        // failure.
+        isOpen ||= match.status === 'success'
+      }
+      if (signal.aborted) {
+        return
+      }
     }
-    candidate.status = dehydrated.s
-    // A client build may not carry the route's `ssr` option. Later matches of
-    // the route render like this one, so its page stays mounted.
-    candidate.ssr = route.options.ssr = dehydrated.ssr
-    candidate.updatedAt = dehydrated.u
-    if (candidate.ssr === false || candidate.ssr === 'data-only') {
-      boundary ??= accepted
+    // The pending UI of an open match can read its route context.
+    match.context = {
+      ...parentContext,
+      ...match._ctx,
+      ...(!isOpen && dehydrated!.b),
     }
-    if (
-      candidate.status === 'pending' ||
-      (candidate.ssr === false && candidate.status === 'success')
-    ) {
-      // The document has the assets up to the first match with work to do.
-      assetEnd = _getAssetMatches(candidates).length
+    if (isOpen || match.ssr === false || match.ssr === 'data-only') {
+      boundary ??= index
+    }
+    if (isOpen) {
       break
     }
     accepted++
-    candidate.error = dehydrated.e
-    candidate._error = dehydrated.x
+    match.error = dehydrated!.e
+    match._error = dehydrated!.x
     // A document that was rendered for another URL does not know that this one
     // matches nothing. A failure on the server hides that.
-    candidate._notFound =
-      dehydrated.g || (candidate._notFound && candidate.status === 'success')
-    isTerminal = isTerminalMatch(candidate)
-  }
-  if (!isTerminal && accepted < candidates.length) {
-    boundary ??= accepted
+    match._notFound =
+      dehydrated!.g || (match._notFound && match.status === 'success')
+    if (isTerminalMatch(match)) {
+      break
+    }
   }
 
   // Only what the server finished gets its route code prepared, and the
@@ -1773,58 +1828,15 @@ export async function hydrate(router: AnyRouter): Promise<void> {
     }),
   )
   if (signal.aborted) {
-    return router._settled
-  }
-
-  // The pending UI of the boundary can read its route context. Its guard and
-  // loader run in the first client load. Every hook sees the complete lane.
-  const contextEnd = boundary === accepted ? accepted + 1 : verified
-  for (let index = 0; index < contextEnd && !signal.aborted; index++) {
-    const match = candidates[index]!
-    const route = getRoute(router, match)
-    const parentContext =
-      candidates[index - 1]?.context ?? router.options.context ?? {}
-    if (route.options.context) {
-      try {
-        match._ctx =
-          route.options.context({
-            ...hookContext(
-              router,
-              location,
-              candidates,
-              match,
-              controller,
-              false,
-            ),
-            deps: match.loaderDeps,
-            context: parentContext,
-          }) || {}
-      } catch {
-        // Only a match that shows its own failure can do without its context.
-        // Otherwise the first client load calls the hook again and reports the
-        // failure.
-        if (index < accepted && match.status === 'success') {
-          boundary = Math.min(boundary ?? index, index)
-          accepted = index
-          verified = index + 1
-          isTerminal = false
-          break
-        }
-      }
-    }
-    match.context = {
-      ...parentContext,
-      ...match._ctx,
-      ...(index < accepted && dehydratedMatches[index]!.b),
-    }
+    return
   }
 
   await projectLane(router, candidates, signal, verified)
   if (signal.aborted) {
-    return router._settled
+    return
   }
   // Below a failure the matches are committed like those of a client load.
-  const committed = isTerminal ? candidates : candidates.slice(0, accepted)
+  const committed = isOpen ? candidates.slice(0, accepted) : candidates
   const presented = candidates.slice()
   // Without a boundary nothing is left to load.
   if (boundary !== undefined) {
