@@ -882,6 +882,51 @@ describe('navigate - masked locations', () => {
     })
   })
 
+  test('has the keys of its history entry', async () => {
+    const router = setup(undefined, '/tenant/shown')
+    await router.load()
+
+    await router.navigate({
+      to: '/tenant/real',
+      // The state of the page before it contains the keys of another entry.
+      state: true,
+      mask: { to: '/tenant/shown' },
+    })
+
+    const { key, __TSR_key } = router.history.location.state
+    expect(__TSR_key).toBeDefined()
+    expect(router.state.location.pathname).toBe('/tenant/real')
+    expect(router.state.location.state).toMatchObject({ key, __TSR_key })
+  })
+
+  test('a mask that ended with a reload does not come back when its state is kept', async () => {
+    const router = setup(undefined, '/tenant/shown')
+    await router.load()
+    await router.navigate({
+      to: '/tenant/real',
+      state: { from: 'test' } as any,
+      mask: { to: '/tenant/shown', unmaskOnReload: true },
+    })
+    // A reload creates a new router for the same history entry.
+    const reloaded = createTestRouter({
+      routeTree: router.routeTree,
+      history: router.history,
+    })
+    await reloaded.load()
+    expect(reloaded.state.location.pathname).toBe('/tenant/shown')
+
+    await reloaded.navigate({
+      to: '/tenant/real',
+      state: true,
+      mask: { to: '/tenant/shown' },
+    })
+    expect(reloaded.state.location.pathname).toBe('/tenant/real')
+
+    await reloaded.navigate({ to: '/tenant/shown', state: true })
+    expect(reloaded.state.location.pathname).toBe('/tenant/shown')
+    expect(reloaded.state.location.maskedLocation).toBeUndefined()
+  })
+
   // The history state only keeps the href of the real location.
   test.each([
     { name: 'plain', q: 'plain', hash: 'plain' },
