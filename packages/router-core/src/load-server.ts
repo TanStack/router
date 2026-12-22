@@ -242,18 +242,22 @@ async function executeServerLane(
           route,
           ...router.options.additionalContext,
         }
-        parentLoad = (async () => loader(context))().then(
-          (data) => {
-            if (isRedirect(data) || isNotFound(data)) {
-              fail(index, route, data)
-            } else {
-              match.loaderData = data
-              match.status = 'success'
-              match.updatedAt = Date.now()
-            }
-          },
-          (cause) => fail(index, route, cause),
-        )
+        // A loader that throws at once must not reject a promise that has no
+        // handler yet: Node would first record it as unhandled.
+        parentLoad = Promise.resolve()
+          .then(() => loader(context))
+          .then(
+            (data) => {
+              if (isRedirect(data) || isNotFound(data)) {
+                fail(index, route, data)
+              } else {
+                match.loaderData = data
+                match.status = 'success'
+                match.updatedAt = Date.now()
+              }
+            },
+            (cause) => fail(index, route, cause),
+          )
         work.push(parentLoad)
       } else {
         match.status = 'success'
