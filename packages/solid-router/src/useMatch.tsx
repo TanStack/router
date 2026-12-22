@@ -130,8 +130,8 @@ export function useMatchField(
     const value = select(current)
     return () => value
   }
-  // The lists can change without changing the match that this hook reads.
-  const match = Solid.createMemo(readMatch)
+  // The list with live progress also changes while other routes load.
+  const match = field ? readMatch : Solid.createMemo(readMatch)
   Solid.createEffect(() => check(match()))
   return Solid.createMemo((prev) => replaceEqualDeep(prev, select(match())))
 }
