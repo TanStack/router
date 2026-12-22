@@ -484,6 +484,14 @@ export async function loadServerRoute(
     if (result.type === 'render') {
       router._committed = result.matches
       router.stores.setMatches(result.matches)
+      // Nested routes look their match up. A legacy not-found route can repeat
+      // one of the branch: the first match renders it.
+      router.stores.byRoute = new Map()
+      for (const match of result.matches) {
+        if (!router.stores.byRoute.has(match.routeId)) {
+          router.stores.byRoute.set(match.routeId, match)
+        }
+      }
       router.stores.resolvedLocation.set(next)
     }
   })

@@ -47,7 +47,7 @@ import {
   getSearchParamsFromURI,
   sleep,
 } from './utils'
-import type { RouterHistory } from '../src'
+import type { AnyRouter, RouterHistory } from '../src'
 
 const ioObserveMock = vi.fn()
 const ioDisconnectMock = vi.fn()
@@ -8289,22 +8289,25 @@ describe('masked and custom history hrefs', () => {
         </>
       ),
     })
-    const router = createRouter({
-      routeTree: rootRoute.addChildren([indexRoute]),
-      history: createMemoryHistory({ initialEntries: ['/'] }),
-    })
+    const routeTree = rootRoute.addChildren([indexRoute])
     vi.spyOn(console, 'warn').mockImplementation(() => {})
-    await router.load()
+    const [serverRouter, clientRouter] = [true, false].map((isServer) =>
+      createRouter({
+        routeTree,
+        history: createMemoryHistory({ initialEntries: ['/'] }),
+        isServer,
+      }),
+    ) as [AnyRouter, AnyRouter]
 
-    router.isServer = true
+    await serverRouter.load()
     const serverContainer = document.createElement('div')
     serverContainer.innerHTML = renderToString(
-      <RouterProvider router={router} />,
+      <RouterProvider router={serverRouter} />,
     )
 
-    router.isServer = false
+    await clientRouter.load()
     const { container: clientContainer } = render(
-      <RouterProvider router={router} />,
+      <RouterProvider router={clientRouter} />,
     )
 
     const getLinkState = (container: ParentNode, testId: string) => {

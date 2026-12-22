@@ -363,30 +363,42 @@ function releaseLoad(router: AnyRouter, tx: LoadTransaction): void {
   ])
 }
 
+/**
+ * Shows the progress of a match, or of all matches, where a user can see it.
+ * Matches that a user can already hold never change: copies replace them.
+ */
+function showFetching(
+  router: AnyRouter,
+  value: AnyRouteMatch['isFetching'],
+  matchId?: string,
+): void {
+  const changes = (match: AnyRouteMatch) =>
+    match.isFetching !== value && (!matchId || match.id === matchId)
+  const update = (matches: Array<AnyRouteMatch>) =>
+    matches.some(changes)
+      ? matches.map((match) =>
+          changes(match) ? { ...match, isFetching: value } : match,
+        )
+      : matches
+  router._committed = update(router._committed)
+  router.stores.matches.set(update)
+}
+
 function setFetching(
   router: AnyRouter,
+  tx: LoadTransaction,
   match: WorkMatch,
   value: AnyRouteMatch['isFetching'],
-  tx?: LoadTransaction,
 ): void {
-  if (tx) {
-    match.isFetching = value
-    if (router._tx !== tx) {
-      return
-    }
-    // The foreground match of a background copy. The commit empties the lane.
-    const foreground = tx[3 /* matches */][match.index]
-    if (foreground) {
-      foreground.isFetching = value
-    }
+  match.isFetching = value
+  // The foreground match of a background copy. The commit empties the lane.
+  const foreground = tx[3 /* matches */][match.index]
+  if (foreground) {
+    foreground.isFetching = value
   }
-  // Matches that a user can already hold never change: copies replace them.
-  const update = <T extends AnyRouteMatch | undefined>(current: T): T =>
-    current?.id === match.id && current.isFetching !== value
-      ? { ...current, isFetching: value }
-      : current
-  router._committed = router._committed.map(update)
-  router.stores.byRoute.get(match.routeId)?.set(update)
+  if (router._tx === tx) {
+    showFetching(router, value, match.id)
+  }
 }
 
 /**
@@ -818,10 +830,10 @@ async function executeClientLane(
       }
       target._flight = flight
       target.abortController = flight[1 /* controller */]
-      setFetching(router, target, 'loader', tx)
+      setFetching(router, tx, target, 'loader')
       outcome = flight[0 /* outcome */].then((settled) => {
         const result = resolve(route, settled)
-        setFetching(router, target, false, tx)
+        setFetching(router, tx, target, false)
         target.preload = preload
         if (result[0 /* kind */] === SUCCESS) {
           target.loaderData = result[1 /* data */]
@@ -1035,7 +1047,7 @@ async function executeClientLane(
       })
       // A synchronous guard costs no turn and needs no pending UI.
       if (isPromise(result)) {
-        setFetching(router, match, 'beforeLoad', tx)
+        setFetching(router, tx, match, 'beforeLoad')
         if (index >= retainedEnd) {
           match.status = 'pending'
           onReady()
@@ -1053,7 +1065,7 @@ async function executeClientLane(
     } finally {
       match.status = previous
       if (match.isFetching) {
-        setFetching(router, match, false, tx)
+        setFetching(router, tx, match, false)
       }
     }
   }
@@ -1502,14 +1514,7 @@ export async function loadClientRoute(
   // An abort listener can start another load.
   if (router._tx === tx) {
     router.batch(() => {
-      for (const match of [
-        ...router._committed,
-        ...router.stores.matches.get(),
-      ]) {
-        if (match.isFetching) {
-          setFetching(router, match, false)
-        }
-      }
+      showFetching(router, false)
       router.stores.status.set('pending')
       router.stores.location.set(location)
     })

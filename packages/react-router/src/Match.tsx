@@ -59,17 +59,13 @@ export const Match = React.memo(function MatchImpl({
   routeId: string
 }) {
   const router = useRouter()
-  // The legacy fallback can occur twice in a branch. Keep the first match.
-  const select = (matches: Array<AnyRouteMatch>) =>
-    (isServer ?? router.isServer) &&
-    routeId !== router.options.notFoundRoute?.id
-      ? router.stores.byRoute.get(routeId)?.get()
-      : matches.find((match) => match.routeId === routeId)
   const match =
     (isServer ?? router.isServer)
-      ? select(router.stores.published.get())
+      ? router.stores.byRoute?.get(routeId)
       : // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-        useSelector(router.stores.published, select)
+        useSelector(router.stores.published, (matches) =>
+          matches.find((match) => match.routeId === routeId),
+        )
   return match ? matchView(router, match) : null
 })
 
@@ -306,9 +302,8 @@ export const Outlet = React.memo(function OutletImpl() {
 
   const select = (matches: Array<AnyRouteMatch>) => {
     const parent =
-      (isServer ?? router.isServer) &&
-      routeId !== router.options.notFoundRoute?.id
-        ? router.stores.byRoute.get(routeId)?.get()
+      (isServer ?? router.isServer)
+        ? router.stores.byRoute?.get(routeId)
         : matches.find((match) => match.routeId === routeId)
     return (
       parent &&

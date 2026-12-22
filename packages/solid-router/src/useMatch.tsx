@@ -97,7 +97,7 @@ export function useMatchField(
         : nearestMatch()
     }
     const id = from ?? nearestRouteId()
-    return id ? router.stores.getMatchStore(id).get() : undefined
+    return router.stores.matches.get().find((match) => match.routeId === id)
   }
 
   const check = (current: AnyRouteMatch | undefined) => {

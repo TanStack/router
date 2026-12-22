@@ -285,6 +285,35 @@ describe('the matches of the next page', () => {
   })
 })
 
+test('the context of the last load is neither handed to guards nor lost for readers', async () => {
+  const seen: Array<unknown> = []
+  const root = new BaseRootRoute({
+    beforeLoad: ({ matches }) => {
+      seen.push(matches.map((match) => match.context))
+      return { user: 'user' }
+    },
+  })
+  const page = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/page',
+    beforeLoad: () => ({ secret: 'secret' }),
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([page]),
+    history: createMemoryHistory({ initialEntries: ['/page'] }),
+  })
+  await router.load()
+  expect(router.matchRoutes('/page').map((match) => match.context)).toEqual([
+    { user: 'user' },
+    { user: 'user', secret: 'secret' },
+  ])
+  await router.invalidate()
+  expect(seen).toEqual([
+    [{}, {}],
+    [{}, {}],
+  ])
+})
+
 test('a server load validates the search to match it and once more for its URL', async () => {
   const { options, validateItem } = setup()
   const router = createTestRouter({ ...options, isServer: true })

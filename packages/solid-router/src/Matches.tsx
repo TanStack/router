@@ -76,11 +76,11 @@ export function Matches() {
 
 function MatchesInner() {
   const router = useRouter()
-  const routeId = () => router.stores.ids.get()[0]
   const match = () => router.stores.published.get()[0]
+  const routeId = () => match()?.routeId
   const nearestMatch = [routeId, match] as const
 
-  const matchComponent = () => <Match routeId={routeId()!} />
+  const matchComponent = () => <Match routeId={routeId()} />
 
   return (
     <nearestMatchContext.Provider value={nearestMatch}>

@@ -97,6 +97,40 @@ test('does not reuse fallback params or loader data across tenants', async () =>
   }
 })
 
+test('the fallback stays for an unknown URL at another depth', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const root = new BaseRootRoute({})
+  const posts = new BaseRoute({ getParentRoute: () => root, path: '/posts' })
+  const loader = vi.fn(() => 'fallback data')
+  const legacy = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/404',
+    loader,
+    staleTime: Infinity,
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([posts]),
+    notFoundRoute: legacy,
+    history: createMemoryHistory({ initialEntries: ['/missing'] }),
+  })
+  await router.load()
+  expect(router.state.matches.map((match) => match.routeId)).toEqual([
+    root.id,
+    legacy.id,
+  ])
+  await router.navigate({ href: '/posts/missing' })
+  expect(router.state.matches.map((match) => match.routeId)).toEqual([
+    root.id,
+    posts.id,
+    legacy.id,
+  ])
+  expect(router.state.matches.at(-1)).toMatchObject({
+    cause: 'stay',
+    loaderData: 'fallback data',
+  })
+  expect(loader).toHaveBeenCalledTimes(1)
+})
+
 test('refreshes fallback segments when the route tree is replaced', () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const root = new BaseRootRoute({})

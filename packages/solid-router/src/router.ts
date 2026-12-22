@@ -1,4 +1,5 @@
 import { RouterCore } from '@tanstack/router-core'
+import { isServer } from '@tanstack/router-core/isServer'
 import { getStoreFactory } from './routerStores'
 import type { RouterHistory } from '@tanstack/history'
 import type {
@@ -100,5 +101,16 @@ export class Router<
     >,
   ) {
     super(options, getStoreFactory)
+    if (!(isServer ?? this.isServer)) {
+      const { matches, published } = this.stores
+      // Solid renders at once: the page changes before a hook reports that its
+      // match is gone.
+      this.stores.setMatches = (nextMatches) => {
+        this.batch(() => {
+          published.set(nextMatches)
+          matches.set(nextMatches)
+        })
+      }
+    }
   }
 }

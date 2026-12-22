@@ -37,14 +37,12 @@ export const Match = Vue.defineComponent({
 
     const routeId = props.routeId
 
-    // The legacy fallback can occur twice in a branch. Keep the first match.
     const activeMatch = useRouterStore(
       router,
       router.stores.published,
       (matches) =>
-        (isServer ?? router.isServer) &&
-        routeId !== router.options.notFoundRoute?.id
-          ? router.stores.byRoute.get(routeId)?.get()
+        (isServer ?? router.isServer)
+          ? router.stores.byRoute?.get(routeId)
           : matches.find((match) => match.routeId === routeId),
     )
     Vue.provide(matchContext, [routeId, activeMatch])
@@ -260,9 +258,8 @@ export const Outlet = Vue.defineComponent({
       router.stores.published,
       (matches) => {
         const parent =
-          (isServer ?? router.isServer) &&
-          parentRouteId !== router.options.notFoundRoute?.id
-            ? router.stores.byRoute.get(parentRouteId)?.get()
+          (isServer ?? router.isServer)
+            ? router.stores.byRoute?.get(parentRouteId)
             : matches.find((match) => match.routeId === parentRouteId)
         return (
           parent &&

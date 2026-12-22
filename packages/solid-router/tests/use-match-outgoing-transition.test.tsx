@@ -9,7 +9,9 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  useLoaderData,
   useMatch,
+  useMatches,
 } from '../src'
 
 afterEach(() => {
@@ -51,76 +53,78 @@ test('an outgoing component never observes its own active match disappear', asyn
   expect(observedRouteIds).not.toContain(undefined)
 })
 
-test('a persistent observer releases an explicit match only with the destination render', async () => {
-  const nextLoader = createControlledPromise<void>()
-  const observations: Array<{
-    routeId: string | undefined
-    destinationRendered: boolean
-  }> = []
+test.each([
+  ['useMatch', useMatch],
+  ['useLoaderData', useLoaderData],
+  [
+    'useMatches',
+    () =>
+      useMatches({
+        select: (matches) =>
+          matches.find((match) => match.fullPath === '/first')?.loaderData,
+      }),
+  ],
+] as Array<[string, (opts: any) => () => unknown]>)(
+  'a persistent %s releases an explicit match only with the destination render',
+  async (_, hook) => {
+    const nextLoader = createControlledPromise<void>()
+    const observations: Array<{
+      observed: boolean
+      destinationRendered: boolean
+    }> = []
 
-  const rootRoute = createRootRoute({
-    component: () => {
-      const routeId = useMatch({
-        from: '/first',
-        shouldThrow: false,
-        select: (match) => match.routeId,
-      })
-      Solid.createRenderEffect(() => {
-        observations.push({
-          routeId: routeId(),
-          destinationRendered: screen.queryByText('Next') !== null,
+    const rootRoute = createRootRoute({
+      component: () => {
+        const value = hook({ from: '/first', shouldThrow: false })
+        Solid.createRenderEffect(() => {
+          observations.push({
+            observed: value() !== undefined,
+            destinationRendered: screen.queryByText('Next') !== null,
+          })
         })
-      })
-      return <Outlet />
-    },
-  })
-  const firstRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: '/first',
-    component: () => <div>First</div>,
-  })
-  const nextRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: '/next',
-    loader: () => nextLoader,
-    component: () => <div>Next</div>,
-  })
-  const router = createRouter({
-    routeTree: rootRoute.addChildren([firstRoute, nextRoute]),
-    history: createMemoryHistory({ initialEntries: ['/first'] }),
-  })
+        return <Outlet />
+      },
+    })
+    const firstRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/first',
+      loader: () => 'first data',
+      component: () => <div>First</div>,
+    })
+    const nextRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/next',
+      loader: () => nextLoader,
+      component: () => <div>Next</div>,
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([firstRoute, nextRoute]),
+      history: createMemoryHistory({ initialEntries: ['/first'] }),
+    })
 
-  render(() => <RouterProvider router={router} />)
-  expect(await screen.findByText('First')).toBeInTheDocument()
+    render(() => <RouterProvider router={router} />)
+    expect(await screen.findByText('First')).toBeInTheDocument()
 
-  const navigation = router.navigate({ to: '/next' })
-  await Promise.resolve()
-  expect(screen.queryByText('Next')).toBeNull()
-  expect(observations).toContainEqual({
-    routeId: '/first',
-    destinationRendered: false,
-  })
-  expect(observations.some(({ routeId }) => routeId === undefined)).toBe(false)
+    const navigation = router.navigate({ to: '/next' })
+    await Promise.resolve()
+    expect(screen.queryByText('Next')).toBeNull()
+    expect(observations).toContainEqual({
+      observed: true,
+      destinationRendered: false,
+    })
 
-  nextLoader.resolve()
-  await navigation
-  expect(await screen.findByText('Next')).toBeInTheDocument()
-  expect(screen.queryByText('First')).not.toBeInTheDocument()
+    nextLoader.resolve()
+    await navigation
+    expect(await screen.findByText('Next')).toBeInTheDocument()
+    expect(screen.queryByText('First')).not.toBeInTheDocument()
 
-  const retainedWhilePending = observations.findIndex(
-    ({ routeId, destinationRendered }) =>
-      routeId === '/first' && !destinationRendered,
-  )
-  const releasedWithDestination = observations.findIndex(
-    ({ routeId, destinationRendered }) =>
-      routeId === undefined && destinationRendered,
-  )
-  expect(retainedWhilePending).toBeGreaterThanOrEqual(0)
-  expect(releasedWithDestination).toBeGreaterThan(retainedWhilePending)
-  expect(
-    observations.some(
-      ({ routeId, destinationRendered }) =>
-        routeId === undefined && !destinationRendered,
-    ),
-  ).toBe(false)
-})
+    expect(observations).toContainEqual({
+      observed: false,
+      destinationRendered: true,
+    })
+    expect(observations).not.toContainEqual({
+      observed: false,
+      destinationRendered: false,
+    })
+  },
+)

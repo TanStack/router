@@ -96,8 +96,8 @@ resource ownership, and a promise settling is not permission to publish.
 
 - `src/router.ts` matches locations, creates match objects, owns public router
   state, history, cache operations, and entry points into loading.
-- `src/stores.ts` reconciles route-keyed presentation stores and their ordered
-  aggregate.
+- `src/stores.ts` holds the status, the locations and the two lists of visible
+  matches.
 - `src/load-client.ts` owns client planning, transactions, preloads, loader
   flights, lazy route and component readiness, reduction, pending presentation,
   background reloads, commits, and hydration reconstruction.
@@ -164,23 +164,17 @@ Start's static early hints are another deliberate exception. They are
 speculative route-tree hints emitted before loading selects a terminal boundary,
 and an already-sent 103 response cannot be retracted.
 
-The presentation pool is keyed by route ID, not match ID. `stores.ids` defines
-active membership and order, while `stores.getMatchStore` obtains the one stable
-mutable atom in `stores.byRoute` for a route. That atom contains the route's
-presented match or `undefined`. An active route branch contains a route at most
-once, so this shape cannot alias two visible matches. When params, search, or
-loader dependencies produce a new semantic match ID for the same route,
-reconciliation replaces the value in that route's existing atom. Leaving a
-route tombstones that atom with `undefined`; re-entering fills the same atom
-again. `useMatch({ from })` therefore keeps one subscription
-across match generations and A-to-B-to-A membership changes. `ids` is published
-before departure tombstones so framework trees stop reading a leaving route
-before its atom is cleared. The renderer is notified last in the same batch:
-a synchronous state or match observer can supersede an offer before Vue queues
-its render tick. The pool retains atoms for route IDs encountered
-during the router's lifetime; it is not an LRU or a cache of match generations.
-Semantic caches and loader flights remain keyed by match ID and must not use the
-presentation pool as their authority.
+A publication replaces both lists. Hooks find their match by route ID, not by
+match ID: `useMatch({ from })` keeps one subscription when params, search, or
+loader dependencies produce a new match of the same route. The renderer is
+notified last in the batch, because Vue and React render later: a synchronous
+state or match observer can supersede an offer before they queue the render.
+Solid renders while the stores are set, so its adapter reverses that order. A
+departing match is then released together with the render of its successor.
+
+A legacy `notFoundRoute` that is also part of the route tree can occur twice in
+a branch. The first match renders the route and answers its hooks. On the server
+`stores.byRoute` holds these matches, so nested outlets need no search.
 
 This distinction matters for user code. Once the destination is presented, a
 selector can inspect every destination match and observe `isFetching` while the
@@ -945,10 +939,10 @@ strand the acknowledgement promise.
 
 `isFetching` is public presentation state. It is observable during asynchronous
 `beforeLoad`, normal loaders, and background loader refreshes. A phase change
-replaces only the matching live route atom, not a previous snapshot or the
+replaces the match in `stores.matches`, not in a previous snapshot or in the
 renderer's publication. The committed match changes its phase together with the
-presented one, so the filter of an invalidation sees live progress. New plans
-start with no inherited fetching phase.
+presented one, so the filter of an invalidation sees live progress. A load ends
+the phases that the load before it left behind.
 
 For a foreground navigation this means the destination match exposes its phase
 once the destination lane is presented. Before pending publication, a
