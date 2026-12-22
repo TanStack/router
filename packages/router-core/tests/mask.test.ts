@@ -1034,6 +1034,33 @@ describe('navigate - masked locations', () => {
   )
 })
 
+test('a masked entry stores a complete location, so an earlier version can open it', async () => {
+  const root = new BaseRootRoute({})
+  const real = new BaseRoute({ getParentRoute: () => root, path: '/real' })
+  const shown = new BaseRoute({ getParentRoute: () => root, path: '/shown' })
+  const history = createMemoryHistory({ initialEntries: ['/shown'] })
+  const router = createTestRouter({
+    routeTree: root.addChildren([real, shown]),
+    history,
+  })
+  await router.load()
+
+  await router.navigate({
+    to: '/real',
+    search: { page: 2 },
+    hash: 'section',
+    state: { from: 'list' },
+    mask: { to: '/shown' },
+  } as any)
+
+  expect(history.location.state.__tempLocation).toMatchObject({
+    pathname: '/real',
+    search: '?page=2',
+    hash: '#section',
+    state: { from: 'list' },
+  })
+})
+
 test('opens the page of a masked entry that an earlier version wrote', async () => {
   const root = new BaseRootRoute({})
   const real = new BaseRoute({ getParentRoute: () => root, path: '/real' })

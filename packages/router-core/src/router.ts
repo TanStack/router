@@ -2044,11 +2044,11 @@ export class RouterCore<
       }
 
       if (maskedLocation) {
-        state.__tempLocation = {
+        state.__tempLocation = parseHref(
           // Parsed with the input rewrite, which cannot revert another origin.
-          href: next.external ? next.href : next.publicHref,
-          state: next.state,
-        }
+          next.external ? next.href : next.publicHref,
+          next.state,
+        )
         state.__tempKey =
           (maskedLocation.unmaskOnReload ?? this.options.unmaskOnReload)
             ? this.tempLocationKey

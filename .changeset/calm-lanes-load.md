@@ -28,7 +28,6 @@ Changes:
 - `router.preloadRoute()` waits for the loaders of its page even when the preload is canceled. It rejects when its location cannot be matched, like `router.navigate()`.
 - `href` wins over `to` in `navigate({ href, to, reloadDocument: true })`, like in every other navigation.
 - A `validateSearch` object with neither `parse` nor `~standard` is a search validation error. It used to be ignored.
-- The history state of a masked navigation stores the real location as `__tempLocation: { href, state }`.
 
 Removed or changed internals:
 

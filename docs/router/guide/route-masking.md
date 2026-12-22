@@ -27,7 +27,9 @@ const location = {
     key: 'wesdfs',
     __tempKey: 'sadfasd',
     __tempLocation: {
-      href: '/photo/5/modal',
+      pathname: '/photo/5/modal',
+      search: '',
+      hash: '',
       state: {},
     },
   },
