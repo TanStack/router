@@ -24,6 +24,8 @@ function writeCurrent(
         id,
         gzipBytes,
         initialGzipBytes: gzipBytes,
+        initialRawBytes: gzipBytes * 3 - 5,
+        initialBrotliBytes: gzipBytes - 12,
         rawBytes: gzipBytes * 3,
         brotliBytes: gzipBytes - 10,
       })),
@@ -132,7 +134,10 @@ test('runs targeted tests before measurement and saves named results and logs', 
     )
   }
   assert.ok(messages.every((message) => !message.includes('noisy')))
-  assert.match(reports.join(''), /react-router\.minimal gzip=90/)
+  assert.match(
+    reports.join(''),
+    /react-router\.minimal initial raw=265 brotli=78 gzip=90 \| total raw=270 brotli=80 gzip=90/,
+  )
 })
 
 test('compares a named baseline against current results without changing the baseline', (t) => {
@@ -146,12 +151,47 @@ test('compares a named baseline against current results without changing the bas
   )
   assert.match(
     reports.join(''),
-    /react-router\.minimal 100 -> 90 \(-10\) initial=-10 raw=-30 brotli=-10/,
+    /react-router\.minimal initial raw=295->265 \(-30\) brotli=-10 gzip=-10 \| total raw=300->270 \(-30\) brotli=-10 gzip=-10/,
   )
   assert.equal(
     JSON.parse(fs.readFileSync(baseline, 'utf8')).metrics[0].gzipBytes,
     100,
   )
+})
+
+test('replaces a named run only with --overwrite', (t) => {
+  const { root, calls, execute } = fixture(t)
+  const saved = path.join(root, 'runs/baseline/current.json')
+  writeCurrent(saved)
+  fs.writeFileSync(path.join(root, 'runs/baseline/stale.log'), 'old')
+
+  assert.equal(
+    run(
+      [
+        '--results-dir',
+        root,
+        '--name',
+        'baseline',
+        '--overwrite',
+        '--build-projects',
+        '@tanstack/router-core',
+      ],
+      execute,
+    ),
+    0,
+  )
+  assert.equal(
+    JSON.parse(fs.readFileSync(saved, 'utf8')).metrics[0].gzipBytes,
+    90,
+  )
+  assert.ok(!fs.existsSync(path.join(root, 'runs/baseline/stale.log')))
+  const measure = calls.find((call) => call.args[0] === measurePath)
+  assert.ok(measure)
+  const index = measure.args.indexOf('--build-projects')
+  assert.deepEqual(measure.args.slice(index, index + 2), [
+    '--build-projects',
+    '@tanstack/router-core',
+  ])
 })
 
 test('accepts an external baseline and forwards measurement options', (t) => {
@@ -186,7 +226,7 @@ test('accepts an external baseline and forwards measurement options', (t) => {
     '--skip-package-builds',
   ])
   assert.ok(calls.slice(1).every(({ args }) => !args.includes('--timings')))
-  assert.match(reports.join(''), /100 -> 90 \(-10\)/)
+  assert.match(reports.join(''), /raw=300->270 \(-30\)/)
 })
 
 test('targeted comparisons omit unrequested scenarios from a broader baseline', async (t) => {
@@ -227,7 +267,10 @@ test('targeted comparisons omit unrequested scenarios from a broader baseline', 
         reports.join(''),
         [...measuredIds]
           .sort()
-          .map((id) => `${id} 100 -> 90 (-10) initial=-10 raw=-30 brotli=-10\n`)
+          .map(
+            (id) =>
+              `${id} initial raw=295->265 (-30) brotli=-10 gzip=-10 | total raw=300->270 (-30) brotli=-10 gzip=-10\n`,
+          )
           .join(''),
       )
     })
@@ -256,7 +299,7 @@ test('targeted comparisons keep measured scenarios missing from the baseline', (
   )
   assert.equal(
     reports.join(''),
-    'react-router.minimal n/a -> 90 (n/a) initial=n/a raw=n/a brotli=n/a\n',
+    'react-router.minimal initial raw=n/a->265 (n/a) brotli=n/a gzip=n/a | total raw=n/a->270 (n/a) brotli=n/a gzip=n/a\n',
   )
 })
 
@@ -272,8 +315,8 @@ test('unfiltered comparisons retain baseline-only scenarios', (t) => {
   )
   assert.equal(
     reports.join(''),
-    'react-router.full 100 -> n/a (n/a) initial=n/a raw=n/a brotli=n/a\n' +
-      'react-router.minimal n/a -> 90 (n/a) initial=n/a raw=n/a brotli=n/a\n',
+    'react-router.full initial raw=295->n/a (n/a) brotli=n/a gzip=n/a | total raw=300->n/a (n/a) brotli=n/a gzip=n/a\n' +
+      'react-router.minimal initial raw=n/a->265 (n/a) brotli=n/a gzip=n/a | total raw=n/a->270 (n/a) brotli=n/a gzip=n/a\n',
   )
 })
 
@@ -294,18 +337,23 @@ test('current-only diffs filter JSON output and preserve explicit ID selection',
   ]
   const result = spawnSync(process.execPath, args, { encoding: 'utf8' })
   assert.equal(result.status, 0, result.stderr)
-  assert.deepEqual(JSON.parse(result.stdout), [
-    {
-      id: 'react-router.minimal',
-      baseline: 100,
-      current: 90,
-      delta: -10,
-      initialDelta: -10,
-      rawDelta: -30,
-      brotliDelta: -10,
-    },
-    { id: 'solid-router.minimal', current: 90 },
-  ])
+  const rows = JSON.parse(result.stdout)
+  assert.equal(rows.length, 2)
+  const [changed, added] = rows
+  assert.partialDeepStrictEqual(changed, {
+    id: 'react-router.minimal',
+    baseline: 100,
+    current: 90,
+    delta: -10,
+    initialDelta: -10,
+    initialRawDelta: -30,
+    initialBrotliDelta: -10,
+    rawDelta: -30,
+    brotliDelta: -10,
+  })
+  assert.equal(added.id, 'solid-router.minimal')
+  assert.equal(added.current, 90)
+  assert.equal(added.initialRawDelta, undefined)
 
   const selected = spawnSync(
     process.execPath,
@@ -315,9 +363,61 @@ test('current-only diffs filter JSON output and preserve explicit ID selection',
     },
   )
   assert.equal(selected.status, 0, selected.stderr)
-  assert.deepEqual(JSON.parse(selected.stdout), [
+  assert.partialDeepStrictEqual(JSON.parse(selected.stdout), [
     { id: 'react-router.full', baseline: 100 },
   ])
+})
+
+test('diff keeps mixed transfer deltas distinct and missing initial bytes unknown', (t) => {
+  const { root } = fixture(t)
+  const baseline = path.join(root, 'baseline.json')
+  const current = path.join(root, 'current.json')
+  const id = 'react-start.rsbuild.minimal'
+  fs.writeFileSync(
+    baseline,
+    JSON.stringify({
+      metrics: [
+        {
+          id,
+          rawBytes: 3000,
+          brotliBytes: 900,
+          gzipBytes: 1000,
+          initialRawBytes: null,
+        },
+      ],
+    }),
+  )
+  fs.writeFileSync(
+    current,
+    JSON.stringify({
+      metrics: [
+        {
+          id,
+          rawBytes: 2868,
+          brotliBytes: 1024,
+          gzipBytes: 1003,
+          initialRawBytes: 2800,
+          initialBrotliBytes: 1000,
+        },
+      ],
+    }),
+  )
+  const result = spawnSync(
+    process.execPath,
+    [
+      fileURLToPath(new URL('./diff.mjs', import.meta.url)),
+      '--baseline',
+      baseline,
+      '--current',
+      current,
+    ],
+    { encoding: 'utf8' },
+  )
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(
+    result.stdout,
+    `${id} initial raw=n/a->2800 (n/a) brotli=n/a gzip=n/a | total raw=3000->2868 (-132) brotli=+124 gzip=+3\n`,
+  )
 })
 
 test('stops on test failure, preserves its exit code, and prints only a bounded log tail', (t) => {
@@ -399,8 +499,17 @@ test('rejects invalid inputs and protects saved results before running commands'
     [['--', 'tests/path.test.ts'], /require --test-projects/],
     [['--test-projects', ' , '], /at least one project/],
     [['--scenario', ' , '], /at least one scenario/],
+    [
+      ['--build-projects', ' , '],
+      /--build-projects requires at least one project/,
+    ],
     [['--name', '../escape'], /Run names/],
     [['--name', 'baseline'], /Named run already exists/],
+    [['--overwrite'], /--overwrite requires --name/],
+    [
+      ['--build-projects', '@tanstack/router-core', '--skip-package-builds'],
+      /cannot be combined/,
+    ],
     [['--baseline', 'missing'], /ENOENT/],
     [['--baseline', current], /baseline cannot be the current output/],
     [['--baseline', path.join(root, 'empty.json')], /no metrics/],

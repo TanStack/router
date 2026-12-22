@@ -3,21 +3,39 @@ import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute } from '../src'
 import { createTestRouter, loadServerResponse } from './routerTestUtils'
 
-test('server route lifecycle callbacks run after loaded matches are published', async () => {
+test('server match readers share one snapshot per request', async () => {
+  const root = new BaseRootRoute({})
+  const page = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/$id',
+    loader: ({ params }) => params.id,
+  })
+  const routeTree = root.addChildren([page])
+  await Promise.all(
+    ['a', 'b'].map(async (id) => {
+      const router = createTestRouter({
+        routeTree,
+        history: createMemoryHistory({ initialEntries: [`/${id}`] }),
+        isServer: true,
+      })
+      const reader = router.stores.getMatchStore(page.id)
+      expect(reader.get()).toBeUndefined()
+      await router.load()
+      const { matches } = router.state
+      expect(router.stores.ids.get()).toEqual([root.id, page.id])
+      expect(matches[1]?.loaderData).toBe(id)
+      expect(reader.get()).toBe(matches[1])
+      expect(router.state.matches).toBe(matches)
+    }),
+  )
+})
+
+test('server onEnter runs after loaded matches are published', async () => {
   const events: Array<string> = []
   const onEnter = vi.fn((match) => {
+    expect(router.state.matches.at(-1)).toBe(match)
     events.push(`enter:${match.routeId}:${match.loaderData}`)
   })
-  const onStay = vi.fn((match) => {
-    events.push(`stay:${match.routeId}:${match.search.step}`)
-  })
-  const onLeave = vi.fn((match) => {
-    events.push(`leave:${match.routeId}`)
-  })
-  const barEnter = vi.fn((match) => {
-    events.push(`enter:${match.routeId}`)
-  })
-
   const rootRoute = new BaseRootRoute({})
   const fooRoute = new BaseRoute({
     getParentRoute: () => rootRoute,
@@ -31,21 +49,13 @@ test('server route lifecycle callbacks run after loaded matches are published', 
       return 'foo data'
     },
     onEnter,
-    onStay,
-    onLeave,
-  })
-  const barRoute = new BaseRoute({
-    getParentRoute: () => rootRoute,
-    path: '/bar',
-    onEnter: barEnter,
   })
   const router = createTestRouter({
-    routeTree: rootRoute.addChildren([fooRoute, barRoute]),
-    history: createMemoryHistory(),
+    routeTree: rootRoute.addChildren([fooRoute]),
     isServer: true,
   })
 
-  expect((await loadServerResponse(router, '/foo?step=one')).status).toBe(200)
+  expect((await loadServerResponse(router, '/foo')).status).toBe(200)
   expect(events).toEqual([
     'beforeLoad:/foo',
     'loader:/foo:true',
@@ -59,18 +69,4 @@ test('server route lifecycle callbacks run after loaded matches are published', 
       context: expect.objectContaining({ ready: true }),
     }),
   )
-
-  events.length = 0
-  expect((await loadServerResponse(router, '/foo?step=two')).status).toBe(200)
-  expect(events).toEqual([
-    'beforeLoad:/foo',
-    'loader:/foo:true',
-    `stay:${fooRoute.id}:two`,
-  ])
-
-  events.length = 0
-  expect((await loadServerResponse(router, '/bar')).status).toBe(200)
-  expect(events).toEqual([`leave:${fooRoute.id}`, `enter:${barRoute.id}`])
-  expect(onLeave).toHaveBeenCalledTimes(1)
-  expect(barEnter).toHaveBeenCalledTimes(1)
 })

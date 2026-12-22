@@ -4,7 +4,7 @@ import {
   getSsrBodyScriptParts,
 } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
-import { useSelector } from '@tanstack/vue-store'
+import { useRouterStore } from './routerStores'
 import { Asset } from './Asset'
 import { useRouter } from './useRouter'
 import type { RouterManagedTag } from '@tanstack/router-core'
@@ -18,7 +18,7 @@ export const Scripts = Vue.defineComponent({
   setup() {
     const router = useRouter()
     const nonce = router.options.ssr?.nonce
-    const matches = useSelector(router.stores.matches, (value) => value)
+    const matches = useRouterStore(router, router.stores.published)
 
     const scripts = Vue.computed(() =>
       getSsrBodyScriptParts(matches.value, router.ssr?.manifest, nonce),

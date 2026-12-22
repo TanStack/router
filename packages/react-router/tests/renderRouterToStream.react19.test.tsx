@@ -1,6 +1,11 @@
+import { setImmediate } from 'node:timers/promises'
 import { Suspense } from 'react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { attachRouterServerSsrUtils } from '@tanstack/router-core/ssr/server'
+import { createControlledPromise } from '@tanstack/router-core'
+import {
+  attachRouterServerSsrUtils,
+  createRequestHandler,
+} from '@tanstack/router-core/ssr/server'
 import {
   RouterContextProvider,
   Scripts,
@@ -46,20 +51,18 @@ afterEach(() => {
   for (const router of activeRouters.splice(0)) {
     router.serverSsr?.cleanup()
   }
+  vi.restoreAllMocks()
 })
 
-async function buildRouter(dehydratedData: { routerData: Promise<string> }) {
+function buildRouter(dehydratedData: { routerData: Promise<string> }) {
   const rootRoute = createRootRoute({ component: () => null })
   const router = createRouter({
+    isServer: true,
     history: createMemoryHistory({ initialEntries: ['/'] }),
     routeTree: rootRoute,
     dehydrate: () => dehydratedData,
   })
   activeRouters.push(router)
-  router.isServer = true
-  attachRouterServerSsrUtils({ router, manifest: undefined })
-  await router.load()
-  await router.serverSsr!.dehydrate()
   return router
 }
 
@@ -123,6 +126,97 @@ async function readUntil(
 describe.each(['readable', 'pipeable'] as const)(
   'renderRouterToStream - real React 19 renderer (%s)',
   (path) => {
+    test.each([
+      { userAgent: 'Googlebot', render: true },
+      {
+        userAgent:
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        render: false,
+      },
+    ])(
+      'render: $render overrides bot detection',
+      async ({ userAgent, render }) => {
+        const { renderRouterToStream, renderToPipeableStream } =
+          await loadRenderRouterToStream(path)
+        const request = new Request('http://localhost/', {
+          headers: { 'User-Agent': userAgent },
+        })
+        const routerData = createControlledPromise<string>()
+        const router = buildRouter({ routerData })
+        const content = createSuspendingComponent('result', 'resolved-content')
+        const suspended = createControlledPromise<void>()
+        function Fallback() {
+          suspended.resolve()
+          return <p>loading-content</p>
+        }
+
+        const handle = createRequestHandler({
+          createRouter: () => router,
+          request,
+          ssr: { streaming: { render } },
+        })
+        const pending = handle((ctx) =>
+          renderRouterToStream({
+            ...ctx,
+            children: (
+              <html>
+                <body>
+                  <RouterContextProvider router={router}>
+                    <Suspense fallback={<Fallback />}>
+                      <content.Component />
+                    </Suspense>
+                    <Scripts />
+                  </RouterContextProvider>
+                </body>
+              </html>
+            ),
+          }),
+        )
+
+        try {
+          await Promise.race([suspended, pending])
+          // Let React finish the shell without releasing the suspended content.
+          const shell = await Promise.race([pending, setImmediate()])
+          expect(shell instanceof Response).toBe(render)
+          if (!render) {
+            content.resolve()
+          }
+          const reader = (await pending).body!.getReader()
+          const decoder = new TextDecoder()
+          const state = { html: '' }
+          if (render) {
+            await readUntil(reader, decoder, state, (html) =>
+              html.includes('loading-content'),
+            )
+            expect(state.html).not.toContain('resolved-content')
+            content.resolve()
+          }
+          await readUntil(reader, decoder, state, (html) =>
+            html.includes('resolved-content'),
+          )
+          routerData.resolve('late-router-value')
+          await readUntil(reader, decoder, state, (html) =>
+            html.includes('</body></html>'),
+          )
+          expect((await readWithTimeout(reader)).done).toBe(true)
+          expect(state.html).toContain('late-router-value')
+          expect(state.html).toContain('$_TSR.e()')
+          if (!render) {
+            expect(state.html).not.toContain('loading-content')
+            expect(state.html).not.toContain('<template')
+            expect(state.html).not.toContain('$RC(')
+          }
+          expect(router.serverSsr).toBeUndefined()
+          expect(renderToPipeableStream).toHaveBeenCalledTimes(
+            path === 'pipeable' ? 1 : 0,
+          )
+        } finally {
+          content.resolve()
+          routerData.resolve('late-router-value')
+        }
+      },
+    )
+
     test('emits router data after a real Suspense patch while React is still rendering', async () => {
       const { renderRouterToStream, renderToPipeableStream } =
         await loadRenderRouterToStream(path)
@@ -130,18 +224,21 @@ describe.each(['readable', 'pipeable'] as const)(
       const routerData = new Promise<string>((resolve) => {
         resolveRouterData = resolve
       })
-      const router = await buildRouter({ routerData })
+      const router = buildRouter({ routerData })
+      const requestController = new AbortController()
+      const request = new Request('http://localhost/', {
+        signal: requestController.signal,
+      })
+      attachRouterServerSsrUtils({ router, manifest: undefined, request })
+      await router.load()
+      await router.serverSsr!.dehydrate()
       const first = createSuspendingComponent('first-result', 'first-resolved')
       const second = createSuspendingComponent(
         'second-result',
         'second-resolved',
       )
-      const requestController = new AbortController()
-
       const { response } = await renderRouterToStream({
-        request: new Request('http://localhost/', {
-          signal: requestController.signal,
-        }),
+        request,
         router,
         responseHeaders: new Headers(),
         children: (

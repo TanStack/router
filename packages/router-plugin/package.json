@@ -1,6 +1,6 @@
 {
   "name": "@tanstack/router-plugin",
-  "version": "1.168.48",
+  "version": "1.170.1",
   "description": "Modern and scalable routing for React applications",
   "author": "Tanner Linsley",
   "license": "MIT",
@@ -124,7 +124,7 @@
     "@tanstack/router-generator": "workspace:*",
     "@tanstack/router-utils": "workspace:*",
     "chokidar": "catalog:",
-    "unplugin": "^3.3.0",
+    "unplugin": "^3.5.0",
     "zod": "catalog:"
   },
   "devDependencies": {

@@ -5,22 +5,33 @@ import {
   createInlineCssStyleAsset,
   getStylesheetHref,
 } from '../manifest'
-import { decodePath } from '../utils'
+import { decodePath, isPromise } from '../utils'
 import { createSieveCache } from '../sieve-cache'
 import { rootRouteId } from '../root'
 import { _getRenderedMatches } from '../load-client'
+import {
+  MATCH_SETTLED_ABORT_REASON,
+  isProjectionBoundary,
+} from '../load-server'
 import { waitForReason } from '../await-signal'
 import {
   SSR_SERIALIZATION_SCOPE_ID,
   createHydrationScripts,
 } from './hydrationScripts'
 import { dehydrateSsrMatchId } from './ssr-match-id'
+import { disposeSsrResponse } from './handlerCallback'
+import { defaultStreaming } from './streaming'
 import { ssrSerovalPlugins } from './serializer/seroval-plugins.ssr'
 import { makeSsrSerovalPlugin } from './serializer/makeSsrSerovalPlugin'
 import type { SieveCache } from '../sieve-cache'
 import type { DehydratedMatch, DehydratedRouter } from './types'
 import type { AnyRouter, ServerSsr } from '../router'
 import type { AnyRouteMatch } from '../Matches'
+import type {
+  SsrStreamingConfig,
+  SsrStreamingMatch,
+  SsrStreamingOption,
+} from './streaming'
 import type {
   Manifest,
   ManifestRoute,
@@ -30,6 +41,30 @@ import type {
 
 type DehydrationPhase = 'idle' | 'started' | 'disabled'
 
+// Middleware can dispose SSR even if the request signal is still live.
+function waitForStreaming<T>(
+  serverSsr: ServerSsr,
+  result: Promise<T>,
+  signal: AbortSignal | undefined,
+) {
+  return new Promise<T>((resolve, reject) => {
+    serverSsr.onCleanup(() => {
+      signal = undefined
+      reject(MATCH_SETTLED_ABORT_REASON)
+    })
+    result.then(resolve, (error: unknown) => {
+      if (
+        (!signal || signal.aborted) &&
+        error instanceof Response &&
+        !error.body?.locked
+      ) {
+        disposeSsrResponse(error, signal?.reason ?? MATCH_SETTLED_ABORT_REASON)
+      }
+      reject(error)
+    })
+  })
+}
+
 export function dehydrateMatch(match: AnyRouteMatch): DehydratedMatch {
   const dehydratedMatch: DehydratedMatch = {
     i: dehydrateSsrMatchId(match.id),
@@ -37,17 +72,17 @@ export function dehydrateMatch(match: AnyRouteMatch): DehydratedMatch {
     s: match.status,
   }
 
-  const properties = [
-    ['__beforeLoadContext', 'b'],
-    ['loaderData', 'l'],
-    ['error', 'e'],
-    ['ssr', 'ssr'],
-  ] as const
-
-  for (const [key, shorthand] of properties) {
-    if (match[key] !== undefined) {
-      dehydratedMatch[shorthand] = match[key]
-    }
+  if (match.__beforeLoadContext !== undefined) {
+    dehydratedMatch.b = match.__beforeLoadContext
+  }
+  if (match.loaderData !== undefined) {
+    dehydratedMatch.l = match.loaderData
+  }
+  if (match.error !== undefined) {
+    dehydratedMatch.e = match.error
+  }
+  if (match.ssr !== undefined) {
+    dehydratedMatch.ssr = match.ssr
   }
   if (match._notFound) {
     dehydratedMatch.g = true
@@ -68,6 +103,9 @@ function notifyAndClearListeners<T>(
   errorMessage: string,
   arg: T,
 ) {
+  if (!listeners.length) {
+    return
+  }
   const pending = listeners.slice()
   listeners.length = 0
   for (const listener of pending) {
@@ -305,35 +343,35 @@ function composeManifest(
   inlineStyle: Manifest['inlineStyle'],
   routes: FilteredRoutes,
   requestAssets: ManifestRouteAssets | undefined,
+  strippedRoutes?: FilteredRoutes,
 ): Manifest {
-  const base: Manifest = {
+  if (hasRequestAssets(requestAssets)) {
+    routes = {
+      ...routes,
+      ...strippedRoutes,
+      [rootRouteId]: mergeRequestAssetsIntoRootRoute(
+        strippedRoutes?.[rootRouteId] ?? routes[rootRouteId],
+        requestAssets,
+      ),
+    }
+  }
+  return {
     ...(scriptFormat ? { scriptFormat } : {}),
     ...(inlineStyle ? { inlineStyle } : {}),
     routes,
   }
-  if (!hasRequestAssets(requestAssets)) {
-    return base
-  }
-  // Merge request-scoped assets into the root route without mutating any
-  // cached route map.
-  return {
-    ...base,
-    routes: {
-      ...routes,
-      [rootRouteId]: mergeRequestAssetsIntoRootRoute(
-        routes[rootRouteId],
-        requestAssets,
-      ),
-    },
-  }
 }
 
-export function attachRouterServerSsrUtils({
+export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
   router,
+  request,
+  streaming,
   manifest,
   getRequestAssets,
 }: {
-  router: AnyRouter
+  router: TRouter
+  request?: Request
+  streaming?: SsrStreamingOption<TRouter>
   manifest: ServerManifest | undefined
   getRequestAssets?: () => ManifestRouteAssets | undefined
 }) {
@@ -345,7 +383,8 @@ export function attachRouterServerSsrUtils({
     | {
         cacheKey: string
         inlineCssAsset: Manifest['inlineStyle'] | undefined
-        routes: FilteredRoutes
+        routes?: FilteredRoutes
+        strippedRoutes: FilteredRoutes | undefined
       }
     | undefined
   router.ssr = {
@@ -361,36 +400,43 @@ export function attachRouterServerSsrUtils({
         return manifest
       }
 
-      let inlineCssAsset: Manifest['inlineStyle'] | undefined
-      let routes = manifest.routes
+      let prepared
       if (manifest.inlineCss) {
         const matches = _getRenderedMatches(router.stores.matches.get())
         const cacheKey = getMatchedRoutesCacheKey(matches)
-        if (memoizedPreparedManifest?.cacheKey === cacheKey) {
-          inlineCssAsset = memoizedPreparedManifest.inlineCssAsset
-          routes = memoizedPreparedManifest.routes
-        } else {
+        if (memoizedPreparedManifest?.cacheKey !== cacheKey) {
           const preparedManifest = getPreparedMatchedManifestRoutes(
             manifest,
             matches,
             cacheKey,
           )
-          inlineCssAsset = getInlineCssAssetForPreparedRoutes(
-            manifest,
-            preparedManifest,
-          )
-          if (preparedManifest.hasStrippedRoutes) {
-            routes = { ...manifest.routes, ...preparedManifest.routes }
+          memoizedPreparedManifest = {
+            cacheKey,
+            inlineCssAsset: getInlineCssAssetForPreparedRoutes(
+              manifest,
+              preparedManifest,
+            ),
+            strippedRoutes: preparedManifest.hasStrippedRoutes
+              ? preparedManifest.routes
+              : undefined,
           }
-          memoizedPreparedManifest = { cacheKey, inlineCssAsset, routes }
+        }
+
+        prepared = memoizedPreparedManifest
+        // Request assets need a fresh map anyway. Only materialize a reusable
+        // full map when a reader actually needs it without request assets.
+        if (!hasAssets && prepared.strippedRoutes) {
+          prepared.routes = { ...manifest.routes, ...prepared.strippedRoutes }
+          prepared.strippedRoutes = undefined
         }
       }
 
       return composeManifest(
         manifest.scriptFormat,
-        inlineCssAsset,
-        routes,
+        prepared?.inlineCssAsset,
+        prepared?.routes ?? manifest.routes,
         hasAssets ? requestAssets : undefined,
+        prepared?.strippedRoutes,
       )
     },
   }
@@ -406,8 +452,54 @@ export function attachRouterServerSsrUtils({
   const hydrationScripts = createHydrationScripts(
     () => router.options.ssr?.nonce,
   )
+  let streamRender: boolean | undefined
+
+  function resolveStreaming(matches: Array<AnyRouteMatch>) {
+    if (typeof streaming !== 'function') {
+      return finishStreaming(streaming)
+    }
+    if (!request || router.serverSsr !== serverSsr) {
+      throw MATCH_SETTLED_ABORT_REASON
+    }
+
+    const end = router.isShell()
+      ? 1
+      : matches.findIndex(isProjectionBoundary) + 1
+    const rendered =
+      end && end < matches.length ? matches.slice(0, end) : matches
+    const signal = request.signal
+    const result = streaming({
+      request,
+      matches: rendered as Array<AnyRouteMatch & SsrStreamingMatch<TRouter>>,
+    })
+    return isPromise(result)
+      ? waitForStreaming(serverSsr, result, signal).then(finishStreaming)
+      : finishStreaming(result)
+  }
+
+  function finishStreaming(config: SsrStreamingConfig | undefined) {
+    if (!request || router.serverSsr !== serverSsr) {
+      throw MATCH_SETTLED_ABORT_REASON
+    }
+    request.signal.throwIfAborted()
+    streamRender = config?.render
+    serverSsr._streamingReady = true
+  }
 
   const serverSsr: ServerSsr = {
+    _resolveStreaming: request && resolveStreaming,
+    _streamingReady: false,
+    shouldStream() {
+      if (!serverSsr._streamingReady || !request) {
+        if (process.env.NODE_ENV !== 'production') {
+          throw new Error(
+            'SSR streaming is not available until route loaders have finished.',
+          )
+        }
+        invariant()
+      }
+      return (streamRender ??= defaultStreaming(request))
+    },
     hydrationScripts,
     dehydrate: async (opts?: {
       requestAssets?: ManifestRouteAssets
@@ -473,16 +565,17 @@ export function attachRouterServerSsrUtils({
       if (dehydratedData !== undefined) {
         dehydratedRouter.dehydratedData = dehydratedData
       }
-      const trackPlugins = { didRun: false }
-      const serializationAdapters = router.options.serializationAdapters
-      const plugins = serializationAdapters
-        ? [
-            ...serializationAdapters.map((adapter) =>
-              makeSsrSerovalPlugin(adapter, trackPlugins),
-            ),
-            ...ssrSerovalPlugins,
-          ]
-        : ssrSerovalPlugins
+      const adapters = router.options.serializationAdapters
+      let plugins = ssrSerovalPlugins
+      let trackPlugins: { didRun: boolean } | undefined
+      if (adapters?.length) {
+        trackPlugins = { didRun: false }
+        plugins = []
+        for (let i = 0, length = adapters.length; i < length; i++) {
+          plugins.push(makeSsrSerovalPlugin(adapters[i]!, trackPlugins))
+        }
+        plugins.push(...ssrSerovalPlugins)
+      }
 
       let serializationCompleteSignaled = false
       let initialSerialized = false
@@ -522,7 +615,7 @@ export function attachRouterServerSsrUtils({
             !hydrationScripts.pushSerializedSource(
               data,
               initial,
-              trackPlugins.didRun,
+              trackPlugins?.didRun ?? false,
             )
           ) {
             // Rejected output stops the producer while deferred work may remain.
@@ -622,6 +715,8 @@ export function attachRouterServerSsrUtils({
         return
       }
       cleanupStarted = true
+      request = undefined
+      streaming = undefined
       hydrationScripts.cleanup()
       const dispose = disposeSerialization
       disposeSerialization = undefined
@@ -645,6 +740,7 @@ export function attachRouterServerSsrUtils({
       console.error('SSR attach listener error:', err)
     }
   }
+  return serverSsr
 }
 
 /**
@@ -662,8 +758,12 @@ export function attachRouterServerSsrUtils({
  * use the router's `origin` option to explicitly configure a trusted origin.
  */
 export function getOrigin(request: Request) {
+  return resolveRequestOrigin(request)
+}
+
+export function resolveRequestOrigin(source: Request | string) {
   try {
-    return new URL(request.url).origin
+    return new URL(typeof source === 'string' ? source : source.url).origin
   } catch {}
   return 'http://localhost'
 }

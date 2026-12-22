@@ -470,7 +470,6 @@ const LINK_OPTION_KEYS = [
   'activeOptions',
   'preload',
   'preloadDelay',
-  'preloadIntentProximity',
   'target',
   'disabled',
   'style',

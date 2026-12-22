@@ -2,7 +2,12 @@ import { runInNewContext } from 'node:vm'
 import { createMemoryHistory } from '@tanstack/history'
 import { createStream } from 'seroval'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { BaseRootRoute, BaseRoute, RawStream } from '../src'
+import {
+  BaseRootRoute,
+  BaseRoute,
+  RawStream,
+  createSerializationAdapter,
+} from '../src'
 import { createRequestHandler } from '../src/ssr/createRequestHandler'
 import {
   bindSsrResponseToRequest,
@@ -68,7 +73,7 @@ afterEach(() => {
 })
 
 function renderInitialScripts(scripts: InitialHydrationScriptTags) {
-  return [...scripts.before, scripts.boundary]
+  return [...scripts.before, ...(scripts.boundary ? [scripts.boundary] : [])]
     .map((script) => {
       const id = script.attrs?.id ? ` id="${script.attrs.id}"` : ''
       return `<script${id}>${script.children ?? ''}</script>`
@@ -132,6 +137,18 @@ describe('serverSsr.cleanup', () => {
 
     router.serverSsr!.cleanup()
     expect(order).toEqual(['a', 'b'])
+  })
+
+  test('a server load started during unsettled cleanup is canceled', async () => {
+    const router = buildRouter()
+    const ssr = attachRouterServerSsrUtils({ router, manifest: undefined })
+    let load: Promise<void> | undefined
+    ssr.onCleanup(() => {
+      load = router.load()
+    })
+
+    ssr.cleanup()
+    await expect(load).rejects.toMatchObject({ name: 'AbortError' })
   })
 
   test('listener errors are swallowed and do not stop subsequent listeners', () => {
@@ -372,6 +389,53 @@ describe('serverSsr.cleanup', () => {
     serverSsr.cleanup()
   })
 
+  test('only buffers later records for the request that used an adapter', async () => {
+    const adapter = createSerializationAdapter({
+      key: 'custom-error',
+      test: (value: unknown): value is Error => value instanceof Error,
+      toSerializable: (error: Error) => error.message,
+      fromSerializable: (message: string) => new Error(message),
+    })
+    async function start() {
+      const stream = createStream<Error | string>()
+      const router = buildRouter({ stream })
+      router.options.serializationAdapters = [adapter]
+      const ssr = attachRouterServerSsrUtils({ router, manifest: undefined })
+      await router.load()
+      await ssr.dehydrate()
+      ssr.takeInitialHydrationScriptTags()
+      const output = ssr.hydrationScripts.claimOutput()
+      ssr.setRenderFinished()
+      return { stream, ssr, output }
+    }
+
+    const first = await start()
+    const second = await start()
+    try {
+      first.stream.next(new Error('adapted'))
+      second.stream.next('plain')
+      await waitFor(
+        () => first.output.state === HydrationScriptOutputState.Ready,
+      )
+      await waitFor(
+        () => second.output.state === HydrationScriptOutputState.Ready,
+      )
+      const adapted = drainHydrationOutput(first.output)
+      expect(adapted).toContain('custom-error')
+      expect(adapted).toContain('$_TSR.p(()=>')
+      expect(drainHydrationOutput(second.output)).not.toContain('$_TSR.p(()=>')
+
+      first.stream.next('later')
+      await waitFor(
+        () => first.output.state === HydrationScriptOutputState.Ready,
+      )
+      expect(drainHydrationOutput(first.output)).toContain('$_TSR.p(()=>')
+    } finally {
+      first.ssr.cleanup()
+      second.ssr.cleanup()
+    }
+  })
+
   test('render-finished listeners can synchronously finish serialization', async () => {
     const value = deferred<string>()
     const router = buildRouter({ value: value.promise })
@@ -440,10 +504,7 @@ describe('serverSsr.cleanup', () => {
     await router.load()
     await router.serverSsr!.dehydrate()
     const initialScripts = router.serverSsr!.takeInitialHydrationScriptTags()
-    expect(initialScripts?.boundary.children).toBe(
-      HYDRATION_SCRIPT_BOUNDARY_SOURCE,
-    )
-    expect(initialScripts?.boundary.attrs).not.toHaveProperty('id')
+    expect(initialScripts?.boundary).toBeUndefined()
 
     expect(router.serverSsr!.hydrationScripts.reserveFastPath()).toBe(true)
     let renderFinishedCalls = 0
@@ -458,12 +519,14 @@ describe('serverSsr.cleanup', () => {
   })
 
   test('initial boundary ends with the exact scanner suffix', async () => {
-    const router = buildRouter()
+    const value = deferred<string>()
+    const router = buildRouter({ value: value.promise })
     attachRouterServerSsrUtils({ router, manifest: undefined })
 
     await router.load()
     await router.serverSsr!.dehydrate()
     const scripts = router.serverSsr!.takeInitialHydrationScriptTags()!
+    expect(scripts.boundary).toBeDefined()
     const boundaryHtml = renderInitialScripts({
       before: [],
       boundary: scripts.boundary,
@@ -554,7 +617,7 @@ describe('serverSsr.cleanup', () => {
     }
     nodes.push(boundary)
 
-    runInNewContext(scripts.boundary.children!, {
+    runInNewContext(scripts.boundary!.children!, {
       document: { currentScript: boundary },
     })
 
@@ -572,10 +635,10 @@ describe('serverSsr.cleanup', () => {
 
     expect(router.serverSsr!.hydrationScripts.reserveFastPath()).toBe(false)
     const initialScripts = router.serverSsr!.takeInitialHydrationScriptTags()
-    expect(initialScripts?.boundary.children).toBe(
+    expect(initialScripts?.boundary?.children).toBe(
       HYDRATION_SCRIPT_BOUNDARY_SOURCE,
     )
-    expect(initialScripts?.boundary.attrs).not.toHaveProperty('id')
+    expect(initialScripts?.boundary?.attrs).not.toHaveProperty('id')
     expect(router.serverSsr!.hydrationScripts.reserveFastPath()).toBe(false)
 
     value.resolve('done')
@@ -1028,10 +1091,7 @@ describe('serverSsr.cleanup', () => {
         cleanup()
       }
       const initialScripts = serverSsr.takeInitialHydrationScriptTags()
-      expect(initialScripts?.boundary.children).toBe(
-        HYDRATION_SCRIPT_BOUNDARY_SOURCE,
-      )
-      expect(initialScripts?.boundary.attrs).not.toHaveProperty('id')
+      expect(initialScripts?.boundary).toBeUndefined()
       initialScriptHtml = renderInitialScripts(initialScripts!)
       const appStream = new ReadableStream<Uint8Array>({
         start(c) {

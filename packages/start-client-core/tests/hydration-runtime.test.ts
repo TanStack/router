@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import { waitForHydrationPrefetchStrategy } from '../src/hydration/runtime'
+import {
+  getOrCreateGate,
+  releaseGate,
+  resolveHydrationMarker,
+  retainGate,
+  waitForHydrationPrefetchStrategy,
+} from '../src/hydration/runtime'
 import type { HydrationPrefetchStrategy } from '../src/hydration/types'
 
 describe('waitForHydrationPrefetchStrategy', () => {
@@ -96,5 +102,20 @@ describe('waitForHydrationPrefetchStrategy', () => {
     await expect(result).resolves.toBe('abort')
     expect(setup).not.toHaveBeenCalled()
     expect(onHydrate).not.toHaveBeenCalled()
+  })
+})
+
+describe('retainGate', () => {
+  it('keeps a gate resolvable after its consumer releases and retains it again', () => {
+    const gate = retainGate(getOrCreateGate('reconnect', 'interaction'))
+    releaseGate(gate)
+    retainGate(gate)
+
+    const marker = document.createElement('div')
+    marker.setAttribute('data-ts-hydrate-id', 'reconnect')
+    marker.setAttribute('data-ts-hydrate-when', 'interaction')
+    resolveHydrationMarker(marker)
+
+    expect(gate.resolved).toBe(true)
   })
 })

@@ -42,6 +42,12 @@ continuity). Never grow an existing scenario for a new case — add a scenario.
 - The bench function is warmed up, then **measured exactly once**, starting
   after a forced GC. Under plain `vitest bench` the suites only smoke-test:
   timing output is meaningless; real numbers come from CodSpeed.
+- The reported peak is the highest amount of live native (`malloc`) memory in
+  the process during that one call. Retained JS objects live in V8 heap pages
+  and barely move it: in CI, retaining ~140 KiB of small JS objects per call
+  raised the peak by more than 3% in only 12 of 39 benchmarks, and ~1.1 MiB
+  raised it by a median of only 69 KiB. For request-scoped JS objects, use the
+  [local SSR retention diagnostic](#local-ssr-retention-diagnostic).
 - Under CodSpeed the bench fn runs several warmup invocations plus the
   measured one. The bench's `beforeEach`/`afterEach` hooks
   (`memoryBenchHooks`) run around every invocation, outside the measurement
@@ -60,10 +66,24 @@ continuity). Never grow an existing scenario for a new case — add a scenario.
   loop, outside the measurement marker and before CodSpeed forces GC. Promise-only
   warmup chains can keep WeakRef targets alive through a collection in the same
   job. Client app setup also runs before the forced GC.
+- Solid `aborted-requests`, `request-churn` and the `error-paths` redirect
+  use `isolatedBatchHooks` to collect after that turn. CodSpeed collects
+  before measurement but not between warmups. No collection is forced inside
+  a batch, and the handler, URL counters and caches carry over as before.
+  In [ten alternating pairs](https://app.codspeed.io/TanStack/router/runs/6b252f14cc7b1bf3c709e53b),
+  peak spread for aborts fell from 35.77% to 1.04%. In
+  [six fresh processes per build](https://app.codspeed.io/TanStack/router/runs/6b296b668cc20786ec77f8b1),
+  redirect peaks were identical and churn peaks varied by at most 0.12%.
+  Compare peaks within the same warmup profile: a lower baseline is not an
+  application memory saving.
 - Do not force GC inside a measured request loop or poll `heapUsed` to choose
   how much work to do. Both introduce allocator activity from the harness into
   the measurement. Footprint scenarios run exactly one large request per
   invocation; churn scenarios retain their fixed sequential request counts.
+  `mem server error-paths redirect` is the exception: it sends its batch
+  concurrently. Sent sequentially, CI runs of identical code put the React
+  peak at either 13.0 or 14.3 KiB; sent concurrently, every run measured the
+  same peak.
 - Error-path cases use separate isolated workers so one case's module and
   allocator history cannot contaminate the next case.
 - Keep each bench under **~1.5M allocations** (instrument overhead grows past
@@ -71,14 +91,27 @@ continuity). Never grow an existing scenario for a new case — add a scenario.
 
 ## Worker settings
 
-All scenarios use [`memoryConfig`](./runtime.ts). It adds these flags only in
-memory mode:
+CI runs the memory suites on `ubuntu-24.04-arm`. In memory mode, CodSpeed
+6.1.1 supplies `--always-sparkplug`, `--no-maglev` and `--no-minor-gc-task`
+on Node 26. Together with [`memoryConfig`](./runtime.ts), the effective
+profile includes the following flags:
 
+- `--minor-ms`
 - `--no-maglev`
 - `--no-flush-bytecode`
 - `--no-minor-gc-task`
 - `--no-incremental-marking`
 - `--initial-old-space-size=512`
+
+`--minor-ms` replaces V8's default young-generation Scavenger with mark-sweep.
+With the Scavenger, CI runs of identical code put many peaks on one of a few
+levels 4–27% apart (for example `mem server error-paths error (vue)` at 129.7
+or 135.0 KiB, `mem client mount-unmount (solid)` between 100 and 127 KiB). The
+level was picked per process, even on the same machine, and CodSpeed compares
+one run against one baseline run, so unrelated PRs averaged about three false
+memory flags each. With `--minor-ms` and the concurrent redirect batch, five CI
+runs on six CPU models kept every peak within 1.3%. It also raises absolute
+peaks, because the collector's marking state is malloc'd.
 
 `--jitless` was removed after repeated CI comparisons. Ten unchanged-commit
 repetitions with the last four flags kept all 48 peak-memory results within 1%
@@ -130,6 +163,30 @@ regressions, but a flat graph does not establish that route data or JS objects
 are collectable. Absolute numbers include Node/framework/jsdom activity under
 benchmark-specific V8 settings; compare identical harness versions.
 
+## Local SSR route-cache diagnostic
+
+From the repository root, build the workspace packages and run the probe:
+
+```sh
+node benchmarks/with-machine.ts build -- env CI=1 NX_DAEMON=false pnpm nx run-many -p @benchmarks/router-core -t build --skipRemoteCache
+node benchmarks/with-machine.ts memory -- node benchmarks/router-core/ssr-cache.ts
+```
+
+Each row pair compares unique `/items/$id` paths with one repeated path in
+separate production Node processes. `load` uses a fresh server router per
+request, one shared route tree and the same changing query in both runs.
+`match` isolates the three pathname lookups on one router without loading
+or rendering.
+
+`difference` subtracts repeated-path growth from unique-path growth in
+post-GC `heapUsed` bytes during cache fill (480–800) and after multiple
+turnovers (3,000–8,000). After sampling, the paths from requests 1 and
+3,000 should miss only in the unique runs; the newest should still hit.
+Growth concentrated in the first window is consistent with bounded cache
+fill. Repeat noisy runs before investigating sustained late growth with
+heap snapshots. These are observations, not a leak test or CodSpeed native
+peak measurements.
+
 ## Scenarios
 
 ### Server
@@ -176,7 +233,30 @@ benchmark-specific V8 settings; compare identical harness versions.
   are never rendered into the DOM.
 - `NODE_ENV=production` everywhere (the Nx targets set it).
 
+## Local SSR retention diagnostic
+
+Run `pnpm benchmark:memory:server:retention` from the repo root. It reserves the
+machine, builds the React `request-churn` app through Nx and starts a separate
+Node process with `--expose-gc`. This runs outside CodSpeed and CI. It writes
+no heap snapshots and reports only counts and request numbers.
+
+The diagnostic observes the request's router during dynamic Early Hints and
+checks that SSR cleanup settled after the workload drained the responses.
+Each row shows how many tracked objects survived several collections across
+event-loop turns and the oldest surviving request number. The first row
+deliberately holds router #1; the second releases it without sending more
+requests. Compare the next two batches for growth. If only the latest object
+survives, the last row shows whether one more untracked request displaced it.
+
+Missing observations or cleanup invalidate the run. Survivors are clues, not
+a pass/fail signal: GC timing varies and the probe only covers these objects
+in successful React document requests, not retained bytes or native peaks.
+
 ## Run
+
+The local flame scripts [reserve the machine](../README.md#coordinating-local-work).
+On a shared machine, prefix direct Nx smoke tests and profiles with
+`node benchmarks/with-machine.ts memory --` from the repository root.
 
 Smoke-test the CodSpeed/Vitest benchmark entrypoints and typecheck the
 scenarios:

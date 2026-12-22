@@ -9,12 +9,77 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  useMatch,
   useRouterState,
 } from '../src'
 import type { AnyRouter } from '../src'
 
 afterEach(() => {
   cleanup()
+})
+
+test('a synchronous match observer replaces the page before remount', async () => {
+  const gate = createControlledPromise<void>()
+  const mounted: Array<number> = []
+  const root = createRootRoute({ component: Outlet })
+  const page = createRoute({
+    getParentRoute: () => root,
+    path: '/',
+    validateSearch: (input: Record<string, unknown>) => ({
+      revision: Number(input.revision ?? 0),
+    }),
+    remountDeps: ({ search }) => ({ revision: search.revision }),
+    component: Vue.defineComponent({
+      setup() {
+        const revision = page.useSearch().value.revision
+        Vue.onMounted(() => mounted.push(revision))
+        return () => <p>Page {revision}</p>
+      },
+    }),
+  })
+  const next = createRoute({
+    getParentRoute: () => root,
+    path: '/next',
+    beforeLoad: () => gate,
+    pendingMs: 0,
+    pendingMinMs: 0,
+    pendingComponent: () => <p>Pending</p>,
+    component: () => <p>Done</p>,
+  })
+  const Wrap = Vue.defineComponent({
+    setup(_, { slots }) {
+      const revision = useMatch({
+        from: page.id,
+        shouldThrow: false,
+        select: (match) => Number(match.search.revision),
+      })
+      Vue.watch(
+        revision,
+        (value) => {
+          if (value === 1) {
+            void router.navigate({ to: '/next' })
+          }
+        },
+        { flush: 'sync' },
+      )
+      return () => slots.default?.()
+    },
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([page, next]),
+    history: createMemoryHistory(),
+    Wrap: () => Vue.h(Wrap, null, Vue.useSlots()),
+  })
+  render(<RouterProvider router={router} />)
+  await screen.findByText('Page 0')
+  const navigation = router.navigate({ to: '/', search: { revision: 1 } })
+  try {
+    await screen.findByText('Pending')
+    expect(mounted).toEqual([0])
+  } finally {
+    gate.resolve()
+    await navigation
+  }
 })
 
 test('a generation replaced before the Vue render tick does not emit onRendered', async () => {

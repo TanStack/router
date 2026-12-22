@@ -80,12 +80,6 @@ export async function assertSerializationScenario(
   assertExcludes(plainBody, 'new Error', 'plain')
 }
 
-export const serializationBenchOptions = {
-  warmupIterations: 100,
-  time: 10_000,
-  throws: true,
-}
-
 export function runRichSerializationLoop(handler: StartRequestHandler) {
   return runRequestLoop(handler, {
     seed: benchmarkSeed,

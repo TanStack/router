@@ -52,7 +52,8 @@ jobs:
             os: ubuntu-24.04-arm
           - name: Linux x64 musl
             os: ubuntu-latest
-            container: node:24.8.0-alpine3.22@sha256:3e843c608bb5232f39ecb2b25e41214b958b0795914707374c8acc28487dea17
+            # Keep the Node version in sync with .nvmrc
+            container: node:26.15.1-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
     steps:
       - name: Install system packages
         if: ${{ matrix.container }}
@@ -70,7 +71,7 @@ jobs:
           persist-credentials: false
       - name: Setup pnpm
         if: ${{ !matrix.container }}
-        uses: pnpm/action-setup@739bfe42ca9233c5e6aca07c1a25a9d34aca49b0 # v6.0.7
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - name: Setup Node
         if: ${{ !matrix.container }}
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0

@@ -5,7 +5,10 @@ import { dirname, relative, resolve } from 'node:path'
 import ts from 'typescript'
 
 const usage = `Usage:
-  pnpm ts:symbol-references -- --project <tsconfig> --file <file> --symbol <name> [--line <line> --column <column>]
+  pnpm ts:symbol-references -- --project <tsconfig> --file <file> --symbol <name> [--line <line> --column <column> | --expect-absent]
+
+  --expect-absent  Succeed only if no matching identifier remains in the
+                   specified project file. Omit --line and --column.
 
 Example:
   pnpm ts:symbol-references -- --project packages/router-core/tsconfig.json --file packages/router-core/src/utils.ts --symbol last
@@ -20,6 +23,15 @@ if (args.help) {
 
 if (!args.project || !args.file || !args.symbol) {
   fail(usage)
+}
+
+if (args.expectAbsent) {
+  if (args.line !== undefined || args.column !== undefined) {
+    fail('--expect-absent checks the entire file. Omit --line and --column.')
+  }
+  if (!/^[$_\p{ID_Start}][$\p{ID_Continue}]*$/u.test(args.symbol)) {
+    fail(`Expected an identifier for --symbol, got: ${args.symbol}`)
+  }
 }
 
 const cwd = process.cwd()
@@ -51,7 +63,9 @@ if (parsedConfig.errors.length) {
   fail(formatDiagnostics(parsedConfig.errors))
 }
 
-const fileNames = Array.from(new Set([...parsedConfig.fileNames, targetFile]))
+const fileNames = args.expectAbsent
+  ? parsedConfig.fileNames
+  : Array.from(new Set([...parsedConfig.fileNames, targetFile]))
 const fileTextCache = new Map()
 const service = ts.createLanguageService({
   getCompilationSettings: () => parsedConfig.options,
@@ -80,6 +94,25 @@ const sourceFile = program
 
 if (!sourceFile) {
   fail(`File is not in the TypeScript program: ${args.file}`)
+}
+
+if (args.expectAbsent) {
+  const diagnostics = [
+    ...program.getOptionsDiagnostics(),
+    ...program.getSyntacticDiagnostics(sourceFile),
+  ]
+  if (diagnostics.length) {
+    fail(formatDiagnostics(diagnostics))
+  }
+
+  const matches = findIdentifiers(sourceFile, args.symbol)
+  if (matches.length) {
+    fail(
+      `Expected ${args.symbol} to be absent, but found it at:\n${formatLocations(matches)}`,
+    )
+  }
+  console.log(`Confirmed ${args.symbol} is absent from ${args.file}`)
+  process.exit(0)
 }
 
 const symbolNode = findSymbolNode(
@@ -126,11 +159,22 @@ function parseArgs(rawArgs) {
       continue
     }
 
+    if (arg === '--expect-absent') {
+      parsed.expectAbsent = true
+      continue
+    }
+
     if (!arg.startsWith('--')) {
       fail(`Unexpected argument: ${arg}\n\n${usage}`)
     }
 
     const key = arg.slice(2)
+    if (!['project', 'file', 'symbol', 'line', 'column'].includes(key)) {
+      fail(`Unknown option: ${arg}\n\n${usage}`)
+    }
+    if (Object.hasOwn(parsed, key)) {
+      fail(`Duplicate option: ${arg}\n\n${usage}`)
+    }
     const value = rawArgs[index + 1]
     if (!value || value.startsWith('--')) {
       fail(`Missing value for --${key}\n\n${usage}`)
@@ -171,11 +215,7 @@ function findSymbolNode(sourceFile, symbol, line, column) {
     return node
   }
 
-  const candidates = []
-  visitIdentifiers(sourceFile, (node) => {
-    if (node.text === symbol) candidates.push(node)
-  })
-
+  const candidates = findIdentifiers(sourceFile, symbol)
   if (!candidates.length) {
     fail(`Symbol not found in ${relative(cwd, sourceFile.fileName)}: ${symbol}`)
   }
@@ -185,15 +225,38 @@ function findSymbolNode(sourceFile, symbol, line, column) {
     return declarations[0]
   }
 
-  const options = (declarations.length ? declarations : candidates)
-    .map((node) => `  ${formatLocation(sourceFile, node.getStart(sourceFile))}`)
-    .join('\n')
+  const options = formatLocations(
+    declarations.length ? declarations : candidates,
+  )
 
   fail(`Symbol is ambiguous. Pass --line and --column for one of:\n${options}`)
 }
 
+function findIdentifiers(sourceFile, symbol) {
+  const candidates = []
+  visitIdentifiers(sourceFile, (node) => {
+    if (node.text === symbol) {
+      candidates.push(node)
+    }
+  })
+  return candidates
+}
+
+function formatLocations(nodes) {
+  return nodes
+    .map((node) => `  ${formatLocation(sourceFile, node.getStart(sourceFile))}`)
+    .join('\n')
+}
+
 function visitIdentifiers(node, onIdentifier) {
+  // forEachChild skips JSDoc, which can contain type references and links.
+  if (args.expectAbsent) {
+    node.jsDoc?.forEach((doc) => visitIdentifiers(doc, onIdentifier))
+  }
   if (ts.isIdentifier(node)) {
+    if (node.flags & ts.NodeFlags.JSDoc && node.parent.tagName === node) {
+      return
+    }
     onIdentifier(node)
   }
   ts.forEachChild(node, (child) => visitIdentifiers(child, onIdentifier))

@@ -1,4 +1,4 @@
-import { useMatch } from './useMatch'
+import { useMatchField } from './useMatch'
 import type { Accessor } from 'solid-js'
 import type {
   AnyRouter,
@@ -63,13 +63,5 @@ export function useSearch<
 ): Accessor<
   ThrowOrOptional<UseSearchResult<TRouter, TFrom, TStrict, TSelected>, TThrow>
 > {
-  return useMatch({
-    from: opts.from!,
-    strict: opts.strict,
-    shouldThrow: opts.shouldThrow,
-    select: (match) => {
-      const search = match.search
-      return opts.select ? opts.select(search) : search
-    },
-  }) as any
+  return useMatchField(opts, 'search')
 }

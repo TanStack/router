@@ -5,11 +5,7 @@ import {
   createRootRoute,
   useSearch,
 } from '@tanstack/solid-router'
-import {
-  changedCategories,
-  computeChecksum,
-  initialProductsSearch,
-} from '../../../shared'
+import { changedCategories, initialProductsSearch } from '../../../shared'
 
 export const Route = createRootRoute({
   component: RootComponent,
@@ -28,10 +24,10 @@ function PerfValue(props: { value: () => number }) {
 function RootSearchSubscriber() {
   const value = useSearch({
     strict: false,
-    select: (search) => computeChecksum(Number(search.page ?? 0)),
+    select: (search) => Number(search.page ?? 0),
   })
 
-  return <PerfValue value={() => computeChecksum(value())} />
+  return <PerfValue value={value} />
 }
 
 function RootComponent() {

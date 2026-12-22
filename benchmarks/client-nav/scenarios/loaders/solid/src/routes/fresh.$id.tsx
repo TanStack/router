@@ -1,12 +1,9 @@
 import { For, createRenderEffect } from 'solid-js'
 import { createFileRoute } from '@tanstack/solid-router'
-import { computeChecksum, itemsChecksum, makeItems } from '../../../shared'
+import { makeLoaderData } from '../../../shared'
 
 export const Route = createFileRoute('/fresh/$id')({
-  loader: ({ params }) => {
-    const items = makeItems(`fresh-${params.id}`)
-    return { items, checksum: itemsChecksum(items) }
-  },
+  loader: ({ params }) => makeLoaderData('fresh', params.id),
   staleTime: 0,
   gcTime: 0,
   component: FreshPage,
@@ -24,18 +21,18 @@ function PerfValue(props: { value: () => number }) {
 
 function SumSubscriber() {
   const value = Route.useLoaderData({
-    select: (data) => computeChecksum(data.checksum),
+    select: (data) => data.checksum,
   })
 
-  return <PerfValue value={() => computeChecksum(value())} />
+  return <PerfValue value={value} />
 }
 
 function FirstItemSubscriber() {
   const value = Route.useLoaderData({
-    select: (data) => computeChecksum(data.items[0]?.value ?? 0),
+    select: (data) => data.items[0]?.value ?? 0,
   })
 
-  return <PerfValue value={() => computeChecksum(value())} />
+  return <PerfValue value={value} />
 }
 
 function FreshPage() {

@@ -322,7 +322,7 @@ import { createRouter } from '@tanstack/react-router'
 const router = createRouter({
   // ...
   Wrap: ({ children }) => {
-    return <MyContext.Provider value={myContext}>{children}</MyContext>
+    return <MyContext.Provider value={myContext}>{children}</MyContext.Provider>
   },
 })
 ```
@@ -336,18 +336,14 @@ const router = createRouter({
 **Example**
 
 ```tsx
-import { createRouter } from '@tanstack/react-router'
+import { createRouter, useRouterState } from '@tanstack/react-router'
 
 const router = createRouter({
   // ...
   InnerWrap: ({ children }) => {
     const routerState = useRouterState()
 
-    return (
-      <MyContext.Provider value={myContext}>
-        {children}
-      </MyContext>
-    )
+    return <MyContext.Provider value={myContext}>{children}</MyContext.Provider>
   },
 })
 ```
@@ -385,7 +381,7 @@ const router = createRouter({
 - Type: `boolean`
 - Optional
 - Defaults to `false`
-- Configures whether structural sharing is enabled by default for fine-grained selectors.
+- In React (`@tanstack/react-router`), configures whether structural sharing (`replaceEqualDeep`) is enabled by default for router hooks that support the `structuralSharing` option (both when `select` is provided and when it is omitted). Not used by `@tanstack/solid-router`.
 - See the [Render Optimizations guide](../../guide/render-optimizations.md) for more information.
 
 ### `defaultRemountDeps` property

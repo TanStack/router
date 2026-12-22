@@ -6,7 +6,6 @@ import {
   createNullProtoObject,
   csrfSymbol,
   flattenMiddlewares,
-  mergeHeaders,
   safeObjectMerge,
 } from '@tanstack/start-client-core'
 import {
@@ -20,6 +19,7 @@ import {
   bindSsrResponseToRequest,
   disposeSsrResponse,
   getNormalizedURL,
+  getSsrResponseHeaders,
   isSsrResponse,
   normalizeSsrResponse,
   stripSsrResponseBody,
@@ -68,32 +68,33 @@ import type {
   AnyRoute,
   AnyRouter,
   AnySerializationAdapter,
+  Awaitable,
   Register,
+  RegisteredRouter,
 } from '@tanstack/router-core'
 import type {
   HandlerCallback,
   HandlerCallbackResult,
   SsrResponse,
+  SsrStreamingOption,
 } from '@tanstack/router-core/ssr/server'
 import type { FinalManifestOptions } from './finalManifest'
 
 type TODO = any
+type StartRouter<TRegister> = Extract<RegisteredRouter<TRegister>, AnyRouter>
 
 type AnyMiddlewareServerFn =
   | AnyRequestMiddleware['options']['server']
   | AnyFunctionMiddleware['options']['server']
 
-export interface CreateStartHandlerOptions extends FinalManifestOptions {
+export interface CreateStartHandlerOptions<
+  TRegister = Register,
+> extends FinalManifestOptions {
   handler: HandlerCallback<AnyRouter>
-}
-
-function getStartResponseHeaders(router: AnyRouter) {
-  const headers = new Headers({ 'content-type': 'text/html; charset=utf-8' })
-  const matches = _getRenderedMatches(router.stores.matches.get())
-  // Most matches set no headers; merge only when one does.
-  return matches.some((match) => match.headers)
-    ? mergeHeaders(headers, ...matches.map((match) => match.headers))
-    : headers
+  ssr?: {
+    /** @experimental Choose whether to send an early shell for each document. */
+    streaming?: SsrStreamingOption<StartRouter<TRegister>>
+  }
 }
 
 interface PluginAdaptersEntry {
@@ -618,12 +619,15 @@ async function executeMiddleware(
  * ```
  */
 export function createStartHandler<TRegister = Register>(
-  cbOrOptions: HandlerCallback<AnyRouter> | CreateStartHandlerOptions,
+  cbOrOptions:
+    | HandlerCallback<AnyRouter>
+    | CreateStartHandlerOptions<TRegister>,
 ): RequestHandler<TRegister> {
-  const handlerOptions: FinalManifestOptions =
-    typeof cbOrOptions === 'function' ? {} : cbOrOptions
-  const cb: HandlerCallback<AnyRouter> =
-    typeof cbOrOptions === 'function' ? cbOrOptions : cbOrOptions.handler
+  const {
+    handler: cb,
+    ssr,
+    ...handlerOptions
+  } = typeof cbOrOptions === 'function' ? { handler: cbOrOptions } : cbOrOptions
   const finalManifestResolver = createFinalManifestResolver({
     ...handlerOptions,
     cacheCreateTransform: process.env.TSS_DEV_SERVER !== 'true',
@@ -646,8 +650,7 @@ export function createStartHandler<TRegister = Register>(
   ): Promise<Response> => {
     const signal = request.signal
     let router: AnyRouter | undefined
-    let routerPromise: Promise<AnyRouter> | undefined
-    let responseOwnsCleanup = false
+    let cleanupOwner: 'handler' | 'stream' | 'done' = 'handler'
     let response: Response | undefined
 
     try {
@@ -723,16 +726,16 @@ export function createStartHandler<TRegister = Register>(
         )
       }
 
-      // Memoized router getter
-      const getRouter = (): Promise<AnyRouter> => {
-        routerPromise ??= (async () => {
-          signal.throwIfAborted()
-          const routerUrl = url === requestUrl ? getNormalizedURL(url).url : url
-          const pendingRouter = entries.routerEntry.getRouter()
-          const requestRouter = isPromise(pendingRouter)
-            ? await waitForRequest(pendingRouter, signal)
-            : pendingRouter
+      // Both lookup paths must see the outer result if the factory or
+      // router.update() calls getRouterInstance() during initialization.
+      let routerResult: Awaitable<AnyRouter> | undefined
+      const getRouter = () => {
+        if (routerResult) {
+          return routerResult
+        }
 
+        const setupRouter = (requestRouter: AnyRouter) => {
+          const routerUrl = url === requestUrl ? getNormalizedURL(url).url : url
           let isShell = IS_SHELL_ENV
           if (IS_PRERENDERING && !isShell) {
             isShell = request.headers.get(HEADERS.TSS_SHELL) === 'true'
@@ -763,16 +766,27 @@ export function createStartHandler<TRegister = Register>(
 
           router = requestRouter
           return requestRouter
-        })()
+        }
 
-        return routerPromise
+        try {
+          signal.throwIfAborted()
+          const pendingRouter = entries.routerEntry.getRouter()
+          routerResult = isPromise(pendingRouter)
+            ? waitForRequest(pendingRouter, signal).then(setupRouter)
+            : setupRouter(pendingRouter)
+        } catch (error) {
+          // Reuse synchronous failures just like rejected async factories.
+          routerResult = Promise.reject(error)
+        }
+        return routerResult
       }
 
       const handlerType = isServerFnRequest
         ? ('serverFn' as const)
         : ('router' as const)
       const startContext = {
-        getRouter,
+        // Only public getRouterInstance() reads need a stable server promise.
+        getRouter: () => (routerResult = Promise.resolve(getRouter())),
         startOptions: requestStartOptions,
         request,
         executedRequestMiddlewares,
@@ -838,6 +852,11 @@ export function createStartHandler<TRegister = Register>(
             ? await waitForRequest(pendingManifest, signal)
             : pendingManifest
 
+          // Middleware may have returned a fallback while the manifest was pending.
+          if (cleanupOwner !== 'handler') {
+            throw new DOMException('Document request abandoned', 'AbortError')
+          }
+
           const earlyHints = createEarlyHintsForRequest(requestOpts)
 
           earlyHints?.collectStatic({ manifest, matchedRoutes })
@@ -845,8 +864,10 @@ export function createStartHandler<TRegister = Register>(
           // The request's stored context, not the resolver's template: RSC
           // adds request assets to it, so read them at call time.
           const storedStartContext = getStartContext({ throwIfNotFound: false })
-          attachRouterServerSsrUtils({
-            router: routerInstance,
+          const documentSsr = attachRouterServerSsrUtils({
+            router: routerInstance as StartRouter<TRegister>,
+            request,
+            streaming: requestOpts?.ssr?.streaming ?? ssr?.streaming,
             manifest,
             getRequestAssets: () => storedStartContext?.requestAssets,
           })
@@ -855,6 +876,7 @@ export function createStartHandler<TRegister = Register>(
           // during load; avoid a full router.update() and redundant location parse.
           routerInstance.options.additionalContext = { serverContext }
           await routerInstance.load({
+            _document: documentSsr,
             _signal: signal,
             _skipLocationUpdate: true,
           })
@@ -875,7 +897,10 @@ export function createStartHandler<TRegister = Register>(
           })
           signal.throwIfAborted()
 
-          const responseHeaders = getStartResponseHeaders(routerInstance)
+          const responseHeaders = getSsrResponseHeaders(
+            routerInstance,
+            'text/html; charset=utf-8',
+          )
           earlyHints?.appendResponseHeaders(responseHeaders)
           signal.throwIfAborted()
           return normalizeSsrResponse(
@@ -984,18 +1009,23 @@ export function createStartHandler<TRegister = Register>(
       }
       bindSsrResponseToRequest(router, result, signal)
       signal.throwIfAborted()
-      responseOwnsCleanup = result.serverSsrCleanup === 'stream'
+      if (result.serverSsrCleanup === 'stream') {
+        cleanupOwner = 'stream'
+      }
       response = result.response
     } finally {
-      if (router?.serverSsr && !responseOwnsCleanup) {
+      if (cleanupOwner === 'handler') {
+        cleanupOwner = 'done'
         // Stream disposal already publishes its cleanup writes at the pipeline
         // boundary. Only live eager SSR state can still add response helpers.
-        router.serverSsr.cleanup()
-        if (response) {
-          response = finalizeResponse(response, event)
+        if (router?.serverSsr) {
+          router.serverSsr.cleanup()
+          if (response) {
+            response = finalizeResponse(response, event)
+          }
         }
       }
-      // `routerPromise` stays memoized: a streamed Suspense boundary or a late
+      // The router stays memoized: a streamed Suspense boundary or a late
       // server function may still ask for this request's router.
     }
     return response
@@ -1016,7 +1046,7 @@ const SERIALIZED_REDIRECT_HEADERS: ReadonlyMap<string, string | null> = new Map(
 
 async function handleRedirectResponse(
   ssrResponse: SsrResponse,
-  getRouter: () => Promise<AnyRouter>,
+  getRouter: RouterEntry['getRouter'],
   signal: AbortSignal,
   serializeRedirect: boolean,
   event: StartEvent,
@@ -1063,7 +1093,10 @@ async function handleRedirectResponse(
     opts.href = href
     redirect.headers.set('Location', href)
   } else {
-    const router = await getRouter()
+    const pendingRouter = getRouter()
+    const router = isPromise(pendingRouter)
+      ? await pendingRouter
+      : pendingRouter
     signal.throwIfAborted()
     // Resolves `redirect` in place.
     router.resolveRedirect(redirect)
@@ -1138,7 +1171,7 @@ async function handleServerRoutes({
   signal,
   event,
 }: {
-  getRouter: () => Promise<AnyRouter>
+  getRouter: RouterEntry['getRouter']
   request: Request
   executeRouter: (
     serverContext: any,
@@ -1150,7 +1183,8 @@ async function handleServerRoutes({
   signal: AbortSignal
   event: StartEvent
 }): Promise<SsrResponse> {
-  const router = await getRouter()
+  const pendingRouter = getRouter()
+  const router = isPromise(pendingRouter) ? await pendingRouter : pendingRouter
   const { pathname } = router.latestLocation
   // this will perform a fuzzy match, however for server routes we need an exact match
   // if the route is not an exact match, executeRouter will handle rendering the app router

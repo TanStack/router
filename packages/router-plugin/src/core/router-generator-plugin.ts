@@ -7,6 +7,7 @@ import type { GeneratorEvent } from '@tanstack/router-generator'
 import type { FSWatcher } from 'chokidar'
 import type { UnpluginFactory } from 'unplugin'
 import type { Config } from './config'
+import type { RouterGeneratorHostOptions } from './host-options'
 import type { RouterPluginContext } from './router-plugin-context'
 
 const PLUGIN_NAME = 'unplugin:router-generator'
@@ -14,10 +15,13 @@ const PLUGIN_NAME = 'unplugin:router-generator'
 export function createRouterGeneratorPlugin(
   options: Partial<Config | (() => Config)> | undefined = {},
   routerPluginContext: RouterPluginContext,
+  hostOptions?: RouterGeneratorHostOptions,
 ): ReturnType<UnpluginFactory<Partial<Config | (() => Config)> | undefined>> {
   let ROOT: string = process.cwd()
   let userConfig: Config
-  let generator: Generator
+  let host: ReturnType<RouterGeneratorHostOptions> = {}
+  let generator: Generator | undefined
+  let watchRouteFiles: (() => void) | undefined
 
   const getRoutesDirectoryPath = () => {
     return isAbsolute(userConfig.routesDirectory)
@@ -34,9 +38,15 @@ export function createRouterGeneratorPlugin(
     } else {
       userConfig = getConfig(options, ROOT)
     }
+    host = hostOptions?.(userConfig) ?? {}
+    if (host.enabled === false) {
+      generator = undefined
+      return
+    }
     generator = new Generator({
       config: userConfig,
       root: ROOT,
+      writeRouteFiles: host.writeRouteFiles,
     })
   }
 
@@ -46,12 +56,20 @@ export function createRouterGeneratorPlugin(
   }) => {
     let generatorEvent: GeneratorEvent | undefined = undefined
     if (opts) {
+      if (host.watch === false) {
+        return
+      }
       const filePath = normalize(opts.file)
       if (filePath === resolveConfigPath({ configDirectory: ROOT })) {
         initConfigAndGenerator()
+        watchRouteFiles?.()
         return
       }
       generatorEvent = { path: filePath, type: opts.event }
+    }
+
+    if (!generator) {
+      return
     }
 
     try {
@@ -75,6 +93,24 @@ export function createRouterGeneratorPlugin(
       async configResolved(config) {
         initConfigAndGenerator({ root: config.root })
         await generate()
+      },
+      configureServer(server) {
+        // Bundled dev does not watch the root, so a new route file would
+        // reach no watcher. Plain dev watches the root already, and on macOS
+        // adding the folder again makes chokidar report a new file twice.
+        if (!server.config.experimental.bundledDev) {
+          return
+        }
+        watchRouteFiles = () => {
+          if (!generator || host.watch === false) {
+            return
+          }
+          server.watcher.add([
+            getRoutesDirectoryPath(),
+            resolveConfigPath({ configDirectory: ROOT }),
+          ])
+        }
+        watchRouteFiles()
       },
     },
     rspack(compiler) {

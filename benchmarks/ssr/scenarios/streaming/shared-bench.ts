@@ -62,12 +62,6 @@ export async function assertStreamingSanity(handler: StartRequestHandler) {
   expect(tsrIndex).toBeGreaterThan(loadingBigIndex)
 }
 
-export const benchOptions = {
-  warmupIterations: 100,
-  time: 10_000,
-  throws: true,
-}
-
 export function runStreamingLoop(handler: StartRequestHandler) {
   return runRequestLoop(handler, {
     seed: benchmarkSeed,

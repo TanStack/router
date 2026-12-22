@@ -1,23 +1,18 @@
 import * as Vue from 'vue'
 import { createFileRoute, retainSearchParams } from '@tanstack/vue-router'
 import type { SearchSchemaInput } from '@tanstack/vue-router'
-import {
-  catalogMarkerText,
-  computeChecksum,
-  normalizeCatalogSearch,
-} from '../../../shared'
+import { catalogMarkerText, normalizeCatalogSearch } from '../../../shared'
 
 const subscriberIndexes = Array.from({ length: 2 }, (_, index) => index)
 
 const ViewSubscriber = Vue.defineComponent({
   setup() {
     const value = Route.useSearch({
-      select: (search) =>
-        computeChecksum(search.view.length * 5 + search.page * 11),
+      select: (search) => search.page * 2 + Number(search.view === 'list'),
     })
 
     return () => {
-      void computeChecksum(value.value)
+      void value.value
       return null
     }
   },

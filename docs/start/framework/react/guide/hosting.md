@@ -10,7 +10,7 @@ Hosting is the process of deploying your application to the internet so that use
 
 TanStack Start is **designed to work with any hosting provider**, so if you already have a hosting provider in mind, you can deploy your application there using the full-stack APIs provided by TanStack Start.
 
-However, since hosting is one of the most crucial aspects of your application's performance, reliability, and scalability, we recommend using one of our **Official Hosting Partners**: [Cloudflare](https://www.cloudflare.com?utm_source=tanstack), [Netlify](https://www.netlify.com?utm_source=tanstack), or [Railway](https://railway.com?utm_source=tanstack).
+However, since hosting is one of the most crucial aspects of your application's performance, reliability, and scalability, we recommend using one of our **Official Hosting Partners**: [Cloudflare](https://www.cloudflare.com?utm_source=tanstack), [Netlify](https://www.netlify.com?utm_source=tanstack), or [Railway](https://railway.com?utm_medium=integration&utm_source=docs&utm_campaign=tanstack).
 
 ## Deployment
 
@@ -116,6 +116,32 @@ Deploy your application to Cloudflare Workers using their one-click deployment p
 
 A full TanStack Start example for Cloudflare Workers is available [here](https://github.com/TanStack/router/tree/main/examples/react/start-basic-cloudflare).
 
+#### Deployment fails even though the Vite build succeeds
+
+If Wrangler reports a missing server entry or unresolved Start virtual modules, check whether your deployment command passes `--config wrangler.jsonc`. With the Cloudflare Vite plugin, that file is the build input. The plugin generates a deployment config with the built server entry and client assets, then writes `.wrangler/deploy/config.json` so Wrangler can find it. Forcing Wrangler to read the source config bypasses that redirect.
+
+Run these commands from the application directory to validate the generated deployment without publishing:
+
+```sh
+pnpm run build
+pnpm exec wrangler deploy --dry-run
+```
+
+Check that Wrangler reports the generated config under `dist`, rather than just the source `wrangler.jsonc`. Keep the source `main` set to `@tanstack/react-start/server-entry` or your custom server entry, and let the Vite plugin generate the deployment entry. Marking unresolved Start modules as external does not fix the missing build transformation.
+
+If your build and deployment run in separate jobs, preserve the build output and `.wrangler/deploy/config.json` with their relative paths, or explicitly pass the generated deployment config. Do not edit generated files to repair the source configuration. See Cloudflare's [generated configuration documentation](https://developers.cloudflare.com/workers/wrangler/configuration/#generated-configuration) for how Wrangler finds that output.
+
+For a named Cloudflare environment, select it when building. For example, if `env.staging` is defined in your source config:
+
+```sh
+CLOUDFLARE_ENV=staging pnpm run build
+pnpm exec wrangler deploy --dry-run
+```
+
+The plugin resolves the environment into the generated config. A later `wrangler deploy --env staging` does not select a different built environment. See [Cloudflare environments](https://developers.cloudflare.com/workers/vite-plugin/reference/cloudflare-environments/).
+
+The [Cloudflare fixture tests](https://github.com/TanStack/router/blob/main/e2e/react-start/basic-cloudflare/tests/app.spec.ts) exercise a generated-config dry run and preview the built app locally. A dry run validates packaging, it does not verify account permissions, a live domain, or deployed bindings.
+
 ### Netlify ⭐ _Official Partner_
 
 <a href="https://www.netlify.com?utm_source=tanstack" alt="Netlify Logo">
@@ -190,7 +216,7 @@ tool](https://docs.netlify.com/start/quickstarts/deploy-from-ai-code-generation-
 
 ### Railway ⭐ _Official Partner_
 
-<a href="https://railway.com?utm_source=tanstack" alt="Railway Logo">
+<a href="https://railway.com?utm_medium=integration&utm_source=docs&utm_campaign=tanstack" alt="Railway Logo">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tanstack/tanstack.com/main/src/images/railway-white.svg" width="280">
     <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tanstack/tanstack.com/main/src/images/railway-black.svg" width="280">
@@ -198,22 +224,23 @@ tool](https://docs.netlify.com/start/quickstarts/deploy-from-ai-code-generation-
   </picture>
 </a>
 
-Railway provides instant deployments with zero configuration. Follow the [`Nitro`](#nitro) deployment instructions, then deploy to Railway:
+Railway runs TanStack Start as a Node.js service. For a new app, use the TanStack CLI's Railway option to add Nitro and a production start script:
 
-1. Push your code to a GitHub repository
+```bash
+npx @tanstack/cli@latest create my-app --deployment railway
+```
 
-2. Connect your repository to Railway at [railway.com](https://railway.com?utm_source=tanstack)
+For an existing Vite app, follow the [Nitro setup](#nitro) and add a `start` script that runs `node .output/server/index.mjs`. For an Rsbuild app, follow the [Node.js Rsbuild instructions](#nodejs--docker) below to serve the client assets and server bundle.
 
-3. Railway will automatically detect your build settings and deploy your application
+1. Push your app to GitHub and connect the repository to a Railway service.
+2. Railpack installs dependencies, runs the build script, and starts the app.
+3. In the service's networking settings, generate a public domain to open the app over HTTPS.
 
-Railway automatically provides:
+For a working example with a database, the [TanStack Start and PostgreSQL template](https://railway.com/deploy/tanstack-start?utm_medium=integration&utm_source=docs&utm_campaign=tanstack) deploys a Start app with Drizzle migrations and a private database connection.
 
-- **Automatic deployments** on every push to your repository
-- **Built-in databases** (Postgres, MySQL, Redis, MongoDB)
-- **Preview environments** for pull requests
-- **Automatic HTTPS** and custom domains
+The [Dispatch template](https://railway.com/deploy/tanstack-start-ai-railway-sandboxes?utm_medium=integration&utm_source=docs&utm_campaign=tanstack) shows how to use [TanStack AI's Railway sandbox provider](https://tanstack.com/ai/latest/docs/sandbox/providers-advanced#railway) in a Start app. Dispatch runs Claude Code in a sandbox for each task and saves the activity and result in PostgreSQL. Agent runs require an Anthropic API key and a Railway project token.
 
-For more details, see [Railway's documentation](https://docs.railway.com).
+See [Railway's TanStack Start guide](https://railway.com/guides/tanstack-start?utm_medium=integration&utm_source=docs&utm_campaign=tanstack) for more details.
 
 ### Nitro
 

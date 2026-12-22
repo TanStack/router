@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { renderToString } from 'react-dom/server'
+import { renderToReadableStream, renderToString } from 'react-dom/server'
 import { hydrateRoot } from 'react-dom/client'
 import {
   act,
@@ -12,7 +12,14 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { hydrateIdAttribute } from '@tanstack/start-client-core/hydration/constants'
 import { Hydrate } from '../Hydrate'
-import { condition, idle, interaction, load, never } from '../hydration'
+import {
+  condition,
+  idle,
+  interaction,
+  load,
+  never,
+  visible,
+} from '../hydration'
 import type { HydrateProps, HydrationPrefetchStrategy } from '../Hydrate'
 
 const InternalHydrate = Hydrate as React.ComponentType<
@@ -156,6 +163,111 @@ afterEach(() => {
 })
 
 describe('Hydrate', () => {
+  it.for([
+    { name: 'visible', when: visible(), outer: load() },
+    { name: 'load', when: load(), outer: visible() },
+  ])(
+    'streams nested $name fallbacks before suspended children',
+    async ({ when, outer }, { signal }) => {
+      const { resolve, SuspendingChild } = createSuspendingChild()
+      vi.stubGlobal('window', undefined)
+      const stream = await renderToReadableStream(
+        <main>
+          <Hydrate when={outer} fallback="outer">
+            <Hydrate when={when} fallback={<em>pending</em>}>
+              <SuspendingChild />
+            </Hydrate>
+            <Hydrate when={when} fallback={0}>
+              <SuspendingChild />
+            </Hydrate>
+          </Hydrate>
+        </main>,
+        { signal },
+      )
+      let html = ''
+      let shell = ''
+      try {
+        for await (const chunk of stream.pipeThrough(new TextDecoderStream())) {
+          html += chunk
+          if (!shell && html.includes('</main>')) {
+            shell = html
+            resolve()
+          }
+        }
+      } finally {
+        resolve()
+      }
+      const template = document.createElement('template')
+      template.innerHTML = shell
+      expect(template.content.querySelector('em')?.textContent).toBe('pending')
+      expect(template.content.querySelector('main')?.textContent).toBe(
+        'pending0',
+      )
+      expect(html.match(/data-testid="child"/g)).toHaveLength(2)
+    },
+  )
+
+  it('hydrates nested static boundaries in place as each activates', async () => {
+    const onOuterLoad = vi.fn()
+    const onVisible = vi.fn()
+    const onLoad = vi.fn()
+    const onClick = vi.fn()
+    function Child() {
+      const id = React.useId()
+      return (
+        <button id={id} onClick={() => onClick(id)}>
+          child
+        </button>
+      )
+    }
+
+    const app = (
+      <Hydrate when={load()} onHydrated={onOuterLoad}>
+        <Hydrate when={visible()} onHydrated={onVisible}>
+          <Hydrate when={load()} onHydrated={onLoad}>
+            <Child />
+          </Hydrate>
+        </Hydrate>
+      </Hydrate>
+    )
+    vi.stubGlobal('window', undefined)
+    const container = document.createElement('div')
+    container.innerHTML = renderToString(app)
+    vi.unstubAllGlobals()
+    const button = container.querySelector('button')!
+    const serverId = button.id
+    expect(container.querySelector(hydrateIdSelector)).toBeNull()
+    let intersect!: () => void
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(
+          notify: (entries: Array<{ isIntersecting: boolean }>) => void,
+        ) {
+          intersect = () => notify([{ isIntersecting: true }])
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+
+    const onRecoverableError = vi.fn()
+    await act(async () => {
+      render(app, { container, hydrate: true, onRecoverableError })
+    })
+    expect(onOuterLoad).toHaveBeenCalledTimes(1)
+    expect(onVisible).not.toHaveBeenCalled()
+    expect(onLoad).not.toHaveBeenCalled()
+    await act(async () => intersect())
+
+    expect(container.querySelector('button')).toBe(button)
+    expect(onRecoverableError).not.toHaveBeenCalled()
+    expect(onVisible).toHaveBeenCalledTimes(1)
+    expect(onLoad).toHaveBeenCalledTimes(1)
+    fireEvent.click(button)
+    expect(onClick).toHaveBeenCalledWith(serverId)
+  })
+
   it('uses a single custom interaction event instead of the default intent events', async () => {
     const { container, html, root } = await hydrateFromServer(
       <Hydrate
@@ -218,14 +330,34 @@ describe('Hydrate', () => {
     }
   })
 
-  it('omits never content when mounted after the app is already hydrated', async () => {
-    await renderAsync(
-      <Hydrate when={never()}>
-        <InteractiveChild />
-      </Hydrate>,
+  it('notifies once when a fresh never mount commits its children', async () => {
+    const { resolve, SuspendingChild } = createSuspendingChild()
+    const onHydrated = vi.fn()
+    const app = () => (
+      <React.StrictMode>
+        <Hydrate
+          when={() => never()}
+          split={false}
+          fallback="Loading"
+          onHydrated={() => onHydrated()}
+        >
+          <SuspendingChild />
+        </Hydrate>
+      </React.StrictMode>
     )
 
-    expect(screen.queryByTestId('child')).toBeNull()
+    const { rerender } = render(null)
+    await act(async () => rerender(app()))
+    expect(screen.queryByText('Loading')).not.toBeNull()
+    expect(onHydrated).not.toHaveBeenCalled()
+
+    await act(async () => resolve())
+    expect(screen.getByTestId('child').textContent).toBe('child')
+    expect(screen.queryByText('Loading')).toBeNull()
+    expect(onHydrated).toHaveBeenCalledTimes(1)
+
+    rerender(app())
+    expect(onHydrated).toHaveBeenCalledTimes(1)
   })
 
   it('shows fallback for a client-only mount while children suspend', async () => {
@@ -252,31 +384,62 @@ describe('Hydrate', () => {
     expect(screen.queryByTestId('fallback')).toBeNull()
   })
 
-  it('does not use fallback for an initial never boundary', async () => {
-    const { container, html, root } = await hydrateFromServer(
-      <Hydrate
-        when={never()}
-        fallback={<div data-testid="fallback">fallback</div>}
-      >
-        <InteractiveChild />
-      </Hydrate>,
-    )
-
-    try {
-      expect(html).toContain('data-testid="child"')
-      expect(html).not.toContain('data-testid="fallback"')
-      expect(screen.queryByTestId('fallback')).toBeNull()
-
-      fireEvent.click(screen.getByTestId('child'))
-      await new Promise((resolve) => setTimeout(resolve, 20))
-      expect(screen.getByTestId('child').getAttribute('data-hydrated')).toBe(
-        'false',
+  it.each(['standalone', 'inside load()'])(
+    'keeps initial never content inert until the boundary remounts (%s)',
+    async (placement) => {
+      const onHydrated = vi.fn()
+      const app = (key: string, label: string) => {
+        const boundary = (
+          <Hydrate
+            key={key}
+            when={never()}
+            fallback={<div data-testid="fallback">fallback</div>}
+            onHydrated={onHydrated}
+          >
+            <span data-testid="label">{label}</span>
+            <InteractiveChild key={label} />
+          </Hydrate>
+        )
+        return placement === 'standalone' ? (
+          boundary
+        ) : (
+          <Hydrate when={load()}>
+            <span data-testid="parent">{label}</span>
+            {boundary}
+          </Hydrate>
+        )
+      }
+      const { container, html, root } = await hydrateFromServer(
+        app('first', 'Original'),
       )
-      expect(screen.getByTestId('child').textContent).toBe('0')
-    } finally {
-      await unmountHydratedRoot(root, container)
-    }
-  })
+
+      try {
+        expect(html).toContain('data-testid="child"')
+        expect(html).not.toContain('data-testid="fallback"')
+        await act(async () => root.render(app('first', 'Updated')))
+        if (placement === 'inside load()') {
+          expect(screen.getByTestId('parent').textContent).toBe('Updated')
+        }
+        expect(screen.getByTestId('label').textContent).toBe('Original')
+        expect(screen.queryByTestId('fallback')).toBeNull()
+
+        await fireIntent(() => fireEvent.click(screen.getByTestId('child')))
+        expect(screen.getByTestId('child').getAttribute('data-hydrated')).toBe(
+          'false',
+        )
+        expect(screen.getByTestId('child').textContent).toBe('0')
+        expect(onHydrated).not.toHaveBeenCalled()
+
+        await act(async () => root.render(app('second', 'Updated')))
+        expect(screen.getByTestId('label').textContent).toBe('Updated')
+        fireEvent.click(screen.getByTestId('child'))
+        expect(screen.getByTestId('child').textContent).toBe('1')
+        expect(onHydrated).toHaveBeenCalledTimes(1)
+      } finally {
+        await unmountHydratedRoot(root, container)
+      }
+    },
+  )
 
   it('keeps repeated split boundaries independently gated', async () => {
     const { container, root } = await hydrateFromServer(
@@ -547,6 +710,70 @@ describe('Hydrate', () => {
     }
   })
 
+  it('hydrates on interaction after StrictMode reconnects its effects', async () => {
+    const { container, root } = await hydrateFromServer(
+      <React.StrictMode>
+        <Hydrate when={interaction()}>
+          <InteractiveChild />
+        </Hydrate>
+      </React.StrictMode>,
+    )
+
+    try {
+      expect(screen.getByTestId('child').getAttribute('data-hydrated')).toBe(
+        'false',
+      )
+
+      await fireIntent(() => fireEvent.pointerEnter(getMarker()))
+
+      await waitFor(() =>
+        expect(screen.getByTestId('child').getAttribute('data-hydrated')).toBe(
+          'true',
+        ),
+      )
+    } finally {
+      await unmountHydratedRoot(root, container)
+    }
+  })
+
+  it('restarts procedural prefetch after StrictMode reconnects its effects', async () => {
+    const waitReasons: Array<string> = []
+    const neverPrefetches = {
+      _t: 'idle',
+      _s: () => () => {},
+    } as HydrationPrefetchStrategy<'idle'>
+
+    const { container, root } = await hydrateFromServer(
+      <React.StrictMode>
+        <Hydrate
+          when={interaction()}
+          prefetch={async ({ waitFor }) => {
+            waitReasons.push(await waitFor(neverPrefetches))
+          }}
+        >
+          <InteractiveChild />
+        </Hydrate>
+      </React.StrictMode>,
+    )
+
+    try {
+      await fireIntent(() =>
+        getMarker().dispatchEvent(
+          new MouseEvent('click', { bubbles: true, cancelable: true }),
+        ),
+      )
+
+      await waitFor(() => expect(waitReasons.at(-1)).toBe('hydrate'))
+      await waitFor(() =>
+        expect(screen.getByTestId('child').getAttribute('data-hydrated')).toBe(
+          'true',
+        ),
+      )
+    } finally {
+      await unmountHydratedRoot(root, container)
+    }
+  })
+
   it('hydrates when a condition strategy changes after the initial render', async () => {
     function ConditionHarness() {
       const [ready, setReady] = React.useState(false)
@@ -672,5 +899,85 @@ describe('Hydrate', () => {
     } finally {
       await unmountHydratedRoot(root, container)
     }
+  })
+
+  // `visible()` reads its gate's mutable flag during render (`if (!g.r) use(g.p)`).
+  // React replays a component that suspended in `use` with its re-render
+  // dispatcher, and only `use` switches away from it: when the intersection
+  // arrives while React waits to replay, the flag is true, the replay skips
+  // `use`, and a hook after it would throw "Update hook called on initial render"
+  // (#467 in production). React would then discard the boundary's server HTML.
+  // Which task the intersection lands in is the browser's choice, so this runs
+  // it in each of the tasks around the boundary's first hydration attempt.
+  it('hydrates a visible boundary whichever task the intersection arrives in', async () => {
+    const actEnvironment = globalThis as {
+      IS_REACT_ACT_ENVIRONMENT?: boolean
+    }
+    const wasActEnvironment = actEnvironment.IS_REACT_ACT_ENVIRONMENT
+    actEnvironment.IS_REACT_ACT_ENVIRONMENT = false
+    const nextTask = () => new Promise((resolve) => setImmediate(resolve))
+    const app = (onHydrated?: () => void) => (
+      <Hydrate
+        when={visible()}
+        fallback={<p>fallback</p>}
+        onHydrated={onHydrated}
+      >
+        <p>child</p>
+      </Hydrate>
+    )
+    vi.stubGlobal('window', undefined)
+    const html = renderToString(app())
+    vi.unstubAllGlobals()
+    const failed: Array<{ tasks: number; errors: Array<string> }> = []
+    try {
+      for (let tasks = 0; tasks < 12; tasks++) {
+        vi.stubGlobal(
+          'IntersectionObserver',
+          class {
+            constructor(private notify: IntersectionObserverCallback) {}
+            observe() {
+              void (async () => {
+                for (let task = 0; task < tasks; task++) {
+                  await nextTask()
+                }
+                this.notify(
+                  [{ isIntersecting: true } as IntersectionObserverEntry],
+                  this as unknown as IntersectionObserver,
+                )
+              })()
+            }
+            disconnect() {}
+          },
+        )
+        const container = document.createElement('div')
+        document.body.append(container)
+        container.innerHTML = html
+        const errors: Array<string> = []
+        const hydrated = new Promise<void>((resolve) => {
+          const root = hydrateRoot(
+            container,
+            app(() => {
+              resolve()
+              setImmediate(() => {
+                root.unmount()
+                container.remove()
+              })
+            }),
+            {
+              onRecoverableError: (error) => {
+                errors.push(String((error as Error).cause ?? error))
+              },
+            },
+          )
+        })
+        await hydrated
+        if (errors.length > 0) {
+          failed.push({ tasks, errors })
+        }
+      }
+    } finally {
+      actEnvironment.IS_REACT_ACT_ENVIRONMENT = wasActEnvironment
+    }
+    expect(failed).toEqual([])
   })
 })
