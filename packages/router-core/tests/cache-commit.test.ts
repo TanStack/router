@@ -4,7 +4,7 @@ import { BaseRootRoute, BaseRoute, createControlledPromise } from '../src'
 import { commitMatches } from '../src/load-client'
 import { createTestRouter } from './routerTestUtils'
 import type { AnyRouteMatch, AnyRouter } from '../src'
-import type { LoaderFlight, LoadTransaction } from '../src/load-client'
+import type { LoadTransaction, LoaderFlight } from '../src/load-client'
 
 type Match = AnyRouteMatch & { _flight?: LoaderFlight }
 
@@ -288,4 +288,67 @@ test('an unrelated navigation retains a fresh preload flight and evicts an expir
   await router.navigate({ to: '/fresh' })
   expect(freshLoader).toHaveBeenCalledOnce()
   expect(router.state.matches.at(-1)?.loaderData).toBe('fresh data')
+})
+
+test('newer preloaded data ends the loader of the data that it replaces', async () => {
+  const signals: Array<AbortSignal> = []
+  const root = new BaseRootRoute({})
+  const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+  const page = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/page',
+    loader: ({ abortController }) => {
+      signals.push(abortController.signal)
+    },
+    preloadStaleTime: 0,
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([home, page]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  await router.load()
+
+  await router.preloadRoute({ to: '/page' })
+  expect(signals.map((signal) => signal.aborted)).toEqual([false])
+  await vi.waitFor(async () => {
+    await router.preloadRoute({ to: '/page' })
+    expect(signals).toHaveLength(2)
+  })
+  expect(signals.map((signal) => signal.aborted)).toEqual([true, false])
+})
+
+test('an abort listener that loads other discarded data calls its loader again', async () => {
+  let firstSignal: AbortSignal | undefined
+  const root = new BaseRootRoute({})
+  const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+  const first = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/first',
+    loader: ({ abortController }) => {
+      firstSignal = abortController.signal
+    },
+  })
+  const loader = vi.fn(() => loader.mock.calls.length)
+  const second = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/second',
+    loader,
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([home, first, second]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  await router.load()
+  await router.preloadRoute({ to: '/first' })
+  await router.preloadRoute({ to: '/second' })
+  expect(loader).toHaveBeenCalledOnce()
+
+  let reloaded: ReturnType<typeof router.preloadRoute> | undefined
+  firstSignal!.addEventListener('abort', () => {
+    reloaded = router.preloadRoute({ to: '/second' })
+  })
+  router.clearCache()
+
+  expect((await reloaded)?.at(-1)?.loaderData).toBe(2)
+  expect(loader).toHaveBeenCalledTimes(2)
 })

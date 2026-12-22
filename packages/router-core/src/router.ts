@@ -47,7 +47,7 @@ import {
   loadRouteChunk,
   preloadClientRoute,
   refreshClientRoute,
-  releaseMatches,
+  releaseLoaders,
   replaceRouteChunk,
   settling,
 } from './load-client'
@@ -68,6 +68,7 @@ import type { AnyRedirect, ResolvedRedirect } from './redirect'
 import type {
   LoadTransaction,
   LoaderFlight,
+  LoaderUser,
   PendingSession,
 } from './load-client'
 import type { ServerLoadResult } from './load-server'
@@ -666,13 +667,13 @@ function findPreloads(
 function cancelPreloads(
   router: AnyRouter,
   preloads: Array<Preload>,
-  discarded: Array<AnyRouteMatch> = [],
+  discarded: Array<LoaderUser> = [],
 ): void {
   for (const [controller, matches] of preloads) {
     router._preloads!.delete(controller)
     discarded.push(...matches)
   }
-  releaseMatches(router, discarded, true)
+  releaseLoaders(router, discarded)
   for (const [controller] of preloads) {
     abort(controller)
   }
@@ -2263,7 +2264,11 @@ export class RouterCore<
     for (const match of discarded) {
       this._cache.delete(match.id)
     }
-    cancelPreloads(this, preloads, discarded)
+    // The current load joins none of the discarded loaders either.
+    cancelPreloads(this, preloads, [
+      ...discarded,
+      ...(this._tx?.[6 /* reserved */] ?? []),
+    ])
   }
 
   loadRouteChunk: (route: AnyRoute) => Promise<void> | undefined =

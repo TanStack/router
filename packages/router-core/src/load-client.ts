@@ -202,6 +202,9 @@ type WorkMatch = AnyRouteMatch & {
   _flight?: LoaderFlight
 }
 
+/** Keeps a loader alive. */
+export type LoaderUser = WorkMatch | Pick<WorkMatch, '_flight'>
+
 export type LoadTransaction = [
   controller: AbortController,
   redirects: number,
@@ -210,8 +213,8 @@ export type LoadTransaction = [
   startedAt: number,
   /** Copies of stale matches that receive the data of a background loader. */
   refreshing: Array<AnyRouteMatch>,
-  /** Loaders this load may still join. They stay alive until it planned its own. */
-  reserved?: Array<LoaderFlight | undefined>,
+  /** What else keeps loaders alive until this load has planned its own. */
+  reserved: Array<LoaderUser>,
   /**
    * Dev-only HMR refresh mode: a load that replaces this one rematerializes
    * too, until this publication is acknowledged.
@@ -315,72 +318,49 @@ export function abort(controller?: AbortController): void {
   }
 }
 
-/** Ends a loader without users, unless the current load may still join it. */
-function retireFlight(
-  router: AnyRouter,
-  flight: LoaderFlight,
-  // `clearCache` retires a loader even when the current load could join it.
-  force?: boolean,
-): AbortController | undefined {
-  if (router._flights?.get(flight[3 /* matchId */]) === flight) {
-    if (!force && router._tx?.[6 /* reserved */]?.includes(flight)) {
-      return
+function retainLoaders(users: Array<LoaderUser>): void {
+  for (const { _flight } of users) {
+    if (_flight) {
+      _flight[2 /* leases */]++
     }
-    router._flights.delete(flight[3 /* matchId */])
+  }
+}
+
+/** From now on no other load can join this loader. */
+function closeLoader(router: AnyRouter, flight: LoaderFlight): AbortController {
+  if (router._flights!.get(flight[3 /* matchId */]) === flight) {
+    router._flights!.delete(flight[3 /* matchId */])
   }
   return flight[1 /* controller */]
 }
 
-/** Takes the loader off a match. Returns its controller if nothing else uses it. */
-function detach(
-  router: AnyRouter,
-  match: WorkMatch,
-  force?: boolean,
-): AbortController | undefined {
-  const flight = match._flight
-  match._flight = undefined
-  return flight && !--flight[2 /* leases */]
-    ? retireFlight(router, flight, force)
-    : undefined
-}
-
 /**
- * Releases the loaders of matches that are no longer used. An abort listener
- * can start another load, so every match lets go before the first abort.
+ * Takes the loaders off their users and ends those without another one. An
+ * abort listener can start another load, so everything lets go before the first
+ * abort.
  */
-export function releaseMatches(
+export function releaseLoaders(
   router: AnyRouter,
-  matches: Array<WorkMatch>,
-  force?: boolean,
+  users: Array<LoaderUser>,
 ): void {
-  matches
-    .map((match) => detach(router, match, force))
-    .forEach((controller) => abort(controller))
-}
-
-function retainMatches(matches: Array<WorkMatch>): void {
-  for (const match of matches) {
-    if (match._flight) {
-      match._flight[2 /* leases */]++
+  const unused: Array<AbortController> = []
+  for (const user of users) {
+    const flight = user._flight
+    user._flight = undefined
+    if (flight && !--flight[2 /* leases */]) {
+      unused.push(closeLoader(router, flight))
     }
   }
+  unused.forEach(abort)
 }
 
-/** Ends the loaders that only a replaced load still used. */
+/** Ends the loaders that only this load still uses. */
 function releaseLoad(router: AnyRouter, tx: LoadTransaction): void {
-  releaseMatches(router, [...tx[3 /* matches */], ...tx[5 /* refreshing */]])
-  releaseReserved(router, tx)
-}
-
-/** Aborts the loaders that a load reserved and nothing joined. */
-function releaseReserved(router: AnyRouter, tx: LoadTransaction): void {
-  const reserved = tx[6 /* reserved */]
-  tx[6 /* reserved */] = undefined
-  for (const flight of reserved ?? []) {
-    if (flight && !flight[2 /* leases */]) {
-      abort(retireFlight(router, flight))
-    }
-  }
+  releaseLoaders(router, [
+    ...tx[3 /* matches */],
+    ...tx[5 /* refreshing */],
+    ...tx[6 /* reserved */],
+  ])
 }
 
 function setFetching(
@@ -433,11 +413,15 @@ function startLoader(
     }
     if (outcome[0 /* kind */] !== SUCCESS) {
       // The next load calls the loader again.
-      retireFlight(router, flight, true)
-      if (!flight[2 /* leases */]) {
-        abort(controller)
-      } else if (outcome[0 /* kind */] === ERROR) {
-        // Only a failure that a load waits for is reported.
+      closeLoader(router, flight)
+      releaseLoaders(
+        router,
+        router._tx?.[6 /* reserved */].filter(
+          (user) => user._flight === flight,
+        ) ?? [],
+      )
+      // Only a failure that a load waits for is reported.
+      if (outcome[0 /* kind */] === ERROR && flight[2 /* leases */]) {
         outcome = normalizeError(route, outcome[1 /* error */])
       }
     }
@@ -830,10 +814,11 @@ async function executeClientLane(
           loader(loaderContext(target, route, abortController, readParent())),
         )
       flight[2 /* leases */]++
-      const replaced = detach(router, target)
+      if (target._flight) {
+        tx[6 /* reserved */].push({ _flight: target._flight })
+      }
       target._flight = flight
       target.abortController = flight[1 /* controller */]
-      abort(replaced)
       setFetching(router, target, 'loader', tx)
       outcome = flight[0 /* outcome */].then((settled) => {
         const result = resolve(route, settled)
@@ -855,7 +840,7 @@ async function executeClientLane(
               context: {},
             })
             if (cached) {
-              abort(detach(router, cached))
+              releaseLoaders(router, [cached])
             }
           }
           arrived()
@@ -978,7 +963,7 @@ async function executeClientLane(
     if (!signal.aborted) {
       tx[5 /* refreshing */] = []
       publishMatches(router, next)
-      releaseMatches(router, released)
+      releaseLoaders(router, released)
     }
   }
 
@@ -1063,7 +1048,7 @@ async function executeClientLane(
       }
       match.context = { ...match.context, ...result }
     } catch (cause) {
-      abort(detach(router, match))
+      releaseLoaders(router, [match])
       failure = [index, fail(route, cause)]
       break
     } finally {
@@ -1089,7 +1074,7 @@ async function executeClientLane(
   for (let index = start; index < end && !signal.aborted; index++) {
     plan(index)
   }
-  releaseReserved(router, tx)
+  releaseLoaders(router, tx[6 /* reserved */])
   // A lane without loaders, imports or failures is ready as matched.
   if (tasks.length || pages.length || failure || planned) {
     failure = await settleTasks(tasks, failure)
@@ -1282,7 +1267,7 @@ export function commitMatches(
   const entered = router._entered ?? []
   const rendered = (router._entered = _getRenderedMatches(matches))
   publishMatches(router, matches)
-  releaseMatches(router, departing)
+  releaseLoaders(router, departing)
   runRouteLifecycle(router, tx, previous, entered, rendered)
 }
 
@@ -1481,7 +1466,6 @@ export async function loadClientRoute(
     return router._settled
   }
   router._preflight = undefined
-  retainMatches(matches)
 
   const run = () =>
     runClientTransaction(router, tx, changeInfo, opts?.sync, resolvedPrefix)
@@ -1494,8 +1478,16 @@ export async function loadClientRoute(
     matches,
     Date.now(),
     [],
-    matches.map((match) => router._flights?.get(match.id)),
+    [],
   ]
+  retainLoaders(matches)
+  for (const { id } of matches) {
+    const _flight = router._flights?.get(id)
+    if (_flight) {
+      _flight[2 /* leases */]++
+      tx[6 /* reserved */].push({ _flight })
+    }
+  }
   const settled = settling(router)
   if (process.env.NODE_ENV !== 'production' && rematerialize) {
     tx[7 /* refresh */] = true
@@ -1604,17 +1596,17 @@ export async function preloadClientRoute<
   for (let redirects = 0; ; redirects++) {
     const controller = new AbortController()
     const matches = router.matchRoutes(location, { _controller: controller })
-    retainMatches(matches)
+    retainLoaders(matches)
     ;(router._preloads ??= new Map()).set(controller, matches)
     let result: RedirectOutcome | Refresh | undefined
     try {
       result = await executeClientLane(
         router,
-        [controller, redirects, location, matches, 0, []],
+        [controller, redirects, location, matches, 0, [], []],
         true,
       )
     } finally {
-      releaseMatches(router, matches)
+      releaseLoaders(router, matches)
     }
     // `invalidate` and `clearCache` cancel preloads.
     if (!router._preloads.delete(controller)) {

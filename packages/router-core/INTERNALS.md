@@ -23,8 +23,9 @@ may change, but the ownership rules in this document must continue to hold.
 - A **loader flight** is one loader invocation together with its promise and
   abort controller. `router._flights` lets later consumers find the newest
   same-ID flight.
-- A **lease** is one match's ownership of a flight. Registry membership makes a
-  flight discoverable; leases keep it alive.
+- A **lease** is one claim on a flight: by a match that uses it, or by a load
+  that may still join it. Registry membership makes a flight discoverable;
+  leases keep it alive.
 - **Semantic state** is the accepted lane used for reuse and lifecycle
   decisions. **Presentation state** is the lane currently exposed to rendering
   and selectors.
@@ -80,7 +81,7 @@ The main authorities are:
 | `router._cache`              | Off-screen loader generations preferred during same-ID planning     |
 | Active preload entry         | Cancellation, cache clearing, and private redirect-chain ownership  |
 | Loader flight registry entry | The latest same-ID loader generation available to new consumers     |
-| Match flight lease           | Ownership keeping that loader work alive                            |
+| Flight lease                 | Ownership keeping that loader work alive                            |
 | Pending session              | One reveal/minimum-visible deadline and its current owner           |
 | React acknowledgement slot   | The one requested publication whose render may settle a transition  |
 | Refresh transaction          | Forced rematerialization                                            |
@@ -509,9 +510,9 @@ lifetime.
 Two facts must remain separate:
 
 - registry membership means new consumers may join the flight;
-- a match lease means an existing consumer keeps the flight alive.
+- a lease means an existing consumer keeps the flight alive.
 
-Registry membership normally owns no lease. A successfully settled generation
+Registry membership owns no lease. A successfully settled generation
 may remain discoverable while at least one semantic or cached match owns it. A
 non-success outcome removes the exact current flight from the registry as it
 settles; existing leases keep that outcome alive only for consumers that already
@@ -521,42 +522,42 @@ then aborts its controller. Every copied semantic match that retains a flight
 must acquire a lease or take over the one of the match it replaces, and every
 discarded match must release one exactly once.
 
-There is one short exception to normal zero-lease cleanup. When one navigation
-replaces another with the same match ID, the predecessor's loader flight can
-reach zero leases before the successor finishes `beforeLoad` and decides whether
-to reuse it. A transaction therefore starts with a list of `reserved` flights:
-those that new consumers could join for its match IDs at that moment, whoever
-started them. A reserved flight stays in the registry when its last lease ends.
-This decision does not depend on public `isFetching`. Merely having a current
-`_tx` is not enough to retain a zero-lease flight.
+A load also leases what it may still join. When one navigation replaces another
+with the same match ID, the predecessor lets go of its loader before the
+successor has finished `beforeLoad` and decided whether to use it. A transaction
+therefore starts by leasing the flights that new consumers could join for its
+match IDs at that moment, whoever started them (`reserved`). This decision does
+not depend on public `isFetching`.
 
-The reservation ends as soon as the lane has planned its loaders. Flights that
-it did not join and that nothing else uses leave the registry and are aborted.
-A lane that fails before that point ends its reservation in the same way. When a
-lane is replaced, its successor first makes its own list and then ends the old
-reservation, so only the flights that the successor may join survive. A redirect
-within the app is replaced like any other load: the loaders of layouts that both
-destinations share keep running. A lane without `beforeLoad` plans before
-contextualization yields; an asynchronous `beforeLoad` extends the reservation
-until it settles. Preloads reserve nothing. An explicit `shouldReload: false`
-declines the flight, while invalidation removes discovery for selected IDs before
-starting the replacement load.
+These leases end as soon as the lane has planned its loaders. Flights that it
+did not join and that nothing else uses leave the registry and are aborted. A
+lane that fails before that point ends its reservation in the same way. When a
+lane is replaced, its successor first takes its own leases and then releases all
+of the old lane, so only the flights that the successor may join survive. A
+redirect within the app is replaced like any other load: the loaders of layouts
+that both destinations share keep running. A lane without `beforeLoad` plans
+before contextualization yields; an asynchronous `beforeLoad` extends the
+reservation until it settles. Preloads reserve nothing. An explicit
+`shouldReload: false` declines the flight, while invalidation removes discovery
+for selected IDs before starting the replacement load. A flight that fails while
+it is only reserved ends at once: nobody waits for its outcome, and the lane
+starts a fresh generation.
 
 Releasing a set of matches is deliberately two-phase. First every outgoing
-match drops its `_flight` lease and every zero-owner generation not reserved by
-the current transaction is removed from the discovery registry. Only after the
-entire outgoing set is detached are the collected flight controllers aborted.
-Do not interleave one flight abort with detaching later matches in the same
-replacement: an abort listener can synchronously reenter, and that load must
-observe every logically removed lease and registry entry as already gone.
+match drops its `_flight` lease and every generation without another lease is
+removed from the discovery registry. Only after the entire outgoing set is
+detached are the collected flight controllers aborted. Do not interleave one
+flight abort with detaching later matches in the same replacement: an abort
+listener can synchronously reenter, and that load must observe every logically
+removed lease and registry entry as already gone.
 
 A successful accepted match may keep its lease after the loader promise has
 settled. This keeps the loader's public `AbortSignal` alive for that semantic
 generation. The signal aborts when the last active or cached owner is replaced,
 unloaded, expired, or discarded; promise settlement alone does not end it.
 
-Loader error normalization, including route `onError`, runs once while the exact
-flight still has a match lease. The terminal flight leaves the discovery
+Loader error normalization, including route `onError`, runs once while a match
+still leases the exact flight. The terminal flight leaves the discovery
 registry before normalization, so a navigation reentered by `onError` starts a
 fresh generation. Releasing every match before a late rejection makes the
 generation semantically discarded; abort-triggered rejection must not call user
@@ -568,10 +569,12 @@ A planned match holds only the lease for the accepted generation copied from
 cache or committed state. After `beforeLoad` and `shouldReload` decide that a
 loader will run, it may synchronously acquire the registry's latest different
 same-ID generation. It never reacquires its own accepted generation merely to
-avoid a requested reload. A blocking reload replaces the accepted lease with
-the donor; a background reload keeps accepted data visible and gives the donor
-lease to its private candidate. This one lookup covers work started by active
-preloads, navigation, and background refresh without scanning those owners.
+avoid a requested reload. A blocking reload replaces the accepted lease with the
+donor and hands the old one to the reservation, so nothing is aborted in the
+middle of planning; a background reload keeps accepted data visible and gives
+the donor lease to its private candidate. This one lookup covers work started by
+active preloads, navigation, and background refresh without scanning those
+owners.
 
 Active preload flights need no special handoff. Their speculative matches keep
 positive leases until the preload settles or is canceled, so another lane can
@@ -1024,18 +1027,18 @@ the same loading protocol rather than becoming cache successes.
 
 Cache clearing first snapshots every selected cache match and active preload so
 a throwing public filter changes no authority. It then prunes both authorities
-and directly releases every discarded match lease. When the last lease is
-discarded, cache clearing removes the discovery entry
-instead of preserving the normal zero-owner navigation handoff. Only after all
-leases and discovery entries are detached does it abort the collected flight and
-preload-lane controllers. A public loader signal can synchronously reenter from
-its abort listener; that reentrant load must observe the cleared authorities and
-every removed lease as already detached. Unselected concurrent preloads keep
-shared flights discoverable, and every later cache admission must still have a
-live producing-lane signal and pass the per-match cache-entry identity check
-captured during planning. Cache clearing does not cancel the current transaction,
-so an active navigation loader that settles afterward may establish a new cache
-generation. Invalidation is the API that replaces active semantic generations.
+and releases every discarded match lease together with the reservations of the
+current load: a navigation that still runs its guards must not join a cleared
+loader. Only after all leases and discovery entries are detached does it abort
+the collected flight and preload-lane controllers. A public loader signal can
+synchronously reenter from its abort listener; that reentrant load must observe
+the cleared authorities and every removed lease as already detached. Unselected
+concurrent preloads keep shared flights discoverable, and every later cache
+admission must still have a live producing-lane signal and pass the per-match
+cache-entry identity check captured during planning. Cache clearing does not
+cancel the current transaction, so an active navigation loader that settles
+afterward may establish a new cache generation. Invalidation is the API that
+replaces active semantic generations.
 
 Development refresh is deliberately aggressive about reuse. It removes all
 loader flights from discovery, discards active preloads and cache entries, and
