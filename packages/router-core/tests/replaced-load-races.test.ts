@@ -216,6 +216,43 @@ test('a load that shouldReload replaces starts no loader', async () => {
   expect(loader).toHaveBeenCalledOnce()
 })
 
+test('a load that shouldReload replaces starts no loader of its layout', async () => {
+  let leave = false
+  const loader = vi.fn(() => 'layout')
+  const root = new BaseRootRoute({})
+  const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+  const layout = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/layout',
+    loader,
+    gcTime: 0,
+  })
+  const page: any = new BaseRoute({
+    getParentRoute: () => layout,
+    path: '/page',
+    loader: () => 'page',
+    shouldReload: () => {
+      if (leave) {
+        leave = false
+        void router.navigate({ to: '/' })
+      }
+      return true
+    },
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([home, layout.addChildren([page])]),
+    history: createMemoryHistory({ initialEntries: ['/layout/page'] }),
+  })
+  await router.load()
+  await router.navigate({ to: '/' })
+  loader.mockClear()
+  leave = true
+  await router.navigate({ to: '/layout/page' } as any)
+  await settleTimers()
+  expect(router.state.location.pathname).toBe('/')
+  expect(loader).not.toHaveBeenCalled()
+})
+
 test('a loader that its load planned right before it was replaced serves the next load', async () => {
   let reload = false
   const loader = vi.fn(() => 'layout')
@@ -259,7 +296,7 @@ test('a loader that its load planned right before it was replaced serves the nex
 describe('loaders that nothing uses anymore are aborted', () => {
   test('when a load is replaced before it could join them', async () => {
     const signals: Array<AbortSignal> = []
-    let guard: Promise<never> | undefined
+    let guard = Promise.resolve()
     const { router } = setup({
       beforeLoad: () => guard,
       loader: ({ abortController }) => {
@@ -313,6 +350,46 @@ describe('loaders that nothing uses anymore are aborted', () => {
 
     await router.invalidate()
     expect(signals[0]!.aborted).toBe(true)
+  })
+
+  test('when their load has left for a document while a preload shared them', async () => {
+    const signals: Array<AbortSignal> = []
+    const data = createControlledPromise<string>()
+    const root = new BaseRootRoute({})
+    const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+    const layout = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/layout',
+      loader: ({ abortController }) => {
+        signals.push(abortController.signal)
+        return data
+      },
+    })
+    const mail = new BaseRoute({
+      getParentRoute: () => layout,
+      path: '/mail',
+      loader: () => redirect({ href: 'mailto:someone@example.com' }),
+    })
+    const page = new BaseRoute({ getParentRoute: () => layout, path: '/page' })
+    const router = createTestRouter({
+      routeTree: root.addChildren([home, layout.addChildren([mail, page])]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+    })
+    await router.load()
+    const replace = vi.fn()
+    vi.stubGlobal('window', { location: { replace } })
+
+    // A mail link leaves the page open.
+    void router.navigate({ to: '/layout/mail' })
+    const preload = router.preloadRoute({ to: '/layout/page' })
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledOnce())
+    data.resolve('data')
+    await preload
+    await settleTimers()
+    expect(signals.map((signal) => signal.aborted)).toEqual([false])
+
+    router.clearCache()
+    expect(signals.map((signal) => signal.aborted)).toEqual([true])
   })
 
   test('but not while refreshed data is still on screen', async () => {

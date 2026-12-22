@@ -115,6 +115,89 @@ test('fresh navigation data keeps its gc policy when a preload reuses it', async
 
 // Public contract: clearCache must remain authoritative even if an older
 // preload finishes unrelated asset work after the clear.
+test('data that a visit has used is not preloaded data when its preload ends later', async () => {
+  const guard = createControlledPromise<void>()
+  const signals: Array<AbortSignal> = []
+  const rootRoute = new BaseRootRoute({})
+  const indexRoute = new BaseRoute({
+    getParentRoute: () => rootRoute,
+    path: '/',
+  })
+  const pageRoute = new BaseRoute({
+    getParentRoute: () => rootRoute,
+    path: '/page',
+    beforeLoad: ({ preload }) => (preload ? guard : undefined),
+    loader: ({ abortController }) => {
+      signals.push(abortController.signal)
+      return `data ${signals.length}`
+    },
+  })
+  const router = createTestRouter({
+    routeTree: rootRoute.addChildren([indexRoute, pageRoute]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  await router.load()
+
+  const preload = router.preloadRoute({ to: '/page' })
+  await router.navigate({ to: '/page' })
+  guard.resolve()
+  await preload
+  expect(signals).toHaveLength(1)
+
+  // Leaving the page ends its data, so the next visit loads again.
+  await router.navigate({ to: '/' })
+  expect(signals[0]!.aborted).toBe(true)
+  await router.navigate({ to: '/page' })
+  await vi.waitFor(() => expect(signals).toHaveLength(2))
+})
+
+test('data that a background reload has shown is not preloaded data when a preload shares it', async () => {
+  let guard: Promise<void> | undefined
+  const reload = createControlledPromise<string>()
+  const loader = vi
+    .fn()
+    .mockReturnValueOnce('first')
+    .mockReturnValueOnce(reload)
+    .mockReturnValue('third')
+  const rootRoute = new BaseRootRoute({
+    beforeLoad: ({ preload }) => (preload ? undefined : guard),
+  })
+  const indexRoute = new BaseRoute({
+    getParentRoute: () => rootRoute,
+    path: '/',
+  })
+  const pageRoute = new BaseRoute({
+    getParentRoute: () => rootRoute,
+    path: '/page',
+    loader,
+  })
+  const router = createTestRouter({
+    routeTree: rootRoute.addChildren([indexRoute, pageRoute]),
+    history: createMemoryHistory({ initialEntries: ['/page'] }),
+  })
+  await router.load()
+
+  // The preload starts the loader, then the reload joins it.
+  const gate = createControlledPromise<void>()
+  guard = gate
+  const invalidation = router.invalidate()
+  const preload = router.preloadRoute({ to: '/page' })
+  await vi.waitFor(() => expect(loader).toHaveBeenCalledTimes(2))
+  guard = undefined
+  gate.resolve()
+  await invalidation
+  reload.resolve('second')
+  await preload
+  await vi.waitFor(() =>
+    expect(router.state.matches.at(-1)?.loaderData).toBe('second'),
+  )
+  expect(loader).toHaveBeenCalledTimes(2)
+
+  await router.navigate({ to: '/' })
+  await router.navigate({ to: '/page' })
+  await vi.waitFor(() => expect(loader).toHaveBeenCalledTimes(3))
+})
+
 test('clearCache during an in-flight preload cannot resurrect its borrowed data', async () => {
   const headGate = createControlledPromise<{
     meta: Array<{ title: string }>
@@ -256,6 +339,41 @@ test('clearCache does not reserve a discarded preload for a navigation in before
   await navigation
   expect(loader).toHaveBeenCalledTimes(2)
   expect(router.state.matches.at(-1)?.loaderData).toBe('fresh navigation data')
+})
+
+test('clearCache that cancels another preload lets a navigation join its loader', async () => {
+  const guard = createControlledPromise<void>()
+  const data = createControlledPromise<string>()
+  const loader = vi.fn(() => data)
+  const root = new BaseRootRoute({})
+  const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+  const page = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/page',
+    beforeLoad: ({ preload }) => (preload ? undefined : guard),
+    loader,
+  })
+  const other = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/other',
+    loader: () => new Promise<never>(() => {}),
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([home, page, other]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  await router.load()
+  void router.preloadRoute({ to: '/other' })
+  void router.preloadRoute({ to: '/page' })
+  await vi.waitFor(() => expect(loader).toHaveBeenCalledOnce())
+  const navigation = router.navigate({ to: '/page' })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  router.clearCache({ filter: (match) => match.routeId === other.id })
+  guard.resolve()
+  data.resolve('data')
+  await navigation
+  expect(router.state.matches.at(-1)?.loaderData).toBe('data')
+  expect(loader).toHaveBeenCalledOnce()
 })
 
 test('clearCache does not abort loader work still used by a navigation', async () => {

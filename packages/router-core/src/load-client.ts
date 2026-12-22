@@ -355,8 +355,9 @@ export function releaseLoaders(
   unused.forEach(abort)
 }
 
-/** Ends the loaders that only this load still uses. */
-function releaseLoad(router: AnyRouter, tx: LoadTransaction): void {
+/** Ends a load and the loaders that only it still uses. */
+function endLoad(router: AnyRouter, tx: LoadTransaction): void {
+  abort(tx[0 /* controller */])
   releaseLoaders(router, [
     ...tx[3 /* matches */],
     ...tx[5 /* refreshing */],
@@ -391,8 +392,7 @@ function setFetching(
   match: WorkMatch,
   value: AnyRouteMatch['isFetching'],
 ): void {
-  match.isFetching = value
-  // The foreground match of a background copy. The commit empties the lane.
+  // The commit empties the lane.
   const foreground = tx[3 /* matches */][match.index]
   if (foreground) {
     foreground.isFetching = value
@@ -846,8 +846,14 @@ async function executeClientLane(
           target.updatedAt = Date.now()
           const cached = router._cache.get(match.id)
           // The data can be used again even if this load never commits, unless
-          // the cache changed since it was planned.
-          if (blocking && !signal.aborted && cached === plannedCacheMatch) {
+          // the cache changed since it was planned or the page has it already.
+          if (
+            blocking &&
+            !signal.aborted &&
+            cached === plannedCacheMatch &&
+            (router._committed[index] as WorkMatch | undefined)?._flight !==
+              flight
+          ) {
             flight[2 /* leases */]++
             // The page of a loaded match can still be missing its code.
             router._cache.set(match.id, {
@@ -955,23 +961,11 @@ async function executeClientLane(
     const next: Array<WorkMatch> = router._committed.map((match) => ({
       ...match,
     }))
-    const released = refreshing.map((candidate) => {
-      const index = candidate.index
-      const match = next[index]!
-      if (candidate.status === 'pending') {
-        // The redirect of a match that is not shown keeps the accepted data.
-        return candidate
-      }
+    for (const candidate of refreshing) {
+      const { status, error, _error, _notFound } = next[candidate.index]!
       // New data does not change which failure is shown.
-      next[index] = {
-        ...candidate,
-        status: match.status,
-        error: match.error,
-        _error: match._error,
-        _notFound: match._notFound,
-      }
-      return matches[index]!
-    })
+      next[candidate.index] = { ...candidate, status, error, _error, _notFound }
+    }
     if (failure) {
       await place(next, failure)
     }
@@ -979,7 +973,16 @@ async function executeClientLane(
     if (!signal.aborted) {
       tx[5 /* refreshing */] = []
       publishMatches(router, next)
-      releaseLoaders(router, released)
+      releaseLoaders(
+        router,
+        refreshing.flatMap(({ id, index }) => {
+          // What the page has is not cached, not even by a preload.
+          const cached = router._cache.get(id)
+          return router._cache.delete(id)
+            ? [matches[index]!, cached!]
+            : matches[index]!
+        }),
+      )
     }
   }
 
@@ -1179,7 +1182,7 @@ function offerPending(router: AnyRouter, tx: LoadTransaction): void {
         return
       }
       for (const candidate of matches) {
-        offered.push({ ...candidate, _flight: undefined })
+        offered.push({ ...candidate })
       }
       offered[index]!.status = 'pending'
       router.stores.setMatches(offered)
@@ -1347,7 +1350,7 @@ function followRedirect(
   }
   if (!location) {
     // No other load replaces this one.
-    releaseLoad(router, tx)
+    endLoad(router, tx)
     tx[3 /* matches */] = []
     return documentNavigation(router, next.href!, next)
   }
@@ -1504,9 +1507,8 @@ export async function loadClientRoute(
   const previousOwner = router._tx
   router._tx = tx
   if (previousOwner) {
-    abort(previousOwner[0 /* controller */])
     // This load may still join the loaders that it shares with that one.
-    releaseLoad(router, previousOwner)
+    endLoad(router, previousOwner)
   }
   // An abort listener can start another load.
   if (router._tx === tx) {
@@ -1595,16 +1597,12 @@ export async function preloadClientRoute<
     const matches = router.matchRoutes(location, { _controller: controller })
     retainLoaders(matches)
     ;(router._preloads ??= new Map()).set(controller, matches)
-    let result: RedirectOutcome | Refresh | undefined
-    try {
-      result = await executeClientLane(
-        router,
-        [controller, redirects, location, matches, 0, [], []],
-        true,
-      )
-    } finally {
-      releaseLoaders(router, matches)
-    }
+    const result = await executeClientLane(
+      router,
+      [controller, redirects, location, matches, 0, [], []],
+      true,
+    )
+    releaseLoaders(router, matches)
     // `invalidate` and `clearCache` cancel preloads.
     if (!router._preloads.delete(controller)) {
       return

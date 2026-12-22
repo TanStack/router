@@ -182,9 +182,9 @@ renderer still shows only the valid prefix. Before that publication, same-ID
 matches in the source presentation can expose updated fetching state, but a new
 destination-only match is still private.
 
-Pending entries are flight-free snapshots. They may copy loader data and context
-for presentation, but they never become a planning base and never own semantic
-resources.
+Pending entries are snapshots without leases. They may copy loader data and
+context for presentation, but they never become a planning base and never own
+semantic resources.
 
 ### Location state
 
@@ -357,7 +357,9 @@ Every asynchronous navigation, background or presentation publication checks
 `_tx`, or the signal of its transaction, immediately before the write. Per-match
 cache admission is not lane publication: it requires the producing lane's
 controller to remain live and the cache entry captured during planning to remain
-the exact current entry. Navigation lanes use their transaction controller,
+the exact current entry. The committed page must not hold the same loader
+generation either: a preload can finish after a navigation that joined its
+loader. Navigation lanes use their transaction controller,
 while preloads use their independently owned controller. Private preload
 redirect continuation uses the active preload entry as its additional authority.
 
@@ -490,7 +492,8 @@ and same-ID route-local context before `beforeLoad` reruns.
 
 Commit removes the cache entry of every match in the committed lane that is not
 pending. Only a match below a failure can still be pending there: the load has
-nothing for it, so it must not evict a cache generation with the same ID.
+nothing for it, so it must not evict a cache generation with the same ID. A
+background publication removes the entries of the matches that it refreshed.
 
 ### Same-ID in-flight work
 
@@ -838,7 +841,7 @@ there, also when that code arrives last.
 
 When pending is offered:
 
-- the owning transition takes a flight-free snapshot of the complete
+- the owning transition takes a snapshot without leases of the complete
   destination lane when its callback runs, so a deferred callback includes
   guard or loader work that started after scheduling;
 - the selected boundary is marked pending;
@@ -999,7 +1002,9 @@ membership, so background publication does not synthesize leave/enter lifecycle
 events. It is not published incrementally.
 
 Background redirects use the same control-flow and ownership rules as foreground
-redirects. A losing background lane cannot redirect.
+redirects. A losing background lane cannot redirect. The redirect of a match
+that the page does not show is ignored: the match keeps its stale data and loads
+again once it is shown.
 
 ## Invalidation, cache clearing, and development refresh
 
@@ -1389,7 +1394,7 @@ algorithm here.
 - Does pending or terminal publication retain the complete structural branch
   while rendering and outputs apply their relevant cutoff, including the
   selective-SSR hydration asset-prefix exception?
-- Are pending snapshots flight-free, and do reveal/minimum timing remain owned
+- Do pending snapshots own no leases, and do reveal/minimum timing remain owned
   by one transferable pending session?
 - Do projection failures remain logged and swallowed, and does `isFetching`
   clear on every success, failure, cancellation, and supersession path?
