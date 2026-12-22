@@ -46,24 +46,19 @@ export function useStructuralSharing<
   const previousResult =
     // @ts-expect-error -- init to undefined, but without writing `undefined` to shave bytes
     React.useRef<ValidateSelected<TRouter, TSelected, TStructuralSharing>>()
-  let previousSlice: unknown = dummyMatch
-  let selected: ValidateSelected<TRouter, TSelected, TStructuralSharing>
 
   return (slice) => {
-    // A store can change without changing the slice that this hook reads.
-    if (slice !== previousSlice) {
-      previousSlice = slice
-      selected = opts?.select
-        ? opts.select(slice as unknown as TSelectSlice)
-        : (slice as ValidateSelected<TRouter, TSelected, TStructuralSharing>)
+    const selected = opts?.select
+      ? opts.select(slice as unknown as TSelectSlice)
+      : (slice as ValidateSelected<TRouter, TSelected, TStructuralSharing>)
 
-      if (opts?.structuralSharing ?? router.options.defaultStructuralSharing) {
-        selected = previousResult.current = replaceEqualDeep(
-          previousResult.current,
-          selected,
-        )
-      }
+    if (opts?.structuralSharing ?? router.options.defaultStructuralSharing) {
+      return (previousResult.current = replaceEqualDeep(
+        previousResult.current,
+        selected,
+      ))
     }
+
     return selected
   }
 }
@@ -181,10 +176,17 @@ export function useMatchField(
     const store = field ? router.stores.published : router.stores.matches
     // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
     const select = useStructuralSharing(opts, router)
+    let previous: AnyRouteMatch | undefined
+    let selected: unknown = dummyMatch
     // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
     const result = useSelector(store, (matches) => {
       const match = matches.find((match) => match.routeId === routeId)
-      return match ? select(field ? match[field] : match) : dummyMatch
+      // The progress of another route changes the list but not this match.
+      if (match !== previous) {
+        previous = match
+        selected = match ? select(field ? match[field] : match) : dummyMatch
+      }
+      return selected
     })
     if (result !== dummyMatch) {
       return result
