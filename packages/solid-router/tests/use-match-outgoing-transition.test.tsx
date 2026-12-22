@@ -1,5 +1,5 @@
 import * as Solid from 'solid-js'
-import { cleanup, render, screen } from '@solidjs/testing-library'
+import { cleanup, render, screen, waitFor } from '@solidjs/testing-library'
 import { afterEach, expect, test } from 'vitest'
 import {
   Outlet,
@@ -128,3 +128,64 @@ test.each([
     })
   },
 )
+
+test('useMatches follows the page when a newer navigation starts while it suspends', async () => {
+  const guard = createControlledPromise<void>()
+  const data = createControlledPromise<string>()
+  const rootRoute = createRootRoute({
+    beforeLoad: ({ location }) =>
+      location.pathname === '/other' ? guard : undefined,
+    component: () => {
+      const paths = useMatches({
+        select: (matches) => matches.map((match) => match.pathname).join(' '),
+      })
+      return (
+        <>
+          <div data-testid="paths">{paths()}</div>
+          <Outlet />
+        </>
+      )
+    },
+  })
+  const itemRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/items/$id',
+    component: () => {
+      const params = itemRoute.useParams()
+      const [item] = Solid.createResource(
+        () => params().id,
+        (id) => (id === '2' ? data : `item ${id}`),
+      )
+      return <p data-testid="page">{item()}</p>
+    },
+  })
+  const otherRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/other',
+    component: () => <p data-testid="page">other</p>,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([itemRoute, otherRoute]),
+    history: createMemoryHistory({ initialEntries: ['/items/1'] }),
+  })
+  const expectPage = (page: string, paths: string) =>
+    waitFor(() => {
+      expect(screen.getByTestId('page')).toHaveTextContent(page)
+      expect(screen.getByTestId('paths')).toHaveTextContent(paths)
+    })
+  render(() => <RouterProvider router={router} />)
+  await expectPage('item 1', '/ /items/1')
+
+  // The transition to the next item waits for its data.
+  void router.navigate({ to: '/items/$id', params: { id: '2' } })
+  await waitFor(() => expect(router._committed[1]?.params.id).toBe('2'))
+  const navigation = router.navigate({ to: '/other' })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  await expectPage('item 1', '/ /items/1')
+
+  data.resolve('item 2')
+  await expectPage('item 2', '/ /items/2')
+  guard.resolve()
+  await navigation
+  await expectPage('other', '/ /other')
+})

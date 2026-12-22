@@ -107,7 +107,8 @@ export function createRouterStores<TRouteTree extends AnyRoute>(
 
     setMatches(nextMatches) {
       batch(() => {
-        matches.set(nextMatches)
+        // Users can change this list, the router keeps its own.
+        matches.set([...nextMatches])
         // A synchronous state or match observer can replace this offer before
         // the framework queues the render.
         published.set(nextMatches)

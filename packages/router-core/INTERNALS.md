@@ -140,7 +140,9 @@ transactions or by pending presentation.
 `stores.published` holds the exact array offered to the framework. Route
 renderers, field-only hooks, head tags, scripts and boundary reset keys follow
 this snapshot. `stores.matches` is the live view for `router.state`, full-match
-hooks and devtools. Both views have the same membership and order.
+hooks and devtools. Both views have the same membership and order. The live view
+is a copy: `router.state.matches.reverse()` in user code must not change what
+the router works with.
 Before `pendingMs` expires it can still contain the source presentation. Once
 pending presentation is published, it contains the whole destination lane,
 including descendants that are still loading. Terminal publication follows the
@@ -951,7 +953,10 @@ strand the acknowledgement promise.
 replaces the match in `stores.matches`, not in a previous snapshot or in the
 renderer's publication. The committed match changes its phase together with the
 presented one, so the filter of an invalidation sees live progress. A load ends
-the phases that the load before it left behind.
+the phases that the load before it left behind. While the next page suspends in a
+Solid transition, the Solid adapter writes phases inside that transition: a
+write from outside would replace the matches of the next page with a list that
+was derived from the page still on screen.
 
 For a foreground navigation this means the destination match exposes its phase
 once the destination lane is presented. Before pending publication, a

@@ -22,7 +22,6 @@ test('server match readers share one snapshot per request', async () => {
       const { matches } = router.state
       expect(matches[1]?.loaderData).toBe(id)
       expect(router.stores.byRoute?.get(page.id)).toBe(matches[1])
-      expect(router.stores.published.get()).toBe(matches)
       expect(router.state.matches).toBe(matches)
     }),
   )

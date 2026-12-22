@@ -46,19 +46,24 @@ export function useStructuralSharing<
   const previousResult =
     // @ts-expect-error -- init to undefined, but without writing `undefined` to shave bytes
     React.useRef<ValidateSelected<TRouter, TSelected, TStructuralSharing>>()
+  let previousSlice: unknown = dummyMatch
+  let selected: ValidateSelected<TRouter, TSelected, TStructuralSharing>
 
   return (slice) => {
-    const selected = opts?.select
-      ? opts.select(slice as unknown as TSelectSlice)
-      : (slice as ValidateSelected<TRouter, TSelected, TStructuralSharing>)
+    // A store can change without changing the slice that this hook reads.
+    if (slice !== previousSlice) {
+      previousSlice = slice
+      selected = opts?.select
+        ? opts.select(slice as unknown as TSelectSlice)
+        : (slice as ValidateSelected<TRouter, TSelected, TStructuralSharing>)
 
-    if (opts?.structuralSharing ?? router.options.defaultStructuralSharing) {
-      return (previousResult.current = replaceEqualDeep(
-        previousResult.current,
-        selected,
-      ))
+      if (opts?.structuralSharing ?? router.options.defaultStructuralSharing) {
+        selected = previousResult.current = replaceEqualDeep(
+          previousResult.current,
+          selected,
+        )
+      }
     }
-
     return selected
   }
 }
