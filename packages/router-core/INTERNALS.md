@@ -1224,11 +1224,12 @@ reconstruction. Core does not enforce that ordering as a blanket guard. A
 navigation can supersede hydration by installing a new `_preflight`; a preload
 started directly in this gap is unsupported rather than blocked.
 
-A replacement installs itself before aborting the prior controller. Every wait
-of the hydration (the application's `hydrate` hook, route code, `head` and
-`scripts`) also ends when its controller is aborted, because such work can end
-late or never. The signal is checked after every wait and after every `context`
-hook, so a replaced hydration neither mutates nor publishes.
+A replacement installs itself before aborting the prior controller. The signal
+is checked after every wait of the hydration (the application's `hydrate` hook,
+route code, `head` and `scripts`) and after every `context` hook, so a replaced
+hydration neither mutates nor publishes. It then ends together with the load that
+replaced it. Frameworks mount the application once `hydrate()` settles, and
+without committed matches they would mount it without a page.
 
 Once hydration has published, the first normal client load may still need to
 continue its lane. Hydration then gives up `_preflight` and installs `_handoff`,

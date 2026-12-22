@@ -1669,25 +1669,14 @@ export async function hydrate(router: AnyRouter): Promise<void> {
 
   const dehydratedMatches = dehydratedRouter!.matches
 
-  // A navigation that starts now takes over and aborts this controller.
+  // A load that starts now takes over and aborts this controller. Hydration
+  // then ends with that load: the app must not render without a page.
   const controller = (router._preflight = new AbortController())
   const signal = controller.signal
-  const replaced = new Promise((resolve) => {
-    signal.addEventListener('abort', resolve)
-  })
-  // Whether that happened before `work` was done. Such work can end late or
-  // never.
-  const isReplacedDuring = async (work: unknown) => {
-    await Promise.race([replaced, work])
-    return signal.aborted
-  }
 
-  if (
-    await isReplacedDuring(
-      router.options.hydrate?.(dehydratedRouter!.dehydratedData),
-    )
-  ) {
-    return
+  await router.options.hydrate?.(dehydratedRouter!.dehydratedData)
+  if (signal.aborted) {
+    return router._settled
   }
   // The first client load continues this lane if it loads the same entry.
   const entry = router.history.location
@@ -1700,8 +1689,9 @@ export async function hydrate(router: AnyRouter): Promise<void> {
   let missing = 0
   const miss = candidates.find((match) => match._notFound)
   if (miss) {
-    if (await isReplacedDuring(importViews(router, candidates, miss.index))) {
-      return
+    await importViews(router, candidates, miss.index)
+    if (signal.aborted) {
+      return router._settled
     }
     missing = placeMiss(router, candidates, miss).index + 1
   }
@@ -1763,27 +1753,24 @@ export async function hydrate(router: AnyRouter): Promise<void> {
   // Only what the server finished gets its route code prepared, and the
   // boundary its pending UI. A route file that cannot be imported fails
   // hydration.
-  if (
-    await isReplacedDuring(
-      Promise.all(
-        candidates.slice(0, verified).map((match, index) => {
-          const route = getRoute(router, match)
-          const prepare = () =>
-            Promise.all([
-              index === boundary && preparePending(router, route),
-              index < accepted &&
-                preloadPair(
-                  match.status === 'success' && route.options.component,
-                  isTerminalMatch(match) && fallbackComponent(router, match),
-                ),
-            ])
-          const lazy = index < accepted && loadOptions(route)
-          return lazy ? lazy.then(prepare) : prepare()
-        }),
-      ),
-    )
-  ) {
-    return
+  await Promise.all(
+    candidates.slice(0, verified).map((match, index) => {
+      const route = getRoute(router, match)
+      const prepare = () =>
+        Promise.all([
+          index === boundary && preparePending(router, route),
+          index < accepted &&
+            preloadPair(
+              match.status === 'success' && route.options.component,
+              isTerminalMatch(match) && fallbackComponent(router, match),
+            ),
+        ])
+      const lazy = index < accepted && loadOptions(route)
+      return lazy ? lazy.then(prepare) : prepare()
+    }),
+  )
+  if (signal.aborted) {
+    return router._settled
   }
 
   // The pending UI of the boundary can read its route context. Its guard and
@@ -1829,10 +1816,9 @@ export async function hydrate(router: AnyRouter): Promise<void> {
     }
   }
 
-  if (
-    await isReplacedDuring(projectLane(router, candidates, signal, verified))
-  ) {
-    return
+  await projectLane(router, candidates, signal, verified)
+  if (signal.aborted) {
+    return router._settled
   }
   // Below a failure the matches are committed like those of a client load.
   const committed = isTerminal ? candidates : candidates.slice(0, accepted)

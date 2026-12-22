@@ -256,7 +256,7 @@ describe('hydration asset currentness', () => {
     })
   })
 
-  test('settles when navigation supersedes a pending custom hydrate hook', async () => {
+  test('ends with the navigation that supersedes a custom hydrate hook', async () => {
     const hydrateGate = createControlledPromise<void>()
     const hydrateStarted = createControlledPromise<void>()
     const rootRoute = new BaseRootRoute({})
@@ -289,47 +289,48 @@ describe('hydration asset currentness', () => {
     )
 
     const hydration = hydrate(router)
-    onTestFinished(async () => {
-      hydrateGate.resolve()
-      await hydration
-    })
 
     await hydrateStarted
     await router.navigate({ to: '/new' })
-    await expect(hydration).resolves.toBeUndefined()
+    hydrateGate.resolve()
+    await hydration
 
     expect(router.state.resolvedLocation?.pathname).toBe('/new')
     expect(router.state.matches.at(-1)?.routeId).toBe(newRoute.id)
   })
 
-  test.each(['a hydrate hook that then fails', 'an asynchronous head'])(
-    'settles when navigation supersedes %s',
+  test.each(['a hydrate hook', 'a component', 'a head'])(
+    'waits for the navigation that starts during %s',
     async (work) => {
       const started = createControlledPromise<void>()
+      const gate = createControlledPromise<void>()
+      const page = createControlledPromise<string>()
+      const wait = () => {
+        started.resolve()
+        return gate
+      }
       const root = new BaseRootRoute({})
       const old = new BaseRoute({
         getParentRoute: () => root,
         path: '/old',
+        component:
+          work === 'a component'
+            ? Object.assign(() => null, { preload: wait })
+            : undefined,
         head:
-          work === 'an asynchronous head'
-            ? () => {
-                started.resolve()
-                return new Promise<never>(() => {})
-              }
+          work === 'a head'
+            ? () => wait().then(() => ({ meta: [] }))
             : undefined,
       })
-      const next = new BaseRoute({ getParentRoute: () => root, path: '/new' })
+      const next = new BaseRoute({
+        getParentRoute: () => root,
+        path: '/new',
+        loader: () => page,
+      })
       const router = createTestRouter({
         routeTree: root.addChildren([old, next]),
         history: createMemoryHistory({ initialEntries: ['/old'] }),
-        hydrate:
-          work === 'an asynchronous head'
-            ? undefined
-            : async () => {
-                void router.navigate({ to: '/new' })
-                started.resolve()
-                throw new Error('hydrate hook failed')
-              },
+        hydrate: work === 'a hydrate hook' ? wait : undefined,
       })
       const matches = router.matchRoutes(router.stores.location.get())
       installHydrationPayload(
@@ -342,16 +343,22 @@ describe('hydration asset currentness', () => {
         })),
       )
 
-      const hydration = hydrate(router)
+      const settled = vi.fn()
+      const hydration = hydrate(router).then(settled)
       await started
-      if (work === 'an asynchronous head') {
-        void router.navigate({ to: '/new' })
-      }
+      const navigation = router.navigate({ to: '/new' })
+      gate.resolve()
+      await new Promise((resolve) => setTimeout(resolve))
+      expect(settled).not.toHaveBeenCalled()
 
-      await expect(hydration).resolves.toBeUndefined()
-      await vi.waitFor(() => {
-        expect(router.state.resolvedLocation?.pathname).toBe('/new')
+      page.resolve('new page')
+      await hydration
+      expect(router.state.resolvedLocation?.pathname).toBe('/new')
+      expect(router.state.matches.at(-1)).toMatchObject({
+        routeId: next.id,
+        loaderData: 'new page',
       })
+      await navigation
     },
   )
 
@@ -391,10 +398,6 @@ describe('hydration asset currentness', () => {
     )
 
     const hydration = hydrate(router)
-    onTestFinished(async () => {
-      oldChunkGate.resolve()
-      await hydration
-    })
 
     await oldChunkStarted
     await router.navigate({ to: '/new' })
@@ -402,6 +405,7 @@ describe('hydration asset currentness', () => {
     expect(router.state.resolvedLocation?.pathname).toBe('/new')
     expect(router.state.matches.at(-1)?.routeId).toBe(newRoute.id)
 
+    oldChunkGate.resolve()
     await hydration
 
     expect(router.state.location.pathname).toBe('/new')
@@ -530,8 +534,8 @@ describe('hydration asset currentness', () => {
     expect(childLoader).toHaveBeenCalledTimes(2)
   })
 
-  test('pending UI loads together with the pages above it, and a replacement waits for neither', async () => {
-    const pending = vi.fn(() => new Promise<void>(() => {}))
+  test('pending UI loads together with the pages above it', async () => {
+    const pending = vi.fn()
     const started = createControlledPromise<void>()
     const layout = createControlledPromise<void>()
     const preload = vi.fn().mockImplementationOnce(() => {
@@ -547,9 +551,8 @@ describe('hydration asset currentness', () => {
       ssr: false,
       pendingComponent: Object.assign(() => null, { preload: pending }),
     })
-    const next = new BaseRoute({ getParentRoute: () => root, path: 'new' })
     const router = createTestRouter({
-      routeTree: root.addChildren([old, next]),
+      routeTree: root.addChildren([old]),
       history: createMemoryHistory({ initialEntries: ['/old'] }),
     })
     const matches = router.matchRoutes(router.stores.location.get())
@@ -565,11 +568,8 @@ describe('hydration asset currentness', () => {
     const hydration = hydrate(router)
     await started
     expect(pending).toHaveBeenCalledOnce()
-    const navigation = router.navigate({ to: '/new' })
-    await hydration
     layout.resolve()
-    await navigation
-    expect(router.state.location.pathname).toBe('/new')
+    await hydration
   })
 
   test('a synchronous context navigation prevents stale hydration assets from running', async () => {

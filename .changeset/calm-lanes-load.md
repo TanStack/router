@@ -18,6 +18,7 @@ Fixes:
 - A `beforeLoad` that returns synchronously does not show the pending component. A layout that is on screen stays there while a newer navigation runs its `beforeLoad` again. A second navigation to the same page keeps the pending component of that page and shows the latest search in it.
 - A custom `stringifySearch` may return text that is not encoded, for example `?q=café`. The server used to redirect such a URL to itself without end, and a second click on the same link added a second history entry.
 - `viewTransition: { types: () => false }` skips the transition in browsers without support for transition types, too.
+- `router.navigate()` or `router.invalidate()` during hydration no longer shows the page twice. The app is mounted when the new load is done.
 
 Changes:
 
