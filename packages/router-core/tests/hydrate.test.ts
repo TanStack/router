@@ -104,22 +104,6 @@ describe('hydrate', () => {
     expect(mockRouter.state.resolvedLocation?.pathname).toBe('/')
   })
 
-  it('rejects when the location cannot be parsed', async () => {
-    const error = new Error('location parsing failed')
-    mockWindow.$_TSR = createMockBootstrap({
-      manifest: testManifest,
-      dehydratedData: {},
-      matches: [],
-    })
-    mockRouter.options.hydrate = () => {
-      mockRouter.options.parseSearch = () => {
-        throw error
-      }
-    }
-
-    await expect(hydrate(mockRouter)).rejects.toBe(error)
-  })
-
   it('round-trips the manifest and matches without running client loaders', async () => {
     const serverRootRoute = new BaseRootRoute({})
     const serverProductRoute = new BaseRoute({

@@ -683,8 +683,7 @@ function routeNeedsLoad(route: AnyRoute): unknown {
     route.options.loader ||
     route.options.beforeLoad ||
     route.lazyFn ||
-    (route.options.component as any)?.preload ||
-    (route.options.pendingComponent as any)?.preload
+    (route.options.component as any)?.preload
   )
 }
 
@@ -803,6 +802,8 @@ export type GetMatchRoutesFn = (pathname: string) => [
   /** exhaustive params, still in their string form */
   rawParams: Record<string, string>,
   foundRoute: AnyRoute | undefined,
+  /** Truthy when no route matched, or only the start of the path did. */
+  isMissing: unknown,
 ]
 
 export type EmitFn = (
@@ -816,8 +817,6 @@ export type LoadFn = (opts?: {
   _signal?: AbortSignal
   /** @private Only the document load resolves its streaming policy. */
   _document?: ServerSsr
-  /** @private Reuse the location already prepared for this SSR request. */
-  _skipLocationUpdate?: boolean
 }) => Promise<void>
 
 export type CommitLocationFn = (
@@ -1158,6 +1157,8 @@ export class RouterCore<
   rewrite?: LocationRewrite
   origin!: string
   latestLocation!: ParsedLocation<FullSearchSchema<TRouteTree>>
+  /** The history entry that `latestLocation` was parsed from. */
+  private _entry?: HistoryLocation
   _pendingLocation?: ParsedLocation<FullSearchSchema<TRouteTree>>
   basepath!: string
   routeTree!: TRouteTree
@@ -1298,32 +1299,25 @@ export class RouterCore<
         prevOptions?.caseSensitive !== options.caseSensitive)
     ) {
       this.routeTree = options.routeTree as TRouteTree
-      let processRouteTreeResult: RouteTreeCaches<TRouteTree>
       if (
         process.env.NODE_ENV !== 'development' &&
-        (isServer ?? this.isServer) &&
-        globalThis.__TSR_CACHE__ &&
-        globalThis.__TSR_CACHE__.routeTree === this.routeTree &&
-        globalThis.__TSR_CACHE__.caseSensitive === options.caseSensitive
+        (isServer ?? this.isServer)
       ) {
-        const cached = globalThis.__TSR_CACHE__
-        processRouteTreeResult = cached.processRouteTreeResult as any
+        // Only the first route tree is cached.
+        const cached = (globalThis.__TSR_CACHE__ ??= {
+          routeTree: this.routeTree,
+          caseSensitive: options.caseSensitive,
+          processRouteTreeResult: this.buildRouteTree() as any,
+        })
+        this.setRoutes(
+          cached.routeTree === this.routeTree &&
+            cached.caseSensitive === options.caseSensitive
+            ? cached.processRouteTreeResult
+            : this.buildRouteTree(),
+        )
       } else {
-        processRouteTreeResult = this.buildRouteTree()
-        // only cache if nothing else is cached yet
-        if (
-          process.env.NODE_ENV !== 'development' &&
-          (isServer ?? this.isServer) &&
-          globalThis.__TSR_CACHE__ === undefined
-        ) {
-          globalThis.__TSR_CACHE__ = {
-            routeTree: this.routeTree,
-            caseSensitive: options.caseSensitive,
-            processRouteTreeResult: processRouteTreeResult as any,
-          }
-        }
+        this.setRoutes(this.buildRouteTree())
       }
-      this.setRoutes(processRouteTreeResult)
     }
 
     // A server can hand the history of the request to `update` later.
@@ -1331,7 +1325,8 @@ export class RouterCore<
       return
     }
 
-    // Parse once, with the final rewrite in place.
+    // Parse once, with the final options in place.
+    this._entry = undefined
     this.updateLatestLocation()
 
     if (!this.stores) {
@@ -1363,10 +1358,13 @@ export class RouterCore<
   }
 
   updateLatestLocation = () => {
-    this.latestLocation = this.parseLocation(
-      this.history.location,
-      this.latestLocation,
-    )
+    const entry = this.history.location
+    // An entry never changes. Without this check, a load of the same entry
+    // would tell every observer of the location about an equal one.
+    if (this._entry !== entry) {
+      this._entry = entry
+      this.latestLocation = this.parseLocation(entry, this.latestLocation)
+    }
   }
 
   buildRouteTree = (): RouteTreeCaches<TRouteTree> => {
@@ -1443,44 +1441,42 @@ export class RouterCore<
       { pathname, search, hash, href }: HistoryLocation,
       state: HistoryLocation['state'],
     ): ParsedLocation<FullSearchSchema<TRouteTree>> => {
-      // Fast path: no rewrite configured and pathname doesn't need encoding.
-      // Characters that need encoding: space, high unicode, control chars.
-      const url =
-        // eslint-disable-next-line no-control-regex
-        !this.rewrite && !/[ \x00-\x1f\x7f\u0080-\uffff]/.test(pathname)
-          ? undefined
-          : // The URL constructor normalizes the encoding of the history href; an
-            // input rewrite may then change the URL before it is parsed.
-            executeRewriteInput(this.rewrite, new URL(href, this.origin))
+      let url: URL | undefined
+      // Most paths need no URL: there is no rewrite and nothing to encode, which
+      // are spaces, high unicode and control characters.
+      // eslint-disable-next-line no-control-regex
+      if (this.rewrite || /[ \x00-\x1f\x7f\u0080-\uffff]/.test(pathname)) {
+        // The URL constructor normalizes the encoding of the history href; an
+        // input rewrite may then change the URL before it is parsed.
+        url = executeRewriteInput(this.rewrite, new URL(href, this.origin))
+        search = url.search
+        hash = url.hash
+      }
 
-      const parsedSearch = this.options.parseSearch(url ? url.search : search)
+      const parsedSearch = this.options.parseSearch(search)
       const searchStr = this.options.stringifySearch(parsedSearch)
-      let nextHref: string
-      let nextPublicHref: string
-      let nextPathname: string
+      let publicHref = href
       if (url) {
         url.search = searchStr
-        nextHref = url.href.replace(url.origin, '')
-        nextPublicHref = href
+        href = getUrlPath(url)
         // An input rewrite can expose a path like "//evil.example".
         // Normalize it to "/evil.example" to keep it on the current origin.
-        nextPathname = normalizeProtocolRelative(url.pathname)
+        pathname = normalizeProtocolRelative(url.pathname)
       } else {
-        nextHref = nextPublicHref = pathname + searchStr + hash
-        nextPathname = pathname
+        href = publicHref = pathname + searchStr + hash
       }
 
       return {
-        href: nextHref,
-        publicHref: nextPublicHref,
-        pathname: decodePath(nextPathname),
-        external: !!this.rewrite && isExternalUrl(url!, this.origin),
+        href,
+        publicHref,
+        pathname: decodePath(pathname),
+        external: false,
         searchStr,
         search: nullReplaceEqualDeep(
           previousLocation?.search,
           parsedSearch,
         ) as any,
-        hash: decodePath((url ? url.hash : hash).slice(1)),
+        hash: decodePath(hash.slice(1)),
         state: replaceEqualDeep(previousLocation?.state, state),
       }
     }
@@ -1518,11 +1514,7 @@ export class RouterCore<
     }
 
     const { notFoundRoute } = this.options
-    const [branch, rawParams, foundRoute] = matchPathname(this, next.pathname)
-    const isMissing = foundRoute
-      ? // Only a part of the path matched.
-        foundRoute.path !== '/' && rawParams['**']
-      : trimPathRight(next.pathname)
+    const [branch, rawParams, , isMissing] = matchPathname(this, next.pathname)
     const routes =
       isMissing && notFoundRoute ? [...branch, notFoundRoute] : branch
 
@@ -1793,18 +1785,10 @@ export class RouterCore<
         // typed destination mismatch, not a concrete URL to route-match.
         destRoutes = []
       } else {
-        const [matchedRoutes, rawParams, foundRoute] = matchPathname(
-          this,
-          nextTo,
-        )
-        destRoutes = matchedRoutes
-
-        if (
-          this.options.notFoundRoute &&
-          (!foundRoute || (foundRoute.path !== '/' && rawParams['**']))
-        ) {
-          destRoutes = [...destRoutes, this.options.notFoundRoute]
-        }
+        const [branch, , , isMissing] = matchPathname(this, nextTo)
+        const { notFoundRoute } = this.options
+        destRoutes =
+          isMissing && notFoundRoute ? [...branch, notFoundRoute] : branch
       }
 
       // One parsed template serves both trailing-slash variants.
@@ -2139,41 +2123,36 @@ export class RouterCore<
   }
 
   startViewTransition = (
-    fn: () => Promise<void>,
+    update: () => Promise<void>,
     changeInfo: NavigationEventInfo,
   ): Promise<void> => {
     // The navigation decides, otherwise the router default.
-    const transition =
+    const transition: any =
       this.shouldViewTransition ?? this.options.defaultViewTransition
     this.shouldViewTransition = undefined
 
     if (
-      transition &&
-      !(isServer ?? typeof document === 'undefined') &&
-      typeof (document as any).startViewTransition === 'function'
+      !transition ||
+      (isServer ?? typeof document === 'undefined') ||
+      !(document as any).startViewTransition
     ) {
-      // lib.dom.ts doesn't support viewTransition types variant yet.
-      // TODO: Fix this when dom types are updated
-      let update: any = fn
-
-      if (
-        typeof transition === 'object' &&
-        window.CSS?.supports?.('selector(:active-view-transition-type(a))')
-      ) {
-        const types =
-          typeof transition.types === 'function'
-            ? transition.types(changeInfo)
-            : transition.types
-
-        if (types === false) {
-          return fn()
-        }
-        update = { update: fn, types }
-      }
-
-      return (document as any).startViewTransition(update).updateCallbackDone
+      return update()
     }
-    return fn()
+    const types =
+      typeof transition.types === 'function'
+        ? transition.types(changeInfo)
+        : transition.types
+    if (types === false) {
+      return update()
+    }
+    // lib.dom.ts doesn't support viewTransition types variant yet.
+    // TODO: Fix this when dom types are updated
+    return (document as any).startViewTransition(
+      // The first browsers with view transitions only take a function.
+      types && CSS.supports('selector(:active-view-transition-type(a))')
+        ? { update, types }
+        : update,
+    ).updateCallbackDone
   }
 
   /**
@@ -2491,17 +2470,15 @@ function matchPathname(
   pathname: string,
   copy?: boolean,
 ): ReturnType<GetMatchRoutesFn> {
-  const match = findRouteMatch(
-    trimPathRight(pathname),
-    router.processedTree,
-    true,
-  )
+  const path = trimPathRight(pathname)
+  const match = findRouteMatch(path, router.processedTree, true)
   const route = match?.route ?? router.routesById[rootRouteId]!
   const params = match?.rawParams
   return [
     (route._branch ??= buildRouteBranch(route)),
     copy || !params ? copyParams(params) : params,
     match?.route,
+    params ? route.path !== '/' && params['**'] : path,
   ]
 }
 

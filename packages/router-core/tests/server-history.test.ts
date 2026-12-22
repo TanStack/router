@@ -171,7 +171,7 @@ test('server loads reuse a location prepared with updated router options', async
   })
   input.mockClear()
 
-  await router.load({ _skipLocationUpdate: true })
+  await router.load()
 
   expect(router.state.location.pathname).toBe('/target')
   expect(router.state.location.publicHref).toBe('/app/public')
