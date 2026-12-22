@@ -138,14 +138,37 @@ describe('building from the current location', () => {
   })
 
   test('hands out the search as an ordinary object', async () => {
+    const { options, item } = setup()
+    // Sharing the equal nested value with the previous page creates an object
+    // without a prototype.
+    item.options.validateSearch = (({ page }: { page: number }) => ({
+      page,
+      tags: ['a'],
+    })) as any
+    const router = createTestRouter(options)
+    await router.load()
+    await router.navigate({ search: { page: 3, theme: 'light' } } as any)
+    const { search } = buildRelative(router)
+    expect(search).toEqual({ page: 3, theme: 'light', tags: ['a'] })
+    expect(Object.getPrototypeOf(search)).toBe(Object.prototype)
+  })
+
+  test('an updater that changes its argument leaves the page alone', async () => {
     const { options } = setup()
     const router = createTestRouter(options)
     await router.load()
-    // Structural sharing with the previous match can create other objects.
-    await router.navigate({ search: { page: 3, theme: 'light' } } as any)
-    const { search } = buildRelative(router)
-    expect(search).toEqual({ page: 3, theme: 'light' })
-    expect(Object.getPrototypeOf(search)).toBe(Object.prototype)
+    const location = router.buildLocation({
+      to: '.',
+      search: (search: Record<string, unknown>) => {
+        delete search.page
+        return search
+      },
+    } as any)
+    expect(location.search).toEqual({ theme: 'light' })
+    expect(router.state.matches.at(-1)!.search).toEqual({
+      page: 2,
+      theme: 'light',
+    })
   })
 
   test('uses a rebuilt route tree', async () => {
@@ -218,6 +241,47 @@ describe('building from the current location', () => {
       '/items/other',
     )
     vi.restoreAllMocks()
+  })
+})
+
+describe('the matches of the next page', () => {
+  test('keep params and search that are equal', async () => {
+    const { options, item } = setup()
+    // Another page is another match of the route.
+    item.options.loaderDeps = ({ search }: any) => ({ page: search.page })
+    const router = createTestRouter(options)
+    await router.load()
+    const first = router.state.matches
+    await router.navigate({
+      to: '/items/$id',
+      params: { id: 1 },
+      search: { page: 3, theme: 'light' },
+    } as any)
+    const second = router.state.matches
+    expect(second[2]!.search).toEqual({ page: 3, theme: 'light' })
+    second.forEach((match, index) => {
+      expect(match.params).toBe(first[index]!.params)
+    })
+    await router.navigate({
+      to: '/items/$id',
+      params: { id: 2 },
+      search: { page: 3, theme: 'light' },
+    } as any)
+    const third = router.state.matches
+    expect(third[2]!.params).toEqual({ id: 2 })
+    third.forEach((match, index) => {
+      expect(match.search).toBe(second[index]!.search)
+    })
+  })
+
+  test('have a search when a pathname is matched without one', () => {
+    const { options } = setup()
+    const router = createTestRouter(options)
+    expect(router.matchRoutes('/items/1').map((match) => match.search)).toEqual(
+      [{ theme: 'light' }, { theme: 'light' }, { page: 1, theme: 'light' }],
+    )
+    const plain = createTestRouter({ routeTree: new BaseRootRoute({}) })
+    expect(plain.matchRoutes('/')[0]!.search).toEqual({})
   })
 })
 

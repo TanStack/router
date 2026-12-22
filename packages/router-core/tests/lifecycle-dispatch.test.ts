@@ -1,13 +1,19 @@
-import { expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute } from '../src'
-import { createTestRouter } from './routerTestUtils'
+import { hydrate } from '../src/ssr/client'
+import { createTestRouter, dehydrateToBootstrap } from './routerTestUtils'
 import type { AnyRouteMatch } from '../src'
 
 type Hook = 'onEnter' | 'onStay' | 'onLeave'
 
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
 function setup(options: {
   initialEntry: string
+  isServer?: boolean
   parentLoader?: () => unknown
   onHook?: (event: string) => void
 }) {
@@ -50,6 +56,7 @@ function setup(options: {
       page('final'),
     ]),
     history: createMemoryHistory({ initialEntries: [options.initialEntry] }),
+    isServer: options.isServer,
   })
   return { router, events }
 }
@@ -145,4 +152,22 @@ test('onLeave receives the data of the latest background refresh', async () => {
     'onLeave:child:',
     'onEnter:other:',
   ])
+})
+
+test('a page from the server was entered there', async () => {
+  const server = setup({
+    initialEntry: '/parent/child',
+    isServer: true,
+    parentLoader: () => 'server data',
+  })
+  vi.stubGlobal('window', {
+    $_TSR: await dehydrateToBootstrap(server.router, { routes: {} }),
+  })
+  const { router, events } = setup({
+    initialEntry: '/parent/child',
+    parentLoader: () => 'client data',
+  })
+  await hydrate(router)
+  await router.navigate({ to: '/parent' } as any)
+  expect(events).toEqual(['onLeave:child:', 'onStay:parent:server data'])
 })
