@@ -225,11 +225,10 @@ export type LoadTransaction = [
   /** Loaders this load may still join. They stay alive until it planned its own. */
   reserved?: Array<LoaderFlight | undefined>,
   /**
-   * Dev-only HMR refresh mode. Presence forces successor rematerialization
-   * until this publication is acknowledged. The optional hydration handoff is
-   * retired when the refresh publishes.
+   * Dev-only HMR refresh mode: a load that replaces this one rematerializes
+   * too, until this publication is acknowledged.
    */
-  refresh?: [handoff: NonNullable<AnyRouter['_handoff']> | undefined],
+  refresh?: boolean,
 ]
 
 export type PendingSession = [
@@ -256,23 +255,6 @@ type LoaderTask = [index: number, outcome: Promise<LoaderOutcome>]
 
 /** Publishes the background refresh of a lane once that lane is committed. */
 type Refresh = () => Promise<void>
-
-export function waitFor<T>(
-  value: T | PromiseLike<T>,
-  signal: AbortSignal,
-): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const abort = () => reject(signal)
-    if (signal.aborted) {
-      abort()
-    }
-    signal.addEventListener('abort', abort, { once: true })
-    Promise.resolve(value)
-      .then(resolve, reject)
-      // Both settlement callbacks return normally, so this chain fulfills.
-      .then(() => signal.removeEventListener('abort', abort))
-  })
-}
 
 export function getRoute(router: AnyRouter, match: WorkMatch): AnyRoute {
   return (router.routesById as Record<string, AnyRoute>)[match.routeId]!
@@ -608,10 +590,9 @@ async function projectLane(
   router: AnyRouter,
   matches: Array<AnyRouteMatch>,
   signal: AbortSignal,
-  start = 0,
   end = matches.length,
 ): Promise<void> {
-  for (let index = start; index < end && !signal.aborted; index++) {
+  for (let index = 0; index < end && !signal.aborted; index++) {
     const match = matches[index]!
     const routeOptions = getRoute(router, match).options
     if (routeOptions.head || routeOptions.scripts) {
@@ -1268,7 +1249,6 @@ export function commitMatches(
   router: CoordinatorRouter,
   tx: LoadTransaction,
   matches: Array<AnyRouteMatch>,
-  resolvedPrefix?: number,
 ): void {
   const previous = router._committed
   const previousEnd = router._lifecycleEnd
@@ -1276,7 +1256,7 @@ export function commitMatches(
   const superseded = new Set<string>()
   for (const match of matches) {
     match.preload = false
-    if (resolvedPrefix) {
+    if (match._assetEnd) {
       match._assetEnd = undefined
     }
     // A match below a failure can be pending: this load has nothing for it.
@@ -1330,12 +1310,6 @@ export function commitMatches(
   const nextEnd = (router._lifecycleEnd = lifecycleEnd(matches))
   publishMatches(router, matches)
   releaseMatches(router, departing)
-  if (process.env.NODE_ENV !== 'production') {
-    const handoff = tx[7 /* refresh */]?.[0 /* handoff */]
-    if (handoff && router._handoff === handoff) {
-      handoff[1 /* finish */]()
-    }
-  }
   runRouteLifecycle(router, previous, matches, previousEnd, nextEnd, tx)
 }
 
@@ -1386,7 +1360,7 @@ function followRedirect(
 async function runClientTransaction(
   router: CoordinatorRouter,
   tx: LoadTransaction,
-  forceStaleReload: boolean,
+  changeInfo: ReturnType<typeof getLocationChangeInfo>,
   sync?: boolean,
   resolvedPrefix?: number,
 ): Promise<void> {
@@ -1396,7 +1370,8 @@ async function runClientTransaction(
     tx,
     false,
     sync,
-    forceStaleReload,
+    // A visit of the URL that is already shown reloads its stale data.
+    !changeInfo.hrefChanged,
     resolvedPrefix,
   )
 
@@ -1419,11 +1394,6 @@ async function runClientTransaction(
   if (router._tx !== tx) {
     return
   }
-  const toLocation = tx[2 /* location */]
-  const changeInfo = getLocationChangeInfo(
-    toLocation,
-    router.stores.resolvedLocation.get(),
-  )
   await router.startViewTransition(async () => {
     minimum = pendingMinimum(router, tx)
     if (minimum) {
@@ -1434,7 +1404,7 @@ async function runClientTransaction(
     }
     const commit = () => {
       router._pending = undefined
-      commitMatches(router, tx, matches, resolvedPrefix)
+      commitMatches(router, tx, matches)
       if (router._tx !== tx) {
         return
       }
@@ -1444,8 +1414,8 @@ async function runClientTransaction(
       }
     }
     const rendered = await router.startTransition(commit, matches)
-    if (process.env.NODE_ENV !== 'production' && tx[7 /* refresh */]) {
-      tx[7 /* refresh */] = undefined
+    if (process.env.NODE_ENV !== 'production') {
+      tx[7 /* refresh */] = false
     }
     // Publish background matches only after the foreground acknowledgement.
     // Otherwise fast work can replace the acknowledged generation
@@ -1455,7 +1425,7 @@ async function runClientTransaction(
       return
     }
     router.batch(() => {
-      router.stores.resolvedLocation.set(toLocation)
+      router.stores.resolvedLocation.set(changeInfo.toLocation)
       router.stores.status.set('idle')
       if (router._tx === tx) {
         router.emit('onResolved', changeInfo)
@@ -1475,62 +1445,46 @@ export async function loadClientRoute(
   if (process.env.NODE_ENV !== 'production') {
     rematerialize = !!router._refreshNextLoad || !!router._tx?.[7 /* refresh */]
   }
-  const previousOwner = router._tx
-  const resolvedLocation = router.stores.resolvedLocation.get()
-  const previousLocation = resolvedLocation ?? router.stores.location.get()
   const location = router.latestLocation
   // Only the load that a redirect starts continues its count.
   const redirects = router._redirects || 0
   router._redirects = 0
-  const handoff = router._handoff
-  const hydrationController = rematerialize
-    ? undefined
-    : handoff?.[0 /* claim */]()
   const preflight = new AbortController()
   const previousPreflight = router._preflight
   router._preflight = preflight
-  if (!rematerialize && !hydrationController) {
-    handoff?.[1 /* finish */]()
-  }
   abort(previousPreflight)
-  // The preflight controller is not exposed to route hooks. Every replacement
-  // aborts its predecessor, so a live signal is the sole authority here.
-  if (!preflight.signal.aborted) {
-    const changeInfo = getLocationChangeInfo(location, resolvedLocation)
-    router.emit('onBeforeNavigate', changeInfo)
+  const changeInfo = getLocationChangeInfo(
+    location,
+    router.stores.resolvedLocation.get(),
+  )
+  // An abort listener or a subscriber can start another load, which aborts
+  // this one.
+  for (const type of ['onBeforeNavigate', 'onBeforeLoad'] as const) {
     if (!preflight.signal.aborted) {
-      router.emit('onBeforeLoad', changeInfo)
+      router.emit(type, changeInfo)
     }
   }
   if (preflight.signal.aborted) {
     return router._settled
   }
-  const sameHref = previousLocation.href === location.href
-  let controller = preflight
-  const matches =
+  // The first load after a hydration continues the lane that it restored.
+  const [controller, matches, resolvedPrefix] = router._handoff?.() || [
+    preflight,
     process.env.NODE_ENV !== 'production' && rematerialize
       ? router.matchRoutes(location, {
           _controller: preflight,
           _rematerialize: true,
         })
-      : router.matchRoutes(location, { _controller: preflight })
-  retainMatches(matches)
-  const resolvedPrefix = hydrationController
-    ? handoff![1 /* finish */](matches)
-    : undefined
-  if (resolvedPrefix !== undefined) {
-    controller = hydrationController!
-  } else {
-    abort(hydrationController)
-  }
+      : router.matchRoutes(location, { _controller: preflight }),
+  ]
   if (preflight.signal.aborted) {
-    releaseMatches(router, matches)
     return router._settled
   }
   router._preflight = undefined
+  retainMatches(matches)
 
   const run = () =>
-    runClientTransaction(router, tx, sameHref, opts?.sync, resolvedPrefix)
+    runClientTransaction(router, tx, changeInfo, opts?.sync, resolvedPrefix)
   // Starts before the stores tell a framework to render the new location.
   const running = opts?.sync ? undefined : Promise.resolve().then(run)
   const tx: LoadTransaction = [
@@ -1544,9 +1498,10 @@ export async function loadClientRoute(
   ]
   const settled = settling(router)
   if (process.env.NODE_ENV !== 'production' && rematerialize) {
-    tx[7 /* refresh */] = [handoff]
+    tx[7 /* refresh */] = true
     router._refreshNextLoad = undefined
   }
+  const previousOwner = router._tx
   router._tx = tx
   if (previousOwner) {
     abort(previousOwner[0 /* controller */])
@@ -1594,6 +1549,7 @@ export async function refreshClientRoute(
     await router._settled
   }
   // Existing owners remain presented but cannot donate stale work.
+  router._committed = [...router._committed]
   router._flights?.clear()
   router.clearCache()
   router._refreshNextLoad = true
@@ -1644,53 +1600,38 @@ export async function preloadClientRoute<
   )
   for (let redirects = 0; ; redirects++) {
     const controller = new AbortController()
-    let matches: Array<AnyRouteMatch> | undefined
-    let active: boolean | Map<AbortController, Array<AnyRouteMatch>> | undefined
+    const matches = router.matchRoutes(location, { _controller: controller })
+    retainMatches(matches)
+    ;(router._preloads ??= new Map()).set(controller, matches)
     let result: RedirectOutcome | Refresh | undefined
     try {
-      try {
-        matches = router.matchRoutes(location, {
-          _controller: controller,
-        })
-        retainMatches(matches)
-        active = (router._preloads ??= new Map()).set(controller, matches)
-        result = await executeClientLane(
-          router,
-          [controller, redirects, location, matches, 0, []],
-          true,
-        )
-      } finally {
-        if (active) {
-          active = (
-            active as Map<AbortController, Array<AnyRouteMatch>>
-          ).delete(controller)
-          releaseMatches(router, matches!)
-        }
-        abort(controller)
-      }
-      if (!active) {
-        return
-      }
-      // Only a redirect is a tuple.
-      if (typeof result !== 'object') {
-        return matches
-      }
-      // Only a redirect within the app has a location.
-      if (
-        !result[2 /* location */] ||
-        (process.env.NODE_ENV !== 'production' &&
-          ((router as CoordinatorRouter)._refreshNextLoad ||
-            router._tx?.[7 /* refresh */]))
-      ) {
-        return
-      }
-      location = result[2 /* location */]
-    } catch (cause) {
-      if (!isNotFound(cause)) {
-        console.error(cause)
-      }
+      result = await executeClientLane(
+        router,
+        [controller, redirects, location, matches, 0, []],
+        true,
+      )
+    } finally {
+      releaseMatches(router, matches)
+    }
+    // `invalidate` and `clearCache` cancel preloads.
+    if (!router._preloads.delete(controller)) {
       return
     }
+    abort(controller)
+    // Only a redirect is a tuple.
+    if (typeof result !== 'object') {
+      return matches
+    }
+    // Only a redirect within the app has a location.
+    if (
+      !result[2 /* location */] ||
+      (process.env.NODE_ENV !== 'production' &&
+        ((router as CoordinatorRouter)._refreshNextLoad ||
+          router._tx?.[7 /* refresh */]))
+    ) {
+      return
+    }
+    location = result[2 /* location */]
   }
 }
 
@@ -1737,81 +1678,60 @@ export async function hydrate(router: AnyRouter): Promise<void> {
 
   const dehydratedMatches = dehydratedRouter!.matches
 
-  const controller = new AbortController()
-  const previousPreflight = router._preflight
-  router._preflight = controller
-  abort(previousPreflight)
-  // Only a new slot owner supersedes hydration.
-  const isCurrent = () => router._preflight === controller
-
-  let location!: AnyRouter['latestLocation']
-  let candidates!: Array<AnyRouteMatch>
-  let handoffHistoryHref!: string
-  let handoffHistoryState: unknown
-  try {
-    await waitFor(
-      router.options.hydrate?.(dehydratedRouter!.dehydratedData),
-      controller.signal,
-    )
-    if (!isCurrent()) {
-      return
-    }
-    // Hydration trusts transported context and beforeLoad. The raw history
-    // entry owns the handoff; route structure is verified after rematching.
-    const historyLocation = router.history.location
-    handoffHistoryHref = historyLocation.href
-    handoffHistoryState = historyLocation.state
-    router.updateLatestLocation()
-    location = router.latestLocation
-    router.stores.location.set(location)
-    candidates = router.matchRoutes(location, {
-      _controller: controller,
-    })
-    const miss = candidates.find((match) => match._notFound)
-    if (miss) {
-      await waitFor(
-        importViews(router, candidates, miss.index),
-        controller.signal,
-      )
-      placeMiss(router, candidates, miss)
-    }
-  } catch (cause) {
-    if (isCurrent()) {
-      router._preflight = undefined
-    }
-    controller.abort(cause)
-    if (cause !== controller.signal) {
-      throw cause
-    }
+  // A navigation that starts now takes over and aborts this controller.
+  const controller = (router._preflight = new AbortController())
+  const signal = controller.signal
+  const replaced = new Promise((resolve) => {
+    signal.addEventListener('abort', resolve)
+  })
+  // Whether that happened before `work` was done. Such work can end late or
+  // never.
+  const isReplacedDuring = async (work: unknown) => {
+    await Promise.race([replaced, work])
+    return signal.aborted
   }
-  if (!isCurrent()) {
+
+  if (
+    await isReplacedDuring(
+      router.options.hydrate?.(dehydratedRouter!.dehydratedData),
+    )
+  ) {
     return
   }
-  const committed: Array<AnyRouteMatch> = []
-  let pendingBoundary: number | undefined
-  let verifiedAssetEnd = 0
-  const retryFrom = (index: number) => {
-    // The failing route's identity is still verified, but no descendant is.
-    verifiedAssetEnd = Math.min(verifiedAssetEnd, index + 1)
-    releaseMatches(router, committed.splice(index))
-  }
+  // The first client load continues this lane if it loads the same entry.
+  const entry = router.history.location
+  router.updateLatestLocation()
+  const location = router.latestLocation
+  router.stores.location.set(location)
+  const candidates = router.matchRoutes(location, { _controller: controller })
 
-  // A longer server lane is valid only when the local match already caps the
-  // branch at a global not-found boundary. Otherwise no transported work is
-  // safe to attach to the shorter client lane.
+  // Nothing below the match that displays an unknown URL belongs to this lane,
+  // and nothing at all does if the server's lane is longer for another reason.
+  let missing = 0
+  const miss = candidates.find((match) => match._notFound)
+  if (miss) {
+    if (await isReplacedDuring(importViews(router, candidates, miss.index))) {
+      return
+    }
+    missing = placeMiss(router, candidates, miss).index + 1
+  }
   const shared =
-    dehydratedMatches.length > candidates.length
-      ? candidates.findIndex((match) => match._notFound) + 1
+    dehydratedMatches.length > (missing || candidates.length)
+      ? missing
       : dehydratedMatches.length
-  let isTerminal = false
-  for (let index = 0; index < shared; index++) {
-    const candidate = candidates[index]!
-    const dehydrated = dehydratedMatches[index]!
+  // How many matches the server finished, and how many it knew.
+  let accepted = 0
+  let verified = 0
+  // The match that shows its pending UI until the first client load is done.
+  let boundary: number | undefined
+  let isTerminal: boolean | undefined
+  while (!isTerminal && accepted < shared) {
+    const candidate = candidates[accepted]!
+    const dehydrated = dehydratedMatches[accepted]!
     if (dehydrated.i !== dehydrateSsrMatchId(candidate.id)) {
-      pendingBoundary ??= index
       break
     }
-    verifiedAssetEnd = index + 1
+    verified++
     const route = getRoute(router, candidate)
     if (
       'l' in dehydrated ||
@@ -1824,90 +1744,66 @@ export async function hydrate(router: AnyRouter): Promise<void> {
     // the route render like this one, so its page stays mounted.
     candidate.ssr = route.options.ssr = dehydrated.ssr
     candidate.updatedAt = dehydrated.u
-    candidate.error = dehydrated.e
-    // A document rendered for another URL does not know the client's miss.
-    candidate._notFound =
-      dehydrated.g || (candidate._notFound && candidate.status === 'success')
-    candidate._error = dehydrated.x
     if (candidate.ssr === false || candidate.ssr === 'data-only') {
-      pendingBoundary ??= index
+      boundary ??= accepted
     }
     if (candidate.ssr === false && candidate.status === 'success') {
       candidate.status = 'pending'
     }
     if (candidate.status === 'pending') {
-      pendingBoundary ??= index
       break
     }
-
-    committed.push(candidate)
-    if (isTerminalMatch(candidate)) {
-      isTerminal = true
-      break
-    }
+    accepted++
+    candidate.error = dehydrated.e
+    candidate._error = dehydrated.x
+    // A document that was rendered for another URL does not know that this one
+    // matches nothing. A failure on the server hides that.
+    candidate._notFound =
+      dehydrated.g || (candidate._notFound && candidate.status === 'success')
+    isTerminal = isTerminalMatch(candidate)
   }
+  if (!isTerminal && accepted < candidates.length) {
+    boundary ??= accepted
+  }
+
+  // Only what the server finished gets its route code prepared, and the
+  // boundary its pending UI. A route file that cannot be imported fails
+  // hydration.
   if (
-    !isTerminal &&
-    committed.length === shared &&
-    shared < candidates.length
-  ) {
-    pendingBoundary = shared
-  }
-
-  // Hooks observe structural membership. Only the accepted prefix gets its
-  // route code prepared. A route file that cannot be imported fails hydration.
-  try {
-    await waitFor(
+    await isReplacedDuring(
       Promise.all(
-        committed.map((match) => {
+        candidates.slice(0, verified).map((match, index) => {
           const route = getRoute(router, match)
           const prepare = () =>
-            preloadPair(
-              match.status === 'success' && route.options.component,
-              isTerminalMatch(match) && fallbackComponent(router, match),
-            )
-          const lazy = loadOptions(route)
+            Promise.all([
+              index === boundary && preparePending(router, route),
+              index < accepted &&
+                preloadPair(
+                  match.status === 'success' && route.options.component,
+                  isTerminalMatch(match) && fallbackComponent(router, match),
+                ),
+            ])
+          const lazy = index < accepted && loadOptions(route)
           return lazy ? lazy.then(prepare) : prepare()
         }),
       ),
-      controller.signal,
     )
-    if (pendingBoundary !== undefined && pendingBoundary < verifiedAssetEnd) {
-      const pending = preparePending(
-        router,
-        getRoute(router, candidates[pendingBoundary]!),
-      )
-      if (pending) {
-        await waitFor(pending, controller.signal)
-      }
-    }
-  } catch (cause) {
-    if (cause === controller.signal) {
-      return
-    }
-    throw cause
-  }
-  if (!isCurrent()) {
+  ) {
     return
   }
 
-  // The first pending match is already visible, so prepare its route context
-  // without granting its beforeLoad or loader any hydration authority.
-  const contextEnd = Math.max(
-    pendingBoundary === committed.length
-      ? committed.length + 1
-      : committed.length,
-    verifiedAssetEnd,
-  )
-  for (let index = 0; index < contextEnd; index++) {
+  // The pending UI of the boundary can read its route context. Its guard and
+  // loader run in the first client load. Every hook sees the complete lane.
+  let isRestored = true
+  const contextEnd = boundary === accepted ? accepted + 1 : verified
+  for (let index = 0; index < contextEnd && !signal.aborted; index++) {
     const match = candidates[index]!
     const route = getRoute(router, match)
     const parentContext =
       candidates[index - 1]?.context ?? router.options.context ?? {}
-    let routeContext
     if (route.options.context) {
       try {
-        routeContext = match._ctx =
+        match._ctx =
           route.options.context({
             ...hookContext(
               router,
@@ -1921,115 +1817,73 @@ export async function hydrate(router: AnyRouter): Promise<void> {
             context: parentContext,
           }) || {}
       } catch {
-        if (!isCurrent()) {
-          return
-        }
         // Only a match that shows its own failure can do without its context.
-        if (match.status === 'success') {
-          pendingBoundary = Math.min(pendingBoundary ?? index, index)
-          retryFrom(index)
+        // Otherwise the first client load runs every guard again and reports
+        // the failure.
+        if (index < accepted && match.status === 'success') {
+          boundary = Math.min(boundary ?? index, index)
+          accepted = index
+          verified = index + 1
+          isTerminal = isRestored = false
           break
         }
-      }
-      if (!isCurrent()) {
-        return
       }
     }
     match.context = {
       ...parentContext,
-      ...routeContext,
-      ...(committed[index] && dehydratedMatches[index]!.b),
+      ...match._ctx,
+      ...(index < accepted && dehydratedMatches[index]!.b),
     }
   }
 
-  await projectLane(router, candidates, controller.signal, 0, verifiedAssetEnd)
-  if (!isCurrent()) {
+  if (
+    await isReplacedDuring(projectLane(router, candidates, signal, verified))
+  ) {
     return
   }
-  const needsClientLoad =
-    pendingBoundary !== undefined || committed.length < shared
-  const committedMatches =
-    isTerminal && committed.length === shared ? candidates : committed
-  let presented = needsClientLoad ? candidates : committedMatches
-  let dataOnlyAssetEnd: number | undefined
-  if (needsClientLoad && pendingBoundary !== undefined) {
-    const boundary = presented[pendingBoundary]!
-    // A verified descendant proves this data-only boundary was nonterminal.
-    dataOnlyAssetEnd =
-      boundary.ssr === 'data-only' && verifiedAssetEnd > pendingBoundary + 1
-        ? verifiedAssetEnd
-        : undefined
-    presented = presented.slice()
-    presented[pendingBoundary] = {
-      ...boundary,
+  // Below a failure the matches are committed like those of a client load.
+  const committed = isTerminal ? candidates : candidates.slice(0, accepted)
+  const presented = candidates.slice()
+  if (boundary !== undefined) {
+    const match = candidates[boundary]!
+    if (verified > boundary + 1) {
+      // The server also rendered the assets of the matches below a data-only
+      // boundary.
+      match._assetEnd = verified
+    }
+    presented[boundary] = {
+      ...match,
       status: 'pending',
-      ssr: boundary.ssr === 'data-only' ? 'data-only' : false,
-      _assetEnd: dataOnlyAssetEnd,
+      ssr: match.ssr === 'data-only' ? 'data-only' : false,
     }
   }
-
-  const claim = () => {
-    const historyLocation = router.history.location
-    return needsClientLoad &&
-      !router._tx &&
-      historyLocation.href === handoffHistoryHref &&
-      historyLocation.state === handoffHistoryState &&
-      router._committed === committedMatches &&
-      (committedMatches.length || pendingBoundary === 0) &&
-      !controller.signal.aborted
-      ? controller
-      : undefined
-  }
-  const handoff: NonNullable<AnyRouter['_handoff']> = [
-    claim,
-    (matches) => {
-      if (router._handoff !== handoff) {
-        return
-      }
-      // `finish` is single-use. Consume the slot before validating or moving
-      // resources so reentrant work cannot claim the same handoff.
+  // Without a handoff the next load takes over like from any other load.
+  if (boundary !== undefined && isRestored) {
+    router._preflight = undefined
+    router._handoff = () => {
       router._handoff = undefined
-      const prefix = committedMatches.length
       if (
-        !matches ||
-        !claim() ||
-        committedMatches.some((match, index) => match.id !== matches[index]?.id)
+        router.history.location === entry &&
+        router._committed === committed &&
+        !signal.aborted
       ) {
-        abort(controller)
-        return
+        return [
+          controller,
+          candidates.map((match) => ({ ...match })),
+          committed.length,
+        ]
       }
-      const clones = committedMatches.map((match) => ({ ...match }))
-      const pending = candidates[prefix]
-      const samePending = pending && pending.id === matches[prefix]?.id
-      // Hydration stops at the first unresolved route. Only that match
-      // beyond the committed prefix can contribute context or assets.
-      if (dataOnlyAssetEnd !== undefined) {
-        const end = samePending
-          ? dataOnlyAssetEnd
-          : Math.min(dataOnlyAssetEnd, prefix)
-        if (end > pendingBoundary! + 1) {
-          clones[pendingBoundary!]!._assetEnd = end
-        }
-      }
-      if (samePending && pending._ctx) {
-        matches[prefix]!._ctx = pending._ctx
-      }
-      releaseMatches(router, matches.splice(0, prefix, ...clones))
-      for (let index = prefix; index < matches.length; index++) {
-        matches[index]!.abortController = controller
-      }
-      return prefix
-    },
-  ]
-  router._committed = committedMatches
-  router._lifecycleEnd = lifecycleEnd(committedMatches)
-  router._handoff = handoff
-  router._preflight = undefined
+      abort(controller)
+      return
+    }
+  }
+  router._committed = committed
+  router._lifecycleEnd = lifecycleEnd(committed)
   router.batch(() => {
     router.stores.setMatches(presented)
     router.stores.status.set('idle')
-    if (!needsClientLoad) {
-      router.stores.resolvedLocation.set(router.stores.location.get())
+    if (boundary === undefined) {
+      router.stores.resolvedLocation.set(location)
     }
   })
 }

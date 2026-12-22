@@ -1124,7 +1124,7 @@ export interface RouterCore<
   _preloads?: Map<AbortController, Array<AnyRouteMatch>>
   /** Owns cancellable work before a client transaction publishes. */
   _preflight?: AbortController
-  /** Transfers one reconstructed SSR prefix into its initial client load. */
+  /** Offers a hydrated lane to the first client load. */
   _handoff?: HydrationHandoff
   /** Pending-boundary reveal and minimum-visible timing state. */
   _pending?: PendingSession
@@ -1143,10 +1143,18 @@ export interface RouterCore<
     | undefined
 }
 
-export type HydrationHandoff = [
-  claim: () => AbortController | undefined,
-  finish: (matches?: Array<AnyRouteMatch>) => number | undefined,
-]
+/**
+ * Gives the lane that hydration restored to the first client load, if that
+ * loads the same history entry. Works once.
+ */
+export type HydrationHandoff = () =>
+  | [
+      controller: AbortController,
+      matches: Array<AnyRouteMatch>,
+      /** How many of the matches need nothing from the client load. */
+      resolvedPrefix?: number,
+    ]
+  | undefined
 
 /**
  * Core, framework-agnostic router engine that powers TanStack Router.

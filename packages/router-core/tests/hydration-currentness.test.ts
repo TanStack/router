@@ -302,6 +302,59 @@ describe('hydration asset currentness', () => {
     expect(router.state.matches.at(-1)?.routeId).toBe(newRoute.id)
   })
 
+  test.each(['a hydrate hook that then fails', 'an asynchronous head'])(
+    'settles when navigation supersedes %s',
+    async (work) => {
+      const started = createControlledPromise<void>()
+      const root = new BaseRootRoute({})
+      const old = new BaseRoute({
+        getParentRoute: () => root,
+        path: '/old',
+        head:
+          work === 'an asynchronous head'
+            ? () => {
+                started.resolve()
+                return new Promise<never>(() => {})
+              }
+            : undefined,
+      })
+      const next = new BaseRoute({ getParentRoute: () => root, path: '/new' })
+      const router = createTestRouter({
+        routeTree: root.addChildren([old, next]),
+        history: createMemoryHistory({ initialEntries: ['/old'] }),
+        hydrate:
+          work === 'an asynchronous head'
+            ? undefined
+            : async () => {
+                void router.navigate({ to: '/new' })
+                started.resolve()
+                throw new Error('hydrate hook failed')
+              },
+      })
+      const matches = router.matchRoutes(router.stores.location.get())
+      installHydrationPayload(
+        mockWindow,
+        matches.map((match) => ({
+          i: dehydrateSsrMatchId(match.id),
+          s: 'success' as const,
+          ssr: true,
+          u: Date.now(),
+        })),
+      )
+
+      const hydration = hydrate(router)
+      await started
+      if (work === 'an asynchronous head') {
+        void router.navigate({ to: '/new' })
+      }
+
+      await expect(hydration).resolves.toBeUndefined()
+      await vi.waitFor(() => {
+        expect(router.state.resolvedLocation?.pathname).toBe('/new')
+      })
+    },
+  )
+
   test('does not publish an old hydration lane after a newer navigation commits', async () => {
     const oldChunkGate = createControlledPromise<void>()
     const oldChunkStarted = createControlledPromise<void>()
@@ -410,7 +463,7 @@ describe('hydration asset currentness', () => {
     expect(childLoader).toHaveBeenCalledTimes(1)
   })
 
-  test('published HMR consumes a partial hydration handoff before its successor converges', async () => {
+  test('a refresh during a partial hydration loads the open matches again', async () => {
     let hydrationController: AbortController | undefined
     let generation = 0
     const childLoader = vi.fn(() => `client child data ${++generation}`)
@@ -441,7 +494,7 @@ describe('hydration asset currentness', () => {
     ])
 
     await hydrate(router)
-    const handoff = router._handoff
+    expect(hydrationController?.signal.aborted).toBe(false)
     const firstAck = createControlledPromise<boolean>()
     const firstPublished = createControlledPromise<void>()
     let transitions = 0
@@ -460,8 +513,6 @@ describe('hydration asset currentness', () => {
     const firstRefresh = router._refreshRoute!()
     await firstPublished
 
-    expect(handoff).toBeDefined()
-    expect(router._handoff).toBeUndefined()
     expect(hydrationController?.signal.aborted).toBe(true)
     expect(router.state.matches[1]).toMatchObject({
       status: 'success',
@@ -472,7 +523,6 @@ describe('hydration asset currentness', () => {
     const secondRefresh = router._refreshRoute!()
     await Promise.all([firstRefresh, secondRefresh])
 
-    expect(router._handoff).toBeUndefined()
     expect(router.state.matches[1]).toMatchObject({
       status: 'success',
       loaderData: 'client child data 2',
@@ -480,8 +530,8 @@ describe('hydration asset currentness', () => {
     expect(childLoader).toHaveBeenCalledTimes(2)
   })
 
-  test('a replacement during layout preparation skips the old pending import', async () => {
-    const pending = vi.fn()
+  test('pending UI loads together with the pages above it, and a replacement waits for neither', async () => {
+    const pending = vi.fn(() => new Promise<void>(() => {}))
     const started = createControlledPromise<void>()
     const layout = createControlledPromise<void>()
     const preload = vi.fn().mockImplementationOnce(() => {
@@ -514,11 +564,12 @@ describe('hydration asset currentness', () => {
     )
     const hydration = hydrate(router)
     await started
-    await router.navigate({ to: '/new' })
-    layout.resolve()
+    expect(pending).toHaveBeenCalledOnce()
+    const navigation = router.navigate({ to: '/new' })
     await hydration
+    layout.resolve()
+    await navigation
     expect(router.state.location.pathname).toBe('/new')
-    expect(pending).not.toHaveBeenCalled()
   })
 
   test('a synchronous context navigation prevents stale hydration assets from running', async () => {

@@ -1274,57 +1274,6 @@ describe('public hydration contracts', () => {
     expect(router.state.matches.at(-1)?.loaderData).toBe('client new')
   })
 
-  test('rejects a hydration handoff when its prefix identity changes before finish', async () => {
-    let generation = 'server'
-    const rootBeforeLoad = vi.fn(() => ({ source: 'client' }))
-    const pageLoader = vi.fn(
-      ({ context }: { context: { source?: string } }) => context.source,
-    )
-    const rootRoute = new BaseRootRoute({
-      loaderDeps: () => ({ generation }),
-      beforeLoad: rootBeforeLoad,
-    })
-    const pageRoute = new BaseRoute({
-      getParentRoute: () => rootRoute,
-      path: '/page',
-      ssr: false,
-      loader: pageLoader,
-    })
-    const router = createTestRouter({
-      routeTree: rootRoute.addChildren([pageRoute]),
-      history: createMemoryHistory({ initialEntries: ['/page'] }),
-      isServer: false,
-    })
-    const matches = router.matchRoutes(router.stores.location.get())
-    installHydrationPayload(mockWindow, [
-      {
-        i: dehydrateSsrMatchId(matches[0]!.id),
-        s: 'success',
-        b: { source: 'server' },
-        ssr: true,
-        u: Date.now(),
-      },
-      {
-        i: dehydrateSsrMatchId(matches[1]!.id),
-        s: 'pending',
-        ssr: false,
-        u: Date.now(),
-      },
-    ])
-
-    await hydrate(router)
-    const unsubscribe = router.subscribe('onBeforeNavigate', () => {
-      unsubscribe()
-      generation = 'client'
-    })
-
-    await router.load()
-
-    expect(rootBeforeLoad).toHaveBeenCalledTimes(1)
-    expect(pageLoader).toHaveBeenCalledTimes(1)
-    expect(router.state.matches.at(-1)?.loaderData).toBe('client')
-  })
-
   test('turns a client route-context reconstruction failure into a route error', async () => {
     const contextError = new Error('client context failed')
     const onError = vi.fn()
@@ -1380,6 +1329,47 @@ describe('public hydration contracts', () => {
     expect(onError).toHaveBeenCalledTimes(1)
     expect(onError).toHaveBeenCalledWith(contextError)
     expect(loader).not.toHaveBeenCalled()
+  })
+
+  test('a route-context failure keeps the loader data of the routes above it', async () => {
+    const rootLoader = vi.fn(() => 'client root')
+    const pageLoader = vi.fn(() => 'client page')
+    const rootRoute = new BaseRootRoute({ loader: rootLoader })
+    const pageRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/page',
+      context: () => {
+        throw new Error('client context failed')
+      },
+      loader: pageLoader,
+      errorComponent: () => 'Page error',
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([pageRoute]),
+      history: createMemoryHistory({ initialEntries: ['/page'] }),
+      isServer: false,
+    })
+    const matches = router.matchRoutes(router.stores.location.get())
+    installHydrationPayload(
+      mockWindow,
+      matches.map((match) => ({
+        i: dehydrateSsrMatchId(match.id),
+        s: 'success' as const,
+        l: `server ${match.routeId}`,
+        ssr: true,
+        u: Date.now(),
+      })),
+    )
+
+    await hydrate(router)
+    await router.load()
+
+    expect(router.state.matches).toMatchObject([
+      { status: 'success', loaderData: `server ${rootRoute.id}` },
+      { status: 'error' },
+    ])
+    expect(rootLoader).not.toHaveBeenCalled()
+    expect(pageLoader).not.toHaveBeenCalled()
   })
 
   test('preserves route-context redirect control during hydration reconstruction', async () => {

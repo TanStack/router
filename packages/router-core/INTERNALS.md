@@ -72,7 +72,7 @@ The main authorities are:
 | ---------------------------- | ------------------------------------------------------------------- |
 | `_tx`                        | The client navigation allowed to commit and publish foreground flow |
 | `_preflight`                 | The current client plan or asynchronous hydration reconstruction    |
-| `_handoff`                   | The temporary right to transfer one reconstructed SSR prefix        |
+| `_handoff`                   | The one-time offer of a hydrated lane to the first client load      |
 | `_committed`                 | The accepted current lane and lifecycle/background identity base    |
 | `stores.published`           | The exact match array offered to the renderer                       |
 | `stores.matches`             | The same presentation with live fetching progress for users         |
@@ -82,7 +82,7 @@ The main authorities are:
 | Match flight lease           | Ownership keeping that loader work alive                            |
 | Pending session              | One reveal/minimum-visible deadline and its current owner           |
 | React acknowledgement slot   | The one requested publication whose render may settle a transition  |
-| Refresh transaction          | Forced rematerialization and an optional hydration handoff          |
+| Refresh transaction          | Forced rematerialization                                            |
 | Request signal               | Lifetime of one server request and any accepted SSR stream          |
 | Accepted SSR stream response | Cleanup ownership transferred from the handler to the response body |
 
@@ -407,17 +407,15 @@ without rerunning it on the client. This applies to the server-rendered prefix
 in selective SSR; the unresolved client suffix follows normal navigation
 rules.
 
-Hydration is not a general `beforeLoad` cache. Its temporary handoff is valid
-only for the initial client load of the same document entry and exact committed
-owner; rejection, invalidation, or any later load returns to normal serial
-execution. The claim also requires the same raw browser href and history-state
-object. Finish-time match-ID validation proves that rematching still produced
-the accepted prefix; opaque router context and route-tree objects are not
-compared. That initial load may transfer the accepted hydration prefix and keep
-its transported context while it completes a selective-SSR suffix. A preload
-never claims this prefix. Frameworks must start the initial client load before
-descendant route code can preload; invoking a preload in the gap after raw
-`hydrate()` and before that load is outside the supported handoff protocol.
+Hydration is not a general `beforeLoad` cache. Its handoff is valid only for the
+first client load, for the history entry that was hydrated, and while the
+committed prefix is the one that hydration published; rejection, invalidation,
+or any later load returns to normal serial execution. That first load continues
+the hydrated lane without matching again and keeps its transported context while
+it completes a selective-SSR suffix. A preload never claims the lane. Frameworks
+must start the initial client load before descendant route code can preload;
+invoking a preload in the gap after raw `hydrate()` and before that load is
+outside the supported handoff protocol.
 
 ## Loader data, cache entries, and flights
 
@@ -1042,15 +1040,16 @@ Development refresh is deliberately aggressive about reuse. It removes all
 loader flights from discovery, discards active preloads and cache entries, and
 rematches with committed/cache reuse disabled so obsolete params, context,
 loader data, or projected assets cannot seed the refreshed lane. Selected cache
-and preload resources are detached before their controllers are aborted.
+and preload resources are detached before their controllers are aborted. A
+refresh also replaces the committed array, which refuses a hydration handoff and
+drops a background refresh of the old lane.
 
 Before publication, a failed or superseded refresh leaves the painted
 presentation alone because its candidate is still private. Once published, the
 refresh is the accepted semantic and presentation generation even while exact
 framework acknowledgement is pending. Publication uses the ordinary commit
-ownership transfer, releases the replaced generation immediately, consumes any
-obsolete hydration handoff, and retains no prior cache or presentation
-checkpoint.
+ownership transfer, releases the replaced generation immediately, and retains no
+prior cache or presentation checkpoint.
 
 A rapid successor refresh rematerializes again, settles the older framework
 receipt as `false`, and owns convergence and public completion through the same
@@ -1202,26 +1201,26 @@ descendants. This permits server and initial client presentation to agree.
 ## Hydration handoff
 
 Hydration reconstructs server work; it does not run a competing hydration
-loader. While reconstruction is asynchronous, its controller is `_preflight`.
-Under the framework-supported startup order, `RouterClient` finishes hydration
-before mounting the provider that starts the initial client load, so no client
-transaction or descendant preload competes with reconstruction. Core does
-not enforce that ordering as a blanket guard. A navigation can supersede hydration
-by installing a new `_preflight`; a preload started directly in this gap is
-unsupported rather than blocked.
+loader. Its controller is `_preflight`, like that of any load that has not
+started yet. Under the framework-supported startup order, `RouterClient`
+finishes hydration before mounting the provider that starts the initial client
+load, so no client transaction or descendant preload competes with
+reconstruction. Core does not enforce that ordering as a blanket guard. A
+navigation can supersede hydration by installing a new `_preflight`; a preload
+started directly in this gap is unsupported rather than blocked.
 
-The identity of `_preflight` proves that reconstruction is still current. A
-replacement installs itself before aborting the prior controller. The same
-controller interrupts asynchronous application hydration and chunk work, and
-every asynchronous phase checks that identity before mutating or publishing.
+A replacement installs itself before aborting the prior controller. Every wait
+of the hydration (the application's `hydrate` hook, route code, `head` and
+`scripts`) also ends when its controller is aborted, because such work can end
+late or never. The signal is checked after every wait and after every `context`
+hook, so a replaced hydration neither mutates nor publishes.
 
-Once hydration has accepted a semantic prefix and is ready to publish it,
-`_preflight` is no longer the right authority: no planning operation is in
-progress, but the first normal client load may still need to continue that
-prefix. Hydration therefore installs `_handoff`, a temporary two-phase transfer,
-and detaches its controller from `_preflight`. The handoff is the one owner that
-can decide whether the initial load may continue the prefix; it is not a second
-completion promise or a general cache.
+Once hydration has published, the first normal client load may still need to
+continue its lane. Hydration then gives up `_preflight` and installs `_handoff`,
+a function that works once. It is not a second completion promise or a general
+cache. A lane that needs nothing from the client has no handoff: its controller
+stays in `_preflight`, and the next load aborts it like that of any replaced
+load.
 
 The client router is fresh when hydration begins. Application `hydrate` hooks
 may restore external integration state or update router options, but must not
@@ -1237,9 +1236,9 @@ The high-level process is:
 4. copy server loader data, `beforeLoad` context, terminal state, and effective
    SSR policy into private candidates, and install each transported effective
    SSR value on its route so a functional server policy is not re-evaluated,
-5. prepare the route code required by the accepted prefix and any selected
-   terminal boundary concurrently; a `route.lazy()` file that cannot be
-   imported rejects `hydrate()`,
+5. prepare the route code required by the accepted prefix, any selected
+   terminal boundary and the pending UI of the first open match concurrently; a
+   `route.lazy()` file that cannot be imported rejects `hydrate()`,
 6. rebuild route context parent-first,
 7. project client `head` and `scripts` through the same projection
    function used after a normal client load, and
@@ -1254,9 +1253,11 @@ serialize a second URL identity. Instead, hydration bounds reconstruction to
 the local lane and validates every transported position with a compact match ID.
 
 A mismatch ends the accepted prefix and leaves the local suffix for normal
-client loading. A longer server lane is accepted only through a local global
-not-found boundary that already caps the branch; otherwise no transported
-prefix is accepted. A terminal server error, not-found, or global not-found caps
+client loading. A document can be rendered for another URL, for example a static
+404 page. When the local URL matches nothing, only the lane through the match
+that displays this is accepted. A server lane that is longer without such a
+match has no accepted prefix. A terminal server error, not-found, or global
+not-found caps
 client execution so omitted descendants do not run. The client still creates
 those descendants as structurally matched but unexecuted matches. A loaderless
 descendant may initially have `status: 'success'`, so status alone does not prove
@@ -1277,14 +1278,14 @@ Every executed context, `head`, and `scripts` hook nevertheless receives the
 complete locally matched candidate lane. Hook arguments describe structural
 membership; the accepted prefix describes execution authority.
 
-If route-context reconstruction fails, hydration preserves only the
-successfully reconstructed committed prefix. The public presentation still
-contains the complete locally matched lane, so a terminal server boundary does
-not make route membership disappear while its client reconstruction is
-retried. Transported loader data of the retired matches is dropped. Because
-`resolvedLocation` remains unset, normal initial client loading runs the failed
-route and the unresolved suffix again. Only a match that shows its own failure
-is kept without its context. A layout that displays the failure of a descendant
+If route-context reconstruction fails, hydration commits only the matches above
+the failed one. The public presentation still contains the complete locally
+matched lane, so a terminal server boundary does not make route membership
+disappear while its client reconstruction is retried. There is no handoff: the
+initial client load matches again, runs every guard, reuses the loader data of
+the committed matches and reports the failure like any other. Transported loader
+data of the matches below is dropped. Only a match that shows its own failure is
+kept without its context. A layout that displays the failure of a descendant
 still renders its page, so it is retried like any other match.
 
 For a non-terminal selective-SSR handoff, the semantic committed prefix is the
@@ -1309,49 +1310,20 @@ loading unreachable client chunks. If reconstruction fails, only the accepted
 prefix is committed as described above; the complete branch remains
 presentation, not semantic reuse authority.
 
-Only the subsequent normal client load may transfer the whole hydration
-prefix, and only while the exact committed-prefix owner, raw history-state
-object, browser href, and live hydration controller remain current with no
-active transaction. Core captures the raw browser href and history-state object
-so a reentrant navigation from an initial lifecycle event cannot hand the old
-document's work to a successor location. Finish also validates the transported
-match IDs against the newly matched lane. Core does not coordinate speculative
-work started between raw `hydrate()` and that load; framework adapters own the
-supported ordering.
+Only the first normal client load may take over the hydrated lane, and only
+while the browser is at the history entry that was hydrated, the committed array
+is the one that hydration published, and the hydration controller is live. The
+load asks after its public navigation events, because a listener can navigate,
+change the history state or invalidate. It asks instead of matching: it gets
+private copies of all matches, the hydration controller, and the number of
+matches that need nothing from the client. The first open match keeps the route
+context that hydration built for its pending UI, and one signal owns the
+continuation. Core does not coordinate speculative work started between raw
+`hydrate()` and that load; framework adapters own the supported ordering.
 
-The two-phase transfer proceeds as follows:
-
-1. Before public navigation events or matching, the initial client-load planner
-   probes the handoff without consuming it.
-2. It installs its own `_preflight`, emits the events, matches a private lane,
-   and asks the handoff to finish the transfer.
-3. Finish revalidates handoff identity, transaction absence, hydration
-   controller liveness, captured location identity, and the exact committed
-   owner.
-4. On rejection, the handoff clears itself before aborting its controller,
-   so abort listeners cannot reenter and claim a rejected handoff.
-5. On acceptance, the accepted matches replace the planner's private copies. A
-   successfully reconstructed terminal handoff owns the complete local branch,
-   even though its SSR payload was prefix-capped, so it has no local suffix to
-   remove. For a non-terminal handoff, the remaining suffix stays in the lane
-   and transfers to the hydration controller so one signal owns the
-   continuation.
-6. The handoff remains available across synchronous reentrancy until the
-   current load installs `_tx`. That load installs `_tx` before clearing the
-   handoff; stale planners may release only their own private work.
-
-This ordering closes the gap between hydration publication and client
-transaction installation without making the handoff an independent completion
-authority. If reconstruction is superseded before publication, the `_preflight`
-identity check aborts its private work. If the published handoff becomes
-incompatible, its failed identity check retires the hydration controller
-and starts normal client loading from a fresh preflight.
-
-Development refresh rematerializes instead of claiming the prefix. Its
-transaction carries the existing handoff only until refreshed matches publish;
-that one-way publication consumes the handoff and retires the hydration
-controller before lifecycle reentrancy. A refresh superseded before publication
-leaves the handoff for its rematerializing successor.
+The handoff clears itself before it refuses, and a refusal aborts the hydration
+controller, so an abort listener that starts another load cannot claim the lane.
+The refused load then matches from scratch with its own preflight controller.
 
 Generic framework `RouterClient` components signal streaming hydration
 completion after the hydration attempt settles, including rejection. This
@@ -1362,8 +1334,7 @@ Each framework owns one module-level hydration promise for the document. The
 SSR protocol provides one global bootstrap and one `RouterClient`; additional
 client-only routers use `RouterProvider` and do not independently consume that
 bootstrap. The promise deduplicates framework rendering/replay only. It replaces
-neither `_preflight` reconstruction authority nor `_handoff`
-continuation authority.
+neither `_preflight` nor `_handoff`.
 
 ## Change checklist
 
@@ -1430,9 +1401,9 @@ algorithm here.
 - Does hydration validate transported match IDs, execute only the accepted
   prefix, retain the complete local branch, and preserve any verified
   `'data-only'` asset prefix?
-- Does the initial-load handoff revalidate its controller, browser history entry,
-  committed owner, and rematched IDs? Do framework adapters still obey the
-  no-preload startup gap described above?
+- Does the handoff check its controller, the history entry and the committed
+  owner? Do framework adapters still obey the no-preload startup gap described
+  above?
 
 If a fix fails one of these checks, consolidate ownership instead of layering a
 special case on top.
