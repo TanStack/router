@@ -1995,7 +1995,12 @@ export async function loadClientRoute(
     await awaitCurrent(router, previousOwner)
     return
   }
-  const sameHref = previousLocation.href === location.href
+  // Only a same-href reload if the latest navigation, even one that hasn't
+  // resolved yet, was also to this href.
+  const sameHref =
+    previousLocation.href === location.href &&
+    (previousOwner?.[2 /* location */] ?? previousLocation).href === location.href
+
   let controller = preflight
   const matches =
     process.env.NODE_ENV !== 'production' && rematerialize
