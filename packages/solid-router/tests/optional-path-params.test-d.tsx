@@ -1,6 +1,10 @@
 import { expectTypeOf, test } from 'vitest'
-import { createRootRoute, createRoute, createRouter } from '../src'
-import type { ResolveOptionalParams } from '../src'
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+} from '@tanstack/solid-router'
+import type { ResolveOptionalParams } from '@tanstack/solid-router'
 import type { Accessor } from 'solid-js'
 
 test('when creating a route with optional parameters', () => {

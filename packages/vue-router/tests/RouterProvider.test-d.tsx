@@ -4,7 +4,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
-} from '../src'
+} from '@tanstack/vue-router'
 
 const rootRoute = createRootRoute()
 

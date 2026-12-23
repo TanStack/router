@@ -632,3 +632,28 @@ test('staying beforeLoad does not prematurely reset CatchBoundary while useMatch
   expect(screen.getByTestId('layout-fetching')).toHaveTextContent('false')
   expect(screen.getByTestId('matches-fetching')).toHaveTextContent('false')
 })
+
+test('onCatch runs once for an error of a route that also has a notFoundComponent', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const onCatch = vi.fn()
+  const rootRoute = createRootRoute()
+  const indexRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/',
+    component: () => {
+      throw new Error('page failed')
+    },
+    errorComponent: () => <div>Error view</div>,
+    notFoundComponent: () => <div>Not-found view</div>,
+    onCatch,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([indexRoute]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+
+  render(<RouterProvider router={router} />)
+
+  expect(await screen.findByText('Error view')).toBeInTheDocument()
+  expect(onCatch).toHaveBeenCalledTimes(1)
+})

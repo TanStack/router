@@ -1,7 +1,10 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": {
-    "jsx": "react-jsx"
+    "jsx": "react-jsx",
+    "paths": {
+      "@tanstack/arktype-adapter": ["./src/index.ts"]
+    }
   },
   "include": ["src", "tests", "vite.config.ts"]
 }

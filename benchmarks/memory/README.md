@@ -66,11 +66,14 @@ continuity). Never grow an existing scenario for a new case — add a scenario.
   loop, outside the measurement marker and before CodSpeed forces GC. Promise-only
   warmup chains can keep WeakRef targets alive through a collection in the same
   job. Client app setup also runs before the forced GC.
-- Only Solid `aborted-requests` also forces GC after that turn, before each
-  CodSpeed memory invocation. CodSpeed collects before measurement but not
-  between warmups. In [ten alternating pairs on one ARM runner](https://app.codspeed.io/TanStack/router/runs/6b252f14cc7b1bf3c709e53b),
-  peak spread fell from 35.77% to 1.04%. Each batch still runs all 40 aborts
-  without a forced collection or a reset of the handler, URL counter or caches.
+- Solid `aborted-requests`, `request-churn` and the `error-paths` redirect
+  use `isolatedBatchHooks` to collect after that turn. CodSpeed collects
+  before measurement but not between warmups. No collection is forced inside
+  a batch, and the handler, URL counters and caches carry over as before.
+  In [ten alternating pairs](https://app.codspeed.io/TanStack/router/runs/6b252f14cc7b1bf3c709e53b),
+  peak spread for aborts fell from 35.77% to 1.04%. In
+  [six fresh processes per build](https://app.codspeed.io/TanStack/router/runs/6b296b668cc20786ec77f8b1),
+  redirect peaks were identical and churn peaks varied by at most 0.12%.
   Compare peaks within the same warmup profile: a lower baseline is not an
   application memory saving.
 - Do not force GC inside a measured request loop or poll `heapUsed` to choose

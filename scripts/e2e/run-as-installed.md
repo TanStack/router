@@ -58,7 +58,7 @@ in the repository:
    the versions are the ones the repository uses. A workspace package is
    packed as for publishing (the files its `files` field names) and installed
    like a package from the registry.
-2. It runs the given script of the project in the copy (`pnpm run <script>`).
+2. It runs the given script of the project in the copy (`pnpm run <script> [args]`).
 3. It removes the copy and exits with the script's status.
 
 The copy is outside the repository on purpose. From a directory inside it,

@@ -4,7 +4,10 @@
     "jsx": "preserve",
     "jsxImportSource": "solid-js",
     "module": "esnext",
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@tanstack/start-client-core": ["./src/index.tsx"]
+    }
   },
   "include": ["src", "vite.config.ts"]
 }

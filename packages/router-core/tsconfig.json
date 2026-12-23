@@ -3,6 +3,8 @@
   "compilerOptions": {
     "types": ["node"],
     "paths": {
+      "@tanstack/router-core": ["./src/index.ts"],
+      "@tanstack/router-core/ssr/server": ["./src/ssr/server.ts"],
       "@tanstack/router-core/isServer": ["./src/isServer/development.ts"]
     }
   },
