@@ -14,6 +14,7 @@ Lazy component import errors surface during rendering. An error in a component's
 Load failures follow simpler rules:
 
 - When several routes fail in one load, the failure closest to the root is shown.
+- After a load failure, a layout stays on screen while the code of its `errorComponent` or `notFoundComponent` loads.
 - `notFound({ routeId })` accepts the throwing route or one of its matched parents. Any other ID is ignored.
 - When `beforeLoad` fails, loaders of routes hidden by the fallback do not run. Stale data of the routes above it refreshes in the background. The next navigation refreshes stale data that the fallback has hidden.
 - A `beforeLoad` that returns synchronously no longer waits a microtask before the next guard runs. To leave the route, throw `redirect()` instead of queueing a navigation from the hook.

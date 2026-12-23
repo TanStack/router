@@ -441,6 +441,52 @@ test.each(['section', 'page'] as const)(
   },
 )
 
+test.each([
+  ['a loader error', 'loader', new Error('offline')],
+  ['a loader miss', 'loader', notFound()],
+  ['a guard error', 'beforeLoad', new Error('offline')],
+  ['a guard miss', 'beforeLoad', notFound()],
+])(
+  'a layout stays on screen while the code of its view for %s loads',
+  async (_, hook, failure) => {
+    const code = createControlledPromise<void>()
+    const view = Object.assign(() => null, { preload: () => code })
+    const root = new BaseRootRoute({})
+    const section = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'section',
+      errorComponent: view,
+      notFoundComponent: view,
+    })
+    const home = new BaseRoute({ getParentRoute: () => section, path: 'home' })
+    const page = new BaseRoute({
+      getParentRoute: () => section,
+      path: 'page',
+      [hook]: () => Promise.reject(failure),
+    })
+    // Adapters declare the router default; core only reads it.
+    const options = {
+      routeTree: root.addChildren([section.addChildren([home, page])]),
+      history: createMemoryHistory({ initialEntries: ['/section/home'] }),
+      defaultPendingComponent: () => null,
+      defaultPendingMs: 10,
+    }
+    const router = createTestRouter(options)
+    await router.load()
+
+    const done = router.navigate({ to: '/section/page' })
+    await new Promise<void>((resolve) => setTimeout(resolve, 40))
+    expect(router.state.matches[1]!.status).toBe('success')
+
+    code.resolve()
+    await done
+    expect(router.state.matches[1]).toMatchObject({
+      status: 'success',
+      error: failure,
+    })
+  },
+)
+
 test.each(['section', 'posts'] as const)(
   'a route whose shouldReload threw loads again on the next visit (errorComponent on %s)',
   async (handler) => {

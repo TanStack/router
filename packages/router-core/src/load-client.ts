@@ -685,13 +685,14 @@ async function executeClientLane(
   // The committed page. A match below a failure is not on it.
   const base = _getRenderedMatches(router._committed)
   const presented = router.stores.published.get()
-  const onReady = tx && (() => offerPending(router, tx))
+  const onReady = tx && (() => offerPending(router, tx, retainedEnd))
   const tasks: Array<LoaderTask> = []
   // Page code that the matches of the lane render with.
   const pages: Array<[index: number, ready: Promise<void>]> = []
   // Loaders that refresh stale data while the lane already shows it.
   const refreshes: Array<RefreshTask> = []
   let refreshed: Promise<IndexedOutcome | undefined>
+  // The matches before it stay on screen while the lane loads.
   let retainedEnd: number
   // What the loader of the next planned match is handed as its parent.
   let parentLoad: Promise<LoaderOutcome> | undefined
@@ -1310,7 +1311,11 @@ async function executeClientLane(
  * A replacement load for the same match keeps the timer; choosing a different
  * match resets it. `pendingMinMs` starts after the fallback renders.
  */
-function offerPending(router: AnyRouter, tx: LoadTransaction): void {
+function offerPending(
+  router: AnyRouter,
+  tx: LoadTransaction,
+  retainedEnd = 0,
+): void {
   if (router._tx !== tx) {
     return
   }
@@ -1323,6 +1328,9 @@ function offerPending(router: AnyRouter, tx: LoadTransaction): void {
     const presentedPending = isPresentedPending(match, presented[index])
     if (success && !presentedPending) {
       continue
+    }
+    if (index < retainedEnd) {
+      return
     }
     const route = getRoute(router, match as WorkMatch)
     const delay =
@@ -1375,7 +1383,7 @@ function offerPending(router: AnyRouter, tx: LoadTransaction): void {
       const remaining = session[2 /* deadline */] - Date.now()
       if (remaining > 0) {
         session[3 /* revealTimer */] = setTimeout(
-          () => offerPending(router, tx),
+          () => offerPending(router, tx, retainedEnd),
           remaining,
         )
         return

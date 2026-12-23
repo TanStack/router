@@ -808,6 +808,12 @@ no retained presentation and remains eligible for pending UI. Explicit
 force-pending invalidation already changes the committed generation to pending
 and therefore overrides retention.
 
+A retained layout also stays while the code of the error or not-found view for a
+failure below it loads. A layout that is not on screen yet can show its pending
+UI for that time. The match that displays an unknown URL is not retained: its
+pending UI can replace it until its own work is done and the code of its
+not-found view is there.
+
 The initial pending offer for an unknown URL waits until the match that displays
 it is known. This prevents the pending UI of an ancestor from replacing the
 mounted presentation before a lazy route file names a deeper match.
