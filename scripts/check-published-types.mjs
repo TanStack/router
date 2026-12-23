@@ -19,10 +19,7 @@ const require = createRequire(import.meta.url)
 // Module specifiers that cannot resolve in published declarations by design,
 // because a bundler provides them at build time. Name each one per package.
 const unresolvableByDesign = {
-  '@tanstack/react-start-rsc': [
-    'virtual:tanstack-rsc-runtime',
-    '#tanstack-start-server-fn-resolver',
-  ],
+  '@tanstack/react-start-rsc': ['#tanstack-start-server-fn-resolver'],
 }
 
 const declarationFile = /\.d\.[cm]?ts$/
