@@ -394,3 +394,43 @@ test('refreshes history formatting even when the destination is reused', async (
   await router.navigate({ to: '/source/$id', params: { id: 'two' } })
   expect(link).toHaveAttribute('href', '/target#new')
 })
+
+test('a link follows the signals that its formatting and its updaters read', async () => {
+  const [locale, setLocale] = createSignal('en')
+  const [page, setPage] = createSignal(1)
+  const root = createRootRoute({
+    component: () => (
+      <Link
+        to="/target"
+        search={() => ({ page: page() })}
+        data-testid="followed"
+      />
+    ),
+  })
+  const history = createMemoryHistory({ initialEntries: ['/target'] })
+  const router = createRouter({
+    routeTree: root.addChildren([
+      createRoute({
+        getParentRoute: () => root,
+        path: '/target',
+        validateSearch: (search: Record<string, unknown>) => ({
+          page: Number(search.page ?? 0),
+        }),
+      }),
+    ]),
+    history: {
+      ...history,
+      get location() {
+        return history.location
+      },
+      createHref: (href) => `/${locale()}${href}`,
+    },
+  })
+  render(() => <RouterProvider router={router} />)
+  const link = await screen.findByTestId('followed')
+  expect(link).toHaveAttribute('href', '/en/target?page=1')
+  setLocale('de')
+  expect(link).toHaveAttribute('href', '/de/target?page=1')
+  setPage(2)
+  expect(link).toHaveAttribute('href', '/de/target?page=2')
+})

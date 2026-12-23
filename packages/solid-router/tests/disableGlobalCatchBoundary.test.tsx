@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { cleanup, render, screen } from '@solidjs/testing-library'
-import { ErrorBoundary } from 'solid-js'
+import { ErrorBoundary, createEffect, createSignal } from 'solid-js'
 import {
   Outlet,
   RouterProvider,
@@ -74,6 +74,42 @@ describe('disableGlobalCatchBoundary option', () => {
       'External Error Boundary Caught: Test error',
     )
     expect(externalErrorElement).toBeInTheDocument()
+  })
+
+  test('an uncaught error of an effect leaves the page alive', async () => {
+    const [count, setCount] = createSignal(0)
+    const rootRoute = createRootRoute({
+      component: () => (
+        <>
+          <p>{`Count: ${count()}`}</p>
+          <Outlet />
+        </>
+      ),
+    })
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: () => {
+        createEffect(() => {
+          if (count() === 1) {
+            throw new Error('Effect failed')
+          }
+        })
+        return <h1>Index</h1>
+      },
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute]),
+      disableGlobalCatchBoundary: true,
+    })
+    render(() => <RouterProvider router={router} />)
+    await screen.findByText('Index')
+
+    expect(() => setCount(1)).toThrow('Effect failed')
+    expect(screen.getByText('Count: 1')).toBeInTheDocument()
+    setCount(2)
+    expect(screen.getByText('Count: 2')).toBeInTheDocument()
+    expect(screen.getByText('Index')).toBeInTheDocument()
   })
 
   test.each([

@@ -42,12 +42,8 @@ export function RouterContextProvider<
 export function RouterProvider<
   TRouter extends AnyRouter = RegisteredRouter,
   TDehydrated extends Record<string, any> = Record<string, any>,
->({ router, ...rest }: RouterProps<TRouter, TDehydrated>) {
-  return (
-    <RouterContextProvider router={router} {...rest}>
-      {() => <Matches />}
-    </RouterContextProvider>
-  )
+>(props: RouterProps<TRouter, TDehydrated>) {
+  return RouterContextProvider({ ...props, children: () => <Matches /> })
 }
 
 export type RouterProps<
