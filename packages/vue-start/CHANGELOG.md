@@ -1,5 +1,19 @@
 # @tanstack/vue-start
 
+## 1.170.3
+
+### Patch Changes
+
+- [#9367](https://github.com/TanStack/router/pull/9367) [`11a074d`](https://github.com/TanStack/router/commit/11a074d83a5bb4dc12ee9e57514fb223427c38f9) - Build with `tsdown` instead of Vite. The public JavaScript and type exports stay the same.
+
+- Updated dependencies [[`11a074d`](https://github.com/TanStack/router/commit/11a074d83a5bb4dc12ee9e57514fb223427c38f9)]:
+  - @tanstack/start-client-core@1.170.42
+  - @tanstack/start-plugin-core@1.173.3
+  - @tanstack/start-server-core@1.170.1
+  - @tanstack/vue-router@1.171.1
+  - @tanstack/vue-start-client@1.167.48
+  - @tanstack/vue-start-server@1.167.53
+
 ## 1.170.2
 
 ### Patch Changes
