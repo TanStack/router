@@ -76,7 +76,7 @@ function buildInputs(name: string) {
     ...filesIn(path.join(dir, 'src')),
     ...fs
       .readdirSync(dir)
-      .filter((file) => /^(tsdown|tsconfig)\b/.test(file))
+      .filter((file) => /\.(ts|json)$/.test(file))
       .map((file) => path.join(dir, file)),
     path.join(repoRoot, 'scripts/tsdown-config.js'),
     path.join(repoRoot, 'tsconfig.json'),
