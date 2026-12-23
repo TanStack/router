@@ -1310,11 +1310,14 @@ async function executeClientLane(
  * selected boundary cutoff while retaining every match's structural state.
  * A replacement load for the same match keeps the timer; choosing a different
  * match resets it. `pendingMinMs` starts after the fallback renders.
+ * Without `now`, the fallback of a match that has failed appears a task later at
+ * the earliest: a load that can end in this turn shows none.
  */
 function offerPending(
   router: AnyRouter,
   tx: LoadTransaction,
   retainedEnd = 0,
+  now?: boolean,
 ): void {
   if (router._tx !== tx) {
     return
@@ -1333,8 +1336,9 @@ function offerPending(
       return
     }
     const route = getRoute(router, match as WorkMatch)
+    const waiting = match.status === 'pending'
     const delay =
-      success || match.invalid
+      success || (waiting && match.invalid)
         ? 0
         : (route.options.pendingMs ?? router.options.defaultPendingMs)
     const component =
@@ -1380,10 +1384,11 @@ function offerPending(
     session[5 /* component */] = component
     if (!session[4 /* ack */]) {
       clearTimeout(session[3 /* revealTimer */])
-      const remaining = session[2 /* deadline */] - Date.now()
-      if (remaining > 0) {
+      // Node.js warns about a negative delay.
+      const remaining = Math.max(0, session[2 /* deadline */] - Date.now())
+      if (remaining || !(now || waiting)) {
         session[3 /* revealTimer */] = setTimeout(
-          () => offerPending(router, tx, retainedEnd),
+          () => offerPending(router, tx, retainedEnd, true),
           remaining,
         )
         return

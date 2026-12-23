@@ -854,6 +854,10 @@ retrying the offer does not restart `pendingMs`. If the absolute deadline is
 already past when a pending component becomes eligible, core publishes it in
 the current turn instead of introducing a `setTimeout(0)` race.
 
+A match that displays a failure is the exception: its fallback appears a task
+later at the earliest. The code that has just arrived can be all that the
+failure still waited for, and the lane then commits in the same turn.
+
 `pendingMinMs` starts only after the framework confirms that the pending
 publication rendered. A deferred callback that lost ownership cannot install
 its snapshot or start a minimum, even if the adapter settles as rendered.

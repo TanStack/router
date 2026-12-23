@@ -1,5 +1,5 @@
 import { createMemoryHistory } from '@tanstack/history'
-import { expect, test, vi } from 'vitest'
+import { expect, onTestFinished, test, vi } from 'vitest'
 import {
   BaseRootRoute,
   BaseRoute,
@@ -484,6 +484,160 @@ test.each([
       status: 'success',
       error: failure,
     })
+  },
+)
+
+const wait = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+/** Navigates to or below a page in a new layout whose code takes `layoutMs`. */
+async function openPage(
+  to: string,
+  layoutMs: number,
+  viewMs: number,
+  pageOptions: object,
+  childOptions?: object,
+) {
+  vi.useFakeTimers()
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  const code = (ms: number) =>
+    Object.assign(() => null, { preload: () => (ms ? wait(ms) : undefined) })
+  const root = new BaseRootRoute({})
+  const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+  const layout = new BaseRoute({
+    getParentRoute: () => root,
+    path: 'layout',
+    component: code(layoutMs),
+  } as any)
+  const page = new BaseRoute({
+    getParentRoute: () => layout,
+    path: 'page',
+    pendingMs: 100,
+    pendingMinMs: 500,
+    pendingComponent: () => null,
+    errorComponent: code(viewMs),
+    notFoundComponent: code(viewMs),
+    ...pageOptions,
+  } as any)
+  const child = new BaseRoute({
+    getParentRoute: () => page,
+    path: 'child',
+    ...childOptions,
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([
+      home,
+      layout.addChildren([page.addChildren([child])]),
+    ]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  router.startTransition = async (publish) => {
+    publish()
+    return true
+  }
+  await router.load()
+  return {
+    done: router.navigate({ to } as any),
+    shownPage: () => router.state.matches[2],
+  }
+}
+
+const failingLoader = (failure: unknown) => ({
+  loader: async () => {
+    await wait(10)
+    throw failure
+  },
+})
+
+test.each<
+  [name: string, to: string, expected: object, page: object, child?: object]
+>([
+  [
+    'a loader error',
+    '/layout/page',
+    { status: 'error', error: new Error('offline') },
+    failingLoader(new Error('offline')),
+  ],
+  [
+    'a loader miss',
+    '/layout/page',
+    { status: 'notFound' },
+    failingLoader(notFound()),
+  ],
+  [
+    'a loader error of its child',
+    '/layout/page/child',
+    { status: 'success', error: new Error('offline') },
+    {},
+    failingLoader(new Error('offline')),
+  ],
+  [
+    'a loader miss of its child',
+    '/layout/page/child',
+    { status: 'success', _notFound: true },
+    {},
+    failingLoader(notFound()),
+  ],
+  [
+    'a validation error',
+    '/layout/page',
+    { status: 'error', error: expect.objectContaining({ message: 'invalid' }) },
+    {
+      validateSearch: () => {
+        throw new Error('invalid')
+      },
+    },
+  ],
+  [
+    'an unknown URL',
+    '/layout/page/missing',
+    { status: 'success', _notFound: true },
+    {},
+  ],
+])(
+  'a page shows %s at once when the code of its layout arrives last',
+  async (_, to, expected, pageOptions, childOptions) => {
+    const { done, shownPage } = await openPage(
+      to,
+      150,
+      0,
+      pageOptions,
+      childOptions,
+    )
+
+    await vi.advanceTimersByTimeAsync(149)
+    expect(shownPage()).toBeUndefined()
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(shownPage()).toMatchObject(expected)
+    await done
+  },
+)
+
+test.each([0, 50])(
+  'a failed page shows its pending UI after pendingMs while the code of its view loads (layout code after %i ms)',
+  async (layoutMs) => {
+    const { done, shownPage } = await openPage(
+      '/layout/page',
+      layoutMs,
+      300,
+      failingLoader(new Error('offline')),
+    )
+
+    await vi.advanceTimersByTimeAsync(99)
+    expect(shownPage()).toBeUndefined()
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(shownPage()!.status).toBe('pending')
+
+    await vi.advanceTimersByTimeAsync(500)
+    expect(shownPage()).toMatchObject({
+      status: 'error',
+      error: new Error('offline'),
+    })
+    await done
   },
 )
 
