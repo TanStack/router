@@ -266,6 +266,32 @@ export async function buildPackageVariant(packageDir, overlay) {
 }
 
 /**
+ * Copies files that the package publishes as source, such as Start's default
+ * entries, from disk plus `overlay`.
+ * @param {{from: string, to: string}} copy the package's tsdown `copy` option
+ * @param {string} absoluteDir
+ * @param {string} outDir stands in for `dist`
+ * @param {Overlay} overlay
+ */
+function copyOverlaid({ from, to }, absoluteDir, outDir, overlay) {
+  const target = path.join(outDir, path.relative('dist', to))
+  const pattern = path.join(absoluteDir, from)
+  const files = new Set([
+    ...fs.globSync(pattern),
+    ...[...overlay.keys()].filter((file) => path.matchesGlob(file, pattern)),
+  ])
+  fs.mkdirSync(target, { recursive: true })
+  for (const file of files) {
+    const content = overlay.has(file)
+      ? overlay.get(file)
+      : fs.readFileSync(file)
+    if (content != null) {
+      fs.writeFileSync(path.join(target, path.basename(file)), content)
+    }
+  }
+}
+
+/**
  * @param {string} packageDir repo-relative
  * @param {string} absoluteDir
  * @param {string} outDir
@@ -295,6 +321,9 @@ async function buildPackageInto(packageDir, absoluteDir, outDir, overlay) {
       logLevel: 'error',
       plugins: [overlayPlugin(overlay), config.plugins],
     })
+    if (config.copy) {
+      copyOverlaid(config.copy, absoluteDir, outDir, overlay)
+    }
   } finally {
     process.chdir(previousCwd)
   }
@@ -477,6 +506,7 @@ export function variantPlugin(packageOutDirs, { sourcemaps = false } = {}) {
   /** @type {any} */
   const plugin = {
     name: 'bundle-size-variant',
+    enforce: /** @type {const} */ ('pre'),
     /** @param {string} id */
     load(id) {
       if (!sourcemaps || id.includes('?') || !/\.[cm]?jsx?$/.test(id)) {

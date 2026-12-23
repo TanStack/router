@@ -61,7 +61,7 @@ export async function buildWorktreePackages() {
   stampWorktreeBuild()
 }
 
-function sourceFiles(dir: string) {
+function filesIn(dir: string) {
   return fs
     .readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
@@ -69,30 +69,40 @@ function sourceFiles(dir: string) {
     .sort()
 }
 
-function sourceHash(name: string) {
-  const src = path.join(repoRoot, 'packages', name, 'src')
+/** A package's sources and what builds them. */
+function buildInputs(name: string) {
+  const dir = path.join(repoRoot, 'packages', name)
+  return [
+    ...filesIn(path.join(dir, 'src')),
+    ...fs
+      .readdirSync(dir)
+      .filter((file) => /^(tsdown|tsconfig)\b/.test(file))
+      .map((file) => path.join(dir, file)),
+    path.join(repoRoot, 'scripts/tsdown-config.js'),
+    path.join(repoRoot, 'tsconfig.json'),
+  ]
+}
+
+function inputHash(name: string) {
   return sha256(
-    sourceFiles(src)
+    buildInputs(name)
       .map(
         (file) =>
-          `${path.relative(src, file)}\0${sha256(fs.readFileSync(file))}`,
+          `${path.relative(repoRoot, file)}\0${sha256(fs.readFileSync(file))}`,
       )
       .join('\n'),
   )
 }
 
-function newestMtime(dir: string) {
-  return Math.max(
-    0,
-    ...sourceFiles(dir).map((file) => fs.statSync(file).mtimeMs),
-  )
+function newestMtime(files: Array<string>) {
+  return Math.max(0, ...files.map((file) => fs.statSync(file).mtimeMs))
 }
 
 const buildStamp = path.join(cacheDir, 'worktree-build.json')
 
 const distOf = (name: string) => path.join(repoRoot, 'packages', name, 'dist')
 
-/** Records the sources each worktree package's current dist was built from. */
+/** Records the inputs each worktree package's current dist was built from. */
 function stampWorktreeBuild() {
   fs.mkdirSync(cacheDir, { recursive: true })
   fs.writeFileSync(
@@ -101,14 +111,14 @@ function stampWorktreeBuild() {
       Object.fromEntries(
         PACKAGES.map((name) => [
           name,
-          { dist: newestMtime(distOf(name)), sources: sourceHash(name) },
+          { dist: newestMtime(filesIn(distOf(name))), inputs: inputHash(name) },
         ]),
       ),
     ),
   )
 }
 
-function readBuildStamp(): Record<string, { dist: number; sources: string }> {
+function readBuildStamp(): Record<string, { dist: number; inputs: string }> {
   try {
     return JSON.parse(fs.readFileSync(buildStamp, 'utf8'))
   } catch {
@@ -117,26 +127,29 @@ function readBuildStamp(): Record<string, { dist: number; sources: string }> {
 }
 
 /**
- * With `--no-build`, the worktree's dist must come from its current sources;
- * otherwise a run would silently measure an old build (for example one made
- * before a patch was reverted). A dist unchanged since the harness last built
- * it is checked by source hash; any other build by modification time.
+ * With `--no-build`, the worktree's dist must come from its current sources
+ * and build setup; otherwise a run would silently measure an old build (for
+ * example one made before a patch was reverted). A dist unchanged since the
+ * harness last built it is checked by input hash; any other build by
+ * modification time.
  */
 function assertWorktreeBuildFresh() {
   const stamp = readBuildStamp()
   const stale = PACKAGES.filter((name) => {
-    const dist = fs.existsSync(distOf(name)) ? newestMtime(distOf(name)) : 0
+    const dist = fs.existsSync(distOf(name))
+      ? newestMtime(filesIn(distOf(name)))
+      : 0
     if (!dist) {
       return true
     }
     if (stamp[name]?.dist === dist) {
-      return stamp[name].sources !== sourceHash(name)
+      return stamp[name].inputs !== inputHash(name)
     }
-    return newestMtime(path.join(repoRoot, 'packages', name, 'src')) > dist
+    return newestMtime(buildInputs(name)) > dist
   })
   if (stale.length) {
     throw new UsageError(
-      `--no-build: the built packages do not match their sources (${stale.join(', ')}). Drop --no-build to rebuild them.`,
+      `--no-build: the built packages do not match their sources or build config (${stale.join(', ')}). Drop --no-build to rebuild them.`,
     )
   }
 }

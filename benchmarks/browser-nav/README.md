@@ -185,11 +185,12 @@ from the intended variant. The CLI notes when both variants produce identical
 JavaScript, which means the run is an A/A comparison.
 
 `--no-build` skips the Nx build, so the worktree's `dist/` may be stale. After
-each build it runs, the harness records a hash of the router sources
-(`.cache/worktree-build.json`). With `--no-build` it stops with exit 2 when
-the sources no longer match, for example after a patch was reverted. A
-`dist/` built outside the harness is checked by modification time instead
-(sources newer than `dist/`). `pin --no-build` applies the same check.
+each build it runs, the harness records a hash of the router sources and
+their build config (`.cache/worktree-build.json`). With `--no-build` it stops
+with exit 2 when they no longer match, for example after a patch was reverted.
+A `dist/` built outside the harness is checked by modification time instead
+(sources or build config newer than `dist/`). `pin --no-build` applies the
+same check.
 
 ## Scenarios
 

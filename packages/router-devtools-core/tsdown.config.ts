@@ -9,6 +9,8 @@ export default packageConfig({
   unbundle: false,
   // The devtools ship their own Solid 2, everything else is external.
   deps: { neverBundle: [/^@tanstack\//, 'csstype'], onlyBundle: false },
+  // tsdown builds CommonJS for Node, which would bundle Solid's server build.
+  inputOptions: { platform: 'neutral' },
   plugins: [
     solid(),
     {

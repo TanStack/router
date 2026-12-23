@@ -6,7 +6,7 @@ import { repoRoot } from './git-diff.mjs'
 
 export const workRoot = path.join(repoRoot, 'benchmarks/bundle-size/.work')
 // Bump when the variant build or cache layout changes so cached builds are rebuilt.
-export const CACHE_VERSION = '5'
+export const CACHE_VERSION = '6'
 
 /** @type {Map<string, {dir: string, json: any}> | undefined} */
 let workspacePackages

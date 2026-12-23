@@ -77,5 +77,15 @@
     "csstype": {
       "optional": true
     }
+  },
+  "nx": {
+    "targets": {
+      "test:unit": {
+        "dependsOn": [
+          "^build",
+          "build"
+        ]
+      }
+    }
   }
 }
