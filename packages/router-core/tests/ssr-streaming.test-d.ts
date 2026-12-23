@@ -1,8 +1,10 @@
 import { expectTypeOf, test } from 'vitest'
-import { BaseRootRoute, BaseRoute } from '../src'
-import { createRequestHandler } from '../src/ssr/server'
-import { createTestRouter } from './routerTestUtils'
-import type { SsrStreamingOption } from '../src/ssr/server'
+import { BaseRootRoute, BaseRoute, RouterCore } from '@tanstack/router-core'
+import { createRequestHandler } from '@tanstack/router-core/ssr/server'
+import type { GetStoreConfig } from '@tanstack/router-core'
+import type { SsrStreamingOption } from '@tanstack/router-core/ssr/server'
+
+declare const getStoreConfig: GetStoreConfig
 
 function checkStreamingInference() {
   const root = new BaseRootRoute({
@@ -31,7 +33,8 @@ function checkStreamingInference() {
     },
   })
   const routeTree = root.addChildren([article.addChildren([revision])])
-  const createRouter = () => createTestRouter({ routeTree, isServer: true })
+  const createRouter = () =>
+    new RouterCore({ routeTree, isServer: true }, getStoreConfig)
   const request = new Request('http://localhost/articles/42')
   return createRequestHandler({
     createRouter,

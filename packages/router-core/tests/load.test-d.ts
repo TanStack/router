@@ -5,7 +5,7 @@ import type {
   RegisteredRouter,
   RouteIds,
   RouterReadableStore,
-} from '../src'
+} from '@tanstack/router-core'
 
 test('route readers are optional and publications contain complete matches', () => {
   const stores = {} as RegisteredRouter['stores']

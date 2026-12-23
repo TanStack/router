@@ -1,6 +1,6 @@
 import { expectTypeOf, test } from 'vitest'
-import { createRootRoute, createRouter } from '../src'
-import type { ErrorComponentProps } from '../src'
+import { createRootRoute, createRouter } from '@tanstack/vue-router'
+import type { ErrorComponentProps } from '@tanstack/vue-router'
 
 test('only boundary errors default to unknown', () => {
   expectTypeOf<ErrorComponentProps['error']>().toEqualTypeOf<unknown>()

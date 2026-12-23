@@ -4,7 +4,7 @@ import {
   createRoute,
   createRouter,
   useLoaderData,
-} from '../src'
+} from '@tanstack/react-router'
 
 test('when there is no loaders', () => {
   const rootRoute = createRootRoute()

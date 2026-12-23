@@ -1,0 +1,86 @@
+{
+  "name": "tanstack-router-e2e-type-compat",
+  "private": true,
+  "type": "module",
+  "files": [
+    "check.mjs",
+    "entrypoints",
+    "tests",
+    "tsconfig*.json"
+  ],
+  "scripts": {
+    "test:types": "node collect-tests.mjs && node ../../scripts/e2e/run-as-installed.mjs check",
+    "check": "node check.mjs"
+  },
+  "dependencies": {
+    "@tanstack/arktype-adapter": "workspace:^",
+    "@tanstack/eslint-plugin-router": "workspace:^",
+    "@tanstack/react-router": "workspace:^",
+    "@tanstack/react-router-devtools": "workspace:^",
+    "@tanstack/react-router-ssr-query": "workspace:^",
+    "@tanstack/react-start": "workspace:^",
+    "@tanstack/react-start-client": "workspace:^",
+    "@tanstack/router-cli": "workspace:^",
+    "@tanstack/router-core": "workspace:^",
+    "@tanstack/router-devtools": "workspace:^",
+    "@tanstack/router-plugin": "workspace:^",
+    "@tanstack/router-vite-plugin": "workspace:^",
+    "@tanstack/solid-router": "workspace:^",
+    "@tanstack/solid-router-devtools": "workspace:^",
+    "@tanstack/solid-router-ssr-query": "workspace:^",
+    "@tanstack/solid-start": "workspace:^",
+    "@tanstack/solid-start-client": "workspace:^",
+    "@tanstack/start-client-core": "workspace:^",
+    "@tanstack/start-fn-stubs": "workspace:^",
+    "@tanstack/start-server-core": "workspace:^",
+    "@tanstack/start-static-server-functions": "workspace:^",
+    "@tanstack/valibot-adapter": "workspace:^",
+    "@tanstack/vue-router": "workspace:^",
+    "@tanstack/vue-router-devtools": "workspace:^",
+    "@tanstack/vue-router-ssr-query": "workspace:^",
+    "@tanstack/vue-start": "workspace:^",
+    "@tanstack/zod-adapter": "workspace:^",
+    "arktype": "^2.1.7",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "solid-js": "catalog:",
+    "valibot": "1.0.0-beta.15",
+    "vue": "catalog:",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@rsbuild/core": "^2.3.1",
+    "@tanstack/react-query": "catalog:",
+    "@tanstack/solid-query": "catalog:",
+    "@tanstack/vue-query": "catalog:",
+    "@types/babel__core": "^7.20.5",
+    "@types/babel__generator": "^7.27.0",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "eslint": "^9.22.0",
+    "typescript58": "npm:typescript@5.8",
+    "typescript59": "npm:typescript@5.9",
+    "typescript60": "npm:typescript@6.0",
+    "typescript70": "npm:typescript@7.0",
+    "typescript71": "npm:typescript@7.1",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  },
+  "nx": {
+    "targets": {
+      "test:types": {
+        "inputs": [
+          "default",
+          "^production",
+          "dependentTaskOutputs",
+          "{workspaceRoot}/packages/*/tests/**/*.test-d.*",
+          "{workspaceRoot}/packages/*/src/tests/**/*.test-d.*",
+          "{workspaceRoot}/packages/router-generator/tests/generator/nested/**/*",
+          "{workspaceRoot}/pnpm-lock.yaml",
+          "{workspaceRoot}/scripts/e2e/run-as-installed.mjs"
+        ]
+      }
+    }
+  }
+}

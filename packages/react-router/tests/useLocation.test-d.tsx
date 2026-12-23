@@ -1,6 +1,11 @@
 import { expectTypeOf, test } from 'vitest'
-import { createRootRoute, createRoute, createRouter, useLocation } from '../src'
-import type { ParsedLocation } from '../src'
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  useLocation,
+} from '@tanstack/react-router'
+import type { ParsedLocation } from '@tanstack/react-router'
 
 const rootRoute = createRootRoute()
 

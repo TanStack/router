@@ -3,7 +3,10 @@
   "compilerOptions": {
     "jsx": "preserve",
     "jsxImportSource": "solid-js",
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@tanstack/solid-router": ["./src/index.tsx"]
+    }
   },
   "include": ["src", "tests", "vite.config.ts", "eslint.config.ts"]
 }

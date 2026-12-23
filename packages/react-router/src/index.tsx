@@ -138,8 +138,6 @@ export {
   createLazyFileRoute,
 } from './fileRoute'
 
-export * from './history'
-
 export { lazyRouteComponent } from './lazyRouteComponent'
 
 export { useLinkProps, createLink, Link, linkOptions } from './link'

@@ -1,0 +1,5 @@
+export type * as Router from '@tanstack/solid-router'
+export type * as RouterPlugin from '@tanstack/router-plugin/vite'
+export type * as Start from '@tanstack/solid-start'
+export type * as StartServer from '@tanstack/solid-start/server'
+export type * as StartPlugin from '@tanstack/solid-start/plugin/vite'

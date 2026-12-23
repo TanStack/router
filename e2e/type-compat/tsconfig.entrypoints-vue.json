@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "skipLibCheck": false,
+    "jsx": "preserve",
+    "jsxImportSource": "vue"
+  },
+  "files": ["entrypoints/vue.ts"]
+}

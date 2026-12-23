@@ -5,14 +5,14 @@ import {
   createRoute,
   createRouter,
   redirect,
-} from '../src'
+} from '@tanstack/react-router'
 import type {
   BuildLocationFn,
   ControlledPromise,
   NavigateFn,
   NavigateOptions,
   SearchSchemaInput,
-} from '../src'
+} from '@tanstack/react-router'
 import type {
   AnyRoute,
   AnyRouter,

@@ -5,7 +5,7 @@ import type {
   SerializationError,
   TsrSerializable,
   ValidateSerializable,
-} from '../src/ssr/serializer/transformer'
+} from '@tanstack/router-core'
 
 describe('Serializer', () => {
   it('fails for non-serializable types', () => {

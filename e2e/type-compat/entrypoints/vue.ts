@@ -1,0 +1,5 @@
+export type * as Router from '@tanstack/vue-router'
+export type * as RouterPlugin from '@tanstack/router-plugin/vite'
+export type * as Start from '@tanstack/vue-start'
+export type * as StartServer from '@tanstack/vue-start/server'
+export type * as StartPlugin from '@tanstack/vue-start/plugin/vite'

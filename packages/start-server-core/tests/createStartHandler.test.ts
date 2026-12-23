@@ -57,6 +57,12 @@ import type {
   RouterEntry,
 } from '@tanstack/start-client-core'
 
+declare module '@tanstack/history' {
+  interface HistoryState {
+    toJSON?: () => { serialized: boolean }
+  }
+}
+
 type TestRouteHandlerFn<TContext = undefined> = RouteMethodHandlerFn<
   {},
   AnyRoute,

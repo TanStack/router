@@ -3,7 +3,11 @@
   "compilerOptions": {
     "jsx": "react-jsx",
     "module": "esnext",
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@tanstack/react-start-client/hydration": ["./src/hydration.ts"],
+      "@tanstack/react-start-client/Hydrate": ["./src/Hydrate.tsx"]
+    }
   },
   "include": ["src", "vite.config.ts"]
 }
