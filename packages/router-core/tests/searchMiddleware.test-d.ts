@@ -2,6 +2,7 @@ import { describe, expectTypeOf, test } from 'vitest'
 import {
   BaseRootRoute,
   BaseRoute,
+  retainSearchParams,
   stripSearchParams,
   type ValidatorAdapter,
 } from '../src'
@@ -71,6 +72,49 @@ describe('search middlewares', () => {
       search: {
         middlewares: [stripSearchParams({ foo: 'default' })],
       },
+    })
+  })
+
+  describe('on a route that only inherits a search schema', () => {
+    type RootSearch = {
+      page: number
+      q?: string
+    }
+
+    const rootRoute = new BaseRootRoute({
+      validateSearch: (search: RootSearch): RootSearch => search,
+    })
+
+    test('should allow retaining and stripping inherited keys', () => {
+      new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/posts',
+        search: {
+          middlewares: [
+            retainSearchParams(['page']),
+            retainSearchParams(['q']),
+            retainSearchParams(['page', 'q']),
+            retainSearchParams(true),
+            stripSearchParams(['q']),
+            stripSearchParams({ page: 1 }),
+          ],
+        },
+      })
+    })
+
+    test('should reject unknown keys', () => {
+      new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/posts',
+        search: {
+          middlewares: [
+            // @ts-expect-error - no route has this search param
+            retainSearchParams(['unknown']),
+            // @ts-expect-error - no route has this search param
+            stripSearchParams(['unknown']),
+          ],
+        },
+      })
     })
   })
 })
