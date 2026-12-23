@@ -70,21 +70,6 @@ export function scenarioCachePackageDirs(scenario) {
   )
 }
 
-/** @param {unknown[]} plugins */
-async function flattenPlugins(plugins) {
-  /** @type {any[]} */
-  const result = []
-  for (const item of plugins) {
-    const plugin = await item
-    if (Array.isArray(plugin)) {
-      result.push(...(await flattenPlugins(plugin)))
-    } else if (plugin) {
-      result.push(plugin)
-    }
-  }
-  return result
-}
-
 const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mts', '.mjs']
 
 /**
@@ -95,7 +80,6 @@ const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mts', '.mjs']
 function overlayPlugin(overlay) {
   return {
     name: 'bundle-size-overlay',
-    enforce: /** @type {const} */ ('pre'),
     /**
      * @param {string} source
      * @param {string | undefined} importer
@@ -281,8 +265,31 @@ export async function buildPackageVariant(packageDir, overlay) {
   return { outDir, cached: false, durationMs: performance.now() - started }
 }
 
-/** @type {Map<string, {vite: any, config: any, plugins: any[], tscProject: string | undefined}>} */
-const loadedPackageConfigs = new Map()
+/**
+ * Copies files that the package publishes as source, such as Start's default
+ * entries, from disk plus `overlay`.
+ * @param {{from: string, to: string}} copy the package's tsdown `copy` option
+ * @param {string} absoluteDir
+ * @param {string} outDir stands in for `dist`
+ * @param {Overlay} overlay
+ */
+function copyOverlaid({ from, to }, absoluteDir, outDir, overlay) {
+  const target = path.join(outDir, path.relative('dist', to))
+  const pattern = path.join(absoluteDir, from)
+  const files = new Set([
+    ...fs.globSync(pattern),
+    ...[...overlay.keys()].filter((file) => path.matchesGlob(file, pattern)),
+  ])
+  fs.mkdirSync(target, { recursive: true })
+  for (const file of files) {
+    const content = overlay.has(file)
+      ? overlay.get(file)
+      : fs.readFileSync(file)
+    if (content != null) {
+      fs.writeFileSync(path.join(target, path.basename(file)), content)
+    }
+  }
+}
 
 /**
  * @param {string} packageDir repo-relative
@@ -291,66 +298,44 @@ const loadedPackageConfigs = new Map()
  * @param {Overlay} overlay
  */
 async function buildPackageInto(packageDir, absoluteDir, outDir, overlay) {
+  const configFile = path.join(absoluteDir, 'tsdown.config.ts')
+  if (!fs.existsSync(configFile)) {
+    throw new Error(`No tsdown config found in ${packageDir}`)
+  }
+  const { build } = await import('tsdown')
+  // Plugins read the cwd when the config creates them.
   const previousCwd = process.cwd()
   process.chdir(absoluteDir)
   try {
-    let cached = loadedPackageConfigs.get(absoluteDir)
-    if (!cached) {
-      const requireFromPackage = createRequire(
-        path.join(absoluteDir, 'package.json'),
-      )
-      const vite = await import(
-        pathToFileURL(requireFromPackage.resolve('vite')).href
-      )
-      const configFile = ['vite.config.ts', 'vite.config.mts', 'vite.config.js']
-        .map((name) => path.join(absoluteDir, name))
-        .find((file) => fs.existsSync(file))
-      if (!configFile) {
-        throw new Error(`No Vite config found in ${packageDir}`)
-      }
-      const loaded = await vite.loadConfigFromFile(
-        { command: 'build', mode: 'production' },
-        configFile,
-        absoluteDir,
-        'silent',
-      )
-      const config = loaded.config
-      const plugins = (await flattenPlugins(config.plugins || [])).filter(
-        (plugin) => !/dts/.test(plugin.name || ''),
-      )
-      if (!config.build?.lib) {
-        throw new Error(`${packageDir} is not built in Vite library mode`)
-      }
-      const packageJson = JSON.parse(
-        fs.readFileSync(path.join(absoluteDir, 'package.json'), 'utf8'),
-      )
-      const tscProject = /\btsc\s+-p\s+(\S+)/.exec(
-        packageJson.scripts?.build || '',
-      )?.[1]
-      cached = { vite, config, plugins, tscProject }
-      loadedPackageConfigs.set(absoluteDir, cached)
-    }
-
-    await cached.vite.build({
-      ...cached.config,
-      configFile: false,
-      root: absoluteDir,
-      mode: 'production',
-      logLevel: 'silent',
-      plugins: [overlayPlugin(overlay), ...cached.plugins],
-      build: {
-        ...cached.config.build,
-        outDir,
-        emptyOutDir: true,
-        lib: { ...cached.config.build.lib, formats: ['es'] },
-      },
+    const { default: config } = await import(pathToFileURL(configFile).href)
+    await build({
+      ...config,
+      config: false,
+      cwd: absoluteDir,
+      format: 'esm',
+      // Same depth as `dist/esm`, which the scenarios resolve.
+      outDir: path.join(outDir, 'esm'),
+      clean: false,
+      copy: undefined,
+      dts: false,
+      logLevel: 'error',
+      plugins: [overlayPlugin(overlay), config.plugins],
     })
-
-    if (cached.tscProject) {
-      await transpileTscOutput(absoluteDir, cached.tscProject, outDir, overlay)
+    if (config.copy) {
+      copyOverlaid(config.copy, absoluteDir, outDir, overlay)
     }
   } finally {
     process.chdir(previousCwd)
+  }
+
+  const packageJson = JSON.parse(
+    fs.readFileSync(path.join(absoluteDir, 'package.json'), 'utf8'),
+  )
+  const tscProject = /\btsc\s+-p\s+(\S+)/.exec(
+    packageJson.scripts?.build || '',
+  )?.[1]
+  if (tscProject) {
+    await transpileTscOutput(absoluteDir, tscProject, outDir, overlay)
   }
 }
 

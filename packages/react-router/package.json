@@ -1,6 +1,6 @@
 {
   "name": "@tanstack/react-router",
-  "version": "1.171.0",
+  "version": "1.172.1",
   "description": "Modern and scalable routing for React applications",
   "author": "Tanner Linsley",
   "license": "MIT",
@@ -32,7 +32,7 @@
     "test:perf": "vitest bench",
     "test:perf:dev": "pnpm run test:perf --watch --hideSkippedTests",
     "test:build": "publint --strict && attw --ignore-rules no-resolution --pack .",
-    "build": "vite build"
+    "build": "tsdown"
   },
   "type": "module",
   "types": "dist/esm/index.d.ts",
@@ -103,7 +103,6 @@
     "react-dom": "catalog:",
     "vite": "*",
     "zod": "catalog:",
-    "@tanstack/vite-config": "catalog:",
     "vitest": "catalog:",
     "jsdom": "catalog:",
     "@eslint-react/eslint-plugin": "catalog:",
