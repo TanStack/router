@@ -53,3 +53,33 @@ describe('masked location remnants in history state', () => {
     expect(history.location.state.__tempLocation).toBeUndefined()
   })
 })
+
+test.each([
+  { from: '/pretty', to: undefined },
+  { from: undefined, to: '/pretty' },
+  { from: '/pretty', to: '/other' },
+])(
+  'navigating to the same route changes the mask from $from to $to',
+  async ({ from, to }) => {
+    const rootRoute = new BaseRootRoute({})
+    const routeTree = rootRoute.addChildren(
+      ['/', '/real', '/pretty', '/other'].map(
+        (path) => new BaseRoute({ getParentRoute: () => rootRoute, path }),
+      ),
+    )
+    const history = createMemoryHistory({ initialEntries: ['/'] })
+    const router = createTestRouter({ routeTree, history })
+    await router.load()
+
+    await router.navigate({
+      to: '/real',
+      mask: from ? { to: from } : undefined,
+    })
+    expect(history.location.href).toBe(from ?? '/real')
+
+    await router.navigate({ to: '/real', mask: to ? { to } : undefined })
+    expect(history.location.href).toBe(to ?? '/real')
+    expect(router.state.location.pathname).toBe('/real')
+    expect(router.state.location.maskedLocation?.pathname).toBe(to)
+  },
+)
