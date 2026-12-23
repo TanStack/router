@@ -68,14 +68,14 @@ export function getLinkState(
           current.startsWith(target) &&
           (current.length === target.length ||
             current[target.length] === '/')) &&
+      (!activeOptions?.includeHash || hash === next.hash) &&
       (!(activeOptions?.includeSearch ?? true) ||
         deepEqual(
           location.search,
           next.search,
           !exact,
           activeOptions?.explicitUndefined,
-        )) &&
-      (!activeOptions?.includeHash || hash === next.hash)
+        ))
   }
 
   const destination = next?.href
