@@ -2255,8 +2255,17 @@ export class RouterCore<
     }
 
     let historyAction: HistoryAction | undefined
+    // Compare pathnames with trailing-slash normalization only when the
+    // trailingSlash mode does not preserve them, and never normalize the
+    // search or hash: a hash ending in `/` is a different location.
+    const locationKey = (location: ParsedLocation) =>
+      this.options.trailingSlash === 'preserve'
+        ? location.href
+        : `${trimPathRight(location.pathname)}${location.searchStr}${
+            location.hash ? `#${location.hash}` : ''
+          }`
     const isSameLocation =
-      trimPathRight(this.latestLocation.href) === trimPathRight(next.href) &&
+      locationKey(this.latestLocation) === locationKey(next) &&
       deepEqual(
         _getUserHistoryState(next.state),
         _getUserHistoryState(this.latestLocation.state),
