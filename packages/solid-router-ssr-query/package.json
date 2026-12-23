@@ -1,6 +1,6 @@
 {
   "name": "@tanstack/solid-router-ssr-query",
-  "version": "1.167.3",
+  "version": "1.167.4",
   "description": "Modern and scalable routing for Solid applications",
   "author": "Tanner Linsley",
   "license": "MIT",
@@ -30,7 +30,7 @@
     "test:unit": "exit 0; vitest",
     "test:unit:dev": "pnpm run test:unit --watch",
     "test:build": "publint --strict && attw --ignore-rules no-resolution --pack .",
-    "build": "vite build"
+    "build": "tsdown"
   },
   "type": "module",
   "types": "dist/esm/index.d.ts",
@@ -67,7 +67,6 @@
     "solid-js": "catalog:",
     "vite": "*",
     "vite-plugin-solid": "catalog:",
-    "@tanstack/vite-config": "catalog:",
     "vitest": "catalog:",
     "jsdom": "catalog:",
     "@arethetypeswrong/cli": "catalog:",

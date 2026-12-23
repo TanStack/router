@@ -1,8 +1,7 @@
-import { defineConfig, mergeConfig } from 'vitest/config'
-import { tanstackViteConfig } from '@tanstack/vite-config'
+import { defineConfig } from 'vitest/config'
 import packageJson from './package.json'
 
-const config = defineConfig({
+export default defineConfig({
   test: {
     name: packageJson.name,
     dir: './tests',
@@ -10,12 +9,3 @@ const config = defineConfig({
     typecheck: { enabled: true },
   },
 })
-
-export default mergeConfig(
-  config,
-  tanstackViteConfig({
-    tsconfigPath: './tsconfig.build.json',
-    entry: './src/index.ts',
-    srcDir: './src',
-  }),
-)

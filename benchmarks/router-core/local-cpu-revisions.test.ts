@@ -51,6 +51,7 @@ function fixture(t: TestContext) {
       '--',
       'benchmarks',
       'packages',
+      'scripts',
       'package.json',
       'pnpm-lock.yaml',
       'pnpm-workspace.yaml',
@@ -75,24 +76,34 @@ function fixture(t: TestContext) {
   write('tsconfig.json', {})
   write('pnpm-workspace.yaml', workspace)
   const packageManager = 'pnpm@12.18.0'
-  write('package.json', { packageManager, devDependencies: { vite: '1' } })
+  write('package.json', {
+    packageManager,
+    devDependencies: { vite: '1', tsdown: '1' },
+  })
+  write('scripts/tsdown-config.js', '')
   write('benchmarks/local-cpu-reporter.mjs', '')
   write('benchmarks/cpu-simulation.ts', '')
   write(`${core}/package.json`, {
     name: '@tanstack/router-core',
     type: 'module',
-    scripts: { build: 'vite build', postinstall: 'exit 9' },
+    scripts: { build: 'tsdown', postinstall: 'exit 9' },
     exports: {
       '.': './dist/esm/index.js',
       './isServer': { browser: './dist/esm/isServer/client.js' },
     },
   })
   const importers: Record<string, object> = {
-    '.': { devDependencies: { vite: { version: '1', specifier: '1' } } },
+    '.': {
+      devDependencies: {
+        vite: { version: '1', specifier: '1' },
+        tsdown: { version: '1', specifier: '1' },
+      },
+    },
     [core]: {},
   }
   const versions: Record<string, string> = {
     vite: '1',
+    tsdown: '1',
     vitest: '1',
     [plugin]: '6.1.1',
     axios: '1.21.1',
@@ -108,6 +119,7 @@ function fixture(t: TestContext) {
     })
   }
   link('node_modules/vite', installed('vite'))
+  link('node_modules/tsdown', installed('tsdown'))
   link(join(installed(plugin), '../../axios'), installed('axios'))
   for (const suite of ['router-core', 'client-nav', 'ssr']) {
     const dir = `benchmarks/${suite}`
@@ -150,6 +162,7 @@ function fixture(t: TestContext) {
     ),
     snapshots: {
       'vite@1': {},
+      'tsdown@1': {},
       'vitest@1': {},
       [`${plugin}@6.1.1`]: { dependencies: { axios: '1.21.1' } },
       'axios@1.21.1': {},
@@ -171,16 +184,21 @@ function fixture(t: TestContext) {
     import fs from 'node:fs'
     import { dirname, join } from 'node:path'
     if (process.env.NODE_ENV !== 'production') throw Error('not production')
-    if (process.argv.includes('--config')) {
-      const app = dirname(process.argv.at(-1))
-      const out = join(app, app.includes('/ssr/') ? 'dist/server/server.js' : 'dist/app.js')
-      fs.mkdirSync(dirname(out), { recursive: true })
-      fs.writeFileSync(out, 'built ' + process.argv.at(-1))
-    } else {
-      fs.mkdirSync('dist/esm/isServer', { recursive: true })
-      fs.copyFileSync('src/index.js', 'dist/esm/index.js')
-      fs.writeFileSync('dist/esm/isServer/client.js', 'export const isServer = false')
-    }
+    const app = dirname(process.argv.at(-1))
+    const out = join(app, app.includes('/ssr/') ? 'dist/server/server.js' : 'dist/app.js')
+    fs.mkdirSync(dirname(out), { recursive: true })
+    fs.writeFileSync(out, 'built ' + process.argv.at(-1))
+  `,
+  )
+  const tsdown = join(installed('tsdown'), 'dist/run.mjs')
+  write(
+    tsdown,
+    `
+    import fs from 'node:fs'
+    if (process.env.NODE_ENV !== 'production') throw Error('not production')
+    fs.mkdirSync('dist/esm/isServer', { recursive: true })
+    fs.copyFileSync('src/index.js', 'dist/esm/index.js')
+    fs.writeFileSync('dist/esm/isServer/client.js', 'export const isServer = false')
   `,
   )
   write(
@@ -232,7 +250,7 @@ function fixture(t: TestContext) {
   }
   write('benchmarks/ssr/vitest.vue.config.ts', 'export default {}')
   const after = commit()
-  return { cache, file, before, after, vite, installed, lock, git, commit }
+  return { cache, file, before, after, tsdown, installed, lock, git, commit }
 }
 
 test('checks committed workspace resolutions before reusing production builds', async (t) => {
@@ -445,7 +463,7 @@ test('direct doctor reports independent failures without running tools or changi
 })
 
 test('rejects incomplete builds, unsafe refs and stale direct or transitive inputs', async (t) => {
-  const { cache, vite, installed, lock } = fixture(t)
+  const { cache, tsdown, installed, lock } = fixture(t)
   const run = () => withCpuRevisions(options, async () => {}, cache)
   await assert.rejects(
     withCpuRevisions(
@@ -455,10 +473,10 @@ test('rejects incomplete builds, unsafe refs and stale direct or transitive inpu
     ),
     /git rev-parse/,
   )
-  write(vite, 'process.exit(7)')
+  write(tsdown, 'process.exit(7)')
   await assert.rejects(run(), /Command failed/)
   assert.deepEqual(fs.readdirSync(cache), [])
-  write(vite, '')
+  write(tsdown, '')
   await assert.rejects(run(), /Incomplete production build/)
   write(join(installed(plugin), 'package.json'), {
     name: plugin,
