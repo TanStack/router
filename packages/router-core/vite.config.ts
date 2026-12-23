@@ -1,19 +1,11 @@
 import path from 'node:path'
-import { defineConfig, mergeConfig } from 'vitest/config'
-import { tanstackViteConfig } from '@tanstack/vite-config'
+import { defineConfig } from 'vitest/config'
 import minifyScriptPlugin from './vite-minify-plugin'
 import packageJson from './package.json'
 import type { ViteUserConfig } from 'vitest/config'
 
-const config = defineConfig({
+export default defineConfig({
   plugins: [minifyScriptPlugin()] as ViteUserConfig['plugins'],
-  build: {
-    rolldownOptions: {
-      output: {
-        topLevelVar: false,
-      },
-    },
-  },
   test: {
     name: packageJson.name,
     dir: './tests',
@@ -45,22 +37,3 @@ const config = defineConfig({
     ],
   },
 })
-
-export default mergeConfig(
-  config,
-  tanstackViteConfig({
-    entry: [
-      './src/index.ts',
-      './src/ssr/client.ts',
-      './src/ssr/server.ts',
-      './src/scroll-restoration-script/client.ts',
-      './src/scroll-restoration-script/server.ts',
-      './src/isServer/server.ts',
-      './src/isServer/client.ts',
-      './src/isServer/development.ts',
-    ],
-    srcDir: './src',
-    externalDeps: ['@tanstack/router-core/isServer'],
-    tsconfigPath: './tsconfig.build.json',
-  }),
-)

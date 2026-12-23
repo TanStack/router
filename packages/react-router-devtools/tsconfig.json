@@ -5,5 +5,5 @@
     "jsxImportSource": "react",
     "types": ["node"]
   },
-  "include": ["src", "tests", "vite.config.ts"]
+  "include": ["src", "tests", "tsdown.config.ts"]
 }

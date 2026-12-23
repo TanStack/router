@@ -2,7 +2,7 @@ import { createRequire } from 'node:module'
 import { expect, vi } from 'vitest'
 import { ssrBench } from '../../../bench'
 import { getRouter } from './src/router'
-import type * as EarlyHints from '../../../../../packages/start-server-core/dist/esm/early-hints.js'
+import type * as EarlyHints from '../../../../../packages/start-server-core/src/early-hints'
 
 // Vitest runs Vite in serve mode. Use the production collector in this worker.
 vi.stubEnv('TSS_DEV_SERVER', 'false')
