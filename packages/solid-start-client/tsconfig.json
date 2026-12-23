@@ -9,5 +9,5 @@
       "@tanstack/solid-start-client/Hydrate": ["./src/Hydrate.tsx"]
     }
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "vite.config.ts", "tsdown.config.ts"]
 }

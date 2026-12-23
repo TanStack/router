@@ -1,6 +1,6 @@
 {
   "name": "@tanstack/router-utils",
-  "version": "1.163.0",
+  "version": "1.163.1",
   "description": "Modern and scalable routing for React applications",
   "author": "Tanner Linsley",
   "license": "MIT",
@@ -29,7 +29,7 @@
     "test:types": "tsc",
     "test:unit": "vitest",
     "test:build": "publint --strict && attw --ignore-rules no-resolution --pack .",
-    "build": "vite build"
+    "build": "tsdown"
   },
   "type": "module",
   "types": "dist/esm/index.d.ts",
@@ -70,7 +70,6 @@
     "@types/babel__generator": "^7.27.0",
     "vite": "*",
     "@types/node": ">=20",
-    "@tanstack/vite-config": "catalog:",
     "vitest": "catalog:",
     "@arethetypeswrong/cli": "catalog:",
     "publint": "catalog:",

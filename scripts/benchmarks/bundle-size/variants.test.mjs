@@ -78,7 +78,7 @@ test('keeps the requested ranking scenario first, including aliases', () => {
 })
 
 /** @param {import('node:test').TestContext} t */
-function adapterFixture(t) {
+function workspaceFixture(t) {
   const root = fs.mkdtempSync(
     path.join(fs.realpathSync(os.tmpdir()), 'bundle-variants-'),
   )
@@ -95,8 +95,15 @@ function adapterFixture(t) {
     fs.writeFileSync(target, content)
     return target
   }
+  return { root, scripts, write }
+}
+
+/** @param {import('node:test').TestContext} t */
+function adapterFixture(t) {
+  const { root, scripts, write } = workspaceFixture(t)
   write('pnpm-lock.yaml', '')
   write('tsconfig.json', '{}')
+  write('scripts/tsdown-config.js', '')
   write('benchmarks/bundle-size/tsconfig.json', '{}')
   write('benchmarks/bundle-size/scenarios/react-router-minimal/index.html', '')
   write(
@@ -259,4 +266,60 @@ test('overlays files imported with a query', async () => {
     .map((file) => fs.readFileSync(path.join(outDir, String(file)), 'utf8'))
     .join('\n')
   assert.match(output, /overlayMarker/)
+})
+
+test('replaces package imports in a Vite build', (t) => {
+  const { root, write } = workspaceFixture(t)
+  write(
+    'packages/router-core/package.json',
+    '{"name":"@tanstack/router-core","type":"module","exports":"./dist/index.js"}',
+  )
+  write('packages/router-core/dist/index.js', 'console.log("shared")')
+  write('variant/index.js', 'console.log("variant")')
+  write('entry.js', 'import "@tanstack/router-core"')
+  fs.mkdirSync(path.join(root, 'node_modules/@tanstack'), { recursive: true })
+  fs.symlinkSync(
+    path.join(root, 'packages/router-core'),
+    path.join(root, 'node_modules/@tanstack/router-core'),
+  )
+  const script = write(
+    'build.mjs',
+    `import { build } from ${JSON.stringify(import.meta.resolve('vite'))}
+    import { variantPlugin } from './scripts/benchmarks/bundle-size/variants.mjs'
+    const { output } = await build({
+      configFile: false,
+      logLevel: 'silent',
+      plugins: [variantPlugin(new Map([['packages/router-core', import.meta.dirname + '/variant']]))],
+      build: { write: false, rolldownOptions: { input: 'entry.js' } },
+    })
+    console.log(output[0].code)`,
+  )
+  const code = execFileSync(process.execPath, [script], {
+    cwd: root,
+    encoding: 'utf8',
+  })
+  assert.match(code, /variant/)
+  assert.doesNotMatch(code, /shared/)
+})
+
+test('includes overlaid default entries in Start variants', async () => {
+  const defaultEntry = path.join(
+    repoRoot,
+    'packages/react-start/src/default-entry',
+  )
+  const { outDir } = await buildPackageVariant(
+    'packages/react-start',
+    new Map([
+      [path.join(defaultEntry, 'client.tsx'), 'self.overlayMarker = 1'],
+    ]),
+  )
+  const copied = path.join(outDir, 'plugin/default-entry')
+  assert.equal(
+    fs.readFileSync(path.join(copied, 'client.tsx'), 'utf8'),
+    'self.overlayMarker = 1',
+  )
+  assert.equal(
+    fs.readFileSync(path.join(copied, 'server.ts'), 'utf8'),
+    fs.readFileSync(path.join(defaultEntry, 'server.ts'), 'utf8'),
+  )
 })

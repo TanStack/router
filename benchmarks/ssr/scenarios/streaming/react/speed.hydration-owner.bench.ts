@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { expect } from 'vitest'
 import { ssrBench } from '../../../bench'
-import type * as HydrationScripts from '../../../../../packages/router-core/dist/esm/ssr/hydrationScripts.js'
+import type * as HydrationScripts from '../../../../../packages/router-core/src/ssr/hydrationScripts'
 
 // Load the production owner without Vitest transforms or changes to other cases.
 const {
