@@ -2,7 +2,7 @@
  * Runs the packages' type tests, and checks their published declarations, with
  * every `typescriptXY` in package.json.
  */
-import { execFile } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import {
   globSync,
   mkdirSync,
@@ -68,35 +68,32 @@ if (entryPoints.length === 0) {
 // bundlers that are not installed.
 const thirdPartyError = /^\S*node_modules\/(?!\.pnpm\/|@tanstack\/)/
 
-function check(compiler) {
+// One at a time, and one program at a time: all at once needs about 20 GB of
+// memory, and a CI agent has about 8.
+const compilers = globSync('node_modules/typescript[0-9]*').sort()
+for (const compiler of compilers) {
+  const { version } = readJson(path.join(compiler, 'package.json'))
   const args = [
     path.join(compiler, 'lib/tsc.js'),
     ...['--build', '--force', '--pretty', 'false'],
+    ...(parseInt(version) >= 7 ? ['--builders', '1'] : []), // older ones always do
     ...programs,
     ...(compiler === compilers.at(-1) ? entryPoints : []),
   ]
-  return new Promise((resolve) => {
-    execFile(process.execPath, args, (failure, stdout, stderr) => {
-      // An error's further lines are indented
-      const allErrors = [...new Set(stdout.trim().split(/\n(?=\S)/))]
-      const errors = allErrors.filter((error) => !thirdPartyError.test(error))
-      // A compiler that crashed has no exit code, or writes to stderr
-      const passed =
-        !failure ||
-        (typeof failure.code === 'number' &&
-          stderr === '' &&
-          stdout !== '' &&
-          errors.length === 0)
-      const { version } = readJson(path.join(compiler, 'package.json'))
-      console.log(`${passed ? 'pass' : 'FAIL'}  TypeScript ${version}`)
-      if (!passed) {
-        console.log(errors.join('\n') || failure.message, stderr)
-        process.exitCode = 1
-      }
-      resolve()
-    })
+  const { status, signal, stdout, stderr } = spawnSync(process.execPath, args, {
+    encoding: 'utf8',
+    maxBuffer: Infinity,
   })
+  // An error's further lines are indented
+  const allErrors = [...new Set(stdout.trim().split(/\n(?=\S)/))]
+  const errors = allErrors.filter((error) => !thirdPartyError.test(error))
+  // A compiler that crashed has no exit code, or writes to stderr
+  const passed =
+    status === 0 ||
+    (status !== null && stderr === '' && stdout !== '' && errors.length === 0)
+  console.log(`${passed ? 'pass' : 'FAIL'}  TypeScript ${version}`)
+  if (!passed) {
+    console.log(errors.join('\n') || `exit code ${status}, ${signal}`, stderr)
+    process.exitCode = 1
+  }
 }
-
-const compilers = globSync('node_modules/typescript[0-9]*').sort()
-await Promise.all(compilers.map(check))
