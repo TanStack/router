@@ -1,4 +1,5 @@
 import { expectTypeOf, test } from 'vitest'
+import { TSS_SERVER_FUNCTION } from '../constants'
 import { createMiddleware } from '../createMiddleware'
 import { createServerFn } from '../createServerFn'
 import type { Register } from '@tanstack/router-core'
@@ -80,4 +81,10 @@ test('createMiddleware can validate FormData', () => {
         (input: FormData) => { output: 'string' }
       >
     >()
+})
+
+test('createServerFn has TSS_SERVER_FUNCTION symbol set', () => {
+  const fn = createServerFn().handler(() => ({}))
+  expectTypeOf(fn).toHaveProperty(TSS_SERVER_FUNCTION)
+  expectTypeOf(fn[TSS_SERVER_FUNCTION]).toEqualTypeOf<true>()
 })

@@ -4,8 +4,9 @@ import type { SerializationError } from '@tanstack/router-core'
 import type {
   CustomFetch,
   RequestServerNextFn,
-  ServerFnMeta,
 } from '@tanstack/start-client-core'
+
+type ServerFnMeta = { id: string; name: string; filename: string }
 
 test('createServeMiddleware removes middleware after middleware,', () => {
   const middleware = createMiddleware({ type: 'function' })
