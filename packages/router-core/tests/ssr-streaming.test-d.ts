@@ -33,8 +33,7 @@ function checkStreamingInference() {
     },
   })
   const routeTree = root.addChildren([article.addChildren([revision])])
-  const createRouter = () =>
-    new RouterCore({ routeTree, isServer: true }, getStoreConfig)
+  const createRouter = () => new RouterCore({ routeTree }, getStoreConfig)
   const request = new Request('http://localhost/articles/42')
   return createRequestHandler({
     createRouter,

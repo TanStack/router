@@ -8,7 +8,6 @@ import {
 } from '@tanstack/react-router'
 import type {
   BuildLocationFn,
-  ControlledPromise,
   NavigateFn,
   NavigateOptions,
   SearchSchemaInput,
@@ -1327,10 +1326,6 @@ test('when creating a child route with context, search, params, loader, loaderDe
     params: TExpectedParams
     search: TExpectedSearch
     context: TExpectedContext
-    loaderDeps: { detailPage: number; invoicePage: number }
-    beforeLoadPromise?: ControlledPromise<void>
-    loaderPromise?: ControlledPromise<void>
-    componentsPromise?: Promise<Array<void>>
     loaderData?: TExpectedLoaderData
   }
 
