@@ -99,6 +99,29 @@ function createSuspendingChild() {
   return { resolve, SuspendingChild }
 }
 
+async function streamThroughShell(
+  ui: React.ReactNode,
+  signal: AbortSignal,
+  resolve: () => void,
+) {
+  vi.stubGlobal('window', undefined)
+  const stream = await renderToReadableStream(<main>{ui}</main>, { signal })
+  let html = ''
+  let shell = ''
+  try {
+    for await (const chunk of stream.pipeThrough(new TextDecoderStream())) {
+      html += chunk
+      if (!shell && html.includes('</main>')) {
+        shell = html
+        resolve()
+      }
+    }
+  } finally {
+    resolve()
+  }
+  return { html, shell }
+}
+
 async function expectNoHydrationAfterDefaultIntentEvents() {
   const marker = getMarker()
 
@@ -186,6 +209,24 @@ afterEach(() => {
 })
 
 describe('Hydrate', () => {
+  it('streams a suspended generic child without showing either fallback', async ({
+    signal,
+  }) => {
+    const { resolve, SuspendingChild } = createSuspendingChild()
+    const { html, shell } = await streamThroughShell(
+      <React.Suspense fallback="outer">
+        <Hydrate when={idle()} fallback="client">
+          <SuspendingChild />
+        </Hydrate>
+      </React.Suspense>,
+      signal,
+      resolve,
+    )
+    expect(shell).toContain('data-ts-hydrate-when="idle"')
+    expect(shell).not.toMatch(/outer|client|data-testid="child"/)
+    expect(html).toContain('data-testid="child"')
+  })
+
   it.for([
     { name: 'visible', when: visible(), outer: load() },
     { name: 'load', when: load(), outer: visible() },
@@ -193,33 +234,18 @@ describe('Hydrate', () => {
     'streams nested $name fallbacks before suspended children',
     async ({ when, outer }, { signal }) => {
       const { resolve, SuspendingChild } = createSuspendingChild()
-      vi.stubGlobal('window', undefined)
-      const stream = await renderToReadableStream(
-        <main>
-          <Hydrate when={outer} fallback="outer">
-            <Hydrate when={when} fallback={<em>pending</em>}>
-              <SuspendingChild />
-            </Hydrate>
-            <Hydrate when={when} fallback={0}>
-              <SuspendingChild />
-            </Hydrate>
+      const { html, shell } = await streamThroughShell(
+        <Hydrate when={outer} fallback="outer">
+          <Hydrate when={when} fallback={<em>pending</em>}>
+            <SuspendingChild />
           </Hydrate>
-        </main>,
-        { signal },
+          <Hydrate when={when} fallback={0}>
+            <SuspendingChild />
+          </Hydrate>
+        </Hydrate>,
+        signal,
+        resolve,
       )
-      let html = ''
-      let shell = ''
-      try {
-        for await (const chunk of stream.pipeThrough(new TextDecoderStream())) {
-          html += chunk
-          if (!shell && html.includes('</main>')) {
-            shell = html
-            resolve()
-          }
-        }
-      } finally {
-        resolve()
-      }
       const template = document.createElement('template')
       template.innerHTML = shell
       expect(template.content.querySelector('em')?.textContent).toBe('pending')
@@ -303,6 +329,7 @@ describe('Hydrate', () => {
 
     try {
       expect(html).toContain('data-testid="child"')
+      expect(html).toContain('data-ts-hydrate-interaction-events="dblclick"')
       expect(html).not.toContain('data-testid="fallback"')
       expect(screen.queryByTestId('fallback')).toBeNull()
       await expectNoHydrationAfterDefaultIntentEvents()
@@ -480,6 +507,9 @@ describe('Hydrate', () => {
       const markers = container.querySelectorAll(hydrateIdSelector)
 
       expect(markers).toHaveLength(2)
+      expect(markers[0]!.getAttribute(hydrateIdAttribute)).toMatch(
+        /^shared-boundary.+/,
+      )
       expect(markers[0]!.getAttribute(hydrateIdAttribute)).not.toBe(
         markers[1]!.getAttribute(hydrateIdAttribute),
       )
@@ -629,15 +659,15 @@ describe('Hydrate', () => {
     }
   })
 
-  it.each(['plain', 'prepared', 'nested'])(
+  it.each(['plain', 'prepared', 'nested', 'static prepared'])(
     'replays a click captured before Hydrate mounts (%s)',
     async (kind) => {
-      const prepared = kind === 'prepared'
+      const prepared = kind === 'prepared' || kind === 'static prepared'
       const when = () => interaction({ events: 'click' })
       const work = createControlledPromise<void>()
       const buttonBoundary = (
         <Hydrate
-          when={when}
+          when={kind === 'static prepared' ? when() : when}
           prefetch={prepared ? prepare(() => work) : undefined}
         >
           <InteractiveChild />
@@ -733,24 +763,35 @@ describe('Hydrate', () => {
 
   it('preserves input and nested gates while matching preparation is pending', async () => {
     const work = createControlledPromise<void>()
+    const ready = vi.fn(() => true)
+    const prepareWork = vi.fn(() => work)
     const onInner = vi.fn()
     const onClick = vi.fn()
     const onHydrated = vi.fn()
+    function StatusButton({ status }: { status: string }) {
+      const id = React.useId()
+      return (
+        <button id={id} onClick={() => onClick(status, id)}>
+          Check status
+        </button>
+      )
+    }
+
     function Parent() {
       const [status, setStatus] = React.useState('idle')
       return (
         <>
           <span>{status}</span>
           <Hydrate
-            when={condition(true)}
+            when={condition(ready)}
             onHydrated={() => onHydrated(status)}
             prefetch={prepare(() => {
               setStatus('loading')
-              return work
+              return prepareWork()
             })}
           >
             <input defaultValue="server" />
-            <button onClick={() => onClick(status)}>Check status</button>
+            <StatusButton status={status} />
             <Hydrate when={condition(false)} onHydrated={onInner}>
               <InteractiveChild />
             </Hydrate>
@@ -762,22 +803,32 @@ describe('Hydrate', () => {
     vi.stubGlobal('window', undefined)
     const html = renderToString(ui)
     vi.unstubAllGlobals()
+    expect(ready).not.toHaveBeenCalled()
+    expect(prepareWork).not.toHaveBeenCalled()
+    expect(onHydrated).not.toHaveBeenCalled()
     const container = document.body.appendChild(document.createElement('div'))
     container.innerHTML = html
     const input = container.querySelector('input')!
     const button = container.querySelector('button')!
+    const serverId = button.id
     input.value = 'typed'
-    const root = await act(async () => hydrateRoot(container, ui))
+    const onRecoverableError = vi.fn()
+    const root = await act(async () =>
+      hydrateRoot(container, ui, { onRecoverableError }),
+    )
     onTestFinished(() => unmountHydratedRoot(root, container))
+    expect(ready).toHaveBeenCalled()
+    expect(prepareWork).toHaveBeenCalledTimes(1)
     expect(container.querySelector('input')).toBe(input)
     await resolvePreparation(work)
     expect(container.querySelector('input')).toBe(input)
     expect(input.value).toBe('typed')
+    expect(onRecoverableError).not.toHaveBeenCalled()
     expect(onInner).not.toHaveBeenCalled()
     expect(onHydrated.mock.calls).toEqual([['loading']])
     expect(container.querySelector('button')).toBe(button)
     fireEvent.click(button)
-    expect(onClick).toHaveBeenCalledWith('loading')
+    expect(onClick).toHaveBeenCalledWith('loading', serverId)
   })
 
   it('captures a click after pointer intent updates preparation status', async () => {
