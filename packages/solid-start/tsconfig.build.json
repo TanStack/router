@@ -1,13 +1,7 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "rootDir": "./src",
-    // The default entries import this package by name. Use the source, dist is
-    // being built.
-    "paths": {
-      "@tanstack/solid-start/client": ["./src/client.tsx"],
-      "@tanstack/solid-start/server": ["./src/server.tsx"]
-    }
+    "rootDir": "./src"
   },
   "include": ["src"]
 }

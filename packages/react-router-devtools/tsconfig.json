@@ -1,9 +1,14 @@
 {
-  "extends": "../../tsconfig.json",
+  "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "jsx": "react-jsx",
     "jsxImportSource": "react",
     "types": ["node"]
   },
-  "include": ["src", "tests", "tsdown.config.ts"]
+  "include": ["src", "tests", "tsdown.config.ts"],
+  "references": [
+    { "path": "../react-router/tsconfig.internal.json" },
+    { "path": "../router-core/tsconfig.internal.json" },
+    { "path": "../router-devtools-core/tsconfig.internal.json" }
+  ]
 }
