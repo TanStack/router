@@ -819,8 +819,12 @@ async function executeClientLane(
     let missing = blocking ? 2 : 1
     const arrived = () => {
       if (!--missing) {
+        // A page that stayed on screen did not hold back any pending UI.
+        const waited = match.status === 'pending'
         target.status = 'success'
-        onReady()
+        if (waited) {
+          onReady()
+        }
       }
     }
     if (loader && reload) {
