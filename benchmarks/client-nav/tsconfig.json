@@ -1,8 +1,14 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": {
+    "jsx": "react-jsx",
     "allowImportingTsExtensions": true,
     "types": ["node", "vite/client", "vitest/globals"]
   },
-  "include": ["vitest.setup.ts"]
+  "include": [
+    "vitest.setup.ts",
+    "scenarios/linkBenchmark.ts",
+    "scenarios/links/shared.ts",
+    "scenarios/link-churn/shared.ts"
+  ]
 }

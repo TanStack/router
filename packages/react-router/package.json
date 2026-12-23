@@ -61,6 +61,26 @@
         "default": "./dist/cjs/index.cjs"
       }
     },
+    "./future": {
+      "import": {
+        "types": "./dist/esm/future.d.ts",
+        "default": "./dist/esm/future.js"
+      },
+      "require": {
+        "types": "./dist/cjs/future.d.cts",
+        "default": "./dist/cjs/future.cjs"
+      }
+    },
+    "./triggers": {
+      "import": {
+        "types": "./dist/esm/triggers.d.ts",
+        "default": "./dist/esm/triggers.js"
+      },
+      "require": {
+        "types": "./dist/cjs/triggers.d.cts",
+        "default": "./dist/cjs/triggers.cjs"
+      }
+    },
     "./ssr/server": {
       "import": {
         "types": "./dist/esm/ssr/server.d.ts",

@@ -230,17 +230,56 @@ or navigation. Remove the name filter to run all sizes. Compare identical
 benchmark sources in separate checkouts and repeat fresh processes; a cached
 router or repeatedly initialized tree is not a construction baseline.
 
+## React Link matrix in CodSpeed CI
+
+`link-mount`, `link-churn` and `links` each run four additional React
+workers against `@tanstack/react-router/future`. The existing workers,
+including string intent mount, keep their benchmark names and original
+inline props. Churn and grid also run a legacy `defaultPreload: 'intent'`
+worker. Compare legacy off with `future active` and legacy intent with
+`future active-intent`. Plain and intent-only do less work: they have no
+active matching, so they aren't equivalent replacements for those controls.
+
+| Worker suffix          | Active behavior                                 | Preload                   |
+| ---------------------- | ----------------------------------------------- | ------------------------- |
+| `future plain`         | None                                            | Off                       |
+| `future active`        | Hoisted `activeLink` matching the row's options | Off                       |
+| `future intent`        | None                                            | Hoisted 50 ms intent plan |
+| `future active-intent` | Same as active                                  | Same as intent            |
+
+The production builds use the same route sources. Vite resolves the
+original Link in `dist/app.js`, and specializes the experimental JSX in
+`dist/plain/app.js` and `dist/active/app.js`. Each worker loads one app,
+selects its router default before mounting and runs the original lap.
+Keep each case in its own `*.bench.ts` file to isolate JIT feedback.
+Warm-up checks the selected build, hrefs, active output and focus/blur
+dwell scheduling and cancellation. Timings cover **binding and teardown**,
+not waiting for intent or running a speculative loader.
+
+Run the matrix locally with the same file selection as CI, using walltime
+on hosts without simulation:
+
+```sh
+node benchmarks/with-machine.ts build -- env CI=1 NX_DAEMON=false pnpm nx run-many -p @benchmarks/client-nav-link-mount-react @benchmarks/client-nav-link-churn-react @benchmarks/client-nav-links-react -t build:client --skipRemoteCache
+cd benchmarks/client-nav
+node ../with-machine.ts build -- env NODE_ENV=production WITH_INSTRUMENTATION=1 codspeed run -m walltime -- ./node_modules/.bin/vitest bench --run --mode benchmark --config ./vitest.react.config.ts --no-file-parallelism scenarios/link-mount/react scenarios/link-churn/react scenarios/links/react
+```
+
+For paired revisions, select an original `speed.bench.ts` or filter to
+legacy test names when comparing against a revision without the experimental
+module. A future comparison requires that module in both revisions. The
+runner pins the workload but builds each revision's own Link.
+
 ## Opt-in React Link performance suite
 
-`link-performance/` contains additional client-navigation and SSR workloads for
-focused Link work. They are **not included** in the regular client-nav/SSR
-aggregate projects or their CodSpeed build dependencies; they only run through
-the dedicated `@benchmarks/react-link-performance` targets below. Use `-t` to
-narrow a run to specific cases.
+`link-performance/` contains the full client-navigation and SSR workloads for
+focused Link work. The [React SSR CodSpeed job](../ssr/README.md#react-links)
+also runs a subset in isolated workers. Use the dedicated targets below for
+all 13 destinations, or `-t` to narrow both SSR implementations to the same cases.
 
 ```bash
 CI=1 NX_DAEMON=false pnpm nx run @benchmarks/react-link-performance:test:perf:client --outputStyle=stream --skipRemoteCache -- --run
-CI=1 NX_DAEMON=false pnpm nx run @benchmarks/react-link-performance:test:perf:ssr --outputStyle=stream --skipRemoteCache -- --run
+node benchmarks/with-machine.ts build -- env CI=1 NX_DAEMON=false pnpm nx run-many -p @benchmarks/react-link-performance -t test:perf:ssr test:perf:ssr-future --parallel=1 --skipRemoteCache -- --run
 
 # Select a feature and save the normal Vitest JSON report.
 CI=1 NX_DAEMON=false pnpm nx run @benchmarks/react-link-performance:test:perf:client --outputStyle=stream --skipRemoteCache -- --run -t "updater|optional|splat" --reporter=json --outputFile=/tmp/link-perf.json
@@ -264,7 +303,11 @@ those separate workloads.
   measured Links through `RouterProvider` and `renderToString`. Router creation,
   `router.load()`, rendering, and history cleanup are included. This isolates
   Router SSR Link work, not Start HTTP handling, dehydration, or streaming.
-  HTML assertions run outside the timed batch.
+  HTML assertions run outside the timed batch. `test:perf:ssr` keeps the
+  legacy `SSR Links:` rows. `test:perf:ssr-future` runs `SSR future active Links:`
+  in a separate process with matching active classes and `aria-current`.
+  The four navigation controls always use legacy Link. The active-props case
+  keeps legacy callbacks and reuses five corresponding `activeLink` behaviors.
 - Both use the same code-based workload definitions and production JSX/library
   builds. The regular Vitest entry points use at least 100 warm-up iterations,
   one second of warm-up time, and five-second measurement windows. The client
@@ -285,6 +328,114 @@ Vitest processes. Report the actual refs, per-case means and relative margins
 of error; rerun noisy or borderline results with `-t` rather than interpreting
 a small difference as a proven speedup. Client and SSR times have different
 batch units and should not be compared directly.
+
+### React Link preload reconciliation
+
+`client-preload` times two synchronous rerenders of 200 mounted React Links
+without navigating. Changing `data-pass` forces every Link past memoization.
+Compare disabled preloading with a hoisted `preloadPlan`, an equivalent inline plan,
+and an inline plan alternating the idle timeout between 1 and 2 seconds.
+All plans use a 50 ms hover delay. Untimed checks verify the same anchors
+updated in place and one shared idle wakeup stays pending (none if disabled).
+Only a changed timeout replaces the wakeup. The rerender harness never delivers idle
+callbacks and checks that unmount cancels the last one.
+
+`idle product code dispatch` separately measures the synchronous work of
+delivering all pending idle callbacks for 100 distinct product URLs sharing
+one split loader. Each iteration mounts fresh Links and a fresh router before
+timing. The untimed preflight lets imports settle; each iteration checks
+for one import and no loader executions. This excludes browser scheduling, network time and promise
+settlement; it is not a measure of the main thread's available idle time.
+
+The parent-only control leaves all other Link props stable and counts
+renders with a stable child function. Untimed checks require only the initial
+200 renders for disabled, prepared and equivalent inline plans. This
+isolates plan construction and the memo bailout from forced reconciliation.
+
+```bash
+node benchmarks/with-machine.ts build -- env CI=1 NX_DAEMON=false pnpm nx run-many -p @benchmarks/react-link-performance -t test:perf:client-preload --skipRemoteCache -- --run
+```
+
+### React Link preload SSR
+
+The separate `ssr-preload` entry times one render of 200 Links on a loaded
+router. The legacy Link and `createLink` controls use `false` or `'intent'`.
+The future Link and forwarding `as` host use disabled, inline or hoisted
+`preloadPlan({ code: idle(), data: hover() })`. Disabled turns off preloading,
+not active matching. The separate CI plain control turns both off. Each case checks hrefs and
+current-page counts before timing and stable HTML afterward. The original
+`ssr` entry needs no trigger exports.
+
+Build only this entry, then run its ten cases with CodSpeed:
+
+```bash
+node benchmarks/with-machine.ts build -- env CI=1 NX_DAEMON=false pnpm nx run-many -p @benchmarks/react-link-performance -t build:ssr-preload --skipRemoteCache
+(
+  cd benchmarks/client-nav
+  node ../with-machine.ts build -- env NODE_ENV=production WITH_INSTRUMENTATION=1 NODE_OPTIONS=--disable-wasm-trap-handler codspeed run --mode simulation -- ./node_modules/.bin/vitest bench --run --mode benchmark --config ./link-performance/vite.ssr-preload.config.ts
+)
+```
+
+For the existing `shared-params` baseline and candidate use `build:ssr`,
+`vite.ssr.config.ts` and append `-t 'Shared string params'` to Vitest.
+Compare those results only to each other: they include four complete requests.
+
+### Paired Link catalog (CodSpeed walltime)
+
+Use this for rendering changes, not click-to-paint or full requests. Build
+`build:client` and `build:ssr` with the **same benchmark sources** on both
+revisions. Neither imports experimental triggers. Also build `build:client-preload`
+on the candidate for a separate hoisted `intent({ delay: 50 })` plan. Copy the
+baseline `client` and `ssr` output directories into `dist/original/` under
+the candidate's `link-performance/` so all bundles share one production React.
+
+```bash
+cd benchmarks/client-nav
+for replica in 0 1 2 3; do
+  for side in ssr client; do
+    node ../with-machine.ts build -- env NODE_ENV=production WITH_INSTRUMENTATION=1 \
+      LINK_BASELINE="$PWD/link-performance/dist/original" LINK_REPLICA="$replica" \
+      codspeed run -m walltime -- ./node_modules/.bin/vitest bench --run \
+      --mode benchmark --config "./link-performance/vite.$side.config.ts" || exit 1
+  done
+done
+```
+
+Each process loads the original twice (`base` and independent `control`)
+and the candidate's original Link (`current`). The fourth arm is the
+future Link with matching enabled and a prepared plan or disabled
+preloading on the client, or an independent candidate control on the server.
+The four orders balance positions. Compare the same operation and mode **within** each process.
+Use `summarizeRatios` in `statistics.ts` on the four current/base ratios,
+control/base for A/A and prepared/current for opt-in versus legacy intent.
+Report which CodSpeed statistic you used. A/A drift limits what small
+differences can mean; an interval crossing zero does not prove parity.
+
+The catalog renders ten product Links with distinct search and loader
+dependencies. SSR measures `renderToString` on a loaded router. Client
+cases time a mount into an empty root, a parent update with fresh JSX and
+one changed label, replacement of five of the ten products, and focus or
+blur on the second anchor. Each case resets outside the timed region.
+The harness checks hrefs, markup, anchor retention, cancellation and one
+load after a 50 ms dwell. Focus measures scheduling, not the delay, loader
+or navigation. SSR has no live prepared bindings.
+
+Repeat the client `-t 'update intent'` comparison with `LINK_INLINE=1`
+to replace the prepared arm with an equivalent plan constructed inside
+each row. This measures both construction and reconciliation. Keep the
+same four replica orders for each comparison.
+
+Use `LINK_TEXT=1` for stable text children instead of fresh JSX. Keep the
+same setting for all arms and run each comparison in a fresh process.
+Stage prior builds under the same installation, just like the baseline.
+
+To compare two plan implementations against the same main and A/A controls,
+also set `LINK_PRIOR` to the previous production `dist` directory containing
+`client-preload/app.js`. This replaces the client `current` arm with `prior`,
+using its own prepared plan (or `prior-inline` for `LINK_INLINE=1` updates).
+Use `-t 'update intent'` to include all four arms. Compare each process's
+candidate median to its own prior and main medians before summarizing ratios;
+the many rounds within a process are not independent replicas.
 
 ### Stable paired comparisons
 

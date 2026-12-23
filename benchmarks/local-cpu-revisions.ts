@@ -40,6 +40,31 @@ function productionEnv(root: string) {
   }
 }
 
+// A legacy file can still compare revisions predating the experimental Link.
+// A whole-suite build needs both additional apps, even on a cache hit.
+function linkModes(project: string, workload: CpuWorkload) {
+  const scenario =
+    /^benchmarks\/client-nav\/scenarios\/(link-mount|link-churn|links)\/react$/.exec(
+      project,
+    )?.[1]
+  if (!scenario) {
+    return []
+  }
+  const pattern =
+    workload.testNamePattern && new RegExp(workload.testNamePattern)
+  const modes = new Set<string>()
+  for (const variant of ['plain', 'active', 'intent', 'active-intent']) {
+    if (
+      (!workload.file ||
+        workload.file.endsWith(`/speed-future-${variant}.bench.ts`)) &&
+      (!pattern || pattern.test(`client-${scenario} future ${variant}`))
+    ) {
+      modes.add(variant.startsWith('active') ? 'active' : 'plain')
+    }
+  }
+  return [...modes]
+}
+
 function build(
   root: string,
   workload: CpuWorkload,
@@ -90,11 +115,23 @@ function build(
       run(cwd, join(app, 'generate-fixture.mjs'))
     }
     run(cwd, vite, 'build', '--config', join(app, 'vite.config.ts'))
+    for (const mode of linkModes(project, workload)) {
+      run(
+        cwd,
+        vite,
+        'build',
+        '--mode',
+        mode,
+        '--config',
+        join(app, 'vite.config.ts'),
+      )
+    }
   }
 }
 
 function checkOutputs(
   root: string,
+  workload: CpuWorkload,
   packages: Array<string>,
   projects: Array<string>,
 ) {
@@ -119,6 +156,9 @@ function checkOutputs(
       requireFile(`${project}/dist/fixture.json`)
     } else {
       requireFile(`${project}/dist/app.js`)
+      for (const mode of linkModes(project, workload)) {
+        requireFile(`${project}/dist/${mode}/app.js`)
+      }
     }
   }
 }
@@ -155,7 +195,7 @@ function productionBuild(
   const hit = fs.existsSync(entry)
   if (!hit) {
     build(root, workload, packages, projects)
-    checkOutputs(root, packages, projects)
+    checkOutputs(root, workload, packages, projects)
     const staging = fs.mkdtempSync(join(root, '.building-'))
     try {
       const tar = join(staging, 'dist.tar')
@@ -183,7 +223,7 @@ function productionBuild(
   }
   const { tar, digest } = verifyCpuBuild(entry, key)
   execFileSync('tar', ['-xf', tar, '-C', root])
-  checkOutputs(root, packages, projects)
+  checkOutputs(root, workload, packages, projects)
   return { key, hit, digest }
 }
 
@@ -297,12 +337,17 @@ export async function withCpuRevisions<T>(
     }
     const workload = selectCpu(options, source)
     const projects = apps(source, workload)
-    const deps = cpuDependencies(
-      repo,
-      source,
-      [`benchmarks/${suite}`],
-      workload.framework,
-    )
+    const entries = [`benchmarks/${suite}`]
+    const sharedInputs: Array<string> = []
+    if (projects.includes('benchmarks/ssr/scenarios/links/react')) {
+      entries.push('benchmarks/client-nav')
+      sharedInputs.push(
+        'benchmarks/client-nav/package.json',
+        'benchmarks/client-nav/link-performance',
+      )
+      archiveRevision(repo, harness, sharedInputs, source)
+    }
+    const deps = cpuDependencies(repo, source, entries, workload.framework)
     const lock = fs.readFileSync(join(source, 'pnpm-lock.yaml'))
     function stage(label: 'baseline' | 'candidate') {
       const sha = refs.get(options[label])!
@@ -360,7 +405,7 @@ export async function withCpuRevisions<T>(
           process.platform,
           process.arch,
           suite,
-          projects,
+          projects.map((project) => [project, linkModes(project, workload)]),
           identity,
         ]),
       )
@@ -373,6 +418,7 @@ export async function withCpuRevisions<T>(
           '--',
           `benchmarks/${suite}`,
           'benchmarks/cpu-simulation.ts',
+          ...sharedInputs,
         ]),
       )
     }

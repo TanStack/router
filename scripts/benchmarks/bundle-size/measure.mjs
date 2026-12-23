@@ -41,6 +41,24 @@ export const SCENARIOS = [
     packageName: '@tanstack/react-router',
     case: 'full',
   },
+  ...[
+    'preload-legacy',
+    'preload-legacy-intent',
+    'preload-control',
+    'preload-prepared',
+    'preload-active',
+    'preload-custom',
+    'preload-intent',
+    'preload-active-intent',
+  ].map((name) => ({
+    id: `react-router.${name}`,
+    dir: 'react-router-preload-triggers',
+    outDir: `react-router-${name}`,
+    framework: 'react',
+    packageName: '@tanstack/react-router',
+    case: name,
+    define: { __LINK_CASE__: JSON.stringify(name) },
+  })),
   {
     id: 'solid-router.minimal',
     dir: 'solid-router-minimal',
@@ -516,6 +534,7 @@ function buildRequiredPackages({
 async function buildViteScenario({
   root,
   outDir,
+  define,
   sourcemap,
   plugins,
   write = true,
@@ -542,6 +561,7 @@ async function buildViteScenario({
     plugins: [...(baseConfig.plugins || []), ...(plugins || [])],
     define: {
       ...baseConfig.define,
+      ...define,
       'process.env.NODE_ENV': '"production"',
     },
     build: {
@@ -634,7 +654,14 @@ export async function buildScenario({
       return undefined
     }
 
-    return await buildViteScenario({ root, outDir, sourcemap, plugins, write })
+    return await buildViteScenario({
+      root,
+      outDir,
+      define: scenario.define,
+      sourcemap,
+      plugins,
+      write,
+    })
   } finally {
     process.chdir(previousCwd)
   }

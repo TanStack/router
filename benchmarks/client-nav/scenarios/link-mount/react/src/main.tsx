@@ -1,10 +1,12 @@
-import type { RouterHistory } from '@tanstack/history'
 import { RouterProvider, createRouter } from '@tanstack/react-router'
 import { createRoot } from 'react-dom/client'
+import { defaultPreloadPlan } from '../../../../react/linkVariants'
 import { resetLinksVisible } from './linkList'
 import { routeTree } from './routeTree.gen'
+import type { RouterHistory } from '@tanstack/history'
 import type { LinkMountPreload } from '../../shared'
 
+export { selectLinks } from '../../../../react/linkVariants'
 export { setLinksVisible } from './linkList'
 
 export function createTestRouter(
@@ -15,6 +17,7 @@ export function createTestRouter(
     routeTree,
     history,
     defaultPreload: preload === 'intent' ? 'intent' : undefined,
+    defaultPreloadPlan,
     scrollRestoration: true,
     // Key the scroll-restoration cache by pathname instead of the default
     // random per-entry location key, so the cache stays bounded.

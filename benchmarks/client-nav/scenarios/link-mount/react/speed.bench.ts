@@ -4,7 +4,7 @@ import { benchOptions, ticksPerIteration } from '../shared'
 import { setup } from './setup'
 
 test('client-link-mount', async ({ bench }) => {
-  const scenario = setup()
+  const scenario = await setup()
 
   await bench(
     'client-link-mount loop (react)',

@@ -75,6 +75,28 @@ The [static Early Hints case](./scenarios/assets/react/speed.static-early-hints.
 
 The [static hydration benchmarks](./react/static-hydration.tsx) render 12 `visible()` or `load()` boundaries in separate cases. Each builds the element tree before timing and checks the HTML against plain `div` and `Suspense` wrappers afterward.
 
+## React Links
+
+The regular React CodSpeed shards include [12 isolated Link workers](./scenarios/links/react)
+using the production TanStack Router server build. They reuse the
+[React Link workloads](../client-nav/README.md#opt-in-react-link-performance-suite)
+and check rendered anchors before timing. Compare rows within the same group:
+
+- **Fresh:** four requests per sample, each creating history and a router,
+  loading, rendering 200 Links and four legacy controls, then destroying history.
+  Legacy and future active Links both exercise 40 repeated destinations, 200
+  unique destinations, and active/inactive props with structured search and
+  render children. The full 13-case comparison is available via the linked targets.
+- **Loaded:** one `renderToString` of 200 Links on an already loaded router.
+  Native anchors and forwarding hosts compare legacy intent with future active
+  Links using a hoisted plan. Native anchors also cover inline plan construction
+  and a plain future Link with no matching or preload. Only the plain row omits
+  active output. Server rendering does not install triggers or fetch destinations.
+
+These measure neither TanStack Start request handling nor hydration. Select a
+single worker with `pnpm benchmark:ssr scenarios/links/react/speed.unique-active.bench.ts`.
+Revision comparisons of this project require `/future` and `/triggers` in both builds.
+
 ## Nested React layouts
 
 The default React suite also measures TanStack Router's `renderRouterToString`,

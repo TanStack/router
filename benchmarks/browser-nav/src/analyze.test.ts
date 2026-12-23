@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { scenario as linksFetch } from '../scenarios/links-fetch/scenario.ts'
+import { scenario as triggers } from '../scenarios/preload-triggers/scenario.ts'
+import { splitRequests } from '../scenarios/shared/split-requests.ts'
 import { analyzeCell } from './analyze.ts'
 import { summarizeRun } from './report.ts'
 import { validateClick } from './run.ts'
@@ -213,6 +215,115 @@ test('a destination must commit and paint in order on every click', () => {
   for (const paint of [null, 0, 9, Number.NaN, 41]) {
     assert.throws(() => validateClick({ ...record, paint }, step), /paint/)
   }
+})
+
+test('split requests exclude startup, keep duplicates, and reject unrelated imports even during prime', () => {
+  const boot = { name: 'https://bench/app.js', startTime: 1 }
+  const idle = { name: 'https://bench/c.js', startTime: 25 }
+  const click = { name: 'https://bench/a.js', startTime: 80 }
+  const duplicate = { ...idle, startTime: 180 }
+  const chunks = [undefined, click.name, idle.name, idle.name]
+  assert.deepEqual(splitRequests([boot, idle, click, duplicate], 20, chunks), [
+    [],
+    [click],
+    [idle, duplicate],
+    [],
+  ])
+  assert.throws(
+    () => splitRequests([{ ...boot, startTime: 21 }], 20, chunks),
+    /Unexpected JS request.*app\.js/,
+  )
+})
+
+test('speculation lead time appears on the timeline but not in chunk speed comparisons', () => {
+  const run = samples('cold')
+  for (const arm of run.arms) {
+    arm.records[0]!.js = [
+      { name: '/a.js', start: 2, end: 4, transferSize: 100, wait: 1 },
+    ]
+    arm.records[1]!.js = [
+      { name: '/c.js', start: -80, end: -50, transferSize: 100, wait: 1 },
+    ]
+  }
+  const result = analyzeCell({ ...cell, net: 'fast4g' }, run, 4, band)
+  assert.equal(result.timeline[1]!.baseline.chunkStart, -80)
+  assert.equal(result.timeline[1]!.baseline.chunkEnd, -50)
+  for (const metric of ['chunkStart', 'chunkEnd']) {
+    assert.equal(
+      result.aggregate.find((row) => row.metric === metric)?.coverage?.steps,
+      1,
+    )
+  }
+  assert.deepEqual(
+    result.perStep
+      .filter((row) => row.metric === 'chunkStart')
+      .map((row) => row.step),
+    [linksFetch.steps[0]!.name],
+  )
+})
+
+test('idle code must arrive before hover; fast clicks must reuse one pending preload', () => {
+  const step = triggers.steps.find((s) => s.splitPreload === 'idle-hover-fast')!
+  const chunk = {
+    name: '/d.js',
+    start: -80,
+    end: -60,
+    wait: 1,
+    transferSize: 100,
+  }
+  const record: ArmRecord = {
+    ...samples().arms[0]!.records[0]!,
+    markerId: step.expect,
+    loaderStart: null,
+    loaderEnd: null,
+    preloadStart: -15,
+    preloadEnd: 8,
+    split: { hover: -20, calls: 1, source: 'hover' },
+    js: [chunk],
+  }
+  validateClick(record, step)
+  for (const change of [
+    { js: [{ ...chunk, end: -19 }] },
+    { split: { ...record.split!, calls: 2 } },
+    { preloadStart: -30 },
+    { preloadEnd: -5 },
+    { loaderStart: 1 },
+  ]) {
+    assert.throws(
+      () => validateClick({ ...record, ...change }, step),
+      /idle-hover-fast/,
+    )
+  }
+})
+
+test('an intent preload cannot count an idle import or a late loader as a completed hover', () => {
+  const step = triggers.steps.find((s) => s.splitPreload === 'intent')!
+  const chunk = {
+    name: '/b.js',
+    start: -190,
+    end: -180,
+    wait: 1,
+    transferSize: 100,
+  }
+  const record: ArmRecord = {
+    ...samples().arms[0]!.records[0]!,
+    markerId: step.expect,
+    loaderStart: null,
+    loaderEnd: null,
+    preloadStart: -170,
+    preloadEnd: -30,
+    split: { hover: -200, calls: 1, source: 'intent' },
+    js: [chunk],
+  }
+  validateClick(record, step)
+  assert.throws(
+    () => validateClick({ ...record, js: [{ ...chunk, start: -220 }] }, step),
+    /chunk/,
+  )
+  assert.throws(
+    () => validateClick({ ...record, preloadEnd: 5 }, step),
+    /completed/,
+  )
 })
 
 test('interruptions need a running loader, not just a navigation event', () => {
