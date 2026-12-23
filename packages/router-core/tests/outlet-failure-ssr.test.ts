@@ -63,10 +63,9 @@ describe('a child failure that a healthy layout displays in its outlet', () => {
   test.each(['error', 'notFound'] as const)(
     'hydrates the %s without loading the layout or the hidden child again',
     async (kind) => {
-      mockWindow.$_TSR = await dehydrateToBootstrap(
-        create(true, kind).router,
-        manifest,
-      )
+      const server = create(true, kind).router
+      mockWindow.$_TSR = await dehydrateToBootstrap(server, manifest)
+      expect(server.state.matches[2]!.status).toBe('pending')
       const { router, layoutLoader, childLoader } = create(false, kind)
 
       await hydrate(router)

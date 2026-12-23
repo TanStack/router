@@ -95,7 +95,7 @@ The `loader` function receives a single object with the following properties:
 - `deps` - The object value returned from the `Route.loaderDeps` function. If `Route.loaderDeps` is not defined, an empty object will be provided instead.
 - `location` - The current location
 - `params` - The route's path params
-- `parentMatchPromise` - `Promise<RouteMatch>` (`undefined` for the root route)
+- `parentMatchPromise` - `Promise<RouteMatch>` (`undefined` for the root route). It resolves once the parent has its data. If the `loader` of the parent failed, it still resolves: `loaderData` is then `undefined` or the data of an earlier load, and the match does not contain the error.
 - `preload` - Boolean which is `true` when the route is being preloaded instead of loaded
 - `route` - The route itself
 

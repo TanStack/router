@@ -469,6 +469,11 @@ flight may satisfy that requirement, including when `shouldReload` returns
 `true`. A `shouldReload` that throws is a loader failure of its route. No running
 flight can replace it.
 
+Data that is only stale does not reload when a navigation changes the URL but
+stays on the page: the committed match with the same ID is a success. A page that
+shows a failure, or is hidden by one, does not show its data. The next navigation
+refreshes it.
+
 Every eligible successful blocking loader task from a foreground navigation,
 development refresh, or preload attempts cache admission immediately after loader
 settlement. It does not wait for component readiness, whole-lane reduction,
@@ -511,9 +516,9 @@ cache. A transported match that hydration cannot accept, for example because
 its route context cannot be rebuilt, loads again in the initial client load.
 
 The dehydrated payload omits `loaderData` when the accepted result is
-`undefined`. Hydration restores the property on every transported successful
-match whose route has a loader, so an accepted `undefined` remains a loader
-result on the client.
+`undefined`. The client needs no mark for that case: every successful match of a
+route with a loader has a loader result, because a failed attempt without data
+leaves its match pending.
 
 The cache may deliberately contain a successful generation with the same match
 ID as a committed match. For example, a navigation can finish an ancestor
@@ -525,9 +530,11 @@ contribution have been removed; the merged chain is rebuilt from current parents
 and same-ID route-local context before `beforeLoad` reruns.
 
 Commit removes the cache entry of every match in the committed lane that is not
-pending. Only a match below a failure can still be pending there: the load has
-nothing for it, so it must not evict a cache generation with the same ID. A
-background publication removes the entries of the matches that it refreshed.
+pending. Only a failed route or a match below it can still be pending there: the
+load has nothing for it, so it must not evict a cache generation with the same
+ID. The exception is a pending match that is also `invalid`: its data has to load
+again, so an older generation is removed as well. A background publication
+removes the entries of the matches that it refreshed.
 
 ### Same-ID in-flight work
 
@@ -646,7 +653,8 @@ obsolete import cannot install options afterward.
 
 Normal component readiness is part of route readiness, not merely an asset
 prefetch side effect. Client loader and normal component work may run in
-parallel, and a blocking match becomes successful only after both are ready.
+parallel, and a match that is not on screen becomes successful only after both
+are ready.
 When a client lane installs a `pendingComponent` from lazy options, that
 component wakes pending selection once it is itself ready, without waiting for
 the normal component. This does not require retaining a component promise on
@@ -741,15 +749,31 @@ structural branch and releases only work that no accepted semantic or
 background candidate owns; the server aborts work below the selected boundary.
 
 Loader settlement does not immediately make each error or not-found terminal.
-As an internal staging state, a failed attempt is reset to `status: 'success'`
-and marked `invalid: true`. This lets already-started descendants settle, allows
-a descendant redirect to remain control flow, and gives reduction one place to
-choose the terminal failure that will be published. Reduction then installs the
-selected error or not-found on the match that displays it. If the failed match
-itself has no data, it becomes `pending`: the next load must not render it
-before its loader has delivered. Every non-selected failed attempt stays invalid
-and must reload rather than becoming fresh cache data. `parentMatchPromise`
-resolves with the parent match as the lane holds it.
+This lets already-started descendants settle, allows a descendant redirect to
+remain control flow, and gives reduction one place to choose the terminal
+failure that will be published. Until then a match that failed keeps waiting for
+what the failure did not deliver, so it stays `pending`: it is not rendered,
+pending UI does not move past it, and a child that reads it through
+`parentMatchPromise` does not take it for a success. A match whose guard failed
+becomes pending as well, even if it has data, because its context is incomplete.
+A match whose loader failed is marked `invalid: true`. If it is on screen or
+refreshes in the background, it stays as it is, but its data has to reload rather
+than become fresh cache data.
+
+Reduction installs the selected failure on the match that displays it, once the
+code of the view is there. When that match is an ancestor, the failed match
+itself is `pending`, whatever hook failed and whether it has data or not. After a
+failed loader the next load of the route is therefore a blocking one: old data
+cannot replace the fallback before the retry has settled. After a failed guard,
+data that is not invalid comes back from the cache. `parentMatchPromise` resolves
+with the parent match as the lane holds it.
+
+On the server the failed match keeps the status from matching: `pending` for
+every route with a loader, a guard, a route file or a component with a `preload`.
+Any other route, for example one whose `validateSearch` throws, is a hidden
+success there. Hydration matches again, so the browser starts with the same
+status although hidden matches are not transported. Only a route whose file could
+not be imported can differ: on the server it can be a success.
 
 No error-over-not-found sort is performed. Both kinds of failure search for an
 explicit handler starting at the source, or at the route a not-found targets
@@ -787,8 +811,9 @@ read synchronously and add no promise.
 
 A layout that hosts a child's fallback must load even for a 404. The fallback
 component and the components of the matches above the cutoff are prepared
-together before the lane commits. Components below the cutoff are not waited
-for.
+together before the lane commits. The view for an unknown URL is known before the
+loaders start, so its code loads together with them. Components below the cutoff
+are not waited for.
 
 Component preloads are readiness hints, not route hooks. Observe the promises
 immediately, but leave import errors to the component when it renders. A
@@ -855,34 +880,37 @@ the client reconstructs hidden descendants without executing them.
 
 Pending UI is presentation, not partial semantic commit.
 
+A match of a client lane is `pending` as long as its `beforeLoad`, the data of a
+blocking loader, its route file or the code of its component is missing. The
+first pending match is the only candidate. Its route or the router default must
+provide a pending component, and its effective `pendingMs` must allow
+presentation. Core does not skip an ineligible ancestor to expose an unrelated
+deeper fallback.
+
 A match that is on screen as a success when a load starts stays there while its
 `beforeLoad` or a blocking loader runs again. This also holds in a presentation
 that is not committed, such as a layout above the pending UI of its page.
 `isFetching` exposes that work without replacing its rendered UI. A different
-match ID, or a success below an outlet in which the committed page shows a
-failure, does not count as on screen and remains eligible for pending UI. So
-does a match that `invalidate({ forcePending: true })` selected.
+match ID, or a match below one that shows a failure or pending UI, is not on
+screen and remains eligible for pending UI. So does a match below the one that
+shows a failure on the committed page, even when a presentation that is not
+committed shows it, and a match that `invalidate({ forcePending: true })`
+selected.
 
-A retained layout also stays while the code of the error or not-found view for a
-failure below it loads. A layout that is not on screen yet can show its pending
-UI for that time. The match that displays an unknown URL is not retained: its
-pending UI can replace it until its own work is done and the code of its
-not-found view is there.
+A failure is only placed once the code of its view is there. Until then the failed
+match is pending like any other: it can show its pending UI below the layout that
+is going to display the failure, and a layout that is on screen stays. After that
+nothing in the lane waits any more, so a failure never makes room for pending UI.
+
+The match that displays an unknown URL is not retained: its pending UI can
+replace it after `pendingMs` until its own work is done and the code of its
+not-found view is there. It stays while only its parents load again.
 
 While the route files load that can name the match for a failed guard or an
 unknown URL, the first match that is not ready can already show its pending UI.
 Until then the failure belongs to the route whose guard failed, and the unknown
 URL to the deepest route that can have children, so a mounted route above them
 stays on screen.
-
-The first unresolved boundary is the only pending candidate. Its route or the
-router default must provide a pending component, and its effective `pendingMs`
-must allow presentation. Core does not skip an ineligible ancestor to expose an
-unrelated deeper fallback.
-
-A successful route without a loader still participates in chunk readiness and
-projection, but is not changed back to pending merely because a descendant has
-blocking work.
 
 When pending is offered:
 
@@ -913,14 +941,23 @@ without creating another pending session or deadline.
 The reveal deadline is anchored to the transaction's lane-level `startedAt`.
 Discovering lazy pending options later, advancing to another boundary, or
 retrying the offer does not restart `pendingMs`. If the absolute deadline is
-already past when a pending component becomes eligible, core publishes it in
-the current turn instead of introducing a `setTimeout(0)` race.
+already past when a guard, a loader or the import of a route file starts, core
+publishes the pending component in the current turn. A match that only waits for
+component code, or whose guard failed without waiting, shows it in a later task:
+that code can already be there and still come as a promise, for example with
+Solid's `lazy()`.
 
-A lane with a failure or an unknown URL is the exception: its pending UI appears
-a task later at the earliest. What has just arrived can be all that the lane
-still waited for, and it then commits in the same turn. The match that displays
-the failure also never replaces pending UI that the lane already shows for
-another match.
+An invalid match whose committed version with the same ID is not a success does
+not wait for `pendingMs`. Its pending UI replaces a failure, or
+`invalidate({ forcePending: true })` asked for it. Invalid data alone is no
+reason: a cached page that is visited again waits like every other page.
+
+Data, page code or a route file that arrives can be the last thing that the lane
+waits for. If the deadline is past, a fallback that is only eligible because of
+such an arrival appears in a later task, so a load that is done commits first.
+Otherwise the fallback of a finished page would hold that page back for
+`pendingMinMs`. A match whose fallback is already on screen gets a more specific
+one in the current turn.
 
 `pendingMinMs` starts only after the framework confirms that the pending
 publication rendered. A deferred callback that lost ownership cannot install
