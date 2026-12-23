@@ -1,8 +1,20 @@
 import { fileURLToPath } from 'node:url'
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 import solid from 'vite-plugin-solid'
 import packageJson from './package.json'
 import type { ViteUserConfig } from 'vitest/config'
+
+/**
+ * Tests that replace `window`, run a build, or use globals of Node.js.
+ * They run in a process of their own, all others in the faster `vmThreads` pool.
+ */
+const processTests = [
+  'CatchBoundary.test.tsx',
+  'component-preload-retry.test.tsx',
+  'lazyRouteComponent.production.test.tsx',
+  'loaders.test.tsx',
+  'renderRouterToStream.test.tsx',
+]
 
 export default defineConfig(({ mode }) => {
   if (mode === 'server') {
@@ -35,7 +47,6 @@ export default defineConfig(({ mode }) => {
     test: {
       name: packageJson.name,
       dir: './tests',
-      exclude: ['server'],
       watch: false,
       environment: 'jsdom',
       typecheck: { enabled: true },
@@ -54,6 +65,25 @@ export default defineConfig(({ mode }) => {
           inline: [/@solidjs/, /@tanstack\/solid-store/],
         },
       },
+      projects: [
+        {
+          extends: true,
+          test: {
+            name: 'vm',
+            pool: 'vmThreads',
+            benchmark: { include: [] },
+            exclude: [...configDefaults.exclude, 'server', ...processTests],
+          },
+        },
+        {
+          extends: true,
+          test: {
+            name: 'process',
+            include: processTests,
+            typecheck: { enabled: false },
+          },
+        },
+      ],
     },
   }
 })

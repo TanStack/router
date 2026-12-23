@@ -4,6 +4,33 @@ import minifyScriptPlugin from './vite-minify-plugin'
 import packageJson from './package.json'
 import type { ViteUserConfig } from 'vitest/config'
 
+/**
+ * Tests that replace or delete `window`, which a VM context does not allow, or
+ * that test the web streams of Node.js.
+ * They run in a process of their own, all others in the faster `vmThreads` pool.
+ */
+const processTests = [
+  'RawStream.test.ts',
+  'dangerous-protocols.test.ts',
+  'document-navigation-blocking.test.ts',
+  'document-navigation.test.ts',
+  'hydrate.test.ts',
+  'hydrated-stay-match-data.test.ts',
+  'hydration-asset-context-order.test.ts',
+  'hydration-boundary-chunks.test.ts',
+  'hydration-currentness.test.ts',
+  'hydration-terminal-error-child-head.test.ts',
+  'issue-5106-hydrated-notfound-boundary.test.ts',
+  'issue-7942-repro.test.ts',
+  'load.test.ts',
+  'public-hydration-contract.test.ts',
+  'redirect-target-error.test.ts',
+  'ssr-server-cleanup.test.ts',
+  'ssr-streaming.test.ts',
+  'transformStreamBackpressure.perf.test.ts',
+  'transformStreamWithRouter.test.ts',
+]
+
 export default defineConfig({
   plugins: [minifyScriptPlugin()] as ViteUserConfig['plugins'],
   test: {
@@ -33,6 +60,25 @@ export default defineConfig({
       {
         find: /^@tanstack\/router-core\/ssr\/server$/,
         replacement: path.resolve(__dirname, 'src/ssr/server.ts'),
+      },
+    ],
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'vm',
+          pool: 'vmThreads',
+          benchmark: { include: [] },
+          exclude: processTests,
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'process',
+          include: processTests,
+          typecheck: { enabled: false },
+        },
       },
     ],
   },

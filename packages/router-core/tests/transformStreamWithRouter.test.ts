@@ -1,3 +1,4 @@
+// @vitest-environment node
 // CI-stable tests for transformReadableStreamWithRouter behavior.
 //
 // These exercise the deterministic side-effects of the SSR memory fix
