@@ -1,9 +1,8 @@
-import { defineConfig, mergeConfig } from 'vitest/config'
-import { tanstackViteConfig } from '@tanstack/vite-config'
+import { defineConfig } from 'vitest/config'
 import vueJsx from '@vitejs/plugin-vue-jsx'
 import packageJson from './package.json'
 
-const config = defineConfig({
+export default defineConfig({
   plugins: [vueJsx()],
   test: {
     name: packageJson.name,
@@ -11,13 +10,3 @@ const config = defineConfig({
     environment: 'jsdom',
   },
 })
-
-export default mergeConfig(
-  config,
-  tanstackViteConfig({
-    tsconfigPath: './tsconfig.build.json',
-    srcDir: './src',
-    entry: './src/index.tsx',
-    cjs: false,
-  }),
-)

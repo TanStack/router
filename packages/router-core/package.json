@@ -25,7 +25,7 @@
     "test:build": "publint --strict && attw --ignore-rules no-resolution --pack .",
     "test:unit": "vitest",
     "test:unit:dev": "pnpm run test:unit --watch",
-    "build": "vite build"
+    "build": "tsdown"
   },
   "type": "module",
   "types": "dist/esm/index.d.ts",
@@ -187,7 +187,6 @@
     "@types/node": "25.0.9",
     "esbuild": "^0.27.4",
     "vite": "catalog:",
-    "@tanstack/vite-config": "catalog:",
     "vitest": "catalog:",
     "jsdom": "catalog:",
     "@arethetypeswrong/cli": "catalog:",

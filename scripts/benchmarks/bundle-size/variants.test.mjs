@@ -97,6 +97,7 @@ function adapterFixture(t) {
   }
   write('pnpm-lock.yaml', '')
   write('tsconfig.json', '{}')
+  write('scripts/tsdown-config.js', '')
   write('benchmarks/bundle-size/tsconfig.json', '{}')
   write('benchmarks/bundle-size/scenarios/react-router-minimal/index.html', '')
   write(

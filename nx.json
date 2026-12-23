@@ -48,7 +48,11 @@
       "!{projectRoot}/tests/**/*",
       "!{projectRoot}/eslint.config.js"
     ],
-    "buildProduction": ["sharedGlobals", "{projectRoot}/**/*"]
+    "buildProduction": [
+      "sharedGlobals",
+      "{workspaceRoot}/scripts/tsdown-config.js",
+      "{projectRoot}/**/*"
+    ]
   },
   "targetDefaults": {
     "test:docs": {

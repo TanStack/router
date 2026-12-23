@@ -203,7 +203,7 @@ async function ensureTree(sha: string) {
   archiveRevision(
     repoRoot,
     sha,
-    ['tsconfig.json', ...PACKAGES.map((name) => `packages/${name}`)],
+    ['tsconfig.json', 'scripts', ...PACKAGES.map((name) => `packages/${name}`)],
     temp,
   )
   overlayNodeModules(temp, PACKAGES)
@@ -211,9 +211,9 @@ async function ensureTree(sha: string) {
     const ref = readPackageJson(
       path.join(temp, 'packages', name, 'package.json'),
     )
-    if (ref.scripts?.build !== 'vite build') {
+    if (ref.scripts?.build !== 'tsdown') {
       throw new Error(
-        `packages/${name} at ${sha.slice(0, 12)} is not built with "vite build"; use --baseline path:<installed checkout>`,
+        `packages/${name} at ${sha.slice(0, 12)} is not built with "tsdown"; use --baseline path:<installed checkout>`,
       )
     }
     const installed = readPackageJson(
@@ -231,8 +231,8 @@ async function ensureTree(sha: string) {
   for (const name of PACKAGES) {
     const cwd = path.join(temp, 'packages', name)
     await exec(
-      path.join(cwd, 'node_modules/.bin/vite'),
-      ['build', '--logLevel', 'warn'],
+      path.join(repoRoot, 'node_modules/.bin/tsdown'),
+      ['--logLevel', 'warn'],
       { cwd, env: { NODE_ENV: 'production' } },
     )
   }

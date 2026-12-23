@@ -28,7 +28,7 @@
     "test:eslint": "eslint ./src",
     "test:types": "tsc",
     "test:build": "publint --strict && attw --ignore-rules no-resolution --pack .",
-    "build": "vite build"
+    "build": "tsdown"
   },
   "type": "module",
   "types": "./dist/esm/index.d.ts",
@@ -58,7 +58,6 @@
     "@vitejs/plugin-vue-jsx": "catalog:",
     "vue": "catalog:",
     "@types/node": ">=20",
-    "@tanstack/vite-config": "catalog:",
     "vitest": "catalog:",
     "@arethetypeswrong/cli": "catalog:",
     "publint": "catalog:",
