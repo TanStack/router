@@ -9,6 +9,7 @@ import path from 'node:path'
  * jsdom has no web streams, and native modules such as Rolldown fail. Put
  * `// @module-tag process` at the top of such a file to run it in a process of
  * its own. If it needs no DOM, try `// @vitest-environment node` first.
+ * See `skills/unit-tests/SKILL.md`.
  *
  * @param {string} dir The directory of the tests.
  */
