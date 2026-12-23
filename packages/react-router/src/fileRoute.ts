@@ -43,7 +43,7 @@ import type { UseRouteContextRoute } from './useRouteContext'
  * the `path` string is inserted and maintained by the `tsr` generator.
  *
  * @param path File path literal for the route (usually auto-generated).
- * @returns A function that accepts Route options and returns a Route instance.
+ * @returns A function that accepts Route options and returns a route.
  * @link https://tanstack.com/router/latest/docs/framework/react/api/router/createFileRouteFunction
  */
 export function createFileRoute<
