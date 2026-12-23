@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798046045722,
+  "lastUpdate": 1798050348007,
   "repoUrl": "https://github.com/TanStack/router",
   "entries": {
     "Benchmark": [
@@ -30903,6 +30903,138 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/TanStack/router/commit/11a074d83a5bb4dc12ee9e57514fb223427c38f9"
         },
         "date": 1798046043174,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "react-router.minimal",
+            "value": 294408,
+            "unit": "bytes",
+            "extra": "raw=294542; initial_brotli=82138; brotli=82237; initial_gzip=94441; gzip=94581"
+          },
+          {
+            "name": "react-router.full",
+            "value": 306247,
+            "unit": "bytes",
+            "extra": "raw=306381; initial_brotli=85242; brotli=85342; initial_gzip=98028; gzip=98167"
+          },
+          {
+            "name": "solid-router.minimal",
+            "value": 94374,
+            "unit": "bytes",
+            "extra": "raw=94489; initial_brotli=30756; brotli=30867; initial_gzip=33929; gzip=34056"
+          },
+          {
+            "name": "solid-router.full",
+            "value": 109489,
+            "unit": "bytes",
+            "extra": "raw=109604; initial_brotli=35188; brotli=35280; initial_gzip=38887; gzip=39015"
+          },
+          {
+            "name": "vue-router.minimal",
+            "value": 137320,
+            "unit": "bytes",
+            "extra": "raw=137438; initial_brotli=45849; brotli=45964; initial_gzip=50592; gzip=50717"
+          },
+          {
+            "name": "vue-router.full",
+            "value": 155906,
+            "unit": "bytes",
+            "extra": "raw=156024; initial_brotli=50846; brotli=50968; initial_gzip=56305; gzip=56434"
+          },
+          {
+            "name": "react-start.minimal",
+            "value": 337775,
+            "unit": "bytes",
+            "extra": "raw=337909; initial_brotli=94222; brotli=94354; initial_gzip=108908; gzip=109048"
+          },
+          {
+            "name": "react-start.query-integration",
+            "value": 365014,
+            "unit": "bytes",
+            "extra": "raw=365148; initial_brotli=100960; brotli=101058; initial_gzip=116461; gzip=116597"
+          },
+          {
+            "name": "react-start.deferred-hydration",
+            "value": 337813,
+            "unit": "bytes",
+            "extra": "raw=339298; initial_brotli=94291; brotli=95059; initial_gzip=108928; gzip=109781"
+          },
+          {
+            "name": "react-start.full",
+            "value": 347584,
+            "unit": "bytes",
+            "extra": "raw=347718; initial_brotli=97020; brotli=97153; initial_gzip=112160; gzip=112299"
+          },
+          {
+            "name": "react-start.rsbuild.minimal",
+            "value": 334507,
+            "unit": "bytes",
+            "extra": "raw=334690; initial_brotli=93767; brotli=93895; initial_gzip=109196; gzip=109357"
+          },
+          {
+            "name": "react-start.rsbuild.minimal-iife",
+            "value": 335501,
+            "unit": "bytes",
+            "extra": "raw=335682; initial_brotli=94105; brotli=94240; initial_gzip=109656; gzip=109816"
+          },
+          {
+            "name": "react-start.rsbuild.full",
+            "value": 344945,
+            "unit": "bytes",
+            "extra": "raw=345128; initial_brotli=96741; brotli=96869; initial_gzip=112818; gzip=112979"
+          },
+          {
+            "name": "solid-start.minimal",
+            "value": 137385,
+            "unit": "bytes",
+            "extra": "raw=137503; initial_brotli=43279; brotli=43374; initial_gzip=48519; gzip=48650"
+          },
+          {
+            "name": "solid-start.deferred-hydration",
+            "value": 137491,
+            "unit": "bytes",
+            "extra": "raw=145043; initial_brotli=43272; brotli=46166; initial_gzip=48571; gzip=51775"
+          },
+          {
+            "name": "solid-start.full",
+            "value": 152606,
+            "unit": "bytes",
+            "extra": "raw=152724; initial_brotli=47710; brotli=47831; initial_gzip=53666; gzip=53796"
+          },
+          {
+            "name": "vue-start.minimal",
+            "value": 189842,
+            "unit": "bytes",
+            "extra": "raw=189960; initial_brotli=61027; brotli=61132; initial_gzip=68348; gzip=68474"
+          },
+          {
+            "name": "vue-start.full",
+            "value": 202041,
+            "unit": "bytes",
+            "extra": "raw=202159; initial_brotli=64308; brotli=64421; initial_gzip=72210; gzip=72339"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "41898282+github-actions[bot]@users.noreply.github.com",
+            "name": "github-actions[bot]",
+            "username": "github-actions[bot]"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "e3bf9585c83e5367ec7b1ea69315b7539d3e7307",
+          "message": "ci: Version Packages (#9368)\n\nci: changeset release\n\nCo-authored-by: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-23T18:59:32+01:00",
+          "tree_id": "a5c987f5be1b3d82cf8ebf85954b2dd0b3532a4a",
+          "url": "https://github.com/TanStack/router/commit/e3bf9585c83e5367ec7b1ea69315b7539d3e7307"
+        },
+        "date": 1798050345344,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
