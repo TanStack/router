@@ -178,7 +178,13 @@ export function matchView(
       <ScrollRestoration />
     ) : null
 
-  return (
+  // The client drops a fragment that is the only child, the server renders it.
+  return (isServer ?? router.isServer) && Shell === React.Fragment ? (
+    <matchContext.Provider value={routeId}>
+      {content}
+      {scrollRestoration}
+    </matchContext.Provider>
+  ) : (
     <matchContext.Provider value={routeId}>
       <Shell>
         {content}
