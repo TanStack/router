@@ -1,5 +1,16 @@
 # @tanstack/solid-start
 
+## 2.0.0-rc.13
+
+### Patch Changes
+
+- [#9178](https://github.com/TanStack/router/pull/9178) [`3f70417`](https://github.com/TanStack/router/commit/3f7041762cda41d11be79c0ff32c8b4976e3e57d) - Reuse loaded entry modules across Solid Start server function requests while keeping each request's router, middleware and serialization options independent.
+
+- Updated dependencies [[`9fb18f9`](https://github.com/TanStack/router/commit/9fb18f9c764b8e5039428769d34bfe4ccbc40761), [`7e5c0fc`](https://github.com/TanStack/router/commit/7e5c0fcd5111fd7bed6a8dfadecd9095953e2572)]:
+  - @tanstack/solid-router@2.0.0-rc.13
+  - @tanstack/solid-start-client@2.0.0-rc.13
+  - @tanstack/solid-start-server@2.0.0-rc.13
+
 ## 2.0.0-rc.12
 
 ### Patch Changes
