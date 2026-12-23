@@ -15,6 +15,7 @@ import {
   redirect,
 } from '@tanstack/router-core'
 import { createMiddleware } from '@tanstack/start-client-core'
+// @ts-expect-error Internal function, so the built declarations leave it out.
 import { serverFnFetcher } from '../../start-client-core/dist/esm/client-rpc/serverFnFetcher.js'
 import { createStartHandler } from '../src/createStartHandler'
 import {

@@ -6,7 +6,7 @@ import { repoRoot } from './git-diff.mjs'
 
 export const workRoot = path.join(repoRoot, 'benchmarks/bundle-size/.work')
 // Bump when the variant build or cache layout changes so cached builds are rebuilt.
-export const CACHE_VERSION = '5'
+export const CACHE_VERSION = '6'
 
 /** @type {Map<string, {dir: string, json: any}> | undefined} */
 let workspacePackages
@@ -101,12 +101,13 @@ function fileHash(file) {
   return hash
 }
 
-/** The lockfile pins Vite, Rolldown, `@tanstack/vite-config` and TypeScript. */
+/** The lockfile pins Vite, tsdown, Rolldown and TypeScript. */
 export function readToolchainHash() {
   const hash = createHash('sha256').update(process.version)
   for (const file of [
     'pnpm-lock.yaml',
     'tsconfig.json',
+    'scripts/tsdown-config.js',
     'benchmarks/bundle-size/tsconfig.json',
   ]) {
     hash.update(fileHash(path.join(repoRoot, file)))
@@ -116,7 +117,7 @@ export function readToolchainHash() {
 
 /**
  * Hashes everything that can change a package build: the toolchain
- * (`pnpm-lock.yaml` and the root `tsconfig.json`), top-level config files,
+ * (`pnpm-lock.yaml`, the root `tsconfig.json` and the shared tsdown config), top-level config files,
  * `src/`, and the overlay.
  * @param {string} packageDir absolute
  * @param {Map<string, string | null>} [overlay]

@@ -1,14 +1,13 @@
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { defineConfig, mergeConfig } from 'vitest/config'
+import { defineConfig } from 'vitest/config'
 import vueJsx from '@vitejs/plugin-vue-jsx'
-import { tanstackViteConfig } from '@tanstack/vite-config'
 import packageJson from './package.json'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
 
-const config = defineConfig({
+export default defineConfig({
   plugins: [vueJsx()],
   resolve: {
     alias: {
@@ -27,18 +26,3 @@ const config = defineConfig({
     setupFiles: ['./tests/jest-dom.setup.ts', './tests/setupTests.tsx'],
   },
 })
-
-export default mergeConfig(
-  config,
-  tanstackViteConfig({
-    tsconfigPath: './tsconfig.build.json',
-    entry: [
-      './src/index.tsx',
-      './src/index.dev.tsx',
-      './src/ssr/client.ts',
-      './src/ssr/server.ts',
-    ],
-    srcDir: './src',
-    cjs: false,
-  }),
-)

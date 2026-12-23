@@ -1,6 +1,6 @@
 {
   "name": "@tanstack/start-fn-stubs",
-  "version": "1.162.0",
+  "version": "1.162.1",
   "description": "Stub functions for TanStack Start isomorphic and environment-specific functions",
   "author": "Tanner Linsley",
   "license": "MIT",
@@ -29,7 +29,7 @@
     "test:eslint": "eslint ./src",
     "test:types": "tsc",
     "test:build": "publint --strict && attw --ignore-rules no-resolution --pack .",
-    "build": "vite build"
+    "build": "tsdown"
   },
   "type": "module",
   "types": "dist/esm/index.d.ts",
@@ -52,7 +52,6 @@
   },
   "devDependencies": {
     "vite": "*",
-    "@tanstack/vite-config": "catalog:",
     "vitest": "catalog:",
     "@arethetypeswrong/cli": "catalog:",
     "publint": "catalog:",

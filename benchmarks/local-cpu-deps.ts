@@ -268,9 +268,13 @@ export function cpuDependencies(
     })) {
       if (
         project === '.' &&
-        !['vite', '@types/node', 'typescript', '@typescript/native'].includes(
-          name,
-        )
+        ![
+          'vite',
+          'tsdown',
+          '@types/node',
+          'typescript',
+          '@typescript/native',
+        ].includes(name)
       ) {
         continue
       }

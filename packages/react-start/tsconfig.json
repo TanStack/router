@@ -5,5 +5,5 @@
     "module": "esnext",
     "types": ["node"]
   },
-  "include": ["src", "vite.config.ts", "vite.config.server-entry.ts"]
+  "include": ["src", "tsdown.config.ts"]
 }

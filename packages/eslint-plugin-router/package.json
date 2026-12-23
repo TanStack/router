@@ -1,6 +1,6 @@
 {
   "name": "@tanstack/eslint-plugin-router",
-  "version": "1.163.0",
+  "version": "1.163.1",
   "description": "ESLint plugin for TanStack Router",
   "author": "Manuel Schiller",
   "license": "MIT",
@@ -21,10 +21,10 @@
     "test:unit": "vitest",
     "test:unit:dev": "pnpm run test:unit --watch --typecheck",
     "test:build": "publint --strict && attw --pack .",
-    "build": "vite build && tsc --noEmit"
+    "build": "tsdown && tsc --noEmit"
   },
   "type": "module",
-  "types": "dist/esm/index.d.ts",
+  "types": "dist/cjs/index.d.cts",
   "main": "dist/cjs/index.cjs",
   "module": "dist/esm/index.js",
   "exports": {
@@ -53,7 +53,6 @@
     "combinate": "catalog:",
     "eslint": "^9.22.0",
     "vite": "*",
-    "@tanstack/vite-config": "catalog:",
     "vitest": "catalog:",
     "@arethetypeswrong/cli": "catalog:",
     "publint": "catalog:",
