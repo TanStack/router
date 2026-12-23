@@ -4,10 +4,16 @@
  * tsconfigs point at `src`, which is not copied, so there the package names in
  * the tests resolve to the installed packages. Tests of things a package does
  * not export are named `*.internal.test-d.*` and stay out.
+ *
+ * What the tsconfigs share with each other maps packages to the internal
+ * declarations in `dist-ts`, and their `references` build those. They are not
+ * published, so the copies extend the root tsconfig and have no references.
  */
 import { cpSync, globSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 
 const root = '../../'
+
+const readJson = (file) => JSON.parse(readFileSync(root + file, 'utf8'))
 
 rmSync('tests', { recursive: true, force: true })
 
@@ -21,11 +27,13 @@ for (const file of globSync(
 )) {
   cpSync(root + file, `tests/${file}`)
   const [, name] = file.split(/[\\/]/)
-  const tsconfig = `packages/${name}/tsconfig.json`
-  cpSync(root + tsconfig, `tests/${tsconfig}`)
+  const configFile = `packages/${name}/tsconfig.json`
+  const { references, ...config } = readJson(configFile)
+  config.extends = '../../tsconfig.json'
+  writeFileSync(`tests/${configFile}`, JSON.stringify(config))
 }
 
-const tsconfig = JSON.parse(readFileSync(`${root}tsconfig.json`, 'utf8'))
+const tsconfig = readJson('tsconfig.json')
 tsconfig.compilerOptions.skipLibCheck = false
 tsconfig.compilerOptions.types = ['node']
 writeFileSync('tests/tsconfig.json', JSON.stringify(tsconfig))
