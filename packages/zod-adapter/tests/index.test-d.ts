@@ -5,7 +5,7 @@ import {
   Link,
 } from '@tanstack/react-router'
 import { test, expectTypeOf } from 'vitest'
-import { zodValidator } from '../src'
+import { zodValidator } from '@tanstack/zod-adapter'
 import { z } from 'zod'
 
 test('when creating a route with zod validation', () => {

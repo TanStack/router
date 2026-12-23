@@ -128,6 +128,10 @@ import type {
 } from './ssr/hydrationScripts'
 import type { GetStoreConfig, RouterStores } from './stores'
 
+// Has no exports. This is what loads its `HistoryState` fields for users: our
+// build drops a plain `import './history'` from the published declarations.
+export type * from './history'
+
 function isExternalUrl(url: URL, origin: string) {
   return (
     (url.protocol !== 'http:' && url.protocol !== 'https:') ||

@@ -194,13 +194,17 @@ describe.each(['readable', 'pipeable'] as const)(
           await readUntil(reader, decoder, state, (html) =>
             html.includes('resolved-content'),
           )
-          routerData.resolve('late-router-value')
+          // Keep hydration pending until React has emitted its document close.
+          router.serverSsr!.onRenderFinished(() =>
+            routerData.resolve('late-router-value'),
+          )
           await readUntil(reader, decoder, state, (html) =>
             html.includes('</body></html>'),
           )
           expect((await readWithTimeout(reader)).done).toBe(true)
           expect(state.html).toContain('late-router-value')
           expect(state.html).toContain('$_TSR.e()')
+          expect(state.html.endsWith('</body></html>')).toBe(true)
           if (!render) {
             expect(state.html).not.toContain('loading-content')
             expect(state.html).not.toContain('<template')

@@ -1,5 +1,10 @@
 import { expectTypeOf, test } from 'vitest'
-import { createRootRoute, createRoute, createRouter, useBlocker } from '../src'
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  useBlocker,
+} from '@tanstack/vue-router'
 
 test('blocker without resolver', () => {
   const rootRoute = createRootRoute()

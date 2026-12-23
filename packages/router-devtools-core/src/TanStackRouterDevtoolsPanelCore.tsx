@@ -1,14 +1,14 @@
 import { render, setTrustedTypesPolicy } from '@solidjs/web'
 import { Loading, createSignal, lazy } from 'solid-js'
 import { DevtoolsOnCloseContext } from './context'
-import type { JSX } from '@solidjs/web'
 import type { AnyRouter } from '@tanstack/router-core'
 
 export interface TanStackRouterDevtoolsPanelCoreOptions {
   /**
    * The standard React style object used to style a component with inline styles
    */
-  style?: JSX.CSSProperties
+  // Solid is bundled, so its style type is not available to users.
+  style?: any
   /**
    * The standard React class property used to style a component with classes
    */

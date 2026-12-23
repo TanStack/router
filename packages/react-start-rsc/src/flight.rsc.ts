@@ -1,3 +1,5 @@
+import { renderToReadableStream as render } from 'virtual:tanstack-rsc-runtime'
+
 /**
  * Low-level Flight stream API for RSC (React Server Components) environment.
  *
@@ -14,4 +16,8 @@
  * })
  * ```
  */
-export { renderToReadableStream } from 'virtual:tanstack-rsc-runtime'
+// Typed here because users do not get the declaration of the virtual module.
+export const renderToReadableStream: <T>(
+  data: T,
+  options?: object,
+) => ReadableStream<Uint8Array> = render
