@@ -362,6 +362,19 @@ export type ResolveFullSearchSchema<
       ResolveValidatorOutput<TSearchValidator>
     >
 
+/**
+ * While TypeScript infers the type of a helper call in `search.middlewares`,
+ * `TSearchValidator` is `never` if the route has no `validateSearch`. Without
+ * the first branch the inherited search schema would be `never` too, and the
+ * helper would not be typed by it.
+ */
+export type ResolveSearchMiddlewareSchema<
+  TParentRoute extends AnyRoute,
+  TSearchValidator,
+> = [TSearchValidator] extends [never]
+  ? InferFullSearchSchema<TParentRoute>
+  : ResolveFullSearchSchema<TParentRoute, TSearchValidator>
+
 export type ResolveFullSearchSchemaInput<
   TParentRoute extends AnyRoute,
   TSearchValidator,
@@ -1288,7 +1301,9 @@ export interface UpdatableRouteOptions<
   preloadGcTime?: number
   search?: {
     middlewares?: Array<
-      SearchMiddleware<ResolveFullSearchSchema<TParentRoute, TSearchValidator>>
+      SearchMiddleware<
+        ResolveSearchMiddlewareSchema<TParentRoute, TSearchValidator>
+      >
     >
   }
   /** 
