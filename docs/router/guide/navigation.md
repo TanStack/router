@@ -165,11 +165,11 @@ export type LinkProps<
   TFrom extends RoutePaths<RegisteredRouter['routeTree']> | string = string,
   TTo extends string = '',
 > = LinkOptions<RegisteredRouter['routeTree'], TFrom, TTo> & {
-  // A function that returns additional props for the `active` state of this link. These props override other props passed to the link (`style`'s are merged, `className`'s are concatenated)
+  // Additional props to apply when the link is active.
   activeProps?:
-    | FrameworkHTMLAnchorTagAttributes
+    | FrameworkHTMLAnchorAttributes
     | (() => FrameworkHTMLAnchorAttributes)
-  // A function that returns additional props for the `inactive` state of this link. These props override other props passed to the link (`style`'s are merged, `className`'s are concatenated)
+  // Additional props to apply when the link is inactive.
   inactiveProps?:
     | FrameworkHTMLAnchorAttributes
     | (() => FrameworkHTMLAnchorAttributes)
@@ -598,7 +598,9 @@ function Component() {
 
 ### Active & Inactive Props
 
-The `Link` component supports two additional props: `activeProps` and `inactiveProps`. These props are functions that return additional props for the `active` and `inactive` states of the link. All props other than styles and classes passed here will override the original props passed to `Link`. Any styles or classes passed are merged together.
+Use `activeProps` and `inactiveProps` to set attributes based on whether the link is active. Each accepts an object or a function that returns one. State props can override attributes such as `title` and `data-*`. `Link` merges styles and combines classes. Pass `onClick` and `ref` directly to `Link`, not in the state props.
+
+In Vue, a ref on `Link` gives you the component instance. If you're using the default anchor, access it through the instance's `$el`.
 
 Here's an example:
 

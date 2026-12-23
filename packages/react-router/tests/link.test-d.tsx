@@ -9,6 +9,7 @@ import {
   linkOptions,
 } from '../src'
 import type {
+  ActiveLinkOptions,
   CreateLinkProps,
   LinkComponent,
   ResolveRelativePath,
@@ -3698,6 +3699,20 @@ test('when navigating to a route with SearchSchemaInput', () => {
     .toEqualTypeOf<{ rootPage?: number; page?: number; linesPage: number }>()
 })
 
+test('Link owns the click handler and ref in both states', () => {
+  type StateProps = { title?: string; onClick?: never; ref?: never }
+  expectTypeOf<
+    ActiveLinkOptions['activeProps' | 'inactiveProps']
+  >().toMatchTypeOf<StateProps | (() => StateProps) | undefined>()
+})
+
+test('state props accept styles typed as native anchor props', () => {
+  const selected: React.ComponentPropsWithoutRef<'a'> = {
+    className: 'selected',
+  }
+  return <Link to="/" activeProps={selected} inactiveProps={() => selected} />
+})
+
 test('when passing a component with props to createLink and navigating to the root', () => {
   const MyLink = createLink((props: { additionalProps: number }) => (
     <Link {...(props as any)} />
@@ -3986,7 +4001,6 @@ test('when passing a component with props to createLink and navigating to the ro
     .toEqualTypeOf<
       | {
           [x: `data-${string}`]: unknown
-          ref?: React.LegacyRef<never> | undefined
           additionalProps?: number | undefined
           key?: React.Key | null | undefined
         }
@@ -3999,7 +4013,6 @@ test('when passing a component with props to createLink and navigating to the ro
     .extract<(...args: Array<any>) => any>()
     .returns.toEqualTypeOf<{
       [x: `data-${string}`]: unknown
-      ref?: React.LegacyRef<never> | undefined
       additionalProps?: number | undefined
       key?: React.Key | null | undefined
     }>()

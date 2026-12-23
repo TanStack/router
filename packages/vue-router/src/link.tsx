@@ -509,7 +509,6 @@ function combineResultProps({
   const disabled = options.disabled || href === undefined
   const result: Record<string, unknown> = {
     ...getPropsSafeToSpread(options),
-    ref,
     ...staticEventHandlers,
     disabled: options._asChild ? disabled : undefined,
     target: options.target,
@@ -540,6 +539,8 @@ function combineResultProps({
   }
 
   result.href = href
+  result.ref = ref
+  result.onClick = staticEventHandlers?.onClick
   return result
 }
 
@@ -748,23 +749,24 @@ export type ActiveLinkOptions<
 > = LinkOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo> &
   ActiveLinkOptionProps<TComp>
 
-type ActiveLinkProps<TComp> = Partial<
-  (TComp extends keyof HTMLElementTagNameMap
+type ActiveLinkProps<
+  TComp,
+  TProps = TComp extends keyof HTMLElementTagNameMap
     ? LinkHTMLAttributes
-    : PropsOfComponent<TComp>) & {
-    [key: `data-${string}`]: unknown
-  }
->
+    : PropsOfComponent<TComp> & DataAttributes,
+> = {
+  [K in keyof TProps as Exclude<K, 'onClick' | 'ref'>]?: TProps[K]
+}
 
 export interface ActiveLinkOptionProps<TComp = 'a'> {
   /**
-   * A function that returns additional props for the `active` state of this link.
-   * These props override other props passed to the link (`style`'s are merged, `class`'s are concatenated)
+   * Additional props for the active link. Styles merge and classes combine.
+   * Pass `onClick` and `ref` directly to `Link`.
    */
   activeProps?: ActiveLinkProps<TComp> | (() => ActiveLinkProps<TComp>)
   /**
-   * A function that returns additional props for the `inactive` state of this link.
-   * These props override other props passed to the link (`style`'s are merged, `class`'s are concatenated)
+   * Additional props for the inactive link. Styles merge and classes combine.
+   * Pass `onClick` and `ref` directly to `Link`.
    */
   inactiveProps?: ActiveLinkProps<TComp> | (() => ActiveLinkProps<TComp>)
 }
