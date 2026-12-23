@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798012636114,
+  "lastUpdate": 1798030746081,
   "repoUrl": "https://github.com/TanStack/router",
   "entries": {
     "Benchmark": [
@@ -30507,6 +30507,138 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/TanStack/router/commit/284823d65a419a86b49c8ed8b380c7e91be07c9b"
         },
         "date": 1798012633683,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "react-router.minimal",
+            "value": 294409,
+            "unit": "bytes",
+            "extra": "raw=294543; initial_brotli=82154; brotli=82253; initial_gzip=94426; gzip=94568"
+          },
+          {
+            "name": "react-router.full",
+            "value": 306257,
+            "unit": "bytes",
+            "extra": "raw=306391; initial_brotli=85256; brotli=85355; initial_gzip=98043; gzip=98182"
+          },
+          {
+            "name": "solid-router.minimal",
+            "value": 94403,
+            "unit": "bytes",
+            "extra": "raw=94518; initial_brotli=30751; brotli=30843; initial_gzip=33911; gzip=34037"
+          },
+          {
+            "name": "solid-router.full",
+            "value": 109518,
+            "unit": "bytes",
+            "extra": "raw=109633; initial_brotli=35198; brotli=35297; initial_gzip=38871; gzip=38998"
+          },
+          {
+            "name": "vue-router.minimal",
+            "value": 137347,
+            "unit": "bytes",
+            "extra": "raw=137465; initial_brotli=45776; brotli=45879; initial_gzip=50559; gzip=50688"
+          },
+          {
+            "name": "vue-router.full",
+            "value": 155935,
+            "unit": "bytes",
+            "extra": "raw=156053; initial_brotli=50833; brotli=50936; initial_gzip=56296; gzip=56422"
+          },
+          {
+            "name": "react-start.minimal",
+            "value": 337809,
+            "unit": "bytes",
+            "extra": "raw=337943; initial_brotli=94212; brotli=94310; initial_gzip=108699; gzip=108837"
+          },
+          {
+            "name": "react-start.query-integration",
+            "value": 365047,
+            "unit": "bytes",
+            "extra": "raw=365181; initial_brotli=100784; brotli=100890; initial_gzip=116296; gzip=116438"
+          },
+          {
+            "name": "react-start.deferred-hydration",
+            "value": 337847,
+            "unit": "bytes",
+            "extra": "raw=339332; initial_brotli=94305; brotli=95066; initial_gzip=108722; gzip=109567"
+          },
+          {
+            "name": "react-start.full",
+            "value": 347656,
+            "unit": "bytes",
+            "extra": "raw=347790; initial_brotli=96974; brotli=97074; initial_gzip=111929; gzip=112069"
+          },
+          {
+            "name": "react-start.rsbuild.minimal",
+            "value": 334512,
+            "unit": "bytes",
+            "extra": "raw=334695; initial_brotli=93825; brotli=93952; initial_gzip=109081; gzip=109240"
+          },
+          {
+            "name": "react-start.rsbuild.minimal-iife",
+            "value": 335501,
+            "unit": "bytes",
+            "extra": "raw=335682; initial_brotli=94113; brotli=94244; initial_gzip=109494; gzip=109654"
+          },
+          {
+            "name": "react-start.rsbuild.full",
+            "value": 344951,
+            "unit": "bytes",
+            "extra": "raw=345134; initial_brotli=96693; brotli=96820; initial_gzip=112598; gzip=112757"
+          },
+          {
+            "name": "solid-start.minimal",
+            "value": 137418,
+            "unit": "bytes",
+            "extra": "raw=137536; initial_brotli=43252; brotli=43347; initial_gzip=48522; gzip=48650"
+          },
+          {
+            "name": "solid-start.deferred-hydration",
+            "value": 137524,
+            "unit": "bytes",
+            "extra": "raw=145076; initial_brotli=43327; brotli=46219; initial_gzip=48570; gzip=51775"
+          },
+          {
+            "name": "solid-start.full",
+            "value": 152647,
+            "unit": "bytes",
+            "extra": "raw=152765; initial_brotli=47671; brotli=47765; initial_gzip=53658; gzip=53787"
+          },
+          {
+            "name": "vue-start.minimal",
+            "value": 189873,
+            "unit": "bytes",
+            "extra": "raw=189991; initial_brotli=61014; brotli=61117; initial_gzip=68329; gzip=68458"
+          },
+          {
+            "name": "vue-start.full",
+            "value": 202078,
+            "unit": "bytes",
+            "extra": "raw=202196; initial_brotli=64344; brotli=64448; initial_gzip=72176; gzip=72304"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6340397+schiller-manuel@users.noreply.github.com",
+            "name": "Manuel Schiller",
+            "username": "schiller-manuel"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "037c31fe5bc6ac4b353dbd362c72ed03755f40a5",
+          "message": "chore: move to TypeScript 7.1 and test published types on every supported version (#9362)\n\n* chore: move to TypeScript 7.1 and check published types on every supported version\n\nPackage source is only type-checked with the latest TypeScript. The new\ne2e/type-compat project installs the built packages like a user and runs\nthe type tests with TypeScript 5.8 to 7.1. It also checks each published\nentry point on its own, which found the declaration errors fixed here.\n\nCo-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>\nCopilot-Session: 5422b0ca-936d-4421-94c8-69f55eb84de5\n\n* test: resolve self imports in type tests to the source\n\nVitest also transforms the `*.test-d.*` files, and an import of the package's\nown name went to its `dist`, which `test:unit` does not build. Whether it\nexisted depended on the task order.\n\nAlso regenerate the lockfile from main's, so that `vitest` and `vite` resolve\nto one copy where it matters, type check eslint-plugin-start with TypeScript\n7.1, and fail the type compat check when a compiler is killed.\n\nCo-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>\nCopilot-Session: 5422b0ca-936d-4421-94c8-69f55eb84de5\n\n* test: simplify the published types check\n\nCheck each package's type tests with that package's own tsconfig, which\nreplaces the hand-written groups, their tsconfigs and the entry point\nfiles. Run one `tsc --build` per TypeScript version.\n\nName type tests of internals `*.internal.test-d.*` and leave them out,\nand lint against relative imports in all other type tests.\n\nCo-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>\nCopilot-Session: 5422b0ca-936d-4421-94c8-69f55eb84de5\n\n* test: run the type-compat compilers one at a time\n\nAll five at once need about 20 GB of memory, which killed the CI agent. The compiler output is no longer limited to 1 MiB either.\n\nCo-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>\nCopilot-Session: 5422b0ca-936d-4421-94c8-69f55eb84de5\n\n* test: drop unused dependencies from type-compat\n\nCo-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>\nCopilot-Session: 5422b0ca-936d-4421-94c8-69f55eb84de5\n\n* test: run each type-compat compiler as its own nx task\n\nCo-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>\nCopilot-Session: 5422b0ca-936d-4421-94c8-69f55eb84de5\n\n---------\n\nCo-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>\nCopilot-Session: 5422b0ca-936d-4421-94c8-69f55eb84de5",
+          "timestamp": "2026-12-23T13:56:33+01:00",
+          "tree_id": "e625a44195ace9eda320911a79e28dac5fdc66e9",
+          "url": "https://github.com/TanStack/router/commit/037c31fe5bc6ac4b353dbd362c72ed03755f40a5"
+        },
+        "date": 1798030743485,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
