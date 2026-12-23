@@ -405,6 +405,42 @@ test.each(['invalidate', 'return', 'descend'] as const)(
   },
 )
 
+test.each(['section', 'page'] as const)(
+  'the next navigation refreshes a cached page after the guard of the %s failed',
+  async (guarded) => {
+    const loader = vi.fn().mockReturnValueOnce('old').mockReturnValue('new')
+    const beforeLoad = vi.fn()
+    const root = new BaseRootRoute({ errorComponent: () => null })
+    const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+    const section = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'section',
+      beforeLoad: guarded === 'section' ? beforeLoad : undefined,
+    })
+    const page = new BaseRoute({
+      getParentRoute: () => section,
+      path: 'page',
+      beforeLoad: guarded === 'page' ? beforeLoad : undefined,
+      loader,
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([home, section.addChildren([page])]),
+      history: createMemoryHistory({ initialEntries: ['/section/page'] }),
+    })
+    await router.load()
+    await router.navigate({ to: '/' })
+    beforeLoad.mockRejectedValueOnce(new Error('signed out'))
+    await router.navigate({ to: '/section/page' })
+    expect(router.state.matches[0]!.error).toEqual(new Error('signed out'))
+
+    await router.navigate({ to: '/section/page', hash: 'comments' })
+    expect(router.state.matches[0]!.error).toBeUndefined()
+    await vi.waitFor(() =>
+      expect(router.state.matches[2]!.loaderData).toBe('new'),
+    )
+  },
+)
+
 test.each(['section', 'posts'] as const)(
   'a route whose shouldReload threw loads again on the next visit (errorComponent on %s)',
   async (handler) => {

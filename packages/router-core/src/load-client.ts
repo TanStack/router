@@ -671,8 +671,6 @@ async function executeClientLane(
   redirects: number,
   location: ParsedLocation,
   matches: Array<WorkMatch>,
-  // The committed matches this lane was matched against.
-  base: Array<AnyRouteMatch>,
   // Only a navigation has a transaction: a preload has none.
   tx?: LoadTransaction,
   sync?: boolean,
@@ -684,6 +682,8 @@ async function executeClientLane(
   }
   const signal = controller.signal
   const preload = !tx
+  // The committed page. A match below a failure is not on it.
+  const base = _getRenderedMatches(router._committed)
   const presented = router.stores.published.get()
   const onReady = tx && (() => offerPending(router, tx))
   const tasks: Array<LoaderTask> = []
@@ -877,13 +877,9 @@ async function executeClientLane(
             configured ||
             (configured === undefined &&
               Date.now() - match.updatedAt >= staleAge &&
-              (forceStaleReload ||
-                match.cause === 'enter' ||
-                base.some(
-                  (candidate) =>
-                    candidate.routeId === match.routeId &&
-                    candidate.id !== match.id,
-                )))
+              // Stale data that is already shown stays until its URL is visited
+              // again.
+              (forceStaleReload || base[index]?.id !== match.id))
           )
         } catch (cause) {
           match.invalid = true
@@ -1598,7 +1594,6 @@ async function runClientTransaction(
     tx[1 /* redirects */],
     tx[2 /* location */],
     matches,
-    router._committed,
     tx,
     sync,
     forceStaleReload,
@@ -1879,7 +1874,6 @@ export async function preloadClientRoute<
     opts as Parameters<typeof router.buildLocation>[0],
   )
   for (let redirects = 0; ; redirects++) {
-    const base = router._committed
     const controller = new AbortController()
     let matches: Array<AnyRouteMatch> | undefined
     let active: boolean | Map<AbortController, Array<AnyRouteMatch>> | undefined
@@ -1897,7 +1891,6 @@ export async function preloadClientRoute<
           redirects,
           location,
           matches,
-          base,
         )
       } finally {
         if (active) {

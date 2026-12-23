@@ -15,7 +15,7 @@ Load failures follow simpler rules:
 
 - When several routes fail in one load, the failure closest to the root is shown.
 - `notFound({ routeId })` accepts the throwing route or one of its matched parents. Any other ID is ignored.
-- When `beforeLoad` fails, loaders of routes hidden by the fallback do not run. Stale data of the routes above it refreshes in the background.
+- When `beforeLoad` fails, loaders of routes hidden by the fallback do not run. Stale data of the routes above it refreshes in the background. The next navigation refreshes stale data that the fallback has hidden.
 - A `beforeLoad` that returns synchronously no longer waits a microtask before the next guard runs. To leave the route, throw `redirect()` instead of queueing a navigation from the hook.
 - For a load failure, `errorComponent: false` and `notFoundComponent: false` count as not set: the next parent with a handler displays it, otherwise the router default does.
 - Without an `errorComponent` on the route, its parents or the router, the built-in error view replaces the failed route only. Its layouts stay mounted.
