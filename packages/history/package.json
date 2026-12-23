@@ -22,7 +22,7 @@
     "clean": "rimraf ./dist ./dist-ts && rimraf ./coverage",
     "test:eslint": "eslint ./src",
     "test:types": "tsc",
-    "test:build": "publint --strict && attw --ignore-rules no-resolution --pack . && node ../../scripts/check-published-types.mjs",
+    "test:build": "publint --strict && attw --ignore-rules no-resolution --pack . && node ../../scripts/check-published-types.mjs && node ../../scripts/api-report.mjs --check",
     "test:unit": "vitest",
     "test:unit:dev": "pnpm run test:unit --watch",
     "compile": "tsc -p tsconfig.internal.json",
