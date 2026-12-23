@@ -1,5 +1,16 @@
 # @tanstack/react-start-server
 
+## 1.167.55
+
+### Patch Changes
+
+- [#9367](https://github.com/TanStack/router/pull/9367) [`11a074d`](https://github.com/TanStack/router/commit/11a074d83a5bb4dc12ee9e57514fb223427c38f9) - Build with `tsdown` instead of Vite. The public JavaScript and type exports stay the same.
+
+- Updated dependencies [[`11a074d`](https://github.com/TanStack/router/commit/11a074d83a5bb4dc12ee9e57514fb223427c38f9)]:
+  - @tanstack/react-router@1.172.1
+  - @tanstack/router-core@1.173.1
+  - @tanstack/start-server-core@1.170.1
+
 ## 1.167.54
 
 ### Patch Changes

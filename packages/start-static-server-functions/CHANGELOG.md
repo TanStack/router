@@ -1,5 +1,16 @@
 # @tanstack/start-static-server-functions
 
+## 1.167.47
+
+### Patch Changes
+
+- [#9367](https://github.com/TanStack/router/pull/9367) [`11a074d`](https://github.com/TanStack/router/commit/11a074d83a5bb4dc12ee9e57514fb223427c38f9) - Build with `tsdown` instead of Vite. The public JavaScript and type exports stay the same.
+
+- Updated dependencies [[`11a074d`](https://github.com/TanStack/router/commit/11a074d83a5bb4dc12ee9e57514fb223427c38f9)]:
+  - @tanstack/react-start@1.170.3
+  - @tanstack/solid-start@1.170.3
+  - @tanstack/start-client-core@1.170.42
+
 ## 1.167.46
 
 ### Patch Changes

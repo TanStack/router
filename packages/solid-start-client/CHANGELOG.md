@@ -1,5 +1,16 @@
 # @tanstack/solid-start-client
 
+## 1.168.45
+
+### Patch Changes
+
+- [#9367](https://github.com/TanStack/router/pull/9367) [`11a074d`](https://github.com/TanStack/router/commit/11a074d83a5bb4dc12ee9e57514fb223427c38f9) - Build with `tsdown` instead of Vite. The public JavaScript and type exports stay the same.
+
+- Updated dependencies [[`11a074d`](https://github.com/TanStack/router/commit/11a074d83a5bb4dc12ee9e57514fb223427c38f9)]:
+  - @tanstack/router-core@1.173.1
+  - @tanstack/solid-router@1.171.1
+  - @tanstack/start-client-core@1.170.42
+
 ## 1.168.44
 
 ### Patch Changes
