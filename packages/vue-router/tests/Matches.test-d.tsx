@@ -226,3 +226,32 @@ test('when filtering useMatches by loaderData with an array', () => {
     matches.filter((match) => isMatch(match, 'loaderData.0.comment')),
   ).toEqualTypeOf<Array<CommentsMatch>>()
 })
+
+test('head route options use Vue HTML attribute types', () => {
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/head',
+    head: () => ({
+      meta: [
+        { name: 'description', content: 'Route description' },
+        // @ts-expect-error unknown meta attributes are rejected
+        { bogusMetaAttribute: true },
+      ],
+      links: [
+        { rel: 'canonical', href: 'https://example.com' },
+        // @ts-expect-error unknown link attributes are rejected
+        { bogusLinkAttribute: true },
+      ],
+      scripts: [
+        { src: '/route.js', async: true },
+        // @ts-expect-error unknown script attributes are rejected
+        { bogusScriptAttribute: true },
+      ],
+      styles: [
+        { media: 'screen' },
+        // @ts-expect-error unknown style attributes are rejected
+        { bogusStyleAttribute: true },
+      ],
+    }),
+  })
+})
