@@ -686,6 +686,12 @@ Each consuming lane materializes that redirect against its own location and
 policy before exposing the lane-owned task outcome to settlement and reduction.
 The redirect object itself is not copied: the lane writes the location it starts
 from, and the URL of a destination that loads a document, to the thrown redirect.
+
+`redirect()` returns an instance of a private class with a registered symbol on
+its prototype, not a plain object. Query caches and serializers copy a plain
+object without that mark. A guard that caches its redirect would then let the
+user through, and a rejected promise would send the headers of a redirect to the
+browser. An instance is left alone by the former and refused by the latter.
 Router cancellation and request abort bypass `onError`. Aborting the
 `AbortController` exposed to a loader is not by itself proof that the router
 discarded the work: a still-owned loader may fulfill or reject afterward, and
@@ -1204,9 +1210,9 @@ bound to the request signal, so an abort after handoff still disposes it.
 
 Disposal is idempotent and severs router SSR ownership before best-effort body
 cancellation. This order matters because a custom or framework stream may ignore
-or indefinitely delay cancellation. Replacing a stream response, resolving a
-redirect from it, or stripping a HEAD body disposes the old stream under the
-same request signal before accepting the replacement.
+or indefinitely delay cancellation. Replacing a stream response or stripping a
+HEAD body disposes the old stream under the same request signal before accepting
+the replacement.
 
 Framework renderers connect request abort to their upstream renderer as well as
 the router stream transform. Normal completion, downstream cancellation,

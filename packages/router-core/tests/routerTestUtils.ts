@@ -176,10 +176,7 @@ export function loadServerResponse(
   })(({ router: loadedRouter, responseHeaders }) => {
     const result = loadedRouter._serverResult
     return new Response(null, {
-      status:
-        result?.type === 'redirect'
-          ? result.redirect.status
-          : (result?.status ?? 500),
+      status: result?.type === 'render' ? result.status : 500,
       headers: responseHeaders,
     })
   })

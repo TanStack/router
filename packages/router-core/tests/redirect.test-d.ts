@@ -3,7 +3,9 @@ import {
   BaseRootRoute,
   BaseRoute,
   BaseRouteApi,
+  isRedirect,
   redirect,
+  type AnyRedirect,
   type Redirect,
   type RedirectFnRoute,
   type RedirectOptionsRoute,
@@ -28,7 +30,7 @@ describe('RedirectFnRoute', () => {
   test('should return Redirect type', () => {
     type TestRedirectFn = RedirectFnRoute<'/users/$userId'>
 
-    expectTypeOf<ReturnType<TestRedirectFn>>().toMatchTypeOf<Response>()
+    expectTypeOf<ReturnType<TestRedirectFn>>().toMatchTypeOf<AnyRedirect>()
   })
 })
 
@@ -84,7 +86,7 @@ describe('BaseRoute.redirect', () => {
 
     // Should be callable with to option
     const result = usersRoute.redirect({ to: '/' })
-    expectTypeOf(result).toMatchTypeOf<Response>()
+    expectTypeOf(result).toMatchTypeOf<AnyRedirect>()
   })
 })
 
@@ -100,7 +102,7 @@ describe('BaseRouteApi.redirect', () => {
 
     // Should be callable with to option
     const result = routeApi.redirect({ to: '/' })
-    expectTypeOf(result).toMatchTypeOf<Response>()
+    expectTypeOf(result).toMatchTypeOf<AnyRedirect>()
   })
 })
 
@@ -111,7 +113,7 @@ describe('redirect vs Route.redirect comparison', () => {
       to: '/users' as const,
       from: '/posts/$postId' as const,
     })
-    expectTypeOf(regularRedirect).toMatchTypeOf<Response>()
+    expectTypeOf(regularRedirect).toMatchTypeOf<AnyRedirect>()
   })
 
   test('Route.redirect automatically sets from', () => {
@@ -125,7 +127,7 @@ describe('redirect vs Route.redirect comparison', () => {
     const routeRedirect = postsRoute.redirect({
       to: '/',
     })
-    expectTypeOf(routeRedirect).toMatchTypeOf<Response>()
+    expectTypeOf(routeRedirect).toMatchTypeOf<AnyRedirect>()
   })
 
   test('RouteApi.redirect automatically sets from', () => {
@@ -135,6 +137,23 @@ describe('redirect vs Route.redirect comparison', () => {
     const routeApiRedirect = routeApi.redirect({
       to: '/',
     })
-    expectTypeOf(routeApiRedirect).toMatchTypeOf<Response>()
+    expectTypeOf(routeApiRedirect).toMatchTypeOf<AnyRedirect>()
   })
+})
+
+test('isRedirect tells a redirect from data', () => {
+  const rootRoute = new BaseRootRoute({})
+  const usersRoute = new BaseRoute({
+    getParentRoute: () => rootRoute,
+    path: '/users/$userId',
+  })
+  const getUser = () =>
+    Math.random() > 0.5 ? usersRoute.redirect({ to: '/' }) : { name: 'Tanner' }
+
+  const result = getUser()
+  if (isRedirect(result)) {
+    expectTypeOf(result).toMatchTypeOf<AnyRedirect>()
+  } else {
+    expectTypeOf(result).toEqualTypeOf<{ name: string }>()
+  }
 })

@@ -8,6 +8,7 @@ import type {
 import type { ClientFnMeta, ServerFnMeta } from './constants'
 import type {
   AnyContext,
+  AnyRedirect,
   Assign,
   Constrain,
   Expand,
@@ -786,16 +787,22 @@ export type RequestServerNextFnResult<TRegister, TMiddlewares, TServerContext> =
   | Promise<RequestServerResult<TRegister, TMiddlewares, TServerContext>>
   | RequestServerResult<TRegister, TMiddlewares, TServerContext>
 
+/**
+ * What server code can reply with. It leaves out the options of a redirect, so
+ * that `redirect()` does not infer its router from this type.
+ */
+export type ServerReply = Response | Omit<AnyRedirect, 'options'>
+
 export type RequestMiddlewareServerFnResult<
   TRegister,
   TMiddlewares,
   TServerContext,
 > =
   | Promise<
-      RequestServerResult<TRegister, TMiddlewares, TServerContext> | Response
+      RequestServerResult<TRegister, TMiddlewares, TServerContext> | ServerReply
     >
   | RequestServerResult<TRegister, TMiddlewares, TServerContext>
-  | Response
+  | ServerReply
 
 export interface RequestServerResult<TRegister, TMiddlewares, TServerContext> {
   request: Request

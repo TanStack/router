@@ -1,4 +1,5 @@
 import { expectTypeOf, test } from 'vitest'
+import { redirect } from '@tanstack/router-core'
 import { createMiddleware } from '../createMiddleware'
 import type { RequestServerNextFn } from '../createMiddleware'
 import type { ConstrainValidator, CustomFetch } from '../createServerFn'
@@ -821,5 +822,21 @@ test('createMiddleware with type request can return sync Response', () => {
       status: 404,
       headers: { 'Content-Type': 'application/json' },
     })
+  })
+})
+
+test('createMiddleware with type request can return a redirect', () => {
+  createMiddleware({ type: 'request' }).server(() => redirect({ to: '/login' }))
+
+  createMiddleware({ type: 'request' }).server(async (options) => {
+    if (Math.random() > 0.5) {
+      return redirect({
+        from: '/posts/$postId',
+        to: '/login',
+        statusCode: 303,
+      })
+    }
+
+    return options.next()
   })
 })

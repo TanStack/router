@@ -3,26 +3,29 @@ id: RedirectType
 title: Redirect type
 ---
 
-The `Redirect` type is used to represent a redirect action in TanStack Router.
+The `Redirect` type is used to represent a redirect action in TanStack Router. The [`redirect`](./redirectFunction.md) function creates it.
 
 ```tsx
 export type Redirect = {
-  statusCode?: number
-  throw?: any
-  headers?: HeadersInit
-} & NavigateOptions
+  options: {
+    statusCode?: number
+    throw?: any
+    headers?: HeadersInit
+  } & NavigateOptions
+}
 ```
 
 - [`NavigateOptions`](./NavigateOptionsType.md)
 
-## Redirect properties
+## Redirect options
 
-The `Redirect` object accepts/contains the following properties:
+The `redirect` function accepts the following options. A `Redirect` object contains them in its `options` property, for example `redirect.options.to`:
 
 ### `statusCode` property
 
 - Type: `number`
 - Optional
+- Defaults to `307` in the response of the server
 - The HTTP status code to use when redirecting
 
 ### `throw` property
@@ -39,7 +42,7 @@ The `Redirect` object accepts/contains the following properties:
 
 ### Navigation Properties
 
-Since `Redirect` extends `NavigateOptions`, it also supports navigation properties:
+Since the options extend `NavigateOptions`, they also support navigation properties:
 
 - **`to`**: Use for internal application routes (e.g., `/dashboard`, `../profile`)
 - **`href`**: Use for external URLs (e.g., `https://example.com`, `https://authprovider.com`)

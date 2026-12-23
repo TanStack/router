@@ -9,13 +9,15 @@ The `redirect` function returns a new `Redirect` object that can be either retur
 
 The `redirect` function accepts a single argument, the `options` to determine the redirect behavior.
 
-- Type: [`Redirect`](./RedirectType.md)
+- Type: [`Redirect['options']`](./RedirectType.md#redirect-options)
 - Required
 
 ## redirect returns
 
 - If the `throw` property is `true` in the `options` object, the `Redirect` object will be thrown from within the function call.
 - If the `throw` property is `false | undefined` in the `options` object, the `Redirect` object will be returned.
+
+The `Redirect` object holds what you passed in its `options` property. It is not a `Response`: during SSR, the server creates the HTTP response from it, with the status `307` unless you pass a `statusCode`. Use [`isRedirect`](./isRedirectFunction.md) to recognize it.
 
 ## Examples
 

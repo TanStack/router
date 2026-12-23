@@ -1,5 +1,12 @@
 import { expectTypeOf, test } from 'vitest'
-import { createRootRoute, createRoute, createRouter, redirect } from '../src'
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  isRedirect,
+  redirect,
+} from '../src'
+import type { AnyRedirect } from '../src'
 
 const rootRoute = createRootRoute()
 
@@ -40,4 +47,20 @@ test('can redirect to valid route', () => {
     .parameter(0)
     .toHaveProperty('to')
     .toEqualTypeOf<'/' | '/invoices' | '/invoices/$invoiceId' | '.' | '..'>()
+})
+
+// An app that emits declarations can export these functions only if their types
+// consist of public names (TS2742, TS4023, TS4058).
+export const getRedirect = (error: Error) =>
+  isRedirect(error) ? error : undefined
+export const getRedirectOptions = (value: unknown) =>
+  isRedirect(value) ? value.options : undefined
+
+test('isRedirect narrows a value to a redirect', () => {
+  expectTypeOf(getRedirect).returns.toEqualTypeOf<
+    (Error & AnyRedirect) | undefined
+  >()
+  expectTypeOf(getRedirectOptions).returns.toEqualTypeOf<
+    AnyRedirect['options'] | undefined
+  >()
 })

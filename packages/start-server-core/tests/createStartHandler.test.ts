@@ -1492,6 +1492,34 @@ describe('createStartHandler redirect safety', () => {
     expect(factory).toHaveBeenCalledTimes(1)
   })
 
+  it.each([false, true])(
+    'replies with a redirect of route middleware (throws=%s)',
+    async (throws) => {
+      const handle = vi.fn(() => new Response('must not run'))
+      startMocks.router = makeRouter({
+        server: {
+          middleware: [
+            createMiddleware().server(() => {
+              const toLogin = redirect({ to: '/login', statusCode: 303 })
+              if (throws) {
+                throw toLogin
+              }
+              return toLogin
+            }),
+          ],
+          handlers: { GET: handle },
+        },
+      })
+      const handler = createTestStartHandler(() => new Response('unused'))
+
+      const response = await handler(new Request('http://localhost/'), {})
+
+      expect(response.status).toBe(303)
+      expect(response.headers.get('Location')).toBe('/login')
+      expect(handle).not.toHaveBeenCalled()
+    },
+  )
+
   it('resolves redirects thrown by a server handlers factory before route middleware runs', async () => {
     startMocks.router = makeRouter({
       server: {
@@ -1605,33 +1633,32 @@ describe('createStartHandler redirect safety', () => {
     expect(JSON.parse(responseText)).toEqual(
       expect.objectContaining({
         href: '/safe',
-        statusCode: 307,
         isSerializedRedirect: true,
       }),
     )
   })
 
   it.each(['href', 'to'] as const)(
-    'snapshots RPC redirect headers before %s option serialization writes helpers',
+    'keeps RPC redirect headers when %s option serialization writes helpers',
     async (target) => {
       startMocks.routerFactory = makeRouter
-      const callerHeaders = new Headers([
-        ['x-snapshot', 'before'],
+      const headers = new Headers([
+        ['x-caller', 'kept'],
         ['set-cookie', 'first=1; Path=/'],
         ['set-cookie', 'second=2; Path=/'],
       ])
       const state = {
         toJSON() {
-          source.headers.set('x-snapshot', 'after')
-          source.headers.append('set-cookie', 'late=3; Path=/')
           setResponseHeader('x-serialization', 'complete')
           appendResponseHeader('x-steps', 'serialized')
           return { serialized: true }
         },
       }
-      const options = { [target]: '/safe', headers: callerHeaders, state }
-      const source = redirect(options)
-      startMocks.serverFnResult = source
+      startMocks.serverFnResult = redirect({
+        [target]: '/safe',
+        headers,
+        state: state as any,
+      })
       const handler = createTestStartHandler(() => new Response('unused'))
 
       const response = await handler(
@@ -1641,7 +1668,7 @@ describe('createStartHandler redirect safety', () => {
         {},
       )
 
-      expect(response.headers.get('x-snapshot')).toBe('before')
+      expect(response.headers.get('x-caller')).toBe('kept')
       expect(response.headers.getSetCookie()).toEqual([
         'first=1; Path=/',
         'second=2; Path=/',
@@ -1659,22 +1686,20 @@ describe('createStartHandler redirect safety', () => {
           isSerializedRedirect: true,
         }),
       )
-      expect(source.headers.get('x-snapshot')).toBe('after')
-      expect(options.headers).toBe(callerHeaders)
-      expect(callerHeaders.get('x-snapshot')).toBe('before')
-      expect(options.state).toBe(state)
     },
   )
 
-  it('preserves redirect headers and caller options across RPC then native form reuse', async () => {
+  it('replies to an RPC call and a native form with the same redirect', async () => {
     const headers = {
       Location: '/work',
       'set-cookie': 'session=secret; HttpOnly',
       'content-type': 'text/plain',
     }
-    const options = { href: '/work', statusCode: 303, headers }
-    const result = redirect(options)
-    startMocks.serverFnResult = result
+    startMocks.serverFnResult = redirect({
+      href: '/work',
+      statusCode: 303,
+      headers,
+    })
     const handler = createTestStartHandler(() => new Response('unused'))
 
     const rpcResponse = await handler(
@@ -1686,8 +1711,6 @@ describe('createStartHandler redirect safety', () => {
     expect(rpcResponse.status).toBe(200)
     expect(rpcResponse.headers.get('content-type')).toBe('application/json')
     expect(await rpcResponse.json()).not.toHaveProperty('headers')
-    expect(options.headers).toBe(headers)
-    expect(result.headers.get('content-type')).toBe('text/plain')
 
     const formResponse = await handler(
       new Request('http://localhost/_serverFn/test', {
@@ -2520,21 +2543,6 @@ describe('createStartHandler SSR cleanup ownership', () => {
       }
     },
   )
-
-  it('rejects an RPC redirect whose options cannot be serialized as JSON', async () => {
-    const options = { href: '/safe', toJSON: () => undefined }
-    startMocks.serverFnResult = redirect(options)
-    const handler = createStartHandler(() => new Response('unused'))
-
-    await expect(
-      handler(
-        new Request('http://localhost/_serverFn/test', {
-          headers: { 'x-tsr-serverFn': 'true' },
-        }),
-        {},
-      ),
-    ).rejects.toThrow('Value is not JSON serializable')
-  })
 
   it('does not duplicate helper cookies across repeated reconciliation', async () => {
     startMocks.serverFnResult = new Response('ok')
