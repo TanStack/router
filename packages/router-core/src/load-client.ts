@@ -638,10 +638,12 @@ async function executeClientLane(
     }
   }
   const signal = controller.signal
-  // The committed matches this lane was matched against.
-  const base = router._committed
-  const presented = router.stores.published.get()
-  const onReady = () => offerPending(router, tx)
+  // The committed page. A match below a failure is not on it.
+  const base = _getRenderedMatches(router._committed)
+  const presented = _getRenderedMatches(router.stores.published.get())
+  // Whether the lane has a failure or an unknown URL to show.
+  let failed: unknown
+  const onReady = () => offerPending(router, tx, retainedEnd, failed)
   const tasks: Array<LoaderTask> = []
   // The code of a page that is still loading, by match index.
   const pages: Array<Promise<void> | undefined> = []
@@ -655,9 +657,10 @@ async function executeClientLane(
   const resolve = (
     route: AnyRoute,
     outcome: LoaderOutcome,
-    failed?: boolean,
+    again?: boolean,
   ): LoaderOutcome => {
     if (outcome[0 /* kind */] !== REDIRECTED || signal.aborted) {
+      failed ||= outcome[0 /* kind */]
       return outcome
     }
     const redirect = outcome[1 /* redirect */]
@@ -688,7 +691,7 @@ async function executeClientLane(
       router.resolveRedirect(redirect)
       return outcome
     } catch (cause) {
-      return failed
+      return again
         ? [ERROR, cause]
         : resolve(route, normalizeError(route, cause), true)
     }
@@ -916,14 +919,6 @@ async function executeClientLane(
     } else if (blocking && !--missing) {
       match.status = 'success'
     }
-    // Later matches are not planned yet: only offer pending UI for this one.
-    // A fallback that an earlier load shows follows this load at once.
-    if (
-      match.status === 'pending' ||
-      isPresentedPending(match, presented[index])
-    ) {
-      onReady()
-    }
     parentLoad = outcome
     parentTarget = target
   }
@@ -938,13 +933,17 @@ async function executeClientLane(
     let end = lane.length
     if (failure) {
       end = (failure[2 /* boundary */] ?? getBoundary(router, lane, failure))[1]
+      const source = lane[failure[0 /* index */]]!
+      if (!('loaderData' in source)) {
+        // The next load must not render it without data.
+        source.status = 'pending'
+      }
       planned = installFailure(lane, failure)
-    } else if (planned) {
-      onReady()
     }
     // The fallback and the pages above it load together.
     const waits = pages.slice(0, end)
     if (planned) {
+      onReady()
       waits.push(preloadComponent(fallbackComponent(router, planned)))
     }
     return waits.length ? Promise.all(waits) : undefined
@@ -995,8 +994,10 @@ async function executeClientLane(
   const start = resolvedPrefix ?? 0
   let planned = matches.find(hasOutlet)
   if (planned) {
+    failed = true
     const files = importViews(router, matches, planned.index)
     if (files) {
+      offerPending(router, tx, 0, failed)
       await files
     }
     planned = placeMiss(router, matches, planned)
@@ -1089,7 +1090,7 @@ async function executeClientLane(
       const source = failure[0 /* index */]
       const files = importViews(router, matches, source)
       if (files) {
-        onReady()
+        offerPending(router, tx, retainedEnd)
         await files
       }
       // Nothing below the match that displays a guard failure is loaded.
@@ -1099,9 +1100,14 @@ async function executeClientLane(
   for (let index = start; index < end && !signal.aborted; index++) {
     plan(index)
   }
+  const waits = tasks.length || pages.length
+  if (waits || router._pending) {
+    // A fallback that an earlier load shows follows this load.
+    onReady()
+  }
   releaseLoaders(router, tx[6 /* reserved */])
   // A lane without loaders, imports or failures is ready as matched.
-  if (tasks.length || pages.length || failure || planned) {
+  if (waits || failure || planned) {
     failure = await settleTasks(tasks, failure)
     if (signal.aborted) {
       return
@@ -1121,30 +1127,43 @@ async function executeClientLane(
  * selected boundary cutoff while retaining every match's structural state.
  * A replacement load for the same match keeps the timer; choosing a different
  * match resets it. `pendingMinMs` starts after the fallback renders.
+ * With `later`, it appears a task later at the earliest: a load that has failed
+ * and can end in this turn shows no fallback.
  */
-function offerPending(router: AnyRouter, tx: LoadTransaction): void {
+function offerPending(
+  router: AnyRouter,
+  tx: LoadTransaction,
+  // The matches before it stay on screen.
+  retainedEnd = 0,
+  later?: unknown,
+): void {
   if (router._tx !== tx) {
     return
   }
   const matches = tx[3 /* matches */]
-  const presented = router.stores.published.get()
+  const presented = _getRenderedMatches(router.stores.published.get())
   const index = matches.findIndex(
     (match, position) =>
       isTerminalMatch(match) || isPresentedPending(match, presented[position]),
   )
-  const match = matches[index] as WorkMatch | undefined
-  // A failure that is already placed never makes room for pending UI.
-  if (!match || (match.error && !isPresentedPending(match, presented[index]))) {
+  if (index < retainedEnd) {
+    return
+  }
+  const match = matches[index]!
+  // A failure or an unknown URL waits for nothing itself.
+  const placed = match.status !== 'pending' && isTerminalMatch(match)
+  let session = router._pending
+  if (placed && session?.[3 /* shownBy */] === tx) {
+    // The pending UI that this load shows stays until the failure is shown.
     return
   }
   const options = getRoute(router, match).options
   const component =
     options.pendingComponent ?? (router.options as any).defaultPendingComponent
   const delay =
-    match.invalid || !isTerminalMatch(match)
+    !placed && (match.invalid || match.status === 'success')
       ? 0
       : (options.pendingMs ?? router.options.defaultPendingMs)
-  let session = router._pending
   if (!component || !(delay! < Infinity)) {
     if (session?.[3 /* shownBy */]) {
       // The fallback of a deeper match stays, but nothing waits for it.
@@ -1162,10 +1181,11 @@ function offerPending(router: AnyRouter, tx: LoadTransaction): void {
   }
   if (!session[3 /* shownBy */]) {
     clearTimeout(session[2 /* revealTimer */])
-    const remaining = session[1 /* deadline */] - Date.now()
-    if (remaining > 0) {
+    // Node.js warns about a negative delay.
+    const remaining = Math.max(0, session[1 /* deadline */] - Date.now())
+    if (remaining || later) {
       session[2 /* revealTimer */] = setTimeout(
-        () => offerPending(router, tx),
+        () => offerPending(router, tx, retainedEnd),
         remaining,
       )
       return

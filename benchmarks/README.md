@@ -326,6 +326,13 @@ on Node 26. These disable optimizing compilers, compile baseline code on first
 use and keep minor GC tied to allocation pressure. `cpuSimulationExecArgv()`
 adds the old-generation budget below.
 
+The Vue link-churn simulation also sets `--minor-ms` to use young-generation
+mark-sweep. On [two ARM runners](https://app.codspeed.io/TanStack/router/runs/6b2973018cc20786ec77f9e9)
+the same navigation lap fell into two bands with the default Scavenger.
+With mark-sweep, all 12 measurements were within 0.33% and doubling the
+lap count still doubled simulated time. Compare like worker profiles:
+the change in baseline is not a Vue speedup.
+
 `--initial-old-space-size=512` fixes the initial/minimum old-generation
 allocation budget at 512 MiB. Removing only this override after worker isolation
 left two Vue SSR scenarios with same-commit spreads above 2% in five full-suite

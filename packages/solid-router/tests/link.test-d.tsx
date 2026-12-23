@@ -6,12 +6,12 @@ import {
   createRoute,
   createRouter,
   linkOptions,
-} from '../src'
+} from '@tanstack/solid-router'
 import type {
   CreateLinkProps,
   ResolveRelativePath,
   SearchSchemaInput,
-} from '../src'
+} from '@tanstack/solid-router'
 
 const rootRoute = createRootRoute({
   validateSearch: (): { rootPage?: number } => ({ rootPage: 0 }),

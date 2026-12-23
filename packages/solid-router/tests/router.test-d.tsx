@@ -5,8 +5,8 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
-} from '../src'
-import type { RouterHistory } from '../src'
+} from '@tanstack/solid-router'
+import type { RouterHistory } from '@tanstack/solid-router'
 
 test('when creating a router without context', () => {
   const rootRoute = createRootRoute()

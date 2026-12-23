@@ -5,7 +5,7 @@ import {
   createRoute,
   createRouter,
   useRouteContext,
-} from '../src'
+} from '@tanstack/vue-router'
 import type * as Vue from 'vue'
 
 test('when there is no context', () => {

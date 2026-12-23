@@ -5,8 +5,8 @@ import {
   createRouter,
   isRedirect,
   redirect,
-} from '../src'
-import type { AnyRedirect } from '../src'
+} from '@tanstack/react-router'
+import type { AnyRedirect } from '@tanstack/react-router'
 
 const rootRoute = createRootRoute()
 

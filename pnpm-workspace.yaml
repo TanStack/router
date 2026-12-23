@@ -34,6 +34,7 @@ packages:
   - 'e2e/solid-start/*'
   - 'e2e/vue-start/*'
   - 'e2e/eslint-plugin-start'
+  - 'e2e/type-compat'
 
 catalog:
   '@babel/core': ^7.29.7

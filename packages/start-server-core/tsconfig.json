@@ -3,7 +3,10 @@
   "compilerOptions": {
     "jsx": "react-jsx",
     "module": "esnext",
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@tanstack/start-server-core": ["./src/index.tsx"]
+    }
   },
   "include": [
     "src",

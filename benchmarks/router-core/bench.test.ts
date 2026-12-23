@@ -19,6 +19,7 @@ test('only instrumented walltime runs start a separate series', (t) => {
     const local = register()
     assert.equal(local.label, name)
     assert.deepEqual(cpuSimulationExecArgv(), [])
+    assert.deepEqual(cpuSimulationExecArgv('--minor-ms'), [])
 
     process.env.CODSPEED_ENV = 'true'
     process.env.CODSPEED_RUNNER_MODE = 'simulation'
@@ -33,6 +34,10 @@ test('only instrumented walltime runs start a separate series', (t) => {
     assert.deepEqual(cpuSimulationExecArgv(), [
       '--invocation-count-for-turbofan=1000',
     ])
+    assert.deepEqual(
+      cpuSimulationExecArgv('--minor-ms'),
+      cpuSimulationExecArgv(),
+    )
   }
 })
 
@@ -59,6 +64,10 @@ test('analysis isolates each invocation; sampling reuses an app per phase', (t) 
     assert.deepEqual(
       cpuSimulationExecArgv(),
       mode === 'memory' ? [] : ['--initial-old-space-size=512'],
+    )
+    assert.deepEqual(
+      cpuSimulationExecArgv('--minor-ms'),
+      mode === 'memory' ? [] : [...cpuSimulationExecArgv(), '--minor-ms'],
     )
   }
 

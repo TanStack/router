@@ -5,7 +5,7 @@ import {
   createRoute,
   createRouter,
   redirect,
-} from '../src'
+} from '@tanstack/vue-router'
 import type * as Vue from 'vue'
 import type {
   BuildLocationFn,
@@ -14,7 +14,7 @@ import type {
   NavigateOptions,
   ParsedLocation,
   SearchSchemaInput,
-} from '../src'
+} from '@tanstack/vue-router'
 import type {
   AnyRoute,
   AnyRouter,

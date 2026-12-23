@@ -46,6 +46,13 @@ export type TransformStreamWithRouterOptions = {
   onAbort?: (reason?: unknown) => void
 }
 
+type ReadableTransformOptions = TransformStreamWithRouterOptions & {
+  /** @private The renderer emits no bytes after a canonical document close. */
+  _documentCloseAtEnd?: boolean
+  /** @private Delay the first renderer read, not the stream's lifetime or cancellation. */
+  _rendererReady?: Promise<void>
+}
+
 type AppStreamValue = Uint8Array | string
 /** Renderer output: UTF-8 bytes, or string records from a Node pipeable. */
 type AppStream =
@@ -370,7 +377,7 @@ function encodeStringSource(value: string, offset: number) {
 export function transformReadableStreamWithRouter(
   router: AnyRouter,
   appStream: AppStream,
-  opts?: TransformStreamWithRouterOptions,
+  opts?: ReadableTransformOptions,
 ) {
   const serverSsr = router.serverSsr
   if (!serverSsr) {
@@ -417,7 +424,7 @@ function makeMergeStream(
   serverSsr: NonNullable<AnyRouter['serverSsr']>,
   reader: AppStreamReader,
   hydrationOutput: HydrationScriptOutput | undefined,
-  opts?: TransformStreamWithRouterOptions,
+  opts?: ReadableTransformOptions,
 ) {
   const hydrationScripts = serverSsr.hydrationScripts
   let controller!: ReadableStreamDefaultController<Uint8Array>
@@ -743,7 +750,9 @@ function makeMergeStream(
     const matchStart = (documentCloseIndex ??= findExactBytes(
       value,
       DOCUMENT_CLOSE_BYTES,
-      appOffset,
+      opts?._documentCloseAtEnd
+        ? Math.max(appOffset, value.length - DOCUMENT_CLOSE_BYTES.length)
+        : appOffset,
       DOCUMENT_CLOSE_ANCHOR_INDEX,
       value.length,
       DOCUMENT_CLOSE_ANCHOR_NEEDLE,
@@ -1144,6 +1153,10 @@ function makeMergeStream(
   const stream = new ReadableStream<Uint8Array>({
     start(c) {
       controller = c
+      // A rejected start alone errors the output without cancelling its source.
+      return opts?._rendererReady?.catch((error) => {
+        terminate('failure', error)
+      })
     },
     pull() {
       return applicationPhase === ApplicationPhase.PassThrough

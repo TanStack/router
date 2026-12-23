@@ -4,7 +4,7 @@ import type {
   NotFoundRouteProps,
   RegisteredRouter,
   RouteIds,
-} from '../src'
+} from '@tanstack/router-core'
 
 test('publications contain complete matches', () => {
   const stores = {} as RegisteredRouter['stores']

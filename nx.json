@@ -30,6 +30,14 @@
       "{workspaceRoot}/e2e/streaming-ssr-fixtures/**/*",
       "{workspaceRoot}/e2e/streaming-ssr-specs/**/*"
     ],
+    "typeTests": [
+      "{workspaceRoot}/packages/*/tests/**/*.test-d.*",
+      "{workspaceRoot}/packages/*/src/tests/**/*.test-d.*",
+      "{workspaceRoot}/packages/router-generator/tests/generator/nested/**/*",
+      "{workspaceRoot}/packages/*/tsconfig.json",
+      "{workspaceRoot}/pnpm-lock.yaml",
+      "{workspaceRoot}/scripts/e2e/run-as-installed.mjs"
+    ],
     "default": [
       "sharedGlobals",
       "{projectRoot}/**/*",
@@ -107,6 +115,12 @@
         "{workspaceRoot}/eslint.config.js",
         "dependentTaskOutputs"
       ]
+    },
+    "test:types--*": {
+      "cache": true,
+      "dependsOn": ["^build"],
+      "inputs": ["default", "^production", "typeTests", "dependentTaskOutputs"],
+      "parallelism": false
     },
     "test:types:client": {
       "cache": true,

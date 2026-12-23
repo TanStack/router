@@ -1,6 +1,11 @@
 import { describe, expectTypeOf, test } from 'vitest'
-import { createRootRoute, createRoute, createRouter, useSearch } from '../src'
-import type { SearchSchemaInput } from '../src'
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  useSearch,
+} from '@tanstack/react-router'
+import type { SearchSchemaInput } from '@tanstack/react-router'
 
 describe('useSearch', () => {
   test('when there are no search params', () => {

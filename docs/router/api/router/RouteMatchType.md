@@ -49,3 +49,8 @@ const missing = router.state.matches.find((match) => isNotFound(match.error))
 The router state can contain matches below the pending, error, or not-found
 boundary. Those matches remain observable as part of the structurally matched
 lane even though the route renderer stops at the boundary.
+
+While an error or not-found view is shown, the routes that it hides can have the
+`status` `'pending'`, although nothing loads.
+[`router.state.status`](./RouterStateType.md#status-property) and `isFetching`
+tell whether something loads.

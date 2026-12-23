@@ -10,12 +10,12 @@ import {
   decodePath,
   deepEqual,
   encodePathLikeUrl,
-  findLast,
   functionalUpdate,
   getUrlScheme,
   hasKeys,
   hasOwn,
   isDangerousProtocol,
+  last,
   nullReplaceEqualDeep,
   replaceEqualDeep,
 } from './utils'
@@ -128,6 +128,10 @@ import type {
   InitialHydrationScriptTags,
 } from './ssr/hydrationScripts'
 import type { GetStoreConfig, RouterStores } from './stores'
+
+// Has no exports. This is what loads its `HistoryState` fields for users: our
+// build drops a plain `import './history'` from the published declarations.
+export type * from './history'
 
 function isExternalUrl(url: URL, origin: string) {
   return (
@@ -1753,32 +1757,6 @@ export class RouterCore<
         return this._base!
       }
 
-      // check that from path exists in the current route tree
-      // do this check only on navigations during test or development
-      if (
-        process.env.NODE_ENV !== 'production' &&
-        dest.from &&
-        dest._includeValidateSearch
-      ) {
-        const [allFromMatches] = matchPathname(this, dest.from)
-        const [matchedRoutes] = matchPathname(this, currentLocation.pathname)
-        const fullPath = currentMatch()[1 /* fullPath */]
-
-        const matchedFrom = findLast(matchedRoutes, (d) => {
-          return comparePaths(d.fullPath, dest.from!)
-        })
-
-        const matchedCurrent = findLast(allFromMatches, (d) => {
-          return comparePaths(d.fullPath, fullPath)
-        })
-
-        // for from to be invalid it shouldn't just be unmatched to currentLocation
-        // but the currentLocation should also be unmatched to from
-        if (!matchedFrom && !matchedCurrent) {
-          console.warn(`Could not find match for from: ${dest.from}`)
-        }
-      }
-
       const to = dest.to ? `${dest.to}` : '.'
       const nextTo = resolvePath(
         // Absolute destinations resolve without a base.
@@ -2089,6 +2067,23 @@ export class RouterCore<
     if (options.reloadDocument || (href && getUrlScheme(href))) {
       href ||= getShownLocation(this.buildLocation(options)).publicHref
       return documentNavigation(this, href, options)
+    }
+
+    if (process.env.NODE_ENV !== 'production' && options.from) {
+      // Unlike a redirect, a navigation starts at the page that is on screen:
+      // one of the two routes has to be a parent of the other.
+      const { pathname } =
+        options._fromLocation || this._pendingLocation || this.latestLocation
+      const [routes] = matchPathname(this, pathname)
+      const [fromRoutes] = matchPathname(this, options.from)
+      const has = (branch: ReadonlyArray<AnyRoute>, fullPath: string) =>
+        branch.some((route) => comparePaths(route.fullPath, fullPath))
+      if (
+        !has(routes, options.from) &&
+        !has(fromRoutes, last(routes)!.fullPath)
+      ) {
+        console.warn(`Could not find match for from: ${options.from}`)
+      }
     }
 
     const location = this.buildLocation({

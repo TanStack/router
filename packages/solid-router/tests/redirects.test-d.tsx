@@ -1,5 +1,10 @@
 import { expectTypeOf, test } from 'vitest'
-import { createRootRoute, createRoute, createRouter, redirect } from '../src'
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  redirect,
+} from '@tanstack/solid-router'
 
 const rootRoute = createRootRoute()
 

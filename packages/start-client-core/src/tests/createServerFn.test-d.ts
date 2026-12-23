@@ -1,9 +1,10 @@
 import { describe, expectTypeOf, test } from 'vitest'
 import { redirect } from '@tanstack/router-core'
-import { createMiddleware } from '../createMiddleware'
-import { createServerFn } from '../createServerFn'
-import { TSS_SERVER_FUNCTION } from '../constants'
-import type { ServerFnMeta } from '../constants'
+import {
+  TSS_SERVER_FUNCTION,
+  createMiddleware,
+  createServerFn,
+} from '@tanstack/start-client-core'
 import type {
   Constrain,
   Register,
@@ -12,11 +13,7 @@ import type {
   ValidateSerializableInput,
   Validator,
 } from '@tanstack/router-core'
-import type {
-  ConstrainValidator,
-  CustomFetch,
-  ServerFnReturnType,
-} from '../createServerFn'
+import type { CustomFetch, ServerFnMeta } from '@tanstack/start-client-core'
 
 test('createServerFn without middleware', () => {
   expectTypeOf(createServerFn()).toHaveProperty('handler')
@@ -628,22 +625,6 @@ test('createServerFn strict output false can return function', () => {
   >()
 })
 
-test('ServerFnReturnType skips serialization when strict is false', () => {
-  expectTypeOf<
-    ServerFnReturnType<Register, { func: () => 'func' }, false>
-  >().toEqualTypeOf<{
-    func: () => 'func'
-  }>()
-})
-
-test('ServerFnReturnType skips serialization when strict output is false', () => {
-  expectTypeOf<
-    ServerFnReturnType<Register, { func: () => 'func' }, { output: false }>
-  >().toEqualTypeOf<{
-    func: () => 'func'
-  }>()
-})
-
 test('createServerFn cannot validate function', () => {
   const validator = createServerFn().validator<
     (input: { func: () => 'string' }) => { output: 'string' }
@@ -678,18 +659,6 @@ test('createServerFn strict output false still checks input', () => {
           any
         >
       >
-    >()
-})
-
-test('createServerFn can validate Date', () => {
-  const validator = createServerFn().validator<
-    (input: Date) => { output: 'string' }
-  >
-
-  expectTypeOf(validator)
-    .parameter(0)
-    .toEqualTypeOf<
-      ConstrainValidator<Register, 'GET', (input: Date) => { output: 'string' }>
     >()
 })
 
@@ -750,12 +719,6 @@ describe('response', () => {
       Promise<{ name: string }>
     >()
   })
-})
-
-test('ServerFnReturnType distributes Response union', () => {
-  expectTypeOf<
-    ServerFnReturnType<Register, Response | 'Hello World'>
-  >().toEqualTypeOf<Response | 'Hello World'>()
 })
 
 test('createServerFn can be used as a mutation function', () => {

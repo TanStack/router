@@ -284,8 +284,10 @@ export const BaseTanStackRouterDevtoolsPanel =
     const [hasHistoryOverflowed, setHasHistoryOverflowed] = createSignal(false)
 
     const pendingMatches = () => {
-      const matches = routerState().matches
-      return matches.some((match: AnyRouteMatch) => match.status === 'pending')
+      const { matches, status } = routerState()
+      // Below a failure a match can be pending although nothing loads.
+      return status === 'pending' &&
+        matches.some((match: AnyRouteMatch) => match.status === 'pending')
         ? matches
         : []
     }
