@@ -1,4 +1,0 @@
-{
-  "extends": "./tsconfig.json",
-  "include": ["tests/file-routes/**/*.test-d.ts"]
-}

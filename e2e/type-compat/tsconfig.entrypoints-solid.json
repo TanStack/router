@@ -1,9 +1,0 @@
-{
-  "extends": "./tsconfig.json",
-  "compilerOptions": {
-    "skipLibCheck": false,
-    "jsx": "preserve",
-    "jsxImportSource": "solid-js"
-  },
-  "files": ["entrypoints/solid.ts"]
-}

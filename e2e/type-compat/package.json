@@ -4,9 +4,7 @@
   "type": "module",
   "files": [
     "check.mjs",
-    "entrypoints",
-    "tests",
-    "tsconfig*.json"
+    "tests"
   ],
   "scripts": {
     "test:types": "node collect-tests.mjs && node ../../scripts/e2e/run-as-installed.mjs check",
@@ -77,6 +75,8 @@
           "{workspaceRoot}/packages/*/tests/**/*.test-d.*",
           "{workspaceRoot}/packages/*/src/tests/**/*.test-d.*",
           "{workspaceRoot}/packages/router-generator/tests/generator/nested/**/*",
+          "{workspaceRoot}/packages/*/tsconfig.json",
+          "{workspaceRoot}/tsconfig.json",
           "{workspaceRoot}/pnpm-lock.yaml",
           "{workspaceRoot}/scripts/e2e/run-as-installed.mjs"
         ]

@@ -1,5 +1,0 @@
-export type * as Router from '@tanstack/react-router'
-export type * as RouterPlugin from '@tanstack/router-plugin/vite'
-export type * as Start from '@tanstack/react-start'
-export type * as StartServer from '@tanstack/react-start/server'
-export type * as StartPlugin from '@tanstack/react-start/plugin/vite'
