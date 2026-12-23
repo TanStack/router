@@ -50,6 +50,8 @@ export const Match = (props: { routeId: string }) => (
   </Solid.Show>
 )
 
+// The root's outlet calls this in a tracked scope: a signal that the body itself
+// reads would create the page again whenever it changes.
 function matchView(routeId: string) {
   const router = useRouter()
 
@@ -120,21 +122,6 @@ function matchView(routeId: string) {
     ? ((route.options as RootRouteOptions).shellComponent ?? SafeFragment)
     : SafeFragment
 
-  // Solid removes the content of a boundary that passes its error on. Without
-  // any view and without the global boundary, an error leaves the page alone.
-  const Boundary =
-    router.options.disableGlobalCatchBoundary &&
-    !routeErrorComponent() &&
-    !routeNotFoundComponent()
-      ? SafeFragment
-      : CatchBoundary
-
-  const MatchContent = () => (
-    <Solid.Show when={currentMatch().status} keyed>
-      {renderStatus}
-    </Solid.Show>
-  )
-
   return (
     <ShellComponent>
       <nearestMatchContext.Provider value={nearestMatch}>
@@ -142,49 +129,9 @@ function matchView(routeId: string) {
           // Data-only SSR already renders the inner fallback.
           fallback={shouldSkipSuspenseFallback() ? undefined : renderPending()}
         >
-          <Boundary
-            getResetKey={currentMatch}
-            onCatch={(error: Error) => {
-              const missing = getNotFound(error)
-              if (
-                missing
-                  ? !routeNotFoundComponent() ||
-                    (missing.routeId ??= route.id) !== route.id
-                  : !routeErrorComponent()
-              ) {
-                // It belongs to the boundary of a parent.
-                throw missing ?? error
-              }
-              if (!missing) {
-                if (process.env.NODE_ENV !== 'production') {
-                  console.warn(`Warning: Error in route match: ${route.id}`)
-                }
-                ;(route.options.onCatch ?? router.options.defaultOnCatch)?.(
-                  error,
-                )
-              }
-            }}
-            errorComponent={(props: ErrorComponentProps<Error>) => {
-              const missing = getNotFound(props.error) as
-                | NotFoundRouteProps
-                | undefined
-              if (!missing) {
-                const ErrorView = routeErrorComponent() as ErrorRouteComponent
-                return <ErrorView {...props} />
-              }
-              const NotFound = routeNotFoundComponent()!
-              const view = () => <NotFound {...missing} />
-              return process.env.NODE_ENV !== 'production'
-                ? renderInNonRouteComponentContext(view, 'notFoundComponent')
-                : view()
-            }}
-          >
-            <Solid.Show when={resolvedNoSsr()} fallback={<MatchContent />}>
-              <ClientOnly fallback={renderPending()}>
-                <MatchContent />
-              </ClientOnly>
-            </Solid.Show>
-          </Boundary>
+          <Solid.Show when={currentMatch().status} keyed>
+            {renderStatus}
+          </Solid.Show>
         </Solid.Suspense>
       </nearestMatchContext.Provider>
 
@@ -193,13 +140,68 @@ function matchView(routeId: string) {
   )
 
   function renderStatus(status: AnyRouteMatch['status']) {
-    if (status === 'pending') {
-      return renderPending()
-    }
-    if (status !== 'success') {
-      return renderFallback(router, currentMatch)
-    }
+    // Solid removes the content of a boundary that passes its error on. Without
+    // any view and without the global boundary, an error leaves the page alone.
+    // The lazy file of a pending route can still bring a view.
+    const Boundary =
+      router.options.disableGlobalCatchBoundary &&
+      !routeErrorComponent() &&
+      !routeNotFoundComponent()
+        ? SafeFragment
+        : CatchBoundary
+    const Content = () =>
+      status === 'pending'
+        ? renderPending()
+        : status === 'success'
+          ? renderComponent()
+          : renderFallback(router, currentMatch)
 
+    return (
+      <Boundary
+        getResetKey={currentMatch}
+        onCatch={(error: Error) => {
+          const missing = getNotFound(error)
+          if (
+            missing
+              ? !routeNotFoundComponent() ||
+                (missing.routeId ??= route.id) !== route.id
+              : !routeErrorComponent()
+          ) {
+            // It belongs to the boundary of a parent.
+            throw missing ?? error
+          }
+          if (!missing) {
+            if (process.env.NODE_ENV !== 'production') {
+              console.warn(`Warning: Error in route match: ${route.id}`)
+            }
+            ;(route.options.onCatch ?? router.options.defaultOnCatch)?.(error)
+          }
+        }}
+        errorComponent={(props: ErrorComponentProps<Error>) => {
+          const missing = getNotFound(props.error) as
+            | NotFoundRouteProps
+            | undefined
+          if (!missing) {
+            const ErrorView = routeErrorComponent() as ErrorRouteComponent
+            return <ErrorView {...props} />
+          }
+          const NotFound = routeNotFoundComponent()!
+          const view = () => <NotFound {...missing} />
+          return process.env.NODE_ENV !== 'production'
+            ? renderInNonRouteComponentContext(view, 'notFoundComponent')
+            : view()
+        }}
+      >
+        <Solid.Show when={resolvedNoSsr()} fallback={<Content />}>
+          <ClientOnly fallback={renderPending()}>
+            <Content />
+          </ClientOnly>
+        </Solid.Show>
+      </Boundary>
+    )
+  }
+
+  function renderComponent() {
     const componentKey = () => {
       const current = currentMatch()
       const remount =

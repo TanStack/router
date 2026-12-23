@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { cleanup, render, screen } from '@solidjs/testing-library'
+import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library'
 import { ErrorBoundary, createEffect, createSignal } from 'solid-js'
 import {
   Outlet,
   RouterProvider,
+  createControlledPromise,
+  createLazyRoute,
   createRootRoute,
   createRoute,
   createRouter,
+  notFound,
 } from '../src'
 import type { JSX } from 'solid-js'
 
@@ -111,6 +114,76 @@ describe('disableGlobalCatchBoundary option', () => {
     expect(screen.getByText('Count: 2')).toBeInTheDocument()
     expect(screen.getByText('Index')).toBeInTheDocument()
   })
+
+  test('a page keeps its state when its data changes', async () => {
+    let version = 1
+    const rootRoute = createRootRoute()
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      loader: () => version,
+      component: () => {
+        const data = indexRoute.useLoaderData()
+        const [count, setCount] = createSignal(0)
+        return (
+          <button onClick={() => setCount(count() + 1)}>
+            {`Version ${data()}, clicked ${count()}`}
+          </button>
+        )
+      },
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute]),
+      disableGlobalCatchBoundary: true,
+    })
+    render(() => <RouterProvider router={router} />)
+    fireEvent.click(await screen.findByText('Version 1, clicked 0'))
+
+    version = 2
+    await router.invalidate()
+
+    expect(screen.getByRole('button')).toHaveTextContent('Version 2, clicked 1')
+  })
+
+  test.each([
+    ['errorComponent', () => new Error('Render failed')],
+    ['notFoundComponent', () => notFound()],
+  ])(
+    'uses the %s that the lazy file of a pending route brings',
+    async (option, getError) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const file = createControlledPromise<void>()
+      const rootRoute = createRootRoute()
+      const indexRoute = createRoute({
+        getParentRoute: () => rootRoute,
+        path: '/',
+        pendingMs: 0,
+        pendingMinMs: 0,
+        pendingComponent: () => <p>Loading</p>,
+      }).lazy(async () => {
+        await file
+        return createLazyRoute('/')({
+          component: () => {
+            throw getError()
+          },
+          [option]: () => <p>View of the lazy file</p>,
+        })
+      })
+      const router = createRouter({
+        routeTree: rootRoute.addChildren([indexRoute]),
+        disableGlobalCatchBoundary: true,
+      })
+      render(() => <RouterProvider router={router} />)
+      await screen.findByText('Loading')
+
+      file.resolve()
+
+      expect(
+        await screen.findByText('View of the lazy file'),
+      ).toBeInTheDocument()
+      warn.mockRestore()
+    },
+  )
 
   test.each([
     [false, 'Load failed', true],
