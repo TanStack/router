@@ -1,7 +1,13 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "rootDir": "./src"
+    "rootDir": "./src",
+    // The default entries import this package by name. Use the source, dist is
+    // being built.
+    "paths": {
+      "@tanstack/react-start/client": ["./src/client.tsx"],
+      "@tanstack/react-start/server": ["./src/server.tsx"]
+    }
   },
   "include": ["src"]
 }
