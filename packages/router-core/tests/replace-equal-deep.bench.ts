@@ -81,6 +81,32 @@ const widerAllChanged = Object.fromEntries(
   Object.keys(wider).map((key) => [key, 'changed']),
 )
 const widerSubset = Object.fromEntries(Object.entries(wider).slice(0, 8))
+// Raw Object.create(null) fixtures bypass createNull() so dictionary-mode
+// null-proto inputs stay covered even if createNull() switches to fast properties.
+const rawNullSearch = Object.assign(Object.create(null), search)
+const rawNullSearchCopy = Object.assign(Object.create(null), searchCopy)
+const rawNullNested = Object.assign(Object.create(null), nested)
+const rawNullNestedChanged = Object.assign(
+  Object.create(null),
+  nestedLeafChanged,
+)
+const widerNested = Object.fromEntries(
+  Array.from({ length: 64 }, (_, index) => [
+    `key${index}`,
+    index < 32 ? { nested: index } : `value${index}`,
+  ]),
+)
+const widerNestedChanged = Object.fromEntries(
+  Array.from({ length: 64 }, (_, index) => [
+    `key${index}`,
+    index < 32 ? { nested: index } : index === 63 ? 'changed' : `value${index}`,
+  ]),
+)
+const rawNullWiderNested = Object.assign(Object.create(null), widerNested)
+const rawNullWiderNestedChanged = Object.assign(
+  Object.create(null),
+  widerNestedChanged,
+)
 const numbers = Array.from({ length: 1024 }, (_, index) => index)
 const numbersCopy = [...numbers]
 const numbersChangedLast = numbers.map((n, index) => (index === 1023 ? -1 : n))
@@ -172,6 +198,26 @@ expect(replaceEqualDeep(wider, widerChangedFirst)).toStrictEqual(
   widerChangedFirst,
 )
 expect(replaceEqualDeep(wider, widerAllChanged)).toStrictEqual(widerAllChanged)
+expect(nullReplaceEqualDeep(rawNullSearch, rawNullSearchCopy)).toBe(
+  rawNullSearch,
+)
+const rawNullNestedResult = nullReplaceEqualDeep(
+  rawNullNested,
+  rawNullNestedChanged,
+)
+expect(rawNullNestedResult).toStrictEqual(rawNullNestedChanged)
+expect(Object.getPrototypeOf(rawNullNestedResult)).toBeNull()
+expect(rawNullNestedResult.ids).toBe(rawNullNested.ids)
+const widerNestedResult = replaceEqualDeep(widerNested, widerNestedChanged)
+expect(widerNestedResult).toStrictEqual(widerNestedChanged)
+expect(widerNestedResult.key0).toBe(widerNested.key0)
+const rawNullWiderNestedResult = nullReplaceEqualDeep(
+  rawNullWiderNested,
+  rawNullWiderNestedChanged,
+)
+expect(rawNullWiderNestedResult).toStrictEqual(rawNullWiderNestedChanged)
+expect(Object.getPrototypeOf(rawNullWiderNestedResult)).toBeNull()
+expect(rawNullWiderNestedResult.key0).toBe(rawNullWiderNested.key0)
 expect(replaceEqualDeep(numbers, numbersChangedLast)[1023]).toBe(-1)
 for (const [prev, next] of mixedPairs) {
   expect(replaceEqualDeep(prev, next)).toStrictEqual(next)
@@ -489,6 +535,56 @@ describe('replaceEqualDeep', () => {
       }).run()
     })
   }
+
+  test('equal raw Object.create(null) search', async ({ bench }) => {
+    await bench('equal raw Object.create(null) search', () => {
+      for (let i = 0; i < iterations; i++) {
+        sink = nullReplaceEqualDeep(rawNullSearch, rawNullSearchCopy)
+      }
+    }).run()
+  })
+
+  test('raw Object.create(null) nested search sharing unchanged subtrees', async ({
+    bench,
+  }) => {
+    await bench(
+      'raw Object.create(null) nested search sharing unchanged subtrees',
+      () => {
+        for (let i = 0; i < iterations; i++) {
+          sink = nullReplaceEqualDeep(rawNullNested, rawNullNestedChanged)
+        }
+      },
+    ).run()
+  })
+
+  test('wider nested object (64 keys) sharing subtrees on copy', async ({
+    bench,
+  }) => {
+    await bench(
+      'wider nested object (64 keys) sharing subtrees on copy',
+      () => {
+        for (let i = 0; i < iterations; i++) {
+          sink = replaceEqualDeep(widerNested, widerNestedChanged)
+        }
+      },
+    ).run()
+  })
+
+  test('raw Object.create(null) wider nested object (64 keys) sharing subtrees on copy', async ({
+    bench,
+  }) => {
+    await bench(
+      'raw Object.create(null) wider nested object (64 keys) sharing subtrees on copy',
+      () => {
+        for (let i = 0; i < iterations; i++) {
+          sink = nullReplaceEqualDeep(
+            rawNullWiderNested,
+            rawNullWiderNestedChanged,
+          )
+        }
+      },
+    ).run()
+  })
 
   test('equal long array of shared objects', async ({ bench }) => {
     await bench('equal long array of shared objects', () => {
