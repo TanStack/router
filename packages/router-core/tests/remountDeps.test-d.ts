@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, test } from 'vitest'
-import type { RemountDepsOptions } from '../src'
+import type { RemountDepsOptions } from '@tanstack/router-core'
 
 type SearchSchema = {
   testParam: string

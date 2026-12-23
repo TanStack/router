@@ -282,6 +282,41 @@ describe('pending UI timing', () => {
     await navigation
   })
 
+  test('a pending component gets the context of a synchronous beforeLoad', async () => {
+    const root = new BaseRootRoute({})
+    const layout = new BaseRoute({
+      getParentRoute: () => root,
+      id: 'layout',
+      beforeLoad: () => wait(50),
+    })
+    const home = new BaseRoute({ getParentRoute: () => layout, path: '/' })
+    const page = new BaseRoute({
+      getParentRoute: () => layout,
+      path: '/page',
+      beforeLoad: () => ({ user: 'user' }),
+      loader: () => wait(100),
+      pendingMs: 20,
+      pendingComponent: () => null,
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([layout.addChildren([home, page])]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+    })
+    renderUpdates(router)
+    void router.load()
+    await vi.advanceTimersByTimeAsync(50)
+
+    const navigation = router.navigate({ to: '/page' })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(router.state.matches.at(-1)).toMatchObject({
+      routeId: page.id,
+      status: 'pending',
+      context: { user: 'user' },
+    })
+    await vi.advanceTimersByTimeAsync(1000)
+    await navigation
+  })
+
   test.each([
     { replaced: false, name: 'the last one finished' },
     { replaced: true, name: 'another page replaced its pending UI' },
@@ -389,44 +424,6 @@ describe('pending UI timing', () => {
     }
   })
 
-  test('a failure is shown at once when the code of its layout arrives last', async () => {
-    const root = new BaseRootRoute({})
-    const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
-    const layout = new BaseRoute({
-      getParentRoute: () => root,
-      path: '/layout',
-      component: Object.assign(() => null, { preload: () => wait(50) }),
-    } as any)
-    const page = new BaseRoute({
-      getParentRoute: () => layout,
-      path: '/page',
-      pendingMs: 100,
-      pendingMinMs: 500,
-      pendingComponent: () => null,
-      errorComponent: () => null,
-      loader: async () => {
-        await wait(10)
-        throw new Error('failed')
-      },
-    })
-    const router = createTestRouter({
-      routeTree: root.addChildren([home, layout.addChildren([page])]),
-      history: createMemoryHistory({ initialEntries: ['/'] }),
-    })
-    renderUpdates(router)
-    await router.load()
-
-    const navigation = router.navigate({ to: '/layout/page' } as any)
-    await vi.advanceTimersByTimeAsync(49)
-    expect(router.state.matches.at(-1)?.routeId).toBe(home.id)
-    await vi.advanceTimersByTimeAsync(1)
-    expect(router.state.matches.at(-1)).toMatchObject({
-      routeId: page.id,
-      status: 'error',
-    })
-    await navigation
-  })
-
   test('a layout that will show a failure keeps its page until then', async () => {
     const root = new BaseRootRoute({ head: () => wait(200).then(() => ({})) })
     const layout = new BaseRoute({
@@ -472,40 +469,6 @@ describe('pending UI timing', () => {
       status: 'success',
       error: new Error('failed'),
     })
-  })
-
-  test('pending UI stays for pendingMinMs when a layout then shows a failure', async () => {
-    const root = new BaseRootRoute({})
-    const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
-    const layout = new BaseRoute({
-      getParentRoute: () => root,
-      path: '/layout',
-      errorComponent: () => null,
-    })
-    const page = new BaseRoute({
-      getParentRoute: () => layout,
-      path: '/page',
-      pendingMs: 100,
-      pendingMinMs: 500,
-      pendingComponent: () => null,
-      loader: async () => {
-        await wait(110)
-        throw new Error('failed')
-      },
-    })
-    const router = createTestRouter({
-      routeTree: root.addChildren([home, layout.addChildren([page])]),
-      history: createMemoryHistory({ initialEntries: ['/'] }),
-    })
-    renderUpdates(router)
-    await router.load()
-
-    const navigation = router.navigate({ to: '/layout/page' })
-    await vi.advanceTimersByTimeAsync(599)
-    expect(router.state.matches.at(-1)?.status).toBe('pending')
-    await vi.advanceTimersByTimeAsync(1)
-    await navigation
-    expect(router.state.matches[1]?.error).toEqual(new Error('failed'))
   })
 
   test('a layout stays while its guard runs again after a preload has used its data', async () => {

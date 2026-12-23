@@ -3,7 +3,11 @@
   "compilerOptions": {
     "jsx": "preserve",
     "jsxImportSource": "solid-js",
-    "module": "esnext"
+    "module": "esnext",
+    "paths": {
+      "@tanstack/solid-start-client/hydration": ["./src/hydration.ts"],
+      "@tanstack/solid-start-client/Hydrate": ["./src/Hydrate.tsx"]
+    }
   },
   "include": ["src", "vite.config.ts"]
 }

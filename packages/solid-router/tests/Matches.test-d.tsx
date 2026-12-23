@@ -7,10 +7,10 @@ import {
   isMatch,
   useMatchRoute,
   useMatches,
-} from '../src'
+} from '@tanstack/solid-router'
 import type { AnyRouteMatch, RouteMatch } from '@tanstack/router-core'
 import type * as Solid from 'solid-js'
-import type { MakeMatchRouteOptions } from '../src'
+import type { MakeMatchRouteOptions } from '@tanstack/solid-router'
 
 const rootRoute = createRootRoute()
 

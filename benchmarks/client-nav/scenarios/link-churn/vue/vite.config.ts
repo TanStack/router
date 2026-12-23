@@ -35,7 +35,7 @@ export default defineConfig({
     },
   },
   test: {
-    execArgv: cpuSimulationExecArgv(),
+    execArgv: cpuSimulationExecArgv('--minor-ms'),
     name: '@benchmarks/client-nav link-churn (vue)',
     watch: false,
     environment: 'jsdom',

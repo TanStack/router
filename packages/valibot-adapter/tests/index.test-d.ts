@@ -6,7 +6,7 @@ import {
 } from '@tanstack/react-router'
 import { expectTypeOf, test } from 'vitest'
 import * as v from 'valibot'
-import { valibotValidator } from '../src'
+import { valibotValidator } from '@tanstack/valibot-adapter'
 
 test('when creating a route with valibot validation', () => {
   const rootRoute = createRootRoute({

@@ -26,14 +26,23 @@ const config = defineConfig({
       process.env.RUN_BACKPRESSURE_PERF === '1'
         ? ['**/node_modules/**']
         : ['**/*.perf.test.ts', '**/node_modules/**'],
-    alias: {
+    alias: [
       // For tests only, resolve to development.ts which returns undefined
       // so that router.isServer fallback is used
-      '@tanstack/router-core/isServer': path.resolve(
-        __dirname,
-        'src/isServer/development.ts',
-      ),
-    },
+      {
+        find: '@tanstack/router-core/isServer',
+        replacement: path.resolve(__dirname, 'src/isServer/development.ts'),
+      },
+      // Type tests import the package by name; resolve it to the source, not to dist
+      {
+        find: /^@tanstack\/router-core$/,
+        replacement: path.resolve(__dirname, 'src/index.ts'),
+      },
+      {
+        find: /^@tanstack\/router-core\/ssr\/server$/,
+        replacement: path.resolve(__dirname, 'src/ssr/server.ts'),
+      },
+    ],
   },
 })
 

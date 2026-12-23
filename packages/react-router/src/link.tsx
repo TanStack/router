@@ -101,19 +101,19 @@ function resolveIsActive(
     return false
   }
 
-  if (activeOptions?.includeSearch ?? true) {
-    const searchTest = deepEqual(
+  if (activeOptions?.includeHash && location.hash !== next.hash) {
+    return false
+  }
+
+  return (
+    !(activeOptions?.includeSearch ?? true) ||
+    deepEqual(
       location.search,
       next.search,
       !activeOptions?.exact,
       activeOptions?.explicitUndefined,
     )
-    if (!searchTest) {
-      return false
-    }
-  }
-
-  return !activeOptions?.includeHash || location.hash === next.hash
+  )
 }
 
 /**

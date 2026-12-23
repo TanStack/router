@@ -7,7 +7,7 @@ import {
   type Redirect,
   type RedirectFnRoute,
   type RedirectOptionsRoute,
-} from '../src'
+} from '@tanstack/router-core'
 
 describe('RedirectFnRoute', () => {
   test('should be callable with redirect options', () => {

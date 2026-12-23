@@ -7,13 +7,13 @@ import {
   createRoute,
   createRouter,
   linkOptions,
-} from '../src'
+} from '@tanstack/react-router'
 import type {
   CreateLinkProps,
   LinkComponent,
   ResolveRelativePath,
   SearchSchemaInput,
-} from '../src'
+} from '@tanstack/react-router'
 
 const rootRoute = createRootRoute({
   validateSearch: (): { rootPage?: number } => ({ rootPage: 0 }),

@@ -414,6 +414,36 @@ function createRealSsrRouter(dehydratedData: Record<string, any>) {
 }
 
 describe('transformReadableStreamWithRouter — real SSR scripts', () => {
+  test('renderer readiness failure cancels the source without reading it', async () => {
+    const router = createRealSsrRouter({})
+    attachRouterServerSsrUtils({ router, manifest: undefined })
+    router.serverSsr!.disableHydration()
+    const ready = createDeferred<void>()
+    const pull = vi.fn()
+    const cancel = vi.fn()
+    const source = new ReadableStream<Uint8Array>(
+      { pull, cancel },
+      { highWaterMark: 0 },
+    )
+    const output = transformReadableStreamWithRouter(router, source, {
+      _rendererReady: ready.promise,
+    })
+
+    try {
+      await flush()
+      expect(pull).not.toHaveBeenCalled()
+      const failure = new Error('render failed')
+      ready.reject(failure)
+      await expect(readAll(output)).rejects.toBe(failure)
+      expect(cancel).toHaveBeenCalledExactlyOnceWith(failure)
+      expect(source.locked).toBe(false)
+      expect(router.serverSsr).toBeUndefined()
+    } finally {
+      ready.resolve()
+      router.serverSsr?.cleanup()
+    }
+  })
+
   test('uses pass-through after Scripts takes all eager hydration scripts', async () => {
     const router = createRealSsrRouter({ eager: 'loader-data' })
     attachRouterServerSsrUtils({ router, manifest: undefined })
@@ -2152,6 +2182,41 @@ describe('transformReadableStreamWithRouter — cleanup side-effects', () => {
         filler + afterClose + DOCUMENT_CLOSE,
       )
       expect(cleanupCalls.count).toBe(1)
+    },
+  )
+
+  test.each([DOCUMENT_CLOSE.length, '</body>'.length])(
+    'holds a terminal close with %i bytes in the patch chunk until late hydration drains',
+    async (splitAt) => {
+      const late = createDeferred<string>()
+      const router = createRealSsrRouter({ late: late.promise })
+      const ssr = attachRouterServerSsrUtils({ router, manifest: undefined })
+      await router.load()
+      await ssr.dehydrate()
+      const shell = renderInitialScripts(ssr.takeInitialHydrationScriptTags()!)
+      ssr.onRenderFinished(() => late.resolve('after-patch'))
+      const upstream = makeManualUpstream()
+      const output = transformReadableStreamWithRouter(
+        router,
+        upstream.stream,
+        {
+          rendererSafePoint: 'script-close',
+          _documentCloseAtEnd: true,
+        },
+      )
+      const patch = '<script>applyPatch()</script>'
+      upstream.push(shell + patch + DOCUMENT_CLOSE.slice(0, splitAt))
+      if (splitAt < DOCUMENT_CLOSE.length) {
+        upstream.push(DOCUMENT_CLOSE.slice(splitAt))
+      }
+      upstream.close()
+
+      const html = await readAll(output)
+      expect(html.startsWith(shell + patch)).toBe(true)
+      expect(html.indexOf('after-patch')).toBeGreaterThan(html.indexOf(patch))
+      expect(html.indexOf(DOCUMENT_CLOSE)).toBe(
+        html.length - DOCUMENT_CLOSE.length,
+      )
     },
   )
 

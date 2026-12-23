@@ -1122,6 +1122,11 @@ describe('Link', () => {
       await waitFor(() => {
         expect(currentHash).toHaveAttribute('href', '/posts#second')
       })
+
+      await act(() =>
+        router.navigate({ to: '/posts', hash: 'second', search: { page: 2 } }),
+      )
+      expect(currentHash).toHaveClass('inactive')
     })
 
     test('eventually updates relative hrefs when the current route changes', async () => {
