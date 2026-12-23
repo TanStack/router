@@ -12,6 +12,31 @@ type SearchMiddlewareNextWithMeta<TSearchSchema> = (
   collectMeta: true,
 ) => { search: TSearchSchema; meta: SearchMiddlewareMeta }
 
+function setOwn(
+  target: Record<string, any>,
+  key: string,
+  value: any,
+): Record<string, any> {
+  if (key === '__proto__') {
+    return { ...target, [key]: value }
+  }
+  target[key] = value
+  return target
+}
+
+function isRemoved(
+  search: Record<string, any>,
+  meta: SearchMiddlewareMeta,
+  key: string,
+): boolean {
+  return Boolean(
+    meta.removedAny?.has(key) ||
+    (meta.removed?.has(key) &&
+      ((meta.explicit && hasOwn.call(meta.explicit, key)) ||
+        deepEqual(search[key], meta.removed.get(key)))),
+  )
+}
+
 /**
  * Retain specified search params across navigations.
  *
@@ -31,60 +56,43 @@ export function retainSearchParams<TSearchSchema extends object>(
     )(search, true)
 
     if (keys === true) {
-      const copy = { ...search, ...resultSearch }
-      const removed = meta.removed
-      const explicit = meta.explicit
-      for (const key of removed?.keys() || []) {
-        if (
-          (explicit && hasOwn.call(explicit, key)) ||
-          deepEqual(search[key as keyof TSearchSchema], removed!.get(key))
-        ) {
-          delete copy[key as keyof TSearchSchema]
+      let copy: Record<string, any> = { ...search, ...resultSearch }
+      if (meta.removed) {
+        for (const key of meta.removed.keys()) {
+          if (isRemoved(search, meta, key)) {
+            delete copy[key]
+          }
         }
       }
-      for (const key of meta.removedAny || []) {
-        delete copy[key as keyof TSearchSchema]
-      }
-      for (const key of meta.defaulted?.keys() || []) {
-        if (
-          key in search &&
-          !meta.removedAny?.has(key) &&
-          !(
-            meta.removed?.has(key) &&
-            ((explicit && hasOwn.call(explicit, key)) ||
-              deepEqual(
-                search[key as keyof TSearchSchema],
-                meta.removed.get(key),
-              ))
-          )
-        ) {
-          copy[key as keyof TSearchSchema] = search[key as keyof TSearchSchema]
+      if (meta.removedAny) {
+        for (const key of meta.removedAny) {
+          delete copy[key]
         }
       }
-      return copy
+      if (meta.defaulted) {
+        for (const key of meta.defaulted.keys()) {
+          if (hasOwn.call(search, key) && !isRemoved(search, meta, key)) {
+            copy = setOwn(copy, key, search[key as keyof TSearchSchema])
+          }
+        }
+      }
+      return copy as TSearchSchema
     }
 
-    const copy = { ...resultSearch }
-    const explicit = meta.explicit
+    let copy: Record<string, any> = { ...resultSearch }
     // add missing keys from search to copy
     for (const key of keys) {
-      const stringKey = key as string
-      const removed =
-        meta.removedAny?.has(stringKey) ||
-        (meta.removed?.has(stringKey) &&
-          ((explicit && hasOwn.call(explicit, stringKey)) ||
-            deepEqual(search[key], meta.removed.get(stringKey))))
       if (
-        !removed &&
-        (!(key in copy) ||
-          (key in search &&
-            meta.defaulted?.has(stringKey) &&
-            deepEqual(copy[key], meta.defaulted.get(stringKey))))
+        hasOwn.call(search, key) &&
+        !isRemoved(search, meta, key as string) &&
+        (!hasOwn.call(copy, key) ||
+          (meta.defaulted?.has(key as string) &&
+            deepEqual(copy[key as string], meta.defaulted.get(key as string))))
       ) {
-        copy[key] = search[key]
+        copy = setOwn(copy, key as string, search[key])
       }
     }
-    return copy
+    return copy as TSearchSchema
   }
 }
 
