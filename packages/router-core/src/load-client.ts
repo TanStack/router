@@ -822,8 +822,9 @@ async function executeClientLane(
       match.invalid = false
     }
     // How much the page still waits for: its data and its code. Once all of it
-    // is there, pending UI moves on to the next match that waits.
-    let missing = 0
+    // is there, pending UI moves on to the next match that waits. Data that a
+    // preload skips never arrives.
+    let missing = successful || reload ? 0 : 1
     const arrived = () => {
       if (!--missing) {
         match.status = 'success'
