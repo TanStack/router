@@ -1721,10 +1721,15 @@ export class RouterCore<
     // location built without it depends only on `opts` and the route tree.
     let usedCurrent = false
 
+    const start = opts._fromId
+      ? this.routesById[opts._fromId]?.fullPath
+      : opts.from
+
     const build = (
       dest: BuildNextOptions & {
         unmaskOnReload?: boolean
       },
+      from = start,
     ): ParsedLocation => {
       if (dest.href) {
         const parsed = parseHref(dest.href, {} as ParsedHistoryState)
@@ -1764,7 +1769,7 @@ export class RouterCore<
           ? ''
           : dest.unsafeRelative === 'path'
             ? current().pathname
-            : (dest.from ?? currentMatch()[1 /* fullPath */]),
+            : (from ?? currentMatch()[1 /* fullPath */]),
         to,
         this.options.trailingSlash,
         this.resolvePathCache,
@@ -1956,10 +1961,7 @@ export class RouterCore<
     const next = build(opts)
 
     if (opts.mask) {
-      next.maskedLocation = build({
-        from: opts.from,
-        ...opts.mask,
-      })
+      next.maskedLocation = build(opts.mask, opts.mask.from)
     } else if (this.options.routeMasks) {
       const match = findFlatMatch<RouteMask<TRouteTree>>(
         next.pathname,
@@ -1969,7 +1971,6 @@ export class RouterCore<
         const { from: _from, params: maskParams, ...maskProps } = match.route
 
         next.maskedLocation = build({
-          from: opts.from,
           ...maskProps,
           // The mask reads the params of the location that it hides.
           params: resolveNextParams(maskParams, match.rawParams),

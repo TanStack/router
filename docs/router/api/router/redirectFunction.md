@@ -96,7 +96,7 @@ const routeApi = getRouteApi('/dashboard/settings')
 // In a beforeLoad or loader callback
 function checkAuth() {
   if (!user) {
-    // Type-safe redirect with automatic 'from' parameter
+    // Type-safe redirect that starts at '/dashboard/settings'
     throw routeApi.redirect({
       to: '../login',
     })

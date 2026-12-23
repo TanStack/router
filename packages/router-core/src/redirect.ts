@@ -78,7 +78,7 @@ export type ResolvedRedirect<
 > = Redirect<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>
 
 /**
- * Options for route-bound redirect, where 'from' is automatically set.
+ * Options for route-bound redirect. A relative `to` starts at the path of the route.
  * @link [API Docs](https://tanstack.com/router/latest/docs/framework/react/api/router/RedirectType)
  */
 export type RedirectOptionsRoute<
@@ -92,7 +92,7 @@ export type RedirectOptionsRoute<
 >
 
 /**
- * A redirect function bound to a specific route, with 'from' pre-set to the route's fullPath.
+ * A redirect function bound to a specific route. A relative `to` starts at the path of the route.
  * This enables relative redirects like `Route.redirect({ to: './overview' })`.
  * @link [API Docs](https://tanstack.com/router/latest/docs/framework/react/api/router/RedirectType)
  */
