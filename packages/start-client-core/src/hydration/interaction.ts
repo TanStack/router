@@ -106,7 +106,8 @@ function queueHydrationReplayEvent(marker: Element, event: Event) {
     let node: Element | null =
       target instanceof Element ? target : target.parentElement
 
-    while (node && node !== marker) {
+    // The temporary server-HTML wrapper is gone by the time we replay.
+    while (node && node !== marker && node !== gate?.fallbackRoot) {
       const parent = node.parentElement
       if (!parent) {
         targetPath = []

@@ -4,6 +4,8 @@ export { condition, interaction, media } from './hydration/generic'
 export { idle } from './hydration/idle'
 export { load } from './hydration/load'
 export { never } from './hydration/never'
+export { prepare } from './hydration/prepare'
+export type { HydrationPreparation } from './hydration/prepare'
 export { visible } from './hydration/visible'
 export type {
   HydrationCondition,

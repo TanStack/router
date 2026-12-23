@@ -13,6 +13,7 @@ export type HydrationGateRecord = HydrationRuntimeGate & {
   when: HydrationWhen
   promise: Promise<void>
   consumers: number
+  fallbackRoot?: Element | null
   resolveListeners: Set<() => void>
 }
 
@@ -44,6 +45,16 @@ export function getOrCreateGate(
     return existing
   }
 
+  const gate = createGate(id, when)
+  registerGate(gate)
+  return gate
+}
+
+/** Create a gate without consuming captured intent until `retainGate`. */
+export function createGate(
+  id: string,
+  when: HydrationWhen,
+): HydrationGateRecord {
   let resolvePromise!: () => void
   const promise: Promise<void> & { status?: string } = new Promise(
     (resolve) => {
@@ -69,7 +80,6 @@ export function getOrCreateGate(
     },
   }
 
-  registerGate(gate)
   return gate
 }
 
@@ -81,7 +91,7 @@ function registerGate(gate: HydrationGateRecord) {
 }
 
 /**
- * Counts a mounted consumer of a gate from `getOrCreateGate`. Pair each call
+ * Counts a mounted consumer of a hydration gate. Pair each call
  * with `releaseGate`. Re-registers a gate whose last consumer released it, so
  * a consumer that unmounts and remounts with the same gate stays resolvable.
  */

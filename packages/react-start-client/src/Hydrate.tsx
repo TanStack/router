@@ -3,12 +3,14 @@
 import * as React from 'react'
 
 import { isServer } from '@tanstack/router-core/isServer'
+import type { HydrationPreparation } from './hydration/prepare'
 import type {
   HydrationStrategy as CoreHydrationStrategy,
-  HydrationPrefetchFunction,
   HydrationPrefetchStrategy,
   HydrationWhen,
 } from '@tanstack/start-client-core/hydration'
+
+export type { HydrationPreparation } from './hydration/prepare'
 
 export type {
   HydrationInteractionEvent,
@@ -52,7 +54,7 @@ export type HydrateOptions =
       split?: true
     })
   | (HydrateCommonOptions & {
-      prefetch: HydrationPrefetchFunction
+      prefetch: HydrationPreparation
       split?: boolean
     })
 
@@ -91,6 +93,14 @@ function ServerDynamicHydrate(props: HydrateProps): React.JSX.Element {
 
 /* @__NO_SIDE_EFFECTS__ */
 export function Hydrate(props: HydrateProps): React.JSX.Element {
+  if (
+    typeof props.prefetch === 'function' &&
+    process.env.NODE_ENV !== 'production'
+  ) {
+    throw new Error(
+      'Wrap procedural Hydrate prefetch callbacks in prepare() from @tanstack/react-start/hydration.',
+    )
+  }
   if (typeof props.when === 'function') {
     if (
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition

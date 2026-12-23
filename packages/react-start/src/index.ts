@@ -29,6 +29,7 @@ export type {
   HydrationInteractionEvent,
   HydrationInteractionEvents,
   HydrationPrefetchStrategy,
+  HydrationPreparation,
   HydrationStrategy,
   HydrationWhen,
 } from '@tanstack/react-start-client/Hydrate'

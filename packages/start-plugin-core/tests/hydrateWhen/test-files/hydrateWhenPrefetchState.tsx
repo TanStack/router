@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Hydrate } from '@tanstack/react-start'
-import { interaction } from '@tanstack/react-start/hydration'
+import { interaction, prepare } from '@tanstack/react-start/hydration'
 
 function Widget() {
   return <button>Widget</button>
@@ -15,10 +15,10 @@ export function Page() {
       <p>{status}</p>
       <Hydrate
         when={interaction()}
-        prefetch={async () => {
+        prefetch={prepare(async () => {
           setStatus('prefetched')
           setUnusedStatus('prefetched')
-        }}
+        })}
       >
         <Widget />
       </Hydrate>

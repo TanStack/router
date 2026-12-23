@@ -5,6 +5,7 @@ export {
   load,
   media,
   never,
+  prepare,
   visible,
 } from '@tanstack/react-start-client/hydration'
 export type {
@@ -12,6 +13,7 @@ export type {
   HydrationInteractionEvent,
   HydrationInteractionEvents,
   HydrationPrefetchStrategy,
+  HydrationPreparation,
   HydrationStrategy,
   HydrationWhen,
   VisibleHydrationOptions,

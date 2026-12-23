@@ -7,7 +7,7 @@ const _H = _lazyRouteComponent(
 import { lazyRouteComponent as _lazyRouteComponent } from '@tanstack/react-router'
 import { useState } from 'react'
 import { Hydrate } from '@tanstack/react-start'
-import { interaction } from '@tanstack/react-start/hydration'
+import { interaction, prepare } from '@tanstack/react-start/hydration'
 export function Page() {
   const [status, setStatus] = useState('idle')
   const [, setUnusedStatus] = useState('idle')
@@ -16,10 +16,10 @@ export function Page() {
       <p>{status}</p>
       <Hydrate
         when={interaction()}
-        prefetch={async () => {
+        prefetch={prepare(async () => {
           setStatus('prefetched')
           setUnusedStatus('prefetched')
-        }}
+        })}
         h="0_24b5f958eb"
         p={_H0_preload}
       >

@@ -1,11 +1,11 @@
 import { expectTypeOf, test } from 'vitest'
-import { visible } from '../hydration'
+import { prepare, visible } from '../hydration'
 import { Hydrate } from '../Hydrate'
 import type {
   HydrateOptions,
   HydrateProps,
-  HydrationPrefetchFunction,
   HydrationPrefetchStrategy,
+  HydrationPreparation,
   HydrationStrategy,
 } from '../Hydrate'
 import type { HydrationStrategy as CoreHydrationStrategy } from '@tanstack/start-client-core/hydration'
@@ -29,9 +29,9 @@ type PrefetchHydrateProps = CommonHydrateProps & {
   split?: true
 }
 
-type FunctionPrefetchHydrateProps = CommonHydrateProps & {
+type PreparedHydrateProps = CommonHydrateProps & {
   when: HydrationStrategy | (() => HydrationStrategy)
-  prefetch: HydrationPrefetchFunction
+  prefetch: HydrationPreparation
   split?: boolean
 }
 
@@ -47,20 +47,24 @@ test('HydrateOptions supports reusable spread props', () => {
 
   expectTypeOf(belowFoldProps).toMatchTypeOf<HydrateOptions>()
 
-  const withFunctionPrefetch = {
+  const withPreparation = {
     when: visible(),
     split: false,
-    prefetch: (ctx) => {
+    prefetch: prepare((ctx) => {
       expectTypeOf(ctx.element).toEqualTypeOf<Element | null>()
       expectTypeOf(ctx.signal).toEqualTypeOf<AbortSignal>()
       expectTypeOf(ctx.preload).returns.toEqualTypeOf<Promise<void>>()
       expectTypeOf(ctx.waitFor).returns.toEqualTypeOf<
         Promise<'prefetch' | 'hydrate' | 'abort'>
       >()
-    },
+    }),
   } satisfies HydrateOptions
 
-  expectTypeOf(withFunctionPrefetch).toMatchTypeOf<HydrateOptions>()
+  expectTypeOf(withPreparation).toMatchTypeOf<HydrateOptions>()
+  expectTypeOf(withPreparation.prefetch).not.toMatchTypeOf<HydrationStrategy>()
+  expectTypeOf(
+    withPreparation.prefetch,
+  ).not.toMatchTypeOf<HydrationPrefetchStrategy>()
 })
 
 test('Hydrate props are exact for strategy and prefetch forms', () => {
@@ -71,8 +75,8 @@ test('Hydrate props are exact for strategy and prefetch forms', () => {
     Extract<HydrateProps, { prefetch: HydrationPrefetchStrategy }>
   >().branded.toEqualTypeOf<PrefetchHydrateProps>()
   expectTypeOf<
-    Extract<HydrateProps, { prefetch: HydrationPrefetchFunction }>
-  >().branded.toEqualTypeOf<FunctionPrefetchHydrateProps>()
+    Extract<HydrateProps, { prefetch: HydrationPreparation }>
+  >().branded.toEqualTypeOf<PreparedHydrateProps>()
 })
 
 test('Hydrate requires a strategy', () => {
@@ -134,14 +138,14 @@ test('Hydrate enforces prefetch only with split boundaries', () => {
 
   expectTypeOf<{
     when: HydrationStrategy
-    prefetch: HydrationPrefetchFunction
+    prefetch: HydrationPreparation
     split: false
     children: ReactNode
   }>().toMatchTypeOf<HydrateProps>()
 
   expectTypeOf<{
     when: HydrationStrategy
-    prefetch: HydrationPrefetchFunction
+    prefetch: HydrationPreparation
     children: ReactNode
   }>().toMatchTypeOf<HydrateProps>()
 })
