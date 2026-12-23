@@ -1397,6 +1397,53 @@ describe('public preload lane contracts', () => {
     })
   })
 
+  test.each(['component', 'route file'])(
+    'a preload that skips a loader keeps its route pending when the %s is there',
+    async (code) => {
+      const loader = vi.fn(() => 'target data')
+      const rootRoute = new BaseRootRoute({})
+      const indexRoute = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/',
+      })
+      const targetRoute = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/target',
+        preload: false,
+        loader,
+        component:
+          code === 'component'
+            ? Object.assign(() => null, { preload: () => Promise.resolve() })
+            : undefined,
+      })
+      if (code === 'route file') {
+        targetRoute.lazy(() => Promise.resolve({ options: {} } as any))
+      }
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([indexRoute, targetRoute]),
+        history: createMemoryHistory({ initialEntries: ['/'] }),
+      })
+      await router.load()
+
+      const matches = await router.preloadRoute({ to: '/target' })
+
+      expect(loader).not.toHaveBeenCalled()
+      expect(matches?.at(-1)).toMatchObject({
+        routeId: targetRoute.id,
+        status: 'pending',
+      })
+
+      await router.navigate({ to: '/target' })
+
+      expect(loader).toHaveBeenCalledTimes(1)
+      expect(router.state.matches.at(-1)).toMatchObject({
+        routeId: targetRoute.id,
+        status: 'success',
+        loaderData: 'target data',
+      })
+    },
+  )
+
   test('preloads the target of a twenty-hop redirect chain', async () => {
     const beforeLoad = vi.fn(({ params }) => {
       const hop = Number(params.hop)
