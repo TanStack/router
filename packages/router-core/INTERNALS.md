@@ -1122,6 +1122,14 @@ Invalidated successful data may remain visible until pending or terminal
 publication, depending on reload mode. Error/not-found generations reset through
 the same loading protocol rather than becoming cache successes.
 
+An invalidated match that refreshes in the background stays invalid until the
+refresh is published. When another load comes first, it takes over the running
+loader, or the loader runs again on the next visit of the page. A redirect brings
+no new data: when a refresh redirects to a page below the same layout, the loader
+of the layout runs again for that page. A preload does not treat a match as
+invalid while the page refreshes it, so a child is preloaded with the data that
+is on screen.
+
 Cache clearing first snapshots every selected cache match and active preload so
 a throwing public filter changes no authority. It then prunes both authorities
 and releases every discarded match lease together with the reservations that the
