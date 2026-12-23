@@ -17,7 +17,7 @@
   "scripts": {
     "clean": "rimraf ./dist ./coverage",
     "test:eslint": "eslint ./src",
-    "test:types": "tsc",
+    "test:types": "node ../../node_modules/@typescript/native/lib/tsc.js",
     "test:unit": "vitest",
     "test:unit:dev": "pnpm run test:unit --watch --typecheck",
     "test:build": "publint --strict && attw --pack .",

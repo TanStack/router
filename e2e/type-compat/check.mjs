@@ -135,7 +135,9 @@ function check({ compiler, config, label }) {
     tsc.on('close', (code) => {
       const seconds = ((performance.now() - start) / 1000).toFixed(1)
       const errors = withoutThirdPartyErrors(output)
-      const passed = code === 0 || (output !== '' && errors === '')
+      // `code` is null when a signal ended the compiler: its output is incomplete
+      const passed =
+        code === 0 || (code !== null && output !== '' && errors === '')
       console.log(
         `${passed ? 'pass' : 'FAIL'}  TypeScript ${version}  ${label}  ${seconds}s`,
       )
