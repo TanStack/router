@@ -5,6 +5,7 @@ import {
   Link,
   Outlet,
   RouterProvider,
+  createLink,
   createMemoryHistory,
   createRootRoute,
   createRoute,
@@ -38,6 +39,41 @@ function renderLinks(Links: Vue.Component) {
   render(Vue.h(RouterProvider, { router }))
   return router
 }
+
+test('state props can disable a custom component', async () => {
+  const Button = createLink((props: { disabled?: boolean }) =>
+    Vue.h('button', { disabled: props.disabled }, 'Target'),
+  )
+  const router = renderLinks(() =>
+    Vue.h(Button, { to: '/target', activeProps: { disabled: true } }),
+  )
+  const button = await screen.findByRole('button')
+  expect(button).toBeDisabled()
+  await router.navigate({ to: '/' })
+  await waitFor(() => expect(button).toBeEnabled())
+})
+
+test('the slot knows the active state when state props replace `data-status`', async () => {
+  const router = renderLinks(() =>
+    Vue.h(
+      Link,
+      {
+        to: '/target',
+        activeProps: { 'data-status': 'current' },
+        inactiveProps: { 'data-status': 'active' },
+      },
+      {
+        default: ({ isActive }: { isActive: boolean }) =>
+          isActive ? 'You are here' : 'Go there',
+      },
+    ),
+  )
+  const link = await screen.findByRole('link', { name: 'You are here' })
+  expect(link).toHaveAttribute('data-status', 'current')
+  await router.navigate({ to: '/' })
+  await waitFor(() => expect(link).toHaveTextContent('Go there'))
+  expect(link).toHaveAttribute('data-status', 'active')
+})
 
 test('preserves object and nested-array class bindings across state updates', async () => {
   const activeClass = Vue.reactive({ selected: true, removed: false })
@@ -116,6 +152,27 @@ test('omits the class binding when neither source provides a class', async () =>
   )
   const link = await screen.findByRole('link', { name: 'No classes' })
   expect(link).not.toHaveAttribute('class')
+})
+
+test('a style can be a string', async () => {
+  const router = renderLinks(() =>
+    Vue.h(
+      Link,
+      // Vue accepts strings although its types do not.
+      {
+        to: '/target',
+        style: 'color: red; margin-top: 2px' as any,
+        activeProps: { style: 'color: blue' as any },
+      },
+      () => 'String',
+    ),
+  )
+  const link = await screen.findByRole('link', { name: 'String' })
+  expect(link.style).toMatchObject({ color: 'blue', marginTop: '2px' })
+  await router.navigate({ to: '/' })
+  await waitFor(() =>
+    expect(link.style).toMatchObject({ color: 'red', marginTop: '2px' }),
+  )
 })
 
 test('tracks additions to an initially empty state-only style proxy', async () => {
