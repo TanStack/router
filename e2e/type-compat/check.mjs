@@ -1,6 +1,6 @@
 /**
  * Runs the packages' type tests, and checks their published declarations, with
- * every `typescriptXY` in package.json.
+ * one `typescriptXY` of package.json: `node check.mjs XY [--entry-points]`.
  */
 import { spawnSync } from 'node:child_process'
 import {
@@ -36,9 +36,10 @@ function program(directory, files) {
 }
 
 // Every version checks the type tests, and each Start package as a whole, which
-// brings in the router, the server and the plugins of its framework. The latest
-// one also checks every entry point on its own: next to others, a declaration
-// that one of them forgets to import can come from another.
+// brings in the router, the server and the plugins of its framework. With
+// `--entry-points`, which only the latest one gets because it is slow, it also
+// checks every entry point on its own: next to others, a declaration that one
+// of them forgets to import can come from another.
 const programs = globSync('tests/packages/*')
 const entryPoints = []
 const packages = globSync(
@@ -68,32 +69,28 @@ if (entryPoints.length === 0) {
 // bundlers that are not installed.
 const thirdPartyError = /^\S*node_modules\/(?!\.pnpm\/|@tanstack\/)/
 
-// One at a time, and one program at a time: all at once needs about 20 GB of
-// memory, and a CI agent has about 8.
-const compilers = globSync('node_modules/typescript[0-9]*').sort()
-for (const compiler of compilers) {
-  const { version } = readJson(path.join(compiler, 'package.json'))
-  const args = [
-    path.join(compiler, 'lib/tsc.js'),
-    ...['--build', '--force', '--pretty', 'false'],
-    ...(parseInt(version) >= 7 ? ['--builders', '1'] : []), // older ones always do
-    ...programs,
-    ...(compiler === compilers.at(-1) ? entryPoints : []),
-  ]
-  const { status, signal, stdout, stderr } = spawnSync(process.execPath, args, {
-    encoding: 'utf8',
-    maxBuffer: Infinity,
-  })
-  // An error's further lines are indented
-  const allErrors = [...new Set(stdout.trim().split(/\n(?=\S)/))]
-  const errors = allErrors.filter((error) => !thirdPartyError.test(error))
-  // A compiler that crashed has no exit code, or writes to stderr
-  const passed =
-    status === 0 ||
-    (status !== null && stderr === '' && stdout !== '' && errors.length === 0)
-  console.log(`${passed ? 'pass' : 'FAIL'}  TypeScript ${version}`)
-  if (!passed) {
-    console.log(errors.join('\n') || `exit code ${status}, ${signal}`, stderr)
-    process.exitCode = 1
-  }
+const [version, entryPointsFlag] = process.argv.slice(2)
+const args = [
+  `node_modules/typescript${version}/lib/tsc.js`,
+  ...['--build', '--force', '--pretty', 'false'],
+  // Several programs at once need more memory than a CI agent has. Older
+  // versions always build one at a time.
+  ...(version >= 70 ? ['--builders', '1'] : []),
+  ...programs,
+  ...(entryPointsFlag ? entryPoints : []),
+]
+const { status, signal, stdout, stderr } = spawnSync(process.execPath, args, {
+  encoding: 'utf8',
+  maxBuffer: Infinity,
+})
+// An error's further lines are indented
+const allErrors = [...new Set(stdout.trim().split(/\n(?=\S)/))]
+const errors = allErrors.filter((error) => !thirdPartyError.test(error))
+// A compiler that crashed has no exit code, or writes to stderr
+const passed =
+  status === 0 ||
+  (status !== null && stderr === '' && stdout !== '' && errors.length === 0)
+if (!passed) {
+  console.log(errors.join('\n') || `exit code ${status}, ${signal}`, stderr)
+  process.exitCode = 1
 }

@@ -7,7 +7,7 @@
  *
  * Usage, from the e2e project's directory:
  *
- *   node ../../../scripts/e2e/run-as-installed.mjs [--keep] <script>
+ *   node ../../../scripts/e2e/run-as-installed.mjs [--keep] <script> [args]
  *
  * `--keep` leaves the copy in place and prints where it is.
  */
@@ -21,10 +21,10 @@ const keep = args[0] === '--keep'
 if (keep) {
   args.shift()
 }
-const [script] = args
+const [script, ...scriptArgs] = args
 if (!script) {
   console.error(
-    'Usage: node scripts/e2e/run-as-installed.mjs [--keep] <script>',
+    'Usage: node scripts/e2e/run-as-installed.mjs [--keep] <script> [args]',
   )
   process.exit(1)
 }
@@ -92,7 +92,7 @@ try {
   status = pnpm(['--filter', projectName, 'deploy', copy])
   if (status === 0) {
     assertInstalled()
-    status = pnpm(['run', script], { cwd: copy })
+    status = pnpm(['run', script, ...scriptArgs], { cwd: copy })
   }
 } finally {
   if (keep) {

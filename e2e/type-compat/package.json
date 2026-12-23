@@ -7,7 +7,12 @@
     "tests"
   ],
   "scripts": {
-    "test:types": "node collect-tests.mjs && node ../../scripts/e2e/run-as-installed.mjs check",
+    "test:types--58": "pnpm check-installed 58",
+    "test:types--59": "pnpm check-installed 59",
+    "test:types--60": "pnpm check-installed 60",
+    "test:types--70": "pnpm check-installed 70",
+    "test:types--71": "pnpm check-installed 71 --entry-points",
+    "check-installed": "node collect-tests.mjs && node ../../scripts/e2e/run-as-installed.mjs check",
     "check": "node check.mjs"
   },
   "dependencies": {
@@ -61,17 +66,9 @@
   "nx": {
     "targets": {
       "test:types": {
-        "inputs": [
-          "default",
-          "^production",
-          "dependentTaskOutputs",
-          "{workspaceRoot}/packages/*/tests/**/*.test-d.*",
-          "{workspaceRoot}/packages/*/src/tests/**/*.test-d.*",
-          "{workspaceRoot}/packages/router-generator/tests/generator/nested/**/*",
-          "{workspaceRoot}/packages/*/tsconfig.json",
-          "{workspaceRoot}/tsconfig.json",
-          "{workspaceRoot}/pnpm-lock.yaml",
-          "{workspaceRoot}/scripts/e2e/run-as-installed.mjs"
+        "executor": "nx:noop",
+        "dependsOn": [
+          "test:types--*"
         ]
       }
     }
