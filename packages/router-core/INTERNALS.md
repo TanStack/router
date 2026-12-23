@@ -691,9 +691,11 @@ As an internal staging state, a failed attempt is reset to `status: 'success'`
 and marked `invalid: true`. This lets already-started descendants settle, allows
 a descendant redirect to remain control flow, and gives reduction one place to
 choose the terminal failure that will be published. Reduction then installs the
-selected error or not-found on the match that displays it. Every non-selected
-failed attempt stays invalid and must reload rather than becoming fresh cache
-data. `parentMatchPromise` resolves with the parent match as the lane holds it.
+selected error or not-found on the match that displays it. If the failed match
+itself has no data, it becomes `pending`: the next load must not render it
+before its loader has delivered. Every non-selected failed attempt stays invalid
+and must reload rather than becoming fresh cache data. `parentMatchPromise`
+resolves with the parent match as the lane holds it.
 
 No error-over-not-found sort is performed. Both kinds of failure search for an
 explicit handler starting at the source, or at the route a not-found targets
@@ -814,9 +816,11 @@ UI for that time. The match that displays an unknown URL is not retained: its
 pending UI can replace it until its own work is done and the code of its
 not-found view is there.
 
-The initial pending offer for an unknown URL waits until the match that displays
-it is known. This prevents the pending UI of an ancestor from replacing the
-mounted presentation before a lazy route file names a deeper match.
+While the route files load that can name the match for a failed guard or an
+unknown URL, the first match that is not ready can already show its pending UI.
+Until then the failure belongs to the route whose guard failed, and the unknown
+URL to the deepest route that can have children, so a mounted route above them
+stays on screen.
 
 The first unresolved boundary is the only pending candidate. Its route or the
 router default must provide a pending component, and its effective `pendingMs`
@@ -854,18 +858,24 @@ retrying the offer does not restart `pendingMs`. If the absolute deadline is
 already past when a pending component becomes eligible, core publishes it in
 the current turn instead of introducing a `setTimeout(0)` race.
 
-A match that displays a failure is the exception: its fallback appears a task
-later at the earliest. The code that has just arrived can be all that the
-failure still waited for, and the lane then commits in the same turn.
+A lane with a failure or an unknown URL is the exception: its pending UI appears
+a task later at the earliest. What has just arrived can be all that the lane
+still waited for, and it then commits in the same turn. The match that displays
+the failure also never replaces pending UI that the lane already shows for
+another match.
 
 `pendingMinMs` starts only after the framework confirms that the pending
 publication rendered. A deferred callback that lost ownership cannot install
-its snapshot or start a minimum, even if the adapter settles as rendered.
+its snapshot or start a minimum, even if the adapter settles as rendered. The
+minimum also holds when a layout above the pending match then displays a
+failure.
 
 Core considers actual non-success matches and an exact pending presentation in
-route order. An earlier ineligible successor boundary therefore retires the old
-clock without replacing the painted fallback, and a later occurrence of that
-old boundary in the same transaction cannot resurrect its minimum.
+route order. A match hidden below a displayed failure is not presented, even
+when it is still `pending`. An earlier ineligible successor boundary therefore
+retires the old clock without replacing the painted fallback, and a later
+occurrence of that old boundary in the same transaction cannot resurrect its
+minimum.
 
 Hydration or a redirect can leave an already visible pending presentation
 without a pending session that owns its original acknowledgement. When there is

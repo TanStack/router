@@ -3,11 +3,12 @@
 '@tanstack/react-router': minor
 '@tanstack/solid-router': minor
 '@tanstack/vue-router': minor
+'@tanstack/router-devtools-core': patch
 ---
 
 Render load errors and not-found views in the nearest handling layout's outlet on the client and server. The layout keeps its data and its `status` stays `'success'`: the failure is its `error`, so `isNotFound(match.error)` identifies a 404. A route's own failure still replaces the route and sets its `status` to `'error'` or `'notFound'`, and so does a `notFound({ routeId })` that targets a layout below the root. Use `onError` to report load errors and `router.invalidate()` to retry. Move document markup shared by layouts and fallbacks to `shellComponent`.
 
-When a layout displays the failure of a route below it, the `head`, `scripts` and `headers` of the failed route do not apply. Set response headers that the error page needs, such as `Cache-Control` or a content security policy, on the layout.
+When a layout displays the failure of a route below it, the `head`, `scripts` and `headers` of the failed route do not apply. Set response headers that the error page needs, such as `Cache-Control` or a content security policy, on the layout. The hidden route can have the `status` `'pending'` in `router.state.matches`, although nothing loads. The devtools show the state "Active" for the routes of such a page.
 
 Lazy component import errors surface during rendering. An error in a component's own `preload()` no longer fails the load, and the component renders. Use `beforeLoad` or `loader` for redirects, not component `preload` callbacks. Failures in `route.lazy()` still count as route load errors.
 
@@ -15,6 +16,7 @@ Load failures follow simpler rules:
 
 - When several routes fail in one load, the failure closest to the root is shown.
 - After a load failure, a layout stays on screen while the code of its `errorComponent` or `notFoundComponent` loads.
+- A visible pending component stays for `pendingMinMs`, also when the `notFoundComponent` or `errorComponent` of a parent replaces it.
 - `notFound({ routeId })` accepts the throwing route or one of its matched parents. Any other ID is ignored.
 - When `beforeLoad` fails, loaders of routes hidden by the fallback do not run. Stale data of the routes above it refreshes in the background. The next navigation refreshes stale data that the fallback has hidden.
 - A `beforeLoad` that returns synchronously no longer waits a microtask before the next guard runs. To leave the route, throw `redirect()` instead of queueing a navigation from the hook.

@@ -1,5 +1,5 @@
 import { createMemoryHistory } from '@tanstack/history'
-import { expect, onTestFinished, test, vi } from 'vitest'
+import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import {
   BaseRootRoute,
   BaseRoute,
@@ -335,7 +335,7 @@ test('errorComponent: false leaves a load error to the next handler', async () =
     status: 'success',
     error: failure,
   })
-  expect(handled.router.state.matches[2]!.status).toBe('success')
+  expect(handled.router.state.matches[2]!.status).not.toBe('error')
   expect(handled.preload).not.toHaveBeenCalled()
 
   // Without one, the router default replaces the failed route.
@@ -490,41 +490,54 @@ test.each([
 const wait = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms))
 
-/** Navigates to or below a page in a new layout whose code takes `layoutMs`. */
-async function openPage(
-  to: string,
-  layoutMs: number,
-  viewMs: number,
-  pageOptions: object,
-  childOptions?: object,
+/** A component whose code takes `ms`. */
+const code = (ms: number) =>
+  Object.assign(() => null, { preload: () => (ms ? wait(ms) : undefined) })
+
+const view = code(0)
+
+const failAfter = (ms: number, failure: unknown) => async () => {
+  await wait(ms)
+  throw failure
+}
+
+/** An app with the pages `/` and `/layout/page/child` that runs on fake timers. */
+async function createApp(
+  options: Partial<
+    Record<'root' | 'home' | 'layout' | 'page' | 'child', object>
+  >,
+  layoutFile?: () => Promise<any>,
 ) {
   vi.useFakeTimers()
   onTestFinished(() => {
     vi.useRealTimers()
   })
-  const code = (ms: number) =>
-    Object.assign(() => null, { preload: () => (ms ? wait(ms) : undefined) })
-  const root = new BaseRootRoute({})
-  const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+  const root = new BaseRootRoute(options.root)
+  const home = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/',
+    ...options.home,
+  })
   const layout = new BaseRoute({
     getParentRoute: () => root,
     path: 'layout',
-    component: code(layoutMs),
-  } as any)
+    ...options.layout,
+  })
+  if (layoutFile) {
+    layout.lazy(layoutFile)
+  }
   const page = new BaseRoute({
     getParentRoute: () => layout,
     path: 'page',
     pendingMs: 100,
     pendingMinMs: 500,
-    pendingComponent: () => null,
-    errorComponent: code(viewMs),
-    notFoundComponent: code(viewMs),
-    ...pageOptions,
+    pendingComponent: view,
+    ...options.page,
   } as any)
   const child = new BaseRoute({
     getParentRoute: () => page,
     path: 'child',
-    ...childOptions,
+    ...options.child,
   })
   const router = createTestRouter({
     routeTree: root.addChildren([
@@ -538,105 +551,359 @@ async function openPage(
     return true
   }
   await router.load()
+
+  /** The last route on screen, with the view that it shows. */
+  const screen = () => {
+    const match =
+      router.state.matches.find(
+        ({ status, _error, _notFound }) =>
+          status !== 'success' || _error || _notFound,
+      ) ?? router.state.matches.at(-1)!
+    const { status, _error, _notFound } = match
+    const outlet = _error ? 'error' : _notFound && 'notFound'
+    return `${match.routeId} ${(status === 'success' && outlet) || status}`
+  }
   return {
-    done: router.navigate({ to } as any),
-    shownPage: () => router.state.matches[2],
+    router,
+    screen,
+    navigate: (to: string) => router.navigate({ to } as any),
   }
 }
 
-const failingLoader = (failure: unknown) => ({
-  loader: async () => {
-    await wait(10)
-    throw failure
-  },
-})
-
-test.each<
-  [name: string, to: string, expected: object, page: object, child?: object]
->([
-  [
-    'a loader error',
-    '/layout/page',
-    { status: 'error', error: new Error('offline') },
-    failingLoader(new Error('offline')),
-  ],
-  [
-    'a loader miss',
-    '/layout/page',
-    { status: 'notFound' },
-    failingLoader(notFound()),
-  ],
-  [
-    'a loader error of its child',
-    '/layout/page/child',
-    { status: 'success', error: new Error('offline') },
-    {},
-    failingLoader(new Error('offline')),
-  ],
-  [
-    'a loader miss of its child',
-    '/layout/page/child',
-    { status: 'success', _notFound: true },
-    {},
-    failingLoader(notFound()),
-  ],
-  [
-    'a validation error',
-    '/layout/page',
-    { status: 'error', error: expect.objectContaining({ message: 'invalid' }) },
-    {
-      validateSearch: () => {
-        throw new Error('invalid')
+describe.each([
+  ['code', { component: code(150) }],
+  ['data', { loader: () => wait(150) }],
+])('when the %s of its layout arrives last', (_, layout) => {
+  test.each<
+    [name: string, to: string, expected: string, page: object, child?: object]
+  >([
+    [
+      'a loader error',
+      '/layout/page',
+      'error',
+      { loader: failAfter(10, new Error('offline')) },
+    ],
+    [
+      'a loader miss',
+      '/layout/page',
+      'notFound',
+      { loader: failAfter(10, notFound()) },
+    ],
+    [
+      'a loader error of its child',
+      '/layout/page/child',
+      'error',
+      {},
+      { loader: failAfter(10, new Error('offline')) },
+    ],
+    [
+      'a loader miss of its child',
+      '/layout/page/child',
+      'notFound',
+      {},
+      { loader: failAfter(10, notFound()) },
+    ],
+    [
+      'a validation error',
+      '/layout/page',
+      'error',
+      {
+        validateSearch: () => {
+          throw new Error('invalid')
+        },
       },
-    },
-  ],
-  [
-    'an unknown URL',
-    '/layout/page/missing',
-    { status: 'success', _notFound: true },
-    {},
-  ],
-])(
-  'a page shows %s at once when the code of its layout arrives last',
-  async (_, to, expected, pageOptions, childOptions) => {
-    const { done, shownPage } = await openPage(
-      to,
-      150,
-      0,
-      pageOptions,
-      childOptions,
-    )
+    ],
+    ['an unknown URL', '/layout/page/missing', 'notFound', {}],
+  ])('a page shows %s at once', async (_, to, expected, page, child) => {
+    const { navigate, screen } = await createApp({
+      layout,
+      page: { errorComponent: view, notFoundComponent: view, ...page },
+      child,
+    })
 
+    const done = navigate(to)
     await vi.advanceTimersByTimeAsync(149)
-    expect(shownPage()).toBeUndefined()
+    expect(screen()).toBe('/ success')
 
     await vi.advanceTimersByTimeAsync(1)
-    expect(shownPage()).toMatchObject(expected)
+    expect(screen()).toBe(`/layout/page ${expected}`)
+    await done
+  })
+
+  test.each([
+    ['loader', { loader: failAfter(10, new Error('offline')) }],
+    ['guard', { beforeLoad: failAfter(10, new Error('offline')) }],
+  ])('the layout shows the error of a %s at once', async (_, page) => {
+    const { navigate, screen } = await createApp({
+      layout: { errorComponent: view, ...layout },
+      page: { pendingComponent: undefined, ...page },
+      child: {
+        component: code(300),
+        pendingMs: 100,
+        pendingMinMs: 500,
+        pendingComponent: view,
+      },
+    })
+
+    const done = navigate('/layout/page/child')
+    await vi.advanceTimersByTimeAsync(170)
+    expect(screen()).toBe('/layout error')
+    await done
+  })
+})
+
+const throwOffline = () => {
+  throw new Error('offline')
+}
+
+test.each<[name: string, layoutMs: number, page: object]>([
+  ['loader', 0, { loader: failAfter(10, new Error('offline')) }],
+  [
+    'loader before the code of its layout has arrived',
+    50,
+    { loader: failAfter(10, new Error('offline')) },
+  ],
+  ['synchronous guard', 0, { beforeLoad: throwOffline }],
+  ['search validation', 0, { validateSearch: throwOffline }],
+])(
+  'a page shows its pending UI after pendingMs while the code of its error view loads: failed %s',
+  async (_, layoutMs, page) => {
+    const { navigate, screen } = await createApp({
+      layout: { component: code(layoutMs) },
+      page: { errorComponent: code(300), ...page },
+    })
+
+    const done = navigate('/layout/page')
+    await vi.advanceTimersByTimeAsync(99)
+    expect(screen()).toBe('/ success')
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(screen()).toBe('/layout/page pending')
+
+    await vi.advanceTimersByTimeAsync(500)
+    expect(screen()).toBe('/layout/page error')
     await done
   },
 )
 
-test.each([0, 50])(
-  'a failed page shows its pending UI after pendingMs while the code of its view loads (layout code after %i ms)',
-  async (layoutMs) => {
-    const { done, shownPage } = await openPage(
-      '/layout/page',
-      layoutMs,
-      300,
-      failingLoader(new Error('offline')),
-    )
-
-    await vi.advanceTimersByTimeAsync(99)
-    expect(shownPage()).toBeUndefined()
-
-    await vi.advanceTimersByTimeAsync(1)
-    expect(shownPage()!.status).toBe('pending')
-
-    await vi.advanceTimersByTimeAsync(500)
-    expect(shownPage()).toMatchObject({
-      status: 'error',
-      error: new Error('offline'),
+test.each<[kind: string, viewMs: number, end: number, failure: unknown]>([
+  ['error', 0, 600, new Error('offline')],
+  ['error', 700, 810, new Error('offline')],
+  ['notFound', 0, 600, notFound()],
+  ['notFound', 700, 810, notFound()],
+])(
+  'the pending UI of a page stays until its layout can show the failure (%s view, %i ms of code)',
+  async (kind, viewMs, end, failure) => {
+    const { navigate, screen } = await createApp({
+      layout: {
+        errorComponent: code(viewMs),
+        notFoundComponent: code(viewMs),
+        pendingMs: 100,
+        pendingComponent: view,
+      },
+      page: { loader: failAfter(110, failure) },
+      // Arrives while the failure waits.
+      child: { component: code(150) },
     })
+
+    const done = navigate('/layout/page/child')
+    await vi.advanceTimersByTimeAsync(90)
+    for (let elapsed = 100; elapsed < end; elapsed += 10) {
+      await vi.advanceTimersByTimeAsync(10)
+      expect(screen()).toBe('/layout/page pending')
+    }
+    await vi.advanceTimersByTimeAsync(10)
+    expect(screen()).toBe(`/layout ${kind}`)
+    await done
+  },
+)
+
+test('a page shows its pending UI on the visit after a layout showed the failure of its guard', async () => {
+  const beforeLoad = vi
+    .fn(() => wait(200))
+    .mockImplementationOnce(failAfter(10, new Error('signed out')))
+  const { navigate, screen } = await createApp({
+    layout: { errorComponent: view },
+    page: { beforeLoad, pendingMinMs: 0 },
+  })
+  const failed = navigate('/layout/page')
+  await vi.advanceTimersByTimeAsync(10)
+  await failed
+  expect(screen()).toBe('/layout error')
+
+  const done = navigate('/layout/page')
+  await vi.advanceTimersByTimeAsync(99)
+  expect(screen()).toBe('/layout error')
+  await vi.advanceTimersByTimeAsync(1)
+  expect(screen()).toBe('/layout/page pending')
+  await vi.advanceTimersByTimeAsync(100)
+  expect(screen()).toBe('/layout/page success')
+  await done
+})
+
+test('a layout whose loader failed is not rendered without its data on the next load', async () => {
+  const loader = vi
+    .fn(() => wait(50))
+    .mockImplementationOnce(failAfter(10, new Error('offline')))
+  const { navigate, router, screen } = await createApp({
+    root: { errorComponent: view },
+    layout: { loader },
+    page: { beforeLoad: () => {}, loader: () => wait(300) },
+  })
+  const failed = navigate('/layout/page')
+  await vi.advanceTimersByTimeAsync(300)
+  await failed
+  expect(screen()).toBe('__root__ error')
+
+  const done = router.invalidate()
+  await vi.advanceTimersByTimeAsync(49)
+  expect(screen()).toBe('__root__ error')
+  await vi.advanceTimersByTimeAsync(1)
+  expect(screen()).toBe('/layout/page success')
+  await done
+})
+
+test('a page whose loader failed together with that of its layout is not rendered without its data on the next load', async () => {
+  const failsOnce = (ms: number) =>
+    vi
+      .fn(() => wait(ms))
+      .mockImplementationOnce(failAfter(10, new Error('offline')))
+  const { navigate, router, screen } = await createApp({
+    layout: { loader: failsOnce(20) },
+    page: { loader: failsOnce(50), pendingComponent: undefined },
+  })
+  const failed = navigate('/layout/page')
+  await vi.advanceTimersByTimeAsync(10)
+  await failed
+  expect(screen()).toBe('/layout error')
+
+  const done = router.invalidate()
+  await vi.advanceTimersByTimeAsync(49)
+  expect(screen()).toBe('/layout error')
+  await vi.advanceTimersByTimeAsync(1)
+  expect(screen()).toBe('/layout/page success')
+  await done
+})
+
+test('a layout shows its pending UI after pendingMs while its file loads for an unknown URL', async () => {
+  const { navigate, screen } = await createApp(
+    {
+      root: { notFoundComponent: view },
+      layout: { pendingMs: 100, pendingMinMs: 0, pendingComponent: view },
+    },
+    () => wait(300).then(() => ({ options: {} })),
+  )
+  const done = navigate('/layout/missing')
+  await vi.advanceTimersByTimeAsync(99)
+  expect(screen()).toBe('/ success')
+  await vi.advanceTimersByTimeAsync(1)
+  expect(screen()).toBe('/layout pending')
+  await vi.advanceTimersByTimeAsync(200)
+  expect(screen()).toBe('__root__ notFound')
+  await done
+})
+
+test('an unknown URL shows no pending UI when the file of the layout above it is there at once', async () => {
+  const { navigate, screen } = await createApp(
+    {
+      root: { notFoundComponent: view },
+      layout: { pendingMs: 0, pendingComponent: view },
+    },
+    () => Promise.resolve({ options: {} }),
+  )
+  const done = navigate('/layout/missing')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(screen()).toBe('__root__ notFound')
+  await done
+})
+
+test('a layout does not show its pending UI early when a second navigation takes over', async () => {
+  const { navigate, screen } = await createApp({
+    layout: {
+      beforeLoad: () => wait(20),
+      pendingMs: 100,
+      pendingComponent: view,
+    },
+    page: { component: code(60), pendingComponent: undefined },
+  })
+  void navigate('/layout/page')
+  // The guard has ended, only the code of the page is missing.
+  await vi.advanceTimersByTimeAsync(40)
+
+  const done = navigate('/layout/page/child')
+  await vi.advanceTimersByTimeAsync(79)
+  expect(screen()).toBe('/ success')
+  await vi.advanceTimersByTimeAsync(1)
+  expect(screen()).toBe('/layout/page/child success')
+  await done
+})
+
+test('a page replaces pending UI at once that was visible for pendingMinMs in earlier loads', async () => {
+  const { navigate, screen } = await createApp({
+    home: {
+      beforeLoad: vi
+        .fn(() => wait(300))
+        .mockImplementationOnce(() => Promise.resolve()),
+    },
+    layout: {
+      loader: () => wait(150),
+      pendingMs: 0,
+      pendingMinMs: 200,
+      pendingComponent: view,
+    },
+  })
+  void navigate('/layout/page')
+  await vi.advanceTimersByTimeAsync(160)
+  void navigate('/')
+  await vi.advanceTimersByTimeAsync(60)
+  expect(screen()).toBe('/layout pending')
+
+  const done = navigate('/layout/page/child')
+  await vi.advanceTimersByTimeAsync(1)
+  expect(screen()).toBe('/layout/page/child success')
+  await done
+})
+
+test('a page replaces the not-found view of an unknown URL below it at once', async () => {
+  const { navigate, screen } = await createApp({
+    root: { notFoundComponent: view },
+    layout: { loader: () => 'data', pendingComponent: view, pendingMinMs: 500 },
+  })
+  await navigate('/layout/missing')
+  expect(screen()).toBe('__root__ notFound')
+
+  const done = navigate('/layout')
+  await vi.advanceTimersByTimeAsync(1)
+  expect(screen()).toBe('/layout success')
+  await done
+})
+
+test.each<[page: object, guardMs: number, takeOverMs: number]>([
+  [{ component: code(50) }, 0, 20],
+  [{ component: code(50) }, 10, 20],
+  [{ loader: () => wait(50) }, 0, 70],
+  [{ loader: () => wait(50) }, 10, 70],
+])(
+  'pending UI stays for pendingMinMs when a navigation within the page takes over (page: %o, guard of the layout: %i ms)',
+  async (page, guardMs, takeOverMs) => {
+    const { navigate, router, screen } = await createApp({
+      layout: {
+        beforeLoad: () => (guardMs ? wait(guardMs) : undefined),
+        pendingMs: 100,
+        pendingComponent: view,
+      },
+      page: { loader: () => 'data', pendingMs: 0, ...page },
+    })
+    void navigate('/layout/page')
+    await vi.advanceTimersByTimeAsync(takeOverMs)
+    expect(screen()).toBe('/layout/page pending')
+
+    const done = router.navigate({ to: '/layout/page', hash: 'top' })
+    await vi.advanceTimersByTimeAsync(499 - takeOverMs)
+    expect(screen()).toBe('/layout/page pending')
+    // The time can start again when the new load gets to the page.
+    await vi.advanceTimersByTimeAsync(takeOverMs + guardMs + 1)
+    expect(screen()).toBe('/layout/page success')
     await done
   },
 )

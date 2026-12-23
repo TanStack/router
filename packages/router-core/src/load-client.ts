@@ -497,10 +497,6 @@ function cacheLoaderMatch(
   }
 }
 
-function isPresentedPending(match: AnyRouteMatch, visible?: AnyRouteMatch) {
-  return visible?.id === match.id && visible.status === 'pending'
-}
-
 /**
  * Chooses the match that displays a failure. The choice stays on the failure
  * for the rest of the load: only the matches down to it load their data.
@@ -684,8 +680,10 @@ async function executeClientLane(
   const preload = !tx
   // The committed page. A match below a failure is not on it.
   const base = _getRenderedMatches(router._committed)
-  const presented = router.stores.published.get()
-  const onReady = tx && (() => offerPending(router, tx, retainedEnd))
+  const presented = _getRenderedMatches(router.stores.published.get())
+  // Whether the lane has a failure or an unknown URL to show.
+  let failed: unknown
+  const onReady = tx && (() => offerPending(router, tx, retainedEnd, failed))
   const tasks: Array<LoaderTask> = []
   // Page code that the matches of the lane render with.
   const pages: Array<[index: number, ready: Promise<void>]> = []
@@ -701,9 +699,9 @@ async function executeClientLane(
   // A redirect that cannot be followed is an error of its route.
   const resolve = (route: AnyRoute, outcome: LoaderOutcome): LoaderOutcome => {
     for (
-      let failed = false;
+      let again = false;
       outcome[0 /* kind */] === REDIRECTED;
-      failed = true
+      again = true
     ) {
       const redirect = outcome[1 /* redirect */]
       const redirectOptions = redirect.options
@@ -735,9 +733,10 @@ async function executeClientLane(
         }
         return [REDIRECTED, redirect, target]
       } catch (cause) {
-        outcome = failed ? [ERROR, cause] : normalizeError(route, cause)
+        outcome = again ? [ERROR, cause] : normalizeError(route, cause)
       }
     }
+    failed ||= outcome[0 /* kind */]
     return outcome
   }
 
@@ -1010,25 +1009,14 @@ async function executeClientLane(
         pages.push([index, page])
       }
     }
+    if (blocking && !outcome) {
+      accept([SUCCESS, undefined])
+    }
     if (background) {
       match.invalid = false
       parentCandidate = target
       refreshes.push([index, (parentLoad = startLoader()), target])
-      return
-    }
-    if (blocking && !outcome) {
-      accept([SUCCESS, undefined])
-    }
-    // A warm match can take over an existing spinner, but must not offer
-    // pending UI for a descendant that hasn't been planned yet.
-    if (
-      blocking &&
-      (match.status === 'pending' ||
-        isPresentedPending(match, presented[index]))
-    ) {
-      notify?.()
-    }
-    if (outcome) {
+    } else if (outcome) {
       tasks.push([index, (parentLoad = outcome)])
     }
   }
@@ -1046,8 +1034,14 @@ async function executeClientLane(
         return failure[1 /* outcome */] as ControlOutcome
       }
       end = (failure[2 /* boundary */] ?? getBoundary(router, lane, failure))[1]
+      const source = lane[failure[0 /* index */]]!
+      if (!('loaderData' in source)) {
+        // The next load must not render it without data.
+        source.status = 'pending'
+      }
       planned = installFailure(lane, failure)
-    } else if (planned) {
+    }
+    if (planned) {
       onReady?.()
     }
     // The fallback and the pages above it load together.
@@ -1141,8 +1135,10 @@ async function executeClientLane(
     const start = resolvedPrefix ?? 0
     let planned = matches.find(hasOutlet)
     if (planned) {
+      failed = true
       const files = importViews(router, matches, planned.index)
       if (files) {
+        onReady?.()
         await waitFor(files, signal)
       }
       planned = placeMiss(router, matches, planned)
@@ -1240,6 +1236,7 @@ async function executeClientLane(
         const source = failure[0 /* index */]
         const files = importViews(router, matches, source)
         if (files) {
+          onReady?.()
           await waitFor(files, signal)
         }
         // Nothing below the match that displays a guard failure is loaded.
@@ -1252,6 +1249,11 @@ async function executeClientLane(
     }
     for (let index = start; index < end && !signal.aborted; index++) {
       plan(index)
+    }
+    const waits = tasks.length || pages.length
+    if (waits || router._pending) {
+      // A fallback that an earlier load shows follows this load.
+      onReady?.()
     }
     // A synchronous successor can still claim an unused reservation during
     // this turn. Serial failures never delay planning the required prefix.
@@ -1271,7 +1273,7 @@ async function executeClientLane(
       }
     }
     // A lane without loaders, imports or failures is ready as matched.
-    if (tasks.length || pages.length || failure || planned) {
+    if (waits || failure || planned) {
       const control = await place(
         matches,
         await settleTasks(tasks, failure),
@@ -1310,42 +1312,49 @@ async function executeClientLane(
  * selected boundary cutoff while retaining every match's structural state.
  * A replacement load for the same match keeps the timer; choosing a different
  * match resets it. `pendingMinMs` starts after the fallback renders.
- * Without `now`, the fallback of a match that has failed appears a task later at
- * the earliest: a load that can end in this turn shows none.
+ * With `later`, it appears a task later at the earliest: a load that has failed
+ * and can end in this turn shows no fallback.
  */
 function offerPending(
   router: AnyRouter,
   tx: LoadTransaction,
   retainedEnd = 0,
-  now?: boolean,
+  later?: unknown,
 ): void {
   if (router._tx !== tx) {
     return
   }
   const matches = tx[3 /* matches */]
-  const presented = router.stores.published.get()
+  const presented = _getRenderedMatches(router.stores.published.get())
   let session = router._pending
   for (let index = 0; index < matches.length; index++) {
     const match = matches[index]!
     const success = !isTerminalMatch(match)
-    const presentedPending = isPresentedPending(match, presented[index])
+    const visible = presented[index]
+    const presentedPending =
+      visible?.id === match.id && visible.status === 'pending'
     if (success && !presentedPending) {
       continue
     }
-    if (index < retainedEnd) {
+    // A failure or an unknown URL waits for nothing itself.
+    const placed = !success && match.status !== 'pending'
+    if (
+      index < retainedEnd ||
+      // The pending UI that this load shows stays until the failure is shown.
+      (placed && session?.[0 /* generation */] === tx && session[4 /* ack */])
+    ) {
       return
     }
     const route = getRoute(router, match as WorkMatch)
-    const waiting = match.status === 'pending'
     const delay =
-      success || (waiting && match.invalid)
+      success || (match.invalid && !placed)
         ? 0
         : (route.options.pendingMs ?? router.options.defaultPendingMs)
     const component =
       route.options.pendingComponent ??
       (router.options as any).defaultPendingComponent
     if (!component || typeof delay !== 'number' || delay === Infinity) {
-      if (session) {
+      if (session?.[4 /* ack */]) {
         session[0 /* generation */] = tx
         session[2 /* deadline */] = 0
         session[4 /* ack */] = true
@@ -1386,9 +1395,9 @@ function offerPending(
       clearTimeout(session[3 /* revealTimer */])
       // Node.js warns about a negative delay.
       const remaining = Math.max(0, session[2 /* deadline */] - Date.now())
-      if (remaining || !(now || waiting)) {
+      if (remaining || later) {
         session[3 /* revealTimer */] = setTimeout(
-          () => offerPending(router, tx, retainedEnd, true),
+          () => offerPending(router, tx, retainedEnd),
           remaining,
         )
         return
@@ -1454,7 +1463,7 @@ function pendingMinimum(
     if (
       session[4 /* ack */] &&
       remaining > 0 &&
-      _getRenderedMatches(tx[3 /* matches */]).some(
+      tx[3 /* matches */].some(
         (match) => match.id === session[1 /* boundaryId */],
       )
     ) {
