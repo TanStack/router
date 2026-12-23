@@ -37,4 +37,6 @@ With `scrollRestoration`, a server-rendered error or 404 in the root's outlet re
 
 In Vue, the route's boundary no longer catches an error thrown while a route renders on the server. The error reaches the application's error handling and fails the render: the render call rejects, or the body of a response that already started streaming errors. The boundary used to call `onCatch` and the response left out the failed subtree. A page with `scrollRestoration` and a root `shellComponent` now hydrates without a mismatch.
 
+In Vue, `onCatch` runs once for an error of a route that also has a `notFoundComponent`. It used to run twice.
+
 `router.loadRouteChunk` no longer accepts its undocumented second argument, and Vue's `lazyRouteComponent` no longer accepts its undocumented third argument.
