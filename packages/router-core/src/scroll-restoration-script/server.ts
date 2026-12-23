@@ -18,6 +18,7 @@ function getScrollRestorationScript(key?: string) {
   return `(${minifiedScrollRestorationScript})(${escapeHtml(JSON.stringify(storageKey))},${escapeHtml(JSON.stringify(key))})`
 }
 
+// @internal
 export function getScrollRestorationScriptForRouter(router: AnyRouter) {
   if (
     typeof router.options.scrollRestoration === 'function' &&

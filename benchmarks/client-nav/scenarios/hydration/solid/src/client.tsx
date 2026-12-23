@@ -5,6 +5,7 @@ import { hydrate } from '@tanstack/router-core/ssr/client'
 import { isServer } from '@tanstack/router-core/isServer'
 import { createDiagnostics, hashLinkCount } from '../fixture'
 import { createFixtureRouter } from './app'
+import type { AnyRouteMatch } from '@tanstack/solid-router'
 
 export const serverEnvironment = isServer
 export const solidServerEnvironment = solidIsServer
@@ -45,7 +46,7 @@ export function ready() {
     !diagnostics.mounted ||
     !diagnostics.rendered ||
     sharedConfig.context ||
-    router?.stores.status.get() === 'pending'
+    router?.state.status === 'pending'
   ) {
     return false
   }
@@ -64,6 +65,7 @@ export function ready() {
 }
 
 export function snapshot() {
+  const matches: Array<AnyRouteMatch> | undefined = router?.state.matches
   return {
     diagnostics: {
       ...diagnostics,
@@ -71,9 +73,9 @@ export function snapshot() {
       hashStates: [...diagnostics.hashStates],
     },
     hydrating: !!sharedConfig.context,
-    location: router?.stores.location.get().href,
-    resolvedLocation: router?.stores.resolvedLocation.get()?.href,
-    matches: router?.stores.matches.get().map((match) => ({
+    location: router?.state.location.href,
+    resolvedLocation: router?.state.resolvedLocation?.href,
+    matches: matches?.map((match) => ({
       status: match.status,
       context: match.context,
       loaderData: match.loaderData,

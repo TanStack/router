@@ -62,7 +62,7 @@ To implement non-streaming SSR with TanStack Router, you will need the following
 
 On the client, Router defaults to using an instance of `createBrowserHistory`. On the server, the Router SSR request handler and TanStack Start automatically create a lightweight history containing only the request URL. This history does not keep a navigation stack or respond to `push`, `replace`, `go`, `back`, or `forward` calls.
 
-Server-side calls to `router.navigate()` and `router.commitLocation()` are also no-ops: their promises resolve without changing the request location or running another load. To redirect a request, use the dedicated [redirect API](../api/router/redirectFunction.md), such as `throw redirect({ to: '/login' })` in `beforeLoad` or a loader.
+Server-side calls to `router.navigate()` are also no-ops: the promise resolves without changing the request location or running another load. To redirect a request, use the dedicated [redirect API](../api/router/redirectFunction.md), such as `throw redirect({ to: '/login' })` in `beforeLoad` or a loader.
 
 ### Automatic Loader Dehydration/Hydration
 
@@ -384,7 +384,7 @@ return handler(defaultStreamHandler)
 
 The callback runs once after loaders and boundary selection, before `head`. Redirects skip it. `matches` is the read-only rendered branch, in route order. The callback can return a promise; `undefined` selects the default. An explicit `render` value takes precedence over bot detection. From `head` onwards, `router.serverSsr!.shouldStream('render')` returns the effective boolean synchronously.
 
-The last match can be an error, a not-found page or a route that skipped SSR. Its search and path parameters may still contain raw values. Check `match.status === 'success' && match.ssr !== false && !match._notFound` before relying on validated values or completed `beforeLoad` context.
+The last match can be an error, a not-found page or a route that skipped SSR. Its search and path parameters may still contain raw values. Check `match.status === 'success' && match.ssr !== false` before relying on validated values or completed `beforeLoad` context.
 
 `true` permits an early shell but does not guarantee a fallback. `false` waits for rendered content without disabling hydration, buffering the entire response or waiting for unrelated deferred data. This option does not change string rendering.
 

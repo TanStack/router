@@ -6,6 +6,7 @@ import { useLayoutEffect } from './utils'
 import { useRouter } from './useRouter'
 import type { AnyRouter } from '@tanstack/router-core'
 
+// @internal
 export function settleOwner(
   owner: NonNullable<AnyRouter['_rendered']>,
   rendered: boolean,

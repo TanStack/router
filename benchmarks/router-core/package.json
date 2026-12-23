@@ -48,6 +48,11 @@
         ]
       },
       "test:types": {
+        "dependsOn": [
+          "^build",
+          "build",
+          "^compile"
+        ],
         "inputs": [
           "default",
           "^production",

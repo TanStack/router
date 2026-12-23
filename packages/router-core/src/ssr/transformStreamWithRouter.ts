@@ -47,9 +47,9 @@ export type TransformStreamWithRouterOptions = {
 }
 
 type ReadableTransformOptions = TransformStreamWithRouterOptions & {
-  /** @private The renderer emits no bytes after a canonical document close. */
+  /** @internal The renderer emits no bytes after a canonical document close. */
   _documentCloseAtEnd?: boolean
-  /** @private Delay the first renderer read, not the stream's lifetime or cancellation. */
+  /** @internal Delay the first renderer read, not the stream's lifetime or cancellation. */
   _rendererReady?: Promise<void>
 }
 
@@ -84,7 +84,7 @@ export async function transformHtmlStringWithRouter(
   return typeof output === 'string' ? output : readUtf8Stream(output)
 }
 
-/** @private Keep pending hydration streamed even when the renderer produced a string. */
+/** @internal Keep pending hydration streamed even when the renderer produced a string. */
 export function transformRenderedHtmlWithRouter(
   router: AnyRouter,
   html: string,

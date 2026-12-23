@@ -6,7 +6,10 @@
       "executor": "nx:run-commands",
       "cache": false,
       "dependsOn": [
-        { "projects": ["@tanstack/react-router"], "target": "build" }
+        {
+          "projects": ["@tanstack/react-router"],
+          "target": "build"
+        }
       ],
       "options": {
         "command": "NODE_ENV=production vite build --config {projectRoot}/vite.server.config.ts && NODE_ENV=production node {projectRoot}/generate-fixture.mjs && NODE_ENV=production vite build --config {projectRoot}/vite.config.ts"
@@ -32,9 +35,18 @@
     "test:types:client": {
       "executor": "nx:run-commands",
       "dependsOn": [
-        { "projects": ["@tanstack/react-router"], "target": "build" }
+        {
+          "projects": ["@tanstack/react-router"],
+          "target": "build"
+        },
+        {
+          "projects": ["@tanstack/react-router"],
+          "target": "compile"
+        }
       ],
-      "options": { "command": "tsc -p {projectRoot}/tsconfig.json --noEmit" }
+      "options": {
+        "command": "tsc -p {projectRoot}/tsconfig.json --noEmit"
+      }
     }
   }
 }

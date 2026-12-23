@@ -12,6 +12,7 @@ declare module '@tanstack/router-core' {
      * The link scope of each route id that rendered links, keyed `undefined`
      * for links outside every match (route ids start with `/` or are the
      * root id). A scope without links holds no location.
+     * @internal
      */
     _linkScopes?: Record<string, LinkScope>
   }

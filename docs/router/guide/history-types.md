@@ -9,7 +9,6 @@ If you don't create a history instance, a browser-oriented instance of this API 
 - `createBrowserHistory`: The default history type.
 - `createHashHistory`: A history type that uses a hash to track history.
 - `createMemoryHistory`: A history type that keeps the history in memory.
-- `createServerHistory`: A history type with a fixed request URL and no-op navigation, used by the SSR request handlers.
 
 Once you have a history instance, you can pass it to the `Router` constructor:
 
@@ -104,5 +103,24 @@ const router = createRouter({ routeTree, history: memoryHistory })
 ```
 
 <!-- ::end:framework -->
+
+## Moving Through the History
+
+The router's history instance is available as `router.history`. Like the browser's history, it can move to entries the user has already visited:
+
+- `back()` goes to the previous entry.
+- `forward()` goes to the next entry.
+- `go(delta)` moves `delta` entries. A negative number goes back and a positive number goes forward, so `go(-1)` moves to the same entry as `back()`.
+
+Each of them takes an optional `{ ignoreBlocker: true }` object to skip any [navigation blockers](./navigation-blocking.md).
+
+```ts
+const router = useRouter()
+
+router.history.back()
+router.history.forward()
+router.history.go(-2) // two entries back
+router.history.go(1, { ignoreBlocker: true })
+```
 
 Refer to the [SSR Guide](./ssr.md#automatic-server-history) for usage on the server for server-side rendering.

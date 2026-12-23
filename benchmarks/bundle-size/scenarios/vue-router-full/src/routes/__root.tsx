@@ -1,6 +1,5 @@
 import { defineComponent } from 'vue'
 import {
-  Asset,
   Await,
   Block,
   Body,
@@ -12,12 +11,9 @@ import {
   HeadContent,
   Html,
   Link,
-  Match,
   MatchRoute,
-  Matches,
   Navigate,
   Outlet,
-  RouterContextProvider,
   ScriptOnce,
   Scripts,
   ScrollRestoration,
@@ -43,7 +39,6 @@ import {
   useRouter,
   useRouterState,
   useSearch,
-  useTags,
 } from '@tanstack/vue-router'
 
 const RootComponent = defineComponent({
@@ -68,7 +63,6 @@ const RootComponent = defineComponent({
     const canGoBack = useCanGoBack()
     const navigate = useNavigate()
     const scrollEntry = useElementScrollRestoration({ id: 'root-scroll' })
-    const tags = useTags()
 
     useBlocker({
       shouldBlockFn: () => false,
@@ -100,7 +94,6 @@ const RootComponent = defineComponent({
       useLocation,
       useCanGoBack,
       useElementScrollRestoration,
-      useTags,
       Await,
       CatchBoundary,
       CatchNotFound,
@@ -108,16 +101,12 @@ const RootComponent = defineComponent({
       DefaultGlobalNotFound,
       ErrorComponent,
       Link,
-      Match,
       MatchRoute,
-      Matches,
       Navigate,
       Outlet,
-      RouterContextProvider,
       ScrollRestoration,
       Block,
       ScriptOnce,
-      Asset,
       HeadContent,
       Scripts,
       Body,
@@ -145,17 +134,12 @@ const RootComponent = defineComponent({
       void canGoBack.value
       void navigate
       void scrollEntry
-      void tags()
       void routeMatchResult.value
 
       return (
         <>
           <HeadContent />
           <ScriptOnce>{'window.__tsr_bundle_size = true'}</ScriptOnce>
-          <Asset
-            tag="meta"
-            attrs={{ name: 'bundle-size', content: 'vue-router-full' }}
-          />
           <Link {...(linkProps as any)}>home</Link>
           <SvgLink to="/" aria-label="svg-home">
             <circle cx="8" cy="8" r="7" />
@@ -176,9 +160,6 @@ const RootComponent = defineComponent({
           <CatchNotFound fallback={() => <DefaultGlobalNotFound />}>
             <span data-test="catch-not-found" />
           </CatchNotFound>
-          <RouterContextProvider router={router}>
-            <span data-test="nested-router-context" />
-          </RouterContextProvider>
           <ScrollRestoration />
           <Outlet />
           <Scripts />

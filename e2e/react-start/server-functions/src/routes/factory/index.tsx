@@ -1,4 +1,5 @@
-import { createFileRoute, deepEqual } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
+import { isEqualData } from '~/utils/isEqualData'
 
 import React from 'react'
 import { createServerFn } from '@tanstack/react-start'
@@ -189,7 +190,7 @@ function Test({ fn, type, expected }: TestCase) {
   const [result, setResult] = React.useState<null | unknown>(null)
   function comparison() {
     if (result) {
-      const isEqual = deepEqual(result, expected)
+      const isEqual = isEqualData(result, expected)
       return isEqual ? 'equal' : 'not equal'
     }
     return 'Loading...'

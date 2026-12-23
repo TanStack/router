@@ -1,9 +1,10 @@
 import { expect, test } from 'vitest'
 import { Route as HealthRoute } from '../src/routes/api/health'
 import { Route as PostRoute } from '../src/routes/posts.$postId'
+import { routeOptions } from './routeOptions'
 
 test('the options that only the server uses are in server code', () => {
-  expect(Object.keys(PostRoute.options).sort()).toEqual([
+  expect(Object.keys(routeOptions(PostRoute)).sort()).toEqual([
     'component',
     'headers',
     'loader',
@@ -13,7 +14,7 @@ test('the options that only the server uses are in server code', () => {
 })
 
 test('a server route handler can be called', async () => {
-  const { handlers } = (HealthRoute.options as any).server
+  const { handlers } = routeOptions(HealthRoute).server
   const response: Response = await handlers.GET({
     request: new Request('http://localhost/api/health'),
   })

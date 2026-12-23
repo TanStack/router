@@ -21,6 +21,10 @@
         {
           "projects": ["@tanstack/react-router", "@tanstack/router-plugin"],
           "target": "build"
+        },
+        {
+          "projects": ["@tanstack/react-router", "@tanstack/router-plugin"],
+          "target": "compile"
         }
       ],
       "options": {

@@ -1,6 +1,17 @@
 export {
   defer,
   isMatch,
+  rootRouteId,
+  defaultParseSearch,
+  defaultStringifySearch,
+  parseSearchWith,
+  stringifySearchWith,
+  retainSearchParams,
+  stripSearchParams,
+  createSerializationAdapter,
+} from '@tanstack/router-core'
+/** @internal */
+export {
   joinPaths,
   cleanPath,
   trimPathLeft,
@@ -8,18 +19,10 @@ export {
   trimPath,
   resolvePath,
   interpolatePath,
-  rootRouteId,
-  defaultParseSearch,
-  defaultStringifySearch,
-  parseSearchWith,
-  stringifySearchWith,
   functionalUpdate,
   replaceEqualDeep,
   deepEqual,
   createControlledPromise,
-  retainSearchParams,
-  stripSearchParams,
-  createSerializationAdapter,
 } from '@tanstack/router-core'
 
 export type {
@@ -39,19 +42,14 @@ export type {
   SearchSchemaInput,
   AnyContext,
   RouteContext,
-  PreloadableObj,
   RoutePathOptions,
   StaticDataRouteOption,
-  RoutePathOptionsIntersection,
   UpdatableStaticRouteOption,
-  MetaDescriptor,
-  RouteLinkEntry,
   ParseParamsFn,
   SearchFilter,
   ResolveId,
   InferFullSearchSchema,
   InferFullSearchSchemaInput,
-  ErrorRouteProps,
   ErrorComponentProps,
   NotFoundRouteProps,
   TrimPath,
@@ -72,13 +70,10 @@ export type {
   TrailingSlashOption,
   Manifest,
   RouterManagedTag,
-  ControlledPromise,
   Constrain,
   Expand,
-  MergeAll,
   Assign,
   IntersectAssign,
-  ResolveValidatorInput,
   ResolveValidatorOutput,
   Register,
   AnyValidator,
@@ -86,9 +81,7 @@ export type {
   ValidatorFn,
   AnySchema,
   AnyValidatorAdapter,
-  AnyValidatorFn,
   AnyValidatorObj,
-  ResolveValidatorInputFn,
   ResolveValidatorOutputFn,
   ResolveSearchValidatorInput,
   ResolveSearchValidatorInputFn,
@@ -98,18 +91,32 @@ export type {
   FileRoutesByPath,
   RouteById,
   RootRouteOptions,
-  CreateFileRoute,
   SerializationAdapter,
   AnySerializationAdapter,
   SerializableExtensions,
+  CreateFileRoute,
+  ResolveValidatorInput,
+  ResolveValidatorInputFn,
+} from '@tanstack/router-core'
+/** @internal */
+export type {
+  PreloadableObj,
+  RoutePathOptionsIntersection,
+  MetaDescriptor,
+  RouteLinkEntry,
+  ErrorRouteProps,
+  ControlledPromise,
+  MergeAll,
+  AnyValidatorFn,
 } from '@tanstack/router-core'
 
 export {
-  createHistory,
   createBrowserHistory,
   createHashHistory,
   createMemoryHistory,
 } from '@tanstack/history'
+/** @internal */
+export { createHistory } from '@tanstack/history'
 
 export type {
   BlockerFn,
@@ -127,11 +134,12 @@ export { CatchBoundary, ErrorComponent } from './CatchBoundary'
 export {
   FileRoute,
   createFileRoute,
-  FileRouteLoader,
   LazyRoute,
   createLazyRoute,
   createLazyFileRoute,
 } from './fileRoute'
+/** @internal */
+export { FileRouteLoader } from './fileRoute'
 
 export { lazyRouteComponent } from './lazyRouteComponent'
 
@@ -167,20 +175,14 @@ export type {
   MakeRemountDepsOptionsUnion,
   RemountDepsOptions,
   ResolveFullPath,
-  AnyRouteWithContext,
-  AnyRouterWithContext,
-  CommitLocationOptions,
-  MatchLocation,
   UseNavigateResult,
   AnyRedirect,
   Redirect,
   RedirectOptions,
-  ResolvedRedirect,
   MakeRouteMatch,
   MakeRouteMatchUnion,
   RouteMatch,
   AnyRouteMatch,
-  RouteContextFn,
   RouteContextOptions,
   BeforeLoadContextOptions,
   ContextOptions,
@@ -194,7 +196,6 @@ export type {
   AnyRouter,
   RegisteredRouter,
   RouterContextOptions,
-  ControllablePromise,
   RouterOptions,
   RouterState,
   ListenerFn,
@@ -202,10 +203,20 @@ export type {
   RouterConstructorOptions,
   RouterEvents,
   RouterEvent,
-  RouterListener,
   RouteConstraints,
   RouteMask,
   MatchRouteOptions,
+} from '@tanstack/router-core'
+/** @internal */
+export type {
+  AnyRouteWithContext,
+  AnyRouterWithContext,
+  CommitLocationOptions,
+  MatchLocation,
+  ResolvedRedirect,
+  RouteContextFn,
+  ControllablePromise,
+  RouterListener,
   CreateLazyFileRoute,
 } from '@tanstack/router-core'
 export type {
@@ -219,17 +230,20 @@ export type {
 } from './link'
 
 export {
-  Matches,
   useMatchRoute,
   MatchRoute,
   useMatches,
   useParentMatches,
   useChildMatches,
 } from './Matches'
+/** @internal */
+export { Matches } from './Matches'
 
 export type { UseMatchRouteOptions, MakeMatchRouteOptions } from './Matches'
 
-export { Match, Outlet } from './Match'
+export { Outlet } from './Match'
+/** @internal */
+export { Match } from './Match'
 
 export { useMatch } from './useMatch'
 export { useLoaderDeps } from './useLoaderDeps'
@@ -238,9 +252,10 @@ export { useLoaderData } from './useLoaderData'
 export {
   redirect,
   isRedirect,
-  createRouterConfig,
   DEFAULT_PROTOCOL_ALLOWLIST,
 } from '@tanstack/router-core'
+/** @internal */
+export { createRouterConfig } from '@tanstack/router-core'
 
 export {
   RouteApi,
@@ -256,19 +271,22 @@ export {
 } from './route'
 export type {
   AnyRootRoute,
-  VueNode,
   SyncRouteComponent,
   AsyncRouteComponent,
   RouteComponent,
   ErrorRouteComponent,
   NotFoundRouteComponent,
 } from './route'
+/** @internal */
+export type { VueNode } from './route'
 
 export { createRouter, Router } from './router'
 
 export { lazyFn, SearchParamError } from '@tanstack/router-core'
 
-export { RouterProvider, RouterContextProvider } from './RouterProvider'
+export { RouterProvider } from './RouterProvider'
+/** @internal */
+export { RouterContextProvider } from './RouterProvider'
 export type { RouterProps } from './RouterProvider'
 
 export {
@@ -296,35 +314,43 @@ export type { NotFoundError } from '@tanstack/router-core'
 
 export type {
   ValidateLinkOptions,
+  ValidateLinkOptionsArray,
+} from './typePrimitives'
+/** @internal */
+export type {
   ValidateUseSearchOptions,
   ValidateUseParamsOptions,
-  ValidateLinkOptionsArray,
 } from './typePrimitives'
 
 export type {
   ValidateFromPath,
-  ValidateToPath,
-  ValidateSearch,
-  ValidateParams,
   InferFrom,
   InferTo,
   InferMaskTo,
   InferMaskFrom,
   ValidateNavigateOptions,
-  ValidateNavigateOptionsArray,
   ValidateRedirectOptions,
+  InferSelected,
+  InferShouldThrow,
+  InferStrict,
+} from '@tanstack/router-core'
+/** @internal */
+export type {
+  ValidateToPath,
+  ValidateSearch,
+  ValidateParams,
+  ValidateNavigateOptionsArray,
   ValidateRedirectOptionsArray,
   ValidateId,
-  InferStrict,
-  InferShouldThrow,
-  InferSelected,
   ValidateUseSearchResult,
   ValidateUseParamsResult,
 } from '@tanstack/router-core'
 
 export { ScriptOnce } from './ScriptOnce'
+/** @internal */
 export { Asset } from './Asset'
 export { HeadContent } from './HeadContent'
+/** @internal */
 export { useTags } from './headContentUtils'
 export { Scripts } from './Scripts'
 export { Body } from './Body'

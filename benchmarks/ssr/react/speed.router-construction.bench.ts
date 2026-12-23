@@ -1,7 +1,11 @@
 import { expect } from 'vitest'
-import { createServerHistory } from '../../../packages/history/dist/esm/index.js'
+import * as historyModule from '../../../packages/history/dist/esm/index.js'
 import { ssrBench } from '../bench'
 import { getRouter } from './src/router'
+
+// The import by path has the published type, without internal names.
+const { createServerHistory } =
+  historyModule as unknown as typeof import('@tanstack/history')
 
 const href = '/a/b/c/d?q=router'
 const origin = 'https://example.com'
