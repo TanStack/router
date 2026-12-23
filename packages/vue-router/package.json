@@ -1,6 +1,6 @@
 {
   "name": "@tanstack/vue-router",
-  "version": "1.170.43",
+  "version": "1.171.1",
   "description": "Modern and scalable routing for Vue applications",
   "author": "Tanner Linsley",
   "license": "MIT",
@@ -34,7 +34,7 @@
     "test:perf": "vitest bench",
     "test:perf:dev": "pnpm run test:perf --watch --hideSkippedTests",
     "test:build": "publint --strict && attw --ignore-rules no-resolution --pack .",
-    "build": "vite build && tsc -p tsconfig.build.json"
+    "build": "tsdown && tsc -p tsconfig.build.json"
   },
   "type": "module",
   "types": "dist/esm/index.d.ts",
@@ -87,7 +87,6 @@
     "vite": "*",
     "vue": "catalog:",
     "zod": "catalog:",
-    "@tanstack/vite-config": "catalog:",
     "vitest": "catalog:",
     "jsdom": "catalog:",
     "@vitest/ui": "catalog:",

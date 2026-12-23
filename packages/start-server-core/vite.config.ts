@@ -1,26 +1,6 @@
-import { defineConfig, mergeConfig } from 'vitest/config'
-import { tanstackViteConfig } from '@tanstack/vite-config'
+import { defineConfig } from 'vitest/config'
 import packageJson from './package.json'
 import { fileURLToPath } from 'node:url'
-// this needs to be imported from the actual file instead of from 'index.tsx'
-// so we don't trigger the import of a `?script-string` import before the minifyScriptPlugin is setup
-import { VIRTUAL_MODULES } from './src/virtual-modules'
-
-const config = defineConfig({
-  test: {
-    include: ['**/*.{test-d,test,spec}.?(c|m)[jt]s?(x)'],
-    name: packageJson.name,
-    watch: false,
-    environment: 'jsdom',
-    // Type tests import the package by name; resolve it to the source, not to dist
-    alias: [
-      {
-        find: new RegExp(`^${packageJson.name}$`),
-        replacement: fileURLToPath(new URL('./src/index.tsx', import.meta.url)),
-      },
-    ],
-  },
-})
 
 const fakeStartEntry = fileURLToPath(
   new URL('../start-client-core/src/fake-entries/start.ts', import.meta.url),
@@ -38,42 +18,27 @@ const fakeServerFnResolver = fileURLToPath(
   new URL('./src/fake-start-server-fn-resolver.ts', import.meta.url),
 )
 
-export default mergeConfig(
-  config,
-  mergeConfig(
-    tanstackViteConfig({
-      tsconfigPath: './tsconfig.build.json',
-      srcDir: './src',
-      entry: [
-        './src/index.tsx',
-        './src/createServerRpc.ts',
-        './src/createSsrRpc.ts',
-        './src/request-response.ts',
-        './src/constants.ts',
-        './src/virtual-modules.ts',
-        './src/fake-start-server-fn-resolver.ts',
-        './src/empty-plugin-adapters.ts',
-      ],
-      externalDeps: [
-        'cookie-es',
-        ...Object.values(VIRTUAL_MODULES),
-        '#tanstack-start-entry',
-        '#tanstack-router-entry',
-        '#tanstack-start-server-fn-resolver',
-        '#tanstack-start-plugin-adapters',
-      ],
-      cjs: false,
-    }),
-    defineConfig({
-      resolve: {
-        alias: {
-          '#tanstack-start-entry': fakeStartEntry,
-          '#tanstack-router-entry': fakeRouterEntry,
-          '#tanstack-start-plugin-adapters': fakePluginAdapters,
-          '#tanstack-start-server-fn-resolver': fakeServerFnResolver,
-          'tanstack-start-manifest:v': fakeStartManifest,
-        },
+export default defineConfig({
+  resolve: {
+    alias: {
+      '#tanstack-start-entry': fakeStartEntry,
+      '#tanstack-router-entry': fakeRouterEntry,
+      '#tanstack-start-plugin-adapters': fakePluginAdapters,
+      '#tanstack-start-server-fn-resolver': fakeServerFnResolver,
+      'tanstack-start-manifest:v': fakeStartManifest,
+    },
+  },
+  test: {
+    include: ['**/*.{test-d,test,spec}.?(c|m)[jt]s?(x)'],
+    name: packageJson.name,
+    watch: false,
+    environment: 'jsdom',
+    // Type tests import the package by name; resolve it to the source, not to dist
+    alias: [
+      {
+        find: new RegExp(`^${packageJson.name}$`),
+        replacement: fileURLToPath(new URL('./src/index.tsx', import.meta.url)),
       },
-    }),
-  ),
-)
+    ],
+  },
+})

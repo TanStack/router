@@ -12,6 +12,7 @@
     "src",
     "tests",
     "vite.config.ts",
+    "tsdown.config.ts",
     "vitest.bench.config.ts",
     "../start-client-core/src/start-entry.d.ts"
   ]
