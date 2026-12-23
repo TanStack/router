@@ -13,7 +13,7 @@ export const nonRouteComponentContext =
     : undefined
 
 export function wrapInNonRouteComponentContext(
-  element: React.ReactElement,
+  element: React.ReactNode,
   component: NonRouteComponent,
 ): React.ReactElement {
   const Context = nonRouteComponentContext!

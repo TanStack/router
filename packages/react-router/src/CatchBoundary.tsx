@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import { wrapInNonRouteComponentContext } from './nonRouteComponentContext'
+import type { ErrorComponentProps } from '@tanstack/router-core'
 import type { ErrorRouteComponent } from './route'
 import type { ErrorInfo } from 'react'
 
@@ -9,6 +10,8 @@ export class CatchBoundary extends React.Component<{
   getResetKey: () => unknown
   children: React.ReactNode
   errorComponent?: ErrorRouteComponent
+  /** @internal Replaces `errorComponent`. Throws what a parent shows. */
+  fallback?: (props: ErrorComponentProps<any>) => React.ReactNode
   onCatch?: (error: unknown, errorInfo: ErrorInfo) => void
 }> {
   // Wrapping caught values keeps every possible thrown value truthy.
@@ -34,13 +37,11 @@ export class CatchBoundary extends React.Component<{
   render() {
     const error = this.state.error
     if (error) {
-      const element = React.createElement(
-        this.props.errorComponent ?? ErrorComponent,
-        {
-          error: error[0],
-          reset: this.reset,
-        },
-      )
+      const { fallback, errorComponent } = this.props
+      const props = { error: error[0], reset: this.reset }
+      const element = fallback
+        ? fallback(props)
+        : React.createElement(errorComponent ?? ErrorComponent, props)
 
       return process.env.NODE_ENV !== 'production'
         ? wrapInNonRouteComponentContext(element, 'errorComponent')
