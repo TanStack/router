@@ -5,5 +5,5 @@
     "jsxImportSource": "vue",
     "types": ["node"]
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "tsdown.config.ts"]
 }
