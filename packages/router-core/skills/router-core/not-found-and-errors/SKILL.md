@@ -102,6 +102,8 @@ When `loader` or `beforeLoad` throws `notFound()`, the router looks for a `notFo
 
 `errorComponent` follows the same rule for thrown errors.
 
+A `notFound()` that a component throws replaces the component of the route that handles it. If neither the route nor a parent has a `notFoundComponent`, `defaultNotFoundComponent` replaces the component of the root route. Prefer `loader` or `beforeLoad`: only they give the response the status `404`.
+
 ### Targeting a Specific Route with `notFound({ routeId })`
 
 Pass `routeId` to start the lookup at a specific matched route: the throwing route or one of its parents. Any other `routeId` is ignored. A targeted non-root layout with a `notFoundComponent` is replaced by its fallback instead of keeping its layout:
@@ -402,7 +404,7 @@ notFoundComponent: () => {
 }
 ```
 
-### 3. MEDIUM: Leaf routes cannot handle not-found errors
+### 3. MEDIUM: Expecting a leaf route to handle an unmatched path
 
 Only routes with children (and therefore an `<Outlet>`) can handle an unmatched path. Leaf routes (routes without children) never catch one — it goes to the nearest parent with children and a `notFoundComponent`.
 
@@ -410,7 +412,8 @@ Only routes with children (and therefore an `<Outlet>`) can handle an unmatched 
 // This route has NO children — notFoundComponent here will not catch
 // unmatched child paths (there are no child paths to unmatch)
 export const Route = createFileRoute('/posts/$postId')({
-  // notFoundComponent here only works for notFound() thrown in THIS route's loader
+  // notFoundComponent here only works for a notFound() that THIS route throws:
+  // in beforeLoad, in its loader or in its component
   // It does NOT catch path-based not-founds
   notFoundComponent: () => <p>Not found</p>,
 })

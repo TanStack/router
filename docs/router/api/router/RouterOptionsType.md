@@ -81,6 +81,7 @@ The `RouterOptions` type accepts an object with the following properties and met
 - Optional
 - Defaults to `NotFound`
 - Used when no matching route provides a `notFoundComponent`.
+- When a component throws `notFound()`, this option has no built-in default: without it, the router shows its generic error view.
 
 ### `defaultPendingComponent` property
 
@@ -151,6 +152,7 @@ The `RouterOptions` type accepts an object with the following properties and met
 - Optional
 - Defaults to `false`
 - When `true`, disables the global catch boundary that normally wraps all route matches. This allows unhandled errors to bubble up to top-level error handlers in the browser.
+- A `notFound()` that a component throws leaves the router as well when no `notFoundComponent` handles it. The `defaultNotFoundComponent` is not used for it.
 - Useful for testing tools, error reporting services, and debugging scenarios.
 
 ### `protocolAllowlist` property

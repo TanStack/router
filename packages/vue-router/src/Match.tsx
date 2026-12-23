@@ -6,11 +6,7 @@ import {
 } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { useRouterStore } from './routerStores'
-import {
-  ErrorComponent,
-  renderCatchBoundary,
-  renderErrorView,
-} from './CatchBoundary'
+import { ErrorComponent, renderCatchBoundary } from './CatchBoundary'
 import { ClientOnly } from './ClientOnly'
 import { useRouter } from './useRouter'
 import { DefaultGlobalNotFound } from './not-found'
@@ -66,9 +62,13 @@ export const Match = Vue.defineComponent({
       const defaults = router.options
       const routeErrorComponent =
         options.errorComponent ?? defaults.defaultErrorComponent
+      // The root is the last stop of a miss. The default view stands in for the
+      // global boundary.
       const routeNotFoundComponent: any =
         options.notFoundComponent ??
-        (route.isRoot && defaults.notFoundRoute?.options.component)
+        (route.isRoot &&
+          !defaults.disableGlobalCatchBoundary &&
+          defaults.defaultNotFoundComponent)
       const ShellComponent = route.isRoot
         ? ((options as RootRouteOptions).shellComponent as any)
         : undefined
@@ -98,25 +98,25 @@ export const Match = Vue.defineComponent({
             match,
             content,
             (error: any, reset) => {
-              if (!isNotFound(error)) {
-                return (
-                  routeErrorComponent &&
-                  renderErrorView(routeErrorComponent, error, reset)
-                )
-              }
-              if (
-                !routeNotFoundComponent ||
-                (error.routeId ??= routeId) !== routeId
-              ) {
+              const missing = isNotFound(error)
+              const View: any = missing
+                ? (route.isRoot || (error.routeId ?? routeId) === routeId) &&
+                  routeNotFoundComponent
+                : routeErrorComponent
+              if (!View) {
+                // It belongs to the boundary of a parent.
                 return undefined
               }
+              const viewProps = missing
+                ? { ...error, routeId }
+                : { error, reset }
               return process.env.NODE_ENV !== 'production'
                 ? renderInNonRouteComponentContext(
-                    routeNotFoundComponent,
-                    error,
-                    'notFoundComponent',
+                    View,
+                    viewProps,
+                    missing ? 'notFoundComponent' : 'errorComponent',
                   )
-                : Vue.h(routeNotFoundComponent, error as any)
+                : Vue.h(View, viewProps)
             },
             (error) => {
               if (!isNotFound(error)) {

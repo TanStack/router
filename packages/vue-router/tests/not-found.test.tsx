@@ -1,6 +1,6 @@
 import { defineComponent } from 'vue'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/vue'
+import { cleanup, render, screen, waitFor } from '@testing-library/vue'
 
 import {
   CatchNotFound,
@@ -419,6 +419,142 @@ test.each([false, true])(
     expect(screen.queryByText('Child error')).not.toBeInTheDocument()
   },
 )
+
+// The throwing route does not show the default view itself: an application can
+// put its own `CatchNotFound` around an `<Outlet />`.
+test.each([
+  {
+    text: 'Default view of __root__',
+    defaultNotFoundComponent: ({ routeId }: NotFoundRouteProps) => (
+      <p>{`Default view of ${routeId}`}</p>
+    ),
+  },
+  {
+    // The view gets the ID of the route that it replaces.
+    text: 'Default view of __root__',
+    defaultNotFoundComponent: ({ routeId }: NotFoundRouteProps) => (
+      <p>{`Default view of ${routeId}`}</p>
+    ),
+    indexNotFoundComponent: () => <p>Index view</p>,
+    routeId: '/_layout',
+  },
+  {
+    text: 'Root view',
+    defaultNotFoundComponent: () => <p>Default view</p>,
+    rootNotFoundComponent: () => <p>Root view</p>,
+    indexNotFoundComponent: () => <p>Index view</p>,
+    routeId: '/_layout',
+  },
+])(
+  'the root shows "$text" for a component-thrown notFound that no other route displays (routeId: $routeId)',
+  async ({
+    text,
+    defaultNotFoundComponent,
+    rootNotFoundComponent,
+    indexNotFoundComponent,
+    routeId,
+  }) => {
+    const rootRoute = createRootRoute({
+      component: () => (
+        <main>
+          <Outlet />
+        </main>
+      ),
+      errorComponent: () => <p>Root error</p>,
+      notFoundComponent: rootNotFoundComponent,
+    })
+    const layoutRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      id: '_layout',
+      component: Outlet,
+    })
+    const indexRoute = createRoute({
+      getParentRoute: () => layoutRoute,
+      path: '/',
+      component: () => {
+        throw notFound({ routeId: routeId as '/_layout' | undefined })
+      },
+      notFoundComponent: indexNotFoundComponent,
+    })
+    const otherRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/other',
+      component: () => <p>Other page</p>,
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([
+        layoutRoute.addChildren([indexRoute]),
+        otherRoute,
+      ]),
+      history,
+      defaultNotFoundComponent,
+    })
+
+    const { container } = render(<RouterProvider router={router} />)
+
+    await waitFor(() => expect(container.textContent).toBe(text))
+    expect(container.querySelector('main')).toBeNull()
+
+    await router.navigate({ to: '/other' })
+    await waitFor(() => expect(container.textContent).toBe('Other page'))
+    expect(container.querySelector('main')).not.toBeNull()
+  },
+)
+
+test('a CatchNotFound around an outlet wins over the default view', async () => {
+  const rootRoute = createRootRoute({
+    component: () => (
+      <CatchNotFound fallback={() => <p>Own view</p>} children={<Outlet />} />
+    ),
+  })
+  const indexRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/',
+    component: () => {
+      throw notFound()
+    },
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([indexRoute]),
+    history,
+    defaultNotFoundComponent: () => <p>Default view</p>,
+  })
+
+  render(<RouterProvider router={router} />)
+
+  expect(await screen.findByText('Own view')).toBeInTheDocument()
+})
+
+test('a route shows its own view for an error that another page has thrown before', async () => {
+  const missing = notFound()
+  const throwMissing = () => {
+    throw missing
+  }
+  const rootRoute = createRootRoute({
+    notFoundComponent: () => <p>Root view</p>,
+  })
+  const indexRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/',
+    component: throwMissing,
+  })
+  const editRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/edit',
+    component: throwMissing,
+    notFoundComponent: () => <p>Edit view</p>,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([indexRoute, editRoute]),
+    history,
+  })
+
+  render(<RouterProvider router={router} />)
+  await screen.findByText('Root view')
+
+  await router.navigate({ to: '/edit' })
+  expect(await screen.findByText('Edit view')).toBeInTheDocument()
+})
 
 test('beforeLoad notFound with routeId targets root notFoundComponent', async () => {
   const rootRoute = createRootRoute({

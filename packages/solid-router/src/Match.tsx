@@ -25,11 +25,7 @@ import type {
   ParsedLocation,
   RootRouteOptions,
 } from '@tanstack/router-core'
-import type {
-  ErrorRouteComponent,
-  NotFoundRouteComponent,
-  RouteComponent,
-} from './route'
+import type { NotFoundRouteComponent, RouteComponent } from './route'
 
 // Keep the client constant undefined so the server-only script can be dropped.
 const renderScrollRestoration =
@@ -106,9 +102,22 @@ function matchView(routeId: string) {
   const routeErrorComponent = () =>
     routeOptions().errorComponent ?? router.options.defaultErrorComponent
 
+  // The root is the last stop of a miss. The default view stands in for the
+  // global boundary.
   const routeNotFoundComponent = () =>
     routeOptions().notFoundComponent ??
-    (route.isRoot ? router.options.notFoundRoute?.options.component : undefined)
+    (route.isRoot &&
+      !router.options.disableGlobalCatchBoundary &&
+      router.options.defaultNotFoundComponent)
+
+  // The view of this route for an error, if the error belongs to it.
+  const errorView = (
+    missing: ReturnType<typeof getNotFound>,
+  ): Solid.Component<any> | false | undefined =>
+    missing
+      ? (route.isRoot || (missing.routeId ?? routeId) === routeId) &&
+        routeNotFoundComponent()
+      : routeErrorComponent()
 
   const resolvedNoSsr = () =>
     currentMatch().ssr === false || currentMatch().ssr === 'data-only'
@@ -161,14 +170,9 @@ function matchView(routeId: string) {
         getResetKey={currentMatch}
         onCatch={(error: Error) => {
           const missing = getNotFound(error)
-          if (
-            missing
-              ? !routeNotFoundComponent() ||
-                (missing.routeId ??= route.id) !== route.id
-              : !routeErrorComponent()
-          ) {
+          if (!errorView(missing)) {
             // It belongs to the boundary of a parent.
-            throw missing ?? error
+            throw error
           }
           if (!missing) {
             if (process.env.NODE_ENV !== 'production') {
@@ -178,16 +182,11 @@ function matchView(routeId: string) {
           }
         }}
         errorComponent={(props: ErrorComponentProps<Error>) => {
-          const missing = getNotFound(props.error) as
-            | NotFoundRouteProps
-            | undefined
-          if (!missing) {
-            const ErrorView = routeErrorComponent() as ErrorRouteComponent
-            return <ErrorView {...props} />
-          }
-          const NotFound = routeNotFoundComponent()!
-          const view = () => <NotFound {...missing} />
-          return process.env.NODE_ENV !== 'production'
+          const missing = getNotFound(props.error)
+          const View = errorView(missing) as Solid.Component<any>
+          const viewProps = missing ? { ...missing, routeId } : props
+          const view = () => <View {...viewProps} />
+          return process.env.NODE_ENV !== 'production' && missing
             ? renderInNonRouteComponentContext(view, 'notFoundComponent')
             : view()
         }}

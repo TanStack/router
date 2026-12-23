@@ -6,6 +6,7 @@ import {
   createRoute,
   createRouter,
   lazyRouteComponent,
+  notFound,
 } from '../../src'
 import {
   RouterServer,
@@ -67,6 +68,37 @@ describe('errorComponent (server)', () => {
       vi.clearAllTimers()
       vi.useRealTimers()
     }
+  })
+
+  it('renders the default not-found view when a component throws notFound', async () => {
+    const rootRoute = createRootRoute()
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: () => {
+        throw notFound()
+      },
+    })
+    const handler = createRequestHandler({
+      request: new Request('http://localhost/'),
+      createRouter: () =>
+        createRouter({
+          routeTree: rootRoute.addChildren([indexRoute]),
+          defaultNotFoundComponent: () => <p>Missing page</p>,
+          isServer: true,
+        }),
+    })
+
+    const response = await handler(({ router, responseHeaders }) =>
+      renderRouterToString({
+        router,
+        responseHeaders,
+        children: () => <RouterServer router={router} />,
+      }),
+    )
+
+    expect(response.status).toBe(200)
+    expect(await response.text()).toContain('Missing page</p>')
   })
 
   it.each([
