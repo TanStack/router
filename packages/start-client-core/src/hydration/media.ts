@@ -21,5 +21,5 @@ export function media(
 
       return () => mediaQuery.removeEventListener('change', onChange)
     },
-  }
+  } as HydrationPrefetchStrategy<typeof mediaType>
 }

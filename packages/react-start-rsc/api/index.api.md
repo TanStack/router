@@ -72,9 +72,6 @@ export function renderServerComponent<TNode>(_node: ValidateRenderableServerComp
 // @public
 export function renderToReadableStream(_node: React.ReactNode): ReadableStream<Uint8Array>;
 
-// @public (undocumented)
-export const SERVER_COMPONENT_CSS_HREFS: unique symbol;
-
 // (No @packageDocumentation comment for this package)
 
 ```

@@ -22,6 +22,7 @@ const currentDir = path.dirname(fileURLToPath(import.meta.url))
 const entryDir = path.resolve(currentDir, '..', '..', 'plugin', 'entry')
 const rscEntryPath = path.resolve(entryDir, 'rsc.tsx')
 
+// @internal
 export function configureRsc(): {
   envName: string
   providerEnvironmentName: TanStackStartVitePluginCoreOptions['providerEnvironmentName']
@@ -63,6 +64,7 @@ export function configureRsc(): {
     }),
   }
 }
+// @internal
 export function reactStartRscVitePlugin(): PluginOption {
   return [
     // When RSC is enabled, SSR needs noExternal: true to ensure single React instance.

@@ -1,9 +1,5 @@
 import { describe, expectTypeOf, test } from 'vitest'
-import {
-  TSS_SERVER_FUNCTION,
-  createMiddleware,
-  createServerFn,
-} from '@tanstack/start-client-core'
+import { createMiddleware, createServerFn } from '@tanstack/start-client-core'
 import type {
   Constrain,
   Register,
@@ -12,7 +8,9 @@ import type {
   ValidateSerializableInput,
   Validator,
 } from '@tanstack/router-core'
-import type { CustomFetch, ServerFnMeta } from '@tanstack/start-client-core'
+import type { CustomFetch } from '@tanstack/start-client-core'
+
+type ServerFnMeta = { id: string; name: string; filename: string }
 
 test('createServerFn without middleware', () => {
   expectTypeOf(createServerFn()).toHaveProperty('handler')
@@ -909,12 +907,6 @@ test('createServerFn with validator and request middleware', () => {
   expectTypeOf(fn({ data: { userName: 'test' } })).toEqualTypeOf<
     Promise<string>
   >()
-})
-
-test('createServerFn has TSS_SERVER_FUNCTION symbol set', () => {
-  const fn = createServerFn().handler(() => ({}))
-  expectTypeOf(fn).toHaveProperty(TSS_SERVER_FUNCTION)
-  expectTypeOf(fn[TSS_SERVER_FUNCTION]).toEqualTypeOf<true>()
 })
 
 test('createServerFn fetcher itself is serializable', () => {

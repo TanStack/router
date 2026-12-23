@@ -9,22 +9,27 @@ const windowsSlashRE = /\\/g
  * `build.rollupOptions` as a deprecated alias, and a user config can reach a
  * plugin before Vite maps it.
  */
+// @internal
 export function getBundlerOptions(build: any): any {
   return build?.rolldownOptions ?? build?.rollupOptions
 }
 
+// @internal
 export function resolveViteId(id: string) {
   return `\0${id}`
 }
 
+// @internal
 export function createIdFilter(ids: Array<string>): RegExp {
   return new RegExp(`^(?:${ids.map(escapeRegExp).join('|')})$`)
 }
 
+// @internal
 export function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
+// @internal
 export function createLogger(prefix: string) {
   const label = `[${prefix}]`
   return {
@@ -40,6 +45,7 @@ function slash(path: string): string {
   return path.replace(windowsSlashRE, '/')
 }
 
+// @internal
 export function normalizePath(id: string): string {
   return path.posix.normalize(isWindows ? slash(id) : id)
 }

@@ -10,30 +10,6 @@
 
 ```ts
 
-import { SerializationAdapter } from '@tanstack/router-core';
-
-// Warning: (ae-forgotten-export) The symbol "AnyCompositeComponent" needs to be exported by the entry point serialization.client.d.ts
-// Warning: (ae-forgotten-export) The symbol "SerializedRsc" needs to be exported by the entry point serialization.client.d.ts
-//
-// @public (undocumented)
-export const rscSerializationAdapter: () => SerializationAdapter<AnyCompositeComponent, SerializedRsc, never>[];
-
 // (No @packageDocumentation comment for this package)
-
-```
-
-## Augmentations
-
-> The `declare module` and `declare global` blocks in the declaration files that this entry reaches in `dist/esm`, which API Extractor leaves out of the report above. Paths are relative to `dist/esm`.
-
-```ts
-
-// ServerComponentTypes.d.ts
-declare module "@tanstack/router-core" {
-    interface SerializableExtensions {
-        CompositeComponent: AnyCompositeComponent;
-        RenderableServerComponent: AnyRenderableServerComponent;
-    }
-}
 
 ```

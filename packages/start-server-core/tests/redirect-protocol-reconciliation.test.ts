@@ -14,8 +14,6 @@ import {
   redirect,
 } from '@tanstack/router-core'
 import { createMiddleware } from '@tanstack/start-client-core'
-// @ts-expect-error Internal function, so the built declarations leave it out.
-import { serverFnFetcher } from '../../start-client-core/dist/esm/client-rpc/serverFnFetcher.js'
 import { createStartHandler } from '../src/createStartHandler'
 import {
   appendResponseHeader,
@@ -26,6 +24,12 @@ import {
   setResponseHeader,
   setResponseStatus,
 } from '../src/request-response'
+import type * as ServerFnFetcher from '../../start-client-core/src/client-rpc/serverFnFetcher'
+
+// The built declarations leave this internal function out.
+const { serverFnFetcher } = await vi.importActual<typeof ServerFnFetcher>(
+  '../../start-client-core/dist/esm/client-rpc/serverFnFetcher.js',
+)
 
 const mocks = vi.hoisted(() => {
   const previousServerFnBase = process.env.TSS_SERVER_FN_BASE

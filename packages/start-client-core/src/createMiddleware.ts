@@ -115,6 +115,7 @@ export interface FunctionMiddlewareWithTypes<
     TClientContext,
     TClientSendContext
   >
+  /** @internal */
   options: FunctionMiddlewareOptions<
     TRegister,
     TMiddlewares,
@@ -709,6 +710,7 @@ export interface RequestMiddlewareWithTypes<
   TServerContext,
 > {
   '~types': RequestMiddlewareTypes<TRegister, TMiddlewares, TServerContext>
+  /** @internal */
   options: RequestMiddlewareOptions<TRegister, TMiddlewares, TServerContext>
 }
 

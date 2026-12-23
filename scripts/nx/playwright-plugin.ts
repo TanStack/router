@@ -1,4 +1,5 @@
-import { dirname } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { createNodesFromFiles, readJsonFile } from '@nx/devkit'
 import type {
   CreateNodes,
@@ -21,7 +22,7 @@ export const createNodes: CreateNodes = [
 
 function createNodesInternal(
   configFilePath: string,
-  _context: CreateNodesContext,
+  context: CreateNodesContext,
 ) {
   const projectConfiguration = readJsonFile<{
     name?: string
@@ -42,6 +43,7 @@ function createNodesInternal(
       root,
       packageName,
       playwrightModes,
+      readsInternalTypes(join(context.workspaceRoot, root)),
     )
 
     return {
@@ -99,6 +101,17 @@ const BUILD_INPUTS: TargetConfiguration['inputs'] = [
   'dependentTaskOutputs',
   '^buildProduction',
 ]
+
+// A project whose tsconfig extends `packages/tsconfig.paths.json` type-checks
+// against the internal declarations in the packages' `dist-ts`, which the
+// `compile` target writes and a package's `build` does not.
+function readsInternalTypes(projectDir: string): boolean {
+  const configPath = join(projectDir, 'tsconfig.json')
+  return (
+    existsSync(configPath) &&
+    readFileSync(configPath, 'utf8').includes('packages/tsconfig.paths.json')
+  )
+}
 
 const PLAYWRIGHT_TOOLCHAINS = ['vite', 'rsbuild'] as const
 const PLAYWRIGHT_MODES = ['ssr', 'spa', 'prerender', 'preview'] as const
@@ -239,6 +252,7 @@ function buildModeTargets(
   projectRoot: string,
   packageName: string,
   modes: Array<RawPlaywrightModeMetadata>,
+  internalTypes: boolean,
 ): {
   targets: Record<string, TargetConfiguration>
   targetGroupEntries: Array<string>
@@ -288,7 +302,7 @@ function buildModeTargets(
       parallelism: false,
       cache: true,
       inputs: BUILD_INPUTS,
-      dependsOn: ['^build'],
+      dependsOn: internalTypes ? ['^build', '^compile'] : ['^build'],
       outputs: [
         `{projectRoot}/${distDir}`,
         ...(buildLog ? [`{projectRoot}/${buildLog}`] : []),

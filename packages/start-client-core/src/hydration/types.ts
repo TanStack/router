@@ -57,11 +57,21 @@ export type HydrationStrategy<
   TWhen extends HydrationWhen = HydrationWhen,
   TCanPrefetch extends boolean = boolean,
 > = {
+  /**
+   * Type-only brand: strategy objects do not carry this property at runtime.
+   * It is required so that only the strategies that the hydration functions
+   * return are accepted where a strategy is expected.
+   */
+  readonly '~types': HydrationStrategyTypes<TWhen, TCanPrefetch>
+  /** @internal */
   _t?: TWhen
-  readonly '~types'?: HydrationStrategyTypes<TWhen, TCanPrefetch>
+  /** @internal */
   _d?: () => boolean
+  /** @internal */
   _s?: (context: HydrationRuntimeContext) => void | (() => void)
+  /** @internal */
   _o?: (id: string) => void
+  /** @internal */
   _a?: () => HydrationMarkerAttributes | undefined
 }
 

@@ -10,16 +10,6 @@
 
 ```ts
 
-import { ClientFnMeta } from '@tanstack/start-client-core';
-import { TSS_SERVER_FUNCTION } from '@tanstack/start-client-core';
-
-// @public (undocumented)
-export const createSsrRpc: (functionId: string) => ((...args: Array<any>) => Promise<any>) & {
-    url: string;
-    serverFnMeta: ClientFnMeta;
-    [TSS_SERVER_FUNCTION]: boolean;
-};
-
 // (No @packageDocumentation comment for this package)
 
 ```

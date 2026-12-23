@@ -10,32 +10,6 @@
 
 ```ts
 
-import { AnyRouter } from '@tanstack/router-core';
-
-// Warning: (ae-forgotten-export) The symbol "hydrateStart_2" needs to be exported by the entry point index.d.ts
-//
-// @public (undocumented)
-export const hydrateStart: typeof hydrateStart_2;
-
-
-export * from "@tanstack/router-core/ssr/client";
-
 // (No @packageDocumentation comment for this package)
-
-```
-
-## Augmentations
-
-> The `declare module` and `declare global` blocks in the declaration files that this entry reaches in `dist/esm`, which API Extractor leaves out of the report above. Paths are relative to `dist/esm`.
-
-```ts
-
-// client/hydrateStart.d.ts
-declare global {
-    interface ImportMeta {
-        hot?: HotContext;
-        webpackHot?: HotContext;
-    }
-}
 
 ```

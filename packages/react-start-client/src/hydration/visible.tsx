@@ -131,5 +131,6 @@ export function visible(
       return () => observer.disconnect()
     },
     _h: VisibleHydrate,
-  }
+  } as ReactHydrationStrategy<'visible', true> &
+    HydrationPrefetchStrategy<'visible'>
 }

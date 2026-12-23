@@ -8,7 +8,6 @@ import type {
   HydrationPrefetchStrategy,
   HydrationStrategy,
 } from '@tanstack/react-start-client/Hydrate'
-import type { HydrationStrategy as CoreHydrationStrategy } from '@tanstack/start-client-core/hydration'
 import type { ReactNode } from 'react'
 
 type CommonHydrateProps = {
@@ -101,14 +100,8 @@ test('Hydrate requires a strategy', () => {
   }>().not.toMatchTypeOf<HydrateProps>()
 })
 
-test('Hydrate requires a framework-renderable strategy', () => {
-  expectTypeOf<CoreHydrationStrategy>().not.toMatchTypeOf<HydrationStrategy>()
+test('Hydrate accepts the strategies of its framework', () => {
   expectTypeOf<ReturnType<typeof visible>>().toMatchTypeOf<HydrationStrategy>()
-
-  expectTypeOf<{
-    when: CoreHydrationStrategy
-    children: ReactNode
-  }>().not.toMatchTypeOf<HydrateProps>()
 })
 
 test('Hydrate enforces prefetch only with split boundaries', () => {

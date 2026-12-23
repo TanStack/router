@@ -10,38 +10,6 @@
 
 ```ts
 
-import { Awaitable } from '@tanstack/router-core';
-import { ManifestRouteAssets } from '@tanstack/router-core';
-import { RegisteredRouter } from '@tanstack/router-core';
-
-// @public (undocumented)
-export function getStartContext<TThrow extends boolean = true>(opts?: {
-    throwIfNotFound?: TThrow;
-}): TThrow extends false ? StartStorageContext | undefined : StartStorageContext;
-
-// @public (undocumented)
-export function runWithStartContext<T>(context: StartStorageContext, fn: () => T): T;
-
-// @public (undocumented)
-export type StartHandlerType = 'router' | 'serverFn';
-
-// @public (undocumented)
-export interface StartStorageContext {
-    // (undocumented)
-    contextAfterGlobalMiddlewares: any;
-    // (undocumented)
-    executedRequestMiddlewares?: Set<any>;
-    // (undocumented)
-    getRouter: () => Awaitable<RegisteredRouter>;
-    // (undocumented)
-    handlerType: StartHandlerType;
-    // (undocumented)
-    request: Request;
-    requestAssets?: ManifestRouteAssets;
-    // (undocumented)
-    startOptions: any;
-}
-
 // (No @packageDocumentation comment for this package)
 
 ```

@@ -1,11 +1,11 @@
 import { createFileRoute } from '@tanstack/solid-router'
-import { getRequestHeaders } from '@tanstack/solid-start/server'
+import { getRequest } from '@tanstack/solid-start/server'
 import { createMiddleware } from '@tanstack/solid-start'
 import type { User } from '~/utils/users'
 
 const userLoggerMiddleware = createMiddleware().server(async ({ next }) => {
   console.info('In: /users')
-  console.info('Request Headers:', getRequestHeaders())
+  console.info('Request Headers:', getRequest().headers)
   const result = await next()
   result.response.headers.set('x-users', 'true')
   console.info('Out: /users')

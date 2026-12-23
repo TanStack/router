@@ -10,30 +10,6 @@
 
 ```ts
 
-// @public (undocumented)
-export function createIdFilter(ids: Array<string>): RegExp;
-
-// @public (undocumented)
-export function createLogger(prefix: string): {
-    log: (...args: any) => void;
-    debug: (...args: any) => void;
-    info: (...args: any) => void;
-    warn: (...args: any) => void;
-    error: (...args: any) => void;
-};
-
-// @public (undocumented)
-export function escapeRegExp(value: string): string;
-
-// @public
-export function getBundlerOptions(build: any): any;
-
-// @public (undocumented)
-export function normalizePath(id: string): string;
-
-// @public (undocumented)
-export function resolveViteId(id: string): string;
-
 // (No @packageDocumentation comment for this package)
 
 ```

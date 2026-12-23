@@ -12,7 +12,6 @@
 
 import { AnyRouter } from '@tanstack/router-core';
 import { AssetCrossOrigin } from '@tanstack/router-core';
-import { attachRouterServerSsrUtils } from '@tanstack/router-core/ssr/server';
 import { Awaitable } from '@tanstack/router-core';
 import { CookieSerializeOptions } from 'cookie-es';
 import { createRequestHandler } from '@tanstack/router-core/ssr/server';
@@ -20,32 +19,14 @@ import { defineHandlerCallback } from '@tanstack/router-core/ssr/server';
 import { HandlerCallback } from '@tanstack/router-core/ssr/server';
 import { Register } from '@tanstack/router-core';
 import { RegisteredRouter } from '@tanstack/router-core';
-import { RequestHeaderMap } from 'fetchdts';
 import { RequestHeaderName } from 'fetchdts';
 import { ResponseHeaderMap } from 'fetchdts';
 import { ResponseHeaderName } from 'fetchdts';
 import { SsrStreamingConfig } from '@tanstack/router-core/ssr/server';
 import { SsrStreamingOption } from '@tanstack/router-core/ssr/server';
-import { transformPipeableStreamWithRouter } from '@tanstack/router-core/ssr/server';
-import { transformReadableStreamWithRouter } from '@tanstack/router-core/ssr/server';
 import { TypedHeaders } from 'fetchdts';
 
-// @public
-export function appendResponseHeader(name: ResponseHeaderName, value: string | Array<string>): void;
-
-export { attachRouterServerSsrUtils }
-
-// @public (undocumented)
-export function clearResponseHeaders(headerNames?: Array<ResponseHeaderName>): void;
-
 export { createRequestHandler }
-
-// @public
-export function createServerEntry<TRegister = unknown>(entry: {
-    fetch: RequestHandler<TRegister>;
-}): {
-    fetch: RequestHandler<TRegister>;
-};
 
 // @public
 export function createStartHandler<TRegister = Register>(cbOrOptions: HandlerCallback<AnyRouter> | CreateStartHandlerOptions<TRegister>): RequestHandler<TRegister>;
@@ -102,47 +83,11 @@ export type EarlyHintsPhase = 'static' | 'dynamic';
 // @public
 export function getCookie(name: string): string | undefined;
 
-// @public
-export function getCookies(): Record<string, string>;
-
 // @public (undocumented)
 export function getRequest(): Request;
 
 // @public (undocumented)
 export function getRequestHeader(name: RequestHeaderName): string | undefined;
-
-// @public (undocumented)
-export function getRequestHeaders(): TypedHeaders<RequestHeaderMap>;
-
-// @public
-export function getRequestHost(opts?: {
-    xForwardedHost?: boolean;
-}): string;
-
-// @public (undocumented)
-export function getRequestIP(opts?: {
-    xForwardedFor?: boolean;
-}): string | undefined;
-
-// @public
-export function getRequestProtocol(opts?: {
-    xForwardedProto?: boolean;
-}): 'http' | 'https' | (string & {});
-
-// @public
-export function getRequestUrl(opts?: {
-    xForwardedHost?: boolean;
-    xForwardedProto?: boolean;
-}): URL;
-
-// @public (undocumented)
-export function getResponseHeader(name: ResponseHeaderName): string | undefined;
-
-// @public
-export function getResponseHeaders(): ReadonlyResponseHeaders;
-
-// @public (undocumented)
-export function getResponseStatus(): number;
 
 export { HandlerCallback }
 
@@ -150,20 +95,7 @@ export { HandlerCallback }
 export function handleStartError(error: unknown): Response;
 
 // @public (undocumented)
-export const HEADERS: {
-    readonly TSS_SHELL: 'X-TSS_SHELL';
-};
-
-// @public (undocumented)
 export type OnEarlyHints = (event: EarlyHintsEvent) => void | Promise<void>;
-
-// @public
-export type ReadonlyResponseHeaders = Omit<TypedHeaders<ResponseHeaderMap>, 'append' | 'delete' | 'set' | 'forEach'> & {
-    forEach: (callback: (value: string, name: ResponseHeaderName, headers: ReadonlyResponseHeaders) => void, thisArg?: unknown) => void;
-};
-
-// @public (undocumented)
-export function removeResponseHeader(name: ResponseHeaderName): void;
 
 // Warning: (ae-forgotten-export) The symbol "HasRequired" needs to be exported by the entry point index.d.ts
 //
@@ -215,15 +147,13 @@ export function setCookie(name: string, value: string, options?: CookieSerialize
 // @public (undocumented)
 export function setResponseHeader(name: ResponseHeaderName, value: string | Array<string>): void;
 
+// Warning: (ae-forgotten-export) The symbol "ReadonlyResponseHeaders" needs to be exported by the entry point index.d.ts
+//
 // @public (undocumented)
 export function setResponseHeaders(headers: TypedHeaders<ResponseHeaderMap> | ReadonlyResponseHeaders): void;
 
 // @public (undocumented)
 export function setResponseStatus(code?: number, text?: string): void;
-
-export { SsrStreamingConfig }
-
-export { SsrStreamingOption }
 
 // @public (undocumented)
 export type TransformAssetKind = TransformAssetsContext['kind'];
@@ -274,17 +204,6 @@ export type TransformAssetsOptions = (TransformAssetsOptionsBase & {
     createTransform: CreateTransformAssetsFn;
     transform?: never;
 });
-
-export { transformPipeableStreamWithRouter }
-
-export { transformReadableStreamWithRouter }
-
-// @public (undocumented)
-export const VIRTUAL_MODULES: {
-    readonly startManifest: 'tanstack-start-manifest:v';
-    readonly serverFnResolver: '#tanstack-start-server-fn-resolver';
-    readonly pluginAdapters: '#tanstack-start-plugin-adapters';
-};
 
 // Warnings were encountered during analysis:
 //

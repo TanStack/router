@@ -1,15 +1,12 @@
 import { createFileRoute } from '@tanstack/vue-router'
 import { createServerFn } from '@tanstack/vue-start'
-import {
-  getRequestHeaders,
-  setResponseHeader,
-} from '@tanstack/vue-start/server'
+import { getRequest, setResponseHeader } from '@tanstack/vue-start/server'
 import type { RequestHeaderName } from '@tanstack/vue-start/server'
 import { defineComponent, ref } from 'vue'
 
 export const getTestHeaders = createServerFn().handler(() => {
   setResponseHeader('x-test-header', 'test-value')
-  const reqHeaders = Object.fromEntries(getRequestHeaders().entries())
+  const reqHeaders = Object.fromEntries(getRequest().headers.entries())
 
   return {
     serverHeaders: reqHeaders,

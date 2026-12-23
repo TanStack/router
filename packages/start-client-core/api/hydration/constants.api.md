@@ -10,15 +10,6 @@
 
 ```ts
 
-// @public (undocumented)
-export const hydrateIdAttribute = "data-ts-hydrate-id";
-
-// @public (undocumented)
-export const hydrateInteractionEventsAttribute = "data-ts-hydrate-interaction-events";
-
-// @public (undocumented)
-export const hydrateWhenAttribute = "data-ts-hydrate-when";
-
 // (No @packageDocumentation comment for this package)
 
 ```
