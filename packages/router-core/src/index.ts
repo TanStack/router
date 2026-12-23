@@ -4,6 +4,8 @@ export { TSR_DEFERRED_PROMISE, defer } from './defer'
 export type { DeferredPromiseState, DeferredPromise } from './defer'
 export { invariant } from './invariant'
 export { preloadWarning } from './link'
+export { getLinkState as _getLinkState } from './link-state'
+export type { LinkState as _LinkState } from './link-state'
 export type {
   IsRequiredParams,
   AddTrailingSlash,
