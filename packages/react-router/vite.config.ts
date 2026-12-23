@@ -1,18 +1,8 @@
 import { fileURLToPath } from 'node:url'
-import { configDefaults, defineConfig } from 'vitest/config'
+import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
+import { vmProjects } from '../../scripts/vitest-projects.js'
 import packageJson from './package.json'
-
-/**
- * Tests that replace `window` or use the web streams of Node.js.
- * They run in a process of their own, all others in the faster `vmThreads` pool.
- */
-const processTests = [
-  'component-preload-retry.test.tsx',
-  'issue-8487-lazy-use-warning.test.tsx',
-  'not-found-route-context.test.tsx',
-  'renderRouterToStream*.test.tsx',
-]
 
 export default defineConfig({
   plugins: [react()],
@@ -37,24 +27,6 @@ export default defineConfig({
       },
     ],
     setupFiles: ['./tests/jest-dom.setup.ts', './tests/setupTests.tsx'],
-    projects: [
-      {
-        extends: true,
-        test: {
-          name: 'vm',
-          pool: 'vmThreads',
-          benchmark: { include: [] },
-          exclude: [...configDefaults.exclude, ...processTests],
-        },
-      },
-      {
-        extends: true,
-        test: {
-          name: 'process',
-          include: processTests,
-          typecheck: { enabled: false },
-        },
-      },
-    ],
+    ...vmProjects(fileURLToPath(new URL('./tests', import.meta.url))),
   },
 })

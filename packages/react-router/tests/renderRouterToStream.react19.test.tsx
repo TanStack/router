@@ -1,3 +1,4 @@
+// @module-tag process
 import { setImmediate } from 'node:timers/promises'
 import { Suspense } from 'react'
 import { afterEach, describe, expect, test, vi } from 'vitest'

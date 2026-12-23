@@ -1,3 +1,4 @@
+// @module-tag process
 // On-demand backpressure test for transformReadableStreamWithRouter.
 //
 // NOT run in CI by default. To execute:

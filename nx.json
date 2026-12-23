@@ -81,6 +81,7 @@
         "default",
         "^production",
         "{workspaceRoot}/eslint.config.js",
+        "{workspaceRoot}/scripts/vitest-projects.js",
         "dependentTaskOutputs"
       ],
       "outputs": ["{projectRoot}/coverage"]
