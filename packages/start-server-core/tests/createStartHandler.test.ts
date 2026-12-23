@@ -3921,6 +3921,59 @@ describe('createStartHandler direct server routes', () => {
     },
   )
 
+  it('runs shared request and route middleware once per request', async () => {
+    const events: Array<string> = []
+    const globalMiddleware = createMiddleware().server(({ next }) => {
+      events.push('global')
+      return next()
+    })
+    const sharedRouteMiddleware = createMiddleware().server(({ next }) => {
+      events.push('route')
+      return next()
+    })
+    startMocks.requestMiddleware = [globalMiddleware]
+    const root = new BaseRootRoute({
+      server: { middleware: [sharedRouteMiddleware] },
+    })
+    const itemsRoute = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/api/items',
+      server: {
+        middleware: [sharedRouteMiddleware],
+        handlers: ({ createHandlers }) =>
+          createHandlers({
+            GET: {
+              middleware: [globalMiddleware, sharedRouteMiddleware],
+              handler: () => {
+                events.push('handler')
+                return Response.json({ ok: true })
+              },
+            },
+          }),
+      },
+    })
+    startMocks.router = new RouterCore(
+      {
+        isServer: true,
+        history: createMemoryHistory({ initialEntries: ['/api/items'] }),
+        routeTree: root.addChildren([itemsRoute]),
+      },
+      getStoreConfig,
+    )
+    const handler = createTestStartHandler(
+      () => new Response('must not render'),
+    )
+
+    const response = await handler(
+      new Request('http://localhost/api/items'),
+      {},
+    )
+
+    expect(response.status).toBe(200)
+    await expect(response.json()).resolves.toEqual({ ok: true })
+    expect(events).toEqual(['global', 'route', 'handler'])
+  })
+
   it('disposes a thrown sole-terminal response when the request aborts after the fast-path check', async () => {
     const requestController = new AbortController()
     const cancellation = new Error('request disconnected')

@@ -1196,6 +1196,9 @@ async function handleServerRoutes({
 
   // Collect and dedupe route middlewares
   const routeMiddlewares: Array<AnyMiddlewareServerFn> = []
+  const seenRouteMiddlewares = new Set<AnyRequestMiddleware>(
+    executedRequestMiddlewares ?? [],
+  )
   let terminalHandler: TODO = (ctx: TODO) =>
     executeRouter(ctx.context, matchedRoutes, router)
   let terminalNext: TODO
@@ -1207,11 +1210,13 @@ async function handleServerRoutes({
       | Array<AnyRequestMiddleware>
       | undefined
     if (serverMiddleware) {
-      const flattened = flattenMiddlewares(serverMiddleware)
+      const flattened = flattenMiddlewares(
+        serverMiddleware,
+        undefined,
+        seenRouteMiddlewares,
+      )
       for (const m of flattened) {
-        if (!executedRequestMiddlewares?.has(m)) {
-          routeMiddlewares.push(m.options.server)
-        }
+        routeMiddlewares.push(m.options.server)
       }
     }
   }
@@ -1236,7 +1241,11 @@ async function handleServerRoutes({
 
       if (typeof handler !== 'function') {
         if (handler.middleware?.length) {
-          const handlerMiddlewares = flattenMiddlewares(handler.middleware)
+          const handlerMiddlewares = flattenMiddlewares(
+            handler.middleware,
+            undefined,
+            seenRouteMiddlewares,
+          )
           for (const m of handlerMiddlewares) {
             routeMiddlewares.push(m.options.server)
           }
