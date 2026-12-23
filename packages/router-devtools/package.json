@@ -28,7 +28,7 @@
     "test:eslint": "eslint ./src",
     "test:types": "tsc",
     "test:build": "publint --strict && attw --ignore-rules no-resolution --pack .",
-    "build": "vite build"
+    "build": "tsdown"
   },
   "type": "module",
   "types": "./dist/esm/index.d.ts",
@@ -63,7 +63,6 @@
     "react": "catalog:",
     "react-dom": "catalog:",
     "vite": "catalog:",
-    "@tanstack/vite-config": "catalog:",
     "vitest": "catalog:",
     "@eslint-react/eslint-plugin": "catalog:",
     "eslint-plugin-react-hooks": "catalog:",

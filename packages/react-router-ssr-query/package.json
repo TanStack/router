@@ -30,7 +30,7 @@
     "test:unit": "exit 0; vitest",
     "test:unit:dev": "pnpm run test:unit --watch",
     "test:build": "publint --strict && attw --ignore-rules no-resolution --pack .",
-    "build": "vite build"
+    "build": "tsdown"
   },
   "type": "module",
   "types": "dist/esm/index.d.ts",
@@ -67,7 +67,6 @@
     "@tanstack/react-router": "workspace:*",
     "@tanstack/react-query": ">=5.102.0",
     "vite": "*",
-    "@tanstack/vite-config": "catalog:",
     "vitest": "catalog:",
     "jsdom": "catalog:",
     "@eslint-react/eslint-plugin": "catalog:",

@@ -6,5 +6,5 @@
       "@tanstack/start-fn-stubs": ["./src/index.ts"]
     }
   },
-  "include": ["src", "tests", "vite.config.ts"]
+  "include": ["src", "tests", "vite.config.ts", "tsdown.config.ts"]
 }

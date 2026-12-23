@@ -28,7 +28,7 @@
     "test": "pnpm test:build",
     "test:unit": "vitest",
     "test:build": "publint --strict && attw --ignore-rules no-resolution --pack .",
-    "build": "vite build && vite build -c vite.config.server-entry.ts"
+    "build": "tsdown"
   },
   "type": "module",
   "types": "dist/esm/index.d.ts",
@@ -89,8 +89,8 @@
     },
     "./server-entry": {
       "import": {
-        "types": "./dist/default-entry/esm/server.d.ts",
-        "default": "./dist/default-entry/esm/server.js"
+        "types": "./dist/esm/default-entry/server.d.ts",
+        "default": "./dist/esm/default-entry/server.js"
       }
     },
     "./server-only": {
@@ -132,7 +132,6 @@
     "@tanstack/router-utils": "workspace:*",
     "@types/node": ">=20",
     "vite": "*",
-    "@tanstack/vite-config": "catalog:",
     "vitest": "catalog:",
     "jsdom": "catalog:",
     "@eslint-react/eslint-plugin": "catalog:",

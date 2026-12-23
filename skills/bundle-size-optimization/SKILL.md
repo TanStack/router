@@ -9,7 +9,7 @@ description: Use when working in this repository on emitted JS size, bundle regr
 
 Optimize measured client bundles, not source text. The source of truth is `@benchmarks/bundle-size:measure`, `benchmarks/bundle-size/results/current.json`, and emitted JS in `benchmarks/bundle-size/dist/`.
 Use `benchmark:bundle-size:run` for snapshots you report. It uses the same measurement script and builds the selected packages through Nx.
-For the inner edit loop and for attribution, use the variant tools below (`probe`, `heatmap`, `branch-diff`, `hunks`). They rebuild only changed packages with Vite, cache the builds, and finish in seconds. `benchmarks/bundle-size/README.md` under "Fast Iteration and Attribution Tools" explains how they work, their output, and their accuracy caveats.
+For the inner edit loop and for attribution, use the variant tools below (`probe`, `heatmap`, `branch-diff`, `hunks`). They rebuild only changed packages with `tsdown`, cache the builds, and finish in seconds. `benchmarks/bundle-size/README.md` under "Fast Iteration and Attribution Tools" explains how they work, their output, and their accuracy caveats.
 
 ## Choosing a candidate
 

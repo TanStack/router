@@ -29,7 +29,7 @@
     "test:unit": "vitest",
     "test:types": "tsc",
     "test:build": "publint --strict && attw --ignore-rules no-resolution --pack .",
-    "build": "vite build"
+    "build": "tsdown"
   },
   "type": "module",
   "types": "./dist/esm/index.d.ts",
@@ -63,7 +63,6 @@
     "solid-js": "^2.0.0",
     "vite": "*",
     "@solidjs/vite-plugin": "^3.0.1",
-    "@tanstack/vite-config": "catalog:",
     "vitest": "catalog:",
     "jsdom": "catalog:",
     "@arethetypeswrong/cli": "catalog:",
@@ -77,6 +76,16 @@
   "peerDependenciesMeta": {
     "csstype": {
       "optional": true
+    }
+  },
+  "nx": {
+    "targets": {
+      "test:unit": {
+        "dependsOn": [
+          "^build",
+          "build"
+        ]
+      }
     }
   }
 }

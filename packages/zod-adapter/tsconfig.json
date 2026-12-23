@@ -6,5 +6,5 @@
       "@tanstack/zod-adapter": ["./src/index.ts"]
     }
   },
-  "include": ["src", "tests", "vite.config.ts"]
+  "include": ["src", "tests", "vite.config.ts", "tsdown.config.ts"]
 }
