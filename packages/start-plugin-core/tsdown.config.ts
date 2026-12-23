@@ -10,5 +10,4 @@ export default packageConfig({
     './src/rsbuild/import-protection-loader.ts',
     './src/rsbuild/start-compiler-metadata-loader.ts',
   ],
-  cjs: false,
 })

@@ -22,7 +22,6 @@ export default packageConfig({
     './src/server-only.ts',
     './src/client-only.ts',
   ],
-  cjs: false,
   copy: {
     from: 'src/default-entry/*.{ts,tsx}',
     to: 'dist/plugin/default-entry',

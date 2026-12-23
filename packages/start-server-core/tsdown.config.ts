@@ -11,5 +11,4 @@ export default packageConfig({
     './src/fake-start-server-fn-resolver.ts',
     './src/empty-plugin-adapters.ts',
   ],
-  cjs: false,
 })

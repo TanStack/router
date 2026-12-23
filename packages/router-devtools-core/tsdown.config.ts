@@ -5,6 +5,7 @@ import { packageConfig } from '../../scripts/tsdown-config.js'
 
 export default packageConfig({
   entry: './src/index.tsx',
+  cjs: true,
   unbundle: false,
   // The devtools ship their own Solid 2, everything else is external.
   deps: { neverBundle: [/^@tanstack\//, 'csstype'], onlyBundle: false },

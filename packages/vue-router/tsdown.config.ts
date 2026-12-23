@@ -8,6 +8,5 @@ export default packageConfig({
     './src/ssr/client.ts',
     './src/ssr/server.ts',
   ],
-  cjs: false,
   plugins: [vueJsx()],
 })

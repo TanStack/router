@@ -12,7 +12,6 @@ export default packageConfig({
     './src/rsbuild/ssr-decode.ts',
     './src/rsbuild/browser-decode.ts',
   ],
-  cjs: false,
   tsconfig: 'tsconfig.json',
   copy: { from: 'src/entry/*.{ts,tsx}', to: 'dist/plugin/entry' },
 })

@@ -15,7 +15,6 @@ export default packageConfig({
     './src/server-only.ts',
     './src/client-only.ts',
   ],
-  cjs: false,
   plugins: [vueJsx()],
   copy: {
     from: 'src/default-entry/*.{ts,tsx}',

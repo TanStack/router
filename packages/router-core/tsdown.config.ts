@@ -13,6 +13,7 @@ export default packageConfig({
     './src/isServer/client.ts',
     './src/isServer/development.ts',
   ],
+  cjs: true,
   plugins: [
     {
       // Vite ignores the query when it loads a file. Rolldown does not.

@@ -12,5 +12,4 @@ export default packageConfig({
     './src/fake-entries/router.ts',
     './src/empty-plugin-adapters.ts',
   ],
-  cjs: false,
 })

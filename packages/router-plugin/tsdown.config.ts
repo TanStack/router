@@ -9,4 +9,5 @@ export default packageConfig({
     './src/webpack.ts',
     './src/esbuild.ts',
   ],
+  cjs: true,
 })

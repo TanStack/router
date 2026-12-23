@@ -5,13 +5,13 @@ const require = createRequire(import.meta.url)
 
 /**
  * The build shared by all published packages: one output file per source file
- * in `dist/esm` and `dist/cjs`, each with its declarations.
+ * in `dist/esm`, each with its declarations.
  *
  * @param {import('tsdown').UserConfig & { cjs?: boolean }} options
- * `cjs: false` builds ESM only. Everything else is passed to tsdown.
+ * `cjs: true` also builds CommonJS to `dist/cjs`. Everything else is passed to tsdown.
  * @returns {import('tsdown').UserConfig}
  */
-export function packageConfig({ cjs = true, ...options }) {
+export function packageConfig({ cjs = false, ...options }) {
   return {
     tsconfig: 'tsconfig.build.json',
     format: {
