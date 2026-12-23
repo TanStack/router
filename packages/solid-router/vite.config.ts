@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig, mergeConfig } from 'vitest/config'
 import { tanstackViteConfig } from '@tanstack/vite-config'
 import solid from 'vite-plugin-solid'
@@ -39,6 +40,15 @@ const config = defineConfig(({ mode }) => {
       watch: false,
       environment: 'jsdom',
       typecheck: { enabled: true },
+      // Type tests import the package by name; resolve it to the source, not to dist
+      alias: [
+        {
+          find: new RegExp(`^${packageJson.name}$`),
+          replacement: fileURLToPath(
+            new URL('./src/index.tsx', import.meta.url),
+          ),
+        },
+      ],
       setupFiles: ['./tests/jest-dom.setup.ts', './tests/setupTests.tsx'],
       server: {
         deps: {

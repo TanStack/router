@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { z } from 'zod'
 import { virtualRootRouteSchema } from './filesystem/virtual/config'
 import type { GeneratorPlugin } from './plugin/types'
+import type { VirtualRootRoute } from '@tanstack/virtual-file-routes'
 
 const tokenJsonRegexSchema = z.object({
   regex: z.string(),
@@ -19,9 +20,19 @@ export type TokenMatcherJson = string | z.infer<typeof tokenJsonRegexSchema>
 
 export type TokenMatcher = z.infer<typeof tokenMatcherSchema>
 
+/**
+ * Packages that build on our config schema publish declarations that name this
+ * type. It is declared here, so that they name it through this package, and not
+ * through `@tanstack/virtual-file-routes`, which they do not depend on.
+ */
+export interface VirtualRouteConfig extends VirtualRootRoute {}
+
+const virtualRouteConfigSchema: z.ZodType<VirtualRouteConfig> =
+  virtualRootRouteSchema
+
 export const baseConfigSchema = z.object({
   target: z.enum(['react', 'solid', 'vue']).optional().default('react'),
-  virtualRouteConfig: virtualRootRouteSchema.or(z.string()).optional(),
+  virtualRouteConfig: virtualRouteConfigSchema.or(z.string()).optional(),
   routeFilePrefix: z.string().optional(),
   routeFileIgnorePrefix: z.string().optional().default('-'),
   routeFileIgnorePattern: z.string().optional(),

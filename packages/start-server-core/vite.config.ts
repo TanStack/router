@@ -12,6 +12,13 @@ const config = defineConfig({
     name: packageJson.name,
     watch: false,
     environment: 'jsdom',
+    // Type tests import the package by name; resolve it to the source, not to dist
+    alias: [
+      {
+        find: new RegExp(`^${packageJson.name}$`),
+        replacement: fileURLToPath(new URL('./src/index.tsx', import.meta.url)),
+      },
+    ],
   },
 })
 

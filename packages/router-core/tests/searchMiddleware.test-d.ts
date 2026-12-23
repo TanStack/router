@@ -5,7 +5,7 @@ import {
   retainSearchParams,
   stripSearchParams,
   type ValidatorAdapter,
-} from '../src'
+} from '@tanstack/router-core'
 
 describe('search middlewares', () => {
   test('should use search validator output for middleware context', () => {

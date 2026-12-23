@@ -3,7 +3,10 @@
   "compilerOptions": {
     "jsx": "preserve",
     "jsxImportSource": "vue",
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@tanstack/vue-router": ["./src/index.tsx"]
+    }
   },
   "include": ["src", "tests", "vite.config.ts", "eslint.config.ts"]
 }

@@ -1,6 +1,10 @@
 import { expectTypeOf, test } from 'vitest'
-import { CatchBoundary, createRootRoute, createRouter } from '../src'
-import type { ErrorComponentProps } from '../src'
+import {
+  CatchBoundary,
+  createRootRoute,
+  createRouter,
+} from '@tanstack/solid-router'
+import type { ErrorComponentProps } from '@tanstack/solid-router'
 
 test('Solid boundary errors default to Error', () => {
   expectTypeOf<ErrorComponentProps['error']>().toEqualTypeOf<Error>()
