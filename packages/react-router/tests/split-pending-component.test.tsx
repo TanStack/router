@@ -61,6 +61,7 @@ async function navigateToPosts(
     path: '/posts',
     loader: () => loader,
     component: lazyRouteComponent(importChunk, 'Posts'),
+    errorComponent: ({ error }) => <p>{String(error)}</p>,
     ...(pending !== 'defaultPendingComponent' && {
       pendingComponent: PostsPending,
     }),
@@ -118,18 +119,42 @@ test.each(['pendingComponent', 'defaultPendingComponent'] as const)(
   },
 )
 
-test('a pendingComponent with its own preload is offered once that resolves', async () => {
-  const preload = createControlledPromise<void>()
+test.each(['resolves', 'rejects'] as const)(
+  'a pendingComponent with its own preload is offered once that %s',
+  async (outcome) => {
+    const preload = createControlledPromise<void>()
+    const PostsPending = Object.assign(postsChunk.PostsPending.bind(null), {
+      preload: () => preload,
+    })
+    await navigateToPosts(() => Promise.resolve(postsChunk), PostsPending)
+
+    await advance(pendingMs)
+    expect(screen.getByText('Home')).toBeVisible()
+
+    if (outcome === 'resolves') {
+      preload.resolve()
+    } else {
+      preload.reject(new Error('preload failed'))
+    }
+    await advance(0)
+    expect(screen.getByText('Header')).toBeVisible()
+    expect(screen.getByText('Posts pending')).toBeVisible()
+  },
+)
+
+test('a pendingComponent whose preload throws shows the route error', async () => {
   const PostsPending = Object.assign(postsChunk.PostsPending.bind(null), {
-    preload: () => preload,
+    preload: () => {
+      throw new Error('preload failed')
+    },
   })
-  await navigateToPosts(() => Promise.resolve(postsChunk), PostsPending)
+  const { loader, navigation } = await navigateToPosts(
+    () => Promise.resolve(postsChunk),
+    PostsPending,
+  )
 
-  await advance(pendingMs)
-  expect(screen.getByText('Home')).toBeVisible()
-
-  preload.resolve()
-  await advance(0)
+  loader.resolve()
+  await act(() => navigation())
   expect(screen.getByText('Header')).toBeVisible()
-  expect(screen.getByText('Posts pending')).toBeVisible()
+  expect(screen.getByText('Error: preload failed')).toBeVisible()
 })

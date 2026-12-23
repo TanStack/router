@@ -1513,12 +1513,15 @@ function offerPending(
       return
     }
     // A fallback that suspends would reveal the boundary above it instead.
-    const loading = component !== loaded && component.preload?.()
+    let loading: Promise<void> | undefined
+    try {
+      loading = component === loaded ? undefined : component.preload?.()
+    } catch {
+      // The route's own chunk loading reports a preload that throws.
+    }
     if (loading) {
-      loading.then(
-        () => offerPending(router, tx, component),
-        () => {},
-      )
+      const offer = () => offerPending(router, tx, component)
+      loading.then(offer, offer)
       return
     }
     const min =
