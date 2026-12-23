@@ -1200,18 +1200,23 @@ async function handleServerRoutes({
     executeRouter(ctx.context, matchedRoutes, router)
   let terminalNext: TODO
 
-  // Collect middleware from matched routes, filtering out those already executed
-  // in the request phase
+  // Collect middleware from matched routes and the handler, skipping any that
+  // already ran in the request phase or were collected from another route
+  const seenMiddlewares = new Set<AnyRequestMiddleware>(
+    executedRequestMiddlewares,
+  )
   for (const route of matchedRoutes) {
     const serverMiddleware = route.options.server?.middleware as
       | Array<AnyRequestMiddleware>
       | undefined
     if (serverMiddleware) {
-      const flattened = flattenMiddlewares(serverMiddleware)
+      const flattened = flattenMiddlewares(
+        serverMiddleware,
+        undefined,
+        seenMiddlewares,
+      )
       for (const m of flattened) {
-        if (!executedRequestMiddlewares?.has(m)) {
-          routeMiddlewares.push(m.options.server)
-        }
+        routeMiddlewares.push(m.options.server)
       }
     }
   }
@@ -1236,7 +1241,11 @@ async function handleServerRoutes({
 
       if (typeof handler !== 'function') {
         if (handler.middleware?.length) {
-          const handlerMiddlewares = flattenMiddlewares(handler.middleware)
+          const handlerMiddlewares = flattenMiddlewares(
+            handler.middleware,
+            undefined,
+            seenMiddlewares,
+          )
           for (const m of handlerMiddlewares) {
             routeMiddlewares.push(m.options.server)
           }
