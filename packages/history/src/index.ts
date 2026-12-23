@@ -746,7 +746,7 @@ class ServerHistory implements RouterHistory {
   }
 }
 
-/** A fixed request location; server navigation is a no-op. */
+/** @internal A fixed request location; server navigation is a no-op. */
 export function createServerHistory(href: string): RouterHistory {
   return new ServerHistory(parseHref(href, undefined))
 }

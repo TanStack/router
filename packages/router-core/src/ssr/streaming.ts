@@ -30,7 +30,6 @@ type StreamingMatchFields<TMatch> = {
 type IncompleteMatch =
   | { readonly status: Exclude<AnyRouteMatch['status'], 'success'> }
   | { readonly ssr: false }
-  | { readonly _notFound: true }
 
 type IncompleteContext<T extends AnyRoute['types']> = PartialMergeAllObject<
   | BeforeLoadContextParameter<
@@ -47,14 +46,12 @@ type StreamingParams<
   TBranch = InferAllParams<ParseRoute<T>>,
 > = Readonly<Pick<TBranch, keyof T['types']['allParams'] & keyof TBranch>>
 
-// A root not-found can have success status without completing beforeLoad.
 type StreamingMatch<T extends AnyRoute> = T extends AnyRoute
   ? StreamingMatchFields<MakeRouteMatchFromRoute<T>> &
       (
         | {
             readonly status: 'success'
             readonly ssr: true | 'data-only'
-            readonly _notFound?: false
             readonly context: Readonly<T['types']['allContext']>
             readonly params: StreamingParams<T>
             readonly search: Readonly<T['types']['fullSearchSchema']>
@@ -89,7 +86,7 @@ export function defaultStreaming(request: Request) {
   return !isbot(request.headers.get('User-Agent'))
 }
 
-/** @private Direct renderers can be used without a request handler. */
+/** @internal Direct renderers can be used without a request handler. */
 export function shouldStreamRender(router: AnyRouter, request: Request) {
   const ssr = router.serverSsr
   return ssr?._streamingReady

@@ -160,7 +160,7 @@ export interface RouteMatch<
   invalid: boolean
   /** @internal */
   headers?: Record<string, string>
-  /** @internal */
+  /** @internal Set when this match renders its not-found boundary. */
   _notFound?: boolean
   staticData: StaticDataRouteOption
   /** This attribute is not reactive */

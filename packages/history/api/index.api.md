@@ -40,9 +40,6 @@ export function createMemoryHistory(opts?: {
     initialIndex?: number;
 }): RouterHistory;
 
-// @public
-export function createServerHistory(href: string): RouterHistory;
-
 // @public (undocumented)
 export type HistoryAction = 'PUSH' | 'REPLACE' | 'FORWARD' | 'BACK' | 'GO';
 
