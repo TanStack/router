@@ -6,6 +6,27 @@ verifyDepsBeforeRun: error
 blockExoticSubdeps: true
 trustPolicy: 'no-downgrade'
 
+minimumReleaseAgeExclude:
+  - 'vite@8.5.0-beta.0' # first release with the renderBuiltUrl hook (vitejs/vite#24443), needed for deployment metadata
+  # rolldown 1.6.0 is required by vite@8.5.0-beta.0
+  - 'rolldown@1.6.0'
+  - '@rolldown/binding-android-arm-eabi@1.6.0'
+  - '@rolldown/binding-android-arm64@1.6.0'
+  - '@rolldown/binding-darwin-arm64@1.6.0'
+  - '@rolldown/binding-darwin-x64@1.6.0'
+  - '@rolldown/binding-freebsd-x64@1.6.0'
+  - '@rolldown/binding-linux-arm-gnueabihf@1.6.0'
+  - '@rolldown/binding-linux-arm64-gnu@1.6.0'
+  - '@rolldown/binding-linux-arm64-musl@1.6.0'
+  - '@rolldown/binding-linux-ppc64-gnu@1.6.0'
+  - '@rolldown/binding-linux-s390x-gnu@1.6.0'
+  - '@rolldown/binding-linux-x64-gnu@1.6.0'
+  - '@rolldown/binding-linux-x64-musl@1.6.0'
+  - '@rolldown/binding-openharmony-arm64@1.6.0'
+  - '@rolldown/binding-wasm32-wasi@1.6.0'
+  - '@rolldown/binding-win32-arm64-msvc@1.6.0'
+  - '@rolldown/binding-win32-x64-msvc@1.6.0'
+
 trustPolicyExclude:
   - 'chokidar@4.0.3' # known to be safe, installed by sass, prisma, netlify... no planned releases in v4, packages is on v5 now
   - 'semver@6.3.1' # installed by babel, ecosystem has been on v7 for 7 years now, but babel is horribly out of date, 6.3.1 is the latest v6 and was released 3 years ago
@@ -61,7 +82,7 @@ catalog:
   rimraf: ^6.1.2
   solid-js: 1.9.12
   tinyglobby: ^0.2.17
-  vite: ^8.3.8
+  vite: 8.5.0-beta.0
   vite-plugin-solid: 2.11.10
   vitest: ^5.1.1
   vue: ^3.5.25
