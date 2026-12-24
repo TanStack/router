@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
 import {
   BaseRootRoute,
@@ -562,6 +570,38 @@ describe('hydrate', () => {
     expect(loaderData).toBeInstanceOf(AdaptedValue)
     expect(loaderData).toEqual(new AdaptedValue('server loader data'))
     expect(clientLoader).not.toHaveBeenCalled()
+  })
+
+  it('does not report failed deferred data as unhandled before the app reads it', async () => {
+    const onUnhandledRejection = vi.fn()
+    process.on('unhandledRejection', onUnhandledRejection)
+    onTestFinished(() => {
+      process.off('unhandledRejection', onUnhandledRejection)
+    })
+
+    const deferred = Promise.reject(new Error('request failed'))
+    // Only the promise that the script creates in the page matters here.
+    deferred.catch(() => {})
+    const rootRoute = new BaseRootRoute({})
+    const indexRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      loader: () => ({ deferred }),
+    })
+    const serverRouter = createTestRouter({
+      routeTree: rootRoute.addChildren([indexRoute]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      isServer: true,
+    })
+
+    const bootstrap = await dehydrateToBootstrap(serverRouter, testManifest)
+    // Node reports unhandled rejections once the microtasks have run.
+    await new Promise((resolve) => setTimeout(resolve))
+
+    expect(onUnhandledRejection).not.toHaveBeenCalled()
+    await expect(bootstrap.router?.matches[1]?.l.deferred).rejects.toThrow(
+      'request failed',
+    )
   })
 
   it('round-trips a server root notFound lane as _notFound', async () => {
