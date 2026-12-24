@@ -1,113 +1,144 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runWithStartContext } from '@tanstack/start-storage-context'
-import { serverFnFetcher } from '../src/client-rpc/serverFnFetcher'
+import { createClientRpc } from '../src/client-rpc/createClientRpc'
 import { X_TSS_RAW_RESPONSE } from '../src/constants'
-import type { ResolvedDeploymentMetadata } from '../src/deployment-metadata'
+import type {
+  FetchCarrier,
+  NavigationCarrier,
+} from '../src/deployment-metadata'
 
 // Stands in for the module the Start plugin generates at build time.
 const deploymentMetadataModule = vi.hoisted(() => ({
-  current: null as ResolvedDeploymentMetadata | null,
+  navigation: null as NavigationCarrier | null,
+  fetch: null as FetchCarrier | null,
 }))
 
 vi.mock('#tanstack-start-deployment-metadata', () => ({
-  get deploymentMetadata() {
-    return deploymentMetadataModule.current
+  subresourceCarrier: null,
+  get navigationCarrier() {
+    return deploymentMetadataModule.navigation
+  },
+  get fetchCarrier() {
+    return deploymentMetadataModule.fetch
   },
 }))
 
-function setDeploymentMetadata(metadata: ResolvedDeploymentMetadata) {
-  deploymentMetadataModule.current = metadata
-}
+const queryCarrier = { type: 'query', query: 'dpl=dpl_123' } as const
+const headerCarrier = {
+  type: 'header',
+  name: 'x-deployment-id',
+  value: 'dpl_123',
+} as const
 
-async function captureRequest(
-  url: string,
-  first: Record<string, unknown>,
-): Promise<{ url: string; headers: Headers }> {
-  const handler = vi.fn(
-    async (_url: string, _requestInit: RequestInit) =>
-      new Response(null, { headers: { [X_TSS_RAW_RESPONSE]: 'true' } }),
-  )
+const fetchSpy = vi.fn(
+  async (_url: string, _requestInit?: RequestInit) =>
+    new Response(null, { headers: { [X_TSS_RAW_RESPONSE]: 'true' } }),
+)
+
+async function callServerFn(first: Record<string, unknown>) {
+  const serverFn = createClientRpc('test')
 
   await runWithStartContext({ startOptions: undefined } as any, () =>
-    serverFnFetcher(url, [first], handler),
+    serverFn(first),
   )
 
-  const [requestUrl, requestInit] = handler.mock.calls[0]!
-  return { url: requestUrl, headers: new Headers(requestInit.headers) }
+  const [requestUrl, requestInit] = fetchSpy.mock.calls[0]!
+  return {
+    fnUrl: serverFn.url,
+    requestUrl,
+    headers: new Headers(requestInit?.headers),
+  }
 }
 
-afterEach(() => {
-  deploymentMetadataModule.current = null
+beforeEach(() => {
+  vi.stubEnv('TSS_SERVER_FN_BASE', '/_serverFn/')
+  vi.stubGlobal('fetch', fetchSpy)
 })
 
-describe('serverFnFetcher deployment metadata', () => {
-  it('sends the deployment value in a header carrier', async () => {
-    setDeploymentMetadata({
-      value: 'dpl_123',
-      carriers: [
-        { type: 'header', name: 'x-deployment-id' },
-        { type: 'query', name: '__deployment_id' },
-      ],
-    })
+afterEach(() => {
+  deploymentMetadataModule.navigation = null
+  deploymentMetadataModule.fetch = null
+  fetchSpy.mockClear()
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+})
 
-    const request = await captureRequest('/_serverFn/test', {
+describe('createClientRpc deployment metadata', () => {
+  it('tags serverFn.url with the query and fetches the untagged url with the preferred header', async () => {
+    deploymentMetadataModule.navigation = queryCarrier
+    deploymentMetadataModule.fetch = headerCarrier
+
+    const { fnUrl, requestUrl, headers } = await callServerFn({
       method: 'POST',
     })
 
-    expect(request.headers.get('x-deployment-id')).toBe('dpl_123')
-    expect(request.url).toBe('/_serverFn/test')
+    expect(fnUrl).toBe('/_serverFn/test?dpl=dpl_123')
+    expect(requestUrl).toBe('/_serverFn/test')
+    expect(headers.get('x-deployment-id')).toBe('dpl_123')
   })
 
-  it('sends the deployment value in a query carrier', async () => {
-    setDeploymentMetadata({
-      value: 'dpl_123',
-      carriers: [{ type: 'query', name: '__deployment_id' }],
-    })
+  it('fetches the tagged url without a header when the query is preferred', async () => {
+    const encoded = { type: 'query', query: 'dpl=dpl+1%262' } as const
+    deploymentMetadataModule.navigation = encoded
+    deploymentMetadataModule.fetch = encoded
 
-    const request = await captureRequest('/_serverFn/test', {
+    const { fnUrl, requestUrl, headers } = await callServerFn({
       method: 'POST',
     })
 
-    expect(request.url).toBe('/_serverFn/test?__deployment_id=dpl_123')
-    expect(request.headers.has('__deployment_id')).toBe(false)
+    expect(fnUrl).toBe('/_serverFn/test?dpl=dpl+1%262')
+    expect(requestUrl).toBe(fnUrl)
+    expect(
+      new URL(requestUrl, 'http://localhost').searchParams.get('dpl'),
+    ).toBe('dpl 1&2')
+    expect(headers.has('x-deployment-id')).toBe(false)
   })
 
-  it('keeps the GET payload after a query carrier', async () => {
-    setDeploymentMetadata({
-      value: 'dpl_123',
-      carriers: [{ type: 'query', name: '__deployment_id' }],
-    })
+  it('keeps the GET payload after the query', async () => {
+    deploymentMetadataModule.fetch = queryCarrier
 
-    const request = await captureRequest('/_serverFn/test', {
+    const { requestUrl } = await callServerFn({
       method: 'GET',
       data: { id: 1 },
     })
 
-    const url = new URL(request.url, 'http://localhost')
-    expect(url.searchParams.get('__deployment_id')).toBe('dpl_123')
+    const url = new URL(requestUrl, 'http://localhost')
+    expect(url.searchParams.getAll('dpl')).toEqual(['dpl_123'])
     expect(url.searchParams.has('payload')).toBe(true)
   })
 
-  it('encodes carrier names and values in the query', async () => {
-    setDeploymentMetadata({
-      value: 'dpl 1&2',
-      carriers: [{ type: 'query', name: 'deploy id' }],
-    })
+  it('sends only the header when there is no query carrier', async () => {
+    deploymentMetadataModule.fetch = headerCarrier
 
-    const request = await captureRequest('/_serverFn/test', {
+    const { fnUrl, requestUrl, headers } = await callServerFn({
       method: 'POST',
     })
 
-    const url = new URL(request.url, 'http://localhost')
-    expect(url.searchParams.get('deploy id')).toBe('dpl 1&2')
+    expect(fnUrl).toBe('/_serverFn/test')
+    expect(requestUrl).toBe('/_serverFn/test')
+    expect(headers.get('x-deployment-id')).toBe('dpl_123')
   })
 
-  it('sends nothing without deployment metadata', async () => {
-    const request = await captureRequest('/_serverFn/test', {
+  it('drops cookie carriers', async () => {
+    deploymentMetadataModule.navigation = { type: 'cookie' }
+    deploymentMetadataModule.fetch = { type: 'cookie' }
+
+    const { fnUrl, requestUrl, headers } = await callServerFn({
       method: 'POST',
     })
 
-    expect(request.url).toBe('/_serverFn/test')
-    expect(request.headers.has('x-deployment-id')).toBe(false)
+    expect(fnUrl).toBe('/_serverFn/test')
+    expect(requestUrl).toBe('/_serverFn/test')
+    expect(headers.has('x-deployment-id')).toBe(false)
+  })
+
+  it('leaves urls and headers untouched without deployment metadata', async () => {
+    const { fnUrl, requestUrl, headers } = await callServerFn({
+      method: 'POST',
+    })
+
+    expect(fnUrl).toBe('/_serverFn/test')
+    expect(requestUrl).toBe('/_serverFn/test')
+    expect(headers.has('x-deployment-id')).toBe(false)
   })
 })

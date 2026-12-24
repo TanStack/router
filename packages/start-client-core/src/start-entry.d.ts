@@ -18,7 +18,13 @@ declare module '#tanstack-start-plugin-adapters' {
 }
 
 declare module '#tanstack-start-deployment-metadata' {
-  import type { ResolvedDeploymentMetadata } from './deployment-metadata'
+  import type {
+    FetchCarrier,
+    NavigationCarrier,
+    SubresourceCarrier,
+  } from './deployment-metadata'
 
-  export const deploymentMetadata: ResolvedDeploymentMetadata | null
+  export const subresourceCarrier: SubresourceCarrier | null
+  export const navigationCarrier: NavigationCarrier | null
+  export const fetchCarrier: FetchCarrier | null
 }

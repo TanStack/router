@@ -7,6 +7,7 @@ import {
   resolveManifestCssLink,
   rootRouteId,
 } from '@tanstack/router-core'
+import { applySubresourceCarrierToUrl } from '../deployment-metadata-module'
 import { processInlineCssUrls } from './inlineCss'
 import type {
   ManifestAssetLink,
@@ -15,6 +16,7 @@ import type {
   ScriptFormat,
 } from '@tanstack/router-core'
 import type { InlineCssTemplate } from './inlineCss'
+import type { SubresourceCarrier } from '../deployment-metadata-module'
 import type { NormalizedClientBuild, NormalizedClientChunk } from '../types'
 
 type RouteTreeRoute = {
@@ -264,7 +266,7 @@ export function buildStartManifest(options: {
   clientBuild: NormalizedClientBuild
   routeTreeRoutes: RouteTreeRoutes
   basePath: string
-  assetQuery?: string
+  subresourceCarrier?: SubresourceCarrier
   inlineCss?: InlineCssOptions
   scriptFormat?: ScriptFormat
   additionalRouteAssets?: Partial<
@@ -275,7 +277,7 @@ export function buildStartManifest(options: {
   const assetResolvers = createManifestAssetResolvers(
     options.basePath,
     scannedChunks.chunksByFileName,
-    options.assetQuery,
+    options.subresourceCarrier,
   )
 
   const routes = buildRouteManifestRoutes({
@@ -367,7 +369,7 @@ export function scanClientChunks(
 export function createManifestAssetResolvers(
   basePath: string,
   chunksByFileName: ReadonlyMap<string, NormalizedClientChunk>,
-  assetQuery?: string,
+  subresourceCarrier?: SubresourceCarrier,
 ): ManifestAssetResolvers {
   const assetPathByFileName = new Map<string, string>()
   const stylesheetLinkByFileName = new Map<string, ManifestCssLink>()
@@ -384,8 +386,10 @@ export function createManifestAssetResolvers(
       return cachedPath
     }
 
-    const path = joinURL(basePath, fileName)
-    const assetPath = assetQuery ? `${path}?${assetQuery}` : path
+    const assetPath = applySubresourceCarrierToUrl(
+      joinURL(basePath, fileName),
+      subresourceCarrier,
+    )
     assetPathByFileName.set(fileName, assetPath)
     return assetPath
   }

@@ -6,7 +6,6 @@ import {
 } from '@tanstack/router-core'
 import { createRawStreamDeserializePlugin } from '@tanstack/router-core/ssr/client'
 import { fromCrossJSON, toJSONAsync } from 'seroval'
-import { deploymentMetadata } from '#tanstack-start-deployment-metadata'
 import { getDefaultSerovalPlugins } from '../getDefaultSerovalPlugins'
 import {
   TSS_CONTENT_TYPE_FRAMED,
@@ -15,6 +14,7 @@ import {
   X_TSS_RAW_RESPONSE,
   X_TSS_SERIALIZED,
 } from '../constants'
+import { applyFetchCarrier } from './carriers'
 import { createFrameDecoder } from './frame-decoder'
 import type { FunctionMiddlewareClientFnOptions } from '../createMiddleware'
 import type { Plugin as SerovalPlugin } from 'seroval'
@@ -135,16 +135,7 @@ export async function serverFnFetcher(
   const headers = new Headers(first.headers)
   headers.set('x-tsr-serverFn', 'true')
 
-  if (deploymentMetadata) {
-    const carrier = deploymentMetadata.carriers[0]!
-    if (carrier.type === 'header') {
-      headers.set(carrier.name, deploymentMetadata.value)
-    }
-
-    if (carrier.type === 'query') {
-      url += `${url.includes('?') ? '&' : '?'}${encodeURIComponent(carrier.name)}=${encodeURIComponent(deploymentMetadata.value)}`
-    }
-  }
+  url = applyFetchCarrier(url, headers)
 
   if (!isFormData) {
     headers.set(

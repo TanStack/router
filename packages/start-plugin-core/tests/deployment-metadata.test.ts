@@ -5,8 +5,8 @@ import {
   discoverRequestMetadata,
 } from '../src/vite/deployment-metadata'
 import {
+  applySubresourceCarrierToUrl,
   generateDeploymentMetadataModule,
-  getDeploymentQuery,
   resolveDeploymentMetadata,
 } from '../src/deployment-metadata-module'
 
@@ -47,6 +47,14 @@ const unsupportedDeploymentRecord = {
   value: 'dpl_123',
   carriers: [{ type: 'header', name: 'x-deployment-id' }],
 } as unknown as DeploymentMetadata
+
+const headerCarrier = { type: 'header', name: 'x-deployment-id' } as const
+const queryCarrier = { type: 'query', name: 'dpl' } as const
+const cookieCarrier = {
+  type: 'cookie',
+  name: '__deployment_id',
+} as const satisfies RequestMetadataCarrier
+const noopEnable = () => {}
 
 let warn: ReturnType<typeof vi.spyOn>
 
@@ -112,25 +120,115 @@ describe('discoverRequestMetadata', () => {
   })
 })
 
-describe('resolveDeploymentMetadata', () => {
-  const headerCarrier = { type: 'header', name: 'x-deployment-id' } as const
-  const queryCarrier = { type: 'query', name: '__deployment_id' } as const
-  const cookieCarrier = {
-    type: 'cookie',
-    name: '__deployment_id',
-  } as unknown as RequestMetadataCarrier
-  const noopEnable = () => {}
+const resolvedQuery = { type: 'query', query: 'dpl=dpl_123' } as const
+const resolvedHeader = {
+  type: 'header',
+  name: 'x-deployment-id',
+  value: 'dpl_123',
+} as const
 
-  test('resolves a string value', async () => {
+describe('resolveDeploymentMetadata', () => {
+  test('uses the header for server function fetches and the query for urls', async () => {
+    const enable = vi.fn()
+
     await expect(
       resolveDeploymentMetadata({
         value: 'dpl_123',
         carriers: [headerCarrier, queryCarrier],
+        enable,
+      }),
+    ).resolves.toEqual({
+      subresource: resolvedQuery,
+      navigation: resolvedQuery,
+      fetch: resolvedHeader,
+    })
+    expect(enable).toHaveBeenCalledExactlyOnceWith({
+      carriers: ['query', 'header'],
+    })
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  test('uses the query for server function fetches when it is preferred', async () => {
+    const enable = vi.fn()
+
+    await expect(
+      resolveDeploymentMetadata({
+        value: 'dpl_123',
+        carriers: [queryCarrier, headerCarrier],
+        enable,
+      }),
+    ).resolves.toEqual({
+      subresource: resolvedQuery,
+      navigation: resolvedQuery,
+      fetch: resolvedQuery,
+    })
+    expect(enable).toHaveBeenCalledExactlyOnceWith({ carriers: ['query'] })
+  })
+
+  test('skips a cookie carrier and uses the query everywhere', async () => {
+    const enable = vi.fn()
+
+    await expect(
+      resolveDeploymentMetadata({
+        value: 'dpl_123',
+        carriers: [cookieCarrier, queryCarrier],
+        enable,
+      }),
+    ).resolves.toEqual({
+      subresource: resolvedQuery,
+      navigation: resolvedQuery,
+      fetch: resolvedQuery,
+    })
+    expect(enable).toHaveBeenCalledExactlyOnceWith({ carriers: ['query'] })
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  test('skips a preferred cookie carrier for every request group', async () => {
+    const enable = vi.fn()
+
+    await expect(
+      resolveDeploymentMetadata({
+        value: 'dpl_123',
+        carriers: [cookieCarrier, headerCarrier, queryCarrier],
+        enable,
+      }),
+    ).resolves.toEqual({
+      subresource: resolvedQuery,
+      navigation: resolvedQuery,
+      fetch: resolvedHeader,
+    })
+    expect(enable).toHaveBeenCalledExactlyOnceWith({
+      carriers: ['query', 'header'],
+    })
+  })
+
+  test('uses the first query carrier for every url', async () => {
+    await expect(
+      resolveDeploymentMetadata({
+        value: 'dpl_123',
+        carriers: [queryCarrier, { type: 'query', name: 'other' }],
         enable: noopEnable,
       }),
     ).resolves.toEqual({
-      value: 'dpl_123',
-      carriers: [headerCarrier, queryCarrier],
+      subresource: resolvedQuery,
+      navigation: resolvedQuery,
+      fetch: resolvedQuery,
+    })
+  })
+
+  test('encodes queries like URLSearchParams', async () => {
+    const encoded = { type: 'query', query: 'dpl=dpl+1%262' }
+
+    await expect(
+      resolveDeploymentMetadata({
+        value: 'dpl 1&2',
+        carriers: [queryCarrier],
+        enable: noopEnable,
+      }),
+    ).resolves.toEqual({
+      subresource: encoded,
+      navigation: encoded,
+      fetch: encoded,
     })
   })
 
@@ -138,99 +236,74 @@ describe('resolveDeploymentMetadata', () => {
     await expect(
       resolveDeploymentMetadata({
         value: () => 'dpl_123',
-        carriers: [headerCarrier],
+        carriers: [queryCarrier],
         enable: noopEnable,
       }),
-    ).resolves.toEqual({ value: 'dpl_123', carriers: [headerCarrier] })
+    ).resolves.toMatchObject({ subresource: resolvedQuery })
   })
 
   test('resolves an asynchronous value producer', async () => {
     await expect(
       resolveDeploymentMetadata({
         value: () => Promise.resolve('dpl_123'),
-        carriers: [headerCarrier],
+        carriers: [queryCarrier],
         enable: noopEnable,
       }),
-    ).resolves.toEqual({ value: 'dpl_123', carriers: [headerCarrier] })
+    ).resolves.toMatchObject({ subresource: resolvedQuery })
   })
 
-  test('drops unsupported carrier types and keeps preference order', async () => {
+  test('warns that urls are unprotected with only a header carrier', async () => {
+    const enable = vi.fn()
+
     await expect(
       resolveDeploymentMetadata({
         value: 'dpl_123',
-        carriers: [cookieCarrier, queryCarrier, headerCarrier],
-        enable: noopEnable,
+        carriers: [cookieCarrier, headerCarrier],
+        enable,
       }),
     ).resolves.toEqual({
-      value: 'dpl_123',
-      carriers: [queryCarrier, headerCarrier],
+      subresource: undefined,
+      navigation: undefined,
+      fetch: resolvedHeader,
     })
-    expect(warn).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      '[deployment-metadata]',
+      'Deployment metadata has no query carrier (received: cookie, header). Server function calls are protected, but assets, chunks and server function urls used as form actions are not.',
+    )
+    expect(enable).toHaveBeenCalledExactlyOnceWith({ carriers: ['header'] })
   })
 
   test('resolves as undefined when no carriers are supported', async () => {
+    const enable = vi.fn()
+
     await expect(
       resolveDeploymentMetadata({
         value: 'dpl_123',
         carriers: [cookieCarrier],
-        enable: noopEnable,
+        enable,
       }),
     ).resolves.toBeUndefined()
     expect(warn).toHaveBeenCalledWith(
       '[deployment-metadata]',
       'Deployment metadata has no supported carriers (received: cookie; supported: header, query). Skew protection is disabled.',
     )
+    expect(enable).not.toHaveBeenCalled()
   })
 
   test('resolves as undefined when the value is empty', async () => {
+    const enable = vi.fn()
+
     await expect(
       resolveDeploymentMetadata({
         value: '',
         carriers: [headerCarrier],
-        enable: noopEnable,
+        enable,
       }),
     ).resolves.toBeUndefined()
     expect(warn).toHaveBeenCalledWith(
       '[deployment-metadata]',
       'Deployment metadata has an empty value. Skew protection is disabled.',
     )
-  })
-
-  test('enables the provider with the supported carrier types', async () => {
-    const enable = vi.fn()
-
-    await resolveDeploymentMetadata({
-      value: 'dpl_123',
-      carriers: [cookieCarrier, queryCarrier, headerCarrier],
-      enable,
-    })
-
-    expect(enable).toHaveBeenCalledExactlyOnceWith({
-      carriers: ['query', 'header'],
-    })
-  })
-
-  test('does not enable the provider when the value is empty', async () => {
-    const enable = vi.fn()
-
-    await resolveDeploymentMetadata({
-      value: '',
-      carriers: [headerCarrier],
-      enable,
-    })
-
-    expect(enable).not.toHaveBeenCalled()
-  })
-
-  test('does not enable the provider when no carriers are supported', async () => {
-    const enable = vi.fn()
-
-    await resolveDeploymentMetadata({
-      value: 'dpl_123',
-      carriers: [cookieCarrier],
-      enable,
-    })
-
     expect(enable).not.toHaveBeenCalled()
   })
 
@@ -246,40 +319,74 @@ describe('resolveDeploymentMetadata', () => {
 })
 
 describe('generateDeploymentMetadataModule', () => {
-  test('exports the resolved metadata as an object literal', () => {
-    const metadata = {
-      value: 'dpl_123',
-      carriers: [{ type: 'header', name: 'x-deployment-id' }],
-    } as const
+  test('exports one carrier per request group', () => {
+    expect(
+      generateDeploymentMetadataModule({
+        subresource: resolvedQuery,
+        navigation: resolvedQuery,
+        fetch: resolvedHeader,
+      }),
+    ).toBe(
+      [
+        `export const subresourceCarrier = ${JSON.stringify(resolvedQuery)}`,
+        `export const navigationCarrier = ${JSON.stringify(resolvedQuery)}`,
+        `export const fetchCarrier = ${JSON.stringify(resolvedHeader)}`,
+      ].join('\n'),
+    )
+  })
 
-    expect(generateDeploymentMetadataModule(metadata)).toBe(
-      `export const deploymentMetadata = ${JSON.stringify(metadata)}`,
+  test('exports null for groups without a carrier', () => {
+    expect(
+      generateDeploymentMetadataModule({
+        subresource: undefined,
+        navigation: undefined,
+        fetch: resolvedHeader,
+      }),
+    ).toBe(
+      [
+        'export const subresourceCarrier = null',
+        'export const navigationCarrier = null',
+        `export const fetchCarrier = ${JSON.stringify(resolvedHeader)}`,
+      ].join('\n'),
     )
   })
 
   test('exports null without metadata', () => {
     expect(generateDeploymentMetadataModule(undefined)).toBe(
-      'export const deploymentMetadata = null',
+      [
+        'export const subresourceCarrier = null',
+        'export const navigationCarrier = null',
+        'export const fetchCarrier = null',
+      ].join('\n'),
     )
   })
 })
 
-describe('getDeploymentQuery', () => {
-  const headerCarrier = { type: 'header', name: 'x-deployment-id' } as const
-  const queryCarrier = { type: 'query', name: 'dpl' } as const
-
-  test('encodes the first query carrier like URLSearchParams', () => {
-    expect(
-      getDeploymentQuery({
-        value: 'dpl 123',
-        carriers: [headerCarrier, queryCarrier],
-      }),
-    ).toBe('dpl=dpl+123')
+describe('applySubresourceCarrierToUrl', () => {
+  test('adds the query carrier to a url without search params', () => {
+    expect(applySubresourceCarrierToUrl('/assets/main.js', resolvedQuery)).toBe(
+      '/assets/main.js?dpl=dpl_123',
+    )
   })
 
-  test('returns undefined without a query carrier', () => {
+  test('replaces an existing param of the same name and keeps the others', () => {
     expect(
-      getDeploymentQuery({ value: 'dpl_123', carriers: [headerCarrier] }),
-    ).toBeUndefined()
+      applySubresourceCarrierToUrl(
+        '/assets/main.js?dpl=old&v=1',
+        resolvedQuery,
+      ),
+    ).toBe('/assets/main.js?dpl=dpl_123&v=1')
+  })
+
+  test('leaves the url unchanged without a carrier', () => {
+    expect(applySubresourceCarrierToUrl('/assets/main.js', undefined)).toBe(
+      '/assets/main.js',
+    )
+  })
+
+  test('drops a cookie carrier', () => {
+    expect(
+      applySubresourceCarrierToUrl('/assets/main.js', { type: 'cookie' }),
+    ).toBe('/assets/main.js')
   })
 })

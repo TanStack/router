@@ -1,5 +1,7 @@
+import { applySubresourceCarrier } from '../deployment-metadata-module'
 import { createLogger } from '../utils'
 import type { Plugin, RenderBuiltUrlHook } from 'vite'
+import type { SubresourceCarrier } from '../deployment-metadata-module'
 
 const logger = createLogger('deployment-metadata')
 
@@ -8,13 +10,13 @@ export type DeploymentRenderBuiltUrlPlugin = Plugin & {
 }
 
 export function deploymentRenderBuiltUrlPlugin(opts: {
-  getDeploymentQuery: () => string | undefined
+  getSubresourceCarrier: () => SubresourceCarrier | undefined
 }): DeploymentRenderBuiltUrlPlugin {
   return {
     name: 'tanstack-start:deployment-render-built-url',
     apply: 'build',
     configResolved(config) {
-      if (config.experimental.renderBuiltUrl && opts.getDeploymentQuery()) {
+      if (config.experimental.renderBuiltUrl && opts.getSubresourceCarrier()) {
         logger.warn(
           'experimental.renderBuiltUrl is configured, so Vite skips plugin renderBuiltUrl hooks and built urls are not tagged with the deployment id. Skew protection for assets and chunks is disabled.',
         )
@@ -22,10 +24,10 @@ export function deploymentRenderBuiltUrlPlugin(opts: {
     },
     renderBuiltUrl: {
       handler(url, info) {
-        const query = opts.getDeploymentQuery()
+        const carrier = opts.getSubresourceCarrier()
 
         // Raw specifiers are urls Vite cannot split into parts, such as data: urls.
-        if (!query || url.type === 'raw') {
+        if (!carrier || url.type === 'raw') {
           return url
         }
 
@@ -38,12 +40,12 @@ export function deploymentRenderBuiltUrlPlugin(opts: {
           return url
         }
 
-        const searchParams = new URLSearchParams(
-          'searchParams' in url.value ? url.value.searchParams : undefined,
+        const searchParams = applySubresourceCarrier(
+          new URLSearchParams(
+            'searchParams' in url.value ? url.value.searchParams : undefined,
+          ),
+          carrier,
         )
-        for (const [name, value] of new URLSearchParams(query)) {
-          searchParams.set(name, value)
-        }
 
         return { type: 'url', value: { ...url.value, searchParams } }
       },

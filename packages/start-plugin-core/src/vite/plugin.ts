@@ -16,7 +16,6 @@ import {
 } from '../planning'
 import {
   generateDeploymentMetadataModule,
-  getDeploymentQuery,
   resolveDeploymentMetadata,
 } from '../deployment-metadata-module'
 import { importProtectionPlugin } from './import-protection-plugin/plugin'
@@ -55,7 +54,7 @@ import type {
 } from './types'
 import type { TanStackStartViteInputConfig } from './schema'
 import type { PluginOption } from 'vite'
-import type { ResolvedDeploymentMetadata } from '@tanstack/start-server-core'
+import type { ResolvedDeploymentMetadata } from '../deployment-metadata-module'
 
 export function tanStackStartVite(
   corePluginOpts: TanStackStartVitePluginCoreOptions,
@@ -84,7 +83,7 @@ export function tanStackStartVite(
   let needsDevBaseRewrite = false
 
   let deploymentMetadata: ResolvedDeploymentMetadata | undefined
-  let deploymentQuery: string | undefined
+  const getSubresourceCarrier = () => deploymentMetadata?.subresource
 
   const environments: Array<{
     name: string
@@ -140,10 +139,6 @@ export function tanStackStartVite(
             deploymentMetadata = await resolveDeploymentMetadata(
               deploymentMetadataSource,
             )
-          }
-
-          if (deploymentMetadata) {
-            deploymentQuery = getDeploymentQuery(deploymentMetadata)
           }
         }
 
@@ -310,11 +305,9 @@ export function tanStackStartVite(
     }),
     startManifestPlugin({
       getConfig,
-      getDeploymentQuery: () => deploymentQuery,
+      getSubresourceCarrier,
     }),
-    deploymentRenderBuiltUrlPlugin({
-      getDeploymentQuery: () => deploymentQuery,
-    }),
+    deploymentRenderBuiltUrlPlugin({ getSubresourceCarrier }),
     createVirtualModule({
       name: 'tanstack-start-core:deployment-metadata',
       moduleId: VIRTUAL_MODULES.deploymentMetadata,
