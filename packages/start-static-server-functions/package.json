@@ -54,7 +54,7 @@
   },
   "dependencies": {
     "@tanstack/start-client-core": "workspace:*",
-    "seroval": "^1.8.3"
+    "seroval": "^1.9.4"
   },
   "devDependencies": {
     "vite": "*",
