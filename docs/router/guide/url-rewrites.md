@@ -263,7 +263,7 @@ import { composeRewrites } from '@tanstack/react-router'
 const localeRewrite = {
   input: ({ url }) => {
     // Strip locale prefix
-    const match = url.pathname.match(/^\/(en|fr|es)(\/.*)$/)
+    const match = url.pathname.match(/^\/(en|fr|es)(\/.*)?$/)
     if (match) {
       url.pathname = match[2] || '/'
     }
