@@ -13,6 +13,7 @@ Fixes in Vue:
 - Two listeners for the same event on a `Link`, for example one of a wrapper component and one of its parent, are both called. Such a click used to throw.
 - After hydration, a `Link` with `activeOptions: { includeHash: true }` follows the hash of the URL. It used to keep the state of the server, which does not know the hash.
 - The `isActive` of a link's slot is right when `activeProps` or `inactiveProps` set `data-status`.
+- Links follow `router.update({ rewrite })` and `router.invalidate()`, like in React and Solid. They used to keep the old address until the next navigation.
 
 Fixes in Solid:
 
