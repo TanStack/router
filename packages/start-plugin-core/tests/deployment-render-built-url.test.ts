@@ -4,7 +4,6 @@ import path from 'node:path'
 import { build } from 'vite'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { deploymentRenderBuiltUrlPlugin } from '../src/vite/deployment-render-built-url'
-import { getDeploymentQuery } from '../src/deployment-metadata-module'
 import type { Rolldown } from 'vite'
 
 const deploymentQuery = 'dpl=dpl_123'
@@ -45,6 +44,7 @@ async function buildCode(opts: {
   ssr?: boolean
   query?: string
   experimentalRenderBuiltUrl?: boolean
+  disableSubresourceCarrier?: () => void
 }) {
   const query = 'query' in opts ? opts.query : deploymentQuery
   const entry = path.join(root, 'entry.js')
@@ -53,7 +53,11 @@ async function buildCode(opts: {
     configFile: false,
     logLevel: 'silent',
     plugins: [
-      deploymentRenderBuiltUrlPlugin({ getDeploymentQuery: () => query }),
+      deploymentRenderBuiltUrlPlugin({
+        getSubresourceCarrier: () =>
+          query === undefined ? undefined : { type: 'query', query },
+        disableSubresourceCarrier: opts.disableSubresourceCarrier ?? (() => {}),
+      }),
     ],
     experimental: opts.experimentalRenderBuiltUrl
       ? { renderBuiltUrl: (filename) => `/${filename}` }
@@ -112,25 +116,27 @@ describe('deploymentRenderBuiltUrlPlugin', () => {
   })
 
   test('spells the query like the start manifest', async () => {
-    const query = getDeploymentQuery({
-      value: 'dpl 123/&',
-      carriers: [{ type: 'query', name: 'dpl' }],
-    })!
+    const query = 'dpl=dpl+123%2F%26'
     const code = await buildCode({ query })
 
     expect(code).toContain(`.js?${query}`)
   })
 
-  test('warns that experimental.renderBuiltUrl disables the hook', async () => {
+  test('warns and disables the carrier when experimental.renderBuiltUrl is set', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const disableSubresourceCarrier = vi.fn()
     try {
-      const code = await buildCode({ experimentalRenderBuiltUrl: true })
+      const code = await buildCode({
+        experimentalRenderBuiltUrl: true,
+        disableSubresourceCarrier,
+      })
 
       expect(code).not.toContain('dpl=')
       expect(warn).toHaveBeenCalledWith(
         '[deployment-metadata]',
         expect.stringContaining('experimental.renderBuiltUrl is configured'),
       )
+      expect(disableSubresourceCarrier).toHaveBeenCalled()
     } finally {
       warn.mockRestore()
     }

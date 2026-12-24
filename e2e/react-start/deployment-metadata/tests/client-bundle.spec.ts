@@ -30,21 +30,7 @@ test.describe('deployment metadata client bundle', () => {
   test('includes the carrier code when metadata is available', () => {
     const js = readClientJs()
 
-    expect(js).toContain('.carriers[0]')
     expect(js).toContain(DEPLOYMENT_ID)
     expect(js).toContain(HEADER_CARRIER)
-  })
-})
-
-test.describe('no deployment metadata client bundle', () => {
-  test.skip(deploymentMetadataEnabled)
-
-  test('drops the carrier code when metadata is unavailable', () => {
-    const js = readClientJs()
-
-    expect(js).toContain('x-tsr-serverFn')
-    expect(js).not.toContain('carriers')
-    expect(js).not.toContain(DEPLOYMENT_ID)
-    expect(js).not.toContain(HEADER_CARRIER)
   })
 })

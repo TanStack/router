@@ -6,6 +6,7 @@ import type { Plugin } from 'vite'
 
 const outDir = process.env.E2E_DIST_DIR ?? 'dist'
 const withDeploymentMetadata = process.env.E2E_DEPLOYMENT_METADATA !== 'off'
+const withRenderBuiltUrl = process.env.E2E_RENDER_BUILT_URL === 'on'
 
 function fakeDeploymentProvider(): Plugin {
   return {
@@ -28,6 +29,10 @@ export default defineConfig({
     // force url for asset tests
     assetsInlineLimit: 0,
   },
+  // Vite skips plugin renderBuiltUrl hooks when this option is set.
+  experimental: withRenderBuiltUrl
+    ? { renderBuiltUrl: () => undefined }
+    : undefined,
   plugins: [
     withDeploymentMetadata && fakeDeploymentProvider(),
     tanstackStart(),

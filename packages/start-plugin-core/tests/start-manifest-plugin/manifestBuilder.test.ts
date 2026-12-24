@@ -295,7 +295,7 @@ describe('getChunkCssAssets', () => {
 })
 
 describe('buildStartManifest', () => {
-  test('appends assetQuery to every emitted asset url', () => {
+  test('applies the subresource carrier to every emitted asset url', () => {
     const entryChunk = makeChunk({
       fileName: 'entry.js',
       isEntry: true,
@@ -321,7 +321,7 @@ describe('buildStartManifest', () => {
         '/dashboard': { filePath: '/routes/dashboard.tsx' },
       },
       basePath: '/assets',
-      assetQuery: 'dpl=dpl_123',
+      subresourceCarrier: { type: 'query', query: 'dpl=dpl_123' },
     })
 
     expect(manifest.routes.__root__).toMatchObject({
@@ -358,7 +358,7 @@ describe('buildStartManifest', () => {
       ),
       routeTreeRoutes: { __root__: {} },
       basePath: '/assets',
-      assetQuery: 'dpl=dpl_123',
+      subresourceCarrier: { type: 'query', query: 'dpl=dpl_123' },
       inlineCss: { enabled: true, transformAssets: false },
     })
 

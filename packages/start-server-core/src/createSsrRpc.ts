@@ -1,9 +1,10 @@
 import { TSS_SERVER_FUNCTION } from '@tanstack/start-client-core'
+import { getServerFnUrl } from '@tanstack/start-client-core/client-rpc'
 import { getServerFnById } from './getServerFnById'
 import type { ClientFnMeta } from '@tanstack/start-client-core'
 
 export const createSsrRpc = (functionId: string) => {
-  const url = process.env.TSS_SERVER_FN_BASE + functionId
+  const url = getServerFnUrl(functionId)
   const serverFnMeta: ClientFnMeta = { id: functionId }
 
   const fn = async (...args: Array<any>): Promise<any> => {

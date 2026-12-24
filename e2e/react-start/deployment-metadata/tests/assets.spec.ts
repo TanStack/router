@@ -3,7 +3,11 @@ import { test } from '@tanstack/router-e2e-utils'
 import { DEPLOYMENT_ID, QUERY_CARRIER } from '../src/deployment-metadata.config'
 import type { Page } from '@playwright/test'
 
-const deploymentMetadataEnabled = process.env.E2E_DEPLOYMENT_METADATA !== 'off'
+// Assets are only tagged when Vite runs the plugin renderBuiltUrl hooks, which
+// it does not if the app sets experimental.renderBuiltUrl.
+const assetsTagged =
+  process.env.E2E_DEPLOYMENT_METADATA !== 'off' &&
+  process.env.E2E_RENDER_BUILT_URL !== 'on'
 
 const assets = [
   { name: 'css url()', pattern: /\/assets\/background-[^/]*\.svg/ },
@@ -90,7 +94,7 @@ test('requests each js chunk under a single url', async ({ page }) => {
 })
 
 test.describe('deployment metadata assets', () => {
-  test.skip(!deploymentMetadataEnabled)
+  test.skip(!assetsTagged)
 
   test('tags built asset urls with the query carrier', async ({ page }) => {
     const urls = await loadAssetUrls(page)
@@ -118,8 +122,8 @@ test.describe('deployment metadata assets', () => {
   })
 })
 
-test.describe('no deployment metadata assets', () => {
-  test.skip(deploymentMetadataEnabled)
+test.describe('untagged assets', () => {
+  test.skip(assetsTagged)
 
   test('does not tag built asset urls', async ({ page }) => {
     const urls = await loadAssetUrls(page)

@@ -44,6 +44,14 @@
           "env": {
             "E2E_DEPLOYMENT_METADATA": "off"
           }
+        },
+        {
+          "toolchain": "vite",
+          "mode": "ssr",
+          "name": "render-built-url",
+          "env": {
+            "E2E_RENDER_BUILT_URL": "on"
+          }
         }
       ]
     }

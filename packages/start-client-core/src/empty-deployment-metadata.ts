@@ -1,3 +1,9 @@
-import type { ResolvedDeploymentMetadata } from './deployment-metadata'
+import type {
+  FetchCarrier,
+  NavigationCarrier,
+  SubresourceCarrier,
+} from './deployment-metadata'
 
-export const deploymentMetadata: ResolvedDeploymentMetadata | null = null
+export const subresourceCarrier: SubresourceCarrier | null = null
+export const navigationCarrier: NavigationCarrier | null = null
+export const fetchCarrier: FetchCarrier | null = null
