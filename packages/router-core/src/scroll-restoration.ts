@@ -1,47 +1,42 @@
 import { isServer } from '@tanstack/router-core/isServer'
-import { createNull } from './utils'
 import type { AnyRouter } from './router'
 import type { ParsedLocation } from './location'
 
 export type ScrollRestorationEntry = { scrollX: number; scrollY: number }
 
-type ScrollRestorationByElement = Record<string, ScrollRestorationEntry>
+type ScrollTarget = Window | Element
 
-type ScrollRestorationByKey = Record<string, ScrollRestorationByElement>
+/** Positions by location key, then by selector (`window` for the window). */
+type ScrollRestorationCache = Record<
+  string,
+  Record<string, ScrollRestorationEntry>
+>
 
 export type ScrollRestorationOptions = {
   getKey?: (location: ParsedLocation) => string
   scrollBehavior?: ScrollToOptions['behavior']
 }
 
-function getSafeSessionStorage() {
+// SessionStorage key used to store scroll positions across navigations.
+export const storageKey = 'tsr-scroll-restoration-v1_3'
+
+// Runs while this module loads, so it cannot use imports: they can be part of a
+// cycle and not be there yet.
+function readCache(): ScrollRestorationCache {
+  let stored
   try {
     // Accessing sessionStorage itself can throw SecurityError in locked-down
     // contexts, e.g. sandboxed/opaque origins or blocked storage policies.
-    return sessionStorage
-  } catch {
-    return
-  }
-}
-
-// SessionStorage key used to store scroll positions across navigations.
-export const storageKey = 'tsr-scroll-restoration-v1_3'
-const safeSessionStorage = getSafeSessionStorage()
-
-function createScrollRestorationCache() {
-  try {
-    return Object.setPrototypeOf(
-      JSON.parse(safeSessionStorage?.getItem(storageKey) || '{}'),
-      null,
-    ) as ScrollRestorationByKey
+    stored = JSON.parse(sessionStorage.getItem(storageKey)!)
   } catch {
     // ignore invalid session storage payloads
-    return createNull() as ScrollRestorationByKey
   }
+  // Without a prototype, a key like `__proto__` is only data.
+  return { __proto__: null, ...stored }
 }
 
-const scrollRestorationCache = /* @__PURE__ */ createScrollRestorationCache()
-const scrollRestorationIdAttribute = 'data-scroll-restoration-id'
+const cache = /* @__PURE__ */ readCache()
+const idAttribute = 'data-scroll-restoration-id'
 
 /**
  * The default `getKey` function for `useScrollRestoration`.
@@ -53,29 +48,43 @@ export const defaultGetScrollRestorationKey = (location: ParsedLocation) => {
   return location.state.__TSR_key! || location.href
 }
 
-function getScrollRestorationSelector(element: Element): string {
-  const attrId = element.getAttribute(scrollRestorationIdAttribute)
-  if (attrId) {
-    return `[${scrollRestorationIdAttribute}="${attrId}"]`
+function getSelector(target: ScrollTarget) {
+  if (target === window) {
+    return 'window'
+  }
+
+  let element = target as Element
+  const id = element.getAttribute(idAttribute)
+  if (id) {
+    return `[${idAttribute}="${id}"]`
   }
 
   let selector = ''
-  let el: any = element
-  let parent: HTMLElement
-
-  while ((parent = el.parentNode)) {
-    let index = 1
-    let sibling = el
+  let parent: ParentNode | null
+  while ((parent = element.parentNode)) {
+    let position = 1
+    let sibling: Element | null = element
     while ((sibling = sibling.previousElementSibling)) {
-      index++
+      position++
     }
-
-    const part = `${el.localName}:nth-child(${index})`
-    selector = selector ? `${part} > ${selector}` : part
-    el = parent
+    selector = `${element.localName}:nth-child(${position})${selector && ' > '}${selector}`
+    element = parent as Element
   }
-
   return selector
+}
+
+function getTarget(
+  selector: string | (() => ScrollTarget | null | undefined),
+): ScrollTarget | null | undefined {
+  try {
+    return typeof selector === 'function'
+      ? selector()
+      : selector === 'window'
+        ? window
+        : document.querySelector(selector)
+  } catch {
+    return
+  }
 }
 
 export function getElementScrollRestorationEntry(
@@ -94,117 +103,68 @@ export function getElementScrollRestorationEntry(
   },
 ): ScrollRestorationEntry | undefined {
   const getKey = options.getKey || defaultGetScrollRestorationKey
-  const restoreKey = getKey(router.latestLocation)
-  const entries = scrollRestorationCache[restoreKey]
-
-  if (!entries) {
-    return
-  }
+  const entries = cache[getKey(router.latestLocation)]
 
   if (options.id) {
-    return entries[`[${scrollRestorationIdAttribute}="${options.id}"]`]
+    return entries?.[`[${idAttribute}="${options.id}"]`]
   }
 
-  const element = options.getElement?.()
-  if (!element) {
-    return
-  }
-
-  return entries[
-    element === window
-      ? windowScrollTarget
-      : getScrollRestorationSelector(element as Element)
-  ]
-}
-
-let ignoreScroll = false
-const windowScrollTarget = 'window'
-
-function getElement(selector: string | (() => Element | null | undefined)) {
-  try {
-    return typeof selector === 'function'
-      ? selector()
-      : document.querySelector(selector)
-  } catch {}
-  return
-}
-
-function getScrollToTopElements(
-  scrollToTopSelectors: NonNullable<
-    AnyRouter['options']['scrollToTopSelectors']
-  >,
-) {
-  const elements = new Set<Element>()
-
-  for (const selector of scrollToTopSelectors) {
-    if (selector === windowScrollTarget) {
-      continue
-    }
-
-    const element = getElement(selector)
-    if (element) {
-      elements.add(element)
-    }
-  }
-
-  return elements
+  const target = entries && options.getElement?.()
+  return target ? entries[getSelector(target)] : undefined
 }
 
 export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
-  // Keep hash/top scrolling active even when sessionStorage is unavailable.
-  const shouldSetupScrollRestoration = force ?? router.options.scrollRestoration
-  const scroll = router._scroll
-
-  if (shouldSetupScrollRestoration) {
-    scroll.e = true
-  }
-
   if (isServer ?? router.isServer) {
     return
   }
 
-  const getKey =
-    router.options.getScrollRestorationKey || defaultGetScrollRestorationKey
-  const trackedScrollTargets = new Set<Document | Element>()
+  const state = router._scroll
+  const getKey = (location: ParsedLocation) =>
+    (router.options.getScrollRestorationKey || defaultGetScrollRestorationKey)(
+      location,
+    )
 
-  // Snapshot the current page's tracked scroll targets before navigation or unload.
-  const snapshotCurrentScrollTargets = (restoreKey: string) => {
-    const keyEntry = (scrollRestorationCache[restoreKey] ||=
-      {} as ScrollRestorationByElement)
+  if ((force ?? router.options.scrollRestoration) && !state.s) {
+    const scrolled = (state.s = new Set())
 
-    for (const target of trackedScrollTargets) {
-      if (target === document) {
-        keyEntry[windowScrollTarget] = { scrollX, scrollY }
-      } else if ((target as Element).isConnected) {
-        keyEntry[getScrollRestorationSelector(target as Element)] = {
-          scrollX: (target as Element).scrollLeft,
-          scrollY: (target as Element).scrollTop,
+    // Save the live positions of what was scrolled on the page on screen.
+    const save = (location: ParsedLocation | undefined) => {
+      if (location) {
+        const entries = (cache[getKey(location)] ||= {})
+        for (const target of scrolled) {
+          // What replaces the page on screen moves it.
+          if (state.p !== false && (target === window || target.isConnected)) {
+            const { scrollX = target.scrollLeft, scrollY = target.scrollTop } =
+              target
+            entries[getSelector(target)] = { scrollX, scrollY }
+          }
         }
+        scrolled.clear()
       }
     }
-  }
-
-  if (shouldSetupScrollRestoration && !scroll.s) {
-    scroll.s = true
-    ignoreScroll = false
 
     history.scrollRestoration = 'manual'
 
     document.addEventListener(
       'scroll',
-      (event) => {
-        if (ignoreScroll) {
-          return
-        }
-        trackedScrollTargets.add(event.target as Document | Element)
+      ({ target }) => {
+        scrolled.add(target === document ? window : target)
       },
       true,
     )
-    router.subscribe('onBeforeLoad', (event) => {
-      if (event.fromLocation) {
-        snapshotCurrentScrollTargets(getKey(event.fromLocation))
+    let mounted: ParsedLocation | undefined
+    router.subscribe('onBeforeLoad', ({ fromLocation }) => {
+      // A page that navigates while it mounts, like `<Navigate>` does, was never
+      // in its position. This load still starts from the page before.
+      if (mounted && mounted.href !== fromLocation?.href) {
+        state.p = false
       }
-      trackedScrollTargets.clear()
+      save(fromLocation)
+    })
+    router.subscribe('onLoad', ({ fromLocation, toLocation }) => {
+      // The page can be scrolled until the next one replaces it.
+      save(fromLocation)
+      mounted = toLocation
     })
     addEventListener('pagehide', () => {
       // Allow native restoration on reload or a later return to this entry.
@@ -213,16 +173,9 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
       history.scrollRestoration = 'auto'
 
       // Save positions for our own restoration if a new document loads.
-      snapshotCurrentScrollTargets(
-        getKey(
-          router.stores.resolvedLocation.get() ?? router.stores.location.get(),
-        ),
-      )
+      save(router.stores.resolvedLocation.get() ?? router.stores.location.get())
       try {
-        safeSessionStorage?.setItem(
-          storageKey,
-          JSON.stringify(scrollRestorationCache),
-        )
+        sessionStorage.setItem(storageKey, JSON.stringify(cache))
       } catch {
         if (process.env.NODE_ENV !== 'production') {
           console.warn(
@@ -231,7 +184,6 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
         }
       }
     })
-
     addEventListener('pageshow', (event) => {
       if (event.persisted) {
         // BFCache resumes the existing document without rerunning router setup.
@@ -242,139 +194,91 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
     })
   }
 
-  if (scroll.r) {
+  if (state.r) {
     return
   }
+  state.r = true
 
-  scroll.r = true
+  // Move to the position of the destination after it has rendered.
+  router.subscribe(
+    'onRendered',
+    ({ fromLocation, toLocation, hrefChanged }) => {
+      const { n: next, p: previousPage } = state
+      const keep = next?.resetScroll === false
+      const key = getKey(toLocation)
+      const previousKey = fromLocation && getKey(fromLocation)
+      const navigated =
+        hrefChanged || previousKey !== key || previousPage === ''
+      state.n = undefined
+      state.p = '' + router.stores.matches.get().map((d) => d.status)
 
-  // Restore destination scroll after the new route has rendered.
-  router.subscribe('onRendered', (event) => {
-    const behavior = router.options.scrollRestorationBehavior
-    const scrollToTopSelectors = router.options.scrollToTopSelectors
-    const shouldResetScroll = scroll.n
-    const hashNavigation = scroll.h
-    let scrollToTopElements: Set<Element> | undefined
-    trackedScrollTargets.clear()
-    scroll.n = true
-    scroll.h = false
-
-    if (
-      typeof router.options.scrollRestoration === 'function' &&
-      !router.options.scrollRestoration({ location: router.latestLocation })
-    ) {
-      return
-    }
-
-    const cacheKey = getKey(event.toLocation)
-    const fromCacheKey = event.fromLocation && getKey(event.fromLocation)
-
-    if (scroll.e && fromCacheKey && fromCacheKey !== cacheKey) {
-      const fromElementEntries = scrollRestorationCache[fromCacheKey]
-
-      if (fromElementEntries) {
-        let toElementEntries = scrollRestorationCache[cacheKey]
-
-        for (const elementSelector in fromElementEntries) {
-          if (elementSelector === windowScrollTarget) {
-            if (shouldResetScroll) {
-              continue
-            }
-          } else {
-            const element = getElement(elementSelector)
-            if (!element) {
-              continue
-            }
-
-            if (shouldResetScroll && scrollToTopSelectors) {
-              scrollToTopElements ??=
-                getScrollToTopElements(scrollToTopSelectors)
-              if (scrollToTopElements.has(element)) {
-                continue
-              }
-            }
-          }
-
-          if (!toElementEntries) {
-            toElementEntries = scrollRestorationCache[cacheKey] =
-              {} as ScrollRestorationByElement
-          }
-
-          toElementEntries[elementSelector] ??=
-            fromElementEntries[elementSelector]!
-        }
+      // A reload of the page on screen, like `invalidate()`, moves nothing. It
+      // does when the page itself only appears now, after an error or pending UI.
+      if (!navigated && previousPage === state.p) {
+        return
       }
-    }
 
-    ignoreScroll = true
+      // The page before was longer: what the browser has moved is not scrolled.
+      state.s?.clear()
 
-    try {
-      const hash = event.toLocation.hash
-      const hashScrollIntoViewOptions =
-        event.toLocation.state.__hashScrollIntoViewOptions ?? true
-      let windowRestored = false
+      const {
+        scrollRestoration,
+        scrollRestorationBehavior: behavior,
+        scrollToTopSelectors = [],
+      } = router.options
+      if (
+        typeof scrollRestoration === 'function' &&
+        !scrollRestoration({ location: router.latestLocation })
+      ) {
+        return
+      }
 
-      if (shouldResetScroll) {
-        if (!hash && scrollToTopSelectors) {
-          scrollToTopElements ??= getScrollToTopElements(scrollToTopSelectors)
-        }
+      const { hash } = toLocation
+      const positions: ScrollRestorationCache = state.s ? cache : {}
+      const previous = positions[previousKey!]
+      const entries = (positions[key] ||= {})
+      // On the way back, the saved position of the window wins over the hash.
+      const showHash =
+        hash &&
+        (next || !entries.window) &&
+        (next?.hashScrollIntoView ??
+          toLocation.state.__hashScrollIntoViewOptions ??
+          true)
+      // What scrolls the page. It starts at the top without a saved position.
+      const tops = new Set(
+        keep || !navigated
+          ? undefined
+          : [
+              window,
+              ...(hash && !previous ? [] : scrollToTopSelectors.map(getTarget)),
+            ],
+      )
 
-        const skipWindowRestore =
-          hash && hashScrollIntoViewOptions && hashNavigation
-
-        const elementEntries = scroll.e
-          ? scrollRestorationCache[cacheKey]
-          : undefined
-
-        if (elementEntries) {
-          for (const elementSelector in elementEntries) {
-            const { scrollX, scrollY } = elementEntries[elementSelector]!
-
-            if (elementSelector === windowScrollTarget) {
-              if (skipWindowRestore) {
-                continue
-              }
-
-              scrollTo({
-                top: scrollY,
-                left: scrollX,
-                behavior,
-              })
-              windowRestored = true
-            } else {
-              const element = getElement(elementSelector)
-              if (element) {
-                element.scrollLeft = scrollX
-                element.scrollTop = scrollY
-                scrollToTopElements?.delete(element)
-              }
-            }
-          }
-        }
-
-        if (!hash) {
-          const scrollOptions = {
-            top: 0,
-            left: 0,
-            behavior,
-          }
-
-          if (!windowRestored) {
-            scrollTo(scrollOptions)
-          }
-          if (scrollToTopElements) {
-            for (const element of scrollToTopElements) {
-              element.scrollTo(scrollOptions)
+      for (const selector in { ...previous, ...entries }) {
+        const target = getTarget(selector)
+        if (target && (entries[selector] || !tops.has(target))) {
+          // Everything else that both pages show keeps its position.
+          const { scrollX: left, scrollY: top } = (entries[selector] ||=
+            previous![selector]!)
+          tops.delete(target)
+          if (!keep) {
+            if (target !== window) {
+              ;(target as Element).scrollLeft = left
+              ;(target as Element).scrollTop = top
+            } else if (!showHash) {
+              scrollTo({ top, left, behavior })
             }
           }
         }
       }
 
-      if (!windowRestored && hash && hashScrollIntoViewOptions) {
-        document.getElementById(hash)?.scrollIntoView(hashScrollIntoViewOptions)
+      if (showHash) {
+        document.getElementById(hash)?.scrollIntoView(showHash)
+      } else if (!hash) {
+        for (const target of tops) {
+          target?.scrollTo({ top: 0, left: 0, behavior })
+        }
       }
-    } finally {
-      ignoreScroll = false
-    }
-  })
+    },
+  )
 }

@@ -189,3 +189,28 @@ for (const holdBootstrap of [false, true]) {
     expect(errors).toEqual([])
   })
 }
+
+test('hydration leaves the window where the user has scrolled to', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    ;(window as any).__holdScrollBootstrap = true
+  })
+  await page.goto('/normal-page')
+  await page.waitForFunction(() => (window as any).__releaseScrollBootstrap)
+  const windowTop = () => page.evaluate(() => Math.round(scrollY))
+  await page.evaluate(() => scrollTo(0, 500))
+  expect(await windowTop()).toBe(500)
+
+  await page.evaluate(async () => {
+    await new Promise((resolve) => {
+      addEventListener('test-scroll-hydrated', resolve, { once: true })
+      ;(window as any).__releaseScrollBootstrap()
+    })
+    for (let i = 0; i < 4; i++) {
+      await new Promise(requestAnimationFrame)
+    }
+  })
+
+  expect(await windowTop()).toBe(500)
+})
