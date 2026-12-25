@@ -1049,6 +1049,52 @@ describe('frame-decoder', () => {
       expect(value!.buffer.byteLength).toBe(3)
     })
 
+    it('keeps decoding when a consumer transfers its chunks', async () => {
+      const payloads = [
+        new Uint8Array(),
+        new Uint8Array(1000).fill(1),
+        new Uint8Array(1000).fill(2),
+        new Uint8Array(),
+      ]
+      const frames = [
+        encodeJSONFrame('{}'),
+        ...payloads.map((payload) => encodeChunkFrame(1, payload)),
+        encodeEndFrame(1),
+      ]
+      // One network read holds the whole response.
+      const network = new Uint8Array(
+        frames.reduce((size, frame) => size + frame.byteLength, 0),
+      )
+      let offset = 0
+      for (const frame of frames) {
+        network.set(frame, offset)
+        offset += frame.byteLength
+      }
+
+      const [chunks, getStream] = createFrameDecoder(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(network)
+            controller.close()
+          },
+        }),
+      )
+      void chunks.pipeTo(new WritableStream())
+
+      // React's Flight client transfers chunks to its byte streams like this.
+      const received: Array<Uint8Array> = []
+      const reader = getStream(1).getReader()
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) {
+          break
+        }
+        const moved = structuredClone(value, { transfer: [value.buffer] })
+        received.push(Uint8Array.from(moved))
+      }
+      expect(received).toEqual(payloads)
+    })
+
     it('should reject too many raw streams', async () => {
       // END frames create streams, even with no CHUNKs.
       const frames: Array<Uint8Array> = []
