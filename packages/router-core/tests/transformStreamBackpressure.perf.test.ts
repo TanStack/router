@@ -1,3 +1,4 @@
+// @module-tag process
 // On-demand backpressure test for transformReadableStreamWithRouter.
 //
 // NOT run in CI by default. To execute:
@@ -8,6 +9,8 @@
 // transformReadableStreamWithRouter calls controller.enqueue unconditionally,
 // allowing controller.[[queue]] to accumulate Uint8Array chunks (external
 // memory) when the consumer drains slower than the producer.
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import {
   HYDRATION_SCRIPT_BOUNDARY_BYTES,
@@ -17,7 +20,6 @@ import { transformReadableStreamWithRouter } from '../src/ssr/transformStreamWit
 import type { HydrationScriptOutput } from '../src/ssr/hydrationScripts'
 
 const enabled = process.env.RUN_BACKPRESSURE_PERF === '1'
-const requiresGc = typeof (globalThis as any).gc === 'function'
 const SCRIPT_BARRIER_HTML = `<script>document.currentScript.remove()${new TextDecoder().decode(HYDRATION_SCRIPT_BOUNDARY_BYTES).slice(0, -'</script>'.length)}</script>`
 
 function createFastProducer(
@@ -165,7 +167,8 @@ describe.runIf(enabled)(
     })
 
     it('bounded external memory under sustained load', async () => {
-      expect(requiresGc, 'Run with node --expose-gc').toBe(true)
+      setFlagsFromString('--expose-gc')
+      const gc = runInNewContext('gc') as () => void
       const CHUNKS = 1000
       const CHUNK_BYTES = 16 * 1024
       const producer = createFastProducer(CHUNKS, CHUNK_BYTES, {
@@ -176,8 +179,8 @@ describe.runIf(enabled)(
       const out = transformReadableStreamWithRouter(router, producer.stream)
       const reader = out.getReader()
 
-      ;(globalThis as any).gc()
-      ;(globalThis as any).gc()
+      gc()
+      gc()
       let consumed = 0
       let peakExternal = 0
       const baseline = process.memoryUsage().external
@@ -189,7 +192,7 @@ describe.runIf(enabled)(
         }
         consumed++
         if (consumed % 50 === 0) {
-          ;(globalThis as any).gc()
+          gc()
           const ext = process.memoryUsage().external - baseline
           if (ext > peakExternal) {
             peakExternal = ext

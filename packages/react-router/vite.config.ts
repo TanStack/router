@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
+import { vmProjects } from '../../scripts/vitest-projects.js'
 import packageJson from './package.json'
 
 export default defineConfig({
@@ -26,5 +27,6 @@ export default defineConfig({
       },
     ],
     setupFiles: ['./tests/jest-dom.setup.ts', './tests/setupTests.tsx'],
+    ...vmProjects(fileURLToPath(new URL('./tests', import.meta.url))),
   },
 })
