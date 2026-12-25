@@ -131,6 +131,19 @@ test.each([
   ).toEqual([page])
 })
 
+test('opens another page while the file of the page from the server loads', async () => {
+  const { router, container, hydration } = await openHome()
+
+  await act(async () => {
+    void router.navigate({ to: '/login' })
+    await hydration
+  })
+
+  expect(
+    Array.from(container.querySelectorAll('main'), (main) => main.innerHTML),
+  ).toEqual(['Login'])
+})
+
 test('loads the URL that the user opened while such a page was loading', async () => {
   const { router, hydration, homeFile, homeData } = await openHome()
   await act(async () => {

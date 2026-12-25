@@ -1255,9 +1255,10 @@ started directly in this gap is unsupported rather than blocked.
 A replacement installs itself before aborting the prior controller. The signal
 is checked after every wait of the hydration (the application's `hydrate` hook,
 route code, `head` and `scripts`) and after every `context` hook, so a replaced
-hydration neither mutates nor publishes. It then ends together with the load that
-replaced it. Frameworks mount the application once `hydrate()` settles, and
-without committed matches they would mount it without a page.
+hydration neither mutates nor publishes. `hydrate()` then waits for the load that
+replaced it, and no longer for the page that this load leaves, which can still
+need a slow route file. Frameworks mount the application once `hydrate()`
+settles, and without committed matches they would mount it without a page.
 
 Once hydration has published, the first normal client load may still need to
 continue its lane. Hydration then gives up `_preflight` and installs `_handoff`,
