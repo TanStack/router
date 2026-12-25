@@ -453,8 +453,7 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
   // still be pending when the response ends.
   let settled = false
   let disposeSerialization: (() => void) | undefined
-  const nonce = router.options.ssr?.nonce
-  const hydrationScripts = createHydrationScripts(nonce)
+  const hydrationScripts = createHydrationScripts(router.options.ssr?.nonce)
   let streamRender: boolean | undefined
 
   function resolveStreaming(matches: Array<AnyRouteMatch>) {
@@ -711,12 +710,15 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
     takeInitialHydrationScriptTags() {
       const tags = hydrationScripts.takeInitialHydrationScriptTags()
       // A document that is sent in one piece doesn't hold its entry back.
-      return tags &&
+      if (
+        tags &&
         inlineEntryImport &&
         (tags.boundary ||
           (request && (streamRender ??= defaultStreaming(request))))
-        ? addInlineEntryImport(tags, manifest, nonce)
-        : tags
+      ) {
+        addInlineEntryImport(tags, manifest)
+      }
+      return tags
     },
     cleanup() {
       // Guard against multiple/reentrant cleanup calls. A listener could call

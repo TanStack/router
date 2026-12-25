@@ -1,4 +1,5 @@
 import { rootRouteId } from '../root'
+import { escapeHtml } from '../utils'
 import type { ServerManifest } from '../manifest'
 import type { InitialHydrationScriptTags } from './hydrationScripts'
 
@@ -9,8 +10,13 @@ import type { InitialHydrationScriptTags } from './hydrationScripts'
  * client entry in addition to its script element.
  *
  * - The app still starts once: a document has one instance of a module per URL.
- *   The URL comes from the element, in case something between the server and
- *   the browser has rewritten it.
+ *   If something between the server and the browser has rewritten the URL, no
+ *   element has it, and nothing is imported.
+ * - The document only decides whether the entry is imported, never what. So
+ *   injected markup, such as a late `<base>`, can't make this load anything
+ *   that a content security policy would have blocked.
+ * - After a failed `integrity` check, Safari would load the module again for the
+ *   import, without a check. So an element with that attribute is left alone.
  * - The element stays, because the `load` event waits for it and not for an
  *   `import()`. It also reports errors, so the import ignores them.
  * - The import waits for the first frame. Otherwise Safari runs the whole app
@@ -24,32 +30,26 @@ import type { InitialHydrationScriptTags } from './hydrationScripts'
  * since. Remove this file once every supported Safari runs these scripts after
  * the first paint.
  */
-const INLINE_ENTRY_IMPORT_SOURCE =
-  '{let e=[...document.querySelectorAll("script[type=module][async]")].pop(),' +
-  's=()=>import(e?.src).catch(()=>{});' +
+const inlineEntryImportSource = (src: string) =>
+  `{let u=new URL(${escapeHtml(JSON.stringify(src))},document.baseURI).href,` +
+  's=()=>{for(let e of document.scripts)' +
+  'e.src==u&&!e.integrity&&import(u).catch(()=>{})};' +
   'requestAnimationFrame(()=>setTimeout(s));setTimeout(s,100)}'
 
-/** Adds the import to the final script, which directly follows the entry. */
+/**
+ * Adds the import to the last hydration script in front of the entry. A script
+ * of its own would cost more, because `<Scripts>` renders each as a component.
+ */
 export function addInlineEntryImport(
-  tags: InitialHydrationScriptTags,
+  { before }: InitialHydrationScriptTags,
   manifest: ServerManifest | undefined,
-  nonce: string | undefined,
-): InitialHydrationScriptTags {
+) {
+  const script = before[before.length - 1]
   // Classic (`iife`) output has no module to import.
-  const hasModuleEntry = manifest?.routes[rootRouteId]?.scripts?.some(
+  const src = manifest?.routes[rootRouteId]?.scripts?.find(
     ({ attrs }) => attrs?.type === 'module' && attrs.async,
-  )
-  if (!hasModuleEntry) {
-    return tags
-  }
-  return {
-    before: tags.before,
-    boundary: {
-      tag: 'script',
-      attrs: { nonce },
-      children:
-        INLINE_ENTRY_IMPORT_SOURCE +
-        (tags.boundary?.children ?? 'document.currentScript.remove()'),
-    },
+  )?.attrs?.src
+  if (script && typeof src === 'string') {
+    script.children += inlineEntryImportSource(src)
   }
 }

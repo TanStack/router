@@ -4,7 +4,7 @@ import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute } from '../src'
 import { attachRouterServerSsrUtils } from '../src/ssr/ssr-server'
 import { createTestRouter } from './routerTestUtils'
-import type { RouterManagedTag, ServerManifest } from '../src/manifest'
+import type { ServerManifest } from '../src/manifest'
 
 const safari =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15'
@@ -25,7 +25,7 @@ type PageOptions = {
   inlineEntryImport?: boolean
 }
 
-async function renderFinalScript({
+async function renderHydrationScripts({
   entry = moduleEntry,
   loader,
   streaming,
@@ -42,7 +42,6 @@ async function renderFinalScript({
     routeTree: rootRoute.addChildren([indexRoute]),
     history: createMemoryHistory({ initialEntries: ['/'] }),
     isServer: true,
-    ssr: { nonce: 'nonce' },
   })
   const manifest: ServerManifest = {
     routes: { __root__: { scripts: [{ attrs: entry }] } },
@@ -59,9 +58,9 @@ async function renderFinalScript({
 
   await router.load({ _document: documentSsr })
   await router.serverSsr!.dehydrate()
-  const script = router.serverSsr!.takeInitialHydrationScriptTags()!.boundary
+  const { before } = router.serverSsr!.takeInitialHydrationScriptTags()!
   router.serverSsr!.cleanup()
-  return script
+  return before.map((script) => script.children!)
 }
 
 describe('inline import of the client entry', () => {
@@ -70,73 +69,123 @@ describe('inline import of the client entry', () => {
   })
   afterEach(() => {
     vi.useRealTimers()
+    document.head.innerHTML = ''
     document.body.innerHTML = ''
   })
 
-  function run(script: RouterManagedTag | undefined) {
-    const load = vi.fn(() => Promise.reject(new Error('offline')))
-    const remove = vi.fn()
+  /** Runs the scripts of a page that contains `html`. */
+  async function open(html: string, options?: PageOptions) {
+    const load = vi.fn((_url: string) => Promise.reject(new Error('offline')))
     const frames: Array<() => void> = []
-    runInNewContext(script!.children!.replace('import(', 'load('), {
+    const page: Record<string, unknown> = {
+      URL,
       load,
       setTimeout,
       requestAnimationFrame: (callback: () => void) => frames.push(callback),
       document: {
-        currentScript: { remove },
-        querySelectorAll: document.querySelectorAll.bind(document),
+        baseURI: document.baseURI,
+        currentScript: document.createElement('script'),
+        scripts: document.scripts,
       },
-    })
-    return { load, remove, frames }
+    }
+    page.self = page
+    for (const source of await renderHydrationScripts(options)) {
+      runInNewContext(source.replaceAll('import(', 'load('), page)
+    }
+    // The parser reaches the entry only after the hydration scripts have run.
+    document.body.innerHTML = html
+    return { load, frames }
   }
 
+  const entryUrl = new URL(moduleEntry.src, document.baseURI).href
+  const entryScript = `<script type="module" async src="${moduleEntry.src}"></script>`
+
   test('imports the entry after the first frame was painted', async () => {
-    document.body.innerHTML = `
-      <script type="module" async src="https://example.com/widget.js"></script>
-      <script type="module" async src="https://cdn.example.com/index.js"></script>
-      <script type="module" src="https://example.com/deferred.js"></script>
-      <script async src="https://example.com/classic.js"></script>
-    `
-    const { load, remove, frames } = run(await renderFinalScript())
-    expect(remove).toHaveBeenCalledOnce()
+    const { load, frames } = await open(`
+      <script type="module" async src="https://example.com/before.js"></script>
+      ${entryScript}
+      <script type="module" async src="https://example.com/after.js"></script>
+    `)
 
     // Frame callbacks run before the frame is painted.
     frames.forEach((callback) => callback())
     expect(load).not.toHaveBeenCalled()
 
     vi.advanceTimersByTime(1)
-    expect(load.mock.calls).toEqual([['https://cdn.example.com/index.js']])
+    expect(load.mock.calls).toEqual([[entryUrl]])
   })
 
   test('imports the entry when no frame comes', async () => {
-    document.body.innerHTML =
-      '<script type="module" async src="https://example.com/index.js"></script>'
-    const { load } = run(await renderFinalScript())
+    const { load } = await open(entryScript)
 
     vi.runAllTimers()
-    expect(load.mock.calls).toEqual([['https://example.com/index.js']])
+    expect(load.mock.calls).toEqual([[entryUrl]])
   })
 
-  test('is part of the boundary while data is pending', async () => {
-    const complete = await renderFinalScript()
-    const pending = { loader: () => ({ late: new Promise(() => {}) }) }
+  test('imports the entry from another origin', async () => {
+    const src = 'https://cdn.example.com/index.js?a=1&b=</script>'
+    const { load } = await open('', { entry: { ...moduleEntry, src } })
+    const script = document.createElement('script')
+    script.src = src
+    document.body.append(script)
 
-    expect(complete!.attrs).toEqual({ nonce: 'nonce' })
-    const withBoundary = {
-      ...complete,
-      children: complete!.children + ';/*$tsr-stream-boundary*/',
-    }
-    expect(await renderFinalScript(pending)).toEqual(withBoundary)
-    expect(await renderFinalScript({ ...pending, userAgent: bot })).toEqual(
-      withBoundary,
+    vi.runAllTimers()
+    expect(load.mock.calls).toEqual([[script.src]])
+  })
+
+  test('does not start the app twice when a proxy has rewritten the URL', async () => {
+    const { load } = await open(
+      '<script type="module" async src="/proxy/index.js"></script>',
     )
+
+    vi.runAllTimers()
+    expect(load).not.toHaveBeenCalled()
+  })
+
+  test('does not get around the integrity check of the entry', async () => {
+    const { load } = await open(entryScript)
+    // jsdom doesn't reflect the attribute.
+    Object.assign(document.scripts[0]!, { integrity: 'sha384-abc' })
+
+    vi.runAllTimers()
+    expect(load).not.toHaveBeenCalled()
+  })
+
+  test('does not follow a base URL that arrives after the entry', async () => {
+    const { load } = await open(
+      `${entryScript}<base href="https://attacker.example/">`,
+    )
+
+    vi.runAllTimers()
+    expect(load).not.toHaveBeenCalled()
+  })
+
+  test.each<[string, PageOptions]>([
+    ['a page with pending data', { userAgent: safari }],
+    ['a bot, when data is pending', { userAgent: bot }],
+    [
+      'a page that is not streamed, when data is pending',
+      { streaming: { render: false } },
+    ],
+  ])('imports the entry for %s', async (_, options) => {
+    const { load } = await open(entryScript, {
+      ...options,
+      loader: () => ({ late: new Promise(() => {}) }),
+    })
+
+    vi.runAllTimers()
+    expect(load).toHaveBeenCalled()
   })
 
   test.each<[string, PageOptions]>([
     ['for a bot', { userAgent: bot }],
     ['when the page is not streamed', { streaming: { render: false } }],
-    ['for a classic script', { entry: { async: true, src: '/index.js' } }],
+    ['for a classic script', { entry: { async: true, src: moduleEntry.src } }],
     ['when it is turned off', { inlineEntryImport: false }],
   ])('is left out %s', async (_, options) => {
-    expect(await renderFinalScript(options)).toBeUndefined()
+    const { load } = await open(entryScript, options)
+
+    vi.runAllTimers()
+    expect(load).not.toHaveBeenCalled()
   })
 })

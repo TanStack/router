@@ -137,8 +137,8 @@ It is not required to be the last child in `<body>`.
 
 In Start, a manifest script loads the client entry with `<script type="module" async src>`.
 Safari can hold this script back until the document has ended, which is too late for a page that streams.
-The last script from `<Scripts>` therefore also imports the entry.
-That script is the boundary, or a script of its own when `<Scripts>` omits the boundary.
+The final initial tag therefore also imports the entry.
+The import comes after the cleanup code and doesn't count toward the 16 Ki limit.
 
 A document that is rendered in one piece doesn't need the import, and classic (`iife`) output can't use it.
 `inlineEntryImport.ts` explains the details and when this can be removed.
