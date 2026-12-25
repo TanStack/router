@@ -1,7 +1,12 @@
 import * as Vue from 'vue'
 import { describe, expect, it } from 'vitest'
 import { render } from '@testing-library/vue'
-import { createRootRoute, createRouter } from '../src'
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+} from '../src'
 import { RouterProvider } from '../src/RouterProvider'
 
 describe('RouterProvider', () => {
@@ -37,5 +42,36 @@ describe('RouterProvider', () => {
 
     const indexElem = await app.findByText('findMe')
     expect(indexElem).toBeInTheDocument()
+  })
+
+  it('should read the first URL with a search parser from its props', async () => {
+    const rootRoute = createRootRoute()
+    const postsRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/posts',
+      component: () => {
+        const search = postsRoute.useSearch()
+        return <p>{JSON.stringify(search.value)}</p>
+      },
+    })
+    const url = `/posts?q=${btoa('{"id":42}')}`
+    const history = createMemoryHistory({ initialEntries: [url] })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([postsRoute]),
+      history,
+    })
+
+    const app = render(
+      <RouterProvider
+        router={router}
+        parseSearch={(search) =>
+          JSON.parse(atob(new URLSearchParams(search).get('q')!))
+        }
+        stringifySearch={(search) => `?q=${btoa(JSON.stringify(search))}`}
+      />,
+    )
+
+    await app.findByText('{"id":42}')
+    expect(history.location.href).toBe(url)
   })
 })

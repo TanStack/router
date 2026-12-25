@@ -34,7 +34,9 @@ Only routes with children display unknown URLs. When only `/posts/$postId` exist
 
 An unknown URL below a layout whose `notFoundComponent` is in a `route.lazy()` file hydrates without a mismatch.
 
-The built-in error view is a `<details>` element without inline styles.
+The built-in error view is a `<details>` element without inline styles. Opening and closing it no longer submits a form around it, and screen readers announce whether it is open.
+
+A page that navigates from an effect right after it appears, for example to remove `?saved=true`, keeps the background refresh of its data. The stale data used to stay on screen.
 
 With `scrollRestoration`, a server-rendered error or 404 in the root's outlet restores the scroll position like the page it replaces.
 
