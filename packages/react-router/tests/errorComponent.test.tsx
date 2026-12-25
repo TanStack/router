@@ -1064,6 +1064,19 @@ test.each([
   expect(container.querySelector('pre')?.textContent).toBe(expected)
 })
 
+test('the default error details close without submitting a form around them', () => {
+  const onSubmit = vi.fn()
+  render(
+    <form onSubmit={onSubmit}>
+      <ErrorComponent error={new Error('Error message')} />
+    </form>,
+  )
+  expect(screen.getByText('Error message')).toBeVisible()
+  fireEvent.click(screen.getByText('Something went wrong!'))
+  expect(screen.getByText('Error message')).not.toBeVisible()
+  expect(onSubmit).not.toHaveBeenCalled()
+})
+
 test.each([false, 0, -0, 0n, '', null, undefined, NaN])(
   'CatchBoundary resets after throwing %s',
   (thrown) => {

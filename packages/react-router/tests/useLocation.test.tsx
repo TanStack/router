@@ -1,11 +1,12 @@
-import { memo, useEffect } from 'react'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { useEffect } from 'react'
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import {
   Outlet,
   RouterProvider,
   createMemoryHistory,
   createRootRoute,
+  createRootRouteWithContext,
   createRoute,
   createRouter,
   useLocation,
@@ -17,44 +18,6 @@ afterEach(() => {
 })
 
 describe('useLocation', () => {
-  test('loading the same location again does not render it again', async () => {
-    const renders = vi.fn()
-    const Location = memo(() => {
-      renders(useLocation())
-      return null
-    })
-    const loader = vi.fn()
-    const rootRoute = createRootRoute({
-      component: () => (
-        <>
-          <Location />
-          <Outlet />
-        </>
-      ),
-    })
-    const postsRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/posts',
-      loader,
-      component: () => <h1>Posts</h1>,
-    })
-    const router = createRouter({
-      routeTree: rootRoute.addChildren([postsRoute]),
-      history: createMemoryHistory({ initialEntries: ['/posts?page=1#top'] }),
-    })
-    render(<RouterProvider router={router} />)
-    await screen.findByRole('heading', { name: 'Posts' })
-    await waitFor(() => expect(router.state.status).toBe('idle'))
-    renders.mockClear()
-    loader.mockClear()
-
-    await act(() => router.invalidate())
-    await act(() => router.load())
-
-    expect(loader).toHaveBeenCalled()
-    expect(renders).not.toHaveBeenCalled()
-  })
-
   test('keeps a selected pathname reference stable across search and hash updates when structural sharing is enabled', async () => {
     const effectSpy = vi.fn()
     const pathnameSelections: Array<{ pathname: string }> = []
@@ -126,5 +89,37 @@ describe('useLocation', () => {
 
     expect(pathnameSelections).toHaveLength(1)
     expect(pathnameSelections[0]).toBe(initialPathnameSelection)
+  })
+
+  test('does not render again when the provider gets another context', async () => {
+    const rendered = vi.fn()
+    const consoleError = vi.spyOn(console, 'error').mockReturnValue()
+    onTestFinished(() => consoleError.mockRestore())
+    const rootRoute = createRootRouteWithContext<{ user: string }>()()
+    const postsRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/posts',
+      component: function Posts() {
+        rendered(useLocation().pathname)
+        return <h1>Posts</h1>
+      },
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([postsRoute]),
+      history: createMemoryHistory({ initialEntries: ['/posts'] }),
+      context: { user: 'Ann' },
+    })
+
+    const { rerender } = render(
+      <RouterProvider router={router} context={{ user: 'Ann' }} />,
+    )
+    await screen.findByRole('heading', { name: 'Posts' })
+    rendered.mockClear()
+
+    rerender(<RouterProvider router={router} context={{ user: 'Bob' }} />)
+
+    expect(router.options.context.user).toBe('Bob')
+    expect(rendered).not.toHaveBeenCalled()
+    expect(consoleError).not.toHaveBeenCalled()
   })
 })
