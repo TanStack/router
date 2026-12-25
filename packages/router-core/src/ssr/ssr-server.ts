@@ -602,17 +602,21 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
           return
         }
         serializationCompleteSignaled = true
+        // The hydration consumer can synchronously clean up this request, so
+        // clear ownership before notifying it.
         const dispose = disposeSerialization!
         disposeSerialization = undefined
         if (result === true) {
+          // Every serialization has ended, so there is nothing to dispose.
+          refs.clear()
           settled = true
           hydrationScripts.finish()
-        } else if (result) {
+          return
+        }
+        if (result) {
           hydrationScripts.fail(result.error)
         }
-        // The hydration consumer can synchronously clean up this request, so
-        // ownership is cleared above. Dispose later, because Seroval can still
-        // be inside the call that reported this result.
+        // Seroval can still be inside the call that reported this result.
         queueMicrotask(dispose)
       }
 
