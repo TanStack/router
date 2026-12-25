@@ -14,8 +14,19 @@ declare module '@tanstack/router-core' {
      * root id). A scope without links holds no location.
      */
     _linkScopes?: Record<string, LinkScope>
+    /** Watches the viewport links of this router with one observer. */
+    _watchViewport?: ViewportWatcher
   }
 }
+
+/**
+ * Starts reporting whether `element` intersects the viewport (with a 100px
+ * margin) to `onChange`, until the returned function is called.
+ */
+export type ViewportWatcher = (
+  element: Element,
+  onChange: (isIntersecting: boolean) => void,
+) => () => void
 
 /**
  * The location source shared by the links of one route. It holds one location
