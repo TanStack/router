@@ -371,6 +371,46 @@ describe('transformAssets', () => {
     ])
   })
 
+  it('transforms the client entry once, together with its preload', async () => {
+    const source: ServerManifest = {
+      clientEntry: '/assets/entry.js',
+      routes: { __root__: { preloads: ['/assets/entry.js'] } },
+    }
+    const transformFn = vi.fn(({ url }) => `https://cdn.example.com${url}`)
+
+    expect(await transformManifestAssets(source, transformFn)).toEqual({
+      clientEntry: 'https://cdn.example.com/assets/entry.js',
+      routes: {
+        __root__: { preloads: ['https://cdn.example.com/assets/entry.js'] },
+      },
+    })
+    expect(transformFn).toHaveBeenCalledOnce()
+  })
+
+  it('loads a client entry that needs credentials with a script', async () => {
+    const manifest = await transformManifestAssets(
+      { clientEntry: '/assets/entry.js', routes: { __root__: {} } },
+      async ({ url }) => ({ href: url, crossOrigin: 'use-credentials' }),
+    )
+
+    expect(manifest).toEqual({
+      routes: {
+        __root__: {
+          scripts: [
+            {
+              attrs: {
+                type: 'module',
+                async: true,
+                src: '/assets/entry.js',
+                crossOrigin: 'use-credentials',
+              },
+            },
+          ],
+        },
+      },
+    })
+  })
+
   it('does not mutate the source manifest', async () => {
     const source: ServerManifest = {
       routes: {

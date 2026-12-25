@@ -56,8 +56,12 @@ type DedupeRoute = {
   children?: Array<string>
 }
 
+/** How a page loads the client entry: with an `import()` or a `<script src>`. */
+export type EntryScript = 'import' | 'src'
+
 export interface StartManifest {
   scriptFormat?: ScriptFormat
+  clientEntry?: string
   routes: Record<string, RouteTreeRoute>
   inlineCss?: {
     styles: Record<string, string>
@@ -198,6 +202,14 @@ function appendRouteScripts(
   route.scripts = [...(route.scripts ?? []), ...scripts]
 }
 
+/** Only an ES module can be imported. */
+export function canImportEntry(
+  scriptFormat: ScriptFormat,
+  entryScript: EntryScript = 'import',
+) {
+  return scriptFormat === 'module' && entryScript === 'import'
+}
+
 function buildScript(src: string, scriptFormat: ScriptFormat): ManifestScript {
   return {
     attrs: {
@@ -266,6 +278,7 @@ export function buildStartManifest(options: {
   basePath: string
   inlineCss?: InlineCssOptions
   scriptFormat?: ScriptFormat
+  entryScript?: EntryScript
   additionalRouteAssets?: Partial<
     Record<string, ReadonlyArray<AdditionalRouteManifestEntry>>
   >
@@ -285,12 +298,16 @@ export function buildStartManifest(options: {
     additionalRouteAssets: options.additionalRouteAssets,
   })
 
-  appendEntryChunkScripts({
-    route: routes[rootRouteId]!,
-    chunk: scannedChunks.entryChunk,
-    scriptFormat: options.scriptFormat ?? 'module',
-    getAssetPath: assetResolvers.getAssetPath,
-  })
+  const scriptFormat = options.scriptFormat ?? 'module'
+  const importsEntry = canImportEntry(scriptFormat, options.entryScript)
+  if (!importsEntry) {
+    appendEntryChunkScripts({
+      route: routes[rootRouteId]!,
+      chunk: scannedChunks.entryChunk,
+      scriptFormat,
+      getAssetPath: assetResolvers.getAssetPath,
+    })
+  }
 
   dedupeNestedRouteManifestEntries(rootRouteId, routes[rootRouteId]!, routes)
 
@@ -309,8 +326,14 @@ export function buildStartManifest(options: {
     routes,
   }
 
-  if (options.scriptFormat === 'iife') {
+  if (scriptFormat === 'iife') {
     result.scriptFormat = 'iife'
+  }
+
+  if (importsEntry) {
+    result.clientEntry = assetResolvers.getAssetPath(
+      scannedChunks.entryChunk.fileName,
+    )
   }
 
   if (options.inlineCss?.enabled) {

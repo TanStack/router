@@ -1,7 +1,10 @@
 import { VIRTUAL_MODULES } from '@tanstack/start-server-core/virtual-modules'
 import { generateSerializationAdaptersModule } from '../serialization-adapters-module'
 import { generateServerFnResolverModule } from '../start-compiler/server-fn-resolver-module'
-import { buildStartManifest } from '../start-manifest-plugin/manifestBuilder'
+import {
+  buildStartManifest,
+  canImportEntry,
+} from '../start-manifest-plugin/manifestBuilder'
 import { escapeRegExp } from '../utils'
 import { RSBUILD_ENVIRONMENT_NAMES } from './planning'
 import type {
@@ -13,7 +16,10 @@ import type {
   NormalizedClientBuild,
   SerializationAdapterConfig,
 } from '../types'
-import type { InlineCssOptions } from '../start-manifest-plugin/manifestBuilder'
+import type {
+  EntryScript,
+  InlineCssOptions,
+} from '../start-manifest-plugin/manifestBuilder'
 import type { ServerFn } from '../start-compiler/types'
 import type { ScriptFormat } from '@tanstack/router-core'
 
@@ -92,7 +98,15 @@ function getEntryScriptAttrs(
 function generateFallbackManifestModuleDev(
   devClientEntryUrl: string,
   scriptFormat: ScriptFormat,
+  entryScript: EntryScript,
 ): string {
+  if (canImportEntry(scriptFormat, entryScript)) {
+    return `export const tsrStartManifest = () => ({
+  clientEntry: '${devClientEntryUrl}',
+  routes: { __root__: { preloads: ['${devClientEntryUrl}'] } },
+})`
+  }
+
   const scriptFormatProperty = getScriptFormatProperty(scriptFormat)
   return `export const tsrStartManifest = () => ({
 ${scriptFormatProperty}  routes: {
@@ -109,6 +123,7 @@ function serializeStartManifestData(
   publicBase: string,
   inlineCss: InlineCssOptions,
   scriptFormat: ScriptFormat,
+  entryScript: EntryScript,
 ): string {
   return JSON.stringify(
     buildStartManifest({
@@ -117,6 +132,7 @@ function serializeStartManifestData(
       basePath: publicBase,
       inlineCss,
       scriptFormat,
+      entryScript,
     }),
   )
 }
@@ -127,13 +143,14 @@ function generateManifestModuleBuild(
   _devClientEntryUrl: string,
   inlineCss: InlineCssOptions,
   scriptFormat: ScriptFormat,
+  entryScript: EntryScript,
 ): string {
   if (!clientBuild) {
     return `const tsrStartManifestData = ${JSON.stringify(START_MANIFEST_PLACEHOLDER)}
 export const tsrStartManifest = () => tsrStartManifestData`
   }
 
-  return `export const tsrStartManifest = () => (${serializeStartManifestData(clientBuild, publicBase, inlineCss, scriptFormat)})`
+  return `export const tsrStartManifest = () => (${serializeStartManifestData(clientBuild, publicBase, inlineCss, scriptFormat, entryScript)})`
 }
 
 /**
@@ -406,6 +423,7 @@ export function registerVirtualModules(
         ? generateFallbackManifestModuleDev(
             devClientEntryUrl,
             opts.scriptFormat,
+            startConfig.client.entryScript,
           )
         : generateManifestModuleBuild(
             clientBuild,
@@ -413,6 +431,7 @@ export function registerVirtualModules(
             devClientEntryUrl,
             startConfig.server.build.inlineCss,
             opts.scriptFormat,
+            startConfig.client.entryScript,
           )
     } else {
       content[paths.manifest] = 'export default {}'
@@ -562,6 +581,7 @@ export function createFromReadableStream() { throw new Error('RSC SSR decode is 
           ? startConfig.server.build.inlineCss
           : { enabled: false, transformAssets: false },
         opts.scriptFormat,
+        startConfig.client.entryScript,
       )
     },
 
@@ -576,6 +596,7 @@ export function createFromReadableStream() { throw new Error('RSC SSR decode is 
           ? startConfig.server.build.inlineCss
           : { enabled: false, transformAssets: false },
         opts.scriptFormat,
+        startConfig.client.entryScript,
       )
     },
 
@@ -586,12 +607,13 @@ export function createFromReadableStream() { throw new Error('RSC SSR decode is 
       }
 
       // Safe to call getConfig() here — runs after client build
-      const { resolvedStartConfig } = opts.getConfig()
+      const { resolvedStartConfig, startConfig } = opts.getConfig()
       const content = `export const tsrStartManifest = () => (${serializeStartManifestData(
         clientBuild,
         resolvedStartConfig.basePaths.publicBase,
         { enabled: false, transformAssets: false },
         opts.scriptFormat,
+        startConfig.client.entryScript,
       )})`
       // Only rewrite on change: each write rebuilds the server environment.
       if (content !== lastDevManifestContent) {

@@ -21,7 +21,10 @@ describe('startManifestPlugin', () => {
         getConfig: () =>
           ({
             resolvedStartConfig: { basePaths: { publicBase: '/assets' } },
-            startConfig: { server: { build: { inlineCss: { enabled } } } },
+            startConfig: {
+              client: { entryScript: 'import' },
+              server: { build: { inlineCss: { enabled } } },
+            },
           }) as any,
       }) as Array<any>
       const capture = plugins.find(
@@ -69,36 +72,48 @@ describe('startManifestPlugin', () => {
   )
 
   test('uses the virtual client entry during unbundled dev', () => {
-    expect(loadDevManifest({ bundledDev: false })).toContain(
-      `src: '/@id/${DEV_CLIENT_ENTRY}'`,
-    )
+    const src = `/@id/${DEV_CLIENT_ENTRY}`
+
+    expect(loadDevManifest({ bundledDev: false })).toEqual({
+      clientEntry: src,
+      routes: { __root__: { preloads: [src] } },
+    })
+    expect(loadDevManifest({ bundledDev: false, entryScript: 'src' })).toEqual({
+      routes: {
+        __root__: {
+          preloads: [src],
+          scripts: [{ attrs: { type: 'module', async: true, src } }],
+        },
+      },
+    })
   })
 
   test.each(['/', '/base/'])(
     'loads the bundled runtime before hydration under %s',
     (basePath) => {
-      const source = loadDevManifest({
-        bundledDev: true,
-        basePath,
-      })
-      const manifest = runInNewContext(
-        `${source.replace('export const', 'const')}; tsrStartManifest()`,
-      )
       const entries = [
         `${basePath}bundledDevClient.mjs`,
         `${basePath}assets/index.js`,
       ]
-      expect(manifest.routes.__root__.preloads).toEqual(entries)
-      expect(manifest.routes.__root__.scripts).toEqual(
-        entries.map((src) => ({
-          attrs: { type: 'module', async: false, src },
-        })),
-      )
+      expect(loadDevManifest({ bundledDev: true, basePath })).toEqual({
+        routes: {
+          __root__: {
+            preloads: entries,
+            scripts: entries.map((src) => ({
+              attrs: { type: 'module', async: false, src },
+            })),
+          },
+        },
+      })
     },
   )
 })
 
-function loadDevManifest(opts: { bundledDev: boolean; basePath?: string }) {
+function loadDevManifest(opts: {
+  bundledDev: boolean
+  basePath?: string
+  entryScript?: 'import' | 'src'
+}) {
   const basePath = opts.basePath ?? '/'
   const plugins = startManifestPlugin({
     getConfig: () =>
@@ -108,6 +123,7 @@ function loadDevManifest(opts: { bundledDev: boolean; basePath?: string }) {
             publicBase: basePath,
           },
         },
+        startConfig: { client: { entryScript: opts.entryScript ?? 'import' } },
       }) as any,
   }) as Array<any>
   const capture = plugins.find(
@@ -127,7 +143,7 @@ function loadDevManifest(opts: { bundledDev: boolean; basePath?: string }) {
   )!
   const resolvedId = plugin.resolveId.handler(VIRTUAL_MODULES.startManifest)
 
-  return plugin.load.handler.call(
+  const source = plugin.load.handler.call(
     {
       environment: {
         name: START_ENVIRONMENT_NAMES.server,
@@ -142,5 +158,9 @@ function loadDevManifest(opts: { bundledDev: boolean; basePath?: string }) {
       },
     },
     resolvedId,
+  )
+
+  return runInNewContext(
+    `${source.replace('export const', 'const')}; tsrStartManifest()`,
   )
 }

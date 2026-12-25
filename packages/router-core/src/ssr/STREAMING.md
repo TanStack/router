@@ -11,7 +11,9 @@ The renderer and Seroval produce output independently.
 - A **hydration source** is one complete JavaScript source string from the router or Seroval.
 - An **initial tag** is a hydration `<script>` that `<Scripts>` renders with the application HTML.
 - A **late record** is a self-removing hydration `<script>` that the transform inserts later.
-- When hydration is enabled and serialization is still pending at the first server render of `<Scripts>`, the **boundary** is the final script from `<Scripts>`.
+- The **client entry** is the ES module that starts the app.
+- The **final script** is the last tag that `<Scripts>` renders. It starts the client entry.
+- When hydration is enabled and serialization is still pending at the first server render of `<Scripts>`, the final script is also the **boundary**.
 - A **safe point** is a position where the transform can insert a late record.
 - The **canonical close** is the exact byte sequence `</body></html>`.
 
@@ -32,7 +34,7 @@ Seroval produces complete hydration sources.
 The hydration state owns these tasks:
 
 - It stores the request nonce.
-- It creates the initial tags and the boundary.
+- It creates the initial tags and the final script.
 - It frames late records.
 - It keeps sources in FIFO order.
 - It applies backlog limits.
@@ -54,7 +56,7 @@ A normal hydration request has these steps:
 2. `serverSsr.dehydrate()` builds the router state and starts Seroval.
 3. Seroval sends complete hydration sources to the hydration state.
 4. The first server render of `<Scripts>` takes all hydration sources that are ready.
-5. `<Scripts>` renders initial tags, route scripts, manifest scripts, and (when serialization is still pending) one boundary.
+5. `<Scripts>` renders initial tags, route scripts, manifest scripts, and one final script. That script starts the client entry and (when serialization is still pending) is the boundary.
 6. The transform inserts later hydration sources at safe points.
 7. Natural completion, cancellation, or failure cleans Router-owned request state.
 
@@ -128,9 +130,9 @@ In that case, temporary initial tags can remain in the document.
 
 1. Initial hydration tags.
 2. Route and manifest script elements.
-3. The boundary (omitted when serialization has already finished before `<Scripts>` renders).
+3. The final script (omitted when the manifest has no client entry and serialization has already finished before `<Scripts>` renders).
 
-When emitted, the boundary is the last child emitted by `<Scripts>`.
+When emitted, the final script is the last child emitted by `<Scripts>`.
 It is not required to be the last child in `<body>`.
 
 React can hoist eligible external route scripts under its renderer rules.
@@ -155,10 +157,28 @@ After the boundary, each such sequence must be a position where script insertion
 These rules are application and adapter contracts.
 The byte scanner cannot tell structural markup from matching text.
 
-## The boundary
+## The final script
 
-The boundary is a private transport marker emitted by `<Scripts>` when serialization is still pending at the initial take.
-The boundary script removes itself in the browser.
+The final script removes itself in the browser before the app hydrates.
+It has two independent jobs.
+
+### Start the client entry
+
+Start puts the URL of the client entry into the server manifest as `clientEntry`.
+The final script imports that module right after the first frame.
+If no frame comes, a timer starts the import after 100 ms.
+`createEntrySource()` in `hydrationScripts.ts` explains why this is not a `<script type="module" async src>`.
+
+The client does not receive `clientEntry`.
+The script is already gone when the app hydrates, and a client that knew about it would insert it again when a navigation changes the script list.
+
+Without `clientEntry`, manifest scripts load the entry.
+This applies to classic (`iife`) client output, to Vite's bundled development mode, and to an entry with `crossOrigin: 'use-credentials'`, because Firefox and WebKit send no credentials for an `import()` from a classic script.
+
+### Mark the boundary
+
+The boundary is a private transport marker at the end of the final script.
+`<Scripts>` emits it when serialization is still pending at the initial take.
 When serialization is already complete at the initial take, `<Scripts>` omits the boundary because no late records can follow and the transform can enter pass-through directly.
 
 The transform scans for the boundary only after the initial take.
@@ -170,7 +190,7 @@ Queued late sources then become eligible for output.
 
 If application EOF arrives before the boundary, hydration-enabled merge mode releases the initial sources as late records.
 The transform then drains them after the delivered document, as it does for any EOF safe point.
-The page cannot hydrate without the route scripts that `<Scripts>` renders, but the response completes.
+The page cannot hydrate without the client entry that `<Scripts>` starts, but the response completes.
 Disabled hydration and initial pass-through do not require a boundary.
 
 ## Transform paths
@@ -215,7 +235,7 @@ The runtime also rejects calls after any of these events:
 The call removes the queued bootstrap sources.
 It commits the initial state, lifts the barrier, and marks the producer as complete.
 
-The request emits no hydration tags or router boundary.
+The request emits no hydration tags and no final script, so the client entry does not start.
 `<Scripts>` can still render normal route and manifest scripts.
 The transform can use initial pass-through.
 
