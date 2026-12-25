@@ -201,11 +201,17 @@ result separately permits `onRendered` and pending minimum timing. Server
 publication and hydration perform their request/initial-load handoffs directly,
 as described below.
 
-`_base` holds what `buildLocation` reads from the location it starts from: the
-full path of its deepest route, its search, and its params. Matching a location
-sets it, so relative links cost no second match once the location is loaded.
-Preloads leave it alone. Before a build reads another location, that location is
-matched first.
+Every load and every `router.update()` parses the current history entry again,
+also for the same URL. Rewrites, search parsers and search middleware can change,
+and they can read more than the URL, for example who has signed in. A load
+publishes its location object, and the links on screen only look again when they
+get another one. Only the handlers of a document request let `load` take over
+what their `update` has just parsed (`_skipLocationUpdate`).
+
+`_base` holds what `buildLocation` reads from a location it starts from: the full
+path of its deepest route, its search, and its params. Matching a location stores
+it, so relative links cost no second match once the location is loaded. Before a
+build reads a location that was never matched, that location is matched first.
 
 ### Links
 
@@ -446,9 +452,9 @@ in selective SSR; the unresolved client suffix follows normal navigation
 rules.
 
 Hydration is not a general `beforeLoad` cache. Its handoff is valid only for the
-first client load, for the parsed location that was hydrated, and while the
-committed prefix is the one that hydration published; rejection, another history
-entry or `rewrite`, invalidation, or any later load returns to normal serial
+first client load, for the history entry and the page that were hydrated, and
+while the committed prefix is the one that hydration published; rejection,
+another entry or page, invalidation, or any later load returns to normal serial
 execution. That first load continues the hydrated lane without matching again and
 keeps its transported context while it completes a selective-SSR suffix. A
 preload never claims the lane. Frameworks must start the initial client load
@@ -1151,9 +1157,7 @@ loader flights from discovery, discards active preloads and cache entries, and
 rematches with committed/cache reuse disabled so obsolete params, context,
 loader data, or projected assets cannot seed the refreshed lane. Selected cache
 and preload resources are detached before their controllers are aborted. A
-refresh also replaces the committed array, which refuses a hydration handoff. It
-forgets the parsed history entry as well, because the new route options can
-change the current location and the links on screen.
+refresh also replaces the committed array, which refuses a hydration handoff.
 
 Before publication, a failed or superseded refresh leaves the painted
 presentation alone because its candidate is still private. Once published, the
@@ -1425,15 +1429,16 @@ prefix is committed as described above; the complete branch remains
 presentation, not semantic reuse authority.
 
 Only the first normal client load may take over the hydrated lane, and only
-while the browser is at the history entry that was hydrated, the committed array
-is the one that hydration published, and the hydration controller is live. The
-load asks after its public navigation events, because a listener can navigate,
-change the history state or invalidate. It asks instead of matching: it gets
-private copies of all matches, the hydration controller, and the number of
-matches that need nothing from the client. The first open match keeps the route
-context that hydration built for its pending UI, and one signal owns the
-continuation. Core does not coordinate speculative work started between raw
-`hydrate()` and that load; framework adapters own the supported ordering.
+while the browser is at the history entry that was hydrated, a rewrite still
+leads that entry to the same page, the committed array is the one that hydration
+published, and the hydration controller is live. The load asks after its public
+navigation events, because a listener can navigate, change the history state or
+invalidate. It asks instead of matching: it gets private copies of all matches,
+the hydration controller, and the number of matches that need nothing from the
+client. The first open match keeps the route context that hydration built for its
+pending UI, and one signal owns the continuation. Core does not coordinate
+speculative work started between raw `hydrate()` and that load; framework
+adapters own the supported ordering.
 
 The handoff clears itself before it refuses, and a refusal aborts the hydration
 controller, so an abort listener that starts another load cannot claim the lane.
@@ -1515,9 +1520,9 @@ algorithm here.
 - Does hydration validate transported match IDs, execute only the accepted
   prefix, retain the complete local branch, and preserve any verified
   `'data-only'` asset prefix?
-- Does the handoff check its controller, the history entry and the committed
-  owner? Do framework adapters still obey the no-preload startup gap described
-  above?
+- Does the handoff check its controller, the history entry and its page, and the
+  committed owner? Do framework adapters still obey the no-preload startup gap
+  described above?
 
 If a fix fails one of these checks, consolidate ownership instead of layering a
 special case on top.

@@ -1336,6 +1336,162 @@ describe('public hydration contracts', () => {
     expect(router.state.matches[1]).toMatchObject({ loaderData: 'server' })
   })
 
+  test('keeps a hydration handoff when the location is parsed again', async () => {
+    const beforeLoad = vi.fn()
+    const loader = vi.fn(() => 'client')
+    const rootRoute = new BaseRootRoute({ beforeLoad })
+    const pageRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/page',
+      ssr: false,
+      loader,
+    })
+    const input = vi.fn(({ url }: { url: URL }): undefined => {
+      url.pathname = url.pathname.replace(/^\/de/, '')
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([pageRoute]),
+      history: createMemoryHistory({
+        initialEntries: ['/de/page?day=%222026-12-24%22'],
+      }),
+      isServer: false,
+      rewrite: { input },
+      // Every date is another object.
+      parseSearch: (search) => ({
+        day: new Date(new URLSearchParams(search).get('day')!.slice(1, 11)),
+      }),
+      stringifySearch: ({ day }) =>
+        `?day=%22${day.toISOString().slice(0, 10)}%22`,
+    })
+    const matches = router.matchRoutes(router.stores.location.get())
+    installHydrationPayload(mockWindow, [
+      {
+        i: dehydrateSsrMatchId(matches[0]!.id),
+        s: 'success',
+        ssr: true,
+        u: Date.now(),
+      },
+      {
+        i: dehydrateSsrMatchId(matches[1]!.id),
+        s: 'pending',
+        ssr: false,
+        u: Date.now(),
+      },
+    ])
+
+    await hydrate(router)
+    input.mockClear()
+    await router.load()
+
+    expect(input).toHaveBeenCalled()
+    expect(beforeLoad).not.toHaveBeenCalled()
+    expect(loader).toHaveBeenCalledOnce()
+    expect(router.state.matches[1]).toMatchObject({
+      status: 'success',
+      loaderData: 'client',
+    })
+  })
+
+  test('keeps a hydration handoff when the router gets another history of the same page', async () => {
+    vi.stubGlobal('window', browserWindow)
+    const url = window.location.href
+    window.history.replaceState(null, '', '/page')
+    const beforeLoad = vi.fn()
+    const rootRoute = new BaseRootRoute({ beforeLoad })
+    const pageRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/page',
+      ssr: false,
+      loader: () => 'client',
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([pageRoute]),
+      history: createBrowserHistory(),
+      isServer: false,
+    })
+    onTestFinished(() => {
+      router.history.destroy()
+      delete (window as typeof mockWindow).$_TSR
+      window.history.replaceState(null, '', url)
+    })
+    const matches = router.matchRoutes(router.stores.location.get())
+    installHydrationPayload(window as typeof mockWindow, [
+      {
+        i: dehydrateSsrMatchId(matches[0]!.id),
+        s: 'success',
+        ssr: true,
+        u: Date.now(),
+      },
+      {
+        i: dehydrateSsrMatchId(matches[1]!.id),
+        s: 'pending',
+        ssr: false,
+        u: Date.now(),
+      },
+    ])
+
+    await hydrate(router)
+    router.history.destroy()
+    router.update({ history: createBrowserHistory() })
+    await router.load()
+
+    expect(beforeLoad).not.toHaveBeenCalled()
+    expect(router.state.matches[1]).toMatchObject({
+      status: 'success',
+      loaderData: 'client',
+    })
+  })
+
+  test('drops the hydration handoff when the rewrite leads to another page', async () => {
+    let page = '/welcome'
+    const rootRoute = new BaseRootRoute({})
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren(
+        ['/welcome', '/dashboard'].map(
+          (path) =>
+            new BaseRoute({
+              getParentRoute: () => rootRoute,
+              path,
+              ssr: false,
+              loader: () => path,
+            }),
+        ),
+      ),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      isServer: false,
+      rewrite: {
+        input: ({ url }): undefined => {
+          url.pathname = page
+        },
+      },
+    })
+    const matches = router.matchRoutes(router.stores.location.get())
+    installHydrationPayload(mockWindow, [
+      {
+        i: dehydrateSsrMatchId(matches[0]!.id),
+        s: 'success',
+        ssr: true,
+        u: Date.now(),
+      },
+      {
+        i: dehydrateSsrMatchId(matches[1]!.id),
+        s: 'pending',
+        ssr: false,
+        u: Date.now(),
+      },
+    ])
+
+    await hydrate(router)
+    // The visitor turns out to be signed in.
+    page = '/dashboard'
+    await router.load()
+
+    expect(router.state.matches.at(-1)).toMatchObject({
+      fullPath: '/dashboard',
+      loaderData: '/dashboard',
+    })
+  })
+
   test('keeps transported hydration context across a cyclic router-context replacement', async () => {
     const rootBeforeLoad = vi.fn(({ context }: { context: any }) => ({
       value: context.value,

@@ -171,12 +171,61 @@ test('server loads reuse a location prepared with updated router options', async
   })
   input.mockClear()
 
-  await router.load()
+  await router.load({ _skipLocationUpdate: true })
 
   expect(router.state.location.pathname).toBe('/target')
   expect(router.state.location.publicHref).toBe('/app/public')
   expect(router.state.matches.at(-1)?.loaderData).toBe('target')
   expect(input).not.toHaveBeenCalled()
+})
+
+test('server loads follow options that are updated without a new history', async () => {
+  const root = new BaseRootRoute()
+  const router = createTestRouter({
+    isServer: true,
+    history: createServerHistory('/app/target'),
+    routeTree: root.addChildren([
+      new BaseRoute({
+        getParentRoute: () => root,
+        path: '/target',
+        loader: () => 'target',
+      }),
+    ]),
+  })
+  router.update({ basepath: '/app' })
+
+  await router.load()
+
+  expect(router.state.location.pathname).toBe('/target')
+  expect(router.state.matches.at(-1)?.loaderData).toBe('target')
+})
+
+test('server loads evaluate the input rewrite again', async () => {
+  const session: { user?: string } = {}
+  const root = new BaseRootRoute()
+  const router = createTestRouter({
+    isServer: true,
+    history: createServerHistory('/'),
+    routeTree: root.addChildren(
+      ['/welcome', '/dashboard'].map(
+        (path) => new BaseRoute({ getParentRoute: () => root, path }),
+      ),
+    ),
+    rewrite: {
+      input: ({ url }): undefined => {
+        url.pathname = session.user ? '/dashboard' : '/welcome'
+      },
+      output: ({ url }): undefined => {
+        url.pathname = '/'
+      },
+    },
+  })
+  // The session is only known after the router was created.
+  session.user = 'flo'
+
+  await router.load()
+
+  expect(router.state.matches.at(-1)!.fullPath).toBe('/dashboard')
 })
 
 test.each([false, true])(

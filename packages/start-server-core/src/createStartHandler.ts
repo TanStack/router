@@ -898,6 +898,7 @@ export function createStartHandler<TRegister = Register>(
           await routerInstance.load({
             _document: documentSsr,
             _signal: signal,
+            _skipLocationUpdate: true,
           })
           signal.throwIfAborted()
 

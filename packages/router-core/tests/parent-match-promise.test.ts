@@ -108,6 +108,41 @@ test('a parent whose refresh failed hands its child the old data', async () => {
   expect(seen).toEqual([['pending', 'old', undefined]])
 })
 
+test('a child loader that a second navigation takes over gets the data of its parent', async () => {
+  const data = createControlledPromise<string>()
+  const seen: Array<unknown> = []
+  const loadParent = vi.fn(() => data)
+  const loadChild = vi.fn(
+    async ({ parentMatchPromise }: { parentMatchPromise: Promise<any> }) => {
+      seen.push((await parentMatchPromise).loaderData)
+    },
+  )
+  const root = new BaseRootRoute({})
+  const parent = new BaseRoute({
+    getParentRoute: () => root,
+    path: 'parent',
+    loader: loadParent,
+  })
+  const child = new BaseRoute({
+    getParentRoute: () => parent,
+    path: 'child',
+    loader: loadChild,
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([parent.addChildren([child])]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  await router.load()
+  const first = router.navigate({ to: '/parent/child' })
+  await vi.waitFor(() => expect(loadChild).toHaveBeenCalledOnce())
+  const second = router.navigate({ to: '/parent/child' })
+  data.resolve('data')
+  await Promise.all([first, second])
+  expect(seen).toEqual(['data'])
+  expect(loadParent).toHaveBeenCalledOnce()
+  expect(loadChild).toHaveBeenCalledOnce()
+})
+
 test('a parent refresh redirect is not presented as a stale success to its child', async () => {
   const root = new BaseRootRoute({})
   let calls = 0
