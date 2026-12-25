@@ -15,6 +15,7 @@ Fixes:
 - `await router.navigate()` settles when `onEnter`, `onStay` or `onLeave` throws. `await router.load()` no longer waits for a navigation that starts after the load is done.
 - A navigation or preload that was replaced or canceled calls no further `context`, `beforeLoad` or `loader` and imports no further files.
 - The target of a `redirect()` reuses a loader that the redirecting navigation still runs, for example the loader of a shared layout.
+- When a second click on the same link takes over a loader that already runs, its `parentMatchPromise` resolves with the data of the parent. It used to resolve with a parent that has no data.
 - A `beforeLoad` that returns synchronously does not show the pending component. The pending component that appears for the loader of the route gets the context that `beforeLoad` returned. A layout that is on screen stays there while a newer navigation runs its `beforeLoad` again. A second navigation to the same page keeps the pending component of that page and shows the latest search in it.
 - A custom `stringifySearch` may return text that is not encoded, for example `?q=café`. The server used to redirect such a URL to itself without end, and a second click on the same link added a second history entry.
 - `viewTransition: { types: () => false }` skips the transition in browsers without support for transition types, too.
