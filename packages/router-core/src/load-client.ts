@@ -946,14 +946,15 @@ async function executeClientLane(
   ): Promise<void> => {
     const [index, end] =
       failure[2 /* boundary */] ?? getBoundary(router, lane, failure)
-    const match = displayFailure(lane[index]!, failure)
+    const display = () => displayFailure(lane[index]!, failure)
     await Promise.all([
       ...pages.slice(0, end),
-      preloadComponent(fallbackComponent(router, match)),
+      preloadComponent(fallbackComponent(router, display())),
     ])
     // The route has to load again before it is shown, even with old data.
     lane[failure[0 /* index */]]!.status = 'pending'
-    lane[index] = match
+    // Copied only now: `clearCache` can end the loaders of a preload meanwhile.
+    lane[index] = display()
   }
 
   const refresh: Refresh = async () => {
