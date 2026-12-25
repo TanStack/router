@@ -95,13 +95,7 @@ export async function assertQueryStreamingSanity(handler: StartRequestHandler) {
   expect(initialHydrationScripts).toContain('$_TSR.router=')
   expect(initialHydrationScripts).toContain(summaryMarker)
 
-  const streamEndIndex = streamedRouterScripts.indexOf('$_TSR.e()')
-  expect(streamEndIndex).toBeGreaterThan(-1)
-  const streamedPayloadsBeforeEnd = streamedRouterScripts.slice(
-    0,
-    streamEndIndex,
-  )
-  const routerPayloadsBeforeEnd = `${initialHydrationScripts}\n${streamedPayloadsBeforeEnd}`
+  const routerPayloads = `${initialHydrationScripts}\n${streamedRouterScripts}`
 
   let previousLoadingIndex = -1
   for (
@@ -148,18 +142,18 @@ export async function assertQueryStreamingSanity(handler: StartRequestHandler) {
     if (sectionIndex === 0) {
       // Loader-prefetched section 0 may settle into initial dehydration on a
       // cold route load or stream late once the lazy chunk is cached.
-      expect(routerPayloadsBeforeEnd).toContain(headingMarker)
-      expect(routerPayloadsBeforeEnd).toContain(firstItemMarker)
-      expect(routerPayloadsBeforeEnd).toContain(lastItemMarker)
+      expect(routerPayloads).toContain(headingMarker)
+      expect(routerPayloads).toContain(firstItemMarker)
+      expect(routerPayloads).toContain(lastItemMarker)
     } else {
       expect(initialHydrationScripts).not.toContain(queryKeyMarker)
       expect(initialHydrationScripts).not.toContain(headingMarker)
       expect(initialHydrationScripts).not.toContain(firstItemMarker)
       expect(initialHydrationScripts).not.toContain(lastItemMarker)
-      expect(streamedPayloadsBeforeEnd).toContain(queryKeyMarker)
-      expect(streamedPayloadsBeforeEnd).toContain(headingMarker)
-      expect(streamedPayloadsBeforeEnd).toContain(firstItemMarker)
-      expect(streamedPayloadsBeforeEnd).toContain(lastItemMarker)
+      expect(streamedRouterScripts).toContain(queryKeyMarker)
+      expect(streamedRouterScripts).toContain(headingMarker)
+      expect(streamedRouterScripts).toContain(firstItemMarker)
+      expect(streamedRouterScripts).toContain(lastItemMarker)
     }
   }
 

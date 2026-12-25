@@ -6,7 +6,7 @@ import {
 } from '../streaming-ssr-assertions'
 
 test.describe('Deferred data streaming', () => {
-  test('finishes the router stream after renderer output', async ({
+  test('finishes the router stream before the document closes', async ({
     baseURL,
   }) => {
     await expectDeferredRouteResponseOrder(baseURL)

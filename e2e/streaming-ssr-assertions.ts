@@ -5,10 +5,9 @@ import type { Page } from '@playwright/test'
 // Router transport markers, mirrored from router-core's hydration scripts.
 // Keep every spec's protocol knowledge in this one place.
 export const ROUTER_BOOTSTRAP_MARKER = '$_TSR.router='
-export const ROUTER_STREAM_END_MARKER = '$_TSR.e()'
 export const STREAM_BOUNDARY_MARKER = '$tsr-stream-boundary'
 export const STREAM_PART_SELECTOR = '[data-tsr-stream-part]'
-const LATE_RECORD_CLOSE = 'document.currentScript.remove()'
+const LATE_RECORD_CLOSE = 'document.currentScript.remove()</script>'
 
 const immediateDataMarker = 'data-testid="immediate-data"'
 const renderedDeferredMarker = 'data-testid="deferred-data"'
@@ -48,16 +47,10 @@ export async function expectDeferredRouteResponseOrder(
     immediateDataIndex,
   )
 
-  // SSR Query keeps serialization open until rendering finishes. The end
-  // marker is the deterministic late router output for this test.
-  const boundaryIndex = html.indexOf(STREAM_BOUNDARY_MARKER)
-  const routerEndIndex = html.indexOf(ROUTER_STREAM_END_MARKER)
-
-  expect(boundaryIndex).toBeGreaterThan(-1)
-  expect(boundaryIndex).toBeLessThan(routerEndIndex)
-  expect(renderedDeferredIndex).toBeLessThan(routerEndIndex)
-
-  expectCompleteRouterStreamBeforeDocumentCloses(html, renderedDeferredMarker)
+  expectCompleteRouterStreamBeforeDocumentCloses(
+    html,
+    '"Deferred data loaded!"',
+  )
 }
 
 export async function expectQueryHeavyRouteStreamOrder(
@@ -83,33 +76,27 @@ export async function expectQueryHeavyRouteStreamOrder(
   expectCompleteRouterStreamBeforeDocumentCloses(html, '"slow-async-3"')
 }
 
-/** Asserts a route response carries the bootstrap, the boundary, and the end record. */
+/** Asserts a route response carries the bootstrap and the boundary. */
 export function expectRouterHydrationMarkers(html: string) {
   expect(html).toContain(ROUTER_BOOTSTRAP_MARKER)
-  expect(html).toContain(ROUTER_STREAM_END_MARKER)
   expect(html).toContain(STREAM_BOUNDARY_MARKER)
 }
 
 function expectCompleteRouterStreamBeforeDocumentCloses(
   html: string,
-  payloadMarker: string,
+  lastPayload: string,
 ) {
-  const endIndex = html.indexOf(ROUTER_STREAM_END_MARKER)
-  const payloadIndex = html.indexOf(payloadMarker)
-  const scriptOpenIndex = html.lastIndexOf('<script', endIndex)
-  const previousScriptCloseIndex = html.lastIndexOf('</script>', endIndex)
-  const scriptCloseIndex = html.indexOf('</script>', endIndex)
-  const bodyCloseIndex = html.indexOf('</body>', scriptCloseIndex)
+  const boundaryIndex = html.indexOf(STREAM_BOUNDARY_MARKER)
+  const recordCloseIndex = html.lastIndexOf(LATE_RECORD_CLOSE)
+  const recordOpenIndex = html.lastIndexOf('<script', recordCloseIndex)
+  const bodyCloseIndex = html.indexOf('</body>', recordCloseIndex)
   const htmlCloseIndex = html.indexOf('</html>', bodyCloseIndex)
 
-  expect(endIndex).toBeGreaterThan(-1)
-  expect(scriptOpenIndex).toBeGreaterThan(previousScriptCloseIndex)
-  expect(scriptCloseIndex).toBeGreaterThan(endIndex)
-  expect(payloadIndex).toBeGreaterThan(-1)
-  expect(payloadIndex).toBeLessThan(endIndex)
-  expect(html.slice(endIndex, scriptCloseIndex)).toContain(LATE_RECORD_CLOSE)
-  expect(scriptCloseIndex).toBeLessThan(bodyCloseIndex)
-  expect(bodyCloseIndex).toBeLessThan(htmlCloseIndex)
+  expect(boundaryIndex).toBeGreaterThan(-1)
+  expect(recordOpenIndex).toBeGreaterThan(boundaryIndex)
+  expect(html.slice(recordOpenIndex, recordCloseIndex)).toContain(lastPayload)
+  expect(bodyCloseIndex).toBeGreaterThan(recordCloseIndex)
+  expect(htmlCloseIndex).toBeGreaterThan(bodyCloseIndex)
 }
 
 async function verifyHydration(
@@ -129,6 +116,7 @@ async function verifyHydration(
   await expect(
     page.locator('script').filter({ hasText: STREAM_BOUNDARY_MARKER }),
   ).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => '$_TSR' in window)).toBe(false)
 }
 
 export { test }

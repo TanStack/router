@@ -48,5 +48,4 @@ it('renders the Suspense fallback while finishing deferred hydration data', asyn
   expect(html).toContain('data-testid="pending"')
   expect(html).not.toContain('data-testid="resolved"')
   expect(html).toContain('deferred value')
-  expect(html).toContain('$_TSR.e()')
 })

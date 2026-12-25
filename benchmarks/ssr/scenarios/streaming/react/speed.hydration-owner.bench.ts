@@ -22,20 +22,19 @@ function prepare() {
     source.write(`r${index.toString(36).padStart(6, '0')}:`, 0, 'ascii')
     owner.pushSource(source.toString('latin1'))
   }
-  owner.finish()
   return { owner, output }
 }
 
 let stream = prepare()
 let bytes = 0
 function checkDrain() {
-  expect(stream.output.state).toBe(HydrationScriptOutputState.Done)
-  expect(bytes).toBe(16_790_329)
+  expect(stream.output.state).toBe(HydrationScriptOutputState.Waiting)
+  expect(bytes).toBe(16_790_319)
   stream.owner.cleanup()
 }
 
 // The ssr-streaming worker's hydration-owner-4095x4k digest covers every
-// source in order, including the final $_TSR.e() and script framing.
+// source in order, including the script framing.
 const hash = createHash('sha256')
 for (let i = 0; i < 273; i++) {
   const chunk = stream.output.pullChunk()
@@ -45,7 +44,7 @@ for (let i = 0; i < 273; i++) {
 }
 checkDrain()
 expect(hash.digest('hex')).toBe(
-  '1212ccb057e1c75b129a03cf5bf6663922a5c6ce19606c0e891ae588ea813647',
+  '9583f0be16af7cbf203365e6470cbdc7cd80e54e1fa3c0bf17c81f369887c3d1',
 )
 
 ssrBench(

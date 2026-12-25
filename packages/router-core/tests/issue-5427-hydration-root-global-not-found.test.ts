@@ -74,8 +74,6 @@ describe('issue #5427: root-only global not-found hydration', () => {
         matches: serverRouter.state.matches.map(dehydrateMatch),
       },
       h: () => {},
-      e: () => {},
-      c: () => {},
       p: () => {},
       buffer: [],
     }
@@ -111,8 +109,6 @@ describe('issue #5427: root-only global not-found hydration', () => {
         matches: serverRouter.state.matches.map(dehydrateMatch),
       },
       h: () => {},
-      e: () => {},
-      c: () => {},
       p: () => {},
       buffer: [],
     }

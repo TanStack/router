@@ -86,7 +86,6 @@ describe('hydration script ownership', () => {
 
     expect(initial.before).toHaveLength(1)
     expect(initial.before[0]!.children).toContain('boot()')
-    expect(initial.before[0]!.children).toContain('$_TSR.e()')
     expect(initial.boundary).toBeUndefined()
     expect(
       composeSsrBodyScripts([[routeScript], [manifestScript]], initial),
@@ -687,21 +686,29 @@ describe('disabled hydration', () => {
 })
 
 describe('hydration script completion and failure', () => {
-  test('enqueues $_TSR.e() before it reports Done', () => {
+  test('reports Done once every source is drained', () => {
     const { scripts, output } = createReadyOutput()
-    const observedStates: Array<number> = []
-    output.subscribe(() => observedStates.push(output.state))
 
     scripts.pushSource('value()')
     scripts.finish()
     expect(output.state).toBe(HydrationScriptOutputState.Ready)
 
-    const text = decodeChunks(drainChunks(output))
-    expect(text).toBe(
-      '<script>value();$_TSR.e();document.currentScript.remove()</script>',
+    expect(decodeChunks(drainChunks(output))).toBe(
+      '<script>value();document.currentScript.remove()</script>',
     )
     expect(output.state).toBe(HydrationScriptOutputState.Done)
-    expect(observedStates).toContain(HydrationScriptOutputState.Ready)
+    scripts.cleanup()
+  })
+
+  test('wakes the consumer when it finishes without another source', () => {
+    const { scripts, output } = createReadyOutput()
+    const onChange = vi.fn()
+    output.subscribe(onChange)
+
+    scripts.finish()
+
+    expect(output.state).toBe(HydrationScriptOutputState.Done)
+    expect(onChange).toHaveBeenCalledOnce()
     scripts.cleanup()
   })
 
@@ -925,7 +932,9 @@ describe('hydration script completion and failure', () => {
       await vi.advanceTimersByTimeAsync(100)
 
       expect(output.state).toBe(HydrationScriptOutputState.Active)
-      expect(decodeChunks(drainChunks(output))).toContain('$_TSR.e()')
+      expect(decodeChunks(drainChunks(output))).toMatch(
+        /x;document\.currentScript\.remove\(\)<\/script>$/,
+      )
       expect(output.state).toBe(HydrationScriptOutputState.Done)
     } finally {
       scripts.cleanup()

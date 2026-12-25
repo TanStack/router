@@ -91,6 +91,14 @@ An item that arrives before Seroval has serialized the array becomes part of the
 Serialization is complete when the router state and all pushed items have settled.
 If `onRenderFinished` listeners exist when Seroval starts, serialization also stays open until they have run.
 These listeners can still push items.
+They run when `setRenderFinished()` is first called:
+
+| Render             | First call                                  |
+| ------------------ | ------------------------------------------- |
+| React stream       | Nothing is suspended anymore (`allReady`)   |
+| Solid, Vue streams | The transform reads the end of the output   |
+| Rendered string    | Before the choice between string and stream |
+
 Items that arrive after serialization is complete do not change the response.
 
 ## Initial hydration tags
@@ -179,6 +187,7 @@ Renderers such as React Fizz execute `<Scripts>` during shell rendering before f
 
 When the transform finds the boundary, it enters the `Merge` phase and lifts the hydration barrier.
 Queued late sources then become eligible for output.
+`setRenderFinished()` also lifts the barrier, possibly earlier, but the transform still writes no late record before the boundary.
 
 If application EOF arrives before the boundary, hydration-enabled merge mode releases the initial sources as late records.
 The transform then drains them after the delivered document, as it does for any EOF safe point.
@@ -294,6 +303,9 @@ It does this when all these conditions are true:
 - No hydration source or active record remains.
 - The hydration state can reserve the fast path for the current consumer.
 
+React reports the end of the render before its output ends.
+Thus, `onRenderFinished` listeners do not prevent this switch.
+
 After the switch, any carried partial canonical close prefix flushes first, and all later application output passes through unchanged.
 The transform does not scan or move later document closes.
 
@@ -321,6 +333,8 @@ It can also emit router data while React waits for later Suspense work.
 The adapter uses `renderToReadableStream` when that function exists.
 Otherwise, it uses `renderToPipeableStream`.
 Both paths use the same script-close profile.
+Both paths call `setRenderFinished()` when React's `allReady` settles successfully.
+No component can start more work after that, but the output can end much later, because that depends on the client.
 Both paths set `progressiveChunkSize` to positive infinity so React does not split completed Suspense boundaries into separate patches based only on output size.
 React DOM 19 emits the structural document close after its Suspense patches.
 For both renderers the adapter tells the transform that a complete close
@@ -353,7 +367,8 @@ For a held render (including the default for detected bots), Vue finishes
 output, the transform streams the completed markup and then merges late data.
 The response owns cleanup in this case. A later serialization failure errors
 the body, even if the response status and first bytes have already been sent.
-With hydration already drained, the adapter uses the eager string fast path.
+The adapter reports the end of the render first. If that drains hydration,
+it uses the eager string fast path.
 
 The Vue application output must have one `<html>` element as its outer root.
 An outer Vue Fragment or root array is not supported.
@@ -489,8 +504,8 @@ The record stays `Active` until its separators and closing code drain.
 The boundary does not move or copy queued source strings.
 It only makes them eligible for a pull.
 
-Normal serialization adds `$_TSR.e()` as the final hydration source.
-The hydration output becomes `Done` after that source and all earlier sources drain.
+The hydration output becomes `Done` when serialization is complete and all sources have drained.
+No source marks the end. See [Browser state](#browser-state).
 
 A backlog error changes the state to `Failed`, drops queued and active sources,
 and causes Router to dispose of the SSR serializer.
@@ -556,19 +571,20 @@ The implementation does not cut sources at estimated UTF-16 offsets.
 
 ### Eager string output
 
+The helper first calls `setRenderFinished()`, which often completes serialization.
+
 Completed renderer HTML uses the same merge path when initial pass-through is unavailable.
 It encodes `<!DOCTYPE html>` and the HTML string in bounded parts.
 
 Only the string-only handler drains the merged output with `TextDecoder`.
 It does not first collect one complete byte buffer or call `Response.text()`.
 
-When initial pass-through is available, the helper returns `<!DOCTYPE html>` plus the original HTML string.
-It then cleans the server state in a `finally` block.
+When initial pass-through is available, the helper cleans the server state and returns `<!DOCTYPE html>` plus the original HTML string.
 
 ## Completion and cleanup
 
 The streaming paths use one finalizer.
-The eager fast path uses its own `try` and `finally` because it has no response stream.
+The eager fast path cleans up directly because it has no response stream.
 
 | Result                   | Response output | Application reader | `onAbort` |
 | ------------------------ | --------------- | ------------------ | --------- |
@@ -599,9 +615,16 @@ Router aborts the request's route-match controllers only when `settled` is false
 Canceling a RawStream that the SSR or JSON bridge reconstructs removes Router's Seroval-stream listener.
 Seroval and its official plugins remain responsible for work that they create.
 
+### Browser state
+
+Late records are inline scripts, so all of them have run when the document is parsed.
+After hydration, `$_TSR.h()` removes the streaming state at `DOMContentLoaded`, or immediately if the document is already parsed.
+If the response breaks off, some browsers never reach that event, and the state stays.
+
 ### Timeouts
 
 In merge mode, application EOF calls `setRenderFinished()` before arming the serialization timeout, so synchronous `onRenderFinished` handlers that finish serialization allocate no timer.
+The call does nothing if the adapter has already reported the end of the render.
 This happens as soon as a prefetched read reports EOF, even if the consumer pauses.
 The default serialization timeout is 60 seconds.
 
