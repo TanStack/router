@@ -51,7 +51,7 @@ env:
 jobs:
   # Pin the OS and architecture for comparable simulation and memory baselines.
   benchmarks:
-    name: Run ${{ matrix.suite.name }}:${{ matrix.framework }} CodSpeed benchmark${{ matrix.suite.shard && format(' ({0})', matrix.suite.shard) || '' }}
+    name: Run ${{ matrix.suite.name }}:${{ matrix.framework }} CodSpeed benchmark
     permissions:
       contents: read
       id-token: write
@@ -60,10 +60,8 @@ jobs:
       fail-fast: false
       matrix:
         suite:
-          # Queue the longest suites first. Each SSR file still runs in its
-          # own worker, once, with no competing worker on the same runner.
-          - { name: ssr, mode: simulation, timeout: 40, shard: '1/2' }
-          - { name: ssr, mode: simulation, timeout: 40, shard: '2/2' }
+          # Queue the longest suites first.
+          - { name: ssr, mode: simulation, timeout: 25 }
           - { name: client-nav, mode: simulation, timeout: 25 }
           - {
               name: memory-server,
@@ -106,11 +104,15 @@ jobs:
           mode: ${{ matrix.suite.mode }}
           working-directory: benchmarks/${{ matrix.suite.dir || matrix.suite.name }}
           # Launch Vitest directly so CodSpeed doesn't instrument pnpm and Nx.
+          # Simulation counts instructions in each process, not elapsed time, so
+          # run one shard per core. Memory suites stay in a single process.
           run: >-
+            ${{ matrix.suite.mode == 'simulation' && 'seq 4 |' || '' }}
             NODE_ENV=production WITH_INSTRUMENTATION=1
+            ${{ matrix.suite.mode == 'simulation' && 'xargs -P 4 -I {}' || '' }}
             ./node_modules/.bin/vitest bench --run --mode benchmark
             --config ./vitest.${{ matrix.framework }}.config.ts
-            ${{ matrix.suite.shard && format('--no-file-parallelism --shard={0}', matrix.suite.shard) || '' }}
+            ${{ matrix.suite.mode == 'simulation' && '--shard={}/4' || '' }}
 
   router-core:
     name: Run router-core CodSpeed simulation benchmark
@@ -133,8 +135,10 @@ jobs:
           mode: simulation
           working-directory: benchmarks/router-core
           run: >-
+            seq 4 |
             NODE_ENV=production WITH_INSTRUMENTATION=1
-            ./node_modules/.bin/vitest bench --run --mode benchmark
+            xargs -P 4 -I {}
+            ./node_modules/.bin/vitest bench --run --mode benchmark --shard={}/4
 
   # Keep [walltime] out of the default baseline and ordinary PR comparisons.
   walltime:
