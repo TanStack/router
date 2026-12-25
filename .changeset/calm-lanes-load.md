@@ -7,7 +7,7 @@
 '@tanstack/start-server-core': patch
 ---
 
-Load routes and build links with less code and less work. The router matches a location once for loading and for links, parses every history entry once and keeps the visible matches in one list.
+Load routes and build links with less code and less work. The router matches a location once for loading and for links, and keeps the visible matches in one list.
 
 Fixes:
 
@@ -15,6 +15,7 @@ Fixes:
 - `await router.navigate()` settles when `onEnter`, `onStay` or `onLeave` throws. `await router.load()` no longer waits for a navigation that starts after the load is done.
 - A navigation or preload that was replaced or canceled calls no further `context`, `beforeLoad` or `loader` and imports no further files.
 - The target of a `redirect()` reuses a loader that the redirecting navigation still runs, for example the loader of a shared layout.
+- When a second click on the same link takes over a loader that already runs, its `parentMatchPromise` resolves with the data of the parent. It used to resolve with a parent that has no data.
 - A `beforeLoad` that returns synchronously does not show the pending component. The pending component that appears for the loader of the route gets the context that `beforeLoad` returned. A layout that is on screen stays there while a newer navigation runs its `beforeLoad` again. A second navigation to the same page keeps the pending component of that page and shows the latest search in it.
 - A custom `stringifySearch` may return text that is not encoded, for example `?q=café`. The server used to redirect such a URL to itself without end, and a second click on the same link added a second history entry.
 - `viewTransition: { types: () => false }` skips the transition in browsers without support for transition types, too.
@@ -22,10 +23,10 @@ Fixes:
 
 Changes:
 
-- `router.invalidate()` and loading the current URL again keep the same `location` object, so components that only read the location do not render again.
 - `useMatch` in React and Solid runs `select` when its own match changes, not when another route starts or ends loading.
 - A page that is on screen no longer makes room for its pending component when newer data for it was only preloaded, for example by hovering a link to it.
 - `router.preloadRoute()` waits for the loaders of its page even when the preload is canceled. It rejects when its location cannot be matched, like `router.navigate()`.
+- Arrays and objects inside the `prev` of a search updater belong to the page on screen, also with a schema library such as Zod. An updater that changes them in place (`prev.tags.push(tag)`) changes the URL but not the page. Return new ones: `{ ...prev, tags: [...prev.tags, tag] }`.
 - `href` wins over `to` in `navigate({ href, to, reloadDocument: true })`, like in every other navigation.
 - A `validateSearch` object with neither `parse` nor `~standard` is a search validation error. It used to be ignored.
 

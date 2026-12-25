@@ -137,6 +137,16 @@ describe('building from the current location', () => {
     )
   })
 
+  test('follows another history of the router', async () => {
+    const { options } = setup()
+    const router = createTestRouter(options)
+    await router.load()
+    const history = createMemoryHistory({ initialEntries: ['/items/4?page=8'] })
+    router.update({ history })
+    await router.navigate({ to: './details', search: true } as any)
+    expect(history.location.href).toBe('/items/4/details?page=8&theme=light')
+  })
+
   test('hands out the search as an ordinary object', async () => {
     const { options, item } = setup()
     // Sharing the equal nested value with the previous page creates an object
@@ -244,7 +254,7 @@ describe('building from the current location', () => {
   })
 })
 
-test('links and matchRoute do not match the current location again after an update of the router', async () => {
+test('links and matchRoute share one match of the current location after an update of the router', async () => {
   const { options, validateRoot, clear } = setup()
   // Every location that is built reads the current search.
   options.routeTree.options.search = {
@@ -262,7 +272,8 @@ test('links and matchRoute do not match the current location again after an upda
     } as any)
     router.matchRoute({ to: '/other' } as any)
   }
-  expect(validateRoot).not.toHaveBeenCalled()
+  // The update has parsed the URL again.
+  expect(validateRoot).toHaveBeenCalledTimes(1)
 })
 
 describe('the matches of the next page', () => {
