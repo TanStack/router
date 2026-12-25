@@ -820,6 +820,13 @@ export type GetMatchRoutesFn = (pathname: string) => [
   isMissing: unknown,
 ]
 
+/** What `buildLocation` reads of a location that it builds from. */
+type LocationBase = [
+  fullPath: string,
+  search: Record<string, any>,
+  params: Record<string, any>,
+]
+
 export type EmitFn = (
   type: keyof RouterEvents,
   info: NavigationEventInfo,
@@ -831,6 +838,8 @@ export type LoadFn = (opts?: {
   _signal?: AbortSignal
   /** @private Only the document load resolves its streaming policy. */
   _document?: ServerSsr
+  /** @private Reuse the location already prepared for this SSR request. */
+  _skipLocationUpdate?: boolean
 }) => Promise<void>
 
 export type CommitLocationFn = (
@@ -1168,8 +1177,6 @@ export class RouterCore<
   rewrite?: LocationRewrite
   origin!: string
   latestLocation!: ParsedLocation<FullSearchSchema<TRouteTree>>
-  /** The history entry that `latestLocation` was parsed from. */
-  _entry?: HistoryLocation
   _pendingLocation?: ParsedLocation<FullSearchSchema<TRouteTree>>
   basepath!: string
   routeTree!: TRouteTree
@@ -1177,13 +1184,7 @@ export class RouterCore<
   routesByPath!: RoutesByPath<TRouteTree>
   processedTree!: ProcessedTree<TRouteTree, any, any>
   resolvePathCache!: SieveCache<string, string>
-  /** What `buildLocation` reads of the location that it builds from. */
-  _base?: [
-    location: ParsedLocation,
-    fullPath: string,
-    search: Record<string, any>,
-    params: Record<string, any>,
-  ]
+  _base!: WeakMap<ParsedLocation, LocationBase>
   // Locations built without reading the current location, keyed by the stable
   // options object a Link owns. Links pass a new object when their values change.
   // Client only: server renders never repeat an options object, so server
@@ -1337,18 +1338,11 @@ export class RouterCore<
     if ((isServer ?? this.isServer) && !this.history) {
       return
     }
-
-    // Parse once, with the final options in place. An equal location keeps its
-    // identity: links and matches refer to it.
-    this._entry = undefined
-    this.latestLocation = replaceEqualDeep(
-      this.latestLocation,
-      this.updateLatestLocation(),
-    )
-
-    // Existing stores hold the location parsed with the previous rewrite, or
-    // none on a server that had no history yet.
+    // Parse once, with the final options in place.
+    this.updateLatestLocation()
     if (rewriteChanged || (isServer ?? this.isServer)) {
+      // Existing stores hold the location parsed with the previous rewrite, or
+      // none on a server that had no history yet.
       this.stores?.location.set(this.latestLocation)
     }
   }
@@ -1369,14 +1363,10 @@ export class RouterCore<
   }
 
   updateLatestLocation(): ParsedLocation<FullSearchSchema<TRouteTree>> {
-    const entry = this.history.location
-    // An entry never changes. Without this check, a load of the same entry
-    // would tell every observer of the location about an equal one.
-    if (this._entry !== entry) {
-      this._entry = entry
-      this.latestLocation = this.parseLocation(entry, this.latestLocation)
-    }
-    return this.latestLocation
+    return (this.latestLocation = this.parseLocation(
+      this.history.location,
+      this.latestLocation,
+    ))
   }
 
   buildRouteTree(): RouteTreeCaches<TRouteTree> {
@@ -1393,7 +1383,7 @@ export class RouterCore<
 
   setRoutes(caches: RouteTreeCaches<TRouteTree>) {
     Object.assign(this, caches)
-    this._base = undefined
+    this._base = new WeakMap()
     // `update` starts a new cache itself. Hot reloading only comes here.
     if (process.env.NODE_ENV !== 'production' && this.staticLocations) {
       this.staticLocations = new WeakMap()
@@ -1684,11 +1674,8 @@ export class RouterCore<
     for (const match of matches) {
       match.params = params
     }
-    // Links build from the location that is loaded, not from preloaded ones.
-    if (!opts?._controller || next === this.latestLocation) {
-      const match = matches[branch.length - 1]!
-      this._base = [next, match.fullPath, { ...match.search }, params]
-    }
+    const deepest = matches[branch.length - 1]!
+    this._base.set(next, [deepest.fullPath, { ...deepest.search }, params])
     if (isMissing && !notFoundRoute) {
       // The deepest route that can have children has none for this URL.
       missing._notFound = true
@@ -1749,12 +1736,14 @@ export class RouterCore<
         usedCurrent = true
         return currentLocation
       }
+      let base: LocationBase | undefined
       const currentMatch = () => {
         // Usually the load of that location has matched it already.
-        if (this._base?.[0 /* location */] !== current()) {
+        if (!(base ??= this._base.get(current()))) {
           this.matchRoutes(currentLocation)
+          base = this._base.get(currentLocation)!
         }
-        return this._base!
+        return base
       }
 
       const to = dest.to ? `${dest.to}` : '.'
@@ -1764,7 +1753,7 @@ export class RouterCore<
           ? ''
           : dest.unsafeRelative === 'path'
             ? current().pathname
-            : (dest.from ?? currentMatch()[1 /* fullPath */]),
+            : (dest.from ?? currentMatch()[0 /* fullPath */]),
         to,
         this.options.trailingSlash,
         this.resolvePathCache,
@@ -1804,7 +1793,7 @@ export class RouterCore<
             route.options.params?.stringify ?? route.options.stringifyParams
           if (fn) {
             // Stringifiers receive the merged params, so they always see inherited ones.
-            const fromParams = currentMatch()[3 /* params */]
+            const fromParams = currentMatch()[2 /* params */]
             nextParams ??= resolveNextParams(dest.params, fromParams)
             if (!hasKeys(nextParams)) {
               break
@@ -1825,7 +1814,7 @@ export class RouterCore<
         nextParams ??= resolveNextParams(
           dest.params,
           needsInheritedParams(dest.params, interpolation)
-            ? currentMatch()[3 /* params */]
+            ? currentMatch()[2 /* params */]
             : EMPTY_RECORD,
         )
 
@@ -1863,7 +1852,7 @@ export class RouterCore<
         opts._includeValidateSearch,
       )
       const fromSearch = () => {
-        const search = currentMatch()[2 /* search */]
+        const search = currentMatch()[1 /* search */]
         return opts._includeValidateSearch && this.options.search?.strict
           ? validatedSearch(destRoutes, search)
           : search

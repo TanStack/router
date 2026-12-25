@@ -8,7 +8,7 @@ import {
   getShownLocation,
 } from './router'
 import { dehydrateSsrMatchId } from './ssr/ssr-match-id'
-import { isPromise } from './utils'
+import { deepEqual, isPromise } from './utils'
 import type { GLOBAL_SEROVAL, GLOBAL_TSR } from './ssr/constants'
 import type { TsrSsrGlobal } from './ssr/types'
 import type { ParsedLocation } from './location'
@@ -1480,6 +1480,8 @@ export async function loadClientRoute(
   if (process.env.NODE_ENV !== 'production') {
     rematerialize = !!router._refreshNextLoad || !!router._tx?.[7 /* refresh */]
   }
+  // The same URL can lead to another page or make other links, because rewrites
+  // and search middleware can read more than the URL, like who has signed in.
   const location = router.updateLatestLocation()
   // Only the load that a redirect starts continues its count.
   const redirects = router._redirects || 0
@@ -1575,9 +1577,6 @@ export async function refreshClientRoute(
   ) {
     await router._settled
   }
-  // The changed route options can also change what the location and the links
-  // on screen are.
-  router._entry = undefined
   // Existing owners remain presented but cannot donate stale work.
   router._committed = [...router._committed]
   router._flights?.clear()
@@ -1729,6 +1728,7 @@ async function restoreLane(
   if (signal.aborted) {
     return
   }
+  const entry = router.history.location
   const location = router.updateLatestLocation()
   router.stores.location.set(location)
   const candidates = router.matchRoutes(location, { _controller: controller })
@@ -1878,8 +1878,9 @@ async function restoreLane(
     router._handoff = () => {
       router._handoff = undefined
       if (
-        // Another history entry or another rewrite is parsed again.
-        router.latestLocation === location &&
+        // Neither the history entry nor the page that it leads to has changed.
+        deepEqual(router.history.location, entry) &&
+        router.latestLocation.href === location.href &&
         router._committed === committed &&
         !signal.aborted
       ) {
