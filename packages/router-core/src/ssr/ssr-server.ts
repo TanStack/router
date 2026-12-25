@@ -449,10 +449,11 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
   // Serialization is complete: nothing the router started can still be
   // pending when the response ends.
   let settled = false
-  // Ids of the values the browser already has. Every serialization of this
-  // request shares them, so a later one can refer to an earlier value.
-  const refs = new Map<unknown, number>()
-  let serialize: (value: unknown, prefix: string, suffix?: string) => void
+  // Sends an item if the browser already has its array. Only set while the
+  // payload is open, because it retains everything `dehydrate()` created.
+  let pushSerialized:
+    | ((array: Array<unknown>, item: unknown) => boolean)
+    | undefined
   let disposeSerialization: (() => void) | undefined
   const hydrationScripts = createHydrationScripts(router.options.ssr?.nonce)
   let streamRender: boolean | undefined
@@ -581,6 +582,9 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
       }
 
       let serializationCompleteSignaled = false
+      // Ids of the values the browser already has. Every serialization of this
+      // request shares them, so a later one can refer to an earlier value.
+      const refs = new Map<unknown, number>()
       // The router data, every pushed item and a render that can still push
       // items each keep the payload open.
       let open = 0
@@ -592,6 +596,8 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
       const disposers: Array<() => void> = []
       disposeSerialization = () => {
         // First, so that nothing can start another serialization meanwhile.
+        pushSerialized = undefined
+        // Values that are still pending would otherwise retain all others.
         refs.clear()
         disposers.forEach(disposeSerializationSafely)
       }
@@ -608,7 +614,7 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
         disposeSerialization = undefined
         if (result === true) {
           // Every serialization has ended, so there is nothing to dispose.
-          refs.clear()
+          pushSerialized = undefined
           settled = true
           hydrationScripts.finish()
           return
@@ -621,7 +627,7 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
       }
 
       let synchronousFailure: { error: unknown } | undefined
-      serialize = (value, prefix, suffix = '') => {
+      const serialize = (value: unknown, prefix: string, suffix = '') => {
         open++
         let done: boolean | undefined
         const dispose = crossSerializeStream(value, {
@@ -666,6 +672,15 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
         }
       }
 
+      pushSerialized = (array, item) => {
+        const id = refs.get(array)
+        if (id === undefined) {
+          return false
+        }
+        serialize(item, `$R.${SSR_SERIALIZATION_SCOPE_ID}[${id}].push(`, ')')
+        return true
+      }
+
       if (renderFinishedListeners.length) {
         open++
         renderFinishedListeners.push(close)
@@ -676,12 +691,9 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
       }
     },
     pushDehydrated: (array, item) => {
-      const id = refs.get(array)
-      if (id === undefined) {
+      if (!pushSerialized?.(array, item)) {
         // Not serialized yet, so the item goes out with its array.
         array.push(item)
-      } else {
-        serialize(item, `$R.${SSR_SERIALIZATION_SCOPE_ID}[${id}].push(`, ')')
       }
     },
     onRenderFinished: (listener) => {
