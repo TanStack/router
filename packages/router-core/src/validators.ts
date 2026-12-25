@@ -27,6 +27,7 @@ export interface AnyStandardSchemaValidateFailure {
 
 export interface AnyStandardSchemaValidateIssue {
   readonly message: string
+  readonly path?: ReadonlyArray<string | number>
 }
 
 export interface AnyStandardSchemaValidateInput {
