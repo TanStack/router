@@ -58,12 +58,16 @@ function toValue(str: unknown) {
 /**
  * Decodes a query string into an object.
  * @param str - The query string to decode.
+ * @param options.inferTypes - Convert numeric and boolean strings to numbers/booleans (default `true`).
  * @returns The decoded key-value pairs in an object format.
  * @example
  * // Example input: decode("token=foo&key=value")
  * // Expected output: { "token": "foo", "key": "value" }
  */
-export function decode(str: any): any {
+export function decode(
+  str: any,
+  { inferTypes = true }: { inferTypes?: boolean } = {},
+): any {
   const result: Record<string, unknown> = createNull()
 
   if (str === '') {
@@ -72,7 +76,7 @@ export function decode(str: any): any {
 
   for (const [key, value] of new URLSearchParams(str)) {
     const previousValue = result[key]
-    const parsed = toValue(value)
+    const parsed = inferTypes ? toValue(value) : value
     if (previousValue == null) {
       result[key] = parsed
     } else if (Array.isArray(previousValue)) {
