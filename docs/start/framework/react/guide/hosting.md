@@ -37,12 +37,12 @@ Once you've chosen a deployment target, you can follow the deployment guidelines
 </a>
 
 When deploying to Cloudflare Workers, you'll need to complete a few extra steps before your users can start using your app.
-The official Cloudflare Workers setup currently uses Vite through `@cloudflare/vite-plugin`.
+The official Cloudflare Workers setup currently uses Vite through `@cloudflare/vite-plugin` v1. Version 2 of the plugin reads `cloudflare.config.ts` instead of Wrangler configuration files and deploys with the [`cf` CLI](https://developers.cloudflare.com/cf/), so this guide pins v1 until the v2 setup is documented for TanStack Start. See [Migrate a Wrangler project](https://developers.cloudflare.com/cf/wrangler/migrate/) for v2.
 
-1. Install `@cloudflare/vite-plugin` and `wrangler`
+1. Install `@cloudflare/vite-plugin` v1 and `wrangler`
 
 ```bash
-pnpm add -D @cloudflare/vite-plugin wrangler
+pnpm add -D @cloudflare/vite-plugin@1 wrangler
 ```
 
 2. Add the Cloudflare plugin to your `vite.config.ts` file
