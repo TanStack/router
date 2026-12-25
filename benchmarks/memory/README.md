@@ -335,7 +335,24 @@ WITH_INSTRUMENTATION=1 codspeed run --mode memory -- pnpm nx run @benchmarks/mem
 WITH_INSTRUMENTATION=1 codspeed run --mode memory -- pnpm nx run @benchmarks/memory-client:test:perf:vue
 ```
 
-Run the benchmark workflow on an experiment branch:
+### Manual CI runs
+
+To run one memory suite, use a throwaway `memory-diagnostic/*` branch and
+a commit unique to that branch. Never use the branch as a PR base. Leave
+`run_walltime` off to run only the selected job:
+
+```bash
+gh workflow run benchmarks.yml --ref memory-diagnostic/example -f scope=memory-client-vue
+gh workflow run benchmarks.yml --ref memory-diagnostic/example -f scope=memory-server-react
+```
+
+Choose `memory-client` or `memory-server` with a `-react`, `-solid` or `-vue`
+suffix. The workflow skips partial requests on other branches, the default
+branch and tags. CodSpeed still uploads [partial runs](https://codspeed.io/docs/features/partial-runs)
+and can show inherited results as skipped. Compare only fresh results from
+the same selection. Don't use a partial run as a full baseline.
+
+Omit `scope` (or select `full`) for a full repeatability check:
 
 ```bash
 gh workflow run benchmarks.yml --ref <experiment-branch>
