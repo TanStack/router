@@ -10,6 +10,7 @@ type Input =
   | undefined
   | Map<string, number>
   | Set<string>
+  | { bigint: string }
 
 const inputs: Array<Input> = [
   'docs/intro',
@@ -22,6 +23,7 @@ const inputs: Array<Input> = [
   1,
   1n,
   2n,
+  { bigint: '1' },
   new Map([['a', 1]]),
   new Map([['a', 2]]),
   new Set(['a']),

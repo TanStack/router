@@ -110,6 +110,7 @@ test.describe('Static Server Functions with Nitro', () => {
         'number 1',
         'bigint 1',
         'bigint 2',
+        'object [object Object]',
         '[["a",1]]',
         '[["a",2]]',
         '["a"]',

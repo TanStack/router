@@ -53,14 +53,16 @@ const getStaticCacheUrl = async (opts: {
 /** Every input needs its own string, or two of them share a cache file. */
 const stringifyInput = (data: unknown) =>
   JSON.stringify(data, (_, value) => {
+    // The keys of plain objects are sorted below, so none of them can start
+    // with `t` and continue with `a`.
     if (value instanceof Map || value instanceof Set) {
-      return { [String(value)]: Array.from(value) }
+      return { t: String(value), a: Array.from(value) }
     }
     if (
       typeof value === 'bigint' ||
       (typeof value === 'number' && !Number.isFinite(value))
     ) {
-      return { [typeof value]: String(value) }
+      return { t: typeof value, a: String(value) }
     }
     if (value && typeof value === 'object' && !Array.isArray(value)) {
       return Object.fromEntries(
