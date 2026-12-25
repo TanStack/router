@@ -16,6 +16,7 @@ import {
 import { generateServerFnResolverModule } from '../../start-compiler/server-fn-resolver-module'
 import { cleanId } from '../../start-compiler/utils'
 import { createVirtualModule } from '../createVirtualModule'
+import { addSafeModule } from '../safe-module'
 import {
   MissingHydrateSourceError,
   createHydrateCompilerPlugin,
@@ -85,7 +86,9 @@ async function loadViteModuleFromEnvironment(
   }
 
   if (environment.mode === 'dev') {
-    await environment.transformRequest(opts.devId ?? id)
+    const targetId = opts.devId ?? id
+    addSafeModule(environment, targetId)
+    await environment.transformRequest(targetId)
     return undefined
   }
 
