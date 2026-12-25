@@ -341,6 +341,8 @@ async function processFramedResponse(
   jsonStream: ReadableStream<string>,
   plugins: Array<SerovalPlugin<any, any>>,
 ) {
+  // Never call `releaseLock()` in browser code: in WebKit it can deadlock with
+  // the garbage collector and freeze the page (#8795).
   const reader = jsonStream.getReader()
   const options = { refs: new Map(), plugins }
 
@@ -367,7 +369,6 @@ async function processFramedResponse(
     )
   } catch (error) {
     fail(error)
-    reader.releaseLock()
     throw error
   }
 
@@ -390,8 +391,6 @@ async function processFramedResponse(
     } catch (error) {
       fail(error)
       console.error('Stream processing error:', error)
-    } finally {
-      reader.releaseLock()
     }
   })()
 

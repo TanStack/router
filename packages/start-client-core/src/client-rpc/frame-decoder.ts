@@ -272,8 +272,8 @@ export function createFrameDecoder(input: ReadableStream<Uint8Array>) {
         }
       }
     } finally {
+      // The reader keeps its lock: see `processFramedResponse`.
       inputChunk = empty
-      reader.releaseLock()
     }
   })()
 
