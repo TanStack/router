@@ -5,5 +5,6 @@ import type { AnyRouter } from '@tanstack/router-core'
  * React-specific wrapper for hydrateStart that signals hydration completion
  */
 export function hydrateStart(): Promise<AnyRouter> {
-  return coreHydrateStart().finally(() => window.$_TSR?.h())
+  const tsr = window.$_TSR
+  return coreHydrateStart().finally(() => tsr?.h())
 }
