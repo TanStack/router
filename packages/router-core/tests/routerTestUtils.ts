@@ -188,11 +188,13 @@ export function loadServerResponse(
 export async function dehydrateToBootstrap(
   router: AnyRouter,
   manifest: ServerManifest,
+  onDehydrated?: () => void,
 ): Promise<TsrSsrGlobal> {
   attachRouterServerSsrUtils({ router, manifest })
   try {
     await router.load()
     await router.serverSsr!.dehydrate()
+    onDehydrated?.()
 
     const scripts = router.serverSsr!.takeInitialHydrationScriptTags()
     expect(scripts?.before.length).toBeGreaterThan(0)

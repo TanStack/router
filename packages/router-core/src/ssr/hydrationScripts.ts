@@ -43,7 +43,6 @@ export const HYDRATION_SCRIPT_BOUNDARY_ANCHOR_NEEDLE: Uint8Array = Buffer.from(
   ),
 )
 
-const ROUTER_PREFIX = GLOBAL_TSR + '.router='
 const PROMISE_PREFIX = GLOBAL_TSR + '.p(()=>'
 const CROSS_REFERENCE_HEADER = getCrossReferenceHeader(
   SSR_SERIALIZATION_SCOPE_ID,
@@ -144,11 +143,7 @@ function createInitialTags(
 }
 
 type HydrationScripts = {
-  pushSerializedSource: (
-    data: string,
-    initial: boolean,
-    wrap: boolean,
-  ) => boolean
+  pushSerializedSource: (serialized: string, wrap: boolean) => boolean
   pushSource: (nextSource: string) => boolean
   fail: (reason: unknown) => void
   finish: () => void
@@ -558,12 +553,10 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
     }
   }
 
-  pushSerializedSource(data: string, initial: boolean, wrap: boolean) {
-    let serialized = initial ? ROUTER_PREFIX + data : data
-    if (wrap) {
-      serialized = PROMISE_PREFIX + serialized + ')'
-    }
-    return this.pushSource(serialized)
+  pushSerializedSource(serialized: string, wrap: boolean) {
+    return this.pushSource(
+      wrap ? PROMISE_PREFIX + serialized + ')' : serialized,
+    )
   }
 
   finish() {

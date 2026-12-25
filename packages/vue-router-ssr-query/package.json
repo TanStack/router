@@ -68,7 +68,7 @@
   "peerDependencies": {
     "@tanstack/query-core": ">=5.102.0",
     "@tanstack/vue-query": ">=5.102.0",
-    "@tanstack/vue-router": ">=1.170.30",
+    "@tanstack/vue-router": ">=1.171.2",
     "vue": "^3.3.0"
   }
 }
