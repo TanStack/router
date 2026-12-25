@@ -29,18 +29,21 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-test.each([
-  ['router.invalidate()', 'Home'],
-  ['router.navigate()', 'Login'],
-])('shows one page after %s during hydration', async (action, page) => {
-  // The route file of the server's page is still on its way.
+/** The server has rendered `/`, the browser still loads its route file. */
+async function openHome({
+  ssr = true,
+  isLoaded,
+}: { ssr?: boolean | 'data-only'; isLoaded?: boolean } = {}) {
   const homeFile = createControlledPromise<void>()
+  const homeData = createControlledPromise<string>()
   const makeRouter = (isServer: boolean) => {
     const Home = () => <main>Home</main>
     const root = createRootRoute({ component: Outlet })
     const home = createRoute({
       getParentRoute: () => root,
       path: '/',
+      ssr,
+      loader: () => (isServer ? 'server data' : homeData),
       component: isServer
         ? Home
         : lazyRouteComponent(() => homeFile.then(() => ({ default: Home }))),
@@ -83,6 +86,12 @@ test.each([
   }
 
   const router = makeRouter(false)
+  if (isLoaded) {
+    homeFile.resolve()
+    homeData.resolve('client data')
+    // For example an auth client that reports a stored session.
+    await router.invalidate()
+  }
   const hydration = hydrate(router)
   let app!: ReturnType<typeof hydrateRoot>
   await act(async () => {
@@ -95,6 +104,14 @@ test.each([
     )
   })
   onTestFinished(() => act(() => app.unmount()))
+  return { router, container, hydration, homeFile, homeData }
+}
+
+test.each([
+  ['router.invalidate()', 'Home'],
+  ['router.navigate()', 'Login'],
+])('shows one page after %s during hydration', async (action, page) => {
+  const { router, container, hydration, homeFile, homeData } = await openHome()
 
   // For example an auth client that reports the user's session.
   await act(async () => {
@@ -104,6 +121,7 @@ test.each([
   })
   await act(async () => {
     homeFile.resolve()
+    homeData.resolve('client data')
     await hydration
     await vi.waitFor(() => expect(router.state.status).toBe('idle'))
   })
@@ -112,3 +130,39 @@ test.each([
     Array.from(container.querySelectorAll('main'), (main) => main.innerHTML),
   ).toEqual([page])
 })
+
+test('loads the URL that the user opened while such a page was loading', async () => {
+  const { router, hydration, homeFile, homeData } = await openHome()
+  await act(async () => {
+    void router.invalidate()
+    homeFile.resolve()
+  })
+
+  // The browser follows a plain <a href="#pricing"> without the app.
+  await act(async () => router.history.push('/#pricing'))
+  await act(async () => {
+    homeData.resolve('client data')
+    await hydration
+  })
+
+  await act(() =>
+    vi.waitFor(() => {
+      expect(router.state.resolvedLocation?.hash).toBe('pricing')
+    }),
+  )
+  expect(router.state.location.hash).toBe('pricing')
+})
+
+test.each([false, 'data-only'] as const)(
+  'loads what the server left open although a load was done before, ssr: %s',
+  async (ssr) => {
+    const { container, hydration } = await openHome({ ssr, isLoaded: true })
+    await act(() => hydration)
+
+    await act(() =>
+      vi.waitFor(() => {
+        expect(container.textContent).toBe('Home')
+      }),
+    )
+  },
+)

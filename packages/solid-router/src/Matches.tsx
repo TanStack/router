@@ -3,7 +3,7 @@ import { replaceEqualDeep, rootRouteId } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { CatchBoundary, ErrorComponent } from './CatchBoundary'
 import { useRouter } from './useRouter'
-import { Rendered, Transitioner } from './Transitioner'
+import { Transitioner } from './Transitioner'
 import { nearestMatchContext } from './matchContext'
 import { SafeFragment } from './SafeFragment'
 import { Match } from './Match'
@@ -66,9 +66,8 @@ export function Matches() {
             : null
         }
       >
-        <Transitioner />
         <MatchesInner />
-        <Rendered />
+        <Transitioner />
       </ResolvedSuspense>
     </OptionalWrapper>
   )

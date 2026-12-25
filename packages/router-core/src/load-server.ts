@@ -21,6 +21,7 @@ import {
   preparePending,
 } from './load-client'
 import { waitForReason } from './await-signal'
+import { buildCanonicalLocation } from './mount'
 import { getLocationChangeInfo } from './router'
 import { isPromise } from './utils'
 import type { IndexedOutcome } from './load-client'
@@ -415,14 +416,7 @@ export async function loadServerRoute(
   try {
     // The canonical URL is built from these matches.
     const matches = router.matchRoutes(next)
-    const canonical = router.buildLocation({
-      to: next.pathname,
-      search: true,
-      params: true,
-      hash: true,
-      state: true,
-      _includeValidateSearch: true,
-    })
+    const canonical = buildCanonicalLocation(router)
     if (next.publicHref !== canonical.publicHref) {
       const href = canonical.publicHref || '/'
       throw redirect({ href })
