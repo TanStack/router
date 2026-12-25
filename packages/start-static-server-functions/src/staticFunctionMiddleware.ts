@@ -50,26 +50,27 @@ const getStaticCacheUrl = async (opts: {
   return `/__tsr/staticServerFnCache/${filename}.json`
 }
 
-const jsonToFilenameSafeString = (json: any) => {
-  // Custom replacer to sort keys
-  const sortedKeysReplacer = (key: string, value: any) =>
-    value && typeof value === 'object' && !Array.isArray(value)
-      ? Object.keys(value)
+/** Every input needs its own string, or two of them share a cache file. */
+const stringifyInput = (data: unknown) =>
+  JSON.stringify(data, (_, value) => {
+    if (value instanceof Map || value instanceof Set) {
+      return { [String(value)]: Array.from(value) }
+    }
+    if (
+      typeof value === 'bigint' ||
+      (typeof value === 'number' && !Number.isFinite(value))
+    ) {
+      return { [typeof value]: String(value) }
+    }
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      return Object.fromEntries(
+        Object.keys(value)
           .sort()
-          .reduce((acc: any, curr: string) => {
-            acc[curr] = value[curr]
-            return acc
-          }, {})
-      : value
-
-  // Convert JSON to string with sorted keys
-  const jsonString = JSON.stringify(json ?? '', sortedKeysReplacer)
-
-  // Replace characters invalid in filenames
-  return jsonString
-    .replace(/[/\\?%*:|"<>]/g, '-') // Replace invalid characters with a dash
-    .replace(/\s+/g, '_') // Optionally replace whitespace with underscores
-}
+          .map((key) => [key, value[key]]),
+      )
+    }
+    return value
+  })
 
 async function addItemToCache({
   functionId,
@@ -80,7 +81,7 @@ async function addItemToCache({
   data: any
   response: StaticCachedResult
 }): Promise<void> {
-  const hash = jsonToFilenameSafeString(data)
+  const hash = stringifyInput(data)
   const url = await getStaticCacheUrl({ functionId, hash })
   const clientUrl = process.env.TSS_CLIENT_OUTPUT_DIR!
   const filePath = path.join(clientUrl, url)
@@ -108,7 +109,7 @@ const fetchItem = async ({
   data: any
   functionId: string
 }) => {
-  const hash = jsonToFilenameSafeString(data)
+  const hash = stringifyInput(data)
   const url = await getStaticCacheUrl({ functionId, hash })
 
   return fetch(url, {

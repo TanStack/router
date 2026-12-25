@@ -2,6 +2,22 @@ import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
+import type { Page } from '@playwright/test'
+
+// Nitro snapshots public assets before Start prerenders (see #6787).
+// Serve the generated files as a static host would.
+function serveStaticCache(page: Page) {
+  return page.route('**/__tsr/staticServerFnCache/*.json', (route) =>
+    route.fulfill({
+      path: join(
+        process.cwd(),
+        '.output',
+        'public',
+        new URL(route.request().url()).pathname,
+      ),
+    }),
+  )
+}
 
 test.describe('Static Server Functions with Nitro', () => {
   test.describe('Build Output Verification', () => {
@@ -64,18 +80,7 @@ test.describe('Static Server Functions with Nitro', () => {
       page,
     }) => {
       await page.goto('/')
-      // Nitro snapshots public assets before Start prerenders (see #6787).
-      // Serve the generated file as a static host would to isolate decoding.
-      await page.route('**/__tsr/staticServerFnCache/*.json', (route) =>
-        route.fulfill({
-          path: join(
-            process.cwd(),
-            '.output',
-            'public',
-            new URL(route.request().url()).pathname,
-          ),
-        }),
-      )
+      await serveStaticCache(page)
       const cacheResponse = page.waitForResponse((response) =>
         response.url().includes('/__tsr/staticServerFnCache/'),
       )
@@ -85,6 +90,31 @@ test.describe('Static Server Functions with Nitro', () => {
       await expect(page.getByTestId('raw-stream')).toHaveText(
         'Static cache stream',
       )
+    })
+
+    test('should load the result for each input during client navigation', async ({
+      page,
+    }) => {
+      await page.goto('/')
+      await serveStaticCache(page)
+      await expect(page.getByTestId('home-hydrated')).toBeAttached()
+      await page.getByTestId('link-inputs').click()
+      await expect(page.getByTestId('inputs').locator('li')).toHaveText([
+        'string docs/intro',
+        'string docs-intro',
+        'string',
+        'object null',
+        'undefined undefined',
+        'number NaN',
+        'number Infinity',
+        'number 1',
+        'bigint 1',
+        'bigint 2',
+        '[["a",1]]',
+        '[["a",2]]',
+        '["a"]',
+        '["b"]',
+      ])
     })
   })
 })
