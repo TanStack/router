@@ -238,10 +238,52 @@ describe('RawStream', () => {
       })
 
       const output = serialized.join(';')
-      expect(output).toContain('QeI=')
+      expect(output).toContain('"tA"')
+      expect(output).toContain('"b4g=="')
       expect(output).toContain('\ufeffB')
       expect(cancel).not.toHaveBeenCalled()
       expect(stream.locked).toBe(false)
+    })
+
+    it('keeps the text around a character split across SSR chunks readable', async () => {
+      const characters = Array.from('é漢ü😀한')
+      const bytes = new TextEncoder().encode(characters.join(''))
+
+      for (let split = 1; split < bytes.length; split++) {
+        const input = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(bytes.slice(0, split))
+            controller.enqueue(bytes.slice(split))
+            controller.close()
+          },
+        })
+
+        const script = await new Promise<string>((resolve, reject) => {
+          const sources = new Array<string>()
+          crossSerializeStream(new RawStream(input, { hint: 'text' }), {
+            refs: new Map(),
+            plugins: [RawStreamSSRPlugin],
+            scopeId: 'raw-stream-test',
+            onSerialize(source) {
+              sources.push(source)
+            },
+            onError: reject,
+            onDone() {
+              resolve(sources.join(';'))
+            },
+          })
+        })
+
+        const output = new Function(
+          '$R',
+          `${script};return $R["raw-stream-test"][0]`,
+        )({ 'raw-stream-test': [] })
+        const received = await new Response(output).arrayBuffer()
+        expect(Array.from(new Uint8Array(received))).toEqual(Array.from(bytes))
+        expect(
+          characters.filter((character) => !script.includes(character)).length,
+        ).toBeLessThanOrEqual(1)
+      }
     })
 
     it('preserves a UTF-8 character split across text chunks', async () => {

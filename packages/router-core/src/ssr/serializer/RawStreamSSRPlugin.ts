@@ -13,6 +13,41 @@ const toBase64Fast = nodeBuffer
         .toString('base64')
   : toBase64
 
+/**
+ * Encode a chunk that may start or end inside a character. The bytes of that
+ * character are invalid UTF-8 on their own, so only they are sent as base64.
+ */
+function encodeTextParts(bytes: Uint8Array) {
+  const length = bytes.length
+  let start = 0
+  while (start < 3 && (bytes[start]! & 0xc0) === 0x80) {
+    start++
+  }
+  let end = length
+  for (let i = length - 1; i >= start && i >= length - 3; i--) {
+    const byte = bytes[i]!
+    if ((byte & 0xc0) !== 0x80) {
+      const size = byte < 0xc0 ? 1 : byte < 0xe0 ? 2 : byte < 0xf0 ? 3 : 4
+      if (i + size > length) {
+        end = i
+      }
+      break
+    }
+  }
+
+  const parts: Array<string> = []
+  if (start) {
+    parts.push('b' + toBase64Fast(bytes.subarray(0, start)))
+  }
+  if (start < end || !length) {
+    parts.push(encodeText(bytes.subarray(start, end)))
+  }
+  if (end < length) {
+    parts.push('b' + toBase64Fast(bytes.subarray(end)))
+  }
+  return parts
+}
+
 const BINARY_FACTORY = () => {}
 const TEXT_FACTORY = () => {}
 type RawStreamFactory = typeof BINARY_FACTORY
@@ -78,7 +113,17 @@ export const RawStreamSSRPlugin = /* @__PURE__ */ createPlugin<
       const factory = ctx.parse(text ? TEXT_FACTORY : BINARY_FACTORY)
       const [stream, stop] = pumpEncodedStream(
         value.stream,
-        text ? encodeText : toBase64Fast,
+        text
+          ? (bytes: Uint8Array): string => {
+              // The pump sends only the string that is returned.
+              const parts = encodeTextParts(bytes)
+              const last = parts.pop()!
+              for (const part of parts) {
+                stream.next(part)
+              }
+              return last
+            }
+          : toBase64Fast,
       )
       ctx.addCleanup(stop)
       return { factory, stream: ctx.parse(stream) }
