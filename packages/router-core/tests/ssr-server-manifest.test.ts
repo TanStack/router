@@ -206,26 +206,6 @@ describe('attachRouterServerSsrUtils manifest dehydration', () => {
     expect(dehydratedManifest.scriptFormat).toBe('iife')
   })
 
-  test('starts the client entry without sending it to the client', async () => {
-    const router = buildRouter()
-
-    attachRouterServerSsrUtils({
-      router,
-      manifest: { ...buildManifest(), clientEntry: '/assets/entry.js' },
-    })
-
-    await router.load()
-    await router.serverSsr!.dehydrate()
-
-    const { before, boundary } =
-      router.serverSsr!.takeInitialHydrationScriptTags()!
-
-    expect(boundary?.children).toContain('import("/assets/entry.js")')
-    expect(parseSerializedRouter({ before }).manifest).toEqual(
-      await dehydrateManifest(),
-    )
-  })
-
   test('maps request-scoped preload links into SSR manifest data', async () => {
     const router = buildRouter()
     const manifest = buildManifest()

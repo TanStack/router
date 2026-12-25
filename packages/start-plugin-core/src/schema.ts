@@ -223,10 +223,9 @@ export const tanstackStartOptionsObjectSchema = z.object({
     .object({
       entry: z.string().optional(),
       base: z.string().optional().default('/_build'),
-      // An internal way out, left out of the docs on purpose. 'src' loads the
-      // entry with `<script type="module" async src>` instead of `import()`,
-      // see `createEntrySource` in router-core. Only for ES module output.
-      entryScript: z.enum(['import', 'src']).optional().default('import'),
+      // An internal switch, left out of the docs on purpose. It is explained in
+      // `inlineEntryImport.ts` in router-core.
+      inlineEntryImport: z.boolean().optional().default(true),
     })
     .optional()
     .prefault({}),

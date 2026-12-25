@@ -4,12 +4,10 @@ import { rootRouteId } from '@tanstack/router-core'
 import { DEV_CLIENT_ENTRY, START_ENVIRONMENT_NAMES } from '../../constants'
 import {
   buildStartManifest,
-  canImportEntry,
   serializeStartManifest,
 } from '../../start-manifest-plugin/manifestBuilder'
 import { createVirtualModule } from '../createVirtualModule'
 import { normalizeViteClientBuild } from './normalized-client-build'
-import type { EntryScript } from '../../start-manifest-plugin/manifestBuilder'
 import type { GetConfigFn, NormalizedClientBuild } from '../../types'
 import type { PluginOption, Rollup } from 'vite'
 
@@ -65,21 +63,17 @@ export function startManifestPlugin(opts: {
       enforce: 'pre',
       load() {
         const { resolvedStartConfig, startConfig } = opts.getConfig()
-        const { entryScript } = startConfig.client
         const clientEntry = getDevClientEntry({
           basePath: resolvedStartConfig.basePaths.publicBase,
           bundledDev: isClientBundledDev(this.environment),
         })
 
-        if (
-          this.environment.name !== START_ENVIRONMENT_NAMES.server ||
-          this.environment.config.command === 'serve'
-        ) {
-          return getEmptyStartManifestModule(
-            clientEntry,
-            entryScript,
-            devClientRuntime,
-          )
+        if (this.environment.name !== START_ENVIRONMENT_NAMES.server) {
+          return getEmptyStartManifestModule(clientEntry, devClientRuntime)
+        }
+
+        if (this.environment.config.command === 'serve') {
+          return getEmptyStartManifestModule(clientEntry, devClientRuntime)
         }
 
         const routeTreeRoutes = globalThis.TSS_ROUTES_MANIFEST
@@ -87,14 +81,13 @@ export function startManifestPlugin(opts: {
         // If the client bundle isn't available yet (e.g., during RSC scan builds),
         // return a dummy manifest. The real manifest will be generated in the actual build.
         if (!clientBuild) {
-          return getEmptyStartManifestModule(clientEntry, entryScript)
+          return getEmptyStartManifestModule(clientEntry)
         }
         const startManifest = buildStartManifest({
           clientBuild,
           routeTreeRoutes,
           basePath: resolvedStartConfig.basePaths.publicBase,
           inlineCss: startConfig.server.build.inlineCss,
-          entryScript,
           additionalRouteAssets: getViteAdditionalRouteAssets({
             cssCodeSplitDisabledFileName,
             basePath: resolvedStartConfig.basePaths.publicBase,
@@ -155,7 +148,6 @@ function getAssetFileNameByName(
 
 function getEmptyStartManifestModule(
   clientEntry: string,
-  entryScript: EntryScript,
   clientRuntime?: string,
 ) {
   if (clientRuntime) {
@@ -170,13 +162,6 @@ function getEmptyStartManifestModule(
         },
       },
     })})`
-  }
-
-  if (canImportEntry('module', entryScript)) {
-    return `export const tsrStartManifest = () => ({
-      clientEntry: '${clientEntry}',
-      routes: { __root__: { preloads: ['${clientEntry}'] } },
-    })`
   }
 
   return `export const tsrStartManifest = () => ({

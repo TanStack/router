@@ -870,6 +870,7 @@ export function createStartHandler<TRegister = Register>(
             streaming: requestOpts?.ssr?.streaming ?? ssr?.streaming,
             manifest,
             getRequestAssets: () => storedStartContext?.requestAssets,
+            inlineEntryImport: process.env.TSS_INLINE_ENTRY_IMPORT !== 'false',
           })
 
           // `additionalContext` is request-scoped and only read from router.options

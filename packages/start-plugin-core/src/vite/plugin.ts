@@ -186,6 +186,7 @@ export function tanStackStartVite(
           staticNodeEnv: startConfig.server.build.staticNodeEnv,
           disableCsrfMiddlewareWarning:
             startConfig.serverFns.disableCsrfMiddlewareWarning,
+          inlineEntryImport: startConfig.client.inlineEntryImport,
         })
 
         if (testRun) {

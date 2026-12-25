@@ -82,11 +82,6 @@ export type Manifest = {
 
 export type ServerManifest = {
   scriptFormat?: ScriptFormat
-  /**
-   * URL of the ES module that starts the app. The last script of `<Scripts>`
-   * imports it, so it is not part of the manifest that is sent to the client.
-   */
-  clientEntry?: string
   inlineCss?: ServerManifestInlineCss
   routes: Record<string, ServerManifestRoute>
 }

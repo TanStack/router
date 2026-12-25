@@ -133,12 +133,16 @@ test.describe('transformAssets with CDN prefix', () => {
     expect(bgColor).toBe('rgb(255, 243, 196)')
   })
 
-  test('SSR HTML imports the CDN-prefixed client entry', async ({ page }) => {
+  test('SSR HTML contains CDN-prefixed client entry script', async ({
+    page,
+  }) => {
     const html = await getSSRHtml(page)
 
-    expect(html).toMatch(
-      /import\("http:\/\/localhost:\d+\/[^"]*\/index[^"]*"\)/,
+    const clientEntryMatch = html.match(
+      /<script\b[^>]+src="(http:\/\/localhost:\d+\/[^"]*\/index[^"]*)"[^>]*>/,
     )
+    expect(clientEntryMatch).toBeTruthy()
+    expect(clientEntryMatch![1]).toMatch(/^http:\/\/localhost:\d+\//)
   })
 
   test('page renders correctly with CDN-served assets', async ({ page }) => {

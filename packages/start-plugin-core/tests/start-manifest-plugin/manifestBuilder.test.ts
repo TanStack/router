@@ -469,7 +469,16 @@ describe('buildStartManifest', () => {
       },
     })
 
-    expect(manifest.routes.__root__!.scripts).toEqual([script])
+    expect(manifest.routes.__root__!.scripts).toEqual([
+      script,
+      {
+        attrs: {
+          type: 'module',
+          async: true,
+          src: '/assets/entry.js',
+        },
+      },
+    ])
   })
 
   test('dedupes additional route scripts already owned by ancestor routes', () => {
@@ -500,7 +509,16 @@ describe('buildStartManifest', () => {
       },
     })
 
-    expect(manifest.routes.__root__!.scripts).toEqual([script])
+    expect(manifest.routes.__root__!.scripts).toEqual([
+      script,
+      {
+        attrs: {
+          type: 'module',
+          async: true,
+          src: '/assets/entry.js',
+        },
+      },
+    ])
     expect(manifest.routes['/about']?.scripts).toBeUndefined()
   })
 
@@ -1049,7 +1067,7 @@ describe('buildStartManifest', () => {
     ).toBe('iife')
   })
 
-  test('buildStartManifest imports a module entry and loads other entries with root route scripts', () => {
+  test('buildStartManifest emits client entry assets as root route scripts', () => {
     const entryChunk = makeChunk({
       fileName: 'entry.js',
       isEntry: true,
@@ -1063,7 +1081,7 @@ describe('buildStartManifest', () => {
       },
     }
 
-    const moduleOptions = {
+    const moduleManifest = buildStartManifest({
       clientBuild: normalizeTestBuild({
         'entry.js': entryChunk,
         'runtime.js': runtimeChunk,
@@ -1072,19 +1090,9 @@ describe('buildStartManifest', () => {
       routeTreeRoutes,
       basePath: '/assets',
       scriptFormat: 'module',
-    } as const
-    const moduleManifest = buildStartManifest(moduleOptions)
-
-    expect(moduleManifest.clientEntry).toBe('/assets/entry.js')
-    expect(moduleManifest.routes.__root__?.scripts).toBeUndefined()
-
-    const moduleScriptManifest = buildStartManifest({
-      ...moduleOptions,
-      entryScript: 'src',
     })
 
-    expect(moduleScriptManifest.clientEntry).toBeUndefined()
-    expect(moduleScriptManifest.routes.__root__?.scripts).toEqual([
+    expect(moduleManifest.routes.__root__?.scripts).toEqual([
       {
         attrs: {
           type: 'module',
@@ -1105,7 +1113,6 @@ describe('buildStartManifest', () => {
       scriptFormat: 'iife',
     })
 
-    expect(iifeManifest.clientEntry).toBeUndefined()
     expect(iifeManifest.routes.__root__?.preloads).toEqual([
       '/assets/entry.js',
       '/assets/runtime.js',

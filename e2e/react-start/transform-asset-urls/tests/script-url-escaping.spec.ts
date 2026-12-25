@@ -10,7 +10,7 @@ for (const [name, scriptUrl] of [
     '"><script>document.documentElement.setAttribute("data-asset-url-executed","yes")</script><script src="',
   ],
 ] as const) {
-  test(`transformed script URLs preserve a ${name} as text`, async ({
+  test(`transformed script URLs preserve a ${name} as attribute text`, async ({
     page,
   }) => {
     await page.setExtraHTTPHeaders({ 'x-test-script-url': scriptUrl })
@@ -27,15 +27,12 @@ for (const [name, scriptUrl] of [
     expect(response?.status()).toBe(200)
     await expect(page.getByTestId('home-heading')).toHaveText('Welcome Home')
 
-    const preloads = await page
-      .locator('link[rel="modulepreload"]')
-      .evaluateAll((links) => links.map((link) => link.getAttribute('href')))
-    expect(preloads).toContain(scriptUrl)
-
-    const html = await response!.text()
-    const clientEntry = html.match(/import\(("(?:[^"\\]|\\.)*")\)/)
-    expect(JSON.parse(clientEntry![1]!)).toBe(`./${scriptUrl}`)
-
+    const sources = await page
+      .locator('script[src]')
+      .evaluateAll((scripts) =>
+        scripts.map((script) => script.getAttribute('src')),
+      )
+    expect(sources).toContain(scriptUrl)
     await expect(page.locator('html')).not.toHaveAttribute(
       'data-asset-url-executed',
       'yes',

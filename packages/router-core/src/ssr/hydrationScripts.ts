@@ -4,7 +4,6 @@
 import { Buffer } from 'node:buffer'
 import { getCrossReferenceHeader } from 'seroval'
 import { invariant } from '../invariant'
-import { escapeHtml } from '../utils'
 import minifiedTsrBootStrapScript from './tsrScript?script-string'
 import { GLOBAL_TSR } from './constants'
 import { encodeIntoBoundedChunk } from './htmlBoundaryScanner'
@@ -27,8 +26,9 @@ const MAX_DYNAMIC_RECORD_CODE_UNITS = MAX_HYDRATION_OUTPUT_CHUNK_BYTES
 const STREAM_PART_ATTRIBUTE = 'data-tsr-stream-part'
 const INITIAL_CLEANUP_SOURCE = `{let s=document.currentScript,p;while((p=s.previousElementSibling)&&p.hasAttribute('${STREAM_PART_ATTRIBUTE}'))p.remove();s.remove()}`
 const INITIAL_CLEANUP_SUFFIX = SOURCE_SEPARATOR + INITIAL_CLEANUP_SOURCE
-const SELF_REMOVAL_SOURCE = 'document.currentScript.remove()'
-const DYNAMIC_CLOSE_SOURCE = SELF_REMOVAL_SOURCE + '</script>'
+const DYNAMIC_CLOSE_SOURCE = 'document.currentScript.remove()</script>'
+const HYDRATION_SCRIPT_BOUNDARY_SOURCE =
+  `document.currentScript.remove()` + HYDRATION_SCRIPT_BOUNDARY_TAIL
 const HYDRATION_SCRIPT_BOUNDARY_SUFFIX =
   HYDRATION_SCRIPT_BOUNDARY_TAIL + '</script>'
 export const HYDRATION_SCRIPT_BOUNDARY_ANCHOR_INDEX =
@@ -76,11 +76,7 @@ type ConsumerOwnership =
   | 'cleaned'
   | undefined
 
-/**
- * The one-time initial `<Scripts>` take: hydration tags for the start of the
- * list and an optional tag for its end, which starts the app and marks the
- * stream boundary.
- */
+/** The one-time initial `<Scripts>` take: hydration tags plus optional boundary. */
 export type InitialHydrationScriptTags = {
   before: Array<RouterManagedTag>
   boundary?: RouterManagedTag
@@ -90,40 +86,9 @@ function escapeAttribute(value: string) {
   return value.replace(/[&"'<>]/g, (char) => `&#${char.charCodeAt(0)};`)
 }
 
-// `import()` reads "assets/index.js" as a package name, unlike `<script src>`.
-const URL_SPECIFIER_REGEX = /^(?:\.{0,2}\/|[a-z][a-z\d+.-]*:)/i
-
-/**
- * Starts the app right after the first frame. The entry is not a
- * `<script type="module" async src>` for two reasons:
- *
- * - The page paints before the app runs. A cached `async` script can run first
- *   in Chromium and Firefox and delays the paint by all of the app's work. A
- *   plain `import()` does the same in WebKit.
- * - WebKit holds a script with an `async` attribute back until the document has
- *   ended if the script was ready before the first paint. A page that streams
- *   for 3 seconds then ignores clicks for 3 seconds. `import()` is never held
- *   back.
- *
- *   Safari has done this since version 14
- *   (https://bugs.webkit.org/show_bug.cgi?id=208896). ES modules were rarely
- *   affected until Safari 27.3 turned speculation rules on
- *   (https://bugs.webkit.org/show_bug.cgi?id=305518), and almost always since.
- *   This reason is gone once every supported Safari runs such scripts after
- *   the first paint.
- *
- * The timer starts the app where no frame comes: in background tabs, in
- * prerendered pages, and in WebKit while a page has almost no text.
- */
-function createEntrySource(href: string) {
-  const specifier = URL_SPECIFIER_REGEX.test(href) ? href : './' + href
-  return `{let p,s=()=>p=p||import(${escapeHtml(JSON.stringify(specifier))});requestAnimationFrame(()=>setTimeout(s));setTimeout(s,100)}`
-}
-
 function createInitialTags(
   sources: ReadonlyArray<string>,
   nonce: string | undefined,
-  clientEntry: string | undefined,
   includeBoundary: boolean,
 ): InitialHydrationScriptTags {
   const before: Array<RouterManagedTag> = []
@@ -166,20 +131,16 @@ function createInitialTags(
       })
     }
   }
-  if (!clientEntry && !includeBoundary) {
-    return { before }
-  }
-  return {
-    before,
-    boundary: {
-      tag: 'script',
-      attrs: { nonce },
-      children:
-        (clientEntry ? createEntrySource(clientEntry) : '') +
-        SELF_REMOVAL_SOURCE +
-        (includeBoundary ? HYDRATION_SCRIPT_BOUNDARY_TAIL : ''),
-    } satisfies RouterManagedTag,
-  }
+  return includeBoundary
+    ? {
+        before,
+        boundary: {
+          tag: 'script',
+          attrs: { nonce },
+          children: HYDRATION_SCRIPT_BOUNDARY_SOURCE,
+        } satisfies RouterManagedTag,
+      }
+    : { before }
 }
 
 type HydrationScripts = {
@@ -231,7 +192,6 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
   constructor(
     private readonly nonce: string | undefined,
     initialSources?: ReadonlyArray<string>,
-    private readonly clientEntry?: string,
   ) {
     // ServerSsr exposes this method as a bare callback, so keep this single
     // method bound while all other owner operations live on the prototype.
@@ -627,12 +587,7 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
     // cleared prefix. Once tags are composed, the same empty array can become
     // the dynamic queue without allocating a replacement.
     const sources = this.sources as Array<string>
-    const tags = createInitialTags(
-      sources,
-      this.nonce,
-      this.clientEntry,
-      !this.producerDone,
-    )
+    const tags = createInitialTags(sources, this.nonce, !this.producerDone)
     this.initialTaken = true
     if (this.producerDone) {
       this.barrierLifted = true
@@ -765,7 +720,6 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
 export function createHydrationScripts(
   nonce: string | undefined,
   initialSources?: ReadonlyArray<string>,
-  clientEntry?: string,
 ): HydrationScripts {
-  return new HydrationScriptsOwner(nonce, initialSources, clientEntry)
+  return new HydrationScriptsOwner(nonce, initialSources)
 }

@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto'
-import { runInNewContext } from 'node:vm'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { composeSsrBodyScripts } from '../src/ssr/bodyScripts'
 import {
   HydrationScriptOutputState,
@@ -657,87 +656,6 @@ describe('hydration script encoding', () => {
       // output buffer.
       expect(chunk.buffer.byteLength).toBeLessThanOrEqual(chunk.byteLength * 2)
     }
-  })
-})
-
-describe('client entry', () => {
-  beforeEach(() => {
-    vi.useFakeTimers()
-  })
-  afterEach(() => {
-    vi.useRealTimers()
-  })
-
-  function takeFinalScript(clientEntry: string, streaming = false) {
-    const scripts = createHydrationScripts('nonce', ['boot()'], clientEntry)
-    if (!streaming) {
-      scripts.finish()
-    }
-    const { boundary } = scripts.takeInitialHydrationScriptTags()!
-    scripts.cleanup()
-    return boundary!
-  }
-
-  function run(script: RouterManagedTag) {
-    const load = vi.fn(async () => {})
-    const remove = vi.fn()
-    const frames: Array<() => void> = []
-    runInNewContext(script.children!.replace('import(', 'load('), {
-      load,
-      setTimeout,
-      requestAnimationFrame: (callback: () => void) => frames.push(callback),
-      document: { currentScript: { remove } },
-    })
-    return { load, remove, frames }
-  }
-
-  test('starts once, after the first frame was painted', () => {
-    const { load, remove, frames } = run(takeFinalScript('/assets/index.js'))
-    expect(remove).toHaveBeenCalledOnce()
-
-    // Frame callbacks run before the frame is painted.
-    frames.forEach((callback) => callback())
-    expect(load).not.toHaveBeenCalled()
-    vi.advanceTimersByTime(1)
-    expect(load).toHaveBeenCalledOnce()
-
-    vi.runAllTimers()
-    expect(load).toHaveBeenCalledOnce()
-  })
-
-  test('starts without a frame', () => {
-    const { load } = run(takeFinalScript('/assets/index.js'))
-
-    vi.runAllTimers()
-    expect(load).toHaveBeenCalledOnce()
-  })
-
-  test.each([
-    ['/assets/index.js'],
-    ['../assets/index.js'],
-    ['//cdn.example.com/index.js'],
-    ['https://cdn.example.com/index.js'],
-    ['/"</script><script>alert(1)//\u2028.js'],
-    // A module specifier without a prefix would name a package.
-    ['assets/index.js', './assets/index.js'],
-  ])('imports %j', (href, specifier = href) => {
-    const script = takeFinalScript(href)
-    const { load } = run(script)
-
-    vi.runAllTimers()
-    expect(load).toHaveBeenCalledWith(specifier)
-    expect(script.children).not.toMatch(/[<\u2028]/)
-  })
-
-  test('ends with the boundary only while the page streams', () => {
-    const complete = takeFinalScript('/assets/index.js')
-    const streaming = takeFinalScript('/assets/index.js', true)
-
-    expect(complete.attrs).toEqual({ nonce: 'nonce' })
-    expect(streaming).toEqual({
-      ...complete,
-      children: complete.children + ';/*$tsr-stream-boundary*/',
-    })
   })
 })
 

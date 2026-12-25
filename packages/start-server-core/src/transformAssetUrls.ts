@@ -1,8 +1,4 @@
-import {
-  isPromise,
-  resolveManifestAssetLink,
-  rootRouteId,
-} from '@tanstack/router-core'
+import { isPromise, resolveManifestAssetLink } from '@tanstack/router-core'
 
 import type {
   AssetCrossOrigin,
@@ -475,24 +471,6 @@ export async function transformManifestAssets(
     }
   }
 
-  if (manifest.clientEntry) {
-    const value = transformScript(manifest.clientEntry)
-    const { href, crossOrigin } = normalizeTransformAssetResult(
-      isPromise(value) ? await value : value,
-    )
-    if (crossOrigin === 'use-credentials') {
-      // Firefox and WebKit would import the entry without credentials.
-      delete manifest.clientEntry
-      const root = (manifest.routes[rootRouteId] ??= {})
-      root.scripts = [
-        ...(root.scripts ?? []),
-        { attrs: { type: 'module', async: true, src: href, crossOrigin } },
-      ]
-    } else {
-      manifest.clientEntry = href
-    }
-  }
-
   return manifest
 }
 
@@ -508,7 +486,6 @@ export function buildManifest(
 ): ServerManifest {
   const manifest: ServerManifest = {
     ...(source.scriptFormat ? { scriptFormat: source.scriptFormat } : {}),
-    ...(source.clientEntry ? { clientEntry: source.clientEntry } : {}),
     ...(opts?.inlineCss !== false && source.inlineCss
       ? { inlineCss: structuredClone(source.inlineCss) }
       : {}),

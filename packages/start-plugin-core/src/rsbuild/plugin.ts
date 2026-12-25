@@ -261,6 +261,12 @@ export function tanStackStartRsbuild(
                     ? 'true'
                     : 'false',
                 ),
+              'process.env.TSS_INLINE_ENTRY_IMPORT': JSON.stringify(
+                startConfig.client.inlineEntryImport ? 'true' : 'false',
+              ),
+              'import.meta.env.TSS_INLINE_ENTRY_IMPORT': JSON.stringify(
+                startConfig.client.inlineEntryImport ? 'true' : 'false',
+              ),
             },
           },
           server: {

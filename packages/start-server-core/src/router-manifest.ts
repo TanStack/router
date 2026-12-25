@@ -81,9 +81,6 @@ export async function getStartManifest(
     ...(startManifest.scriptFormat
       ? { scriptFormat: startManifest.scriptFormat }
       : {}),
-    ...(startManifest.clientEntry
-      ? { clientEntry: startManifest.clientEntry }
-      : {}),
     ...(startManifest.inlineCss ? { inlineCss: startManifest.inlineCss } : {}),
     routes: manifestRoutes,
   }
