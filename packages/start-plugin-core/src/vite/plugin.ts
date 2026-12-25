@@ -1,6 +1,7 @@
 import { realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { crawlFrameworkPkgs } from 'vitefu'
+import { VIRTUAL_MODULES } from '@tanstack/start-server-core/virtual-modules'
 import {
   applyResolvedBaseAndOutput,
   applyResolvedRouterBasepath,
@@ -13,6 +14,10 @@ import {
   normalizePublicBase,
   shouldRewriteDevBasepath,
 } from '../planning'
+import {
+  generateDeploymentMetadataModule,
+  resolveDeploymentMetadata,
+} from '../deployment-metadata-module'
 import { importProtectionPlugin } from './import-protection-plugin/plugin'
 import { startCompilerPlugin } from './start-compiler-plugin/plugin'
 import { loadEnvPlugin } from './load-env-plugin/plugin'
@@ -40,12 +45,16 @@ import {
 import { postServerBuild } from './post-server-build'
 import { serializationAdaptersPlugin } from './serialization-adapters-plugin'
 import { excludeFromTestRuns, testRunRouterEntryPlugin } from './test-run'
+import { createVirtualModule } from './createVirtualModule'
+import { discoverRequestMetadata } from './deployment-metadata'
+import { deploymentRenderBuiltUrlPlugin } from './deployment-render-built-url'
 import type {
   TanStackStartVitePluginCoreOptions,
   ViteRscForwardSsrResolverStrategy,
 } from './types'
 import type { TanStackStartViteInputConfig } from './schema'
 import type { PluginOption } from 'vite'
+import type { ResolvedDeploymentMetadata } from '../deployment-metadata-module'
 
 export function tanStackStartVite(
   corePluginOpts: TanStackStartVitePluginCoreOptions,
@@ -73,6 +82,9 @@ export function tanStackStartVite(
   // we install a URL rewrite middleware instead of erroring.
   let needsDevBaseRewrite = false
 
+  let deploymentMetadata: ResolvedDeploymentMetadata | undefined
+  const getSubresourceCarrier = () => deploymentMetadata?.subresource
+
   const environments: Array<{
     name: string
     type: 'client' | 'server'
@@ -97,6 +109,7 @@ export function tanStackStartVite(
       type: 'server',
     })
   }
+
   return [
     {
       name: 'tanstack-start-core:config',
@@ -117,6 +130,17 @@ export function tanStackStartVite(
           resolvedStartConfig,
           startConfig,
         })
+
+        if (command === 'build') {
+          const deploymentMetadataSource =
+            await discoverRequestMetadata(viteConfig)
+
+          if (deploymentMetadataSource) {
+            deploymentMetadata = await resolveDeploymentMetadata(
+              deploymentMetadataSource,
+            )
+          }
+        }
 
         if (
           shouldRewriteDevBasepath({
@@ -281,6 +305,14 @@ export function tanStackStartVite(
     }),
     startManifestPlugin({
       getConfig,
+      getSubresourceCarrier,
+    }),
+    deploymentRenderBuiltUrlPlugin({ getSubresourceCarrier }),
+    createVirtualModule({
+      name: 'tanstack-start-core:deployment-metadata',
+      moduleId: VIRTUAL_MODULES.deploymentMetadata,
+      enforce: 'pre',
+      load: () => generateDeploymentMetadataModule(deploymentMetadata),
     }),
     // When the vite base and router basepath are misaligned (e.g. base: '/_ui/', basepath: '/'),
     // install a middleware that rewrites incoming request URLs to prepend the vite base prefix.

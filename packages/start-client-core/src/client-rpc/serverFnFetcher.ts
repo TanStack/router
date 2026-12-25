@@ -14,6 +14,7 @@ import {
   X_TSS_RAW_RESPONSE,
   X_TSS_SERIALIZED,
 } from '../constants'
+import { applyFetchCarrier } from './carriers'
 import { createFrameDecoder } from './frame-decoder'
 import type { FunctionMiddlewareClientFnOptions } from '../createMiddleware'
 import type { Plugin as SerovalPlugin } from 'seroval'
@@ -133,6 +134,8 @@ export async function serverFnFetcher(
   // Arrange the headers
   const headers = new Headers(first.headers)
   headers.set('x-tsr-serverFn', 'true')
+
+  url = applyFetchCarrier(url, headers)
 
   if (!isFormData) {
     headers.set(

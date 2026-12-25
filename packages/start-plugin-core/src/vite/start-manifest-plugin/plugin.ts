@@ -6,10 +6,12 @@ import {
   buildStartManifest,
   serializeStartManifest,
 } from '../../start-manifest-plugin/manifestBuilder'
+import { applySubresourceCarrierToUrl } from '../../deployment-metadata-module'
 import { createVirtualModule } from '../createVirtualModule'
 import { normalizeViteClientBuild } from './normalized-client-build'
 import type { GetConfigFn, NormalizedClientBuild } from '../../types'
 import type { PluginOption, Rollup } from 'vite'
+import type { SubresourceCarrier } from '../../deployment-metadata-module'
 
 type StartManifestEnvironment = {
   config: {
@@ -20,6 +22,7 @@ type StartManifestEnvironment = {
 
 export function startManifestPlugin(opts: {
   getConfig: GetConfigFn
+  getSubresourceCarrier: () => SubresourceCarrier | undefined
 }): PluginOption {
   let clientBuild: NormalizedClientBuild | undefined
   let cssCodeSplitDisabledFileName: string | undefined
@@ -87,10 +90,12 @@ export function startManifestPlugin(opts: {
           clientBuild,
           routeTreeRoutes,
           basePath: resolvedStartConfig.basePaths.publicBase,
+          subresourceCarrier: opts.getSubresourceCarrier(),
           inlineCss: startConfig.server.build.inlineCss,
           additionalRouteAssets: getViteAdditionalRouteAssets({
             cssCodeSplitDisabledFileName,
             basePath: resolvedStartConfig.basePaths.publicBase,
+            subresourceCarrier: opts.getSubresourceCarrier(),
             cssCodeSplit: this.environment.config.build.cssCodeSplit,
           }),
         })
@@ -104,6 +109,7 @@ export function startManifestPlugin(opts: {
 function getViteAdditionalRouteAssets(options: {
   cssCodeSplitDisabledFileName: string | undefined
   basePath: string
+  subresourceCarrier: SubresourceCarrier | undefined
   cssCodeSplit: boolean | undefined
 }) {
   if (options.cssCodeSplit !== false) {
@@ -116,9 +122,11 @@ function getViteAdditionalRouteAssets(options: {
     )
   }
 
+  const href = joinURL(options.basePath, options.cssCodeSplitDisabledFileName)
+
   return {
     [rootRouteId]: [
-      joinURL(options.basePath, options.cssCodeSplitDisabledFileName),
+      applySubresourceCarrierToUrl(href, options.subresourceCarrier),
     ],
   }
 }
