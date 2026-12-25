@@ -203,6 +203,13 @@ const examples = linkOptions([
     icon: '🖌️',
   },
   {
+    to: '/rsc-byte-stream',
+    title: 'RSC Byte Stream',
+    description:
+      'A server component passes a response body to a client component, which reads all of its bytes',
+    icon: '💧',
+  },
+  {
     to: '/rsc-request-headers',
     title: 'RSC Request Headers',
     description:
