@@ -1,3 +1,4 @@
+// @module-tag process
 import { useId } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
