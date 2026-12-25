@@ -763,6 +763,9 @@ export function buildDevStylesUrl(
  * - Treats '__proto__' as a literal key (never as prototype access).
  * - Ignores non-serializable extra properties instead of throwing.
  */
+const pathSegmentKey = (key: PropertyKey | { readonly key: PropertyKey }): string =>
+  typeof key === 'object' && key !== null && 'key' in key ? String(key.key) : String(key)
+
 export function formatStandardSchemaIssues(
   issues: ReadonlyArray<AnyStandardSchemaValidateIssue>,
 ): string {
@@ -772,7 +775,7 @@ export function formatStandardSchemaIssues(
       const path = issue.path
         ? ' [' +
           issue.path
-            .map((key) => String(key).replace(/\./g, '\\.'))
+            .map((key) => pathSegmentKey(key).replace(/\./g, '\\.'))
             .join('.') +
           ']'
         : ''

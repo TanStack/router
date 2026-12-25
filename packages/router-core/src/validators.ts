@@ -27,7 +27,7 @@ export interface AnyStandardSchemaValidateFailure {
 
 export interface AnyStandardSchemaValidateIssue {
   readonly message: string
-  readonly path?: ReadonlyArray<string | number>
+  readonly path?: ReadonlyArray<PropertyKey | { readonly key: PropertyKey }>
 }
 
 export interface AnyStandardSchemaValidateInput {

@@ -1855,6 +1855,7 @@ describe('encodePathLikeUrl', () => {
     expect(() => encodePathLikeUrl('/\u00e9\ud800 ')).toThrow(URIError)
     expect(() => encodePathLikeUrl('/\u{1F680}\udc00')).toThrow(URIError)
   })
+})
 
 describe('formatStandardSchemaIssues', () => {
   it('serializes root issues without path', () => {
@@ -1906,8 +1907,13 @@ describe('formatStandardSchemaIssues', () => {
     expect(formatStandardSchemaIssues(issues)).toBe('Invalid item [3]')
   })
 
+  it('handles { key: "user" } path segment objects', () => {
+    const issues = [{ message: 'Invalid user', path: [{ key: 'user' }, 'name'] }]
+
+    expect(formatStandardSchemaIssues(issues)).toBe('Invalid user [user.name]')
+  })
+
   it('handles empty issues array', () => {
     expect(formatStandardSchemaIssues([])).toBe('')
   })
-})
 })
