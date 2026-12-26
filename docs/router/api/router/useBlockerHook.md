@@ -87,6 +87,7 @@ Two common use cases for the `useBlocker` hook are:
 ### Basic usage
 
 ```tsx
+import { useState } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 
 function MyComponent() {
@@ -103,6 +104,7 @@ function MyComponent() {
 ### Custom UI
 
 ```tsx
+import { useState } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 
 function MyComponent() {
@@ -127,6 +129,7 @@ function MyComponent() {
         </div>
       )}
     </>
+  )
 }
 ```
 
@@ -163,6 +166,7 @@ function MyComponent() {
 ### Without resolver
 
 ```tsx
+import { useState } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 
 function MyComponent() {
@@ -186,6 +190,7 @@ function MyComponent() {
 ### Type narrowing
 
 ```tsx
+import { useState } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 
 function MyComponent() {
