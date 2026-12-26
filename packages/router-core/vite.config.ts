@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { defineConfig } from 'vitest/config'
 import minifyScriptPlugin from './vite-minify-plugin'
+import { vmProjects } from '../../scripts/vitest-projects.js'
 import packageJson from './package.json'
 import type { ViteUserConfig } from 'vitest/config'
 
@@ -35,5 +36,6 @@ export default defineConfig({
         replacement: path.resolve(__dirname, 'src/ssr/server.ts'),
       },
     ],
+    ...vmProjects(path.resolve(__dirname, 'tests')),
   },
 })

@@ -546,9 +546,10 @@ describe('pending UI timing', () => {
           isServer,
         })
       }
-      vi.stubGlobal('window', {
-        $_TSR: await dehydrateToBootstrap(create(true), { routes: {} }),
-      })
+      vi.stubGlobal(
+        '$_TSR',
+        await dehydrateToBootstrap(create(true), { routes: {} }),
+      )
       const router = create(false)
       renderUpdates(router)
       await hydrate(router)

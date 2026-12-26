@@ -41,7 +41,7 @@ afterEach(() => {
   cleanup()
 })
 
-const WAIT_TIME = 150
+const WAIT_TIME = 20
 
 describe('context function', () => {
   configure({ reactStrictMode: true })

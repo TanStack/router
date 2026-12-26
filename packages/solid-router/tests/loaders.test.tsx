@@ -1,3 +1,4 @@
+// @module-tag process
 import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library'
 
 import { afterEach, describe, expect, test, vi } from 'vitest'
