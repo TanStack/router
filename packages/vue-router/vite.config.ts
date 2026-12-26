@@ -2,6 +2,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import vueJsx from '@vitejs/plugin-vue-jsx'
+import { vmProjects } from '../../scripts/vitest-projects.js'
 import packageJson from './package.json'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -24,5 +25,6 @@ export default defineConfig({
     environment: 'jsdom',
     typecheck: { enabled: true },
     setupFiles: ['./tests/jest-dom.setup.ts', './tests/setupTests.tsx'],
+    ...vmProjects(resolve(__dirname, 'tests')),
   },
 })
