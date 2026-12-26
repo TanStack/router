@@ -35,6 +35,7 @@ export async function prerenderWithVite({
   const baseUrl = getResolvedUrl(previewServer)
 
   const handler: PrerenderHandler = {
+    logger: builder.config.logger,
     getClientOutputDirectory() {
       return outputDir
     },
