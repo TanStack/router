@@ -14,6 +14,9 @@ async function getTodoCount(page: Page) {
 }
 
 test.describe('RSC Forms Tests - Todo list with mutations', () => {
+  // The todo list lives on the server, so these tests can't run in parallel.
+  test.describe.configure({ mode: 'default' })
+
   test('Page loads with todo list visible', async ({ page }) => {
     await page.goto('/rsc-forms')
     await page.waitForURL('/rsc-forms')
