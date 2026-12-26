@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798236263857,
+  "lastUpdate": 1798289016013,
   "repoUrl": "https://github.com/TanStack/router",
   "entries": {
     "Benchmark": [
@@ -31299,6 +31299,138 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/TanStack/router/commit/1594b80c78205651b891cbbc3dae01d9f0d63c0e"
         },
         "date": 1798236260051,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "react-router.minimal",
+            "value": 294408,
+            "unit": "bytes",
+            "extra": "raw=294542; initial_brotli=82138; brotli=82237; initial_gzip=94441; gzip=94581"
+          },
+          {
+            "name": "react-router.full",
+            "value": 306247,
+            "unit": "bytes",
+            "extra": "raw=306381; initial_brotli=85242; brotli=85342; initial_gzip=98028; gzip=98167"
+          },
+          {
+            "name": "solid-router.minimal",
+            "value": 94374,
+            "unit": "bytes",
+            "extra": "raw=94489; initial_brotli=30756; brotli=30867; initial_gzip=33929; gzip=34056"
+          },
+          {
+            "name": "solid-router.full",
+            "value": 109489,
+            "unit": "bytes",
+            "extra": "raw=109604; initial_brotli=35188; brotli=35280; initial_gzip=38887; gzip=39015"
+          },
+          {
+            "name": "vue-router.minimal",
+            "value": 137320,
+            "unit": "bytes",
+            "extra": "raw=137438; initial_brotli=45849; brotli=45964; initial_gzip=50592; gzip=50717"
+          },
+          {
+            "name": "vue-router.full",
+            "value": 155906,
+            "unit": "bytes",
+            "extra": "raw=156024; initial_brotli=50846; brotli=50968; initial_gzip=56305; gzip=56434"
+          },
+          {
+            "name": "react-start.minimal",
+            "value": 337775,
+            "unit": "bytes",
+            "extra": "raw=337909; initial_brotli=94222; brotli=94354; initial_gzip=108908; gzip=109048"
+          },
+          {
+            "name": "react-start.query-integration",
+            "value": 365014,
+            "unit": "bytes",
+            "extra": "raw=365148; initial_brotli=100960; brotli=101058; initial_gzip=116461; gzip=116597"
+          },
+          {
+            "name": "react-start.deferred-hydration",
+            "value": 337813,
+            "unit": "bytes",
+            "extra": "raw=339298; initial_brotli=94291; brotli=95059; initial_gzip=108928; gzip=109781"
+          },
+          {
+            "name": "react-start.full",
+            "value": 347584,
+            "unit": "bytes",
+            "extra": "raw=347718; initial_brotli=97020; brotli=97153; initial_gzip=112160; gzip=112299"
+          },
+          {
+            "name": "react-start.rsbuild.minimal",
+            "value": 334507,
+            "unit": "bytes",
+            "extra": "raw=334690; initial_brotli=93767; brotli=93895; initial_gzip=109196; gzip=109357"
+          },
+          {
+            "name": "react-start.rsbuild.minimal-iife",
+            "value": 335501,
+            "unit": "bytes",
+            "extra": "raw=335682; initial_brotli=94105; brotli=94240; initial_gzip=109656; gzip=109816"
+          },
+          {
+            "name": "react-start.rsbuild.full",
+            "value": 344945,
+            "unit": "bytes",
+            "extra": "raw=345128; initial_brotli=96741; brotli=96869; initial_gzip=112818; gzip=112979"
+          },
+          {
+            "name": "solid-start.minimal",
+            "value": 137385,
+            "unit": "bytes",
+            "extra": "raw=137503; initial_brotli=43279; brotli=43374; initial_gzip=48519; gzip=48650"
+          },
+          {
+            "name": "solid-start.deferred-hydration",
+            "value": 137491,
+            "unit": "bytes",
+            "extra": "raw=145043; initial_brotli=43272; brotli=46166; initial_gzip=48571; gzip=51775"
+          },
+          {
+            "name": "solid-start.full",
+            "value": 152606,
+            "unit": "bytes",
+            "extra": "raw=152724; initial_brotli=47710; brotli=47831; initial_gzip=53666; gzip=53796"
+          },
+          {
+            "name": "vue-start.minimal",
+            "value": 189842,
+            "unit": "bytes",
+            "extra": "raw=189960; initial_brotli=61027; brotli=61132; initial_gzip=68348; gzip=68474"
+          },
+          {
+            "name": "vue-start.full",
+            "value": 202041,
+            "unit": "bytes",
+            "extra": "raw=202159; initial_brotli=64308; brotli=64421; initial_gzip=72210; gzip=72339"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6340397+schiller-manuel@users.noreply.github.com",
+            "name": "Manuel Schiller",
+            "username": "schiller-manuel"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "025b20bc3b884d8376a22d623c60a55abc45c925",
+          "message": "ci: run CodSpeed simulation shards on all four cores (#9396)\n\n* ci: run CodSpeed simulation shards on all four cores\n\nSimulation jobs used one of the runner's four cores. Start four Vitest\nshards inside one CodSpeed run and drop the second SSR job per framework.\n\nCo-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>\nCopilot-Session: 886e3cb0-7bbe-4dcd-928f-0256e29a9d67\n\n* ci: give each benchmark shard its own random seed\n\nValgrind restarts its random numbers for every process, so the four Vitest\nprocesses picked the same names for temporary files. Sometimes one of them\ndeleted or overwrote a file that another one still needed.\n\nCo-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>\nCopilot-Session: 886e3cb0-7bbe-4dcd-928f-0256e29a9d67\n\n* ci: finish garbage collection before CodSpeed measures\n\nV8 can leave pages for the next allocation to sweep after CodSpeed's\nexplicit GC. With four shards, that work landed in the measured call of\nshort React SSR benchmarks and looked like a regression of up to 26%.\n\nBackport CodSpeedHQ/codspeed-node#130 as a pnpm patch until it is released.\n\nCo-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>\nCopilot-Session: 886e3cb0-7bbe-4dcd-928f-0256e29a9d67\n\n* ci: turn off V8's memory pool timer in CPU simulations\n\nV8 returns unused pages to the system from a timer on the event loop. With\nfour shards it could fire while a measured call awaits, which moved one\nReact client-nav benchmark by 3.2%. Without the timer, 528 results on\nunchanged code were within 0.6% of their median.\n\nCo-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>\nCopilot-Session: 886e3cb0-7bbe-4dcd-928f-0256e29a9d67\n\n* ci: load v8 in the CodSpeed patch only for simulations\n\nThe patch imported v8 in every mode. In memory runs, the strings of that\nmodule pushed V8's string table over its limit inside the measured call of\nthree Vue benchmarks, which added 1 MiB to each. Memory runs now load the\nsame modules as without the patch.\n\nCo-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>\nCopilot-Session: 886e3cb0-7bbe-4dcd-928f-0256e29a9d67\n\n---------\n\nCo-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>\nCopilot-Session: 886e3cb0-7bbe-4dcd-928f-0256e29a9d67",
+          "timestamp": "2026-12-26T13:41:16+01:00",
+          "tree_id": "de0b58501c5bfb1787c026ac0e4ae605bb3d55b0",
+          "url": "https://github.com/TanStack/router/commit/025b20bc3b884d8376a22d623c60a55abc45c925"
+        },
+        "date": 1798289013516,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
