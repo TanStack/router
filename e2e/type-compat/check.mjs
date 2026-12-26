@@ -71,6 +71,9 @@ if (entryPoints.length === 0) {
 const thirdPartyError = /^\S*node_modules\/(?!\.pnpm\/|@tanstack\/)/
 
 const [version, entryPointsFlag] = process.argv.slice(2)
+if (entryPointsFlag) {
+  programs.push(...entryPoints)
+}
 
 /** Builds programs in one compiler process, and reports their errors. */
 async function build(args) {
@@ -103,7 +106,6 @@ if (version >= 70) {
   await build([
     ...['--builders', `${concurrency}`, '--checkers', '1'],
     ...programs,
-    ...(entryPointsFlag ? entryPoints : []),
   ])
 } else {
   // Older versions build one program at a time, on one core
