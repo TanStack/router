@@ -465,7 +465,7 @@ test.describe('Unicode params', () => {
         const paramsEl = page.getByTestId(`unicode-${name}-params`)
 
         await expect(headingEl).toHaveText(`Unicode ${pascalCaseName} Params`)
-        await expect(paramsEl).toHaveText(latinParams)
+        await expect.poll(() => paramsEl.innerText()).toBe(latinParams)
 
         await unicodeLink.click()
 
@@ -484,7 +484,7 @@ test.describe('Unicode params', () => {
         await expect(unicodeLink).toContainClass('font-bold')
 
         await expect(headingEl).toHaveText(`Unicode ${pascalCaseName} Params`)
-        await expect(paramsEl).toHaveText(unicodeParams)
+        await expect.poll(() => paramsEl.innerText()).toBe(unicodeParams)
       })
     })
   })
