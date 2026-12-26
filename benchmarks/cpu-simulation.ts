@@ -63,6 +63,9 @@ export function cpuSimulationExecArgv(...simulationFlags: Array<string>) {
       // --always-sparkplug skips Node's own functions. Compile them during
       // CodSpeed's seven warmup calls, not in the measured eighth.
       '--invocation-count-for-feedback-allocation=4',
+      // V8 returns unused pages from a timer on the event loop. Turn it off, or
+      // it can fire while the measured call awaits.
+      '--memory-pool-timeout=0',
       ...simulationFlags,
     ]
   }
