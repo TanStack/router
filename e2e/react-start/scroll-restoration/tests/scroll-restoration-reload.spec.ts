@@ -190,27 +190,44 @@ for (const holdBootstrap of [false, true]) {
   })
 }
 
-test('hydration leaves the window where the user has scrolled to', async ({
-  page,
-}) => {
-  await page.addInitScript(() => {
-    ;(window as any).__holdScrollBootstrap = true
-  })
-  await page.goto('/normal-page')
-  await page.waitForFunction(() => (window as any).__releaseScrollBootstrap)
-  const windowTop = () => page.evaluate(() => Math.round(scrollY))
-  await page.evaluate(() => scrollTo(0, 500))
-  expect(await windowTop()).toBe(500)
-
-  await page.evaluate(async () => {
-    await new Promise((resolve) => {
-      addEventListener('test-scroll-hydrated', resolve, { once: true })
-      ;(window as any).__releaseScrollBootstrap()
-    })
-    for (let i = 0; i < 4; i++) {
-      await new Promise(requestAnimationFrame)
+for (const [visit, href, isReload] of [
+  ['a first visit', '/normal-page', false],
+  ['a reload', '/normal-page', true],
+  ['a visit of a hash', '/normal-page#at-the-bottom', false],
+] as const) {
+  test(`hydration leaves the window where the user has scrolled to on ${visit}`, async ({
+    page,
+  }) => {
+    const windowTop = () => page.evaluate(() => Math.round(scrollY))
+    if (isReload) {
+      await page.goto(href)
+      await expect
+        .poll(() => page.evaluate(() => history.scrollRestoration))
+        .toBe('manual')
+      await page.evaluate(() => scrollTo(0, 900))
+      await expect.poll(windowTop).toBe(900)
     }
-  })
+    await page.addInitScript(() => {
+      ;(window as any).__holdScrollBootstrap = true
+    })
+    await (isReload ? page.reload() : page.goto(href))
+    await page.waitForFunction(() => (window as any).__releaseScrollBootstrap)
+    if (isReload) {
+      expect(await windowTop()).toBe(900)
+    }
+    await page.evaluate(() => scrollTo(0, 500))
+    expect(await windowTop()).toBe(500)
 
-  expect(await windowTop()).toBe(500)
-})
+    await page.evaluate(async () => {
+      await new Promise((resolve) => {
+        addEventListener('test-scroll-hydrated', resolve, { once: true })
+        ;(window as any).__releaseScrollBootstrap()
+      })
+      for (let i = 0; i < 4; i++) {
+        await new Promise(requestAnimationFrame)
+      }
+    })
+
+    expect(await windowTop()).toBe(500)
+  })
+}

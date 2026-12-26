@@ -4,9 +4,12 @@ import {
   BaseRootRoute,
   BaseRoute,
   getElementScrollRestorationEntry,
+  getLocationChangeInfo,
+  notFound,
   setupScrollRestoration,
 } from '../src'
-import { createTestRouter } from './routerTestUtils'
+import { hydrate } from '../src/ssr/client'
+import { createTestRouter, dehydrateToBootstrap } from './routerTestUtils'
 import type { RouterOptions } from '../src'
 
 let windowTop: number
@@ -349,6 +352,31 @@ describe.each([false, true])(
       expect(windowTop).toBe(300)
     })
 
+    test('a page that replaces the not-found view of the root shows its hash', async () => {
+      let isMissing = true
+      const root = new BaseRootRoute({
+        loader: () => {
+          if (isMissing) {
+            throw notFound()
+          }
+        },
+      })
+      const { router } = await setup({
+        scrollRestoration,
+        routeTree: root.addChildren([
+          new BaseRoute({ getParentRoute: () => root, path: '/a' }),
+        ]),
+        history: createMemoryHistory({ initialEntries: ['/a#section'] }),
+      })
+      createTarget('section')
+      expect(windowTop).toBe(0)
+
+      isMissing = false
+      await router.invalidate()
+
+      expect(windowTop).toBe(500)
+    })
+
     test('the first page shows its hash when it loads twice before it appears', async () => {
       createTarget('section')
       const { router } = createPages({
@@ -366,6 +394,59 @@ describe.each([false, true])(
     })
   },
 )
+
+describe('hydration after a reload', () => {
+  /** Visits the page, reloads it and hydrates what the server has sent. */
+  async function hydrateAfterReload(href: string) {
+    createTarget('section')
+    const options: Parameters<typeof createPages>[0] = {
+      scrollRestoration: true,
+      history: createMemoryHistory({ initialEntries: [href] }),
+    }
+    await setup(options)
+    scrollWindow(300)
+    dispatchEvent(new Event('pagehide'))
+    unsubscribe!()
+
+    const { router: server } = createPages({ ...options, isServer: true })
+    vi.stubGlobal('$_TSR', await dehydrateToBootstrap(server, { routes: {} }))
+    const { router } = createPages(options)
+    // Nothing renders yet.
+    router.startTransition = (publish) => {
+      publish()
+      return Promise.resolve(false)
+    }
+    // The user scrolls the page before the app starts.
+    scrollWindow(120)
+    await hydrate(router)
+    return router
+  }
+
+  /** What the framework adapters do once the page is mounted. */
+  function mount(router: Awaited<ReturnType<typeof hydrateAfterReload>>) {
+    const location = router.stores.resolvedLocation.get()!
+    router.emit({
+      type: 'onRendered',
+      ...getLocationChangeInfo(location, location),
+    })
+  }
+
+  test.each(['/a', '/a#section'])(
+    'leaves the window of %s where the user has scrolled to',
+    async (href) => {
+      const router = await hydrateAfterReload(href)
+      mount(router)
+      expect(windowTop).toBe(120)
+    },
+  )
+
+  test('shows the hash of a navigation before the first render', async () => {
+    const router = await hydrateAfterReload('/a')
+    await router.navigate({ to: '/b', hash: 'section' })
+    mount(router)
+    expect(windowTop).toBe(500)
+  })
+})
 
 describe('the way back', () => {
   test('returns to the last position of the page, also when the user has scrolled it while the next page was loading', async () => {

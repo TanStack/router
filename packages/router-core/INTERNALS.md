@@ -779,7 +779,9 @@ the user has scrolled. `_scroll.p` therefore holds the statuses of the page that
 is on screen in its position. The page only moves after a reload when they have
 changed: it appears after an error, or after pending UI, which sets `_scroll.p`
 to `false`. An empty string asks for a move to the location on screen, for
-example after a click on a link to it.
+example after a click on a link to it. It is unset until the first page has
+rendered. A page that is hydrated is already in its position by then, so nothing
+moves unless a navigation came first.
 
 With restoration, `_scroll.s` collects what has been scrolled. Its live positions
 are saved when a load starts and again when the next page replaces the old one,

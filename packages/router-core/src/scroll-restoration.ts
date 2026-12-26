@@ -210,11 +210,17 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
       const navigated =
         hrefChanged || previousKey !== key || previousPage === ''
       state.n = undefined
-      state.p = '' + router.stores.matches.get().map((d) => d.status)
+      state.p =
+        '' + router.stores.matches.get().map((d) => d.status + d._notFound)
 
       // A reload of the page on screen, like `invalidate()`, moves nothing. It
       // does when the page itself only appears now, after an error or pending UI.
-      if (!navigated && previousPage === state.p) {
+      // The browser has already moved a page that is hydrated.
+      if (
+        !navigated &&
+        (previousPage === state.p ||
+          (previousPage === undefined && router.ssr && !next))
+      ) {
         return
       }
 
