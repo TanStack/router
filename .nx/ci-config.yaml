@@ -3,3 +3,14 @@ dte:
     small-changeset: 6 linux-medium-js
     medium-changeset: 12 linux-medium-js
     large-changeset: 18 linux-medium-js
+  # E2e tasks have `parallelism: false`, so an agent runs only one at a time. This
+  # rule replaces that for React Start, which is about half of the e2e time: one of
+  # its suites can run next to one from another project, but not next to a type
+  # check, because those use all cores.
+  scheduling-constraints:
+    - projects: ['*react-start*']
+      targets: ['test:e2e*', 'build:vite:*', 'build:rsbuild:*']
+      cannot-run-with:
+        - projects: ['*react-start*']
+          targets: ['test:e2e*', 'build:vite:*', 'build:rsbuild:*']
+        - targets: ['test:types--*']
