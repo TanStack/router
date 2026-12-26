@@ -160,9 +160,10 @@ test('a page from the server was entered there', async () => {
     isServer: true,
     parentLoader: () => 'server data',
   })
-  vi.stubGlobal('window', {
-    $_TSR: await dehydrateToBootstrap(server.router, { routes: {} }),
-  })
+  vi.stubGlobal(
+    '$_TSR',
+    await dehydrateToBootstrap(server.router, { routes: {} }),
+  )
   const { router, events } = setup({
     initialEntry: '/parent/child',
     parentLoader: () => 'client data',

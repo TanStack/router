@@ -1,3 +1,4 @@
+// @module-tag process
 import { createMemoryHistory } from '@tanstack/history'
 import { serialize } from 'seroval'
 import { describe, expect, test, vi } from 'vitest'

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { runInNewContext } from 'node:vm'
 import { createMemoryHistory } from '@tanstack/history'
 import { createStream } from 'seroval'
