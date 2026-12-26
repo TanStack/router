@@ -1,4 +1,21 @@
+import { vi } from 'vitest'
 import type { Mock } from 'vitest'
+
+/** Run only scripts from the test router's own renderRouterToString output. */
+export function readServerDocument(html: string) {
+  const serverDocument = new DOMParser().parseFromString(html, 'text/html')
+  const currentScript = vi.spyOn(document, 'currentScript', 'get')
+  try {
+    for (const script of serverDocument.querySelectorAll('script')) {
+      currentScript.mockReturnValue(script)
+      new Function(script.textContent ?? '')()
+      script.remove()
+    }
+  } finally {
+    currentScript.mockRestore()
+  }
+  return serverDocument
+}
 
 export function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms))

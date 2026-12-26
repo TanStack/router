@@ -35,9 +35,9 @@ The `RouteOptions` type accepts an object with the following properties:
 
 ### `errorComponent` property
 
-- Type: `RouteComponent` or `LazyRouteComponent`
-- Optional - Defaults to `routerOptions.defaultErrorComponent`
-- The content to be rendered when the route encounters an error.
+- Type: `ErrorRouteComponent` or `LazyRouteComponent`
+- Optional. A load error looks for an `errorComponent` on the failed route and then on its parents before using `routerOptions.defaultErrorComponent`.
+- An error in this route replaces its component. A healthy route handling a child's load failure renders this view inside its outlet.
 
 ### `pendingComponent` property
 
@@ -55,7 +55,7 @@ The `RouteOptions` type accepts an object with the following properties:
 
 - Type: `(rawSearchParams: unknown) => TSearchSchema`
 - Optional
-- A function that will be called when this route is matched and passed the raw search params from the current location and return valid parsed search params. If this function throws, the route will be put into an error state and the error will be thrown during render. If this function does not throw, its return value will be used as the route's search params and the return type will be inferred into the rest of the router.
+- Receives the raw search params and returns the route's parsed search params. The router infers their type from the return value. A thrown error follows the route's load error handling.
 - This is a planning callback. It must be deterministic and side-effect-free for the same input; do not navigate or mutate application/router state from it.
 - Optionally, the parameter type can be tagged with the `SearchSchemaInput` type like this: `(searchParams: TSearchSchemaInput & SearchSchemaInput) => TSearchSchema`. If this tag is present, `TSearchSchemaInput` will be used to type the `search` property of `<Link />` and `navigate()` **instead of** `TSearchSchema`. The difference between `TSearchSchemaInput` and `TSearchSchema` can be useful, for example, to express optional search parameters.
 
@@ -70,7 +70,7 @@ The `RouteOptions` type accepts an object with the following properties:
 
 - Type: `(rawParams: Record<string, string>) => TParams`
 - Optional
-- A function that will be called when this route is matched and passed the raw params from the current location and return valid parsed params. If this function throws, the route will be put into an error state and the error will be thrown during render. If this function does not throw, its return value will be used as the route's params and the return type will be inferred into the rest of the router.
+- Receives the raw params and returns the route's parsed params. The router infers their type from the return value. A thrown error follows the route's load error handling.
 - This is a planning callback. It must be deterministic and side-effect-free for the same input.
 
 ### `stringifyParams` method (⚠️ deprecated, use `params.stringify` instead)
@@ -83,7 +83,7 @@ The `RouteOptions` type accepts an object with the following properties:
 
 - Type: `(rawParams: Record<string, string>) => TParams | false`
 - Optional
-- A function that will be called when this route is matched and passed the raw params from the current location and return valid parsed params. If this function throws, the route will be put into an error state and the error will be thrown during render. If this function returns parsed params, its return value will be used as the route's params and the return type will be inferred into the rest of the router.
+- Receives the raw params and returns the route's parsed params. The router infers their type from the return value. A thrown error follows the route's load error handling.
 - This is a planning callback. It must be deterministic and side-effect-free for the same input.
 - Experimental: returning `false` during incoming route matching skips this route and allows matching to continue to another candidate route.
 
@@ -122,8 +122,8 @@ type beforeLoad = (
 
 - Optional
 - [`ParsedLocation`](./ParsedLocationType.md)
-- This async function is called before a route is loaded. If it fails, the route's loader and its descendants will not run. During navigation, ordinary errors become the match's error state and are passed to the `onError` function. During a preload, ordinary errors and not-found results are represented in the returned speculative match lane instead of rejecting the `preloadRoute` promise.
-- If this function returns a promise, the route will be put into a pending state and cause rendering to suspend until the promise resolves. If this route's pendingMs threshold is reached, the `pendingComponent` will be shown until it resolves. If the promise rejects, the route will be put into an error state and the error will be thrown during render.
+- Runs before loading. If it fails, the route's loader and its descendants will not run. Loaders of parent routes that the fallback hides do not run either. Ordinary errors go to this route's `onError`. The match displaying the fallback receives the error. During a preload, `preloadRoute` returns the matches with the failure instead of rejecting.
+- If this function returns a promise, the route can show its `pendingComponent` after `pendingMs` until the promise settles.
 - If this function returns a `TRouteContext` object, that object will be merged into the route's context and be made available in the `loader` and other related route components/methods.
 - It's common to use this function to check if a user is authenticated and redirect them to a login page if they are not. To do this, you can either return or throw a `redirect` object from this function.
 
@@ -159,8 +159,8 @@ type loader =
 
 - Optional
 - [`ParsedLocation`](./ParsedLocationType.md)
-- This async function is called when a route is matched and passed the route's match object. During navigation, ordinary errors become the match's error state and are passed to the `onError` function. During a preload, ordinary errors and not-found results are represented in the returned speculative match lane instead of rejecting the `preloadRoute` promise.
-- If this function returns a promise, the route will be put into a pending state and cause rendering to suspend until the promise resolves. If this route's pendingMs threshold is reached, the `pendingComponent` will be shown until it resolves. If the promise rejects, the route will be put into an error state and the error will be thrown during render.
+- Loads data for this match. Ordinary errors go to this route's `onError`. The match displaying the fallback receives the error. During a preload, `preloadRoute` returns the matches with the failure instead of rejecting.
+- If this function returns a promise, the route can show its `pendingComponent` after `pendingMs` until the promise settles.
 - If this function returns a `TLoaderData` object, that object will be stored on the route match and can remain available in the in-memory cache after the match becomes inactive. Navigation-owned data uses `gcTime` for retention, while preload-owned data uses `preloadGcTime`. It can be accessed using the `useLoaderData` hook in any component that is a child of the route match before another `<Outlet />` is rendered.
 - Deps must be returned by your `loaderDeps` function in order to appear.
 - Use the object form to configure loader-specific behavior like `staleReloadMode`.
@@ -272,7 +272,7 @@ type loaderDeps = (opts: { search: TFullSearchSchema }) => Record<string, any>
 
 - Type: `(error: any) => void`
 - Optional
-- A function that will be called when an error is thrown during a navigation or preload event.
+- Called for route load errors, including failures in `beforeLoad`, `loader`, and `route.lazy()`, and for a redirect thrown by this route that cannot be followed. Lazy component imports surface errors when the component renders. Use `onCatch` for exceptions caught during rendering.
 - If this function throws a [`redirect`](./redirectFunction.md), the redirect replaces the original error and becomes control flow for the current navigation or preload operation. If it throws a not-found result, that result replaces the original error in the current match lane.
 
 ### `onEnter` property
@@ -302,7 +302,7 @@ type loaderDeps = (opts: { search: TFullSearchSchema }) => Record<string, any>
 
 - Type: `(error: unknown) => void` in React and Vue; `(error: Error) => void` in Solid
 - Optional - Defaults to `routerOptions.defaultOnCatch`
-- A function that will be called when errors are caught when the route encounters an error.
+- Called for exceptions caught during rendering. Use `onError` on the failing route for load errors.
 
 ### `remountDeps` method
 
@@ -351,6 +351,7 @@ type headers = (opts: {
 
 - Optional
 - Allows you to specify custom HTTP headers to be sent when this route is rendered during SSR. The function receives the current match context and should return a plain object of header name/value pairs.
+- When a parent route displays the error or not-found view of this route, the `headers`, `head` and `scripts` of this route do not apply. Set headers that such a response needs, for example `Cache-Control`, on the parent route.
 
 ### `head` method
 

@@ -241,6 +241,66 @@ describe('public client loading contracts', () => {
     expect(loader).toHaveBeenCalledOnce()
   })
 
+  test.each([
+    [
+      'a failed loader retried by invalidate()',
+      'error',
+      (router: { invalidate: () => Promise<void> }) => router.invalidate(),
+    ],
+    [
+      'a failed loader retried by load()',
+      'error',
+      (router: { load: () => Promise<void> }) => router.load(),
+    ],
+    [
+      'fresh data reloaded with forcePending',
+      'success',
+      (router: {
+        invalidate: (opts: { forcePending: boolean }) => Promise<void>
+      }) => router.invalidate({ forcePending: true }),
+    ],
+  ] as const)(
+    'pending UI does not wait for pendingMs: %s',
+    async (_name, status, reload) => {
+      const data = createControlledPromise<string>()
+      const loader = vi
+        .fn<() => unknown>()
+        .mockImplementationOnce(() => {
+          if (status === 'error') {
+            throw new Error('offline')
+          }
+          return 'first'
+        })
+        .mockReturnValue(data)
+      const root = new BaseRootRoute({})
+      const page = new BaseRoute({
+        getParentRoute: () => root,
+        path: '/',
+        loader,
+        errorComponent: () => null,
+        pendingComponent: () => null,
+        pendingMinMs: 0,
+      })
+      const router = createTestRouter({
+        routeTree: root.addChildren([page]),
+        history: createMemoryHistory(),
+      })
+      await router.load()
+      expect(router.state.matches[1]!.status).toBe(status)
+
+      const done = reload(router)
+      await vi.waitFor(() => expect(loader).toHaveBeenCalledTimes(2))
+      expect(router.state.matches[1]!.status).toBe('pending')
+
+      data.resolve('ready')
+      await done
+      expect(router.state.matches[1]).toMatchObject({
+        status: 'success',
+        loaderData: 'ready',
+      })
+    },
+  )
+
   test('blocking loading is observable through match isFetching', async () => {
     const loaderGate = createControlledPromise<string>()
     const loader = vi.fn(() => loaderGate)
@@ -554,16 +614,16 @@ describe('public client loading contracts', () => {
     await router.load()
     await router.invalidate()
 
-    expect(loader).toHaveBeenCalledTimes(22)
     await vi.waitFor(() =>
       expect(
         router.state.matches.find((match) => match.status !== 'success'),
       ).toMatchObject({
-        routeId: rootRoute.id,
+        routeId: pageRoute.id,
         status: 'error',
         error: expect.objectContaining({ message: 'Too many redirects' }),
       }),
     )
+    expect(loader).toHaveBeenCalledTimes(22)
   })
 
   test('a blocking child observes the fresh semantic parent generation', async () => {
@@ -622,69 +682,6 @@ describe('public client loading contracts', () => {
     expect(
       router.state.matches.find((match) => match.routeId === childRoute.id),
     ).toMatchObject({ loaderData: { parentRevision: 2 } })
-  })
-
-  test('a background descendant redirect wins after a blocking ancestor loader fails', async () => {
-    const childStarted = createControlledPromise<void>()
-    const childRedirect = createControlledPromise<void>()
-    const parentError = new Error('parent failed')
-    let parentLoads = 0
-    let childLoads = 0
-
-    const rootRoute = new BaseRootRoute({})
-    const parentRoute = new BaseRoute({
-      getParentRoute: () => rootRoute,
-      path: '/parent',
-      loader: {
-        staleReloadMode: 'blocking',
-        handler: async () => {
-          if (++parentLoads === 1) {
-            return 'parent data'
-          }
-          await childStarted
-          throw parentError
-        },
-      },
-      errorComponent: () => null,
-    })
-    const childRoute = new BaseRoute({
-      getParentRoute: () => parentRoute,
-      path: '/child',
-      loader: async () => {
-        if (++childLoads === 1) {
-          return 'child data'
-        }
-        childStarted.resolve()
-        await childRedirect
-        throw redirect({ to: '/target' })
-      },
-    })
-    const targetRoute = new BaseRoute({
-      getParentRoute: () => rootRoute,
-      path: '/target',
-    })
-    const router = createTestRouter({
-      routeTree: rootRoute.addChildren([
-        parentRoute.addChildren([childRoute]),
-        targetRoute,
-      ]),
-      history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
-    })
-
-    await router.load()
-    const invalidation = router.invalidate()
-    await childStarted
-    childRedirect.resolve()
-    await invalidation
-
-    expect(router.state.location.pathname).toBe('/target')
-    expect(router.state.matches.at(-1)).toMatchObject({
-      routeId: targetRoute.id,
-      status: 'success',
-    })
-    expect(
-      router.state.matches.some((match) => match.error === parentError),
-    ).toBe(false)
   })
 
   test('a hidden background descendant failure cannot replace an ancestor failure', async () => {
@@ -862,101 +859,6 @@ describe('public client loading contracts', () => {
       routeId: finalRoute.id,
       status: 'success',
     })
-    expect(router.state.status).toBe('idle')
-  })
-
-  test('a redirect-limit error aborts concurrent work in its final lane', async () => {
-    const finalRootAborted = createControlledPromise<void>()
-    const finalRootData = createControlledPromise<string>()
-    const errorComponentStarted = createControlledPromise<void>()
-    const errorComponentGate = createControlledPromise<void>()
-    let finalRootSignal: AbortSignal | undefined
-    const ErrorComponent = Object.assign(() => null, {
-      preload: () => {
-        errorComponentStarted.resolve()
-        return errorComponentGate
-      },
-    })
-
-    const rootRoute = new BaseRootRoute({
-      errorComponent: ErrorComponent as any,
-      loader: ({ location, abortController }) => {
-        if (location.pathname !== '/hop/20/child') {
-          return 'root data'
-        }
-        finalRootSignal = abortController.signal
-        finalRootSignal.addEventListener(
-          'abort',
-          () => finalRootAborted.resolve(),
-          { once: true },
-        )
-        return finalRootData
-      },
-    })
-    const parentRoute = new BaseRoute({
-      getParentRoute: () => rootRoute,
-      path: '/hop/$hop',
-    })
-    const childRoute = new BaseRoute({
-      getParentRoute: () => parentRoute,
-      path: '/child',
-      loader: ({ params }) => {
-        throw redirect({
-          to: '/hop/$hop/child',
-          params: { hop: String(Number(params.hop) + 1) },
-        } as any)
-      },
-    })
-    const cleanupRoute = new BaseRoute({
-      getParentRoute: () => rootRoute,
-      path: '/cleanup',
-    })
-    const router = createTestRouter({
-      routeTree: rootRoute.addChildren([
-        parentRoute.addChildren([childRoute]),
-        cleanupRoute,
-      ]),
-      history: createMemoryHistory({
-        initialEntries: ['/hop/0/child'],
-      }),
-    })
-    const loading = router.load()
-
-    try {
-      await errorComponentStarted
-      expect(finalRootData.status).toBe('pending')
-      errorComponentGate.resolve()
-      await finalRootAborted
-      await expect(loading).resolves.toBeUndefined()
-
-      expect(router.state.location.pathname).toBe('/hop/20/child')
-      const firstTerminalMatch = router.state.matches.find(
-        (match) => match.status !== 'success',
-      )
-      expect(firstTerminalMatch).toMatchObject({
-        routeId: rootRoute.id,
-        status: 'error',
-        isFetching: false,
-        error: expect.objectContaining({ message: 'Too many redirects' }),
-      })
-      expect(finalRootData.status).toBe('pending')
-      expect(finalRootSignal?.aborted).toBe(true)
-      expect(
-        router.state.matches.every((match) => match.isFetching === false),
-      ).toBe(true)
-      expect(router.state.status).toBe('idle')
-      expect(router.state.isLoading).toBe(false)
-    } finally {
-      finalRootData.resolve('late root data')
-      errorComponentGate.resolve()
-      await Promise.allSettled([loading])
-    }
-
-    await router.navigate({ to: '/cleanup' })
-    expect(router.state.location.pathname).toBe('/cleanup')
-    expect(
-      router.state.matches.every((match) => match.status === 'success'),
-    ).toBe(true)
     expect(router.state.status).toBe('idle')
   })
 

@@ -82,6 +82,43 @@ test('default pending component renders while lazy route options load', async ()
   expect(loadLazyOptions).toHaveBeenCalledTimes(1)
 })
 
+test('returning to resolved lazy options does not show pending UI', async () => {
+  const root = createRootRoute({ component: Outlet })
+  const index = createRoute({
+    getParentRoute: () => root,
+    path: '/',
+    component: () => <p>Index</p>,
+  })
+  const pending = vi.fn(() => <p>Pending</p>)
+  const parent = createRoute({
+    getParentRoute: () => root,
+    path: '/parent',
+  }).lazy(async () => createLazyRoute('/parent')({ component: Outlet }))
+  const options = vi.fn(async () =>
+    createLazyRoute('/parent/page')({ component: () => <p>Ready</p> }),
+  )
+  const page = createRoute({
+    getParentRoute: () => parent,
+    path: '/page',
+    pendingComponent: pending,
+    pendingMs: 0,
+    pendingMinMs: 40,
+  }).lazy(options)
+  const router = createRouter({
+    routeTree: root.addChildren([index, parent.addChildren([page])]),
+    history: createMemoryHistory({ initialEntries: ['/parent/page'] }),
+  })
+  render(<RouterProvider router={router} />)
+  await screen.findByText('Ready')
+  await act(() => router.navigate({ to: '/' }))
+  expect(screen.getByText('Index')).toBeVisible()
+  pending.mockClear()
+  await act(() => router.navigate({ to: '/parent/page' }))
+  expect(screen.getByText('Ready')).toBeVisible()
+  expect(options).toHaveBeenCalledOnce()
+  expect(pending).not.toHaveBeenCalled()
+})
+
 test('a lazy pending component is offered while the eager loader is still pending', async () => {
   const rootRoute = createRootRoute({ component: Outlet })
   const indexRoute = createRoute({

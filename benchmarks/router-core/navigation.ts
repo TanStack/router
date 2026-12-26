@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict'
-import { BaseRootRoute, BaseRoute } from '@tanstack/router-core'
+import {
+  BaseRootRoute,
+  BaseRoute,
+  isNotFound,
+  notFound,
+} from '@tanstack/router-core'
 import { createBenchHistory, createCoreBenchRouter } from './helpers.ts'
 import type { AnyRouteMatch } from '@tanstack/router-core'
 
@@ -171,6 +176,75 @@ export async function setupPreload() {
     async run() {
       for (const target of lap) {
         results.push(await router.preloadRoute(target))
+      }
+    },
+  }
+}
+
+export async function setupNotFound() {
+  const root = new BaseRootRoute({})
+  const posts = new BaseRoute({
+    getParentRoute: () => root,
+    path: 'posts',
+    loader: () => 'posts',
+    staleTime: Infinity,
+    notFoundComponent: () => null,
+  })
+  const post = new BaseRoute({
+    getParentRoute: () => posts,
+    path: '$id',
+    beforeLoad: ({ params }) => {
+      if (params.id === 'guard') {
+        throw notFound({ data: params.id })
+      }
+    },
+    loader: ({ params }) => {
+      if (params.id === 'missing') {
+        throw notFound({ data: params.id })
+      }
+      return params.id
+    },
+  })
+  const router = createCoreBenchRouter({
+    routeTree: root.addChildren([posts.addChildren([post])]),
+    history: createBenchHistory('/posts/valid'),
+    defaultStaleReloadMode: 'blocking',
+  })
+  await router.load()
+  const results: Array<AnyRouteMatch> = []
+  const destinations = ['guard', 'valid', 'missing', 'valid']
+  return {
+    router,
+    hooks: {
+      async: true,
+      beforeEach() {
+        results.length = 0
+      },
+      afterEach() {
+        assert.equal(results.length, 16)
+        for (const [index, layout] of results.entries()) {
+          const id = destinations[index % destinations.length]
+          assert.equal(layout.loaderData, 'posts')
+          if (id === 'valid') {
+            assert.equal(layout.status, 'success')
+            assert.equal(layout.error, undefined)
+          } else {
+            assert.ok(isNotFound(layout.error))
+            assert.equal(layout.error.data, id)
+          }
+        }
+      },
+    },
+    async run() {
+      for (let i = 0; i < 4; i++) {
+        for (const id of destinations) {
+          await router.navigate({
+            to: '/posts/$id',
+            params: { id },
+            replace: true,
+          })
+          results.push(router.state.matches[1]!)
+        }
       }
     },
   }

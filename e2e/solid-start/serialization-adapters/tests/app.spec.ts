@@ -76,6 +76,48 @@ test.describe('SSR serialization adapters', () => {
   })
 })
 
+test.describe('SSR error boundaries', () => {
+  test.use({
+    whitelistErrors: [
+      'Failed to load resource: the server responded with a status of 500',
+    ],
+  })
+
+  for (const [path, owner, expected] of [
+    ['stream', 'route', 'Unavailable'],
+    ['nested', 'ancestor', 'loader:42'],
+  ] as const) {
+    test(`hydrates the ${owner} retry button in place`, async ({ page }) => {
+      const errors: Array<Error> = []
+      page.on('pageerror', (error) => errors.push(error))
+      const scripts = Promise.withResolvers<void>()
+      await page.route(/\/assets\/.*\.js$/, async (route) => {
+        await scripts.promise
+        await route.continue()
+      })
+      const response = await page.goto(`/ssr/${path}?fail=1`, {
+        waitUntil: 'commit',
+      })
+      const button = await page
+        .locator(`button[data-error="${expected}"]`)
+        .elementHandle()
+        .finally(scripts.resolve)
+      expect(response?.status()).toBe(500)
+      expect(await response!.text()).toContain('tsr-scroll-restoration-v1_3')
+      await expect(page.getByTestId('router-status')).toBeAttached()
+      await expect(page.getByTestId('error-ready')).toBeAttached()
+      await expect(page.getByTestId('error-ready')).toHaveText(expected)
+      await button.click()
+      if (path === 'stream') {
+        await expect(page.getByTestId('stream-heading')).toBeVisible()
+      } else {
+        await checkNestedData(page)
+      }
+      expect(errors).toEqual([])
+    })
+  }
+})
+
 test.describe('server functions serialization adapters', () => {
   test('custom error', async ({ page }) => {
     await page.goto('/server-function/custom-error')

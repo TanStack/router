@@ -4,7 +4,9 @@ import {
   BaseRootRoute,
   BaseRoute,
   createControlledPromise,
+  isNotFound,
   notFound,
+  redirect,
 } from '../src'
 import { createTestRouter } from './routerTestUtils'
 
@@ -175,10 +177,67 @@ test('a background notFound stays private until its parent boundary is ready', a
       parentRoute.id,
       childRoute.id,
     ])
-    expect(router.state.matches[1]?.status).toBe('notFound')
+    expect(
+      router.state.matches.find((match) => isNotFound(match.error)),
+    ).toMatchObject({
+      routeId: parentRoute.id,
+      status: 'success',
+    })
     expect(router.state.matches[2]?.status).toBe('success')
   })
 })
+
+test.each(['layout', 'hidden'] as const)(
+  'only a visible layout can publish its refresh after a child error (%s)',
+  async (owner) => {
+    const refresh = createControlledPromise<string>()
+    const error = new Error('offline')
+    const loader = vi
+      .fn()
+      .mockReturnValueOnce('old')
+      .mockReturnValueOnce(refresh)
+    const root = new BaseRootRoute({ errorComponent: () => null })
+    const layout = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'posts',
+      loader,
+      shouldReload: () => refresh.status === 'pending',
+      errorComponent: owner === 'layout' ? () => null : undefined,
+    })
+    const item = new BaseRoute({
+      getParentRoute: () => layout,
+      path: 'item',
+      loader: () => {
+        throw error
+      },
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([layout.addChildren([item])]),
+      history: createMemoryHistory({ initialEntries: ['/posts'] }),
+    })
+    await router.load()
+    await router.navigate({ to: '/posts/item' })
+    const index = owner === 'layout' ? 1 : 0
+    expect(router.state.matches[index]?.error).toBe(error)
+    if (owner === 'layout') {
+      refresh.resolve('new')
+      await expect.poll(() => router.state.matches[1]?.loaderData).toBe('new')
+    } else {
+      refresh.reject(redirect({ to: '/' }))
+      await new Promise<void>((resolve) => setTimeout(resolve, 0))
+      expect(router.state.location.pathname).toBe('/posts/item')
+      expect(router.state.matches[1]).toMatchObject({
+        status: 'success',
+        loaderData: 'old',
+        isFetching: false,
+      })
+    }
+    expect(router.state.matches[index]?.error).toBe(error)
+    await router.navigate({ to: '/posts' })
+    expect(router.state.matches[index]?.error).toBeUndefined()
+    expect(loader).toHaveBeenCalledTimes(2)
+  },
+)
 
 test('foreground supersession aborts every loader in a background batch', async () => {
   let parentLoads = 0

@@ -1,7 +1,7 @@
 import * as Vue from 'vue'
 import { isNotFound } from '@tanstack/router-core'
 import { useRouterStore } from './routerStores'
-import { CatchBoundary } from './CatchBoundary'
+import { renderCatchBoundary } from './CatchBoundary'
 import { useRouter } from './useRouter'
 import type { ErrorComponentProps, NotFoundError } from '@tanstack/router-core'
 
@@ -38,20 +38,15 @@ export const CatchNotFound = Vue.defineComponent({
     }
 
     return () =>
-      Vue.h(CatchBoundary, {
-        getResetKey: () => matches.value,
-        onCatch: (error: unknown) => {
-          if (isNotFound(error)) {
-            if (props.onCatch) {
-              props.onCatch(error)
-            }
-          } else {
-            throw error
-          }
+      renderCatchBoundary(
+        {
+          getResetKey: () => matches.value,
+          onCatch: (error: unknown) => props.onCatch?.(error as NotFoundError),
+          errorComponent: errorComponentFn,
+          children: props.children,
         },
-        errorComponent: errorComponentFn,
-        children: props.children,
-      })
+        isNotFound,
+      )
   },
 })
 

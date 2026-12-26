@@ -3,6 +3,7 @@ import { act, cleanup, render, screen } from '@testing-library/react'
 import { renderToString } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
+  Await,
   Match,
   Outlet,
   RouterContextProvider,
@@ -12,11 +13,80 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
+  notFound,
   rootRouteId,
   useMatch,
 } from '../src'
 
 afterEach(cleanup)
+
+test.each([
+  ['/', 'normal'],
+  ['/missing', 'root'],
+  ['/known/missing', 'child'],
+  ['/known', 'child'],
+  ['/known', 'root'],
+  ['/error', 'child'],
+  ['/error', 'root'],
+] as const)(
+  'a lazy pending component is ready when the root suspends during SSR at %s (%s)',
+  async (path, scenario) => {
+    const wait = createControlledPromise<string>()
+    const handlers = {
+      notFoundComponent: () => <p>Missing</p>,
+      errorComponent: () => <p>Error</p>,
+    }
+    const root = createRootRoute({
+      ...(scenario === 'root' && handlers),
+      shellComponent: ({ children }) => (
+        <html>
+          <body>{children}</body>
+        </html>
+      ),
+      pendingComponent: lazyRouteComponent(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        return { default: () => <p>Loading root</p> }
+      }),
+      component: () => (
+        <Await promise={wait}>{(value) => <p>{value}</p>}</Await>
+      ),
+    })
+    const index = createRoute({ getParentRoute: () => root, path: '/' })
+    const known = createRoute({
+      getParentRoute: () => root,
+      path: 'known',
+      loader:
+        path === '/known'
+          ? () => {
+              throw notFound()
+            }
+          : undefined,
+      ...(scenario === 'child' && handlers),
+    })
+    const error = createRoute({
+      getParentRoute: () => root,
+      path: 'error',
+      loader: () => {
+        throw new Error('offline')
+      },
+      ...(scenario === 'child' && handlers),
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([index, known, error]),
+      history: createMemoryHistory({ initialEntries: [path] }),
+      isServer: true,
+    })
+    await router.load()
+    try {
+      expect(renderToString(<RouterProvider router={router} />)).toContain(
+        'Loading root',
+      )
+    } finally {
+      wait.resolve('ready')
+    }
+  },
+)
 
 test('rendering the root Match directly retains its shell', async () => {
   const router = createTestRouter()
@@ -278,6 +348,69 @@ test.each([false, true])(
     expect(screen.getByTestId('shell-match')).toHaveTextContent('__root__')
     expect(screen.getByTestId('shell')).toBe(shell)
     expect(screen.getByRole('button')).toHaveTextContent('Count 1')
+  },
+)
+
+test.each(
+  [true, false].flatMap((shell) =>
+    (['ready', 'missing', 'failed'] as const).map(
+      (child) => [shell, child] as const,
+    ),
+  ),
+)(
+  'SSR restores scroll after the visible content (shell: %s, child: %s)',
+  async (shell, kind) => {
+    function Document({ children }: { children: React.ReactNode }) {
+      return (
+        <html>
+          <body>{children}</body>
+        </html>
+      )
+    }
+    const root = createRootRoute({
+      shellComponent: shell ? Document : undefined,
+      notFoundComponent: () => <p>Missing</p>,
+      errorComponent: () => <p>Failed</p>,
+      component: shell
+        ? Outlet
+        : () => (
+            <Document>
+              <Outlet />
+            </Document>
+          ),
+    })
+    const page = createRoute({
+      getParentRoute: () => root,
+      path: '/',
+      loader: () => {
+        if (kind === 'missing') {
+          throw notFound()
+        }
+        if (kind === 'failed') {
+          throw new Error('Unavailable')
+        }
+      },
+      component: () => <p>Content</p>,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([page]),
+      history: createMemoryHistory(),
+      isServer: true,
+      scrollRestoration: true,
+    })
+    await router.load()
+    const html = renderToString(<RouterProvider router={router} />)
+    const key = 'tsr-scroll-restoration-v1_3'
+    const content =
+      kind === 'ready'
+        ? '<p>Content</p>'
+        : kind === 'missing'
+          ? '<p>Missing</p>'
+          : '<p>Failed</p>'
+    expect(html).toContain(content)
+    expect(html.split(key)).toHaveLength(2)
+    expect(html.indexOf(key)).toBeGreaterThan(html.indexOf(content))
+    expect(html.indexOf(key)).toBeLessThan(html.indexOf('</body>'))
   },
 )
 

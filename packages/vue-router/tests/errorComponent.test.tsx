@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/vue'
-import { defineComponent, ref } from 'vue'
+import { Suspense, defineComponent, ref } from 'vue'
 import { createControlledPromise } from '@tanstack/router-core'
 
 import {
@@ -14,6 +14,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  notFound,
   useMatch,
   useMatches,
 } from '../src'
@@ -175,6 +176,149 @@ describe.each([true, false])(
   },
 )
 
+test('a render error after a failed setup stays in the same boundary', async () => {
+  const caught = vi.fn()
+  const Broken = defineComponent({
+    setup() {
+      throw new Error('setup failed')
+    },
+    render() {
+      throw new Error('missing setup data')
+    },
+  })
+  const root = createRootRoute({
+    errorComponent: () => <div>Unexpected outer error</div>,
+  })
+  const child = createRoute({
+    getParentRoute: () => root,
+    path: '/',
+    component: Broken,
+    errorComponent: MyErrorComponent,
+    onCatch: caught,
+  })
+  const router = createRouter({ routeTree: root.addChildren([child]) })
+  render(<RouterProvider router={router} />)
+  expect(await screen.findByText('Error: setup failed')).toBeVisible()
+  expect(caught).toHaveBeenCalledOnce()
+})
+
+test.each([
+  ['error', () => new Error('second failed')],
+  ['notFound()', () => notFound()],
+])(
+  'a late %s of a removed sibling stays out of the outer boundaries',
+  async (_, lateFailure) => {
+    const first = createControlledPromise<void>()
+    const second = createControlledPromise<void>()
+    const Pending = defineComponent({
+      props: { gate: { type: Object, required: true } },
+      async setup(props) {
+        await props.gate
+        return () => <div>ready</div>
+      },
+    })
+    const root = createRootRoute({
+      errorComponent: () => <div>Unexpected outer error</div>,
+      notFoundComponent: () => <div>Unexpected outer not found</div>,
+    })
+    const child = createRoute({
+      getParentRoute: () => root,
+      path: '/',
+      component: () => (
+        <Suspense>
+          <div>
+            <Pending gate={first} />
+            <Pending gate={second} />
+          </div>
+        </Suspense>
+      ),
+      errorComponent: MyErrorComponent,
+    })
+    const router = createRouter({ routeTree: root.addChildren([child]) })
+    render(<RouterProvider router={router} />)
+    await router.load()
+
+    first.reject(new Error('first failed'))
+    expect(await screen.findByText('Error: first failed')).toBeVisible()
+    second.reject(lateFailure())
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    expect(screen.queryByText(/Unexpected outer/)).not.toBeInTheDocument()
+    expect(screen.getByText('Error: first failed')).toBeVisible()
+  },
+)
+
+test('a load failure bypasses the application catch until the selected fallback throws', async () => {
+  const caught = vi.fn()
+  const root = createRootRoute({
+    component: () => (
+      <CatchBoundary
+        getResetKey={() => 0}
+        errorComponent={MyErrorComponent}
+        onCatch={caught}
+        children={<Outlet />}
+      />
+    ),
+    errorComponent: () => {
+      throw new Error('fallback failed')
+    },
+  })
+  const child = createRoute({
+    getParentRoute: () => root,
+    path: '/',
+    loader: throwFn,
+  })
+  const router = createRouter({ routeTree: root.addChildren([child]) })
+  render(<RouterProvider router={router} />)
+  expect(await screen.findByText('Error: fallback failed')).toBeVisible()
+  expect(caught).toHaveBeenCalledOnce()
+})
+
+test.each(['beforeLoad', 'loader'] as const)(
+  'a layout and the error it displays stay mounted while a failing %s is retried',
+  async (hook) => {
+    let attempt = 0
+    const root = createRootRoute()
+    const layout = createRoute({
+      getParentRoute: () => root,
+      path: '/posts',
+      component: () => (
+        <div data-testid="layout">
+          <Outlet />
+        </div>
+      ),
+      errorComponent: (props: ErrorComponentProps) => (
+        <p>{getErrorMessage(props.error)}</p>
+      ),
+    })
+    const post = createRoute({
+      getParentRoute: () => layout,
+      path: '$id',
+      [hook]: () => {
+        if (++attempt < 3) {
+          throw new Error(`attempt ${attempt}`)
+        }
+      },
+      component: () => <p data-testid="post">Post</p>,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([layout.addChildren([post])]),
+      history: createMemoryHistory({ initialEntries: ['/posts/1'] }),
+    })
+    render(<RouterProvider router={router} />)
+    const failure = await screen.findByText('attempt 1')
+    const page = screen.getByTestId('layout')
+
+    await router.invalidate()
+    expect(await screen.findByText('attempt 2')).toBe(failure)
+
+    await router.invalidate()
+    expect(await screen.findByTestId('post')).toBeVisible()
+    expect(screen.queryByText('attempt 2')).not.toBeInTheDocument()
+    expect(screen.getByTestId('layout')).toBe(page)
+  },
+)
+
 test('global catch boundary resets when a background child generation recovers', async () => {
   const refresh = createControlledPromise<number>()
   let loaderCalls = 0
@@ -333,22 +477,22 @@ test.each([
 test.each([
   [new Error('Error message'), 'Error message'],
   [{ message: 'Serialized message' }, 'Serialized message'],
-  [{ message: 0 }, undefined],
-  ['Thrown string', undefined],
-  [false, undefined],
-  [0, undefined],
-  [0n, undefined],
-  ['', undefined],
-  [null, undefined],
-  [undefined, undefined],
-  [NaN, undefined],
-  [Symbol('error'), undefined],
-  [Object.create(null), undefined],
+  [{ message: 0 }, '0'],
+  ['Thrown string', ''],
+  [false, ''],
+  [0, ''],
+  [0n, ''],
+  ['', ''],
+  [null, ''],
+  [undefined, ''],
+  [NaN, ''],
+  [Symbol('error'), ''],
+  [Object.create(null), ''],
 ])('default error details render %s', (error, expected) => {
   const { container } = render(<ErrorComponent error={error} />)
 
   expect(screen.getByText('Something went wrong!')).toBeInTheDocument()
-  expect(container.querySelector('code')?.textContent).toBe(expected)
+  expect(container.querySelector('pre')?.textContent).toBe(expected)
 })
 
 test.each([false, 0, -0, 0n, '', null, undefined, NaN, { message: 'object' }])(
@@ -489,4 +633,29 @@ test('staying beforeLoad does not prematurely reset CatchBoundary while useMatch
   expect(screen.getByTestId('root-fetching')).toHaveTextContent('false')
   expect(screen.getByTestId('layout-fetching')).toHaveTextContent('false')
   expect(screen.getByTestId('matches-fetching')).toHaveTextContent('false')
+})
+
+test('onCatch runs once for an error of a route that also has a notFoundComponent', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const onCatch = vi.fn()
+  const rootRoute = createRootRoute()
+  const indexRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/',
+    component: () => {
+      throw new Error('page failed')
+    },
+    errorComponent: () => <div>Error view</div>,
+    notFoundComponent: () => <div>Not-found view</div>,
+    onCatch,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([indexRoute]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+
+  render(<RouterProvider router={router} />)
+
+  expect(await screen.findByText('Error view')).toBeInTheDocument()
+  expect(onCatch).toHaveBeenCalledTimes(1)
 })

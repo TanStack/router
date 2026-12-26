@@ -9,10 +9,12 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   notFound,
 } from '../src'
 import { dehydrateToBootstrap } from './ssr-test-utils'
 import type { TsrSsrGlobal } from '@tanstack/router-core/ssr/client'
+import type { AnyRouter, ErrorComponentProps } from '../src'
 
 declare global {
   interface Window {
@@ -32,6 +34,128 @@ afterEach(async () => {
 })
 
 describe('hydrating a server-capped boundary lane', () => {
+  async function renderServer(makeRouter: (isServer: boolean) => AnyRouter) {
+    const server = makeRouter(true)
+    testCleanups.push(() => server.serverSsr?.cleanup())
+    window.$_TSR = await dehydrateToBootstrap(server)
+    const container = document.createElement('div')
+    container.innerHTML = await renderToString(
+      Vue.createSSRApp(() => <RouterProvider router={server} />),
+    )
+    async function hydrate() {
+      // ScriptOnce removes itself before Vue hydrates.
+      container.querySelector('script')?.remove()
+      const router = makeRouter(false)
+      await hydrateRouter(router)
+      const warn = vi.spyOn(console, 'warn')
+      const error = vi.spyOn(console, 'error')
+      const app = Vue.createSSRApp(() => <RouterProvider router={router} />)
+      app.mount(container)
+      testCleanups.push(() => app.unmount())
+      await Vue.nextTick()
+      expect([warn.mock.calls, error.mock.calls].flat(2).join(' ')).not.toMatch(
+        /hydration|mismatch/i,
+      )
+    }
+    return { container, hydrate }
+  }
+
+  test.each([true, false])(
+    'a page hydrates in place when scroll restoration is on (shell: %s)',
+    async (shell) => {
+      const { container, hydrate } = await renderServer((isServer) => {
+        const root = createRootRoute({
+          shellComponent: shell
+            ? Vue.defineComponent(
+                (_, { slots }) =>
+                  () =>
+                    Vue.h('main', [
+                      ...slots.default!(),
+                      Vue.h('footer', 'End'),
+                    ]),
+              )
+            : undefined,
+          component: shell
+            ? undefined
+            : () => (
+                <main>
+                  <Outlet />
+                  <footer>End</footer>
+                </main>
+              ),
+        })
+        const page = createRoute({
+          getParentRoute: () => root,
+          path: '/',
+          component: () => <p>Content</p>,
+        })
+        return createRouter({
+          routeTree: root.addChildren([page]),
+          history: createMemoryHistory(),
+          scrollRestoration: true,
+          isServer,
+        })
+      })
+      const original = container.querySelector('main > p')
+      expect(container.querySelectorAll('main > script')).toHaveLength(1)
+      await hydrate()
+      expect(container).toHaveTextContent('ContentEnd')
+      expect(container.querySelector('main > p')).toBe(original)
+    },
+  )
+
+  test.each([true, false])(
+    'hydrates a lazy error view in the root outlet in place (shell: %s)',
+    async (shell) => {
+      const { container, hydrate } = await renderServer((isServer) => {
+        const root = createRootRoute({
+          shellComponent: shell
+            ? Vue.defineComponent(
+                (_, { slots }) =>
+                  () =>
+                    Vue.h('main', [
+                      ...slots.default!(),
+                      Vue.h('footer', 'End'),
+                    ]),
+              )
+            : undefined,
+          component: shell
+            ? undefined
+            : () => (
+                <main>
+                  <Outlet />
+                  <footer>End</footer>
+                </main>
+              ),
+          errorComponent: lazyRouteComponent(async () => ({
+            default: ({ error }: ErrorComponentProps) => <p>{String(error)}</p>,
+          })),
+        })
+        const child = createRoute({
+          getParentRoute: () => root,
+          path: '/',
+          loader: () => {
+            throw new Error('failed')
+          },
+        })
+        return createRouter({
+          routeTree: root.addChildren([child]),
+          history: createMemoryHistory(),
+          scrollRestoration: true,
+          isServer,
+        })
+      })
+      const original = container.querySelector('main > p')
+      expect(original).toHaveTextContent('Error: failed')
+      expect(container.querySelectorAll('main > script')).toHaveLength(1)
+      await hydrate()
+      await vi.waitFor(() =>
+        expect(container).toHaveTextContent('Error: failedEnd'),
+      )
+      expect(container.querySelector('main > p')).toBe(original)
+    },
+  )
+
   test.each([
     ['error', 'parent'],
     ['notFound', 'parent'],
@@ -90,14 +214,7 @@ describe('hydrating a server-capped boundary lane', () => {
       const serverMatches = serverRouter.stores.matches.get()
       expect(serverMatches).toHaveLength(3)
       const serverBoundary = serverMatches[boundary === 'root' ? 0 : 1]!
-      if (outcome === 'notFound' && boundary === 'root') {
-        expect(serverBoundary).toMatchObject({
-          status: 'success',
-          _notFound: true,
-        })
-      } else {
-        expect(serverBoundary.status).toBe(outcome)
-      }
+      expect(serverBoundary.status).toBe(outcome)
 
       const serverApp = Vue.createSSRApp(
         Vue.defineComponent({

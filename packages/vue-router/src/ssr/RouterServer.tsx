@@ -2,6 +2,7 @@ import * as Vue from 'vue'
 import { Asset } from '../Asset'
 import { useTags } from '../headContentUtils'
 import { RouterProvider } from '../RouterProvider'
+import { provideRouter } from '../routerContext'
 import { Scripts } from '../Scripts'
 import type { AnyRouter, RouterManagedTag } from '@tanstack/router-core'
 
@@ -26,6 +27,7 @@ export const RouterServer = Vue.defineComponent({
     },
   },
   setup(props) {
+    provideRouter(props.router)
     return () =>
       Vue.h('html', null, [
         Vue.h('head', null, [Vue.h(ServerHeadContent)]),

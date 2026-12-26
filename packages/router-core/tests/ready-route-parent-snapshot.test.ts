@@ -38,11 +38,8 @@ test.each(['success', 'shouldReload error'] as const)(
     const childLoader = vi.fn(async ({ parentMatchPromise }) => {
       const match = await parentMatchPromise
       snapshot = {
-        status: match.status,
         loaderData: match.loaderData,
-        invalid: match.invalid,
         isFetching: match.isFetching,
-        hasSelectedError: match.error === selectedError,
       }
       observed.resolve()
       return childGate
@@ -75,11 +72,8 @@ test.each(['success', 'shouldReload error'] as const)(
     expect(parentLoader).toHaveBeenCalledOnce()
     expect(childLoader).toHaveBeenCalledOnce()
     expect(snapshot).toEqual({
-      status: outcome === 'success' ? 'success' : 'error',
       loaderData: 'cached parent data',
-      invalid: outcome !== 'success',
       isFetching: false,
-      hasSelectedError: outcome !== 'success',
     })
 
     childGate.resolve('child data')

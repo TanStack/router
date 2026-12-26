@@ -741,8 +741,15 @@ test('lazy fuzzy-boundary relocation retains the mounted parent', async () => {
       ),
     })
   })
+  // Only a route with children can display an unknown URL.
+  const detailRoute = createRoute({
+    getParentRoute: () => childRoute,
+    path: '/detail',
+  })
   const router = createRouter({
-    routeTree: rootRoute.addChildren([parentRoute.addChildren([childRoute])]),
+    routeTree: rootRoute.addChildren([
+      parentRoute.addChildren([childRoute.addChildren([detailRoute])]),
+    ]),
     history: createMemoryHistory({ initialEntries: ['/parent'] }),
     defaultPendingComponent: () => (
       <div data-testid="default-pending">Pending</div>

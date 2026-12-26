@@ -174,6 +174,112 @@ describe.each([true, false])(
   },
 )
 
+test('the built-in fallback displays the latest error on revalidation', async () => {
+  let attempt = 0
+  const root = createRootRoute({
+    loader: () => {
+      throw new Error(`attempt ${++attempt}`)
+    },
+  })
+  const router = createRouter({
+    routeTree: root,
+    history: createMemoryHistory(),
+  })
+  render(() => <RouterProvider router={router} />)
+  await screen.findByText('attempt 1')
+  await router.invalidate()
+  expect(screen.getByText('attempt 2')).toBeVisible()
+})
+
+test.each(['beforeLoad', 'loader'] as const)(
+  'a layout stays mounted while a failing %s is retried',
+  async (hook) => {
+    let attempt = 0
+    const root = createRootRoute()
+    const layout = createRoute({
+      getParentRoute: () => root,
+      path: '/posts',
+      component: () => (
+        <div data-testid="layout">
+          <Outlet />
+        </div>
+      ),
+      errorComponent: (props) => <p>{getErrorMessage(props.error)}</p>,
+    })
+    const post = createRoute({
+      getParentRoute: () => layout,
+      path: '$id',
+      [hook]: () => {
+        if (++attempt < 3) {
+          throw new Error(`attempt ${attempt}`)
+        }
+      },
+      component: () => <p data-testid="post">Post</p>,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([layout.addChildren([post])]),
+      history: createMemoryHistory({ initialEntries: ['/posts/1'] }),
+    })
+    render(() => <RouterProvider router={router} />)
+    expect(await screen.findByText('attempt 1')).toBeVisible()
+    const page = screen.getByTestId('layout')
+
+    await router.invalidate()
+    expect(await screen.findByText('attempt 2')).toBeVisible()
+
+    await router.invalidate()
+    expect(await screen.findByTestId('post')).toBeVisible()
+    expect(screen.queryByText('attempt 2')).not.toBeInTheDocument()
+    expect(screen.getByTestId('layout')).toBe(page)
+  },
+)
+
+test.each(['route', 'layout'] as const)(
+  'an errorComponent that reads its props once shows every new failure (errorComponent on the %s)',
+  async (handler) => {
+    let attempt = 0
+    // Solid components run once: destructured props keep their first value.
+    const ErrorView = ({ error }: ErrorComponentProps) => (
+      <p>{getErrorMessage(error)}</p>
+    )
+    const root = createRootRoute()
+    const layout = createRoute({
+      getParentRoute: () => root,
+      path: '/posts',
+      component: () => (
+        <div data-testid="layout">
+          <Outlet />
+        </div>
+      ),
+      errorComponent: handler === 'layout' ? ErrorView : undefined,
+    })
+    const post = createRoute({
+      getParentRoute: () => layout,
+      path: '$id',
+      loader: () => {
+        throw new Error(`attempt ${++attempt}`)
+      },
+      errorComponent: handler === 'route' ? ErrorView : undefined,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([layout.addChildren([post])]),
+      history: createMemoryHistory({ initialEntries: ['/posts/1'] }),
+    })
+    render(() => <RouterProvider router={router} />)
+    expect(await screen.findByText('attempt 1')).toBeVisible()
+    const page = screen.getByTestId('layout')
+
+    // The same match fails again.
+    await router.invalidate()
+    expect(await screen.findByText('attempt 2')).toBeVisible()
+
+    // Another match of the same route fails.
+    await router.navigate({ to: '/posts/$id', params: { id: '2' } })
+    expect(await screen.findByText('attempt 3')).toBeVisible()
+    expect(screen.getByTestId('layout')).toBe(page)
+  },
+)
+
 test('global catch boundary resets when a background child generation recovers', async () => {
   const refresh = createControlledPromise<number>()
   let loaderCalls = 0
@@ -318,12 +424,12 @@ test.each([
 test.each([
   [new Error('Error message'), 'Error message'],
   [new Error('Wrapped error', { cause: false }), 'Wrapped error'],
-  [new Error(''), undefined],
+  [new Error(''), ''],
 ])('default error details render %s', (error, expected) => {
   const { container } = render(() => <ErrorComponent error={error} />)
 
   expect(screen.getByText('Something went wrong!')).toBeInTheDocument()
-  expect(container.querySelector('code')?.textContent).toBe(expected)
+  expect(container.querySelector('pre')?.textContent).toBe(expected)
 })
 
 test('staying beforeLoad does not prematurely reset CatchBoundary while useMatch and useMatches observe isFetching', async () => {

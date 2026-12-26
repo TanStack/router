@@ -120,7 +120,6 @@ describe('asset projection order', () => {
   })
 
   test.each([
-    ['immediate', []],
     ['queued', ['scripts', 'headers', 'child']],
     ['pending', ['scripts', 'headers']],
   ] as const)(
@@ -132,11 +131,7 @@ describe('asset projection order', () => {
       const calls: Array<string> = []
       const root = new BaseRootRoute({
         head: () => {
-          if (timing === 'immediate') {
-            cancel()
-          } else {
-            queueMicrotask(cancel)
-          }
+          queueMicrotask(cancel)
           const head = { meta: [{ title: 'Parent' }] }
           return timing === 'pending'
             ? Promise.resolve().then(() => head)

@@ -87,6 +87,9 @@ export function dehydrateMatch(match: AnyRouteMatch): DehydratedMatch {
   if (match._notFound) {
     dehydratedMatch.g = true
   }
+  if (match._error) {
+    dehydratedMatch.x = true
+  }
   return dehydratedMatch
 }
 

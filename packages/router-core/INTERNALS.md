@@ -140,8 +140,8 @@ hooks and devtools. Both views have the same membership and order.
 Before `pendingMs` expires it can still contain the source presentation. Once
 pending presentation is published, it contains the whole destination lane,
 including descendants that are still loading. Terminal publication follows the
-same membership rule: an error is retained at the throwing match, while
-not-found is moved to its selected boundary, but neither removes
+same membership rule: errors and not-found results are published on the
+selected boundary, but neither removes
 structurally matched descendants. The framework renderer derives its cutoff
 from the first pending or terminal boundary instead of requiring core to hide
 descendants.
@@ -209,12 +209,17 @@ the server can redirect to the exact browser-facing canonical URL.
 
 ## A lane and its phases
 
-A lane is one location plus an ordered array of work matches. Its phase is
-encoded in TypeScript:
+A lane is one location plus an ordered array of work matches. One function
+per environment, `executeClientLane` or `executeServerLane`, takes it through
+its phases in order:
 
 ```text
 matched -> contextualized -> reduced -> projected
 ```
+
+The phases are consecutive statements of that function, not runtime states or
+type tags. A later phase cannot run before an earlier one because the code
+that implements it comes later.
 
 ### Matched
 
@@ -261,9 +266,10 @@ chain.
 
 ### Reduced
 
-On the client, eligible loaders and normal component chunks start concurrently.
-On the server, loaders reduce before normal render chunks are consumed.
-Reduction turns their outcomes into one terminal semantic lane and one cutoff.
+On the client, eligible loaders, lazy route options and component code start
+concurrently. On the server, loaders and lazy route options settle together;
+the components of the visible matches are prepared afterwards. Reduction turns
+their outcomes into one terminal semantic lane and one cutoff.
 No task publishes semantic or presentation state while reduction is in
 progress. An eligible successful client loader may independently enter the
 off-screen cache at settlement; that admission neither accepts the lane nor
@@ -300,7 +306,7 @@ Once planning succeeds, the router installs one `_tx`. The transaction owns:
 - redirect depth for the chain currently being executed, and
 - any pending session transferred to it.
 
-`LoadTransaction`, the lane execution options, and the pending session are
+`LoadTransaction`, loader outcomes and tasks, and the pending session are
 labeled TypeScript tuples. They are deliberately not runtime state machines:
 the labels make each slot type-safe for maintainers, while the compact runtime
 shape avoids repeating property names throughout the client loader. Changing a
@@ -316,10 +322,11 @@ superseding transaction can chain it forward, but it is also not permission to
 publish. These promises describe different wait relationships; `_tx` remains
 the only client writer authority.
 
-Redirect depth transfers only through the exact `_pendingLocation` created by
-`followRedirect`. It is not inherited from the previous transaction: a user
-navigation that reenters during a redirect starts a fresh chain even though the
-redirecting transaction is still alive.
+Redirect depth transfers only through `router._redirects`. `followRedirect`
+sets it right before its commit, and the load which that commit starts reads
+and resets it before anything else runs. It is not inherited from the previous
+transaction: a user navigation that reenters during a redirect starts a fresh
+chain even though the redirecting transaction is still alive.
 
 The latest `_tx` remains installed after it settles. Its presence is writer
 identity, not a loading flag; public loading state comes from router `status`
@@ -349,9 +356,12 @@ uses the active preload entry as its additional authority.
 `beforeLoad` context is not a cache.
 
 Client `beforeLoad` only publishes a fetching phase and installs a cancellable
-wait for thenables. A synchronous return or throw has no observable busy interval.
-Synchronous context still crosses an `await` before the cancellation check:
-a hook can queue a replacement navigation before its loader is planned.
+wait for thenables. A synchronous return or throw has no observable busy interval
+and costs no turn: the next guard runs in the same task. The cancellation check
+after the call covers a hook that navigates synchronously. A replacement that a
+hook queues for a later microtask takes over at the lane's next wait: the guards
+that return synchronously have run by then, but no loader has started, because
+a loader checks for cancellation right before it starts.
 Promise detection assumes ordinary Promise behavior.
 
 A completed client preload never stores reusable `beforeLoad` output. When its
@@ -452,17 +462,14 @@ and does not preserve the private parent chain: merged context and `beforeLoad`
 output are cleared. Same-ID `_ctx`, loader identity, and successful loader data
 remain reusable by design.
 
-Hydration retry is the transported-work exception because it did not run those
-client loader tasks. There, `loaderData` membership together with
-`invalid === false` proves a transported successful generation even when
-terminal boundary state is attached to the match. Hydration normalizes that copy
-before passing it through the same cache identity and lease rules.
+Hydration does not run those client loader tasks and admits nothing to the
+cache. A transported match that hydration cannot accept, for example because
+its route context cannot be rebuilt, loads again in the initial client load.
 
-The dehydrated payload omits `loaderData` both when no loader result exists and
-when the accepted result is `undefined`. This deliberately keeps the HTML
-payload smaller at the cost of making those states indistinguishable after
-transport. Reconstruction preserves the absence and does not treat an omitted
-value as reusable loader success during hydration retry.
+The dehydrated payload omits `loaderData` when the accepted result is
+`undefined`. Hydration restores the property on every transported successful
+match whose route has a loader, so an accepted `undefined` remains a loader
+result on the client.
 
 The cache may deliberately contain a successful generation with the same match
 ID as a committed match. For example, a navigation can finish an ancestor
@@ -510,14 +517,16 @@ grace period applies if another same-ID flight loses its final lease while the
 plan waits for a guard. This decision does not depend on public `isFetching`.
 Merely having a current `_tx` is not enough to retain a zero-lease flight.
 
-Calling the plan consumes it synchronously. The successor either
-acquires the discoverable flight or one sweep removes and aborts it. A lane with
-no `beforeLoad` reaches loader planning before contextualization yields; an
-asynchronous `beforeLoad` keeps the grace period visible until it settles.
-Preloads neither create nor sweep this navigation-only reservation. An explicit
-`shouldReload: false` declines the flight, while invalidation removes discovery
-for selected IDs before starting the replacement load. No extra flag, counter,
-or completion promise represents the grace period.
+The transaction's `planning` slot represents this grace period. It is set when
+the transaction is created and cleared synchronously before its loaders are
+planned. The successor either acquires the discoverable flight or one sweep
+removes and aborts it. A lane with no `beforeLoad` reaches loader planning
+before contextualization yields; an asynchronous `beforeLoad` keeps the grace
+period visible until it settles. Preloads neither create nor sweep this
+navigation-only reservation. An explicit `shouldReload: false` declines the
+flight, while invalidation removes discovery for selected IDs before starting
+the replacement load. No counter or completion promise represents the grace
+period.
 
 Releasing a set of matches is deliberately two-phase. First every outgoing
 match drops its `_flight` lease and every zero-owner generation not reserved by
@@ -596,11 +605,13 @@ the normal component. This does not require retaining a component promise on
 the match: the route's lazy-option owner and the framework/module loader provide
 the necessary work identity.
 
-Client and server not-found boundary searches settle lazy options on each
-candidate route before testing for `notFoundComponent`. A lazy rejection while
-locating the boundary does not replace an already selected not-found, but
-cancellation or request abort still stops the search. The selected terminal
-boundary component is then loaded best effort.
+An error or not-found view can be declared in a `route.lazy()` file. Before a
+match is chosen to display a failure or an unknown URL, client, server and
+hydration therefore import the missing files of the routes that can display it.
+Otherwise the view would depend on which files an earlier visit or request has
+imported. When no file is missing, the choice is synchronous. A file that cannot
+be imported at this point has no view to offer; it does not replace the failure.
+The component of the selected view is then prepared before the lane commits.
 
 ## Outcomes and failure selection
 
@@ -618,12 +629,15 @@ Returned and thrown redirects/not-founds normalize identically. Only an error
 invokes route `onError`; if `onError` throws, its value is normalized again and
 may itself become an error, not-found, or redirect.
 Client and server lanes build a route redirect while its source route still owns
-the outcome. Target-construction failures therefore become that route's error,
-and a successful client target travels with the redirect so navigation does not
-run functional updaters twice.
+the outcome. A redirect that cannot be followed, including one past the
+redirect limit, therefore becomes that route's error and reaches its `onError`
+once. A successful client target travels with the redirect so navigation does
+not run functional updaters twice.
 Client loader flights retain the raw redirect because a flight can be shared.
 Each consuming lane materializes that redirect against its own location and
 policy before exposing the lane-owned task outcome to settlement and reduction.
+The redirect object itself is not copied: a destination that an output rewrite
+moves to another origin is written to the thrown redirect.
 Router cancellation and request abort bypass `onError`. Aborting the
 `AbortController` exposed to a loader is not by itself proof that the router
 discarded the work: a still-owned loader may fulfill or reject afterward, and
@@ -639,83 +653,95 @@ client lane has therefore already lost writer authority to a successor.
 Canceled client lanes release only their private work; the transaction that
 superseded them owns presentation and completion.
 
-The client and server use the same settlement order and renderable-ancestor
-rules.
+The client and server use the same failure selection and placement rules.
 
 ### Serial phase
 
 Route context, validation, and `beforeLoad` run parent-first. The first terminal
-serial outcome stops descent and wins over later loader or chunk work when the
-ancestors needed to render its boundary remain usable.
+serial outcome stops descent.
 
-An error from the serial phase allows loaders strictly above the throwing route
-to finish. A serial not-found allows work through its effective ancestor
-boundary, but never past the throwing route. A serial redirect or cancellation
-starts no loader work.
+A serial error or not-found chooses the match that displays it as soon as the
+lazy route options down to the throwing route are installed. Loaders run for the
+matches through that displaying match, but never for the throwing route or
+anything between the two: those matches are not rendered. A failure
+of one of the loaders that did run replaces the serial failure, because it is
+closer to the root. A serial redirect or cancellation starts no loader work.
+The failure does not wait for stale data: a layout above it that still shows
+older data refreshes in the background, as on any other navigation.
 
 ### Parallel loader phase
 
-Eligible loaders start concurrently. The first loader error or not-found to
-settle becomes the provisional failure. The choice follows promise settlement
-order, not route order or boundary depth. After settlement, the required render
-prefix is checked root-to-leaf. The first failed ancestor without its own accepted
-`loaderData` property replaces a deeper failure because that deeper boundary is
-not reachable. Locally retained loader data, including an accepted `undefined`,
-keeps the ancestor renderable with stale data and preserves settlement
-chronology. An `undefined` result reconstructed from SSR is intentionally absent
-under the transport policy above.
+Eligible loaders and lazy route options start concurrently and settle
+together. Among the errors and not-founds, the failed route closest to the root
+wins: nothing beneath it is visible, so a deeper failure cannot be displayed.
+The choice does not depend on settlement order or on older data that the
+failed route still holds. A failed `route.lazy()` import is the load error of
+its route and takes part in the same choice.
 
-A redirect is control flow and wins even after an ancestor loader has already
-failed. Reduction therefore waits for started descendant loader work to reveal
-a redirect, including a descendant already refreshing in the
-background. An error or not-found does not cancel already-started descendants
-before this selection completes. Once all relevant work has settled, the first
-such failure is used only if no redirect won. The client retains the full
-structural branch and releases only work that no accepted semantic or background
-candidate owns; the server may abort work below the selected boundary.
+A redirect is control flow. It wins from any depth and ends the wait as soon
+as it settles, even after an ancestor loader has already failed. An error or
+not-found does not cancel already-started descendants before all work settled,
+so a later descendant redirect can still win. A background refresh of a match
+that the committed lane does not render is ignored. The client retains the full
+structural branch and releases only work that no accepted semantic or
+background candidate owns; the server aborts work below the selected boundary.
 
 Loader settlement does not immediately make each error or not-found terminal.
 As an internal staging state, a failed attempt is reset to `status: 'success'`
 and marked `invalid: true`. This lets already-started descendants settle, allows
 a descendant redirect to remain control flow, and gives reduction one place to
 choose the terminal failure that will be published. Reduction then installs the
-selected error or not-found on its boundary. A failed ancestor without accepted
-loader data replaces a deeper failure because that deeper boundary cannot
-render. Every non-selected failed attempt stays invalid and must reload rather
-than becoming fresh cache data. Semantic `parentMatchPromise` snapshots still
-expose each loader's own outcome to its descendants.
+selected error or not-found on the match that displays it. If the failed match
+itself has no data, it becomes `pending`: the next load must not render it
+before its loader has delivered. Every non-selected failed attempt stays invalid
+and must reload rather than becoming fresh cache data. `parentMatchPromise`
+resolves with the parent match as the lane holds it.
 
-No error-over-not-found sort is performed. The selected not-found is moved to
-its effective not-found boundary; an untargeted not-found searches eligible
-ancestors, while a targeted not-found respects its target.
+No error-over-not-found sort is performed. Both kinds of failure search for an
+explicit handler starting at the source, or at the route a not-found targets
+when that route is the thrower or one of its matched ancestors. Any other
+target falls back to the thrower. `false` counts as no handler. When no route
+on the path has an explicit handler, the router default or the built-in view
+is displayed at the start of the search.
+A healthy handling ancestor stays successful and renders the fallback in its
+outlet (`_error` or `_notFound`), even for an undefined payload. A failed route
+or explicitly targeted non-root handler is replaced. The result of the search
+stays on the failure for the rest of the load: a file that could not be imported
+before the choice and is imported later cannot move the failure to a layout that
+has not loaded its data.
 
 A global path miss is terminal by `_notFound` even when the selected match
 remains successful and has no error attached. An explicit not-found reduced to
 root also attaches its error there. Both forms cap rendering and hydration and
 produce a 404 response.
 
-For a fuzzy global miss, synchronous matching installs the best boundary visible
-from eager route options. Before contextualization, client and server feed that
-fallback through the same lazy-aware ancestor search used for explicit
-not-found outcomes. This prevents serial hooks below the effective boundary
-from running and prevents loader tasks from starting there, while retaining the
-complete structural branch. The historical deepest-route-with-children fallback
-still applies when no route supplies a not-found component. When `notFoundMode`
-is `'root'`, the search is bypassed but the same execution cap applies at root.
+An unknown URL is handled like a `notFound()` of the deepest matched route that
+can have children: a route without children has no outlet that could render the
+view. Matching marks that route, or the root when `notFoundMode` is `'root'`.
+Client and server move the mark before the serial phase, and hydration does so
+before it accepts the server's matches: they import the missing route files down
+to the marked route and then search for the match that displays the miss, like
+for a thrown `notFound()`. Serial hooks below that match do not run and no loader
+task starts there, while the complete structural branch is retained.
 
 ### Chunk readiness
 
-Normal route chunks needed before the selected cutoff are awaited. Although the
-work may start concurrently, readiness outcomes are consumed root-to-leaf. The
-first relevant chunk error replaces a deeper selected serial or loader failure
-because that boundary is no longer reachable; a redirect from relevant
-readiness remains control flow.
+Lazy route options are part of the loader phase: their import settles with
+the loaders, a failed import is the load error of its route, and its `onError`
+can throw a redirect or a not-found. Options that are already installed are
+read synchronously and add no promise.
 
-The resolved boundary is retained while that selected failure remains current.
-A later lazy retry in the same lane cannot expand the required prefix after its
-readiness has already been consumed.
-Terminal boundary-component preloading is best effort during normal loading; it
-does not start a second failure-selection algorithm.
+A layout that hosts a child's fallback must load even for a 404. The fallback
+component and the components of the matches above the cutoff are prepared
+together before the lane commits. Components below the cutoff are not waited
+for.
+
+Component preloads are readiness hints, not route hooks. Observe the promises
+immediately, but leave import errors to the component when it renders. A
+component preload cannot select a different handler or redirect a load.
+On the server, prepare pending UI for visible layouts, including a healthy
+handler: rendering that layout can still suspend above its outlet. The first
+match left to the client gets its pending component prepared as well.
 
 On the client, lazy/chunk readiness starts independently of loader completion
 and notifies pending selection when it settles. A `pendingComponent` installed
@@ -784,9 +810,20 @@ no retained presentation and remains eligible for pending UI. Explicit
 force-pending invalidation already changes the committed generation to pending
 and therefore overrides retention.
 
-The initial pending offer for a fuzzy not-found lane waits until lazy route
-options resolve its boundary. This prevents a provisional ancestor boundary
-from replacing the mounted presentation before ownership moves to a lazy child.
+A retained layout also stays while the code of the error or not-found view for a
+failure below it loads. A layout that is not on screen yet can show its pending
+UI for that time. The match that displays an unknown URL is not retained: its
+pending UI can replace it until its own work is done and the code of its
+not-found view is there.
+
+Components read the route context, and every lane builds it again, one match
+after the other. So no lane is presented below a match whose guard has not
+passed: a failed guard leaves its match pending, and no pending UI is offered
+while the route files load that can name the match for an unknown URL, because
+the guards run after that. While the route files load that can name the match for
+a failed guard, the first match that is not ready can already show its pending
+UI. Until then the failure belongs to the route whose guard failed, so a mounted
+route above it stays on screen.
 
 The first unresolved boundary is the only pending candidate. Its route or the
 router default must provide a pending component, and its effective `pendingMs`
@@ -824,14 +861,24 @@ retrying the offer does not restart `pendingMs`. If the absolute deadline is
 already past when a pending component becomes eligible, core publishes it in
 the current turn instead of introducing a `setTimeout(0)` race.
 
+A lane with a failure or an unknown URL is the exception: its pending UI appears
+a task later at the earliest. What has just arrived can be all that the lane
+still waited for, and it then commits in the same turn. The match that displays
+the failure also never replaces pending UI that the lane already shows for
+another match.
+
 `pendingMinMs` starts only after the framework confirms that the pending
 publication rendered. A deferred callback that lost ownership cannot install
-its snapshot or start a minimum, even if the adapter settles as rendered.
+its snapshot or start a minimum, even if the adapter settles as rendered. The
+minimum also holds when a layout above the pending match then displays a
+failure.
 
 Core considers actual non-success matches and an exact pending presentation in
-route order. An earlier ineligible successor boundary therefore retires the old
-clock without replacing the painted fallback, and a later occurrence of that
-old boundary in the same transaction cannot resurrect its minimum.
+route order. A match hidden below a displayed failure is not presented, even
+when it is still `pending`. An earlier ineligible successor boundary therefore
+retires the old clock without replacing the painted fallback, and a later
+occurrence of that old boundary in the same transaction cannot resurrect its
+minimum.
 
 Hydration or a redirect can leave an already visible pending presentation
 without a pending session that owns its original acknowledgement. When there is
@@ -920,14 +967,13 @@ start until the foreground transition acknowledgement settles. A fast refresh
 therefore cannot replace the exact generation that the framework still needs to
 acknowledge.
 
-When background tasks exist, execution creates their settlement observer
-eagerly alongside foreground reduction and retains that promise in the lane
-result. `runBackground` consumes the same settlement chronology after the
-foreground acknowledgement. Recreating the observer then would process work
-that already settled by task attachment or iteration order and could change
-which error, not-found, or descendant redirect wins. Retaining this promise
-preserves the observed settlement order; it does not grant permission to publish
-or define when the lane is complete.
+When background tasks exist, the lane starts observing their settlement as
+soon as its foreground work is reduced and returns the function that finishes
+the refresh. The transaction calls it after the foreground acknowledgement, so
+a refresh that already settled publishes at once. A redirect from a refreshing
+match must be seen when it settles, which is why the observer is not created
+later. The function checks ownership itself; holding it does not grant
+permission to publish or define when the lane is complete.
 
 Background work starts from an exact committed base. Before projection it uses a
 fully private lane, including clones of untouched matches, so asynchronous asset
@@ -1057,10 +1103,10 @@ future planning precedence, not current presentation. A duplicate sharing the
 already accepted flight is discarded.
 
 `preloadRoute` also works on a server router. It runs the same speculative
-protocol with `preload: true`, can return matches and populate that router's
-loader cache, and does not replace the request's location, committed lane, or
-presentation. Normal request loading still uses the request-local server lane
-and calls its hooks with `preload: false`.
+protocol with `preload: true`, returns its matches, and does not replace the
+request's location, committed lane, or presentation. The request's own load
+does not take over that work: it uses the request-local server lane, runs its
+loaders itself and calls its hooks with `preload: false`.
 
 ## Server loading and request lifetime
 
@@ -1070,14 +1116,16 @@ preloading them does not count as a document load. Parallel route loaders and
 deferred work belong to that one load.
 
 The server does not need the client `_tx` coordinator. It still uses the same
-semantic phases, context ordering, outcome normalization, settlement-order
-failure selection, semantic parent promises, and projection behavior.
+semantic phases, context ordering, outcome normalization, failure selection
+and placement, parent promises, and projection behavior. It has no cache,
+staleness, flights, pending timing or background refresh: every match is fresh
+and every loader above the lane's cutoff runs once.
 
 Each server match gets the public controller passed to its callbacks. The
 request signal—not the mere fact that a callback aborted that controller—is the
-request-liveness authority checked across contextualization, loaders, chunk
-readiness, terminal boundary readiness, and projection. A request abort cancels
-the whole lane. A loader error or not-found does not abort already-started
+request-liveness authority. The lane checks it after every `await` and before
+it treats a thrown value as a route failure. A request abort cancels the whole
+lane. A loader error or not-found does not abort already-started
 descendants before selection, so a later descendant redirect can still win.
 After selection, applying the terminal boundary aborts the hidden suffix that
 the result no longer owns. Redirect aborts the whole request-local lane.
@@ -1147,10 +1195,9 @@ A parent restriction cannot be relaxed by a child: `false` remains false, and a
 
 If a functional `ssr` option throws, the inherited/default policy is established
 before calling it. The failure therefore retains the correct boundary
-renderability instead of leaving `ssr` undefined. An error or not-found from
-the policy still reconstructs route context for its boundary. If route context
-also fails, the original policy failure keeps precedence. Redirects remain
-control flow and skip route-context reconstruction.
+renderability instead of leaving `ssr` undefined. A value thrown by the policy
+is an ordinary serial failure of its route: route context and `beforeLoad` of
+that route do not run.
 
 Shell mode resolves and dehydrates the root semantic match while the presented
 server lane may include the first client-only pending boundary and its
@@ -1194,10 +1241,9 @@ The high-level process is:
 4. copy server loader data, `beforeLoad` context, terminal state, and effective
    SSR policy into private candidates, and install each transported effective
    SSR value on its route so a functional server policy is not re-evaluated,
-5. start exactly the chunks required by the accepted prefix and any selected
-   terminal boundary concurrently, then consume their outcomes in route order
-   so the earliest failed position can retire its suffix without waiting for
-   irrelevant descendants,
+5. prepare the route code required by the accepted prefix and any selected
+   terminal boundary concurrently; a `route.lazy()` file that cannot be
+   imported rejects `hydrate()`,
 6. rebuild route context parent-first,
 7. project client `head` and `scripts` through the same projection
    function used after a normal client load, and
@@ -1222,25 +1268,28 @@ that hydration ran its context or route hooks. Terminal hydration loads the
 chunks required by the selected error/not-found boundary, but not normal
 component chunks below it. Neither route context nor projection runs below the
 transported boundary.
-The transported terminal route remains authoritative even when its effective
-SSR policy is `false` or `'data-only'`: route context or validation was still
+A route that failed itself remains authoritative even when its effective SSR
+policy is `false` or `'data-only'`: route context or validation was still
 allowed to fail on the server, so hydration must not turn that outcome into an
 unresolved client-only route. Before-load and loader work remain skipped there
-according to the server policy.
+according to the server policy. A `'data-only'` layout that displays a
+descendant's failure keeps it as well. An `ssr: false` layout in that role is
+unresolved like any other client-only route: the client load runs from it and
+derives the failure again.
 
 Every executed context, `head`, and `scripts` hook nevertheless receives the
 complete locally matched candidate lane. Hook arguments describe structural
 membership; the accepted prefix describes execution authority.
 
-If a required chunk or route-context reconstruction fails, hydration preserves
-only the successfully reconstructed committed prefix. The public presentation
-still contains the complete locally matched lane, so a
-terminal server boundary does not make route membership disappear while its
-client reconstruction is retried. Eligible transported loader successes cross
-the normal loader-cache boundary with merged context and `beforeLoad`
-contribution removed. Because `resolvedLocation` remains unset, normal
-initial client loading retries the failed boundary or context and finishes the
-unresolved suffix.
+If route-context reconstruction fails, hydration preserves only the
+successfully reconstructed committed prefix. The public presentation still
+contains the complete locally matched lane, so a terminal server boundary does
+not make route membership disappear while its client reconstruction is
+retried. Transported loader data of the retired matches is dropped. Because
+`resolvedLocation` remains unset, normal initial client loading runs the failed
+route and the unresolved suffix again. Only a match that shows its own failure
+is kept without its context. A layout that displays the failure of a descendant
+still renders its page, so it is retried like any other match.
 
 For a non-terminal selective-SSR handoff, the semantic committed prefix is the
 complete contiguous transported prefix accepted as resolved. The first
@@ -1365,9 +1414,9 @@ algorithm here.
 - Are redirects materialized while their source route owns target-construction
   errors, with shared flights retaining only the raw redirect and each lane
   building its own target once?
-- Does cancellation require both exact signal identity and proof that the signal
-  is aborted, and does a canceled lane release every private background
-  candidate without changing presentation?
+- Is a lane canceled only by a wait that rejected with its own signal, and does
+  a canceled lane release every private background candidate without changing
+  presentation?
 - Does pending or terminal publication retain the complete structural branch
   while rendering and outputs apply their relevant cutoff, including the
   selective-SSR hydration asset-prefix exception?

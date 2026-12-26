@@ -45,15 +45,6 @@ function checkStreamingInference() {
         // @ts-expect-error The route order is read-only.
         matches.pop()
         for (const match of matches) {
-          if (
-            match.routeId === '__root__' &&
-            match.status === 'success' &&
-            match._notFound
-          ) {
-            expectTypeOf(match.context.site).toEqualTypeOf<string | undefined>()
-            // @ts-expect-error A root validation failure can render a not-found page.
-            match.search.tab.toFixed()
-          }
           if (match.routeId === '/articles/$id') {
             // @ts-expect-error The failing route may retain the raw path parameter.
             match.params.id.toFixed()
@@ -70,11 +61,7 @@ function checkStreamingInference() {
             expectTypeOf(match.context.user).toEqualTypeOf<
               string | { name: string } | undefined
             >()
-            if (
-              match.status !== 'success' ||
-              match.ssr === false ||
-              match._notFound
-            ) {
+            if (match.status !== 'success' || match.ssr === false) {
               // @ts-expect-error Validation can fail or SSR can skip beforeLoad.
               const preview: boolean = match.context.preview
               return undefined
@@ -99,8 +86,7 @@ function checkStreamingInference() {
           if (
             match.routeId === '/articles/$id/revisions/$revision' &&
             match.status === 'success' &&
-            match.ssr !== false &&
-            !match._notFound
+            match.ssr !== false
           ) {
             expectTypeOf(match.params.section).toEqualTypeOf<number>()
             expectTypeOf(match.params.id).toEqualTypeOf<number>()

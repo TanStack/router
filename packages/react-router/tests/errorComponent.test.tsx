@@ -16,6 +16,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   notFound,
 } from '../src'
 import {
@@ -23,6 +24,7 @@ import {
   createRequestHandler,
   renderRouterToString,
 } from '../src/ssr/server'
+import { sleep } from './utils'
 import type { ErrorComponentProps, RouterHistory } from '../src'
 
 function MyErrorComponent(props: ErrorComponentProps) {
@@ -282,6 +284,126 @@ describe.each([true, false])(
   },
 )
 
+test('the first render after load() shows a failed child in the lazy error component of its layout', async () => {
+  const root = createRootRoute()
+  const parent = createRoute({
+    getParentRoute: () => root,
+    path: 'parent',
+    component: () => (
+      <main>
+        <Outlet />
+      </main>
+    ),
+    errorComponent: lazyRouteComponent(async () => {
+      await sleep(0)
+      return { default: MyErrorComponent }
+    }),
+  })
+  const child = createRoute({
+    getParentRoute: () => parent,
+    path: 'child',
+    loader: throwFn,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([parent.addChildren([child])]),
+    history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+  })
+  await router.load()
+  render(<RouterProvider router={router} />)
+  expect(screen.getByRole('main')).toHaveTextContent('Error: error thrown')
+})
+
+test('a lazy load fallback keeps the layout and retries only on invalidation', async () => {
+  const onCatch = vi.fn()
+  const loader = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue('ready')
+  const root = createRootRoute({})
+  const section = createRoute({
+    getParentRoute: () => root,
+    path: 'section',
+    component: () => (
+      <main>
+        <input />
+        <Outlet />
+      </main>
+    ),
+    errorComponent: lazyRouteComponent(async () => ({
+      default: ({ reset }: ErrorComponentProps) => (
+        <button onClick={reset}>Offline</button>
+      ),
+    })),
+    onCatch,
+  })
+  const child = createRoute({
+    getParentRoute: () => section,
+    path: 'child',
+    loader,
+    component: () => <p>Ready</p>,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([section.addChildren([child])]),
+    history: createMemoryHistory({ initialEntries: ['/section'] }),
+    defaultErrorComponent: MyErrorComponent,
+  })
+  await router.load()
+  render(<RouterProvider router={router} />)
+  const input = screen.getByRole('textbox')
+  await act(() => router.navigate({ to: '/section/child' }))
+  const fallback = screen.getByText('Offline')
+  fireEvent.click(fallback)
+  expect(screen.getByText('Offline')).toBe(fallback)
+  expect(loader).toHaveBeenCalledOnce()
+  expect(onCatch).not.toHaveBeenCalled()
+  await act(() => router.invalidate())
+  expect(screen.getByText('Ready')).toBeVisible()
+  expect(screen.getByRole('textbox')).toBe(input)
+})
+
+test.each(['beforeLoad', 'loader'] as const)(
+  'a layout and the error it displays stay mounted while a failing %s is retried',
+  async (hook) => {
+    let attempt = 0
+    const root = createRootRoute()
+    const layout = createRoute({
+      getParentRoute: () => root,
+      path: '/posts',
+      component: () => (
+        <div data-testid="layout">
+          <Outlet />
+        </div>
+      ),
+      errorComponent: ({ error }) => <p>{getErrorMessage(error)}</p>,
+    })
+    const post = createRoute({
+      getParentRoute: () => layout,
+      path: '$id',
+      [hook]: () => {
+        if (++attempt < 3) {
+          throw new Error(`attempt ${attempt}`)
+        }
+      },
+      component: () => <p data-testid="post">Post</p>,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([layout.addChildren([post])]),
+      history: createMemoryHistory({ initialEntries: ['/posts/1'] }),
+    })
+    render(<RouterProvider router={router} />)
+    const failure = await screen.findByText('attempt 1')
+    const page = screen.getByTestId('layout')
+
+    await act(() => router.invalidate())
+    expect(await screen.findByText('attempt 2')).toBe(failure)
+
+    await act(() => router.invalidate())
+    expect(await screen.findByTestId('post')).toBeVisible()
+    expect(screen.queryByText('attempt 2')).not.toBeInTheDocument()
+    expect(screen.getByTestId('layout')).toBe(page)
+  },
+)
+
 test('global catch boundary resets when a background child generation recovers', async () => {
   const refresh = createControlledPromise<number>()
   let loaderCalls = 0
@@ -488,46 +610,6 @@ test.each([
 
   expect(await screen.findByText('Something went wrong!')).toBeInTheDocument()
 })
-
-test.each(['beforeLoad', 'loader'] as const)(
-  'a Promise synchronously thrown from %s renders the route error UI',
-  async (hook) => {
-    const thrown = Promise.resolve('not route data')
-    const rootRoute = createRootRoute()
-    const indexRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/',
-      beforeLoad:
-        hook === 'beforeLoad'
-          ? () => {
-              throw thrown
-            }
-          : undefined,
-      loader:
-        hook === 'loader'
-          ? () => {
-              throw thrown
-            }
-          : undefined,
-      errorComponent: ({ error }) => (
-        <div>
-          {error instanceof Error && error.cause === thrown
-            ? 'Promise route error'
-            : 'Wrong route error'}
-        </div>
-      ),
-    })
-    const router = createRouter({
-      routeTree: rootRoute.addChildren([indexRoute]),
-      history: createMemoryHistory({ initialEntries: ['/'] }),
-    })
-
-    render(<RouterProvider router={router} />)
-
-    expect(await screen.findByText('Promise route error')).toBeInTheDocument()
-    expect(screen.queryByText('Wrong route error')).not.toBeInTheDocument()
-  },
-)
 
 test('SSR errorComponent receives primitive errors thrown from beforeLoad', async () => {
   const rootRoute = createRootRoute({
@@ -966,22 +1048,35 @@ describe('notFoundComponent is rendered when an error is thrown in params.parse'
 test.each([
   [new Error('Error message'), 'Error message'],
   [{ message: 'Serialized message' }, 'Serialized message'],
-  [{ message: 0 }, undefined],
-  ['Thrown string', undefined],
-  [false, undefined],
-  [0, undefined],
-  [0n, undefined],
-  ['', undefined],
-  [null, undefined],
-  [undefined, undefined],
-  [NaN, undefined],
-  [Symbol('error'), undefined],
-  [Object.create(null), undefined],
+  [{ message: 0 }, '0'],
+  ['Thrown string', ''],
+  [false, ''],
+  [0, ''],
+  [0n, ''],
+  ['', ''],
+  [null, ''],
+  [undefined, ''],
+  [NaN, ''],
+  [Symbol('error'), ''],
+  [Object.create(null), ''],
 ])('default error details render %s', (error, expected) => {
   const { container } = render(<ErrorComponent error={error} />)
 
   expect(screen.getByText('Something went wrong!')).toBeInTheDocument()
-  expect(container.querySelector('code')?.textContent).toBe(expected)
+  expect(container.querySelector('pre')?.textContent).toBe(expected)
+})
+
+test('the default error details close without submitting a form around them', () => {
+  const onSubmit = vi.fn()
+  render(
+    <form onSubmit={onSubmit}>
+      <ErrorComponent error={new Error('Error message')} />
+    </form>,
+  )
+  expect(screen.getByText('Error message')).toBeVisible()
+  fireEvent.click(screen.getByText('Something went wrong!'))
+  expect(screen.getByText('Error message')).not.toBeVisible()
+  expect(onSubmit).not.toHaveBeenCalled()
 })
 
 test.each([false, 0, -0, 0n, '', null, undefined, NaN])(

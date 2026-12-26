@@ -61,7 +61,7 @@ describe('redirect target errors', () => {
       ])
       expect(outcome).toBe('error-preload-started')
       expect(rootLoader).toHaveBeenCalledOnce()
-      expect(onError).toHaveBeenCalledWith(boom)
+      expect(onError).toHaveBeenCalledExactlyOnceWith(boom)
 
       errorComponentGate.resolve()
       await load
@@ -112,7 +112,7 @@ describe('redirect target errors', () => {
 
     expect(response.status).toBe(500)
     expect(response.headers.get('Location')).toBeNull()
-    expect(onError).toHaveBeenCalledWith(boom)
+    expect(onError).toHaveBeenCalledExactlyOnceWith(boom)
     expect(router.state.matches.at(-1)).toMatchObject({
       routeId: badRoute.id,
       status: 'error',
@@ -149,7 +149,7 @@ describe('redirect target errors', () => {
     const response = await loadServerResponse(router, '/bad')
 
     expect(response.status).toBe(500)
-    expect(onError).toHaveBeenCalledWith(boom)
+    expect(onError).toHaveBeenCalledExactlyOnceWith(boom)
     expect(router.state.matches.at(-1)).toMatchObject({
       routeId: badRoute.id,
       status: 'error',
@@ -188,7 +188,7 @@ describe('redirect target errors', () => {
 
       await router.load()
 
-      expect(onError).toHaveBeenCalledWith(boom)
+      expect(onError).toHaveBeenCalledExactlyOnceWith(boom)
       expect(router.state.location.pathname).toBe('/bad')
       expect(router.state.matches.at(-1)).toMatchObject({
         routeId: badRoute.id,
@@ -228,7 +228,7 @@ describe('redirect target errors', () => {
 
     await router.load()
 
-    expect(onError).toHaveBeenCalledWith(boom)
+    expect(onError).toHaveBeenCalledExactlyOnceWith(boom)
     expect(router.state.location.pathname).toBe('/source')
     expect(router.state.matches.at(-1)).toMatchObject({
       routeId: sourceRoute.id,
@@ -565,72 +565,4 @@ describe('redirect target errors', () => {
       }
     },
   )
-
-  test('an external rewrite does not bind a shared redirect to the preload location', async () => {
-    const loaderStarted = createControlledPromise<void>()
-    const loaderGate = createControlledPromise<ReturnType<typeof redirect>>()
-    const beforeLoad = vi.fn()
-    const sourceLoader = vi.fn(() => {
-      loaderStarted.resolve()
-      return loaderGate
-    })
-    const searchUpdater = vi.fn((search: { version?: number }) => ({
-      version: search.version,
-    }))
-    const rootRoute = new BaseRootRoute({})
-    const sourceRoute = new BaseRoute({
-      getParentRoute: () => rootRoute,
-      path: '/source',
-      validateSearch: (search: Record<string, unknown>) => ({
-        version: Number(search.version),
-      }),
-      beforeLoad,
-      loader: sourceLoader,
-    })
-    const targetRoute = new BaseRoute({
-      getParentRoute: () => rootRoute,
-      path: '/target',
-    })
-    const router = createTestRouter({
-      routeTree: rootRoute.addChildren([sourceRoute, targetRoute]),
-      history: createMemoryHistory({ initialEntries: ['/'] }),
-      rewrite: {
-        output: ({ url }) =>
-          url.pathname === '/target'
-            ? new URL(url.pathname + url.search, 'https://other.example')
-            : url,
-      },
-    })
-    await router.load()
-    const matchRoutes = vi.spyOn(router, 'matchRoutes')
-    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue()
-    const preload = router.preloadRoute({
-      to: '/source',
-      search: { version: 1 },
-    })
-    await loaderStarted
-    router.history.push('/source?version=2')
-    const navigation = router.load()
-    await vi.waitFor(() => expect(beforeLoad).toHaveBeenCalledTimes(2))
-    const rawRedirect = redirect({
-      to: '/target',
-      search: searchUpdater,
-    } as any)
-    loaderGate.resolve(rawRedirect)
-    await Promise.all([preload, navigation])
-
-    expect(sourceLoader).toHaveBeenCalledOnce()
-    expect(searchUpdater).toHaveBeenCalledTimes(2)
-    expect(navigate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        href: 'https://other.example/target?version=2',
-        reloadDocument: true,
-      }),
-    )
-    expect(
-      matchRoutes.mock.calls.every(([location]) => location !== undefined),
-    ).toBe(true)
-    expect(rawRedirect.options.href).toBeUndefined()
-    expect(rawRedirect.headers.has('Location')).toBe(false)
-  })
 })

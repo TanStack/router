@@ -1,4 +1,9 @@
-import { Outlet, createFileRoute } from '@tanstack/react-router'
+import {
+  ClientOnly,
+  Link,
+  Outlet,
+  createFileRoute,
+} from '@tanstack/react-router'
 import type { NotFoundRouteProps } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/not-found/parent-boundary')({
@@ -6,12 +11,20 @@ export const Route = createFileRoute('/not-found/parent-boundary')({
     parentLoaderData: 'ready',
   }),
   component: RouteComponent,
+  errorComponent: () => (
+    <div data-testid="parent-boundary-error">
+      Child unavailable
+      <ClientOnly>
+        <Link to="/not-found/parent-boundary">Back to parent</Link>
+      </ClientOnly>
+    </div>
+  ),
   notFoundComponent: ParentBoundaryNotFoundComponent,
 })
 
 function RouteComponent() {
   return (
-    <div>
+    <div data-testid="parent-layout">
       <Outlet />
     </div>
   )

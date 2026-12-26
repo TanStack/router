@@ -2,7 +2,6 @@
 import {
   HeadContent,
   Link,
-  Outlet,
   Scripts,
   createRootRoute,
 } from '@tanstack/solid-router'
@@ -75,27 +74,13 @@ export const Route = createRootRoute({
       { rel: 'icon', href: '/favicon.ico' },
     ],
   }),
-  errorComponent: (props) => {
-    return (
-      <RootDocument>
-        <DefaultCatchBoundary {...props} />
-      </RootDocument>
-    )
-  },
+  errorComponent: DefaultCatchBoundary,
   notFoundComponent: () => <NotFound />,
-  component: RootComponent,
+  shellComponent: RootDocument,
 })
 
-function RootComponent() {
-  return (
-    <RootDocument>
-      <Outlet />
-    </RootDocument>
-  )
-}
-
-function RootDocument({ children }: { children: Solid.JSX.Element }) {
-  const { user } = Route.useRouteContext()()
+function RootDocument(props: { children: Solid.JSX.Element }) {
+  const routeContext = Route.useRouteContext()
 
   return (
     <html>
@@ -123,9 +108,9 @@ function RootDocument({ children }: { children: Solid.JSX.Element }) {
             Posts
           </Link>
           <div class="ml-auto">
-            {user ? (
+            {routeContext().user ? (
               <>
-                <span class="mr-2">{user.email}</span>
+                <span class="mr-2">{routeContext().user?.email}</span>
                 <Link to="/logout">Logout</Link>
               </>
             ) : (
@@ -134,7 +119,7 @@ function RootDocument({ children }: { children: Solid.JSX.Element }) {
           </div>
         </div>
         <hr />
-        {children}
+        {props.children}
         <TanStackRouterDevtools position="bottom-right" />
         <Scripts />
       </body>

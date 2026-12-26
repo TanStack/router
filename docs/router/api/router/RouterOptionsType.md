@@ -73,14 +73,14 @@ The `RouterOptions` type accepts an object with the following properties and met
 - Type: `RouteComponent`
 - Optional
 - Defaults to `ErrorComponent`
-- The default `errorComponent` a route should use if no error component is provided.
+- For load errors, used at the nearest eligible route when neither the failing route nor its parents have an explicit `errorComponent`.
 
 ### `defaultNotFoundComponent` property
 
 - Type: `NotFoundRouteComponent`
 - Optional
 - Defaults to `NotFound`
-- The default `notFoundComponent` a route should use if no notFound component is provided.
+- Used when no matching route provides a `notFoundComponent`.
 
 ### `defaultPendingComponent` property
 

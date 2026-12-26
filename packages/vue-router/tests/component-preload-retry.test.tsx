@@ -1,8 +1,10 @@
 // @module-tag process
 import { afterEach, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/vue'
+import { defineComponent } from 'vue'
 import { createControlledPromise } from '@tanstack/router-core'
 import {
+  CatchBoundary,
   Link,
   Outlet,
   RouterProvider,
@@ -13,12 +15,61 @@ import {
   lazyRouteComponent,
   useRouter,
 } from '../src'
+import { createRequestHandler, defaultRenderHandler } from '../src/ssr/server'
 import type { ErrorComponentProps } from '../src'
 
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+})
+
+test.each([false, true, 'undefined'] as const)(
+  'SSR renders a lazy page or returns a render error (reject=%s)',
+  async (reject) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const importer = vi.fn(async () => {
+      if (reject === 'undefined') {
+        return Promise.reject()
+      }
+      if (reject) {
+        throw new Error('module evaluation failed')
+      }
+      return { default: () => <p>Page loaded</p> }
+    })
+    const root = createRootRoute()
+    const page = createRoute({
+      getParentRoute: () => root,
+      path: '/',
+      component: lazyRouteComponent(importer),
+      errorComponent: () => <p>Route fallback</p>,
+    })
+    const response = await createRequestHandler({
+      request: new Request('http://localhost/'),
+      createRouter: () =>
+        createRouter({ routeTree: root.addChildren([page]), isServer: true }),
+    })(defaultRenderHandler)
+    expect(response.status).toBe(reject ? 500 : 200)
+    expect(await response.text()).toContain(
+      reject ? 'Internal Server Error' : 'Page loaded',
+    )
+    expect(importer).toHaveBeenCalledOnce()
+  },
+)
+
+test('an import that rejects after mount reaches the enclosing catch boundary', async () => {
+  const Page = lazyRouteComponent<{ default: () => null }>(async () => {
+    throw new Error('module evaluation failed')
+  })
+  const App = defineComponent(() => () => (
+    <CatchBoundary
+      getResetKey={() => 0}
+      children={<Page />}
+      errorComponent={() => <p>Import failed</p>}
+    />
+  ))
+  render(<App />)
+  expect(await screen.findByText('Import failed')).toBeVisible()
 })
 
 test('a successful server component download is reused', async () => {

@@ -481,6 +481,47 @@ describe('hydration asset currentness', () => {
     expect(childLoader).toHaveBeenCalledTimes(2)
   })
 
+  test('a replacement during layout preparation skips the old pending import', async () => {
+    const pending = vi.fn()
+    const started = createControlledPromise<void>()
+    const layout = createControlledPromise<void>()
+    const preload = vi.fn().mockImplementationOnce(() => {
+      started.resolve()
+      return layout
+    })
+    const root = new BaseRootRoute({
+      component: Object.assign(() => null, { preload }),
+    })
+    const old = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'old',
+      ssr: false,
+      pendingComponent: Object.assign(() => null, { preload: pending }),
+    })
+    const next = new BaseRoute({ getParentRoute: () => root, path: 'new' })
+    const router = createTestRouter({
+      routeTree: root.addChildren([old, next]),
+      history: createMemoryHistory({ initialEntries: ['/old'] }),
+    })
+    const matches = router.matchRoutes(router.stores.location.get())
+    installHydrationPayload(
+      mockWindow,
+      matches.map((match, index) => ({
+        i: dehydrateSsrMatchId(match.id),
+        s: index ? 'pending' : 'success',
+        ssr: !index,
+        u: Date.now(),
+      })),
+    )
+    const hydration = hydrate(router)
+    await started
+    await router.navigate({ to: '/new' })
+    layout.resolve()
+    await hydration
+    expect(router.state.location.pathname).toBe('/new')
+    expect(pending).not.toHaveBeenCalled()
+  })
+
   test('a synchronous context navigation prevents stale hydration assets from running', async () => {
     const oldHead = vi.fn(() => ({ meta: [{ title: 'Old route' }] }))
     const oldScripts = vi.fn(() => [
