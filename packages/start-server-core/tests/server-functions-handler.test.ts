@@ -552,3 +552,85 @@ test('rejects excess RawStreams before starting their readers', async () => {
     consoleError.mockRestore()
   }
 })
+
+test.each([
+  [
+    'AbortError',
+    () => new DOMException('The connection was closed.', 'AbortError'),
+  ],
+  [
+    'ECONNRESET',
+    () => Object.assign(new Error('aborted'), { code: 'ECONNRESET' }),
+  ],
+  [
+    'ERR_STREAM_PREMATURE_CLOSE',
+    () =>
+      Object.assign(new Error('premature close'), {
+        code: 'ERR_STREAM_PREMATURE_CLOSE',
+      }),
+  ],
+])(
+  'does not report a request body aborted by the client: %s',
+  async (_name, createBodyError) => {
+    const abortController = new AbortController()
+    const reason = new Error('request disconnected')
+    const bodyError = createBodyError()
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"data":'))
+      },
+      pull(controller) {
+        abortController.abort(reason)
+        controller.error(bodyError)
+      },
+    })
+    const request = new Request('http://localhost/_serverFn/test', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-tsr-serverFn': 'true',
+      },
+      body,
+      signal: abortController.signal,
+      duplex: 'half',
+    } as RequestInit)
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    try {
+      const response = await callServerAction({
+        request,
+        serverFnId: 'test',
+      })
+
+      expect(response.status).toBe(500)
+      expect(response.headers.get(X_TSS_SERIALIZED)).toBe('true')
+      expect(consoleError).not.toHaveBeenCalled()
+    } finally {
+      consoleError.mockRestore()
+    }
+  },
+)
+
+test('still reports an application error after the request aborts', async () => {
+  const abortController = new AbortController()
+  abortController.abort(new Error('request disconnected'))
+  const failure = new Error('database offline')
+  mocks.action.mockRejectedValue(failure)
+  const request = new Request('http://localhost/_serverFn/test', {
+    headers: { 'x-tsr-serverFn': 'true' },
+    signal: abortController.signal,
+  })
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+  try {
+    const response = await callServerAction({
+      request,
+      serverFnId: 'test',
+    })
+
+    expect(response.status).toBe(500)
+    expect(consoleError).toHaveBeenCalledExactlyOnceWith(failure)
+  } finally {
+    consoleError.mockRestore()
+  }
+})
