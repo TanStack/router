@@ -2274,6 +2274,12 @@ export async function hydrate(router: AnyRouter): Promise<void> {
     handoffHistoryState = historyLocation.state
     router.updateLatestLocation()
     location = router.latestLocation
+    // A deferred boundary may hydrate after navigation. The server saw the
+    // public URL without the fragment or the hidden history destination.
+    const documentLocation = location.maskedLocation ?? location
+    router.ssr._location = documentLocation.hash
+      ? { ...documentLocation, hash: '' }
+      : documentLocation
     router.stores.location.set(location)
     candidates = router.matchRoutes(location, {
       _controller: controller,
