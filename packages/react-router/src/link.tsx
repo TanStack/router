@@ -855,24 +855,29 @@ function areLinkPropsEqual(
  */
 export const createLink = <const TComp,>(
   Comp: Constrain<TComp, any, (props: CreateLinkProps) => ReactNode>,
-): LinkComponent<TComp> =>
+): LinkComponent<TComp> => {
   // `Link` is `createLink('a')`, so a custom Link renders its host directly
   // instead of wrapping `Link` in another component.
-  React.memo(
-    React.forwardRef<Element, any>((props, ref) => {
-      const linkProps = useLinkProps(props as any, ref, Comp as any)
+  const LinkImpl = React.forwardRef<Element, any>((props, ref) => {
+    const linkProps = useLinkProps(props as any, ref, Comp as any)
 
-      const children =
-        typeof props.children === 'function'
-          ? props.children({
-              isActive: (linkProps as any)['data-status'] === 'active',
-            })
-          : props.children
+    const children =
+      typeof props.children === 'function'
+        ? props.children({
+            isActive: (linkProps as any)['data-status'] === 'active',
+          })
+        : props.children
 
-      return React.createElement(Comp as any, linkProps, children)
-    }),
-    areLinkPropsEqual,
+    return React.createElement(Comp as any, linkProps, children)
+  })
+
+  // React's server renderer unwraps memo without comparing props.
+  return (
+    isServer && process.env.NODE_ENV === 'production'
+      ? LinkImpl
+      : React.memo(LinkImpl, areLinkPropsEqual)
   ) as any
+}
 
 /**
  * A strongly-typed anchor component for declarative navigation.
