@@ -163,7 +163,7 @@ The microtask dehydrates the queries before a timer callback runs.
 
 Thus, dehydration occurs before React continues the related Suspense boundaries.
 
-The React E2E suite examines final server-origin values and Query payload placement before the Router serialization-end marker.
+The React E2E suite examines final server-origin values and Query payload placement before the end of the document.
 
 The core unit test examines array batching directly.
 
@@ -177,9 +177,15 @@ A query that settles after this flush can create a new pending-query map. This m
 
 The integration registers a listener with `serverSsr.onRenderFinished`. A framework adapter or Router stream transform reports render completion.
 
+The React adapter reports it as soon as nothing is suspended. The output of React can end later. Solid and Vue streams report it at the end of their output.
+
+A query that starts during the render must settle before render completion. Otherwise the integration does not send it, and the browser calls the query function.
+
+This can only occur when no component waits for the query, for example `usePrefetchQuery` without a suspended consumer. Queries that are pending during `dehydrate()` are not affected.
+
 The listener first removes the Query cache subscription. Then it calls `flushPendingQueries` synchronously and supersedes the scheduled microtask.
 
-Router keeps the payload open until this listener completes. Thus, the last batch precedes the Router serialization-end marker.
+Router keeps the payload open until this listener completes. Thus, the response contains the last batch.
 
 Request cleanup clears the `QueryClient` after render completion.
 
@@ -187,7 +193,9 @@ Seroval serialization can continue after rendering completes. A transformed stre
 
 Thus, the promise of a pending query can settle after render completion.
 
-Built-in string renderers also wait for Router serialization. They add the late scripts to the HTML and then release the request resources.
+Built-in string renderers report render completion first. Without late scripts, they return the HTML string and release the request resources.
+
+Otherwise, they wait for Router serialization. They add the late scripts to the HTML and then release the request resources.
 
 Transport output depends on filters, first-hash selection, errors, aborts, and lifetime limits.
 
@@ -367,7 +375,7 @@ Six queries return after delays.
 
 The suite examines server-origin values, browser hydration, and client navigation.
 
-It also finds the `slow-async-3` payload before Router emits the `$_TSR.e()` serialization-end marker.
+It also finds the `slow-async-3` payload in the last Router script, before the end of the document.
 
 One emitted script contains all three immediate values. Script buffering can combine more than one Seroval operation.
 

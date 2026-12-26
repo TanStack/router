@@ -62,7 +62,7 @@ test('Sync-only route has bootstrap scripts in initial HTML', async ({
   // Wait for page to load
   await expect(page.getByTestId('sync-title')).toBeVisible()
 
-  // Bootstrap, end record, and the boundary rendered by <Scripts />.
+  // Bootstrap and the boundary rendered by <Scripts />.
   expectRouterHydrationMarkers(responseHtml)
 })
 

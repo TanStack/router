@@ -29,7 +29,10 @@ async function prepare() {
   })
   const ssr = attachRouterServerSsrUtils({ router, manifest: undefined })
   await ssr.dehydrate()
-  ssr.onRenderFinished(() => late.resolve('after-patch'))
+  // A turn later, React's output is drained and only hydration holds the close.
+  ssr.onRenderFinished(() => {
+    void setImmediate().then(() => late.resolve('after-patch'))
+  })
   function Article() {
     if (content.status === 'pending') {
       throw content
@@ -63,7 +66,7 @@ const html = await stream.response.text()
 stream.router.history.destroy()
 assert.ok(html.includes('loading-article'))
 assert.ok(html.includes(`<article>${text}</article>`))
-assert.ok(html.indexOf('after-patch') > html.indexOf(text))
+assert.ok(html.indexOf('after-patch') > html.lastIndexOf('$RC('))
 assert.equal(
   html.indexOf('</body></html>'),
   html.length - '</body></html>'.length,

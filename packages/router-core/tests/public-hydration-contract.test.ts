@@ -36,8 +36,6 @@ function installHydrationPayload(
       matches,
     },
     h() {},
-    e() {},
-    c() {},
     p() {},
     buffer: [],
   }

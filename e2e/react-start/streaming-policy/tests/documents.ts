@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { devices } from '@playwright/test'
 import {
-  ROUTER_STREAM_END_MARKER,
   expect,
   expectRouterHydrationMarkers,
 } from '../../../streaming-ssr-assertions'
@@ -105,7 +104,7 @@ export async function expectDocuments(
           expect(doc.html).not.toContain('data-testid="shell"')
         }
         expect(doc.html).not.toContain(resolved)
-        expect(doc.html).not.toContain(ROUTER_STREAM_END_MARKER)
+        expect(doc.html).not.toContain('</body>')
       }
     } finally {
       await Promise.all(documents.map((doc) => doc.release()))
@@ -128,7 +127,9 @@ export async function expectDocuments(
     }
     expectRouterHydrationMarkers(doc.html)
     const close = doc.html.indexOf('</body>')
-    expect(doc.html.indexOf(ROUTER_STREAM_END_MARKER)).toBeLessThan(close)
+    const deferredData = doc.html.indexOf(`"server:${doc.id}"`)
+    expect(deferredData).toBeGreaterThan(-1)
+    expect(deferredData).toBeLessThan(close)
     expect(doc.html.indexOf('</html>')).toBeGreaterThan(close)
   }
 }

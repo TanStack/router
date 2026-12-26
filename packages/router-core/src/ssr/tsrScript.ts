@@ -1,14 +1,10 @@
 self.$_TSR = {
   h() {
-    this.hydrated = true
-    this.c()
-  },
-  e() {
-    this.streamEnded = true
-    this.c()
-  },
-  c() {
-    if (this.hydrated && this.streamEnded) {
+    // Streamed values are inline scripts. All of them have run once the
+    // document is parsed.
+    if (document.readyState === 'loading') {
+      addEventListener('DOMContentLoaded', () => this.h(), { once: true })
+    } else {
       delete self.$_TSR
       delete self.$R['tsr']
     }
