@@ -29,7 +29,7 @@ function getErrorMessage(error: unknown) {
 }
 
 async function asyncToThrowFn() {
-  await new Promise((resolve) => setTimeout(resolve, 500))
+  await new Promise((resolve) => setTimeout(resolve, 100))
   throw new Error('error thrown')
 }
 
@@ -116,9 +116,10 @@ describe.each([true, false])(
                 undefined,
                 { timeout: 1500 },
               )
-              await expect(
-                screen.findByText('About route content'),
-              ).rejects.toThrow()
+              await vi.waitFor(() => expect(router.state.status).toBe('idle'))
+              expect(
+                screen.queryByText('About route content'),
+              ).not.toBeInTheDocument()
               expect(errorComponent).toBeInTheDocument()
             },
           )
@@ -162,9 +163,10 @@ describe.each([true, false])(
                 undefined,
                 { timeout: 750 },
               )
-              await expect(
-                screen.findByText('Index route content'),
-              ).rejects.toThrow()
+              await vi.waitFor(() => expect(router.state.status).toBe('idle'))
+              expect(
+                screen.queryByText('Index route content'),
+              ).not.toBeInTheDocument()
               expect(errorComponent).toBeInTheDocument()
             },
           )

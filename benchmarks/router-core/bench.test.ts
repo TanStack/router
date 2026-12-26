@@ -63,7 +63,12 @@ test('analysis isolates each invocation; sampling reuses an app per phase', (t) 
     })
     assert.deepEqual(
       cpuSimulationExecArgv(),
-      mode === 'memory' ? [] : ['--initial-old-space-size=512'],
+      mode === 'memory'
+        ? []
+        : [
+            '--initial-old-space-size=512',
+            '--invocation-count-for-feedback-allocation=4',
+          ],
     )
     assert.deepEqual(
       cpuSimulationExecArgv('--minor-ms'),

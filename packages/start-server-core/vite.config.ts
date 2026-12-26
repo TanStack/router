@@ -32,7 +32,7 @@ export default defineConfig({
     include: ['**/*.{test-d,test,spec}.?(c|m)[jt]s?(x)'],
     name: packageJson.name,
     watch: false,
-    environment: 'jsdom',
+    environment: 'node',
     // Type tests import the package by name; resolve it to the source, not to dist
     alias: [
       {
