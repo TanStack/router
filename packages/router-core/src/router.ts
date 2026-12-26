@@ -2261,6 +2261,8 @@ export class RouterCore<
     let historyAction: HistoryAction | undefined
     const isSameLocation =
       trimPathRight(this.latestLocation.href) === trimPathRight(next.href) &&
+      this.latestLocation.maskedLocation?.publicHref ===
+        next.maskedLocation?.publicHref &&
       deepEqual(
         _getUserHistoryState(next.state),
         _getUserHistoryState(this.latestLocation.state),
