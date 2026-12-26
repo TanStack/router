@@ -3,7 +3,8 @@ import type { Page } from '@playwright/test'
 
 export interface TestFixtureOptions {
   /**
-   * List of error message patterns to ignore in console output.
+   * List of error message patterns to ignore in console output and uncaught
+   * exceptions.
    * Supports both strings (substring match) and RegExp patterns.
    *
    * @example
@@ -28,19 +29,19 @@ export const test = base.extend<TestFixtureOptions>({
     const errorMessages: Array<string> = []
     // Ensure whitelistErrors is always an array (defensive fallback)
     const errors = Array.isArray(whitelistErrors) ? whitelistErrors : []
+    const isWhitelisted = (text: string) =>
+      errors.some((error) =>
+        typeof error === 'string' ? text.includes(error) : error.test(text),
+      )
     page.on('console', (m) => {
-      if (m.type() === 'error') {
-        const text = m.text()
-        for (const whitelistError of errors) {
-          if (
-            (typeof whitelistError === 'string' &&
-              text.includes(whitelistError)) ||
-            (whitelistError instanceof RegExp && whitelistError.test(text))
-          ) {
-            return
-          }
-        }
-        errorMessages.push(text)
+      if (m.type() === 'error' && !isWhitelisted(m.text())) {
+        errorMessages.push(m.text())
+      }
+    })
+    // The browser reports uncaught exceptions and unhandled rejections only here.
+    page.on('pageerror', (error) => {
+      if (!isWhitelisted(String(error))) {
+        errorMessages.push(error.stack || String(error))
       }
     })
     await use(page)
