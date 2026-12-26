@@ -602,15 +602,16 @@ function outerSearch(href: string, search: string): string {
   if (!search || searchIndex < 0) {
     return search
   }
-  const getKey = (param: string) => param.split('=', 1)[0]
-  const keys = href
-    .slice(searchIndex + 1)
-    .split('&')
-    .map(getKey)
+  // Compare decoded names, so that '%70ost' and 'post' are the same key.
+  const routeParams = new URLSearchParams(href.slice(searchIndex + 1))
+  const isRouteKey = (param: string) =>
+    Array.from(new URLSearchParams(param).keys()).some((key) =>
+      routeParams.has(key),
+    )
   const params = search
     .slice(1)
     .split('&')
-    .filter((param) => param && !keys.includes(getKey(param)))
+    .filter((param) => param && !isRouteKey(param))
   if (!params.length) {
     return ''
   }

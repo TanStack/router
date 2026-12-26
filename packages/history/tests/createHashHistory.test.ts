@@ -190,6 +190,16 @@ describe('createHashHistory', () => {
         { pathname: '/hello', search: '?post=2&pre=1' },
         'same key before and inside the hash',
       ],
+      [
+        '/?%70ost=outer&a%20b=1#/hello?post=route',
+        { pathname: '/hello', search: '?post=route&a%20b=1' },
+        'same key with a different encoding before and inside the hash',
+      ],
+      [
+        '/?a+b=outer#/hello?a%20b=route',
+        { pathname: '/hello', search: '?a%20b=route' },
+        'same key with a space encoded in two ways',
+      ],
     ])('check for %s', (...[path, exp, desc]) => {
       test(`onLoad with ${path} (${desc})`, () => {
         window.history.replaceState({}, '', path)
