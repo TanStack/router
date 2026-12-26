@@ -19,11 +19,12 @@ export function setupRouterSsrQueryIntegration<TRouter extends AnyRouter>(
   }
   const OGWrap = opts.router.options.Wrap || Fragment
 
-  opts.router.options.Wrap = ({ children }) => {
-    return (
-      <QueryClientProvider client={opts.queryClient}>
-        <OGWrap>{children}</OGWrap>
-      </QueryClientProvider>
-    )
-  }
+  const QueryClientWrap: typeof opts.router.options.Wrap = ({ children }) => (
+    <QueryClientProvider client={opts.queryClient}>
+      <OGWrap>{children}</OGWrap>
+    </QueryClientProvider>
+  )
+  // Not `options.Wrap = QueryClientWrap`: V8 would keep the function, and the
+  // whole request with it, until the next major garbage collection.
+  Object.assign(opts.router.options, { Wrap: QueryClientWrap })
 }
