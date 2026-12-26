@@ -1,6 +1,6 @@
 import { stripVTControlCharacters } from 'node:util'
-import { expect, test } from 'vitest'
-import { appServerReadyPattern } from '../src/webServer'
+import { expect, test, vi } from 'vitest'
+import { appServerReadyPattern, buildThen } from '../src/webServer'
 
 test.each([
   '➜  Local:   http://localhost:49152/',
@@ -20,4 +20,14 @@ test('does not confuse an arbitrary URL with app readiness', () => {
   expect(appServerReadyPattern.test('fetching http://localhost:49152')).toBe(
     false,
   )
+})
+
+test.each([
+  ['test:e2e', 'pnpm start'],
+  ['test:e2e--vite-ssr', 'pnpm start'],
+  ['test:e2e:preview', 'pnpm build && pnpm start'],
+  [undefined, 'pnpm build && pnpm start'],
+])('with the Nx target %s, the app server command is %s', (target, command) => {
+  vi.stubEnv('NX_TASK_TARGET_TARGET', target)
+  expect(buildThen('pnpm start')).toBe(command)
 })

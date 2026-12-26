@@ -19,7 +19,8 @@ export default defineConfig({
   },
 
   webServer: {
-    command: buildThen(`VITE_APP_HISTORY=browser pnpm preview --port ${PORT}`),
+    command: buildThen(`pnpm preview --port ${PORT}`),
+    env: { VITE_APP_HISTORY: 'browser' },
     wait: appServerReady,
     reuseExistingServer: false,
     stdout: 'pipe',
