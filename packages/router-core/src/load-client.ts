@@ -1675,15 +1675,15 @@ declare global {
 }
 
 export async function hydrate(router: AnyRouter): Promise<void> {
-  // A load that starts now takes over and aborts this controller.
+  // A load that starts now takes over and aborts this controller. The hydration
+  // may still wait for a file of the page that the new load leaves.
   const controller = (router._preflight = new AbortController())
-  try {
-    await restoreLane(router, controller)
-  } catch (cause) {
-    if (!controller.signal.aborted) {
-      throw cause
-    }
-  }
+  await Promise.race([
+    new Promise((resolve) =>
+      controller.signal.addEventListener('abort', resolve),
+    ),
+    restoreLane(router, controller),
+  ])
   if (controller.signal.aborted) {
     // The app must not render without a page.
     return router._settled
