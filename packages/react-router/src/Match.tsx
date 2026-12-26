@@ -53,23 +53,19 @@ const canWrapInSuspense = (
   ssr === 'data-only' ||
   !((isServer ?? router.isServer) || router.ssr)
 
-export const Match = React.memo(function MatchImpl({
+export const Match = /* @__PURE__ */ React.memo(function MatchImpl({
   routeId,
 }: {
   routeId: string
 }) {
   const router = useRouter()
-  // The legacy fallback can occur twice in a branch. Keep the first match.
-  const select = (matches: Array<AnyRouteMatch>) =>
-    (isServer ?? router.isServer) &&
-    routeId !== router.options.notFoundRoute?.id
-      ? router.stores.byRoute.get(routeId)?.get()
-      : matches.find((match) => match.routeId === routeId)
   const match =
     (isServer ?? router.isServer)
-      ? select(router.stores.published.get())
+      ? router.stores.byRoute?.get(routeId)
       : // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-        useSelector(router.stores.published, select)
+        useSelector(router.stores.published, (matches) =>
+          matches.find((match) => match.routeId === routeId),
+        )
   return match ? matchView(router, match) : null
 })
 
@@ -210,24 +206,15 @@ export const MatchInner = React.memo(function MatchInnerImpl({
   const router = useRouter()
   const routeId = match.routeId
   const route = router.routesById[routeId] as AnyRoute
-  const key = React.useMemo(() => {
-    const remountFn =
-      route.options.remountDeps ?? router.options.defaultRemountDeps
-    const remountDeps = remountFn?.({
-      routeId,
-      loaderDeps: match.loaderDeps,
-      params: match._strictParams,
-      search: match._strictSearch,
-    })
-    return remountDeps ? JSON.stringify(remountDeps) : undefined
-  }, [
+  const remountDeps = (
+    route.options.remountDeps ?? router.options.defaultRemountDeps
+  )?.({
     routeId,
-    match.loaderDeps,
-    match._strictParams,
-    match._strictSearch,
-    route.options.remountDeps,
-    router.options.defaultRemountDeps,
-  ])
+    loaderDeps: match.loaderDeps,
+    params: match._strictParams,
+    search: match._strictSearch,
+  })
+  const key = remountDeps ? JSON.stringify(remountDeps) : undefined
   const out = React.useMemo(() => {
     const Comp = route.options.component ?? router.options.defaultComponent
     return Comp ? <Comp key={key} /> : <Outlet />
@@ -239,8 +226,8 @@ export const MatchInner = React.memo(function MatchInnerImpl({
       // Hydrated matches retain their prior data, so keep rendering it.
       return out
     }
-    if (router._tx) {
-      throw router._tx[5]
+    if (router._settled) {
+      throw router._settled
     }
     return renderPending(router, route)
   }
@@ -306,9 +293,8 @@ export const Outlet = React.memo(function OutletImpl() {
 
   const select = (matches: Array<AnyRouteMatch>) => {
     const parent =
-      (isServer ?? router.isServer) &&
-      routeId !== router.options.notFoundRoute?.id
-        ? router.stores.byRoute.get(routeId)?.get()
+      (isServer ?? router.isServer)
+        ? router.stores.byRoute?.get(routeId)
         : matches.find((match) => match.routeId === routeId)
     return (
       parent &&

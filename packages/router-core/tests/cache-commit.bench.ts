@@ -32,11 +32,13 @@ for (const family of ['snapshots', 'mixed flights', 'preload flights']) {
             ? [
                 Promise.resolve([0, undefined]),
                 {
+                  signal: { aborted: false },
                   abort: () => {
                     aborts++
                   },
                 } as AbortController,
                 1,
+                String(index),
               ]
             : undefined
           const match = {
@@ -49,6 +51,7 @@ for (const family of ['snapshots', 'mixed flights', 'preload flights']) {
           return { match, flight, retained }
         })
         const cached = new Map(entries.map(({ match }) => [match.id, match]))
+        const flights = new Map<string, LoaderFlight>()
         const departing = entries.filter(
           (entry) => !entry.retained && entry.flight,
         )
@@ -63,12 +66,12 @@ for (const family of ['snapshots', 'mixed flights', 'preload flights']) {
           undefined,
           [],
           0,
-          Promise.resolve(),
         ] as unknown as LoadTransaction
         const router = {
           _tx: tx,
           _committed: matches,
           _cache: cached,
+          _flights: flights,
           options: {},
           routesById: {
             retained: { options: { loader: () => {}, gcTime: Infinity } },
@@ -81,6 +84,7 @@ for (const family of ['snapshots', 'mixed flights', 'preload flights']) {
           for (const entry of departing) {
             entry.match._flight = entry.flight
             entry.flight![2] = 1
+            flights.set(entry.match.id, entry.flight!)
           }
           commitMatches(router, tx, matches)
         }

@@ -217,6 +217,33 @@ describe('params.parse route selection', () => {
       ).toThrow(PathParamError)
     })
 
+    it.each([0, '', false, new Error('invalid deps')])(
+      'throwOnError throws what loaderDeps throws: %j',
+      (cause) => {
+        const rootRoute = new BaseRootRoute({})
+        const page = new BaseRoute({
+          getParentRoute: () => rootRoute,
+          path: '/page',
+          loaderDeps: (): {} => {
+            throw cause
+          },
+        })
+        const router = createTestRouter({
+          routeTree: rootRoute.addChildren([page]),
+          history: createMemoryHistory({ initialEntries: ['/'] }),
+        })
+        const thrown = vi.fn()
+
+        try {
+          router.matchRoutes('/page', {}, { throwOnError: true })
+        } catch (error) {
+          thrown(error)
+        }
+
+        expect(thrown).toHaveBeenCalledExactlyOnceWith(cause)
+      },
+    )
+
     it('falls back when the guarded parameter cannot be decoded', () => {
       const rootRoute = new BaseRootRoute({})
       const guarded = new BaseRoute({

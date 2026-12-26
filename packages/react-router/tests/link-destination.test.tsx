@@ -13,6 +13,16 @@ import {
   retainSearchParams,
 } from '../src'
 
+/** Prefixes every URL with a locale. */
+const localize = (locale: string) => ({
+  input: ({ url }: { url: URL }): undefined => {
+    url.pathname = url.pathname.replace(/^\/(en|de)/, '')
+  },
+  output: ({ url }: { url: URL }): undefined => {
+    url.pathname = `/${locale}${url.pathname}`
+  },
+})
+
 describe('Link destination updates', () => {
   beforeEach(() => vi.stubEnv('NODE_ENV', 'production'))
   afterEach(() => {
@@ -108,6 +118,61 @@ describe('Link destination updates', () => {
     expect(link).toHaveAttribute('href', '/target/fixed#details')
   })
 
+  test('updates when the router gets another rewrite', async () => {
+    const rootRoute = createRootRoute({
+      component: () => (
+        <>
+          <Link to="/posts">Posts</Link>
+          <Link to="." search={true}>
+            This page
+          </Link>
+        </>
+      ),
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([
+        createRoute({ getParentRoute: () => rootRoute, path: '/posts' }),
+      ]),
+      history: createMemoryHistory({ initialEntries: ['/en/posts?page=2'] }),
+      rewrite: localize('en'),
+    })
+    render(<RouterProvider router={router} />)
+    const posts = await screen.findByText('Posts')
+    const page = screen.getByText('This page')
+    expect(posts).toHaveAttribute('href', '/en/posts')
+    expect(page).toHaveAttribute('href', '/en/posts?page=2')
+
+    act(() => router.update({ rewrite: localize('de') }))
+    expect(posts).toHaveAttribute('href', '/de/posts')
+    expect(page).toHaveAttribute('href', '/de/posts?page=2')
+  })
+
+  test('updates after invalidate when search middleware reads more than the URL', async () => {
+    let tenant = 'a'
+    const rootRoute = createRootRoute({
+      component: () => <Link to="/posts">Posts</Link>,
+    })
+    const postsRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/posts',
+      validateSearch: (search: { tenant?: string }) => search,
+      search: {
+        middlewares: [({ search, next }) => ({ ...next(search), tenant })],
+      },
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([postsRoute]),
+      history: createMemoryHistory(),
+    })
+    render(<RouterProvider router={router} />)
+    const link = await screen.findByText('Posts')
+    expect(link).toHaveAttribute('href', '/posts?tenant=a')
+
+    tenant = 'b'
+    await act(() => router.invalidate())
+    expect(link).toHaveAttribute('href', '/posts?tenant=b')
+  })
+
   test('evaluates param stringifiers before reusing pathnames', async () => {
     const stringify = vi.fn((params: Record<string, unknown>) => ({
       id: `${params.source}-${params.id}`,
@@ -132,6 +197,8 @@ describe('Link destination updates', () => {
   })
 
   test('updates when the route tree is rebuilt after route options change', async () => {
+    // Only hot reloading does this, and it does not exist in production.
+    vi.unstubAllEnvs()
     const { router, rootRoute } = setupFixedLink()
     render(<RouterProvider router={router} />)
 
@@ -162,6 +229,28 @@ describe('Link destination updates', () => {
       }),
     )
     expect(link).toHaveAttribute('href', '/target/fixed#details')
+  })
+
+  test('updates when a hot update changes route options', async () => {
+    vi.unstubAllEnvs()
+    const { router, rootRoute } = setupFixedLink()
+    render(<RouterProvider router={router} />)
+    await act(() =>
+      router.navigate({
+        to: '/items/$source',
+        params: { source: 'two' },
+        search: { retained: 'value' },
+      }),
+    )
+    const link = screen.getByTestId('fixed-link')
+    expect(link).toHaveAttribute('href', '/target/fixed#details')
+
+    rootRoute.update({
+      search: { middlewares: [retainSearchParams(true)] },
+    })
+    router.setRoutes(router.buildRouteTree())
+    await act(() => router._refreshRoute!())
+    expect(link).toHaveAttribute('href', '/target/fixed?retained=value#details')
   })
 
   test.each(['fixed', 'changing'])(

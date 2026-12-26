@@ -1,4 +1,6 @@
+import * as Solid from 'solid-js'
 import { RouterCore } from '@tanstack/router-core'
+import { isServer } from '@tanstack/router-core/isServer'
 import { getStoreFactory } from './routerStores'
 import type { RouterHistory } from '@tanstack/history'
 import type {
@@ -100,5 +102,24 @@ export class Router<
     >,
   ) {
     super(options, getStoreFactory)
+    if (!(isServer ?? this.isServer)) {
+      const { matches, published } = this.stores
+      const { set } = matches
+      const [isSuspended, startTransition] = Solid.useTransition()
+      // While the next page suspends, a write outside of its transition would
+      // replace its matches with those that are still on screen.
+      matches.set = (next: any) =>
+        Solid.untrack(isSuspended)
+          ? void startTransition(() => set(next))
+          : set(next)
+      // Solid renders at once: the page changes before a hook reports that its
+      // match is gone.
+      this.stores.setMatches = (nextMatches) => {
+        this.batch(() => {
+          published.set(nextMatches)
+          set([...nextMatches])
+        })
+      }
+    }
   }
 }

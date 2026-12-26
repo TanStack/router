@@ -47,7 +47,7 @@ function matchView(routeId: string) {
   const route = router.routesById[routeId]!
   let currentMatch: () => AnyRouteMatch
   if (isServer ?? router.isServer) {
-    const match = router.stores.byRoute.get(route.id)!.get()!
+    const match = router.stores.byRoute!.get(route.id)!
     currentMatch = () => match
   } else {
     currentMatch = Solid.createMemo(
@@ -282,7 +282,7 @@ export const Outlet = () => {
         ? 1
         : parent._error
           ? 2
-          : router.stores.ids.get()[parent.index + 1])
+          : router.stores.published.get()[parent.index + 1]?.routeId)
     )
   }
 

@@ -23,8 +23,9 @@ may change, but the ownership rules in this document must continue to hold.
 - A **loader flight** is one loader invocation together with its promise and
   abort controller. `router._flights` lets later consumers find the newest
   same-ID flight.
-- A **lease** is one match's ownership of a flight. Registry membership makes a
-  flight discoverable; leases keep it alive.
+- A **lease** is one claim on a flight: by a match that uses it, or by a load
+  that may still join it. Registry membership makes a flight discoverable;
+  leases keep it alive.
 - **Semantic state** is the accepted lane used for reuse and lifecycle
   decisions. **Presentation state** is the lane currently exposed to rendering
   and selectors.
@@ -72,17 +73,18 @@ The main authorities are:
 | ---------------------------- | ------------------------------------------------------------------- |
 | `_tx`                        | The client navigation allowed to commit and publish foreground flow |
 | `_preflight`                 | The current client plan or asynchronous hydration reconstruction    |
-| `_handoff`                   | The temporary right to transfer one reconstructed SSR prefix        |
-| `_committed`                 | The accepted current lane and lifecycle/background identity base    |
+| `_handoff`                   | The one-time offer of a hydrated lane to the first client load      |
+| `_committed`                 | The accepted current lane, base of planning and background work     |
+| `_entered`                   | The matches that the last navigation rendered, for lifecycle hooks  |
 | `stores.published`           | The exact match array offered to the renderer                       |
 | `stores.matches`             | The same presentation with live fetching progress for users         |
 | `router._cache`              | Off-screen loader generations preferred during same-ID planning     |
 | Active preload entry         | Cancellation, cache clearing, and private redirect-chain ownership  |
 | Loader flight registry entry | The latest same-ID loader generation available to new consumers     |
-| Match flight lease           | Ownership keeping that loader work alive                            |
+| Flight lease                 | Ownership keeping that loader work alive                            |
 | Pending session              | One reveal/minimum-visible deadline and its current owner           |
 | React acknowledgement slot   | The one requested publication whose render may settle a transition  |
-| Refresh transaction          | Forced rematerialization and an optional hydration handoff          |
+| Refresh transaction          | Forced rematerialization                                            |
 | Request signal               | Lifetime of one server request and any accepted SSR stream          |
 | Accepted SSR stream response | Cleanup ownership transferred from the handler to the response body |
 
@@ -94,8 +96,8 @@ resource ownership, and a promise settling is not permission to publish.
 
 - `src/router.ts` matches locations, creates match objects, owns public router
   state, history, cache operations, and entry points into loading.
-- `src/stores.ts` reconciles route-keyed presentation stores and their ordered
-  aggregate.
+- `src/stores.ts` holds the status, the locations and the two lists of visible
+  matches.
 - `src/load-client.ts` owns client planning, transactions, preloads, loader
   flights, lazy route and component readiness, reduction, pending presentation,
   background reloads, commits, and hydration reconstruction.
@@ -119,9 +121,11 @@ The rewrite deliberately separates two views of matches.
 
 ### Semantic matches
 
-`_committed` is the accepted current semantic lane. It supplies lifecycle
-identity and is the exact base checked before a background publication. Pending
-presentation never replaces it as a planning base.
+`_committed` is the accepted current semantic lane and the base for planning and
+background work. Pending presentation never replaces it. Users can hold its
+objects, so a change such as a new `isFetching` phase replaces the match with a
+copy. `_entered` keeps the matches that the last navigation rendered: lifecycle
+hooks compare navigations, not background refreshes in between.
 
 For an individual match ID, matching first consults `router._cache` and then
 falls back to `_committed`. A cached loader generation can therefore shadow the
@@ -136,7 +140,9 @@ transactions or by pending presentation.
 `stores.published` holds the exact array offered to the framework. Route
 renderers, field-only hooks, head tags, scripts and boundary reset keys follow
 this snapshot. `stores.matches` is the live view for `router.state`, full-match
-hooks and devtools. Both views have the same membership and order.
+hooks and devtools. Both views have the same membership and order. The live view
+is a copy: `router.state.matches.reverse()` in user code must not change what
+the router works with.
 Before `pendingMs` expires it can still contain the source presentation. Once
 pending presentation is published, it contains the whole destination lane,
 including descendants that are still loading. Terminal publication follows the
@@ -149,10 +155,11 @@ descendants.
 The render cutoff also bounds route response headers, SSR manifest assets,
 dehydration, and cache exclusion during commit. Framework construction of head
 and scripts uses the closely related asset cutoff. It normally stops at the
-same boundary, with one selective-SSR hydration exception: a verified
-`'data-only'` prefix can carry `_assetEnd`, allowing already-projected assets
-from verified descendants to remain active past a pending render boundary until
-the client continuation commits. A structural descendant below the relevant
+same boundary, with one selective-SSR hydration exception. The document also has
+assets below a `'data-only'` match, and below a client-only match that has no work
+to do. While hydration shows the pending UI of such a match, its `_assetEnd` keeps
+these assets active until the client continuation commits. A structural
+descendant below the relevant
 cutoff remains observable in state, but it cannot contribute that output or
 evict a newer cache generation merely because it is present in the lane.
 
@@ -160,23 +167,17 @@ Start's static early hints are another deliberate exception. They are
 speculative route-tree hints emitted before loading selects a terminal boundary,
 and an already-sent 103 response cannot be retracted.
 
-The presentation pool is keyed by route ID, not match ID. `stores.ids` defines
-active membership and order, while `stores.getMatchStore` obtains the one stable
-mutable atom in `stores.byRoute` for a route. That atom contains the route's
-presented match or `undefined`. An active route branch contains a route at most
-once, so this shape cannot alias two visible matches. When params, search, or
-loader dependencies produce a new semantic match ID for the same route,
-reconciliation replaces the value in that route's existing atom. Leaving a
-route tombstones that atom with `undefined`; re-entering fills the same atom
-again. `useMatch({ from })` therefore keeps one subscription
-across match generations and A-to-B-to-A membership changes. `ids` is published
-before departure tombstones so framework trees stop reading a leaving route
-before its atom is cleared. The renderer is notified last in the same batch:
-a synchronous state or match observer can supersede an offer before Vue queues
-its render tick. The pool retains atoms for route IDs encountered
-during the router's lifetime; it is not an LRU or a cache of match generations.
-Semantic caches and loader flights remain keyed by match ID and must not use the
-presentation pool as their authority.
+A publication replaces both lists. Hooks find their match by route ID, not by
+match ID: `useMatch({ from })` keeps one subscription when params, search, or
+loader dependencies produce a new match of the same route. The renderer is
+notified last in the batch, because Vue and React render later: a synchronous
+state or match observer can supersede an offer before they queue the render.
+Solid renders while the stores are set, so its adapter reverses that order. A
+departing match is then released together with the render of its successor.
+
+A legacy `notFoundRoute` that is also part of the route tree can occur twice in
+a branch. The first match renders the route and answers its hooks. On the server
+`stores.byRoute` holds these matches, so nested outlets need no search.
 
 This distinction matters for user code. Once the destination is presented, a
 selector can inspect every destination match and observe `isFetching` while the
@@ -184,9 +185,9 @@ renderer still shows only the valid prefix. Before that publication, same-ID
 matches in the source presentation can expose updated fetching state, but a new
 destination-only match is still private.
 
-Pending entries are flight-free snapshots. They may copy loader data and context
-for presentation, but they never become a planning base and never own semantic
-resources.
+Pending entries are snapshots without leases. They may copy loader data and
+context for presentation, but they never become a planning base and never own
+semantic resources.
 
 ### Location state
 
@@ -198,6 +199,18 @@ only after the framework transition acknowledgement settles. Settlement, not a
 result separately permits `onRendered` and pending minimum timing. Server
 publication and hydration perform their request/initial-load handoffs directly,
 as described below.
+
+Every load and every `router.update()` parses the current history entry again,
+also for the same URL. Rewrites, search parsers and search middleware can change,
+and they can read more than the URL, for example who has signed in. A load
+publishes its location object, and the links on screen only look again when they
+get another one. Only the handlers of a document request let `load` take over
+what their `update` has just parsed (`_skipLocationUpdate`).
+
+`_base` holds what `buildLocation` reads from a location it starts from: the full
+path of its deepest route, its search, and its params. Matching a location stores
+it, so relative links cost no second match once the location is loaded. Before a
+build reads a location that was never matched, that location is matched first.
 
 ### Canonical locations and rewrites
 
@@ -300,11 +313,9 @@ Once planning succeeds, the router installs one `_tx`. The transaction owns:
 
 - the destination and its private matches,
 - one lane cancellation controller,
-- `done`, the transaction-completion promise used by current transaction
-  waiters and by React to retain the Suspense source tree while a published
-  pending match is still loading,
-- redirect depth for the chain currently being executed, and
-- any pending session transferred to it.
+- redirect depth for the chain currently being executed,
+- the copies of stale matches that its background refresh fills, and
+- the running loaders it may still join.
 
 `LoadTransaction`, loader outcomes and tasks, and the pending session are
 labeled TypeScript tuples. They are deliberately not runtime state machines:
@@ -313,13 +324,17 @@ shape avoids repeating property names throughout the client loader. Changing a
 slot means updating the tuple declaration and every typed consumer together;
 it must not introduce a second owner or completion signal.
 
-Throwing `done` from a pending React match does not stop the transaction's work.
-Once the lane has reduced and projected, its successful destination is
-published inside the framework transition; that render acknowledgement then
-allows `done` to settle. `_commitPromise` is the internal promise backing public
-history/navigation completion. Current completion resolves it, and a
-superseding transaction can chain it forward, but it is also not permission to
-publish. These promises describe different wait relationships; `_tx` remains
+Completion has one promise for the whole router, `_settled`. Every commit and
+every load waits for it, and it resolves when a load ends that no other load has
+replaced, whether that load committed, was canceled by its own hook, or threw.
+The load that threw rejects its own caller. A replaced load never touches the
+promise: its callers wait for the successor, not for the work it left behind.
+
+React throws `_settled` from a pending match to retain the Suspense source tree.
+That does not stop the transaction's work. Once the lane has reduced and
+projected, its successful destination is published inside the framework
+transition; that render acknowledgement then allows the load to end. The promise
+is a wait relationship, not permission to publish: `_tx` remains
 the only client writer authority.
 
 Redirect depth transfers only through `router._redirects`. `followRedirect`
@@ -332,9 +347,24 @@ The latest `_tx` remains installed after it settles. Its presence is writer
 identity, not a loading flag; public loading state comes from router `status`
 and per-match `isFetching`.
 
-Installing a successor removes the predecessor's publication authority. The
-predecessor must still settle and release everything it owns; cancellation is a
-liveness mechanism, not a license to abandon cleanup.
+Nobody listens to the history while no provider is mounted. Every adapter
+therefore calls `openLocation` when it is mounted and has subscribed. It parses
+the history entry of that moment and replaces the URL by its canonical form, or
+loads the entry unless that is what the latest `_tx`, which can still be
+running, or the hydration has loaded. The key in the history state tells two
+entries of one URL apart. A hydration that left something open (`_handoff`)
+always needs a load, also when one was done before it. In Solid and Vue the
+mount effects of the page run before that. When one of them navigates and a
+blocker holds it up, the entry stays as it is until the blocker has answered.
+
+Installing a successor ends the predecessor. The successor aborts its controller
+and releases everything it still holds: private matches, refresh copies and
+reserved loaders. Nothing interrupts the replaced lane. It checks its signal
+after each wait and then returns without calling user code, publishing, or
+releasing anything. A wait that never settles therefore holds up nobody. The
+abort alone is not enough to end a lane: whoever aborts it also releases its
+work. That is `loadClientRoute` for a replaced load, `followRedirect` for a
+redirect that leaves the app, and `invalidate` or `clearCache` for a preload.
 
 Commit and cache handoff install the accepted semantic/cache recipients before
 releasing replaced resources. Releasing the last flight lease aborts a public
@@ -342,26 +372,27 @@ signal and can synchronously reenter user code, so an old generation must never
 be released while it still appears to be the accepted owner. The committed lane
 is also removed from the transaction's private ownership before publication.
 
-Every asynchronous navigation or presentation publication checks `_tx`
-immediately before the write. Background publication additionally checks the
-exact committed base array from which it was derived. Per-match cache admission
-is not lane publication: it requires the producing lane's controller to remain
-live and the cache entry captured during planning to remain the exact current
-entry. Navigation lanes use their transaction controller, while preloads use
-their independently owned controller. Private preload redirect continuation
-uses the active preload entry as its additional authority.
+Every asynchronous navigation, background or presentation publication checks
+`_tx`, or the signal of its transaction, immediately before the write. Per-match
+cache admission is not lane publication: it requires the producing lane's
+controller to remain live and the cache entry captured during planning to remain
+the exact current entry. The committed page must not hold the same loader
+generation either: a preload can finish after a navigation that joined its
+loader. Navigation lanes use their transaction controller,
+while preloads use their independently owned controller. Private preload
+redirect continuation uses the active preload entry as its additional authority.
 
 ## `beforeLoad`: execution and hydration
 
 `beforeLoad` context is not a cache.
 
-Client `beforeLoad` only publishes a fetching phase and installs a cancellable
-wait for thenables. A synchronous return or throw has no observable busy interval
-and costs no turn: the next guard runs in the same task. The cancellation check
-after the call covers a hook that navigates synchronously. A replacement that a
+Client `beforeLoad` only publishes a fetching phase and waits for thenables. A
+synchronous return or throw has no observable busy interval and costs no turn:
+the next guard runs in the same task. The lane checks its signal before every
+guard, which covers a hook that navigates synchronously. A replacement that a
 hook queues for a later microtask takes over at the lane's next wait: the guards
 that return synchronously have run by then, but no loader has started, because
-a loader checks for cancellation right before it starts.
+a loader that lost its last lease is skipped right before it starts.
 Promise detection assumes ordinary Promise behavior.
 
 A completed client preload never stores reusable `beforeLoad` output. When its
@@ -400,16 +431,14 @@ without rerunning it on the client. This applies to the server-rendered prefix
 in selective SSR; the unresolved client suffix follows normal navigation
 rules.
 
-Hydration is not a general `beforeLoad` cache. Its temporary handoff is valid
-only for the initial client load of the same document entry and exact committed
-owner; rejection, invalidation, or any later load returns to normal serial
-execution. The claim also requires the same raw browser href and history-state
-object. Finish-time match-ID validation proves that rematching still produced
-the accepted prefix; opaque router context and route-tree objects are not
-compared. That initial load may transfer the accepted hydration prefix and keep
-its transported context while it completes a selective-SSR suffix. A preload
-never claims this prefix. Frameworks must start the initial client load before
-descendant route code can preload; invoking a preload in the gap after raw
+Hydration is not a general `beforeLoad` cache. Its handoff is valid only for the
+first client load, for the history entry and the page that were hydrated, and
+while the committed prefix is the one that hydration published; rejection,
+another entry or page, invalidation, or any later load returns to normal serial
+execution. That first load continues the hydrated lane without matching again and
+keeps its transported context while it completes a selective-SSR suffix. A
+preload never claims the lane. Frameworks must start the initial client load
+before descendant route code can preload; invoking a preload in the gap after raw
 `hydrate()` and before that load is outside the supported handoff protocol.
 
 ## Loader data, cache entries, and flights
@@ -423,7 +452,8 @@ Successful loader-backed matches can be cached by match ID. Staleness,
 invalidation, `shouldReload`, stale reload mode, and GC policy decide whether a
 lane uses that data or requires a loader generation. A discoverable same-ID
 flight may satisfy that requirement, including when `shouldReload` returns
-`true`.
+`true`. A `shouldReload` that throws is a loader failure of its route. No running
+flight can replace it.
 
 Every eligible successful blocking loader task from a foreground navigation,
 development refresh, or preload attempts cache admission immediately after loader
@@ -480,10 +510,10 @@ use that newer loader generation. Its merged context and `beforeLoad`
 contribution have been removed; the merged chain is rebuilt from current parents
 and same-ID route-local context before `beforeLoad` reruns.
 
-Commit removes a cache entry when the accepted render prefix contains that ID,
-or when a successful match anywhere in the committed lane contains it. A
-non-success descendant below the render cutoff is only structural membership;
-it must not evict a newer same-ID cache generation.
+Commit removes the cache entry of every match in the committed lane that is not
+pending. Only a match below a failure can still be pending there: the load has
+nothing for it, so it must not evict a cache generation with the same ID. A
+background publication removes the entries of the matches that it refreshed.
 
 ### Same-ID in-flight work
 
@@ -497,52 +527,54 @@ lifetime.
 Two facts must remain separate:
 
 - registry membership means new consumers may join the flight;
-- a match lease means an existing consumer keeps the flight alive.
+- a lease means an existing consumer keeps the flight alive.
 
-Registry membership normally owns no lease. A successfully settled generation
+Registry membership owns no lease. A successfully settled generation
 may remain discoverable while at least one semantic or cached match owns it. A
 non-success outcome removes the exact current flight from the registry as it
 settles; existing leases keep that outcome alive only for consumers that already
 joined, while later planners start a fresh generation. Releasing the last lease
 removes a successful generation only if it is still the current registry entry,
 then aborts its controller. Every copied semantic match that retains a flight
-must acquire a lease, and every discarded match must release one exactly once.
+must acquire a lease or take over the one of the match it replaces, and every
+discarded match must release one exactly once.
 
-There is one short exception to normal zero-lease cleanup. When one navigation
-replaces another with the same match ID, the predecessor's loader flight can
-reach zero leases before the successor finishes `beforeLoad` and decides whether
-to reuse it. The direct transfer into the successor's private matches and its
-unconsumed loader plan both allow the flight to remain discoverable. The same
-grace period applies if another same-ID flight loses its final lease while the
-plan waits for a guard. This decision does not depend on public `isFetching`.
-Merely having a current `_tx` is not enough to retain a zero-lease flight.
+A load also leases what it may still join. When one navigation replaces another
+with the same match ID, the predecessor lets go of its loader before the
+successor has finished `beforeLoad` and decided whether to use it. A transaction
+therefore starts by leasing the flights that new consumers could join for its
+match IDs at that moment, whoever started them (`reserved`). This decision does
+not depend on public `isFetching`.
 
-The transaction's `planning` slot represents this grace period. It is set when
-the transaction is created and cleared synchronously before its loaders are
-planned. The successor either acquires the discoverable flight or one sweep
-removes and aborts it. A lane with no `beforeLoad` reaches loader planning
-before contextualization yields; an asynchronous `beforeLoad` keeps the grace
-period visible until it settles. Preloads neither create nor sweep this
-navigation-only reservation. An explicit `shouldReload: false` declines the
-flight, while invalidation removes discovery for selected IDs before starting
-the replacement load. No counter or completion promise represents the grace
-period.
+These leases end as soon as the lane has planned its loaders. Flights that it
+did not join and that nothing else uses leave the registry and are aborted. A
+lane that fails before that point ends its reservation in the same way. When a
+lane is replaced, its successor first takes its own leases and then releases all
+of the old lane, so only the flights that the successor may join survive. A
+redirect within the app is replaced like any other load: the loaders of layouts
+that both destinations share keep running. A lane without `beforeLoad` plans
+before contextualization yields; an asynchronous `beforeLoad` extends the
+reservation until it settles. Preloads reserve nothing. An explicit
+`shouldReload: false` declines the flight, while invalidation removes discovery
+for selected IDs before starting the replacement load. A flight that fails while
+it is only reserved ends at once: nobody waits for its outcome, and the lane
+starts a fresh generation.
 
 Releasing a set of matches is deliberately two-phase. First every outgoing
-match drops its `_flight` lease and every zero-owner generation not reserved by
-the current transaction is removed from the discovery registry. Only after the
-entire outgoing set is detached are the collected flight controllers aborted.
-Do not interleave one flight abort with detaching later matches in the same
-replacement: an abort listener can synchronously reenter, and that load must
-observe every logically removed lease and registry entry as already gone.
+match drops its `_flight` lease and every generation without another lease is
+removed from the discovery registry. Only after the entire outgoing set is
+detached are the collected flight controllers aborted. Do not interleave one
+flight abort with detaching later matches in the same replacement: an abort
+listener can synchronously reenter, and that load must observe every logically
+removed lease and registry entry as already gone.
 
 A successful accepted match may keep its lease after the loader promise has
 settled. This keeps the loader's public `AbortSignal` alive for that semantic
 generation. The signal aborts when the last active or cached owner is replaced,
 unloaded, expired, or discarded; promise settlement alone does not end it.
 
-Loader error normalization, including route `onError`, runs once while the exact
-flight still has a match lease. The terminal flight leaves the discovery
+Loader error normalization, including route `onError`, runs once while a match
+still leases the exact flight. The terminal flight leaves the discovery
 registry before normalization, so a navigation reentered by `onError` starts a
 fresh generation. Releasing every match before a late rejection makes the
 generation semantically discarded; abort-triggered rejection must not call user
@@ -554,20 +586,22 @@ A planned match holds only the lease for the accepted generation copied from
 cache or committed state. After `beforeLoad` and `shouldReload` decide that a
 loader will run, it may synchronously acquire the registry's latest different
 same-ID generation. It never reacquires its own accepted generation merely to
-avoid a requested reload. A blocking reload replaces the accepted lease with
-the donor; a background reload keeps accepted data visible and gives the donor
-lease to its private candidate. This one lookup covers work started by active
-preloads, navigation, and background refresh without scanning those owners.
+avoid a requested reload. A blocking reload replaces the accepted lease with the
+donor and hands the old one to the reservation, so nothing is aborted in the
+middle of planning; a background reload keeps accepted data visible and gives
+the donor lease to its private candidate. This one lookup covers work started by
+active preloads, navigation, and background refresh without scanning those
+owners.
 
 Active preload flights need no special handoff. Their speculative matches keep
 positive leases until the preload settles or is canceled, so another lane can
 discover and acquire the flight without adopting the preload lane.
 
 Consumers already joined to one loader flight observe its single normalized
-outcome, including error and not-found. Per-lane cancellation can stop only that
-consumer's wait. A non-success flight retires from discovery at settlement, so
-only lanes planned afterward retry. Redirect remains control flow and is never
-cached as loader data.
+outcome, including error and not-found. A replaced lane loses its lease and
+ignores that outcome; the other consumers do not notice. A non-success flight
+retires from discovery at settlement, so only lanes planned afterward retry.
+Redirect remains control flow and is never cached as loader data.
 
 ### Semantic parent chain
 
@@ -618,7 +652,7 @@ The component of the selected view is then prepared before the lane commits.
 Internal work normalizes returned and thrown values into a small closed set:
 
 ```text
-success | error | not-found | redirect | canceled/skipped
+success | error | not-found | redirect | skipped (server only)
 ```
 
 Redirect and cancellation are control flow, not committed match statuses.
@@ -636,22 +670,22 @@ not run functional updaters twice.
 Client loader flights retain the raw redirect because a flight can be shared.
 Each consuming lane materializes that redirect against its own location and
 policy before exposing the lane-owned task outcome to settlement and reduction.
-The redirect object itself is not copied: a destination that an output rewrite
-moves to another origin is written to the thrown redirect.
+The redirect object itself is not copied: the lane writes the location it starts
+from, and the URL of a destination that loads a document, to the thrown redirect.
 Router cancellation and request abort bypass `onError`. Aborting the
 `AbortController` exposed to a loader is not by itself proof that the router
 discarded the work: a still-owned loader may fulfill or reject afterward, and
 that settlement is normalized normally. On the client, zero flight leases prove
 that an aborted generation was discarded. On the server, the request signal
 proves request cancellation, while the already selected failure/control outcome
-proves that an aborted descendant is obsolete. The client calls a discarded
-non-result `canceled`, while the server calls it `skipped`; neither is a
-publishable terminal state.
+proves that an aborted descendant is obsolete. The server calls such a
+non-result `skipped`; it is not a publishable terminal state. The client needs
+no outcome for it, because a lane that was replaced does not look at what its
+waits return.
 The transaction controller exposed to client `context` and `beforeLoad` is
-router-owned; route code may observe its signal but must not abort it. A canceled
-client lane has therefore already lost writer authority to a successor.
-Canceled client lanes release only their private work; the transaction that
-superseded them owns presentation and completion.
+router-owned; route code may observe its signal but must not abort it. An aborted
+client lane has therefore already lost writer authority to a successor, which
+owns its remaining work, presentation and completion.
 
 The client and server use the same failure selection and placement rules.
 
@@ -801,14 +835,13 @@ the client reconstructs hidden descendants without executing them.
 
 Pending UI is presentation, not partial semantic commit.
 
-An exact successful match remains successful while `beforeLoad` or a blocking
-loader revalidates it only when the same successful, non-not-found prefix is in
-both the transaction's committed base and its starting presentation.
-`isFetching` exposes that work without replacing its rendered UI. A cache-only
-success, a different match ID, or a success hidden below a terminal boundary has
-no retained presentation and remains eligible for pending UI. Explicit
-force-pending invalidation already changes the committed generation to pending
-and therefore overrides retention.
+A match that is on screen as a success when a load starts stays there while its
+`beforeLoad` or a blocking loader runs again. This also holds in a presentation
+that is not committed, such as a layout above the pending UI of its page.
+`isFetching` exposes that work without replacing its rendered UI. A different
+match ID, or a success below an outlet in which the committed page shows a
+failure, does not count as on screen and remains eligible for pending UI. So
+does a match that `invalidate({ forcePending: true })` selected.
 
 A retained layout also stays while the code of the error or not-found view for a
 failure below it loads. A layout that is not on screen yet can show its pending
@@ -836,7 +869,7 @@ blocking work.
 
 When pending is offered:
 
-- the owning transition takes a flight-free snapshot of the complete
+- the owning transition takes a snapshot without leases of the complete
   destination lane when its callback runs, so a deferred callback includes
   guard or loader work that started after scheduling;
 - the selected boundary is marked pending;
@@ -848,6 +881,11 @@ There is one pending session in `router._pending` and one absolute deadline:
 ```text
 reveal deadline -> exact render acknowledgement -> minimum-visible deadline
 ```
+
+A session belongs to one match ID and ends when a load commits. A load that is
+replaced or redirected leaves it to its successor, which either takes it over or
+selects another match and starts its own. A timer that fires for a replaced load
+does nothing.
 
 The session also remembers the pending component identity. An active client
 lane loading a lazy route chunk can install a more specific `pendingComponent`
@@ -875,10 +913,11 @@ failure.
 
 Core considers actual non-success matches and an exact pending presentation in
 route order. A match hidden below a displayed failure is not presented, even
-when it is still `pending`. An earlier ineligible successor boundary therefore
-retires the old clock without replacing the painted fallback, and a later
-occurrence of that old boundary in the same transaction cannot resurrect its
-minimum.
+when it is still `pending`. An earlier boundary without pending UI ends the
+minimum of a deeper fallback that is already painted, without replacing it. Once
+the deeper boundary is the first unresolved one again, core publishes the lane
+of the current transaction there, but the minimum does not start again. A
+fallback that was never shown keeps its reveal deadline.
 
 Hydration or a redirect can leave an already visible pending presentation
 without a pending session that owns its original acknowledgement. When there is
@@ -927,10 +966,9 @@ effect acknowledges only that reference. A suspended older render can therefore
 never satisfy a newer receipt merely because its IDs or statuses look the same.
 No generation counter or structural signature is needed.
 
-Solid awaits its transition, and Vue awaits its render tick. For an
-already-settled Solid mount, history subscription remains before the route tree
-while a post-match notifier emits the initial `onRendered` event after
-descendant mount effects.
+Solid awaits its transition, and Vue awaits its render tick. Their mount hooks
+run after those of the page and emit the initial `onRendered` event of an
+already-settled router.
 
 React assumes one provider and one router. Keeping the tuple on that router lets
 the render tree and core share the exact same receipt without component-local
@@ -944,10 +982,13 @@ strand the acknowledgement promise.
 
 `isFetching` is public presentation state. It is observable during asynchronous
 `beforeLoad`, normal loaders, and background loader refreshes. A phase change
-replaces only the matching live route atom, not a previous snapshot or the
-renderer's publication. New plans start with no inherited fetching phase.
-When filtering an invalidation of the displayed committed lane, use its live
-progress, not the phase captured when it was offered.
+replaces the match in `stores.matches`, not in a previous snapshot or in the
+renderer's publication. The committed match changes its phase together with the
+presented one, so the filter of an invalidation sees live progress. A load ends
+the phases that the load before it left behind. While the next page suspends in a
+Solid transition, the Solid adapter writes phases inside that transition: a
+write from outside would replace the matches of the next page with a list that
+was derived from the page still on screen.
 
 For a foreground navigation this means the destination match exposes its phase
 once the destination lane is presented. Before pending publication, a
@@ -967,35 +1008,30 @@ start until the foreground transition acknowledgement settles. A fast refresh
 therefore cannot replace the exact generation that the framework still needs to
 acknowledge.
 
-When background tasks exist, the lane starts observing their settlement as
-soon as its foreground work is reduced and returns the function that finishes
-the refresh. The transaction calls it after the foreground acknowledgement, so
-a refresh that already settled publishes at once. A redirect from a refreshing
-match must be seen when it settles, which is why the observer is not created
-later. The function checks ownership itself; holding it does not grant
-permission to publish or define when the lane is complete.
+When background tasks exist, the lane returns the function that finishes the
+refresh. The transaction calls it after the foreground acknowledgement, so a
+refresh that already settled publishes at once. The function checks ownership
+itself; holding it does not grant permission to publish or define when the lane
+is complete.
 
 Background work starts from an exact committed base. Before projection it uses a
 fully private lane, including clones of untouched matches, so asynchronous asset
-hooks cannot mutate committed objects without a store publication.
+hooks cannot mutate committed objects without a store publication. The clones
+hold no leases of their own. Once published, they take over those of the
+matches they replace.
 
-Final background publication requires both:
-
-```text
-router._tx is the owner
-router._committed is the exact base
-```
-
-If either check fails, the entire staged lane is discarded and all candidate
-and clone resources are released. A successful background publication replaces
-the semantic/presented lane atomically but does not change location, foreground
-status, or foreground navigation lifecycle events.
+Final background publication requires that the transaction is still current.
+Whatever else replaces the committed lane starts a load, and that load ends this
+one. The entire staged lane is then discarded; the new load has already released
+its candidates. A successful background publication takes them out of the
+transaction and replaces the semantic/presented lane atomically but does not
+change location, foreground status, or foreground navigation lifecycle events.
 
 Foreground completion does not join background publication. After the
 foreground acknowledgement, the refresh continues independently and may publish
 before or after `resolvedLocation`, `idle`, and `onResolved`. Active work
 remains publicly observable through `isFetching`; any later publication still
-requires the owner/base identity check.
+requires the check of the transaction.
 
 An error or not-found from background work also stays private through reduction
 and projection, then may atomically replace the successful base with the full
@@ -1004,7 +1040,9 @@ membership, so background publication does not synthesize leave/enter lifecycle
 events. It is not published incrementally.
 
 Background redirects use the same control-flow and ownership rules as foreground
-redirects. A losing background lane cannot redirect.
+redirects. A losing background lane cannot redirect. The redirect of a match
+that the page does not show is ignored: the match keeps its stale data and loads
+again once it is shown.
 
 ## Invalidation, cache clearing, and development refresh
 
@@ -1013,17 +1051,17 @@ transaction path. It does not turn `stores.matches` into a planning lane.
 
 Filtered invalidation evaluates committed, cached, active-transaction, and
 active-preload matches and collects the selected match IDs. Every committed and
-cached generation with one of those IDs is made invalid. Cached matches are
-already settled successes, so their data owner is marked invalid in place.
-Matching active preload owners are retired first, which prevents older
-speculative work from clearing that stale mark or publishing fresh cache data;
-the lane signal remains the publication fence if its loader outcome already
-fulfilled. The loader discovery entry is also detached before the superseding
-load. Unselected preload lanes remain active. This ID-wide rule prevents a
-cache-first or in-flight same-ID generation from escaping invalidation merely
-because a different generation was the one passed to the filter. Route context
-retains same-ID cacheability across this replacement and needs no separate
-invalidation marker.
+cached generation with one of those IDs is replaced by an invalid copy, which
+takes over its flight lease. The loader discovery entries are detached, and
+matching active preloads are retired with their matches, before the superseding
+load starts. This prevents older speculative work from clearing the stale mark
+or publishing fresh cache data; the lane signal remains the publication fence if
+its loader outcome already fulfilled. A retired preload resolves with nothing
+once its current wait settles. Unselected preload lanes remain active. This
+ID-wide rule prevents a cache-first or in-flight same-ID generation from
+escaping invalidation merely because a different generation was the one passed
+to the filter. Route context retains same-ID cacheability across this
+replacement and needs no separate invalidation marker.
 
 Invalidated successful data may remain visible until pending or terminal
 publication, depending on reload mode. Error/not-found generations reset through
@@ -1031,38 +1069,39 @@ the same loading protocol rather than becoming cache successes.
 
 Cache clearing first snapshots every selected cache match and active preload so
 a throwing public filter changes no authority. It then prunes both authorities
-and directly releases every discarded match lease. When the last lease is
-discarded, cache clearing removes the discovery entry
-instead of preserving the normal zero-owner navigation handoff. Only after all
-leases and discovery entries are detached does it abort the collected flight and
-preload-lane controllers. A public loader signal can synchronously reenter from
-its abort listener; that reentrant load must observe the cleared authorities and
-every removed lease as already detached. Unselected concurrent preloads keep
-shared flights discoverable, and every later cache admission must still have a
-live producing-lane signal and pass the per-match cache-entry identity check
-captured during planning. Cache clearing does not cancel the current transaction,
-so an active navigation loader that settles afterward may establish a new cache
-generation. Invalidation is the API that replaces active semantic generations.
+and releases every discarded match lease together with the reservations that the
+current load has for the same flights: a navigation that still runs its guards
+must not join a cleared loader. Only after all leases and discovery entries are
+detached does it abort the collected flight and preload-lane controllers. A
+public loader signal can synchronously reenter from its abort listener; that
+reentrant load must observe the cleared authorities and every removed lease as
+already detached. Unselected concurrent preloads and reservations keep their
+flights discoverable, and every later cache
+admission must still have a live producing-lane signal and pass the per-match
+cache-entry identity check captured during planning. Cache clearing does not
+cancel the current transaction, so an active navigation loader that settles
+afterward may establish a new cache generation. Invalidation is the API that
+replaces active semantic generations.
 
 Development refresh is deliberately aggressive about reuse. It removes all
 loader flights from discovery, discards active preloads and cache entries, and
 rematches with committed/cache reuse disabled so obsolete params, context,
 loader data, or projected assets cannot seed the refreshed lane. Selected cache
-and preload resources are detached before their controllers are aborted.
+and preload resources are detached before their controllers are aborted. A
+refresh also replaces the committed array, which refuses a hydration handoff.
 
 Before publication, a failed or superseded refresh leaves the painted
 presentation alone because its candidate is still private. Once published, the
 refresh is the accepted semantic and presentation generation even while exact
 framework acknowledgement is pending. Publication uses the ordinary commit
-ownership transfer, releases the replaced generation immediately, consumes any
-obsolete hydration handoff, and retains no prior cache or presentation
-checkpoint.
+ownership transfer, releases the replaced generation immediately, and retains no
+prior cache or presentation checkpoint.
 
 A rapid successor refresh rematerializes again, settles the older framework
 receipt as `false`, and owns convergence and public completion through the same
-`_tx` and `awaitCurrent` chain as ordinary navigation. The older transaction
-releases only private background work that did not transfer. No refresh has
-authority to restore a predecessor or resolve a successor's commit promise.
+`_tx` and `_settled` promise as ordinary navigation. Taking over also releases
+the private background work of the older transaction. No refresh has authority to
+restore a predecessor or settle the router for a successor.
 
 ## Speculative preloading
 
@@ -1099,8 +1138,10 @@ it compares the current cache entry for its match ID with the entry captured whe
 that task was planned. It cannot overwrite a cache generation installed since
 that plan. Admission does not wait for whole-lane success. A distinct successful
 generation may coexist with an older committed same-ID generation; this changes
-future planning precedence, not current presentation. A duplicate sharing the
-already accepted flight is discarded.
+future planning precedence, not current presentation. A preload that shares the
+loader of a stale cached page with the navigation to it admits nothing once that
+navigation committed: the commit removed the entry the preload was planned with.
+Otherwise the visited page would be as fresh as a preloaded one.
 
 `preloadRoute` also works on a server router. It runs the same speculative
 protocol with `preload: true`, returns its matches, and does not replace the
@@ -1197,7 +1238,7 @@ If a functional `ssr` option throws, the inherited/default policy is established
 before calling it. The failure therefore retains the correct boundary
 renderability instead of leaving `ssr` undefined. A value thrown by the policy
 is an ordinary serial failure of its route: route context and `beforeLoad` of
-that route do not run.
+that route do not run, and its error view reads the context of its parents.
 
 Shell mode resolves and dehydrates the root semantic match while the presented
 server lane may include the first client-only pending boundary and its
@@ -1206,26 +1247,28 @@ descendants. This permits server and initial client presentation to agree.
 ## Hydration handoff
 
 Hydration reconstructs server work; it does not run a competing hydration
-loader. While reconstruction is asynchronous, its controller is `_preflight`.
-Under the framework-supported startup order, `RouterClient` finishes hydration
-before mounting the provider that starts the initial client load, so no client
-transaction or descendant preload competes with reconstruction. Core does
-not enforce that ordering as a blanket guard. A navigation can supersede hydration
-by installing a new `_preflight`; a preload started directly in this gap is
-unsupported rather than blocked.
+loader. Its controller is `_preflight`, like that of any load that has not
+started yet. Under the framework-supported startup order, `RouterClient`
+finishes hydration before mounting the provider that starts the initial client
+load, so no client transaction or descendant preload competes with
+reconstruction. Core does not enforce that ordering as a blanket guard. A
+navigation can supersede hydration by installing a new `_preflight`; a preload
+started directly in this gap is unsupported rather than blocked.
 
-The identity of `_preflight` proves that reconstruction is still current. A
-replacement installs itself before aborting the prior controller. The same
-controller interrupts asynchronous application hydration and chunk work, and
-every asynchronous phase checks that identity before mutating or publishing.
+A replacement installs itself before aborting the prior controller. The signal
+is checked after every wait of the hydration (the application's `hydrate` hook,
+route code, `head` and `scripts`) and after every `context` hook, so a replaced
+hydration neither mutates nor publishes. `hydrate()` then waits for the load that
+replaced it, and no longer for the page that this load leaves, which can still
+need a slow route file. Frameworks mount the application once `hydrate()`
+settles, and without committed matches they would mount it without a page.
 
-Once hydration has accepted a semantic prefix and is ready to publish it,
-`_preflight` is no longer the right authority: no planning operation is in
-progress, but the first normal client load may still need to continue that
-prefix. Hydration therefore installs `_handoff`, a temporary two-phase transfer,
-and detaches its controller from `_preflight`. The handoff is the one owner that
-can decide whether the initial load may continue the prefix; it is not a second
-completion promise or a general cache.
+Once hydration has published, the first normal client load may still need to
+continue its lane. Hydration then gives up `_preflight` and installs `_handoff`,
+a function that works once. It is not a second completion promise or a general
+cache. A lane that needs nothing from the client has no handoff: its controller
+stays in `_preflight`, and the next load aborts it like that of any replaced
+load.
 
 The client router is fresh when hydration begins. Application `hydrate` hooks
 may restore external integration state or update router options, but must not
@@ -1238,16 +1281,16 @@ The high-level process is:
 2. match a fresh candidate lane for the browser location,
 3. accept the identity-compatible serialized lane as the ordered prefix
    guaranteed by the document protocol,
-4. copy server loader data, `beforeLoad` context, terminal state, and effective
-   SSR policy into private candidates, and install each transported effective
-   SSR value on its route so a functional server policy is not re-evaluated,
-5. prepare the route code required by the accepted prefix and any selected
-   terminal boundary concurrently; a `route.lazy()` file that cannot be
-   imported rejects `hydrate()`,
-6. rebuild route context parent-first,
-7. project client `head` and `scripts` through the same projection
+4. match by match from the root, copy server loader data, `beforeLoad` context,
+   terminal state, and effective SSR policy into the private candidate, install
+   the transported effective SSR value on its route so a functional server policy
+   is not re-evaluated, and rebuild the route context,
+5. prepare the route code required by the accepted prefix, any selected
+   terminal boundary and the pending UI of the first open match concurrently; a
+   `route.lazy()` file that cannot be imported rejects `hydrate()`,
+6. project client `head` and `scripts` through the same projection
    function used after a normal client load, and
-8. publish accepted semantic work and the complete structural presentation.
+7. publish accepted semantic work and the complete structural presentation.
 
 Hydration relies on the framework transport contract. For normal and selective
 SSR, the data was produced for the exact document URL by the same route build,
@@ -1258,9 +1301,11 @@ serialize a second URL identity. Instead, hydration bounds reconstruction to
 the local lane and validates every transported position with a compact match ID.
 
 A mismatch ends the accepted prefix and leaves the local suffix for normal
-client loading. A longer server lane is accepted only through a local global
-not-found boundary that already caps the branch; otherwise no transported
-prefix is accepted. A terminal server error, not-found, or global not-found caps
+client loading. A document can be rendered for another URL, for example a static
+404 page. When the local URL matches nothing, only the lane through the match
+that displays this is accepted. A server lane that is longer without such a
+match has no accepted prefix. A terminal server error, not-found, or global
+not-found caps
 client execution so omitted descendants do not run. The client still creates
 those descendants as structurally matched but unexecuted matches. A loaderless
 descendant may initially have `status: 'success'`, so status alone does not prove
@@ -1281,15 +1326,17 @@ Every executed context, `head`, and `scripts` hook nevertheless receives the
 complete locally matched candidate lane. Hook arguments describe structural
 membership; the accepted prefix describes execution authority.
 
-If route-context reconstruction fails, hydration preserves only the
-successfully reconstructed committed prefix. The public presentation still
-contains the complete locally matched lane, so a terminal server boundary does
-not make route membership disappear while its client reconstruction is
-retried. Transported loader data of the retired matches is dropped. Because
-`resolvedLocation` remains unset, normal initial client loading runs the failed
-route and the unresolved suffix again. Only a match that shows its own failure
-is kept without its context. A layout that displays the failure of a descendant
-still renders its page, so it is retried like any other match.
+If route-context reconstruction fails, hydration commits only the matches above
+the failed one. The public presentation still contains the complete locally
+matched lane, so a terminal server boundary does not make route membership
+disappear while its client reconstruction is retried. The initial client load
+continues from the failed match: it calls `context` again and reports a failure
+like any other. The guards of the committed matches do not run again. Nothing
+that the server sent for the matches below the failed one is used, neither data
+nor a failure: they load like matches the server does not know. Only a match that
+shows its own failure is kept without its context. A layout that displays the
+failure of a descendant still renders its page, so it is retried like any other
+match.
 
 For a non-terminal selective-SSR handoff, the semantic committed prefix is the
 complete contiguous transported prefix accepted as resolved. The first
@@ -1313,49 +1360,21 @@ loading unreachable client chunks. If reconstruction fails, only the accepted
 prefix is committed as described above; the complete branch remains
 presentation, not semantic reuse authority.
 
-Only the subsequent normal client load may transfer the whole hydration
-prefix, and only while the exact committed-prefix owner, raw history-state
-object, browser href, and live hydration controller remain current with no
-active transaction. Core captures the raw browser href and history-state object
-so a reentrant navigation from an initial lifecycle event cannot hand the old
-document's work to a successor location. Finish also validates the transported
-match IDs against the newly matched lane. Core does not coordinate speculative
-work started between raw `hydrate()` and that load; framework adapters own the
-supported ordering.
+Only the first normal client load may take over the hydrated lane, and only
+while the browser is at the history entry that was hydrated, a rewrite still
+leads that entry to the same page, the committed array is the one that hydration
+published, and the hydration controller is live. The load asks after its public
+navigation events, because a listener can navigate, change the history state or
+invalidate. It asks instead of matching: it gets private copies of all matches,
+the hydration controller, and the number of matches that need nothing from the
+client. The first open match keeps the route context that hydration built for its
+pending UI, and one signal owns the continuation. Core does not coordinate
+speculative work started between raw `hydrate()` and that load; framework
+adapters own the supported ordering.
 
-The two-phase transfer proceeds as follows:
-
-1. Before public navigation events or matching, the initial client-load planner
-   probes the handoff without consuming it.
-2. It installs its own `_preflight`, emits the events, matches a private lane,
-   and asks the handoff to finish the transfer.
-3. Finish revalidates handoff identity, transaction absence, hydration
-   controller liveness, captured location identity, and the exact committed
-   owner.
-4. On rejection, the handoff clears itself before aborting its controller,
-   so abort listeners cannot reenter and claim a rejected handoff.
-5. On acceptance, the accepted matches replace the planner's private copies. A
-   successfully reconstructed terminal handoff owns the complete local branch,
-   even though its SSR payload was prefix-capped, so it has no local suffix to
-   remove. For a non-terminal handoff, the remaining suffix stays in the lane
-   and transfers to the hydration controller so one signal owns the
-   continuation.
-6. The handoff remains available across synchronous reentrancy until the
-   current load installs `_tx`. That load installs `_tx` before clearing the
-   handoff; stale planners may release only their own private work.
-
-This ordering closes the gap between hydration publication and client
-transaction installation without making the handoff an independent completion
-authority. If reconstruction is superseded before publication, the `_preflight`
-identity check aborts its private work. If the published handoff becomes
-incompatible, its failed identity check retires the hydration controller
-and starts normal client loading from a fresh preflight.
-
-Development refresh rematerializes instead of claiming the prefix. Its
-transaction carries the existing handoff only until refreshed matches publish;
-that one-way publication consumes the handoff and retires the hydration
-controller before lifecycle reentrancy. A refresh superseded before publication
-leaves the handoff for its rematerializing successor.
+The handoff clears itself before it refuses, and a refusal aborts the hydration
+controller, so an abort listener that starts another load cannot claim the lane.
+The refused load then matches from scratch with its own preflight controller.
 
 Generic framework `RouterClient` components signal streaming hydration
 completion after the hydration attempt settles, including rejection. This
@@ -1366,8 +1385,7 @@ Each framework owns one module-level hydration promise for the document. The
 SSR protocol provides one global bootstrap and one `RouterClient`; additional
 client-only routers use `RouterProvider` and do not independently consume that
 bootstrap. The promise deduplicates framework rendering/replay only. It replaces
-neither `_preflight` reconstruction authority nor `_handoff`
-continuation authority.
+neither `_preflight` nor `_handoff`.
 
 ## Change checklist
 
@@ -1380,8 +1398,8 @@ algorithm here.
 - Does every asynchronous write recheck its exact owner immediately before the
   write: `_tx`, `_preflight`, `_handoff`, an active-preload controller, or the
   request signal?
-- Does a background publication check both its `_tx` and the exact `_committed`
-  base from which it was derived?
+- Does a background publication check that its `_tx` is still current? Does
+  everything else that replaces `_committed` start a load?
 - If an abort, lifecycle callback, or store publication can synchronously
   reenter, are replacement owners installed and discarded resources detached
   before that callback can run?
@@ -1414,13 +1432,13 @@ algorithm here.
 - Are redirects materialized while their source route owns target-construction
   errors, with shared flights retaining only the raw redirect and each lane
   building its own target once?
-- Is a lane canceled only by a wait that rejected with its own signal, and does
-  a canceled lane release every private background candidate without changing
-  presentation?
+- Does a replaced lane end after its current wait without calling user code,
+  publishing, or releasing anything? Does the code that aborts a lane also
+  release its matches, refresh copies, and reserved loaders?
 - Does pending or terminal publication retain the complete structural branch
   while rendering and outputs apply their relevant cutoff, including the
   selective-SSR hydration asset-prefix exception?
-- Are pending snapshots flight-free, and do reveal/minimum timing remain owned
+- Do pending snapshots own no leases, and do reveal/minimum timing remain owned
   by one transferable pending session?
 - Do projection failures remain logged and swallowed, and does `isFetching`
   clear on every success, failure, cancellation, and supersession path?
@@ -1434,9 +1452,9 @@ algorithm here.
 - Does hydration validate transported match IDs, execute only the accepted
   prefix, retain the complete local branch, and preserve any verified
   `'data-only'` asset prefix?
-- Does the initial-load handoff revalidate its controller, browser history entry,
-  committed owner, and rematched IDs? Do framework adapters still obey the
-  no-preload startup gap described above?
+- Does the handoff check its controller, the history entry and its page, and the
+  committed owner? Do framework adapters still obey the no-preload startup gap
+  described above?
 
 If a fix fails one of these checks, consolidate ownership instead of layering a
 special case on top.
@@ -1461,7 +1479,7 @@ Useful assertions include:
 - absence of stale data/assets after supersession; and
 - framework acknowledgement tied to the actual rendered destination.
 
-While `tx.done` suspends a pending React destination, React may retain the previous
+While `_settled` suspends a pending React destination, React may retain the previous
 source tree in the DOM but hide it. Pending tests should assert visible user
 content, not physical absence of the old route's nodes.
 

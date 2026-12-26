@@ -349,6 +349,7 @@ describe('public presentation lane contracts', () => {
 
       retainedReady.resolve()
       await secondPageStarted
+      await vi.advanceTimersByTimeAsync(0)
       expect(screen.getByText('Loading page')).toBeInTheDocument()
       expect(screen.getByText('Root revision 2')).toBeInTheDocument()
 

@@ -10,6 +10,7 @@ import {
   Link,
   Outlet,
   RouterProvider,
+  createControlledPromise,
   createMemoryHistory,
   createRootRoute,
   createRoute,
@@ -78,6 +79,37 @@ describe('useMatch', () => {
         expect(postsTitle).toBeInTheDocument()
       },
     )
+  })
+
+  test('the progress of another route does not select again', async () => {
+    let guard = Promise.resolve()
+    const select = vi.fn((match: { id: string }) => match.id)
+    const rootRoute = createRootRoute({ beforeLoad: () => guard })
+    const pageRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/page',
+      component: () => {
+        const id = useMatch({ from: '/page', select } as any) as () => any
+        return <p>{id()}</p>
+      },
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([pageRoute]),
+      history: createMemoryHistory({ initialEntries: ['/page'] }),
+    })
+    render(() => <RouterProvider router={router} />)
+    await screen.findByText('/page/page')
+    select.mockClear()
+
+    const gate = createControlledPromise<void>()
+    guard = gate
+    const load = router.load()
+    await waitFor(() =>
+      expect(router.state.matches[0]?.isFetching).toBe('beforeLoad'),
+    )
+    expect(select).not.toHaveBeenCalled()
+    gate.resolve()
+    await load
   })
 
   test('tracks presentation generations across replacement and re-entry', async () => {

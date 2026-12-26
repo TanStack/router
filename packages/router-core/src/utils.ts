@@ -530,17 +530,6 @@ export function isPromise<T>(
   )
 }
 
-export function findLast<T>(
-  array: ReadonlyArray<T>,
-  predicate: (item: T) => boolean,
-): T | undefined {
-  for (let i = array.length - 1; i >= 0; i--) {
-    const item = array[i]!
-    if (predicate(item)) return item
-  }
-  return undefined
-}
-
 /**
  * Re-encode characters that are unsafe in URL paths.
  * Includes ASCII control characters (0x00-0x1F, 0x7F) and a subset of the
@@ -622,7 +611,7 @@ export function getUrlScheme(url: string): string | undefined {
 // and control-character variants. Stop at the second separator so validation
 // does not scan or normalize the URL body.
 // eslint-disable-next-line no-control-regex
-export const protocolRelativePrefixRegex = /^[\x00-\x20]*[\\/][\t\n\r]*[\\/]/
+const protocolRelativePrefixRegex = /^[\x00-\x20]*[\\/][\t\n\r]*[\\/]/
 
 /**
  * Check if a URL string uses a protocol that is not in the allowlist or is

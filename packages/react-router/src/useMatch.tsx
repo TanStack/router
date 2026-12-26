@@ -17,7 +17,6 @@ import type {
   MakeRouteMatch,
   MakeRouteMatchUnion,
   RegisteredRouter,
-  RouterReadableStore,
   StrictOrFrom,
   ThrowConstraint,
   ThrowOrOptional,
@@ -168,23 +167,26 @@ export function useMatchField(
 
   const routeId = opts.from ?? nearestRouteId
   if (isServer ?? router.isServer) {
-    const match = router.stores.byRoute.get(routeId!)?.get()
+    const match = router.stores.byRoute?.get(routeId!)
     if (match) {
       const value = field ? match[field] : match
       return opts.select ? opts.select(value) : value
     }
   } else {
-    const store: RouterReadableStore<
-      AnyRouteMatch | Array<AnyRouteMatch> | undefined
-    > = field ? router.stores.published : router.stores.getMatchStore(routeId!)
+    const store = field ? router.stores.published : router.stores.matches
     // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
     const select = useStructuralSharing(opts, router)
+    let previous: AnyRouteMatch | undefined
+    let selected: unknown = dummyMatch
     // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-    const result = useSelector(store, (value) => {
-      const match = Array.isArray(value)
-        ? value.find((match) => match.routeId === routeId)
-        : value
-      return match ? select(field ? match[field] : match) : dummyMatch
+    const result = useSelector(store, (matches) => {
+      const match = matches.find((match) => match.routeId === routeId)
+      // The progress of another route changes the list but not this match.
+      if (match !== previous) {
+        previous = match
+        selected = match ? select(field ? match[field] : match) : dummyMatch
+      }
+      return selected
     })
     if (result !== dummyMatch) {
       return result

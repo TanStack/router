@@ -2773,6 +2773,40 @@ describe('Router rewrite functionality', () => {
     expect(router.state.location.pathname).toBe('/new-path')
   })
 
+  it('should show another page at the same address when the input rewrite changes its mind', async () => {
+    let page = '/welcome'
+    const rootRoute = createRootRoute()
+    const router = createRouter({
+      routeTree: rootRoute.addChildren(
+        ['/welcome', '/dashboard'].map((path) =>
+          createRoute({
+            getParentRoute: () => rootRoute,
+            path,
+            component: () => <h1>{path}</h1>,
+          }),
+        ),
+      ),
+      history,
+      rewrite: {
+        input: ({ url }): undefined => {
+          if (url.pathname === '/') {
+            url.pathname = page
+          }
+        },
+      },
+    })
+    render(<RouterProvider router={router} />)
+    await screen.findByRole('heading', { name: '/welcome' })
+    expect(window.location.pathname).toBe('/')
+
+    // The visitor signs in.
+    page = '/dashboard'
+    await act(() => router.invalidate())
+
+    await screen.findByRole('heading', { name: '/dashboard' })
+    expect(window.location.pathname).toBe('/')
+  })
+
   it('should handle input rewrite with complex URL transformations', async () => {
     const rootRoute = createRootRoute({
       component: () => <Outlet />,

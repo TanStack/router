@@ -211,6 +211,170 @@ describe('public client loading contracts', () => {
     expect(loading.isFetching).toBe('loader')
   })
 
+  test.each([false, true])(
+    'a navigation from an abort listener wins over the load that aborted (sync: %s)',
+    async (sync) => {
+      let replacement: Promise<void> | undefined
+      let signal: AbortSignal | undefined
+      const root = new BaseRootRoute({})
+      const page = new BaseRoute({
+        getParentRoute: () => root,
+        path: '/page',
+        beforeLoad: vi.fn().mockImplementationOnce(({ abortController }) => {
+          abortController.signal.addEventListener('abort', () => {
+            replacement = router.navigate({ to: '/other' })
+          })
+        }),
+        loader: ({ abortController }) => {
+          signal = abortController.signal
+          return new Promise(() => {})
+        },
+      })
+      const other = new BaseRoute({
+        getParentRoute: () => root,
+        path: '/other',
+      })
+      const router = createTestRouter({
+        routeTree: root.addChildren([page, other]),
+        history: createMemoryHistory({ initialEntries: ['/page'] }),
+      })
+      const initial = router.load()
+      await vi.waitFor(() => expect(signal).toBeDefined())
+
+      const second = router.load({ sync })
+      expect(replacement).toBeDefined()
+      expect(router.state.location.pathname).toBe('/other')
+      await Promise.all([initial, second, replacement])
+
+      expect(router.state.location.pathname).toBe('/other')
+      expect(router.state.matches.at(-1)?.routeId).toBe(other.id)
+      // Nothing needs the loader that the second load could have joined.
+      expect(signal?.aborted).toBe(true)
+    },
+  )
+
+  test('a load that is replaced before it starts calls no route hooks', async () => {
+    const context = vi.fn(() => ({}))
+    const beforeLoad = vi.fn()
+    const root = new BaseRootRoute({ context, beforeLoad })
+    const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+    const page = new BaseRoute({ getParentRoute: () => root, path: '/page' })
+    const router = createTestRouter({
+      routeTree: root.addChildren([home, page]),
+      history: createMemoryHistory(),
+    })
+
+    await Promise.all([router.load(), router.navigate({ to: '/page' })])
+
+    expect(router.state.matches.at(-1)?.routeId).toBe(page.id)
+    expect(context).toHaveBeenCalledOnce()
+    expect(beforeLoad).toHaveBeenCalledOnce()
+  })
+
+  test('a finished background refresh of a replaced navigation is not reused', async () => {
+    let loads = 0
+    const root = new BaseRootRoute({})
+    const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+    const page = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/page',
+      loader: () => ++loads,
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([home, page]),
+      history: createMemoryHistory(),
+    })
+    const loaded = () => router.state.matches.at(-1)?.loaderData
+    // The browser updates the page once it has captured the old one.
+    const captured = createControlledPromise<void>()
+    const browser = document as any
+    browser.startViewTransition = (update: () => Promise<void>) => ({
+      updateCallbackDone: captured.then(update),
+    })
+    try {
+      await router.load()
+      await router.navigate({ to: '/page' })
+      await router.navigate({ to: '/' })
+
+      const replaced = router.navigate({ to: '/page', viewTransition: true })
+      await vi.waitFor(() => expect(loads).toBe(2))
+      await router.navigate({ to: '/' })
+      captured.resolve()
+      await replaced
+
+      await router.navigate({ to: '/page' })
+      await vi.waitFor(() => expect(loaded()).toBe(3))
+    } finally {
+      delete browser.startViewTransition
+    }
+  })
+
+  test('a page whose component has to be prepared shows its refreshed data', async () => {
+    const loader = vi
+      .fn()
+      .mockReturnValueOnce('first')
+      .mockReturnValue('second')
+    const root = new BaseRootRoute({})
+    const page = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/',
+      loader,
+      component: Object.assign(() => null, { preload: async () => {} }),
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([page]),
+      history: createMemoryHistory(),
+    })
+    await router.load()
+    await router.load()
+    await vi.waitFor(() =>
+      expect(router.state.matches.at(-1)?.loaderData).toBe('second'),
+    )
+  })
+
+  test('a page stays stale when a preload and the navigation to it share a loader', async () => {
+    vi.useFakeTimers()
+    const refresh = createControlledPromise<string>()
+    const loader = vi
+      .fn()
+      .mockReturnValueOnce('first')
+      .mockReturnValueOnce(refresh)
+      .mockReturnValue('third')
+    const root = new BaseRootRoute({})
+    const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+    const page = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/page',
+      loader,
+      staleTime: 0,
+      preloadStaleTime: 30_000,
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([home, page]),
+      history: createMemoryHistory({ initialEntries: ['/page'] }),
+    })
+    const loaded = () => router.state.matches.at(-1)?.loaderData
+    await router.load()
+    await router.navigate({ to: '/' })
+
+    // The cached data is too old for a preload as well.
+    vi.advanceTimersByTime(30_000)
+    const preload = router.preloadRoute({ to: '/page' })
+    await router.navigate({ to: '/page' })
+    expect(loaded()).toBe('first')
+    refresh.resolve('second')
+    await preload
+    await vi.advanceTimersByTimeAsync(0)
+    expect(loaded()).toBe('second')
+    expect(loader).toHaveBeenCalledTimes(2)
+
+    // The page was visited, so preloadStaleTime no longer applies to it.
+    await router.navigate({ to: '/' })
+    await router.navigate({ to: '/page' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(loaded()).toBe('third')
+  })
+
   test('a replacement started by an abort listener can still adopt the first loader', async () => {
     const gate = createControlledPromise<string>()
     const loader = vi.fn(() => gate)
@@ -239,6 +403,100 @@ describe('public client loading contracts', () => {
     await Promise.all([initial, second, replacement])
     expect(router.state.matches[0]?.loaderData).toBe('ready')
     expect(loader).toHaveBeenCalledOnce()
+  })
+
+  test('a redirect target joins a loader that the redirecting load still runs', async () => {
+    const data = createControlledPromise<string>()
+    const signals: Array<AbortSignal> = []
+    const loader = vi.fn(
+      ({ abortController }: { abortController: AbortController }) => {
+        signals.push(abortController.signal)
+        return data
+      },
+    )
+    const root = new BaseRootRoute({})
+    const layout = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/app',
+      loader,
+    })
+    const oldPage = new BaseRoute({
+      getParentRoute: () => layout,
+      path: '/old',
+      loader: () => {
+        throw redirect({ to: '/app/new' })
+      },
+    })
+    const newPage = new BaseRoute({
+      getParentRoute: () => layout,
+      path: '/new',
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([layout.addChildren([oldPage, newPage])]),
+      history: createMemoryHistory({ initialEntries: ['/app/old'] }),
+    })
+    const initial = router.load()
+    await vi.waitFor(() =>
+      expect(router.state.location.pathname).toBe('/app/new'),
+    )
+    data.resolve('ready')
+    await initial
+    expect(router.state.matches).toMatchObject([
+      {},
+      { status: 'success', loaderData: 'ready' },
+      { routeId: newPage.id },
+    ])
+    expect(loader).toHaveBeenCalledOnce()
+    expect(signals[0]!.aborted).toBe(false)
+  })
+
+  test('a visited page is no longer a preload, also when its refresh fails', async () => {
+    const loader = vi
+      .fn()
+      .mockReturnValueOnce('first')
+      .mockRejectedValue(new Error('offline'))
+    const root = new BaseRootRoute({})
+    const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+    const page = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/page',
+      loader,
+      preloadStaleTime: 0,
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([home, page]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+    })
+    await router.load()
+    await router.preloadRoute({ to: '/page' })
+    await router.navigate({ to: '/page' })
+    expect(router.state.matches.at(-1)).toMatchObject({
+      loaderData: 'first',
+      preload: false,
+    })
+    await vi.waitFor(() =>
+      expect(router.state.matches.at(-1)?.status).toBe('error'),
+    )
+    expect(router.state.matches.at(-1)?.preload).toBe(false)
+  })
+
+  test('an invalidation is over after the next load, also for routes without a loader', async () => {
+    const root = new BaseRootRoute({})
+    const page = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/',
+      loader: () => 'data',
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([page]),
+      history: createMemoryHistory(),
+    })
+    await router.load()
+    await router.invalidate({ sync: true })
+    expect(router.state.matches.map((match) => match.invalid)).toEqual([
+      false,
+      false,
+    ])
   })
 
   test.each([

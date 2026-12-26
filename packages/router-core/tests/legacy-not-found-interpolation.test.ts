@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
-import { BaseRootRoute, BaseRoute } from '../src'
+import { BaseRootRoute, BaseRoute, retainSearchParams } from '../src'
 import { createTestRouter } from './routerTestUtils'
 import type { AnyRoute } from '../src'
 
@@ -95,6 +95,93 @@ test('does not reuse fallback params or loader data across tenants', async () =>
   } finally {
     history.destroy()
   }
+})
+
+test('the fallback stays for an unknown URL at another depth', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const root = new BaseRootRoute({})
+  const posts = new BaseRoute({ getParentRoute: () => root, path: '/posts' })
+  const loader = vi.fn(() => 'fallback data')
+  const legacy = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/404',
+    loader,
+    staleTime: Infinity,
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([posts]),
+    notFoundRoute: legacy,
+    history: createMemoryHistory({ initialEntries: ['/missing'] }),
+  })
+  await router.load()
+  expect(router.state.matches.map((match) => match.routeId)).toEqual([
+    root.id,
+    legacy.id,
+  ])
+  await router.navigate({ href: '/posts/missing' })
+  expect(router.state.matches.map((match) => match.routeId)).toEqual([
+    root.id,
+    posts.id,
+    legacy.id,
+  ])
+  expect(router.state.matches.at(-1)).toMatchObject({
+    cause: 'stay',
+    loaderData: 'fallback data',
+  })
+  expect(loader).toHaveBeenCalledTimes(1)
+})
+
+test('a fallback that is also a layout stays when its page changes', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const loader = vi.fn(() => ({}))
+  const root = new BaseRootRoute({})
+  const layout = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/layout',
+    loader,
+    staleTime: Infinity,
+    gcTime: 0,
+  })
+  const a = new BaseRoute({ getParentRoute: () => layout, path: '/a' })
+  const b = new BaseRoute({ getParentRoute: () => layout, path: '/b' })
+  const router = createTestRouter({
+    routeTree: root.addChildren([layout.addChildren([a, b])]),
+    notFoundRoute: layout as any,
+    history: createMemoryHistory({ initialEntries: ['/layout/a'] }),
+  })
+  await router.load()
+  await router.navigate({ to: '/layout/b' })
+  expect(loader).toHaveBeenCalledTimes(1)
+  expect(router.state.matches.map((match) => match.cause)).toEqual([
+    'stay',
+    'stay',
+    'enter',
+  ])
+})
+
+test('a link to an unknown URL follows the search rules of the fallback', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const root = new BaseRootRoute({
+    validateSearch: (search: { lang?: string }) => search,
+  })
+  const posts = new BaseRoute({ getParentRoute: () => root, path: '/posts' })
+  const legacy = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/404',
+    search: { middlewares: [retainSearchParams<{ lang?: string }>(['lang'])] },
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([posts]),
+    notFoundRoute: legacy,
+    history: createMemoryHistory({ initialEntries: ['/posts?lang=de'] }),
+  })
+  await router.load()
+
+  expect(router.buildLocation({ to: '/posts' }).href).toBe('/posts')
+  expect(router.buildLocation({ to: '/missing' }).href).toBe('/missing?lang=de')
+  expect(router.buildLocation({ to: '/posts/missing' }).href).toBe(
+    '/posts/missing?lang=de',
+  )
 })
 
 test('refreshes fallback segments when the route tree is replaced', () => {

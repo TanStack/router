@@ -996,6 +996,45 @@ test.each(['section', 'posts'] as const)(
   },
 )
 
+test('a shouldReload that throws is an error even while the loader already runs', async () => {
+  const failure = new Error('shouldReload failed')
+  const refresh = createControlledPromise<string>()
+  const loader = vi
+    .fn<() => Promise<string>>()
+    .mockResolvedValueOnce('old')
+    .mockReturnValueOnce(refresh)
+  const root = new BaseRootRoute({})
+  const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+  const posts = new BaseRoute({
+    getParentRoute: () => root,
+    path: 'posts',
+    loader,
+    shouldReload: ({ preload }) => {
+      if (!preload) {
+        throw failure
+      }
+      return true
+    },
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([home, posts]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  await router.load()
+  await router.preloadRoute({ to: '/posts' })
+  const preload = router.preloadRoute({ to: '/posts' })
+  await vi.waitFor(() => expect(loader).toHaveBeenCalledTimes(2))
+
+  const navigation = router.navigate({ to: '/posts' })
+  refresh.resolve('new')
+  await Promise.all([preload, navigation])
+
+  expect(router.state.matches[1]).toMatchObject({
+    status: 'error',
+    error: failure,
+  })
+})
+
 test.each(['root', 'section'] as const)(
   'a load error of the route that displays a URL miss wins over the miss (handler on %s)',
   async (handler) => {

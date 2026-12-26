@@ -21,7 +21,8 @@ import {
   preparePending,
 } from './load-client'
 import { waitForReason } from './await-signal'
-import { getLocationChangeInfo, lifecycleEnd } from './router'
+import { buildCanonicalLocation } from './mount'
+import { getLocationChangeInfo } from './router'
 import { isPromise } from './utils'
 import type { IndexedOutcome } from './load-client'
 import type { ParsedLocation } from './location'
@@ -147,6 +148,8 @@ async function executeServerLane(
     const route = getRoute(router, match)
     const options = route.options
     const parentSsr = matches[index - 1]?.ssr
+    // Also what the view of a failed policy or `context` hook reads.
+    match.context = parentContext
     try {
       if (router.isShell()) {
         match.ssr = route.id === rootRouteId
@@ -181,17 +184,16 @@ async function executeServerLane(
             )
           : undefined
       // Only a root without a `context` hook can own the router's snapshot.
-      match.context =
-        index || options.context
-          ? {
-              ...parentContext,
-              ...options.context?.({
-                ...hook!,
-                deps: match.loaderDeps,
-                context: parentContext,
-              }),
-            }
-          : parentContext
+      if (index || options.context) {
+        match.context = {
+          ...parentContext,
+          ...options.context?.({
+            ...hook!,
+            deps: match.loaderDeps,
+            context: parentContext,
+          }),
+        }
+      }
       const invalid = match.paramsError ?? match.searchError
       if (invalid !== undefined) {
         throw invalid
@@ -302,7 +304,7 @@ async function executeServerLane(
     }
     visible = failure[2]![1]
     shown = installFailure(matches, failure)
-    status = failure[1][0] === ERROR ? 500 : 404
+    status = isNotFound(failure[1][1]) ? 404 : 500
   }
   if (shown) {
     // Nothing below the match that displays a failure is rendered.
@@ -399,10 +401,9 @@ export async function loadServerRoute(
   router: AnyRouter,
   opts?: ServerLoadOptions,
 ): Promise<void> {
-  if (!opts?._skipLocationUpdate) {
-    router.updateLatestLocation()
-  }
-  const next = router.latestLocation
+  const next = opts?._skipLocationUpdate
+    ? router.latestLocation
+    : router.updateLatestLocation()
   const signal = opts?._signal
   let lane: Array<AnyRouteMatch> | undefined
   const abortLane = () => {
@@ -413,14 +414,9 @@ export async function loadServerRoute(
   }
   let result: ServerLoadResult
   try {
-    const canonical = router.buildLocation({
-      to: next.pathname,
-      search: true,
-      params: true,
-      hash: true,
-      state: true,
-      _includeValidateSearch: true,
-    })
+    // The canonical URL is built from these matches.
+    const matches = router.matchRoutes(next)
+    const canonical = buildCanonicalLocation(router)
     if (next.publicHref !== canonical.publicHref) {
       const href = canonical.publicHref || '/'
       throw redirect({ href })
@@ -428,11 +424,10 @@ export async function loadServerRoute(
 
     if (router.subscribers.size) {
       const changeInfo = getLocationChangeInfo(next)
-      router.emit({ type: 'onBeforeNavigate', ...changeInfo })
-      router.emit({ type: 'onBeforeLoad', ...changeInfo })
+      router.emit('onBeforeNavigate', changeInfo)
+      router.emit('onBeforeLoad', changeInfo)
     }
     signal?.throwIfAborted()
-    const matches = router.matchRoutes(next)
     // Keep forwarding cancellation until the awaited lane is accepted.
     lane = matches
     signal?.addEventListener('abort', abortLane, { once: true })
@@ -472,15 +467,29 @@ export async function loadServerRoute(
     if (result.type === 'render') {
       router._committed = result.matches
       router.stores.setMatches(result.matches)
+      // Nested routes look their match up. A legacy not-found route can repeat
+      // one of the branch: the first match renders it.
+      router.stores.byRoute = new Map()
+      for (const match of result.matches) {
+        if (!router.stores.byRoute.has(match.routeId)) {
+          router.stores.byRoute.set(match.routeId, match)
+        }
+      }
       router.stores.resolvedLocation.set(next)
     }
   })
   if (result.type === 'render') {
-    const { matches } = result
-    const end = lifecycleEnd(matches) || matches.length
-    for (let index = 0; index < end; index++) {
-      const match = matches[index]!
+    for (const match of result.matches) {
       getRoute(router, match).options.onEnter?.(match)
+      // Nothing is entered below a failure.
+      if (
+        match.status === 'error' ||
+        match.status === 'notFound' ||
+        match._error ||
+        match._notFound
+      ) {
+        break
+      }
     }
   }
 }

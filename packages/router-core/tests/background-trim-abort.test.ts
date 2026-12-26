@@ -239,6 +239,43 @@ test.each(['layout', 'hidden'] as const)(
   },
 )
 
+test('data whose reload ended in a redirect while it was hidden is loaded again', async () => {
+  const loader = vi
+    .fn()
+    .mockReturnValueOnce('old')
+    .mockImplementationOnce(() => redirect({ to: '/' }))
+    .mockReturnValue('new')
+  const root = new BaseRootRoute({ errorComponent: () => null })
+  const layout = new BaseRoute({
+    getParentRoute: () => root,
+    path: 'posts',
+    loader,
+    staleTime: Infinity,
+  })
+  const item = new BaseRoute({
+    getParentRoute: () => layout,
+    path: 'item',
+    loader: () => {
+      throw new Error('offline')
+    },
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([layout.addChildren([item])]),
+    history: createMemoryHistory({ initialEntries: ['/posts'] }),
+  })
+  await router.load()
+  await router.navigate({ to: '/posts/item' })
+  await router.invalidate({ filter: (match) => match.routeId === layout.id })
+  await vi.waitFor(() => expect(loader).toHaveBeenCalledTimes(2))
+  await new Promise<void>((resolve) => setTimeout(resolve, 0))
+  expect(router.state.location.pathname).toBe('/posts/item')
+
+  await router.navigate({ to: '/posts' })
+  await vi.waitFor(() =>
+    expect(router.state.matches.at(-1)?.loaderData).toBe('new'),
+  )
+})
+
 test('foreground supersession aborts every loader in a background batch', async () => {
   let parentLoads = 0
   let childLoads = 0

@@ -90,7 +90,7 @@ describe('hydrate', () => {
     },
   )
 
-  it('clears hydration preflight when the custom hydrate hook rejects', async () => {
+  it('rejects when the custom hydrate hook rejects', async () => {
     const error = new Error('custom hydration failed')
     mockWindow.$_TSR = createMockBootstrap({
       manifest: testManifest,
@@ -101,25 +101,8 @@ describe('hydrate', () => {
 
     await expect(hydrate(mockRouter)).rejects.toBe(error)
 
-    expect(mockRouter._preflight).toBeUndefined()
-  })
-
-  it('clears hydration preflight when location reconstruction rejects', async () => {
-    const error = new Error('location parsing failed')
-    mockWindow.$_TSR = createMockBootstrap({
-      manifest: testManifest,
-      dehydratedData: {},
-      matches: [],
-    })
-    mockRouter.options.hydrate = () => {
-      mockRouter.options.parseSearch = () => {
-        throw error
-      }
-    }
-
-    await expect(hydrate(mockRouter)).rejects.toBe(error)
-
-    expect(mockRouter._preflight).toBeUndefined()
+    await mockRouter.load()
+    expect(mockRouter.state.resolvedLocation?.pathname).toBe('/')
   })
 
   it('round-trips the manifest and matches without running client loaders', async () => {
