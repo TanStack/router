@@ -139,7 +139,7 @@ if (import.meta.main) {
 
   // Old-generation objects and everything they hold outlive minor collections.
   // The latest request can still be in use, so don't collect after each one.
-  // The median ignores a batch in which V8 ran a major collection.
+  // The median barely moves when V8 runs a major collection in one of the batches.
   const left: Array<number> = []
   for (let i = 0; i < 21; i++) {
     const before = process.memoryUsage().heapUsed
