@@ -55,7 +55,7 @@ If provided the path of `/posts/1/edit`, the following component structure will 
   - `<Posts>`
     - `<Posts.notFoundComponent>`
 
-The `notFoundComponent` of the `posts` route will be rendered because it is the **nearest matching route with children (and therefore an outlet) and a `notFoundComponent` configured**. The `$postId` route has no children, so its `notFoundComponent` only handles a `notFound()` that is thrown while the post loads.
+The `notFoundComponent` of the `posts` route will be rendered because it is the **nearest matching route with children (and therefore an outlet) and a `notFoundComponent` configured**. The `$postId` route has no children, so its `notFoundComponent` only handles a `notFound()` that the route itself throws.
 
 ### `notFoundMode: 'root'`
 
@@ -123,7 +123,7 @@ export const Route = createFileRoute('/posts/$postId')({
 
 You may want to provide a default not-found component for every route in your app with child routes.
 
-> Why only routes with children? **Leaf-node routes (routes without children) will never render an `Outlet` and therefore are not able to handle unmatched paths.** When a leaf-node route throws `notFound()` itself and no route has a `notFoundComponent`, the default component replaces it.
+> Why only routes with children? **Leaf-node routes (routes without children) will never render an `Outlet` and therefore are not able to handle unmatched paths.** When `beforeLoad` or `loader` of a leaf-node route throws `notFound()` and no route has a `notFoundComponent`, the default component replaces the route.
 
 To do this, pass a `defaultNotFoundComponent` to the `createRouter` function:
 
@@ -168,7 +168,7 @@ For example, if `/posts/42/comments` is missing and only `/posts` has a handler,
 
 ## Specifying Which Routes Handle Not Found Errors
 
-Pass `routeId` to start the search at a specific matched route. Only the route that throws or one of its parents can be targeted; any other `routeId` is ignored. If the targeted non-root route has a handler, its fallback replaces the entire route. Otherwise lookup continues toward the root. A healthy root always handles a child's miss in its outlet.
+Pass `routeId` to a `notFound()` in `beforeLoad` or `loader` to start the search at a specific matched route. Only the route that throws or one of its parents can be targeted; any other `routeId` is ignored. If the targeted non-root route has a handler, its fallback replaces the entire route. Otherwise lookup continues toward the root. A healthy root always handles a child's miss in its outlet. In components, `routeId` works differently: see [Throwing Not Found Errors in Components](#throwing-not-found-errors-in-components).
 
 A layout replaced this way loads again the next time it is shown.
 
@@ -220,6 +220,12 @@ export const Route = createFileRoute('/posts/$postId')({
 ### Throwing Not Found Errors in Components
 
 You can also throw not-found errors in components. However, **it is recommended to throw not-found errors in loader methods instead of components in order to correctly type loader data and prevent flickering.**
+
+In the browser, the nearest route with a `notFoundComponent` handles such an error, starting at the route whose component throws it. The view replaces the component of the route that handles it, so the layout of that route disappears. If neither this route nor one of its parents has a `notFoundComponent`, the `defaultNotFoundComponent` replaces the component of the root route. Without that option, the router shows its generic error view. With `disableGlobalCatchBoundary: true`, the error leaves the router instead, even if there is a `defaultNotFoundComponent`.
+
+With a `routeId`, the error goes to that route. If that route has no `notFoundComponent`, or is neither the throwing route nor one of its parents, the root route handles the error. Other routes are skipped.
+
+While the server renders a page, only Solid can replace a component that throws, and the response keeps the status `200`. With React and Vue, the request can fail. Throw `notFound()` in `beforeLoad` or `loader` to get the not-found view and the status `404` on the server with every framework.
 
 TanStack Router exposes a `CatchNotFound` component similar to `CatchBoundary` that can be used to catch not-found errors in components and display UI accordingly.
 

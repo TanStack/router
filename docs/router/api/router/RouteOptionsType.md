@@ -48,7 +48,7 @@ The `RouteOptions` type accepts an object with the following properties:
 ### `notFoundComponent` property
 
 - Type: `NotFoundRouteComponent` or `LazyRouteComponent`
-- Optional - Defaults to `routerOptions.defaultNotFoundComponent`
+- Optional. A not-found error looks for a `notFoundComponent` on the route that throws it and then on its parents before using `routerOptions.defaultNotFoundComponent`.
 - The content to be rendered when the route is not found.
 
 ### `validateSearch` method

@@ -9,6 +9,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  notFound,
 } from '../src'
 import type { ReactNode } from 'react'
 
@@ -131,6 +132,33 @@ describe('disableGlobalCatchBoundary option', () => {
       'External Error Boundary Caught: Test error',
     )
     expect(externalErrorElement).toBeInTheDocument()
+  })
+
+  test('a component-thrown notFound bubbles up as well, although there is a default view', async () => {
+    const rootRoute = createRootRoute()
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: () => {
+        throw notFound()
+      },
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute]),
+      history,
+      disableGlobalCatchBoundary: true,
+      defaultNotFoundComponent: () => <p>Default view</p>,
+    })
+
+    render(
+      <TestErrorBoundary>
+        <RouterProvider router={router} />
+      </TestErrorBoundary>,
+    )
+
+    expect(
+      await screen.findByText(/^External Error Boundary Caught/),
+    ).toBeInTheDocument()
   })
 
   test.each([

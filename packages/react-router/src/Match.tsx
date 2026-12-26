@@ -81,18 +81,21 @@ export function matchView(
 ) {
   const routeId = match.routeId
   const route: AnyRoute = router.routesById[routeId]
-  const { options } = route
+  const { options, isRoot } = route
   const { wrapInSuspense, errorComponent } = options
   const Shell =
-    (route.isRoot && (options as RootRouteOptions).shellComponent) ||
-    React.Fragment
+    (isRoot && (options as RootRouteOptions).shellComponent) || React.Fragment
 
   const routeErrorComponent =
     errorComponent ?? router.options.defaultErrorComponent
 
+  // The root is the last stop of a miss. The default view stands in for the
+  // global boundary.
   const routeNotFoundComponent =
     options.notFoundComponent ??
-    (route.isRoot && router.options.notFoundRoute?.options.component)
+    (isRoot &&
+      !router.options.disableGlobalCatchBoundary &&
+      router.options.defaultNotFoundComponent)
 
   const resolvedNoSsr = isClientOnly(match)
   const canSuspend = wrapInSuspense ?? !rendersDocument(router, route, match)
@@ -130,13 +133,16 @@ export function matchView(
           const error: unknown = props.error
           const missing = isNotFound(error)
           const View: any = missing
-            ? routeNotFoundComponent
+            ? (isRoot || (error.routeId ?? routeId) === routeId) &&
+              routeNotFoundComponent
             : routeErrorComponent
-          if (!View || (missing && (error.routeId ??= routeId) !== routeId)) {
+          if (!View) {
             // It belongs to the boundary of a parent.
             throw error
           }
-          const element = <View {...(missing ? error : props)} />
+          const element = (
+            <View {...(missing ? { ...error, routeId } : props)} />
+          )
           return process.env.NODE_ENV !== 'production' && missing
             ? wrapInNonRouteComponentContext(element, 'notFoundComponent')
             : element
