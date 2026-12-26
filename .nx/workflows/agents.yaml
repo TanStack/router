@@ -1,0 +1,18 @@
+# Nx's own `linux-medium-js` template with two differences. It has no caches,
+# because installing from the registry is as fast. And it installs only headless
+# Chromium, the one browser our tests use, where Nx's downloads all of them.
+# Compare with upstream when updating the pinned steps:
+# https://github.com/nrwl/nx-cloud-workflows/blob/main/launch-templates/linux.yaml
+launch-templates:
+  linux-medium-js:
+    resource-class: 'docker_linux_amd64/medium'
+    image: 'ubuntu22.04-node24.14-v1'
+    init-steps:
+      - name: Checkout
+        uses: 'nrwl/nx-cloud-workflows/7fdf3ea8e4f6939bde72f85a2b387943c89cb9a4/workflow-steps/checkout/main.yaml' # v6.2
+      - name: Install Node
+        uses: 'nrwl/nx-cloud-workflows/7fdf3ea8e4f6939bde72f85a2b387943c89cb9a4/workflow-steps/install-node/main.yaml' # v6.2
+      - name: Install Node Modules
+        uses: 'nrwl/nx-cloud-workflows/7fdf3ea8e4f6939bde72f85a2b387943c89cb9a4/workflow-steps/install-node-modules/main.yaml' # v6.2
+      - name: Install Headless Chromium
+        script: pnpm exec playwright install chromium --only-shell

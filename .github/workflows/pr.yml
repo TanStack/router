@@ -31,7 +31,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          # `nx affected` compares commits, so it needs the history but no old files.
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - name: Start Nx Workers
         run: npx nx-cloud start-workers
@@ -59,7 +61,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          fetch-depth: 0
           persist-credentials: false
       - name: Setup Tools
         uses: TanStack/config/.github/setup@e3cc8e6ec57318842dd54ffba909c99357530f67 # v1.0.0

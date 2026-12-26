@@ -14,6 +14,7 @@
       "{workspaceRoot}/nx.json",
       "{workspaceRoot}/.github/workflows/pr.yml",
       "{workspaceRoot}/.nx/ci-config.yaml",
+      "{workspaceRoot}/.nx/workflows/agents.yaml",
       "{workspaceRoot}/.nx/workflows/ultracache-config.yaml",
       "{workspaceRoot}/.nvmrc",
       "{workspaceRoot}/package.json",
