@@ -9,6 +9,7 @@ import {
   isPlainObject,
   nullReplaceEqualDeep,
   replaceEqualDeep,
+  formatStandardSchemaIssues,
 } from '../src/utils'
 import { decode } from '../src/qss'
 
@@ -1853,5 +1854,81 @@ describe('encodePathLikeUrl', () => {
   it('rejects unpaired surrogates within a run', () => {
     expect(() => encodePathLikeUrl('/\u00e9\ud800 ')).toThrow(URIError)
     expect(() => encodePathLikeUrl('/\u{1F680}\udc00')).toThrow(URIError)
+  })
+})
+
+describe('formatStandardSchemaIssues', () => {
+  it('serializes root issues without path', () => {
+    const issues = [
+      { message: 'Missing required field' },
+      { message: 'Unexpected extra property' },
+    ]
+
+    expect(formatStandardSchemaIssues(issues)).toBe(
+      'Missing required field\nUnexpected extra property',
+    )
+  })
+
+  it('appends dotted paths with index access', () => {
+    const issues = [
+      { message: 'Expected string', path: ['user', 'name'] },
+      { message: 'Too large', path: ['values', 0] },
+    ]
+
+    expect(formatStandardSchemaIssues(issues)).toBe(
+      'Expected string [user.name]\nToo large [values.0]',
+    )
+  })
+
+  it('keeps __proto__ as literal data key', () => {
+    const issues = [{ message: 'Invalid prototype key', path: ['__proto__'] }]
+
+    expect(formatStandardSchemaIssues(issues)).toBe(
+      'Invalid prototype key [__proto__]',
+    )
+  })
+
+  it('does not throw on non-serializable BigInt issue objects', () => {
+    const issues = [
+      { message: 'Too big', path: ['count'], bigint: BigInt(123) },
+    ]
+
+    expect(() => formatStandardSchemaIssues(issues)).not.toThrow()
+    expect(formatStandardSchemaIssues(issues)).toBe('Too big [count]')
+  })
+
+  it('escapes dots inside path keys to avoid ambiguity', () => {
+    const issues = [{ message: 'Bad key', path: ['a.b'] }]
+
+    expect(formatStandardSchemaIssues(issues)).toBe('Bad key [a\\.b]')
+  })
+
+  it('escapes backslashes so keys with dots and backslashes stay distinguishable', () => {
+    const dotted = [{ message: 'Bad key', path: ['a.b'] }]
+    const escaped = [{ message: 'Bad key', path: ['a\\', 'b'] }]
+
+    expect(formatStandardSchemaIssues(dotted)).toBe('Bad key [a\\.b]')
+    expect(formatStandardSchemaIssues(escaped)).toBe('Bad key [a\\\\.b]')
+    expect(formatStandardSchemaIssues(dotted)).not.toBe(
+      formatStandardSchemaIssues(escaped),
+    )
+  })
+
+  it('serializes numeric path keys as array indices', () => {
+    const issues = [{ message: 'Invalid item', path: [3] }]
+
+    expect(formatStandardSchemaIssues(issues)).toBe('Invalid item [3]')
+  })
+
+  it('handles { key: "user" } path segment objects', () => {
+    const issues = [
+      { message: 'Invalid user', path: [{ key: 'user' }, 'name'] },
+    ]
+
+    expect(formatStandardSchemaIssues(issues)).toBe('Invalid user [user.name]')
+  })
+
+  it('handles empty issues array', () => {
+    expect(formatStandardSchemaIssues([])).toBe('')
   })
 })
