@@ -33,7 +33,7 @@ jobs:
         with:
           # `nx affected` compares commits, so it needs the history but no old files.
           fetch-depth: 0
-          filter: blob:none
+          filter: tree:0
           persist-credentials: false
       - name: Start Nx Workers
         run: npx nx-cloud start-workers
