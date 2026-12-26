@@ -1,5 +1,78 @@
 dte:
+  main-job-worker:
+    cpu: 4
+    memory: 12GiB
+  # The Test job's own runner takes tasks too, but it has no browsers.
+  assignment-rules:
+    - targets:
+        - test:e2e*
+      run-on:
+        - agent: linux-medium-js
   distribute-on:
     small-changeset: 6 linux-medium-js
     medium-changeset: 12 linux-medium-js
     large-changeset: 18 linux-medium-js
+overrides:
+  pair-1:
+    dte:
+      main-job-worker:
+        cpu: 4
+        memory: 12GiB
+      assignment-rules:
+        - targets:
+            - test:e2e*
+          run-on:
+            - agent: linux-medium-js
+      distribute-on:
+        small-changeset: 6 linux-medium-js
+        medium-changeset: 12 linux-medium-js
+        large-changeset: 18 linux-medium-js
+      scheduling-constraints:
+        - projects: ['*react-start*']
+          targets: ['test:e2e*', 'build:vite:*', 'build:rsbuild:*']
+          cannot-run-with:
+            - projects: ['*react-start*']
+              targets: ['test:e2e*', 'build:vite:*', 'build:rsbuild:*']
+            - targets: ['test:types--*']
+  pair-2:
+    dte:
+      main-job-worker:
+        cpu: 4
+        memory: 12GiB
+      assignment-rules:
+        - targets:
+            - test:e2e*
+          run-on:
+            - agent: linux-medium-js
+      distribute-on:
+        small-changeset: 6 linux-medium-js
+        medium-changeset: 12 linux-medium-js
+        large-changeset: 18 linux-medium-js
+      scheduling-constraints:
+        - projects: ['*react-start*']
+          targets: ['test:e2e*', 'build:vite:*', 'build:rsbuild:*']
+          cannot-run-with:
+            - projects: ['*react-start*']
+              targets: ['test:e2e*', 'build:vite:*', 'build:rsbuild:*']
+            - targets: ['test:types--*']
+  pair-3:
+    dte:
+      main-job-worker:
+        cpu: 4
+        memory: 12GiB
+      assignment-rules:
+        - targets:
+            - test:e2e*
+          run-on:
+            - agent: linux-medium-js
+      distribute-on:
+        small-changeset: 6 linux-medium-js
+        medium-changeset: 12 linux-medium-js
+        large-changeset: 18 linux-medium-js
+      scheduling-constraints:
+        - projects: ['*react-start*']
+          targets: ['test:e2e*', 'build:vite:*', 'build:rsbuild:*']
+          cannot-run-with:
+            - projects: ['*react-start*']
+              targets: ['test:e2e*', 'build:vite:*', 'build:rsbuild:*']
+            - targets: ['test:types--*']

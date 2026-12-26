@@ -9,6 +9,7 @@ import { clientStyles, colors, pageStyles } from '~/utils/styles'
 const productQueryOptions = (productId: string) => ({
   queryKey: ['product', productId],
   structuralSharing: false,
+  staleTime: Infinity,
   queryFn: () => getProductDetailComponent({ data: { productId } }),
 })
 

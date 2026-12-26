@@ -9,6 +9,7 @@ export default defineConfig({
   testDir: './tests',
   workers: 1,
   reporter: [['line']],
+  globalSetup: './tests/setup/global.setup.ts',
   use: { baseURL },
   webServer: {
     command: `VITE_SERVER_PORT=${PORT} pnpm dev:e2e --port ${PORT}`,

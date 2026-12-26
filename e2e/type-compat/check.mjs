@@ -2,7 +2,7 @@
  * Runs the packages' type tests, and checks their published declarations, with
  * one `typescriptXY` of package.json: `node check.mjs XY [--entry-points]`.
  */
-import { spawnSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import {
   globSync,
   mkdirSync,
@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import path from 'node:path'
+import { promisify } from 'node:util'
 
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'))
 
@@ -70,27 +71,48 @@ if (entryPoints.length === 0) {
 const thirdPartyError = /^\S*node_modules\/(?!\.pnpm\/|@tanstack\/)/
 
 const [version, entryPointsFlag] = process.argv.slice(2)
-const args = [
-  `node_modules/typescript${version}/lib/tsc.js`,
-  ...['--build', '--force', '--pretty', 'false'],
-  // Several programs at once need more memory than a CI agent has. Older
-  // versions always build one at a time.
-  ...(version >= 70 ? ['--builders', '1'] : []),
-  ...programs,
-  ...(entryPointsFlag ? entryPoints : []),
-]
-const { status, signal, stdout, stderr } = spawnSync(process.execPath, args, {
-  encoding: 'utf8',
-  maxBuffer: Infinity,
-})
-// An error's further lines are indented
-const allErrors = [...new Set(stdout.trim().split(/\n(?=\S)/))]
-const errors = allErrors.filter((error) => !thirdPartyError.test(error))
-// A compiler that crashed has no exit code, or writes to stderr
-const passed =
-  status === 0 ||
-  (status !== null && stderr === '' && stdout !== '' && errors.length === 0)
-if (!passed) {
-  console.log(errors.join('\n') || `exit code ${status}, ${signal}`, stderr)
-  process.exitCode = 1
+if (entryPointsFlag) {
+  programs.push(...entryPoints)
+}
+
+/** Builds programs in one compiler process, and reports their errors. */
+async function build(args) {
+  const { code, signal, stdout, stderr } = await promisify(execFile)(
+    process.execPath,
+    [
+      `node_modules/typescript${version}/lib/tsc.js`,
+      ...['--build', '--force', '--pretty', 'false'],
+      ...args,
+    ],
+    { maxBuffer: Infinity },
+  ).catch((failure) => failure)
+  // An error's further lines are indented
+  const allErrors = [...new Set(stdout.trim().split(/\n(?=\S)/))]
+  const errors = allErrors.filter((error) => !thirdPartyError.test(error))
+  // A compiler that crashed has no exit code, or writes to stderr
+  const passed =
+    code === undefined ||
+    (code !== null && stderr === '' && stdout !== '' && errors.length === 0)
+  if (!passed) {
+    console.log(errors.join('\n') || `exit code ${code}, ${signal}`, stderr)
+    process.exitCode = 1
+  }
+}
+
+// A CI agent has three cores, and enough memory for three programs at once if
+// each of them has a single checker.
+const concurrency = 3
+if (version >= 70) {
+  await build([
+    ...['--builders', `${concurrency}`, '--checkers', '1'],
+    ...programs,
+  ])
+} else {
+  // Older versions build one program at a time, on one core
+  const buildRemaining = async () => {
+    while (programs.length > 0) {
+      await build([programs.pop()])
+    }
+  }
+  await Promise.all(Array.from({ length: concurrency }, buildRemaining))
 }
