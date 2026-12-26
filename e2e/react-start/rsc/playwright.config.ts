@@ -10,7 +10,8 @@ const baseURL = `http://localhost:${PORT}`
 
 export default defineConfig({
   testDir: './tests',
-  workers: 1,
+  fullyParallel: true,
+  workers: isRsbuildDev ? 1 : 2,
   reporter: [['line']],
 
   use: {
