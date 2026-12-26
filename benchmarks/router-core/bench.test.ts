@@ -68,6 +68,7 @@ test('analysis isolates each invocation; sampling reuses an app per phase', (t) 
         : [
             '--initial-old-space-size=512',
             '--invocation-count-for-feedback-allocation=4',
+            '--memory-pool-timeout=0',
           ],
     )
     assert.deepEqual(

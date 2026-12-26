@@ -129,6 +129,10 @@ overrides:
   '@tanstack/router-utils': 'workspace:*'
   '@tanstack/start-static-server-functions': 'workspace:*'
 
+patchedDependencies:
+  # Backport of https://github.com/CodSpeedHQ/codspeed-node/pull/130. Remove once it is released.
+  '@codspeed/vitest-plugin@6.1.1': patches/@codspeed__vitest-plugin@6.1.1.patch
+
 allowBuilds:
   # root dependency
   '@swc/core': true # required for TypeScript compilation
