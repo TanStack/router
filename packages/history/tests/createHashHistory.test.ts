@@ -200,6 +200,11 @@ describe('createHashHistory', () => {
         { pathname: '/hello', search: '?a%20b=route' },
         'same key with a space encoded in two ways',
       ],
+      [
+        '/?keep=1&?post=outer#/hello?post=route',
+        { pathname: '/hello', search: '?post=route&keep=1&?post=outer' },
+        'a key before the hash that starts with a question mark',
+      ],
     ])('check for %s', (...[path, exp, desc]) => {
       test(`onLoad with ${path} (${desc})`, () => {
         window.history.replaceState({}, '', path)

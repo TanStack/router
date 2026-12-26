@@ -605,7 +605,8 @@ function outerSearch(href: string, search: string): string {
   // Compare decoded names, so that '%70ost' and 'post' are the same key.
   const routeParams = new URLSearchParams(href.slice(searchIndex + 1))
   const isRouteKey = (param: string) =>
-    Array.from(new URLSearchParams(param).keys()).some((key) =>
+    // The '&' keeps a '?' at the start of a name, which URLSearchParams drops.
+    Array.from(new URLSearchParams(`&${param}`).keys()).some((key) =>
       routeParams.has(key),
     )
   const params = search
