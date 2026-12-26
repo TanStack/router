@@ -1,5 +1,5 @@
 import { test } from 'vitest'
-import { renderSamples, setup, setupRender } from './setup'
+import { setup, setupUpdates, updateSamples } from './setup'
 
 test('client-hydration', async ({ bench }) => {
   const scenario = setup()
@@ -19,10 +19,12 @@ test('client-hydration', async ({ bench }) => {
 })
 
 function matchBench(name: string, options: Parameters<typeof setup>[0]) {
-  const render = options?.update === 'render'
-  const label = render ? `${name} (${renderSamples} fresh documents)` : name
+  const update = options?.update
+  const label = update ? `${name} (${updateSamples} fresh documents)` : name
   test(`react-match: ${label}`, async ({ bench }) => {
-    const scenario = render ? setupRender(options) : setup(options)
+    const scenario = update
+      ? setupUpdates({ ...options, update })
+      : setup(options)
     await bench(
       label,
       { beforeEach: scenario.before, afterEach: scenario.after },
