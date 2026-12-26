@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute, isNotFound, notFound } from '../src'
 import { hydrate } from '../src/ssr/client'
@@ -8,24 +8,16 @@ import {
   dehydrateToBootstrap,
   loadServerResponse,
 } from './routerTestUtils'
-import type { TsrSsrGlobal } from '../src/ssr/types'
 import type { ServerManifest } from '../src/manifest'
 
 const manifest: ServerManifest = { routes: {} }
 
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
 describe('a child failure that a healthy layout displays in its outlet', () => {
-  let mockWindow: { $_TSR?: TsrSsrGlobal }
-
-  beforeEach(() => {
-    mockWindow = {}
-    vi.stubGlobal('window', mockWindow)
-  })
-
-  afterEach(() => {
-    vi.restoreAllMocks()
-    vi.unstubAllGlobals()
-  })
-
   const create = (
     isServer: boolean,
     kind: 'error' | 'notFound',
@@ -63,9 +55,9 @@ describe('a child failure that a healthy layout displays in its outlet', () => {
   test.each(['error', 'notFound'] as const)(
     'hydrates the %s without loading the layout or the hidden child again',
     async (kind) => {
-      mockWindow.$_TSR = await dehydrateToBootstrap(
-        create(true, kind).router,
-        manifest,
+      vi.stubGlobal(
+        '$_TSR',
+        await dehydrateToBootstrap(create(true, kind).router, manifest),
       )
       const { router, layoutLoader, childLoader } = create(false, kind)
 
@@ -87,9 +79,12 @@ describe('a child failure that a healthy layout displays in its outlet', () => {
   )
 
   test('a data-only layout keeps the transported error when its page loads on the client', async () => {
-    mockWindow.$_TSR = await dehydrateToBootstrap(
-      create(true, 'error', 'data-only').router,
-      manifest,
+    vi.stubGlobal(
+      '$_TSR',
+      await dehydrateToBootstrap(
+        create(true, 'error', 'data-only').router,
+        manifest,
+      ),
     )
     const { router, layoutLoader, childLoader } = create(
       false,
@@ -183,18 +178,6 @@ describe('a child failure that a healthy layout displays in its outlet', () => {
 })
 
 describe('server-rendered routes with a lazy route file', () => {
-  let mockWindow: { $_TSR?: TsrSsrGlobal }
-
-  beforeEach(() => {
-    mockWindow = {}
-    vi.stubGlobal('window', mockWindow)
-  })
-
-  afterEach(() => {
-    vi.restoreAllMocks()
-    vi.unstubAllGlobals()
-  })
-
   const create = (isServer: boolean, importFailure?: Error) => {
     const preload = vi.fn(async () => {})
     const lazy = vi.fn(async () => {
@@ -224,7 +207,10 @@ describe('server-rendered routes with a lazy route file', () => {
   }
 
   test('hydration applies the route file before it resolves', async () => {
-    mockWindow.$_TSR = await dehydrateToBootstrap(create(true).router, manifest)
+    vi.stubGlobal(
+      '$_TSR',
+      await dehydrateToBootstrap(create(true).router, manifest),
+    )
     const { router, lazy, preload, loader } = create(false)
 
     await hydrate(router)
@@ -240,7 +226,10 @@ describe('server-rendered routes with a lazy route file', () => {
   })
 
   test('hydration rejects when the route file cannot be imported', async () => {
-    mockWindow.$_TSR = await dehydrateToBootstrap(create(true).router, manifest)
+    vi.stubGlobal(
+      '$_TSR',
+      await dehydrateToBootstrap(create(true).router, manifest),
+    )
     const failure = new Error('import failed')
     const { router } = create(false, failure)
 
