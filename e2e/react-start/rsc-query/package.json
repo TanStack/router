@@ -29,7 +29,7 @@
     "@types/react-dom": "^19.0.3",
     "@vitejs/plugin-react": "^6.0.1",
     "@vitejs/plugin-rsc": "^0.5.41",
-    "srvx": "^1.0.0",
+    "srvx": "catalog:",
     "typescript": "^5.7.2",
     "vite": "^8.0.14"
   }
