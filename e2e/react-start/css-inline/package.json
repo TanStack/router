@@ -11,8 +11,7 @@
     "test:e2e:vite": "E2E_TOOLCHAIN=vite playwright test --project=chromium",
     "test:e2e:vite:transform-assets": "E2E_TOOLCHAIN=vite CSS_INLINE_TRANSFORM_ASSETS=true playwright test --project=chromium",
     "test:e2e:rsbuild": "E2E_TOOLCHAIN=rsbuild playwright test --project=chromium",
-    "test:e2e:rsbuild:transform-assets": "E2E_TOOLCHAIN=rsbuild CSS_INLINE_TRANSFORM_ASSETS=true playwright test --project=chromium",
-    "test:e2e": "pnpm run test:e2e:vite && pnpm run test:e2e:vite:transform-assets && pnpm run test:e2e:rsbuild && pnpm run test:e2e:rsbuild:transform-assets"
+    "test:e2e:rsbuild:transform-assets": "E2E_TOOLCHAIN=rsbuild CSS_INLINE_TRANSFORM_ASSETS=true playwright test --project=chromium"
   },
   "dependencies": {
     "@tanstack/react-router": "workspace:^",
@@ -37,47 +36,11 @@
   },
   "nx": {
     "targets": {
-      "test:e2e": {
-        "parallelism": false,
-        "outputs": [
-          "...",
-          "{projectRoot}/dist-vite-ssr",
-          "{projectRoot}/dist-vite-ssr-transform-assets",
-          "{projectRoot}/dist-vite-transform-assets-ssr",
-          "{projectRoot}/dist-rsbuild-ssr",
-          "{projectRoot}/dist-rsbuild-ssr-transform-assets",
-          "{projectRoot}/dist-rsbuild-transform-assets-ssr"
-        ]
-      },
       "build": {
         "outputs": [
           "...",
           "{projectRoot}/dist-vite-ssr",
           "{projectRoot}/dist-rsbuild-ssr"
-        ]
-      },
-      "test:e2e--vite-ssr": {
-        "outputs": [
-          "...",
-          "{projectRoot}/dist-vite-ssr"
-        ]
-      },
-      "test:e2e--vite-ssr--transform-assets": {
-        "outputs": [
-          "...",
-          "{projectRoot}/dist-vite-ssr-transform-assets"
-        ]
-      },
-      "test:e2e--rsbuild-ssr": {
-        "outputs": [
-          "...",
-          "{projectRoot}/dist-rsbuild-ssr"
-        ]
-      },
-      "test:e2e--rsbuild-ssr--transform-assets": {
-        "outputs": [
-          "...",
-          "{projectRoot}/dist-rsbuild-ssr-transform-assets"
         ]
       }
     },
