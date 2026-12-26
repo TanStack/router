@@ -8,6 +8,7 @@ declare global {
       TSS_PRERENDERING?: 'true' | 'false'
       TSS_DEV_SERVER?: 'true' | 'false'
       TSS_DISABLE_CSRF_MIDDLEWARE_WARNING?: 'true' | 'false'
+      TSS_INLINE_ENTRY_IMPORT?: 'true' | 'false'
     }
   }
 }

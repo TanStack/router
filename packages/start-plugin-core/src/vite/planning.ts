@@ -182,6 +182,7 @@ export function createViteDefineConfig(opts: {
   inlineCssEnabled: boolean
   staticNodeEnv: boolean
   disableCsrfMiddlewareWarning: boolean
+  inlineEntryImport: boolean
 }) {
   return {
     ...defineReplaceEnv('TSS_SERVER_FN_BASE', opts.serverFnBase),
@@ -208,6 +209,10 @@ export function createViteDefineConfig(opts: {
     ...defineReplaceEnv(
       'TSS_DISABLE_CSRF_MIDDLEWARE_WARNING',
       opts.disableCsrfMiddlewareWarning ? 'true' : 'false',
+    ),
+    ...defineReplaceEnv(
+      'TSS_INLINE_ENTRY_IMPORT',
+      opts.inlineEntryImport ? 'true' : 'false',
     ),
     ...(opts.command === 'build' && opts.staticNodeEnv
       ? {
