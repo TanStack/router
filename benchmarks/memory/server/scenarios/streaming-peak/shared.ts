@@ -1,6 +1,7 @@
 import {
   randomSegment,
   runSequentialRequestLoop,
+  withNativeFloor,
 } from '#memory-server/bench-utils'
 import type { StartRequestHandler } from '#memory-server/bench-utils'
 
@@ -110,7 +111,7 @@ export function createWorkloadGroup(
     workloads: [
       {
         name: `mem server streaming-peak chunked (${framework})`,
-        run,
+        run: withNativeFloor(run),
       },
     ],
   }

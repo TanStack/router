@@ -1,4 +1,4 @@
-import { settle } from '#memory-server/bench-utils'
+import { settle, withNativeFloor } from '#memory-server/bench-utils'
 import type { StartRequestHandler } from '#memory-server/bench-utils'
 
 export type { StartRequestHandler }
@@ -228,7 +228,7 @@ export function createWorkloadGroup(
     workloads: [
       {
         name: `mem server aborted-requests (${framework})`,
-        run,
+        run: withNativeFloor(run),
       },
     ],
   }

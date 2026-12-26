@@ -1,6 +1,7 @@
 import {
   randomSegment,
   runSequentialRequestLoop,
+  withNativeFloor,
 } from '#memory-server/bench-utils'
 import type { StartRequestHandler } from '#memory-server/bench-utils'
 
@@ -68,7 +69,7 @@ export function createWorkloadGroup(
     workloads: [
       {
         name: `mem server serialization-payload (${framework})`,
-        run,
+        run: withNativeFloor(run),
       },
     ],
   }

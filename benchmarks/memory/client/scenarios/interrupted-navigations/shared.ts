@@ -1,6 +1,7 @@
 import {
   createDeterministicRandom,
   randomSegment,
+  withNativeFloor,
 } from '#memory-client/bench-utils'
 import {
   createBenchContainer,
@@ -276,11 +277,11 @@ export function createWorkload(
     name: `mem client interrupted-navigations (${framework})`,
     before,
     interrupt,
-    async run() {
+    run: withNativeFloor(async () => {
       for (const pair of interruptedNavigationPairs) {
         await interrupt(pair.slowId, pair.fastId)
       }
-    },
+    }),
     async sanity() {
       await before()
 

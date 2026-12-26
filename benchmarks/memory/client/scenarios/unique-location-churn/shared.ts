@@ -1,6 +1,7 @@
 import {
   createDeterministicRandom,
   randomSegment,
+  withNativeFloor,
 } from '#memory-client/bench-utils'
 import {
   createBenchContainer,
@@ -126,14 +127,14 @@ export function createWorkload(
     name: `mem client unique-location-churn (${framework})`,
     before,
     navigate: (location: ItemLocation) => navigateTo(location),
-    async run() {
+    run: withNativeFloor(async () => {
       for (let index = 0; index < uniqueLocationChurnIterations; index++) {
         const id = `${(locationCounter++).toString(36)}-${randomSegment(benchmarkRandom)}`
         const q = `q-${randomSegment(benchmarkRandom)}`
 
         await navigateTo({ id, q })
       }
-    },
+    }),
     async sanity() {
       await before()
 

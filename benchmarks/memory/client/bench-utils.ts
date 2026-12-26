@@ -1,4 +1,4 @@
-export { memoryBenchHooks } from '../turn'
+export { memoryBenchHooks, withNativeFloor } from '../turn'
 
 export const memoryBenchOptions = {
   iterations: 1,

@@ -2,6 +2,7 @@ import {
   createDeterministicRandom,
   randomSegment,
   runSequentialRequestLoop,
+  withNativeFloor,
 } from '#memory-server/bench-utils'
 import type { StartRequestHandler } from '#memory-server/bench-utils'
 
@@ -225,7 +226,7 @@ export async function createWorkloadGroup(
     workloads: [
       {
         name: `mem server server-fn-churn (${framework})`,
-        run,
+        run: withNativeFloor(run),
       },
     ],
   }

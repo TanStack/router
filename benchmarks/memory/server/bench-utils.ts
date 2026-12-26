@@ -1,6 +1,10 @@
-import { isMemoryInstrumented, memoryBenchHooks } from '../turn.ts'
+import {
+  isMemoryInstrumented,
+  memoryBenchHooks,
+  withNativeFloor,
+} from '../turn.ts'
 
-export { memoryBenchHooks }
+export { memoryBenchHooks, withNativeFloor }
 
 // CodSpeed collects before measurement but not between warmup batches.
 export function isolatedBatchHooks() {
