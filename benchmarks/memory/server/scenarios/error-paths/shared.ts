@@ -11,6 +11,10 @@ export type { StartRequestHandler }
 type Framework = 'react' | 'solid' | 'vue'
 
 const errorPathsIterations = 18
+// The peak of a small batch is mostly V8's own bookkeeping, which moves when
+// unrelated code changes. 256 concurrent requests outweigh it, and 512 were
+// less stable again.
+const redirectBatchSize = 256
 const redirectSeed = 0xdecafbad
 const notFoundSeed = 0xdecafb0d
 const errorSeed = 0xdecafbed
@@ -137,12 +141,10 @@ export function createWorkloadGroup(
   framework: Framework,
   handler: StartRequestHandler,
 ) {
-  // Sequential redirects put this ~13 KiB peak on one of two levels 10% apart
-  // from run to run; the concurrent batch measures the same peak every run.
   const runRedirect = async () =>
     runConcurrentRequestBatch(handler, {
       random: redirectRandom,
-      iterations: errorPathsIterations,
+      iterations: redirectBatchSize,
       buildRequest: buildRedirectRequest,
       validateResponse: validateRedirectResponse,
     })
