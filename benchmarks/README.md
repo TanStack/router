@@ -14,7 +14,10 @@ Pinning the OS and architecture keeps the runner environment consistent.
 The framework suites run separately for React, Solid and Vue. Every
 simulation job starts four Vitest shards, one per core, inside a single
 CodSpeed run. Each shard runs its files serially. Simulation counts
-instructions per process, so shards don't compete for the measurement.
+instructions per process, so a busy core doesn't slow a measurement down.
+The load can still change the order of events in a worker, and with it
+what V8 leaves to clean up after CodSpeed's garbage collection. A
+[patch](#worker-runtime) finishes that work before the measurement.
 Memory, local and walltime runs are unsharded.
 Each eligible main push gets its own baseline run; a new commit to a PR
 cancels its superseded run.
@@ -356,6 +359,15 @@ benchmark can omit some eventual full-GC CPU cost from increased object
 retention. Repeatability does not establish representative production GC
 frequency. The flag does not preallocate 512 MiB; the existing 4096 MiB maximum
 remains. See [V8's initial/minimum heap configuration](https://github.com/nodejs/node/blob/v24.8.0/deps/v8/src/heap/heap.cc#L5071).
+
+CodSpeed collects garbage right before the measured call. Even with
+`--no-concurrent-sweeping`, V8 can leave pages for a later allocation to
+sweep, and then the measured call pays for them. With four shards, that moved
+16 of 384 results of short React SSR benchmarks by more than 3%. The
+[patch of CodSpeed's Vitest plugin](../patches/@codspeed__vitest-plugin@6.1.1.patch)
+finishes the sweep first, and none moved that far. It is a backport of
+[codspeed-node#130](https://github.com/CodSpeedHQ/codspeed-node/pull/130):
+remove it once a release contains that change.
 
 Walltime workers instead use `--invocation-count-for-turbofan=1000` so hot
 functions can tier up in short-lived workers. Ordinary local runs get neither
