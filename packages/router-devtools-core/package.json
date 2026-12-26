@@ -28,7 +28,7 @@
     "test:eslint": "eslint ./src ./tests",
     "test:unit": "vitest",
     "test:types": "tsc",
-    "test:build": "publint --strict && attw --ignore-rules no-resolution --pack .",
+    "test:build": "publint --strict && attw --ignore-rules no-resolution --pack . && node ../../scripts/check-published-types.mjs",
     "build": "tsdown"
   },
   "type": "module",
