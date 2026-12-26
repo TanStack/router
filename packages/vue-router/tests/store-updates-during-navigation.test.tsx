@@ -133,7 +133,7 @@ describe("Store doesn't update *too many* times during navigation", () => {
     const params = setup({
       beforeLoad: () => resolveAfter(100, { foo: 'bar' }),
       loader: () => resolveAfter(100, { hello: 'world' }),
-      defaultPendingMs: 100,
+      defaultPendingMs: 50,
       defaultPendingMinMs: 300,
     })
 
@@ -169,7 +169,7 @@ describe("Store doesn't update *too many* times during navigation", () => {
     const params = setup({
       beforeLoad: () => ({ foo: 'bar' }),
       loader: () => resolveAfter(100, { hello: 'world' }),
-      defaultPendingMs: 100,
+      defaultPendingMs: 50,
       defaultPendingMinMs: 300,
     })
 
