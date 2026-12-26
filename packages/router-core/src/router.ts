@@ -2727,7 +2727,7 @@ export class RouterCore<
 
     const match = findSingleMatch(
       next.pathname,
-      opts?.caseSensitive ?? false,
+      opts?.caseSensitive ?? this.options.caseSensitive ?? false,
       opts?.fuzzy ?? false,
       baseLocation.pathname,
       this.processedTree,
