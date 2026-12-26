@@ -11,6 +11,7 @@ import {
   deepEqual,
   encodePathLikeUrl,
   findLast,
+  formatStandardSchemaIssues,
   functionalUpdate,
   getUrlScheme,
   hasKeys,
@@ -19,7 +20,6 @@ import {
   last,
   nullReplaceEqualDeep,
   protocolRelativePrefixRegex,
-  formatStandardSchemaIssues,
   replaceEqualDeep,
 } from './utils'
 import {

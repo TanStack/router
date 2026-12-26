@@ -1889,7 +1889,9 @@ describe('formatStandardSchemaIssues', () => {
   })
 
   it('does not throw on non-serializable BigInt issue objects', () => {
-    const issues = [{ message: 'Too big', path: ['count'], bigint: BigInt(123) }]
+    const issues = [
+      { message: 'Too big', path: ['count'], bigint: BigInt(123) },
+    ]
 
     expect(() => formatStandardSchemaIssues(issues)).not.toThrow()
     expect(formatStandardSchemaIssues(issues)).toBe('Too big [count]')
@@ -1901,6 +1903,17 @@ describe('formatStandardSchemaIssues', () => {
     expect(formatStandardSchemaIssues(issues)).toBe('Bad key [a\\.b]')
   })
 
+  it('escapes backslashes so keys with dots and backslashes stay distinguishable', () => {
+    const dotted = [{ message: 'Bad key', path: ['a.b'] }]
+    const escaped = [{ message: 'Bad key', path: ['a\\', 'b'] }]
+
+    expect(formatStandardSchemaIssues(dotted)).toBe('Bad key [a\\.b]')
+    expect(formatStandardSchemaIssues(escaped)).toBe('Bad key [a\\\\.b]')
+    expect(formatStandardSchemaIssues(dotted)).not.toBe(
+      formatStandardSchemaIssues(escaped),
+    )
+  })
+
   it('serializes numeric path keys as array indices', () => {
     const issues = [{ message: 'Invalid item', path: [3] }]
 
@@ -1908,7 +1921,9 @@ describe('formatStandardSchemaIssues', () => {
   })
 
   it('handles { key: "user" } path segment objects', () => {
-    const issues = [{ message: 'Invalid user', path: [{ key: 'user' }, 'name'] }]
+    const issues = [
+      { message: 'Invalid user', path: [{ key: 'user' }, 'name'] },
+    ]
 
     expect(formatStandardSchemaIssues(issues)).toBe('Invalid user [user.name]')
   })

@@ -758,13 +758,17 @@ export function buildDevStylesUrl(
  * values such as BigInt, Symbol, Map, or Set.
  *
  * - Preserves each issue's message.
- * - Escapes dots in path keys so ['a.b', 'c'] and ['a', 'b.c'] remain
- *   distinguishable.
+ * - Escapes backslashes and dots in path keys so ['a.b'] and ['a\\', 'b']
+ *   remain distinguishable.
  * - Treats '__proto__' as a literal key (never as prototype access).
  * - Ignores non-serializable extra properties instead of throwing.
  */
-const pathSegmentKey = (key: PropertyKey | { readonly key: PropertyKey }): string =>
-  typeof key === 'object' && key !== null && 'key' in key ? String(key.key) : String(key)
+const pathSegmentKey = (
+  key: PropertyKey | { readonly key: PropertyKey },
+): string =>
+  typeof key === 'object' && key !== null && 'key' in key
+    ? String(key.key)
+    : String(key)
 
 export function formatStandardSchemaIssues(
   issues: ReadonlyArray<AnyStandardSchemaValidateIssue>,
@@ -775,7 +779,7 @@ export function formatStandardSchemaIssues(
       const path = issue.path
         ? ' [' +
           issue.path
-            .map((key) => pathSegmentKey(key).replace(/\./g, '\\.'))
+            .map((key) => pathSegmentKey(key).replace(/[\\.]/g, '\\$&'))
             .join('.') +
           ']'
         : ''
