@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { getLocationChangeInfo, trimPathRight } from '@tanstack/router-core'
+import { _openLocation, getLocationChangeInfo } from '@tanstack/router-core'
 import { useLayoutEffect } from './utils'
 import { useRouter } from './useRouter'
 import type { AnyRouter } from '@tanstack/router-core'
@@ -40,55 +40,20 @@ export function Transitioner({
   useLayoutEffect(() => {
     const unsub = router.history.subscribe(router.load)
 
-    if (mounted?.current) {
-      return unsub
-    }
-    if (mounted) {
-      mounted.current = true
-    }
-
-    const location = router.updateLatestLocation()
-    const nextLocation = router.buildLocation({
-      to: location.pathname,
-      search: true,
-      params: true,
-      hash: true,
-      state: true,
-      _includeValidateSearch: true,
-    })
-
-    // Check if the current URL matches the canonical form.
-    // Compare publicHref (browser-facing URL) consistently with server
-    // canonicalization.
-    if (
-      trimPathRight(location.publicHref) !==
-      trimPathRight(nextLocation.publicHref)
-    ) {
-      router.commitLocation({
-        ...nextLocation,
-        replace: true,
-        ignoreBlocker: true,
-      })
-      return unsub
-    }
-
-    const resolvedLocation = router.stores.resolvedLocation.get()
-    if (
-      resolvedLocation?.href === location.href &&
-      resolvedLocation.state.__TSR_key === location.state.__TSR_key
-    ) {
+    // The first load is synchronous, so that the first frame that the browser
+    // paints already has its pending component.
+    const loaded = _openLocation(router, !router._tx)
+    if (loaded && !mounted?.current) {
       // An already resolved location can refresh while its first render is
       // suspended. Acknowledge whichever publication actually mounts.
       acknowledgement.push(undefined, (rendered) => {
         if (rendered) {
-          router.emit(
-            'onRendered',
-            getLocationChangeInfo(resolvedLocation, resolvedLocation),
-          )
+          router.emit('onRendered', getLocationChangeInfo(loaded, loaded))
         }
       })
-    } else if (!router._tx) {
-      router.load({ sync: true }).catch(console.error)
+    }
+    if (mounted) {
+      mounted.current = true
     }
 
     return unsub
