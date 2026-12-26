@@ -1,4 +1,10 @@
 dte:
+  # The Test job's own runner takes tasks too, but it has no browsers.
+  assignment-rules:
+    - targets:
+        - test:e2e*
+      run-on:
+        - agent: linux-medium-js
   distribute-on:
     small-changeset: 6 linux-medium-js
     medium-changeset: 12 linux-medium-js
