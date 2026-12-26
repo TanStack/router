@@ -23,7 +23,7 @@ sources:
 Understanding where code runs is fundamental to TanStack Start. This skill covers the isomorphic execution model and how to control environment boundaries.
 
 > **CRITICAL**: ALL code in TanStack Start is isomorphic by default — it runs in BOTH server and client bundles. Route loaders run on BOTH server (during SSR) AND client (during navigation). Server-only operations MUST use `createServerFn`.
-> **CRITICAL**: Module-level `process.env` access is wrong on **two** axes — security (values leak into the client bundle) AND runtime correctness (on Cloudflare Workers and other edge runtimes, env is injected per-request, so module-level reads evaluate to `undefined` even on the server). Read env inside `.handler()` or another per-request function, never at module scope.
+> **CRITICAL**: Module-level `process.env` access is wrong on **two** axes — security (values leak into the client bundle) AND runtime correctness (the value is read once per server instance, so on Cloudflare Workers a reused isolate can keep it after the variable or secret has changed). Read env inside `.handler()` or another per-request function, never at module scope.
 > **CRITICAL**: `VITE_` prefixed environment variables are exposed to the client bundle. Server secrets must NOT have the `VITE_` prefix.
 > **CRITICAL**: Relative URLs belong to browser-only code. An isomorphic loader also runs during SSR, where `fetch('/api/...')` may have no base URL. Call a server function from the loader, or keep the fetch inside an explicit environment boundary.
 
@@ -278,13 +278,13 @@ export const Route = createFileRoute('/dashboard')({
 Module-level `process.env` reads are wrong for **two** reasons, not one:
 
 1. **Security:** the value can be inlined into the client bundle, leaking secrets.
-2. **Runtime correctness (edge runtimes):** Cloudflare Workers and other edge SSR runtimes inject env at request time. Module-level code runs at module load, before the env exists, so the read evaluates to `undefined` even on the server. The bug only surfaces at deploy time.
+2. **Runtime correctness:** the read happens once, when the module loads, and keeps that value for as long as the server instance runs. On Cloudflare Workers, a [reused isolate](https://developers.cloudflare.com/workers/runtime-apis/bindings/#making-changes-to-bindings) can keep the old value after a variable or secret has changed.
 
 ```tsx
-// WRONG — leaks to client AND is undefined on Workers
+// WRONG — can leak to the client AND is read only once per server instance
 const apiKey = process.env.SECRET_KEY
 export function fetchData() {
-  /* uses apiKey, which is undefined under Worker SSR */
+  /* uses apiKey, which can be out of date in a reused isolate */
 }
 
 // CORRECT — read per-request, inside the handler
