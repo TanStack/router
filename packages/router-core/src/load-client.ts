@@ -1138,7 +1138,6 @@ async function executeClientLane(
       failed = true
       const files = importViews(router, matches, planned.index)
       if (files) {
-        onReady?.()
         await waitFor(files, signal)
       }
       planned = placeMiss(router, matches, planned)
@@ -1224,7 +1223,8 @@ async function executeClientLane(
         failure = [index, fail(route, cause)]
         break
       } finally {
-        match.status = previous
+        // Without its guard a page is not shown, not even if it has data.
+        match.status = failure ? 'pending' : previous
         if (match.isFetching) {
           setFetching(router, match, false, controller)
         }
