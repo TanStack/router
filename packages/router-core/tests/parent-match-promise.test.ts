@@ -45,6 +45,69 @@ test.each([false, true])(
   },
 )
 
+test.each([false, true])(
+  'a parent whose loader failed is not presented as a success to its child with isServer=%s',
+  async (isServer) => {
+    const seen: Array<string> = []
+    const rootRoute = new BaseRootRoute({})
+    const parentRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/parent',
+      loader: () => {
+        throw new Error('offline')
+      },
+    })
+    const childRoute = new BaseRoute({
+      getParentRoute: () => parentRoute,
+      path: '/child',
+      loader: async ({ parentMatchPromise }) => {
+        seen.push((await parentMatchPromise).status)
+      },
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([parentRoute.addChildren([childRoute])]),
+      history: createMemoryHistory({ initialEntries: ['/parent/child'] }),
+      isServer,
+    })
+
+    await router.load()
+
+    expect(seen).toEqual(['pending'])
+    expect(router.state.matches[1]!.status).toBe('error')
+  },
+)
+
+test('a parent whose refresh failed hands its child the old data', async () => {
+  const seen: Array<unknown> = []
+  const root = new BaseRootRoute({})
+  const parent = new BaseRoute({
+    getParentRoute: () => root,
+    path: 'parent',
+    shouldReload: true,
+    loader: vi
+      .fn()
+      .mockReturnValueOnce('old')
+      .mockRejectedValue(new Error('offline')),
+  })
+  const child = new BaseRoute({
+    getParentRoute: () => parent,
+    path: 'child',
+    loader: async ({ parentMatchPromise }) => {
+      const { status, loaderData, error } = await parentMatchPromise
+      seen.push([status, loaderData, error])
+    },
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([parent.addChildren([child])]),
+    history: createMemoryHistory({ initialEntries: ['/parent'] }),
+  })
+  await router.load()
+  await router.navigate({ to: '/parent/child' })
+
+  await vi.waitFor(() => expect(router.state.matches[1]!.status).toBe('error'))
+  expect(seen).toEqual([['pending', 'old', undefined]])
+})
+
 test('a child loader that a second navigation takes over gets the data of its parent', async () => {
   const data = createControlledPromise<string>()
   const seen: Array<unknown> = []
