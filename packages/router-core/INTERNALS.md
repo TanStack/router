@@ -933,11 +933,14 @@ The match that displays an unknown URL is not retained: its pending UI can
 replace it after `pendingMs` until its own work is done and the code of its
 not-found view is there. It stays while only its parents load again.
 
-While the route files load that can name the match for a failed guard or an
-unknown URL, the first match that is not ready can already show its pending UI.
-Until then the failure belongs to the route whose guard failed, and the unknown
-URL to the deepest route that can have children, so a mounted route above them
-stays on screen.
+Components read the route context, and every lane builds it again, one match
+after the other. So no lane is presented below a match whose guard has not
+passed: a failed guard leaves its match pending, and no pending UI is offered
+while the route files load that can name the match for an unknown URL, because
+the guards run after that. While the route files load that can name the match for
+a failed guard, the first match that is not ready can already show its pending
+UI. Until then the failure belongs to the route whose guard failed, so a mounted
+route above it stays on screen.
 
 When pending is offered:
 

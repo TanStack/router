@@ -1008,7 +1008,6 @@ async function executeClientLane(
   if (planned) {
     const files = importViews(router, matches, planned.index)
     if (files) {
-      offerPending(router, tx)
       await files
     }
     planned = placeMiss(router, matches, planned)
