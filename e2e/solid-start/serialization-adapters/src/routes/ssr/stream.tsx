@@ -1,4 +1,4 @@
-import { Await, createFileRoute } from '@tanstack/solid-router'
+import { Await, ClientOnly, createFileRoute } from '@tanstack/solid-router'
 import { Suspense } from 'solid-js'
 import { RenderData, makeData } from '~/data'
 
@@ -25,7 +25,18 @@ function RouteComponent() {
       <div data-testid="some-data">{loaderData().someString}</div>
       <Suspense fallback={<div>Loading...</div>}>
         <Await promise={loaderData().dataPromise}>
-          {(data) => <RenderData id="stream" data={data} />}
+          {(data) => (
+            // Two elements, because Solid inserts a list of nodes differently
+            // from a single one.
+            <>
+              <RenderData id="stream" data={data} />
+              <div data-testid="stream-honk">
+                <ClientOnly>
+                  {data.car.singleInstance.honk().message}
+                </ClientOnly>
+              </div>
+            </>
+          )}
         </Await>
       </Suspense>
     </div>

@@ -879,6 +879,8 @@ export interface ServerSsr {
     requestAssets?: ManifestRouteAssets
     signal?: AbortSignal
   }) => Promise<void>
+  /** Framework-only: whether the dehydrated state already contains `value`. */
+  isDehydrated: (value: object) => boolean
   /**
    * Framework-only: opt this request out of hydration output entirely (for
    * example a `hydrate: false` page). Call instead of `dehydrate()`, before

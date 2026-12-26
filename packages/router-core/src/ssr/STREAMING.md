@@ -331,6 +331,11 @@ It uses the end of that record as a safe point.
 An internal 64 KiB encoding chunk is not a record end.
 The safe point occurs only after the complete source record drains.
 
+Solid's own data scripts run as soon as the browser parses them.
+Router data waits until the client has registered its serialization adapters.
+`Await` therefore checks `serverSsr.isDehydrated()` and leaves a promise that is already in the dehydrated state to the router.
+Solid still serializes every other promise and resource itself.
+
 ### Vue
 
 The Vue adapter does not treat renderer record ends as safe points.

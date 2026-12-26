@@ -22,6 +22,12 @@ async function checkData(page: Page, id: string) {
   )
 }
 
+async function checkStream(page: Page) {
+  await checkData(page, 'stream')
+  // Only rendered once the streamed content is hydrated with the adapted car.
+  await expect(page.getByTestId('stream-honk')).toContainText('Honk! Honk!')
+}
+
 async function checkNestedData(page: Page) {
   const expectedShout = await page
     .getByTestId(`shout-expected-state`)
@@ -65,7 +71,41 @@ test.describe('SSR serialization adapters', () => {
   test('stream', async ({ page }) => {
     await page.goto('/ssr/stream')
     await awaitPageLoaded(page)
-    await checkData(page, 'stream')
+    await checkStream(page)
+  })
+
+  test('stream after an interaction with the page', async ({ page }) => {
+    await page.goto('/ssr/stream', { waitUntil: 'commit' })
+    await awaitPageLoaded(page)
+    await page.getByTestId('stream-heading').hover()
+    await checkStream(page)
+  })
+
+  test('stream that ends before the scripts have loaded', async ({ page }) => {
+    const streamEnded = page
+      .waitForResponse('**/ssr/stream')
+      .then((response) => response.finished())
+    await page.route('**/*.js', async (route) => {
+      await streamEnded
+      await route.continue()
+    })
+    await page.goto('/ssr/stream')
+    await checkStream(page)
+  })
+
+  test('stream with defaultRenderHandler', async ({ page }) => {
+    await page.goto('/ssr/stream?render=string')
+    await awaitPageLoaded(page)
+    await checkStream(page)
+  })
+
+  test.describe('bot', () => {
+    test.use({ userAgent: 'Googlebot' })
+
+    test('stream', async ({ page }) => {
+      await page.goto('/ssr/stream')
+      await checkStream(page)
+    })
   })
 
   test('nested', async ({ page }) => {
