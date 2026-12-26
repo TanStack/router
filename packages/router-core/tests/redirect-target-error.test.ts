@@ -1,3 +1,4 @@
+// @module-tag process
 import { describe, expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
 import {

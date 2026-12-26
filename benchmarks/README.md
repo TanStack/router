@@ -322,9 +322,18 @@ memory benchmarks or walltime profiles.
 In simulation (including legacy `instrumentation` mode), the
 [CodSpeed 6.1.1 integration](https://github.com/CodSpeedHQ/codspeed-node/blob/v6.1.1/packages/core/src/introspection.ts)
 supplies `--no-opt`, `--no-maglev`, `--always-sparkplug` and `--no-minor-gc-task`
-on Node 26. These disable optimizing compilers, compile baseline code on first
-use and keep minor GC tied to allocation pressure. `cpuSimulationExecArgv()`
-adds the old-generation budget below.
+on Node 26. These disable optimizing compilers, compile benchmark and package
+code to baseline on first use and keep minor GC tied to allocation pressure.
+`cpuSimulationExecArgv()` adds the feedback-allocation and old-generation
+budgets below.
+
+`--invocation-count-for-feedback-allocation=4` compiles Node's own functions
+during CodSpeed's seven warmup calls. Node ships them as bytecode, which
+`--always-sparkplug` skips, and by default V8 compiles them after about eight
+calls. One that runs once per benchmark call, such as `setTimeout` in the React
+split-close case, could therefore compile in the measured eighth call, depending
+on the file order. Reversing that order moved the case by 8.8%, and by 0.01%
+with this flag.
 
 The Vue link-churn simulation also sets `--minor-ms` to use young-generation
 mark-sweep. On [two ARM runners](https://app.codspeed.io/TanStack/router/runs/6b2973018cc20786ec77f9e9)

@@ -1,3 +1,4 @@
+// @module-tag process
 import { ErrorBoundary, Suspense } from 'solid-js'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library'

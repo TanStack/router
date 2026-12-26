@@ -1,3 +1,4 @@
+// @module-tag process
 import * as Vue from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { afterEach, expect, test, vi } from 'vitest'
