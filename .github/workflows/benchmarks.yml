@@ -51,7 +51,7 @@ env:
 jobs:
   # Pin the OS and architecture for comparable simulation and memory baselines.
   benchmarks:
-    name: Run ${{ matrix.suite.name }}:${{ matrix.framework }} CodSpeed benchmark
+    name: Run ${{ matrix.suite }}:${{ matrix.framework }} CodSpeed benchmark
     permissions:
       contents: read
       id-token: write
@@ -59,22 +59,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite:
-          # Queue the longest suites first.
-          - { name: ssr, mode: simulation, timeout: 25 }
-          - { name: client-nav, mode: simulation, timeout: 25 }
-          - {
-              name: memory-server,
-              dir: memory/server,
-              mode: memory,
-              timeout: 25,
-            }
-          - {
-              name: memory-client,
-              dir: memory/client,
-              mode: memory,
-              timeout: 25,
-            }
+        # Queue the longest suite first.
+        suite: [ssr, client-nav]
         framework: [react, solid, vue]
     steps:
       - &checkout
@@ -90,34 +76,64 @@ jobs:
       # Let Nx build the workspace and apps once, outside instrumentation.
       - name: Prepare benchmark
         run: >-
-          pnpm nx run-many -p @benchmarks/${{ matrix.suite.name }}
+          pnpm nx run-many -p @benchmarks/${{ matrix.suite }}
           -t build:${{ matrix.framework }} --skipRemoteCache
 
       - name: Run CodSpeed benchmark
         uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
-        timeout-minutes: ${{ matrix.suite.timeout }}
+        timeout-minutes: 25
         env:
           # Vitest itself loads Wasm before it can set worker flags. Use inline
           # bounds checks instead of reserving 8 GiB per memory under Valgrind.
-          NODE_OPTIONS: ${{ matrix.suite.mode == 'simulation' && '--disable-wasm-trap-handler' || '' }}
+          NODE_OPTIONS: --disable-wasm-trap-handler
         with:
-          mode: ${{ matrix.suite.mode }}
-          working-directory: benchmarks/${{ matrix.suite.dir || matrix.suite.name }}
+          mode: simulation
+          working-directory: benchmarks/${{ matrix.suite }}
           # Launch Vitest directly so CodSpeed doesn't instrument pnpm and Nx.
           # Simulation counts instructions in each process, not elapsed time, so
-          # run one shard per core. Memory suites stay in a single process.
+          # run one shard per core.
           # Valgrind gives every process the same random numbers, so each shard
           # gets its own seed. Otherwise Vite's and Vitest's temporary files can
           # share a name, and one shard deletes or overwrites another one's file.
           run: >-
-            ${{ matrix.suite.mode == 'simulation' && 'seq 4 |' || '' }}
+            seq 4 |
             NODE_ENV=production WITH_INSTRUMENTATION=1
-            ${{ matrix.suite.mode == 'simulation'
-            && 'xargs -P 4 -I {} node --random-seed={} ./node_modules/vitest/vitest.mjs'
-            || './node_modules/.bin/vitest' }}
+            xargs -P 4 -I {}
+            node --random-seed={} ./node_modules/vitest/vitest.mjs
             bench --run --mode benchmark
-            --config ./vitest.${{ matrix.framework }}.config.ts
-            ${{ matrix.suite.mode == 'simulation' && '--shard={}/4' || '' }}
+            --config ./vitest.${{ matrix.framework }}.config.ts --shard={}/4
+
+  memory:
+    name: Run memory:${{ matrix.framework }} CodSpeed benchmark
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        framework: [react, solid, vue]
+    steps:
+      - *checkout
+      - *setup
+      - name: Prepare benchmark
+        run: >-
+          pnpm nx run-many -p @benchmarks/memory-server @benchmarks/memory-client
+          -t build:${{ matrix.framework }} --skipRemoteCache
+
+      - name: Run CodSpeed benchmark
+        uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
+        timeout-minutes: 25
+        with:
+          mode: memory
+          working-directory: benchmarks/memory
+          # One suite after the other, so that nothing else allocates meanwhile.
+          run: >-
+            for suite in server client; do
+            (cd $suite && NODE_ENV=production WITH_INSTRUMENTATION=1
+            ./node_modules/.bin/vitest bench --run --mode benchmark
+            --config ./vitest.${{ matrix.framework }}.config.ts) || exit 1;
+            done
 
   router-core:
     name: Run router-core CodSpeed simulation benchmark
