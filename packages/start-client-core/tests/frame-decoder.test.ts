@@ -1626,3 +1626,32 @@ describe('frame-decoder', () => {
     })
   })
 })
+
+describe('serverFnFetcher untagged responses', () => {
+  const call = (res: () => Response) =>
+    runWithStartContext({ startOptions: undefined } as any, async () =>
+      serverFnFetcher(
+        'http://localhost/_serverFn/test',
+        [{ method: 'POST' }],
+        res,
+      ),
+    )
+
+  it('rejects an untagged 2xx non-JSON response', async () => {
+    await expect(
+      call(
+        () =>
+          new Response('<html>challenge</html>', {
+            headers: { 'content-type': 'text/html' },
+          }),
+      ),
+    ).rejects.toThrow('Unexpected server function response: 200 text/html')
+  })
+
+  it('still returns tagged raw responses', async () => {
+    const res = new Response('hi', {
+      headers: { 'content-type': 'text/plain', 'x-tss-raw': 'true' },
+    })
+    await expect(call(() => res)).resolves.toBe(res)
+  })
+})
