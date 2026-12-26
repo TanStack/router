@@ -18,7 +18,8 @@
       "{workspaceRoot}/.nx/workflows/ultracache-config.yaml",
       "{workspaceRoot}/.nvmrc",
       "{workspaceRoot}/package.json",
-      "{workspaceRoot}/tsconfig.json"
+      "{workspaceRoot}/tsconfig.json",
+      { "env": "NX_CI_EXECUTION_ENV" }
     ],
     "dependentTaskOutputs": [
       {
