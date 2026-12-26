@@ -664,6 +664,8 @@ type Candidate<T extends RouteLike> = {
   /** Existing 32-bit mask: depths 32 apart share a skip bit. */
   skipped: number
   statics: number
+  /** Positional mask for param/optional segments with static affixes (ranks between statics and dynamics). */
+  affixed: number
   dynamics: number
   optionals: number
   capture?: Capture
@@ -677,6 +679,7 @@ function discardTies<T extends RouteLike>(
   stack: Array<Candidate<T>>,
 ) {
   let optional = false
+  let affixed = false
   for (let n: AnySegmentNode<T> | undefined = leaf; n; n = n.parent) {
     if (
       n.pathless ||
@@ -692,6 +695,12 @@ function discardTies<T extends RouteLike>(
       break
     }
     if (n.kind === SEGMENT_TYPE_OPTIONAL_PARAM) {
+      if (n.prefix || n.suffix) {
+        affixed = true
+      } else if (affixed) {
+        // Skipping a bare optional before a later affixed optional can improve `affixed`.
+        break
+      }
       optional = true
       if (last(stack)?.node === n) {
         stack.pop()
@@ -722,6 +731,7 @@ function findMatch<T extends RouteLike>(
     index: 1,
     skipped: 0,
     statics: 0,
+    affixed: 0,
     dynamics: 0,
     optionals: 0,
     capture: undefined,
@@ -881,9 +891,11 @@ function findMatch<T extends RouteLike>(
     }
   }
 
+  // Specificity order: statics > affixed > dynamics > optionals > index > depth.
   function outranks(candidate: Candidate<T>, prev: Candidate<T>) {
     return (
       (candidate.statics - prev.statics ||
+        candidate.affixed - prev.affixed ||
         candidate.dynamics - prev.dynamics ||
         candidate.optionals - prev.optionals ||
         Number(candidate.node.kind === SEGMENT_TYPE_INDEX) -
@@ -906,10 +918,15 @@ function findMatch<T extends RouteLike>(
       const weight = score(end - ++frame.index)
       if (kind === SEGMENT_TYPE_PATHNAME) {
         frame.statics += weight
-      } else if (kind === SEGMENT_TYPE_PARAM) {
-        frame.dynamics += weight
       } else {
-        frame.optionals += weight
+        if (node.prefix || node.suffix) {
+          frame.affixed += weight
+        }
+        if (kind === SEGMENT_TYPE_PARAM) {
+          frame.dynamics += weight
+        } else {
+          frame.optionals += weight
+        }
       }
     }
     const { index, statics, dynamics, optionals } = frame
