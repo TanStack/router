@@ -324,7 +324,7 @@ setSessionCookie(token)
 Module-scope reads are wrong on two axes:
 
 - **Security:** they can be inlined into the client bundle.
-- **Correctness on edge runtimes:** Cloudflare Workers (and others) inject env at request time. Module-level reads run before any request exists and evaluate to `undefined` even on the server.
+- **Correctness:** they run once, before any request exists. A cookie cannot be read there, and an env value stays the same for as long as the server instance runs. On Cloudflare Workers, a [reused isolate](https://developers.cloudflare.com/workers/runtime-apis/bindings/#making-changes-to-bindings) can keep the old value after a variable or secret has changed.
 
 ```ts
 // ❌ Wrong
