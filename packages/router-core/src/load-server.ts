@@ -78,6 +78,20 @@ function getRoute(router: AnyRouter, match: AnyRouteMatch): AnyRoute {
   return router.routesById[match.routeId]
 }
 
+// Renderers fall back to `defaultPendingComponent`, so it is the component
+// that suspends on first render when the route does not declare its own.
+function preloadPendingComponent(
+  router: AnyRouter,
+  route: AnyRoute,
+): Promise<void> | undefined {
+  return (
+    (route.options.pendingComponent ??
+      (router.options as any).defaultPendingComponent) as
+      | { preload?: () => Promise<void> }
+      | undefined
+  )?.preload?.()
+}
+
 function normalize(value: unknown, rejected: boolean): LoaderOutcome {
   if (isRedirect(value)) {
     return [REDIRECTED, value]
@@ -518,13 +532,17 @@ async function getNotFoundBoundary(
   }
   for (let candidate = index; candidate >= 0; candidate--) {
     const route = getRoute(router, matches[candidate]!)
-    try {
-      const loading = loadRouteChunk(route, false)
-      if (loading) {
-        await loading
+    // A client-only route never renders on the server, so its lazy module
+    // stays unevaluated even while the boundary search passes through it.
+    if (matches[candidate]!.ssr !== false) {
+      try {
+        const loading = loadRouteChunk(route, false)
+        if (loading) {
+          await loading
+        }
+      } catch {
+        signal?.throwIfAborted()
       }
-    } catch {
-      signal?.throwIfAborted()
     }
     signal?.throwIfAborted()
     if (route.options.notFoundComponent) {
@@ -597,14 +615,22 @@ async function loadNormalChunks(
   signal?: AbortSignal,
 ): Promise<IndexedOutcome | undefined> {
   const chunks: Array<IndexedOutcome | Promise<IndexedOutcome | undefined>> = []
-  for (let index = 0; index < lane.matches.length; index++) {
+  const limit = end < lane.matches.length ? end : lane.matches.length
+  for (let index = 0; index < limit; index++) {
     const match = lane.matches[index]!
-    if (index >= end || match.ssr !== true || match.status !== 'success') {
-      continue
+    const isSsr = match.ssr === true
+    if (isSsr) {
+      if (match.status !== 'success') {
+        continue
+      }
+    } else if (match.status !== 'success' && match.status !== 'pending') {
+      break
     }
     const route = getRoute(router, match)
     try {
-      const loading = loadRouteChunk(route)
+      const loading = isSsr
+        ? loadRouteChunk(route)
+        : preloadPendingComponent(router, route)
       if (loading) {
         const chunk = loading.then(
           () => {
@@ -635,6 +661,9 @@ async function loadNormalChunks(
           normalizeError(router, lane, route, cause, signal),
         ),
       ])
+    }
+    if (!isSsr) {
+      break
     }
   }
   for (const chunk of chunks) {
@@ -791,19 +820,33 @@ async function executeServerLane(
 
   const terminal = await applyFailure(router, lane, failure, signal)
   if (terminal.boundary !== undefined) {
-    const match = lane.matches[terminal.boundary]!
-    if (match.ssr === true) {
+    let ancestorsSsr = true
+    for (let index = 0; index < terminal.boundary; index++) {
+      if (lane.matches[index]!.ssr !== true) {
+        ancestorsSsr = false
+        break
+      }
+    }
+    if (ancestorsSsr) {
+      const match = lane.matches[terminal.boundary]!
       const route = getRoute(router, match)
       try {
-        if (terminal.kind === ERROR) {
-          await loadRouteChunk(route, 'errorComponent')
-        } else if (match._notFound) {
-          await Promise.all([
-            loadRouteChunk(route),
-            loadRouteChunk(route, 'notFoundComponent'),
-          ])
-        } else {
-          await loadRouteChunk(route, 'notFoundComponent')
+        if (match.ssr === true) {
+          if (terminal.kind === ERROR) {
+            await loadRouteChunk(route, 'errorComponent')
+          } else if (match._notFound) {
+            await Promise.all([
+              loadRouteChunk(route),
+              loadRouteChunk(route, 'notFoundComponent'),
+            ])
+          } else {
+            await loadRouteChunk(route, 'notFoundComponent')
+          }
+        } else if (requiredFailure?.[0] !== terminal.boundary) {
+          const loading = preloadPendingComponent(router, route)
+          if (loading) {
+            await loading
+          }
         }
       } catch {}
       signal?.throwIfAborted()
