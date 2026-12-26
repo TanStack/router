@@ -1,7 +1,7 @@
 dte:
-  main-job-worker:
-    cpu: 4
-    memory: 12GiB
+  # `true` makes this worker follow the runner's actual load. With a fixed `cpu` and
+  # `memory` it goes by estimates and overloads the runner until unit tests fail.
+  main-job-worker: true
   # The Test job's own runner takes tasks too, but it has no browsers.
   assignment-rules:
     - targets:
