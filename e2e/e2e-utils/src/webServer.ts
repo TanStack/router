@@ -7,3 +7,10 @@ export const appServerReady = {
   stdout: appServerReadyPattern,
   stderr: appServerReadyPattern,
 }
+
+// Nx runs `build` before `test:e2e`. Only a direct Playwright run builds here.
+export function buildThen(startCommand: string) {
+  return process.env.NX_TASK_TARGET_PROJECT
+    ? startCommand
+    : `pnpm build && ${startCommand}`
+}

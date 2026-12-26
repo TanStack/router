@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
-import { appServerReady } from '@tanstack/router-e2e-utils'
+import { appServerReady, buildThen } from '@tanstack/router-e2e-utils'
 
 const PORT = Number(process.env.E2E_APP_PORT ?? 0)
 const baseURL = `http://localhost:${PORT}`
@@ -18,7 +18,7 @@ export default defineConfig({
   },
 
   webServer: {
-    command: `VITE_SERVER_PORT=${PORT} pnpm build && VITE_SERVER_PORT=${PORT} pnpm preview --port ${PORT}`,
+    command: buildThen(`VITE_SERVER_PORT=${PORT} pnpm preview --port ${PORT}`),
     wait: appServerReady,
     reuseExistingServer: false,
     stdout: 'pipe',

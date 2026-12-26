@@ -88,7 +88,7 @@
     },
     "test:e2e": {
       "cache": true,
-      "dependsOn": ["^build", "test:e2e--*"],
+      "dependsOn": ["^build", "build", "test:e2e--*"],
       "inputs": ["buildProduction", "^production", "dependentTaskOutputs"],
       "outputs": ["{projectRoot}/dist", "{projectRoot}/test-results"],
       "parallelism": false
