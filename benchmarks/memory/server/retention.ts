@@ -131,8 +131,27 @@ if (import.meta.main) {
     await batch.run()
     rows.push(await sample('more requests'))
   }
-  // One fresh, fully consumed request, without adding it to the tracked cohort.
-  await createWorkloadGroup('react', handler).sanity()
+  // Fresh, fully consumed requests, without adding them to the tracked cohort.
+  const untracked = createWorkloadGroup('react', handler)
+  await untracked.sanity()
   rows.push(await sample('after displacement'))
   console.table(rows)
+
+  // Old-generation objects and everything they hold outlive minor collections.
+  // The latest request can still be in use, so don't collect after each one.
+  // The median barely moves when V8 runs a major collection in one of the batches.
+  const left: Array<number> = []
+  for (let i = 0; i < 21; i++) {
+    const before = process.memoryUsage().heapUsed
+    for (let j = 0; j < 16; j++) {
+      await untracked.sanity()
+    }
+    await setImmediate()
+    gc({ type: 'minor' })
+    left.push((process.memoryUsage().heapUsed - before) / 16)
+  }
+  const median = left.sort((a, b) => a - b)[10]!
+  console.log(
+    `${(median / 1000).toFixed(1)} kB per request left after minor collections`,
+  )
 }

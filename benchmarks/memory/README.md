@@ -238,7 +238,7 @@ peak measurements.
 Run `pnpm benchmark:memory:server:retention` from the repo root. It reserves the
 machine, builds the React `request-churn` app through Nx and starts a separate
 Node process with `--expose-gc`. This runs outside CodSpeed and CI. It writes
-no heap snapshots and reports only counts and request numbers.
+no heap snapshots and reports only counts, request numbers and one heap size.
 
 The diagnostic observes the request's router during dynamic Early Hints and
 checks that SSR cleanup settled after the workload drained the responses.
@@ -248,8 +248,13 @@ deliberately holds router #1; the second releases it without sending more
 requests. Compare the next two batches for growth. If only the latest object
 survives, the last row shows whether one more untracked request displaced it.
 
+The line below the table is the heap each request leaves behind while only
+minor collections run. V8 allocates getters of object literals and functions
+assigned to a property in the old generation, so everything they hold stays
+until the next major collection. Compare it between two builds.
+
 Missing observations or cleanup invalidate the run. Survivors are clues, not
-a pass/fail signal: GC timing varies and the probe only covers these objects
+a pass/fail signal: GC timing varies and the table only covers these objects
 in successful React document requests, not retained bytes or native peaks.
 
 ## Run
