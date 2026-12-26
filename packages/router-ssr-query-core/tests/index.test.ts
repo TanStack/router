@@ -1,6 +1,12 @@
-import { QueryClient } from '@tanstack/query-core'
+import {
+  QueryCache,
+  QueryClient,
+  dehydrate,
+  hydrate,
+} from '@tanstack/query-core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setupCoreRouterSsrQueryIntegration } from '../src'
+import type { Query } from '@tanstack/query-core'
 
 type TestRouter = {
   isServer: boolean
@@ -101,6 +107,15 @@ function createDehydratedQueryState(data: string) {
     isInvalidated: false,
     status: 'success' as const,
   }
+}
+
+function pendingQuery(key: string, promise: Promise<string>) {
+  const server = track(new QueryClient())
+  void server.prefetchQuery({ queryKey: [key], queryFn: () => promise })
+  return dehydrate(server, {
+    shouldDehydrateQuery: () => true,
+    shouldRedactErrors: () => false,
+  }).queries[0]!
 }
 
 const trackedQueryClients = new Set<QueryClient>()
@@ -276,6 +291,215 @@ describe('setupCoreRouterSsrQueryIntegration', () => {
     expect(queryClient.getQueryData(['streamed'])).toBe('stream-hydrated')
     expect(queryClient.getQueryData(['streamed-batch'])).toBe('batch-hydrated')
     expect(stream.locked).toBe(false)
+  })
+
+  it('reports live SSR writes in acceptance order, even after the stream closes', async () => {
+    const server = track(new QueryClient())
+    const queryClient = track(new QueryClient())
+    const router: TestRouter = { isServer: false, options: {} }
+    const b = createDeferred<string>()
+    const d = createDeferred<string>()
+    const batch = (key: string, pending: string, promise: Promise<string>) => {
+      server.setQueryData([key], key, { updatedAt: 10 })
+      const snapshot = dehydrate(server)
+      server.clear()
+      return [...snapshot.queries, pendingQuery(pending, promise)]
+    }
+    const initial = batch('A', 'B', b.promise)
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(batch('C', 'D', d.promise))
+        controller.close()
+      },
+    })
+    const shared = { value: 'D' }
+    queryClient.setQueryData(['D'], shared, { updatedAt: 1 })
+    const results = new Array<Query>()
+    setupCoreRouterSsrQueryIntegration({
+      router: router as any,
+      queryClient,
+      hydrateOptions: {
+        defaultOptions: { deserializeData: (value) => ({ value }) },
+      },
+      onQueryHydrated(query) {
+        results.push(query)
+      },
+    })
+
+    await router.options.hydrate?.({ query: { initial, stream } })
+    await vi.waitFor(() => expect(stream.locked).toBe(false))
+    expect(results.map((query) => query.state.data)).toEqual([
+      { value: 'A' },
+      { value: 'C' },
+    ])
+    expect(results[0]?.state.dataUpdatedAt).toBe(10)
+
+    d.resolve('D')
+    await vi.waitFor(() => expect(results).toHaveLength(3))
+    expect(results[2]?.state.data).toBe(shared)
+    b.resolve('B')
+    await vi.waitFor(() => expect(results).toHaveLength(4))
+    for (const [index, key] of ['A', 'C', 'D', 'B'].entries()) {
+      expect(results[index]).toBe(
+        queryClient.getQueryCache().find({ queryKey: [key] }),
+      )
+    }
+    expect(queryClient.getQueryCache().hasListeners()).toBe(false)
+  })
+
+  it('ignores skipped snapshots and unrelated writes and isolates callback errors', async () => {
+    const server = track(new QueryClient())
+    const queryClient = track(new QueryClient())
+    const router: TestRouter = { isServer: false, options: {} }
+    const error = new Error('callback failed')
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const seen = new Array<unknown>()
+    setupCoreRouterSsrQueryIntegration({
+      router: router as any,
+      queryClient,
+      onQueryHydrated(query) {
+        seen.push(query.queryKey[0])
+        if (seen.length === 1) {
+          throw error
+        }
+        return Promise.reject(error)
+      },
+    })
+    server.setQueryData(['disk'], 'disk')
+    hydrate(queryClient, dehydrate(server))
+    server.clear()
+    for (const [index, key] of ['older', 'equal', 'newer'].entries()) {
+      queryClient.setQueryData([key], 'same', { updatedAt: 2 })
+      server.setQueryData([key], 'same', { updatedAt: index + 1 })
+    }
+    const initial = dehydrate(server).queries
+    server.setQueryData(['streamed'], 'value')
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(dehydrate(server).queries)
+        controller.close()
+      },
+    })
+    await router.options.hydrate?.({ query: { initial, stream } })
+    await vi.waitFor(() => expect(stream.locked).toBe(false))
+    queryClient.setQueryData(['newer'], 'client')
+    expect(seen).toEqual(['newer', 'streamed'])
+    expect(log).toHaveBeenCalledTimes(2)
+    expect(log).toHaveBeenCalledWith(error)
+  })
+
+  it('excludes existing fetches, client retries and replacements of cancelled SSR work', async () => {
+    const retry = createDeferred<string>()
+    const queryClient = track(
+      new QueryClient({
+        defaultOptions: {
+          queries: { retry: 1, retryDelay: 0 },
+        },
+      }),
+    )
+    const router: TestRouter = { isServer: false, options: {} }
+    const onQueryHydrated = vi.fn()
+    setupCoreRouterSsrQueryIntegration({
+      router: router as any,
+      queryClient,
+      onQueryHydrated,
+    })
+    const client = createDeferred<string>()
+    const existing = queryClient.fetchQuery({
+      queryKey: ['existing'],
+      queryFn: () => client.promise,
+    })
+    const cancelled = createDeferred<string>()
+    queryClient.setQueryDefaults(['retry'], { queryFn: () => retry.promise })
+    queryClient.setQueryData(['cancelled'], 'old', { updatedAt: 1 })
+    const initial = [
+      pendingQuery('existing', Promise.resolve('client')),
+      pendingQuery('retry', Promise.reject(new Error('server'))),
+      pendingQuery('cancelled', cancelled.promise),
+    ]
+    await router.options.hydrate?.({
+      query: {
+        initial,
+        stream: new ReadableStream({ start: (c) => c.close() }),
+      },
+    })
+    await queryClient.cancelQueries({ queryKey: ['cancelled'] })
+    expect(queryClient.getQueryData(['cancelled'])).toBe('old')
+    await queryClient.fetchQuery({
+      queryKey: ['cancelled'],
+      queryFn: () => 'client',
+    })
+    cancelled.resolve('client')
+    client.resolve('client')
+    await existing
+    await vi.waitFor(() =>
+      expect(queryClient.getQueryCache().hasListeners()).toBe(false),
+    )
+    retry.resolve('client')
+    await vi.waitFor(() =>
+      expect(queryClient.getQueryData(['retry'])).toBe('client'),
+    )
+    expect(onQueryHydrated).not.toHaveBeenCalled()
+  })
+
+  it('distinguishes synchronous cache replacements from retained SSR results', async () => {
+    const server = track(new QueryClient())
+    const queryCache = new QueryCache({
+      onSuccess: (_, query) => query.setState({ isInvalidated: true }),
+    })
+    const queryClient = track(new QueryClient({ queryCache }))
+    const router: TestRouter = { isServer: false, options: {} }
+    const seen = new Array<unknown>()
+    server.setQueryData(['replace'], 'server', { updatedAt: 10 })
+    const snapshot = dehydrate(server)
+    server.clear()
+    server.setQueryData(['replace'], 'disk', { updatedAt: 10 })
+    const unsubscribe = queryCache.subscribe((event) => {
+      const key = event.query.queryKey[0]
+      if (event.type === 'added' && event.query.state.data === 'server') {
+        queryClient.removeQueries({ queryKey: ['replace'] })
+        hydrate(queryClient, dehydrate(server))
+      } else if (event.type === 'added' && key === 'fetch') {
+        void queryClient.prefetchQuery({
+          queryKey: [key],
+          queryFn: () => 'client',
+        })
+      } else if (
+        key === 'overwrite' &&
+        event.type === 'updated' &&
+        event.action.type === 'success' &&
+        !event.action.manual
+      ) {
+        queryClient.setQueryData([key], event.action.data, { updatedAt: 1 })
+      }
+    })
+    setupCoreRouterSsrQueryIntegration({
+      router: router as any,
+      queryClient,
+      onQueryHydrated(query) {
+        seen.push(query.queryKey[0])
+      },
+    })
+    const initial = [
+      ...snapshot.queries,
+      pendingQuery('fetch', Promise.resolve('client')),
+      pendingQuery('overwrite', Promise.resolve('same')),
+      pendingQuery('keep', Promise.resolve('retained')),
+    ]
+    await router.options.hydrate?.({
+      query: {
+        initial,
+        stream: new ReadableStream({ start: (c) => c.close() }),
+      },
+    })
+    await vi.waitFor(() =>
+      expect(queryClient.getQueryData(['keep'])).toBe('retained'),
+    )
+    unsubscribe()
+    expect(queryClient.getQueryData(['replace'])).toBe('disk')
+    expect(queryClient.getQueryData(['fetch'])).toBe('client')
+    expect(queryClient.getQueryState(['overwrite'])?.dataUpdatedAt).toBe(1)
+    expect(seen).toEqual(['keep'])
   })
 
   it('releases a failed query stream reader', async () => {
