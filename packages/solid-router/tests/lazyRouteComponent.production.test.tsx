@@ -1,3 +1,4 @@
+// @module-tag process
 import { resolve } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import * as Solid from 'solid-js'

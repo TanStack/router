@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import solid from 'vite-plugin-solid'
+import { vmProjects } from '../../scripts/vitest-projects.js'
 import packageJson from './package.json'
 import type { ViteUserConfig } from 'vitest/config'
 
@@ -54,6 +55,7 @@ export default defineConfig(({ mode }) => {
           inline: [/@solidjs/, /@tanstack\/solid-store/],
         },
       },
+      ...vmProjects(fileURLToPath(new URL('./tests', import.meta.url))),
     },
   }
 })
