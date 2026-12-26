@@ -1848,6 +1848,35 @@ describe('buildLocation - basepath', () => {
     // Root with basepath includes trailing slash
     expect(location.href).toBe('/app/')
   })
+
+  test('navigating from a route named like the basepath to root', async () => {
+    const rootRoute = new BaseRootRoute({})
+    const indexRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+    })
+    const appRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/app',
+    })
+
+    const history = createMemoryHistory({ initialEntries: ['/app/app'] })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([indexRoute, appRoute]),
+      basepath: '/app',
+      history,
+    })
+
+    await router.load()
+    expect(router.latestLocation.pathname).toBe('/app')
+
+    // The in-app href of the current location is '/app', which must not
+    // be mistaken for the built href of '/' ('/app/').
+    await router.navigate({ to: '/' })
+
+    expect(history.location.href).toBe('/app/')
+    expect(router.latestLocation.pathname).toBe('/')
+  })
 })
 
 describe('buildLocation - params edge cases', () => {
