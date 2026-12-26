@@ -936,23 +936,67 @@ test('a page whose loader failed together with that of its layout is not rendere
   await done
 })
 
-test('a layout shows its pending UI after pendingMs while its file loads for an unknown URL', async () => {
-  const { navigate, screen } = await createApp(
+test('the page on screen keeps its context while the file of a layout loads for an unknown URL', async () => {
+  const context = { user: 'Ada' }
+  const { navigate, router, screen } = await createApp(
     {
-      root: { notFoundComponent: view },
+      root: {
+        // Runs again on the way to the unknown URL, and longer than `pendingMs`.
+        beforeLoad: vi
+          .fn(() => wait(150).then(() => context))
+          .mockImplementationOnce(() => Promise.resolve(context)),
+      },
       layout: { pendingMs: 100, pendingMinMs: 0, pendingComponent: view },
     },
-    () => wait(300).then(() => ({ options: {} })),
+    () => wait(150).then(() => ({ options: { notFoundComponent: view } })),
   )
   const done = navigate('/layout/missing')
-  await vi.advanceTimersByTimeAsync(99)
-  expect(screen()).toBe('/ success')
-  await vi.advanceTimersByTimeAsync(1)
-  expect(screen()).toBe('/layout pending')
-  await vi.advanceTimersByTimeAsync(200)
-  expect(screen()).toBe('__root__ notFound')
+  for (let elapsed = 0; elapsed < 300; elapsed += 10) {
+    expect(screen()).toBe('/ success')
+    expect(router.state.matches[0]!.context).toMatchObject(context)
+    await vi.advanceTimersByTimeAsync(10)
+  }
+  expect(screen()).toBe('/layout notFound')
   await done
 })
+
+test.each(['validateSearch', 'beforeLoad'] as const)(
+  'a layout keeps its context while the code of the view for an error of its %s loads',
+  async (hook) => {
+    let failing: string | undefined
+    const run = (name: string, result: object) => () => {
+      if (name === failing) {
+        throw new Error('signed out')
+      }
+      return result
+    }
+    const { navigate, router, screen } = await createApp({
+      layout: {
+        validateSearch: run('validateSearch', {}),
+        beforeLoad: run('beforeLoad', { role: 'editor' }),
+        loader: () => 'data',
+        errorComponent: code(200),
+      },
+      page: { loader: () => wait(1000), pendingMinMs: 0 },
+    })
+    // The data of the layout is cached.
+    await navigate('/layout')
+    await navigate('/')
+    void navigate('/layout/page')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(screen()).toBe('/layout/page pending')
+
+    failing = hook
+    const done = navigate('/layout/page/child')
+    for (let elapsed = 0; elapsed < 200; elapsed += 10) {
+      expect(screen()).toBe('/layout/page pending')
+      expect(router.state.matches[1]!.context).toMatchObject({ role: 'editor' })
+      await vi.advanceTimersByTimeAsync(10)
+    }
+    expect(screen()).toBe('/layout error')
+    await done
+  },
+)
 
 test('an unknown URL shows no pending UI when the file of the layout above it is there at once', async () => {
   const { navigate, screen } = await createApp(
