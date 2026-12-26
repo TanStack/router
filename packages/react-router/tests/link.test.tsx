@@ -5670,6 +5670,65 @@ describe('Link', () => {
     expect(mock).toHaveBeenCalledTimes(1)
   })
 
+  test('Link.preload="render" preloads each changed destination only once', async () => {
+    const rootRoute = createRootRoute()
+    const postsRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/posts/$postId',
+    })
+    const aboutRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/about',
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([postsRoute, aboutRoute]),
+      history,
+    })
+    const preloadRouteSpy = vi.spyOn(router, 'preloadRoute')
+    const app = (postId: string, tab: string) => (
+      <RouterContextProvider router={router}>
+        <Link
+          to="/posts/$postId"
+          params={{ postId }}
+          search={{ tab }}
+          preload="render"
+        >
+          Post
+        </Link>
+      </RouterContextProvider>
+    )
+    const { rerender } = render(app('first', 'details'))
+
+    await waitFor(() => expect(preloadRouteSpy).toHaveBeenCalledTimes(1))
+    rerender(app('first', 'details'))
+    expect(preloadRouteSpy).toHaveBeenCalledTimes(1)
+
+    rerender(app('second', 'details'))
+    await waitFor(() => expect(preloadRouteSpy).toHaveBeenCalledTimes(2))
+    rerender(app('second', 'summary'))
+    await waitFor(() => expect(preloadRouteSpy).toHaveBeenCalledTimes(3))
+
+    rerender(app('second', 'summary'))
+    expect(preloadRouteSpy).toHaveBeenCalledTimes(3)
+
+    rerender(
+      <RouterContextProvider router={router}>
+        <Link to="/about" preload="render">
+          About
+        </Link>
+      </RouterContextProvider>,
+    )
+    await waitFor(() => expect(preloadRouteSpy).toHaveBeenCalledTimes(4))
+    rerender(
+      <RouterContextProvider router={router}>
+        <Link to="/about" preload="render">
+          About
+        </Link>
+      </RouterContextProvider>,
+    )
+    expect(preloadRouteSpy).toHaveBeenCalledTimes(4)
+  })
+
   test.each([undefined, false, 'render', 'viewport'] as const)(
     'Link.preload="%s" should not preload on focus, hover, or touchstart',
     async (preloadMode) => {
