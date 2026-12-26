@@ -12,3 +12,67 @@ dte:
     small-changeset: 6 linux-medium-js
     medium-changeset: 12 linux-medium-js
     large-changeset: 18 linux-medium-js
+overrides:
+  early-5:
+    dte:
+      # Without `false` it inherits `true`, and `start-workers` then needs an installed nx.
+      main-job-worker: false
+      assignment-rules:
+        - targets:
+            - test:e2e*
+          run-on:
+            - agent: linux-medium-js
+      distribute-on:
+        small-changeset: 6 linux-medium-js
+        medium-changeset: 12 linux-medium-js
+        large-changeset: 18 linux-medium-js
+  early-6:
+    dte:
+      # Without `false` it inherits `true`, and `start-workers` then needs an installed nx.
+      main-job-worker: false
+      assignment-rules:
+        - targets:
+            - test:e2e*
+          run-on:
+            - agent: linux-medium-js
+      distribute-on:
+        small-changeset: 6 linux-medium-js
+        medium-changeset: 12 linux-medium-js
+        large-changeset: 18 linux-medium-js
+  early-7:
+    dte:
+      # Without `false` it inherits `true`, and `start-workers` then needs an installed nx.
+      main-job-worker: false
+      assignment-rules:
+        - targets:
+            - test:e2e*
+          run-on:
+            - agent: linux-medium-js
+      distribute-on:
+        small-changeset: 6 linux-medium-js
+        medium-changeset: 12 linux-medium-js
+        large-changeset: 18 linux-medium-js
+  mid-12:
+    dte:
+      main-job-worker: true
+      assignment-rules:
+        - targets:
+            - test:e2e*
+          run-on:
+            - agent: linux-medium-js
+      distribute-on:
+        small-changeset: 12 linux-medium-js
+        medium-changeset: 12 linux-medium-js
+        large-changeset: 12 linux-medium-js
+  mid-18:
+    dte:
+      main-job-worker: true
+      assignment-rules:
+        - targets:
+            - test:e2e*
+          run-on:
+            - agent: linux-medium-js
+      distribute-on:
+        small-changeset: 18 linux-medium-js
+        medium-changeset: 18 linux-medium-js
+        large-changeset: 18 linux-medium-js
