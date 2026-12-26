@@ -37,13 +37,6 @@ jobs:
         run: npx nx-cloud start-workers
       - name: Setup Tools
         uses: TanStack/config/.github/setup@e3cc8e6ec57318842dd54ffba909c99357530f67 # v1.0.0
-      # Run tasks here too instead of only waiting for the Nx workers to start.
-      # `.nx/ci-config.yaml` keeps the tasks that need a browser off this runner.
-      # Optional: without it, the Nx workers do everything.
-      - name: Start Main Job Worker
-        run: npx nx-cloud start-worker --background
-        timeout-minutes: 2
-        continue-on-error: true
       - name: Get base and head commits for `nx affected`
         uses: nrwl/nx-set-shas@afb73a62d26e41464e9254689e1fd6122ee683c1 # v5.0.1
         with:
