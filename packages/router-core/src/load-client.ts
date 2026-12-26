@@ -7,10 +7,11 @@ import {
   lifecycleEnd,
   runRouteLifecycle,
 } from './router'
-import { dehydrateSsrMatchId } from './ssr/ssr-match-id'
+import { dehydrateSsrMatchId, hydrateSsrMatchId } from './ssr/ssr-match-id'
 import { isPromise } from './utils'
 import type { GLOBAL_SEROVAL, GLOBAL_TSR } from './ssr/constants'
 import type { TsrSsrGlobal } from './ssr/types'
+import type { Manifest } from './manifest'
 import type { ParsedLocation } from './location'
 import type { NavigateOptions } from './link'
 import type { AnyRouteMatch } from './Matches'
@@ -2214,6 +2215,29 @@ declare global {
   }
 }
 
+function hydrateManifest(manifest: Manifest | undefined): Manifest | undefined {
+  if (!manifest) {
+    return manifest
+  }
+  const keys = Object.keys(manifest.routes)
+  let routes: Manifest['routes'] | undefined
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i]!
+    const decodedKey = hydrateSsrMatchId(key)
+    if (decodedKey !== key && !routes) {
+      routes = {}
+      for (let j = 0; j < i; j++) {
+        const prevKey = keys[j]!
+        routes[prevKey] = manifest.routes[prevKey]!
+      }
+    }
+    if (routes) {
+      routes[decodedKey] = manifest.routes[key]!
+    }
+  }
+  return routes ? { ...manifest, routes } : manifest
+}
+
 export async function hydrate(router: AnyRouter): Promise<void> {
   if (process.env.NODE_ENV !== 'production' && !window.$_TSR) {
     throw new Error(
@@ -2237,7 +2261,7 @@ export async function hydrate(router: AnyRouter): Promise<void> {
       'Invariant failed: Expected to find a dehydrated data on window.$_TSR.router, but we did not. Please file an issue!',
     )
   }
-  router.ssr = { manifest: dehydratedRouter!.manifest }
+  router.ssr = { manifest: hydrateManifest(dehydratedRouter!.manifest) }
   router.options.ssr = {
     nonce: (
       document.querySelector('meta[property="csp-nonce"]') as
