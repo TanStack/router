@@ -97,6 +97,24 @@ test.each([true, false])(
   },
 )
 
+test('tracks changes inside of a style store', async () => {
+  const [style, setStyle] = createStore<Solid.JSX.CSSProperties>({
+    color: 'red',
+  })
+  renderLinks(() => (
+    <Link to="/target" style={style}>
+      target
+    </Link>
+  ))
+
+  const link = await screen.findByRole('link')
+  expect(link.style.color).toBe('red')
+  setStyle({ color: 'blue', 'margin-top': '2px' })
+  await waitFor(() =>
+    expect(link.style).toMatchObject({ color: 'blue', marginTop: '2px' }),
+  )
+})
+
 test('tracks additions to an initially empty state-only style store', async () => {
   const [style, setStyle] = createStore<Solid.JSX.CSSProperties>({})
   renderLinks(() => (

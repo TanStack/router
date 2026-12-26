@@ -16,6 +16,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  notFound,
 } from '../src'
 import type { RegisteredRouter } from '../src'
 
@@ -419,7 +420,7 @@ test('state props added later through a spread apply their extra props', async (
   })
 })
 
-test("the Link's handlers follow the element's own listeners", async () => {
+test('listeners run in the order of their props, like on a plain anchor', async () => {
   const log: Array<string> = []
   const onclick = vi.fn()
   const router = renderLinks(() => (
@@ -434,9 +435,104 @@ test("the Link's handlers follow the element's own listeners", async () => {
   ))
   const link = await screen.findByRole('link', { name: 'Target' })
   fireEvent.focus(link)
-  expect(log).toEqual(['element', 'link'])
+  expect(log).toEqual(['link', 'element'])
   // A lowercase delegated handler is replaced by the Link's own.
   fireEvent.click(link)
   await waitFor(() => expect(router.state.location.pathname).toBe('/target'))
   expect(onclick).not.toHaveBeenCalled()
 })
+
+test('a state prop without a value keeps the element prop of the same name', async () => {
+  const router = renderLinks(() => (
+    <Link
+      to="/target"
+      data-testid="state"
+      title="Target"
+      activeProps={{ title: undefined, 'aria-label': 'Current target' }}
+    >
+      State
+    </Link>
+  ))
+  const link = await screen.findByTestId('state')
+  await router.navigate({ to: '/target' })
+  await waitFor(() =>
+    expect(link).toHaveAttribute('aria-label', 'Current target'),
+  )
+  expect(link).toHaveAttribute('title', 'Target')
+})
+
+test('links that share a bound listener pass their events to it', async () => {
+  const track = vi.fn()
+  const onMouseEnter: Solid.JSX.BoundEventHandler<
+    HTMLAnchorElement,
+    MouseEvent
+  > = [track, 'nav']
+  renderLinks(() => (
+    <>
+      <Link to="/target" onMouseEnter={onMouseEnter}>
+        Target
+      </Link>
+      <Link to="/other" onMouseEnter={onMouseEnter}>
+        Other
+      </Link>
+    </>
+  ))
+  const target = await screen.findByRole('link', { name: 'Target' })
+  for (const link of [target, screen.getByRole('link', { name: 'Other' })]) {
+    fireEvent.mouseEnter(link)
+    expect(track).toHaveBeenLastCalledWith(
+      'nav',
+      expect.objectContaining({ type: 'mouseenter', target: link }),
+    )
+  }
+  expect(track).toHaveBeenCalledTimes(2)
+})
+
+test('a Link can be the render function of a list', async () => {
+  const links = [
+    { to: '/target', children: 'Target' },
+    { to: './other', children: 'Other' },
+  ]
+  renderLinks(() => <Solid.For each={links}>{Link as any}</Solid.For>)
+  expect(await screen.findByRole('link', { name: 'Target' })).toHaveAttribute(
+    'href',
+    '/target',
+  )
+  expect(screen.getByRole('link', { name: 'Other' })).toHaveAttribute(
+    'href',
+    '/other',
+  )
+})
+
+test.each(['error', 'not found'] as const)(
+  'the %s that an element prop throws reaches the view of the route',
+  async (kind) => {
+    const history = createMemoryHistory({ initialEntries: ['/'] })
+    disposers.push(history.destroy)
+    const readTitle = (): string => {
+      throw kind === 'error' ? new Error('No title') : notFound()
+    }
+    const root = createRootRoute()
+    const index = createRoute({
+      getParentRoute: () => root,
+      path: '/',
+      component: () => (
+        <Link to="/" title={readTitle()}>
+          Home
+        </Link>
+      ),
+      errorComponent: ({ error }) => <p>Error: {error.message}</p>,
+      notFoundComponent: () => <p>Not found</p>,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([index]),
+      history,
+    })
+    render(() => <RouterProvider router={router} />)
+    expect(
+      await screen.findByText(
+        kind === 'error' ? 'Error: No title' : 'Not found',
+      ),
+    ).toBeInTheDocument()
+  },
+)

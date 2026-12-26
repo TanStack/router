@@ -2,26 +2,25 @@
 
 import * as React from 'react'
 import {
+  _getLinkState,
   deepEqual,
   functionalUpdate,
-  getUrlScheme,
   hasOwn,
-  isDangerousProtocol,
   preloadWarning,
-  removeTrailingSlash,
 } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { useRouter } from './useRouter'
 import { createLinkScope, matchContext } from './matchContext'
 
+import type { LinkScope } from './matchContext'
 import type {
-  ActiveOptions,
   AnyRouter,
   Constrain,
   LinkOptions,
   ParsedLocation,
   RegisteredRouter,
   RoutePaths,
+  _LinkState,
 } from '@tanstack/router-core'
 import type { ReactNode } from 'react'
 import type {
@@ -29,92 +28,14 @@ import type {
   ValidateLinkOptionsArray,
 } from './typePrimitives'
 
-// Undefined active state marks an external or blocked link.
-// Keep that classification with the href instead of parsing it again on render.
-type LinkState = [
-  href: string | undefined,
-  isActive?: boolean,
-  destination?: string,
+// What a link shows, for as long as the options that decide it stay equal:
+// [scope, dest, getState, getHydrationState].
+type LinkView = readonly [
+  scope: LinkScope,
+  destination: any,
+  getState: () => _LinkState,
+  getHydrationState?: false | (() => _LinkState),
 ]
-
-// Keep referentially stable values while their contents are equal. Links
-// routinely pass inline `params` / `search` object literals, which would
-// otherwise change `dest` identity on every parent render, rebuild the
-// link state snapshot, and discard its memoized state. One ref holds all of
-// them; each entry is replaced only when its own contents change.
-//
-// The router reuses a built location for as long as it sees the same options
-// object, so the references returned here are its invalidation signal: pass a
-// new object to change a destination. Like every other React prop, an object
-// mutated in place is not re-read. `deepEqual` short-circuits on reference
-// equality, so an unchanged reference costs nothing.
-//
-// `explicitUndefined` is required: an explicit `undefined` clears an
-// inherited param or search key, so `{}` and `{ category: undefined }` build
-// different locations and must not be treated as equal here.
-function useStableValues<T extends Array<unknown>>(...values: T): T {
-  const stable = React.useRef(values).current
-  values.forEach((value, index) => {
-    if (!deepEqual(stable[index], value, false, true)) {
-      stable[index] = value
-    }
-  })
-  return stable
-}
-
-function resolveExternalLink(
-  to: string | undefined,
-  protocolAllowlist: AnyRouter['protocolAllowlist'],
-): string | null | undefined {
-  const scheme = typeof to === 'string' && getUrlScheme(to)
-  if (!scheme) {
-    return undefined
-  }
-  if (!protocolAllowlist.has(scheme)) {
-    if (process.env.NODE_ENV !== 'production') {
-      console.warn(`Blocked Link with dangerous protocol: ${to}`)
-    }
-    return null
-  }
-  return to
-}
-
-function resolveIsActive(
-  location: ParsedLocation,
-  next: ParsedLocation,
-  activeOptions: ActiveOptions | undefined,
-  basepath: string,
-): boolean {
-  const currentPath = removeTrailingSlash(location.pathname, basepath)
-  const nextPath = removeTrailingSlash(next.pathname, basepath)
-
-  // Both modes compare normalized paths; fuzzy matches need a segment boundary.
-  if (
-    activeOptions?.exact
-      ? currentPath !== nextPath
-      : !(
-          currentPath.startsWith(nextPath) &&
-          (currentPath.length === nextPath.length ||
-            currentPath[nextPath.length] === '/')
-        )
-  ) {
-    return false
-  }
-
-  if (activeOptions?.includeHash && location.hash !== next.hash) {
-    return false
-  }
-
-  return (
-    !(activeOptions?.includeSearch ?? true) ||
-    deepEqual(
-      location.search,
-      next.search,
-      !activeOptions?.exact,
-      activeOptions?.explicitUndefined,
-    )
-  )
-}
 
 /**
  * Build anchor-like props for declarative navigation and preloading.
@@ -201,44 +122,14 @@ export function useLinkProps<
   // 3. In client bundles, `isServer` is `false`, so the early return never executes
   // ==========================================================================
 
-  // The link's own ref: the element for the viewport observer and the holder
-  // of a pending intent timer. A forwarded ref is filled alongside it by one
-  // callback, memoized on the forwarded ref so React re-attaches it (and
-  // notifies the consumer) only when their ref changes, not on every render.
-  // A cleanup returned by a consumer callback is passed through to React.
-  // eslint-disable-next-line react-hooks/rules-of-hooks
-  const innerRef: LinkRef = React.useRef<Element>(null)
-  // eslint-disable-next-line react-hooks/rules-of-hooks
-  const mergedRef = React.useCallback(
-    (element: Element | null) => {
-      innerRef.current = element
-      if (typeof forwardedRef === 'function') {
-        return forwardedRef(element)
-      }
-      if (forwardedRef) {
-        forwardedRef.current = element
-      }
-      return undefined
-    },
-    [forwardedRef],
-  )
-
   const {
-    activeOptions,
-    to,
     preload: userPreload,
     preloadDelay: userPreloadDelay,
     disabled,
     target,
     onClick,
-  } = options as typeof options & { to?: string }
+  } = options
 
-  // eslint-disable-next-line react-hooks/rules-of-hooks
-  const [stableSearch, stableParams, stableActiveOptions] = useStableValues(
-    options.search,
-    options.params,
-    activeOptions,
-  )
   // The links of a route share its location source. Links outside every
   // match share one that never departs.
   // eslint-disable-next-line react-hooks/rules-of-hooks
@@ -246,101 +137,33 @@ export function useLinkProps<
   const scope = ((router.stores._linkScopes ??= {})[routeId!] ??=
     createLinkScope(router, routeId))
 
-  // `dest` is the link's own copy of the options from the render that last
-  // changed the link: one stable object per link lets the router reuse
-  // location-independent results. It also carries the location the link
-  // displays, so clicks and preloads go where its href points.
-  // The snapshot depends only on the scope's location: it derives once per
-  // location so React can bail out on an unchanged state, and derives eagerly
-  // inside the scope's notification.
+  // Everything the link keeps between renders: the element for the viewport
+  // observer, a pending intent timer and the view of its options.
   // eslint-disable-next-line react-hooks/rules-of-hooks
-  const [dest, getLinkState, getHydrationState] = React.useMemo(() => {
-    // Direct destinations and the router's allowlist are stable for this snapshot.
-    const directExternalLink = resolveExternalLink(to, router.protocolAllowlist)
-    if (directExternalLink !== undefined) {
-      const state: LinkState = [directExternalLink ?? undefined]
-      return [options, () => state] as const
-    }
-
-    const dest = { ...options } as any
-    let source: ParsedLocation | undefined
-    let state: LinkState
-    let hydrationState: LinkState | undefined
-
-    const getLinkState = (): LinkState => {
-      // Read the location once and record it only after deriving: a
-      // derivation that throws is retried instead of caching its state.
-      const location = scope[0 /* getSource */]()
-      if (location !== source) {
-        dest._fromLocation = location
-        const next = router.buildLocation(dest)
-
-        // History formatters can depend on the current browser URL (hash history).
-        const href = getHrefOption(next, router, disabled)
-        // Internal and disabled links can be active; external and blocked
-        // links have no active state.
-        const isActive =
-          disabled || (href && !getUrlScheme(href))
-            ? resolveIsActive(
-                location,
-                next,
-                stableActiveOptions,
-                router.basepath,
-              )
-            : undefined
-        // Keep the state while it is equal so React can bail out.
-        if (
-          !state ||
-          state[0 /* href */] !== href ||
-          state[1 /* isActive */] !== isActive ||
-          state[2 /* destination */] !== next.href
-        ) {
-          state = [href, isActive, next.href]
-        }
-        source = location
-      }
-      return state
-    }
-
-    return [
-      dest,
-      getLinkState,
-      // Hydration renders the server's markup, which has no hash, so an active
-      // hash-sensitive link hydrates inactive and React rerenders it after.
-      stableActiveOptions?.includeHash &&
-        ((): LinkState => {
-          const state = getLinkState()
-          return state[1 /* isActive */]
-            ? (hydrationState ??= [
-                state[0 /* href */],
-                false,
-                state[2 /* destination */],
-              ])
-            : state
-        }),
-    ] as const
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    router,
-    scope,
-    options.from,
-    options.hash,
-    options.href,
-    to,
-    stableSearch,
-    stableParams,
-    options.state,
-    options.mask,
-    options.unsafeRelative,
-    stableActiveOptions,
-    disabled,
-  ])
+  const link: LinkRef = React.useRef<Element>(null)
+  let view = link.v
+  const shown = view?.[1 /* destination */]
+  if (
+    view?.[0 /* scope */] !== scope ||
+    // History state can contain anything, even itself: compare the reference.
+    shown.state !== options.state ||
+    shown.mask !== options.mask ||
+    // Links routinely pass inline `params` and `search` objects, so compare
+    // contents. An object mutated in place is not read again. An explicit
+    // `undefined` counts: it clears an inherited param or search key.
+    VIEW_KEYS.some(
+      (key) => !deepEqual(shown[key], (options as any)[key], false, true),
+    )
+  ) {
+    link.v = view = createLinkView(router, scope, options)
+  }
+  const [, dest, getState, getHydrationState] = view
 
   // eslint-disable-next-line react-hooks/rules-of-hooks
   const [href, isActive, destination] = React.useSyncExternalStore(
     scope[1 /* subscribe */],
-    getLinkState,
-    getHydrationState || getLinkState,
+    getState,
+    getHydrationState || getState,
   )
   const externalLink = isActive === undefined && href
   const linkDisabled = disabled || href === undefined
@@ -352,44 +175,42 @@ export function useLinkProps<
   const preloadDelay =
     userPreloadDelay ?? router.options.defaultPreloadDelay ?? 0
 
+  // A preload that waited takes the latest `state`, too.
   const runPreload = () => {
-    router.preloadRoute(dest).catch((err) => {
+    router.preloadRoute(link.v![1 /* destination */]).catch((err) => {
       console.warn(err)
       if (process.env.NODE_ENV !== 'production') {
         console.warn(preloadWarning)
       }
     })
   }
-  // Passive cleanup cancels the old URL's timer before this callback changes.
-  // A fresh state object alone doesn't end a hover.
-  // eslint-disable-next-line react-hooks/rules-of-hooks
-  React.useEffect(() => {
-    innerRef.preload = runPreload
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the callback only uses these inputs
-  }, [router, dest])
   const cancel = () => {
-    clearTimeout(innerRef.t)
-    innerRef.t = undefined
+    clearTimeout(link.t)
+    link.t = undefined
   }
-  const startPreload = () => {
-    innerRef.t ??= setTimeout(() => {
-      innerRef.t = undefined
-      innerRef.preload!()
-    }, preloadDelay)
-  }
+  // A delayed preload belongs to the destination it started for. The effect
+  // below cancels it when that changes, a fresh state object alone does not.
+  const enter = preloadDelay
+    ? () => {
+        link.t ??= setTimeout(() => {
+          link.t = undefined
+          runPreload()
+        }, preloadDelay)
+      }
+    : runPreload
 
   // Preload side effects: `render` preloads once per link, `viewport` watches
   // the element. The cleanup also cancels a pending intent timer.
   // eslint-disable-next-line react-hooks/rules-of-hooks
   React.useEffect(() => {
-    if (preload === 'render' && !innerRef.r) {
-      innerRef.r = true
+    if (preload === 'render' && !link.r) {
+      link.r = true
       runPreload()
       return
     }
     if (
       preload === 'viewport' &&
-      innerRef.current &&
+      link.current &&
       typeof IntersectionObserver === 'function'
     ) {
       let active = true
@@ -397,21 +218,16 @@ export function useLinkProps<
         (entries) => {
           // A queued observer notification can arrive after disconnect().
           if (active) {
-            const isIntersecting = entries.pop()?.isIntersecting
-            if (isIntersecting) {
-              if (preloadDelay) {
-                startPreload()
-              } else {
-                innerRef.preload!()
-              }
-            } else if (isIntersecting === false) {
+            if (entries.pop()?.isIntersecting) {
+              enter()
+            } else {
               cancel()
             }
           }
         },
         { rootMargin: '100px' },
       )
-      observer.observe(innerRef.current)
+      observer.observe(link.current)
       return () => {
         active = false
         observer.disconnect()
@@ -423,7 +239,7 @@ export function useLinkProps<
   }, [router, href, destination, preload, preloadDelay])
 
   const props = collectElementProps(options, host)
-  props.ref = forwardedRef ? mergedRef : innerRef
+  props.ref = forwardedRef ? mergeRefs(link, forwardedRef) : link
   // External links get no router behavior: element props pass through as given.
   if (externalLink) {
     props.href = externalLink
@@ -475,15 +291,95 @@ export function useLinkProps<
   }
   bind('onBlur', cancel)
   bind('onMouseLeave', cancel)
-  const enter = preloadDelay ? startPreload : runPreload
   bind('onFocus', enter)
   bind('onMouseEnter', enter)
   bind('onTouchStart', runPreload)
   return applyLinkState(props, options, isActive, href, linkDisabled, host)
 }
 
+// `dest` is the link's own copy of the options from the render that last
+// changed the link: one stable object per link lets the router reuse
+// location-independent results. It also carries the location the link
+// displays, so clicks and preloads go where its href points.
+// The state depends only on the scope's location: it derives once per
+// location so React can bail out on an unchanged state, and derives eagerly
+// inside the scope's notification.
+function createLinkView(
+  router: AnyRouter,
+  scope: LinkScope,
+  options: any,
+): LinkView {
+  const dest = { ...options }
+  let source: ParsedLocation | undefined
+  let state: _LinkState | undefined
+  let hydrationState: _LinkState | undefined
+
+  const getState = (): _LinkState => {
+    // Read the location once and record it only after deriving: a
+    // derivation that throws is retried instead of caching its state.
+    const location = scope[0 /* getSource */]()
+    if (location !== source) {
+      dest._fromLocation = location
+      state = _getLinkState(router, dest, dest, location, state)
+      source = location
+    }
+    return state!
+  }
+
+  return [
+    scope,
+    dest,
+    getState,
+    // Hydration renders the server's markup, which has no hash, so an active
+    // hash-sensitive link hydrates inactive and React rerenders it after.
+    dest.activeOptions?.includeHash &&
+      (() => {
+        const state = getState()
+        return state[1 /* isActive */]
+          ? (hydrationState ??= [
+              state[0 /* href */],
+              false,
+              state[2 /* destination */],
+            ])
+          : state
+      }),
+  ]
+}
+
+// Fills a forwarded ref next to the link's own one. The callback is kept while
+// the forwarded ref is the same, so React attaches it again (and notifies the
+// consumer) only when their ref changes. A cleanup returned by a consumer
+// callback is passed through to React.
+function mergeRefs(link: LinkRef, forwardedRef: React.ForwardedRef<Element>) {
+  if (link.f !== forwardedRef) {
+    link.f = forwardedRef
+    link.m = (element) => {
+      link.current = element
+      if (typeof forwardedRef === 'function') {
+        return forwardedRef(element)
+      }
+      forwardedRef!.current = element
+      return undefined
+    }
+  }
+  return link.m
+}
+
 const noop = () => {}
 const STATIC_ACTIVE_OBJECT = { className: 'active' }
+// The options that decide where a link goes and whether it is active, next to
+// `state` and `mask`.
+const VIEW_KEYS = [
+  'to',
+  'params',
+  'search',
+  'hash',
+  'from',
+  'unsafeRelative',
+  'activeOptions',
+  'href',
+  'disabled',
+]
 // Options the router consumes; they never reach the element. Every other
 // option is an element prop and passes through.
 const ROUTER_OPTION_KEYS = /* @__PURE__ */ new Set([
@@ -588,62 +484,39 @@ function getServerLinkProps(
   forwardedRef: React.ForwardedRef<Element> | undefined,
   host: 'a' | React.ElementType | undefined,
 ): React.ComponentPropsWithRef<'a'> {
-  const { to, disabled, activeOptions } = options as {
-    to: string | undefined
-    disabled: boolean | undefined
-    activeOptions: ActiveOptions | undefined
-  }
-
-  const directExternalLink = resolveExternalLink(to, router.protocolAllowlist)
-
-  // Direct-scheme links need no route resolution. Blocked links still use
-  // the shared inactive-prop merge so their server and client markup agree.
-  const next =
-    directExternalLink === undefined ? router.buildLocation(options) : undefined
-
-  const hrefOption = next
-    ? getHrefOption(next, router, disabled)
-    : (directExternalLink ?? undefined)
-  const linkDisabled = disabled || !hrefOption
-
-  const externalLink =
-    directExternalLink ??
-    (hrefOption && getUrlScheme(hrefOption) ? hrefOption : undefined)
-
+  const [href, isActive] = _getLinkState(
+    router,
+    options,
+    options,
+    router.stores.location.get(),
+    undefined,
+    // The server does not know it.
+    null,
+  )
   const props = collectElementProps(options, host)
   props.ref = forwardedRef
-  if (externalLink) {
-    props.href = externalLink
+  if (isActive === undefined && href) {
+    props.href = href
     return props
   }
-
-  const blockedLink = !disabled && !hrefOption
-  // Hash is not available on the server: hash-sensitive links are inactive.
-  const isActive =
-    !!next &&
-    !blockedLink &&
-    !activeOptions?.includeHash &&
-    resolveIsActive(
-      router.stores.location.get(),
-      next,
-      activeOptions,
-      router.basepath,
-    )
   return applyLinkState(
     props,
     options,
     isActive,
-    hrefOption,
-    linkDisabled,
+    href,
+    options.disabled || !href,
     host,
   )
 }
 
-// A Link's own ref also holds its pending intent preload timer and render-preload flag.
+// A Link's own ref also holds its pending intent preload timer, its
+// render-preload flag, its view and the callback that fills a forwarded ref.
 type LinkRef = React.RefObject<Element | null> & {
-  preload?: () => void
   t?: ReturnType<typeof setTimeout>
   r?: boolean
+  v?: LinkView
+  f?: React.ForwardedRef<Element>
+  m?: React.RefCallback<Element>
 }
 export const composeHandlers = (
   first: React.EventHandler<any> | undefined,
@@ -658,31 +531,6 @@ export const composeHandlers = (
   return (event: React.SyntheticEvent) =>
     event.defaultPrevented ||
     (first(event), event.defaultPrevented || second(event))
-}
-
-function getHrefOption(
-  next: ParsedLocation,
-  router: AnyRouter,
-  disabled: boolean | undefined,
-) {
-  if (disabled) {
-    return undefined
-  }
-  const location = next.maskedLocation ?? next
-  // A rewritten external URL must bypass history's relative-path formatting.
-  const href = location.external
-    ? location.publicHref
-    : router.history.createHref(location.publicHref) || '/'
-  if (
-    (location.external || href !== location.publicHref) &&
-    isDangerousProtocol(href, router.protocolAllowlist)
-  ) {
-    if (process.env.NODE_ENV !== 'production') {
-      console.warn(`Blocked Link with dangerous protocol: ${href}`)
-    }
-    return undefined
-  }
-  return href
 }
 
 type UseLinkReactProps<TComp> = TComp extends keyof React.JSX.IntrinsicElements

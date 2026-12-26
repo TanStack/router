@@ -160,3 +160,36 @@ test.each([
     warn.mockRestore()
   }
 })
+
+test.each([{ to: '/about' }, { href: '/about' }])(
+  'the server creates the children of a Link to %o once',
+  (destination) => {
+    const router = createRouter({
+      routeTree: createRootRoute(),
+      history: createMemoryHistory(),
+      isServer: true,
+    })
+    let created = 0
+    const Label = () => {
+      created++
+      return <span>About</span>
+    }
+    const CustomLink = createLink('a')
+    const html = renderToString(() => (
+      <RouterContextProvider router={router}>
+        {() => (
+          <>
+            <Link {...destination}>
+              <Label />
+            </Link>
+            <CustomLink {...destination}>
+              <Label />
+            </CustomLink>
+          </>
+        )}
+      </RouterContextProvider>
+    ))
+    expect(html.match(/href="\/about"/g)).toHaveLength(2)
+    expect(created).toBe(2)
+  },
+)

@@ -63,6 +63,23 @@ export function useStructuralSharing<
   }
 }
 
+/**
+ * Reads a router store with `select` and structural sharing. A server render
+ * runs once, so it reads the store without a subscription.
+ */
+export function useRouterStore(
+  router: AnyRouter,
+  store: Parameters<typeof useSelector>[0],
+  opts?: { select?: (value: any) => any; structuralSharing?: boolean },
+): any {
+  if (isServer ?? router.isServer) {
+    const value = store.get()
+    return opts?.select ? opts.select(value) : value
+  }
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+  return useSelector(store, useStructuralSharing(opts, router))
+}
+
 export interface UseMatchBaseOptions<
   TRouter extends AnyRouter,
   TFrom,

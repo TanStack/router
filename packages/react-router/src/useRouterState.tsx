@@ -1,9 +1,7 @@
 'use client'
 
-import { useSelector } from '@tanstack/react-store'
-import { isServer } from '@tanstack/router-core/isServer'
 import { useRouter } from './useRouter'
-import { useStructuralSharing } from './useMatch'
+import { useRouterStore } from './useMatch'
 import type {
   AnyRouter,
   RegisteredRouter,
@@ -53,25 +51,5 @@ export function useRouterState<
     warn: opts?.router === undefined,
   })
   const router = opts?.router || contextRouter
-
-  // During SSR we render exactly once and do not need reactivity.
-  // Avoid subscribing to the store (and any structural sharing work) on the server.
-  // The expression must stay inlined in the `if` so bundlers fold the
-  // browser-build constant `isServer = false` and drop this server block.
-  if (isServer ?? router.isServer) {
-    const state = router.stores.__store.get() as RouterState<
-      TRouter['routeTree']
-    >
-    return (opts?.select ? opts.select(state) : state) as UseRouterStateResult<
-      TRouter,
-      TSelected
-    >
-  }
-
-  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-  return useSelector(
-    router.stores.__store,
-    // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-    useStructuralSharing(opts, router),
-  ) as UseRouterStateResult<TRouter, TSelected>
+  return useRouterStore(router, router.stores.__store, opts)
 }

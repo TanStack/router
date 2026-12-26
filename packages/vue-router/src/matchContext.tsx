@@ -1,5 +1,6 @@
 import * as Vue from 'vue'
 import { _isRouteDeparting } from '@tanstack/router-core'
+import { useHydrated } from './ClientOnly'
 import type { InjectionKey, Ref } from 'vue'
 import type {
   AnyRouteMatch,
@@ -29,13 +30,22 @@ export const linkLocationContext = Symbol(
  */
 export function provideLinkLocation(router: AnyRouter, routeId?: string) {
   const store = router.stores.location
-  const linkLocation = Vue.shallowRef(store.get())
+  const location = Vue.shallowRef(store.get())
   Vue.onScopeDispose(
-    store.subscribe((location) => {
-      if (!_isRouteDeparting(router, routeId, location)) {
-        linkLocation.value = location
+    store.subscribe((next) => {
+      if (!_isRouteDeparting(router, routeId, next)) {
+        location.value = next
       }
     }).unsubscribe,
   )
+  let linkLocation: Readonly<Ref<ParsedLocation>> = location
+  // Vue sets the element before the setup only to hydrate it. The markup of the
+  // server knows no hash.
+  if (location.value.hash && Vue.getCurrentInstance()!.vnode.el) {
+    const hydrated = useHydrated()
+    linkLocation = Vue.computed(() =>
+      hydrated.value ? location.value : { ...location.value, hash: '' },
+    )
+  }
   Vue.provide(linkLocationContext, linkLocation)
 }

@@ -1,11 +1,13 @@
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { cleanup, render, screen } from '@solidjs/testing-library'
 
 import {
+  CatchNotFound,
   Link,
   Outlet,
   RouterProvider,
   createBrowserHistory,
+  createControlledPromise,
   createRootRoute,
   createRoute,
   createRouter,
@@ -271,6 +273,68 @@ test('defaultNotFoundComponent and notFoundComponent receives data props via spr
   expect(errorMessageComponent).toHaveTextContent(customData.message)
 })
 
+test.each([
+  ['notFoundComponent', () => notFound(), 'Child not found', 0],
+  ['errorComponent', () => new Error('broken page'), 'Child: broken page', 1],
+] as const)(
+  'a route with both views shows its %s for what its component throws',
+  async (_view, getThrown, text, caught) => {
+    const onCatch = vi.fn()
+    const rootRoute = createRootRoute({ component: Outlet })
+    const childRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/child',
+      component: () => {
+        throw getThrown()
+      },
+      errorComponent: ({ error }) => <span>Child: {error.message}</span>,
+      notFoundComponent: () => <span>Child not found</span>,
+      onCatch,
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([childRoute]),
+      history,
+    })
+
+    render(() => <RouterProvider router={router} />)
+    await router.navigate({ to: '/child' })
+
+    expect(await screen.findByText(text)).toBeInTheDocument()
+    expect(onCatch).toHaveBeenCalledTimes(caught)
+  },
+)
+
+test('the parent route shows the error of a notFoundComponent that displays a thrown notFound', async () => {
+  const rootRoute = createRootRoute({ component: Outlet })
+  const parentRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/parent',
+    component: Outlet,
+    errorComponent: ({ error }) => <span>Parent: {error.message}</span>,
+  })
+  const childRoute = createRoute({
+    getParentRoute: () => parentRoute,
+    path: '/child',
+    component: () => {
+      throw notFound()
+    },
+    notFoundComponent: () => {
+      throw new Error('broken view')
+    },
+    errorComponent: () => <span>Child error</span>,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([parentRoute.addChildren([childRoute])]),
+    history,
+  })
+
+  render(() => <RouterProvider router={router} />)
+  await router.navigate({ to: '/parent/child' })
+
+  expect(await screen.findByText('Parent: broken view')).toBeInTheDocument()
+  expect(screen.queryByText('Child error')).not.toBeInTheDocument()
+})
+
 test('component-thrown bare notFound renders current route notFoundComponent', async () => {
   const rootRoute = createRootRoute({
     component: () => <Outlet />,
@@ -474,4 +538,51 @@ test('beforeLoad notFound with routeId targets root notFoundComponent', async ()
 
   expect(await screen.findByTestId('root-not-found')).toBeInTheDocument()
   expect(screen.queryByTestId('child-component')).not.toBeInTheDocument()
+})
+
+test('CatchNotFound shows its fallback until the next page is ready and passes other errors on', async () => {
+  const gate = createControlledPromise<void>()
+  const onCatch = vi.fn()
+  const rootRoute = createRootRoute({
+    component: () => (
+      <CatchNotFound
+        onCatch={onCatch}
+        fallback={(error) => <span>Missing: {String(error.data)}</span>}
+      >
+        <Outlet />
+      </CatchNotFound>
+    ),
+    errorComponent: ({ error }) => <span>Root: {error.message}</span>,
+  })
+  const missingRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/missing',
+    component: () => {
+      throw notFound({ data: 'no such page' })
+    },
+  })
+  const brokenRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/broken',
+    beforeLoad: () => gate,
+    component: () => {
+      throw new Error('broken page')
+    },
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([missingRoute, brokenRoute]),
+    history,
+  })
+  render(() => <RouterProvider router={router} />)
+  await router.navigate({ to: '/missing' })
+  expect(await screen.findByText('Missing: no such page')).toBeVisible()
+
+  const navigation = router.navigate({ to: '/broken' })
+  expect(screen.getByText('Missing: no such page')).toBeVisible()
+  gate.resolve()
+  await navigation
+
+  expect(await screen.findByText('Root: broken page')).toBeVisible()
+  expect(screen.queryByText('Missing: no such page')).toBeNull()
+  expect(onCatch).toHaveBeenCalledTimes(1)
 })

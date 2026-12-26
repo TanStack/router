@@ -1,7 +1,10 @@
 import { JSDOM } from 'jsdom'
+import { renderToString } from 'solid-js/web'
 import { expect, test, vi } from 'vitest'
 import {
   Link,
+  RouterContextProvider,
+  createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
@@ -106,4 +109,23 @@ test('preserves routing options, selected state props, and styling during SSR', 
   } finally {
     dom.window.close()
   }
+})
+
+test('leaves out an undefined class and style', () => {
+  const router = createRouter({
+    routeTree: createRootRoute(),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+    isServer: true,
+  })
+  const html = renderToString(() => (
+    <RouterContextProvider router={router}>
+      {() => (
+        <Link to="/other" class={undefined} style={undefined}>
+          Other
+        </Link>
+      )}
+    </RouterContextProvider>
+  ))
+  expect(html).toContain('href="/other"')
+  expect(html).not.toMatch(/class|style/)
 })

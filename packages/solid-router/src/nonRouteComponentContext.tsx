@@ -10,6 +10,7 @@ export const nonRouteComponentContext =
     ? /* @__PURE__ */ Solid.createContext<NonRouteComponent>()
     : undefined
 
+/** An `<Outlet />` inside of such a component warns. Only in development. */
 export function renderInNonRouteComponentContext(
   render: () => Solid.JSX.Element,
   component: NonRouteComponent,

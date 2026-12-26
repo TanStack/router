@@ -14,7 +14,7 @@ afterEach(() => {
   cleanup()
 })
 
-function setup(remountOnParams: boolean | 'falsy' = false) {
+function setup(remountOnParams: boolean | 'falsy' | 'NaN' = false) {
   const mounted = vi.fn()
   const unmounted = vi.fn()
   const rootRoute = createRootRoute({ component: () => <Outlet /> })
@@ -36,9 +36,11 @@ function setup(remountOnParams: boolean | 'falsy' = false) {
     remountDeps:
       remountOnParams === 'falsy'
         ? ({ params }) => (params.itemId === 'one' ? false : 0)
-        : remountOnParams
-          ? ({ params }) => params
-          : undefined,
+        : remountOnParams === 'NaN'
+          ? ({ params }) => Number(params.itemId)
+          : remountOnParams
+            ? ({ params }) => params
+            : undefined,
   })
   const router = createRouter({
     routeTree: rootRoute.addChildren([itemRoute]),
@@ -84,6 +86,15 @@ test('remounts an active route component when params are remount deps', async ()
   expect(await screen.findByText('Item two')).toBeInTheDocument()
   expect(mounted).toHaveBeenCalledTimes(2)
   expect(unmounted).toHaveBeenCalledTimes(1)
+})
+
+test('keeps the component mounted while its remount deps are not a number', async () => {
+  const { mounted, router } = setup('NaN')
+
+  expect(await screen.findByText('Item one')).toBeInTheDocument()
+  await navigateToSecondItem(router)
+  expect(await screen.findByText('Item two')).toBeInTheDocument()
+  expect(mounted).toHaveBeenCalledTimes(1)
 })
 
 test('remounts when remount deps change between falsy values', async () => {

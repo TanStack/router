@@ -1,31 +1,24 @@
 import * as Solid from 'solid-js'
 
 import {
-  _isRouteDeparting,
-  deepEqual,
+  _getLinkState,
   functionalUpdate,
-  getUrlScheme,
-  hasKeys,
-  isDangerousProtocol,
   preloadWarning,
-  removeTrailingSlash,
 } from '@tanstack/router-core'
 
 import { isServer } from '@tanstack/router-core/isServer'
-import { Dynamic } from 'solid-js/web'
+import { Dynamic, assign } from 'solid-js/web'
 import { useRouter } from './useRouter'
 import { nearestMatchContext } from './matchContext'
-
-import { useIntersectionObserver } from './utils'
 
 import { useHydrated } from './ClientOnly'
 import type {
   AnyRouter,
   Constrain,
   LinkOptions,
-  ParsedLocation,
   RegisteredRouter,
   RoutePaths,
+  _LinkState,
 } from '@tanstack/router-core'
 import type {
   ValidateLinkOptions,
@@ -41,38 +34,48 @@ export function useLinkProps<
 >(
   options: UseLinkPropsOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>,
 ): Solid.ComponentProps<'a'> {
-  return createLinkProps(options as any, LINK_OPTION_KEYS)
+  return mergeLinkProps(options, LINK_OPTION_KEYS, createLinkParts(options))
 }
 
-// `ownKeys` are the options that never reach the element.
-function createLinkProps(
-  options: UseLinkPropsOptions,
-  ownKeys: ReadonlyArray<string>,
-): Solid.ComponentProps<'a'> {
+type ElementProps = Record<string, any>
+
+type LinkParts = [
+  linkState: () => _LinkState,
+  /** Adds the element props that a Link sets itself, with its class and style. */
+  setLinkProps: (target: ElementProps) => ElementProps,
+  /** Only in the browser. */
+  ref?: (element: Element) => void,
+]
+
+function createLinkParts(options: ElementProps, from?: string): LinkParts {
   const router = useRouter()
-  // Options are read directly: one props proxy, no merged-default getters.
-  const [, propsSafeToSpread] = Solid.splitProps(
-    options,
-    ownKeys as Array<keyof typeof options>,
-  )
 
-  // A live match never changes route, so read it once without tracking.
-  const routeId = Solid.useContext(nearestMatchContext)[0 /* routeId */]()
+  const getDestination = () => {
+    const dest: ElementProps = {}
+    for (const key of NAVIGATION_KEYS) {
+      dest[key] = options[key]
+    }
+    dest.from ??= from
+    return dest
+  }
 
-  // While a publishing navigation leaves the Link's route, keep the location
-  // the route still presents so the Link does no work. The route unmounts
-  // when that navigation commits, and any other outcome publishes a newer
-  // location. Compare by identity: a same-href navigation can change state.
-  // The server renders one location: no reactivity there.
+  // The server renders one location and needs no reactivity.
+  if (isServer ?? router.isServer) {
+    const state = _getLinkState(
+      router,
+      // The router copies options with an `href`. That would create the
+      // children a second time.
+      (from || options.href ? getDestination() : options) as any,
+      options,
+      router.stores.location.get(),
+    )
+    return [() => state, (target) => assignLinkProps(target, options, state)]
+  }
+
+  // Outside of every match, links build from the live location.
   const currentLocation =
-    (isServer ?? router.isServer)
-      ? () => router.stores.location.get()
-      : Solid.createMemo((prev?: ParsedLocation) => {
-          const location = router.stores.location.get()
-          return prev && _isRouteDeparting(router, routeId, location)
-            ? prev
-            : location
-        })
+    Solid.useContext(nearestMatchContext)[2 /* location */] ??
+    router.stores.location.get
 
   // The Link's own destination options, replaced only when a destination prop
   // changes: the router reuses a location built from the same object without
@@ -80,280 +83,122 @@ function createLinkProps(
   // prop value (checked one level deep, not nested) gets a fresh object per
   // location instead, re-reading the store at each navigation as before. A
   // mask holds destination options of its own, so its values are checked too.
-  const getDest = () => {
-    const dest: any = {}
-    for (const key of NAVIGATION_KEYS) {
-      const value = (dest[key] = (options as any)[key])
-      if (
-        isStore(value) ||
-        (key === 'mask' && value && Object.values(value).some(isStore))
-      ) {
-        currentLocation()
-      }
+  const dest = Solid.createMemo(() => {
+    const dest: any = getDestination()
+    if (
+      Object.values(dest).some(isStore) ||
+      Object.values(dest.mask ?? {}).some(isStore)
+    ) {
+      currentLocation()
     }
     return dest
-  }
-  const dest =
-    (isServer ?? router.isServer) ? getDest : Solid.createMemo(getDest)
+  })
 
   // Only a hydrating client renders the server's hash-less active state first.
-  const hasHydrated =
-    !(isServer ?? router.isServer) && router.options.ssr
-      ? useHydrated()
-      : undefined
+  const hasHydrated = Solid.sharedConfig.context ? useHydrated() : undefined
 
-  // Everything the Link derives from its destination and the location, in
-  // one computation: [element href, external href (null when blocked),
-  // active]. An unchanged result keeps its identity, so a navigation that
-  // leaves the Link as it was notifies nothing downstream.
-  const getLinkState = (prev?: LinkState): LinkState => {
+  // An unchanged result keeps its identity, so a navigation that leaves the
+  // Link as it was notifies nothing downstream.
+  const linkState = Solid.createMemo((prev?: _LinkState) => {
     const location = currentLocation()
-    const to = options.to
-    const disabled = options.disabled
-    const scheme = typeof to === 'string' && getUrlScheme(to)
-    let href: string | undefined
-    let external: string | null | undefined
-    let active = false
-    if (scheme) {
-      if (router.protocolAllowlist.has(scheme)) {
-        external = to
-      } else {
-        if (process.env.NODE_ENV !== 'production') {
-          console.warn(`Blocked Link with dangerous protocol: ${to}`)
-        }
-        external = null
-      }
-    } else {
-      const options_ = dest()
-      // Clicks and preloads go where the href points.
-      options_._fromLocation = location
-      // untrack because router-core will also access stores, which are signals in solid
-      const next = Solid.untrack(() => router.buildLocation(options_))
-      if (!disabled) {
-        // Use publicHref - it contains the correct href for display
-        // When a rewrite changes the origin, publicHref is the full URL
-        // Otherwise it's the origin-stripped path
-        // This avoids constructing URL objects in the hot path
-        const shown = next.maskedLocation ?? next
-        const publicHref = shown.publicHref
-        const shownHref = shown.external
-          ? publicHref
-          : router.history.createHref(publicHref) || '/'
-        if (
-          (shown.external || shownHref !== publicHref) &&
-          isDangerousProtocol(shownHref, router.protocolAllowlist)
-        ) {
-          if (process.env.NODE_ENV !== 'production') {
-            console.warn(`Blocked Link with dangerous protocol: ${shownHref}`)
-          }
-        } else {
-          href = shownHref
-        }
-      }
-      external =
-        !href && !disabled
-          ? null
-          : href && getUrlScheme(href)
-            ? href
-            : undefined
-      if (external === undefined) {
-        const activeOptions = options.activeOptions
-        const currentPath = removeTrailingSlash(
-          location.pathname,
-          router.basepath,
-        )
-        const nextPath = removeTrailingSlash(next.pathname, router.basepath)
-        // Both modes compare normalized paths; fuzzy matches need a segment boundary.
-        active =
-          (activeOptions?.exact
-            ? currentPath === nextPath
-            : currentPath.startsWith(nextPath) &&
-              (currentPath.length === nextPath.length ||
-                currentPath[nextPath.length] === '/')) &&
-          (!(activeOptions?.includeSearch ?? true) ||
-            deepEqual(
-              location.search,
-              next.search,
-              !activeOptions?.exact,
-              activeOptions?.explicitUndefined,
-            )) &&
-          (!activeOptions?.includeHash ||
-            (hasHydrated && !hasHydrated() ? '' : location.hash) === next.hash)
-      }
-    }
-    href = external === null ? undefined : external || href
-    return prev &&
-      prev[0 /* href */] === href &&
-      prev[1 /* external */] === external &&
-      prev[2 /* active */] === active
-      ? prev
-      : [href, external, active]
-  }
-  const linkState =
-    (isServer ?? router.isServer)
-      ? getLinkState
-      : Solid.createMemo(getLinkState)
+    const destination = dest()
+    // Clicks and preloads go where the href points.
+    destination._fromLocation = location
+    return _getLinkState(
+      router,
+      destination,
+      options,
+      location,
+      prev,
+      hasHydrated && !hasHydrated() ? '' : undefined,
+    )
+  })
 
-  type ResolvedLinkStateProps = Omit<Solid.ComponentProps<'a'>, 'style'> & {
-    style?: Solid.JSX.CSSProperties
+  const preload = () => {
+    const mode = options.preload ?? router.options.defaultPreload
+    // A Link without a mode does not depend on its state here.
+    return (
+      mode &&
+      !options.reloadDocument &&
+      !options.disabled &&
+      linkState()[1 /* isActive */] !== undefined &&
+      mode
+    )
   }
 
-  const resolveLinkStateProps = (
-    [href, external, active]: LinkState,
-    base: Solid.ComponentProps<'a'> & { disabled?: boolean },
-  ) => {
-    const disabled = options.disabled || external === null
-    base.href = href
-    base.disabled = disabled
-    base.target = options.target
-    if (disabled) {
-      Object.assign(base, STATIC_DISABLED_PROPS)
-    }
-
-    if (
-      options.activeProps === undefined &&
-      options.inactiveProps === undefined &&
-      options.class === undefined &&
-      options.style === undefined
-    ) {
-      return active
-        ? Object.assign(base, STATIC_DEFAULT_ACTIVE_ATTRIBUTES)
-        : base
-    }
-
-    const stateProps: ResolvedLinkStateProps =
-      functionalUpdate(
-        (active ? options.activeProps : options.inactiveProps) ??
-          (active ? STATIC_ACTIVE_PROPS : EMPTY_OBJECT),
-        {},
-      ) ?? EMPTY_OBJECT
-    const baseStyle = options.style
-    const stateStyle = stateProps.style
-    // Snapshot reactive style properties so in-place updates remain observable.
-    const style =
-      baseStyle || stateStyle ? { ...baseStyle, ...stateStyle } : undefined
-    const baseClass = options.class
-    const stateClass = stateProps.class
-    const className = baseClass
-      ? stateClass
-        ? `${baseClass} ${stateClass}`
-        : baseClass
-      : stateClass
-
-    return {
-      ...base,
-      ...stateProps,
-      // State props can override element props, but not routing options.
-      href,
-      disabled,
-      target: base.target,
-      ...(style && hasKeys(style) && { style }),
-      ...(className && { class: className }),
-      ...(active && STATIC_ACTIVE_ATTRIBUTES),
-    } as ResolvedLinkStateProps
-  }
-
-  // Keep the guard inline so browser builds can drop the server return.
-  if (isServer ?? router.isServer) {
-    const props = resolveLinkStateProps(linkState(), {
-      onClick: options.onClick,
-      onBlur: options.onBlur,
-      onFocus: options.onFocus,
-      onMouseEnter: options.onMouseEnter,
-      onMouseLeave: options.onMouseLeave,
-      onMouseOut: options.onMouseOut,
-      onMouseOver: options.onMouseOver,
-      onTouchStart: options.onTouchStart,
-      ref: options.ref,
-    })
-    // Avoid creating merged-prop getters for absent server event handlers.
-    for (const key of STATIC_EVENT_PROPS) {
-      if (props[key] === undefined) {
-        delete props[key]
-      }
-    }
-    return Solid.mergeProps(propsSafeToSpread, props) as any
-  }
-
-  let hasRenderFetched = false
-
-  const preload = () =>
-    !options.reloadDocument &&
-    linkState()[1 /* external */] === undefined &&
-    !options.disabled &&
-    (options.preload ?? router.options.defaultPreload)
-  const preloadDelay = () =>
-    options.preloadDelay ?? router.options.defaultPreloadDelay ?? 0
-
-  const doPreload = () =>
+  const doPreload = () => {
     router.preloadRoute(dest()).catch((err: any) => {
       console.warn(err)
-      console.warn(preloadWarning)
-    })
-
-  const [ref, setRef] = Solid.createSignal<Element | null>(null)
-
-  let preloadTimeout: ReturnType<typeof setTimeout> | undefined
-  const cancelPreload = () => {
-    clearTimeout(preloadTimeout)
-    preloadTimeout = undefined
-  }
-
-  const enqueuePreload = (
-    e?: MouseEvent | FocusEvent | IntersectionObserverEntry,
-  ) => {
-    if (!e) {
-      cancelPreload()
-      return
-    }
-
-    if (
-      !(
-        (e as IntersectionObserverEntry).isIntersecting ??
-        preload() === 'intent'
-      )
-    ) {
-      if ((e as IntersectionObserverEntry).isIntersecting === false) {
-        cancelPreload()
+      if (process.env.NODE_ENV !== 'production') {
+        console.warn(preloadWarning)
       }
-      return
-    }
-
-    if (!preloadDelay()) {
-      doPreload()
-      return
-    }
-
-    preloadTimeout ??= setTimeout(() => {
-      preloadTimeout = undefined
-      doPreload()
-    }, preloadDelay())
+    })
   }
 
-  useIntersectionObserver(ref, enqueuePreload, preload)
-
-  Solid.createEffect(() => {
-    if (hasRenderFetched) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const cancelPreload = () => {
+    clearTimeout(timer)
+    timer = undefined
+  }
+  const enqueuePreload = () => {
+    const delay = options.preloadDelay ?? router.options.defaultPreloadDelay
+    if (!delay) {
+      doPreload()
       return
     }
-    if (preload() === 'render') {
+    timer ??= setTimeout(() => {
+      timer = undefined
       doPreload()
-      hasRenderFetched = true
+    }, delay)
+  }
+
+  const [element, setElement] = Solid.createSignal<Element>()
+  let hasRenderFetched = false
+  Solid.createEffect(() => {
+    const mode = preload()
+    if (mode === 'render') {
+      if (!hasRenderFetched) {
+        hasRenderFetched = true
+        Solid.untrack(doPreload)
+      }
+    } else if (mode) {
+      const target = mode === 'viewport' && element()
+      let observer: IntersectionObserver | undefined
+      if (target && typeof IntersectionObserver === 'function') {
+        observer = new IntersectionObserver(
+          (entries) => {
+            // Queued notifications can arrive after this effect has cleaned up.
+            if (observer) {
+              if (entries.pop()?.isIntersecting) {
+                enqueuePreload()
+              } else {
+                cancelPreload()
+              }
+            }
+          },
+          { rootMargin: '100px' },
+        )
+        observer.observe(target)
+      }
+      Solid.onCleanup(() => {
+        observer?.disconnect()
+        observer = undefined
+        cancelPreload()
+      })
     }
   })
 
-  // The click handler
   const handleClick = (e: MouseEvent) => {
-    // Check actual element's target attribute as fallback
-    const elementTarget = (
-      e.currentTarget as HTMLAnchorElement | SVGAElement
-    ).getAttribute('target')
+    // The element's own target attribute is the fallback.
     const effectiveTarget =
-      options.target !== undefined ? options.target : elementTarget
+      options.target ??
+      (e.currentTarget as HTMLAnchorElement | SVGAElement).getAttribute(
+        'target',
+      )
 
     if (
       !options.disabled &&
-      linkState()[1 /* external */] === undefined &&
+      linkState()[1 /* isActive */] !== undefined &&
       !(e.metaKey || e.altKey || e.ctrlKey || e.shiftKey) &&
       !e.defaultPrevented &&
       (!effectiveTarget || effectiveTarget === '_self') &&
@@ -368,78 +213,170 @@ function createLinkProps(
     }
   }
 
-  const handleTouchStart = () => {
-    if (preload() !== 'intent') return
-    doPreload()
-  }
-
-  const handleLeave = () => {
-    if (preload() === 'intent') {
-      cancelPreload()
+  // The consumer's handler runs before the Link's own one and can prevent it.
+  const listen =
+    (name: string, handler: (event: any) => void) => (event: Event) => {
+      const own = options[name]
+      if (own) {
+        if (typeof own === 'function') {
+          own(event)
+        } else {
+          own[0](own[1], event)
+        }
+        if (event.defaultPrevented) {
+          return
+        }
+      }
+      handler(event)
     }
-  }
+  const clickHandler = { onClick: listen('onClick', handleClick) }
+  let intentHandlers: ElementProps | undefined
+  const getHandlers = () =>
+    preload() === 'intent'
+      ? (intentHandlers ??= {
+          ...clickHandler,
+          onBlur: listen('onBlur', cancelPreload),
+          onFocus: listen('onFocus', enqueuePreload),
+          onMouseEnter: listen('onMouseEnter', enqueuePreload),
+          onMouseOver: listen('onMouseOver', enqueuePreload),
+          onMouseLeave: listen('onMouseLeave', cancelPreload),
+          onMouseOut: listen('onMouseOut', cancelPreload),
+          onTouchStart: listen('onTouchStart', doPreload),
+        })
+      : clickHandler
 
-  const onClick = createComposedHandler(() => options.onClick, handleClick)
-  const onBlur = createComposedHandler(() => options.onBlur, handleLeave)
-  const onFocus = createComposedHandler(() => options.onFocus, enqueuePreload)
-  const onMouseEnter = createComposedHandler(
-    () => options.onMouseEnter,
-    enqueuePreload,
-  )
-  const onMouseOver = createComposedHandler(
-    () => options.onMouseOver,
-    enqueuePreload,
-  )
-  const onMouseLeave = createComposedHandler(
-    () => options.onMouseLeave,
-    handleLeave,
-  )
-  const onMouseOut = createComposedHandler(
-    () => options.onMouseOut,
-    handleLeave,
-  )
-  const onTouchStart = createComposedHandler(
-    () => options.onTouchStart,
-    handleTouchStart,
-  )
-
-  // One ref callback per element. The selected state props' ref, else the
-  // Link's own, receives the element once; a state change does not re-call it.
-  const linkRef = (el: Element) => {
-    setRef(el)
-    const ref = resolved.ref ?? options.ref
-    if (typeof ref === 'function') {
-      ref(el as HTMLAnchorElement)
-    }
-  }
-
-  // `mergeProps` memoizes this itself; the ref reads its latest result.
-  let resolved: Solid.ComponentProps<'a'>
-  const resolvedProps = () =>
-    (resolved = resolveLinkStateProps(linkState(), {
-      onClick,
-      onBlur,
-      onFocus,
-      onMouseEnter,
-      onMouseOver,
-      onMouseLeave,
-      onMouseOut,
-      onTouchStart,
-    }))
-
-  // The ref sits after the memo so reading it does not track the memo: the
-  // element's ref effect then runs once.
-  return Solid.mergeProps(propsSafeToSpread, resolvedProps, {
-    ref: linkRef,
-  }) as any
+  // An element prop that throws leaves no other result.
+  let latest = options
+  return [
+    linkState,
+    (target) =>
+      (latest = assignLinkProps(target, options, linkState(), getHandlers())),
+    // One ref callback per element. The selected state props' ref, else the
+    // Link's own, receives the element once; a state change does not re-call it.
+    (el) => {
+      setElement(el)
+      const ref = latest.ref ?? options.ref
+      if (typeof ref === 'function') {
+        ref(el)
+      }
+    },
+  ]
 }
 
-// [element href, external href (null when blocked), active]
-type LinkState = [
-  href: string | undefined,
-  external: string | null | undefined,
-  active: boolean,
-]
+function assignLinkProps(
+  target: ElementProps,
+  options: ElementProps,
+  [href, isActive]: _LinkState,
+  handlers?: ElementProps,
+): ElementProps {
+  const disabled = options.disabled || !href
+  const stateProps: ElementProps | undefined = functionalUpdate(
+    isActive
+      ? (options.activeProps ?? STATIC_ACTIVE_PROPS)
+      : options.inactiveProps,
+    {},
+  )
+  const baseClass = options.class
+  const stateClass = stateProps?.class
+  const className =
+    baseClass && stateClass
+      ? `${baseClass} ${stateClass}`
+      : baseClass || stateClass
+  const baseStyle = options.style
+  const stateStyle = stateProps?.style
+  Object.assign(target, handlers, disabled && STATIC_DISABLED_PROPS)
+  for (const key in stateProps) {
+    // Like in Solid's `mergeProps`, a missing value replaces nothing.
+    if (stateProps[key] !== undefined) {
+      target[key] = stateProps[key]
+    }
+  }
+  return Object.assign(
+    target,
+    // State props can override element props, but not routing options.
+    { href, disabled, target: options.target },
+    className && { class: className },
+    // A copy: it tracks the properties of a style store.
+    (baseStyle || stateStyle) && { style: { ...baseStyle, ...stateStyle } },
+    isActive && STATIC_ACTIVE_ATTRIBUTES,
+  )
+}
+
+/** The props of a Link for a component that reads each of them on its own. */
+function mergeLinkProps(
+  options: ElementProps,
+  ownKeys: Array<string>,
+  [, setLinkProps, ref]: LinkParts,
+  children?: { children: Solid.JSX.Element },
+): any {
+  const getProps = () => setLinkProps({})
+  return Solid.mergeProps(
+    Solid.splitProps(options, ownKeys)[1],
+    // `mergeProps` memoizes a function in the browser only.
+    ref ? getProps : getProps(),
+    // Reading the ref does not track the memo.
+    { ref },
+    children,
+  )
+}
+
+const getChildren =
+  (props: ElementProps, [linkState]: LinkParts) =>
+  (): Solid.JSX.Element => {
+    // Every read of the prop can create the children again.
+    const children = props.children
+    return typeof children === 'function'
+      ? children({
+          get isActive() {
+            return !!linkState()[1 /* isActive */]
+          },
+        })
+      : children
+  }
+
+/** All props of a Link's own anchor. */
+function getAnchorProps(
+  props: ElementProps,
+  [, setLinkProps]: LinkParts,
+): ElementProps {
+  const anchorProps: ElementProps = {}
+  for (const key in props) {
+    if (!LINK_ELEMENT_KEYS.includes(key)) {
+      const value = props[key]
+      // Solid writes to the array of a bound listener, links can share it.
+      anchorProps[key] = Array.isArray(value) ? [...value] : value
+    }
+  }
+  return setLinkProps(anchorProps)
+}
+
+/**
+ * Keeps an anchor up to date. It gets its props as one plain object per
+ * change: a proxy, as in a JSX spread, would resolve every single property.
+ */
+function createAnchorRef(props: ElementProps, parts: LinkParts) {
+  const previous = {}
+  let anchor: Element | undefined
+  let anchorProps: ElementProps
+  const update = () => assign(anchor!, anchorProps, false, true, previous, true)
+  // The first run comes before the anchor. That reads the props before the
+  // anchor takes its hydration key, like on the server.
+  Solid.createRenderEffect(() => {
+    anchorProps = getAnchorProps(props, parts)
+    if (anchor) {
+      update()
+    }
+  })
+  return (element: Element) => {
+    anchor = element
+    update()
+    parts[2 /* ref */]!(element)
+  }
+}
+
+// `assign` sets the real handler. An event in the JSX lets the compiler replay
+// a click that came before the hydration.
+const noop = () => {}
 
 const isStore = (value: any): boolean => !!value?.[Solid.$PROXY]
 
@@ -472,36 +409,12 @@ const LINK_OPTION_KEYS = [
   'preloadDelay',
   'target',
   'disabled',
-  'style',
   'class',
-  'onClick',
-  'onBlur',
-  'onFocus',
-  'onMouseEnter',
-  'onMouseLeave',
-  'onMouseOver',
-  'onMouseOut',
-  'onTouchStart',
+  'style',
 ]
-// A Link also consumes its children and component, and drops `type`.
-const LINK_ELEMENT_KEYS = [...LINK_OPTION_KEYS, '_asChild', 'children', 'type']
-const STATIC_EVENT_PROPS = [
-  'onClick',
-  'onBlur',
-  'onFocus',
-  'onMouseEnter',
-  'onMouseLeave',
-  'onMouseOut',
-  'onMouseOver',
-  'onTouchStart',
-] as const
+// A Link also consumes its children, and drops `type`.
+const LINK_ELEMENT_KEYS = [...LINK_OPTION_KEYS, 'children', 'type']
 const STATIC_ACTIVE_PROPS = { class: 'active' }
-const EMPTY_OBJECT = {}
-const STATIC_DEFAULT_ACTIVE_ATTRIBUTES = {
-  class: 'active',
-  'data-status': 'active',
-  'aria-current': 'page',
-}
 const STATIC_DISABLED_PROPS = {
   role: 'link' as const,
   'aria-disabled': true,
@@ -509,29 +422,6 @@ const STATIC_DISABLED_PROPS = {
 const STATIC_ACTIVE_ATTRIBUTES = {
   'data-status': 'active',
   'aria-current': 'page',
-}
-
-/** Call a JSX.EventHandlerUnion with the event. */
-function callHandler<T, TEvent extends Event>(
-  event: TEvent & { currentTarget: T; target: Element },
-  handler: Solid.JSX.EventHandlerUnion<T, TEvent>,
-) {
-  if (typeof handler === 'function') {
-    handler(event)
-  } else {
-    handler[0](handler[1], event)
-  }
-  return event.defaultPrevented
-}
-
-function createComposedHandler<T, TEvent extends Event>(
-  getHandler: () => Solid.JSX.EventHandlerUnion<T, TEvent> | undefined,
-  fallback: (event: TEvent) => void,
-) {
-  return (event: TEvent & { currentTarget: T; target: Element }) => {
-    const handler = getHandler()
-    if (!handler || !callHandler(event, handler)) fallback(event)
-  }
 }
 
 export type UseLinkPropsOptions<
@@ -648,49 +538,70 @@ export interface LinkComponentRoute<
 export function createLink<const TComp>(
   Comp: Constrain<TComp, any, (props: CreateLinkProps) => Solid.JSX.Element>,
 ): LinkComponent<TComp> {
-  return (props) => <Link {...props} _asChild={Comp} />
-}
-
-export const Link: LinkComponent<'a'> = (props) => {
-  const local = props as typeof props & { _asChild: any }
-  // One props proxy between the element and the Link's props.
-  const linkProps = createLinkProps(props as any, LINK_ELEMENT_KEYS)
-
-  // Element insertion tracks this itself; only a custom component, which may
-  // read its children more than once, gets a memo.
-  const children = () => {
-    const ch = local.children
-    if (typeof ch === 'function') {
-      return ch({
-        get isActive() {
-          return (linkProps as any)['data-status'] === 'active'
-        },
-      })
+  const Component = Comp as Solid.ValidComponent
+  return (props: ElementProps) => {
+    const router = useRouter()
+    const parts = createLinkParts(props)
+    const getContent = getChildren(props, parts)
+    if (Component === 'svg') {
+      const setLinkProps = parts[1]
+      // An SVG element has no `className` to set.
+      parts[1] = (target) => {
+        delete setLinkProps(target).class
+        return target
+      }
+      if (isServer ?? router.isServer) {
+        const anchorProps = getAnchorProps(props, parts)
+        return (
+          <svg>
+            <a {...anchorProps}>{getContent()}</a>
+          </svg>
+        )
+      }
+      const ref = createAnchorRef(props, parts)
+      return (
+        <svg>
+          <a ref={ref} onClick={noop}>
+            {getContent()}
+          </a>
+        </svg>
+      )
     }
 
-    return ch satisfies Solid.JSX.Element
-  }
-
-  if (local._asChild === 'svg') {
-    const [_, svgLinkProps] = Solid.splitProps(linkProps, ['class'])
-    return (
-      <svg>
-        <a {...svgLinkProps}>{children()}</a>
-      </svg>
+    // A component may read its children more than once.
+    const children = Solid.createMemo(getContent)
+    const linkProps = mergeLinkProps(props, LINK_ELEMENT_KEYS, parts, {
+      get children() {
+        return children()
+      },
+    })
+    return typeof Component === 'function' ? (
+      <Component {...linkProps} />
+    ) : (
+      <Dynamic component={Component} {...linkProps} />
     )
   }
+}
 
-  if (!local._asChild) {
-    return <a {...linkProps}>{children()}</a>
+/** The `Link` of a route passes the path that it starts from. */
+export function renderLink(props: ElementProps, from?: string) {
+  const router = useRouter()
+  const parts = createLinkParts(props, from)
+  const children = getChildren(props, parts)
+  if (isServer ?? router.isServer) {
+    const anchorProps = getAnchorProps(props, parts)
+    return <a {...anchorProps}>{children()}</a>
   }
-
-  const memo = Solid.createMemo(children)
+  const ref = createAnchorRef(props, parts)
   return (
-    <Dynamic component={local._asChild as Solid.ValidComponent} {...linkProps}>
-      {memo()}
-    </Dynamic>
+    <a ref={ref} onClick={noop}>
+      {children()}
+    </a>
   )
 }
+
+export const Link = ((props: ElementProps) =>
+  renderLink(props)) as LinkComponent<'a'>
 
 export type LinkOptionsFnOptions<
   TOptions,

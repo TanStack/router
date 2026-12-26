@@ -98,6 +98,7 @@ resource ownership, and a promise settling is not permission to publish.
   state, history, cache operations, and entry points into loading.
 - `src/stores.ts` holds the status, the locations and the two lists of visible
   matches.
+- `src/link-state.ts` derives what a link shows, for all frameworks.
 - `src/load-client.ts` owns client planning, transactions, preloads, loader
   flights, lazy route and component readiness, reduction, pending presentation,
   background reloads, commits, and hydration reconstruction.
@@ -211,6 +212,35 @@ what their `update` has just parsed (`_skipLocationUpdate`).
 path of its deepest route, its search, and its params. Matching a location stores
 it, so relative links cost no second match once the location is loaded. Before a
 build reads a location that was never matched, that location is matched first.
+
+### Links
+
+`_getLinkState` returns what a link shows: its `href`, whether it is active, and
+the `href` of its destination within the app. A link that is blocked or leaves
+the app has no active state. The result keeps its identity when nothing changed,
+so a navigation that leaves a link as it was renders nothing.
+
+The links of one route build from one shared location. A navigation that removes
+this route does not change that location when it is published
+(`_isRouteDeparting`): the links keep what their page still shows and do no
+work. The route unmounts with the commit, and every other outcome publishes a
+newer location. A click and a preload use the location that the shown `href` was
+built from.
+
+### Errors during rendering
+
+The loader reduces failures before anything renders. What a component throws is
+decided by the framework: one error boundary around the content of a route
+handles errors and `notFound()` alike. A boundary that has no component for the
+kind of failure, or meets a `notFound()` with the ID of another route, throws it
+again, so the boundary of the parent route decides. That boundary also gets an
+error of the component that a boundary shows.
+
+React and Vue render the boundary for a route that has a component for one of
+the two, and only in the browser: their server renderers cannot replace a failed
+component. Solid renders it for every route, except for one without such a
+component when `disableGlobalCatchBoundary` is set: a Solid boundary removes its
+content even when it throws the error again.
 
 ### Canonical locations and rewrites
 
