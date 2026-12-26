@@ -766,7 +766,11 @@ async function executeClientLane(
                 30_000)
               : (routeOptions.staleTime ?? router.options.defaultStaleTime ?? 0)
           reload = !!(
-            match.invalid ||
+            (match.invalid &&
+              // A preload does not wait for data that the page refreshes.
+              !router._tx?.[5 /* refreshing */].some(
+                ({ id }) => id === match.id,
+              )) ||
             configured ||
             (configured === undefined &&
               Date.now() - match.updatedAt >= staleAge &&
@@ -817,9 +821,9 @@ async function executeClientLane(
     const blocking = reload && !background
     let target = match
     if (background) {
+      // What is shown stays invalid until its refresh replaces it.
       target = { ...match, status: 'pending', _flight: undefined }
       refreshing.push(target)
-      match.invalid = false
     }
     // How much the page still waits for: its data and its code. Once all of it
     // is there, pending UI moves on to the next match that waits. Data that a
