@@ -1,5 +1,8 @@
+import { once } from 'node:events'
+import { createServer } from 'node:http'
 import { VITE_ENVIRONMENT_NAMES } from '../constants'
 import { prerender } from '../prerender'
+import type { Server } from 'node:http'
 import type { PrerenderHandler } from '../prerender'
 import type { TanStackStartOutputConfig } from '../schema'
 import type { PreviewServer, ResolvedConfig, ViteBuilder } from 'vite'
@@ -33,6 +36,7 @@ export async function prerenderWithVite({
 
   const previewServer = await startPreviewServer(serverEnv.config)
   const baseUrl = getResolvedUrl(previewServer)
+  const otherLoopbackServer = await serveOtherLoopback(previewServer, baseUrl)
 
   const handler: PrerenderHandler = {
     getClientOutputDirectory() {
@@ -49,6 +53,8 @@ export async function prerenderWithVite({
       return fetch(new Request(url, options))
     },
     close() {
+      otherLoopbackServer?.close()
+      otherLoopbackServer?.closeAllConnections()
       return previewServer.close()
     },
   }
@@ -90,4 +96,43 @@ function getResolvedUrl(previewServer: PreviewServer): URL {
   }
 
   return new URL(baseUrl)
+}
+
+const otherLoopback: Record<string, string | undefined> = {
+  '::1': '127.0.0.1',
+  '127.0.0.1': '::1',
+}
+
+/**
+ * Vite listens on only one of the addresses of `localhost`, but a request to `localhost`
+ * can go to the other one: in a container without IPv6, or when a busy process makes Node
+ * give up on the first address. So answer on both.
+ */
+async function serveOtherLoopback(
+  previewServer: PreviewServer,
+  baseUrl: URL,
+): Promise<Server | undefined> {
+  if (baseUrl.protocol !== 'http:' || baseUrl.hostname !== 'localhost') {
+    return undefined
+  }
+
+  const address = previewServer.httpServer.address()
+  if (!address || typeof address === 'string') {
+    return undefined
+  }
+
+  const host = otherLoopback[address.address]
+  if (!host) {
+    return undefined
+  }
+
+  const server = createServer(previewServer.middlewares)
+  try {
+    server.listen(address.port, host)
+    await once(server, 'listening')
+    return server
+  } catch {
+    // The address doesn't exist here or the port is taken.
+    return undefined
+  }
 }
