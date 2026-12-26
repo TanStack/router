@@ -450,7 +450,7 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
   let settled = false
   let disposeSerialization: (() => void) | undefined
   // Every object Seroval has written so far, also from promises and streams.
-  const dehydratedRefs = new Map<unknown, number>()
+  let dehydratedRefs: Map<unknown, number> | undefined
   const hydrationScripts = createHydrationScripts(router.options.ssr?.nonce)
   let streamRender: boolean | undefined
 
@@ -604,7 +604,7 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
 
       let synchronousFailure: { error: unknown } | undefined
       const dispose = crossSerializeStream(dehydratedRouter, {
-        refs: dehydratedRefs,
+        refs: (dehydratedRefs = new Map()),
         plugins,
         onSerialize: (data, initial) => {
           if (serializationCompleteSignaled || cleanupStarted) {
@@ -647,7 +647,7 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
         throw synchronousFailure.error
       }
     },
-    isDehydrated: (value) => dehydratedRefs.has(value),
+    isDehydrated: (value) => !!dehydratedRefs?.has(value),
     onRenderFinished: (listener) => {
       if (cleanupStarted) {
         return
@@ -722,7 +722,7 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
       const dispose = disposeSerialization
       disposeSerialization = undefined
       disposeSerializationSafely(dispose)
-      dehydratedRefs.clear()
+      dehydratedRefs = undefined
       notifyAndClearListeners(
         cleanupListeners,
         'Error in SSR cleanup listener:',
