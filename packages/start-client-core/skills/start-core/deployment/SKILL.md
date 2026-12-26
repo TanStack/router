@@ -58,7 +58,7 @@ export default defineConfig({
 
 Deploy: `npx wrangler login && pnpm run deploy`
 
-> **Worker env is per-request.** Cloudflare Workers inject env vars at request time. `process.env.X` at module scope evaluates to `undefined` even on the server. The Cloudflare-canonical way to read env (including from module scope) is the `cloudflare:workers` env binding:
+> **Read Worker env per request.** Workers fill `process.env` with text variables and secrets from compatibility date 2025-04-01 on (with `nodejs_compat`). A value kept at module scope can outlive a change of the variable, because Cloudflare may reuse the isolate. The Cloudflare-canonical way to read env, for every type of binding, is the `cloudflare:workers` env binding:
 >
 > ```ts
 > import { env } from 'cloudflare:workers'
