@@ -1,5 +1,8 @@
 import { readFile } from 'node:fs/promises'
-import { packageConfig } from '../../scripts/tsdown-config.js'
+import {
+  nativeClassFields,
+  packageConfig,
+} from '../../scripts/tsdown-config.js'
 import minifyScriptPlugin from './vite-minify-plugin.ts'
 
 export default packageConfig({
@@ -15,6 +18,7 @@ export default packageConfig({
   ],
   cjs: true,
   plugins: [
+    nativeClassFields(/[\\/]router\.ts$/),
     {
       // Vite ignores the query when it loads a file. Rolldown does not.
       name: 'load-script-string',
