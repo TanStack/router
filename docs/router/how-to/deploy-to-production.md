@@ -58,6 +58,76 @@ Create a `netlify.toml` file in your project root:
 
 ---
 
+## Cloudflare Workers
+
+Deploy your TanStack Router SPA to [Cloudflare Workers](https://developers.cloudflare.com/workers/static-assets/) with built-in [Single Page Application (SPA) routing](https://developers.cloudflare.com/workers/static-assets/routing/single-page-application/) using the [Cloudflare CLI (`cf`)](https://developers.cloudflare.com/cf/).
+
+### 1. Install `cf`
+
+In your project root, install the latest CLI as a dev dependency so your configuration can import `cf/config`:
+
+```bash
+npm install --save-dev cf@latest
+```
+
+Use `"type": "module"` in `package.json` and add `.cloudflare/` to `.gitignore`. For a standalone TanStack Router SPA, deploy the built directory directly instead of running `cf init .`.
+
+### 2. Enable SPA Routing in `cloudflare.config.ts`
+
+Create [`cloudflare.config.ts`](https://developers.cloudflare.com/cf/projects/cloudflare-config/) in the project root and set `assets.notFoundHandling` so unmatched navigation requests serve `index.html` with a `200 OK` status, allowing TanStack Router to handle client-side navigation without a `_redirects` file:
+
+```ts
+import { defineConfig } from 'cf/config'
+
+export default defineConfig({
+  worker: {
+    name: 'my-app',
+    compatibilityDate: '2026-11-27',
+    assets: {
+      notFoundHandling: 'single-page-application',
+    },
+    observability: {
+      enabled: true,
+    },
+  },
+})
+```
+
+### 3. Build, Preview, and Deploy
+
+Build your Vite application, preview the build locally with Vite, and deploy the `dist` directory with `cf`:
+
+```bash
+# Build your application
+npm run build
+
+# Preview locally
+npx vite preview
+
+# Sign in (first time only) and deploy
+npx cf auth login
+npx cf deploy ./dist
+```
+
+To build and deploy in a single command, set the `deploy` script in `package.json` to `"npm run build && cf deploy ./dist"`. You can also automate deployments in CI using the [`cf` CI guide](https://developers.cloudflare.com/cf/ci/).
+
+### 4. Deploy via Git (Workers Builds)
+
+Connect your repository to [Cloudflare Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/):
+
+1. In the Cloudflare dashboard, go to **Workers & Pages** → **Create application** → connect your GitHub or GitLab repository
+2. Set build settings:
+   - **Build command:** `npm run build`
+   - **Deploy command:** `npx cf deploy ./dist`
+   - **Root directory:** (leave empty)
+3. Select **Save and Deploy**
+
+### 5. For TanStack Start (SSR)
+
+If you are deploying a full-stack TanStack Start application (with SSR or server functions) rather than a standalone TanStack Router SPA, follow the [TanStack Start Cloudflare Workers hosting guide](https://tanstack.com/start/latest/docs/framework/react/guide/hosting#cloudflare-workers--official-partner) and the [Cloudflare Workers TanStack Start guide](https://developers.cloudflare.com/workers/framework-guides/web-apps/tanstack-start/).
+
+---
+
 ## Cloudflare Pages
 
 ### 1. Create `_redirects` File
