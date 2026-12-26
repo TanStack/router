@@ -12,7 +12,8 @@ console.info('Running with mode: ', process.env.MODE || 'default')
  */
 export default defineConfig({
   testDir: './tests',
-  workers: 1,
+  fullyParallel: true,
+  workers: 2,
 
   reporter: [['line']],
 

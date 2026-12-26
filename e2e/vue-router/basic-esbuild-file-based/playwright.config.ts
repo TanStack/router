@@ -8,7 +8,8 @@ const baseURL = `http://localhost:${PORT}`
  */
 export default defineConfig({
   testDir: './tests',
-  workers: 1,
+  fullyParallel: true,
+  workers: 2,
 
   reporter: [['line']],
 
