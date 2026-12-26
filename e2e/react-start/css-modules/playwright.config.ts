@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
-import { appServerReady, buildThen } from '@tanstack/router-e2e-utils'
+import { appServerReady } from '@tanstack/router-e2e-utils'
 
 const mode = process.env.MODE ?? 'prod'
 const isDev = mode === 'dev'
@@ -33,7 +33,7 @@ export default defineConfig({
       ? devCommand
       : distDir
         ? `pnpm exec srvx --prod --dir=. -s ${distDir}/client --entry ${distDir}/server/server.js`
-        : buildThen(`PORT=${PORT} pnpm start`),
+        : `pnpm build && PORT=${PORT} pnpm start`,
     wait: appServerReady,
     reuseExistingServer: false,
     stdout: 'pipe',
