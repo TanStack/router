@@ -2258,7 +2258,8 @@ export async function hydrate(router: AnyRouter): Promise<void> {
   let location!: AnyRouter['latestLocation']
   let candidates!: Array<AnyRouteMatch>
   let handoffHistoryHref!: string
-  let handoffHistoryState: unknown
+  let handoffHistoryState: AnyRouter['latestLocation']['state']
+  let sameRenderedLocation = true
   try {
     await waitFor(
       router.options.hydrate?.(dehydratedRouter!.dehydratedData),
@@ -2273,7 +2274,33 @@ export async function hydrate(router: AnyRouter): Promise<void> {
     handoffHistoryHref = historyLocation.href
     handoffHistoryState = historyLocation.state
     router.updateLatestLocation()
+    const renderedHref = dehydratedRouter!.href
+      ? decodeURIComponent(dehydratedRouter!.href)
+      : undefined
     location = router.latestLocation
+    if (
+      renderedHref &&
+      renderedHref.split('#')[0] !== location.publicHref.split('#')[0]
+    ) {
+      sameRenderedLocation = false
+      const { pathname, search, hash } = new URL(renderedHref, router.origin)
+      location = router.parseLocation(
+        {
+          ...historyLocation,
+          href: renderedHref,
+          pathname,
+          search,
+          hash,
+          state: {
+            ...historyLocation.state,
+            __tempLocation: undefined,
+            __tempKey: undefined,
+          },
+        },
+        location,
+      )
+      router.latestLocation = location
+    }
     router.stores.location.set(location)
     candidates = router.matchRoutes(location, {
       _controller: controller,
@@ -2520,6 +2547,7 @@ export async function hydrate(router: AnyRouter): Promise<void> {
   const claim = () => {
     const historyLocation = router.history.location
     return needsClientLoad &&
+      sameRenderedLocation &&
       !router._tx &&
       historyLocation.href === handoffHistoryHref &&
       historyLocation.state === handoffHistoryState &&
