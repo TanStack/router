@@ -136,20 +136,23 @@ describe('Vite prerender network sink', () => {
         startConfig: makeStartConfig(),
         builder: makeBuilder(logger),
       })
+
+      expect(logger.info).toHaveBeenCalledWith(
+        '[prerender] Prerendering pages...',
+      )
+      expect(logger.info).toHaveBeenCalledWith(
+        '[prerender] Prerendered 0 pages:',
+      )
+      // `mockRestore()` clears call history, so check before restoring.
+      expect(consoleInfo).not.toHaveBeenCalled()
+      expect(consoleLog).not.toHaveBeenCalled()
+      expect(consoleWarn).not.toHaveBeenCalled()
+      expect(consoleError).not.toHaveBeenCalled()
     } finally {
       consoleInfo.mockRestore()
       consoleLog.mockRestore()
       consoleWarn.mockRestore()
       consoleError.mockRestore()
     }
-
-    expect(logger.info).toHaveBeenCalledWith(
-      '[prerender] Prerendering pages...',
-    )
-    expect(logger.info).toHaveBeenCalledWith('[prerender] Prerendered 0 pages:')
-    expect(consoleInfo).not.toHaveBeenCalled()
-    expect(consoleLog).not.toHaveBeenCalled()
-    expect(consoleWarn).not.toHaveBeenCalled()
-    expect(consoleError).not.toHaveBeenCalled()
   })
 })
