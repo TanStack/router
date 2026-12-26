@@ -24,6 +24,7 @@ Once you've chosen a deployment target, you can follow the deployment guidelines
 - [`node-server`](#nodejs--docker): Deploy to a Node.js server
 - [`bun`](#bun): Deploy to a Bun server
 - [`appwrite-sites`](#appwrite-sites): Deploy to Appwrite Sites
+- [`weeny-cloud`](#weeny-cloud): Deploy to Weeny Cloud (Node.js / Docker)
 - ... and more to come!
 
 ### Cloudflare Workers ⭐ _Official Partner_
@@ -508,3 +509,9 @@ In your Appwrite project, navigate to the **Sites** page from the sidebar. Click
 5. Click **Deploy**
 
 After successful deployment, click the **Visit site** button to see your deployed application.
+
+### Weeny Cloud
+
+Try the [TanStack Start one-click example on Weeny Cloud](https://weeny.cloud/deploy/tanstack-start). The example uses Rsbuild and Node.js to render a React notes app on the server, with SQLite stored on the VM. Open the private HTTPS URL and save a note to try the server route.
+
+To deploy your own app, see the [Node.js and Docker hosting guide for Weeny Cloud](https://weeny.cloud/recipes/tanstack-start).
