@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "deploy": "npm run build && wrangler deploy",
     "cf-typegen": "wrangler types",
-    "postinstall": "WRANGLER_LOG=warn npm run --silent cf-typegen"
+    "postinstall": "cross-env WRANGLER_LOG=warn npm run --silent cf-typegen"
   },
   "dependencies": {
     "@tanstack/solid-router": "^1.171.1",
@@ -21,6 +21,7 @@
     "@cloudflare/vite-plugin": "^1.29.0",
     "@tailwindcss/vite": "^4.2.2",
     "@types/node": "^22.5.4",
+    "cross-env": "^10.0.0",
     "tailwindcss": "^4.2.2",
     "@typescript/native": "npm:typescript@^7.0.2",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
