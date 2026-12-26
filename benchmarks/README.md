@@ -367,7 +367,10 @@ sweep, and then the measured call pays for them. With four shards, that moved
 [patch of CodSpeed's Vitest plugin](../patches/@codspeed__vitest-plugin@6.1.1.patch)
 finishes the sweep first, and none moved that far. It is a backport of
 [codspeed-node#130](https://github.com/CodSpeedHQ/codspeed-node/pull/130):
-remove it once a release contains that change.
+remove it once a release contains that change. Unlike that PR, the patch
+loads `v8` only in simulation. In memory runs, the strings of the extra
+module made V8's string table grow inside the measured call of three Vue
+benchmarks, which added 1 MiB to each.
 
 `--memory-pool-timeout=0` stops V8 from returning unused pages to the system
 on a timer. That task runs on the worker's event loop, so it could land in a
