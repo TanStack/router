@@ -35,14 +35,18 @@ jobs:
           fetch-depth: 0
           filter: tree:0
           persist-credentials: false
-      - name: Start Nx Workers
-        run: npx nx-cloud start-workers
       - name: Setup Tools
         uses: TanStack/config/.github/setup@e3cc8e6ec57318842dd54ffba909c99357530f67 # v1.0.0
       - name: Get base and head commits for `nx affected`
         uses: nrwl/nx-set-shas@afb73a62d26e41464e9254689e1fd6122ee683c1 # v5.0.1
         with:
           main-branch-name: main
+      # The main job worker needs the workspace's Nx installation.
+      - name: Start Nx Workers
+        run: |
+          nproc
+          free -h
+          npx nx-cloud start-workers
       - name: Run Checks
         run: pnpm run test:pr --parallel=3
       - name: Stop Nx Workers
