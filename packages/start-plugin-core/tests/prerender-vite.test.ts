@@ -88,7 +88,15 @@ describe('Vite prerender network sink', () => {
     expect(request.redirect).toBe('manual')
   })
 
-  it('follows an absolute redirect on the actual Vite preview origin', async () => {
+  it.each([
+    ['127.0.0.1', '127.0.0.1', '127.0.0.1'],
+    ['::1', 'localhost', '[::1]'],
+  ])('follows an absolute redirect on %s', async (address, name, host) => {
+    preview.mockResolvedValue({
+      httpServer: { address: () => ({ address }) },
+      resolvedUrls: { local: [`http://${name}:4173/`] },
+      close: vi.fn(),
+    })
     const fetch = vi.fn(
       async (_input: string | URL | Request) =>
         new Response(null, { status: 404 }),
@@ -96,7 +104,7 @@ describe('Vite prerender network sink', () => {
     fetch.mockResolvedValueOnce(
       new Response(null, {
         status: 307,
-        headers: { location: 'http://127.0.0.1:4173/next/?from=about' },
+        headers: { location: `http://${name}:4173/next/?from=about` },
       }),
     )
     vi.stubGlobal('fetch', fetch)
@@ -119,30 +127,8 @@ describe('Vite prerender network sink', () => {
       return request.url
     })
     expect(requests).toEqual([
-      'http://127.0.0.1:4173/about/',
-      'http://127.0.0.1:4173/next/?from=about',
+      `http://${host}:4173/about/`,
+      `http://${host}:4173/next/?from=about`,
     ])
-  })
-
-  it('requests the address the preview server listens on', async () => {
-    preview.mockResolvedValue({
-      httpServer: { address: () => ({ address: '::1' }) },
-      resolvedUrls: { local: ['http://localhost:4173/'] },
-      close: vi.fn(),
-    })
-    const fetch = vi.fn(
-      async (_input: Request) => new Response(null, { status: 404 }),
-    )
-    vi.stubGlobal('fetch', fetch)
-    const builder = {
-      environments: {
-        ssr: { config: { configFile: '/vite.config.ts' } },
-        client: { config: { build: { outDir: '/client' } } },
-      },
-    } as any
-
-    await prerenderWithVite({ startConfig: makeStartConfig(), builder })
-
-    expect(fetch.mock.calls[0]![0].url).toBe('http://[::1]:4173/about/')
   })
 })
