@@ -433,6 +433,8 @@ export {
 export type { NotFoundError } from './not-found'
 export { isNotFound, notFound } from './not-found'
 
+export { openLocation as _openLocation } from './mount'
+
 export {
   defaultGetScrollRestorationKey,
   getElementScrollRestorationEntry,

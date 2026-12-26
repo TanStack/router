@@ -20,6 +20,8 @@ Fixes:
 - A custom `stringifySearch` may return text that is not encoded, for example `?q=café`. The server used to redirect such a URL to itself without end, and a second click on the same link added a second history entry.
 - `viewTransition: { types: () => false }` skips the transition in browsers without support for transition types, too.
 - `router.navigate()` or `router.invalidate()` during hydration no longer shows the page twice. The app is mounted when the new load is done.
+- An app that is mounted after `router.load()`, mounted again, or shown again by React's `<Activity>`, opens the history entry of that moment. A change of the URL while it was not mounted, for example with the Back button, used to be lost.
+- A page with `ssr: false` or `ssr: 'data-only'` no longer keeps its pending component for good when a load was done before the app is hydrated, for example because an auth client called `router.invalidate()`.
 
 Changes:
 
