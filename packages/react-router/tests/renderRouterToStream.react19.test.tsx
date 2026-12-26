@@ -1,6 +1,7 @@
 // @module-tag process
 import { setImmediate } from 'node:timers/promises'
 import { Suspense } from 'react'
+import { preinit, preload } from 'react-dom'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { createControlledPromise } from '@tanstack/router-core'
 import {
@@ -14,6 +15,7 @@ import {
   createRootRoute,
   createRouter,
 } from '../src'
+import type { ReactNode } from 'react'
 import type * as ReactDOMServer from 'react-dom/server'
 import type { AnyRouter } from '@tanstack/router-core'
 
@@ -67,7 +69,7 @@ function buildRouter(dehydratedData: { routerData: Promise<string> }) {
   return router
 }
 
-function createSuspendingComponent(id: string, text: string) {
+function createSuspendingComponent(id: string, content: ReactNode) {
   let ready = false
   let resolve!: () => void
   const pending = new Promise<void>((done) => {
@@ -82,9 +84,46 @@ function createSuspendingComponent(id: string, text: string) {
       if (!ready) {
         throw pending
       }
-      return <div id={id}>{text}</div>
+      return <div id={id}>{content}</div>
     },
     resolve,
+  }
+}
+
+/** Stream a document whose loader data stays pending until `resolveData()`. */
+async function startStream(path: 'readable' | 'pipeable', body: ReactNode) {
+  const { renderRouterToStream } = await loadRenderRouterToStream(path)
+  const routerData = createControlledPromise<string>()
+  const router = buildRouter({ routerData })
+  const request = new Request('http://localhost/')
+  attachRouterServerSsrUtils({ router, manifest: undefined, request })
+  await router.load()
+  await router.serverSsr!.dehydrate()
+  const { response } = await renderRouterToStream({
+    request,
+    router,
+    responseHeaders: new Headers(),
+    children: (
+      <html>
+        <body>
+          <RouterContextProvider router={router}>{body}</RouterContextProvider>
+        </body>
+      </html>
+    ),
+  })
+  const reader = response.body!.getReader()
+  const decoder = new TextDecoder()
+  const state = { html: '' }
+  return {
+    state,
+    readUntil: (text: string) =>
+      readUntil(reader, decoder, state, (html) => html.includes(text)),
+    async resolveData() {
+      routerData.resolve('late-router-value')
+      // Let the router queue the record before React writes anything else.
+      await setImmediate()
+    },
+    cancel: () => reader.cancel(),
   }
 }
 
@@ -323,6 +362,115 @@ describe.each(['readable', 'pipeable'] as const)(
         second.resolve()
         requestController.abort(new Error('test-complete'))
         await reader.cancel().catch(() => {})
+      }
+    })
+
+    test.each(['template', 'noscript'] as const)(
+      'keeps router data out of a streamed <%s> with an app script',
+      async (Inert) => {
+        const first = createSuspendingComponent(
+          'first',
+          <Inert>
+            <script dangerouslySetInnerHTML={{ __html: 'app()' }} />
+            <p>after the script</p>
+          </Inert>,
+        )
+        const second = createSuspendingComponent('second', 'second-resolved')
+        const stream = await startStream(
+          path,
+          <>
+            <Suspense fallback={<p>loading</p>}>
+              <first.Component />
+              <second.Component />
+            </Suspense>
+            <Scripts />
+          </>,
+        )
+
+        try {
+          // React opens the boundary's hidden container before its children are
+          // ready. That output ends in `</div>`, so the data has to wait.
+          await stream.readUntil('<div hidden')
+          await stream.resolveData()
+          first.resolve()
+          await stream.readUntil('late-router-value')
+
+          expect(stream.state.html).toContain(
+            `<${Inert}><script>app()</script><p>after the script</p></${Inert}></div></div><script>`,
+          )
+          expect(stream.state.html).not.toContain('second-resolved')
+        } finally {
+          await stream.cancel()
+        }
+      },
+    )
+
+    test.each([
+      { name: 'the shell', content: <p>after-scripts</p> },
+      {
+        name: 'the form replay script',
+        content: <form id="after-scripts" action={() => {}} />,
+      },
+    ])(
+      'emits router data after $name while React waits for its first boundary',
+      async ({ content }) => {
+        const pending = createSuspendingComponent('pending', 'resolved')
+        const stream = await startStream(
+          path,
+          <>
+            <Suspense fallback={<p>loading</p>}>
+              <pending.Component />
+            </Suspense>
+            <Scripts />
+            {content}
+          </>,
+        )
+
+        try {
+          await stream.readUntil('after-scripts')
+          // React writes the shell in one go, so nothing else is on its way.
+          await setImmediate()
+          await stream.resolveData()
+          await stream.readUntil('late-router-value')
+
+          expect(stream.state.html).toContain('loading')
+        } finally {
+          await stream.cancel()
+        }
+      },
+    )
+
+    test('emits router data after resources that React hoists from a pending boundary', async () => {
+      const resources = createControlledPromise<void>()
+      const content = createControlledPromise<void>()
+      function Pending(): ReactNode {
+        if (resources.status !== 'resolved') {
+          throw resources
+        }
+        preload('/font.woff2', { as: 'font' })
+        preinit('/widget.js', { as: 'script' })
+        throw content
+      }
+      const stream = await startStream(
+        path,
+        <>
+          <Suspense fallback={<p>loading</p>}>
+            <Pending />
+          </Suspense>
+          <Scripts />
+        </>,
+      )
+
+      try {
+        await stream.readUntil('loading')
+        resources.resolve()
+        await stream.readUntil('/widget.js')
+        await stream.resolveData()
+        await stream.readUntil('late-router-value')
+
+        expect(stream.state.html).not.toContain('</body></html>')
+      } finally {
+        await stream.cancel()
       }
     })
   },
