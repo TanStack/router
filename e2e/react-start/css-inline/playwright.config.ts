@@ -30,7 +30,9 @@ export default defineConfig({
   },
 
   webServer: {
-    command: `pnpm build:${toolchain} && pnpm start`,
+    command: process.env.E2E_DIST_DIR
+      ? 'pnpm start'
+      : `pnpm build:${toolchain} && pnpm start`,
     wait: appServerReady,
     reuseExistingServer: false,
     stdout: 'pipe',
