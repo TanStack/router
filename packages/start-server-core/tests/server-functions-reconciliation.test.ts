@@ -36,6 +36,7 @@ import { createServerRpc } from '../src/createServerRpc'
 import { createSsrRpc } from '../src/createSsrRpc'
 import { ServerFunctionSerializationAdapter } from '../src/serializer/ServerFunctionSerializationAdapter'
 import type { AnyFunctionMiddleware } from '@tanstack/start-client-core'
+import type { AnyValidator } from '@tanstack/router-core'
 
 const serverFnMocks = vi.hoisted(() => {
   const previousServerFnBase = process.env.TSS_SERVER_FN_BASE
@@ -111,12 +112,16 @@ function defineServerFn(
   method: 'GET' | 'POST',
   handler: () => unknown,
   middleware: Array<AnyFunctionMiddleware> = [],
+  validator?: AnyValidator,
 ) {
-  const attach = (extractedFn: unknown, serverFn?: unknown) =>
-    (
-      createServerFn({ method }).middleware(middleware)
-        .handler as unknown as AttachHandler
-    )(extractedFn, serverFn)
+  const attach = (extractedFn: unknown, serverFn?: unknown) => {
+    const builder = createServerFn({ method }).middleware(middleware)
+    const withValidator = validator ? builder.validator(validator) : builder
+    return (withValidator.handler as unknown as AttachHandler)(
+      extractedFn,
+      serverFn,
+    )
+  }
   const rpc = createServerRpc(
     { id: 'test', name: 'test', filename: 'test.ts' },
     (opts: unknown) => provider.__executeServer(opts),
@@ -1467,6 +1472,105 @@ describe('function middleware', () => {
     const received = fromCrossJSON<object>(await response.json(), {})
     expect(Object.keys(received)).toEqual(Object.keys(reply))
     expect(received).toEqual(reply)
+  })
+
+  it('composes fields validated by middleware and the server function', async () => {
+    const received: Array<unknown> = []
+    const pick = (key: string) => (input: Record<string, unknown>) => {
+      if (typeof input?.[key] !== 'string') {
+        throw new Error(`Expected ${key}`)
+      }
+      return { [key]: input[key] }
+    }
+    const { call } = defineServerFn(
+      'POST',
+      (({ data }: { data: unknown }) => {
+        received.push(data)
+        return data
+      }) as () => unknown,
+      [
+        createMiddleware({ type: 'function' })
+          .validator(pick('foo'))
+          .server(({ next }) => next()),
+        createMiddleware({ type: 'function' })
+          .validator(pick('bar'))
+          .server(({ next }) => next()),
+      ],
+      pick('baz'),
+    )
+
+    await expect(call({ foo: 'foo', bar: 'bar', baz: 'baz' })).resolves.toEqual(
+      {
+        foo: 'foo',
+        bar: 'bar',
+        baz: 'baz',
+      },
+    )
+    expect(received).toEqual([{ foo: 'foo', bar: 'bar', baz: 'baz' }])
+  })
+
+  it('does not expose fields that no validator returned', async () => {
+    const { call } = defineServerFn(
+      'POST',
+      (({ data }: { data: unknown }) => data) as () => unknown,
+      [
+        createMiddleware({ type: 'function' })
+          .validator((input: Record<string, unknown>) => ({
+            foo: input.foo,
+          }))
+          .server(({ next }) => next()),
+        createMiddleware({ type: 'function' })
+          .validator((input: Record<string, unknown>) => ({
+            bar: input.bar,
+          }))
+          .server(({ next }) => next()),
+      ],
+    )
+
+    await expect(
+      call({ foo: 'foo', bar: 'bar', isAdmin: true }),
+    ).resolves.toEqual({
+      foo: 'foo',
+      bar: 'bar',
+    })
+  })
+
+  it('passes transformed validated data to later validators', async () => {
+    const { call } = defineServerFn(
+      'POST',
+      (({ data }: { data: unknown }) => data) as () => unknown,
+      [
+        createMiddleware({ type: 'function' })
+          .validator((input: { count: number }) => ({
+            count: input.count + 1,
+          }))
+          .server(({ next }) => next()),
+        createMiddleware({ type: 'function' })
+          .validator((input: { count: number }) => ({
+            count: input.count * 10,
+          }))
+          .server(({ next }) => next()),
+      ],
+    )
+
+    await expect(call({ count: 1 })).resolves.toEqual({ count: 20 })
+  })
+
+  it('replaces non-object validator output instead of merging it', async () => {
+    const { call } = defineServerFn(
+      'POST',
+      (({ data }: { data: unknown }) => data) as () => unknown,
+      [
+        createMiddleware({ type: 'function' })
+          .validator(() => [1, 2])
+          .server(({ next }) => next()),
+        createMiddleware({ type: 'function' })
+          .validator((input: Array<number>) => input.length)
+          .server(({ next }) => next()),
+      ],
+    )
+
+    await expect(call('input')).resolves.toBe(2)
   })
 
   it('runs the validator of middleware that has no server function', async () => {
