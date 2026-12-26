@@ -117,6 +117,23 @@ describe('ReplayableStream', () => {
       expect(chunks[1]).toEqual(new Uint8Array([2]))
     })
 
+    it('should give each replay its own chunks', async () => {
+      const source = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array([1, 2, 3]))
+          controller.close()
+        },
+      })
+      const replayable = new ReplayableStream(source)
+
+      // React's Flight client transfers the chunks of a byte stream like this.
+      const first = await replayable.createReplayStream().getReader().read()
+      structuredClone(first.value, { transfer: [first.value!.buffer] })
+
+      const second = await replayable.createReplayStream().getReader().read()
+      expect(second.value).toEqual(new Uint8Array([1, 2, 3]))
+    })
+
     it('should have REPLAYABLE_STREAM_MARKER', () => {
       const source = new ReadableStream<Uint8Array>({
         start(controller) {
