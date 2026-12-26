@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { redirect } from '@tanstack/router-core'
 import { createMiddleware } from '@tanstack/start-client-core'
 import { createStartHandler } from '../src/createStartHandler'
 import {
@@ -381,6 +382,48 @@ describe('server entry request ownership', () => {
       expect(response.status).toBe(418)
       expect(response.headers.get('x-entry-marker')).toBe('entry')
       expect(response.headers.get('x-response-marker')).toBe('custom')
+    },
+  )
+
+  it('replies to a redirect that a custom entry throws', async () => {
+    const entry = createServerEntry({
+      fetch() {
+        setResponseHeader('x-entry-marker', 'entry')
+        throw redirect({ href: '/maintenance', statusCode: 303 })
+      },
+    })
+
+    const response = await entry.fetch(request('redirect'))
+
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location')).toBe('/maintenance')
+    expect(response.headers.get('x-entry-marker')).toBe('entry')
+  })
+
+  it.each([
+    { name: 'an invalid status', options: { href: '/', statusCode: 700 } },
+    { name: 'an invalid URL', options: { href: '/a\nb' } },
+    { name: 'a route', options: { to: '/login' } },
+  ])(
+    'fails the request when a custom entry redirects to $name',
+    async ({ options }) => {
+      const consoleError = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => {})
+      const entry = createServerEntry({
+        fetch() {
+          setResponseHeader('x-entry-marker', 'entry')
+          throw redirect(options)
+        },
+      })
+
+      const response = await entry.fetch(request('broken redirect'))
+
+      expect(response.status).toBe(500)
+      expect(response.headers.get('location')).toBeNull()
+      expect(response.headers.get('x-entry-marker')).toBe('entry')
+      expect(consoleError).toHaveBeenCalledOnce()
+      consoleError.mockRestore()
     },
   )
 

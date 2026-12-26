@@ -10,6 +10,7 @@ import type {
 import type {
   AnyRequestMiddleware,
   AssignAllServerRequestContext,
+  ServerReply,
 } from './createMiddleware'
 
 declare module '@tanstack/router-core' {
@@ -457,7 +458,7 @@ export type RouteMethodHandlerFn<
   | Promise<RouteMethodResult<TServerContext>>
 
 export type RouteMethodResult<TContext> =
-  | Response
+  | ServerReply
   | undefined
   | RouteMethodNextResult<TContext>
 

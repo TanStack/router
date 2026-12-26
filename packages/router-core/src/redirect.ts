@@ -1,7 +1,31 @@
-import type { NavigateOptions } from './link'
+import type { NavigateOptions, ToOptions } from './link'
 import type { AnyRouter, RegisteredRouter } from './router'
 
-export type AnyRedirect = Redirect<any, any, any, any, any>
+// Data from elsewhere cannot carry a symbol key, so a loader never redirects by
+// accident. An app can load two copies of this module: they share the symbol.
+const redirectBrand: unique symbol = Symbol.for('tanstack.redirect')
+
+// Not a plain object. Libraries copy and serialize those without the brand, so
+// a redirect that a query cache or a stream holds would turn into data.
+class RouterRedirect {
+  constructor(public options: AnyRedirect['options']) {}
+
+  get [redirectBrand](): true {
+    return true
+  }
+}
+
+/**
+ * A redirect to any route of any router. The options that depend on the routes
+ * are `any`, so every redirect is assignable and `isRedirect` narrows a union.
+ */
+export interface AnyRedirect {
+  [redirectBrand]: true
+  options: Omit<
+    RedirectOptions<any, any, any, any, any>,
+    keyof ToOptions<any, any, any, any, any>
+  > & { [TOption in keyof ToOptions<any, any, any, any, any>]?: any }
+}
 
 /**
  * @link [API Docs](https://tanstack.com/router/latest/docs/framework/react/api/router/RedirectType)
@@ -12,8 +36,8 @@ export type Redirect<
   TTo extends string | undefined = undefined,
   TMaskFrom extends string = TFrom,
   TMaskTo extends string = '.',
-> = Response & {
-  options: NavigateOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>
+> = Omit<AnyRedirect, 'options'> & {
+  options: RedirectOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>
 }
 
 export type RedirectOptions<
@@ -83,7 +107,7 @@ export interface RedirectFnRoute<in out TDefaultFrom extends string = string> {
 }
 
 /**
- * Create a redirect Response understood by TanStack Router.
+ * Create a redirect understood by TanStack Router.
  *
  * Use from route `loader`/`beforeLoad` or server functions to trigger a
  * navigation. If `throw: true` is set, the redirect is thrown instead of
@@ -93,10 +117,11 @@ export interface RedirectFnRoute<in out TDefaultFrom extends string = string> {
  * @param opts Options for the redirect. Common fields:
  * - `href`: absolute URL for external redirects.
  * - `statusCode`: HTTP status code to use (defaults to 307).
- * - `headers`: additional headers to include on the Response.
+ * - `headers`: additional headers for the HTTP response of a server.
  * - Standard navigation options like `to`, `params`, `search`, `replace`,
  *   and `reloadDocument` for internal redirects.
- * @returns A Response augmented with router navigation options.
+ * @returns An object that holds the options. It is not a `Response`: the server
+ * creates that from the options.
  * @link https://tanstack.com/router/latest/docs/framework/react/api/router/redirectFunction
  */
 export function redirect<
@@ -108,31 +133,25 @@ export function redirect<
 >(
   opts: RedirectOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>,
 ): Redirect<TRouter, TFrom, TTo, TMaskFrom, TMaskTo> {
-  opts.statusCode = opts.statusCode || opts.code || 307
-
-  const headers = new Headers(opts.headers)
-  if (opts.href && headers.get('Location') === null) {
-    headers.set('Location', opts.href)
+  const options = { ...opts } as AnyRedirect['options']
+  if (opts.headers) {
+    // A copy, because the server reads the headers later.
+    const headers = (options.headers = new Headers(opts.headers))
+    // A `Location` header replaces the `href`.
+    options.href = headers.get('Location') || opts.href
   }
-
-  const response = new Response(null, {
-    status: opts.statusCode,
-    headers,
-  })
-
-  ;(response as Redirect<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>).options =
-    opts
+  const redirect = new RouterRedirect(options)
 
   if (opts.throw) {
-    throw response
+    throw redirect
   }
 
-  return response as Redirect<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>
+  return redirect as Redirect<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>
 }
 
-/** Check whether a value is a TanStack Router redirect Response. */
+/** Check whether a value was created by `redirect()`. */
 export function isRedirect(obj: any): obj is AnyRedirect {
-  return obj instanceof Response && !!(obj as any).options
+  return obj?.[redirectBrand] === true
 }
 
 /** True if value is a redirect with a resolved `href` location. */
@@ -142,11 +161,7 @@ export function isResolvedRedirect(
   return isRedirect(obj) && !!obj.options.href
 }
 
-/** Parse a serialized redirect object back into a redirect Response. */
+/** Parse a serialized redirect object back into a redirect. */
 export function parseRedirect(obj: any) {
-  if (obj !== null && typeof obj === 'object' && obj.isSerializedRedirect) {
-    return redirect(obj)
-  }
-
-  return undefined
+  return obj?.isSerializedRedirect ? redirect(obj) : undefined
 }

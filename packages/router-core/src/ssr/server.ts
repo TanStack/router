@@ -1,3 +1,4 @@
+export { createRedirectResponse } from '../load-server'
 export {
   createRequestHandler,
   getSsrResponseHeaders,

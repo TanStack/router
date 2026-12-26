@@ -675,7 +675,7 @@ async function executeClientLane(
     options._fromLocation = location
     options._includeValidateSearch = true
     try {
-      if (options.reloadDocument || redirect.headers.has('Location')) {
+      if (options.href) {
         router.resolveRedirect(redirect)
       }
       if (!options.reloadDocument) {
@@ -687,8 +687,8 @@ async function executeClientLane(
           return [REDIRECTED, redirect, target]
         }
         // An output rewrite moved the target to another origin.
-        router.resolveRedirect(redirect)
       }
+      router.resolveRedirect(redirect)
       return outcome
     } catch (cause) {
       return again

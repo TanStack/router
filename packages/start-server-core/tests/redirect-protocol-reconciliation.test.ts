@@ -7,6 +7,7 @@ import {
   BaseRoute,
   RawStream,
   RouterCore,
+  createControlledPromise,
   createNonReactiveMutableStore,
   createNonReactiveReadonlyStore,
   isRedirect,
@@ -20,6 +21,7 @@ import { createStartHandler } from '../src/createStartHandler'
 import {
   appendResponseHeader,
   clearResponseHeaders,
+  createServerEntry,
   removeResponseHeader,
   getResponseHeader,
   setCookie,
@@ -34,6 +36,7 @@ const mocks = vi.hoisted(() => {
     previousServerFnBase,
     middleware: [] as Array<unknown>,
     action: undefined as undefined | (() => unknown),
+    router: undefined as undefined | Promise<unknown>,
   }
 })
 
@@ -46,7 +49,7 @@ vi.mock('#tanstack-start-entry', () => ({
   },
 }))
 vi.mock('#tanstack-router-entry', () => ({
-  getRouter: () => makeRouter(),
+  getRouter: () => mocks.router ?? makeRouter(),
 }))
 vi.mock('#tanstack-start-server-fn-resolver', () => ({
   getServerFnById: () => mocks.action,
@@ -97,6 +100,7 @@ async function callServerFn() {
 afterEach(() => {
   mocks.middleware = []
   mocks.action = undefined
+  mocks.router = undefined
 })
 
 afterAll(() => {
@@ -164,11 +168,185 @@ describe('Router redirects through public request middleware', () => {
         return (
           isRedirect(value) &&
           value.options.href === '/login' &&
-          value.status === 303
+          value.options.statusCode === 303
         )
       })
     },
   )
+
+  it.each([false, true])(
+    'shows the HTTP response of a redirect to outer middleware (throws=%s)',
+    async (throws) => {
+      mocks.middleware = [
+        createMiddleware().server(async ({ next }) => {
+          const result = await next()
+          expect(result.response.status).toBe(303)
+          expect(result.response.headers.get('location')).toBe('/login')
+          result.response.headers.set('x-outer', 'visited')
+          return result
+        }),
+        createMiddleware().server(() => {
+          const response = redirect({ to: '/login', statusCode: 303 })
+          if (throws) {
+            throw response
+          }
+          return response
+        }),
+      ]
+
+      const response = await app()(new Request('https://start.example'), {})
+
+      expect(response.status).toBe(303)
+      expect(response.headers.get('location')).toBe('/login')
+      expect(response.headers.get('x-outer')).toBe('visited')
+    },
+  )
+
+  it.each([
+    {
+      name: 'a relative route',
+      options: { to: 'relative' },
+      message: 'must use absolute paths',
+    },
+    {
+      name: 'updated search params',
+      options: { to: '/login', search: () => ({}) },
+      message: 'do not support functional values',
+    },
+    {
+      name: 'a blocked protocol',
+      options: { href: 'javascript:alert(1)' },
+      message: 'Redirect blocked',
+    },
+    {
+      name: 'a page with state that is not JSON',
+      options: { href: '/login', state: { id: 1n } },
+      message: 'BigInt',
+    },
+  ])(
+    'fails a server-function call that redirects to $name',
+    async ({ options, message }) => {
+      const consoleError = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => {})
+      mocks.action = () => ({
+        error: redirect({
+          ...options,
+          headers: { 'set-cookie': 'session=secret' },
+        } as never),
+      })
+
+      const reply = (await callServerFn()) as { error: Error }
+
+      expect(reply.error.message).toContain(message)
+      expect(reply.error.message).not.toContain('secret')
+      consoleError.mockRestore()
+    },
+  )
+
+  it('rejects with a redirect that a custom fetch throws', async () => {
+    const call = serverFnFetcher(
+      '/_serverFn/test',
+      [
+        {
+          method: 'GET',
+          fetch: async () => {
+            throw redirect({ to: '/login' })
+          },
+        },
+      ],
+      fetch,
+    )
+
+    await expect(call).rejects.toSatisfy(
+      (value: unknown) => isRedirect(value) && value.options.to === '/login',
+    )
+  })
+
+  it('cancels a body that middleware assigned before a broken redirect', async () => {
+    const cancel = vi.fn()
+    mocks.middleware = [
+      createMiddleware().server(async ({ next }) => {
+        const result = await next()
+        result.response = new Response(new ReadableStream({ cancel }))
+        return redirect({ to: 'relative' })
+      }),
+      createMiddleware().server(() => new Response('page')),
+    ]
+
+    await expect(
+      app()(new Request('https://start.example'), {}),
+    ).rejects.toThrow('must use absolute paths')
+    expect(cancel).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the reply of middleware that did not wait for a redirect', async () => {
+    const router = createControlledPromise<unknown>()
+    mocks.router = router
+    mocks.action = () => ({ error: redirect({ to: '/login' }) })
+    let pending: Promise<unknown> | undefined
+    mocks.middleware = [
+      createMiddleware().server(({ next }) => {
+        pending = Promise.resolve(next())
+        return Response.json('fallback', { headers: { 'x-reply': 'fallback' } })
+      }),
+    ]
+    const entry = createServerEntry({
+      fetch: async (request, opts) => {
+        const response = await app()(request, opts)
+        router.resolve(makeRouter())
+        await pending
+        expect(getResponseHeader('x-reply')).toBe('fallback')
+        return response
+      },
+    })
+
+    const response = await entry.fetch(
+      new Request('https://start.example/_serverFn/test', {
+        headers: { 'x-tsr-serverFn': 'true' },
+      }),
+      {},
+    )
+
+    await expect(response.json()).resolves.toBe('fallback')
+  })
+
+  it('ignores a broken redirect that nobody waits for', async () => {
+    let pending: Promise<unknown> | undefined
+    mocks.middleware = [
+      createMiddleware().server(({ next }) => {
+        pending = Promise.resolve(next())
+        return new Response('fallback')
+      }),
+      createMiddleware().server(async () => {
+        await Promise.resolve()
+        return redirect({ to: 'relative' })
+      }),
+    ]
+
+    const response = await app()(new Request('https://start.example'), {})
+
+    await expect(response.text()).resolves.toBe('fallback')
+    await expect(pending).resolves.toBeDefined()
+  })
+
+  it('stops waiting for the router of a redirect when the request aborts', async () => {
+    const controller = new AbortController()
+    mocks.router = new Promise(() => {})
+    mocks.middleware = [
+      createMiddleware().server(() => {
+        setTimeout(() => controller.abort('closed'))
+        return redirect({ to: '/login' })
+      }),
+    ]
+
+    await expect(
+      app()(
+        new Request('https://start.example', { signal: controller.signal }),
+        {},
+      ),
+    ).rejects.toBe('closed')
+  })
 })
 
 const mutations = [
@@ -188,6 +366,12 @@ const mutations = [
 ]
 
 describe('server-function protocol headers through public request middleware', () => {
+  it('returns the JSON null that middleware replies with', async () => {
+    mocks.middleware = [createMiddleware().server(() => Response.json(null))]
+
+    await expect(callServerFn()).resolves.toBeNull()
+  })
+
   it.each(['constructor', 'toString', '__proto__'])(
     'allows helpers to write and clear the %s header on protocol responses',
     async (name) => {

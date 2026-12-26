@@ -49,8 +49,7 @@ describe('redirect resolution', () => {
 
     const resolved = router.resolveRedirect(unresolved)
 
-    // Expect Location and stored href to be path-only (no origin).
-    expect(resolved.headers.get('Location')).toBe('/foo')
+    // Expect the stored href to be path-only (no origin).
     expect(resolved.options.href).toBe('/foo')
   })
 

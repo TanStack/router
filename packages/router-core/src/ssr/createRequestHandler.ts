@@ -90,7 +90,7 @@ export function createRequestHandler<TRouter extends AnyRouter>({
 
       const result = router._serverResult
       if (result?.type === 'redirect') {
-        return result.redirect
+        return result.response
       }
 
       await router.serverSsr?.dehydrate({ signal })

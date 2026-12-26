@@ -246,7 +246,7 @@ Each HTTP method handler receives an object with the following properties:
 - `params`: An object containing the dynamic path parameters of the route. For example, if the route path is `/users/$id`, and the request is made to `/users/123`, then `params` will be `{ id: '123' }`. We'll cover dynamic path parameters and wildcard parameters later in this guide.
 - `context`: An object containing the context of the request. This is useful for passing data between middleware.
 
-Once you've processed the request, you can return a `Response` object or `Promise<Response>` or even use any of the helpers from `@tanstack/react-start` to manipulate the response.
+Once you've processed the request, you can return a `Response` object or `Promise<Response>` or even use any of the helpers from `@tanstack/react-start` to manipulate the response. To redirect, return or throw `redirect({ to: '/login' })`.
 
 ## Dynamic Path Params
 

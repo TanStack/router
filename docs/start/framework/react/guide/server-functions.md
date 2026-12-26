@@ -298,6 +298,8 @@ export const requireAuth = createServerFn().handler(async () => {
 })
 ```
 
+You can throw or return the redirect. In both cases the call rejects with it, in the browser and on the server. Route lifecycles and `useServerFn()` follow it for you. In your own `catch` block, check the error with [`isRedirect`](/router/latest/docs/framework/react/api/router/isRedirectFunction).
+
 ### Not Found
 
 Throw not-found errors for missing resources:

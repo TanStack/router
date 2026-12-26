@@ -1,4 +1,5 @@
 import { describe, expectTypeOf, test } from 'vitest'
+import { redirect } from '@tanstack/router-core'
 import {
   TSS_SERVER_FUNCTION,
   createMiddleware,
@@ -698,6 +699,25 @@ describe('response', () => {
     })
 
     expectTypeOf(fn()).toEqualTypeOf<Promise<Response | 'Hello World'>>()
+  })
+
+  test(`client does not receive a redirect that the handler returns`, () => {
+    const user = { name: 'Tanner' }
+    const fn = createServerFn().handler(() =>
+      Math.random() > 0.5 ? redirect({ to: '/login' }) : user,
+    )
+    const asyncFn = createServerFn().handler(async () =>
+      Math.random() > 0.5 ? redirect({ to: '/login' }) : user,
+    )
+    const inputFn = createServerFn()
+      .validator((id: string) => id)
+      .handler(() => (Math.random() > 0.5 ? redirect({ to: '/login' }) : user))
+
+    expectTypeOf(fn()).toEqualTypeOf<Promise<{ name: string }>>()
+    expectTypeOf(asyncFn()).toEqualTypeOf<Promise<{ name: string }>>()
+    expectTypeOf(inputFn({ data: '1' })).toEqualTypeOf<
+      Promise<{ name: string }>
+    >()
   })
 })
 

@@ -1124,12 +1124,12 @@ describe('server function response reconciliation', () => {
 describe('server function throws reach the caller', () => {
   // Calls the server function from inside its own handler, as a nested
   // server-side call would, and records how the inner call settled.
-  async function settleOnServer(throwInner: () => never) {
+  async function settleOnServer(runInner: () => unknown) {
     let outcome: { resolved?: unknown; rejected?: unknown } | undefined
     let nested = false
     const { call, onServer } = defineServerFn('POST', async () => {
       if (nested) {
-        throwInner()
+        return runInner()
       }
       nested = true
       outcome = await settle(onServer())
@@ -1300,6 +1300,35 @@ describe('server function throws reach the caller', () => {
 
     expect(outcome.rejected).toBeInstanceOf(Response)
     expect((outcome.rejected as Response).status).toBe(409)
+  })
+
+  it('rejects with a returned redirect wherever the function is called', async () => {
+    const handler = () => redirect({ href: '/login' })
+    const receivedFn = ServerFunctionSerializationAdapter.fromSerializable({
+      functionId: 'test',
+    }) as unknown as () => Promise<unknown>
+    let nested = false
+    let received: { resolved?: unknown; rejected?: unknown } = {}
+    await defineServerFn('POST', async () => {
+      if (nested) {
+        return handler()
+      }
+      nested = true
+      received = await settle(receivedFn())
+      return { ok: true }
+    }).call()
+    const outcomes = [
+      await settle(defineServerFn('POST', handler).call()),
+      await settleOnServer(handler),
+      received,
+    ]
+
+    for (const { rejected } of outcomes) {
+      expect(rejected).toSatisfy(
+        (value: unknown) =>
+          isRedirect(value) && value.options.href === '/login',
+      )
+    }
   })
   describe('from global request middleware', () => {
     function throwFromRequestMiddleware(value: unknown) {

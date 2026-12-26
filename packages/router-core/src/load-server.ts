@@ -47,7 +47,21 @@ export type ServerLoadResult =
       status: 200 | 404 | 500
       matches: Array<AnyRouteMatch>
     }
-  | { type: 'redirect'; redirect: AnyRedirect }
+  | { type: 'redirect'; response: Response }
+
+/** @private The HTTP response of a redirect with a resolved `href`. */
+export function createRedirectResponse({ options }: AnyRedirect): Response {
+  const headers = new Headers(options.headers)
+  headers.set(
+    'Location',
+    // A header cannot hold every character. The browser would encode them, too.
+    options.href!.replace(/[\u0080-\uffff]+/g, encodeURIComponent),
+  )
+  return new Response(null, {
+    status: options.statusCode || options.code || 307,
+    headers,
+  })
+}
 
 function maybe<TValue>(
   value: TValue,
@@ -113,7 +127,7 @@ async function executeServerLane(
   // The matches that render their page.
   let visible = shown ? shown.index + 1 : matches.length
   let failure: IndexedOutcome | undefined
-  let redirect: AnyRedirect | undefined
+  let redirect: Response | undefined
   let stop: (() => void) | undefined
 
   const fail = (index: number, route: AnyRoute, cause: unknown) => {
@@ -126,7 +140,7 @@ async function executeServerLane(
     for (let failed = false; outcome[0] === REDIRECTED; failed = true) {
       try {
         outcome[1].options._fromLocation = location
-        redirect = router.resolveRedirect(outcome[1])
+        redirect = createRedirectResponse(router.resolveRedirect(outcome[1]))
         stop?.()
         return
       } catch (error) {
@@ -292,7 +306,7 @@ async function executeServerLane(
   }
   if (redirect) {
     abortMatches(matches, 0, REDIRECT_ABORT_REASON)
-    return { type: 'redirect', redirect }
+    return { type: 'redirect', response: redirect }
   }
 
   let status: 200 | 404 | 500 = shown ? 404 : 200
@@ -455,7 +469,10 @@ export async function loadServerRoute(
       throw cause
     }
     cause.options._fromLocation = next
-    result = { type: 'redirect', redirect: router.resolveRedirect(cause) }
+    result = {
+      type: 'redirect',
+      response: createRedirectResponse(router.resolveRedirect(cause)),
+    }
   } finally {
     signal?.removeEventListener('abort', abortLane)
   }
