@@ -1,6 +1,10 @@
 import { createMemoryHistory } from '@tanstack/history'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { BaseRootRoute, BaseRoute } from '../src'
+import {
+  BaseRootRoute,
+  BaseRoute,
+  getElementScrollRestorationEntry,
+} from '../src'
 import { createTestRouter } from './routerTestUtils'
 import type { ParsedLocation } from '../src'
 
@@ -318,5 +322,138 @@ describe('setupScrollRestoration', () => {
     emitNavigation(router, 'onRendered', source, destination)
 
     expect(getElement).not.toHaveBeenCalled()
+  })
+
+  test('does not carry a path-derived scroll offset onto a newly mounted element on forward or back navigation', () => {
+    vi.stubGlobal('scrollTo', vi.fn())
+    const wrapper = document.createElement('div')
+    const boxA = document.createElement('div')
+    wrapper.append(boxA)
+    document.body.append(wrapper)
+
+    const router = createRouter({
+      scrollRestoration: true,
+      getScrollRestorationKey: (location) => location.pathname,
+    })
+    const pageA = getLocation(router, '/unit-carry-forward-a')
+    const pageB = getLocation(router, '/unit-carry-forward-b')
+
+    boxA.scrollTop = 600
+    boxA.dispatchEvent(new Event('scroll', { bubbles: true }))
+
+    emitNavigation(router, 'onBeforeLoad', pageA, pageB)
+    const boxB = document.createElement('div')
+    boxA.replaceWith(boxB)
+    emitNavigation(router, 'onRendered', pageA, pageB)
+
+    expect(boxB.scrollTop).toBe(0)
+    expect(
+      getElementScrollRestorationEntry(router, {
+        getElement: () => boxB,
+        getKey: () => pageB.pathname,
+      }),
+    ).toBeUndefined()
+
+    // Navigating back to a page whose box was previously scrolled restores its own offset, not page B's.
+    boxB.scrollTop = 320
+    boxB.dispatchEvent(new Event('scroll', { bubbles: true }))
+    emitNavigation(router, 'onBeforeLoad', pageB, pageA)
+    const boxAReturn = document.createElement('div')
+    boxB.replaceWith(boxAReturn)
+    emitNavigation(router, 'onRendered', pageB, pageA)
+
+    expect(boxAReturn.scrollTop).toBe(600)
+
+    // Back variant: an unscrolled page A stays at 0 when returning from a scrolled page B.
+    const unscrolledA = getLocation(router, '/unit-carry-back-unscrolled-a')
+    const scrolledB = getLocation(router, '/unit-carry-back-scrolled-b')
+    const initialA = document.createElement('div')
+    boxAReturn.replaceWith(initialA)
+
+    emitNavigation(router, 'onBeforeLoad', unscrolledA, scrolledB)
+    const mountedB = document.createElement('div')
+    initialA.replaceWith(mountedB)
+    emitNavigation(router, 'onRendered', unscrolledA, scrolledB)
+
+    mountedB.scrollTop = 450
+    mountedB.dispatchEvent(new Event('scroll', { bubbles: true }))
+
+    emitNavigation(router, 'onBeforeLoad', scrolledB, unscrolledA)
+    const remountedA = document.createElement('div')
+    mountedB.replaceWith(remountedA)
+    emitNavigation(router, 'onRendered', scrolledB, unscrolledA)
+
+    expect(remountedA.scrollTop).toBe(0)
+    expect(
+      getElementScrollRestorationEntry(router, {
+        getElement: () => remountedA,
+        getKey: () => unscrolledA.pathname,
+      }),
+    ).toBeUndefined()
+  })
+
+  test('carries a path-derived scroll offset across navigations while the same element stays mounted', () => {
+    vi.stubGlobal('scrollTo', vi.fn())
+    const wrapper = document.createElement('div')
+    const sharedBox = document.createElement('div')
+    wrapper.append(sharedBox)
+    document.body.append(wrapper)
+
+    const router = createRouter({
+      scrollRestoration: true,
+      getScrollRestorationKey: (location) => location.pathname,
+    })
+    const step1 = getLocation(router, '/unit-same-element-1')
+    const step2 = getLocation(router, '/unit-same-element-2')
+    const step3 = getLocation(router, '/unit-same-element-3')
+    const otherPage = getLocation(router, '/unit-same-element-other')
+
+    sharedBox.scrollTop = 180
+    sharedBox.dispatchEvent(new Event('scroll', { bubbles: true }))
+
+    emitNavigation(router, 'onBeforeLoad', step1, step2)
+    sharedBox.scrollTop = 0
+    emitNavigation(router, 'onRendered', step1, step2)
+    expect(sharedBox.scrollTop).toBe(180)
+
+    // Multi-hop navigation without re-scrolling keeps carrying while the same element stays mounted.
+    emitNavigation(router, 'onBeforeLoad', step2, step3)
+    sharedBox.scrollTop = 0
+    emitNavigation(router, 'onRendered', step2, step3)
+    expect(sharedBox.scrollTop).toBe(180)
+
+    // Once replaced by a newly mounted box at the same path, the carried offset stops propagating.
+    emitNavigation(router, 'onBeforeLoad', step3, otherPage)
+    const newBox = document.createElement('div')
+    sharedBox.replaceWith(newBox)
+    emitNavigation(router, 'onRendered', step3, otherPage)
+    expect(newBox.scrollTop).toBe(0)
+  })
+
+  test('carries an explicit data-scroll-restoration-id offset onto a newly mounted element', () => {
+    vi.stubGlobal('scrollTo', vi.fn())
+    const wrapper = document.createElement('div')
+    const boxA = document.createElement('div')
+    boxA.dataset.scrollRestorationId = 'unit-explicit-carry-box'
+    wrapper.append(boxA)
+    document.body.append(wrapper)
+
+    const router = createRouter({
+      scrollRestoration: true,
+      getScrollRestorationKey: (location) => location.pathname,
+    })
+    const pageA = getLocation(router, '/unit-explicit-carry-a')
+    const pageB = getLocation(router, '/unit-explicit-carry-b')
+
+    boxA.scrollTop = 220
+    boxA.dispatchEvent(new Event('scroll', { bubbles: true }))
+
+    emitNavigation(router, 'onBeforeLoad', pageA, pageB)
+    const boxB = document.createElement('div')
+    boxB.dataset.scrollRestorationId = 'unit-explicit-carry-box'
+    boxA.replaceWith(boxB)
+    emitNavigation(router, 'onRendered', pageA, pageB)
+
+    expect(boxB.scrollTop).toBe(220)
   })
 })
