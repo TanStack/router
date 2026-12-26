@@ -1,6 +1,7 @@
 import {
   createDeterministicRandom,
   randomSegment,
+  withNativeFloor,
 } from '#memory-client/bench-utils'
 import {
   createBenchContainer,
@@ -166,11 +167,11 @@ export function createWorkload(
     name: `mem client loader-data-retention (${framework})`,
     before,
     navigate: (id: string) => navigateTo(id),
-    async run() {
+    run: withNativeFloor(async () => {
       for (const id of pageIds) {
         await navigateTo(id)
       }
-    },
+    }),
     async sanity() {
       await before()
 

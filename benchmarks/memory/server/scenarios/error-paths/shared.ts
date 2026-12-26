@@ -3,6 +3,7 @@ import {
   randomSegment,
   runConcurrentRequestBatch,
   runSequentialRequestLoop,
+  withNativeFloor,
 } from '#memory-server/bench-utils'
 import type { StartRequestHandler } from '#memory-server/bench-utils'
 
@@ -176,19 +177,19 @@ export function createWorkloadGroup(
     workloads: [
       {
         name: `mem server error-paths redirect (${framework})`,
-        run: runRedirect,
+        run: withNativeFloor(runRedirect),
       },
       {
         name: `mem server error-paths not-found (${framework})`,
-        run: runNotFound,
+        run: withNativeFloor(runNotFound),
       },
       {
         name: `mem server error-paths error (${framework})`,
-        run: runError,
+        run: withNativeFloor(runError),
       },
       {
         name: `mem server error-paths unmatched (${framework})`,
-        run: runUnmatched,
+        run: withNativeFloor(runUnmatched),
       },
     ],
   }

@@ -1,3 +1,4 @@
+import { withNativeFloor } from '#memory-client/bench-utils'
 import {
   createBenchContainer,
   nextAnimationFrame,
@@ -108,11 +109,11 @@ export function createWorkload(
     name: `mem client navigation-churn (${framework})`,
     before,
     navigate: (target: Target) => navigateTo(target),
-    async run() {
+    run: withNativeFloor(async () => {
       for (let index = 0; index < navigationChurnIterations; index++) {
         await navigateTo(index % 2 === 0 ? '/b' : '/a')
       }
-    },
+    }),
     async sanity() {
       await before()
 

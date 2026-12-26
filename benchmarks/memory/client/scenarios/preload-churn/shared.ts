@@ -1,6 +1,7 @@
 import {
   createDeterministicRandom,
   randomSegment,
+  withNativeFloor,
 } from '#memory-client/bench-utils'
 import {
   createBenchContainer,
@@ -180,7 +181,7 @@ export function createWorkload(
     before,
     preload: (id: string) => preloadItem(id),
     evictPreloads,
-    async run() {
+    run: withNativeFloor(async () => {
       for (let index = 0; index < preloadChurnIterations; index++) {
         await preloadItem(
           `${(preloadCounter++).toString(36)}-${randomSegment(benchmarkRandom)}`,
@@ -190,7 +191,7 @@ export function createWorkload(
           await evictPreloads()
         }
       }
-    },
+    }),
     async sanity() {
       await before()
 

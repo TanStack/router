@@ -1,3 +1,4 @@
+import { withNativeFloor } from '#memory-client/bench-utils'
 import {
   createBenchContainer,
   drainMicrotasks,
@@ -60,11 +61,11 @@ export function createWorkload(
   return {
     name: `mem client mount-unmount (${framework})`,
     cycle,
-    async run() {
+    run: withNativeFloor(async () => {
       for (let index = 0; index < mountUnmountIterations; index++) {
         await cycle()
       }
-    },
+    }),
     async sanity() {
       assertEmptyBody()
       await cycle()

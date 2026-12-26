@@ -1,4 +1,7 @@
-import { runSequentialRequestLoop } from '#memory-server/bench-utils'
+import {
+  runSequentialRequestLoop,
+  withNativeFloor,
+} from '#memory-server/bench-utils'
 import type { StartRequestHandler } from '#memory-server/bench-utils'
 
 export type { StartRequestHandler }
@@ -61,7 +64,7 @@ export function createWorkloadGroup(
     workloads: [
       {
         name: `mem server peak-large-page (${framework})`,
-        run,
+        run: withNativeFloor(run),
       },
     ],
   }

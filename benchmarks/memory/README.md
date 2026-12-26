@@ -42,11 +42,11 @@ continuity). Never grow an existing scenario for a new case — add a scenario.
 - The bench function is warmed up, then **measured exactly once**, starting
   after a forced GC. Under plain `vitest bench` the suites only smoke-test:
   timing output is meaningless; real numbers come from CodSpeed.
-- The reported peak is the highest amount of live native (`malloc`) memory in
-  the process during that one call. Retained JS objects live in V8 heap pages
-  and barely move it: in CI, retaining ~140 KiB of small JS objects per call
-  raised the peak by more than 3% in only 12 of 39 benchmarks, and ~1.1 MiB
-  raised it by a median of only 69 KiB. For request-scoped JS objects, use the
+- The reported peak is the highest amount of live native (`malloc`) memory
+  during that one call, in all processes of the job together. It includes a
+  [constant 512 KiB](#keeping-unrelated-changes-out-of-the-peaks). Retained JS
+  objects live in V8 heap pages and barely move it, so check request-scoped JS
+  objects with the
   [local SSR retention diagnostic](#local-ssr-retention-diagnostic).
 - Under CodSpeed the bench fn runs several warmup invocations plus the
   measured one. The bench's `beforeEach`/`afterEach` hooks
@@ -56,9 +56,10 @@ continuity). Never grow an existing scenario for a new case — add a scenario.
   changing the starting state. Plain `vitest bench` runs the same hooks around
   its warmup and measured iteration. Module-level counters/LCGs keep generated
   URLs unique across invocations.
-- Workload `run` functions must be `async` functions. CodSpeed's Vitest 5
-  provider awaits only `AsyncFunction`s; a plain function that returns a
-  promise would be measured only up to its first suspension.
+- Workload `run` functions must be `async` functions wrapped in
+  `withNativeFloor`. CodSpeed's Vitest 5 provider awaits only `AsyncFunction`s;
+  a plain function that returns a promise would be measured only up to its first
+  suspension.
 - Worker flags live in `runtime.ts` and apply only to the CodSpeed memory
   instrument. They supplement the integration's predictable execution flags;
   the retained overrides are described below.
@@ -88,6 +89,35 @@ continuity). Never grow an existing scenario for a new case — add a scenario.
   allocator history cannot contaminate the next case.
 - Keep each bench under **~1.5M allocations** (instrument overhead grows past
   2M); this is the main constraint when tuning iteration counts.
+
+## Keeping unrelated changes out of the peaks
+
+Most of a peak is V8's own bookkeeping. It depends on when V8 collects garbage,
+so any code change can move it, and CodSpeed flags changes from about 3%. Under
+the memory instrument, the harness therefore does three things:
+
+- **Constant block.** `withNativeFloor` holds a 512 KiB `ArrayBuffer` during each
+  call. Without it, most peaks were 10–350 KiB, and a shift of a few KiB was
+  enough for a flag. With it, a peak has to move by at least 16 KiB. Subtract
+  512 KiB to get the rest.
+- **Filled string table.** V8 keeps all property names in one native table and
+  doubles it when it fills up: 512 KiB or 1 MiB in one allocation. A few new
+  names in an app could move that into the measured call. `memoryBenchHooks`
+  adds enough names before the first call.
+- **Quiet main process.** V8 also collects garbage in an idle process, and
+  Vitest's main process is idle while a worker is measured. Each of these
+  collections took 260–780 KiB. In
+  [a controlled run](https://app.codspeed.io/TanStack/router/runs/6b26783870bd5b0d9d48a530),
+  one of them during the measured call raised a peak from 131 to 403 KiB.
+  `memoryConfig` turns them off with `--no-incremental-marking`.
+
+[One CI run](https://app.codspeed.io/TanStack/router/runs/6b2f2aafd99a50f26ab30929)
+measured the same apps with and without all three. Three simulated harmless
+changes (a few more objects and property names, up to 1% more garbage) moved 8,
+12 and 11 of the 48 peaks by more than 3% without them, by up to 1 MiB. With
+them, none moved by more than 2.4%. Real regressions stay visible: holding
+32 KiB of native memory raised 45 peaks by more than 3%, and retaining 1.1 MiB
+of small JS objects raised 34.
 
 ## Worker settings
 
