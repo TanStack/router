@@ -1,4 +1,4 @@
-import { Await, createFileRoute } from '@tanstack/vue-router'
+import { Await, ClientOnly, createFileRoute } from '@tanstack/vue-router'
 import { createServerFn } from '@tanstack/vue-start'
 import { Suspense, ref, defineComponent } from 'vue'
 
@@ -54,6 +54,9 @@ const Deferred = defineComponent({
             fallback: () => <div>Loading stuff...</div>,
           }}
         </Suspense>
+        <ClientOnly>
+          <div hidden data-testid="deferred-hydrated" />
+        </ClientOnly>
         <div data-testid="count">Count: {count.value}</div>
         <div>
           <button data-testid="increment" onClick={() => count.value++}>

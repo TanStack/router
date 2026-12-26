@@ -2,6 +2,7 @@ import { expect } from '@playwright/test'
 import combinateImport from 'combinate'
 import { test } from '@tanstack/router-e2e-utils'
 import { isSpaMode } from './utils/isSpaMode'
+import { waitForRouterIdle } from './utils/waitForRouterIdle'
 
 // somehow playwright does not correctly import default exports
 const combinate = (combinateImport as any).default as typeof combinateImport
@@ -59,7 +60,7 @@ test.describe('not-found', () => {
     directVisitTestMatrix.forEach(({ thrower }) => {
       test(`direct visit: thrower: ${thrower}`, async ({ page }) => {
         await page.goto(`/not-found/via-${thrower}`)
-        await page.waitForLoadState('networkidle')
+        await waitForRouterIdle(page)
         await expect(
           page.getByTestId(`via-${thrower}-notFound-component`),
         ).toBeInViewport()
@@ -73,7 +74,7 @@ test.describe('not-found', () => {
       page,
     }) => {
       await page.goto('/not-found/parent-boundary/via-beforeLoad')
-      await page.waitForLoadState('networkidle')
+      await waitForRouterIdle(page)
 
       await expect(
         page.getByTestId('parent-boundary-notFound-component'),
@@ -88,7 +89,7 @@ test.describe('not-found', () => {
       page,
     }) => {
       await page.goto('/not-found/via-beforeLoad-target-root')
-      await page.waitForLoadState('networkidle')
+      await waitForRouterIdle(page)
 
       await expect(
         page.getByTestId('default-not-found-component'),

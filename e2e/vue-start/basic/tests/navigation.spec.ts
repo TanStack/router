@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
+import { waitForRouterIdle } from './utils/waitForRouterIdle'
 
 test.use({
   whitelistErrors: [
@@ -58,8 +59,8 @@ test('directly going to a route with scripts', async ({ page }) => {
   await page.goto('/scripts')
 
   await page.waitForURL('/scripts')
-  await page.waitForLoadState('networkidle')
-  expect(await page.evaluate('window.SCRIPT_1')).toBe(true)
+  await waitForRouterIdle(page)
+  await page.waitForFunction(() => (window as any).SCRIPT_1 === true)
   expect(await page.evaluate('window.SCRIPT_2')).toBe(undefined)
 })
 

@@ -2,6 +2,7 @@ import queryString from 'node:querystring'
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
 import combinateImport from 'combinate'
+import { waitForRouterIdle } from './utils/waitForRouterIdle'
 import type { Page } from '@playwright/test'
 
 // somehow playwright does not correctly import default exports
@@ -10,11 +11,6 @@ const combinate = (combinateImport as any).default as typeof combinateImport
 const PORT = Number(process.env.E2E_APP_PORT ?? 0)
 const EXTERNAL_ORIGIN = `http://127.0.0.1:${PORT}`
 const POSTS_URL = `http://localhost:${PORT}/posts`
-
-async function waitForRouterIdle(page: Page) {
-  await expect(page.getByTestId('router-isLoading')).toHaveText('false')
-  await expect(page.getByTestId('router-status')).toHaveText('idle')
-}
 
 async function waitForPostsIndex(page: Page) {
   await page.waitForURL(POSTS_URL)
