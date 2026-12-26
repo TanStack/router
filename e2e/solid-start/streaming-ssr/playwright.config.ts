@@ -1,12 +1,12 @@
 import { defineConfig, devices } from '@playwright/test'
-import { appServerReady } from '@tanstack/router-e2e-utils'
+import { appServerReady, buildThen } from '@tanstack/router-e2e-utils'
 
 const isPreview = process.env.MODE === 'preview'
 
 const PORT = Number(process.env.E2E_APP_PORT ?? 0)
 const baseURL = `http://localhost:${PORT}`
-const ssrCommand = `VITE_SERVER_PORT=${PORT} pnpm build && PORT=${PORT} VITE_SERVER_PORT=${PORT} pnpm start`
-const previewCommand = `VITE_SERVER_PORT=${PORT} pnpm build && pnpm preview --port ${PORT}`
+const ssrCommand = buildThen(`PORT=${PORT} VITE_SERVER_PORT=${PORT} pnpm start`)
+const previewCommand = buildThen(`pnpm preview --port ${PORT}`)
 
 /**
  * See https://playwright.dev/docs/test-configuration.

@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
-import { appServerReady } from '@tanstack/router-e2e-utils'
+import { appServerReady, buildThen } from '@tanstack/router-e2e-utils'
 import { ssrStylesMode, useNitro, viteBundledDev } from './env'
 
 const mode = process.env.MODE ?? 'prod'
@@ -38,7 +38,7 @@ export default defineConfig({
   },
 
   webServer: {
-    command: isDev ? getDevCommand() : `pnpm build && PORT=${PORT} pnpm start`,
+    command: isDev ? getDevCommand() : buildThen(`PORT=${PORT} pnpm start`),
     wait: appServerReady,
     reuseExistingServer: false,
     stdout: 'pipe',
