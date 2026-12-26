@@ -106,11 +106,16 @@ jobs:
           # Launch Vitest directly so CodSpeed doesn't instrument pnpm and Nx.
           # Simulation counts instructions in each process, not elapsed time, so
           # run one shard per core. Memory suites stay in a single process.
+          # Valgrind gives every process the same random numbers, so each shard
+          # gets its own seed. Otherwise Vite's and Vitest's temporary files can
+          # share a name, and one shard deletes or overwrites another one's file.
           run: >-
             ${{ matrix.suite.mode == 'simulation' && 'seq 4 |' || '' }}
             NODE_ENV=production WITH_INSTRUMENTATION=1
-            ${{ matrix.suite.mode == 'simulation' && 'xargs -P 4 -I {}' || '' }}
-            ./node_modules/.bin/vitest bench --run --mode benchmark
+            ${{ matrix.suite.mode == 'simulation'
+            && 'xargs -P 4 -I {} node --random-seed={} ./node_modules/vitest/vitest.mjs'
+            || './node_modules/.bin/vitest' }}
+            bench --run --mode benchmark
             --config ./vitest.${{ matrix.framework }}.config.ts
             ${{ matrix.suite.mode == 'simulation' && '--shard={}/4' || '' }}
 
@@ -138,7 +143,8 @@ jobs:
             seq 4 |
             NODE_ENV=production WITH_INSTRUMENTATION=1
             xargs -P 4 -I {}
-            ./node_modules/.bin/vitest bench --run --mode benchmark --shard={}/4
+            node --random-seed={} ./node_modules/vitest/vitest.mjs
+            bench --run --mode benchmark --shard={}/4
 
   # Keep [walltime] out of the default baseline and ordinary PR comparisons.
   walltime:
