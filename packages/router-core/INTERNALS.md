@@ -377,6 +377,16 @@ The latest `_tx` remains installed after it settles. Its presence is writer
 identity, not a loading flag; public loading state comes from router `status`
 and per-match `isFetching`.
 
+Nobody listens to the history while no provider is mounted. Every adapter
+therefore calls `openLocation` when it is mounted and has subscribed. It parses
+the history entry of that moment and replaces the URL by its canonical form, or
+loads the entry unless that is what the latest `_tx`, which can still be
+running, or the hydration has loaded. The key in the history state tells two
+entries of one URL apart. A hydration that left something open (`_handoff`)
+always needs a load, also when one was done before it. In Solid and Vue the
+mount effects of the page run before that. When one of them navigates and a
+blocker holds it up, the entry stays as it is until the blocker has answered.
+
 Installing a successor ends the predecessor. The successor aborts its controller
 and releases everything it still holds: private matches, refresh copies and
 reserved loaders. Nothing interrupts the replaced lane. It checks its signal
@@ -1026,10 +1036,9 @@ effect acknowledges only that reference. A suspended older render can therefore
 never satisfy a newer receipt merely because its IDs or statuses look the same.
 No generation counter or structural signature is needed.
 
-Solid awaits its transition, and Vue awaits its render tick. For an
-already-settled Solid mount, history subscription remains before the route tree
-while a post-match notifier emits the initial `onRendered` event after
-descendant mount effects.
+Solid awaits its transition, and Vue awaits its render tick. Their mount hooks
+run after those of the page and emit the initial `onRendered` event of an
+already-settled router.
 
 React assumes one provider and one router. Keeping the tuple on that router lets
 the render tree and core share the exact same receipt without component-local
@@ -1319,9 +1328,10 @@ started directly in this gap is unsupported rather than blocked.
 A replacement installs itself before aborting the prior controller. The signal
 is checked after every wait of the hydration (the application's `hydrate` hook,
 route code, `head` and `scripts`) and after every `context` hook, so a replaced
-hydration neither mutates nor publishes. It then ends together with the load that
-replaced it. Frameworks mount the application once `hydrate()` settles, and
-without committed matches they would mount it without a page.
+hydration neither mutates nor publishes. `hydrate()` then waits for the load that
+replaced it, and no longer for the page that this load leaves, which can still
+need a slow route file. Frameworks mount the application once `hydrate()`
+settles, and without committed matches they would mount it without a page.
 
 Once hydration has published, the first normal client load may still need to
 continue its lane. Hydration then gives up `_preflight` and installs `_handoff`,

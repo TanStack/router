@@ -299,55 +299,66 @@ describe('hydration asset currentness', () => {
     expect(router.state.matches.at(-1)?.routeId).toBe(newRoute.id)
   })
 
-  test.each(['a hydrate hook', 'a component', 'a head'])(
+  /** The server has rendered `/old`. In the browser, `work` waits for `gate`. */
+  async function hydrateOldPage(
+    work: 'a hydrate hook' | 'a route file' | 'a component' | 'a head',
+    loader?: () => Promise<string>,
+  ) {
+    const started = createControlledPromise<void>()
+    const gate = createControlledPromise<any>()
+    const wait = () => {
+      started.resolve()
+      return gate
+    }
+    const root = new BaseRootRoute({})
+    const old = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/old',
+      component:
+        work === 'a component'
+          ? Object.assign(() => null, { preload: wait })
+          : undefined,
+      head:
+        work === 'a head' ? () => wait().then(() => ({ meta: [] })) : undefined,
+    })
+    if (work === 'a route file') {
+      old.lazy(wait)
+    }
+    const next = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/new',
+      loader,
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([old, next]),
+      history: createMemoryHistory({ initialEntries: ['/old'] }),
+      hydrate: work === 'a hydrate hook' ? wait : undefined,
+    })
+    installHydrationPayload(
+      mockWindow,
+      router.matchRoutes(router.stores.location.get()).map((match) => ({
+        i: dehydrateSsrMatchId(match.id),
+        s: 'success' as const,
+        ssr: true,
+        u: Date.now(),
+      })),
+    )
+    const settled = vi.fn()
+    const hydration = hydrate(router).then(settled)
+    await started
+    return { router, next, gate, hydration, settled }
+  }
+
+  test.each(['a hydrate hook', 'a component', 'a head'] as const)(
     'waits for the navigation that starts during %s',
     async (work) => {
-      const started = createControlledPromise<void>()
-      const gate = createControlledPromise<void>()
       const page = createControlledPromise<string>()
-      const wait = () => {
-        started.resolve()
-        return gate
-      }
-      const root = new BaseRootRoute({})
-      const old = new BaseRoute({
-        getParentRoute: () => root,
-        path: '/old',
-        component:
-          work === 'a component'
-            ? Object.assign(() => null, { preload: wait })
-            : undefined,
-        head:
-          work === 'a head'
-            ? () => wait().then(() => ({ meta: [] }))
-            : undefined,
-      })
-      const next = new BaseRoute({
-        getParentRoute: () => root,
-        path: '/new',
-        loader: () => page,
-      })
-      const router = createTestRouter({
-        routeTree: root.addChildren([old, next]),
-        history: createMemoryHistory({ initialEntries: ['/old'] }),
-        hydrate: work === 'a hydrate hook' ? wait : undefined,
-      })
-      const matches = router.matchRoutes(router.stores.location.get())
-      installHydrationPayload(
-        mockWindow,
-        matches.map((match) => ({
-          i: dehydrateSsrMatchId(match.id),
-          s: 'success' as const,
-          ssr: true,
-          u: Date.now(),
-        })),
+      const { router, next, gate, hydration, settled } = await hydrateOldPage(
+        work,
+        () => page,
       )
-
-      const settled = vi.fn()
-      const hydration = hydrate(router).then(settled)
-      await started
       const navigation = router.navigate({ to: '/new' })
-      gate.resolve()
+      gate.resolve({ options: {} })
       await new Promise((resolve) => setTimeout(resolve))
       expect(settled).not.toHaveBeenCalled()
 
@@ -362,38 +373,32 @@ describe('hydration asset currentness', () => {
     },
   )
 
-  test.each(['a hydrate hook', 'a route file'])(
+  test.each([
+    'a hydrate hook',
+    'a route file',
+    'a component',
+    'a head',
+  ] as const)(
+    'does not hold up the navigation that replaced it with %s',
+    async (work) => {
+      const { router, next, gate, hydration } = await hydrateOldPage(work)
+      await router.navigate({ to: '/new' })
+
+      await hydration
+      expect(router.state.resolvedLocation?.pathname).toBe('/new')
+
+      gate.resolve({ options: {} })
+      await new Promise((resolve) => setTimeout(resolve))
+      expect(router.state.location.pathname).toBe('/new')
+      expect(router.state.resolvedLocation?.pathname).toBe('/new')
+      expect(router.state.matches.at(-1)?.routeId).toBe(next.id)
+    },
+  )
+
+  test.each(['a hydrate hook', 'a route file'] as const)(
     'ends with the navigation that replaced it when %s fails later',
     async (work) => {
-      const started = createControlledPromise<void>()
-      const gate = createControlledPromise<any>()
-      const wait = () => {
-        started.resolve()
-        return gate
-      }
-      const root = new BaseRootRoute({})
-      const old = new BaseRoute({ getParentRoute: () => root, path: '/old' })
-      if (work === 'a route file') {
-        old.lazy(wait)
-      }
-      const next = new BaseRoute({ getParentRoute: () => root, path: '/new' })
-      const router = createTestRouter({
-        routeTree: root.addChildren([old, next]),
-        history: createMemoryHistory({ initialEntries: ['/old'] }),
-        hydrate: work === 'a hydrate hook' ? wait : undefined,
-      })
-      installHydrationPayload(
-        mockWindow,
-        router.matchRoutes(router.stores.location.get()).map((match) => ({
-          i: dehydrateSsrMatchId(match.id),
-          s: 'success' as const,
-          ssr: true,
-          u: Date.now(),
-        })),
-      )
-
-      const hydration = hydrate(router)
-      await started
+      const { router, next, gate, hydration } = await hydrateOldPage(work)
       await router.navigate({ to: '/new' })
       gate.reject(new Error(`${work} failed`))
 
