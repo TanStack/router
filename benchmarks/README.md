@@ -19,7 +19,8 @@ The load can still change the order of events in a worker, and with it
 when V8 cleans up memory. A [patch and a V8 flag](#worker-runtime) keep
 that work out of the measurement.
 Memory, local and walltime runs are unsharded. One job runs both memory
-suites of a framework, one after the other.
+suites of a framework, one after the other. If either one fails to build or
+run, the job fails and uploads neither result.
 Each eligible main push gets its own baseline run; a new commit to a PR
 cancels its superseded run.
 
