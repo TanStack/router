@@ -50,12 +50,12 @@ export async function prerender({
     handler.getOrigin?.() ?? 'http://localhost',
   )
 
-  startConfig.pages = validateAndNormalizePrerenderPages(
-    startConfig.pages,
-    routerBaseUrl,
-  )
-
   try {
+    startConfig.pages = validateAndNormalizePrerenderPages(
+      startConfig.pages,
+      routerBaseUrl,
+    )
+
     const pages = await prerenderPages({
       outputDir: handler.getClientOutputDirectory(),
     })

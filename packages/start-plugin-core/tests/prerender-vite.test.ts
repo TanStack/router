@@ -156,13 +156,14 @@ describe.skipIf(!hasIPv6Loopback)('Vite prerender on localhost', () => {
     }
     const httpServer = await listen(host, 0, middlewares)
     const { port } = httpServer.address() as AddressInfo
+    const close = vi.fn()
     preview.mockReset().mockResolvedValue({
       httpServer,
       middlewares,
       resolvedUrls: { local: [`http://localhost:${port}/`], network: [] },
-      close: vi.fn(),
+      close,
     })
-    return { port, requestedHosts }
+    return { port, requestedHosts, close }
   }
 
   function resolveLocalhostTo(address: string) {
@@ -177,8 +178,9 @@ describe.skipIf(!hasIPv6Loopback)('Vite prerender on localhost', () => {
       )) as typeof dns.lookup)
   }
 
-  async function prerenderAbout() {
+  async function prerenderPage(path: string) {
     const startConfig = makeStartConfig()
+    startConfig.pages = [{ path }]
     startConfig.prerender.failOnError = true
     await prerenderWithVite({
       startConfig,
@@ -189,7 +191,7 @@ describe.skipIf(!hasIPv6Loopback)('Vite prerender on localhost', () => {
         },
       } as any,
     })
-    return readFile(join(outDir, 'about/index.html'), 'utf8')
+    return readFile(join(outDir, path, 'index.html'), 'utf8')
   }
 
   beforeEach(async () => {
@@ -218,7 +220,7 @@ describe.skipIf(!hasIPv6Loopback)('Vite prerender on localhost', () => {
       const { port, requestedHosts } = await startPreview(listensOn)
       resolveLocalhostTo(connectsTo)
 
-      expect(await prerenderAbout()).toBe('<h1>About</h1>')
+      expect(await prerenderPage('/about')).toBe('<h1>About</h1>')
 
       expect(requestedHosts).toEqual([`localhost:${port}`])
       await expect(fetch(`http://localhost:${port}/`)).rejects.toThrow()
@@ -230,6 +232,18 @@ describe.skipIf(!hasIPv6Loopback)('Vite prerender on localhost', () => {
     await listen('127.0.0.1', port, (_req, res) => res.end('another process'))
     resolveLocalhostTo('::1')
 
-    expect(await prerenderAbout()).toBe('<h1>About</h1>')
+    expect(await prerenderPage('/about')).toBe('<h1>About</h1>')
+  })
+
+  it('closes both servers when a page path is invalid', async () => {
+    const { port, close } = await startPreview('::1')
+    resolveLocalhostTo('127.0.0.1')
+
+    await expect(prerenderPage('https://example.com/')).rejects.toThrow(
+      'prerender page path must be relative',
+    )
+
+    expect(close).toHaveBeenCalledOnce()
+    await expect(fetch(`http://localhost:${port}/`)).rejects.toThrow()
   })
 })
