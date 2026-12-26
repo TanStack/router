@@ -14,8 +14,7 @@
     "preview": "vite preview",
     "start": "pnpm start:vite",
     "start:vite": "srvx --prod --dir=. -s dist-vite-ssr/client --entry dist-vite-ssr/server/server.js",
-    "start:rsbuild": "srvx --prod --dir=. -s dist-rsbuild-ssr/client --entry dist-rsbuild-ssr/server/index.js",
-    "test:e2e": "playwright test --project=chromium"
+    "start:rsbuild": "srvx --prod --dir=. -s dist-rsbuild-ssr/client --entry dist-rsbuild-ssr/server/index.js"
   },
   "dependencies": {
     "@tanstack/solid-router": "workspace:^",
@@ -36,9 +35,6 @@
   },
   "nx": {
     "targets": {
-      "test:e2e": {
-        "parallelism": false
-      },
       "build": {
         "outputs": [
           "...",
