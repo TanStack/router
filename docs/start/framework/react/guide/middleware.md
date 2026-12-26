@@ -440,6 +440,8 @@ export const startInstance = createStart(() => {
 > [!NOTE]
 > Global **request** middleware runs before **every request, including server routes, SSR and server functions**.
 
+Request middleware only runs on the server, so TanStack Start removes `requestMiddleware` from the `createStart` options in client builds, together with the code and imports only it references. For this to work, return the options object directly from the `createStart` callback, with `requestMiddleware` as a plain (non-computed) property.
+
 ### CSRF Middleware
 
 Server functions are same-origin RPC endpoints and should be protected from cross-site requests. If your app does not define `src/start.ts`, TanStack Start installs its CSRF middleware automatically for server functions.

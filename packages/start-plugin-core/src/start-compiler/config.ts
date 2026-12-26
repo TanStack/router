@@ -1,4 +1,5 @@
 import {
+  CreateStartDetectionPattern,
   KindDetectionPatterns,
   getExternalLookupKind,
   getLookupKindsForEnv,
@@ -28,6 +29,10 @@ export function getTransformCodeFilterForEnv(
     if (validKinds.has(kind)) {
       patterns.push(pattern)
     }
+  }
+
+  if (env === 'client') {
+    patterns.push(CreateStartDetectionPattern)
   }
 
   for (const transform of opts?.compilerTransforms ?? []) {
