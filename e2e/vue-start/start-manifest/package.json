@@ -6,7 +6,7 @@
   "scripts": {
     "build": "vite build && tsc --noEmit",
     "preview": "vite preview",
-    "start": "pnpx srvx --prod -s ../client dist/server/server.js",
+    "start": "srvx --prod -s ../client dist/server/server.js",
     "test:e2e": "playwright test --project=chromium"
   },
   "dependencies": {

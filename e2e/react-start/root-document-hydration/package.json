@@ -7,7 +7,7 @@
     "dev": "vite dev --port 3000",
     "dev:e2e": "vite dev --port $PORT",
     "build": "vite build && tsc --noEmit",
-    "start": "pnpx srvx --prod -s ../client dist/server/server.js",
+    "start": "srvx --prod -s ../client dist/server/server.js",
     "test:e2e:dev": "MODE=dev playwright test --project=chromium",
     "test:e2e:prod": "MODE=prod playwright test --project=chromium",
     "test:e2e": "pnpm run test:e2e:dev && pnpm run test:e2e:prod"

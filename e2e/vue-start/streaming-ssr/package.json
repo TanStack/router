@@ -7,7 +7,7 @@
     "dev": "vite dev --port 3000",
     "dev:e2e": "vite dev",
     "build": "vite build && tsc --noEmit",
-    "start": "pnpx srvx --prod -s ../client dist/server/server.js",
+    "start": "srvx --prod -s ../client dist/server/server.js",
     "preview": "vite preview",
     "test:e2e": "playwright test --project=chromium",
     "test:e2e:preview": "MODE=preview playwright test preview-streaming.spec.ts --project=chromium"
