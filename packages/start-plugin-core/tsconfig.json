@@ -9,6 +9,9 @@
   "compilerOptions": {
     "target": "esnext",
     "noEmit": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@tanstack/start-plugin-core/utils": ["./src/utils.ts"]
+    }
   }
 }

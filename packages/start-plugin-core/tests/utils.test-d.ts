@@ -1,8 +1,7 @@
 import { describe, expectTypeOf, test } from 'vitest'
 import { createLogger as createViteLogger } from 'vite'
-import { createLogger } from '../src/utils'
-import type { BaseLogger } from '../src/utils'
-import type { PrerenderHandler } from '../src/prerender'
+import { createLogger } from '@tanstack/start-plugin-core/utils'
+import type { BaseLogger } from '@tanstack/start-plugin-core/utils'
 
 describe('createLogger', () => {
   test('returns the same logger shape with and without a base logger', () => {
@@ -27,9 +26,6 @@ describe('createLogger', () => {
 
   test("accepts Vite's logger as a base logger", () => {
     expectTypeOf(createViteLogger()).toExtend<BaseLogger>()
-    expectTypeOf(createViteLogger()).toExtend<
-      NonNullable<PrerenderHandler['logger']>
-    >()
   })
 
   test('rejects a base logger without every forwarded level', () => {

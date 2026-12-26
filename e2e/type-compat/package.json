@@ -35,6 +35,7 @@
     "@tanstack/solid-start-client": "workspace:^",
     "@tanstack/start-client-core": "workspace:^",
     "@tanstack/start-fn-stubs": "workspace:^",
+    "@tanstack/start-plugin-core": "workspace:^",
     "@tanstack/start-server-core": "workspace:^",
     "@tanstack/start-static-server-functions": "workspace:^",
     "@tanstack/valibot-adapter": "workspace:^",

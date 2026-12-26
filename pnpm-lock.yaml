@@ -6561,6 +6561,9 @@ importers:
       '@tanstack/start-fn-stubs':
         specifier: workspace:^
         version: link:../../packages/start-fn-stubs
+      '@tanstack/start-plugin-core':
+        specifier: workspace:*
+        version: link:../../packages/start-plugin-core
       '@tanstack/start-server-core':
         specifier: workspace:*
         version: link:../../packages/start-server-core
