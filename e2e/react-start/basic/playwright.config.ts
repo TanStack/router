@@ -34,7 +34,8 @@ export default defineConfig({
         globalSetup: './tests/setup/dev-server.setup.ts',
       }
     : {}),
-  workers: 1,
+  fullyParallel: true,
+  workers: devServer ? 1 : 2,
   reporter: [['line']],
 
   use: {
