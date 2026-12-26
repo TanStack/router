@@ -1,25 +1,13 @@
 // @vitest-environment node
 
 import { QueryClient } from '@tanstack/query-core'
-import { afterAll, describe, test } from 'vitest'
+import { afterAll, describe, expect, test } from 'vitest'
 import { setupCoreRouterSsrQueryIntegration } from '../src'
+import { renderScripts } from './utils'
 
 let benchmarkSink = 0
 
 describe('server request lifecycle', () => {
-  test('create and close a ReadableStream', async ({ bench }) => {
-    await bench('create and close a ReadableStream', () => {
-      let controller!: ReadableStreamDefaultController<unknown>
-      const stream = new ReadableStream({
-        start(value) {
-          controller = value
-        },
-      })
-      controller.close()
-      benchmarkSink += stream.locked ? 1 : 0
-    }).run()
-  })
-
   const subscriptionClient = new QueryClient()
   const queryCache = subscriptionClient.getQueryCache()
   const listener = () => {}
@@ -60,7 +48,7 @@ describe('server request lifecycle', () => {
       const dehydrated = await fixture.router.options.dehydrate?.()
       fixture.finishRender()
       fixture.cleanup()
-      benchmarkSink += dehydrated?.query.stream.locked ? 1 : 0
+      benchmarkSink += dehydrated ? 1 : 0
     }).run()
   })
 
@@ -88,6 +76,33 @@ describe('server request lifecycle', () => {
       fixture.cleanup()
     }).run()
   })
+
+  test.for([100, 1])(
+    'send 100 late queries, %i per batch',
+    async (size, { bench }) => {
+      const renderPage = () => {
+        const queryClient = new QueryClient()
+        return renderScripts(queryClient, async () => {
+          for (let sent = 0; sent < 100; sent += size) {
+            await Promise.all(
+              Array.from({ length: size }, (_, index) =>
+                queryClient.fetchQuery({
+                  queryKey: ['query', sent + index],
+                  queryFn: () => `data-${index}`,
+                }),
+              ),
+            )
+          }
+        })
+      }
+
+      const { late } = await renderPage()
+      expect(late.join().match(/data-/g)).toHaveLength(100)
+      await bench(`send 100 late queries, ${size} per batch`, async () => {
+        benchmarkSink += (await renderPage()).late.length
+      }).run()
+    },
+  )
 })
 
 function populateQueryClient(queryClient: QueryClient, queryCount: number) {
@@ -109,15 +124,7 @@ function createServerRouter() {
   }
   const router = {
     isServer: true,
-    options: {} as {
-      dehydrate?: () =>
-        | {
-            query: { stream: ReadableStream<unknown> }
-          }
-        | Promise<{
-            query: { stream: ReadableStream<unknown> }
-          }>
-    },
+    options: {} as { dehydrate?: () => unknown },
     serverSsr: undefined as typeof serverSsr | undefined,
     serverSsrLifecycle: undefined as
       | {

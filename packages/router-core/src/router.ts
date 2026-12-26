@@ -854,7 +854,10 @@ export interface ServerSsr {
     skipInitialTake: () => void
     startSerializationTimeout: (timeoutMs: number) => void
   }
-  /** Framework-only. */
+  /**
+   * Framework-only. A listener registered before `dehydrate()` serializes the
+   * router data can still call `pushDehydrated()`.
+   */
   onRenderFinished: (listener: () => void) => void
   /** Framework-only. */
   setRenderFinished: () => void
@@ -866,9 +869,9 @@ export interface ServerSsr {
    * resources whose references would otherwise pin the router (e.g. query
    * cache subscriptions, gcTime timers, abort controllers).
    *
-   * `settled` is true when every value the router dehydrated has settled, so
-   * no loader work can still be pending. It is false when the response ended
-   * early (abort, cancellation, timeout) or never consumed the loader data.
+   * `settled` is true when serialization is complete, so no loader work can
+   * still be pending. It is false when the response ended early (abort,
+   * cancellation, timeout) or never consumed the loader data.
    *
    * Listeners run synchronously and exactly once. Errors are caught and logged.
    * A listener registered after cleanup already ran is invoked immediately.
@@ -879,6 +882,12 @@ export interface ServerSsr {
     requestAssets?: ManifestRouteAssets
     signal?: AbortSignal
   }) => Promise<void>
+  /**
+   * Framework-only: add an item to an array inside the dehydrated data. Once
+   * the array is serialized, the item is sent on its own and the browser calls
+   * `push` on its copy of the array.
+   */
+  pushDehydrated: <T>(array: Array<T>, item: T) => void
   /**
    * Framework-only: opt this request out of hydration output entirely (for
    * example a `hydrate: false` page). Call instead of `dehydrate()`, before

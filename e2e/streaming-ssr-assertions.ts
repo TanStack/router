@@ -48,8 +48,8 @@ export async function expectDeferredRouteResponseOrder(
     immediateDataIndex,
   )
 
-  // SSR Query closes its request-local stream after renderer EOF. Its final
-  // record is the deterministic late router output for this test.
+  // SSR Query keeps serialization open until rendering finishes. The end
+  // marker is the deterministic late router output for this test.
   const boundaryIndex = html.indexOf(STREAM_BOUNDARY_MARKER)
   const routerEndIndex = html.indexOf(ROUTER_STREAM_END_MARKER)
 

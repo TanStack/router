@@ -104,6 +104,20 @@ function drainHydrationOutput(output: HydrationScriptOutput) {
   return text + decoder.decode()
 }
 
+/** Runs the scripts of each HTML part in the same global scope. */
+function createScriptRunner() {
+  const context: Record<string, any> = {
+    document: { currentScript: { remove() {} } },
+  }
+  context.self = context
+  return (html: string) => {
+    for (const [, source] of html.matchAll(/<script[^>]*>(.*?)<\/script>/gs)) {
+      runInNewContext(source!, context)
+    }
+    return context.$_TSR
+  }
+}
+
 describe('serverSsr.cleanup', () => {
   test('onCleanup listeners run exactly once', () => {
     const router = buildRouter()
@@ -219,6 +233,34 @@ describe('serverSsr.cleanup', () => {
     expect(cancelCalls).toBe(1)
     expect(router.ssr).toBeUndefined()
     expect(router.serverSsr).toBeUndefined()
+  })
+
+  test('a push that ends the request releases the readers of all items', async () => {
+    const streams: Array<ReadableStream<Uint8Array>> = []
+    const items: Array<unknown> = []
+    const router = buildRouter({ items })
+    attachRouterServerSsrUtils({ router, manifest: undefined })
+    const serverSsr = router.serverSsr!
+
+    await router.load()
+    serverSsr.onRenderFinished(() => {})
+    await serverSsr.dehydrate()
+    const response = transformReadableStreamWithRouter(
+      router,
+      new ReadableStream<Uint8Array>(),
+    )
+    // Nothing reads the response, so the hydration backlog overflows.
+    while (router.serverSsr && streams.length < 5_000) {
+      const stream = new ReadableStream<Uint8Array>()
+      streams.push(stream)
+      serverSsr.pushDehydrated(items, new RawStream(stream))
+    }
+
+    expect(router.serverSsr).toBeUndefined()
+    expect(streams.filter((stream) => stream.locked)).toEqual([])
+    await expect(response.getReader().read()).rejects.toThrow(
+      'backlog exceeded maximum source-part count',
+    )
   })
 
   test('hydration output notifies once before cleanup', async () => {
@@ -435,6 +477,62 @@ describe('serverSsr.cleanup', () => {
       first.ssr.cleanup()
       second.ssr.cleanup()
     }
+  })
+
+  test('pushed items reach the dehydrated array in the browser', async () => {
+    const shared = { id: 1 }
+    const items: Array<unknown> = []
+    const value = deferred<string>()
+    const router = buildRouter({ shared, items })
+    const ssr = attachRouterServerSsrUtils({ router, manifest: undefined })
+    const runScripts = createScriptRunner()
+
+    await router.load()
+    ssr.onRenderFinished(() => ssr.pushDehydrated(items, 'after render'))
+    ssr.pushDehydrated(items, 'before serialization')
+    await ssr.dehydrate()
+    const { dehydratedData } = runScripts(
+      renderInitialScripts(ssr.takeInitialHydrationScriptTags()!),
+    ).router
+    expect(dehydratedData.items).toEqual(['before serialization'])
+
+    const output = ssr.hydrationScripts.claimOutput()
+    ssr.pushDehydrated(items, { shared, value: value.promise })
+    ssr.setRenderFinished()
+    runScripts(drainHydrationOutput(output))
+    expect(dehydratedData.items).toHaveLength(3)
+    expect(dehydratedData.items[1].shared).toBe(dehydratedData.shared)
+    expect(dehydratedData.items[2]).toBe('after render')
+    expect(output.state).toBe(HydrationScriptOutputState.Waiting)
+
+    value.resolve('late value')
+    await waitFor(() => output.state === HydrationScriptOutputState.Ready)
+    runScripts(drainHydrationOutput(output))
+    await expect(dehydratedData.items[1].value).resolves.toBe('late value')
+    expect(output.state).toBe(HydrationScriptOutputState.Done)
+    ssr.cleanup()
+  })
+
+  test('a render-finished listener can push after all data has settled', async () => {
+    const items: Array<unknown> = []
+    const router = buildRouter({ items })
+    const ssr = attachRouterServerSsrUtils({ router, manifest: undefined })
+    const runScripts = createScriptRunner()
+
+    await router.load()
+    ssr.onRenderFinished(() => ssr.pushDehydrated(items, 'after render'))
+    await ssr.dehydrate()
+    const { dehydratedData } = runScripts(
+      renderInitialScripts(ssr.takeInitialHydrationScriptTags()!),
+    ).router
+    const output = ssr.hydrationScripts.claimOutput()
+    expect(output.state).toBe(HydrationScriptOutputState.Waiting)
+
+    ssr.setRenderFinished()
+    runScripts(drainHydrationOutput(output))
+    expect(dehydratedData.items).toEqual(['after render'])
+    expect(output.state).toBe(HydrationScriptOutputState.Done)
+    ssr.cleanup()
   })
 
   test('render-finished listeners can synchronously finish serialization', async () => {
@@ -682,43 +780,52 @@ describe('serverSsr.cleanup', () => {
     }
   })
 
-  test('an invalid deferred value fails instead of leaving hydration pending', async () => {
-    const invalidValue = deferred<unknown>()
-    const validValue = deferred<string>()
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const router = buildRouter({
-      invalidValue: invalidValue.promise,
-      validValue: validValue.promise,
-    })
+  test.each(['deferred value', 'pushed item'])(
+    'an invalid %s fails instead of leaving hydration pending',
+    async (kind) => {
+      const invalidValue = deferred<unknown>()
+      const validValue = deferred<string>()
+      const items: Array<unknown> = []
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const router = buildRouter({
+        invalidValue: invalidValue.promise,
+        validValue: validValue.promise,
+        items,
+      })
 
-    try {
-      attachRouterServerSsrUtils({ router, manifest: undefined })
-      await router.load()
-      await router.serverSsr!.dehydrate()
-      router.serverSsr!.takeInitialHydrationScriptTags()
-      const output = router.serverSsr!.hydrationScripts.claimOutput()
-      router.serverSsr!.hydrationScripts.liftBarrier()
-      invalidValue.resolve(() => {})
-      await waitFor(() => output.state === HydrationScriptOutputState.Failed)
+      try {
+        attachRouterServerSsrUtils({ router, manifest: undefined })
+        await router.load()
+        await router.serverSsr!.dehydrate()
+        router.serverSsr!.takeInitialHydrationScriptTags()
+        const output = router.serverSsr!.hydrationScripts.claimOutput()
+        router.serverSsr!.hydrationScripts.liftBarrier()
+        if (kind === 'pushed item') {
+          router.serverSsr!.pushDehydrated(items, () => {})
+        } else {
+          invalidValue.resolve(() => {})
+        }
+        await waitFor(() => output.state === HydrationScriptOutputState.Failed)
 
-      expect(output.error).toBeInstanceOf(Error)
-      expect(errorSpy).toHaveBeenCalledWith(
-        'Serialization error:',
-        output.error,
-      )
+        expect(output.error).toBeInstanceOf(Error)
+        expect(errorSpy).toHaveBeenCalledWith(
+          'Serialization error:',
+          output.error,
+        )
 
-      validValue.resolve('ignored')
-      await Promise.resolve()
-      await Promise.resolve()
-      expect(output.state).toBe(HydrationScriptOutputState.Failed)
-      expect(router.serverSsr!.hydrationScripts.reserveFastPath(output)).toBe(
-        false,
-      )
-    } finally {
-      router.serverSsr?.cleanup()
-      errorSpy.mockRestore()
-    }
-  })
+        validValue.resolve('ignored')
+        await Promise.resolve()
+        await Promise.resolve()
+        expect(output.state).toBe(HydrationScriptOutputState.Failed)
+        expect(router.serverSsr!.hydrationScripts.reserveFastPath(output)).toBe(
+          false,
+        )
+      } finally {
+        router.serverSsr?.cleanup()
+        errorSpy.mockRestore()
+      }
+    },
+  )
 
   test('a rejected hydration source stops serialization before stream creation', async () => {
     const lateValue = deferred<string>()

@@ -21,6 +21,7 @@ import {
 import { dehydrateSsrMatchId } from './ssr-match-id'
 import { disposeSsrResponse } from './handlerCallback'
 import { defaultStreaming } from './streaming'
+import { GLOBAL_TSR } from './constants'
 import { ssrSerovalPlugins } from './serializer/seroval-plugins.ssr'
 import { makeSsrSerovalPlugin } from './serializer/makeSsrSerovalPlugin'
 import type { SieveCache } from '../sieve-cache'
@@ -445,9 +446,14 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
   const renderFinishedListeners: Array<() => void> = []
   const cleanupListeners: Array<(settled: boolean) => void> = []
   let cleanupStarted = false
-  // Every value the router dehydrated has settled: nothing it started can
-  // still be pending when the response ends.
+  // Serialization is complete: nothing the router started can still be
+  // pending when the response ends.
   let settled = false
+  // Sends an item if the browser already has its array. Only set while the
+  // payload is open, because it retains everything `dehydrate()` created.
+  let pushSerialized:
+    | ((array: Array<unknown>, item: unknown) => boolean)
+    | undefined
   let disposeSerialization: (() => void) | undefined
   const hydrationScripts = createHydrationScripts(router.options.ssr?.nonce)
   let streamRender: boolean | undefined
@@ -576,7 +582,25 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
       }
 
       let serializationCompleteSignaled = false
-      let initialSerialized = false
+      // Ids of the values the browser already has. Every serialization of this
+      // request shares them, so a later one can refer to an earlier value.
+      const refs = new Map<unknown, number>()
+      // The router data, every pushed item and a render that can still push
+      // items each keep the payload open.
+      let open = 0
+      const close = () => {
+        if (!--open) {
+          completeScriptSerialization(true)
+        }
+      }
+      const disposers: Array<() => void> = []
+      disposeSerialization = () => {
+        // First, so that nothing can start another serialization meanwhile.
+        pushSerialized = undefined
+        // Values that are still pending would otherwise retain all others.
+        refs.clear()
+        disposers.forEach(disposeSerializationSafely)
+      }
       const completeScriptSerialization = (
         result: boolean | { error: unknown },
       ) => {
@@ -584,65 +608,92 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
           return
         }
         serializationCompleteSignaled = true
-        const dispose = disposeSerialization
+        // The hydration consumer can synchronously clean up this request, so
+        // clear ownership before notifying it.
+        const dispose = disposeSerialization!
         disposeSerialization = undefined
         if (result === true) {
+          // Every serialization has ended, so there is nothing to dispose.
+          pushSerialized = undefined
           settled = true
           hydrationScripts.finish()
-        } else if (result) {
+          return
+        }
+        if (result) {
           hydrationScripts.fail(result.error)
         }
-        if (dispose) {
-          // Seroval invokes completion callbacks before it marks its stream as
-          // inactive. Clear ownership before notifying the hydration consumer,
-          // which can synchronously clean up this request, then dispose later.
-          queueMicrotask(() => disposeSerializationSafely(dispose))
-        }
+        // Seroval can still be inside the call that reported this result.
+        queueMicrotask(dispose)
       }
 
       let synchronousFailure: { error: unknown } | undefined
-      const dispose = crossSerializeStream(dehydratedRouter, {
-        refs: new Map(),
-        plugins,
-        onSerialize: (data, initial) => {
-          if (serializationCompleteSignaled || cleanupStarted) {
-            return
-          }
-          initialSerialized ||= initial
-          if (
-            !hydrationScripts.pushSerializedSource(
-              data,
-              initial,
-              trackPlugins?.didRun ?? false,
-            )
-          ) {
-            // Rejected output stops the producer while deferred work may remain.
-            completeScriptSerialization(false)
-          }
-        },
-        onError: (err: unknown) => {
-          if (serializationCompleteSignaled || cleanupStarted) {
-            return
-          }
-          console.error('Serialization error:', err)
-          synchronousFailure = { error: err }
-          completeScriptSerialization({ error: err })
-        },
-        scopeId: SSR_SERIALIZATION_SCOPE_ID,
-        onDone: () => {
-          if (initialSerialized) {
-            completeScriptSerialization(true)
-          }
-        },
-      })
-      // Seroval can call onDone synchronously before it returns dispose().
-      if (cleanupStarted || serializationCompleteSignaled) {
-        disposeSerializationSafely(dispose)
-      } else {
-        disposeSerialization = dispose
+      const serialize = (value: unknown, prefix: string, suffix = '') => {
+        open++
+        let done: boolean | undefined
+        const dispose = crossSerializeStream(value, {
+          refs,
+          plugins,
+          onSerialize: (data, initial) => {
+            if (serializationCompleteSignaled || cleanupStarted) {
+              return
+            }
+            if (
+              !hydrationScripts.pushSerializedSource(
+                initial ? prefix + data + suffix : data,
+                trackPlugins?.didRun ?? false,
+              )
+            ) {
+              // Rejected output stops the producer while deferred work may remain.
+              completeScriptSerialization(false)
+            }
+          },
+          onError: (err: unknown) => {
+            if (serializationCompleteSignaled || cleanupStarted) {
+              return
+            }
+            console.error('Serialization error:', err)
+            synchronousFailure = { error: err }
+            completeScriptSerialization({ error: err })
+          },
+          scopeId: SSR_SERIALIZATION_SCOPE_ID,
+          onDone: () => {
+            done = true
+            close()
+          },
+        })
+        // Late items are usually complete already. Keeping their serializers
+        // would hold about 1 kB each until the request ends.
+        if (!done) {
+          disposers.push(dispose)
+        }
+        // Output can end this request before Seroval returns dispose().
+        if (cleanupStarted) {
+          disposeSerializationSafely(dispose)
+        }
       }
+
+      pushSerialized = (array, item) => {
+        const id = refs.get(array)
+        if (id === undefined) {
+          return false
+        }
+        serialize(item, `$R.${SSR_SERIALIZATION_SCOPE_ID}[${id}].push(`, ')')
+        return true
+      }
+
+      if (renderFinishedListeners.length) {
+        open++
+        renderFinishedListeners.push(close)
+      }
+      serialize(dehydratedRouter, GLOBAL_TSR + '.router=')
       if (synchronousFailure) {
         throw synchronousFailure.error
+      }
+    },
+    pushDehydrated: (array, item) => {
+      if (!pushSerialized?.(array, item)) {
+        // Not serialized yet, so the item goes out with its array.
+        array.push(item)
       }
     },
     onRenderFinished: (listener) => {
