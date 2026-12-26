@@ -90,13 +90,9 @@ jobs:
           --filter "@tanstack/router-plugin..."
           --filter "@tanstack/start-plugin-core..."
           --filter "tanstack-react-start-e2e-basic..."
-      - name: Unit tests
+      # One command, so that packages are built once and tests and builds overlap
+      - name: Unit tests and production builds
         run: >-
-          pnpm nx run-many --targets=test:unit
-          --projects=@tanstack/router-utils,@tanstack/router-generator,@tanstack/router-plugin,@tanstack/start-plugin-core
-          --skip-nx-cache --outputStyle=static
-      - name: Production builds
-        run: >-
-          pnpm nx run-many --targets=build:vite:ssr,build:rsbuild:ssr
-          --projects=tanstack-react-start-e2e-basic
+          pnpm nx run-many --targets=test:unit,build:vite:ssr,build:rsbuild:ssr
+          --projects=@tanstack/router-utils,@tanstack/router-generator,@tanstack/router-plugin,@tanstack/start-plugin-core,tanstack-react-start-e2e-basic
           --skip-nx-cache --outputStyle=static
