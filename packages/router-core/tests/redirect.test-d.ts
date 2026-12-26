@@ -130,10 +130,10 @@ describe('redirect vs Route.redirect comparison', () => {
     expectTypeOf(routeRedirect).toMatchTypeOf<AnyRedirect>()
   })
 
-  test('RouteApi.redirect automatically sets from', () => {
+  test('RouteApi.redirect starts at its route', () => {
     const routeApi = new BaseRouteApi({ id: '/posts/$postId' })
 
-    // RouteApi.redirect - from is automatically set from route id
+    // RouteApi.redirect - a relative `to` is typed from the path of the route
     const routeApiRedirect = routeApi.redirect({
       to: '/',
     })
