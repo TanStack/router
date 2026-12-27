@@ -4,7 +4,13 @@ export {
   resolveConfigPath,
   baseConfigSchema,
 } from './config'
-export type { Config, BaseConfig, VirtualRouteConfig } from './config'
+export type {
+  BaseConfig,
+  Config,
+  ConfigInput,
+  ConfigOutput,
+  VirtualRouteConfig,
+} from './config'
 
 export { Generator } from './generator'
 export type { FileEventType, FileEvent, GeneratorEvent } from './generator'

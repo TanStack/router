@@ -1,7 +1,9 @@
 import path from 'node:path'
 import { readFileSync } from 'node:fs'
+import { rspack } from '@rsbuild/core'
 import { describe, expect, it } from 'vitest'
 import { getConfig } from '../src'
+import { TanStackRouterGeneratorRspack } from '../src/rspack'
 import type { Config } from '../src'
 
 describe('getConfig', () => {
@@ -103,5 +105,21 @@ describe('getConfig', () => {
         generatedRouteTree,
       }),
     )
+  })
+})
+
+it('applies generator defaults to lazy Rspack options', async () => {
+  const compiler = rspack({
+    plugins: [TanStackRouterGeneratorRspack(() => ({ disableLogging: true }))],
+  })
+
+  await new Promise<void>((resolve, reject) => {
+    compiler.close((error) => {
+      if (error) {
+        reject(error)
+      } else {
+        resolve()
+      }
+    })
   })
 })

@@ -6,7 +6,7 @@ import { debug, normalizePath, routeFactoryCallCodeFilter } from './utils'
 import { getConfig } from './config'
 import { createRouterPluginContext } from './router-plugin-context'
 import type { UnpluginFactory } from 'unplugin'
-import type { Config } from './config'
+import type { RouterPluginOptions } from './config'
 import type { HmrStyle } from './hmr'
 import type { RouterPluginContext } from './router-plugin-context'
 
@@ -17,10 +17,10 @@ import type { RouterPluginContext } from './router-plugin-context'
  */
 
 export function createRouterHmrPlugin(
-  options: Partial<Config | (() => Config)> | undefined = {},
+  options: RouterPluginOptions = {},
   routerPluginContext: RouterPluginContext,
   hmrStyle: HmrStyle = 'vite',
-): ReturnType<UnpluginFactory<Partial<Config> | undefined>> {
+): ReturnType<UnpluginFactory<RouterPluginOptions>> {
   let ROOT: string = process.cwd()
 
   const resolveUserConfig = () => {
@@ -111,8 +111,8 @@ export function createRouterHmrPlugin(
   }
 }
 
-export const unpluginRouterHmrFactory: UnpluginFactory<
-  Partial<Config> | undefined
-> = (options = {}) => {
+export const unpluginRouterHmrFactory: UnpluginFactory<RouterPluginOptions> = (
+  options = {},
+) => {
   return createRouterHmrPlugin(options, createRouterPluginContext())
 }

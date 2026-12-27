@@ -5,7 +5,12 @@ import { createRouterCodeSplitterPlugin } from './core/router-code-splitter-plug
 import { createRouterGeneratorPlugin } from './core/router-generator-plugin'
 import { unpluginRouterComposedFactory } from './core/router-composed-plugin'
 import { createRouterPluginContext } from './core/router-plugin-context'
-import type { CodeSplittingOptions, Config } from './core/config'
+import type {
+  CodeSplittingOptions,
+  Config,
+  ConfigInput,
+  ConfigOutput,
+} from './core/config'
 import type { RouterPluginContext } from './core/router-plugin-context'
 
 const defaultRouterPluginContext = createRouterPluginContext()
@@ -20,11 +25,11 @@ const defaultRouterPluginContext = createRouterPluginContext()
  * ```
  */
 const TanStackRouterGeneratorWebpack = (
-  options?: Partial<Config>,
+  options?: ConfigInput,
   routerPluginContext?: RouterPluginContext,
 ) => {
   const pluginContext = routerPluginContext ?? defaultRouterPluginContext
-  return createWebpackPlugin((pluginOptions: Partial<Config> | undefined) =>
+  return createWebpackPlugin((pluginOptions: ConfigInput | undefined) =>
     createRouterGeneratorPlugin(pluginOptions, pluginContext),
   )(options)
 }
@@ -41,11 +46,11 @@ const TanStackRouterGeneratorWebpack = (
  * ```
  */
 const TanStackRouterCodeSplitterWebpack = (
-  options?: Partial<Config>,
+  options?: ConfigInput,
   routerPluginContext?: RouterPluginContext,
 ) => {
   const pluginContext = routerPluginContext ?? defaultRouterPluginContext
-  return createWebpackPlugin((pluginOptions: Partial<Config> | undefined) =>
+  return createWebpackPlugin((pluginOptions: ConfigInput | undefined) =>
     createRouterCodeSplitterPlugin(pluginOptions, pluginContext, 'webpack'),
   )(options)
 }
@@ -72,4 +77,10 @@ export {
   TanStackRouterCodeSplitterWebpack,
   tanstackRouter,
 }
-export type { Config, CodeSplittingOptions, RouterPluginContext }
+export type {
+  CodeSplittingOptions,
+  Config,
+  ConfigInput,
+  ConfigOutput,
+  RouterPluginContext,
+}
