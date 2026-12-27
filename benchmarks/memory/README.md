@@ -66,24 +66,35 @@ continuity). Never grow an existing scenario for a new case — add a scenario.
   loop, outside the measurement marker and before CodSpeed forces GC. Promise-only
   warmup chains can keep WeakRef targets alive through a collection in the same
   job. Client app setup also runs before the forced GC.
-- Solid `aborted-requests`, `request-churn` and the `error-paths` redirect
-  use `isolatedBatchHooks` to collect after that turn. CodSpeed collects
-  before measurement but not between warmups. No collection is forced inside
-  a batch, and the handler, URL counters and caches carry over as before.
+- Solid `aborted-requests` and `request-churn` use `isolatedBatchHooks` to
+  collect after that turn. CodSpeed collects before measurement but not between
+  warmups. No collection is forced inside a batch, and the handler, URL counters
+  and caches carry over as before.
   In [ten alternating pairs](https://app.codspeed.io/TanStack/router/runs/6b252f14cc7b1bf3c709e53b),
   peak spread for aborts fell from 35.77% to 1.04%. In
   [six fresh processes per build](https://app.codspeed.io/TanStack/router/runs/6b296b668cc20786ec77f8b1),
-  redirect peaks were identical and churn peaks varied by at most 0.12%.
+  churn peaks varied by at most 0.12%.
   Compare peaks within the same warmup profile: a lower baseline is not an
   application memory saving.
+- The `error-paths` redirect uses `gcBeforeWarmupHooks` to collect once, before
+  the first warmup. Loading the app leaves thousands of dead strings in V8's
+  string table. If the GC before the measured call is the first to drop them,
+  the table can end up at most a quarter full. The next new string then shrinks
+  it inside the call, which adds 1 MiB to the peak.
 - Do not force GC inside a measured request loop or poll `heapUsed` to choose
   how much work to do. Both introduce allocator activity from the harness into
   the measurement. Footprint scenarios run exactly one large request per
   invocation; churn scenarios retain their fixed sequential request counts.
-  `mem server error-paths redirect` is the exception: it sends its batch
-  concurrently. Sent sequentially, CI runs of identical code put the React
-  peak at either 13.0 or 14.3 KiB; sent concurrently, every run measured the
-  same peak.
+  `mem server error-paths redirect` is the exception: it sends 256 requests
+  concurrently. The peak of a small batch is mostly V8's own bookkeeping, whose
+  size depends on where objects land in the heap. Replayed on recent commits
+  ([React](https://app.codspeed.io/TanStack/router/runs/6b3056331f0f16b60bc06034),
+  [Solid and Vue](https://app.codspeed.io/TanStack/router/runs/6b305bebea30f275cf92937f)),
+  18 requests moved the peak by more than 3% in 56 of 104 commit-to-commit
+  comparisons. 256 requests did so in six, and five of those really allocate
+  less. 512 and 1,024 requests were less stable.
+- Runs of identical code cannot show that kind of noise. To check a benchmark's
+  stability, also compare builds that differ in unrelated code.
 - Error-path cases use separate isolated workers so one case's module and
   allocator history cannot contaminate the next case.
 - Keep each bench under **~1.5M allocations** (instrument overhead grows past
