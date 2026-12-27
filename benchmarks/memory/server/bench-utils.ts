@@ -9,6 +9,22 @@ export function isolatedBatchHooks() {
   )
 }
 
+// Loading the app fills V8's string table with strings that die right away. If
+// the GC before the measured call is the first to drop them, V8 can shrink the
+// table inside that call, which adds 1 MiB to the peak.
+export function gcBeforeWarmupHooks() {
+  let pending = isMemoryInstrumented()
+
+  return memoryBenchHooks({
+    before() {
+      if (pending) {
+        pending = false
+        global.gc!()
+      }
+    },
+  })
+}
+
 export interface StartRequestHandler {
   fetch: (request: Request) => Promise<Response> | Response
 }
