@@ -118,7 +118,7 @@
     "picomatch": "^4.0.7",
     "seroval": "^1.8.3",
     "source-map": "^0.7.6",
-    "srvx": "^1.0.0",
+    "srvx": "catalog:",
     "tinyglobby": "catalog:",
     "ufo": "^1.6.4",
     "vitefu": "^1.1.3",

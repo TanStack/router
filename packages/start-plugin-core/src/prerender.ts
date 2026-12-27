@@ -303,6 +303,10 @@ function resolveInternalUrl(
 ): URL | undefined {
   try {
     const url = new URL(href, baseUrl)
+    // The app may still redirect to `localhost` when the server listens on `::1`.
+    if (url.hostname === 'localhost' && allowedOrigin.hostname === '[::1]') {
+      url.hostname = '[::1]'
+    }
     if (
       url.protocol !== allowedOrigin.protocol ||
       url.origin !== allowedOrigin.origin ||
