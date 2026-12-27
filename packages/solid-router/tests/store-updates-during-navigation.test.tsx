@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import {
   cleanup,
   fireEvent,
@@ -18,7 +18,14 @@ import {
   useRouterState,
 } from '../src'
 
+beforeEach(() => {
+  // This clock stands still while a busy machine stalls the test. With real timers,
+  // `pendingMs` can run out before `beforeLoad` starts, which adds an update.
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+})
+
 afterEach(() => {
+  vi.useRealTimers()
   window.history.replaceState(null, 'root', '/')
   cleanup()
 })
@@ -127,7 +134,7 @@ describe("Store doesn't update *too many* times during navigation", () => {
     const params = setup({
       beforeLoad: () => resolveAfter(100, { foo: 'bar' }),
       loader: () => resolveAfter(100, { hello: 'world' }),
-      defaultPendingMs: 100,
+      defaultPendingMs: 50,
       defaultPendingMinMs: 300,
     })
 
@@ -162,7 +169,7 @@ describe("Store doesn't update *too many* times during navigation", () => {
     const params = setup({
       beforeLoad: () => ({ foo: 'bar' }),
       loader: () => resolveAfter(100, { hello: 'world' }),
-      defaultPendingMs: 100,
+      defaultPendingMs: 50,
       defaultPendingMinMs: 300,
     })
 

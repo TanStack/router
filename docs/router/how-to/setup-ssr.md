@@ -114,12 +114,15 @@ export async function render({
   res.statusMessage = response.statusText
   res.status(response.status)
 
-  response.headers.forEach((value, name) => {
-    res.setHeader(name, value)
-  })
+  // Unlike a loop with `setHeader`, this keeps more than one `Set-Cookie`
+  res.setHeaders(response.headers)
 
-  // Stream response body
-  return pipeline(response.body as any, res)
+  if (response.body) {
+    await pipeline(response.body as any, res)
+  } else {
+    // For example a redirect
+    res.end()
+  }
 }
 ```
 
@@ -312,7 +315,7 @@ export async function createServer(
     app.use(express.static('./dist/client'))
   }
 
-  app.use('*', async (req, res) => {
+  app.use('/{*splat}', async (req, res) => {
     try {
       const url = req.originalUrl
 
