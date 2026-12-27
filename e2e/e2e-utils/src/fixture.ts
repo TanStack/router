@@ -7,11 +7,14 @@ export interface TestFixtureOptions {
    * exceptions.
    * Supports both strings (substring match) and RegExp patterns.
    *
+   * Playwright reads an array with a RegExp in second place as
+   * `[value, options]`. Pass such a list together with its options:
+   *
    * @example
    * test.use({
    *   whitelistErrors: [
-   *     'Failed to load resource: net::ERR_NAME_NOT_RESOLVED',
-   *     /Failed to load resource/,
+   *     [/net::ERR_NAME_NOT_RESOLVED/, /Failed to load resource/],
+   *     { scope: 'test' },
    *   ],
    * })
    */
@@ -26,11 +29,14 @@ export const test = base.extend<TestFixtureOptions>({
     { option: true },
   ],
   page: async ({ page, whitelistErrors }, use) => {
+    if (!Array.isArray(whitelistErrors)) {
+      throw new Error(
+        "Playwright kept only the first entry of whitelistErrors. Pass [[...entries], { scope: 'test' }] instead.",
+      )
+    }
     const errorMessages: Array<string> = []
-    // Ensure whitelistErrors is always an array (defensive fallback)
-    const errors = Array.isArray(whitelistErrors) ? whitelistErrors : []
     const isWhitelisted = (text: string) =>
-      errors.some((error) =>
+      whitelistErrors.some((error) =>
         typeof error === 'string' ? text.includes(error) : error.test(text),
       )
     page.on('console', (m) => {
