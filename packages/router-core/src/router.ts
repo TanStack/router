@@ -2447,9 +2447,13 @@ export class RouterCore<
 
     this.updateLatestLocation()
     const action = opts?.action?.type
-    if (action && action !== 'PUSH' && action !== 'REPLACE') {
-      // Going back or forward restores positions, also after a blocked navigation.
-      this._scroll.n = undefined
+    if (action) {
+      // Going back or forward restores positions, also after a blocked
+      // navigation. `history.push()` has no options, but shows its hash.
+      this._scroll.n =
+        action === 'PUSH' || action === 'REPLACE'
+          ? (this._scroll.n ?? {})
+          : undefined
     }
     await loadClientRoute(this, opts)
   }

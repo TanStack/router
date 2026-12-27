@@ -694,6 +694,24 @@ describe('a navigation', () => {
     await vi.waitFor(() => expect(windowTop).toBe(700))
   })
 
+  test('through the history scrolls to a hash instead of a saved position', async () => {
+    const target = createTarget('section')
+    const { router } = await setup({
+      scrollRestoration: true,
+      getScrollRestorationKey: (location) => location.pathname,
+    })
+    scrollWindow(300)
+    await router.navigate({ to: '/b' })
+
+    router.history.push('/a#section')
+    await vi.waitFor(() =>
+      expect(router.state.resolvedLocation?.href).toBe('/a#section'),
+    )
+
+    expect(target.scrollIntoView).toHaveBeenCalledOnce()
+    expect(windowTop).toBe(500)
+  })
+
   test('leaves the window alone when `hashScrollIntoView` is false', async () => {
     const target = createTarget('section')
     const { router } = await setup({ scrollRestoration: true })
