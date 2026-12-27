@@ -727,6 +727,25 @@ describe('a navigation', () => {
     expect(windowTop).toBe(300)
   })
 
+  test.each(['push', 'replace'] as const)(
+    'with history.%s() shows its hash after a blocked one with `hashScrollIntoView: false`',
+    async (method) => {
+      const target = createTarget('section')
+      const { router } = await setup({ scrollRestoration: true })
+      const blockerFn = vi.fn(() => true)
+      const unblock = router.history.block({ blockerFn })
+      void router.navigate({ to: '/b', hashScrollIntoView: false })
+      await vi.waitFor(() => expect(blockerFn).toHaveBeenCalledOnce())
+      unblock()
+
+      router.history[method]('/c#section')
+
+      await vi.waitFor(() =>
+        expect(target.scrollIntoView).toHaveBeenCalledOnce(),
+      )
+    },
+  )
+
   test('passes its options on to the browser', async () => {
     const target = createTarget('section')
     const { router } = await setup({

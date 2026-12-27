@@ -2280,10 +2280,9 @@ export class RouterCore<
     }
     this._commitPromise = commitPromise
 
-    this._scroll.n = next
-
     // Don't commit to history if nothing changed
     if (isSameLocation) {
+      this._scroll.n = next
       this._scroll.p &&= ''
       this.load()
     } else {
@@ -2294,6 +2293,10 @@ export class RouterCore<
         hashScrollIntoView,
         ...nextHistory
       } = next
+
+      // Without `hashScrollIntoView`, which the history entry keeps: a blocker
+      // can stop this navigation, and `history.push()` can show another hash.
+      this._scroll.n = nextHistory
 
       if (maskedLocation) {
         nextHistory = {
