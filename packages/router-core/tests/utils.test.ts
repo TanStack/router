@@ -1928,6 +1928,27 @@ describe('formatStandardSchemaIssues', () => {
     expect(formatStandardSchemaIssues(issues)).toBe('Invalid user [user.name]')
   })
 
+  it('handles null-prototype { key } path segment objects', () => {
+    const segment: { key: string } = Object.create(null)
+    segment.key = 'user'
+    const issues = [{ message: 'Invalid user', path: [segment, 'name'] }]
+
+    expect(formatStandardSchemaIssues(issues)).toBe('Invalid user [user.name]')
+  })
+
+  it('serializes symbol keys and wrapped symbol path segments', () => {
+    const issues = [
+      {
+        message: 'Invalid symbol',
+        path: [Symbol('field'), { key: Symbol.for('wrapped') }],
+      },
+    ]
+
+    expect(formatStandardSchemaIssues(issues)).toBe(
+      'Invalid symbol [Symbol(field).Symbol(wrapped)]',
+    )
+  })
+
   it('handles empty issues array', () => {
     expect(formatStandardSchemaIssues([])).toBe('')
   })
