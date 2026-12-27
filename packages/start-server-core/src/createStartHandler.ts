@@ -671,7 +671,18 @@ export function createStartHandler<TRegister = Register>(
         const normalized = getNormalizedURL(requestUrl)
         url = normalized.url
         if (normalized.handledProtocolRelativeURL) {
-          return finalizeResponse(Response.redirect(url, 308), event)
+          // Redirect with a relative Location so the browser stays on the
+          // host it used: `url` carries the origin the server saw, which
+          // behind a proxy that does not forward the public Host is the
+          // internal origin. `Response.redirect` only accepts absolute
+          // URLs, so build the response directly.
+          return finalizeResponse(
+            new Response(null, {
+              status: 308,
+              headers: { location: `${url.pathname}${url.search}` },
+            }),
+            event,
+          )
         }
       }
 

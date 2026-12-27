@@ -288,6 +288,22 @@ afterAll(() => {
   }
 })
 
+describe('createStartHandler protocol-relative URL redirect', () => {
+  it('redirects //-prefixed paths with a relative Location', async () => {
+    const handler = createStartHandler(() => {
+      throw new Error('Redirect should prevent rendering')
+    })
+
+    const response = await handler(
+      new Request('http://internal.example:3000//foo?a=1'),
+      {},
+    )
+
+    expect(response.status).toBe(308)
+    expect(response.headers.get('location')).toBe('/foo?a=1')
+  })
+})
+
 describe('createStartHandler response reconciliation', () => {
   it('preserves returned response cookies when getSetCookie is unavailable', async () => {
     const handler = createResponseHandler(() => {
@@ -1229,7 +1245,7 @@ describe('createStartHandler redirect safety', () => {
         setCookie('entry', 'visited')
         const response = await handler(request, options)
         expect(getResponseStatus()).toBe(308)
-        expect(getResponseHeader('location')).toBe('http://localhost/target')
+        expect(getResponseHeader('location')).toBe('/target')
         expect(getResponseHeaders().getSetCookie()).toEqual([
           'entry=visited; Path=/',
         ])
@@ -3672,9 +3688,7 @@ describe('createStartHandler router initialization', () => {
     )
 
     expect(response.status).toBe(308)
-    expect(response.headers.get('location')).toBe(
-      'http://localhost/_serverFn/test?space=a+b',
-    )
+    expect(response.headers.get('location')).toBe('/_serverFn/test?space=a+b')
     expect(startMocks.serverFnCalls).toHaveLength(0)
   })
 
