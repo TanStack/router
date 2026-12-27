@@ -260,8 +260,8 @@ const MAX_REACT_SCRIPT_CHUNK_BYTES = 4096
  * - Scripts that React writes itself. After their last `<` they set or call a
  *   global of React's runtime, such as `$RT=` or `$RC("B:0","S:0")`. React
  *   escapes every `<` in the arguments.
- * - Scripts that start at a safe point, also behind void elements. Nothing that
- *   opened after the safe point can contain them.
+ * - Scripts without `<` in their text that start at a safe point, also behind
+ *   void elements. Nothing that opened after the safe point can contain them.
  *
  * A form that is not recognized only delays router scripts to the next safe
  * point. The state is one number, so input chunks can end at any byte.

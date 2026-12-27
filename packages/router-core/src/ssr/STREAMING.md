@@ -315,7 +315,7 @@ The end of a script is a safe point only in these cases:
 1. The text after the last `<` of the script sets or calls a global of React's runtime: `$R`, a capital letter, and `(` or `=`.
    Every React patch script ends in such a call, for example `$RC("B:0","S:0")`, and React escapes each `<` in its arguments.
    React DOM 19.2 and later also end a shell with pending Suspense work this way, with `$RT=performance.now()`.
-2. The script starts at a safe point, or after void elements such as `<link/>` that start there.
+2. The script starts at a safe point, or after void elements such as `<link/>` that start there, and its text contains no `<`.
    No element that opened after the safe point can contain it.
    This covers the form replay script and the scripts that React hoists from a pending Suspense boundary.
 
