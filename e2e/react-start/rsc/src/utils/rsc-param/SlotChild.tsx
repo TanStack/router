@@ -24,7 +24,10 @@ export function SlotChild() {
 
       <div style={{ fontSize: '12px', marginBottom: '8px' }}>
         instance:{' '}
-        <span data-testid="rsc-param-slot-child-instance">
+        <span
+          data-testid="rsc-param-slot-child-instance"
+          suppressHydrationWarning
+        >
           {instanceId.current}
         </span>
       </div>

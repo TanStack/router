@@ -62,10 +62,6 @@ function SSRSingleTest() {
               ? 'Loading...'
               : streamContent}
         </div>
-        <div data-testid="ssr-single-rawdata-type">
-          RawData Type: {typeof rawData} | hasStream:{' '}
-          {rawData && 'getReader' in rawData ? 'true' : 'false'}
-        </div>
         <pre data-testid="ssr-single-result">
           {JSON.stringify({ message, streamContent, isConsuming, error })}
         </pre>

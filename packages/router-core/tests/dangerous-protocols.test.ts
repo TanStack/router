@@ -1,3 +1,4 @@
+// @module-tag process
 import { URL as NodeURL } from 'node:url'
 import { createBrowserHistory, createMemoryHistory } from '@tanstack/history'
 import { afterEach, describe, expect, it, vi } from 'vitest'

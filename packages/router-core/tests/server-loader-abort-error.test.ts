@@ -126,6 +126,41 @@ describe('loader user-thrown abort values', () => {
     expect(render).not.toHaveBeenCalled()
   })
 
+  test.each(['direct', 'document'] as const)(
+    'a canceled %s load aborts deferred data before it resumes after projection',
+    async (mode) => {
+      const request = new AbortController()
+      const cancellation = new Error('request disconnected')
+      const gate = createControlledPromise<void>()
+      let reason: unknown
+      const router = createTestRouter({
+        routeTree: new BaseRootRoute({
+          loader: ({ abortController }) => ({
+            deferred: gate.then(() => {
+              reason = abortController.signal.reason
+            }),
+          }),
+          head: () => {
+            queueMicrotask(() => {
+              request.abort(cancellation)
+              gate.resolve()
+            })
+            return {}
+          },
+        }),
+        history: createMemoryHistory({ initialEntries: ['/'] }),
+        isServer: true,
+      })
+
+      const load =
+        mode === 'direct'
+          ? router.load({ _signal: request.signal })
+          : loadServerResponse(router, '/', request.signal)
+      await expect(load).rejects.toBe(cancellation)
+      expect(reason).toBe(cancellation)
+    },
+  )
+
   test('response cleanup aborts deferred loader data with a shared AbortError reason', async () => {
     const deferred = createControlledPromise<string>()
     let loaderSignal: AbortSignal | undefined
@@ -208,6 +243,36 @@ describe('loader user-thrown abort values', () => {
       message: expect.stringContaining('redirect'),
     })
     expect(loaderSignal?.reason).not.toHaveProperty('matches')
+  })
+
+  test('request cancellation during redirect abort reaches the remaining matches', async () => {
+    const request = new AbortController()
+    const cancellation = new Error('request disconnected')
+    let childSignal: AbortSignal | undefined
+    const rootRoute = new BaseRootRoute({
+      loader: ({ abortController }) => {
+        abortController.signal.addEventListener('abort', () => {
+          request.abort(cancellation)
+        })
+      },
+    })
+    const route = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/source',
+      loader: ({ abortController }) => {
+        childSignal = abortController.signal
+        throw redirect({ href: '/target' })
+      },
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([route]),
+      isServer: true,
+    })
+
+    await expect(
+      loadServerResponse(router, '/source', request.signal),
+    ).rejects.toBe(cancellation)
+    expect(childSignal?.reason).toBe(cancellation)
   })
 
   test('request cancellation thrown from route context does not call onError', async () => {

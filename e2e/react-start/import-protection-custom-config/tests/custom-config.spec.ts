@@ -15,7 +15,9 @@ async function readViolations(
 }
 
 test.use({
-  whitelistErrors: [/mock/i, /Cannot read properties/i, /undefined/i],
+  // Only the server or only the browser renders the mock, so hydration finds
+  // a mismatch
+  whitelistErrors: ['Minified React error #418'],
 })
 
 // -----------------------------------------------------------------------

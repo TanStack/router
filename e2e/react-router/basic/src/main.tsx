@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import ReactDOM from 'react-dom/client'
 import {
   ErrorComponent,
@@ -9,12 +11,22 @@ import {
   createRouter,
   redirect,
 } from '@tanstack/react-router'
-import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
+import {
+  TanStackRouterDevtoolsInProd as TanStackRouterDevtools,
+  TanStackRouterDevtoolsPanelInProd as TanStackRouterDevtoolsPanel,
+} from '@tanstack/react-router-devtools'
+import { z } from 'zod'
 import { NotFoundError, fetchPost, fetchPosts } from './posts'
 import './styles.css'
 import type { ErrorComponentProps } from '@tanstack/react-router'
 
 const rootRoute = createRootRoute({
+  validateSearch: z.object({
+    devtools: z
+      .enum(['panel', 'shadow', 'shadow-auto', 'embedded'])
+      .optional()
+      .catch(undefined),
+  }),
   component: RootComponent,
   notFoundComponent: () => {
     return (
@@ -27,6 +39,8 @@ const rootRoute = createRootRoute({
 })
 
 function RootComponent() {
+  const { devtools } = rootRoute.useSearch()
+
   return (
     <>
       <div className="p-2 flex gap-2 text-lg border-b">
@@ -86,10 +100,78 @@ function RootComponent() {
             </Link>
           </svg>
         </div>
+        <div className="ml-auto flex gap-2 text-sm items-center">
+          Devtools:
+          {(
+            ['floating', 'panel', 'shadow', 'shadow-auto', 'embedded'] as const
+          ).map((mode) => (
+            <Link
+              key={mode}
+              to="."
+              search={(prev) => ({
+                ...prev,
+                devtools: mode === 'floating' ? undefined : mode,
+              })}
+              className={
+                (devtools ?? 'floating') === mode ? 'font-bold' : undefined
+              }
+            >
+              {mode}
+            </Link>
+          ))}
+        </div>
       </div>
       <Outlet />
-      <TanStackRouterDevtools position="bottom-right" />
+      {devtools === 'panel' ? (
+        <TanStackRouterDevtoolsPanel />
+      ) : devtools === 'embedded' ? (
+        <EmbeddedDevtoolsPanel />
+      ) : devtools === 'shadow' || devtools === 'shadow-auto' ? (
+        <ShadowDevtoolsPanel passShadowDOMTarget={devtools === 'shadow'} />
+      ) : (
+        <TanStackRouterDevtools position="bottom-right" />
+      )}
     </>
+  )
+}
+
+function EmbeddedDevtoolsPanel() {
+  const [isOpen, setIsOpen] = useState(true)
+
+  return isOpen ? (
+    <div
+      data-testid="devtools-embed"
+      style={{ position: 'relative', height: 400 }}
+    >
+      <TanStackRouterDevtoolsPanel setIsOpen={setIsOpen} />
+    </div>
+  ) : null
+}
+
+function ShadowDevtoolsPanel({
+  passShadowDOMTarget,
+}: {
+  passShadowDOMTarget: boolean
+}) {
+  const [shadowRoot, setShadowRoot] = useState<ShadowRoot>()
+
+  return (
+    <div
+      ref={(host) => {
+        if (host) {
+          setShadowRoot(host.shadowRoot ?? host.attachShadow({ mode: 'open' }))
+        }
+      }}
+    >
+      {shadowRoot
+        ? createPortal(
+            <TanStackRouterDevtoolsPanel
+              shadowDOMTarget={passShadowDOMTarget ? shadowRoot : undefined}
+            />,
+            shadowRoot,
+          )
+        : null}
+    </div>
   )
 }
 const indexRoute = createRoute({
@@ -409,7 +491,38 @@ const paramsPsWildcardSplatSuffixRoute = createRoute({
   },
 })
 
+const longDepsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'long-deps',
+  validateSearch: z.object({ page: z.number().catch(1) }),
+  loaderDeps: ({ search }) => ({
+    page: search.page,
+    filters: {
+      status: ['open', 'in-progress', 'blocked'],
+      assignee: 'someone-with-a-rather-long-user-name',
+      labels: ['bug', 'regression', 'needs-triage', 'good-first-issue'],
+    },
+  }),
+  loader: ({ deps }) => deps.page,
+  component: function LongDeps() {
+    const page = longDepsRoute.useLoaderData()
+    return (
+      <div className="p-2">
+        <h3>Long deps page {page}</h3>
+        <Link
+          to="/long-deps"
+          search={(prev) => ({ ...prev, page: page + 1 })}
+          data-testid="long-deps-next"
+        >
+          Next page
+        </Link>
+      </div>
+    )
+  },
+})
+
 const routeTree = rootRoute.addChildren([
+  longDepsRoute,
   postsRoute.addChildren([postRoute, postsIndexRoute]),
   layoutRoute.addChildren([
     layout2Route.addChildren([layoutARoute, layoutBRoute]),

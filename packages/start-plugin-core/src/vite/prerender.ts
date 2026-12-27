@@ -1,6 +1,7 @@
 import { VITE_ENVIRONMENT_NAMES } from '../constants'
 import { prerender } from '../prerender'
 import { resolveOutputDirectory } from './output-directory'
+import type { AddressInfo } from 'node:net'
 import type { PrerenderHandler } from '../prerender'
 import type { TanStackStartOutputConfig } from '../schema'
 import type { PreviewServer, ResolvedConfig, ViteBuilder } from 'vite'
@@ -94,5 +95,14 @@ function getResolvedUrl(previewServer: PreviewServer): URL {
     throw new Error('No resolved URL is available from the Vite preview server')
   }
 
-  return new URL(baseUrl)
+  const url = new URL(baseUrl)
+  const { address } = previewServer.httpServer.address() as AddressInfo
+
+  // A request to `localhost` can go to `127.0.0.1` instead, for example in a container
+  // without IPv6 or on a busy machine. HTTPS needs the name for its certificate.
+  if (address === '::1' && url.protocol === 'http:') {
+    url.hostname = '[::1]'
+  }
+
+  return url
 }

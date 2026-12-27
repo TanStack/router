@@ -68,48 +68,56 @@ describe('server functional ssr() errors', () => {
     },
   )
 
-  test('retains inherited renderability and loads the lazy error boundary', async () => {
-    const boom = new Error('SSR policy failed')
-    const errorBoundaryPreload = vi.fn(() => Promise.resolve())
-    const ErrorBoundary = Object.assign(() => null, {
-      preload: errorBoundaryPreload,
-    })
-    const rootRoute = new BaseRootRoute({})
-    const reportsRoute = new BaseRoute({
-      getParentRoute: () => rootRoute,
-      path: '/reports',
-      ssr: async () => {
-        await Promise.resolve()
-        throw boom
-      },
-    })
-    const lazy = vi.fn(() =>
-      Promise.resolve({
-        options: {
-          id: reportsRoute.id,
-          errorComponent: ErrorBoundary,
+  test.each(['getter', 'callback'] as const)(
+    'retains inherited renderability and loads the lazy error boundary on %s failure',
+    async (failureMode) => {
+      const boom = new Error('SSR policy failed')
+      const errorBoundaryPreload = vi.fn(() => Promise.resolve())
+      const ErrorBoundary = Object.assign(() => null, {
+        preload: errorBoundaryPreload,
+      })
+      const rootRoute = new BaseRootRoute({})
+      const reportsRoute = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/reports',
+        get ssr() {
+          if (failureMode === 'getter') {
+            throw boom
+          }
+          return async () => {
+            await Promise.resolve()
+            throw boom
+          }
         },
-      }),
-    )
-    reportsRoute.lazy(lazy as any)
-    const router = createTestRouter({
-      routeTree: rootRoute.addChildren([reportsRoute]),
-      history: createMemoryHistory({ initialEntries: ['/reports'] }),
-      isServer: true,
-    })
+      })
+      const lazy = vi.fn(() =>
+        Promise.resolve({
+          options: {
+            id: reportsRoute.id,
+            errorComponent: ErrorBoundary,
+          },
+        }),
+      )
+      reportsRoute.lazy(lazy as any)
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([reportsRoute]),
+        history: createMemoryHistory({ initialEntries: ['/reports'] }),
+        isServer: true,
+      })
 
-    const response = await loadServerResponse(router, '/reports')
+      const response = await loadServerResponse(router, '/reports')
 
-    expect(response.status).toBe(500)
-    expect(router.state.matches.at(-1)).toMatchObject({
-      routeId: reportsRoute.id,
-      status: 'error',
-      error: boom,
-      ssr: true,
-    })
-    expect(lazy).toHaveBeenCalledTimes(1)
-    expect(errorBoundaryPreload).toHaveBeenCalledTimes(1)
-  })
+      expect(response.status).toBe(500)
+      expect(router.state.matches.at(-1)).toMatchObject({
+        routeId: reportsRoute.id,
+        status: 'error',
+        error: boom,
+        ssr: true,
+      })
+      expect(lazy).toHaveBeenCalledTimes(1)
+      expect(errorBoundaryPreload).toHaveBeenCalledTimes(1)
+    },
+  )
 
   test('does not run route context after an SSR policy redirect', async () => {
     const context = vi.fn(() => ({ reportsContext: true }))

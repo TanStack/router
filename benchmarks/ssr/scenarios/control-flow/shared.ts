@@ -25,12 +25,6 @@ const requestInit = {
   },
 } satisfies RequestInit
 
-export const controlFlowBenchOptions = {
-  warmupIterations: 100,
-  time: 10_000,
-  throws: true,
-}
-
 function buildRedirectRequest(random: () => number) {
   return new Request(
     `http://localhost/from/${randomSegment(random)}`,

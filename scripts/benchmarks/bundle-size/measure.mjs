@@ -6,17 +6,27 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs as parseNodeArgs } from 'node:util'
-import vm from 'node:vm'
 import { execFileSync } from 'node:child_process'
 
-import { build } from 'vite'
 import { writeReport } from './report.mjs'
 import { measureFileSizes } from './compress.mjs'
 import { createTimings } from './timings.mjs'
+import {
+  BENCHMARK_NAME,
+  benchmarkRow,
+  parseMaybeDataJs,
+} from './history-data.mjs'
+import { recordPackageBuilds } from './package-inputs.mjs'
 
-const BENCHMARK_NAME = 'Bundle Size (gzip)'
+let viteModulePromise
+function loadVite() {
+  viteModulePromise ??= import('vite')
+  return viteModulePromise
+}
 
-const SCENARIOS = [
+const loadedScenarioConfigs = new Map()
+
+export const SCENARIOS = [
   {
     id: 'react-router.minimal',
     dir: 'react-router-minimal',
@@ -168,6 +178,7 @@ function parseArgs(argv) {
       analysis: { type: 'boolean' },
       sourcemap: { type: 'boolean' },
       'skip-package-builds': { type: 'boolean' },
+      'build-projects': { type: 'string' },
       'measurements-only': { type: 'boolean' },
       timings: { type: 'boolean' },
     },
@@ -183,12 +194,13 @@ function parseArgs(argv) {
     analysis: values.analysis === true,
     sourcemap: values.sourcemap === true,
     skipPackageBuilds: values['skip-package-builds'] === true,
+    buildProjects: values['build-projects'],
     measurementsOnly: values['measurements-only'] === true,
     timings: values.timings === true || process.env.BUNDLE_SIZE_TIMINGS === '1',
   }
 }
 
-function filterScenarios(filter) {
+export function filterScenarios(filter) {
   if (!filter) {
     return SCENARIOS
   }
@@ -197,26 +209,23 @@ function filterScenarios(filter) {
     .split(',')
     .map((value) => value.trim())
     .filter(Boolean)
-  const scenarios = SCENARIOS.filter((scenario) => {
-    return requested.some(
-      (value) =>
+  const scenarios = new Set()
+  const missing = []
+  for (const value of requested) {
+    const matches = SCENARIOS.filter(
+      (scenario) =>
         value === scenario.id ||
         value === scenario.dir ||
         value === scenario.outDir ||
         value === `${scenario.framework}-${scenario.case}`,
     )
-  })
-
-  const missing = requested.filter(
-    (value) =>
-      !SCENARIOS.some(
-        (scenario) =>
-          value === scenario.id ||
-          value === scenario.dir ||
-          value === scenario.outDir ||
-          value === `${scenario.framework}-${scenario.case}`,
-      ),
-  )
+    if (!matches.length) {
+      missing.push(value)
+    }
+    for (const scenario of matches) {
+      scenarios.add(scenario)
+    }
+  }
 
   if (missing.length > 0) {
     throw new Error(
@@ -224,7 +233,7 @@ function filterScenarios(filter) {
     )
   }
 
-  return scenarios
+  return [...scenarios]
 }
 
 function toIsoDate(value) {
@@ -239,18 +248,6 @@ function toIsoDate(value) {
 
 function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, 'utf8'))
-}
-
-function parseMaybeDataJs(raw) {
-  const trimmed = raw.trim()
-
-  if (trimmed.startsWith('window.BENCHMARK_DATA')) {
-    const sandbox = { window: {} }
-    vm.runInNewContext(trimmed, sandbox, { timeout: 1000 })
-    return sandbox.window.BENCHMARK_DATA
-  }
-
-  return JSON.parse(trimmed)
 }
 
 function resolveManifestChunkKey(manifest, keyOrFile) {
@@ -467,8 +464,18 @@ function getPackageBuildProjects(scenarios) {
   return [...projects].sort()
 }
 
-function buildRequiredPackages({ repoRoot, scenarios, skipPackageBuilds }) {
-  const projects = getPackageBuildProjects(scenarios)
+function buildRequiredPackages({
+  repoRoot,
+  scenarios,
+  skipPackageBuilds,
+  buildProjects,
+}) {
+  const projects = buildProjects
+    ? buildProjects
+        .split(',')
+        .map((project) => project.trim())
+        .filter(Boolean)
+    : getPackageBuildProjects(scenarios)
 
   if (skipPackageBuilds || projects.length === 0) {
     return projects
@@ -479,6 +486,7 @@ function buildRequiredPackages({ repoRoot, scenarios, skipPackageBuilds }) {
   )
 
   const args = [
+    'exec',
     'nx',
     'run-many',
     '--target=build',
@@ -494,31 +502,56 @@ function buildRequiredPackages({ repoRoot, scenarios, skipPackageBuilds }) {
     args.push('--skipNxCache')
   }
 
-  execFileSync(process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm', args, {
-    cwd: repoRoot,
-    stdio: 'inherit',
-    env: process.env,
+  recordPackageBuilds(projects, () => {
+    execFileSync(process.env.npm_execpath || 'pnpm', args, {
+      cwd: repoRoot,
+      stdio: 'inherit',
+      env: process.env,
+    })
   })
 
   return projects
 }
 
-async function buildViteScenario({ root, outDir, sourcemap }) {
+async function buildViteScenario({
+  root,
+  outDir,
+  sourcemap,
+  plugins,
+  write = true,
+}) {
+  const { build, loadConfigFromFile } = await loadVite()
   const configFile = path.join(root, 'vite.config.ts')
+  let loaded = loadedScenarioConfigs.get(configFile)
+  if (!loaded) {
+    loaded = await loadConfigFromFile(
+      { command: 'build', mode: 'production' },
+      configFile,
+      root,
+      'silent',
+    )
+    loadedScenarioConfigs.set(configFile, loaded)
+  }
+  const baseConfig = loaded?.config || {}
 
-  await build({
+  return build({
+    ...baseConfig,
+    configFile: false,
     root,
-    configFile,
     logLevel: 'silent',
+    plugins: [...(baseConfig.plugins || []), ...(plugins || [])],
     define: {
+      ...baseConfig.define,
       'process.env.NODE_ENV': '"production"',
     },
     build: {
+      ...baseConfig.build,
       outDir,
-      emptyOutDir: true,
+      emptyOutDir: write,
       sourcemap: sourcemap ? 'hidden' : false,
       reportCompressedSize: false,
       manifest: true,
+      write,
     },
   })
 }
@@ -576,17 +609,32 @@ async function buildRsbuildScenario({ root, outDir, scenario, sourcemap }) {
   }
 }
 
-async function buildScenario({ root, outDir, scenario, sourcemap }) {
+/**
+ * `plugins` are extra Vite plugins; Rsbuild scenarios do not accept them.
+ */
+export async function buildScenario({
+  root,
+  outDir,
+  scenario,
+  sourcemap,
+  plugins,
+  write = true,
+}) {
   const previousCwd = process.cwd()
   process.chdir(root)
 
   try {
     if (scenario.toolchain === 'rsbuild') {
+      if (plugins) {
+        throw new Error(
+          `Extra build plugins are not supported for Rsbuild scenario ${scenario.id}. Use its Vite counterpart instead.`,
+        )
+      }
       await buildRsbuildScenario({ root, outDir, scenario, sourcemap })
-      return
+      return undefined
     }
 
-    await buildViteScenario({ root, outDir, sourcemap })
+    return await buildViteScenario({ root, outDir, sourcemap, plugins, write })
   } finally {
     process.chdir(previousCwd)
   }
@@ -623,13 +671,13 @@ async function resolveRsbuildManifest(outDir, scenarioId) {
 function collectRsbuildInitialJsFiles(manifest, entryKey) {
   const files = manifest.entries?.[entryKey]?.initial?.js
 
-  if (!Array.isArray(files)) {
-    return []
+  if (!Array.isArray(files) || files.some((file) => typeof file !== 'string')) {
+    throw new Error(
+      `Missing or invalid Rsbuild initial.js list for entry: ${entryKey}`,
+    )
   }
 
-  return files
-    .filter((file) => typeof file === 'string' && isJsFile(file))
-    .sort()
+  return files.filter(isJsFile).sort()
 }
 
 function collectRsbuildAllJsFiles(manifest) {
@@ -768,7 +816,22 @@ function sourceAttributionForFiles(baseDir, fileList) {
   })
 }
 
-async function resolveBundleFiles({ outDir, scenario }) {
+export function resolveManifestBundleFiles(manifest, scenarioId) {
+  const entryKey = pickManifestEntryKey(manifest)
+  if (!entryKey) {
+    throw new Error(
+      `Could not determine manifest entry for scenario: ${scenarioId}`,
+    )
+  }
+  return {
+    manifest,
+    entryKey,
+    initialJsFiles: collectInitialJsFiles(manifest, entryKey),
+    jsFiles: collectAllViteJsFiles(manifest),
+  }
+}
+
+export async function resolveBundleFiles({ outDir, scenario }) {
   if (scenario.toolchain === 'rsbuild') {
     const manifestInfo = await resolveRsbuildManifest(outDir, scenario.id)
     const initialJsFiles = collectRsbuildInitialJsFiles(
@@ -808,7 +871,13 @@ function buildCommitUrl(sha) {
   return `https://github.com/${repo}/commit/${sha}`
 }
 
-async function appendHistoryFile({ historyPath, measuredAtIso, sha, benches }) {
+async function appendHistoryFile({
+  historyPath,
+  measuredAtIso,
+  timestamp,
+  sha,
+  benches,
+}) {
   const measuredAtMs = Date.parse(measuredAtIso)
   let writeAsDataJs = historyPath.endsWith('.js')
 
@@ -828,7 +897,7 @@ async function appendHistoryFile({ historyPath, measuredAtIso, sha, benches }) {
     commit: {
       id: sha,
       message: `bundle-size snapshot ${sha.slice(0, 12)}`,
-      timestamp: measuredAtIso,
+      timestamp,
       url: buildCommitUrl(sha),
     },
     date: measuredAtMs,
@@ -894,6 +963,7 @@ async function measure(args, timings) {
       repoRoot,
       scenarios,
       skipPackageBuilds: args.skipPackageBuilds,
+      buildProjects: args.buildProjects,
     })
   } finally {
     finishPackageBuilds?.()
@@ -984,7 +1054,7 @@ async function measure(args, timings) {
     measuredAt: measuredAtIso,
     status: {
       state: 'success',
-      command: `node ${path.relative(repoRoot, fileURLToPath(import.meta.url))}${args.scenario ? ` --scenario ${args.scenario}` : ''}${args.analysis ? ' --analysis' : ''}${args.sourcemap ? ' --sourcemap' : ''}${args.timings ? ' --timings' : ''}${args.skipPackageBuilds ? ' --skip-package-builds' : ''}`,
+      command: `node ${path.relative(repoRoot, fileURLToPath(import.meta.url))}${args.scenario ? ` --scenario ${args.scenario}` : ''}${args.analysis ? ' --analysis' : ''}${args.sourcemap ? ' --sourcemap' : ''}${args.timings ? ' --timings' : ''}${args.skipPackageBuilds ? ' --skip-package-builds' : ''}${args.buildProjects ? ` --build-projects ${packageBuildProjects.join(',')}` : ''}`,
       scenarioFilter: args.scenario || null,
       measuredScenarios: scenarios.map((scenario) => scenario.id),
       packageBuildProjects,
@@ -994,12 +1064,7 @@ async function measure(args, timings) {
     metrics,
   }
 
-  const benchmarkActionRows = metrics.map((metric) => ({
-    name: metric.id,
-    unit: 'bytes',
-    value: metric.gzipBytes,
-    extra: `raw=${metric.rawBytes}; brotli=${metric.brotliBytes}; initial_gzip=${metric.initialGzipBytes}`,
-  }))
+  const benchmarkActionRows = metrics.map(benchmarkRow)
 
   const measurementsPath = path.join(resultsDir, 'measurements.json')
   const benchmarkActionPath = path.join(resultsDir, 'benchmark-action.json')
@@ -1018,9 +1083,24 @@ async function measure(args, timings) {
   if (!args.measurementsOnly) {
     const report = writeReport(resultsDir, { sha: args.sha })
     if (args.appendHistory) {
+      // A replay can run long after newer commits have been measured.
+      const timestamp = args.measuredAt
+        ? measuredAtIso
+        : execFileSync(
+            'git',
+            [
+              'show',
+              '-s',
+              '--format=%cI',
+              '--end-of-options',
+              `${report.sha}^{commit}`,
+            ],
+            { cwd: repoRoot, encoding: 'utf8' },
+          ).trim()
       await appendHistoryFile({
         historyPath: path.resolve(args.appendHistory),
         measuredAtIso,
+        timestamp,
         sha: report.sha,
         benches: benchmarkActionRows,
       })
@@ -1032,7 +1112,12 @@ async function measure(args, timings) {
   )
 }
 
-main().catch((error) => {
-  console.error(error)
-  process.exit(1)
-})
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
+) {
+  main().catch((error) => {
+    console.error(error)
+    process.exit(1)
+  })
+}

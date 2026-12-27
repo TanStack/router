@@ -13,6 +13,30 @@ import {
 
 afterEach(cleanup)
 
+test('SSR keeps the error of a route also used as the legacy fallback', async () => {
+  const root = createRootRoute()
+  const fallback = createRoute({
+    getParentRoute: () => root,
+    path: '/404',
+    beforeLoad: () => {
+      throw new Error('Guard failed')
+    },
+    errorComponent: () => <p>Guard failed</p>,
+    pendingComponent: () => <p>Loading</p>,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([fallback]),
+    notFoundRoute: fallback,
+    history: createMemoryHistory({ initialEntries: ['/404/extra'] }),
+    isServer: true,
+  })
+  await router.load()
+  const html = await renderToString(
+    Vue.createSSRApp(() => <RouterProvider router={router} />),
+  )
+  expect(html).toContain('Guard failed')
+})
+
 function createTestRouter(
   scrollRestoration: boolean | (() => boolean),
   isServer = false,

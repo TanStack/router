@@ -1,4 +1,4 @@
-import { useMatch } from './useMatch'
+import { useMatchField } from './useMatch'
 import type { Accessor } from 'solid-js'
 import type {
   AnyRouter,
@@ -37,10 +37,5 @@ export function useLoaderDeps<
 >(
   opts: UseLoaderDepsOptions<TRouter, TFrom, TSelected>,
 ): Accessor<UseLoaderDepsResult<TRouter, TFrom, TSelected>> {
-  return useMatch({
-    ...opts,
-    select: (match) => {
-      return opts.select ? opts.select(match.loaderDeps) : match.loaderDeps
-    },
-  }) as Accessor<UseLoaderDepsResult<TRouter, TFrom, TSelected>>
+  return useMatchField(opts, 'loaderDeps')
 }

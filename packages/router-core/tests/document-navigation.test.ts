@@ -1,3 +1,4 @@
+// @module-tag process
 import { createBrowserHistory, createMemoryHistory } from '@tanstack/history'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { BaseRootRoute, BaseRoute, redirect } from '../src'

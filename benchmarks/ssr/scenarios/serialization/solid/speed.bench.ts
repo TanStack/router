@@ -1,8 +1,7 @@
-import { test } from 'vitest'
+import { ssrBench } from '../../../bench'
 import {
   assertSerializationScenario,
   runRichSerializationLoop,
-  serializationBenchOptions,
 } from '../shared-bench'
 import type { StartRequestHandler } from '../shared-bench'
 
@@ -16,8 +15,6 @@ const { default: handler } = (await import(
 
 await assertSerializationScenario(handler)
 
-test('ssr', async ({ bench }) => {
-  await bench('ssr dehydrate rich types (solid)', async () =>
-    runRichSerializationLoop(handler),
-  ).run(serializationBenchOptions)
-})
+ssrBench('ssr dehydrate rich types (solid)', () =>
+  runRichSerializationLoop(handler),
+)

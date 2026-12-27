@@ -1,23 +1,18 @@
 import * as Vue from 'vue'
 import { createFileRoute } from '@tanstack/vue-router'
 import type { SearchSchemaInput } from '@tanstack/vue-router'
-import {
-  computeChecksum,
-  itemsChecksum,
-  makeItems,
-  normalizePage,
-} from '../../../shared'
+import { makeLoaderData, normalizePage } from '../../../shared'
 
 const subscriberIndexes = Array.from({ length: 2 }, (_, index) => index)
 
 const SumSubscriber = Vue.defineComponent({
   setup() {
     const value = Route.useLoaderData({
-      select: (data) => computeChecksum(data.checksum),
+      select: (data) => data.checksum,
     })
 
     return () => {
-      void computeChecksum(value.value)
+      void value.value
       return null
     }
   },
@@ -26,11 +21,11 @@ const SumSubscriber = Vue.defineComponent({
 const DepsSubscriber = Vue.defineComponent({
   setup() {
     const value = Route.useLoaderDeps({
-      select: (deps) => computeChecksum(deps.page * 17),
+      select: (deps) => deps.page,
     })
 
     return () => {
-      void computeChecksum(value.value)
+      void value.value
       return null
     }
   },
@@ -68,10 +63,7 @@ export const Route = createFileRoute('/deps')({
     page: normalizePage(search.page),
   }),
   loaderDeps: ({ search }) => ({ page: search.page }),
-  loader: ({ deps }) => {
-    const items = makeItems(`deps-${deps.page}`)
-    return { items, checksum: itemsChecksum(items) }
-  },
+  loader: ({ deps }) => makeLoaderData('deps', deps.page),
   staleTime: 1e9,
   gcTime: 1e9,
   component: DepsPage,

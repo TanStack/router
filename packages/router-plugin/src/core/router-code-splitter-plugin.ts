@@ -182,6 +182,7 @@ export function createRouterCodeSplitterPlugin(
       targetFramework: userConfig.target,
       filename: id,
       id,
+      isProduction,
       deleteNodes: userConfig.codeSplittingOptions?.deleteNodes
         ? new Set(userConfig.codeSplittingOptions.deleteNodes)
         : undefined,
@@ -206,6 +207,35 @@ export function createRouterCodeSplitterPlugin(
     }
 
     return compiledReferenceRoute
+  }
+
+  const handleDeletingNodesInUnknownRoute = (
+    code: string,
+    id: string,
+  ): UnpluginTransformResult => {
+    const deleteNodes = userConfig.codeSplittingOptions?.deleteNodes
+    // (a route option to delete is named in the code: nothing to parse otherwise)
+    if (!deleteNodes?.some((name) => code.includes(name))) {
+      return null
+    }
+
+    if (debug) {
+      console.info('Deleting nodes in route unknown to the generator: ', id)
+    }
+
+    // Without split groupings the reference compiler only removes the listed
+    // route options and the code that nothing else uses anymore.
+    return compileCodeSplitReferenceRoute({
+      code,
+      codeSplitGroupings: [],
+      targetFramework: userConfig.target,
+      filename: id,
+      id,
+      isProduction,
+      deleteNodes: new Set(deleteNodes),
+      addHmr: false,
+      hmrStyle,
+    })
   }
 
   const handleCompilingVirtualFile = (
@@ -276,6 +306,10 @@ export function createRouterCodeSplitterPlugin(
             )
           }
 
+          if (userConfig.codeSplittingOptions?.deleteNodesInUnknownRoutes) {
+            return handleDeletingNodesInUnknownRoute(code, normalizedId)
+          }
+
           return null
         },
       },
@@ -327,13 +361,13 @@ export function createRouterCodeSplitterPlugin(
       },
 
       rspack(compiler) {
-        isProduction = compiler.options.mode === 'production'
+        isProduction = (compiler.options.mode ?? 'production') === 'production'
         ROOT = process.cwd()
         initUserConfig()
       },
 
       webpack(compiler) {
-        isProduction = compiler.options.mode === 'production'
+        isProduction = (compiler.options.mode ?? 'production') === 'production'
         ROOT = process.cwd()
         initUserConfig()
       },

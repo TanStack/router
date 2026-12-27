@@ -1,3 +1,4 @@
+// @module-tag process
 import { resolve } from 'node:path'
 import { Suspense, lazy } from 'solid-js'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
