@@ -20,12 +20,13 @@ export const getStoreFactory: GetStoreConfig = (opts) => {
   }
 
   // router-core writes stores and re-reads them synchronously mid-pipeline,
-  // but Solid 2 defers signal commits to its scheduler. Rather than forcing a
-  // full synchronous flush after every core batch (which runs all effects,
-  // including renders, several times per navigation), each store keeps a
-  // synchronous shadow of its eventual settled value and serves it until the
-  // scheduler catches up. The reactive graph settles on its own schedule; the
-  // one explicit flush per navigation is the settle point in `startTransition`.
+  // while Solid 2 defers signal commits to its scheduler and may hold a
+  // commit across a suspended transition (serving the committed world to
+  // screen readers and the held world to readers inside the transition).
+  // Reactive readers (`Solid.getObserver()`) read directly from Solid's
+  // signals/memos so each world stays consistent; imperative readers read
+  // from the synchronous shadow / epoch cache so mid-pipeline reads are
+  // fresh without flushing after every core batch.
   let writeEpoch = 0
 
   function createSolidMutableStore<TValue>(
@@ -33,22 +34,14 @@ export const getStoreFactory: GetStoreConfig = (opts) => {
   ): RouterWritableStore<TValue> {
     const [signal, setSignal] = Solid.createSignal(initialValue as any)
     let current = initialValue
-    let dirty = false
 
     return {
-      get: () => {
-        const settled = signal()
-        // `current` is always the post-flush value, so once the signal
-        // catches up the shadow can retire until the next write.
-        if (dirty && settled === current) dirty = false
-        return dirty ? current : settled
-      },
+      get: () => (Solid.getObserver() ? signal() : current),
       set: (next: TValue | ((prev: TValue) => TValue)) => {
         current =
           typeof next === 'function'
             ? (next as (prev: TValue) => TValue)(current)
             : next
-        dirty = true
         writeEpoch++
         setSignal(() => current)
       },
@@ -64,12 +57,11 @@ export const getStoreFactory: GetStoreConfig = (opts) => {
 
     return {
       get: () => {
-        // The memo carries reactive subscriptions; the served value comes
-        // from the epoch cache so it is fresh before the scheduler settles
-        // and identity-stable across flushes that change nothing.
-        memo()
+        if (Solid.getObserver()) {
+          return memo()
+        }
         if (cachedAt !== writeEpoch) {
-          cache = Solid.untrack(read)
+          cache = read()
           cachedAt = writeEpoch
         }
         return cache
