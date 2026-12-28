@@ -2259,8 +2259,17 @@ export class RouterCore<
     }
 
     let historyAction: HistoryAction | undefined
+    // `latestLocation.href` is the in-app href (input rewrite applied),
+    // while `next.href` is the public href (output rewrite applied, so it
+    // includes any basepath). Compare `next` in the same in-app space,
+    // otherwise navigating to '/' from a route named like the basepath
+    // looks like a same-location navigation and is dropped.
+    const nextInAppHref = encodePathLikeUrl(
+      `${next.pathname}${next.searchStr}${next.hash ? `#${next.hash}` : ''}`,
+    )
     const isSameLocation =
-      trimPathRight(this.latestLocation.href) === trimPathRight(next.href) &&
+      trimPathRight(this.latestLocation.href) ===
+        trimPathRight(nextInAppHref) &&
       deepEqual(
         _getUserHistoryState(next.state),
         _getUserHistoryState(this.latestLocation.state),
