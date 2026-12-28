@@ -69,7 +69,7 @@ test.describe('Script Duplication Prevention', () => {
     })
     expect(secondNavCount).toBe(1)
 
-    expect(await page.evaluate('window.SCRIPT_1')).toBe(true)
+    await page.waitForFunction(() => (window as any).SCRIPT_1 === true)
   })
 
   test('should not create duplicate scripts with multiple navigation cycles', async ({
@@ -93,7 +93,7 @@ test.describe('Script Duplication Prevention', () => {
     })
     expect(finalCount).toBe(1)
 
-    expect(await page.evaluate('window.SCRIPT_1')).toBe(true)
+    await page.waitForFunction(() => (window as any).SCRIPT_1 === true)
   })
 
   test('should not create duplicate inline scripts', async ({ page }) => {
