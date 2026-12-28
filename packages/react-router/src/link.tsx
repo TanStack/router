@@ -570,7 +570,11 @@ function applyLinkState(
   }
   props.target = target
   if (linkDisabled) {
-    props.role = 'link'
+    // Keep a role the caller (or a host cloning this element) supplied;
+    // only default to "link" when none was given.
+    if (!props.role) {
+      props.role = 'link'
+    }
     props['aria-disabled'] = true
   }
   if (isActive) {
