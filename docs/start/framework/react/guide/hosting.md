@@ -526,6 +526,8 @@ Configure `@cloudflare/vite-plugin` in `vite.config.ts` and add a `wrangler.json
 
 3. **Deploy with the CLI or from GitHub**
 
+From your app directory, run:
+
 ```bash
 npx eurobase login
 npx eurobase deploy --name my-tanstack-app
