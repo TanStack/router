@@ -55,6 +55,10 @@ function readOwner() {
   return undefined
 }
 
+function elapsedSeconds(started: number) {
+  return Math.floor((Date.now() - started) / 1000)
+}
+
 export async function machineStatus() {
   const cpuBusy = await sampleBusy(250)
   const current = readOwner()
@@ -68,7 +72,7 @@ export async function machineStatus() {
     workload,
     revision,
     progress,
-    elapsedSeconds: Math.floor((Date.now() - started) / 1000),
+    elapsedSeconds: elapsedSeconds(started),
     cpuBusy,
   }
 }
@@ -88,7 +92,8 @@ function release(id: string) {
 }
 
 export async function acquireLock(workload: string, timeoutMs = 600_000) {
-  const deadline = performance.now() + timeoutMs
+  const start = performance.now()
+  const deadline = start + timeoutMs
   const id = crypto.randomUUID()
   const { status, stdout } = spawnSync(
     'git',
@@ -104,7 +109,7 @@ export async function acquireLock(workload: string, timeoutMs = 600_000) {
     revision: status === 0 ? stdout.trim() : null,
   }
   const staging = `${lock}.${id}`
-  let announced = false
+  let reported: { id: string; progress?: string; at: number } | undefined
   for (;;) {
     const current = readOwner()
     if (current) {
@@ -115,14 +120,23 @@ export async function acquireLock(workload: string, timeoutMs = 600_000) {
       if (current.id === process.env.TSR_BENCHMARK_OWNER) {
         return { release() {}, progress() {}, id: current.id, nested: true }
       }
-      const label = `${current.owner.workload} (pid ${current.owner.pid})`
-      const remaining = deadline - performance.now()
-      if (remaining <= 0) {
-        throw new Error(`${label} still holds the benchmark lock`)
-      }
-      if (!announced) {
-        console.error(`Waiting for ${label} to finish…`)
-        announced = true
+      const now = performance.now()
+      const remaining = deadline - now
+      if (
+        remaining <= 0 ||
+        reported?.id !== current.id ||
+        now - reported.at >=
+          (reported.progress === current.owner.progress ? 60_000 : 15_000)
+      ) {
+        const holder = current.owner
+        const phase = holder.progress ? `, ${holder.progress}` : ''
+        const label = `${holder.workload} (pid ${holder.pid}${phase}, held ${elapsedSeconds(holder.started)}s)`
+        const timing = `waited ${Math.floor((now - start) / 1000)}s, --lock-timeout ${timeoutMs / 60_000} min`
+        if (remaining <= 0) {
+          throw new Error(`${label} still holds the benchmark lock (${timing})`)
+        }
+        console.error(`Waiting for ${label} to finish (${timing})…`)
+        reported = { id: current.id, progress: holder.progress, at: now }
       }
       await sleep(Math.min(remaining, 1000))
       continue

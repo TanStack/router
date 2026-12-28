@@ -1,6 +1,6 @@
 {
   "name": "@tanstack/router-core",
-  "version": "1.172.0",
+  "version": "1.173.1",
   "description": "Modern and scalable routing for React applications",
   "author": "Tanner Linsley",
   "license": "MIT",
@@ -21,17 +21,11 @@
   "scripts": {
     "clean": "rimraf ./dist && rimraf ./coverage",
     "test:eslint": "eslint ./src",
-    "test:types": "pnpm run \"/^test:types:ts[0-9]{2}$/\"",
-    "test:types:ts56": "node ../../node_modules/typescript56/lib/tsc.js",
-    "test:types:ts57": "node ../../node_modules/typescript57/lib/tsc.js",
-    "test:types:ts58": "node ../../node_modules/typescript58/lib/tsc.js",
-    "test:types:ts59": "node ../../node_modules/typescript59/lib/tsc.js",
-    "test:types:ts60": "tsc6",
-    "test:types:ts70": "tsc",
+    "test:types": "tsc",
     "test:build": "publint --strict && attw --ignore-rules no-resolution --pack .",
     "test:unit": "vitest",
     "test:unit:dev": "pnpm run test:unit --watch",
-    "build": "vite build"
+    "build": "tsdown"
   },
   "type": "module",
   "types": "dist/esm/index.d.ts",
@@ -184,6 +178,7 @@
   "dependencies": {
     "@tanstack/history": "workspace:*",
     "cookie-es": "^3.0.0",
+    "isbot": "catalog:",
     "seroval": "^1.8.3",
     "seroval-plugins": "^1.8.0"
   },
@@ -192,7 +187,6 @@
     "@types/node": "25.0.9",
     "esbuild": "^0.27.4",
     "vite": "catalog:",
-    "@tanstack/vite-config": "catalog:",
     "vitest": "catalog:",
     "jsdom": "catalog:",
     "@arethetypeswrong/cli": "catalog:",

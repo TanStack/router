@@ -20,11 +20,7 @@ export class CatchBoundary extends React.Component<{
   ) {
     const resetKey = props.getResetKey()
 
-    if (state.error && state.resetKey !== resetKey) {
-      return { resetKey, error: 0 }
-    }
-
-    return { resetKey }
+    return state.resetKey === resetKey ? null : { resetKey, error: 0 }
   }
   static getDerivedStateFromError(error: unknown) {
     return { error: [error] }

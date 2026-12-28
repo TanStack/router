@@ -7,7 +7,7 @@ import {
   createRouter,
   getRouteApi,
   useRouteContext,
-} from '../src'
+} from '@tanstack/react-router'
 
 test('when there is no context', () => {
   const rootRoute = createRootRoute()

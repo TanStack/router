@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/triple-slash-reference */
 /// <reference path="../vite-env.d.ts" />
 
+import { Buffer } from 'node:buffer'
 import { getCrossReferenceHeader } from 'seroval'
 import { invariant } from '../invariant'
 import minifiedTsrBootStrapScript from './tsrScript?script-string'
@@ -16,9 +17,10 @@ const SOURCE_SEPARATOR = ';'
 const MAX_INITIAL_SOURCE_CODE_UNITS = 16 * 1024
 const MAX_BACKLOG_CODE_UNITS = 16 * 1024 * 1024
 const MAX_BACKLOG_SOURCES = 4_096
-const MIN_OUTPUT_BYTES = 256
-const MAX_DIRECT_CODE_UNITS = 16 * 1024
 export const MAX_HYDRATION_OUTPUT_CHUNK_BYTES = 64 * 1024
+// Every UTF-16 code unit encodes to at most 3 UTF-8 bytes, so up to 21,845
+// code units is guaranteed to fit inside a single 64 KiB output chunk.
+const MAX_DIRECT_CODE_UNITS = Math.floor(MAX_HYDRATION_OUTPUT_CHUNK_BYTES / 3)
 const MAX_DYNAMIC_RECORD_CODE_UNITS = MAX_HYDRATION_OUTPUT_CHUNK_BYTES
 
 const STREAM_PART_ATTRIBUTE = 'data-tsr-stream-part'
@@ -34,13 +36,20 @@ export const HYDRATION_SCRIPT_BOUNDARY_ANCHOR_INDEX =
 export const HYDRATION_SCRIPT_BOUNDARY_BYTES = encoder.encode(
   HYDRATION_SCRIPT_BOUNDARY_SUFFIX,
 )
+export const HYDRATION_SCRIPT_BOUNDARY_ANCHOR_NEEDLE: Uint8Array = Buffer.from(
+  HYDRATION_SCRIPT_BOUNDARY_SUFFIX.slice(
+    HYDRATION_SCRIPT_BOUNDARY_ANCHOR_INDEX,
+    HYDRATION_SCRIPT_BOUNDARY_ANCHOR_INDEX + 3,
+  ),
+)
 
 const ROUTER_PREFIX = GLOBAL_TSR + '.router='
 const PROMISE_PREFIX = GLOBAL_TSR + '.p(()=>'
-const DEFAULT_INITIAL_SOURCES = [
-  getCrossReferenceHeader(SSR_SERIALIZATION_SCOPE_ID),
-  minifiedTsrBootStrapScript,
-]
+const CROSS_REFERENCE_HEADER = getCrossReferenceHeader(
+  SSR_SERIALIZATION_SCOPE_ID,
+)
+const INITIAL_CODE_UNITS =
+  CROSS_REFERENCE_HEADER.length + minifiedTsrBootStrapScript.length
 
 export const HydrationScriptOutputState = {
   Waiting: 0,
@@ -67,10 +76,10 @@ type ConsumerOwnership =
   | 'cleaned'
   | undefined
 
-/** The one-time initial `<Scripts>` take: hydration tags plus the boundary. */
+/** The one-time initial `<Scripts>` take: hydration tags plus optional boundary. */
 export type InitialHydrationScriptTags = {
   before: Array<RouterManagedTag>
-  boundary: RouterManagedTag
+  boundary?: RouterManagedTag
 }
 
 function escapeAttribute(value: string) {
@@ -80,6 +89,7 @@ function escapeAttribute(value: string) {
 function createInitialTags(
   sources: ReadonlyArray<string>,
   nonce: string | undefined,
+  includeBoundary: boolean,
 ): InitialHydrationScriptTags {
   const before: Array<RouterManagedTag> = []
   for (const source of sources) {
@@ -121,14 +131,16 @@ function createInitialTags(
       })
     }
   }
-  return {
-    before,
-    boundary: {
-      tag: 'script',
-      attrs: { nonce },
-      children: HYDRATION_SCRIPT_BOUNDARY_SOURCE,
-    } satisfies RouterManagedTag,
-  }
+  return includeBoundary
+    ? {
+        before,
+        boundary: {
+          tag: 'script',
+          attrs: { nonce },
+          children: HYDRATION_SCRIPT_BOUNDARY_SOURCE,
+        } satisfies RouterManagedTag,
+      }
+    : { before }
 }
 
 type HydrationScripts = {
@@ -152,7 +164,7 @@ type HydrationScripts = {
 }
 
 class HydrationScriptsOwner implements HydrationScriptOutput {
-  private queuedSources: Array<string | undefined> = []
+  private queuedSources: Array<string | undefined> | undefined = undefined
   private queuedSourceHead = 0
   private initialTaken = false
   private barrierLifted = false
@@ -169,7 +181,7 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
   private closingSegmentIndex = 0
   private source = ''
   private sourceOffset = 0
-  private outputCapacity = MIN_OUTPUT_BYTES
+  private outputCapacity = 0
 
   private outputState: HydrationScriptOutputState =
     HydrationScriptOutputState.Waiting
@@ -186,13 +198,30 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
     this.takeInitialHydrationScriptTags =
       this.takeInitialHydrationScriptTags.bind(this)
 
-    const seedSources = initialSources ?? DEFAULT_INITIAL_SOURCES
-    for (const seedSource of seedSources) {
+    if (!initialSources) {
+      // Count the bootstrap up front but allocate its queue only on first use.
+      this.retainedSources = 2
+      this.regularCodeUnits = INITIAL_CODE_UNITS
+      return
+    }
+    this.queuedSources = []
+    for (const seedSource of initialSources) {
       if (!this.account(seedSource)) {
         break
       }
       this.queuedSources.push(seedSource)
     }
+  }
+
+  private get sources() {
+    if (!this.queuedSources) {
+      this.queuedSources = []
+      this.queuedSources.push(
+        CROSS_REFERENCE_HEADER,
+        minifiedTsrBootStrapScript,
+      )
+    }
+    return this.queuedSources
   }
 
   get state() {
@@ -241,7 +270,8 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
   }
 
   private queueIsEmpty() {
-    return this.queuedSourceHead === this.queuedSources.length
+    // A live, uninitialized queue still has both bootstrap sources.
+    return this.queuedSourceHead === this.queuedSources?.length
   }
 
   private clearQueue() {
@@ -250,16 +280,15 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
   }
 
   private dropBufferedOutput() {
-    this.clearQueue()
+    this.queuedSources = undefined
+    this.queuedSourceHead = 0
     this.active = undefined
-    this.retainedSources = 0
-    this.regularCodeUnits = 0
-    this.hasOversizedSource = false
+    this.resetAccounting()
     this.segmentIndex = 0
     this.closingSegmentIndex = 0
     this.source = ''
     this.sourceOffset = 0
-    this.outputCapacity = MIN_OUTPUT_BYTES
+    this.outputCapacity = 0
     this.opening = undefined
   }
 
@@ -312,6 +341,12 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
     }
   }
 
+  private resetAccounting() {
+    this.retainedSources = 0
+    this.regularCodeUnits = 0
+    this.hasOversizedSource = false
+  }
+
   private releaseAccounting(batch: ReadonlyArray<string | undefined>) {
     for (const part of batch) {
       if (part !== undefined) {
@@ -340,7 +375,7 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
       return false
     }
     if (this.account(nextSource)) {
-      this.queuedSources.push(nextSource)
+      this.sources.push(nextSource)
       if (this.initialTaken) {
         this.refresh()
       }
@@ -351,35 +386,33 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
     return this.producerCanWrite()
   }
 
-  private takeQueuedBatch(batchLength: number) {
-    if (
-      this.queuedSourceHead === 0 &&
-      batchLength === this.queuedSources.length
-    ) {
-      const batch = this.queuedSources
+  private takeQueuedBatch(
+    sources: Array<string | undefined>,
+    batchLength: number,
+  ) {
+    if (this.queuedSourceHead === 0 && batchLength === sources.length) {
       this.clearQueue()
-      return batch
+      return sources
     }
     const end = this.queuedSourceHead + batchLength
-    const batch = this.queuedSources.slice(this.queuedSourceHead, end)
+    const batch = sources.slice(this.queuedSourceHead, end)
     for (let index = this.queuedSourceHead; index < end; index++) {
-      this.queuedSources[index] = undefined
+      sources[index] = undefined
     }
     this.queuedSourceHead = end
     if (this.queueIsEmpty()) {
       this.clearQueue()
     } else if (
       this.queuedSourceHead >= 1024 &&
-      this.queuedSourceHead >= this.queuedSources.length - this.queuedSourceHead
+      this.queuedSourceHead >= sources.length - this.queuedSourceHead
     ) {
-      this.queuedSources = this.queuedSources.slice(this.queuedSourceHead)
+      this.queuedSources = sources.slice(this.queuedSourceHead)
       this.queuedSourceHead = 0
     }
     return batch
   }
 
-  private release(batch: Array<string | undefined>) {
-    this.releaseAccounting(batch)
+  private release() {
     this.active = undefined
     this.source = ''
     this.sourceOffset = 0
@@ -408,7 +441,7 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
     } else if (this.segmentIndex === this.closingSegmentIndex) {
       this.source = DYNAMIC_CLOSE_SOURCE
     } else {
-      this.release(batch)
+      this.release()
     }
     this.sourceOffset = 0
   }
@@ -421,6 +454,9 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
         this.advanceSource()
       } else if (offset === bytes.length) {
         break
+      } else if (this.source === SOURCE_SEPARATOR) {
+        bytes[offset++] = SOURCE_SEPARATOR.charCodeAt(0)
+        this.advanceSource()
       } else {
         const result = encodeIntoBoundedChunk(
           this.source,
@@ -455,12 +491,9 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
       : '<script>')
     let codeUnits = scriptOpening.length + DYNAMIC_CLOSE_SOURCE.length
     let batchLength = 0
-    for (
-      let index = this.queuedSourceHead;
-      index < this.queuedSources.length;
-      index++
-    ) {
-      const part = this.queuedSources[index]!
+    const sources = this.sources
+    for (let index = this.queuedSourceHead; index < sources.length; index++) {
+      const part = sources[index]!
       const nextCodeUnits = codeUnits + SOURCE_SEPARATOR.length + part.length
       if (batchLength > 0 && nextCodeUnits > MAX_DYNAMIC_RECORD_CODE_UNITS) {
         break
@@ -472,14 +505,15 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
         break
       }
     }
-    const batch = this.takeQueuedBatch(batchLength)
+    const batch = this.takeQueuedBatch(sources, batchLength)
     if (codeUnits <= MAX_DIRECT_CODE_UNITS) {
       const joined =
         batch.length === 1 ? batch[0]! : batch.join(SOURCE_SEPARATOR)
       const bytes = encoder.encode(
         scriptOpening + joined + SOURCE_SEPARATOR + DYNAMIC_CLOSE_SOURCE,
       )
-      this.release(batch)
+      this.releaseAccounting(batch)
+      this.release()
       return bytes
     }
     this.active = batch
@@ -487,10 +521,7 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
     this.closingSegmentIndex = (batch.length << 1) + 1
     this.source = scriptOpening
     this.sourceOffset = 0
-    this.outputCapacity = Math.max(
-      MIN_OUTPUT_BYTES,
-      Math.min(MAX_HYDRATION_OUTPUT_CHUNK_BYTES, codeUnits),
-    )
+    this.outputCapacity = Math.min(MAX_HYDRATION_OUTPUT_CHUNK_BYTES, codeUnits)
     this.outputState = HydrationScriptOutputState.Active
     return this.pullActive()
   }
@@ -555,10 +586,13 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
     // No source can drain before the initial take, so the queue has no
     // cleared prefix. Once tags are composed, the same empty array can become
     // the dynamic queue without allocating a replacement.
-    const sources = this.queuedSources as Array<string>
-    const tags = createInitialTags(sources, this.nonce)
+    const sources = this.sources as Array<string>
+    const tags = createInitialTags(sources, this.nonce, !this.producerDone)
     this.initialTaken = true
-    this.releaseAccounting(sources)
+    if (this.producerDone) {
+      this.barrierLifted = true
+    }
+    this.resetAccounting()
     sources.length = 0
     this.queuedSourceHead = 0
     this.refresh()
@@ -590,7 +624,7 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
 
       invariant()
     }
-    this.releaseAccounting(this.queuedSources)
+    this.resetAccounting()
     this.clearQueue()
     this.initialTaken = true
     this.barrierLifted = true
@@ -598,8 +632,10 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
     this.refresh()
   }
 
-  // The rendered boundary can only exist after the initial take. The merger
-  // uses this to skip barrier scanning for all earlier renderer bytes.
+  // The rendered boundary can only exist after the initial take. Renderers
+  // that flush pre-<Scripts> chunks before <Scripts> executes (such as Solid
+  // and Vue) skip barrier scanning for those earlier bytes; renderers like
+  // React Fizz execute <Scripts> during shell rendering before flushing byte 0.
   isInitialTaken() {
     return this.initialTaken
   }

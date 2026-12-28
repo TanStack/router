@@ -4,6 +4,7 @@ import * as React from 'react'
 
 import { readPromise } from '@tanstack/react-router'
 import { isServer } from '@tanstack/router-core/isServer'
+import { renderServerBoundary } from './renderServerBoundary'
 import type {
   HydrationPrefetchStrategy,
   VisibleHydrationOptions,
@@ -43,10 +44,17 @@ export function VisibleHydrate(
   this: ReactHydrationStrategy,
   props: HydrateProps,
 ): React.JSX.Element {
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+  if (isServer ?? typeof window === 'undefined') {
+    return renderServerBoundary(props.children, props.fallback)
+  }
+
   const strategy = this as ReactHydrationStrategy<'visible', true>
   const prefetchStrategy = props.prefetch
   const preload = (props as InternalHydrateProps).p
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
   const markerRef = React.useRef<HTMLDivElement | null>(null)
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
   const [gate] = React.useState<VisibleGate>(() => {
     let resolvePromise!: () => void
     const nextGate: VisibleGate = {
@@ -58,17 +66,10 @@ export function VisibleHydrate(
         resolvePromise()
       },
     }
-    if (
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-      isServer ??
-      typeof window === 'undefined'
-    ) {
-      nextGate.s()
-    }
-
     return nextGate
   })
 
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
   React.useEffect(() => {
     if (!preload || typeof prefetchStrategy === 'function') {
       return
@@ -80,6 +81,7 @@ export function VisibleHydrate(
     })
   }, [prefetchStrategy, preload])
 
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
   React.useEffect(() => {
     if (gate.p.status === 'fulfilled') return
 

@@ -66,6 +66,16 @@ for (let i = 0; i < sampleSearchObjects.length; i++) {
   )
 }
 
+expect(defaultParseSearch('')).toEqual({})
+
+coreBench('searchParams: empty query (256 calls)', () => {
+  let keyCount = 0
+  for (let i = 0; i < 256; i++) {
+    keyCount += Object.keys(defaultParseSearch('')).length
+  }
+  consumeBenchValue(keyCount)
+})
+
 coreBench('searchParams: defaultParseSearch mixed queries (256 calls)', () => {
   let keyCount = 0
   for (let round = 0; round < PARSE_ROUNDS; round++) {

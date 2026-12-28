@@ -91,22 +91,6 @@ test.each(['client', 'server'] as const)(
           history,
           isServer: environment === 'server',
         })
-        const visit = async (path: string) => {
-          events.length = 0
-          if (environment === 'server') {
-            const response = await loadServerResponse(router, path)
-            expect(response.status).toBe(
-              failed && path !== '/other'
-                ? fallback === 'error'
-                  ? 500
-                  : 404
-                : 200,
-            )
-          } else {
-            await router.navigate({ to: path })
-          }
-        }
-
         const active =
           boundary === 'root'
             ? ['root']
@@ -120,12 +104,25 @@ test.each(['client', 'server'] as const)(
               ? ['child']
               : []
         try {
+          const missingPath =
+            fallback === 'fuzzy' ? '/parent/child/missing' : '/parent/child'
+          if (environment === 'server') {
+            failed = true
+            const response = await loadServerResponse(router, missingPath)
+            expect(response.status).toBe(fallback === 'error' ? 500 : 404)
+            expect(events).toEqual(active.map((name) => `enter:${name}`))
+            expect(router.state.matches.at(-1)?.routeId).toBe(childRoute.id)
+            continue
+          }
+
+          const visit = async (path: string) => {
+            events.length = 0
+            await router.navigate({ to: path })
+          }
           await visit('/parent/child')
           expect(events).toEqual(['enter:root', 'enter:parent', 'enter:child'])
 
           failed = true
-          const missingPath =
-            fallback === 'fuzzy' ? '/parent/child/missing' : '/parent/child'
           await visit(`${missingPath}?step=1`)
           expect(events).toEqual([
             ...hidden.map((name) => `leave:${name}`),

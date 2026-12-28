@@ -148,6 +148,30 @@ test('keeps scenarios that do not have baseline data visible', async () => {
   )
 })
 
+test('labels a reused published baseline and trends through it', async () => {
+  const base = 'b'.repeat(40)
+  const app = metric('app', 1_000)
+  const report = await generateReport({
+    current: currentJson([metric('app', 1_100)]),
+    baseline: { source: 'history', sha: base, metrics: [app] },
+    history: {
+      entries: {
+        [BENCHMARK_NAME]: [
+          {
+            commit: { id: 'c'.repeat(40) },
+            date: 1,
+            benches: [benchmarkRow(metric('app', 900))],
+          },
+          { commit: { id: base }, date: 2, benches: [benchmarkRow(app)] },
+        ],
+      },
+    },
+  })
+
+  assert.match(report, /Baseline source: `history:bbbbbbbbbbbb`/)
+  assert.match(report, /`app` \| Initial \| [^|]*\(\+300&nbsp;B\).*`▁▅█`/)
+})
+
 test('renders scenarios when only initial Brotli changed', async () => {
   const baselineMetric = metric('react-router.minimal', 1_000)
   const current = currentJson([

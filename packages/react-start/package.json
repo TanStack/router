@@ -1,6 +1,6 @@
 {
   "name": "@tanstack/react-start",
-  "version": "1.170.1",
+  "version": "1.170.3",
   "description": "Modern and scalable routing for React applications",
   "author": "Tanner Linsley",
   "license": "MIT",
@@ -27,7 +27,7 @@
     "clean": "rimraf ./dist && rimraf ./coverage",
     "test": "pnpm test:build",
     "test:build": "publint --strict && attw --ignore-rules no-resolution --pack .",
-    "build": "vite build && vite build -c vite.config.server-entry.ts"
+    "build": "tsdown"
   },
   "type": "module",
   "types": "dist/esm/index.d.ts",
@@ -96,8 +96,8 @@
     },
     "./server-entry": {
       "import": {
-        "types": "./dist/default-entry/esm/server.d.ts",
-        "default": "./dist/default-entry/esm/server.js"
+        "types": "./dist/esm/default-entry/server.d.ts",
+        "default": "./dist/esm/default-entry/server.js"
       }
     },
     "./rsc": {
@@ -190,7 +190,6 @@
   "devDependencies": {
     "@rsbuild/core": "catalog:",
     "@types/node": ">=20",
-    "@tanstack/vite-config": "catalog:",
     "vitest": "catalog:",
     "jsdom": "catalog:",
     "@eslint-react/eslint-plugin": "catalog:",

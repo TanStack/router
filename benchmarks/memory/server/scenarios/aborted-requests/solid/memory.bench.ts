@@ -1,6 +1,6 @@
 import { test } from 'vitest'
 import {
-  memoryBenchHooks,
+  isolatedBatchHooks,
   memoryBenchOptions,
 } from '#memory-server/bench-utils'
 import { workloadGroup } from './setup'
@@ -8,9 +8,8 @@ import { workloadGroup } from './setup'
 await workloadGroup.sanity()
 
 test('memory', async ({ bench }) => {
+  const hooks = isolatedBatchHooks()
   for (const workload of workloadGroup.workloads) {
-    await bench(workload.name, memoryBenchHooks(), workload.run).run(
-      memoryBenchOptions,
-    )
+    await bench(workload.name, hooks, workload.run).run(memoryBenchOptions)
   }
 })

@@ -78,7 +78,9 @@ export function Transitioner({
       resolvedLocation?.href === location.href &&
       resolvedLocation.state.__TSR_key === location.state.__TSR_key
     ) {
-      acknowledgement.push(router.stores.matches.get(), (rendered) => {
+      // An already resolved location can refresh while its first render is
+      // suspended. Acknowledge whichever publication actually mounts.
+      acknowledgement.push(undefined, (rendered) => {
         if (rendered) {
           router.emit({
             type: 'onRendered',

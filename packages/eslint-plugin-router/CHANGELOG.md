@@ -1,5 +1,13 @@
 # @tanstack/eslint-plugin-router
 
+## 1.163.1
+
+### Patch Changes
+
+- [#9367](https://github.com/TanStack/router/pull/9367) [`11a074d`](https://github.com/TanStack/router/commit/11a074d83a5bb4dc12ee9e57514fb223427c38f9) - Build with `tsdown` instead of Vite. The public JavaScript and type exports stay the same.
+
+- [#9367](https://github.com/TanStack/router/pull/9367) [`11a074d`](https://github.com/TanStack/router/commit/11a074d83a5bb4dc12ee9e57514fb223427c38f9) - Fix the CommonJS types: `require()` returns the plugin itself, so the declarations now use `export =` instead of a default export. The top-level `types` field now points to them too, matching `main`.
+
 ## 1.163.0
 
 ### Minor Changes

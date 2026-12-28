@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { comparisonOptions } from '../local-cpu-compare.ts'
-import { checkCpuInstallation } from '../local-cpu-deps.ts'
+import { checkCpuInstallation, cpuDependencies } from '../local-cpu-deps.ts'
 import { withCpuRevisions } from '../local-cpu-revisions.ts'
 import { checkControls } from '../local-cpu-selftest.ts'
 import type { TestContext } from 'node:test'
@@ -51,6 +51,7 @@ function fixture(t: TestContext) {
       '--',
       'benchmarks',
       'packages',
+      'scripts',
       'package.json',
       'pnpm-lock.yaml',
       'pnpm-workspace.yaml',
@@ -75,24 +76,34 @@ function fixture(t: TestContext) {
   write('tsconfig.json', {})
   write('pnpm-workspace.yaml', workspace)
   const packageManager = 'pnpm@12.18.0'
-  write('package.json', { packageManager, devDependencies: { vite: '1' } })
+  write('package.json', {
+    packageManager,
+    devDependencies: { vite: '1', tsdown: '1' },
+  })
+  write('scripts/tsdown-config.js', '')
   write('benchmarks/local-cpu-reporter.mjs', '')
   write('benchmarks/cpu-simulation.ts', '')
   write(`${core}/package.json`, {
     name: '@tanstack/router-core',
     type: 'module',
-    scripts: { build: 'vite build', postinstall: 'exit 9' },
+    scripts: { build: 'tsdown', postinstall: 'exit 9' },
     exports: {
       '.': './dist/esm/index.js',
       './isServer': { browser: './dist/esm/isServer/client.js' },
     },
   })
   const importers: Record<string, object> = {
-    '.': { devDependencies: { vite: { version: '1', specifier: '1' } } },
+    '.': {
+      devDependencies: {
+        vite: { version: '1', specifier: '1' },
+        tsdown: { version: '1', specifier: '1' },
+      },
+    },
     [core]: {},
   }
   const versions: Record<string, string> = {
     vite: '1',
+    tsdown: '1',
     vitest: '1',
     [plugin]: '6.1.1',
     axios: '1.21.1',
@@ -108,6 +119,7 @@ function fixture(t: TestContext) {
     })
   }
   link('node_modules/vite', installed('vite'))
+  link('node_modules/tsdown', installed('tsdown'))
   link(join(installed(plugin), '../../axios'), installed('axios'))
   for (const suite of ['router-core', 'client-nav', 'ssr']) {
     const dir = `benchmarks/${suite}`
@@ -150,6 +162,7 @@ function fixture(t: TestContext) {
     ),
     snapshots: {
       'vite@1': {},
+      'tsdown@1': {},
       'vitest@1': {},
       [`${plugin}@6.1.1`]: { dependencies: { axios: '1.21.1' } },
       'axios@1.21.1': {},
@@ -171,16 +184,21 @@ function fixture(t: TestContext) {
     import fs from 'node:fs'
     import { dirname, join } from 'node:path'
     if (process.env.NODE_ENV !== 'production') throw Error('not production')
-    if (process.argv.includes('--config')) {
-      const app = dirname(process.argv.at(-1))
-      const out = join(app, app.includes('/ssr/') ? 'dist/server/server.js' : 'dist/app.js')
-      fs.mkdirSync(dirname(out), { recursive: true })
-      fs.writeFileSync(out, 'built ' + process.argv.at(-1))
-    } else {
-      fs.mkdirSync('dist/esm/isServer', { recursive: true })
-      fs.copyFileSync('src/index.js', 'dist/esm/index.js')
-      fs.writeFileSync('dist/esm/isServer/client.js', 'export const isServer = false')
-    }
+    const app = dirname(process.argv.at(-1))
+    const out = join(app, app.includes('/ssr/') ? 'dist/server/server.js' : 'dist/app.js')
+    fs.mkdirSync(dirname(out), { recursive: true })
+    fs.writeFileSync(out, 'built ' + process.argv.at(-1))
+  `,
+  )
+  const tsdown = join(installed('tsdown'), 'dist/run.mjs')
+  write(
+    tsdown,
+    `
+    import fs from 'node:fs'
+    if (process.env.NODE_ENV !== 'production') throw Error('not production')
+    fs.mkdirSync('dist/esm/isServer', { recursive: true })
+    fs.copyFileSync('src/index.js', 'dist/esm/index.js')
+    fs.writeFileSync('dist/esm/isServer/client.js', 'export const isServer = false')
   `,
   )
   write(
@@ -232,7 +250,7 @@ function fixture(t: TestContext) {
   }
   write('benchmarks/ssr/vitest.vue.config.ts', 'export default {}')
   const after = commit()
-  return { cache, file, before, after, vite, installed, lock, git, commit }
+  return { cache, file, before, after, tsdown, installed, lock, git, commit }
 }
 
 test('checks committed workspace resolutions before reusing production builds', async (t) => {
@@ -445,7 +463,7 @@ test('direct doctor reports independent failures without running tools or changi
 })
 
 test('rejects incomplete builds, unsafe refs and stale direct or transitive inputs', async (t) => {
-  const { cache, vite, installed, lock } = fixture(t)
+  const { cache, tsdown, installed, lock } = fixture(t)
   const run = () => withCpuRevisions(options, async () => {}, cache)
   await assert.rejects(
     withCpuRevisions(
@@ -455,10 +473,10 @@ test('rejects incomplete builds, unsafe refs and stale direct or transitive inpu
     ),
     /git rev-parse/,
   )
-  write(vite, 'process.exit(7)')
+  write(tsdown, 'process.exit(7)')
   await assert.rejects(run(), /Command failed/)
   assert.deepEqual(fs.readdirSync(cache), [])
-  write(vite, '')
+  write(tsdown, '')
   await assert.rejects(run(), /Incomplete production build/)
   write(join(installed(plugin), 'package.json'), {
     name: plugin,
@@ -502,4 +520,86 @@ test('client file and SSR framework selections only build their requested apps',
     },
     cache,
   )
+})
+
+test('SSR framework selection excludes other frameworks router-ssr-query wrappers', (t) => {
+  const { lock } = fixture(t)
+  const ssrPkg = JSON.parse(
+    fs.readFileSync('benchmarks/ssr/package.json', 'utf8'),
+  )
+  const ssrImporter = lock.importers['benchmarks/ssr'] as {
+    dependencies: Record<string, { specifier: string; version: string }>
+  }
+  for (const fw of ['react', 'solid', 'vue'] as const) {
+    const routerPkg = `packages/${fw}-router`
+    const queryPkg = `packages/${fw}-router-ssr-query`
+    const routerName = `@tanstack/${fw}-router`
+    const queryName = `@tanstack/${fw}-router-ssr-query`
+    write(`${routerPkg}/package.json`, { name: routerName, type: 'module' })
+    write(`${queryPkg}/package.json`, {
+      name: queryName,
+      type: 'module',
+      devDependencies: { [routerName]: 'workspace:*' },
+    })
+    link(
+      `${queryPkg}/node_modules/${routerName}`,
+      join(process.cwd(), routerPkg),
+    )
+    link(
+      `benchmarks/ssr/node_modules/${routerName}`,
+      join(process.cwd(), routerPkg),
+    )
+    link(
+      `benchmarks/ssr/node_modules/${queryName}`,
+      join(process.cwd(), queryPkg),
+    )
+    lock.importers[routerPkg] = {}
+    lock.importers[queryPkg] = {
+      devDependencies: {
+        [routerName]: {
+          specifier: 'workspace:*',
+          version: `link:../${fw}-router`,
+        },
+      },
+    }
+    ssrPkg.dependencies[routerName] = 'workspace:*'
+    ssrPkg.dependencies[queryName] = 'workspace:*'
+    ssrImporter.dependencies[routerName] = {
+      specifier: 'workspace:*',
+      version: `link:../../${routerPkg}`,
+    }
+    ssrImporter.dependencies[queryName] = {
+      specifier: 'workspace:*',
+      version: `link:../../${queryPkg}`,
+    }
+  }
+  write('benchmarks/ssr/package.json', ssrPkg)
+  write(
+    'pnpm-lock.yaml',
+    `---\nimporters: { .: { packageManagerDependencies: { pnpm: { version: 12.18.0 } } } }\n---\n${JSON.stringify(lock)}\n`,
+  )
+  write(`${store}/lock.yaml`, lock)
+
+  const vueOnly = cpuDependencies(
+    process.cwd(),
+    process.cwd(),
+    ['benchmarks/ssr'],
+    'vue',
+  )
+  assert.deepEqual(vueOnly.packages.sort(), [
+    'packages/router-core',
+    'packages/vue-router',
+    'packages/vue-router-ssr-query',
+  ])
+
+  const all = cpuDependencies(process.cwd(), process.cwd(), ['benchmarks/ssr'])
+  assert.deepEqual(all.packages.sort(), [
+    'packages/react-router',
+    'packages/react-router-ssr-query',
+    'packages/router-core',
+    'packages/solid-router',
+    'packages/solid-router-ssr-query',
+    'packages/vue-router',
+    'packages/vue-router-ssr-query',
+  ])
 })

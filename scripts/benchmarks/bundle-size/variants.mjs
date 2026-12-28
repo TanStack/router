@@ -9,7 +9,7 @@ import {
   collectChanges,
   currentOverlay,
   repoRoot,
-  resolveMergeBase,
+  resolveVariantBase,
 } from './git-diff.mjs'
 import {
   buildScenario,
@@ -17,10 +17,17 @@ import {
   resolveBundleFiles,
   resolveManifestBundleFiles,
 } from './measure.mjs'
+import {
+  CACHE_VERSION,
+  packageInputHash,
+  readToolchainHash,
+  scenarioPackageDirs,
+  verifiedPackageHash,
+  workRoot,
+} from './package-inputs.mjs'
 
-export const workRoot = path.join(repoRoot, 'benchmarks/bundle-size/.work')
-// Bump when the variant build or cache layout changes so cached builds are rebuilt.
-const CACHE_VERSION = '4'
+export { scenarioPackageDirs, workRoot }
+
 const MAX_CACHED_BUILDS_PER_PACKAGE = 40
 // Builds used within the last hour are kept so long runs never prune their own inputs.
 const CACHE_GRACE_MS = 60 * 60 * 1000
@@ -49,54 +56,6 @@ export function resolveVariantScenarios(value) {
   return scenarios
 }
 
-/** @type {Map<string, {dir: string, json: any}> | undefined} */
-let workspacePackages
-
-/** Workspace packages by name, with repo-relative dirs. */
-function readWorkspacePackages() {
-  if (!workspacePackages) {
-    workspacePackages = new Map()
-    for (const entry of fs.readdirSync(path.join(repoRoot, 'packages'))) {
-      const file = path.join(repoRoot, 'packages', entry, 'package.json')
-      if (fs.existsSync(file)) {
-        const json = JSON.parse(fs.readFileSync(file, 'utf8'))
-        workspacePackages.set(json.name, { dir: `packages/${entry}`, json })
-      }
-    }
-  }
-  return workspacePackages
-}
-
-/**
- * Repo-relative dirs of the workspace packages that the scenarios' runtime
- * packages (`packageName` and `buildProjects`) depend on, transitively.
- * @param {Array<{packageName: string, buildProjects?: string[]}>} scenarios
- */
-export function scenarioPackageDirs(scenarios) {
-  const packages = readWorkspacePackages()
-  const pending = scenarios.flatMap((scenario) => [
-    scenario.packageName,
-    ...(scenario.buildProjects || []),
-  ])
-  /** @type {Set<string>} */
-  const dirs = new Set()
-  while (pending.length > 0) {
-    const entry = packages.get(/** @type {string} */ (pending.pop()))
-    if (!entry || dirs.has(entry.dir)) {
-      continue
-    }
-    dirs.add(entry.dir)
-    for (const field of [
-      'dependencies',
-      'peerDependencies',
-      'optionalDependencies',
-    ]) {
-      pending.push(...Object.keys(entry.json[field] || {}))
-    }
-  }
-  return dirs
-}
-
 /**
  * Workspace package dirs whose `dist/` or variant output affects building
  * `scenario` (its runtime closure plus `@tanstack/router-plugin`'s closure for
@@ -111,95 +70,6 @@ export function scenarioCachePackageDirs(scenario) {
   )
 }
 
-/** @param {string} dir */
-function listFiles(dir) {
-  if (!fs.existsSync(dir)) {
-    return []
-  }
-  return fs
-    .readdirSync(dir, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => path.join(entry.parentPath, entry.name))
-}
-
-/**
- * @param {string} file
- * @param {Overlay} overlay
- */
-function readWithOverlay(file, overlay) {
-  const content = overlay.get(file)
-  return content !== undefined ? content : fs.readFileSync(file, 'utf8')
-}
-
-/** @type {Buffer | undefined} */
-let toolchainHash
-
-/**
- * The lockfile pins vite, rolldown, `@tanstack/vite-config` and TypeScript;
- * root and benchmark tsconfigs configure compilation. Pre-hashed once so we
- * don't keep or re-hash the full lockfile on every cache lookup.
- */
-function readToolchainHash() {
-  if (!toolchainHash) {
-    const hash = createHash('sha256')
-    for (const file of [
-      'pnpm-lock.yaml',
-      'tsconfig.json',
-      'benchmarks/bundle-size/tsconfig.json',
-    ]) {
-      hash.update(fs.readFileSync(path.join(repoRoot, file)))
-      hash.update('\0')
-    }
-    toolchainHash = hash.digest()
-  }
-  return toolchainHash
-}
-
-/**
- * Hashes everything that can change a package build: the toolchain
- * (`pnpm-lock.yaml` and the root `tsconfig.json`), top-level config files,
- * `src/`, and the overlay.
- * @param {string} packageDir absolute
- * @param {Overlay} overlay
- */
-function packageInputHash(packageDir, overlay) {
-  const hash = createHash('sha256')
-    .update(CACHE_VERSION)
-    .update(readToolchainHash())
-  const topLevel = fs
-    .readdirSync(packageDir, { withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => path.join(packageDir, entry.name))
-  const srcDir = path.join(packageDir, 'src')
-  const files = new Set([...topLevel, ...listFiles(srcDir)])
-  for (const file of overlay.keys()) {
-    if (file.startsWith(srcDir + path.sep)) {
-      files.add(file)
-    }
-  }
-  for (const file of [...files].sort()) {
-    const content = readWithOverlay(file, overlay)
-    hash.update(`\0${path.relative(packageDir, file)}\0`)
-    hash.update(content === null ? '\0deleted' : content)
-  }
-  return hash.digest('hex').slice(0, 16)
-}
-
-/** @param {unknown[]} plugins */
-async function flattenPlugins(plugins) {
-  /** @type {any[]} */
-  const result = []
-  for (const item of plugins) {
-    const plugin = await item
-    if (Array.isArray(plugin)) {
-      result.push(...(await flattenPlugins(plugin)))
-    } else if (plugin) {
-      result.push(plugin)
-    }
-  }
-  return result
-}
-
 const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mts', '.mjs']
 
 /**
@@ -210,7 +80,6 @@ const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mts', '.mjs']
 function overlayPlugin(overlay) {
   return {
     name: 'bundle-size-overlay',
-    enforce: /** @type {const} */ ('pre'),
     /**
      * @param {string} source
      * @param {string | undefined} importer
@@ -301,7 +170,7 @@ async function transpileTscOutput(packageDir, tsconfigFile, outRoot, overlay) {
     if (file.endsWith('.d.ts')) {
       continue
     }
-    const content = /** @type {string} */ (readWithOverlay(file, overlay))
+    const content = overlay.get(file) ?? fs.readFileSync(file, 'utf8')
     const preserveJsx =
       compilerOptions.jsx === ts.JsxEmit.Preserve && /\.[jt]sx$/.test(file)
     const outFile = path
@@ -396,8 +265,31 @@ export async function buildPackageVariant(packageDir, overlay) {
   return { outDir, cached: false, durationMs: performance.now() - started }
 }
 
-/** @type {Map<string, {vite: any, config: any, plugins: any[], tscProject: string | undefined}>} */
-const loadedPackageConfigs = new Map()
+/**
+ * Copies files that the package publishes as source, such as Start's default
+ * entries, from disk plus `overlay`.
+ * @param {{from: string, to: string}} copy the package's tsdown `copy` option
+ * @param {string} absoluteDir
+ * @param {string} outDir stands in for `dist`
+ * @param {Overlay} overlay
+ */
+function copyOverlaid({ from, to }, absoluteDir, outDir, overlay) {
+  const target = path.join(outDir, path.relative('dist', to))
+  const pattern = path.join(absoluteDir, from)
+  const files = new Set([
+    ...fs.globSync(pattern),
+    ...[...overlay.keys()].filter((file) => path.matchesGlob(file, pattern)),
+  ])
+  fs.mkdirSync(target, { recursive: true })
+  for (const file of files) {
+    const content = overlay.has(file)
+      ? overlay.get(file)
+      : fs.readFileSync(file)
+    if (content != null) {
+      fs.writeFileSync(path.join(target, path.basename(file)), content)
+    }
+  }
+}
 
 /**
  * @param {string} packageDir repo-relative
@@ -406,66 +298,44 @@ const loadedPackageConfigs = new Map()
  * @param {Overlay} overlay
  */
 async function buildPackageInto(packageDir, absoluteDir, outDir, overlay) {
+  const configFile = path.join(absoluteDir, 'tsdown.config.ts')
+  if (!fs.existsSync(configFile)) {
+    throw new Error(`No tsdown config found in ${packageDir}`)
+  }
+  const { build } = await import('tsdown')
+  // Plugins read the cwd when the config creates them.
   const previousCwd = process.cwd()
   process.chdir(absoluteDir)
   try {
-    let cached = loadedPackageConfigs.get(absoluteDir)
-    if (!cached) {
-      const requireFromPackage = createRequire(
-        path.join(absoluteDir, 'package.json'),
-      )
-      const vite = await import(
-        pathToFileURL(requireFromPackage.resolve('vite')).href
-      )
-      const configFile = ['vite.config.ts', 'vite.config.mts', 'vite.config.js']
-        .map((name) => path.join(absoluteDir, name))
-        .find((file) => fs.existsSync(file))
-      if (!configFile) {
-        throw new Error(`No Vite config found in ${packageDir}`)
-      }
-      const loaded = await vite.loadConfigFromFile(
-        { command: 'build', mode: 'production' },
-        configFile,
-        absoluteDir,
-        'silent',
-      )
-      const config = loaded.config
-      const plugins = (await flattenPlugins(config.plugins || [])).filter(
-        (plugin) => !/dts/.test(plugin.name || ''),
-      )
-      if (!config.build?.lib) {
-        throw new Error(`${packageDir} is not built in Vite library mode`)
-      }
-      const packageJson = JSON.parse(
-        fs.readFileSync(path.join(absoluteDir, 'package.json'), 'utf8'),
-      )
-      const tscProject = /\btsc\s+-p\s+(\S+)/.exec(
-        packageJson.scripts?.build || '',
-      )?.[1]
-      cached = { vite, config, plugins, tscProject }
-      loadedPackageConfigs.set(absoluteDir, cached)
-    }
-
-    await cached.vite.build({
-      ...cached.config,
-      configFile: false,
-      root: absoluteDir,
-      mode: 'production',
-      logLevel: 'silent',
-      plugins: [overlayPlugin(overlay), ...cached.plugins],
-      build: {
-        ...cached.config.build,
-        outDir,
-        emptyOutDir: true,
-        lib: { ...cached.config.build.lib, formats: ['es'] },
-      },
+    const { default: config } = await import(pathToFileURL(configFile).href)
+    await build({
+      ...config,
+      config: false,
+      cwd: absoluteDir,
+      format: 'esm',
+      // Same depth as `dist/esm`, which the scenarios resolve.
+      outDir: path.join(outDir, 'esm'),
+      clean: false,
+      copy: undefined,
+      dts: false,
+      logLevel: 'error',
+      plugins: [overlayPlugin(overlay), config.plugins],
     })
-
-    if (cached.tscProject) {
-      await transpileTscOutput(absoluteDir, cached.tscProject, outDir, overlay)
+    if (config.copy) {
+      copyOverlaid(config.copy, absoluteDir, outDir, overlay)
     }
   } finally {
     process.chdir(previousCwd)
+  }
+
+  const packageJson = JSON.parse(
+    fs.readFileSync(path.join(absoluteDir, 'package.json'), 'utf8'),
+  )
+  const tscProject = /\btsc\s+-p\s+(\S+)/.exec(
+    packageJson.scripts?.build || '',
+  )?.[1]
+  if (tscProject) {
+    await transpileTscOutput(absoluteDir, tscProject, outDir, overlay)
   }
 }
 
@@ -493,17 +363,17 @@ export async function buildPackageVariants(packageDirs, overlay, log) {
 }
 
 /**
- * Diffs package sources against the merge-base of HEAD and `ref`, dropping
+ * Diffs package sources against the selected baseline, dropping
  * changes to packages that none of the scenarios depend on.
  * @param {object} options
- * @param {string} options.ref
+ * @param {string} [options.ref]
  * @param {any[]} options.scenarios entries from SCENARIOS
  * @param {string} [options.paths] comma-separated git pathspecs
  * @param {number} [options.unified] diff context lines
  * @param {(message: string) => void} options.log
  */
 export function collectVariantChanges({ ref, scenarios, paths, unified, log }) {
-  const base = resolveMergeBase(ref)
+  const base = resolveVariantBase(ref, log)
   const used = scenarioPackageDirs(scenarios)
   const allChanges = collectChanges({ base, paths, unified })
   const changes = allChanges.filter((change) => used.has(change.packageDir))
@@ -515,7 +385,6 @@ export function collectVariantChanges({ ref, scenarios, paths, unified, log }) {
         .map((change) => change.packageDir),
     ),
   ]
-  log(`base: ${base.slice(0, 12)} (merge-base of HEAD and ${ref})`)
   log(
     `changed packages: ${packageDirs.length === 0 ? 'none' : packageDirs.map((dir) => `${dir} (${changes.filter((change) => change.packageDir === dir).length} files)`).join(', ')}`,
   )
@@ -745,18 +614,34 @@ function listScenarioFiles(dir) {
 }
 
 /**
- * Hashes every input that affects a scenario build: toolchain, scenario
- * fixture files, variant package output hashes, and unchanged dependency
- * `dist/` stats (so `nx build` invalidates cached scenarios immediately).
+ * Validate shared builds even for uncached TanStack Start scenarios.
+ * @param {any} scenario
+ * @param {Map<string, string>} packageOutDirs
+ */
+function verifyScenarioPackages(scenario, packageOutDirs) {
+  const hash = createHash('sha256')
+  for (const dir of [...scenarioCachePackageDirs(scenario)].sort()) {
+    const variant = packageOutDirs.get(dir)
+    hash.update(
+      variant
+        ? `\0v:${dir}=${path.basename(variant)}`
+        : `\0d:${dir}=${verifiedPackageHash(dir, scenario.id)}`,
+    )
+  }
+  return hash.digest()
+}
+
+/**
  * @param {any} scenario
  * @param {string} root
- * @param {Map<string, string>} packageOutDirs
+ * @param {Buffer} packageHash
  * @param {boolean} sourcemaps
  */
-function scenarioInputHash(scenario, root, packageOutDirs, sourcemaps) {
+function scenarioInputHash(scenario, root, packageHash, sourcemaps) {
   const hash = createHash('sha256')
     .update(CACHE_VERSION)
     .update(readToolchainHash())
+    .update(packageHash)
     // Cached results include compressed sizes from Node's zlib and brotli.
     .update(`\0${process.versions.zlib}\0${process.versions.brotli}`)
     .update(`\0${scenario.id}\0${sourcemaps ? '1' : '0'}`)
@@ -766,26 +651,6 @@ function scenarioInputHash(scenario, root, packageOutDirs, sourcemaps) {
     hash.update(fs.readFileSync(file))
   }
 
-  for (const pkgDir of [...scenarioCachePackageDirs(scenario)].sort()) {
-    const variantDir = packageOutDirs.get(pkgDir)
-    if (variantDir) {
-      hash.update(`\0v:${pkgDir}=${path.basename(variantDir)}`)
-      continue
-    }
-    const absolutePkg = path.join(repoRoot, pkgDir)
-    hash.update(`\0d:${pkgDir}\0`)
-    const pkgJson = path.join(absolutePkg, 'package.json')
-    if (fs.existsSync(pkgJson)) {
-      hash.update(fs.readFileSync(pkgJson))
-    }
-    const distDir = path.join(absolutePkg, 'dist')
-    for (const file of listFiles(distDir).sort()) {
-      const stat = fs.statSync(file)
-      hash.update(
-        `\0${path.relative(distDir, file)}:${stat.size}:${Math.trunc(stat.mtimeMs)}`,
-      )
-    }
-  }
   return hash.digest('hex').slice(0, 16)
 }
 
@@ -864,10 +729,29 @@ export async function measureScenarioVariant({
     'scenarios',
     scenario.outDir || scenario.dir,
   )
+  const packageHash = verifyScenarioPackages(scenario, packageOutDirs)
   const plugins =
     packageOutDirs.size > 0 || sourcemaps
       ? [variantPlugin(packageOutDirs, { sourcemaps })]
       : []
+
+  /**
+   * @param {string} outDir
+   * @param {boolean} write
+   */
+  async function build(outDir, write) {
+    const output = await buildScenario({
+      root,
+      outDir,
+      scenario,
+      sourcemap: sourcemaps,
+      plugins,
+      write,
+    })
+    // Never cache a result if the shared builds changed while Vite read them.
+    verifyScenarioPackages(scenario, packageOutDirs)
+    return output
+  }
 
   if (scenario.packageName.endsWith('-start')) {
     // Multi-environment Start builds write to disk because their plugins read
@@ -877,13 +761,7 @@ export async function measureScenarioVariant({
       label,
       scenario.outDir || scenario.dir,
     )
-    await buildScenario({
-      root,
-      outDir,
-      scenario,
-      sourcemap: sourcemaps,
-      plugins,
-    })
+    await build(outDir, true)
     const bundle = await resolveBundleFiles({ outDir, scenario })
     const { sizes, initialSizes } = measureFileSizes(
       bundle.manifestOutDir,
@@ -915,7 +793,7 @@ export async function measureScenarioVariant({
     }
   }
 
-  const hash = scenarioInputHash(scenario, root, packageOutDirs, sourcemaps)
+  const hash = scenarioInputHash(scenario, root, packageHash, sourcemaps)
   const cachedOutDir = path.join(cacheDir, hash)
   const resultFile = path.join(cachedOutDir, 'result.json')
 
@@ -933,14 +811,7 @@ export async function measureScenarioVariant({
     }
   }
 
-  const output = await buildScenario({
-    root,
-    outDir: cachedOutDir,
-    scenario,
-    sourcemap: sourcemaps,
-    plugins,
-    write: false,
-  })
+  const output = await build(cachedOutDir, false)
   const items = Array.isArray(output)
     ? output.flatMap((entry) => entry.output)
     : output?.output || []

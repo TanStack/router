@@ -54,29 +54,23 @@ function build(
     })
   }
   const vite = 'node_modules/vite/bin/vite.js'
+  const tsdown = join(root, 'node_modules/tsdown/dist/run.mjs')
   for (const project of packages) {
     const cwd = join(root, project)
-    const bin = fs.existsSync(join(cwd, vite))
-      ? join(cwd, vite)
-      : join(root, vite)
     const script = readPackage(cwd).scripts?.build
     // Never run package scripts from the source revision.
     switch (script) {
-      case 'vite build':
-        run(cwd, bin, 'build')
+      case 'tsdown':
+        run(cwd, tsdown)
         break
-      case 'vite build && tsc -p tsconfig.build.json':
-        run(cwd, bin, 'build')
+      case 'tsdown && tsc -p tsconfig.build.json':
+        run(cwd, tsdown)
         run(
           cwd,
           join(root, 'node_modules/@typescript/native/bin/tsc'),
           '-p',
           'tsconfig.build.json',
         )
-        break
-      case 'vite build && vite build -c vite.config.server-entry.ts':
-        run(cwd, bin, 'build')
-        run(cwd, bin, 'build', '-c', 'vite.config.server-entry.ts')
         break
       default:
         throw new Error(`Unsupported build for ${project}: ${script}`)
@@ -268,7 +262,13 @@ export async function withCpuRevisions<T>(
   try {
     const source = join(temp, 'harness')
     fs.mkdirSync(source)
-    const inputs = ['.nvmrc', 'package.json', 'pnpm-lock.yaml', 'tsconfig.json']
+    const inputs = [
+      '.nvmrc',
+      'package.json',
+      'pnpm-lock.yaml',
+      'tsconfig.json',
+      'scripts/tsdown-config.js',
+    ]
     archiveRevision(
       repo,
       harness,

@@ -27,7 +27,10 @@ export function SlotRenderProp() {
 
       <div style={{ fontSize: '12px', marginBottom: '8px' }}>
         instance:{' '}
-        <span data-testid="rsc-param-slot-render-prop-instance">
+        <span
+          data-testid="rsc-param-slot-render-prop-instance"
+          suppressHydrationWarning
+        >
           {instanceId.current}
         </span>
       </div>
