@@ -51,6 +51,37 @@ const CROSS_REFERENCE_HEADER = getCrossReferenceHeader(
 const INITIAL_CODE_UNITS =
   CROSS_REFERENCE_HEADER.length + minifiedTsrBootStrapScript.length
 
+// Seroval embeds helper constructors via Function.prototype.toString. When a
+// runtime cannot return function source (for example a Bun AOT build with
+// --no-compile-function-source), the initial chunk can contain a literal
+// `[native code]` placeholder and reach the browser as a script that does
+// not parse, so hydration fails only on the client. Parse-check the initial
+// chunk before queueing it; the Function constructor parses without
+// executing. Runtimes that ban code generation (for example Cloudflare
+// Workers) throw an EvalError instead, and validation is skipped there
+// rather than failing every request.
+let canParseSerializedSource: boolean | undefined
+
+function parseSerializedSourceError(
+  source: string,
+): SyntaxError | undefined {
+  if (canParseSerializedSource === false) {
+    return undefined
+  }
+  try {
+    new Function(source)
+    canParseSerializedSource = true
+    return undefined
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      canParseSerializedSource = true
+      return error
+    }
+    canParseSerializedSource = false
+    return undefined
+  }
+}
+
 export const HydrationScriptOutputState = {
   Waiting: 0,
   Ready: 1,
@@ -562,6 +593,18 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
     let serialized = initial ? ROUTER_PREFIX + data : data
     if (wrap) {
       serialized = PROMISE_PREFIX + serialized + ')'
+    }
+    if (initial) {
+      const parseError = parseSerializedSourceError(serialized)
+      if (parseError) {
+        const error = new Error(
+          'SSR hydration script is not valid JavaScript: ' +
+            parseError.message,
+        )
+        console.error('Serialization error:', error)
+        this.fail(error)
+        return false
+      }
     }
     return this.pushSource(serialized)
   }

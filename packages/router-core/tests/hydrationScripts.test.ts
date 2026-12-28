@@ -784,6 +784,43 @@ describe('hydration script completion and failure', () => {
     }
   })
 
+  test('fails instead of queueing an initial serialized source that does not parse', () => {
+    const scripts = createHydrationScripts(undefined, [])
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => {})
+
+    try {
+      const pushed = scripts.pushSerializedSource(
+        '($R[0]={stream:($R[1]=() => { [native code] })()})',
+        true,
+        false,
+      )
+
+      expect(pushed).toBe(false)
+      const output = scripts.claimOutput()
+      expect(output.state).toBe(HydrationScriptOutputState.Failed)
+      expect((output.error as Error).message).toContain(
+        'not valid JavaScript',
+      )
+      expect(scripts.takeInitialHydrationScriptTags()).toBeUndefined()
+      expect(consoleError).toHaveBeenCalledOnce()
+    } finally {
+      consoleError.mockRestore()
+      scripts.cleanup()
+    }
+  })
+
+  test('queues an initial serialized source that only mentions [native code] in a string', () => {
+    const { scripts, output } = createReadyOutput()
+
+    expect(
+      scripts.pushSerializedSource('({note:"[native code]"})', true, false),
+    ).toBe(true)
+    expect(decodeChunks(drainChunks(output))).toContain('[native code]')
+    scripts.cleanup()
+  })
+
   test('reports the regular backlog guard synchronously', () => {
     const { scripts, output } = createReadyOutput()
     const source = 'x'.repeat(1024 * 1024)
