@@ -5564,6 +5564,58 @@ describe('Link', () => {
     expect(mock).toHaveBeenCalledTimes(1)
   })
 
+  test('Link.preload="render" preloads each changed destination only once', async () => {
+    const [postId, setPostId] = Solid.createSignal('first')
+    const [tab, setTab] = Solid.createSignal('details')
+    const [preload, setPreload] = Solid.createSignal<false | 'render'>('render')
+    const rootRoute = createRootRoute()
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: () => (
+        <Link
+          to="/posts/$postId"
+          params={{ postId: postId() }}
+          search={{ tab: tab() }}
+          preload={preload()}
+        >
+          Post
+        </Link>
+      ),
+    })
+    const postsRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/posts/$postId',
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute, postsRoute]),
+      history,
+    })
+    const preloadRouteSpy = vi.spyOn(router, 'preloadRoute')
+
+    render(() => <RouterProvider router={router} />)
+
+    const link = await screen.findByRole('link', { name: 'Post' })
+    await waitFor(() => expect(preloadRouteSpy).toHaveBeenCalledTimes(1))
+
+    setPostId('second')
+    await waitFor(() => {
+      expect(link).toHaveAttribute('href', '/posts/second?tab=details')
+      expect(preloadRouteSpy).toHaveBeenCalledTimes(2)
+    })
+
+    setTab('summary')
+    await waitFor(() => {
+      expect(link).toHaveAttribute('href', '/posts/second?tab=summary')
+      expect(preloadRouteSpy).toHaveBeenCalledTimes(3)
+    })
+
+    setPreload(false)
+    setPreload('render')
+    await Promise.resolve()
+    expect(preloadRouteSpy).toHaveBeenCalledTimes(3)
+  })
+
   test.each([undefined, false, 'render', 'viewport'] as const)(
     'Link.preload="%s" should not preload on focus, hover, or touchstart',
     async (preloadMode) => {

@@ -378,12 +378,12 @@ export function useLinkProps<
     }, preloadDelay)
   }
 
-  // Preload side effects: `render` preloads once per link, `viewport` watches
+  // Preload side effects: `render` preloads once per href, `viewport` watches
   // the element. The cleanup also cancels a pending intent timer.
   // eslint-disable-next-line react-hooks/rules-of-hooks
   React.useEffect(() => {
-    if (preload === 'render' && !innerRef.r) {
-      innerRef.r = true
+    if (preload === 'render' && href && innerRef.r !== href) {
+      innerRef.r = href
       runPreload()
       return
     }
@@ -639,11 +639,11 @@ function getServerLinkProps(
   )
 }
 
-// A Link's own ref also holds its pending intent preload timer and render-preload flag.
+// A Link's own ref also holds its pending intent preload timer and last render-preload href.
 type LinkRef = React.RefObject<Element | null> & {
   preload?: () => void
   t?: ReturnType<typeof setTimeout>
-  r?: boolean
+  r?: string
 }
 export const composeHandlers = (
   first: React.EventHandler<any> | undefined,
