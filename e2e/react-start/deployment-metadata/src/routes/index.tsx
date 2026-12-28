@@ -56,6 +56,10 @@ function Home() {
       <Link to="/split" data-testid="link-split">
         Split route
       </Link>
+
+      <Link to="/static" data-testid="link-static">
+        Static server function
+      </Link>
     </div>
   )
 }

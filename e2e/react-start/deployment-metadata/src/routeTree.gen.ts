@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as FormRouteImport } from './routes/form'
 import { Route as SplitRouteImport } from './routes/split'
+import { Route as StaticRouteImport } from './routes/static'
 import { Route as ApiUserFetchRouteImport } from './routes/api/user-fetch'
 
 const IndexRoute = IndexRouteImport.update({
@@ -29,6 +30,11 @@ const SplitRoute = SplitRouteImport.update({
   path: '/split',
   getParentRoute: () => rootRouteImport,
 } as any)
+const StaticRoute = StaticRouteImport.update({
+  id: '/static',
+  path: '/static',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiUserFetchRoute = ApiUserFetchRouteImport.update({
   id: '/api/user-fetch',
   path: '/api/user-fetch',
@@ -39,12 +45,14 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/form': typeof FormRoute
   '/split': typeof SplitRoute
+  '/static': typeof StaticRoute
   '/api/user-fetch': typeof ApiUserFetchRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/form': typeof FormRoute
   '/split': typeof SplitRoute
+  '/static': typeof StaticRoute
   '/api/user-fetch': typeof ApiUserFetchRoute
 }
 export interface FileRoutesById {
@@ -52,20 +60,22 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/form': typeof FormRoute
   '/split': typeof SplitRoute
+  '/static': typeof StaticRoute
   '/api/user-fetch': typeof ApiUserFetchRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/form' | '/split' | '/api/user-fetch'
+  fullPaths: '/' | '/form' | '/split' | '/static' | '/api/user-fetch'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/form' | '/split' | '/api/user-fetch'
-  id: '__root__' | '/' | '/form' | '/split' | '/api/user-fetch'
+  to: '/' | '/form' | '/split' | '/static' | '/api/user-fetch'
+  id: '__root__' | '/' | '/form' | '/split' | '/static' | '/api/user-fetch'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   FormRoute: typeof FormRoute
   SplitRoute: typeof SplitRoute
+  StaticRoute: typeof StaticRoute
   ApiUserFetchRoute: typeof ApiUserFetchRoute
 }
 
@@ -92,6 +102,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SplitRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/static': {
+      id: '/static'
+      path: '/static'
+      fullPath: '/static'
+      preLoaderRoute: typeof StaticRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/user-fetch': {
       id: '/api/user-fetch'
       path: '/api/user-fetch'
@@ -106,6 +123,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   FormRoute: FormRoute,
   SplitRoute: SplitRoute,
+  StaticRoute: StaticRoute,
   ApiUserFetchRoute: ApiUserFetchRoute,
 }
 export const routeTree = rootRouteImport

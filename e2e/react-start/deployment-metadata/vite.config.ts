@@ -35,7 +35,14 @@ export default defineConfig({
     : undefined,
   plugins: [
     withDeploymentMetadata && fakeDeploymentProvider(),
-    tanstackStart(),
+    tanstackStart({
+      pages: [{ path: '/static' }],
+      prerender: {
+        enabled: true,
+        crawlLinks: false,
+        autoStaticPathsDiscovery: false,
+      },
+    }),
     viteReact(),
   ],
 })

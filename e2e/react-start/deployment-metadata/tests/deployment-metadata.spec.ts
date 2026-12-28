@@ -38,6 +38,20 @@ test.describe('deployment metadata', () => {
     })
   }
 
+  test('attaches the header carrier to static server function results', async ({
+    page,
+  }) => {
+    await gotoHydrated(page)
+
+    const request = page.waitForRequest((request) =>
+      request.url().includes('/__tsr/staticServerFnCache/'),
+    )
+    await page.getByTestId('link-static').click()
+
+    expect((await request).headers()[HEADER_CARRIER]).toBe(DEPLOYMENT_ID)
+    await expect(page.getByTestId('static-result')).toHaveText('static result')
+  })
+
   test('does not attach the carrier to non-server-function requests', async ({
     page,
   }) => {
@@ -71,6 +85,20 @@ test.describe('no deployment metadata', () => {
       await expect(page.getByTestId(`result-${method}`)).toHaveText(MISSING)
     })
   }
+
+  test('does not attach a carrier to static server function results', async ({
+    page,
+  }) => {
+    await gotoHydrated(page)
+
+    const request = page.waitForRequest((request) =>
+      request.url().includes('/__tsr/staticServerFnCache/'),
+    )
+    await page.getByTestId('link-static').click()
+
+    expect((await request).headers()[HEADER_CARRIER]).toBeUndefined()
+    await expect(page.getByTestId('static-result')).toHaveText('static result')
+  })
 })
 
 test.describe('server function form without JavaScript', () => {
