@@ -42,6 +42,15 @@ function createScrollRestorationCache() {
 
 const scrollRestorationCache = /* @__PURE__ */ createScrollRestorationCache()
 const scrollRestorationIdAttribute = 'data-scroll-restoration-id'
+const scrollRestorationIdSelectorPrefix = `[${scrollRestorationIdAttribute}="`
+const carriedSourceElements = new WeakMap<
+  AnyRouter,
+  { key: string; elements: Map<string, Element> }
+>()
+
+function isScrollRestorationIdSelector(selector: string) {
+  return selector.startsWith(scrollRestorationIdSelectorPrefix)
+}
 
 /**
  * The default `getKey` function for `useScrollRestoration`.
@@ -201,12 +210,33 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
       true,
     )
     router.subscribe('onBeforeLoad', (event) => {
+      carriedSourceElements.delete(router)
       if (event.fromLocation) {
-        snapshotCurrentScrollTargets(getKey(event.fromLocation))
+        const fromKey = getKey(event.fromLocation)
+        snapshotCurrentScrollTargets(fromKey)
+        const fromEntries = scrollRestorationCache[fromKey]
+        if (fromEntries) {
+          const elements = new Map<string, Element>()
+          for (const elementSelector in fromEntries) {
+            if (
+              elementSelector !== windowScrollTarget &&
+              !isScrollRestorationIdSelector(elementSelector)
+            ) {
+              const element = getElement(elementSelector)
+              if (element) {
+                elements.set(elementSelector, element)
+              }
+            }
+          }
+          if (elements.size > 0) {
+            carriedSourceElements.set(router, { key: fromKey, elements })
+          }
+        }
       }
       trackedScrollTargets.clear()
     })
     addEventListener('pagehide', () => {
+      carriedSourceElements.delete(router)
       // Allow native restoration on reload or a later return to this entry.
       // Reset even when entering BFCache: the cached document may be evicted.
       // Do this first so a failing getKey/snapshot cannot leave it in manual mode.
@@ -255,6 +285,8 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
     const shouldResetScroll = scroll.n
     const hashNavigation = scroll.h
     let scrollToTopElements: Set<Element> | undefined
+    const carriedFrom = carriedSourceElements.get(router)
+    carriedSourceElements.delete(router)
     trackedScrollTargets.clear()
     scroll.n = true
     scroll.h = false
@@ -283,6 +315,14 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
           } else {
             const element = getElement(elementSelector)
             if (!element) {
+              continue
+            }
+
+            if (
+              !isScrollRestorationIdSelector(elementSelector) &&
+              (carriedFrom?.key !== fromCacheKey ||
+                carriedFrom.elements.get(elementSelector) !== element)
+            ) {
               continue
             }
 
