@@ -1229,7 +1229,7 @@ describe('createStartHandler redirect safety', () => {
         setCookie('entry', 'visited')
         const response = await handler(request, options)
         expect(getResponseStatus()).toBe(308)
-        expect(getResponseHeader('location')).toBe('http://localhost/target')
+        expect(getResponseHeader('location')).toBe('/target')
         expect(getResponseHeaders().getSetCookie()).toEqual([
           'entry=visited; Path=/',
         ])
@@ -3673,7 +3673,7 @@ describe('createStartHandler router initialization', () => {
 
     expect(response.status).toBe(308)
     expect(response.headers.get('location')).toBe(
-      'http://localhost/_serverFn/test?space=a+b',
+      '/_serverFn/test?space=a+b',
     )
     expect(startMocks.serverFnCalls).toHaveLength(0)
   })

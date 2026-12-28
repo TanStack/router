@@ -671,7 +671,11 @@ export function createStartHandler<TRegister = Register>(
         const normalized = getNormalizedURL(requestUrl)
         url = normalized.url
         if (normalized.handledProtocolRelativeURL) {
-          return finalizeResponse(Response.redirect(url, 308), event)
+          const location = `${url.pathname}${url.search}`
+          return finalizeResponse(
+            new Response(null, { headers: { Location: location }, status: 308 }),
+            event,
+          )
         }
       }
 
