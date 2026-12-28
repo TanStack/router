@@ -1,6 +1,6 @@
 import { createRspackPlugin } from 'unplugin'
 
-import { configSchema, getConfig } from './core/config'
+import { configSchema, parseConfig } from './core/config'
 import { createRouterCodeSplitterPlugin } from './core/router-code-splitter-plugin'
 import { createRouterGeneratorPlugin } from './core/router-generator-plugin'
 import { unpluginRouterComposedFactory } from './core/router-composed-plugin'
@@ -20,7 +20,7 @@ function parseLazyOptions(
   options: RspackRouterPluginOptions | undefined,
 ): RouterPluginOptions {
   return typeof options === 'function'
-    ? () => getConfig(options(), process.cwd())
+    ? () => parseConfig(options(), process.cwd())
     : options
 }
 

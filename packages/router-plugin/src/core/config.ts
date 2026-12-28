@@ -2,6 +2,7 @@ import { z } from 'zod'
 import {
   configSchema as generatorConfigSchema,
   getConfig as getGeneratorConfig,
+  parseConfig as parseGeneratorConfig,
 } from '@tanstack/router-generator'
 import type { ConfigInput as GeneratorConfigInput } from '@tanstack/router-generator'
 import type {
@@ -142,6 +143,12 @@ export type RouterPluginOptions = ConfigInput | (() => ConfigOutput) | undefined
 
 export const getConfig = (inlineConfig: ConfigInput, root: string): Config => {
   const config = getGeneratorConfig(inlineConfig, root)
+
+  return configSchema.parse({ ...inlineConfig, ...config })
+}
+
+export function parseConfig(inlineConfig: ConfigInput, root: string): Config {
+  const config = parseGeneratorConfig(inlineConfig, root)
 
   return configSchema.parse({ ...inlineConfig, ...config })
 }

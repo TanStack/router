@@ -11,6 +11,9 @@ For TypeScript configuration, `ConfigInput` is available from
 options you can supply before defaults are applied. Use `ConfigOutput` for
 configuration returned by `getConfig`.
 
+Use `parseConfig` from `@tanstack/router-generator` to validate and normalize
+configuration supplied directly without loading `tsr.config.json`.
+
 The following options are available for configuring the file-based routing:
 
 - [`routesDirectory` (required)](#routesdirectory-required)

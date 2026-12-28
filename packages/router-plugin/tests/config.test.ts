@@ -1,7 +1,8 @@
 import path from 'node:path'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { rspack } from '@rsbuild/core'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { getConfig } from '../src'
 import { TanStackRouterGeneratorRspack } from '../src/rspack'
 import type { Config } from '../src'
@@ -108,18 +109,30 @@ describe('getConfig', () => {
   })
 })
 
-it('applies generator defaults to lazy Rspack options', async () => {
-  const compiler = rspack({
-    plugins: [TanStackRouterGeneratorRspack(() => ({ disableLogging: true }))],
-  })
+it('applies defaults to lazy Rspack options without loading tsr.config.json', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'router-plugin-config-'))
+  const cwd = vi.spyOn(process, 'cwd').mockReturnValue(root)
 
-  await new Promise<void>((resolve, reject) => {
-    compiler.close((error) => {
-      if (error) {
-        reject(error)
-      } else {
-        resolve()
-      }
+  try {
+    writeFileSync(path.join(root, 'tsr.config.json'), '{"target":"invalid"}')
+    const compiler = rspack({
+      context: root,
+      plugins: [
+        TanStackRouterGeneratorRspack(() => ({ disableLogging: true })),
+      ],
     })
-  })
+
+    await new Promise<void>((resolve, reject) => {
+      compiler.close((error) => {
+        if (error) {
+          reject(error)
+        } else {
+          resolve()
+        }
+      })
+    })
+  } finally {
+    cwd.mockRestore()
+    rmSync(root, { recursive: true, force: true })
+  }
 })

@@ -1,6 +1,7 @@
 export {
   configSchema,
   getConfig,
+  parseConfig,
   resolveConfigPath,
   baseConfigSchema,
 } from './config'

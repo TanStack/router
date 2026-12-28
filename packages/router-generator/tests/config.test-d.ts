@@ -1,5 +1,9 @@
 import { expectTypeOf, test } from 'vitest'
-import { configSchema, getConfig } from '@tanstack/router-generator'
+import {
+  configSchema,
+  getConfig,
+  parseConfig,
+} from '@tanstack/router-generator'
 import type {
   Config,
   ConfigInput,
@@ -17,6 +21,8 @@ test('generator config input and output match the schema', () => {
 
   expectTypeOf(getConfig).parameter(0).toEqualTypeOf<ConfigInput | undefined>()
   expectTypeOf(getConfig).returns.toEqualTypeOf<ConfigOutput>()
+  expectTypeOf(parseConfig).parameter(0).toEqualTypeOf<unknown>()
+  expectTypeOf(parseConfig).returns.toEqualTypeOf<ConfigOutput>()
   expectTypeOf<ConfigInput['routesDirectory']>().toEqualTypeOf<
     string | undefined
   >()

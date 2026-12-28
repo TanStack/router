@@ -211,32 +211,34 @@ export function resolveConfigPath({ configDirectory }: ResolveParams) {
 
 export function getConfig(
   inlineConfig: ConfigInput = {},
-  configDirectory?: string,
+  configDirectory = process.cwd(),
 ): Config {
-  if (configDirectory === undefined) {
-    configDirectory = process.cwd()
-  }
   const configFilePathJson = resolveConfigPath({ configDirectory })
-  const exists = existsSync(configFilePathJson)
 
-  let config: Config
+  if (!existsSync(configFilePathJson)) {
+    return parseConfig(inlineConfig, configDirectory)
+  }
 
-  if (exists) {
-    // Parse file config (allows JSON regex-object form)
-    const fileConfigRaw: unknown = JSON.parse(
-      readFileSync(configFilePathJson, 'utf-8'),
-    )
+  const fileConfigRaw: unknown = JSON.parse(
+    readFileSync(configFilePathJson, 'utf-8'),
+  )
 
-    // Merge raw configs (inline overrides file), then parse once to apply defaults
-    // This ensures file config values aren't overwritten by inline defaults
-    const merged = {
+  // Apply defaults only after inline options have overridden file options.
+  return parseConfig(
+    {
       ...(typeof fileConfigRaw === 'object' ? fileConfigRaw : undefined),
       ...inlineConfig,
-    }
-    config = configSchema.parse(merged)
-  } else {
-    config = configSchema.parse(inlineConfig)
-  }
+    },
+    configDirectory,
+  )
+}
+
+/** Validate and normalize supplied options without loading `tsr.config.json`. */
+export function parseConfig(
+  options: unknown,
+  configDirectory = process.cwd(),
+): Config {
+  const config = configSchema.parse(options)
 
   // If typescript is disabled, make sure the generated route tree is a .js file
   if (config.disableTypes) {
