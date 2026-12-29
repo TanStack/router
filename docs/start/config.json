@@ -275,6 +275,10 @@
             {
               "label": "Early Hints",
               "to": "framework/solid/guide/early-hints"
+            },
+            {
+              "label": "CDN Asset URLs",
+              "to": "framework/solid/guide/cdn-asset-urls"
             }
           ]
         }

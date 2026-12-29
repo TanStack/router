@@ -1,9 +1,8 @@
-import { execSync, spawn } from 'node:child_process'
+import { execSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { stripVTControlCharacters } from 'node:util'
-import { appServerReadyPattern } from '@tanstack/router-e2e-utils'
-import { chromium, expect } from '@playwright/test'
+import { startDevServer } from '@tanstack/router-e2e-utils'
+import { chromium } from '@playwright/test'
 import type { FullConfig } from '@playwright/test'
 
 /**
@@ -20,51 +19,6 @@ import type { FullConfig } from '@playwright/test'
  */
 
 const toolchain = process.env.E2E_TOOLCHAIN ?? 'vite'
-
-async function waitForHttpOk(url: string, timeoutMs: number): Promise<void> {
-  const start = Date.now()
-
-  while (true) {
-    if (Date.now() - start > timeoutMs) {
-      throw new Error(`Timed out waiting for ${url}`)
-    }
-    try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(1000) })
-      if (res.ok) return
-    } catch {
-      // ignore
-    }
-    await new Promise((r) => setTimeout(r, 200))
-  }
-}
-
-async function killChild(child: ReturnType<typeof spawn>): Promise<void> {
-  if (child.exitCode !== null || child.killed) return
-  await new Promise<void>((resolve) => {
-    let resolved = false
-    const done = () => {
-      if (resolved) return
-      resolved = true
-      resolve()
-    }
-    child.once('exit', done)
-    child.once('error', done)
-    try {
-      child.kill('SIGTERM')
-    } catch {
-      done()
-      return
-    }
-    setTimeout(() => {
-      try {
-        child.kill('SIGKILL')
-      } catch {
-        // ignore
-      }
-      setTimeout(done, 500)
-    }, 3000)
-  })
-}
 
 function captureBuild(cwd: string): void {
   const buildCommand =
@@ -118,59 +72,20 @@ async function captureDev(cwd: string): Promise<void> {
     if (fs.existsSync(p)) fs.unlinkSync(p)
   }
 
-  const port = 0
-  const logFile = path.resolve(cwd, 'error-dev.log')
-
-  const out = fs.createWriteStream(logFile)
-  const toolchain = process.env.E2E_TOOLCHAIN ?? 'vite'
-  const command =
-    toolchain === 'rsbuild'
-      ? ['exec', 'rsbuild', 'dev', '--port', String(port)]
-      : ['exec', 'vite', 'dev', '--port', String(port)]
-
-  const child = spawn('pnpm', command, {
+  const server = await startDevServer({
     cwd,
-    env: {
-      ...process.env,
-      BEHAVIOR: 'error',
-      PORT: String(port),
-      VITE_SERVER_PORT: String(port),
-      VITE_NODE_ENV: 'test',
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
+    toolchain,
+    env: { BEHAVIOR: 'error', VITE_NODE_ENV: 'test' },
   })
 
-  const logChunks: Array<string> = []
-  const record = (data: Buffer) => {
-    logChunks.push(data.toString())
-    out.write(data)
-  }
-  child.stdout.on('data', record)
-  child.stderr.on('data', record)
-
   try {
-    await expect
-      .poll(
-        () =>
-          appServerReadyPattern.exec(
-            stripVTControlCharacters(logChunks.join('')),
-          )?.groups?.E2E_APP_PORT,
-        { timeout: 30_000 },
-      )
-      .toBeTruthy()
-    const port = appServerReadyPattern.exec(
-      stripVTControlCharacters(logChunks.join('')),
-    )!.groups!.E2E_APP_PORT
-    const baseURL = `http://localhost:${port}`
-    await waitForHttpOk(baseURL, 30_000)
-
     const browser = await chromium.launch()
     try {
       const context = await browser.newContext()
       const page = await context.newPage()
       for (const route of routes) {
         try {
-          await page.goto(`${baseURL}${route}`, {
+          await page.goto(`${server.baseURL}${route}`, {
             // Vite dev keeps long-lived connections; 'networkidle' can hang.
             waitUntil: 'load',
             timeout: 30_000,
@@ -186,13 +101,11 @@ async function captureDev(cwd: string): Promise<void> {
 
     await new Promise((r) => setTimeout(r, 750))
   } finally {
-    await killChild(child)
-    await new Promise<void>((resolve) => out.end(resolve))
+    await server.stop()
   }
 
-  const combined = fs.existsSync(logFile)
-    ? fs.readFileSync(logFile, 'utf-8')
-    : ''
+  const combined = server.getLog()
+  fs.writeFileSync(path.resolve(cwd, 'error-dev.log'), combined)
   fs.writeFileSync(outFile, JSON.stringify({ combined }, null, 2))
 }
 

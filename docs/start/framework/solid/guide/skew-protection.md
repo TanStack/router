@@ -44,7 +44,7 @@ This table assumes that your platform accepts the deployment ID in the query str
 
 ## Using `experimental.renderBuiltUrl`
 
-If your Vite config sets `experimental.renderBuiltUrl`, for example to [serve imported assets from a CDN](../../react/guide/cdn-asset-urls#what-this-does-not-rewrite), Start can't add the deployment ID to built URLs. Server functions and forms stay protected, but chunks, CSS and other assets don't, and the build prints a warning.
+If your Vite config sets `experimental.renderBuiltUrl`, for example to [serve imported assets from a CDN](./cdn-asset-urls#what-this-does-not-rewrite), Start can't add the deployment ID to built URLs. Server functions and forms stay protected, but chunks, CSS and other assets don't, and the build prints a warning.
 
 What to do depends on where old files live after a deploy:
 
@@ -81,7 +81,7 @@ function cdnAssets(): Plugin {
 Add `cdnAssets()` to `plugins` and remove `experimental.renderBuiltUrl`.
 
 > [!WARNING]
-> Keep the `asset` filter. If this hook also changes the URLs of JavaScript chunks, they no longer match the URLs Start renders, and the browser can run the same chunk twice. To serve chunks from a CDN, use [`transformAssets`](../../react/guide/cdn-asset-urls).
+> Keep the `asset` filter. If this hook also changes the URLs of JavaScript chunks, they no longer match the URLs Start renders, and the browser can run the same chunk twice. To serve chunks from a CDN, use [`transformAssets`](./cdn-asset-urls).
 
 ## For Platforms
 

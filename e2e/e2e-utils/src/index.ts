@@ -1,4 +1,5 @@
 export { apiTest } from './api-fixture'
+export { startDevServer } from './devServer'
 export { preOptimizeDevServer, waitForServer } from './devServerWarmup'
 export { collectBrowserErrors, test } from './fixture'
 export { createHmrFileEditor, replaceAll } from './hmrFileEditor'
