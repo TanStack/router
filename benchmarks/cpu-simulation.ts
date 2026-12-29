@@ -54,12 +54,19 @@ export function cpuBenchmark(
   }
 }
 
-export function cpuSimulationExecArgv(...simulationFlags: Array<string>) {
+export function cpuSimulationExecArgv() {
   const mode = codspeedRunnerMode()
   if (mode === 'simulation' || mode === 'instrumentation') {
     // CodSpeed 6.1.1 supplies the compiler and minor-GC flags on Node 26.
     return [
       `--import=${new URL('./finish-gc.mjs', import.meta.url).href}`,
+      // Collect garbage only when CodSpeed asks for it, not in the measured call.
+      // Its --predictable-gc-schedule sets the young generation to 4 MB, and the
+      // growth of the old one to 30%.
+      '--no-predictable-gc-schedule',
+      '--heap-growing-percent=30',
+      '--min-semi-space-size=64',
+      '--max-semi-space-size=64',
       '--initial-old-space-size=512',
       // --always-sparkplug skips Node's own functions. Compile them during
       // CodSpeed's seven warmup calls, not in the measured eighth.
@@ -67,7 +74,6 @@ export function cpuSimulationExecArgv(...simulationFlags: Array<string>) {
       // V8 returns unused pages from a timer on the event loop. Turn it off, or
       // it can fire while the measured call awaits.
       '--memory-pool-timeout=0',
-      ...simulationFlags,
     ]
   }
   if (mode === 'walltime') {
@@ -75,6 +81,18 @@ export function cpuSimulationExecArgv(...simulationFlags: Array<string>) {
     return ['--invocation-count-for-turbofan=1000']
   }
   return []
+}
+
+/**
+ * Sets the V8 flags of the workers. It has to run after CodSpeed's plugin, which
+ * adds its flags to the end of `execArgv`: V8 uses the last value of a flag.
+ */
+export function cpuSimulation() {
+  return {
+    name: 'benchmarks:cpu-simulation',
+    enforce: 'post' as const,
+    config: () => ({ test: { execArgv: cpuSimulationExecArgv() } }),
+  }
 }
 
 /**

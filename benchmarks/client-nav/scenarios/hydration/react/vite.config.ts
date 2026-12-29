@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import codspeedPlugin from '@codspeed/vitest-plugin'
-import { cpuSimulationExecArgv } from '../../../../cpu-simulation'
+import { cpuSimulation } from '../../../../cpu-simulation'
 
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
@@ -10,6 +10,7 @@ export default defineConfig({
   plugins: [
     !!(process.env.VITEST && process.env.WITH_INSTRUMENTATION) &&
       codspeedPlugin(),
+    cpuSimulation(),
     react(),
   ],
   resolve: { conditions: ['browser', 'production'] },
@@ -25,7 +26,6 @@ export default defineConfig({
     },
   },
   test: {
-    execArgv: cpuSimulationExecArgv(),
     name: '@benchmarks/client-nav hydration (react)',
     watch: false,
     environment: 'node',

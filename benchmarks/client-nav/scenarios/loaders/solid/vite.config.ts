@@ -3,7 +3,7 @@ import { defineConfig } from 'vitest/config'
 import solid from 'vite-plugin-solid'
 import codspeedPlugin from '@codspeed/vitest-plugin'
 import { tanstackRouter } from '@tanstack/router-plugin/vite'
-import { cpuSimulationExecArgv } from '../../../../cpu-simulation'
+import { cpuSimulation } from '../../../../cpu-simulation'
 
 const rootDir = fileURLToPath(new URL('.', import.meta.url))
 
@@ -15,6 +15,7 @@ export default defineConfig({
   plugins: [
     !!(process.env.VITEST && process.env.WITH_INSTRUMENTATION) &&
       codspeedPlugin(),
+    cpuSimulation(),
     tanstackRouter({
       target: 'solid',
       routesDirectory: `${rootDir}src/routes`,
@@ -36,7 +37,6 @@ export default defineConfig({
     conditions: ['solid', 'browser'],
   },
   test: {
-    execArgv: cpuSimulationExecArgv(),
     name: '@benchmarks/client-nav loaders (solid)',
     watch: false,
     environment: 'jsdom',
