@@ -16,7 +16,6 @@ import type {
   ValidateSelected,
 } from './structuralSharing'
 import type {
-  AnyRoute,
   AnyRouter,
   DeepPartial,
   Expand,
@@ -46,9 +45,6 @@ declare module '@tanstack/router-core' {
  */
 export function Matches() {
   const router = useRouter()
-  const rootRoute: AnyRoute = router.routesById[rootRouteId]
-
-  const pendingElement = renderPending(router, rootRoute)
 
   const inner = (
     <>
@@ -65,7 +61,9 @@ export function Matches() {
       {(isServer ?? router.isServer) || router.ssr ? (
         <MatchesInner />
       ) : (
-        <React.Suspense fallback={pendingElement}>
+        <React.Suspense
+          fallback={renderPending(router, router.routesById[rootRouteId])}
+        >
           <MatchesInner />
         </React.Suspense>
       )}

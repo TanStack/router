@@ -155,6 +155,26 @@ test('should show pendingComponent of root route', async () => {
   expect(await rendered.findByTestId('root-content')).toBeInTheDocument()
 })
 
+test('the outer client Suspense uses the root fallback when the root suspends', async () => {
+  const gate = createControlledPromise<void>()
+  const root = createRootRoute({
+    wrapInSuspense: false,
+    pendingComponent: () => 'Root pending',
+    component: () => {
+      throw gate
+    },
+  })
+  const router = createRouter({
+    routeTree: root,
+    history: createMemoryHistory(),
+    defaultPendingComponent: () => 'Default pending',
+  })
+  await router.load()
+
+  render(<RouterProvider router={router} />)
+  expect(screen.getByText('Root pending')).toBeInTheDocument()
+})
+
 test('useMatchRoute follows superseding pending locations', async () => {
   const aGate = createControlledPromise<void>()
   const bGate = createControlledPromise<void>()
