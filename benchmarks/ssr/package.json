@@ -25,6 +25,7 @@
     "@vitejs/plugin-react": "^6.0.1",
     "@vitejs/plugin-vue-jsx": "^5.1.5",
     "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
     "seroval": "^1.8.3",
     "@typescript/native": "npm:typescript@^7.0.2",
     "jsdom": "31.0.1",

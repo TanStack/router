@@ -170,13 +170,13 @@ from this checkout. Only the TanStack Router packages differ: `history`,
 `router-core`, `react-router`, and the build-time `router-plugin`,
 `router-generator`, `router-utils`, and `virtual-file-routes`.
 
-| Spec                    | Meaning                                                                                                                                            |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `merge-base` (baseline) | `git merge-base HEAD origin/main` (falls back to `upstream/main`, then `main`)                                                                     |
-| `worktree` (candidate)  | This checkout. Packages are built with Nx first (skip with `--no-build`)                                                                           |
-| `<git ref>`             | Router sources extracted with `git archive` into `.cache/trees/`, sharing this checkout's `node_modules`, built once with `vite build` per package |
-| `pinned:<name>`         | A snapshot from `pin <name>`                                                                                                                       |
-| `path:<dir>`            | Another checkout whose router packages are already installed and built                                                                             |
+| Spec                    | Meaning                                                                                                                                        |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `merge-base` (baseline) | `git merge-base HEAD origin/main` (falls back to `upstream/main`, then `main`)                                                                 |
+| `worktree` (candidate)  | This checkout. Packages are built with Nx first (skip with `--no-build`)                                                                       |
+| `<git ref>`             | Router sources extracted with `git archive` into `.cache/trees/`, sharing this checkout's `node_modules`, built once with `tsdown` per package |
+| `pinned:<name>`         | A snapshot from `pin <name>`                                                                                                                   |
+| `path:<dir>`            | Another checkout whose router packages are already installed and built                                                                         |
 
 Git-ref trees reuse this checkout's installed third-party dependencies. The
 CLI warns when a ref's router packages declare different dependencies; use
@@ -185,11 +185,12 @@ from the intended variant. The CLI notes when both variants produce identical
 JavaScript, which means the run is an A/A comparison.
 
 `--no-build` skips the Nx build, so the worktree's `dist/` may be stale. After
-each build it runs, the harness records a hash of the router sources
-(`.cache/worktree-build.json`). With `--no-build` it stops with exit 2 when
-the sources no longer match, for example after a patch was reverted. A
-`dist/` built outside the harness is checked by modification time instead
-(sources newer than `dist/`). `pin --no-build` applies the same check.
+each build it runs, the harness records a hash of the router sources and
+their build config (`.cache/worktree-build.json`). With `--no-build` it stops
+with exit 2 when they no longer match, for example after a patch was reverted.
+A `dist/` built outside the harness is checked by modification time instead
+(sources or build config newer than `dist/`). `pin --no-build` applies the
+same check.
 
 ## Scenarios
 

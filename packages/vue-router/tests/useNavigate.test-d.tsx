@@ -1,5 +1,10 @@
 import { expectTypeOf, test } from 'vitest'
-import { createRootRoute, createRoute, createRouter, useNavigate } from '../src'
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  useNavigate,
+} from '@tanstack/vue-router'
 
 const rootRoute = createRootRoute()
 

@@ -1562,6 +1562,7 @@ function offerPending(router: CoordinatorRouter, tx: LoadTransaction): void {
           offered.push({ ...candidate, _flight: undefined })
         }
         offered[index]!.status = 'pending'
+        router._scroll.p = false
         router.stores.setMatches(offered)
       }, offered)
       .then((rendered) => {

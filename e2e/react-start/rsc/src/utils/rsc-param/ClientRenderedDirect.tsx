@@ -24,7 +24,7 @@ export function ClientRenderedDirect() {
 
       <div style={{ fontSize: '12px', marginBottom: '8px' }}>
         instance:{' '}
-        <span data-testid="rsc-param-direct-instance">
+        <span data-testid="rsc-param-direct-instance" suppressHydrationWarning>
           {instanceId.current}
         </span>
       </div>

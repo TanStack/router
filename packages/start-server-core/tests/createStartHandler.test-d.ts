@@ -1,9 +1,12 @@
 import { BaseRootRoute, BaseRoute } from '@tanstack/router-core'
 import { expectTypeOf, test } from 'vitest'
-import { createStartHandler } from '../src/createStartHandler'
+import { createStartHandler } from '@tanstack/start-server-core'
 import type { RouterCore } from '@tanstack/router-core'
-import type { CreateStartHandlerOptions } from '../src/createStartHandler'
-import type { RequestHandler, RequestOptions } from '../src/request-handler'
+import type { CreateStartHandlerOptions } from '@tanstack/start-server-core'
+import type {
+  RequestHandler,
+  RequestOptions,
+} from '@tanstack/start-server-core'
 
 function checkStreamingPolicy(request: Request) {
   const root = new BaseRootRoute({})

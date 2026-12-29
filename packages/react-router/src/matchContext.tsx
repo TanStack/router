@@ -35,7 +35,10 @@ export function createLinkScope(
 ): LinkScope {
   // Stores are created once per router.
   const store = router.stores.location
-  const listeners = new Set<() => void>()
+  // Each group of links gets its own Set. V8 connects all tables that a Set has
+  // outgrown, so one that lives as long as the router keeps links in memory
+  // that have left the page, until the next full garbage collection.
+  let listeners = new Set<() => void>()
   let source: ParsedLocation | undefined
   let unsubscribe: (() => void) | undefined
   // Defined outside `subscribe` so the store's subscription does not share a
@@ -59,6 +62,9 @@ export function createLinkScope(
       if (!unsubscribe) {
         source = store.get()
         unsubscribe = store.subscribe(update).unsubscribe
+      }
+      if (!listeners.size) {
+        listeners = new Set()
       }
       listeners.add(listener)
       return () => {

@@ -1,5 +1,21 @@
 # @tanstack/router-vite-plugin
 
+## 1.167.53
+
+### Patch Changes
+
+- [#9367](https://github.com/TanStack/router/pull/9367) [`11a074d`](https://github.com/TanStack/router/commit/11a074d83a5bb4dc12ee9e57514fb223427c38f9) - Build with `tsdown` instead of Vite. The public JavaScript and type exports stay the same.
+
+- Updated dependencies [[`11a074d`](https://github.com/TanStack/router/commit/11a074d83a5bb4dc12ee9e57514fb223427c38f9)]:
+  - @tanstack/router-plugin@1.170.3
+
+## 1.167.52
+
+### Patch Changes
+
+- Updated dependencies [[`c9e7b4c`](https://github.com/TanStack/router/commit/c9e7b4c52dd0b889d92378cf6db7e34bdcb0edb0), [`037c31f`](https://github.com/TanStack/router/commit/037c31fe5bc6ac4b353dbd362c72ed03755f40a5)]:
+  - @tanstack/router-plugin@1.170.2
+
 ## 1.167.51
 
 ### Patch Changes

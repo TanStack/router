@@ -1,5 +1,5 @@
 import { expectTypeOf, test } from 'vitest'
-import type { ErrorComponentProps } from '../src'
+import type { ErrorComponentProps } from '@tanstack/router-core'
 
 test('ErrorComponentProps defaults error to unknown', () => {
   expectTypeOf<ErrorComponentProps['error']>().toEqualTypeOf<unknown>()

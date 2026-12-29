@@ -38,7 +38,8 @@ the working tree; others use their existing dist/.
   --marginal            Also measure gzip saved by deleting each printed row
   --emit                Print the minified code emitted for each printed row
   --emit-chars <n>      Cut each printed snippet after n characters (default: 2000)
-  --base <ref>          Base ref for detecting changed packages (default: origin/main)
+  --base <ref>          Use the merge-base with HEAD instead of automatic selection
+                        (stacked PR parent, otherwise merge-base with origin/main)
   --paths <pathspecs>   Comma-separated git pathspecs to diff (default: packages)
   --json                Print JSON
 `
@@ -111,7 +112,7 @@ async function main() {
       marginal: { type: 'boolean' },
       emit: { type: 'boolean' },
       'emit-chars': { type: 'string', default: '2000' },
-      base: { type: 'string', default: 'origin/main' },
+      base: { type: 'string' },
       paths: { type: 'string' },
       json: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },

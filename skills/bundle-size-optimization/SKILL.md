@@ -9,7 +9,7 @@ description: Use when working in this repository on emitted JS size, bundle regr
 
 Optimize measured client bundles, not source text. The source of truth is `@benchmarks/bundle-size:measure`, `benchmarks/bundle-size/results/current.json`, and emitted JS in `benchmarks/bundle-size/dist/`.
 Use `benchmark:bundle-size:run` for snapshots you report. It uses the same measurement script and builds the selected packages through Nx.
-For the inner edit loop and for attribution, use the variant tools below (`probe`, `heatmap`, `branch-diff`, `hunks`). They rebuild only changed packages with Vite, cache the builds, and finish in seconds. `benchmarks/bundle-size/README.md` under "Fast Iteration and Attribution Tools" explains how they work, their output, and their accuracy caveats.
+For the inner edit loop and for attribution, use the variant tools below (`probe`, `heatmap`, `branch-diff`, `hunks`). They rebuild only changed packages with `tsdown`, cache the builds, and finish in seconds. `benchmarks/bundle-size/README.md` under "Fast Iteration and Attribution Tools" explains how they work, their output, and their accuracy caveats.
 
 ## Choosing a candidate
 
@@ -53,7 +53,9 @@ For named results, pass `--current benchmarks/bundle-size/results/runs/<name>/cu
 
 ## Variant Tools
 
-All four diff the working tree against the merge-base of `HEAD` and `--base` (default `origin/main`). They rebuild only the changed packages that the selected scenarios depend on, under `benchmarks/bundle-size/.work/`, and leave source files, `dist/`, and `results/` alone. New untracked source files are included. They support Vite scenarios only. The root scripts share the local benchmark lock; check `pnpm -s benchmark:status` before starting another heavy job.
+All four diff the working tree against the immediate parent SHA for a stacked PR detected by `gh`, otherwise the merge-base with `origin/main`. Check the SHA and reason on stderr before attributing a delta. Offline, detached, or on a fork, pass `--base <parent-sha>` for a stack. Explicit `--base <ref>` skips lookup and uses the merge-base with `HEAD`, so verify the parent is an ancestor first. Fetch missing history or rebase a diverged stack rather than reporting an older merge-base as the parent. `probe --baseline` skips lookup and compares saved metrics; the Git base (`origin/main` or `--base`) only selects changed packages.
+
+The tools rebuild only the changed packages that the selected scenarios depend on, under `benchmarks/bundle-size/.work/`, and leave source files, `dist/`, and `results/` alone. New untracked source files are included. They support Vite scenarios only. The root scripts share the local benchmark lock; check `pnpm -s benchmark:status` before starting another heavy job.
 
 `--files <specs>` (alias `--source`) is shared by `heatmap`, `branch-diff`, and `hunks`. It takes comma-separated `glob[:from[-to]]` specs, such as `'packages/router-core/src/**'` or `packages/router-core/src/router.ts:900-960`, where the line range refers to the working tree file.
 

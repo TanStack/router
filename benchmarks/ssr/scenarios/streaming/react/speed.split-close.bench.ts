@@ -9,6 +9,7 @@ import {
   attachRouterServerSsrUtils,
   transformReadableStreamWithRouter,
 } from '@tanstack/react-router/ssr/server'
+import { isCodSpeedAnalysis } from '../../../../cpu-simulation'
 import { ssrBench } from '../../../bench'
 
 const encoder = new TextEncoder()
@@ -79,6 +80,10 @@ ssrBench(
   },
   {
     async beforeEach() {
+      // CodSpeed collects before measurement but not between warmup drains.
+      if (isCodSpeedAnalysis()) {
+        global.gc!()
+      }
       stream = await prepareStream()
     },
   },

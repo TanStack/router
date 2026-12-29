@@ -178,7 +178,7 @@ function resolveBaseline(history, baseline, baseSha) {
   }
   return {
     source: baseline
-      ? `current:${formatShortSha(baseline.sha)}`
+      ? `${baseline.source === 'history' ? 'history' : 'current'}:${formatShortSha(baseline.sha)}`
       : entry
         ? `history:${formatShortSha(entry.commit.id)}`
         : 'none',

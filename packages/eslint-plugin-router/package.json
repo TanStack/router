@@ -1,6 +1,6 @@
 {
   "name": "@tanstack/eslint-plugin-router",
-  "version": "1.163.0",
+  "version": "1.163.1",
   "description": "ESLint plugin for TanStack Router",
   "author": "Manuel Schiller",
   "license": "MIT",
@@ -17,20 +17,14 @@
   "scripts": {
     "clean": "rimraf ./dist ./coverage",
     "test:eslint": "eslint ./src",
-    "test:types": "pnpm run \"/^test:types:ts[0-9]{2}$/\"",
-    "test:types:ts56": "node ../../node_modules/typescript56/lib/tsc.js",
-    "test:types:ts57": "node ../../node_modules/typescript57/lib/tsc.js",
-    "test:types:ts58": "node ../../node_modules/typescript58/lib/tsc.js",
-    "test:types:ts59": "node ../../node_modules/typescript59/lib/tsc.js",
-    "test:types:ts60": "tsc6",
-    "test:types:ts70": "tsc",
+    "test:types": "tsc",
     "test:unit": "vitest",
     "test:unit:dev": "pnpm run test:unit --watch --typecheck",
     "test:build": "publint --strict && attw --pack .",
-    "build": "vite build && tsc --noEmit"
+    "build": "tsdown && tsc --noEmit"
   },
   "type": "module",
-  "types": "dist/esm/index.d.ts",
+  "types": "dist/cjs/index.d.cts",
   "main": "dist/cjs/index.cjs",
   "module": "dist/esm/index.js",
   "exports": {
@@ -59,7 +53,6 @@
     "combinate": "catalog:",
     "eslint": "^9.22.0",
     "vite": "*",
-    "@tanstack/vite-config": "catalog:",
     "vitest": "catalog:",
     "@arethetypeswrong/cli": "catalog:",
     "publint": "catalog:",

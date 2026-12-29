@@ -59,7 +59,7 @@ test('directly going to a route with scripts', async ({ page }) => {
 
   await page.waitForURL('/scripts')
   await page.waitForLoadState('networkidle')
-  expect(await page.evaluate('window.SCRIPT_1')).toBe(true)
+  await page.waitForFunction(() => (window as any).SCRIPT_1 === true)
   expect(await page.evaluate('window.SCRIPT_2')).toBe(undefined)
 })
 

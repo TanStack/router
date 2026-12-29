@@ -2,6 +2,7 @@ import { defineConfig, devices } from '@playwright/test'
 import {
   appServerReady,
   appServerReadyPattern,
+  buildThen,
 } from '@tanstack/router-e2e-utils'
 import { devPort } from './dev-server'
 
@@ -23,7 +24,9 @@ export default defineConfig({
 
   webServer: [
     {
-      command: `VITE_SERVER_PORT=${PORT} pnpm build && NODE_ENV=production PORT=${PORT} VITE_SERVER_PORT=${PORT} pnpm start`,
+      command: buildThen(
+        `NODE_ENV=production PORT=${PORT} VITE_SERVER_PORT=${PORT} pnpm start`,
+      ),
       wait: appServerReady,
       reuseExistingServer: false,
       stdout: 'pipe',

@@ -62,16 +62,29 @@ export function depsMarkerText(page: number) {
   return `d-${page}-${makeLoaderData('deps', page).checksum}`
 }
 
+/**
+ * A click on a cached match that the `invalidate` step marked invalid. The
+ * router shows the cached data, renders, and only then reloads it in the
+ * background. Two timer hops (as for `invalidate`) keep that reload and its
+ * publication inside the step. Without them the next click races the reload:
+ * a router revision that needs a few more microtasks drops the reloaded data,
+ * one that needs fewer publishes it, and the two do different work per lap.
+ */
+function revisit(testId: string): ScenarioStep {
+  return { type: 'click', testId, settleHops: 2 }
+}
+
 export const steps: ReadonlyArray<ScenarioStep> = [
   'go-fresh-1',
   'go-fresh-2',
-  'go-cached-1',
-  'go-cached-2',
-  'go-deps-1',
+  revisit('go-cached-1'),
+  revisit('go-cached-2'),
+  revisit('go-deps-1'),
+  // Cached and still valid: `invalidate` reloaded it while it was matched.
   'go-deps-2',
   // Invalidates the currently matched routes (the deps route), re-running its
-  // loader with unchanged deps. Note: this also marks the cached fresh/cached
-  // matches invalid, so each of those loaders re-runs once per lap on its next
+  // loader with unchanged deps. Note: this also marks the other cached matches
+  // invalid, so each of those loaders re-runs once per lap on its next
   // visit — deterministic, identical work every lap.
   { type: 'invalidate' },
   'go-home',

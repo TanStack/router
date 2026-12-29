@@ -28,5 +28,12 @@ export default defineConfig({
     name: '@benchmarks/ssr (react)',
     watch: false,
     environment: 'node',
+    server: {
+      deps: {
+        // Node loads the built packages, as it does in an app. Vitest's module
+        // runner turns every read of an import into a function call.
+        external: [/\/packages\/[^/]+\/dist\//],
+      },
+    },
   },
 })

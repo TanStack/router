@@ -1,16 +1,35 @@
-# Compare two saved CodSpeed memory runs
+# Collect and compare two CodSpeed memory runs
 
 From the repository root, with Node from `.nvmrc`:
 
 ```sh
-node scripts/benchmarks/memory/compare.mjs <directory> <baseline-run-id> <head-run-id>
-node --test scripts/benchmarks/memory/compare.test.mjs
+node scripts/benchmarks/memory/collect.ts <output-parent> <baseline-run-id> <head-run-id>
+node --test scripts/benchmarks/memory/collect.test.ts scripts/benchmarks/memory/compare.test.mjs
 ```
 
-Use distinct CodSpeed run IDs from the run URLs or the action's `run-id`,
-not commit hashes, branch names or GitHub Actions IDs.
+Use an existing directory outside a checkout and two distinct 24-character
+CodSpeed run IDs from the run URLs or the action's `run-id`, not commit hashes,
+branch names or GitHub Actions IDs.
 
-## Save the four public responses
+The collector sends four unauthenticated requests to CodSpeed for the public
+`TanStack/router` repository. It saves the original JSON under
+`<output-parent>/<baseline-run-id>..<head-run-id>/` and runs the offline
+comparison below. It never reuses or replaces a snapshot. For a fresh capture
+of the same pair, use another parent directory.
+
+The table goes to stdout. Check stderr for the snapshot path and per-row
+comparison warnings (comparison head ID, executor, full benchmark URI and
+issue ID). A warning such as `HardwareChange` doesn't reject a snapshot, but
+may make the affected measurements unsuitable for comparison. The offline
+command alone doesn't check result IDs or print these warnings.
+
+## Replay offline
+
+```sh
+node scripts/benchmarks/memory/compare.mjs <snapshot-directory> <baseline-run-id> <head-run-id>
+```
+
+## Save the four public responses manually
 
 For each ID, POST the two queries below to the
 [runner's GraphQL endpoint](https://github.com/CodSpeedHQ/codspeed/blob/v5.8.1/src/config.rs#L8)
@@ -26,7 +45,7 @@ Both runs need to appear as a comparison head to check for skipped results.
 Only the IDs passed to the command determine the direction of growth.
 Stop on HTTP or GraphQL errors, including rate limits.
 
-The command is offline. It doesn't download results, run benchmarks or upload
+`compare.mjs` is offline. It doesn't download results, run benchmarks or upload
 anything. The action's logs, Vitest placeholders, CLI `--json` events and PR
 tables aren't these exports. The runner doesn't provide a CLI to retrieve
 these files for past runs. If you don't have both responses for each run,

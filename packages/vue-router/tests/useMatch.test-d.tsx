@@ -1,5 +1,10 @@
 import { describe, expectTypeOf, test } from 'vitest'
-import { createRootRoute, createRoute, createRouter, useMatch } from '../src'
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  useMatch,
+} from '@tanstack/vue-router'
 import type { MakeRouteMatch, MakeRouteMatchUnion } from '@tanstack/router-core'
 import type * as Vue from 'vue'
 

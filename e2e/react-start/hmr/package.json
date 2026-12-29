@@ -10,8 +10,7 @@
     "dev:rsbuild": "rsbuild dev",
     "build": "pnpm build:vite",
     "build:vite": "vite build && tsc --noEmit",
-    "build:rsbuild": "rsbuild build && tsc --noEmit",
-    "test:e2e": "MODE=dev playwright test --project=chromium"
+    "build:rsbuild": "rsbuild build && tsc --noEmit"
   },
   "dependencies": {
     "@tanstack/react-router": "workspace:^",
@@ -37,17 +36,23 @@
   },
   "nx": {
     "targets": {
-      "test:e2e": {
-        "parallelism": false
-      },
       "test:e2e--vite-ssr": {
-        "parallelism": false
+        "parallelism": false,
+        "dependsOn": [
+          "^build"
+        ]
       },
       "test:e2e--vite-ssr--bundled-dev": {
-        "parallelism": false
+        "parallelism": false,
+        "dependsOn": [
+          "^build"
+        ]
       },
       "test:e2e--rsbuild-ssr": {
-        "parallelism": false
+        "parallelism": false,
+        "dependsOn": [
+          "^build"
+        ]
       }
     },
     "metadata": {

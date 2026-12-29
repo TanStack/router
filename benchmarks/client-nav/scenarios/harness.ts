@@ -30,6 +30,7 @@ export interface MountedScenarioApp {
  * `forward`, `go`) are awaited through the router's `onRendered` event; steps
  * that do background work (`hover`, `preload`, `invalidate`) are awaited
  * through a fixed number of 0ms timer hops so the loop stays deterministic.
+ * A `click` that starts background work as well takes both (`settleHops`).
  */
 export type ScenarioStep =
   | string
@@ -38,6 +39,15 @@ export type ScenarioStep =
       testId: string
       /** Route-local links must be queried again after each remount. */
       transient?: boolean
+      /**
+       * Fixed number of 0ms timer hops after `onRendered`, for a click that
+       * leaves work running which the router does not await before it
+       * renders, such as the background reload of a stale cached match. The
+       * next step would otherwise start while that work is pending, and
+       * whether it still completes would depend on the number of microtasks
+       * a router revision needs.
+       */
+      settleHops?: number
       /**
        * Optional post-render settle predicate for steps that trigger work
        * finishing after `onRendered` (e.g. deferred data resolving through a
@@ -396,6 +406,9 @@ export function createScenarioSetup(options: ScenarioSetupOptions) {
             }),
           )
           await renderedPromise
+          if (step.settleHops) {
+            await settle(step.settleHops)
+          }
           if (step.isSettled) {
             await settleUntil(step.isSettled, `click ${step.testId}`)
           }

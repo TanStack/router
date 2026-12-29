@@ -9,7 +9,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import {
   Link,
   Outlet,
@@ -1025,7 +1025,7 @@ describe('masked links in a departing match', () => {
 
 describe('link scope retention', () => {
   setFlagsFromString('--expose-gc')
-  const gc: () => void = runInNewContext('gc')
+  const gc: (options?: { type: 'minor' }) => void = runInNewContext('gc')
   async function collect() {
     for (let round = 0; round < 3; round++) {
       await new Promise((resolve) => setTimeout(resolve, 0))
@@ -1107,6 +1107,59 @@ describe('link scope retention', () => {
       expect(alive(left)).toEqual([])
     },
   )
+
+  test('links that have left the page do not wait for a full collection', async () => {
+    const payloads: Array<WeakRef<object>> = []
+    const root = createRootRoute({ component: () => <Outlet /> })
+    const a = createRoute({
+      getParentRoute: () => root,
+      path: '/a',
+      component: () => (
+        <>
+          <h1>A page</h1>
+          {Array.from({ length: 10 }, (_, index) => {
+            const payload = { index }
+            payloads.push(new WeakRef(payload))
+            return (
+              <Link key={index} to="/b" search={() => payload as any}>
+                {index}
+              </Link>
+            )
+          })}
+        </>
+      ),
+    })
+    const b = createRoute({
+      getParentRoute: () => root,
+      path: '/b',
+      component: () => <h1>B page</h1>,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([a, b]),
+      history: createMemoryHistory({ initialEntries: ['/a'] }),
+    })
+    render(<RouterProvider router={router} />)
+    await screen.findByText('A page')
+    // While V8 marks, a collection of the young generation keeps everything
+    // that a WeakRef points to.
+    setFlagsFromString('--no-incremental-marking')
+    onTestFinished(() => setFlagsFromString('--incremental-marking'))
+    // Ends a marking that has started, and moves what is in use to the old
+    // generation.
+    gc()
+    await act(() => router.navigate({ to: '/b' }))
+
+    payloads.length = 0
+    for (let visit = 0; visit < 4; visit++) {
+      await act(() => router.navigate({ to: '/a' }))
+      await act(() => router.navigate({ to: '/b' }))
+    }
+    const left = payloads.length
+    gc({ type: 'minor' })
+    gc({ type: 'minor' })
+    // React may still hold the last page.
+    expect(alive(payloads).length).toBeLessThan(left / 2)
+  })
 })
 
 describe('links after a same-href navigation that changes history state', () => {

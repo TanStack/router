@@ -81,13 +81,16 @@ export function Matches() {
 
 function MatchesInner() {
   const router = useRouter()
+  if (isServer ?? router.isServer) {
+    const match = router.stores.published.get()[0]
+    return match && matchView(router, match)
+  }
+
   const acknowledgement = router._rendered!
-  const matches =
-    (isServer ?? router.isServer)
-      ? router.stores.published.get()
-      : // eslint-disable-next-line react-hooks/rules-of-hooks
-        useSelector(router.stores.published)
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+  const matches = useSelector(router.stores.published)
   const match = matches[0]
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
   useLayoutEffect(() => {
     if (
       acknowledgement[1 /* settle */] &&

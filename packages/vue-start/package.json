@@ -1,6 +1,6 @@
 {
   "name": "@tanstack/vue-start",
-  "version": "1.170.1",
+  "version": "1.170.3",
   "description": "Modern and scalable routing for Vue applications",
   "author": "Tanner Linsley",
   "license": "MIT",
@@ -27,7 +27,7 @@
     "clean": "rimraf ./dist && rimraf ./coverage",
     "test": "pnpm test:build",
     "test:build": "publint --strict && attw --ignore-rules no-resolution --pack .",
-    "build": "vite build && vite build -c vite.config.server-entry.ts"
+    "build": "tsdown"
   },
   "type": "module",
   "types": "dist/esm/index.d.ts",
@@ -82,8 +82,8 @@
     },
     "./server-entry": {
       "import": {
-        "types": "./dist/default-entry/esm/server.d.ts",
-        "default": "./dist/default-entry/esm/server.js"
+        "types": "./dist/esm/default-entry/server.d.ts",
+        "default": "./dist/esm/default-entry/server.js"
       }
     },
     "./server-only": {
@@ -127,7 +127,6 @@
     "@vitejs/plugin-vue-jsx": "catalog:",
     "vite": "*",
     "vue": "catalog:",
-    "@tanstack/vite-config": "catalog:",
     "vitest": "catalog:",
     "jsdom": "catalog:",
     "@arethetypeswrong/cli": "catalog:",

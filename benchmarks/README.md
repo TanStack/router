@@ -11,11 +11,16 @@ Pinning the OS and architecture keeps the runner environment consistent.
 | [ssr](./ssr/README.md)                                | TanStack Start requests and nested React rendering | Simulation |
 | [memory-client and memory-server](./memory/README.md) | Client and server allocations and retention        | Memory     |
 
-The framework suites run separately for React, Solid and Vue. For each
-framework, two [Vitest shards](https://codspeed.io/docs/benchmarks/nodejs/vitest#running-benchmarks-in-parallel-ci-jobs)
-split the SSR simulation files across separate runners. Each shard builds
-the apps independently, then runs its files serially. CodSpeed combines
-their results in the same workflow. Local and walltime runs are unsharded.
+The framework suites run separately for React, Solid and Vue. Every
+simulation job starts four Vitest shards, one per core, inside a single
+CodSpeed run. Each shard runs its files serially. Simulation counts
+instructions per process, so a busy core doesn't slow a measurement down.
+The load can still change the order of events in a worker, and with it
+when V8 cleans up memory. A [patch and a V8 flag](#worker-runtime) keep
+that work out of the measurement.
+Memory, local and walltime runs are unsharded. One job runs both memory
+suites of a framework, one after the other. If either one fails to build or
+run, the job fails and uploads neither result.
 Each eligible main push gets its own baseline run; a new commit to a PR
 cancels its superseded run.
 
@@ -322,9 +327,25 @@ memory benchmarks or walltime profiles.
 In simulation (including legacy `instrumentation` mode), the
 [CodSpeed 6.1.1 integration](https://github.com/CodSpeedHQ/codspeed-node/blob/v6.1.1/packages/core/src/introspection.ts)
 supplies `--no-opt`, `--no-maglev`, `--always-sparkplug` and `--no-minor-gc-task`
-on Node 26. These disable optimizing compilers, compile baseline code on first
-use and keep minor GC tied to allocation pressure. `cpuSimulationExecArgv()`
-adds the old-generation budget below.
+on Node 26. These disable optimizing compilers, compile benchmark and package
+code to baseline on first use and keep minor GC tied to allocation pressure.
+`cpuSimulationExecArgv()` adds the feedback-allocation and old-generation
+budgets and the memory pool timeout below.
+
+`--invocation-count-for-feedback-allocation=4` compiles Node's own functions
+during CodSpeed's seven warmup calls. Node ships them as bytecode, which
+`--always-sparkplug` skips, and by default V8 compiles them after about eight
+calls. One that runs once per benchmark call, such as `setTimeout` in the React
+split-close case, could therefore compile in the measured eighth call, depending
+on the file order. Reversing that order moved the case by 8.8%, and by 0.01%
+with this flag.
+
+The Vue link-churn simulation also sets `--minor-ms` to use young-generation
+mark-sweep. On [two ARM runners](https://app.codspeed.io/TanStack/router/runs/6b2973018cc20786ec77f9e9)
+the same navigation lap fell into two bands with the default Scavenger.
+With mark-sweep, all 12 measurements were within 0.33% and doubling the
+lap count still doubled simulated time. Compare like worker profiles:
+the change in baseline is not a Vue speedup.
 
 `--initial-old-space-size=512` fixes the initial/minimum old-generation
 allocation budget at 512 MiB. Removing only this override after worker isolation
@@ -340,6 +361,25 @@ benchmark can omit some eventual full-GC CPU cost from increased object
 retention. Repeatability does not establish representative production GC
 frequency. The flag does not preallocate 512 MiB; the existing 4096 MiB maximum
 remains. See [V8's initial/minimum heap configuration](https://github.com/nodejs/node/blob/v24.8.0/deps/v8/src/heap/heap.cc#L5071).
+
+CodSpeed collects garbage right before the measured call. Even with
+`--no-concurrent-sweeping`, V8 can leave pages for a later allocation to
+sweep, and then the measured call pays for them. With four shards, that moved
+16 of 384 results of short React SSR benchmarks by more than 3%. The
+[patch of CodSpeed's Vitest plugin](../patches/@codspeed__vitest-plugin@6.1.1.patch)
+finishes the sweep first, and none moved that far. It is a backport of
+[codspeed-node#130](https://github.com/CodSpeedHQ/codspeed-node/pull/130):
+remove it once a release contains that change. Unlike that PR, the patch
+loads `v8` only in simulation. In memory runs, the strings of the extra
+module made V8's string table grow inside the measured call of three Vue
+benchmarks, which added 1 MiB to each.
+
+`--memory-pool-timeout=0` stops V8 from returning unused pages to the system
+on a timer. That task runs on the worker's event loop, so it could land in a
+measured call that awaits. In one of four rounds with four shards, the React
+case `update useMatch from on loaderDeps` made 250 system calls instead of 15
+and moved by 3.2%. With the flag, all 528 results of the React client-nav
+suite were within 0.6% of their median.
 
 Walltime workers instead use `--invocation-count-for-turbofan=1000` so hot
 functions can tier up in short-lived workers. Ordinary local runs get neither

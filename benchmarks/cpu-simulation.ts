@@ -54,11 +54,20 @@ export function cpuBenchmark(
   }
 }
 
-export function cpuSimulationExecArgv() {
+export function cpuSimulationExecArgv(...simulationFlags: Array<string>) {
   const mode = codspeedRunnerMode()
   if (mode === 'simulation' || mode === 'instrumentation') {
     // CodSpeed 6.1.1 supplies the compiler and minor-GC flags on Node 26.
-    return ['--initial-old-space-size=512']
+    return [
+      '--initial-old-space-size=512',
+      // --always-sparkplug skips Node's own functions. Compile them during
+      // CodSpeed's seven warmup calls, not in the measured eighth.
+      '--invocation-count-for-feedback-allocation=4',
+      // V8 returns unused pages from a timer on the event loop. Turn it off, or
+      // it can fire while the measured call awaits.
+      '--memory-pool-timeout=0',
+      ...simulationFlags,
+    ]
   }
   if (mode === 'walltime') {
     // Give hot functions in short-lived, isolated workers time to tier up.

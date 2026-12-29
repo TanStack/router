@@ -1,11 +1,11 @@
-import { defineConfig, mergeConfig } from 'vitest/config'
-import { tanstackViteConfig } from '@tanstack/vite-config'
+import { defineConfig } from 'vitest/config'
 import solid from 'vite-plugin-solid'
 import packageJson from './package.json'
 import type { ViteUserConfig } from 'vitest/config'
 
-const config = defineConfig({
+export default defineConfig({
   plugins: [solid()] as ViteUserConfig['plugins'],
+  resolve: { tsconfigPaths: true },
   test: {
     typecheck: { enabled: true },
     name: packageJson.name,
@@ -14,13 +14,3 @@ const config = defineConfig({
     setupFiles: ['./src/tests/jest-dom.setup.ts'],
   },
 })
-
-export default mergeConfig(
-  config,
-  tanstackViteConfig({
-    tsconfigPath: './tsconfig.build.json',
-    srcDir: './src',
-    entry: ['./src/index.tsx', './src/Hydrate.tsx', './src/hydration.ts'],
-    cjs: false,
-  }),
-)

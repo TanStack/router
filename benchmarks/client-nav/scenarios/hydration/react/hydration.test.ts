@@ -1,19 +1,26 @@
 import { expect, test } from 'vitest'
 import { hashLinkCount, ordinaryLinkCount, readers } from './fixture'
-import { setup } from './setup'
+import { setup, setupRender } from './setup'
 import { settleHydration } from './settle'
 
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve))
 
 test.each(['react', 'from', 'nearest', 'bound'] as const)(
-  'hydrates and re-renders each %s reader once',
+  're-renders each %s reader once in every freshly hydrated document',
   async (workload) => {
-    const scenario = setup({ workload, countRenders: true, update: 'render' })
+    const scenario = setupRender({ workload, countRenders: true })
     await scenario.before()
     try {
-      expect(scenario.snapshot().diagnostics.renders).toBe(readers)
+      expect(scenario.samples.length).toBeGreaterThan(1)
+      for (const sample of scenario.samples) {
+        expect(sample.snapshot().diagnostics.renders).toBe(readers)
+      }
       await scenario.run()
-      expect(scenario.snapshot().diagnostics.renders).toBe(2 * readers)
+      for (const sample of scenario.samples) {
+        const { mounts, renders } = sample.snapshot().diagnostics
+        expect(mounts).toBe(1)
+        expect(renders).toBe(2 * readers)
+      }
     } finally {
       await scenario.after()
     }

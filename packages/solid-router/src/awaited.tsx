@@ -53,8 +53,8 @@ function AwaitInner<T>(
   )
 
   return (
-    <Solid.Show when={resource()}>
-      {(result) => props.children(result().value)}
+    <Solid.Show when={resource()} keyed>
+      {(result) => props.children(result.value)}
     </Solid.Show>
   )
 }

@@ -32,4 +32,23 @@ export default [
       ],
     },
   },
+  {
+    name: 'tanstack/type-tests',
+    files: ['**/*.test-d.*'],
+    ignores: ['**/*.internal.test-d.*'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^\\.\\./',
+              message:
+                'e2e/type-compat runs this test against the published packages. Import the package by its name, or name the file `*.internal.test-d.*`.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 ]

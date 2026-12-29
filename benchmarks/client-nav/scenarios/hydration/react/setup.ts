@@ -37,6 +37,36 @@ const documentLoaded = (window: DOMWindow) =>
 // match timestamps, is unchanged.
 const schedulerTime = 1_000
 
+// Simulation measures one invocation. Keep every click the first display
+// change on its own hydrated tree, rather than warming one tree with toggles.
+export const renderSamples = 5
+
+export function setupRender(options: Parameters<typeof setup>[0]) {
+  const samples = Array.from({ length: renderSamples }, () =>
+    setup({ ...options, update: 'render' }),
+  )
+
+  async function each(step: 'before' | 'run') {
+    try {
+      for (const sample of samples) {
+        await sample[step]()
+      }
+    } catch (error) {
+      await Promise.all(samples.map((sample) => sample.abort()))
+      throw error
+    }
+  }
+
+  return {
+    samples,
+    before: () => each('before'),
+    run: () => each('run'),
+    after: async () => {
+      await Promise.all(samples.map((sample) => sample.after()))
+    },
+  }
+}
+
 export function setup({
   countRenders = false,
   workload = 'links',
@@ -195,8 +225,7 @@ export function setup({
         await hydrateSample(current)
         validate()
       } catch (error) {
-        current.failed = true
-        await after()
+        await abort()
         throw error
       }
     }
@@ -402,6 +431,13 @@ export function setup({
     )
   }
 
+  async function abort() {
+    if (current) {
+      current.failed = true
+      await after()
+    }
+  }
+
   async function after() {
     const sample = current
     if (!sample) {
@@ -444,6 +480,7 @@ export function setup({
     before,
     run,
     after,
+    abort,
     snapshot,
     schedulerTasks,
   }

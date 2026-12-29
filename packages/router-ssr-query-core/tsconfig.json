@@ -1,4 +1,10 @@
 {
   "extends": "../../tsconfig.json",
-  "include": ["src", "vite.config.ts", "tests", "vite-minify-plugin.ts"]
+  "include": [
+    "src",
+    "vite.config.ts",
+    "tsdown.config.ts",
+    "tests",
+    "vite-minify-plugin.ts"
+  ]
 }
