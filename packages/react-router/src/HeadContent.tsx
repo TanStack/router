@@ -26,7 +26,7 @@ export function HeadContent(props: HeadContentProps) {
     return router.options.scrollRestoration ? (
       <>
         {renderServerAssets(tags, nonce)}
-        <ScrollRestoration placement="head" />
+        <ScrollRestoration />
       </>
     ) : (
       renderServerAssets(tags, nonce)

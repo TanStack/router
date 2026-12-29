@@ -6,21 +6,18 @@ import { ScriptOnce } from './ScriptOnce'
 import type { AnyRouter } from '@tanstack/router-core'
 import type { JSX } from 'solid-js'
 
-const ssrHeadScrollEmitted = new WeakSet<AnyRouter>()
+const ssrScrollEmitted = new WeakSet<AnyRouter>()
 
 export function resetSsrScrollRestoration(router: AnyRouter) {
-  ssrHeadScrollEmitted.delete(router)
+  ssrScrollEmitted.delete(router)
 }
 
-export function renderSsrScrollRestoration(
-  router: AnyRouter,
-  placement: 'head' | 'match',
-): JSX.Element {
+export function renderSsrScrollRestoration(router: AnyRouter): JSX.Element {
   if (!(isServer ?? router.isServer) || !router.options.scrollRestoration) {
     return null
   }
 
-  if (placement === 'match' && ssrHeadScrollEmitted.has(router)) {
+  if (ssrScrollEmitted.has(router)) {
     return null
   }
 
@@ -29,9 +26,7 @@ export function renderSsrScrollRestoration(
     return null
   }
 
-  if (placement === 'head') {
-    ssrHeadScrollEmitted.add(router)
-  }
+  ssrScrollEmitted.add(router)
 
   // Render without creating a Solid component or advancing hydration keys so
   // emitting the self-removing script before content never shifts client data-hk.

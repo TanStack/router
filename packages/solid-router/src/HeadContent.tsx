@@ -15,7 +15,7 @@ export interface HeadContentProps {
 const renderHeadScrollRestoration =
   isServer === false
     ? undefined
-    : (router: AnyRouter) => renderSsrScrollRestoration(router, 'head')
+    : (router: AnyRouter) => renderSsrScrollRestoration(router)
 
 /**
  * @description The `HeadContent` component is used to render meta tags, links, and scripts for the current route.

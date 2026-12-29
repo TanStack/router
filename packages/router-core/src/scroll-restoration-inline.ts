@@ -7,6 +7,11 @@ export default function (storageKey: string, key?: string) {
     return
   }
 
+  const activeHost = document as Document & {
+    __tsrScrollRestoreCleanup?: () => void
+  }
+  activeHost.__tsrScrollRestoreCleanup?.()
+
   const restoreKey = key || history.state?.__TSR_key
   const hasOwn = Object.prototype.hasOwnProperty
   const rawEntries =
@@ -49,6 +54,9 @@ export default function (storageKey: string, key?: string) {
     ? (history.state?.__hashScrollIntoViewOptions ?? true)
     : false
 
+  const axisReached = (actual: number, target: number) =>
+    target === 0 || Math.abs(actual - target) <= 1
+
   const applyElements = (pending: Array<readonly [string, number, number]>) => {
     for (let i = pending.length - 1; i >= 0; i--) {
       const [selector, x, y] = pending[i]!
@@ -58,8 +66,8 @@ export default function (storageKey: string, key?: string) {
           element.scrollLeft = x
           element.scrollTop = y
           if (
-            (x <= 0 || Math.abs(element.scrollLeft - x) <= 1) &&
-            (y <= 0 || Math.abs(element.scrollTop - y) <= 1)
+            axisReached(element.scrollLeft, x) &&
+            axisReached(element.scrollTop, y)
           ) {
             pending.splice(i, 1)
           }
@@ -81,8 +89,7 @@ export default function (storageKey: string, key?: string) {
   }
 
   const windowReached = (x: number, y: number) =>
-    (x <= 0 || Math.abs(scrollX - x) <= 1) &&
-    (y <= 0 || Math.abs(scrollY - y) <= 1)
+    axisReached(scrollX, x) && axisReached(scrollY, y)
 
   const root = document.documentElement
   let stylesHeld = false
@@ -139,9 +146,11 @@ export default function (storageKey: string, key?: string) {
 
   let windowDone = true
   let hashDone = true
+  const needsNonZeroWindowScroll =
+    windowTarget !== undefined &&
+    (windowTarget[0] !== 0 || windowTarget[1] !== 0)
 
   if (windowTarget) {
-    const needsNonZeroWindowScroll = windowTarget[0] > 0 || windowTarget[1] > 0
     if (needsNonZeroWindowScroll) {
       holdScrollBehavior()
     }
@@ -167,12 +176,7 @@ export default function (storageKey: string, key?: string) {
   // Hold paint only while a non-zero saved window offset is still unreachable
   // during streaming HTML parsing, preventing top-of-page flashes without
   // delaying first paint for top-of-page loads.
-  if (
-    !windowDone &&
-    windowTarget &&
-    (windowTarget[0] > 0 || windowTarget[1] > 0) &&
-    root
-  ) {
+  if (!windowDone && needsNonZeroWindowScroll && root) {
     holdScrollBehavior()
     root.style.setProperty('visibility', 'hidden', 'important')
     revealTimer = setTimeout(restoreRootStyle, 1500)
@@ -186,6 +190,9 @@ export default function (storageKey: string, key?: string) {
   const cleanup = () => {
     if (finished) return
     finished = true
+    if (activeHost.__tsrScrollRestoreCleanup === cleanup) {
+      delete activeHost.__tsrScrollRestoreCleanup
+    }
     restoreRootStyle()
     mutationObserver?.disconnect()
     resizeObserver?.disconnect()
@@ -195,6 +202,8 @@ export default function (storageKey: string, key?: string) {
       removeEventListener(eventName, onUserAbort, true)
     }
   }
+
+  activeHost.__tsrScrollRestoreCleanup = cleanup
 
   const attempt = (isFinal: boolean) => {
     if (finished) return

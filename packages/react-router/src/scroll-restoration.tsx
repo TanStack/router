@@ -5,7 +5,7 @@ import { useRouter } from './useRouter'
 import { ScriptOnce } from './ScriptOnce'
 
 type SsrScrollRestorationState = {
-  emittedInHead: boolean
+  emitted: boolean
 }
 
 const ssrScrollRestorationContext =
@@ -22,17 +22,13 @@ export function SsrScrollRestorationProvider({
   }
 
   return (
-    <ssrScrollRestorationContext.Provider value={{ emittedInHead: false }}>
+    <ssrScrollRestorationContext.Provider value={{ emitted: false }}>
       {children}
     </ssrScrollRestorationContext.Provider>
   )
 }
 
-export function ScrollRestoration({
-  placement = 'match',
-}: {
-  placement?: 'head' | 'match'
-} = {}) {
+export function ScrollRestoration() {
   const router = useRouter()
   const ssrState = React.useContext(ssrScrollRestorationContext)
 
@@ -40,7 +36,7 @@ export function ScrollRestoration({
     return null
   }
 
-  if (placement === 'match' && ssrState?.emittedInHead) {
+  if (ssrState?.emitted) {
     return null
   }
 
@@ -50,8 +46,8 @@ export function ScrollRestoration({
     return null
   }
 
-  if (placement === 'head' && ssrState) {
-    ssrState.emittedInHead = true
+  if (ssrState) {
+    ssrState.emitted = true
   }
 
   return <ScriptOnce children={script} />

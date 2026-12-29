@@ -3,7 +3,11 @@ import { isServer } from '@tanstack/router-core/isServer'
 
 import { Asset } from './Asset'
 import { useTags } from './headContentUtils'
-import { ScrollRestoration } from './scroll-restoration'
+import { ScriptOnce } from './ScriptOnce'
+import {
+  injectSsrScrollRestorationState,
+  takeSsrScrollRestorationScript,
+} from './scroll-restoration'
 import { useRouter } from './useRouter'
 import type {
   AssetCrossOriginConfig,
@@ -124,6 +128,7 @@ export const HeadContent = Vue.defineComponent({
     const tags = useTags(props.assetCrossOrigin)
 
     if (isServer ?? router.isServer) {
+      const ssrScrollState = injectSsrScrollRestorationState()
       return () => {
         const rendered = tags().map((tag) => {
           const key = JSON.stringify(tag)
@@ -132,8 +137,9 @@ export const HeadContent = Vue.defineComponent({
             key: `tsr-meta-${key}`,
           })
         })
-        if (router.options.scrollRestoration) {
-          rendered.push(Vue.h(ScrollRestoration, { placement: 'head' }))
+        const script = takeSsrScrollRestorationScript(router, ssrScrollState)
+        if (script) {
+          rendered.push(Vue.h(ScriptOnce, { children: script }))
         }
         return rendered
       }

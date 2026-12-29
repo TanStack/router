@@ -165,4 +165,49 @@ describe('SSR scroll restoration emission order (Solid)', () => {
 
     expect(strippedWithScroll).toBe(withoutScroll)
   })
+
+  it('deduplicates bi-directionally when Outlet renders before HeadContent or HeadContent is duplicated', async () => {
+    for (const renderLayout of [
+      () => (
+        <div>
+          <main>
+            <Outlet />
+          </main>
+          <HeadContent />
+        </div>
+      ),
+      () => (
+        <html>
+          <head />
+          <body>
+            <HeadContent />
+            <HeadContent />
+            <Outlet />
+          </body>
+        </html>
+      ),
+    ]) {
+      const rootRoute = createRootRoute({
+        component: renderLayout,
+      })
+      const indexRoute = createRoute({
+        path: '/',
+        getParentRoute: () => rootRoute,
+        component: () => <article>Solid Deduplicated Body</article>,
+      })
+      const router = createRouter({
+        history: createMemoryHistory({ initialEntries: ['/'] }),
+        routeTree: rootRoute.addChildren([indexRoute]),
+        isServer: true,
+        scrollRestoration: true,
+      })
+      await router.load()
+
+      const html = await renderToStringAsync(() => (
+        <RouterProvider router={router} />
+      ))
+      const matches = html.match(new RegExp(storageKey, 'g')) ?? []
+      expect(matches).toHaveLength(1)
+    }
+  })
 })

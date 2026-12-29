@@ -511,4 +511,156 @@ describe('getScrollRestorationScriptForRouter', () => {
     expect(() => runScrollRestorationScript(script)).not.toThrow()
     expect(scrollTo).toHaveBeenCalledWith(0, 0)
   })
+
+  test('overlapping double invocation does not snapshot visibility:hidden as the original style', async () => {
+    const router = createScrollRestorationRouter()
+    const script = getScrollRestorationScriptForRouter(router)
+
+    let currentScrollY = 0
+    let maxScrollY = 0
+
+    Object.defineProperty(window, 'scrollX', {
+      configurable: true,
+      get: () => 0,
+    })
+    Object.defineProperty(window, 'scrollY', {
+      configurable: true,
+      get: () => currentScrollY,
+    })
+    vi.stubGlobal(
+      'scrollTo',
+      vi.fn((_x: number, y: number) => {
+        currentScrollY = Math.min(Math.max(0, y), maxScrollY)
+      }),
+    )
+    setDocumentReadyState('loading')
+
+    window.history.replaceState({ __TSR_key: 'history-key' }, '', '/')
+    window.sessionStorage.setItem(
+      storageKey,
+      JSON.stringify({
+        'history-key': {
+          window: { scrollX: 0, scrollY: 1800 },
+        },
+      }),
+    )
+
+    // Invoke twice before the document grows; the second run must tear down the
+    // first run's style hold before snapshotting the original <html> style.
+    runScrollRestorationScript(script)
+    expect(document.documentElement.style.visibility).toBe('hidden')
+
+    runScrollRestorationScript(script)
+    expect(document.documentElement.style.visibility).toBe('hidden')
+
+    maxScrollY = 2200
+    document.body.append(document.createElement('div'))
+    await Promise.resolve()
+
+    expect(currentScrollY).toBe(1800)
+    expect(document.documentElement.style.visibility).toBe('')
+    expect(document.documentElement.hasAttribute('style')).toBe(false)
+    expect('__tsrScrollRestoreCleanup' in document).toBe(false)
+  })
+
+  test('holds paint and restores negative RTL window scrollX progressively during streaming', async () => {
+    const router = createScrollRestorationRouter()
+    const script = getScrollRestorationScriptForRouter(router)
+
+    let currentScrollX = 0
+    let minScrollX = 0
+
+    Object.defineProperty(window, 'scrollX', {
+      configurable: true,
+      get: () => currentScrollX,
+    })
+    Object.defineProperty(window, 'scrollY', {
+      configurable: true,
+      get: () => 0,
+    })
+    vi.stubGlobal(
+      'scrollTo',
+      vi.fn((x: number) => {
+        currentScrollX = Math.max(Math.min(0, x), minScrollX)
+      }),
+    )
+    setDocumentReadyState('loading')
+
+    window.history.replaceState({ __TSR_key: 'rtl-key' }, '', '/')
+    window.sessionStorage.setItem(
+      storageKey,
+      JSON.stringify({
+        'rtl-key': {
+          window: { scrollX: -400, scrollY: 0 },
+        },
+      }),
+    )
+
+    runScrollRestorationScript(script)
+    expect(currentScrollX).toBe(0)
+    expect(document.documentElement.style.visibility).toBe('hidden')
+
+    minScrollX = -200
+    document.body.append(document.createElement('div'))
+    await Promise.resolve()
+    expect(currentScrollX).toBe(-200)
+    expect(document.documentElement.style.visibility).toBe('hidden')
+
+    minScrollX = -600
+    document.body.append(document.createElement('div'))
+    await Promise.resolve()
+
+    expect(currentScrollX).toBe(-400)
+    expect(document.documentElement.style.visibility).toBe('')
+    expect(document.documentElement.hasAttribute('style')).toBe(false)
+  })
+
+  test('restores negative RTL nested scrollLeft progressively as container content streams in', async () => {
+    const router = createScrollRestorationRouter(() => 'rtl-nested-key')
+    const script = getScrollRestorationScriptForRouter(router)
+
+    vi.stubGlobal('scrollTo', vi.fn())
+    setDocumentReadyState('loading')
+
+    window.sessionStorage.setItem(
+      storageKey,
+      JSON.stringify({
+        'rtl-nested-key': {
+          '[data-scroll-restoration-id="rtl-list"]': {
+            scrollX: -250,
+            scrollY: 0,
+          },
+        },
+      }),
+    )
+
+    runScrollRestorationScript(script)
+    expect(document.documentElement.style.visibility).toBe('')
+
+    let currentScrollLeft = 0
+    let minScrollLeft = -100
+    const nested = document.createElement('div')
+    nested.setAttribute('data-scroll-restoration-id', 'rtl-list')
+    Object.defineProperty(nested, 'scrollLeft', {
+      configurable: true,
+      get: () => currentScrollLeft,
+      set: (value: number) => {
+        currentScrollLeft = Math.max(Math.min(0, value), minScrollLeft)
+      },
+    })
+
+    // First chunk mounts the RTL container before its full horizontal width streams.
+    document.body.append(nested)
+    await Promise.resolve()
+    expect(currentScrollLeft).toBe(-100)
+
+    // Second chunk widens the RTL container so -250 becomes reachable.
+    minScrollLeft = -400
+    nested.append(document.createElement('span'))
+    await Promise.resolve()
+    expect(currentScrollLeft).toBe(-250)
+
+    setDocumentReadyState('interactive')
+    document.dispatchEvent(new Event('readystatechange'))
+  })
 })

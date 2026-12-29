@@ -182,3 +182,128 @@ test('emits scroll restoration script once in HeadContent before body content', 
   expect(scriptIdx).toBeLessThan(bodyIdx)
   expect(html).toContain('nonce="vue-nonce"')
 })
+
+test('deduplicates bi-directionally when Outlet renders before HeadContent or HeadContent is duplicated', async () => {
+  for (const renderLayout of [
+    () => (
+      <div>
+        <main>
+          <Outlet />
+        </main>
+        <HeadContent />
+      </div>
+    ),
+    () => (
+      <html>
+        <head>
+          <HeadContent />
+          <HeadContent />
+        </head>
+        <body>
+          <Outlet />
+        </body>
+      </html>
+    ),
+  ]) {
+    const root = createRootRoute({
+      component: renderLayout,
+    })
+    const child = createRoute({
+      getParentRoute: () => root,
+      path: '/child',
+      component: () => <article>Vue Deduplicated</article>,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([child]),
+      history: createMemoryHistory({ initialEntries: ['/child'] }),
+      isServer: true,
+      scrollRestoration: true,
+    })
+    await router.load()
+
+    const html = await renderToString(
+      Vue.createSSRApp(() => <RouterProvider router={router} />),
+    )
+    const matches = html.match(new RegExp(storageKey, 'g')) ?? []
+    expect(matches).toHaveLength(1)
+  }
+})
+
+test('hydrates fallback Match without HeadContent cleanly and preserves pre-hydration uncontrolled input DOM node', async () => {
+  const createTree = () => {
+    const root = createRootRoute({
+      component: () => (
+        <main>
+          <Outlet />
+        </main>
+      ),
+    })
+    const child = createRoute({
+      getParentRoute: () => root,
+      path: '/child',
+      component: () => (
+        <section>
+          <input data-testid="pre-hydration-input" type="text" />
+        </section>
+      ),
+    })
+    return root.addChildren([child])
+  }
+
+  const serverRouter = createRouter({
+    routeTree: createTree(),
+    history: createMemoryHistory({ initialEntries: ['/child'] }),
+    isServer: true,
+    scrollRestoration: true,
+  })
+  await serverRouter.load()
+
+  const html = await renderToString(
+    Vue.createSSRApp(() => <RouterProvider router={serverRouter} />),
+  )
+
+  const container = document.createElement('div')
+  container.innerHTML = html
+  document.body.append(container)
+
+  const ssrScript = container.querySelector('main > script')
+  expect(ssrScript).not.toBeNull()
+  // Simulate browser parsing executing the self-removing inline script before hydration.
+  ssrScript!.remove()
+
+  const preHydrationInput = container.querySelector<HTMLInputElement>(
+    '[data-testid="pre-hydration-input"]',
+  )
+  expect(preHydrationInput).not.toBeNull()
+  preHydrationInput!.value = 'typed-before-hydration'
+
+  const clientRouter = createRouter({
+    routeTree: createTree(),
+    history: createMemoryHistory({ initialEntries: ['/child'] }),
+    scrollRestoration: true,
+  })
+  clientRouter.ssr = { manifest: { routes: {} } }
+  await clientRouter.load()
+
+  const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const app = Vue.createSSRApp(() => <RouterProvider router={clientRouter} />)
+
+  try {
+    app.mount(container)
+    await Vue.nextTick()
+
+    expect(warnSpy).not.toHaveBeenCalled()
+    expect(errorSpy).not.toHaveBeenCalled()
+    const hydratedInput = container.querySelector<HTMLInputElement>(
+      '[data-testid="pre-hydration-input"]',
+    )
+    expect(hydratedInput).toBe(preHydrationInput)
+    expect(hydratedInput?.value).toBe('typed-before-hydration')
+  } finally {
+    app.unmount()
+    container.remove()
+    warnSpy.mockRestore()
+    errorSpy.mockRestore()
+  }
+})

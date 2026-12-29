@@ -8,7 +8,11 @@ import { useRouter } from './useRouter'
 import { CatchNotFound } from './not-found'
 import { matchContext, provideLinkLocation } from './matchContext'
 import { renderRouteNotFound } from './renderRouteNotFound'
-import { ScrollRestoration } from './scroll-restoration'
+import { ScriptOnce } from './ScriptOnce'
+import {
+  injectSsrScrollRestorationState,
+  takeSsrScrollRestorationScript,
+} from './scroll-restoration'
 import {
   nonRouteComponentContext,
   renderInNonRouteComponentContext,
@@ -31,6 +35,8 @@ export const Match = Vue.defineComponent({
   },
   setup(props) {
     const router = useRouter()
+    const ssrScrollState =
+      (isServer ?? router.isServer) ? injectSsrScrollRestorationState() : null
 
     const routeId = props.routeId
 
@@ -131,12 +137,21 @@ export const Match = Vue.defineComponent({
           return content
         }
 
-        return Vue.h(Vue.Fragment, null, [
-          (isServer ?? router.isServer) && router.options.scrollRestoration
-            ? Vue.h(ScrollRestoration)
-            : null,
-          content,
-        ])
+        const scrollRestorationScript = takeSsrScrollRestorationScript(
+          router,
+          ssrScrollState,
+        )
+
+        return Vue.h(
+          Vue.Fragment,
+          null,
+          scrollRestorationScript
+            ? [
+                Vue.h(ScriptOnce, { children: scrollRestorationScript }),
+                content,
+              ]
+            : [content],
+        )
       }
 
       if (!ShellComponent) {

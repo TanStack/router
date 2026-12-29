@@ -202,4 +202,50 @@ describe('SSR scroll restoration emission order and hydration', () => {
       expect(html).not.toContain(storageKey)
     }
   })
+
+  test('deduplicates bi-directionally when Outlet renders before HeadContent or HeadContent is duplicated', async () => {
+    for (const renderLayout of [
+      () => (
+        <div>
+          <main>
+            <Outlet />
+          </main>
+          <HeadContent />
+        </div>
+      ),
+      () => (
+        <html>
+          <head>
+            <HeadContent />
+            <HeadContent />
+          </head>
+          <body>
+            <Outlet />
+          </body>
+        </html>
+      ),
+    ]) {
+      const rootRoute = createRootRoute({
+        component: renderLayout,
+      })
+      const indexRoute = createRoute({
+        path: '/',
+        getParentRoute: () => rootRoute,
+        component: () => <article>Deduplicated Body</article>,
+      })
+      const router = createRouter({
+        history: createMemoryHistory({ initialEntries: ['/'] }),
+        routeTree: rootRoute.addChildren([indexRoute]),
+        isServer: true,
+        scrollRestoration: true,
+      })
+      await router.load()
+
+      const html = ReactDOMServer.renderToString(
+        <RouterProvider router={router} />,
+      )
+      const matches = html.match(new RegExp(storageKey, 'g')) ?? []
+      expect(matches).toHaveLength(1)
+    }
+  })
 })

@@ -29,7 +29,7 @@ const renderScrollRestoration =
     ? undefined
     : (router: AnyRouter, route: AnyRoute) =>
         route.parentRoute?.id === rootRouteId
-          ? renderSsrScrollRestoration(router, 'match')
+          ? renderSsrScrollRestoration(router)
           : null
 
 export const Match = (props: { routeId: string }) => (
