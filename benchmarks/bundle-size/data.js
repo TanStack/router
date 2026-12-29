@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798374014052,
+  "lastUpdate": 1798547498265,
   "repoUrl": "https://github.com/TanStack/router",
   "entries": {
     "Benchmark": [
@@ -32487,6 +32487,138 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/TanStack/router/commit/757fd717dc77e467e8cf173d14bff634df88816b"
         },
         "date": 1798374012396,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "react-router.minimal",
+            "value": 294408,
+            "unit": "bytes",
+            "extra": "raw=294542; initial_brotli=82138; brotli=82237; initial_gzip=94441; gzip=94581"
+          },
+          {
+            "name": "react-router.full",
+            "value": 306247,
+            "unit": "bytes",
+            "extra": "raw=306381; initial_brotli=85242; brotli=85342; initial_gzip=98028; gzip=98167"
+          },
+          {
+            "name": "solid-router.minimal",
+            "value": 94374,
+            "unit": "bytes",
+            "extra": "raw=94489; initial_brotli=30756; brotli=30867; initial_gzip=33929; gzip=34056"
+          },
+          {
+            "name": "solid-router.full",
+            "value": 109496,
+            "unit": "bytes",
+            "extra": "raw=109611; initial_brotli=35256; brotli=35346; initial_gzip=38883; gzip=39008"
+          },
+          {
+            "name": "vue-router.minimal",
+            "value": 137320,
+            "unit": "bytes",
+            "extra": "raw=137438; initial_brotli=45849; brotli=45964; initial_gzip=50592; gzip=50717"
+          },
+          {
+            "name": "vue-router.full",
+            "value": 155906,
+            "unit": "bytes",
+            "extra": "raw=156024; initial_brotli=50846; brotli=50968; initial_gzip=56305; gzip=56434"
+          },
+          {
+            "name": "react-start.minimal",
+            "value": 337775,
+            "unit": "bytes",
+            "extra": "raw=337909; initial_brotli=94222; brotli=94354; initial_gzip=108908; gzip=109048"
+          },
+          {
+            "name": "react-start.query-integration",
+            "value": 365014,
+            "unit": "bytes",
+            "extra": "raw=365148; initial_brotli=100960; brotli=101058; initial_gzip=116461; gzip=116597"
+          },
+          {
+            "name": "react-start.deferred-hydration",
+            "value": 337813,
+            "unit": "bytes",
+            "extra": "raw=339298; initial_brotli=94291; brotli=95059; initial_gzip=108928; gzip=109781"
+          },
+          {
+            "name": "react-start.full",
+            "value": 347584,
+            "unit": "bytes",
+            "extra": "raw=347718; initial_brotli=97020; brotli=97153; initial_gzip=112160; gzip=112299"
+          },
+          {
+            "name": "react-start.rsbuild.minimal",
+            "value": 334507,
+            "unit": "bytes",
+            "extra": "raw=334690; initial_brotli=93767; brotli=93895; initial_gzip=109196; gzip=109357"
+          },
+          {
+            "name": "react-start.rsbuild.minimal-iife",
+            "value": 335501,
+            "unit": "bytes",
+            "extra": "raw=335682; initial_brotli=94105; brotli=94240; initial_gzip=109656; gzip=109816"
+          },
+          {
+            "name": "react-start.rsbuild.full",
+            "value": 344945,
+            "unit": "bytes",
+            "extra": "raw=345128; initial_brotli=96741; brotli=96869; initial_gzip=112818; gzip=112979"
+          },
+          {
+            "name": "solid-start.minimal",
+            "value": 137385,
+            "unit": "bytes",
+            "extra": "raw=137503; initial_brotli=43279; brotli=43374; initial_gzip=48519; gzip=48650"
+          },
+          {
+            "name": "solid-start.deferred-hydration",
+            "value": 137491,
+            "unit": "bytes",
+            "extra": "raw=145043; initial_brotli=43272; brotli=46166; initial_gzip=48571; gzip=51775"
+          },
+          {
+            "name": "solid-start.full",
+            "value": 152613,
+            "unit": "bytes",
+            "extra": "raw=152731; initial_brotli=47691; brotli=47807; initial_gzip=53666; gzip=53792"
+          },
+          {
+            "name": "vue-start.minimal",
+            "value": 189842,
+            "unit": "bytes",
+            "extra": "raw=189960; initial_brotli=61027; brotli=61132; initial_gzip=68348; gzip=68474"
+          },
+          {
+            "name": "vue-start.full",
+            "value": 202041,
+            "unit": "bytes",
+            "extra": "raw=202159; initial_brotli=64308; brotli=64421; initial_gzip=72210; gzip=72339"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6340397+schiller-manuel@users.noreply.github.com",
+            "name": "Manuel Schiller",
+            "username": "schiller-manuel"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "742dd7cf47fcfdc0937e8d11a4fe4c56eebd30fb",
+          "message": "test(benchmarks): let Node load the built packages in the React SSR benchmarks (#9479)\n\ntest(benchmarks): let Node load the built packages in React SSR benchmarks\n\nVitest's module runner turns every read of an import into a function call.\nAn app does not pay for that, but here it was up to 42% of the instructions,\nso a change that reads one more import looked slower than it is.\n`benchmarks/router-core` already loads the built packages this way.\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2026-12-29T13:29:59+01:00",
+          "tree_id": "b74383b21cdd786c6ce013faa5deba73b1383e4b",
+          "url": "https://github.com/TanStack/router/commit/742dd7cf47fcfdc0937e8d11a4fe4c56eebd30fb"
+        },
+        "date": 1798547496630,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
