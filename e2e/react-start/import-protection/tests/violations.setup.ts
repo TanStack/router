@@ -1,9 +1,7 @@
-import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { stripVTControlCharacters } from 'node:util'
 import { chromium, expect } from '@playwright/test'
-import { appServerReadyPattern } from '@tanstack/router-e2e-utils'
+import { startDevServer } from '@tanstack/router-e2e-utils'
 
 import {
   extractViolationsFromLog,
@@ -13,75 +11,6 @@ import type { FullConfig } from '@playwright/test'
 import type { Violation } from './violations.utils'
 
 const viteBundledDev = process.env.E2E_VITE_BUNDLED_DEV === 'true'
-
-async function waitForHttpOk(url: string, timeoutMs: number): Promise<void> {
-  const start = Date.now()
-
-  while (true) {
-    if (Date.now() - start > timeoutMs) {
-      throw new Error(`Timed out waiting for ${url}`)
-    }
-
-    try {
-      const res = await fetch(url, {
-        signal: AbortSignal.timeout(1000),
-      })
-      if (res.ok) return
-    } catch {
-      // ignore
-    }
-
-    await new Promise((r) => setTimeout(r, 200))
-  }
-}
-
-function startDevServer(cwd: string, port: number): ReturnType<typeof spawn> {
-  const toolchain = process.env.E2E_TOOLCHAIN ?? 'vite'
-  const command =
-    toolchain === 'rsbuild'
-      ? ['exec', 'rsbuild', 'dev', '--port', String(port)]
-      : ['exec', 'vite', 'dev', '--port', String(port)]
-
-  return spawn('pnpm', command, {
-    cwd,
-    env: {
-      ...process.env,
-      PORT: String(port),
-      VITE_SERVER_PORT: String(port),
-      VITE_NODE_ENV: 'test',
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-}
-
-async function killChild(child: ReturnType<typeof spawn>): Promise<void> {
-  if (child.exitCode !== null || child.killed) return
-  await new Promise<void>((resolve) => {
-    let resolved = false
-    const done = () => {
-      if (resolved) return
-      resolved = true
-      resolve()
-    }
-    child.once('exit', done)
-    child.once('error', done)
-    try {
-      child.kill('SIGTERM')
-    } catch {
-      done()
-      return
-    }
-    setTimeout(() => {
-      try {
-        child.kill('SIGKILL')
-      } catch {
-        // ignore
-      }
-      // Resolve after a grace period even if 'exit' never fires.
-      setTimeout(done, 500)
-    }, 3000)
-  })
-}
 
 type ViolationExpectation = (violations: Array<Violation>) => boolean
 
@@ -219,46 +148,27 @@ async function navigateAllRoutes(
  * Starts a dev server, navigates all routes, captures violations.
  * Returns the extracted violations array.
  */
-async function runDevPass(
-  cwd: string,
-  port: number,
-): Promise<Array<Violation>> {
-  const logChunks: Array<string> = []
-  const child = startDevServer(cwd, port)
-
-  child.stdout?.on('data', (d: Buffer) => logChunks.push(d.toString()))
-  child.stderr?.on('data', (d: Buffer) => logChunks.push(d.toString()))
+async function runDevPass(cwd: string): Promise<Array<Violation>> {
+  const server = await startDevServer({
+    cwd,
+    toolchain: process.env.E2E_TOOLCHAIN,
+    env: { VITE_NODE_ENV: 'test' },
+  })
 
   try {
-    await expect
-      .poll(
-        () =>
-          appServerReadyPattern.exec(
-            stripVTControlCharacters(logChunks.join('')),
-          )?.groups?.E2E_APP_PORT,
-        { timeout: 30_000 },
-      )
-      .toBeTruthy()
-    const port = appServerReadyPattern.exec(
-      stripVTControlCharacters(logChunks.join('')),
-    )!.groups!.E2E_APP_PORT
-    const baseURL = `http://localhost:${port}`
-    await waitForHttpOk(baseURL, 30_000)
-
     const browser = await chromium.launch()
     try {
-      await navigateAllRoutes(baseURL, browser, () => logChunks.join(''))
+      await navigateAllRoutes(server.baseURL, browser, server.getLog)
     } finally {
       await browser.close()
     }
 
-    await waitForOutput(() => logChunks.join(''))
+    await waitForOutput(server.getLog)
   } finally {
-    await killChild(child)
+    await server.stop()
   }
 
-  const text = logChunks.join('')
-  return extractViolationsFromLog(text)
+  return extractViolationsFromLog(server.getLog())
 }
 
 /**
@@ -268,7 +178,7 @@ async function runDevPass(
  *      modules are pre-transformed so resolveId/transform paths differ.
  */
 async function captureDevViolations(cwd: string): Promise<void> {
-  const coldViolations = await runDevPass(cwd, 0)
+  const coldViolations = await runDevPass(cwd)
 
   fs.writeFileSync(
     path.resolve(cwd, getViolationArtifactName('dev')),
@@ -280,7 +190,7 @@ async function captureDevViolations(cwd: string): Promise<void> {
   )
 
   // Warm pass: the .vite cache from the cold run is still on disk.
-  const warmViolations = await runDevPass(cwd, 0)
+  const warmViolations = await runDevPass(cwd)
 
   fs.writeFileSync(
     path.resolve(cwd, getViolationArtifactName('dev.warm')),

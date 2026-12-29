@@ -1,4 +1,6 @@
+export { applyFetchCarrier } from './carriers'
 export { createClientRpc } from './createClientRpc'
+export { getServerFnUrl } from './getServerFnUrl'
 export {
   FRAME_HEADER_SIZE,
   FRAME_TYPE_CHUNK,

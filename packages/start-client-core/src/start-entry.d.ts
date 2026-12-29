@@ -16,3 +16,15 @@ declare module '#tanstack-start-plugin-adapters' {
   export const pluginSerializationAdapters: Array<AnySerializationAdapter>
   export const hasPluginAdapters: boolean
 }
+
+declare module '#tanstack-start-deployment-metadata' {
+  import type {
+    FetchCarrier,
+    NavigationCarrier,
+    SubresourceCarrier,
+  } from './deployment-metadata'
+
+  export const subresourceCarrier: SubresourceCarrier | null
+  export const navigationCarrier: NavigationCarrier | null
+  export const fetchCarrier: FetchCarrier | null
+}

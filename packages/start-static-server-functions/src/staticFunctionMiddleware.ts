@@ -6,6 +6,7 @@ import {
   getDefaultSerovalPlugins,
   getSerovalPlugins,
 } from '@tanstack/start-client-core'
+import { applyFetchCarrier } from '@tanstack/start-client-core/client-rpc'
 import { fromJSON, toJSONAsync } from 'seroval'
 
 type StaticCachedResult = {
@@ -109,10 +110,15 @@ const fetchItem = async ({
   functionId: string
 }) => {
   const hash = jsonToFilenameSafeString(data)
-  const url = await getStaticCacheUrl({ functionId, hash })
+  const headers = new Headers()
+  const url = applyFetchCarrier(
+    await getStaticCacheUrl({ functionId, hash }),
+    headers,
+  )
 
   return fetch(url, {
     method: 'GET',
+    headers,
   })
     .then((r) => r.json())
     .then((d) =>
