@@ -80,10 +80,7 @@
               "@benchmarks/ssr-rewrites-solid",
               "@benchmarks/ssr-serialization-solid",
               "@benchmarks/ssr-selective-ssr-solid",
-              "@benchmarks/ssr-server-fn-transport-solid",
               "@benchmarks/ssr-server-fns-solid",
-              "@benchmarks/ssr-server-routes-solid",
-              "@benchmarks/ssr-server-routes-middleware-solid",
               "@benchmarks/ssr-streaming-solid"
             ],
             "target": "build:ssr"
@@ -107,10 +104,7 @@
               "@benchmarks/ssr-rewrites-vue",
               "@benchmarks/ssr-serialization-vue",
               "@benchmarks/ssr-selective-ssr-vue",
-              "@benchmarks/ssr-server-fn-transport-vue",
               "@benchmarks/ssr-server-fns-vue",
-              "@benchmarks/ssr-server-routes-vue",
-              "@benchmarks/ssr-server-routes-middleware-vue",
               "@benchmarks/ssr-streaming-vue"
             ],
             "target": "build:ssr"
@@ -213,10 +207,7 @@
               "@benchmarks/ssr-rewrites-solid",
               "@benchmarks/ssr-serialization-solid",
               "@benchmarks/ssr-selective-ssr-solid",
-              "@benchmarks/ssr-server-fn-transport-solid",
               "@benchmarks/ssr-server-fns-solid",
-              "@benchmarks/ssr-server-routes-solid",
-              "@benchmarks/ssr-server-routes-middleware-solid",
               "@benchmarks/ssr-streaming-solid",
               "@benchmarks/ssr-vue",
               "@benchmarks/ssr-assets-vue",
@@ -229,10 +220,7 @@
               "@benchmarks/ssr-rewrites-vue",
               "@benchmarks/ssr-serialization-vue",
               "@benchmarks/ssr-selective-ssr-vue",
-              "@benchmarks/ssr-server-fn-transport-vue",
               "@benchmarks/ssr-server-fns-vue",
-              "@benchmarks/ssr-server-routes-vue",
-              "@benchmarks/ssr-server-routes-middleware-vue",
               "@benchmarks/ssr-streaming-vue"
             ],
             "target": "test:types:ssr"

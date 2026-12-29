@@ -424,8 +424,7 @@ gh workflow run benchmarks.yml --ref <branch>
 Wait for each workflow run to finish before dispatching the next repetition at
 the same commit. The workflow also runs memory benchmarks; exclude those results
 when assessing CPU repeatability. Check that every repetition has all expected
-CPU results (19 router-core, 50 client-nav and 102 SSR), rather than inherited
-results from an earlier run.
+CPU results, rather than inherited results from an earlier run.
 Compare each benchmark's minimum and maximum across repetitions; keep input data,
 navigation/request counts, builds, dependencies and Node version fixed when
 testing runtime configuration changes.
