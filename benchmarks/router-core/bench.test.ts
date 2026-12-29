@@ -66,6 +66,7 @@ test('analysis isolates each invocation; sampling reuses an app per phase', (t) 
       mode === 'memory'
         ? []
         : [
+            `--import=${new URL('../finish-gc.mjs', import.meta.url).href}`,
             '--initial-old-space-size=512',
             '--invocation-count-for-feedback-allocation=4',
             '--memory-pool-timeout=0',
