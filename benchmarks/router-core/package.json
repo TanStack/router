@@ -1,0 +1,65 @@
+{
+  "name": "@benchmarks/router-core",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:perf": "NODE_ENV=production vitest bench --run --mode benchmark",
+    "test:unit": "NODE_ENV=production node --conditions=browser --test *.test.ts",
+    "test:types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@tanstack/history": "workspace:*",
+    "@tanstack/router-core": "workspace:*",
+    "@tanstack/store": "^0.11.2"
+  },
+  "devDependencies": {
+    "@codspeed/vitest-plugin": "^6.1.1",
+    "@types/node": "catalog:",
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "jsdom": "^31.0.1",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  },
+  "nx": {
+    "targets": {
+      "build": {
+        "executor": "nx:noop",
+        "cache": false,
+        "dependsOn": [
+          "^build"
+        ]
+      },
+      "test:perf": {
+        "cache": false,
+        "dependsOn": [
+          "build"
+        ]
+      },
+      "test:unit": {
+        "inputs": [
+          "...",
+          "{workspaceRoot}/benchmarks/local-cpu*.mjs",
+          "{workspaceRoot}/benchmarks/local-cpu*.ts",
+          "{workspaceRoot}/benchmarks/browser-nav/src/stats.ts",
+          "{workspaceRoot}/benchmarks/revision.ts",
+          "{workspaceRoot}/benchmarks/*machine.ts",
+          "{workspaceRoot}/benchmarks/cpu-simulation.ts"
+        ]
+      },
+      "test:types": {
+        "inputs": [
+          "default",
+          "^production",
+          "{workspaceRoot}/eslint.config.js",
+          "dependentTaskOutputs",
+          "{workspaceRoot}/benchmarks/local-cpu*.ts",
+          "{workspaceRoot}/benchmarks/browser-nav/src/stats.ts",
+          "{workspaceRoot}/benchmarks/revision.ts",
+          "{workspaceRoot}/benchmarks/*machine.ts",
+          "{workspaceRoot}/benchmarks/cpu-simulation.ts"
+        ]
+      }
+    }
+  }
+}

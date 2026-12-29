@@ -5,7 +5,7 @@ import {
   createRoute,
   createRouter,
   redirect,
-} from '../src'
+} from '@tanstack/solid-router'
 import type { Accessor } from 'solid-js'
 import type {
   BuildLocationFn,
@@ -14,7 +14,7 @@ import type {
   NavigateOptions,
   ParsedLocation,
   SearchSchemaInput,
-} from '../src'
+} from '@tanstack/solid-router'
 import type {
   AnyRoute,
   AnyRouter,

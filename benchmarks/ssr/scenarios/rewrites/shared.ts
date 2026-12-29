@@ -16,12 +16,6 @@ const requestInit = {
   },
 } satisfies RequestInit
 
-export const rewriteBenchOptions = {
-  warmupIterations: 100,
-  time: 10_000,
-  throws: true,
-}
-
 function buildLocalizedRequest(random: () => number) {
   return new Request(
     `${origin}/app/fr/p/${randomSegment(random)}/${randomSegment(random)}`,

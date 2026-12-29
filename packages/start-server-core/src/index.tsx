@@ -20,7 +20,11 @@ export {
   transformReadableStreamWithRouter,
   transformPipeableStreamWithRouter,
 } from '@tanstack/router-core/ssr/server'
-export type { HandlerCallback } from '@tanstack/router-core/ssr/server'
+export type {
+  HandlerCallback,
+  SsrStreamingConfig,
+  SsrStreamingOption,
+} from '@tanstack/router-core/ssr/server'
 
 export * from './request-response'
 

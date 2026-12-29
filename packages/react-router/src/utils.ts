@@ -2,20 +2,31 @@
 import * as React from 'react'
 import { isServer } from '@tanstack/router-core/isServer'
 
-// Safe version of React.use() that will not cause compilation errors against
-// React 18 with Webpack, which statically analyzes imports and fails when it
-// sees React.use referenced (since 'use' is not exported from React 18).
-// This uses a dynamic string lookup to avoid the static analysis.
-// eslint-disable-next-line prefer-const -- Must be `let` to prevent bundler constant-folding
-let REACT_USE = 'use'
-
 /**
  * React.use if available (React 19+), undefined otherwise.
- * Use dynamic lookup to avoid Webpack compilation errors with React 18.
  */
 export const reactUse:
   | (<T>(usable: Promise<T> | React.Context<T>) => T)
-  | undefined = (React as any)[REACT_USE]
+  | undefined = 'use' in React ? React.use : undefined
+
+/**
+ * Suspends until `promise` is fulfilled. Call it on every render, even once
+ * settled: React 19.3+ warns when a render that suspended in `use()` finishes
+ * without calling it (https://react.dev/reference/react/use#conditional-use).
+ * Without `use()` (React 18) this relies on the owner setting
+ * `status = 'fulfilled'` when it resolves, which also lets `use()` read it
+ * without suspending.
+ */
+export const readPromise: (
+  promise: Promise<unknown> & { status?: string },
+) => void =
+  'use' in React
+    ? (React.use as (promise: Promise<unknown>) => void)
+    : (promise) => {
+        if (promise.status !== 'fulfilled') {
+          throw promise
+        }
+      }
 
 export function useStableCallback<T extends (...args: Array<any>) => any>(
   fn: T,

@@ -5,7 +5,7 @@ import { mergeHeaders } from './headers'
 import {
   attachRouterServerSsrUtils,
   getNormalizedURL,
-  getOrigin,
+  resolveRequestOrigin,
 } from './ssr-server'
 import {
   bindSsrResponseToRequest,
@@ -16,6 +16,7 @@ import type { HandlerCallback } from './handlerCallback'
 import type { AnyHeaders } from './headers'
 import type { AnyRouter } from '../router'
 import type { ServerManifest } from '../manifest'
+import type { SsrStreamingOption } from './streaming'
 
 export type RequestHandler<TRouter extends AnyRouter> = (
   cb: HandlerCallback<TRouter>,
@@ -35,10 +36,15 @@ export function createRequestHandler<TRouter extends AnyRouter>({
   createRouter,
   request,
   getRouterManifest,
+  ssr,
 }: {
   createRouter: () => TRouter
   request: Request
   getRouterManifest?: () => ServerManifest | Promise<ServerManifest>
+  ssr?: {
+    /** @experimental Choose whether to send an early shell for this document. */
+    streaming?: SsrStreamingOption<TRouter>
+  }
 }): RequestHandler<TRouter> {
   return async (cb) => {
     const signal = request.signal
@@ -51,26 +57,32 @@ export function createRequestHandler<TRouter extends AnyRouter>({
     let responseOwnsCleanup = false
 
     try {
-      attachRouterServerSsrUtils({
+      const documentSsr = attachRouterServerSsrUtils({
         router,
+        request,
+        streaming: ssr?.streaming,
         manifest,
       })
 
       // normalizing and sanitizing the pathname here for server, so we always deal with the same format during SSR.
-      const { url } = getNormalizedURL(request.url, 'http://localhost')
-      const origin = getOrigin(request)
-      const href = url.href.replace(url.origin, '')
-
-      // Create a history for the router
-      const history = createServerHistory(href)
+      const requestUrl = request.url
+      const { url } = getNormalizedURL(requestUrl, 'http://localhost')
+      const origin = url.origin
+      const history = createServerHistory(url.pathname + url.search + url.hash)
 
       // Update the router with the history and context
       router.update({
         history,
-        origin: router.options.origin ?? origin,
+        // A relative request can acquire an origin during normalization.
+        origin:
+          router.options.origin ??
+          (requestUrl.startsWith(origin + '/')
+            ? origin
+            : resolveRequestOrigin(requestUrl)),
       })
 
       await router.load({
+        _document: documentSsr,
         _signal: signal,
         _skipLocationUpdate: true,
       })
@@ -84,9 +96,10 @@ export function createRequestHandler<TRouter extends AnyRouter>({
       await router.serverSsr?.dehydrate({ signal })
       signal.throwIfAborted()
 
-      const responseHeaders = getRequestHeaders({
+      const responseHeaders = getSsrResponseHeaders(
         router,
-      })
+        'text/html; charset=UTF-8',
+      )
 
       signal.throwIfAborted()
       const disposeLate = createLateResponseDisposer(signal)
@@ -115,16 +128,27 @@ export function createRequestHandler<TRouter extends AnyRouter>({
   }
 }
 
-function getRequestHeaders(opts: { router: AnyRouter }): Headers {
-  const matchHeaders: Array<AnyHeaders> = []
-  for (const match of _getRenderedMatches(opts.router.stores.matches.get())) {
-    matchHeaders.push(match.headers)
+/** @private Shared by standalone and TanStack Start document handlers. */
+export function getSsrResponseHeaders(router: AnyRouter, contentType: string) {
+  let first: AnyHeaders
+  let inputs: Array<AnyHeaders> | undefined
+  for (const { headers } of _getRenderedMatches(router.stores.matches.get())) {
+    if (!headers) {
+      continue
+    }
+    if (first) {
+      ;(inputs ??= [first]).push(headers)
+    } else {
+      first = headers
+    }
   }
 
-  return mergeHeaders(
-    {
-      'Content-Type': 'text/html; charset=UTF-8',
-    },
-    ...matchHeaders,
-  )
+  if (!first) {
+    return new Headers({ 'content-type': contentType })
+  }
+  const result = inputs ? mergeHeaders(...inputs) : mergeHeaders(first)
+  if (!result.has('content-type')) {
+    result.set('content-type', contentType)
+  }
+  return result
 }

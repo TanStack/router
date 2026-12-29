@@ -6,8 +6,8 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
-} from '../src'
-import type { ErrorComponentProps, RouterHistory } from '../src'
+} from '@tanstack/vue-router'
+import type { ErrorComponentProps, RouterHistory } from '@tanstack/vue-router'
 
 test('router defaults accept named Vue components', () => {
   const DefaultComponent = Vue.defineComponent({

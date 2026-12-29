@@ -1,7 +1,12 @@
 import { describe, expectTypeOf, test } from 'vitest'
-import { createRootRoute, createRoute, createRouter, useSearch } from '../src'
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  useSearch,
+} from '@tanstack/solid-router'
 import type { Accessor } from 'solid-js'
-import type { SearchSchemaInput } from '../src'
+import type { SearchSchemaInput } from '@tanstack/solid-router'
 
 describe('useSearch', () => {
   test('when there are no search params', () => {

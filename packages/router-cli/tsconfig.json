@@ -1,6 +1,6 @@
 {
   "extends": "../../tsconfig.json",
-  "include": ["src", "vite.config.ts"],
+  "include": ["src", "tsdown.config.ts"],
   "compilerOptions": {
     "types": ["node"]
   }

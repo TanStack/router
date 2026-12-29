@@ -48,10 +48,13 @@ export function composeSsrBodyScripts(
   if (!initialHydrationScripts) {
     return [...routeScripts, ...manifestScripts]
   }
-  return [
+  const scripts = [
     ...initialHydrationScripts.before,
     ...routeScripts,
     ...manifestScripts,
-    initialHydrationScripts.boundary,
   ]
+  if (initialHydrationScripts.boundary) {
+    scripts.push(initialHydrationScripts.boundary)
+  }
+  return scripts
 }

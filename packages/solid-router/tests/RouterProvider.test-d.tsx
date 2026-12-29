@@ -4,7 +4,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
-} from '../src'
+} from '@tanstack/solid-router'
 
 const rootRoute = createRootRoute()
 

@@ -12,6 +12,7 @@ const whitelistErrors = [
   'Failed to load resource: net::ERR_NAME_NOT_RESOLVED',
   'Failed to load resource: the server responded with a status of 504',
   'root loader error',
+  'intentional HMR',
 ]
 
 const hmrExpect = expect.configure({ timeout: 20_000 })

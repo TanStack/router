@@ -7,9 +7,13 @@ import {
   isMatch,
   useMatchRoute,
   useMatches,
-} from '../src'
+} from '@tanstack/react-router'
 import type * as React from 'react'
-import type { AnyRouteMatch, MakeMatchRouteOptions, RouteMatch } from '../src'
+import type {
+  AnyRouteMatch,
+  MakeMatchRouteOptions,
+  RouteMatch,
+} from '@tanstack/react-router'
 
 const rootRoute = createRootRoute()
 

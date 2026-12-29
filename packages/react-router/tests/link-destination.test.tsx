@@ -164,6 +164,48 @@ describe('Link destination updates', () => {
     expect(link).toHaveAttribute('href', '/target/fixed#details')
   })
 
+  test.each(['fixed', 'changing'])(
+    'updates the href and click destination when clearing a different search key with a %s label',
+    async (label) => {
+      const rootRoute = createRootRoute({
+        search: { middlewares: [retainSearchParams(true)] },
+      })
+      const itemsRoute = createRoute({
+        getParentRoute: () => rootRoute,
+        path: '/items',
+      })
+      const history = createMemoryHistory({
+        initialEntries: ['/items?page=2&sort=desc'],
+      })
+      const router = createRouter({
+        routeTree: rootRoute.addChildren([itemsRoute]),
+        history,
+      })
+      await router.load()
+
+      const clear = (key: 'page' | 'sort') => (
+        <RouterContextProvider router={router}>
+          <Link to="/items" search={{ [key]: undefined }}>
+            {label === 'fixed' ? 'Clear filter' : `Clear ${key}`}
+          </Link>
+        </RouterContextProvider>
+      )
+      const { rerender } = render(clear('page'))
+      const link = screen.getByRole('link')
+      expect(link).toHaveAttribute('href', '/items?sort=desc')
+
+      rerender(clear('sort'))
+      const href = link.getAttribute('href')
+      await act(async () => {
+        fireEvent.click(link)
+      })
+      expect({ href, clicked: history.location.href }).toEqual({
+        href: '/items?page=2',
+        clicked: '/items?page=2',
+      })
+    },
+  )
+
   test('reuses the location for equal inline literals and rebuilds on nested changes', async () => {
     const rootRoute = createRootRoute({
       component: function Root() {

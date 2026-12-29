@@ -1,8 +1,9 @@
 import { runInNewContext } from 'node:vm'
 import { expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
-import { BaseRootRoute, BaseRoute } from '../src'
+import { BaseRootRoute, BaseRoute, createControlledPromise } from '../src'
 import { createTestRouter, loadServerResponse } from './routerTestUtils'
+import type { SSROption } from '../src'
 
 test.each(['false', 'data-only', 'default'] as const)(
   'inherits %s SSR through static and functional children',
@@ -55,6 +56,76 @@ test.each(['false', 'data-only', 'default'] as const)(
       )
       expect(loader).toHaveBeenCalledTimes(policy === 'false' ? 0 : 1)
     }
+  },
+)
+
+test('functional SSR policies see independent snapshots in parent-first order', async () => {
+  const snapshots: Array<Array<{ ssr?: SSROption }>> = []
+  const root = new BaseRootRoute({
+    ssr: async ({ matches }) => {
+      snapshots.push(matches)
+      return 'data-only' as const
+    },
+  })
+  const child = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/',
+    ssr: ({ matches }) => {
+      snapshots.push(matches)
+      return false
+    },
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([child]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+    isServer: true,
+  })
+
+  expect((await loadServerResponse(router, '/')).status).toBe(200)
+  expect(snapshots.map((matches) => matches.map((match) => match.ssr))).toEqual(
+    [
+      [true, undefined],
+      ['data-only', 'data-only'],
+    ],
+  )
+  expect(router.state.matches.map((match) => match.ssr)).toEqual([
+    'data-only',
+    false,
+  ])
+})
+
+test.each(['sync', 'async'] as const)(
+  'request cancellation after a %s SSR decision stops child policies',
+  async (mode) => {
+    const controller = new AbortController()
+    const cancellation = new Error('disconnected')
+    const decision = mode === 'sync' ? true : createControlledPromise<boolean>()
+    const ssr = vi.fn(() => decision)
+    const context = vi.fn()
+    const childSsr = vi.fn(() => true)
+    const root = new BaseRootRoute({ ssr, context })
+    const child = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/',
+      ssr: childSsr,
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([child]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      isServer: true,
+    })
+
+    const response = loadServerResponse(router, '/', controller.signal)
+    expect(ssr).toHaveBeenCalledOnce()
+    if (decision !== true) {
+      decision.resolve(true)
+    }
+    await decision
+    controller.abort(cancellation)
+
+    await expect(response).rejects.toBe(cancellation)
+    expect(context).not.toHaveBeenCalled()
+    expect(childSsr).not.toHaveBeenCalled()
   },
 )
 

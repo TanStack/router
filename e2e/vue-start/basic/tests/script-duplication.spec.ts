@@ -11,7 +11,7 @@ test.describe('Script Duplication Prevention', () => {
     })
 
     expect(scriptCount).toBe(1)
-    expect(await page.evaluate('window.SCRIPT_1')).toBe(true)
+    await page.waitForFunction(() => (window as any).SCRIPT_1 === true)
   })
 
   test('should not create duplicate scripts during client-side navigation', async ({
@@ -37,7 +37,7 @@ test.describe('Script Duplication Prevention', () => {
       return document.querySelectorAll('script[src="script.js"]').length
     })
     expect(secondNavCount).toBe(1)
-    expect(await page.evaluate('window.SCRIPT_1')).toBe(true)
+    await page.waitForFunction(() => (window as any).SCRIPT_1 === true)
   })
 
   test('should not create duplicate scripts with multiple navigation cycles', async ({
@@ -60,7 +60,7 @@ test.describe('Script Duplication Prevention', () => {
       return document.querySelectorAll('script[src="script.js"]').length
     })
     expect(finalCount).toBe(1)
-    expect(await page.evaluate('window.SCRIPT_1')).toBe(true)
+    await page.waitForFunction(() => (window as any).SCRIPT_1 === true)
   })
 
   test('should not create duplicate inline scripts', async ({ page }) => {

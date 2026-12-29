@@ -1,10 +1,6 @@
 import { createFileRoute, retainSearchParams } from '@tanstack/react-router'
 import type { SearchSchemaInput } from '@tanstack/react-router'
-import {
-  catalogMarkerText,
-  computeChecksum,
-  normalizeCatalogSearch,
-} from '../../../shared'
+import { catalogMarkerText, normalizeCatalogSearch } from '../../../shared'
 
 export const Route = createFileRoute('/catalog')({
   validateSearch: (search: Record<string, unknown> & SearchSchemaInput) =>
@@ -19,11 +15,10 @@ const subscriberIndexes = Array.from({ length: 2 }, (_, index) => index)
 
 function ViewSubscriber() {
   const value = Route.useSearch({
-    select: (search) =>
-      computeChecksum(search.view.length * 5 + search.page * 11),
+    select: (search) => search.page * 2 + Number(search.view === 'list'),
   })
 
-  void computeChecksum(value)
+  void value
   return null
 }
 

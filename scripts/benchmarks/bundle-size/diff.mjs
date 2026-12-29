@@ -3,6 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
+import { compareMetrics, formatComparison } from './metrics.mjs'
 
 const { values } = parseArgs({
   allowPositionals: false,
@@ -38,44 +39,14 @@ const ids = values.id
     ? [...currentById.keys()].sort()
     : [...new Set([...baselineById.keys(), ...currentById.keys()])].sort()
 
-const rows = ids.map((id) => {
-  const baseline = baselineById.get(id)
-  const current = currentById.get(id)
-  return {
-    id,
-    baseline: baseline?.gzipBytes,
-    current: current?.gzipBytes,
-    delta:
-      Number.isFinite(baseline?.gzipBytes) &&
-      Number.isFinite(current?.gzipBytes)
-        ? current.gzipBytes - baseline.gzipBytes
-        : undefined,
-    initialDelta:
-      Number.isFinite(baseline?.initialGzipBytes) &&
-      Number.isFinite(current?.initialGzipBytes)
-        ? current.initialGzipBytes - baseline.initialGzipBytes
-        : undefined,
-    rawDelta:
-      Number.isFinite(baseline?.rawBytes) && Number.isFinite(current?.rawBytes)
-        ? current.rawBytes - baseline.rawBytes
-        : undefined,
-    brotliDelta:
-      Number.isFinite(baseline?.brotliBytes) &&
-      Number.isFinite(current?.brotliBytes)
-        ? current.brotliBytes - baseline.brotliBytes
-        : undefined,
-  }
-})
+const rows = ids.map((id) =>
+  compareMetrics(id, baselineById.get(id), currentById.get(id)),
+)
 
 if (values.json) {
   process.stdout.write(JSON.stringify(rows, null, 2) + '\n')
 } else {
   for (const row of rows) {
-    const delta = Number.isFinite(row.delta)
-      ? `${row.delta >= 0 ? '+' : ''}${row.delta}`
-      : 'n/a'
-    process.stdout.write(
-      `${row.id} ${row.baseline ?? 'n/a'} -> ${row.current ?? 'n/a'} (${delta}) initial=${row.initialDelta ?? 'n/a'} raw=${row.rawDelta ?? 'n/a'} brotli=${row.brotliDelta ?? 'n/a'}\n`,
-    )
+    process.stdout.write(`${formatComparison(row)}\n`)
   }
 }

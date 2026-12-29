@@ -1,9 +1,6 @@
 import { describe, expectTypeOf, it } from 'vitest'
 
-import type {
-  Serializable,
-  ValidateSerializable,
-} from '../src/ssr/serializer/transformer'
+import type { Serializable, ValidateSerializable } from '@tanstack/router-core'
 
 describe('ValidateSerializable array handling', () => {
   it('preserves nested array payloads for input validation', () => {

@@ -8,7 +8,7 @@
     "dev:e2e": "vite dev --port $PORT",
     "build": "vite build && tsc --noEmit",
     "preview": "vite preview",
-    "start": "pnpx srvx --prod -s ../client dist/server/server.js",
+    "start": "srvx --prod -s ../client dist/server/server.js",
     "test:e2e": "playwright test --project=chromium"
   },
   "dependencies": {
@@ -28,8 +28,8 @@
     "@types/react": "^19.0.8",
     "@types/react-dom": "^19.0.3",
     "@vitejs/plugin-react": "^6.0.1",
-    "@vitejs/plugin-rsc": "^0.5.39",
-    "srvx": "^1.0.0",
+    "@vitejs/plugin-rsc": "^0.5.41",
+    "srvx": "catalog:",
     "typescript": "^5.7.2",
     "vite": "^8.0.14"
   }

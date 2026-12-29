@@ -1,9 +1,85 @@
 import { expect, test } from 'vitest'
-import { hashLinkCount, ordinaryLinkCount } from './fixture'
-import { setup } from './setup'
+import { hashLinkCount, ordinaryLinkCount, readers } from './fixture'
+import { setup, setupRender } from './setup'
 import { settleHydration } from './settle'
 
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve))
+
+test.each(['react', 'from', 'nearest', 'bound'] as const)(
+  're-renders each %s reader once in every freshly hydrated document',
+  async (workload) => {
+    const scenario = setupRender({ workload, countRenders: true })
+    await scenario.before()
+    try {
+      expect(scenario.samples.length).toBeGreaterThan(1)
+      for (const sample of scenario.samples) {
+        expect(sample.snapshot().diagnostics.renders).toBe(readers)
+      }
+      await scenario.run()
+      for (const sample of scenario.samples) {
+        const { mounts, renders } = sample.snapshot().diagnostics
+        expect(mounts).toBe(1)
+        expect(renders).toBe(2 * readers)
+      }
+    } finally {
+      await scenario.after()
+    }
+  },
+)
+
+for (const workload of ['from', 'nearest', 'bound', 'bound-default'] as const) {
+  const changes =
+    workload === 'bound-default'
+      ? (['team'] as const)
+      : (['team', 'loaderDeps', 'sibling'] as const)
+  test.each(changes)(
+    `${workload}: reuses readers across %s changes`,
+    async (update) => {
+      const scenario = setup({ workload, update, countRenders: true })
+      await scenario.before()
+      try {
+        expect(scenario.snapshot().diagnostics.renders).toBe(readers)
+        await scenario.run()
+        const { mounts, renders } = scenario.snapshot().diagnostics
+        expect(mounts).toBe(1)
+        if (update === 'team') {
+          expect(renders).toBe(2 * readers)
+        } else if (workload !== 'nearest' || update !== 'sibling') {
+          expect(renders).toBe(readers)
+        }
+      } finally {
+        await scenario.after()
+      }
+    },
+  )
+}
+
+test.each(['cached', 0, 1, 4] as const)(
+  'hydrates a lazy route (%s)',
+  async (turns) => {
+    for (const shell of [true, false]) {
+      const scenario = setup({
+        workload: 'split',
+        shell,
+        turns,
+        countRenders: true,
+      })
+      await scenario.before()
+      try {
+        await scenario.run()
+        const { diagnostics } = scenario.snapshot()
+        expect(diagnostics.shell).toBe(true)
+        if (!shell) {
+          expect(diagnostics.mounted).toBe(true)
+          expect(diagnostics.chunkReady).toBe(true)
+          expect(diagnostics.renders).toBe(readers)
+        }
+      } finally {
+        await scenario.after()
+      }
+    }
+  },
+)
 
 test('restores data and context into fresh DOMs and includes follow-up renders', async () => {
   const scenario = setup({ countRenders: true })

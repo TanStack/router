@@ -31,7 +31,7 @@ afterEach(() => {
   cleanup()
 })
 
-const WAIT_TIME = 150
+const WAIT_TIME = 20
 
 describe('context function', () => {
   describe('context is executed', () => {

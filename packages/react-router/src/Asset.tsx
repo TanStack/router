@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
 import { isServer } from '@tanstack/router-core/isServer'
 import { useRouter } from './useRouter'
 import { useHydrated } from './ClientOnly'
@@ -8,13 +9,86 @@ import type { RouterManagedTag } from '@tanstack/router-core'
 
 const INLINE_CSS_HYDRATION_ATTR = 'data-tsr-inline-css'
 
-interface ScriptAttrs {
+export interface ScriptAttrs {
   [key: string]: string | boolean | undefined
   src?: string
   suppressHydrationWarning?: boolean
 }
 
 const noopScriptHandler = () => {}
+
+function warnScriptSrcAndChildren(
+  attrs: ScriptAttrs | undefined,
+  children: string | undefined,
+) {
+  if (attrs?.src && typeof children === 'string' && children.trim().length) {
+    console.warn(
+      '[TanStack Router] <Script> received both `src` and `children`. The `children` content will be ignored. Remove `children` or remove `src`.',
+    )
+  }
+}
+
+function renderServerAsset(
+  asset: RouterManagedTag & {
+    preventScriptHoist?: boolean
+  },
+  nonce: string | undefined,
+  props: NonNullable<RouterManagedTag['attrs']> = asset.attrs ?? {},
+): React.ReactElement | null {
+  const { children } = asset
+  switch (asset.tag) {
+    case 'title':
+      props.children = children
+      return jsx('title', props)
+    case 'meta':
+      return jsx('meta', props)
+    case 'link':
+      if (props.precedence == null && props.rel === 'stylesheet') {
+        props.precedence = 'default'
+      }
+      props.nonce = nonce
+      return jsx('link', props)
+    case 'style':
+      if (
+        asset.inlineCss &&
+        (process.env.TSS_INLINE_CSS_ENABLED === 'true' ||
+          (process.env.TSS_INLINE_CSS_ENABLED === undefined && isServer))
+      ) {
+        props[INLINE_CSS_HYDRATION_ATTR] = ''
+        props.dangerouslySetInnerHTML = { __html: children ?? '' }
+      } else {
+        props.dangerouslySetInnerHTML =
+          children === undefined ? undefined : { __html: children }
+      }
+      props.nonce = nonce
+      return jsx('style', props)
+    case 'script':
+      if (process.env.NODE_ENV !== 'production') {
+        warnScriptSrcAndChildren(props, children)
+      }
+      if (props.src) {
+        if (asset.preventScriptHoist) {
+          // Keep TanStack Start's async entry after router dehydration.
+          props.onLoad = noopScriptHandler
+        }
+        return jsx('script', props)
+      }
+      return typeof children === 'string' ? (
+        <script {...props} dangerouslySetInnerHTML={{ __html: children }} />
+      ) : null
+    default:
+      return null
+  }
+}
+
+export function renderServerAssets(
+  assets: Array<RouterManagedTag>,
+  nonce?: string,
+) {
+  const children = assets.map((asset) => renderServerAsset(asset, nonce))
+  // This server-only list is never reconciled, so it needs no per-tag keys.
+  return jsxs(Fragment, { children })
+}
 
 function setScriptAttrs(
   script: HTMLScriptElement,
@@ -41,8 +115,21 @@ export function Asset(
     preventScriptHoist?: boolean
   },
 ): React.ReactElement | null {
-  const { attrs, children, nonce, preventScriptHoist } = asset
+  // --- Server rendering ---
+  if (
+    isServer ??
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+    useRouter({ warn: false })?.isServer ??
+    typeof document === 'undefined'
+  ) {
+    // React can freeze props in development. Only generated tags own their attrs.
+    return renderServerAsset(asset, asset.nonce, { ...asset.attrs })
+  }
+
+  // --- Client rendering ---
+  const { attrs, children, nonce } = asset
   // React 19 compares this object by reference before assigning innerHTML.
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
   const innerHTML = React.useMemo(
     () => (children === undefined ? undefined : { __html: children }),
     [children],
@@ -86,11 +173,7 @@ export function Asset(
         <style {...attrs} dangerouslySetInnerHTML={innerHTML} nonce={nonce} />
       )
     case 'script':
-      return (
-        <Script attrs={attrs} preventScriptHoist={preventScriptHoist}>
-          {children}
-        </Script>
-      )
+      return <Script asset={asset} />
     default:
       return null
   }
@@ -133,16 +216,15 @@ function InlineCssStyle({
   )
 }
 
-function Script({
-  attrs,
-  children,
-  preventScriptHoist,
+export function Script({
+  asset,
 }: {
-  attrs?: ScriptAttrs
-  children?: string
-  preventScriptHoist?: boolean
+  asset: {
+    attrs?: ScriptAttrs
+    children?: string
+  }
 }) {
-  const router = useRouter()
+  const { attrs, children } = asset
   const hydrated = useHydrated()
   const innerHTML = React.useMemo(
     () => (children === undefined ? undefined : { __html: children }),
@@ -154,15 +236,8 @@ function Script({
     attrs.type !== 'text/javascript' &&
     attrs.type !== 'module'
 
-  if (
-    process.env.NODE_ENV !== 'production' &&
-    attrs?.src &&
-    typeof children === 'string' &&
-    children.trim().length
-  ) {
-    console.warn(
-      '[TanStack Router] <Script> received both `src` and `children`. The `children` content will be ignored. Remove `children` or remove `src`.',
-    )
+  if (process.env.NODE_ENV !== 'production') {
+    warnScriptSrcAndChildren(attrs, children)
   }
 
   React.useEffect(() => {
@@ -222,40 +297,6 @@ function Script({
 
     return undefined
   }, [attrs, children, dataScript])
-
-  // --- Server rendering ---
-  if (isServer ?? router.isServer) {
-    if (attrs?.src) {
-      if (!preventScriptHoist) {
-        return <script {...attrs} suppressHydrationWarning />
-      }
-
-      return (
-        <script
-          {...attrs}
-          // React hoists async src scripts into <head> during SSR unless they
-          // have an event handler. Start's client entry must stay after router
-          // dehydration.
-          onLoad={noopScriptHandler}
-          suppressHydrationWarning
-        />
-      )
-    }
-
-    if (typeof children === 'string') {
-      return (
-        <script
-          {...attrs}
-          dangerouslySetInnerHTML={innerHTML}
-          suppressHydrationWarning
-        />
-      )
-    }
-
-    return null
-  }
-
-  // --- Client rendering ---
 
   // Data scripts (e.g. application/ld+json) are rendered in the tree;
   // the useEffect intentionally skips them.
