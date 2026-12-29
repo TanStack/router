@@ -108,6 +108,15 @@ Without it, some processes compiled one more function in the measured call.
 The rest of this section is about native memory, which all scenarios measured
 when these figures were recorded. Now only the `peak` ones do.
 
+CodSpeed counts all processes of a run together, including Vitest's main process.
+V8 marks garbage there in small steps, also while the process is idle because a
+worker is measured. That takes 260–780 KiB: in
+[a controlled run](https://app.codspeed.io/TanStack/router/runs/6b26783870bd5b0d9d48a530),
+one collection during the measured call raised a peak from 131 to 403 KiB.
+`memoryConfig` sets `--no-incremental-marking` for the main process, too. V8 then
+only collects there when that process needs memory itself, for example while it
+loads the modules of the next worker.
+
 `--minor-ms` replaces V8's default young-generation Scavenger with mark-sweep.
 With the Scavenger, CI runs of identical code put many peaks on one of a few
 levels 4–27% apart (for example `mem server error-paths error (vue)` at 129.7

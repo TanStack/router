@@ -1,10 +1,16 @@
 import { fileURLToPath } from 'node:url'
+import { setFlagsFromString } from 'node:v8'
 
 /** Worker settings, also for local runs. CodSpeed adds its own flags. */
 export function memoryConfig(
   side: 'client' | 'server',
   measures: 'retained' | 'peak' = 'retained',
 ) {
+  // This runs in Vitest's main process, whose memory CodSpeed counts as well.
+  // Without this flag, V8 also marks garbage while that process is idle, which
+  // can be in the middle of a worker's measured call.
+  setFlagsFromString('--no-incremental-marking')
+
   const execArgv = [
     '--expose-gc',
     // Limit variation from GC scheduling and bytecode reclamation; keep a
