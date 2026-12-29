@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
-import { extname, resolve } from 'node:path'
+import { extname, relative, resolve, sep } from 'node:path'
 import { glob } from 'tinyglobby'
 // @ts-ignore Could not find a declaration file for module 'markdown-link-extractor'.
 import markdownLinkExtractor from 'markdown-link-extractor'
@@ -27,11 +27,17 @@ function stripExtension(p: string): string {
   return p.replace(`${extname(p)}`, '')
 }
 
+function repoPath(file: string) {
+  return relative('.', file).replaceAll(sep, '/')
+}
+
 function relativeLinkExists(link: string, file: string): boolean {
   // Remove hash if present
   const linkWithoutHash = link.split('#')[0]
   // If the link is empty after removing hash, it's not a file
-  if (!linkWithoutHash) return false
+  if (!linkWithoutHash) {
+    return false
+  }
 
   // Strip the file/link extensions
   const filePath = stripExtension(file)
@@ -42,8 +48,8 @@ function relativeLinkExists(link: string, file: string): boolean {
   let absPath = resolve(filePath, '..', linkPath)
 
   // Ensure the resolved path is within /docs
-  const docsRoot = resolve('docs')
-  if (!absPath.startsWith(docsRoot)) {
+  const path = repoPath(absPath)
+  if (!path.startsWith('docs/')) {
     errors.push({
       link,
       file,
@@ -53,19 +59,18 @@ function relativeLinkExists(link: string, file: string): boolean {
     return false
   }
 
-  // Check if this is an example path
-  const isExample = absPath.includes('/examples/')
+  // Both documentation sites serve framework examples from the same tree.
+  const target = path.replace(
+    /^docs\/(?:router\/|start\/)?framework\/([^/]+)\/examples\//,
+    'examples/$1/',
+  )
 
   let exists = false
 
-  if (isExample) {
-    // Transform /docs/framework/{framework}/examples/ to /examples/{framework}/
-    absPath = absPath.replace(
-      /\/docs\/framework\/([^/]+)\/examples\//,
-      '/examples/$1/',
-    )
-    // For examples, we want to check if the directory exists
-    exists = existsSync(absPath) && statSync(absPath).isDirectory()
+  if (target.startsWith('examples/')) {
+    absPath = resolve(target)
+    exists =
+      statSync(absPath, { throwIfNoEntry: false })?.isDirectory() ?? false
   } else {
     // For non-examples, we want to check if the .md file exists
     if (!absPath.endsWith('.md')) {
@@ -86,14 +91,26 @@ function relativeLinkExists(link: string, file: string): boolean {
 }
 
 async function verifyMarkdownLinks() {
-  // Find all markdown files in docs directory
-  const markdownFiles = await glob('docs/**/*.md', {
-    ignore: ['**/node_modules/**'],
-  })
+  const docs = new Set(
+    await glob('docs/**/*.md', { ignore: ['**/node_modules/**'] }),
+  )
+  const args = process.argv.slice(2)
+  const files = args[0] === '--' ? args.slice(1) : args
+  const markdownFiles = args.length ? new Set(files.map(repoPath)) : docs
 
-  console.log(`Found ${markdownFiles.length} markdown files\n`)
+  if (!markdownFiles.size) {
+    console.error('No Markdown files selected in docs/')
+    process.exit(1)
+  }
+  for (const file of markdownFiles) {
+    if (!docs.has(file)) {
+      console.error(`Expected an existing Markdown file in docs/: ${file}`)
+      process.exit(1)
+    }
+  }
 
-  // Process each file
+  console.log(`Found ${markdownFiles.size} markdown files\n`)
+
   for (const file of markdownFiles) {
     const content = readFileSync(file, 'utf-8')
     const links: Array<string> = markdownLinkExtractor(content)
@@ -122,4 +139,4 @@ async function verifyMarkdownLinks() {
   }
 }
 
-verifyMarkdownLinks().catch(console.error)
+await verifyMarkdownLinks()

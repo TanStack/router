@@ -124,9 +124,9 @@ function findTypeOnlyProtectedImportHits(
 }
 
 test.use({
-  // The mock proxy returns undefined-ish values, which may cause
-  // React rendering warnings — whitelist those
-  whitelistErrors: [/mock/i, /Cannot read properties/i, /undefined/i],
+  // Only the server or only the browser renders the mock, so hydration finds
+  // a mismatch
+  whitelistErrors: ['Minified React error #418'],
 })
 
 test.beforeEach(({}, testInfo) => {

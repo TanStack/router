@@ -77,17 +77,10 @@ export function Matches() {
 function MatchesInner() {
   const router = useRouter()
   const routeId = () => router.stores.ids.get()[0]
-  const match = () =>
-    routeId() ? router.stores.byRoute.get(routeId()!)?.get() : undefined
+  const match = () => router.stores.published.get()[0]
   const nearestMatch = [routeId, match] as const
 
-  const matchComponent = () => {
-    return (
-      <Solid.Show when={routeId()}>
-        <Match routeId={routeId()!} />
-      </Solid.Show>
-    )
-  }
+  const matchComponent = () => <Match routeId={routeId()!} />
 
   return (
     <nearestMatchContext.Provider value={nearestMatch}>
@@ -213,12 +206,18 @@ export function useMatches<
   opts?: UseMatchesBaseOptions<TRouter, TSelected>,
 ): Solid.Accessor<UseMatchesResult<TRouter, TSelected>> {
   const router = useRouter<TRouter>()
+  if (isServer ?? router.isServer) {
+    const matches = router.stores.matches.get() as Array<
+      MakeRouteMatchUnion<TRouter>
+    >
+    const value = opts?.select ? opts.select(matches) : matches
+    return () => value as UseMatchesResult<TRouter, TSelected>
+  }
   return Solid.createMemo((prev: TSelected | undefined) => {
     const matches = router.stores.matches.get() as Array<
       MakeRouteMatchUnion<TRouter>
     >
     const res = opts?.select ? opts.select(matches) : matches
-    if (prev === undefined) return res
     return replaceEqualDeep(prev, res) as any
   }) as Solid.Accessor<UseMatchesResult<TRouter, TSelected>>
 }

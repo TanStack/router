@@ -1,6 +1,6 @@
 import * as Vue from 'vue'
 import { isNotFound } from '@tanstack/router-core'
-import { useSelector } from '@tanstack/vue-store'
+import { useRouterStore } from './routerStores'
 import { CatchBoundary } from './CatchBoundary'
 import { useRouter } from './useRouter'
 import type { ErrorComponentProps, NotFoundError } from '@tanstack/router-core'
@@ -18,12 +18,7 @@ export const CatchNotFound = Vue.defineComponent({
   },
   setup(props) {
     const router = useRouter()
-    // TODO: Some way for the user to programmatically reset the not-found boundary?
-    const pathname = useSelector(
-      router.stores.location,
-      (location) => location.pathname,
-    )
-    const status = useSelector(router.stores.status)
+    const matches = useRouterStore(router, router.stores.published)
 
     // Create a function that returns a VNode to match the SyncRouteComponent signature
     const errorComponentFn = (componentProps: ErrorComponentProps) => {
@@ -44,7 +39,7 @@ export const CatchNotFound = Vue.defineComponent({
 
     return () =>
       Vue.h(CatchBoundary, {
-        getResetKey: () => `not-found-${pathname.value}-${status.value}`,
+        getResetKey: () => matches.value,
         onCatch: (error: unknown) => {
           if (isNotFound(error)) {
             if (props.onCatch) {

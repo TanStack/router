@@ -2,10 +2,12 @@
 
 import * as React from 'react'
 
+import { isServer } from '@tanstack/router-core/isServer'
 import {
   load as coreLoad,
   withHydrationRenderer,
 } from '@tanstack/start-client-core/hydration'
+import { renderServerBoundary } from './renderServerBoundary'
 import type { HydrationPrefetchStrategy } from '@tanstack/start-client-core/hydration'
 import type { HydrateProps, ReactHydrationStrategy } from '../Hydrate'
 
@@ -26,6 +28,11 @@ function HydratedBoundary(props: {
 }
 
 export function LoadHydrate(props: HydrateProps): React.JSX.Element {
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+  if (isServer ?? typeof window === 'undefined') {
+    return renderServerBoundary(props.children, props.fallback ?? null)
+  }
+
   return (
     <div>
       <React.Suspense fallback={props.fallback ?? null}>

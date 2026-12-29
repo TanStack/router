@@ -4,8 +4,8 @@ import {
   createRoute,
   createRouter,
   useRouterState,
-} from '../src'
-import type { RouterState } from '../src'
+} from '@tanstack/react-router'
+import type { RouterState } from '@tanstack/react-router'
 
 const rootRoute = createRootRoute({
   validateSearch: () => ({

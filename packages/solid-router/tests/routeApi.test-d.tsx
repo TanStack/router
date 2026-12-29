@@ -1,8 +1,12 @@
 import { describe, expectTypeOf, test } from 'vitest'
-import { createRootRoute, createRoute, createRouter, getRouteApi } from '../src'
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  getRouteApi,
+} from '@tanstack/solid-router'
 import type { Accessor } from 'solid-js'
 import type { MakeRouteMatch, UseNavigateResult } from '@tanstack/router-core'
-import type { LinkComponentRoute } from '../src/link'
 
 const rootRoute = createRootRoute()
 
@@ -123,9 +127,8 @@ describe('getRouteApi', () => {
   })
   test('Link', () => {
     const Link = invoiceRouteApi.Link
-    expectTypeOf(Link).toEqualTypeOf<
-      LinkComponentRoute<'/invoices/$invoiceId'>
-    >()
+    expectTypeOf(Link).toEqualTypeOf<(typeof invoiceRoute)['Link']>()
+    expectTypeOf(Link.defaultFrom).toEqualTypeOf<'/invoices/$invoiceId'>()
   })
 })
 

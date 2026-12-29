@@ -1,4 +1,4 @@
-import { test } from 'vitest'
+import { ssrBench } from '../bench'
 import { runSsrRequestLoop } from '../bench-utils'
 import type { StartRequestHandler } from '../bench-utils'
 
@@ -11,12 +11,6 @@ const { default: handler } = (await import(
   default: StartRequestHandler
 }
 
-test('ssr', async ({ bench }) => {
-  await bench('ssr request loop (vue)', async () =>
-    runSsrRequestLoop(handler, { seed: benchmarkSeed }),
-  ).run({
-    warmupIterations: 100,
-    time: 10_000,
-    throws: true,
-  })
-})
+ssrBench('ssr request loop (vue)', () =>
+  runSsrRequestLoop(handler, { seed: benchmarkSeed }),
+)

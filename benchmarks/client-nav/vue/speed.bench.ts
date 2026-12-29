@@ -1,4 +1,6 @@
 import { test } from 'vitest'
+import { benchLifecycle } from '../../cpu-simulation'
+import { ticksPerIteration } from '../baseline-setup'
 import { setup } from './setup'
 
 test('client-nav', async ({ bench }) => {
@@ -6,14 +8,16 @@ test('client-nav', async ({ bench }) => {
 
   await bench(
     'client-side navigation loop (vue)',
-    { beforeAll: scenario.before, afterAll: scenario.after },
+    benchLifecycle(scenario),
     async () => {
-      for (let i = 0; i < 10; i++) {
+      for (let i = 0; i < ticksPerIteration; i++) {
         await scenario.tick()
       }
+      await scenario.finishBatch()
     },
   ).run({
     warmupIterations: 100,
     time: 10_000,
+    throws: true,
   })
 })

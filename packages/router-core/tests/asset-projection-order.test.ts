@@ -118,4 +118,79 @@ describe('asset projection order', () => {
     expect(response.status).toBe(200)
     expectSequentialProjection(result)
   })
+
+  test.each([
+    ['immediate', []],
+    ['queued', ['scripts', 'headers', 'child']],
+    ['pending', ['scripts', 'headers']],
+  ] as const)(
+    'server handles %s cancellation during projection',
+    async (timing, expected) => {
+      const controller = new AbortController()
+      const cancellation = new Error('disconnected')
+      const cancel = () => controller.abort(cancellation)
+      const calls: Array<string> = []
+      const root = new BaseRootRoute({
+        head: () => {
+          if (timing === 'immediate') {
+            cancel()
+          } else {
+            queueMicrotask(cancel)
+          }
+          const head = { meta: [{ title: 'Parent' }] }
+          return timing === 'pending'
+            ? Promise.resolve().then(() => head)
+            : head
+        },
+        scripts: () => {
+          calls.push('scripts')
+          return []
+        },
+        headers: () => {
+          calls.push('headers')
+          return {}
+        },
+      })
+      const child = new BaseRoute({
+        getParentRoute: () => root,
+        path: '/',
+        head: () => {
+          calls.push('child')
+          return {}
+        },
+      })
+      const router = createTestRouter({
+        routeTree: root.addChildren([child]),
+        history: createMemoryHistory({ initialEntries: ['/'] }),
+        isServer: true,
+      })
+
+      await expect(
+        loadServerResponse(router, '/', controller.signal),
+      ).rejects.toBe(cancellation)
+      expect(calls).toEqual(expected)
+    },
+  )
+
+  test('server resolves the parent head before child headers read it', async () => {
+    const meta = [{ title: 'Resolved' }]
+    const root = new BaseRootRoute({
+      head: () => Promise.resolve({ meta }),
+    })
+    const child = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/',
+      headers: ({ matches }) => ({
+        'x-parent-meta': JSON.stringify(matches[0]!.meta),
+      }),
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([child]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      isServer: true,
+    })
+
+    const response = await loadServerResponse(router, '/')
+    expect(response.headers.get('x-parent-meta')).toBe(JSON.stringify(meta))
+  })
 })

@@ -215,6 +215,38 @@ describe('early hints', () => {
     ])
   })
 
+  it('keeps callback edits local to one request when reusing a manifest', () => {
+    const manifest: ServerManifest = {
+      routes: {
+        __root__: {
+          preloads: [{ href: '/app.js', crossOrigin: 'anonymous' }],
+        },
+      },
+    }
+    const matchedRoutes = [{ id: '__root__' } as AnyRoute]
+    const first = createEarlyHintsCollector({
+      onEarlyHints: ({ hints, links }) => {
+        hints[0]!.href = '/edited.js'
+        links[0] = '</edited.js>; rel=modulepreload'
+      },
+      responseLinkHeader: {
+        filter: ({ hint }) => hint.href === '/edited.js',
+      },
+    })!
+    first.collectStatic({ manifest, matchedRoutes })
+    const firstHeaders = new Headers()
+    first.appendResponseHeaders(firstHeaders)
+    expect(firstHeaders.get('Link')).toBe('</edited.js>; rel=modulepreload')
+
+    const second = createEarlyHintsCollector({ responseLinkHeader: true })!
+    second.collectStatic({ manifest, matchedRoutes })
+    const secondHeaders = new Headers()
+    second.appendResponseHeaders(secondHeaders)
+    expect(secondHeaders.get('Link')).toBe(
+      '</app.js>; rel=modulepreload; as=script; crossorigin=anonymous; fetchpriority=low',
+    )
+  })
+
   it('collects dynamic hints from route head links', () => {
     const matches = [
       {
@@ -401,6 +433,29 @@ describe('early hints', () => {
         },
       }),
     ).toEqual([])
+  })
+
+  it('appends unique static and dynamic links after existing response links without a callback', () => {
+    const collector = createEarlyHintsCollector({ responseLinkHeader: true })!
+    const headers = new Headers({ Link: '</existing>; rel=preconnect' })
+
+    collector.collectStatic({
+      manifest: { routes: { __root__: { css: ['/app.css'] } } },
+      matchedRoutes: [{ id: '__root__' } as AnyRoute],
+    })
+    collector.collectDynamic([
+      {
+        links: [
+          { href: '/app.css', rel: 'stylesheet' },
+          { href: '/hero.png', rel: 'preload', as: 'image' },
+        ],
+      } as AnyRouteMatch,
+    ])
+    collector.appendResponseHeaders(headers)
+
+    expect(headers.get('Link')).toBe(
+      '</existing>; rel=preconnect, </app.css>; rel=preload; as=style, </hero.png>; rel=preload; as=image',
+    )
   })
 
   it('creates a production-gated collector for callbacks and response Link headers', () => {

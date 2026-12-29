@@ -16,12 +16,6 @@ const requestInit = {
   },
 } satisfies RequestInit
 
-export const headBenchOptions = {
-  warmupIterations: 100,
-  time: 10_000,
-  throws: true,
-}
-
 function buildHeadRequest(random: () => number) {
   return new Request(
     `${origin}/h/${randomSegment(random)}/${randomSegment(random)}/${randomSegment(random)}`,

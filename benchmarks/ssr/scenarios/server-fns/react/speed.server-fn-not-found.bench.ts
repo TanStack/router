@@ -1,8 +1,7 @@
-import { test } from 'vitest'
+import { ssrBench } from '../../../bench'
 import {
   assertServerFnScenario,
   runServerFnNotFoundRequestLoop,
-  serverFnBenchOptions,
   setupServerFnBench,
 } from '../bench'
 import type { StartRequestHandler } from '../bench'
@@ -16,8 +15,6 @@ const context = await setupServerFnBench(handler)
 
 await assertServerFnScenario(handler, context)
 
-test('ssr', async ({ bench }) => {
-  await bench('ssr server-fn not-found (react)', async () =>
-    runServerFnNotFoundRequestLoop(handler, context),
-  ).run(serverFnBenchOptions)
-})
+ssrBench('ssr server-fn not-found (react)', () =>
+  runServerFnNotFoundRequestLoop(handler, context),
+)

@@ -87,7 +87,7 @@ export const TanStackRouterDevtoolsPanel: Component<
 
   return (
     <>
-      <div ref={devToolRef} />
+      <div ref={devToolRef} style={{ display: 'contents' }} />
     </>
   )
 }

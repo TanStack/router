@@ -71,12 +71,6 @@ const serverFnMultipartLoopTotalRequests = 128
 const serverFnRawResponseLoopTotalRequests = 176
 const serverFnRawStreamLoopTotalRequests = 112
 
-export const serverFnTransportBenchOptions = {
-  warmupIterations: 100,
-  time: 10_000,
-  throws: true,
-} as const
-
 function makeFixedSizeString(seed: string, size: number) {
   let value = ''
 

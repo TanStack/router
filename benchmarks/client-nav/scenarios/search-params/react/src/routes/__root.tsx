@@ -4,11 +4,7 @@ import {
   createRootRoute,
   useSearch,
 } from '@tanstack/react-router'
-import {
-  changedCategories,
-  computeChecksum,
-  initialProductsSearch,
-} from '../../../shared'
+import { changedCategories, initialProductsSearch } from '../../../shared'
 
 export const Route = createRootRoute({
   component: RootComponent,
@@ -19,10 +15,10 @@ const rootSubscribers = Array.from({ length: 4 }, (_, index) => index)
 function RootSearchSubscriber() {
   const value = useSearch({
     strict: false,
-    select: (search) => computeChecksum(Number(search.page ?? 0)),
+    select: (search) => Number(search.page ?? 0),
   })
 
-  void computeChecksum(value)
+  void value
   return null
 }
 

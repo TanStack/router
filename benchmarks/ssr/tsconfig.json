@@ -5,7 +5,9 @@
   },
   "include": [
     "bench-utils.ts",
-    "bench-utils.test.ts",
+    "*.test.ts",
+    "scenarios/query-integration/shared-bench.ts",
+    "scenarios/query-integration/shared-data.ts",
     "scenarios/streaming/shared-data.ts",
     "vitest.unit.config.ts"
   ]

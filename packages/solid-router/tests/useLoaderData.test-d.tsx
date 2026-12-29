@@ -4,7 +4,7 @@ import {
   createRoute,
   createRouter,
   useLoaderData,
-} from '../src'
+} from '@tanstack/solid-router'
 import type { Accessor } from 'solid-js'
 
 test('when there is no loaders', () => {

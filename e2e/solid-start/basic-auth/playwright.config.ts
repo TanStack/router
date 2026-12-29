@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, devices } from '@playwright/test'
-import { appServerReady } from '@tanstack/router-e2e-utils'
+import { appServerReady, buildThen } from '@tanstack/router-e2e-utils'
 
 // Ensure port file is written next to this config, even if Playwright loads it
 // from a different working directory.
@@ -24,7 +24,7 @@ export default defineConfig({
   },
 
   webServer: {
-    command: `pnpm build && VITE_SERVER_PORT=${PORT} PORT=${PORT} pnpm start`,
+    command: buildThen(`VITE_SERVER_PORT=${PORT} PORT=${PORT} pnpm start`),
     wait: appServerReady,
     reuseExistingServer: false,
     stdout: 'pipe',
