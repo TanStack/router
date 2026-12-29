@@ -4,7 +4,7 @@ import vue from '@vitejs/plugin-vue'
 import vueJsx from '@vitejs/plugin-vue-jsx'
 import codspeedPlugin from '@codspeed/vitest-plugin'
 import { tanstackRouter } from '@tanstack/router-plugin/vite'
-import { cpuSimulationExecArgv } from '../../../../cpu-simulation'
+import { cpuSimulation } from '../../../../cpu-simulation'
 
 const rootDir = fileURLToPath(new URL('.', import.meta.url))
 
@@ -16,6 +16,7 @@ export default defineConfig({
   plugins: [
     !!(process.env.VITEST && process.env.WITH_INSTRUMENTATION) &&
       codspeedPlugin(),
+    cpuSimulation(),
     tanstackRouter({
       target: 'vue',
       // Real file-based apps code-split by default; this scenario keeps it on
@@ -38,7 +39,6 @@ export default defineConfig({
     },
   },
   test: {
-    execArgv: cpuSimulationExecArgv(),
     name: '@benchmarks/client-nav route-tree-scale (vue)',
     watch: false,
     environment: 'jsdom',
