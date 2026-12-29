@@ -4,6 +4,7 @@ import type { ParsedLocation } from './location'
 
 export type ScrollRestorationEntry = { scrollX: number; scrollY: number }
 
+// The window is `self` in this file: native apps run it without a `window`.
 type ScrollTarget = Window | Element
 
 /** Positions by location key, then by selector (`window` for the window). */
@@ -49,7 +50,7 @@ export const defaultGetScrollRestorationKey = (location: ParsedLocation) => {
 }
 
 function getSelector(target: ScrollTarget) {
-  if (target === window) {
+  if (target === self) {
     return 'window'
   }
 
@@ -80,7 +81,7 @@ function getTarget(
     return typeof selector === 'function'
       ? selector()
       : selector === 'window'
-        ? window
+        ? self
         : document.querySelector(selector)
   } catch {
     return
@@ -133,7 +134,7 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
         const entries = (cache[getKey(location)] ||= {})
         for (const target of scrolled) {
           // What replaces the page on screen moves it.
-          if (state.p !== false && (target === window || target.isConnected)) {
+          if (state.p !== false && (target === self || target.isConnected)) {
             const { scrollX = target.scrollLeft, scrollY = target.scrollTop } =
               target
             entries[getSelector(target)] = { scrollX, scrollY }
@@ -148,7 +149,7 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
     document.addEventListener(
       'scroll',
       ({ target }) => {
-        scrolled.add(target === document ? window : target)
+        scrolled.add(target === document ? self : target)
       },
       true,
     )
@@ -255,7 +256,7 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
         keep || !navigated
           ? undefined
           : [
-              window,
+              self,
               ...(hash && !previous ? [] : scrollToTopSelectors.map(getTarget)),
             ],
       )
@@ -268,7 +269,7 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
             previous![selector]!)
           tops.delete(target)
           if (!keep) {
-            if (target !== window) {
+            if (target !== self) {
               ;(target as Element).scrollLeft = left
               ;(target as Element).scrollTop = top
             } else if (!showHash) {
