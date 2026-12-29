@@ -20,6 +20,7 @@ declare module '@tanstack/router-core' {
      * An import map to emit in the server-rendered HTML.
      * Requires React 19 and a streaming handler: React 18 and
      * `renderRouterToString` ignore it.
+     * React adds `ssr.nonce` to it from version 19.3.
      */
     importMap?: {
       imports?: Record<string, string>

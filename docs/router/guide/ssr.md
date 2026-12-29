@@ -357,6 +357,25 @@ export function render({ request }: { request: Request }) {
 
 <!-- ::end:framework -->
 
+### Emitting an import map (React)
+
+Set `ssr.importMap` on the router to add an [import map](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/script/type/importmap) to the server-rendered HTML.
+
+```tsx
+const router = createRouter({
+  routeTree,
+  ssr: {
+    importMap: {
+      imports: { 'my-package': 'https://example.com/my-package.js' },
+    },
+  },
+})
+```
+
+This requires React 19 and `defaultStreamHandler` or `renderRouterToStream`. React 18, `defaultRenderHandler` and `renderRouterToString` ignore the option.
+
+React adds `ssr.nonce` to the import map script from version 19.3. With earlier versions, a Content Security Policy that requires a nonce blocks the import map.
+
 ### Choosing when to send the shell
 
 > **Experimental:** The `ssr.streaming` policy and `shouldStream` API are experimental and subject to change.
