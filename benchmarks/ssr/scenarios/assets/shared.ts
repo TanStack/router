@@ -25,12 +25,6 @@ const linkedRequestInit = {
   },
 } satisfies RequestInit
 
-export const assetsBenchOptions = {
-  warmupIterations: 100,
-  time: 10_000,
-  throws: true,
-}
-
 function buildAssetsRequest(random: () => number, requestInit: RequestInit) {
   return new Request(
     `${origin}/a/${randomSegment(random)}/${randomSegment(random)}`,

@@ -1,12 +1,11 @@
-import { configDefaults, defineConfig, mergeConfig } from 'vitest/config'
-import { tanstackViteConfig } from '@tanstack/vite-config'
+import { configDefaults, defineConfig } from 'vitest/config'
 import packageJson from './package.json'
 
-/** The build output (`dist`) of this package and `@tanstack/react-start`. */
+/** The build output (`dist`) of this package and of the Start packages the tests use. */
 const builtStartPackages =
-  /\/packages\/(?:start-plugin-core|react-start)\/dist\//
+  /\/packages\/(?:start-plugin-core|react-start|vue-start)\/dist\//
 
-const config = defineConfig({
+export default defineConfig({
   test: {
     name: packageJson.name,
     dir: './tests',
@@ -37,24 +36,3 @@ const config = defineConfig({
     ],
   },
 })
-
-export default mergeConfig(
-  config,
-  tanstackViteConfig({
-    tsconfigPath: './tsconfig.build.json',
-    entry: [
-      './src/index.ts',
-      './src/utils.ts',
-      './src/vite/index.ts',
-      './src/rsbuild/index.ts',
-      './src/rsbuild/types.ts',
-      './src/rsbuild/import-protection-loader.ts',
-      './src/rsbuild/mock-loader.ts',
-      './src/rsbuild/mock.ts',
-      './src/rsbuild/start-compiler-metadata-loader.ts',
-    ],
-    srcDir: './src',
-    outDir: './dist',
-    cjs: false,
-  }),
-)

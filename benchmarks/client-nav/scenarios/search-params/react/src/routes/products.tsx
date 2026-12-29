@@ -5,7 +5,6 @@ import {
 } from '@tanstack/react-router'
 import type { SearchSchemaInput } from '@tanstack/react-router'
 import {
-  computeChecksum,
   normalizeProductsSearch,
   productsLoaderChecksum,
   productsMarkerText,
@@ -37,34 +36,31 @@ const subscriberIndexes = Array.from({ length: 2 }, (_, index) => index)
 
 function PageSubscriber() {
   const value = Route.useSearch({
-    select: (search) => computeChecksum(search.page * 31 + search.perPage),
+    select: (search) => search.page * search.perPage,
   })
 
-  void computeChecksum(value)
+  void value
   return null
 }
 
 function FiltersSubscriber() {
   const value = Route.useSearch({
     select: (search) =>
-      computeChecksum(
-        search.filters.categories.length * 7 +
-          (search.filters.price.max - search.filters.price.min) +
-          search.filters.tags.length * 3,
-      ),
+      search.filters.categories.length +
+      (search.filters.price.max - search.filters.price.min) +
+      search.filters.tags.length,
   })
 
-  void computeChecksum(value)
+  void value
   return null
 }
 
 function QuerySubscriber() {
   const value = Route.useSearch({
-    select: (search) =>
-      computeChecksum(search.q.length * 13 + search.sort.length),
+    select: (search) => search.q.length + search.sort.length,
   })
 
-  void computeChecksum(value)
+  void value
   return null
 }
 

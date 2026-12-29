@@ -1,7 +1,6 @@
-import { test } from 'vitest'
+import { ssrBench } from '../../../bench'
 import {
   assertGlobalMiddlewareScenario,
-  globalMiddlewareBenchOptions,
   runGlobalMiddlewareServerRouteLoop,
   setupGlobalMiddlewareBench,
 } from '../bench'
@@ -18,8 +17,6 @@ const context = await setupGlobalMiddlewareBench(handler)
 
 await assertGlobalMiddlewareScenario(handler, context)
 
-test('ssr', async ({ bench }) => {
-  await bench('ssr global-mw server-route 3 middlewares (vue)', async () =>
-    runGlobalMiddlewareServerRouteLoop(handler, 3),
-  ).run(globalMiddlewareBenchOptions)
-})
+ssrBench('ssr global-mw server-route 3 middlewares (vue)', () =>
+  runGlobalMiddlewareServerRouteLoop(handler, 3),
+)

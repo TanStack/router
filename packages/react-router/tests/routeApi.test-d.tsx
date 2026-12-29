@@ -1,7 +1,11 @@
 import { describe, expectTypeOf, test } from 'vitest'
-import { createRootRoute, createRoute, createRouter, getRouteApi } from '../src'
-import type { MakeRouteMatch, UseNavigateResult } from '../src'
-import type { LinkComponentRoute } from '../src/link'
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  getRouteApi,
+} from '@tanstack/react-router'
+import type { MakeRouteMatch, UseNavigateResult } from '@tanstack/react-router'
 
 const rootRoute = createRootRoute()
 
@@ -121,9 +125,8 @@ describe('getRouteApi', () => {
   })
   test('Link', () => {
     const Link = invoiceRouteApi.Link
-    expectTypeOf(Link).toEqualTypeOf<
-      LinkComponentRoute<'/invoices/$invoiceId'>
-    >()
+    expectTypeOf(Link).toEqualTypeOf<(typeof invoiceRoute)['Link']>()
+    expectTypeOf(Link.defaultFrom).toEqualTypeOf<'/invoices/$invoiceId'>()
   })
 })
 

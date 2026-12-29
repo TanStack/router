@@ -38,6 +38,64 @@ function history() {
 }
 
 test.each([false, true])(
+  'shares the route branch but isolates params across paths (server: %s)',
+  (isServer) => {
+    const { routeTree, item } = createRoutes()
+    const marker = Symbol()
+    item.options.params = {
+      parse: (params) => Object.assign(params, { [marker]: params.id }),
+    }
+    const router = createTestRouter({ routeTree, history: history(), isServer })
+    const [branch, params] = router.getMatchedRoutes('/items/a%2Fb')
+    expect(Object.getPrototypeOf(params)).toBeNull()
+    expect(Object.getOwnPropertyDescriptor(params, marker)).toEqual({
+      value: 'a/b',
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    })
+    params.id = 'changed'
+    Reflect.deleteProperty(params, marker)
+    const [otherBranch, otherParams] = router.getMatchedRoutes('/items/two')
+    expect(otherBranch).toBe(branch)
+    expect(otherParams).toEqual({ id: 'two', [marker]: 'two' })
+    expect(router.getMatchedRoutes('/items/a%2Fb')[1]).toEqual({
+      id: 'a/b',
+      [marker]: 'a/b',
+    })
+    expect(router.matchRoutes('/items/a%2Fb', {}).at(-1)?.pathname).toBe(
+      '/items/a%2Fb',
+    )
+  },
+)
+
+test('keeps prototype-named params and misses isolated from the match cache', () => {
+  const root = new BaseRootRoute({})
+  const item = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/items/$__proto__/{-$constructor}',
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([item]),
+    history: history(),
+  })
+  const path = '/items/one/two'
+  const [, params] = router.getMatchedRoutes(path)
+  expect(Object.getPrototypeOf(params)).toBeNull()
+  expect(Object.entries(params)).toEqual([
+    ['__proto__', 'one'],
+    ['constructor', 'two'],
+  ])
+  params['__proto__'] = 'changed'
+  expect(router.getMatchedRoutes(path)[1]['__proto__']).toBe('one')
+  const [, miss, found] = router.getMatchedRoutes('/missing')
+  expect(found).toBeUndefined()
+  expect(Object.getPrototypeOf(miss)).toBeNull()
+  miss.id = 'changed'
+  expect(router.getMatchedRoutes('/missing')[1]).toEqual({})
+})
+
+test.each([false, true])(
   'builds canonical pathnames and encoded hrefs (server: %s)',
   (isServer) => {
     const { routeTree } = createRoutes()
@@ -303,6 +361,7 @@ test('refreshes branches and segments when an existing route is reparented', () 
       .href,
   ).toBe('/left/child/one%20two')
   expect(child._branch).toEqual([root, left, child])
+  const [oldBranch] = router.getMatchedRoutes('/left/child/one')
   const previousInterpolation = child._interpolation
 
   parent = right
@@ -313,6 +372,9 @@ test('refreshes branches and segments when an existing route is reparented', () 
   expect(child._interpolation).not.toBe(previousInterpolation)
   expect(child.fullPath).toBe('/right/child/$id')
   expect(child._interpolation?.[0]).toBe('/right/child')
+  const [newBranch] = router.getMatchedRoutes('/right/child/two')
+  expect(newBranch).not.toBe(oldBranch)
+  expect(newBranch).toEqual([root, right, child])
   const parse = vi.spyOn(routeTreeUtils, 'parseSegments')
   expect(
     router.buildLocation({ to: '/right/child/$id', params: { id: 'one two' } })

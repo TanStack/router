@@ -49,6 +49,33 @@ test.each([false, true])(
   },
 )
 
+test.each([false, true])(
+  'does not interpolate inherited properties on a miss (server: %s)',
+  (isServer) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const root = new BaseRootRoute({})
+    const fallback = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/404/{-$constructor}',
+    })
+    const history = createMemoryHistory()
+    const router = createTestRouter({
+      routeTree: root,
+      notFoundRoute: fallback,
+      history,
+      isServer,
+    })
+    try {
+      const match = router.matchRoutes('/missing', {}).at(-1)!
+      expect(match.routeId).toBe(fallback.id)
+      expect(match.pathname).toBe('/404')
+      expect(match.params).toEqual({})
+    } finally {
+      history.destroy()
+    }
+  },
+)
+
 test('does not reuse fallback params or loader data across tenants', async () => {
   const { router, history, legacy } = setup(false)
   try {

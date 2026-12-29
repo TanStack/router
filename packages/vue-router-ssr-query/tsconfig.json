@@ -4,5 +4,11 @@
     "jsx": "preserve",
     "jsxImportSource": "vue"
   },
-  "include": ["src", "tests", "vite.config.ts", "eslint.config.ts"]
+  "include": [
+    "src",
+    "tests",
+    "vite.config.ts",
+    "tsdown.config.ts",
+    "eslint.config.ts"
+  ]
 }

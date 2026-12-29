@@ -1,14 +1,26 @@
 import { PassThrough, Readable } from 'node:stream'
 import ReactDOMServer from 'react-dom/server'
-import { isbot } from 'isbot'
 import {
   createSsrStreamResponse,
   getSsrStatus,
+  shouldStreamRender,
   transformReadableStreamWithRouter,
   waitForRequest,
 } from '@tanstack/router-core/ssr/server'
 import type { AnyRouter } from '@tanstack/router-core'
 import type { ReactNode } from 'react'
+
+// React 19 emits the document close as a postamble. React 18 can still
+// append Suspense patches after it, even on the readable renderer.
+const documentCloseAtEnd = ReactDOMServer.version?.startsWith('19.')
+
+const noop = () => {}
+
+function createCleanupAbortError() {
+  const error = new Error('SSR stream transform aborted by router SSR cleanup')
+  error.name = 'AbortError'
+  return error
+}
 
 export const renderRouterToStream = async ({
   request,
@@ -26,19 +38,24 @@ export const renderRouterToStream = async ({
     router.serverSsr?.cleanup()
     throw signal.reason
   }
+  if (!router.serverSsr) {
+    throw new Error('Invariant failed: router.serverSsr is required')
+  }
   let rendererTeardown = false
-  const bot = isbot(request.headers.get('User-Agent'))
+  let installingTransform = false
+  const progressive = shouldStreamRender(router, request)
   const onError =
     (
       renderer: string,
     ): ReactDOMServer.RenderToPipeableStreamOptions['onError'] =>
     (error, info) => {
-      if (!rendererTeardown && !signal.aborted) {
+      if (!rendererTeardown && !installingTransform && !signal.aborted) {
         console.error(`Error in ${renderer}:`, error, info)
       }
     }
 
   try {
+    let responseStream: ReadableStream<Uint8Array>
     if (typeof ReactDOMServer.renderToReadableStream === 'function') {
       const stream = await ReactDOMServer.renderToReadableStream(children, {
         signal,
@@ -46,29 +63,43 @@ export const renderRouterToStream = async ({
         progressiveChunkSize: Number.POSITIVE_INFINITY,
         onError: onError('renderToReadableStream'),
       })
-      // The transform owns the reader and bounds bot readiness by its lifetime.
-      const rendererAbort = bot ? new AbortController() : undefined
-      const responseStream = transformReadableStreamWithRouter(router, stream, {
-        rendererSafePoint: 'script-close',
-        signal,
-        onAbort: (reason) => {
-          rendererTeardown = true
-          rendererAbort?.abort(reason)
-        },
-      })
-      if (rendererAbort) {
-        await waitForRequest(stream.allReady, rendererAbort.signal)
-      }
-      return createSsrStreamResponse(
-        router,
-        new Response(responseStream, {
-          status: getSsrStatus(router),
-          headers: responseHeaders,
-        }),
-      )
-    }
 
-    if (typeof ReactDOMServer.renderToPipeableStream === 'function') {
+      const rendererAbort = progressive ? undefined : new AbortController()
+      const ready =
+        rendererAbort && waitForRequest(stream.allReady, rendererAbort.signal)
+      try {
+        signal.throwIfAborted()
+        if (!router.serverSsr) {
+          throw createCleanupAbortError()
+        }
+        installingTransform = true
+        responseStream = transformReadableStreamWithRouter(router, stream, {
+          rendererSafePoint: 'script-close',
+          _documentCloseAtEnd: documentCloseAtEnd,
+          signal,
+          _rendererReady: ready,
+          onAbort(reason) {
+            rendererTeardown = true
+            rendererAbort?.abort(reason)
+          },
+        })
+      } catch (error) {
+        rendererTeardown = true
+        rendererAbort?.abort(error)
+        void ready?.catch(noop)
+        if (!stream.locked) {
+          void stream.cancel(error).catch(noop)
+        }
+        throw error
+      } finally {
+        installingTransform = false
+      }
+
+      if (rendererAbort) {
+        await ready
+        rendererAbort.signal.throwIfAborted()
+      }
+    } else if (typeof ReactDOMServer.renderToPipeableStream === 'function') {
       const reactAppPassthrough = new PassThrough()
       let pipeable:
         | ReturnType<typeof ReactDOMServer.renderToPipeableStream>
@@ -94,40 +125,42 @@ export const renderRouterToStream = async ({
         pipeable = ReactDOMServer.renderToPipeableStream(children, {
           nonce: router.options.ssr?.nonce,
           progressiveChunkSize: Number.POSITIVE_INFINITY,
-          ...(bot
-            ? { onAllReady: resolveReady }
-            : { onShellReady: resolveReady }),
+          ...(progressive
+            ? { onShellReady: resolveReady }
+            : { onAllReady: resolveReady }),
           onError: onError('renderToPipeableStream'),
           onShellError: (error) => rendererAbort.abort(error),
         })
-        const responseStream = transformReadableStreamWithRouter(
+        responseStream = transformReadableStreamWithRouter(
           router,
           Readable.toWeb(reactAppPassthrough),
           {
             rendererSafePoint: 'script-close',
+            _documentCloseAtEnd: documentCloseAtEnd,
             signal,
             onAbort: abortPipeable,
           },
         )
 
         await waitForRequest(ready, rendererAbort.signal)
+        rendererAbort.signal.throwIfAborted()
         pipeable.pipe(reactAppPassthrough)
-
-        return createSsrStreamResponse(
-          router,
-          new Response(responseStream, {
-            status: getSsrStatus(router),
-            headers: responseHeaders,
-          }),
-        )
       } catch (error) {
         abortPipeable(error)
         throw error
       }
+    } else {
+      throw new Error(
+        'No renderToReadableStream or renderToPipeableStream found in react-dom/server. Ensure you are using a version of react-dom that supports streaming.',
+      )
     }
 
-    throw new Error(
-      'No renderToReadableStream or renderToPipeableStream found in react-dom/server. Ensure you are using a version of react-dom that supports streaming.',
+    return createSsrStreamResponse(
+      router,
+      new Response(responseStream, {
+        status: getSsrStatus(router),
+        headers: responseHeaders,
+      }),
     )
   } catch (error) {
     router.serverSsr?.cleanup()
