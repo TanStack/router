@@ -29,5 +29,16 @@ export default defineConfig({
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
     },
+    // Each browser reports a missing chunk with its own error message.
+    {
+      name: 'firefox',
+      testMatch: 'missing-chunk.spec.ts',
+      use: { ...devices['Desktop Firefox'] },
+    },
+    {
+      name: 'webkit',
+      testMatch: 'missing-chunk.spec.ts',
+      use: { ...devices['Desktop Safari'] },
+    },
   ],
 })
