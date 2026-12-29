@@ -89,68 +89,48 @@ function renderScript(tag: RouterManagedTag) {
 }
 
 describe('renderRouterToStream - import maps', () => {
-  test('passes the import map to readable stream rendering', async () => {
-    const importMap = {
-      imports: { package: '/package.js' },
-      integrity: { '/package.js': 'sha384-readable' },
-      scopes: { '/scope/': { dependency: '/dependency.js' } },
-    }
-    const stream = Object.assign(
-      new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.close()
-        },
-      }),
-      { allReady: Promise.resolve() },
-    )
-    reactDomServerMocks.renderToReadableStream = vi.fn(
-      (_children?: unknown, options?: { importMap?: typeof importMap }) => {
-        expect(options?.importMap).toBe(importMap)
-        return stream
-      },
-    )
+  test.each(['readable', 'pipeable'] as const)(
+    'emits the import map in the %s HTML',
+    async (renderer) => {
+      if (renderer === 'readable') {
+        reactDomServerMocks.renderToReadableStream =
+          actualReactDomServer.renderToReadableStream
+      } else {
+        reactDomServerMocks.renderToPipeableStream.mockImplementationOnce(
+          actualReactDomServer.renderToPipeableStream,
+        )
+      }
+      const importMap = {
+        imports: { package: '/package.js' },
+        integrity: { '/package.js': 'sha384-package' },
+        scopes: { '/scope/': { dependency: '/dependency.js' } },
+      }
+      const router = await buildRouter()
+      router.options.ssr = { importMap, nonce: 'test-nonce' }
 
-    const router = await buildRouter()
-    router.options.ssr = { importMap }
-    try {
-      await renderRouterToStream({
-        request: new Request('http://localhost/'),
-        router,
-        responseHeaders: new Headers(),
-        children: null,
-      })
-    } finally {
-      router.serverSsr?.cleanup()
-    }
-  })
+      try {
+        const response = unwrapResponse(
+          await renderRouterToStream({
+            request: new Request('http://localhost/'),
+            router,
+            responseHeaders: new Headers(),
+            children: (
+              <html>
+                <head />
+                <body />
+              </html>
+            ),
+          }),
+        )
 
-  test('passes the import map to pipeable stream rendering', async () => {
-    const importMap = {
-      imports: { package: '/package.js' },
-      integrity: { '/package.js': 'sha384-pipeable' },
-      scopes: { '/scope/': { dependency: '/dependency.js' } },
-    }
-    reactDomServerMocks.renderToPipeableStream.mockImplementationOnce(
-      (_children, options) => {
-        expect(options.importMap).toBe(importMap)
-        queueMicrotask(options.onShellReady)
-        return { abort: vi.fn(), pipe: vi.fn() }
-      },
-    )
-
-    const router = await buildRouter()
-    router.options.ssr = { importMap }
-    try {
-      await renderRouterToStream({
-        request: new Request('http://localhost/'),
-        router,
-        responseHeaders: new Headers(),
-        children: null,
-      })
-    } finally {
-      router.serverSsr?.cleanup()
-    }
-  })
+        expect(await response.text()).toContain(
+          `<script type="importmap" nonce="test-nonce">${JSON.stringify(importMap)}</script>`,
+        )
+      } finally {
+        router.serverSsr?.cleanup()
+      }
+    },
+  )
 })
 
 function takeInitialScriptHtml(

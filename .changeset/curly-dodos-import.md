@@ -1,6 +1,6 @@
 ---
-'@tanstack/router-core': patch
-'@tanstack/react-router': patch
+'@tanstack/router-core': minor
+'@tanstack/react-router': minor
 ---
 
-Pass router SSR import maps through to React's streaming server renderers.
+Add an `ssr.importMap` router option that emits an import map from React 19's streaming server renderers.

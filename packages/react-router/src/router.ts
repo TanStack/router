@@ -16,6 +16,11 @@ import type {
 
 declare module '@tanstack/router-core' {
   export interface RouterSsrOptionsExtensions {
+    /**
+     * An import map to emit in the server-rendered HTML.
+     * Requires React 19 and a streaming handler: React 18 and
+     * `renderRouterToString` ignore it.
+     */
     importMap?: {
       imports?: Record<string, string>
       integrity?: Record<string, string>
