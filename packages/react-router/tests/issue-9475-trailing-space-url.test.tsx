@@ -96,4 +96,29 @@ describe('issue #9475: trailing spaces in URL paths', () => {
       '/app/products/p1%20',
     )
   })
+
+  test('handles extra-slash authority URLs and relative paths containing "://" with an input rewrite', () => {
+    const routeTree = createProductRouteTree()
+
+    const authorityRouter = createRouter({
+      routeTree,
+      origin: 'https://example.com',
+      rewrite: { input: ({ url }) => url, output: ({ url }) => url },
+      history: createMemoryHistory({
+        initialEntries: ['https:///example.com '],
+      }),
+    })
+    expect(authorityRouter.latestLocation.pathname).toBe('/')
+
+    const relativeColonRouter = createRouter({
+      routeTree,
+      rewrite: { input: ({ url }) => url, output: ({ url }) => url },
+      history: createMemoryHistory({
+        initialEntries: ['products/https://host '],
+      }),
+    })
+    expect(relativeColonRouter.latestLocation.pathname).toBe(
+      '/products/https://host ',
+    )
+  })
 })

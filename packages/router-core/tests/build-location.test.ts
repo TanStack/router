@@ -2986,17 +2986,38 @@ describe('buildLocation and parseLocation - trailing spaces', () => {
     },
   )
 
-  test('does not throw when parsing an authority-only URL with trailing space', () => {
+  test.each([
+    'https://example.com ',
+    'https:///example.com ',
+    'https:////example.com ',
+    'https:\\\\example.com ',
+    ' https://example.com ',
+  ])(
+    'does not throw when parsing an authority-only URL with trailing space (%j)',
+    (entry) => {
+      const router = createTestRouter({
+        routeTree: new BaseRootRoute({}),
+        origin: 'https://example.com',
+        rewrite: { input: ({ url }) => url, output: ({ url }) => url },
+        history: createMemoryHistory({
+          initialEntries: [entry],
+        }),
+      })
+
+      expect(router.latestLocation.pathname).toBe('/')
+    },
+  )
+
+  test('preserves trailing space on relative paths containing "://" with an input rewrite', () => {
     const router = createTestRouter({
       routeTree: new BaseRootRoute({}),
-      origin: 'https://example.com',
       rewrite: { input: ({ url }) => url, output: ({ url }) => url },
       history: createMemoryHistory({
-        initialEntries: ['https://example.com '],
+        initialEntries: ['products/https://host '],
       }),
     })
 
-    expect(router.latestLocation.pathname).toBe('/')
+    expect(router.latestLocation.pathname).toBe('/products/https://host ')
   })
 
   test('preserves trailing spaces in splat params, masks, and redirects with basepath', () => {
