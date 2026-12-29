@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798555292871,
+  "lastUpdate": 1798571545410,
   "repoUrl": "https://github.com/TanStack/router",
   "entries": {
     "Benchmark": [
@@ -32883,6 +32883,138 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/TanStack/router/commit/ec91b8b2d62653a589882ce300582c8d967ac2f3"
         },
         "date": 1798555288261,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "react-router.minimal",
+            "value": 294338,
+            "unit": "bytes",
+            "extra": "raw=294472; initial_brotli=82144; brotli=82242; initial_gzip=94476; gzip=94614"
+          },
+          {
+            "name": "react-router.full",
+            "value": 306178,
+            "unit": "bytes",
+            "extra": "raw=306312; initial_brotli=85271; brotli=85381; initial_gzip=98045; gzip=98185"
+          },
+          {
+            "name": "solid-router.minimal",
+            "value": 94317,
+            "unit": "bytes",
+            "extra": "raw=94432; initial_brotli=30789; brotli=30903; initial_gzip=33952; gzip=34079"
+          },
+          {
+            "name": "solid-router.full",
+            "value": 109421,
+            "unit": "bytes",
+            "extra": "raw=109536; initial_brotli=35209; brotli=35310; initial_gzip=38912; gzip=39040"
+          },
+          {
+            "name": "vue-router.minimal",
+            "value": 137263,
+            "unit": "bytes",
+            "extra": "raw=137381; initial_brotli=45858; brotli=45953; initial_gzip=50608; gzip=50735"
+          },
+          {
+            "name": "vue-router.full",
+            "value": 155833,
+            "unit": "bytes",
+            "extra": "raw=155951; initial_brotli=50869; brotli=50982; initial_gzip=56310; gzip=56434"
+          },
+          {
+            "name": "react-start.minimal",
+            "value": 337701,
+            "unit": "bytes",
+            "extra": "raw=337835; initial_brotli=94425; brotli=94549; initial_gzip=108953; gzip=109091"
+          },
+          {
+            "name": "react-start.query-integration",
+            "value": 364934,
+            "unit": "bytes",
+            "extra": "raw=365068; initial_brotli=100942; brotli=101046; initial_gzip=116462; gzip=116601"
+          },
+          {
+            "name": "react-start.deferred-hydration",
+            "value": 337739,
+            "unit": "bytes",
+            "extra": "raw=339224; initial_brotli=94439; brotli=95200; initial_gzip=108974; gzip=109823"
+          },
+          {
+            "name": "react-start.full",
+            "value": 347509,
+            "unit": "bytes",
+            "extra": "raw=347643; initial_brotli=97191; brotli=97319; initial_gzip=112193; gzip=112334"
+          },
+          {
+            "name": "react-start.rsbuild.minimal",
+            "value": 334482,
+            "unit": "bytes",
+            "extra": "raw=334665; initial_brotli=93809; brotli=93937; initial_gzip=109228; gzip=109389"
+          },
+          {
+            "name": "react-start.rsbuild.minimal-iife",
+            "value": 335476,
+            "unit": "bytes",
+            "extra": "raw=335657; initial_brotli=94165; brotli=94300; initial_gzip=109687; gzip=109847"
+          },
+          {
+            "name": "react-start.rsbuild.full",
+            "value": 344890,
+            "unit": "bytes",
+            "extra": "raw=345073; initial_brotli=96700; brotli=96828; initial_gzip=112834; gzip=112995"
+          },
+          {
+            "name": "solid-start.minimal",
+            "value": 137328,
+            "unit": "bytes",
+            "extra": "raw=137446; initial_brotli=43260; brotli=43381; initial_gzip=48554; gzip=48684"
+          },
+          {
+            "name": "solid-start.deferred-hydration",
+            "value": 137434,
+            "unit": "bytes",
+            "extra": "raw=144986; initial_brotli=43372; brotli=46267; initial_gzip=48622; gzip=51827"
+          },
+          {
+            "name": "solid-start.full",
+            "value": 152538,
+            "unit": "bytes",
+            "extra": "raw=152656; initial_brotli=47664; brotli=47784; initial_gzip=53686; gzip=53816"
+          },
+          {
+            "name": "vue-start.minimal",
+            "value": 189785,
+            "unit": "bytes",
+            "extra": "raw=189903; initial_brotli=61049; brotli=61151; initial_gzip=68354; gzip=68482"
+          },
+          {
+            "name": "vue-start.full",
+            "value": 201964,
+            "unit": "bytes",
+            "extra": "raw=202082; initial_brotli=64374; brotli=64476; initial_gzip=72250; gzip=72378"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6340397+schiller-manuel@users.noreply.github.com",
+            "name": "Manuel Schiller",
+            "username": "schiller-manuel"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "dd07ea8f5081a1e9fbd83f4c66d4935a93c2f4c1",
+          "message": "test(benchmarks): fail client-nav benchmarks whose steps overlap (#9486)\n\nIf a step ends before all of its work is done, the next one overlaps it.\nHow much of the work is then measured depends on the number of microtasks\nthat a revision needs, so an unrelated change can look like a regression.\n\nThe first app of a benchmark now runs a second, checked lap: after every\nstep nothing may change any more. This found such a step in the preload\nscenario of all three frameworks, which now waits for its background\nreload. After the last measured batch, the harness also checks how often\nthe router rendered.\n\nCo-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>\nCopilot-Session: e355378e-1f66-4189-9d04-bfeae8495457",
+          "timestamp": "2026-12-29T20:10:16+01:00",
+          "tree_id": "adcad02610db61b2bbcf54c151689106ce139a08",
+          "url": "https://github.com/TanStack/router/commit/dd07ea8f5081a1e9fbd83f4c66d4935a93c2f4c1"
+        },
+        "date": 1798571542940,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
