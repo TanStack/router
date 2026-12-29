@@ -3,12 +3,16 @@
   "compilerOptions": {
     "jsx": "react-jsx",
     "module": "esnext",
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@tanstack/start-server-core": ["./src/index.tsx"]
+    }
   },
   "include": [
     "src",
     "tests",
     "vite.config.ts",
+    "tsdown.config.ts",
     "vitest.bench.config.ts",
     "../start-client-core/src/start-entry.d.ts"
   ]

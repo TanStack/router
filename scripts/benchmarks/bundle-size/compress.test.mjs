@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import zlib, { brotliCompressSync, gzipSync } from 'node:zlib'
-import { measureFileSizes } from './compress.mjs'
+import { measureBuffers, measureFileSizes } from './compress.mjs'
 
 // Independent reference: compress both lists separately, as the CLI did before.
 function legacySizes(baseDir, fileList) {
@@ -177,3 +177,37 @@ for (const codec of ['gzipSync', 'brotliCompressSync']) {
     ])
   })
 }
+
+test('measureBuffers matches measureFileSizes and supports skipping brotli', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'compress-buffers-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+  const entry = Buffer.from('export const a = 1;'.repeat(50))
+  const lazy = Buffer.from('export const b = 2;'.repeat(30))
+  fs.writeFileSync(path.join(dir, 'entry.js'), entry)
+  fs.writeFileSync(path.join(dir, 'lazy.js'), lazy)
+
+  const buffers = new Map([
+    ['entry.js', entry],
+    ['lazy.js', lazy],
+  ])
+
+  const fromDisk = measureFileSizes(dir, ['entry.js', 'lazy.js'], ['entry.js'])
+  const fromMem = await measureBuffers(
+    buffers,
+    ['entry.js', 'lazy.js'],
+    ['entry.js'],
+  )
+  assert.deepEqual(fromMem, fromDisk)
+
+  const noBrotli = await measureBuffers(
+    buffers,
+    ['entry.js', 'lazy.js'],
+    ['entry.js'],
+    { brotli: false },
+  )
+  assert.equal(noBrotli.sizes.gzipBytes, fromDisk.sizes.gzipBytes)
+  assert.equal(noBrotli.sizes.rawBytes, fromDisk.sizes.rawBytes)
+  assert.equal(noBrotli.sizes.brotliBytes, 0)
+  assert.equal(noBrotli.initialSizes.brotliBytes, 0)
+})

@@ -5,6 +5,8 @@
  * Flight decode.
  */
 
+// For the published declaration: only a doc comment is kept in it.
+/** @ts-ignore `react-server-dom-rspack` has no types. */
 export {
   createFromReadableStream,
   createFromFetch,

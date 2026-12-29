@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "types": ["node"]
+  },
+  "include": [
+    "./*.ts",
+    "../cpu-simulation.ts",
+    "../*machine.ts",
+    "../local-cpu*.ts"
+  ]
+}

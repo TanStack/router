@@ -2,13 +2,17 @@
   "extends": "../../tsconfig.json",
   "compilerOptions": {
     "types": ["node"],
+    "allowImportingTsExtensions": true,
     "paths": {
+      "@tanstack/router-core": ["./src/index.ts"],
+      "@tanstack/router-core/ssr/server": ["./src/ssr/server.ts"],
       "@tanstack/router-core/isServer": ["./src/isServer/development.ts"]
     }
   },
   "include": [
     "src",
     "vite.config.ts",
+    "tsdown.config.ts",
     "tests",
     "vite-minify-plugin.ts",
     "benchmarks/ssr-streaming/worker.ts"

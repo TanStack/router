@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
-import { BaseRootRoute, BaseRoute } from '../src'
+import { BaseRootRoute, BaseRoute, getRouteSegments } from '../src'
 import {
   cleanPath,
   compileDecodeCharMap,
@@ -266,6 +266,9 @@ test.each([false, true])(
       })
       history.destroy()
       const params = { _splat: 'a/b', lang: 'en' }
+      expect(getRouteSegments(child)!.at(-1)).not.toBe(
+        getRouteSegments(parent)!.at(-1),
+      )
       expect(
         interpolatePath(child.fullPath, child._interpolation!, params),
       ).toBe(

@@ -1,4 +1,4 @@
-import { useMatch } from './useMatch'
+import { useMatchField } from './useMatch'
 import type {
   StructuralSharingOption,
   ValidateSelected,
@@ -80,12 +80,5 @@ export function useLoaderData<
     TStructuralSharing
   >,
 ): UseLoaderDataResult<TRouter, TFrom, TStrict, TSelected> {
-  return useMatch({
-    from: opts.from!,
-    strict: opts.strict,
-    structuralSharing: opts.structuralSharing,
-    select: (match) => {
-      return opts.select ? opts.select(match.loaderData) : match.loaderData
-    },
-  }) as UseLoaderDataResult<TRouter, TFrom, TStrict, TSelected>
+  return useMatchField(opts, 'loaderData')
 }

@@ -319,6 +319,7 @@ export type { OptionalStructuralSharing } from './structuralSharing'
 export {
   functionalUpdate,
   hasKeys,
+  hasOwn,
   replaceEqualDeep,
   deepEqual,
   createControlledPromise,
@@ -400,6 +401,7 @@ export type {
   UseRouteContextBaseOptions,
   UseRouteContextOptions,
   UseRouteContextResult,
+  ResolveUseRouteContext,
 } from './useRouteContext'
 
 export type { UseSearchResult, ResolveUseSearch } from './useSearch'

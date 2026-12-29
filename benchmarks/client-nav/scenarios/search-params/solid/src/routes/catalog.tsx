@@ -1,11 +1,7 @@
 import { createRenderEffect } from 'solid-js'
 import { createFileRoute, retainSearchParams } from '@tanstack/solid-router'
 import type { SearchSchemaInput } from '@tanstack/solid-router'
-import {
-  catalogMarkerText,
-  computeChecksum,
-  normalizeCatalogSearch,
-} from '../../../shared'
+import { catalogMarkerText, normalizeCatalogSearch } from '../../../shared'
 
 export const Route = createFileRoute('/catalog')({
   validateSearch: (search: Record<string, unknown> & SearchSchemaInput) =>
@@ -28,11 +24,10 @@ function PerfValue(props: { value: () => number }) {
 
 function ViewSubscriber() {
   const value = Route.useSearch({
-    select: (search) =>
-      computeChecksum(search.view.length * 5 + search.page * 11),
+    select: (search) => search.page * 2 + Number(search.view === 'list'),
   })
 
-  return <PerfValue value={() => computeChecksum(value())} />
+  return <PerfValue value={value} />
 }
 
 function CatalogPage() {

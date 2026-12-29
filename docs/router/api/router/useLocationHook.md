@@ -13,7 +13,14 @@ The `useLocation` hook accepts an optional `options` object.
 
 - Type: `(state: ParsedLocationType) => TSelected`
 - Optional
-- If supplied, this function will be called with the [`location`](./ParsedLocationType.md) object and the return value will be returned from `useLocation`.
+- If supplied, this function will be called with the [`location`](./ParsedLocationType.md) object and the return value will be returned from `useLocation`. In React, the returned value is compared using referential equality (`===`) to determine if the hook should re-render its parent component; when structural sharing is enabled, `replaceEqualDeep` runs first so deeply equal values reuse the previous reference.
+
+### `opts.structuralSharing` option
+
+- Type: `boolean`
+- Optional
+- In React, configures whether structural sharing (`replaceEqualDeep`) is enabled for the value returned by `useLocation`, both when `select` is provided and when it is omitted.
+- See the [Render Optimizations guide](../../guide/render-optimizations.md) for more information.
 
 ## useLocation returns
 

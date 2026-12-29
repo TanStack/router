@@ -55,13 +55,9 @@ export function normalizeParam(value: unknown) {
   return raw.length > 24 ? raw.slice(0, 24) : raw
 }
 
-export function smallHash(value: string | number) {
-  const input = `${value}`
-  let hash = 5381
-  for (let index = 0; index < input.length; index++) {
-    hash = ((hash * 33) ^ input.charCodeAt(index)) >>> 0
-  }
-  return hash
+export function smallHash(value: string) {
+  // The second character distinguishes even the equal-length delta/dover pair.
+  return value.length + (value.charCodeAt(1) || 0)
 }
 
 export function leafMarker(params: LeafParams) {

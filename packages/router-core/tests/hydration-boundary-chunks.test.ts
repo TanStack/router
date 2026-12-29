@@ -1,3 +1,4 @@
+// @module-tag process
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute, isNotFound, notFound } from '../src'

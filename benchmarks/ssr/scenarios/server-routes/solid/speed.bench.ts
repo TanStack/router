@@ -1,9 +1,5 @@
-import { test } from 'vitest'
-import {
-  assertServerRouteResponse,
-  runServerRouteLoop,
-  serverRouteBenchOptions,
-} from '../shared'
+import { ssrBench } from '../../../bench'
+import { assertServerRouteResponse, runServerRouteLoop } from '../shared'
 import type { StartRequestHandler } from '../shared'
 
 const appModuleUrl = new URL('./dist/server/server.js', import.meta.url).href
@@ -16,8 +12,4 @@ const { default: handler } = (await import(
 
 await assertServerRouteResponse(handler)
 
-test('ssr', async ({ bench }) => {
-  await bench('ssr server-route (solid)', async () =>
-    runServerRouteLoop(handler),
-  ).run(serverRouteBenchOptions)
-})
+ssrBench('ssr server-route (solid)', () => runServerRouteLoop(handler))

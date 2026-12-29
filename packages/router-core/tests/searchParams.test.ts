@@ -273,4 +273,24 @@ describe('Search Params serialization and deserialization', () => {
       '?foo=%222024-11-18T00%3A00%3A00.000Z%22',
     )
   })
+
+  test.each([
+    '?__proto__=%7B%22polluted%22%3Atrue%7D',
+    '?__proto__[polluted]=true',
+    '?constructor[prototype][polluted]=true',
+    '?constructor=%7B%22prototype%22%3A%7B%22polluted%22%3Atrue%7D%7D',
+    '?__proto__=1&a=2',
+    '?toString=evil&valueOf=evil&hasOwnProperty=evil',
+    '?filter=%7B%22__proto__%22%3A%7B%22polluted%22%3Atrue%7D%7D',
+  ])(
+    'parses and stringifies prototype-pollution payload %s without polluting Object.prototype',
+    (payload) => {
+      const parsed = defaultParseSearch(payload)
+      expect(Object.getPrototypeOf(parsed)).toBeNull()
+      expect((Object.prototype as any).polluted).toBeUndefined()
+      expect((parsed as any).polluted).toBeUndefined()
+      expect(() => defaultStringifySearch(parsed)).not.toThrow()
+      expect((Object.prototype as any).polluted).toBeUndefined()
+    },
+  )
 })
