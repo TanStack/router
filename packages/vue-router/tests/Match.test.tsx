@@ -2,7 +2,9 @@ import * as Vue from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { afterEach, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/vue'
+import { storageKey } from '@tanstack/router-core'
 import {
+  HeadContent,
   Outlet,
   RouterProvider,
   createMemoryHistory,
@@ -126,6 +128,57 @@ test.each([
       expect(scripts[0]?.textContent).toContain(
         'document.currentScript.remove()',
       )
+      // Script must be emitted before child route content to avoid paint flash.
+      const scriptIdx = html.indexOf(storageKey)
+      const buttonIdx = html.indexOf('<button')
+      expect(scriptIdx).toBeGreaterThan(-1)
+      expect(scriptIdx).toBeLessThan(buttonIdx)
     }
   },
 )
+
+test('emits scroll restoration script once in HeadContent before body content', async () => {
+  const root = createRootRoute({
+    component: () => (
+      <html>
+        <head>
+          <HeadContent />
+        </head>
+        <body>
+          <header>Vue Header</header>
+          <main>
+            <Outlet />
+          </main>
+        </body>
+      </html>
+    ),
+  })
+  const child = createRoute({
+    getParentRoute: () => root,
+    path: '/child',
+    component: () => <article>Vue Body Content</article>,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([child]),
+    history: createMemoryHistory({ initialEntries: ['/child'] }),
+    isServer: true,
+    scrollRestoration: true,
+    ssr: { nonce: 'vue-nonce' },
+  })
+  await router.load()
+  const html = await renderToString(
+    Vue.createSSRApp(() => <RouterProvider router={router} />),
+  )
+
+  const matches = html.match(new RegExp(storageKey, 'g')) ?? []
+  expect(matches).toHaveLength(1)
+
+  const scriptIdx = html.indexOf(storageKey)
+  const headCloseIdx = html.indexOf('</head>')
+  const bodyIdx = html.indexOf('Vue Body Content')
+
+  expect(scriptIdx).toBeGreaterThan(-1)
+  expect(scriptIdx).toBeLessThan(headCloseIdx)
+  expect(scriptIdx).toBeLessThan(bodyIdx)
+  expect(html).toContain('nonce="vue-nonce"')
+})

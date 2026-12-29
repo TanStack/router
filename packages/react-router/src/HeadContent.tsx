@@ -3,6 +3,7 @@
 import * as React from 'react'
 import { isServer } from '@tanstack/router-core/isServer'
 import { Asset, renderServerAssets } from './Asset'
+import { ScrollRestoration } from './scroll-restoration'
 import { useRouter } from './useRouter'
 import { useTags } from './headContentUtils'
 import type { AssetCrossOriginConfig } from '@tanstack/router-core'
@@ -22,7 +23,14 @@ export function HeadContent(props: HeadContentProps) {
   const nonce = router.options.ssr?.nonce
 
   if (isServer ?? router.isServer) {
-    return renderServerAssets(tags, nonce)
+    return router.options.scrollRestoration ? (
+      <>
+        {renderServerAssets(tags, nonce)}
+        <ScrollRestoration placement="head" />
+      </>
+    ) : (
+      renderServerAssets(tags, nonce)
+    )
   }
 
   return (

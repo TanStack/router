@@ -11,6 +11,7 @@ import { useLayoutEffect } from './utils'
 import { Transitioner, settleOwner } from './Transitioner'
 import { matchContext } from './matchContext'
 import { matchView, renderPending } from './Match'
+import { SsrScrollRestorationProvider } from './scroll-restoration'
 import type {
   StructuralSharingOption,
   ValidateSelected,
@@ -50,6 +51,15 @@ export function Matches() {
 
   const pendingElement = renderPending(router, rootRoute)
 
+  const matchesInner =
+    (isServer ?? router.isServer) && router.options.scrollRestoration ? (
+      <SsrScrollRestorationProvider>
+        <MatchesInner />
+      </SsrScrollRestorationProvider>
+    ) : (
+      <MatchesInner />
+    )
+
   const inner = (
     <>
       {!(isServer ?? router.isServer) && (
@@ -63,10 +73,10 @@ export function Matches() {
         />
       )}
       {(isServer ?? router.isServer) || router.ssr ? (
-        <MatchesInner />
+        matchesInner
       ) : (
         <React.Suspense fallback={pendingElement}>
-          <MatchesInner />
+          {matchesInner}
         </React.Suspense>
       )}
     </>

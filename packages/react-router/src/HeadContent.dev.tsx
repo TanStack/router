@@ -4,6 +4,7 @@ import * as React from 'react'
 import { DEV_STYLES_ATTR } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { Asset, renderServerAssets } from './Asset'
+import { ScrollRestoration } from './scroll-restoration'
 import { useRouter } from './useRouter'
 import { useHydrated } from './ClientOnly'
 import { useTags } from './headContentUtils'
@@ -24,7 +25,14 @@ export function HeadContent(props: HeadContentProps) {
   const nonce = router.options.ssr?.nonce
 
   if (isServer ?? router.isServer) {
-    return renderServerAssets(tags, nonce)
+    return router.options.scrollRestoration ? (
+      <>
+        {renderServerAssets(tags, nonce)}
+        <ScrollRestoration placement="head" />
+      </>
+    ) : (
+      renderServerAssets(tags, nonce)
+    )
   }
 
   // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static

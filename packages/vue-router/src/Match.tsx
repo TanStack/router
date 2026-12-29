@@ -132,10 +132,10 @@ export const Match = Vue.defineComponent({
         }
 
         return Vue.h(Vue.Fragment, null, [
-          content,
           (isServer ?? router.isServer) && router.options.scrollRestoration
             ? Vue.h(ScrollRestoration)
             : null,
+          content,
         ])
       }
 

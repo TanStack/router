@@ -6,6 +6,7 @@ import { useRouter } from './useRouter'
 import { useTransitionerSetup } from './Transitioner'
 import { matchContext } from './matchContext'
 import { Match, renderPending } from './Match'
+import { provideSsrScrollRestorationState } from './scroll-restoration'
 import type {
   AnyRouter,
   DeepPartial,
@@ -37,6 +38,9 @@ export const Matches = Vue.defineComponent({
   setup() {
     const router = useRouter()
     useTransitionerSetup()
+    if ((isServer ?? router.isServer) && router.options.scrollRestoration) {
+      provideSsrScrollRestorationState()
+    }
 
     return () => {
       // Do not render a root Suspense during SSR or hydrating from SSR

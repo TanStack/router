@@ -184,14 +184,14 @@ export function matchView(
   return Shell ? (
     <matchContext.Provider value={routeId}>
       <Shell>
-        {content}
         {scrollRestoration}
+        {content}
       </Shell>
     </matchContext.Provider>
   ) : (
     <matchContext.Provider value={routeId}>
-      {content}
       {scrollRestoration}
+      {content}
     </matchContext.Provider>
   )
 }

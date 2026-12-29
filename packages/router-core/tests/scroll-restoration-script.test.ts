@@ -25,10 +25,22 @@ function runScrollRestorationScript(script: string | null) {
   new Function(script!)()
 }
 
+function setDocumentReadyState(state: DocumentReadyState) {
+  Object.defineProperty(document, 'readyState', {
+    configurable: true,
+    get: () => state,
+  })
+}
+
 afterEach(() => {
   window.sessionStorage.clear()
   window.history.replaceState({}, '', '/')
+  document.body.replaceChildren()
+  document.documentElement.removeAttribute('style')
+  setDocumentReadyState('complete')
+  vi.useRealTimers()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 describe('getScrollRestorationScriptForRouter', () => {
@@ -148,6 +160,353 @@ describe('getScrollRestorationScriptForRouter', () => {
       }),
     )
     vi.stubGlobal('scrollTo', scrollTo)
+
+    expect(() => runScrollRestorationScript(script)).not.toThrow()
+    expect(scrollTo).toHaveBeenCalledWith(0, 0)
+  })
+
+  test('holds paint and restores window scroll progressively as streamed chunks grow document height', async () => {
+    const router = createScrollRestorationRouter()
+    const script = getScrollRestorationScriptForRouter(router)
+
+    let currentScrollX = 0
+    let currentScrollY = 0
+    let maxScrollY = 0
+
+    const scrollTo = vi.fn((x: number, y: number) => {
+      currentScrollX = Math.max(0, x)
+      currentScrollY = Math.min(Math.max(0, y), maxScrollY)
+    })
+
+    Object.defineProperty(window, 'scrollX', {
+      configurable: true,
+      get: () => currentScrollX,
+    })
+    Object.defineProperty(window, 'scrollY', {
+      configurable: true,
+      get: () => currentScrollY,
+    })
+    vi.stubGlobal('scrollTo', scrollTo)
+    setDocumentReadyState('loading')
+
+    window.history.replaceState({ __TSR_key: 'history-key' }, '', '/')
+    window.sessionStorage.setItem(
+      storageKey,
+      JSON.stringify({
+        'history-key': {
+          window: { scrollX: 0, scrollY: 2000 },
+        },
+      }),
+    )
+
+    runScrollRestorationScript(script)
+
+    // Initial chunk is shorter than target scrollY: hold paint so top-of-page does not flash.
+    expect(currentScrollY).toBe(0)
+    expect(document.documentElement.style.visibility).toBe('hidden')
+
+    // First streamed chunk grows height, but still short of 2000.
+    maxScrollY = 900
+    const firstChunk = document.createElement('div')
+    document.body.append(firstChunk)
+    await Promise.resolve()
+
+    expect(currentScrollY).toBe(900)
+    expect(document.documentElement.style.visibility).toBe('hidden')
+
+    // Deferred/Suspense chunk grows height past target 2000.
+    maxScrollY = 2600
+    const deferredChunk = document.createElement('div')
+    document.body.append(deferredChunk)
+    await Promise.resolve()
+
+    expect(currentScrollY).toBe(2000)
+    expect(document.documentElement.style.visibility).toBe('')
+    expect(document.documentElement.hasAttribute('style')).toBe(false)
+  })
+
+  test('preserves existing html inline styles when holding and revealing paint', async () => {
+    const router = createScrollRestorationRouter()
+    const script = getScrollRestorationScriptForRouter(router)
+
+    let currentScrollY = 0
+    let maxScrollY = 0
+
+    Object.defineProperty(window, 'scrollX', {
+      configurable: true,
+      get: () => 0,
+    })
+    Object.defineProperty(window, 'scrollY', {
+      configurable: true,
+      get: () => currentScrollY,
+    })
+    vi.stubGlobal(
+      'scrollTo',
+      vi.fn((_x: number, y: number) => {
+        currentScrollY = Math.min(Math.max(0, y), maxScrollY)
+      }),
+    )
+    setDocumentReadyState('loading')
+    document.documentElement.setAttribute('style', 'color-scheme: dark')
+
+    window.history.replaceState({ __TSR_key: 'history-key' }, '', '/')
+    window.sessionStorage.setItem(
+      storageKey,
+      JSON.stringify({
+        'history-key': {
+          window: { scrollX: 0, scrollY: 1200 },
+        },
+      }),
+    )
+
+    runScrollRestorationScript(script)
+    expect(document.documentElement.style.visibility).toBe('hidden')
+    expect(document.documentElement.style.colorScheme).toBe('dark')
+
+    maxScrollY = 1500
+    document.body.append(document.createElement('section'))
+    await Promise.resolve()
+
+    expect(currentScrollY).toBe(1200)
+    expect(document.documentElement.style.visibility).toBe('')
+    expect(document.documentElement.style.colorScheme).toBe('dark')
+  })
+
+  test('does not hold paint when saved window scroll is at top (0, 0)', () => {
+    const router = createScrollRestorationRouter()
+    const script = getScrollRestorationScriptForRouter(router)
+    const scrollTo = vi.fn()
+
+    vi.stubGlobal('scrollTo', scrollTo)
+    setDocumentReadyState('loading')
+
+    window.history.replaceState({ __TSR_key: 'history-key' }, '', '/')
+    window.sessionStorage.setItem(
+      storageKey,
+      JSON.stringify({
+        'history-key': {
+          window: { scrollX: 0, scrollY: 0 },
+        },
+      }),
+    )
+
+    runScrollRestorationScript(script)
+
+    expect(scrollTo).toHaveBeenCalledWith(0, 0)
+    expect(document.documentElement.style.visibility).toBe('')
+    expect(document.documentElement.hasAttribute('style')).toBe(false)
+  })
+
+  test('reveals and cleans up at interactive readystate when reloaded page is shorter than saved offset', () => {
+    const router = createScrollRestorationRouter()
+    const script = getScrollRestorationScriptForRouter(router)
+
+    let currentScrollY = 0
+    const maxScrollY = 500
+
+    Object.defineProperty(window, 'scrollX', {
+      configurable: true,
+      get: () => 0,
+    })
+    Object.defineProperty(window, 'scrollY', {
+      configurable: true,
+      get: () => currentScrollY,
+    })
+    vi.stubGlobal(
+      'scrollTo',
+      vi.fn((_x: number, y: number) => {
+        currentScrollY = Math.min(Math.max(0, y), maxScrollY)
+      }),
+    )
+    setDocumentReadyState('loading')
+
+    window.history.replaceState({ __TSR_key: 'history-key' }, '', '/')
+    window.sessionStorage.setItem(
+      storageKey,
+      JSON.stringify({
+        'history-key': {
+          window: { scrollX: 0, scrollY: 4000 },
+        },
+      }),
+    )
+
+    runScrollRestorationScript(script)
+    expect(document.documentElement.style.visibility).toBe('hidden')
+
+    setDocumentReadyState('interactive')
+    document.dispatchEvent(new Event('readystatechange'))
+
+    expect(currentScrollY).toBe(500)
+    expect(document.documentElement.style.visibility).toBe('')
+    expect(document.documentElement.hasAttribute('style')).toBe(false)
+  })
+
+  test('reveals immediately and stops restoring when user interacts during streaming', async () => {
+    const router = createScrollRestorationRouter()
+    const script = getScrollRestorationScriptForRouter(router)
+
+    let currentScrollY = 0
+    let maxScrollY = 0
+    const scrollTo = vi.fn((_x: number, y: number) => {
+      currentScrollY = Math.min(Math.max(0, y), maxScrollY)
+    })
+
+    Object.defineProperty(window, 'scrollX', {
+      configurable: true,
+      get: () => 0,
+    })
+    Object.defineProperty(window, 'scrollY', {
+      configurable: true,
+      get: () => currentScrollY,
+    })
+    vi.stubGlobal('scrollTo', scrollTo)
+    setDocumentReadyState('loading')
+
+    window.history.replaceState({ __TSR_key: 'history-key' }, '', '/')
+    window.sessionStorage.setItem(
+      storageKey,
+      JSON.stringify({
+        'history-key': {
+          window: { scrollX: 0, scrollY: 2000 },
+        },
+      }),
+    )
+
+    runScrollRestorationScript(script)
+    expect(document.documentElement.style.visibility).toBe('hidden')
+    scrollTo.mockClear()
+
+    window.dispatchEvent(new Event('wheel'))
+    expect(document.documentElement.style.visibility).toBe('')
+    expect(document.documentElement.hasAttribute('style')).toBe(false)
+
+    maxScrollY = 2500
+    document.body.append(document.createElement('div'))
+    await Promise.resolve()
+
+    expect(scrollTo).not.toHaveBeenCalled()
+  })
+
+  test('reveals via failsafe timeout if streaming stalls, then still restores when late chunk arrives', async () => {
+    vi.useFakeTimers()
+    const router = createScrollRestorationRouter()
+    const script = getScrollRestorationScriptForRouter(router)
+
+    let currentScrollY = 0
+    let maxScrollY = 0
+
+    Object.defineProperty(window, 'scrollX', {
+      configurable: true,
+      get: () => 0,
+    })
+    Object.defineProperty(window, 'scrollY', {
+      configurable: true,
+      get: () => currentScrollY,
+    })
+    vi.stubGlobal(
+      'scrollTo',
+      vi.fn((_x: number, y: number) => {
+        currentScrollY = Math.min(Math.max(0, y), maxScrollY)
+      }),
+    )
+    setDocumentReadyState('loading')
+
+    window.history.replaceState({ __TSR_key: 'history-key' }, '', '/')
+    window.sessionStorage.setItem(
+      storageKey,
+      JSON.stringify({
+        'history-key': {
+          window: { scrollX: 0, scrollY: 2000 },
+        },
+      }),
+    )
+
+    runScrollRestorationScript(script)
+    expect(document.documentElement.style.visibility).toBe('hidden')
+
+    vi.advanceTimersByTime(2000)
+    expect(document.documentElement.style.visibility).toBe('')
+    expect(document.documentElement.hasAttribute('style')).toBe(false)
+
+    // Late Suspense chunk arrives while still streaming.
+    maxScrollY = 2400
+    document.body.append(document.createElement('div'))
+    await Promise.resolve()
+
+    expect(currentScrollY).toBe(2000)
+  })
+
+  test('restores nested scrollable elements when they stream in after early script execution', async () => {
+    const router = createScrollRestorationRouter(() => 'custom-key')
+    const script = getScrollRestorationScriptForRouter(router)
+    const scrollTo = vi.fn()
+
+    vi.stubGlobal('scrollTo', scrollTo)
+    setDocumentReadyState('loading')
+
+    window.sessionStorage.setItem(
+      storageKey,
+      JSON.stringify({
+        'custom-key': {
+          '[data-scroll-restoration-id="nested-list"]': {
+            scrollX: 12,
+            scrollY: 85,
+          },
+        },
+      }),
+    )
+
+    runScrollRestorationScript(script)
+
+    // No window offset saved, so paint is not held.
+    expect(document.documentElement.style.visibility).toBe('')
+
+    const nested = document.createElement('div')
+    nested.setAttribute('data-scroll-restoration-id', 'nested-list')
+    document.body.append(nested)
+    await Promise.resolve()
+
+    expect(nested.scrollLeft).toBe(12)
+    expect(nested.scrollTop).toBe(85)
+
+    setDocumentReadyState('interactive')
+    document.dispatchEvent(new Event('readystatechange'))
+  })
+
+  test('scrolls to hash target when it streams in after early script execution', async () => {
+    const router = createScrollRestorationRouter()
+    const script = getScrollRestorationScriptForRouter(router)
+    const scrollTo = vi.fn()
+
+    vi.stubGlobal('scrollTo', scrollTo)
+    setDocumentReadyState('loading')
+    window.history.replaceState({}, '', '/#late-section')
+
+    runScrollRestorationScript(script)
+
+    expect(scrollTo).not.toHaveBeenCalled()
+    expect(document.documentElement.style.visibility).toBe('')
+
+    const target = document.createElement('section')
+    target.id = 'late-section'
+    const scrollIntoView = vi.fn()
+    target.scrollIntoView = scrollIntoView
+    document.body.append(target)
+    await Promise.resolve()
+
+    expect(scrollIntoView).toHaveBeenCalledWith(true)
+
+    setDocumentReadyState('interactive')
+    document.dispatchEvent(new Event('readystatechange'))
+  })
+
+  test('ignores Object.prototype keys like toString and falls back safely to top', () => {
+    const router = createScrollRestorationRouter(() => 'toString')
+    const script = getScrollRestorationScriptForRouter(router)
+    const scrollTo = vi.fn()
+
+    vi.stubGlobal('scrollTo', scrollTo)
+    window.sessionStorage.setItem(storageKey, '{}')
 
     expect(() => runScrollRestorationScript(script)).not.toThrow()
     expect(scrollTo).toHaveBeenCalledWith(0, 0)

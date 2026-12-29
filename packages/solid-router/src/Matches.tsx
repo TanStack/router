@@ -7,6 +7,7 @@ import { Rendered, Transitioner } from './Transitioner'
 import { nearestMatchContext } from './matchContext'
 import { SafeFragment } from './SafeFragment'
 import { Match } from './Match'
+import { resetSsrScrollRestoration } from './scroll-restoration'
 import { renderInNonRouteComponentContext } from './nonRouteComponentContext'
 import type {
   AnyRoute,
@@ -33,8 +34,15 @@ declare module '@tanstack/router-core' {
   }
 }
 
+// Keep the client constant undefined so the server-only script can be dropped.
+const resetScrollRestoration =
+  isServer === false ? undefined : resetSsrScrollRestoration
+
 export function Matches() {
   const router = useRouter()
+  if (isServer ?? router.isServer) {
+    resetScrollRestoration?.(router)
+  }
 
   const ResolvedSuspense =
     (isServer ?? router.isServer) ||

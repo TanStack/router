@@ -8,7 +8,7 @@ import { CatchNotFound, getNotFound } from './not-found'
 import { nearestMatchContext } from './matchContext'
 import { SafeFragment } from './SafeFragment'
 import { renderRouteNotFound } from './renderRouteNotFound'
-import { ScrollRestoration } from './scroll-restoration'
+import { renderSsrScrollRestoration } from './scroll-restoration'
 import { ClientOnly } from './ClientOnly'
 import {
   nonRouteComponentContext,
@@ -28,11 +28,9 @@ const renderScrollRestoration =
   isServer === false
     ? undefined
     : (router: AnyRouter, route: AnyRoute) =>
-        (isServer ?? router.isServer) &&
-        route.parentRoute?.id === rootRouteId &&
-        router.options.scrollRestoration ? (
-          <ScrollRestoration />
-        ) : null
+        route.parentRoute?.id === rootRouteId
+          ? renderSsrScrollRestoration(router, 'match')
+          : null
 
 export const Match = (props: { routeId: string }) => (
   <Solid.Show when={props.routeId} keyed>
@@ -107,6 +105,8 @@ function matchView(routeId: string) {
 
   return (
     <ShellComponent>
+      {renderScrollRestoration?.(router, route)}
+
       <nearestMatchContext.Provider value={nearestMatch}>
         <Solid.Suspense
           // Data-only SSR already renders the inner fallback.
@@ -162,8 +162,6 @@ function matchView(routeId: string) {
           </Dynamic>
         </Solid.Suspense>
       </nearestMatchContext.Provider>
-
-      {renderScrollRestoration?.(router, route)}
     </ShellComponent>
   )
 
