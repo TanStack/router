@@ -143,6 +143,26 @@
       }
     },
     "./scroll-restoration-script": {
+      "workerd": {
+        "import": {
+          "types": "./dist/esm/scroll-restoration-script/server.d.ts",
+          "default": "./dist/esm/scroll-restoration-script/server.js"
+        },
+        "require": {
+          "types": "./dist/cjs/scroll-restoration-script/server.d.cts",
+          "default": "./dist/cjs/scroll-restoration-script/server.cjs"
+        }
+      },
+      "worker": {
+        "import": {
+          "types": "./dist/esm/scroll-restoration-script/server.d.ts",
+          "default": "./dist/esm/scroll-restoration-script/server.js"
+        },
+        "require": {
+          "types": "./dist/cjs/scroll-restoration-script/server.d.cts",
+          "default": "./dist/cjs/scroll-restoration-script/server.cjs"
+        }
+      },
       "browser": {
         "import": {
           "types": "./dist/esm/scroll-restoration-script/client.d.ts",
