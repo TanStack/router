@@ -1164,13 +1164,16 @@ export class RouterCore<
     Math.random() * 10000000,
   )}`
   _scroll: {
-    n: boolean // Reset scroll on the next render.
-    // True until the current PUSH/REPLACE renders, so its hash owns window scroll.
-    h?: boolean
-    e?: boolean // Restoration enabled.
-    s?: boolean // Snapshot/lifecycle listeners installed.
+    // Options of the current PUSH/REPLACE until it renders. Unset for traversals.
+    n?: Pick<CommitLocationOptions, 'resetScroll' | 'hashScrollIntoView'>
+    // Statuses of the page that is on screen in its position. Empty when it has
+    // to move there again, false while something else is on screen.
+    p?: string | false
+    // What was scrolled since the last positions were taken. Exists when
+    // restoration is enabled.
+    s?: Set<any>
     r?: boolean // Render listener installed.
-  } = { n: true }
+  } = {}
   subscribers = new Set<RouterListener<RouterEvent>>()
   /** Accepted off-screen loader generations keyed by match ID. */
   _cache = new Map<string, AnyRouteMatch>()
@@ -2279,6 +2282,8 @@ export class RouterCore<
 
     // Don't commit to history if nothing changed
     if (isSameLocation) {
+      this._scroll.n = next
+      this._scroll.p &&= ''
       this.load()
     } else {
       let {
@@ -2288,6 +2293,10 @@ export class RouterCore<
         hashScrollIntoView,
         ...nextHistory
       } = next
+
+      // Without `hashScrollIntoView`, which the history entry keeps: a blocker
+      // can stop this navigation, and `history.push()` can show another hash.
+      this._scroll.n = nextHistory
 
       if (maskedLocation) {
         nextHistory = {
@@ -2340,8 +2349,6 @@ export class RouterCore<
         this.load({ action: { type: historyAction } })
       }
     }
-
-    this._scroll.n = next.resetScroll ?? true
 
     return this._commitPromise
   }
@@ -2442,9 +2449,14 @@ export class RouterCore<
     }
 
     this.updateLatestLocation()
-    if (opts?.action) {
-      this._scroll.h =
-        opts.action.type === 'PUSH' || opts.action.type === 'REPLACE'
+    const action = opts?.action?.type
+    if (action) {
+      // Going back or forward restores positions, also after a blocked
+      // navigation. `history.push()` has no options, but shows its hash.
+      this._scroll.n =
+        action === 'PUSH' || action === 'REPLACE'
+          ? (this._scroll.n ?? {})
+          : undefined
     }
     await loadClientRoute(this, opts)
   }
