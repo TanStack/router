@@ -7,6 +7,7 @@ import { JSDOM } from 'jsdom'
 import { getRequiredLink, waitForRequiredLink } from '../setup-helpers.ts'
 
 export interface ScenarioRouter {
+  state: { matches: ReadonlyArray<unknown> }
   load: () => Promise<void>
   subscribe: (eventType: 'onRendered', callback: () => void) => () => void
   navigate: (options: any) => Promise<void>
@@ -84,6 +85,14 @@ export type ScenarioStep =
   | { type: 'back' }
   | { type: 'forward' }
   | { type: 'go'; delta: number }
+
+/** How many `onRendered` events a step causes. */
+function rendersOf(step: ScenarioStep) {
+  return typeof step !== 'string' &&
+    (step.type === 'hover' || step.type === 'preload' || step.type === 'run')
+    ? 0
+    : 1
+}
 
 /**
  * One macrotask turn via `setImmediate` rather than `setTimeout(0)`: both
@@ -279,7 +288,7 @@ export interface ScenarioSetupOptions {
    * end at the starting location for the next lap.
    */
   steps: ReadonlyArray<ScenarioStep>
-  /** Sanity check run once per step during the warm-up lap in `before()`. */
+  /** Sanity check run once per step of every warm-up lap in `before()`. */
   assertAfterStep?: (
     stepIndex: number,
     container: HTMLElement,
@@ -323,12 +332,17 @@ export function createScenarioSetup(options: ScenarioSetupOptions) {
     Promise.reject(new Error('Benchmark not initialized'))
   let next: () => Promise<void> = notInitialized
   let teardown: (() => void) | undefined
+  let isChecked = false
+  // Since the warm-up
+  let steps = 0
+  let renders = 0
+  let isBatchFinished = false
 
   async function before() {
     try {
       await prepare()
     } catch (error) {
-      after()
+      dispose()
       throw error
     }
   }
@@ -376,6 +390,7 @@ export function createScenarioSetup(options: ScenarioSetupOptions) {
 
     let resolveRendered: () => void = () => {}
     unsub = router.subscribe('onRendered', () => {
+      renders++
       resolveRendered()
     })
 
@@ -463,6 +478,23 @@ export function createScenarioSetup(options: ScenarioSetupOptions) {
       }
     }
 
+    // A step has to contain all of its work. Otherwise the next one overlaps it,
+    // and how much of it is measured depends on the number of microtasks a
+    // revision needs. This lap has filled caches like the measured ones, so it
+    // also reloads stale data in the background.
+    const checkSteps = async () => {
+      for (const [index, step] of options.steps.entries()) {
+        const expected = renders + rendersOf(step)
+        await runStep(step)
+        const { matches } = router.state
+        await settle(BATCH_SETTLE_HOPS)
+        if (renders !== expected || router.state.matches !== matches) {
+          throw new Error(`Step ${index} ended before all of its work was done`)
+        }
+        options.assertAfterStep?.(index, container, historyResource.history)
+      }
+    }
+
     await router.load()
 
     const linkTestIds = new Set<string>()
@@ -489,31 +521,65 @@ export function createScenarioSetup(options: ScenarioSetupOptions) {
       await runStep(step)
       options.assertAfterStep?.(index, container, historyResource.history)
     }
+    if (!isChecked) {
+      await checkSteps()
+      isChecked = true
+    }
     await finishBatch()
 
-    let stepIndex = 0
+    steps = 0
+    renders = 0
     next = () => {
-      const step = options.steps[stepIndex % options.steps.length]!
-      stepIndex += 1
+      const step = options.steps[steps % options.steps.length]!
+      steps += 1
       return runStep(step)
     }
   }
 
-  function after() {
-    const dispose = teardown
+  function dispose() {
+    const run = teardown
     teardown = undefined
+    isBatchFinished = false
     next = notInitialized
-    dispose?.()
+    run?.()
+  }
+
+  function assertRenders() {
+    let expected = 0
+    for (let index = 0; index < steps; index++) {
+      expected += rendersOf(options.steps[index % options.steps.length]!)
+    }
+    if (renders !== expected) {
+      throw new Error(
+        `Expected ${expected} renders in ${steps} steps, received ${renders}`,
+      )
+    }
+  }
+
+  /** Throws if the measured steps did other work than the ones in the warm-up. */
+  function after() {
+    try {
+      // A profile can stop at any step, and a failed step has its own error.
+      if (isBatchFinished) {
+        assertRenders()
+      }
+    } finally {
+      dispose()
+    }
   }
 
   function tick() {
+    isBatchFinished = false
     return next()
   }
 
   return {
     before,
     tick,
-    finishBatch,
+    async finishBatch() {
+      await finishBatch()
+      isBatchFinished = true
+    },
     after,
   }
 }
