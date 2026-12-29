@@ -48,13 +48,14 @@ export function createWorkloadGroup(
   framework: Framework,
   handler: StartRequestHandler,
 ) {
-  const run = async () =>
-    runSequentialRequestLoop(handler, {
+  const run = async () => {
+    await runSequentialRequestLoop(handler, {
       seed: benchmarkSeed,
       iterations: peakLargePageIterations,
       buildRequest: buildPeakLargePageRequest,
       validateResponse: validatePeakLargePageResponse,
     })
+  }
 
   return {
     sanity: () => assertPeakLargePageSanity(handler),

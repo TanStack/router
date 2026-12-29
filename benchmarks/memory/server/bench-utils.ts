@@ -1,29 +1,7 @@
-import { isMemoryInstrumented, memoryBenchHooks } from '../turn.ts'
+import type { ServerMemoryWorkload } from './benchmark.ts'
 
-export { memoryBenchHooks }
-
-// CodSpeed collects before measurement but not between warmup batches.
-export function isolatedBatchHooks() {
-  return memoryBenchHooks(
-    isMemoryInstrumented() ? { before: () => global.gc!() } : undefined,
-  )
-}
-
-// Loading the app fills V8's string table with strings that die right away. If
-// the GC before the measured call is the first to drop them, V8 can shrink the
-// table inside that call, which adds 1 MiB to the peak.
-export function gcBeforeWarmupHooks() {
-  let pending = isMemoryInstrumented()
-
-  return memoryBenchHooks({
-    before() {
-      if (pending) {
-        pending = false
-        global.gc!()
-      }
-    },
-  })
-}
+export { retainedBench } from '../retained.ts'
+export { memoryBenchHooks } from '../turn.ts'
 
 export interface StartRequestHandler {
   fetch: (request: Request) => Promise<Response> | Response
@@ -41,6 +19,8 @@ type RequestLoopRandomOptions =
 
 export type RequestLoopOptions = RequestLoopRandomOptions & {
   iterations?: number
+  /** How many of the last responses are not read. */
+  keepOpen?: number
   buildRequest: (random: () => number, index: number) => Request
   validateResponse?: (response: Response, request: Request) => void
 }
@@ -87,7 +67,12 @@ export async function drainResponse(response: Response) {
 }
 
 function resolveRequestLoopOptions(options: RequestLoopOptions) {
-  const { iterations = 10, buildRequest, validateResponse } = options
+  const {
+    iterations = 10,
+    keepOpen = 0,
+    buildRequest,
+    validateResponse,
+  } = options
   const random =
     options.seed !== undefined
       ? createDeterministicRandom(options.seed)
@@ -102,15 +87,17 @@ function resolveRequestLoopOptions(options: RequestLoopOptions) {
       }
     })
 
-  return { iterations, buildRequest, random, validate }
+  return { iterations, keepOpen, buildRequest, random, validate }
 }
 
+/** Returns the responses that are still open. */
 export async function runSequentialRequestLoop(
   handler: StartRequestHandler,
   options: RequestLoopOptions,
 ) {
-  const { iterations, buildRequest, random, validate } =
+  const { iterations, keepOpen, buildRequest, random, validate } =
     resolveRequestLoopOptions(options)
+  const open: Array<Response> = []
 
   for (let index = 0; index < iterations; index++) {
     const request = buildRequest(random, index)
@@ -118,26 +105,36 @@ export async function runSequentialRequestLoop(
 
     validate(response, request)
 
-    await drainResponse(response)
+    if (index < iterations - keepOpen) {
+      await drainResponse(response)
+    } else {
+      open.push(response)
+    }
   }
+
+  return open
 }
 
-export async function runConcurrentRequestBatch(
+/**
+ * A workload for `retainedBench`. The server has answered most requests, but
+ * the last clients still have to read their response.
+ */
+export function createRequestWorkload(
+  name: string,
   handler: StartRequestHandler,
   options: RequestLoopOptions,
-) {
-  const { iterations, buildRequest, random, validate } =
-    resolveRequestLoopOptions(options)
-  const requests = Array.from({ length: iterations }, (_, index) =>
-    buildRequest(random, index),
-  )
-  const responses = await Promise.all(
-    requests.map((request) => handler.fetch(request)),
-  )
+): ServerMemoryWorkload {
+  let open: Array<Response> = []
 
-  for (let index = 0; index < iterations; index++) {
-    validate(responses[index]!, requests[index]!)
-    await drainResponse(responses[index]!)
+  return {
+    name,
+    async run() {
+      open = await runSequentialRequestLoop(handler, options)
+    },
+    async after() {
+      await Promise.all(open.map(drainResponse))
+      open = []
+    },
   }
 }
 

@@ -92,13 +92,14 @@ export function createWorkloadGroup(
   framework: Framework,
   handler: StartRequestHandler,
 ) {
-  const run = async () =>
-    runSequentialRequestLoop(handler, {
+  const run = async () => {
+    await runSequentialRequestLoop(handler, {
       seed: benchmarkSeed,
       iterations: streamingPeakIterations,
       buildRequest: buildStreamingRequest,
       validateResponse: validateStreamingResponse,
     })
+  }
 
   return {
     sanity: async () => {
