@@ -1160,6 +1160,56 @@ describe('link scope retention', () => {
     // React may still hold the last page.
     expect(alive(payloads).length).toBeLessThan(left / 2)
   })
+
+  test('links that one commit replaces do not wait for a full collection', async () => {
+    const payloads: Array<WeakRef<object>> = []
+    const root = createRootRoute()
+    const index = createRoute({
+      getParentRoute: () => root,
+      path: '/',
+      component: function Page() {
+        const [round, setRound] = React.useState(0)
+        return (
+          <>
+            <button onClick={() => setRound(round + 1)}>Replace links</button>
+            <React.Fragment key={round}>
+              {Array.from({ length: 10 }, (_, index) => {
+                const payload = { index }
+                payloads.push(new WeakRef(payload))
+                return (
+                  <Link key={index} to="/" search={() => payload as any}>
+                    {index}
+                  </Link>
+                )
+              })}
+            </React.Fragment>
+          </>
+        )
+      },
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([index]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+    })
+    render(<RouterProvider router={router} />)
+    const replace = await screen.findByRole('button', { name: 'Replace links' })
+    setFlagsFromString('--no-incremental-marking')
+    onTestFinished(() => setFlagsFromString('--incremental-marking'))
+    // Moves what is in use to the old generation.
+    gc()
+    await act(async () => fireEvent.click(replace))
+
+    payloads.length = 0
+    for (let round = 0; round < 8; round++) {
+      // The target of a new WeakRef stays in memory until the job has ended.
+      await act(async () => fireEvent.click(replace))
+    }
+    const left = payloads.length
+    gc({ type: 'minor' })
+    gc({ type: 'minor' })
+    // React may still hold the last links.
+    expect(alive(payloads).length).toBeLessThan(left / 2)
+  })
 })
 
 describe('links after a same-href navigation that changes history state', () => {
