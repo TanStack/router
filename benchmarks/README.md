@@ -24,6 +24,34 @@ run, the job fails and uploads neither result.
 Each eligible main push gets its own baseline run; a new commit to a PR
 cancels its superseded run.
 
+## Read a result
+
+CodSpeed estimates the time of a CPU benchmark from its instructions and cache
+misses.
+
+- The same code gives almost the same result in every run. An unrelated change
+  can still move it by a few percent, because it moves code and data in memory,
+  which changes the cache misses.
+- The flame graph on CodSpeed shows instructions and cache misses separately. If
+  only the cache misses changed, the code does not do more work.
+- V8 does not optimize functions in this measurement, so a change that only helps
+  optimized code does not show up. [Compare both revisions locally](#comparing-two-revisions-locally)
+  to see it.
+- Creating objects counts, collecting them does not.
+
+## Add a benchmark
+
+- Measure something that a real app does, with a realistic amount of data. Do not
+  add a second benchmark for the same question. If every framework runs the same
+  code, measure it in one of them.
+- Check outside of the measured call that the work was done. Otherwise a
+  benchmark that does nothing looks like an improvement.
+- CodSpeed identifies a benchmark by its path and name. After a change of either,
+  its history starts again, and an admin of the organization has to
+  [archive](https://codspeed.io/docs/features/archiving-benchmarks) the old one.
+- Look at the [worker runtime](#worker-runtime) and [worker isolation](#worker-isolation)
+  for what keeps a result stable.
+
 ## Coordinating local work
 
 Run a **read-only preflight** from the repository root:
