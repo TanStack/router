@@ -16,8 +16,8 @@ simulation job starts four Vitest shards, one per core, inside a single
 CodSpeed run. Each shard runs its files serially. Simulation counts
 instructions per process, so a busy core doesn't slow a measurement down.
 The load can still change the order of events in a worker, and with it
-when V8 cleans up memory. A [patch and a V8 flag](#worker-runtime) keep
-that work out of the measurement.
+when V8 cleans up memory. A [wrapper of `gc` and a V8 flag](#worker-runtime)
+keep that work out of the measurement.
 Memory, local and walltime runs are unsharded. One job runs both memory
 suites of a framework, one after the other. If either one fails to build or
 run, the job fails and uploads neither result.
@@ -365,14 +365,13 @@ remains. See [V8's initial/minimum heap configuration](https://github.com/nodejs
 CodSpeed collects garbage right before the measured call. Even with
 `--no-concurrent-sweeping`, V8 can leave pages for a later allocation to
 sweep, and then the measured call pays for them. With four shards, that moved
-16 of 384 results of short React SSR benchmarks by more than 3%. The
-[patch of CodSpeed's Vitest plugin](../patches/@codspeed__vitest-plugin@6.1.1.patch)
-finishes the sweep first, and none moved that far. It is a backport of
-[codspeed-node#130](https://github.com/CodSpeedHQ/codspeed-node/pull/130):
-remove it once a release contains that change. Unlike that PR, the patch
-loads `v8` only in simulation. In memory runs, the strings of the extra
-module made V8's string table grow inside the measured call of three Vue
-benchmarks, which added 1 MiB to each.
+16 of 384 results of short React SSR benchmarks by more than 3%. Every worker
+therefore loads [a wrapper of `gc`](./finish-gc.mjs) that finishes the sweep
+first, and none moved that far. Remove it once a CodSpeed release contains
+[codspeed-node#130](https://github.com/CodSpeedHQ/codspeed-node/pull/130).
+Memory runs don't use it: the strings of the extra module made V8's string
+table grow inside the measured call of three Vue benchmarks, which added 1 MiB
+to each.
 
 `--memory-pool-timeout=0` stops V8 from returning unused pages to the system
 on a timer. That task runs on the worker's event loop, so it could land in a

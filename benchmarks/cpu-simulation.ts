@@ -59,6 +59,7 @@ export function cpuSimulationExecArgv(...simulationFlags: Array<string>) {
   if (mode === 'simulation' || mode === 'instrumentation') {
     // CodSpeed 6.1.1 supplies the compiler and minor-GC flags on Node 26.
     return [
+      `--import=${new URL('./finish-gc.mjs', import.meta.url).href}`,
       '--initial-old-space-size=512',
       // --always-sparkplug skips Node's own functions. Compile them during
       // CodSpeed's seven warmup calls, not in the measured eighth.
