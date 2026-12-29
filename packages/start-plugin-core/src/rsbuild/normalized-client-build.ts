@@ -602,6 +602,14 @@ interface DevClientBuildSnapshot {
   edgesByModule: Map<string, string>
 }
 
+function getChunkKey(chunk: RspackCompilationChunk): string {
+  return `${chunk.id ?? ''}:${chunk.name ?? ''}`
+}
+
+function getGroupKey(group: Rspack.ChunkGroup): string {
+  return group.chunks.map(getChunkKey).join(',')
+}
+
 /**
  * Every chunk-graph input to normalization other than module edges. Order
  * within a line is kept; lines are sorted because HMR rebuilds can reorder
@@ -609,10 +617,6 @@ interface DevClientBuildSnapshot {
  * HMR updates and other assets don't.
  */
 function getChunkGraphFingerprint(compilation: RspackCompilation): string {
-  const getChunkKey = (chunk: RspackCompilationChunk) =>
-    `${chunk.id ?? ''}:${chunk.name ?? ''}`
-  const getGroupKey = (group: Rspack.ChunkGroup) =>
-    group.chunks.map(getChunkKey).join(',')
   const lines: Array<string> = []
 
   for (const chunk of compilation.chunks) {
@@ -644,9 +648,10 @@ function getChunkGraphFingerprint(compilation: RspackCompilation): string {
 
 /**
  * Reads, per module, the identifiers of its active static imports for each
- * runtime it is emitted in, and of its dynamic imports; identifiers carry the
- * queries that hold route metadata. Dependency modules are not rebuilt in
- * development, so their signatures are neither recorded nor reusable.
+ * runtime it is emitted in, and of its dynamic imports with the chunks they
+ * load; identifiers carry the queries that hold route metadata. Dependency
+ * modules are not rebuilt in development, so their signatures are neither
+ * recorded nor reusable.
  */
 function createEdgeSignatureReader(compilation: RspackCompilation) {
   const identifiers = new Map<RspackModule, string>()
@@ -708,6 +713,9 @@ function createEdgeSignatureReader(compilation: RspackCompilation) {
       const blocks = [...module.blocks]
       for (const block of blocks) {
         blocks.push(...block.blocks)
+        // Named chunks can trade modules without changing name, size or order.
+        const group = compilation.chunkGraph.getBlockChunkGroup(block)
+        parts.push(`chunks:${group ? getGroupKey(group) : ''}`)
         for (const dependency of block.dependencies) {
           const importedModule =
             compilation.moduleGraph.getConnection(dependency)?.module

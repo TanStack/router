@@ -1,4 +1,11 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import {
+  mkdtemp,
+  readdir,
+  realpath,
+  rm,
+  utimes,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { rspack } from '@rsbuild/core'
 import { join } from 'pathe'
@@ -71,7 +78,10 @@ describe('development client build after a code-only rebuild', () => {
     buildStartManifest({ clientBuild, routeTreeRoutes, basePath: '/' })
 
   beforeAll(async () => {
-    directory = await mkdtemp(join(tmpdir(), 'tss-dev-reuse-bench-'))
+    // Rspack reports real paths, and the temporary directory can be a symlink.
+    directory = await realpath(
+      await mkdtemp(join(tmpdir(), 'tss-dev-reuse-bench-')),
+    )
     await writeFile(
       join(directory, 'index.js'),
       `globalThis.routes = [${Array.from(
@@ -102,6 +112,12 @@ describe('development client build after a code-only rebuild', () => {
           `export const value${leaf} = () => ${leaf}`,
         )
       }
+    }
+
+    // The watcher reports files written just before it starts as modified.
+    const past = new Date(Date.now() - 10_000)
+    for (const file of await readdir(directory)) {
+      await utimes(join(directory, file), past, past)
     }
 
     compiler = rspack({

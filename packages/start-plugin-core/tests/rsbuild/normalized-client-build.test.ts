@@ -1,4 +1,11 @@
-import { mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises'
+import {
+  mkdtemp,
+  readdir,
+  realpath,
+  rm,
+  utimes,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
 import { rspack } from '@rsbuild/core'
@@ -762,7 +769,10 @@ describe('registerClientBuildCapture development rebuilds', () => {
   test.each([false, true])(
     'reuses the client build only when a rebuild cannot change it (hot=%s)',
     async (hot) => {
-      const directory = await mkdtemp(join(tmpdir(), 'tss-rsbuild-dev-'))
+      // Rspack reports real paths, and the temporary directory can be a symlink.
+      const directory = await realpath(
+        await mkdtemp(join(tmpdir(), 'tss-rsbuild-dev-')),
+      )
       const write = (name: string, source: string) =>
         writeFile(join(directory, name), source)
       const index = (beta: string, extra = '') =>
@@ -861,16 +871,22 @@ describe('registerClientBuildCapture development rebuilds', () => {
       )
 
       const compiler = rspack(config)
-      let onCompiled: (() => void) | undefined
-      const compiled = () =>
-        new Promise<void>((resolve) => {
-          onCompiled = resolve
-        })
+      let pending = Promise.withResolvers<void>()
+      const compiled = () => {
+        pending = Promise.withResolvers<void>()
+        return pending.promise
+      }
       const firstCompile = compiled()
-      const watching = compiler.watch({ aggregateTimeout: 50 }, (error) => {
-        expect(error).toBeNull()
-        onCompiled?.()
-      })
+      const watching = compiler.watch(
+        { aggregateTimeout: 50 },
+        (error, stats) => {
+          if (error || stats?.hasErrors()) {
+            pending.reject(error ?? new Error(stats!.toString('errors-only')))
+          } else {
+            pending.resolve()
+          }
+        },
+      )
       const rebuild = async (name: string, source: string) => {
         const next = compiled()
         await write(name, source)
@@ -952,6 +968,23 @@ describe('registerClientBuildCapture development rebuilds', () => {
         expect(await rebuild('package.json', importMap('two', 'one'))).toBe(
           false,
         )
+
+        // Moving modules between named chunks changes no import, chunk size or
+        // chunk order when an earlier import already names the first chunk.
+        const grouped = (one: string, two: string) =>
+          `${swaps}\nglobalThis.grouped = [() => import(/* webpackChunkName: "group-a" */ './lazy.js'), () => import(/* webpackChunkName: "${one}" */ './one.js?tsr-split=component'), () => import(/* webpackChunkName: "${two}" */ './two.js?tsr-split=component')]`
+        expect(
+          await rebuild(
+            'index.js',
+            index('gamma', grouped('group-a', 'group-b')),
+          ),
+        ).toBe(false)
+        expect(
+          await rebuild(
+            'index.js',
+            index('gamma', grouped('group-b', 'group-a')),
+          ),
+        ).toBe(false)
       } finally {
         await promisify(watching.close.bind(watching))()
         await rm(directory, { recursive: true, force: true })
