@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798547498265,
+  "lastUpdate": 1798550133776,
   "repoUrl": "https://github.com/TanStack/router",
   "entries": {
     "Benchmark": [
@@ -32728,6 +32728,138 @@ window.BENCHMARK_DATA = {
             "value": 202041,
             "unit": "bytes",
             "extra": "raw=202159; initial_brotli=64308; brotli=64421; initial_gzip=72210; gzip=72339"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6340397+schiller-manuel@users.noreply.github.com",
+            "name": "Manuel Schiller",
+            "username": "schiller-manuel"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "572cb8e9e21ce9300aa94124b5f2860899baa796",
+          "message": "fix(router): only scroll after navigations, and keep positions while a page loads (#9416)\n\n* fix(router): only scroll after navigations, and keep positions while a page loads\n\nThe page moves to its scroll position on `onRendered`, which every load emits.\nThe listener now remembers which page is on screen in its position, so loading\nit again moves nothing unless the page only appears then, after an error or\npending UI.\n\nLive positions are saved when a load starts and again when the next page\nreplaces the old one. Nothing is saved while pending UI is on screen, because\nthe browser moves everything that is longer than its content.\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>\n\n* fix(router-core): leave every hydrated page where the browser has put it\n\nThe inline script restores saved positions, and the browser shows the hash,\nbefore the app hydrates. The first `onRendered` then did both again, so a\nuser who had scrolled meanwhile was moved. Now it moves nothing unless a\nnavigation came first.\n\nA page that replaces the not-found view of the root now moves to its hash\nor its saved position, like a page that replaces any other view.\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>\n\n* fix(router-core): let history.push() scroll to its hash\n\nWith a `getScrollRestorationKey` that gives several URLs one key, a push or\nreplace through `router.history` returned to the saved position instead of\nshowing the element of its hash. Only going back or forward should do that.\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\n\n* fix(router-core): do not keep the hash options of a blocked navigation\n\nAfter a blocked `navigate({ hashScrollIntoView: false })`, a direct\n`history.push('/page#section')` did not scroll to its hash.\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\n\n* fix(router-core): scroll to the top without a `window`\n\nNative apps run the client router without a window. Their adapters only\nprovide `self` and a global `scrollTo`, which is enough on main. The new\nscroll code read `window` after every navigation.\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\n\n---------\n\nCo-authored-by: Claude Code <noreply@anthropic.com>",
+          "timestamp": "2026-12-29T14:13:35+01:00",
+          "tree_id": "e4f4255d421bb8041dfbe9b8c02e4401bcce1142",
+          "url": "https://github.com/TanStack/router/commit/572cb8e9e21ce9300aa94124b5f2860899baa796"
+        },
+        "date": 1798550131728,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "react-router.minimal",
+            "value": 294341,
+            "unit": "bytes",
+            "extra": "raw=294475; initial_brotli=82197; brotli=82295; initial_gzip=94471; gzip=94611"
+          },
+          {
+            "name": "react-router.full",
+            "value": 306181,
+            "unit": "bytes",
+            "extra": "raw=306315; initial_brotli=85230; brotli=85330; initial_gzip=98043; gzip=98182"
+          },
+          {
+            "name": "solid-router.minimal",
+            "value": 94317,
+            "unit": "bytes",
+            "extra": "raw=94432; initial_brotli=30789; brotli=30903; initial_gzip=33952; gzip=34079"
+          },
+          {
+            "name": "solid-router.full",
+            "value": 109421,
+            "unit": "bytes",
+            "extra": "raw=109536; initial_brotli=35209; brotli=35310; initial_gzip=38912; gzip=39040"
+          },
+          {
+            "name": "vue-router.minimal",
+            "value": 137263,
+            "unit": "bytes",
+            "extra": "raw=137381; initial_brotli=45858; brotli=45953; initial_gzip=50608; gzip=50735"
+          },
+          {
+            "name": "vue-router.full",
+            "value": 155833,
+            "unit": "bytes",
+            "extra": "raw=155951; initial_brotli=50869; brotli=50982; initial_gzip=56310; gzip=56434"
+          },
+          {
+            "name": "react-start.minimal",
+            "value": 337704,
+            "unit": "bytes",
+            "extra": "raw=337838; initial_brotli=94360; brotli=94460; initial_gzip=108950; gzip=109092"
+          },
+          {
+            "name": "react-start.query-integration",
+            "value": 364937,
+            "unit": "bytes",
+            "extra": "raw=365071; initial_brotli=100844; brotli=100973; initial_gzip=116460; gzip=116601"
+          },
+          {
+            "name": "react-start.deferred-hydration",
+            "value": 337742,
+            "unit": "bytes",
+            "extra": "raw=339227; initial_brotli=94377; brotli=95129; initial_gzip=108972; gzip=109817"
+          },
+          {
+            "name": "react-start.full",
+            "value": 347512,
+            "unit": "bytes",
+            "extra": "raw=347646; initial_brotli=97168; brotli=97267; initial_gzip=112192; gzip=112331"
+          },
+          {
+            "name": "react-start.rsbuild.minimal",
+            "value": 334487,
+            "unit": "bytes",
+            "extra": "raw=334670; initial_brotli=93761; brotli=93889; initial_gzip=109229; gzip=109390"
+          },
+          {
+            "name": "react-start.rsbuild.minimal-iife",
+            "value": 335481,
+            "unit": "bytes",
+            "extra": "raw=335662; initial_brotli=94116; brotli=94251; initial_gzip=109686; gzip=109846"
+          },
+          {
+            "name": "react-start.rsbuild.full",
+            "value": 344895,
+            "unit": "bytes",
+            "extra": "raw=345078; initial_brotli=96717; brotli=96845; initial_gzip=112833; gzip=112994"
+          },
+          {
+            "name": "solid-start.minimal",
+            "value": 137328,
+            "unit": "bytes",
+            "extra": "raw=137446; initial_brotli=43260; brotli=43381; initial_gzip=48554; gzip=48684"
+          },
+          {
+            "name": "solid-start.deferred-hydration",
+            "value": 137434,
+            "unit": "bytes",
+            "extra": "raw=144986; initial_brotli=43372; brotli=46267; initial_gzip=48622; gzip=51827"
+          },
+          {
+            "name": "solid-start.full",
+            "value": 152538,
+            "unit": "bytes",
+            "extra": "raw=152656; initial_brotli=47664; brotli=47784; initial_gzip=53686; gzip=53816"
+          },
+          {
+            "name": "vue-start.minimal",
+            "value": 189785,
+            "unit": "bytes",
+            "extra": "raw=189903; initial_brotli=61049; brotli=61151; initial_gzip=68354; gzip=68482"
+          },
+          {
+            "name": "vue-start.full",
+            "value": 201964,
+            "unit": "bytes",
+            "extra": "raw=202082; initial_brotli=64374; brotli=64476; initial_gzip=72250; gzip=72378"
           }
         ]
       }
