@@ -6,12 +6,12 @@ import {
   createRoute,
   createRouter,
   linkOptions,
-} from '../src'
+} from '@tanstack/vue-router'
 import type {
   CreateLinkProps,
   ResolveRelativePath,
   SearchSchemaInput,
-} from '../src'
+} from '@tanstack/vue-router'
 
 const rootRoute = createRootRoute({
   validateSearch: (): { rootPage?: number } => ({ rootPage: 0 }),

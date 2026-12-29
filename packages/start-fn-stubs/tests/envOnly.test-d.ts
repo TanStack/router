@@ -1,5 +1,8 @@
 import { expectTypeOf, test } from 'vitest'
-import { createClientOnlyFn, createServerOnlyFn } from '../src/envOnly'
+import {
+  createClientOnlyFn,
+  createServerOnlyFn,
+} from '@tanstack/start-fn-stubs'
 
 const inputFn = () => 'output'
 

@@ -1,6 +1,91 @@
 import { describe, expect, it } from 'vitest'
 import { buildRequestSequences, runRequestLoop } from './bench-utils'
+import { makeLevelData } from './scenarios/loaders/shared-data'
+import { assertQueryStreamingSanity } from './scenarios/query-integration/shared-bench'
+import {
+  makeSectionPayload,
+  makeSummaryPayload,
+  sectionItemCount,
+  sectionTurnDelays,
+} from './scenarios/query-integration/shared-data'
+import { makeBigPayload } from './scenarios/streaming/shared-data'
 import type { StartRequestHandler } from './bench-utils'
+
+it('creates distinct loader rows per level and page', () => {
+  const first = makeLevelData('8k4ro5-c', 5)
+  const second = makeLevelData('8klzmz-c', 5)
+  const next = makeLevelData('8k4ro5-c', 6)
+  const rows = [...first.items, ...second.items, ...next.items]
+
+  expect(new Set(rows.map((item) => item.id)).size).toBe(150)
+  expect(first.items[0]!.name).toBe('8k4ro5-c:5:item-0')
+  expect(makeLevelData('8k4ro5-c', 5).items[0]).not.toBe(first.items[0])
+})
+
+it('streams a full, deterministic set of request-local chunks', () => {
+  const payload = makeBigPayload('first')
+  const other = makeBigPayload('second')
+  const repeat = makeBigPayload('first')
+
+  expect(repeat).toEqual(payload)
+  expect(repeat.chunks[0]).not.toBe(payload.chunks[0])
+  for (const [id, data] of [
+    ['first', payload],
+    ['second', other],
+  ] as const) {
+    expect(data.label).toBe(`slow-big-${id}`)
+    expect(data.chunks).toHaveLength(96)
+    for (const [index, chunk] of data.chunks.entries()) {
+      const prefix = `${id}:${index}:`
+      expect(chunk.index).toBe(index)
+      expect(chunk.value.startsWith(prefix)).toBe(true)
+      expect(chunk.value).toHaveLength(prefix.length + 192)
+    }
+  }
+})
+
+it('creates fresh, deterministic query-integration payloads with fixed token lengths', () => {
+  const firstSummary = makeSummaryPayload('first')
+  const secondSummary = makeSummaryPayload('second')
+  const repeatSummary = makeSummaryPayload('first')
+  const summaryPrefix = 'TanStack Start and TanStack Query SSR snapshot '
+
+  expect(repeatSummary).toEqual(firstSummary)
+  expect(repeatSummary).not.toBe(firstSummary)
+  expect(firstSummary.title).toBe('query-summary-first')
+  expect(secondSummary.title).toBe('query-summary-second')
+  expect(firstSummary.subtitle.startsWith(summaryPrefix)).toBe(true)
+  expect(firstSummary.subtitle).toHaveLength(summaryPrefix.length + 24)
+
+  const payload = makeSectionPayload('first', 1)
+  const other = makeSectionPayload('second', 1)
+  const repeat = makeSectionPayload('first', 1)
+
+  expect(repeat).toEqual(payload)
+  expect(repeat).not.toBe(payload)
+  expect(repeat.items).not.toBe(payload.items)
+  expect(repeat.items[0]).not.toBe(payload.items[0])
+  expect(other.heading).toBe('query-section-1-second')
+  for (const [id, data] of [
+    ['first', payload],
+    ['second', other],
+  ] as const) {
+    expect(data.sectionIndex).toBe(1)
+    expect(data.heading).toBe(`query-section-1-${id}`)
+    expect(data.items).toHaveLength(sectionItemCount)
+    for (const [index, item] of data.items.entries()) {
+      const itemId = `${id}:1:${index}`
+      const titlePrefix = `Item 1-${index} `
+      const summaryItemPrefix = `${itemId}:`
+      expect(item.index).toBe(index)
+      expect(item.id).toBe(itemId)
+      expect(item.title.startsWith(titlePrefix)).toBe(true)
+      expect(item.title).toHaveLength(titlePrefix.length + 18)
+      expect(item.summary.startsWith(summaryItemPrefix)).toBe(true)
+      expect(item.summary).toHaveLength(summaryItemPrefix.length + 72)
+    }
+  }
+})
 
 function deferred() {
   let resolve = () => {}
@@ -143,3 +228,178 @@ describe('runRequestLoop', () => {
 function requestIndex(url: string) {
   return Number(new URL(url).pathname.split('/').at(-1))
 }
+
+describe('assertQueryStreamingSanity', () => {
+  const id = 'sanity-query-stream'
+  const summary = makeSummaryPayload(id)
+
+  function makeHandler(options?: {
+    renderSections?: boolean
+    skipSection1Item?: number
+    initialQueryKeys?: Array<number>
+    initialSections?: Array<number>
+    streamedQueryKeys?: Array<number>
+    streamedSections?: Array<number>
+    externalHydrationSections?: Array<number>
+    coalesceStreamed?: boolean
+    includeBoundary?: boolean
+    includeStreamEnd?: boolean
+    streamEndBeforePayloads?: boolean
+  }): StartRequestHandler {
+    const renderSections = options?.renderSections ?? true
+    const initialQueryKeys = options?.initialQueryKeys ?? [0]
+    const initialSections = options?.initialSections ?? []
+    const streamedQueryKeys = options?.streamedQueryKeys ?? [1, 2]
+    const streamedSections = options?.streamedSections ?? [0, 1, 2]
+    const externalHydrationSections = options?.externalHydrationSections ?? []
+    const includeBoundary = options?.includeBoundary ?? true
+    const includeStreamEnd = options?.includeStreamEnd ?? true
+    const sections = renderSections
+      ? sectionTurnDelays
+          .map((_, sectionIndex) => {
+            const payload = makeSectionPayload(
+              id,
+              sectionIndex,
+              sectionItemCount,
+            )
+            const skipItem =
+              sectionIndex === 1 ? options?.skipSection1Item : undefined
+            const articles = payload.items
+              .filter((item) => item.index !== skipItem)
+              .map(
+                (item) =>
+                  `<article class="query-item" data-id="${item.id}"><p>${item.summary}</p></article>`,
+              )
+              .join('')
+            return `<section data-section="${sectionIndex}"><h2>${payload.heading}</h2>${articles}</section>`
+          })
+          .join('')
+      : ''
+    const initialPayload = {
+      summary,
+      initialQueries: initialQueryKeys.map((sectionIndex) => ({
+        queryKey: ['query-section', id, sectionIndex],
+      })),
+      ...(initialSections.length > 0
+        ? {
+            sections: initialSections.map((sectionIndex) =>
+              makeSectionPayload(id, sectionIndex, sectionItemCount),
+            ),
+          }
+        : {}),
+    }
+    const streamedRecords = [
+      ...streamedQueryKeys.map(
+        (sectionIndex) =>
+          `$R["tsr"][0].next(${JSON.stringify([{ queryKey: ['query-section', id, sectionIndex] }])})`,
+      ),
+      ...streamedSections.map(
+        (sectionIndex) =>
+          `$R["tsr"][${sectionIndex + 1}].r(${JSON.stringify(makeSectionPayload(id, sectionIndex, sectionItemCount))})`,
+      ),
+    ]
+    const orderedRouterRecords = options?.streamEndBeforePayloads
+      ? [...(includeStreamEnd ? ['$_TSR.e()'] : []), ...streamedRecords]
+      : [...streamedRecords, ...(includeStreamEnd ? ['$_TSR.e()'] : [])]
+    const routerScripts = options?.coalesceStreamed
+      ? `<script>${orderedRouterRecords.join(';')}</script>`
+      : orderedRouterRecords
+          .map((record) => `<script>${record}</script>`)
+          .join('')
+    const externalScripts = externalHydrationSections
+      .map(
+        (sectionIndex) =>
+          `<script>_$HY.r["section-${sectionIndex}"](${JSON.stringify({
+            queryKey: ['query-section', id, sectionIndex],
+            data: makeSectionPayload(id, sectionIndex, sectionItemCount),
+          })})</script>`,
+      )
+      .join('')
+    const html = [
+      `<!doctype html><html><body><h1>${summary.title}</h1>`,
+      ...sectionTurnDelays.map((_, index) => `<p>loading-section-${index}</p>`),
+      `<script>self.$_TSR.router=${JSON.stringify(initialPayload)}</script>`,
+      ...(includeBoundary ? ['<script>/*$tsr-stream-boundary*/</script>'] : []),
+      sections,
+      externalScripts,
+      routerScripts,
+      '</body></html>',
+    ].join('')
+
+    return {
+      fetch: () => new Response(html, { status: 200 }),
+    }
+  }
+
+  it('accepts late-streamed sections and rejects missing rendered articles', async () => {
+    await assertQueryStreamingSanity(makeHandler())
+    await assertQueryStreamingSanity(makeHandler({ coalesceStreamed: true }))
+    await assertQueryStreamingSanity(
+      makeHandler({ initialSections: [0], streamedSections: [1, 2] }),
+    )
+    await expect(
+      assertQueryStreamingSanity(makeHandler({ renderSections: false })),
+    ).rejects.toThrow()
+    await expect(
+      assertQueryStreamingSanity(makeHandler({ skipSection1Item: 40 })),
+    ).rejects.toThrow()
+  })
+
+  it('rejects missing streamed router payloads, premature completion, and non-router scripts', async () => {
+    await expect(
+      assertQueryStreamingSanity(makeHandler({ streamedSections: [1, 2] })),
+    ).rejects.toThrow()
+    await expect(
+      assertQueryStreamingSanity(makeHandler({ streamedSections: [0, 1] })),
+    ).rejects.toThrow()
+    await expect(
+      assertQueryStreamingSanity(makeHandler({ includeStreamEnd: false })),
+    ).rejects.toThrow()
+    await expect(
+      assertQueryStreamingSanity(
+        makeHandler({ streamEndBeforePayloads: true }),
+      ),
+    ).rejects.toThrow()
+    await expect(
+      assertQueryStreamingSanity(
+        makeHandler({
+          streamedQueryKeys: [],
+          streamedSections: [],
+          externalHydrationSections: [0, 1, 2],
+        }),
+      ),
+    ).rejects.toThrow()
+  })
+
+  it('rejects initial-only payloads and empty query streams', async () => {
+    await expect(
+      assertQueryStreamingSanity(
+        makeHandler({
+          initialQueryKeys: [0, 1, 2],
+          streamedQueryKeys: [],
+        }),
+      ),
+    ).rejects.toThrow()
+    await expect(
+      assertQueryStreamingSanity(
+        makeHandler({
+          initialQueryKeys: [0, 1, 2],
+          initialSections: [0, 1, 2],
+          streamedQueryKeys: [],
+          streamedSections: [],
+        }),
+      ),
+    ).rejects.toThrow()
+    await expect(
+      assertQueryStreamingSanity(
+        makeHandler({
+          initialQueryKeys: [0, 1, 2],
+          initialSections: [0, 1, 2],
+          streamedQueryKeys: [],
+          streamedSections: [],
+          includeBoundary: false,
+        }),
+      ),
+    ).rejects.toThrow()
+  })
+})

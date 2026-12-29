@@ -344,11 +344,15 @@ export async function render({
   )
 
   res.status(response.status)
-  response.headers.forEach((value, name) => {
-    res.setHeader(name, value)
-  })
+  // Unlike a loop with `setHeader`, this keeps more than one `Set-Cookie`
+  res.setHeaders(response.headers)
 
-  return pipeline(response.body as any, res)
+  if (response.body) {
+    await pipeline(response.body as any, res)
+  } else {
+    // For example a redirect
+    res.end()
+  }
 }
 ```
 

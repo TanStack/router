@@ -41,6 +41,9 @@ async function runTest(
   await expect(page.getByTestId('router-status')).toContainText('idle')
 }
 test.describe('SPA mode', () => {
+  // The SPA shell doesn't match the content of `/`: #8473
+  test.use({ whitelistErrors: ['Minified React error #418'] })
+
   test(`directly visiting prerendered /posts/1`, async ({
     page,
   }: {

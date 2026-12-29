@@ -1,7 +1,6 @@
-import { test } from 'vitest'
+import { ssrBench } from '../../../bench'
 import {
   assertBeforeLoadScenario,
-  beforeLoadBenchOptions,
   runBeforeLoadLoop,
   type StartRequestHandler,
 } from '../shared-bench'
@@ -16,8 +15,4 @@ const { default: handler } = (await import(
 
 await assertBeforeLoadScenario(handler)
 
-test('ssr', async ({ bench }) => {
-  await bench('ssr before-load chain (solid)', async () =>
-    runBeforeLoadLoop(handler),
-  ).run(beforeLoadBenchOptions)
-})
+ssrBench('ssr before-load chain (solid)', () => runBeforeLoadLoop(handler))

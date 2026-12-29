@@ -1,8 +1,7 @@
-import { test } from 'vitest'
+import { ssrBench } from '../../../bench'
 import {
   assertServerFnTransportScenario,
   runServerFnMultipartRequestLoop,
-  serverFnTransportBenchOptions,
   setupServerFnTransportBench,
 } from '../bench'
 import type { StartRequestHandler } from '../bench'
@@ -16,8 +15,6 @@ const context = await setupServerFnTransportBench(handler)
 
 await assertServerFnTransportScenario(handler, context)
 
-test('ssr', async ({ bench }) => {
-  await bench('ssr server-fn multipart (react)', async () =>
-    runServerFnMultipartRequestLoop(handler, context),
-  ).run(serverFnTransportBenchOptions)
-})
+ssrBench('ssr server-fn multipart (react)', () =>
+  runServerFnMultipartRequestLoop(handler, context),
+)

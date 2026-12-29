@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute } from '../src'
@@ -68,9 +69,14 @@ function renderManagedScripts(tags: Array<RouterManagedTag>) {
 
 function expectInitialScripts(
   scripts: InitialHydrationScriptTags | undefined,
+  expectBoundary: boolean,
 ): InitialHydrationScriptTags {
-  expect(scripts?.boundary.children).toContain('$tsr-stream-boundary')
-  expect(scripts?.boundary.attrs).not.toHaveProperty('id')
+  if (expectBoundary) {
+    expect(scripts?.boundary?.children).toContain('$tsr-stream-boundary')
+    expect(scripts?.boundary?.attrs).not.toHaveProperty('id')
+  } else {
+    expect(scripts?.boundary).toBeUndefined()
+  }
   expect(scripts?.before.length).toBeGreaterThan(0)
   for (const script of scripts!.before) {
     expect(script.attrs?.['data-tsr-stream-part']).toBe('')
@@ -117,6 +123,7 @@ describe('issue #7942', () => {
 
     const initialScripts = expectInitialScripts(
       router.serverSsr!.takeInitialHydrationScriptTags(),
+      false,
     )
     expect(
       initialScripts.before.some((script) =>
@@ -138,6 +145,7 @@ describe('issue #7942', () => {
 
     const initialScripts = expectInitialScripts(
       router.serverSsr!.takeInitialHydrationScriptTags(),
+      false,
     )
     const streamParts = initialScripts.before
     const payloadScripts = streamParts.filter((script) =>
@@ -165,6 +173,7 @@ describe('issue #7942', () => {
 
     const initialScripts = expectInitialScripts(
       router.serverSsr!.takeInitialHydrationScriptTags(),
+      true,
     )
     const liftBarrier = vi.spyOn(
       router.serverSsr!.hydrationScripts,
@@ -177,7 +186,7 @@ describe('issue #7942', () => {
     const appShell =
       `<html><body>${renderManagedScripts([
         ...initialScripts.before,
-        initialScripts.boundary,
+        initialScripts.boundary!,
       ])}` + `<main>app</main>`
     expect(appShell.length).toBeLessThan(MAX_HYDRATION_OUTPUT_CHUNK_BYTES)
     upstream.push(appShell)
@@ -193,7 +202,7 @@ describe('issue #7942', () => {
     const result = await outputPromise
     const renderedInitialScripts = renderManagedScripts([
       ...initialScripts.before,
-      initialScripts.boundary,
+      initialScripts.boundary!,
     ])
     const earliestInjectionOffset =
       '<html><body>'.length + renderedInitialScripts.length
@@ -232,6 +241,7 @@ describe('issue #7942', () => {
 
     const initialScripts = expectInitialScripts(
       router.serverSsr!.takeInitialHydrationScriptTags(),
+      true,
     )
 
     const liftBarrier = vi.spyOn(
@@ -248,7 +258,7 @@ describe('issue #7942', () => {
     upstream.push(
       `<html><body>${renderManagedScripts([
         ...initialScripts.before,
-        initialScripts.boundary,
+        initialScripts.boundary!,
       ])}<main>app</main>`,
     )
     await waitFor(() => liftBarrier.mock.calls.length === 1)

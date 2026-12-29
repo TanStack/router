@@ -1843,4 +1843,15 @@ describe('encodePathLikeUrl', () => {
       '/path/%F0%9F%98%80/file',
     )
   })
+
+  it('encodes Unicode runs without escaping URL delimiters', () => {
+    expect(encodePathLikeUrl('/\u4e2d \u{1F680}\u{1F600}%2F/@:+?q=a b#c')).toBe(
+      '/%E4%B8%AD%20%F0%9F%9A%80%F0%9F%98%80%2F/@:+?q=a%20b#c',
+    )
+  })
+
+  it('rejects unpaired surrogates within a run', () => {
+    expect(() => encodePathLikeUrl('/\u00e9\ud800 ')).toThrow(URIError)
+    expect(() => encodePathLikeUrl('/\u{1F680}\udc00')).toThrow(URIError)
+  })
 })

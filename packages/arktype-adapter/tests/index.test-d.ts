@@ -6,7 +6,7 @@ import {
 } from '@tanstack/react-router'
 import { expectTypeOf, test } from 'vitest'
 import { type } from 'arktype'
-import { arkTypeValidator } from '../src'
+import { arkTypeValidator } from '@tanstack/arktype-adapter'
 
 test('when creating a route with arktype validation', () => {
   const rootRoute = createRootRoute({

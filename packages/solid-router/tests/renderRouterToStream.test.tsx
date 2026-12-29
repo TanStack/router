@@ -1,3 +1,4 @@
+// @module-tag process
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { attachRouterServerSsrUtils } from '@tanstack/router-core/ssr/server'
 import { createMemoryHistory, createRootRoute, createRouter } from '../src'

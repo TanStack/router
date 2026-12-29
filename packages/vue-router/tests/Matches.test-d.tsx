@@ -7,7 +7,7 @@ import {
   isMatch,
   useMatchRoute,
   useMatches,
-} from '../src'
+} from '@tanstack/vue-router'
 import type { AnyRouteMatch, RouteMatch } from '@tanstack/router-core'
 import type * as Vue from 'vue'
 

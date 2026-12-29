@@ -1,5 +1,5 @@
 import { expectTypeOf, test } from 'vitest'
-import { createFileRoute, createRootRoute } from '../src'
+import { createFileRoute, createRootRoute } from '@tanstack/solid-router'
 import type { Route } from '@tanstack/router-core'
 
 declare module '@tanstack/router-core' {

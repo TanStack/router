@@ -1,9 +1,5 @@
-import { test } from 'vitest'
-import {
-  assertRewriteScenario,
-  rewriteBenchOptions,
-  runRewritePassthroughLoop,
-} from '../shared'
+import { ssrBench } from '../../../bench'
+import { assertRewriteScenario, runRewritePassthroughLoop } from '../shared'
 import type { StartRequestHandler } from '../shared'
 
 const appModuleUrl = new URL('./dist/server/server.js', import.meta.url).href
@@ -16,8 +12,6 @@ const { default: handler } = (await import(
 
 await assertRewriteScenario(handler)
 
-test('ssr', async ({ bench }) => {
-  await bench('ssr rewrite passthrough (react)', async () =>
-    runRewritePassthroughLoop(handler),
-  ).run(rewriteBenchOptions)
-})
+ssrBench('ssr rewrite passthrough (react)', () =>
+  runRewritePassthroughLoop(handler),
+)

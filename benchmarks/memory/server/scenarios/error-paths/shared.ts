@@ -1,6 +1,7 @@
 import {
   createDeterministicRandom,
   randomSegment,
+  runConcurrentRequestBatch,
   runSequentialRequestLoop,
 } from '#memory-server/bench-utils'
 import type { StartRequestHandler } from '#memory-server/bench-utils'
@@ -10,6 +11,10 @@ export type { StartRequestHandler }
 type Framework = 'react' | 'solid' | 'vue'
 
 const errorPathsIterations = 18
+// The peak of a small batch is mostly V8's own bookkeeping, which moves when
+// unrelated code changes. 256 concurrent requests outweigh it, and 512 were
+// less stable again.
+const redirectBatchSize = 256
 const redirectSeed = 0xdecafbad
 const notFoundSeed = 0xdecafb0d
 const errorSeed = 0xdecafbed
@@ -137,9 +142,9 @@ export function createWorkloadGroup(
   handler: StartRequestHandler,
 ) {
   const runRedirect = async () =>
-    runSequentialRequestLoop(handler, {
+    runConcurrentRequestBatch(handler, {
       random: redirectRandom,
-      iterations: errorPathsIterations,
+      iterations: redirectBatchSize,
       buildRequest: buildRedirectRequest,
       validateResponse: validateRedirectResponse,
     })

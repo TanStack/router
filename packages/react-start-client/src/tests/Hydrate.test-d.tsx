@@ -1,13 +1,13 @@
 import { expectTypeOf, test } from 'vitest'
-import { visible } from '../hydration'
-import { Hydrate } from '../Hydrate'
+import { visible } from '@tanstack/react-start-client/hydration'
+import { Hydrate } from '@tanstack/react-start-client/Hydrate'
 import type {
   HydrateOptions,
   HydrateProps,
   HydrationPrefetchFunction,
   HydrationPrefetchStrategy,
   HydrationStrategy,
-} from '../Hydrate'
+} from '@tanstack/react-start-client/Hydrate'
 import type { HydrationStrategy as CoreHydrationStrategy } from '@tanstack/start-client-core/hydration'
 import type { ReactNode } from 'react'
 

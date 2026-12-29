@@ -1,22 +1,14 @@
 import { For, createRenderEffect } from 'solid-js'
 import { createFileRoute } from '@tanstack/solid-router'
 import type { SearchSchemaInput } from '@tanstack/solid-router'
-import {
-  computeChecksum,
-  itemsChecksum,
-  makeItems,
-  normalizePage,
-} from '../../../shared'
+import { makeLoaderData, normalizePage } from '../../../shared'
 
 export const Route = createFileRoute('/deps')({
   validateSearch: (search: Record<string, unknown> & SearchSchemaInput) => ({
     page: normalizePage(search.page),
   }),
   loaderDeps: ({ search }) => ({ page: search.page }),
-  loader: ({ deps }) => {
-    const items = makeItems(`deps-${deps.page}`)
-    return { items, checksum: itemsChecksum(items) }
-  },
+  loader: ({ deps }) => makeLoaderData('deps', deps.page),
   staleTime: 1e9,
   gcTime: 1e9,
   component: DepsPage,
@@ -34,18 +26,18 @@ function PerfValue(props: { value: () => number }) {
 
 function SumSubscriber() {
   const value = Route.useLoaderData({
-    select: (data) => computeChecksum(data.checksum),
+    select: (data) => data.checksum,
   })
 
-  return <PerfValue value={() => computeChecksum(value())} />
+  return <PerfValue value={value} />
 }
 
 function DepsSubscriber() {
   const value = Route.useLoaderDeps({
-    select: (deps) => computeChecksum(deps.page * 17),
+    select: (deps) => deps.page,
   })
 
-  return <PerfValue value={() => computeChecksum(value())} />
+  return <PerfValue value={value} />
 }
 
 function DepsPage() {
