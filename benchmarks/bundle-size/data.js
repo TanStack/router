@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798550133776,
+  "lastUpdate": 1798555292871,
   "repoUrl": "https://github.com/TanStack/router",
   "entries": {
     "Benchmark": [
@@ -32830,6 +32830,138 @@ window.BENCHMARK_DATA = {
             "value": 344895,
             "unit": "bytes",
             "extra": "raw=345078; initial_brotli=96717; brotli=96845; initial_gzip=112833; gzip=112994"
+          },
+          {
+            "name": "solid-start.minimal",
+            "value": 137328,
+            "unit": "bytes",
+            "extra": "raw=137446; initial_brotli=43260; brotli=43381; initial_gzip=48554; gzip=48684"
+          },
+          {
+            "name": "solid-start.deferred-hydration",
+            "value": 137434,
+            "unit": "bytes",
+            "extra": "raw=144986; initial_brotli=43372; brotli=46267; initial_gzip=48622; gzip=51827"
+          },
+          {
+            "name": "solid-start.full",
+            "value": 152538,
+            "unit": "bytes",
+            "extra": "raw=152656; initial_brotli=47664; brotli=47784; initial_gzip=53686; gzip=53816"
+          },
+          {
+            "name": "vue-start.minimal",
+            "value": 189785,
+            "unit": "bytes",
+            "extra": "raw=189903; initial_brotli=61049; brotli=61151; initial_gzip=68354; gzip=68482"
+          },
+          {
+            "name": "vue-start.full",
+            "value": 201964,
+            "unit": "bytes",
+            "extra": "raw=202082; initial_brotli=64374; brotli=64476; initial_gzip=72250; gzip=72378"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6340397+schiller-manuel@users.noreply.github.com",
+            "name": "Manuel Schiller",
+            "username": "schiller-manuel"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "ec91b8b2d62653a589882ce300582c8d967ac2f3",
+          "message": "perf(react-router): let go of links that have left the page (#9481)\n\n* perf(react-router): let go of links that have left the page\n\nThe links of a route share one subscription, and their listeners were kept in\none Set for the life of the router. V8 connects all tables that a Set has\noutgrown. Once one of them has reached the old generation, collections of the\nyoung generation keep all later ones and what their entries refer to: about\n1 KB for each link that has left the page, until the next full collection.\n\nEach group of links gets its own Set now.\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\n\n* test(react-router): count the links while V8 marks nothing\n\nWhile V8 marks, a collection of the young generation keeps everything that a\nWeakRef points to. The test failed now and then because of that.\n\nThe changeset now says that this is about pages that the app has left.\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\n\n---------\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2026-12-29T15:39:53+01:00",
+          "tree_id": "8d0a355ccd4bf615797d01b4b4d7a588f4fb585b",
+          "url": "https://github.com/TanStack/router/commit/ec91b8b2d62653a589882ce300582c8d967ac2f3"
+        },
+        "date": 1798555288261,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "react-router.minimal",
+            "value": 294338,
+            "unit": "bytes",
+            "extra": "raw=294472; initial_brotli=82144; brotli=82242; initial_gzip=94476; gzip=94614"
+          },
+          {
+            "name": "react-router.full",
+            "value": 306178,
+            "unit": "bytes",
+            "extra": "raw=306312; initial_brotli=85271; brotli=85381; initial_gzip=98045; gzip=98185"
+          },
+          {
+            "name": "solid-router.minimal",
+            "value": 94317,
+            "unit": "bytes",
+            "extra": "raw=94432; initial_brotli=30789; brotli=30903; initial_gzip=33952; gzip=34079"
+          },
+          {
+            "name": "solid-router.full",
+            "value": 109421,
+            "unit": "bytes",
+            "extra": "raw=109536; initial_brotli=35209; brotli=35310; initial_gzip=38912; gzip=39040"
+          },
+          {
+            "name": "vue-router.minimal",
+            "value": 137263,
+            "unit": "bytes",
+            "extra": "raw=137381; initial_brotli=45858; brotli=45953; initial_gzip=50608; gzip=50735"
+          },
+          {
+            "name": "vue-router.full",
+            "value": 155833,
+            "unit": "bytes",
+            "extra": "raw=155951; initial_brotli=50869; brotli=50982; initial_gzip=56310; gzip=56434"
+          },
+          {
+            "name": "react-start.minimal",
+            "value": 337701,
+            "unit": "bytes",
+            "extra": "raw=337835; initial_brotli=94425; brotli=94549; initial_gzip=108953; gzip=109091"
+          },
+          {
+            "name": "react-start.query-integration",
+            "value": 364934,
+            "unit": "bytes",
+            "extra": "raw=365068; initial_brotli=100942; brotli=101046; initial_gzip=116462; gzip=116601"
+          },
+          {
+            "name": "react-start.deferred-hydration",
+            "value": 337739,
+            "unit": "bytes",
+            "extra": "raw=339224; initial_brotli=94439; brotli=95200; initial_gzip=108974; gzip=109823"
+          },
+          {
+            "name": "react-start.full",
+            "value": 347509,
+            "unit": "bytes",
+            "extra": "raw=347643; initial_brotli=97191; brotli=97319; initial_gzip=112193; gzip=112334"
+          },
+          {
+            "name": "react-start.rsbuild.minimal",
+            "value": 334482,
+            "unit": "bytes",
+            "extra": "raw=334665; initial_brotli=93809; brotli=93937; initial_gzip=109228; gzip=109389"
+          },
+          {
+            "name": "react-start.rsbuild.minimal-iife",
+            "value": 335476,
+            "unit": "bytes",
+            "extra": "raw=335657; initial_brotli=94165; brotli=94300; initial_gzip=109687; gzip=109847"
+          },
+          {
+            "name": "react-start.rsbuild.full",
+            "value": 344890,
+            "unit": "bytes",
+            "extra": "raw=345073; initial_brotli=96700; brotli=96828; initial_gzip=112834; gzip=112995"
           },
           {
             "name": "solid-start.minimal",
