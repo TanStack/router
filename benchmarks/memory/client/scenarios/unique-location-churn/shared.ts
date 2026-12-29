@@ -123,7 +123,7 @@ export function createWorkload(
   }
 
   return {
-    name: `mem client unique-location-churn (${framework})`,
+    name: `retained client unique-location-churn (${framework})`,
     before,
     navigate: (location: ItemLocation) => navigateTo(location),
     async run() {
@@ -132,6 +132,7 @@ export function createWorkload(
         const q = `q-${randomSegment(benchmarkRandom)}`
 
         await navigateTo({ id, q })
+        assertRenderedId(id)
       }
     },
     async sanity() {

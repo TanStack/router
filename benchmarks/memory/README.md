@@ -25,7 +25,7 @@ so framework ports can be added without renames.
 ```text
 benchmarks/memory/<server|client>/
   package.json                  Nx targets: build:<framework>, test:perf:<framework>, test:flame:<framework>, test:types
-  bench-utils.ts                memoryBenchOptions, seeded LCG (+ sequential request loop on the server side)
+  bench-utils.ts                seeded LCG (+ sequential request loop and native benchmark options on the server side)
   vitest.<framework>.config.ts  aggregates scenarios/*/<framework>/vite.config.ts
   scenarios/<scenario>/<framework>/
                                 one isolated app per scenario + setup.ts + memory.bench.ts + memory.flame.ts
@@ -37,82 +37,76 @@ continuity). Never grow an existing scenario for a new case — add a scenario.
 `memory.bench.ts` registers it with Vitest's `bench` test fixture, and
 `memory.flame.ts` runs the same workload through the Flame profiler.
 
-## How the memory instrument executes a bench
+## What is measured
 
-- The bench function is warmed up, then **measured exactly once**, starting
-  after a forced GC. Under plain `vitest bench` the suites only smoke-test:
-  timing output is meaningless; real numbers come from CodSpeed.
-- The reported peak is the highest amount of live native (`malloc`) memory in
-  the process during that one call. Retained JS objects live in V8 heap pages
-  and barely move it: in CI, retaining ~140 KiB of small JS objects per call
-  raised the peak by more than 3% in only 12 of 39 benchmarks, and ~1.1 MiB
-  raised it by a median of only 69 KiB. For request-scoped JS objects, use the
-  [local SSR retention diagnostic](#local-ssr-retention-diagnostic).
-- Under CodSpeed the bench fn runs several warmup invocations plus the
-  measured one. The bench's `beforeEach`/`afterEach` hooks
-  (`memoryBenchHooks`) run around every invocation, outside the measurement
-  window: client workloads mount a fresh app before each invocation and tear
-  it down afterward. This prevents warmup navigation history and caches from
-  changing the starting state. Plain `vitest bench` runs the same hooks around
-  its warmup and measured iteration. Module-level counters/LCGs keep generated
-  URLs unique across invocations.
-- Workload `run` functions must be `async` functions. CodSpeed's Vitest 5
-  provider awaits only `AsyncFunction`s; a plain function that returns a
-  promise would be measured only up to its first suspension.
-- Worker flags live in `runtime.ts` and apply only to the CodSpeed memory
-  instrument. They supplement the integration's predictable execution flags;
-  the retained overrides are described below.
-- Before each CodSpeed invocation, the `beforeEach` hook yields to the event
-  loop, outside the measurement marker and before CodSpeed forces GC. Promise-only
-  warmup chains can keep WeakRef targets alive through a collection in the same
-  job. Client app setup also runs before the forced GC.
-- Solid `aborted-requests` and `request-churn` use `isolatedBatchHooks` to
-  collect after that turn. CodSpeed collects before measurement but not between
-  warmups. No collection is forced inside a batch, and the handler, URL counters
-  and caches carry over as before.
-  In [ten alternating pairs](https://app.codspeed.io/TanStack/router/runs/6b252f14cc7b1bf3c709e53b),
-  peak spread for aborts fell from 35.77% to 1.04%. In
-  [six fresh processes per build](https://app.codspeed.io/TanStack/router/runs/6b296b668cc20786ec77f8b1),
-  churn peaks varied by at most 0.12%.
-  Compare peaks within the same warmup profile: a lower baseline is not an
-  application memory saving.
-- The `error-paths` redirect uses `gcBeforeWarmupHooks` to collect once, before
-  the first warmup. Loading the app leaves thousands of dead strings in V8's
-  string table. If the GC before the measured call is the first to drop them,
-  the table can end up at most a quarter full. The next new string then shrinks
-  it inside the call, which adds 1 MiB to the peak.
-- Do not force GC inside a measured request loop or poll `heapUsed` to choose
-  how much work to do. Both introduce allocator activity from the harness into
-  the measurement. Footprint scenarios run exactly one large request per
-  invocation; churn scenarios retain their fixed sequential request counts.
-  `mem server error-paths redirect` is the exception: it sends 256 requests
-  concurrently. The peak of a small batch is mostly V8's own bookkeeping, whose
-  size depends on where objects land in the heap. Replayed on recent commits
-  ([React](https://app.codspeed.io/TanStack/router/runs/6b3056331f0f16b60bc06034),
-  [Solid and Vue](https://app.codspeed.io/TanStack/router/runs/6b305bebea30f275cf92937f)),
-  18 requests moved the peak by more than 3% in 56 of 104 commit-to-commit
-  comparisons. 256 requests did so in six, and five of those really allocate
-  less. 512 and 1,024 requests were less stable.
-- Runs of identical code cannot show that kind of noise. To check a benchmark's
-  stability, also compare builds that differ in unrelated code.
+Most scenarios measure the **JavaScript heap that is still in use after their
+work**. [`retainedBench`](./retained.ts) collects garbage before and after the
+workload and takes the difference:
+
+- Client: from before the app opens until the scenario is over. The app is still
+  open.
+- Server: from before the first request until the last one was answered. Most
+  responses were read, but the last clients still have to read theirs.
+
+A result therefore contains an open app or some open requests, and everything
+that the finished work left behind. Compiled code does not count.
+
+CodSpeed only sees memory from `malloc`, which V8 does not use for JavaScript
+objects. The workload runs in `beforeEach`, and the measured call allocates one
+buffer that is as large as the retained heap. CodSpeed reports the size of that
+buffer, and its flame graph shows nothing else. To find the cause of a change,
+run the benchmark on both revisions, call `writeHeapSnapshot()` of `node:v8` at
+the end of `beforeEach`, and compare the snapshots.
+
+The three `peak` scenarios measure native memory instead: the highest amount of
+live `malloc` memory while the server answers one large request. Buffers and
+native strings count, JavaScript objects barely move it.
+
+## How a benchmark runs
+
+- CodSpeed calls a benchmark seven times to warm up and measures the eighth
+  call. Every call starts with a new app, or with new requests to the same
+  handler. Module-level counters and random generators keep generated URLs unique
+  across calls.
+- The measured function and the workloads must be `async` functions. CodSpeed's
+  Vitest 5 provider awaits only `AsyncFunction`s; a plain function that returns
+  a promise would be measured only up to its first suspension.
+- Timers and the event loop get time to run before every collection. Solid
+  completes a response from a timer, React keeps a finished request until the
+  event loop has turned, and promise chains can keep `WeakRef` targets alive
+  through a collection in the same job.
+- Do not force GC inside a workload or poll `heapUsed` to choose how much work
+  to do.
+- A result needs a large enough base, or a few hundred bytes already look like a
+  regression. Redirects and server functions keep little memory, so these
+  benchmarks make more requests and leave more of them open.
 - Error-path cases use separate isolated workers so one case's module and
   allocator history cannot contaminate the next case.
-- Keep each bench under **~1.5M allocations** (instrument overhead grows past
-  2M); this is the main constraint when tuning iteration counts.
+- Keep each `peak` benchmark under **~1.5M allocations** (instrument overhead
+  grows past 2M).
 
 ## Worker settings
 
 CI runs the memory suites on `ubuntu-24.04-arm`. In memory mode, CodSpeed
 6.1.1 supplies `--always-sparkplug`, `--no-maglev` and `--no-minor-gc-task`
-on Node 26. Together with [`memoryConfig`](./runtime.ts), the effective
-profile includes the following flags:
+on Node 26. Together with [`memoryConfig`](./runtime.ts), which also applies to
+local runs, the effective profile includes the following flags:
 
-- `--minor-ms`
+- `--expose-gc`
+- `--invocation-count-for-feedback-allocation=4` (only `retained`)
+- `--minor-ms` (only `peak`)
 - `--no-maglev`
 - `--no-flush-bytecode`
 - `--no-minor-gc-task`
 - `--no-incremental-marking`
 - `--initial-old-space-size=512`
+
+`--invocation-count-for-feedback-allocation=4` compiles Node's own functions
+during the warmup, like in the [CPU benchmarks](../README.md#worker-runtime).
+Without it, some processes compiled one more function in the measured call.
+
+The rest of this section is about native memory, which all scenarios measured
+when these figures were recorded. Now only the `peak` ones do.
 
 `--minor-ms` replaces V8's default young-generation Scavenger with mark-sweep.
 With the Scavenger, CI runs of identical code put many peaks on one of a few
@@ -123,6 +117,10 @@ one run against one baseline run, so unrelated PRs averaged about three false
 memory flags each. With `--minor-ms` and the concurrent redirect batch, five CI
 runs on six CPU models kept every peak within 1.3%. It also raises absolute
 peaks, because the collector's marking state is malloc'd.
+
+The `retained` scenarios do without the flag: the Scavenger also removes the
+forwarding objects that V8 creates for equal strings. With `--minor-ms`, those
+stayed alive in some processes, which moved `preload-churn` by up to 3%.
 
 `--jitless` was removed after repeated CI comparisons. Ten unchanged-commit
 repetitions with the last four flags kept all 48 peak-memory results within 1%
@@ -161,19 +159,6 @@ Maglev Zone segment allocated while compiling React Fizz's per-request stream
 bytes. Retained-object measurements are unaffected because Zone memory is freed
 after each compile. The repeatability figures above predate this flag.
 
-## Bench shapes and signals
-
-- **Churn:** a fixed number of sequential operations, measuring native
-  allocation activity and peak outstanding native allocations.
-- **Peak (footprint):** one large operation, measuring its native footprint.
-
-CodSpeed reports native allocator activity, not individual JavaScript object
-allocations or retained JS heap size. V8 can reuse heap pages without a visible
-native allocation. These benchmarks can detect native buffering and allocator
-regressions, but a flat graph does not establish that route data or JS objects
-are collectable. Absolute numbers include Node/framework/jsdom activity under
-benchmark-specific V8 settings; compare identical harness versions.
-
 ## Local SSR route-cache diagnostic
 
 From the repository root, build the workspace packages and run the probe:
@@ -202,33 +187,34 @@ peak measurements.
 
 ### Server
 
-| Scenario                | Shape | Exercises                                                 |
-| ----------------------- | ----- | --------------------------------------------------------- |
-| `request-churn`         | churn | cross-request retention in document SSR (unique URLs)     |
-| `server-fn-churn`       | churn | retention in the server-function RPC path                 |
-| `error-paths`           | churn | redirect/notFound/error/unmatched paths pinning contexts  |
-| `aborted-requests`      | churn | dangling streams/listeners after mid-stream client aborts |
-| `peak-large-page`       | peak  | per-request peak scaling with page size                   |
-| `streaming-peak`        | peak  | streaming buffering O(document) instead of O(chunk)       |
-| `serialization-payload` | peak  | double-buffering / string-copy blowups in dehydration     |
+| Scenario                | Measures | Exercises                                                 |
+| ----------------------- | -------- | --------------------------------------------------------- |
+| `request-churn`         | retained | cross-request retention in document SSR (unique URLs)     |
+| `server-fn-churn`       | retained | retention in the server-function RPC path                 |
+| `error-paths`           | retained | redirect/notFound/error/unmatched paths pinning contexts  |
+| `aborted-requests`      | retained | dangling streams/listeners after mid-stream client aborts |
+| `peak-large-page`       | peak     | per-request peak scaling with page size                   |
+| `streaming-peak`        | peak     | streaming buffering O(document) instead of O(chunk)       |
+| `serialization-payload` | peak     | double-buffering / string-copy blowups in dehydration     |
 
 ### Client
 
-| Scenario                  | Shape | Exercises                                                |
-| ------------------------- | ----- | -------------------------------------------------------- |
-| `navigation-churn`        | churn | per-navigation retention at steady state                 |
-| `unique-location-churn`   | churn | unbounded href/search-keyed caches (never-repeated URLs) |
-| `preload-churn`           | churn | preload-cache eviction not releasing memory              |
-| `loader-data-retention`   | churn | departed routes' loader data staying pinned (gcTime 0)   |
-| `mount-unmount`           | churn | router instances not collectable after dispose           |
-| `interrupted-navigations` | churn | superseded navigations retaining closures/contexts       |
+| Scenario                  | Measures | Exercises                                                |
+| ------------------------- | -------- | -------------------------------------------------------- |
+| `navigation-churn`        | retained | per-navigation retention at steady state                 |
+| `unique-location-churn`   | retained | unbounded href/search-keyed caches (never-repeated URLs) |
+| `preload-churn`           | retained | preload-cache eviction not releasing memory              |
+| `loader-data-retention`   | retained | departed routes' loader data staying pinned (gcTime 0)   |
+| `mount-unmount`           | retained | router instances not collectable after dispose           |
+| `interrupted-navigations` | retained | superseded navigations retaining closures/contexts       |
 
 ## Conventions
 
-- Strictly sequential work: at most one request/navigation in flight; each
-  server response is fully consumed before the next request. Pairing a single
-  navigation with its render signal via `Promise.all([navigate, rendered])`
-  is fine — never overlap distinct work items.
+- Strictly sequential work: at most one request/navigation in flight. A server
+  response is fully consumed before the next request, except for the last ones,
+  which stay open. Pairing a single navigation with its render signal via
+  `Promise.all([navigate, rendered])` is fine — never overlap distinct work
+  items.
 - Randomness only via the seeded LCG in `bench-utils.ts`. Deferred streaming
   uses counted zero-delay timer hops to stage work. Timers still depend on the
   event loop, so validate repeatability on CI instead of assuming deterministic
@@ -269,8 +255,10 @@ The local flame scripts [reserve the machine](../README.md#coordinating-local-wo
 On a shared machine, prefix direct Nx smoke tests and profiles with
 `node benchmarks/with-machine.ts memory --` from the repository root.
 
-Smoke-test the CodSpeed/Vitest benchmark entrypoints and typecheck the
-scenarios:
+Run the benchmarks and typecheck the scenarios. The `retained` benchmarks print
+their result, so you can compare two revisions without CodSpeed. An absolute
+number can differ from the one in CI. The `peak` benchmarks only show that they
+work.
 
 ```bash
 pnpm nx run @benchmarks/memory-server:test:perf:react --outputStyle=stream --skipRemoteCache

@@ -28,47 +28,52 @@ export function createWorkload(
 ) {
   warnClientMemoryDevMode(framework)
 
-  async function cycle() {
-    const container = createBenchContainer()
+  let container: HTMLDivElement | undefined = undefined
+  let unmount = noop
 
-    let unmount = noop
+  async function open() {
+    container = createBenchContainer()
+
+    const mounted = mountTestApp(container)
+    const router = mounted.router as RenderRouter
+    unmount = mounted.unmount
+
     let unsubscribe = noop
-
-    try {
-      const mounted = mountTestApp(container)
-      const router = mounted.router as RenderRouter
-      unmount = mounted.unmount
-
-      const rendered = new Promise<void>((resolve) => {
-        unsubscribe = router.subscribe('onRendered', () => {
-          resolve()
-        })
+    const rendered = new Promise<void>((resolve) => {
+      unsubscribe = router.subscribe('onRendered', () => {
+        resolve()
       })
+    })
 
-      await router.load()
-      await rendered
-      unsubscribe()
-      unsubscribe = noop
-    } finally {
-      unmount()
-      removeBenchContainer(container)
-      unsubscribe()
-      await drainMicrotasks()
-    }
+    await router.load()
+    await rendered
+    unsubscribe()
+  }
+
+  async function after() {
+    unmount()
+    removeBenchContainer(container)
+
+    container = undefined
+    unmount = noop
+    await drainMicrotasks()
   }
 
   return {
-    name: `mem client mount-unmount (${framework})`,
-    cycle,
+    name: `retained client mount-unmount (${framework})`,
+    // The last app stays open.
     async run() {
       for (let index = 0; index < mountUnmountIterations; index++) {
-        await cycle()
+        await after()
+        await open()
       }
     },
     async sanity() {
       assertEmptyBody()
-      await cycle()
+      await open()
+      await after()
       assertEmptyBody()
     },
+    after,
   }
 }

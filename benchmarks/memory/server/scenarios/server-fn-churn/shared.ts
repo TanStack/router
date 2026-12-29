@@ -1,7 +1,7 @@
 import {
   createDeterministicRandom,
+  createRequestWorkload,
   randomSegment,
-  runSequentialRequestLoop,
 } from '#memory-server/bench-utils'
 import type { StartRequestHandler } from '#memory-server/bench-utils'
 
@@ -38,7 +38,9 @@ type SerovalNode =
 const benchmarkSeed = 0xdecafbad
 const payloadSeed = 0x51f0cafe
 const fixtureCount = 16
-const serverFnChurnIterations = 30
+// A server function keeps little memory, so the result needs more of them.
+const serverFnChurnIterations = 200
+const openRequests = 40
 const origin = 'http://localhost'
 const tssContentTypeFramed = 'application/x-tss-framed'
 const acceptHeader = `${tssContentTypeFramed}, application/x-ndjson, application/json`
@@ -202,31 +204,31 @@ export async function createWorkloadGroup(
   handler: StartRequestHandler,
 ) {
   const urls = await discoverUrls(handler)
-  const run = async () =>
-    runSequentialRequestLoop(handler, {
-      seed: benchmarkSeed,
-      iterations: serverFnChurnIterations,
-      buildRequest: (_random, index) => {
-        const fixtureIndex = Math.floor(index / 2) % fixtureCount
-
-        if (index % 2 === 0) {
-          const fixture = getFixtures[fixtureIndex]!
-          return buildGetRequest(urls.get, fixture)
-        } else {
-          const fixture = postFixtures[fixtureIndex]!
-          return buildPostRequest(urls.post, fixture)
-        }
-      },
-      validateResponse: validateServerFnResponse,
-    })
 
   return {
     sanity: () => assertServerFnChurnSanity(handler, urls),
     workloads: [
-      {
-        name: `mem server server-fn-churn (${framework})`,
-        run,
-      },
+      createRequestWorkload(
+        `retained server server-fn-churn (${framework})`,
+        handler,
+        {
+          seed: benchmarkSeed,
+          iterations: serverFnChurnIterations,
+          keepOpen: openRequests,
+          buildRequest: (_random, index) => {
+            const fixtureIndex = Math.floor(index / 2) % fixtureCount
+
+            if (index % 2 === 0) {
+              const fixture = getFixtures[fixtureIndex]!
+              return buildGetRequest(urls.get, fixture)
+            } else {
+              const fixture = postFixtures[fixtureIndex]!
+              return buildPostRequest(urls.post, fixture)
+            }
+          },
+          validateResponse: validateServerFnResponse,
+        },
+      ),
     ],
   }
 }

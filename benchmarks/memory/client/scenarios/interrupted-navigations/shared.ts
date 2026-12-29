@@ -273,12 +273,13 @@ export function createWorkload(
   }
 
   return {
-    name: `mem client interrupted-navigations (${framework})`,
+    name: `retained client interrupted-navigations (${framework})`,
     before,
     interrupt,
     async run() {
       for (const pair of interruptedNavigationPairs) {
         await interrupt(pair.slowId, pair.fastId)
+        assertRenderedPage('fast', pair.fastId)
       }
     },
     async sanity() {
