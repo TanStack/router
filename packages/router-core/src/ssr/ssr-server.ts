@@ -5,7 +5,7 @@ import {
   createInlineCssStyleAsset,
   getStylesheetHref,
 } from '../manifest'
-import { decodePath, isPromise } from '../utils'
+import { decodePath, isPromise, parseUrlWithOrigin } from '../utils'
 import { createSieveCache } from '../sieve-cache'
 import { rootRouteId } from '../root'
 import { _getRenderedMatches } from '../load-client'
@@ -785,15 +785,19 @@ export function getNormalizedURL(url: string | URL, base?: string | URL) {
       ? rawUrl.pathname.replace(/^\/+/, '/')
       : rawUrl.pathname,
   )
-  const searchParams = new URLSearchParams(rawUrl.search)
-  const normalizedHref =
-    decodedPathname +
-    (searchParams.size > 0 ? '?' : '') +
-    searchParams.toString() +
-    rawUrl.hash
+  let normalizedHref = decodedPathname
+  if (rawUrl.search) {
+    const searchParams = new URLSearchParams(rawUrl.search)
+    if (searchParams.size > 0) {
+      normalizedHref += `?${searchParams.toString()}`
+    }
+  }
+  if (rawUrl.hash) {
+    normalizedHref += rawUrl.hash
+  }
 
   return {
-    url: new URL(normalizedHref, rawUrl.origin),
+    url: parseUrlWithOrigin(normalizedHref, rawUrl.origin),
     handledProtocolRelativeURL,
   }
 }

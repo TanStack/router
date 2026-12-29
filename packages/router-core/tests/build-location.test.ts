@@ -2862,3 +2862,175 @@ describe('buildLocation - _fromLocation override', () => {
     expect(location.pathname).toBe('/users/456/settings')
   })
 })
+
+describe('buildLocation and parseLocation - trailing spaces', () => {
+  test.each([
+    { id: 'p1 ', encoded: 'p1%20' },
+    { id: 'p1  ', encoded: 'p1%20%20' },
+    { id: ' p1 ', encoded: '%20p1%20' },
+    { id: 'p1%20', encoded: 'p1%2520' },
+    { id: 'p1/a ', encoded: 'p1%2Fa%20' },
+    { id: 'p1?a#b ', encoded: 'p1%3Fa%23b%20' },
+    { id: 'p1$+ ', encoded: 'p1%24%2B%20' },
+    { id: '日本語 ', encoded: '%E6%97%A5%E6%9C%AC%E8%AA%9E%20' },
+  ])(
+    'preserves trailing spaces with basepath for param $id',
+    ({ id, encoded }) => {
+      const rootRoute = new BaseRootRoute({})
+      const productRoute = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/products/$id',
+      })
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([productRoute]),
+        basepath: '/app',
+        history: createMemoryHistory({ initialEntries: ['/app/'] }),
+      })
+
+      const location = router.buildLocation({
+        to: '/products/$id',
+        params: { id },
+      })
+
+      expect(location.publicHref).toBe(`/app/products/${encoded}`)
+      expect(location.href).toBe(`/app/products/${encoded}`)
+
+      const withSearch = router.buildLocation({
+        to: '/products/$id',
+        params: { id },
+        search: { a: 1 } as any,
+      })
+      expect(withSearch.publicHref).toBe(`/app/products/${encoded}?a=1`)
+
+      const withHash = router.buildLocation({
+        to: '/products/$id',
+        params: { id },
+        hash: 'sec',
+      })
+      expect(withHash.publicHref).toBe(`/app/products/${encoded}#sec`)
+
+      const withTrailingSpaceHash = router.buildLocation({
+        to: '/products/$id',
+        params: { id },
+        hash: 'sec ',
+      })
+      expect(withTrailingSpaceHash.publicHref).toBe(
+        `/app/products/${encoded}#sec%20`,
+      )
+    },
+  )
+
+  test('preserves trailing spaces with custom input and output rewrites', () => {
+    const rootRoute = new BaseRootRoute({})
+    const productRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/products/$id',
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([productRoute]),
+      history: createMemoryHistory({
+        initialEntries: ['/en/products/p1%20'],
+      }),
+      rewrite: {
+        input: ({ url }) => {
+          url.pathname = url.pathname.replace(/^\/en/, '') || '/'
+          return url
+        },
+        output: ({ url }) => {
+          url.pathname = `/en${url.pathname}`
+          return url
+        },
+      },
+    })
+
+    expect(router.latestLocation.pathname).toBe('/products/p1 ')
+
+    const built = router.buildLocation({
+      to: '/products/$id',
+      params: { id: 'p1 ' },
+    })
+    expect(built.pathname).toBe('/products/p1 ')
+    expect(built.publicHref).toBe('/en/products/p1%20')
+  })
+
+  test.each([false, true])(
+    'preserves trailing spaces in buildLocation({ href }) and parseLocation (basepath: %s)',
+    (useBasepath) => {
+      const rootRoute = new BaseRootRoute({})
+      const productRoute = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/products/$id',
+      })
+      const prefix = useBasepath ? '/app' : ''
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([productRoute]),
+        basepath: useBasepath ? '/app' : undefined,
+        history: createMemoryHistory({
+          initialEntries: [`${prefix}/products/p1 `],
+        }),
+      })
+
+      expect(router.latestLocation.pathname).toBe('/products/p1 ')
+
+      const fromHref = router.buildLocation({
+        href: `${prefix}/products/p1 `,
+      } as any)
+      expect(fromHref.pathname).toBe('/products/p1 ')
+      expect(fromHref.publicHref).toBe(`${prefix}/products/p1%20`)
+
+      const fromHrefWithQuery = router.buildLocation({
+        href: `${prefix}/products/p1 ?a=1`,
+      } as any)
+      expect(fromHrefWithQuery.pathname).toBe('/products/p1 ')
+      expect(fromHrefWithQuery.publicHref).toBe(`${prefix}/products/p1%20?a=1`)
+    },
+  )
+
+  test('does not throw when parsing an authority-only URL with trailing space', () => {
+    const router = createTestRouter({
+      routeTree: new BaseRootRoute({}),
+      origin: 'https://example.com',
+      rewrite: { input: ({ url }) => url, output: ({ url }) => url },
+      history: createMemoryHistory({
+        initialEntries: ['https://example.com '],
+      }),
+    })
+
+    expect(router.latestLocation.pathname).toBe('/')
+  })
+
+  test('preserves trailing spaces in splat params, masks, and redirects with basepath', () => {
+    const rootRoute = new BaseRootRoute({})
+    const splatRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '$',
+    })
+    const productRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/products/$id',
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([splatRoute, productRoute]),
+      basepath: '/app',
+      history: createMemoryHistory({ initialEntries: ['/app/'] }),
+    })
+
+    const splatLocation = router.buildLocation({
+      to: '/$',
+      params: { _splat: 'a/b ' },
+    })
+    expect(splatLocation.pathname).toBe('/a/b ')
+    expect(splatLocation.publicHref).toBe('/app/a/b%20')
+
+    const maskedLocation = router.buildLocation({
+      to: '/products/$id',
+      params: { id: 'p1 ' },
+      mask: {
+        to: '/$',
+        params: { _splat: 'masked ' },
+      },
+    })
+    expect(maskedLocation.publicHref).toBe('/app/products/p1%20')
+    expect(maskedLocation.maskedLocation?.publicHref).toBe('/app/masked%20')
+  })
+})

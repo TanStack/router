@@ -732,6 +732,51 @@ export function encodePathLikeUrl(path: string): string {
 }
 
 /**
+ * Parse a relative or absolute URL string against `origin` without stripping
+ * trailing ASCII spaces or C0 controls (WHATWG basic URL parser step 2).
+ *
+ * Matches the WHATWG `pathname`/`search`/`hash` setters: trailing spaces and
+ * non-tab/newline C0 controls are percent-encoded, while ASCII tab/LF/CR are
+ * ignored, without double-encoding already percent-encoded sequences.
+ */
+export function parseUrlWithOrigin(input: string, origin: string): URL {
+  let end = input.length
+  if (input.charCodeAt(end - 1) <= 0x20) {
+    let suffix = ''
+    while (end > 0) {
+      const code = input.charCodeAt(end - 1)
+      if (code > 0x20) {
+        break
+      }
+      end--
+      if (code === 0x20) {
+        suffix = '%20' + suffix
+      } else if (code !== 0x09 && code !== 0x0a && code !== 0x0d) {
+        suffix = '%' + code.toString(16).toUpperCase().padStart(2, '0') + suffix
+      }
+    }
+    const prefix = input.slice(0, end)
+    // Keep trailing whitespace encoded only after a path/query/fragment
+    // delimiter (or in relative paths), never on a bare host like "https://host ".
+    let authorityStart = -1
+    if (prefix[0] === '/') {
+      if (prefix[1] === '/') {
+        authorityStart = 2
+      }
+    } else {
+      const schemeEnd = prefix.indexOf('://')
+      if (schemeEnd !== -1) {
+        authorityStart = schemeEnd + 3
+      }
+    }
+    if (authorityStart === -1 || /[/?#\\]/.test(prefix.slice(authorityStart))) {
+      input = prefix + suffix
+    }
+  }
+  return new URL(input, origin)
+}
+
+/**
  * Builds the dev-mode CSS styles URL for route-scoped CSS collection.
  * Used by HeadContent components in all framework implementations to construct
  * the URL for the `/@tanstack-start/styles.css` endpoint.

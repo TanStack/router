@@ -8,6 +8,7 @@ import {
   isPlainArray,
   isPlainObject,
   nullReplaceEqualDeep,
+  parseUrlWithOrigin,
   replaceEqualDeep,
 } from '../src/utils'
 import { decode } from '../src/qss'
@@ -1853,5 +1854,37 @@ describe('encodePathLikeUrl', () => {
   it('rejects unpaired surrogates within a run', () => {
     expect(() => encodePathLikeUrl('/\u00e9\ud800 ')).toThrow(URIError)
     expect(() => encodePathLikeUrl('/\u{1F680}\udc00')).toThrow(URIError)
+  })
+})
+
+describe('parseUrlWithOrigin', () => {
+  const origin = 'http://localhost'
+
+  it.each([
+    ['/products/p1 ', 'http://localhost/products/p1%20'],
+    ['/products/p1   ', 'http://localhost/products/p1%20%20%20'],
+    ['/products/ p1 ', 'http://localhost/products/%20p1%20'],
+    ['/products/p1 ?a=1', 'http://localhost/products/p1%20?a=1'],
+    ['/products/p1 #sec', 'http://localhost/products/p1%20#sec'],
+    ['/products/p1 #sec ', 'http://localhost/products/p1%20#sec%20'],
+    ['/products/p1?a=1 ', 'http://localhost/products/p1?a=1%20'],
+    ['/products/.. ', 'http://localhost/products/..%20'],
+    ['/ ', 'http://localhost/%20'],
+    [' ', 'http://localhost/%20'],
+    ['', 'http://localhost/'],
+    ['/products/p1%20', 'http://localhost/products/p1%20'],
+    ['/products/p1%2520', 'http://localhost/products/p1%2520'],
+    ['/products/p1\x00', 'http://localhost/products/p1%00'],
+    ['/products/p1 \t', 'http://localhost/products/p1%20'],
+    ['/products/p1 \x00', 'http://localhost/products/p1%20%00'],
+    ['/products/p1\t\n\r', 'http://localhost/products/p1'],
+    ['https://example.com/products/p1 ', 'https://example.com/products/p1%20'],
+    ['https://example.com/ ', 'https://example.com/%20'],
+    ['https://example.com ', 'https://example.com/'],
+    ['https://example.com:8080 ', 'https://example.com:8080/'],
+    ['//other.example ', 'http://other.example/'],
+    ['//other.example/p1 ', 'http://other.example/p1%20'],
+  ])('parses %j as %s', (input, expected) => {
+    expect(parseUrlWithOrigin(input, origin).href).toBe(expected)
   })
 })

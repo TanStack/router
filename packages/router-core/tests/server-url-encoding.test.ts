@@ -11,6 +11,10 @@ const parameterCases = [
   "apostrophe's",
   'back`tick',
   'file name',
+  'p1 ',
+  'p1  ',
+  ' p1 ',
+  '.. ',
   'a\\b',
   'a%b',
   '대한민국',
@@ -127,4 +131,37 @@ describe.each([false, true])('SSR URL encoding (rewrite: %s)', (rewrite) => {
       }
     },
   )
+
+  test('preserves trailing space params during SSR with a basepath', async () => {
+    const rootRoute = new BaseRootRoute()
+    const productRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/products/$id',
+      loader: ({ params }) => params.id,
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([productRoute]),
+      isServer: true,
+      basepath: '/app',
+      rewrite: rewrite
+        ? { input: ({ url }) => url, output: ({ url }) => url }
+        : undefined,
+    })
+
+    const response = await loadServerResponse(router, '/app/products/p1%20')
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Location')).toBeNull()
+    const match = router.state.matches.find(
+      (item) => item.routeId === productRoute.id,
+    )
+    expect(match?.params).toEqual({ id: 'p1 ' })
+    expect(match?.loaderData).toBe('p1 ')
+    expect(
+      router.buildLocation({
+        to: '/products/$id',
+        params: { id: 'p1 ' },
+      }).publicHref,
+    ).toBe('/app/products/p1%20')
+  })
 })
