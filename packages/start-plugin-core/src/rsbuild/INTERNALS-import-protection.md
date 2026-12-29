@@ -37,6 +37,10 @@ object:
 4. `modifyRspackConfig`
 5. `processAssets(..., { stage: 'report' })`
 
+The list is not in call order: `modifyRspackConfig` runs once, before the first
+compilation, and `onBeforeEnvironmentCompile` runs before every compilation,
+including development rebuilds.
+
 `modifyRspackConfig` installs both the virtual-modules plugin and the
 environment-scoped import-protection post-loader.
 

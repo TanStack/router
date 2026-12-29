@@ -151,6 +151,7 @@ test('development rebuilds check changed modules, importers and re-resolved impo
   const targetFile = path.join(sourceDir, 'target.ts')
   const markedFile = path.join(sourceDir, 'marked.ts')
   const packageFile = path.join(sourceDir, 'package.json')
+  const indexFile = path.join(fixtureRoot, 'src/routes/index.tsx')
   const perfFile = test.info().outputPath('import-protection-perf.json')
   const target = (label: string) => `import { marked } from './marked'
 import { value } from '#target'
@@ -168,13 +169,19 @@ export const label = () => \`${label} \${marked()} \${value}\`
   const previousPerf = process.env.TSR_IMPORT_PROTECTION_PERF
   const previousPerfFile = process.env.TSR_IMPORT_PROTECTION_PERF_FILE
   const clientWarnings: Array<string> = []
-  let compileWaiters: Array<() => void> = []
-  const nextCompile = () =>
+  // One edit can cause several compilations, so wait until the client has
+  // compiled the edited file and every environment has finished.
+  let compileWaiters: Array<{
+    file?: string
+    compiled?: boolean
+    resolve: () => void
+  }> = []
+  const nextCompile = (file?: string) =>
     new Promise<void>((resolve) => {
-      compileWaiters.push(resolve)
+      compileWaiters.push({ file, resolve })
     })
   const editAndCompile = async (file: string, source: string) => {
-    const compiled = nextCompile()
+    const compiled = nextCompile(file)
     await fs.promises.writeFile(file, source)
     await compiled
   }
@@ -213,6 +220,12 @@ import '../import-protection-hmr/secret.server'`,
       '<h1 data-testid="heading">Import Protection E2E</h1>',
       '<h1 data-testid="heading">Import Protection E2E</h1>\n      <p>{label()}</p>',
     )
+    // The watcher reports files written just before it starts as modified.
+    const past = new Date(Date.now() - 10_000)
+    for (const file of await fs.promises.readdir(sourceDir)) {
+      await fs.promises.utimes(path.join(sourceDir, file), past, past)
+    }
+    await fs.promises.utimes(indexFile, past, past)
     process.env.TSR_IMPORT_PROTECTION_PERF = '1'
     process.env.TSR_IMPORT_PROTECTION_PERF_FILE = perfFile
 
@@ -231,14 +244,20 @@ import '../import-protection-hmr/secret.server'`,
                   for (const warning of stats.compilation.warnings) {
                     clientWarnings.push(warning.message)
                   }
+                  const { modifiedFiles } = stats.compilation.compiler
+                  for (const waiter of compileWaiters) {
+                    waiter.compiled ||=
+                      !waiter.file || modifiedFiles?.has(waiter.file)
+                  }
                 }
               })
               api.onAfterDevCompile(() => {
-                const waiters = compileWaiters
-                compileWaiters = []
-                for (const resolve of waiters) {
-                  resolve()
-                }
+                compileWaiters = compileWaiters.filter((waiter) => {
+                  if (waiter.compiled) {
+                    waiter.resolve()
+                  }
+                  return !waiter.compiled
+                })
               })
             },
           } satisfies RsbuildPlugin,
@@ -265,7 +284,7 @@ import '../import-protection-hmr/secret.server'`,
       // Rebuilding a module with reported violations doesn't enrich them again.
       const enriched = await readCounter('violations.enriched')
       const incremental = await readCounter('processAssets.incremental.modules')
-      const indexCompiled = nextCompile()
+      const indexCompiled = nextCompile(indexFile)
       await editor.replaceText(
         'index',
         'Import Protection E2E</h1>',
