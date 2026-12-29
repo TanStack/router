@@ -21,6 +21,8 @@ export default defineConfig({
     tanstackStartModuleFederation({
       name: 'host',
       dts: false,
+      // Load the remote when a route first uses it, not at startup.
+      shareStrategy: 'loaded-first',
       remotes: {
         catalog: {
           type: 'module',

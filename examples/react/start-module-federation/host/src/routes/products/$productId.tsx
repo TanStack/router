@@ -6,8 +6,7 @@ import { RemoteBoundary } from '~/components/RemoteBoundary'
 const ProductDetail = lazyRemote(() => import('catalog/ProductDetail'))
 
 export const Route = createFileRoute('/products/$productId')({
-  loader: () =>
-    preloadCatalog('./ProductDetail', () => import('catalog/ProductDetail')),
+  loader: () => preloadCatalog('catalog/ProductDetail', ProductDetail),
   head: ({ loaderData }) => ({
     links: stylesheetLinks(loaderData?.stylesheets),
   }),

@@ -8,14 +8,12 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 3001,
     strictPort: true,
-    cors: true,
     origin: 'http://127.0.0.1:3001',
   },
   preview: {
     host: '127.0.0.1',
     port: 3001,
     strictPort: true,
-    cors: true,
   },
   resolve: {
     tsconfigPaths: true,

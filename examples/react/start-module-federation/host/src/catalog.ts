@@ -1,14 +1,19 @@
 import { getRemoteStylesheets } from '@module-federation/tanstack/runtime'
 
-const catalogManifest = 'http://127.0.0.1:3001/mf-manifest.json'
+type PreloadableRemote = {
+  preload: () => Promise<unknown>
+}
 
+// Loads a catalog component and its stylesheets before the route renders, so
+// both are in the server response. Failures are caught because an unavailable
+// remote must not fail the route: RemoteBoundary shows a fallback in the browser.
 export async function preloadCatalog(
-  expose: string,
-  load: () => Promise<unknown>,
+  specifier: `catalog/${string}`,
+  component: PreloadableRemote,
 ) {
   const [stylesheets] = await Promise.all([
-    getRemoteStylesheets(catalogManifest, expose).catch(() => []),
-    load().catch(() => null),
+    getRemoteStylesheets(specifier).catch(() => []),
+    component.preload().catch(() => null),
   ])
   return { stylesheets }
 }

@@ -28,6 +28,11 @@ pnpm dev
 This starts both apps. Open the host at http://127.0.0.1:3000 and go to
 Products. The remote also runs on its own at http://127.0.0.1:3001.
 
+> **Working inside the TanStack Router repository?** `pnpm dev` serves the
+> host's own pages there, but the remote's components do not render or hydrate,
+> because `@tanstack/react-router` is a workspace link. Use
+> `pnpm build && pnpm preview` instead. A standalone copy is not affected.
+
 ## Build
 
 To build both apps for production and serve them:
@@ -43,12 +48,15 @@ pnpm preview
   `vite.config.ts`. The remote declares `exposes`, the host declares `remotes`.
 - React and TanStack Router are shared singletons, so the remote's `<Link>`
   navigates with the host's router and its state hooks use the host's React.
-- Each host route preloads its remote module and stylesheets in the `loader`
-  (see `host/src/catalog.ts`). That puts the remote's markup and CSS in the
-  server response.
+- The host sets `shareStrategy: 'loaded-first'`, so it contacts the remote when
+  a route first uses it, not at startup.
 - Components are created with `lazyRemote`, which retries after a failure, and
   render inside `RemoteBoundary`, so an offline remote shows a fallback instead
   of failing the route.
+- Each host route calls the component's `preload()` and `getRemoteStylesheets()`
+  in its `loader` (see `host/src/catalog.ts`). That puts the remote's markup and
+  stylesheet links in the server response. In development, Vite injects CSS from
+  JavaScript, so there are no stylesheets to link.
 - `host/src/remotes.d.ts` types the exposed modules. Route params stay typed in
   the host and are passed to the remote as props.
 - The remote mirrors the host's `/products` paths, so its links work both
