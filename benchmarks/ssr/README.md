@@ -52,6 +52,8 @@ The [router construction benchmark](./react/speed.router-construction.bench.ts) 
 
 Each scenario isolates one Start server-side responsibility so benchmark changes can be attributed to a specific feature area.
 
+Requests that render no component run the same code in every framework, so only the React apps measure them: `server-fn-transport`, `server-routes`, `server-routes-middleware`, the redirect in `control-flow`, and the server functions and server routes in `server-fns` and `global-middleware`.
+
 | Scenario                                 | Start server-side responsibility                                                                                                                                                                                          |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `react/`, `solid/`, `vue/` baseline apps | Document SSR for nested file routes, route matching, search parsing, and full-page HTML response generation.                                                                                                              |
