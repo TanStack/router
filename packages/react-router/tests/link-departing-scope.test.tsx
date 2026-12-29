@@ -9,7 +9,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import {
   Link,
   Outlet,
@@ -1066,14 +1066,15 @@ describe('link scope retention', () => {
       routeTree: root.addChildren([a, b]),
       history: createMemoryHistory({ initialEntries: ['/a'] }),
     })
-    // The second one moves what is still in use to the old generation.
-    const collectYoung = () => {
-      gc({ type: 'minor' })
-      gc({ type: 'minor' })
-    }
     render(<RouterProvider router={router} />)
     await screen.findByText('A page')
-    collectYoung()
+    // While V8 marks, a collection of the young generation keeps everything
+    // that a WeakRef points to.
+    setFlagsFromString('--no-incremental-marking')
+    onTestFinished(() => setFlagsFromString('--incremental-marking'))
+    // Ends a marking that has started, and moves what is in use to the old
+    // generation.
+    gc()
     await act(() => router.navigate({ to: '/b' }))
 
     payloads.length = 0
@@ -1082,7 +1083,8 @@ describe('link scope retention', () => {
       await act(() => router.navigate({ to: '/b' }))
     }
     const left = payloads.length
-    collectYoung()
+    gc({ type: 'minor' })
+    gc({ type: 'minor' })
     // React may still hold the last page.
     expect(alive(payloads).length).toBeLessThan(left / 2)
   })
