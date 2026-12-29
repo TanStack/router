@@ -89,3 +89,11 @@ export function benchLifecycle(hooks: {
     ? { beforeEach: hooks.before, afterEach: hooks.after }
     : { beforeAll: hooks.before, afterAll: hooks.after }
 }
+
+/**
+ * Lets Node load the built packages, as it does in an app. Vitest's module
+ * runner turns every read of an import into a function call. That is up to 42%
+ * of the instructions of a React SSR benchmark, but less than 1% for Solid and
+ * Vue, whose apps don't need this.
+ */
+export const nativePackages = { external: [/\/packages\/[^/]+\/dist\//] }
