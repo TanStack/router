@@ -12,6 +12,7 @@ import type {
   Constrain,
   Expand,
   IntersectAssign,
+  IsNonEmptyObject,
   Register,
   ResolveValidatorInput,
   ResolveValidatorOutput,
@@ -216,20 +217,56 @@ export type AnyFunctionMiddleware = FunctionMiddlewareWithTypes<
 >
 
 /**
+ * Merge two validator outputs the way `composeValidatorData` does at runtime:
+ * a shallow spread where the later output wins for keys it actually returns.
+ *
+ * A key that the later output declares optional may be absent at runtime, in
+ * which case the earlier value survives. The merged type therefore keeps the
+ * earlier value type for those keys instead of promising only the later type.
+ */
+export type MergeValidatorOutputs<TLeft, TRight> = TLeft extends any
+  ? TRight extends any
+    ? IsNonEmptyObject<TLeft> extends false
+      ? TRight
+      : IsNonEmptyObject<TRight> extends false
+        ? TLeft
+        : Omit<TLeft, keyof TRight> & {
+            [K in keyof TRight]: K extends keyof TLeft
+              ? undefined extends TRight[K]
+                ? TRight[K] | TLeft[K]
+                : TRight[K]
+              : TRight[K]
+          }
+    : never
+  : never
+
+export type MergeAllValidatorOutputs<TMiddlewares, TAcc = undefined> =
+  TMiddlewares extends readonly [infer TMiddleware, ...infer TRest]
+    ? TMiddleware extends
+        | AnyFunctionMiddleware
+        | AnyRequestMiddleware
+        | AnyServerFn
+      ? MergeAllValidatorOutputs<
+          TRest,
+          MergeValidatorOutputs<TAcc, TMiddleware['~types']['allOutput']>
+        >
+      : TAcc
+    : TAcc
+
+/**
  * Recursively merge the output type produced by a sequence of middleware.
  *
- * Uses `Assign` (shallow override) rather than `IntersectAssign` because the
- * runtime `composeValidatorData` performs a shallow merge: when two validators
- * return the same top-level key, the later object replaces the earlier one.
- * `IntersectAssign` would instead promise `{ id } & { name }` for that key.
+ * Uses a shallow override rather than `IntersectAssign` because the runtime
+ * `composeValidatorData` performs a shallow merge: when two validators return
+ * the same top-level key, the later object replaces the earlier one.
  */
 export type IntersectAllValidatorOutputs<TMiddlewares, TInputValidator> =
   unknown extends TInputValidator
     ? TInputValidator
     : TInputValidator extends undefined
-      ? AssignAllMiddleware<TMiddlewares, 'allOutput'>
-      : Assign<
-          AssignAllMiddleware<TMiddlewares, 'allOutput'>,
+      ? MergeAllValidatorOutputs<TMiddlewares>
+      : MergeValidatorOutputs<
+          MergeAllValidatorOutputs<TMiddlewares>,
           Awaited<ResolveValidatorOutput<TInputValidator>>
         >
 
