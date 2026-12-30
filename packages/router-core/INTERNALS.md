@@ -771,6 +771,26 @@ Renderers derive the visible prefix from match status, and projection stops
 after the terminal match. SSR transport can serialize just that prefix because
 the client reconstructs hidden descendants without executing them.
 
+### Scroll positions
+
+The page moves to its scroll position on `onRendered`. Every load emits this
+event, but a load that is no navigation, like `invalidate()`, must not move what
+the user has scrolled. `_scroll.p` therefore holds the statuses of the page that
+is on screen in its position. The page only moves after a reload when they have
+changed: it appears after an error, or after pending UI, which sets `_scroll.p`
+to `false`. An empty string asks for a move to the location on screen, for
+example after a click on a link to it. It is unset until the first page has
+rendered. A page that is hydrated is already in its position by then, so nothing
+moves unless a navigation came first.
+
+With restoration, `_scroll.s` collects what has been scrolled. Its live positions
+are saved when a load starts and again when the next page replaces the old one,
+so going back returns to what was last on screen. Nothing is saved while pending
+UI is on screen, because the browser moves everything that is longer than its
+content. The same applies to a page that navigates while it mounts, like
+`<Navigate>` does: it is on screen, but the next load still starts from the page
+before.
+
 ## Pending presentation
 
 Pending UI is presentation, not partial semantic commit.

@@ -125,10 +125,16 @@ if (import.meta.main) {
     return probe.checkpoint(phase)
   }
 
-  await batch.run()
+  const run = async () => {
+    await batch.run()
+    // Read the last responses, which the benchmark keeps open.
+    await batch.after?.()
+  }
+
+  await run()
   const rows = [await sample('holding router #1'), await sample('released')]
   for (let i = 0; i < 2; i++) {
-    await batch.run()
+    await run()
     rows.push(await sample('more requests'))
   }
   // One fresh, fully consumed request, without adding it to the tracked cohort.

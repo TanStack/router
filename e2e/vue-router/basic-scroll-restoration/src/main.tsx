@@ -8,6 +8,7 @@ import {
   createRoute,
   createRouter,
   useElementScrollRestoration,
+  useNavigate,
 } from '@tanstack/vue-router'
 import { TanStackRouterDevtools } from '@tanstack/vue-router-devtools'
 import { useVirtualizer } from '@tanstack/vue-virtual'
@@ -34,6 +35,17 @@ function RootComponent() {
         <Link to="/by-element" class="[&.active]:font-bold">
           By-Element
         </Link>
+        <Link to="/about" hash="about-item-30">
+          About (Item 30)
+        </Link>
+        <Link to="/pending">Pending</Link>
+        <Link to="/moved">Moved</Link>
+      </div>
+      <div
+        id="sidebar"
+        class="fixed bottom-0 right-0 h-[100px] overflow-auto border"
+      >
+        <div class="h-[1000px]">Sidebar</div>
       </div>
       <Outlet />
       <TanStackRouterDevtools />
@@ -85,7 +97,10 @@ const AboutComponent = defineComponent({
         <h3 id="greeting">Hello from About!</h3>
         <div class="space-y-2">
           {Array.from({ length: 50 }).map((_, i) => (
-            <div class="h-[100px] p-2 rounded-lg bg-gray-200 dark:bg-gray-800 border">
+            <div
+              id={`about-item-${i + 1}`}
+              class="h-[100px] p-2 rounded-lg bg-gray-200 dark:bg-gray-800 border"
+            >
               About Item {i + 1}
             </div>
           ))}
@@ -247,12 +262,45 @@ function BarComponent() {
   )
 }
 
+/** Navigates while it mounts, and is shorter than the page before. */
+const movedRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/moved',
+  component: defineComponent({
+    setup() {
+      const navigate = useNavigate()
+      onMounted(() => navigate({ to: '/by-element', replace: true }))
+      return () => null
+    },
+  }),
+})
+
+const pendingRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/pending',
+  loader: () => new Promise<any>((r) => setTimeout(r, 500)),
+  pendingMs: 0,
+  pendingMinMs: 0,
+  pendingComponent: () => <p>Loading</p>,
+  component: PendingRouteComponent,
+})
+
+function PendingRouteComponent() {
+  return (
+    <div class="p-2 h-[5000px]">
+      <h3 id="greeting">Hello from Pending!</h3>
+    </div>
+  )
+}
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   aboutRoute,
   byElementRoute,
   fooRoute,
   barRoute,
+  pendingRoute,
+  movedRoute,
 ])
 
 const router = createRouter({

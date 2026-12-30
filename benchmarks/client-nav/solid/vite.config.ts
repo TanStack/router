@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import solid from 'vite-plugin-solid'
 import codspeedPlugin from '@codspeed/vitest-plugin'
-import { cpuSimulationExecArgv } from '../../cpu-simulation'
+import { cpuSimulation } from '../../cpu-simulation'
 
 // Anchor the project root to the package directory so this config resolves
 // identically when run directly and as part of an aggregate `projects` config.
@@ -16,6 +16,7 @@ export default defineConfig({
   plugins: [
     !!(process.env.VITEST && process.env.WITH_INSTRUMENTATION) &&
       codspeedPlugin(),
+    cpuSimulation(),
     solid({ hot: false, dev: false }),
   ],
   build: {
@@ -32,7 +33,6 @@ export default defineConfig({
     conditions: ['solid', 'browser'],
   },
   test: {
-    execArgv: cpuSimulationExecArgv(),
     name: '@benchmarks/client-nav (solid)',
     watch: false,
     environment: 'jsdom',

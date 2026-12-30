@@ -16,13 +16,41 @@ simulation job starts four Vitest shards, one per core, inside a single
 CodSpeed run. Each shard runs its files serially. Simulation counts
 instructions per process, so a busy core doesn't slow a measurement down.
 The load can still change the order of events in a worker, and with it
-when V8 cleans up memory. A [patch and a V8 flag](#worker-runtime) keep
-that work out of the measurement.
+when V8 cleans up memory. [V8 flags and a wrapper of `gc`](#worker-runtime)
+keep that work out of the measurement.
 Memory, local and walltime runs are unsharded. One job runs both memory
 suites of a framework, one after the other. If either one fails to build or
 run, the job fails and uploads neither result.
 Each eligible main push gets its own baseline run; a new commit to a PR
 cancels its superseded run.
+
+## Read a result
+
+CodSpeed estimates the time of a CPU benchmark from its instructions and cache
+misses.
+
+- The same code gives almost the same result in every run. An unrelated change
+  can still move it by a few percent, because it moves code and data in memory,
+  which changes the cache misses.
+- The flame graph on CodSpeed shows instructions and cache misses separately. If
+  only the cache misses changed, the code does not do more work.
+- V8 does not optimize functions in this measurement, so a change that only helps
+  optimized code does not show up. [Compare both revisions locally](#comparing-two-revisions-locally)
+  to see it.
+- Creating objects counts, collecting them does not.
+
+## Add a benchmark
+
+- Measure something that a real app does, with a realistic amount of data. Do not
+  add a second benchmark for the same question. If every framework runs the same
+  code, measure it in one of them.
+- Check outside of the measured call that the work was done. Otherwise a
+  benchmark that does nothing looks like an improvement.
+- CodSpeed identifies a benchmark by its path and name. After a change of either,
+  its history starts again, and an admin of the organization has to
+  [archive](https://codspeed.io/docs/features/archiving-benchmarks) the old one.
+- Look at the [worker runtime](#worker-runtime) and [worker isolation](#worker-isolation)
+  for what keeps a result stable.
 
 ## Coordinating local work
 
@@ -329,8 +357,9 @@ In simulation (including legacy `instrumentation` mode), the
 supplies `--no-opt`, `--no-maglev`, `--always-sparkplug` and `--no-minor-gc-task`
 on Node 26. These disable optimizing compilers, compile benchmark and package
 code to baseline on first use and keep minor GC tied to allocation pressure.
-`cpuSimulationExecArgv()` adds the feedback-allocation and old-generation
-budgets and the memory pool timeout below.
+`cpuSimulation()` adds the flags below. In a benchmark's config it has to come
+after `codspeedPlugin()`, which appends its own flags: V8 uses the last value of
+a flag.
 
 `--invocation-count-for-feedback-allocation=4` compiles Node's own functions
 during CodSpeed's seven warmup calls. Node ships them as bytecode, which
@@ -340,12 +369,15 @@ split-close case, could therefore compile in the measured eighth call, depending
 on the file order. Reversing that order moved the case by 8.8%, and by 0.01%
 with this flag.
 
-The Vue link-churn simulation also sets `--minor-ms` to use young-generation
-mark-sweep. On [two ARM runners](https://app.codspeed.io/TanStack/router/runs/6b2973018cc20786ec77f9e9)
-the same navigation lap fell into two bands with the default Scavenger.
-With mark-sweep, all 12 measurements were within 0.33% and doubling the
-lap count still doubled simulated time. Compare like worker profiles:
-the change in baseline is not a Vue speedup.
+V8 collects no garbage in a measured call. CodSpeed's `--predictable-gc-schedule`
+sets the young generation to 4 MB, so V8 collected in the measured call of 98 of
+the 191 benchmarks. A change of a few KB could move a collection into the call or
+out of it, or let it find more live objects. `--no-predictable-gc-schedule` and a
+young generation of 64 MB avoid that. The largest benchmark, `ssr head (solid)`,
+creates 50 MB of objects per call; a new one should not create more.
+
+Creating objects still counts in the CPU results, but collecting them does not.
+The [memory benchmarks](./memory/README.md) show what a change retains.
 
 `--initial-old-space-size=512` fixes the initial/minimum old-generation
 allocation budget at 512 MiB. Removing only this override after worker isolation
@@ -354,25 +386,19 @@ repetitions. The paired default-heap comparison with stock incremental-marking
 tasks also exceeded 2%. Runtime comparisons and tested alternatives are recorded in
 [PR #8248](https://github.com/TanStack/router/pull/8248).
 
-This is a GC-policy tradeoff. Minor collections and allocation work remain
-measured, and CodSpeed still explicitly collects before measurement. However,
-V8 can skip automatic full collections below this old-generation budget, so the
-benchmark can omit some eventual full-GC CPU cost from increased object
-retention. Repeatability does not establish representative production GC
-frequency. The flag does not preallocate 512 MiB; the existing 4096 MiB maximum
-remains. See [V8's initial/minimum heap configuration](https://github.com/nodejs/node/blob/v24.8.0/deps/v8/src/heap/heap.cc#L5071).
+The flag does not preallocate 512 MiB; the existing 4096 MiB maximum remains.
+See [V8's initial/minimum heap configuration](https://github.com/nodejs/node/blob/v24.8.0/deps/v8/src/heap/heap.cc#L5071).
 
 CodSpeed collects garbage right before the measured call. Even with
 `--no-concurrent-sweeping`, V8 can leave pages for a later allocation to
 sweep, and then the measured call pays for them. With four shards, that moved
-16 of 384 results of short React SSR benchmarks by more than 3%. The
-[patch of CodSpeed's Vitest plugin](../patches/@codspeed__vitest-plugin@6.1.1.patch)
-finishes the sweep first, and none moved that far. It is a backport of
-[codspeed-node#130](https://github.com/CodSpeedHQ/codspeed-node/pull/130):
-remove it once a release contains that change. Unlike that PR, the patch
-loads `v8` only in simulation. In memory runs, the strings of the extra
-module made V8's string table grow inside the measured call of three Vue
-benchmarks, which added 1 MiB to each.
+16 of 384 results of short React SSR benchmarks by more than 3%. Every worker
+therefore loads [a wrapper of `gc`](./finish-gc.mjs) that finishes the sweep
+first, and none moved that far. Remove it once a CodSpeed release contains
+[codspeed-node#130](https://github.com/CodSpeedHQ/codspeed-node/pull/130).
+Memory runs don't use it: the strings of the extra module made V8's string
+table grow inside the measured call of three Vue benchmarks, which added 1 MiB
+to each.
 
 `--memory-pool-timeout=0` stops V8 from returning unused pages to the system
 on a timer. That task runs on the worker's event loop, so it could land in a
@@ -424,8 +450,7 @@ gh workflow run benchmarks.yml --ref <branch>
 Wait for each workflow run to finish before dispatching the next repetition at
 the same commit. The workflow also runs memory benchmarks; exclude those results
 when assessing CPU repeatability. Check that every repetition has all expected
-CPU results (19 router-core, 50 client-nav and 102 SSR), rather than inherited
-results from an earlier run.
+CPU results, rather than inherited results from an earlier run.
 Compare each benchmark's minimum and maximum across repetitions; keep input data,
 navigation/request counts, builds, dependencies and Node version fixed when
 testing runtime configuration changes.

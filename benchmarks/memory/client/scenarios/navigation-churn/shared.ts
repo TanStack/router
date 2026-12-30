@@ -105,13 +105,14 @@ export function createWorkload(
   }
 
   return {
-    name: `mem client navigation-churn (${framework})`,
+    name: `retained client navigation-churn (${framework})`,
     before,
     navigate: (target: Target) => navigateTo(target),
     async run() {
       for (let index = 0; index < navigationChurnIterations; index++) {
         await navigateTo(index % 2 === 0 ? '/b' : '/a')
       }
+      assertRenderedPage('/a')
     },
     async sanity() {
       await before()

@@ -23,7 +23,7 @@ export default defineConfig({
     minify: false,
   },
   test: {
-    ...memoryConfig('server'),
+    ...memoryConfig('server', 'peak'),
     name: '@benchmarks/memory-server peak-large-page (react)',
     watch: false,
     environment: 'node',

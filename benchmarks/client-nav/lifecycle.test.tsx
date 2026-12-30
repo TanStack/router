@@ -7,10 +7,12 @@ import {
   createRouter,
 } from '@tanstack/react-router'
 import { createRoot } from 'react-dom/client'
-import { expect, test, vi } from 'vitest'
+import { expect, onTestFinished, test, vi } from 'vitest'
 import { createScenarioSetup } from './scenarios/harness'
 import { makeLoaderData } from './scenarios/loaders/shared'
 import { leafParamSets, smallHash } from './scenarios/nested-params/shared'
+import type { AnyRouter } from '@tanstack/react-router'
+import type { ScenarioStep } from './scenarios/harness'
 
 test('loader revisits produce fresh data and changing destinations update both selectors', () => {
   for (const kind of ['fresh', 'cached', 'deps'] as const) {
@@ -99,10 +101,14 @@ test('failed mounts restore the environment without relying on after hooks', asy
   expect(onScroll).not.toHaveBeenCalled()
 })
 
-test('a click with settle hops ends after the background reload it starts', async () => {
+/** An app with a cached page, which an `invalidate` step marks as stale. */
+function createCachedPageScenario(visit: ScenarioStep) {
   // The harness drives React without act(), as the benchmarks do.
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false)
-  let runs = 0
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
+  const loader = vi.fn(() => loader.mock.calls.length)
   const rootRoute = createRootRoute({
     component: () => (
       <>
@@ -115,7 +121,7 @@ test('a click with settle hops ends after the background reload it starts', asyn
   const cachedRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/cached',
-    loader: () => ++runs,
+    loader,
     staleTime: 1e9,
     gcTime: 1e9,
     component: () => <p data-testid="runs">{cachedRoute.useLoaderData()}</p>,
@@ -136,26 +142,115 @@ test('a click with settle hops ends after the background reload it starts', asyn
       return { router, unmount: () => root.unmount() }
     },
     steps: [
-      { type: 'click', testId: 'go-cached', settleHops: 2 },
+      visit,
       'go-other',
       // Marks the cached match invalid, so the next visit shows it at once and
       // reloads it in the background.
       { type: 'invalidate' },
     ],
   })
+  onTestFinished(() => scenario.after())
+  return { scenario, loader }
+}
+
+test('a click with settle hops ends after the background reload it starts', async () => {
+  const { scenario, loader } = createCachedPageScenario({
+    type: 'click',
+    testId: 'go-cached',
+    settleHops: 2,
+  })
 
   await scenario.before()
-  try {
-    expect(runs).toBe(1)
+  loader.mockClear()
+  await scenario.tick()
 
-    await scenario.tick()
+  expect(loader).toHaveBeenCalledOnce()
+  expect(document.querySelector('[data-testid="runs"]')?.textContent).toBe('1')
+})
 
-    expect(runs).toBe(2)
-    expect(document.querySelector('[data-testid="runs"]')?.textContent).toBe(
-      '2',
-    )
-  } finally {
-    scenario.after()
+test('the setup fails if a step leaves a background reload running', async () => {
+  const { scenario } = createCachedPageScenario('go-cached')
+
+  await expect(scenario.before()).rejects.toThrow(
+    'Step 0 ended before all of its work was done',
+  )
+  expect(document.body.childElementCount).toBe(0)
+})
+
+test('a benchmark fails if its measured steps do other work than in the setup', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false)
+  onTestFinished(() => {
     vi.unstubAllGlobals()
-  }
+  })
+  let router!: AnyRouter
+  let isMeasured = false
+  const scenario = createScenarioSetup({
+    frameworkLabel: 'React',
+    mount(container, history) {
+      const rootRoute = createRootRoute({
+        component: () => <p data-testid="ready" />,
+      })
+      router = createRouter({ history, routeTree: rootRoute })
+      const root = createRoot(container)
+      root.render(<RouterProvider router={router} />)
+      return { router, unmount: () => root.unmount() }
+    },
+    steps: [
+      {
+        type: 'run',
+        run: () => (isMeasured ? router.invalidate() : undefined),
+      },
+    ],
+    readyTestId: 'ready',
+  })
+  onTestFinished(() => scenario.after())
+
+  await scenario.before()
+  isMeasured = true
+  await scenario.tick()
+  await scenario.finishBatch()
+
+  expect(() => scenario.after()).toThrow(
+    'Expected 0 renders in 1 steps, received 1',
+  )
+  expect(document.body.childElementCount).toBe(0)
+})
+
+test('the checks of a scenario only run in the setup', async () => {
+  const assertAfterStep = vi.fn()
+  const scenario = createScenarioSetup({
+    frameworkLabel: 'React',
+    mount: (_, history) => ({
+      router: createRouter({ history, routeTree: createRootRoute() }),
+      unmount() {},
+    }),
+    steps: [{ type: 'run', run() {} }],
+    assertAfterStep,
+  })
+  onTestFinished(() => scenario.after())
+
+  await scenario.before()
+  // One step in the warm-up lap and in the checked lap
+  expect(assertAfterStep).toHaveBeenCalledTimes(2)
+  assertAfterStep.mockClear()
+  await scenario.tick()
+  await scenario.finishBatch()
+  scenario.after()
+
+  // They may count calls, or need objects that only exist in the setup.
+  expect(assertAfterStep).not.toHaveBeenCalled()
+})
+
+test('a profile can stop in the middle of a batch', async () => {
+  const { scenario } = createCachedPageScenario({
+    type: 'click',
+    testId: 'go-cached',
+    settleHops: 2,
+  })
+
+  await scenario.before()
+  void scenario.tick()
+
+  expect(() => scenario.after()).not.toThrow()
+  expect(document.body.childElementCount).toBe(0)
 })

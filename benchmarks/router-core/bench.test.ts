@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { resolveConfig } from 'vitest/node'
 import {
   benchLifecycle,
   cpuBenchmark,
@@ -19,7 +21,6 @@ test('only instrumented walltime runs start a separate series', (t) => {
     const local = register()
     assert.equal(local.label, name)
     assert.deepEqual(cpuSimulationExecArgv(), [])
-    assert.deepEqual(cpuSimulationExecArgv('--minor-ms'), [])
 
     process.env.CODSPEED_ENV = 'true'
     process.env.CODSPEED_RUNNER_MODE = 'simulation'
@@ -34,10 +35,6 @@ test('only instrumented walltime runs start a separate series', (t) => {
     assert.deepEqual(cpuSimulationExecArgv(), [
       '--invocation-count-for-turbofan=1000',
     ])
-    assert.deepEqual(
-      cpuSimulationExecArgv('--minor-ms'),
-      cpuSimulationExecArgv(),
-    )
   }
 })
 
@@ -66,14 +63,15 @@ test('analysis isolates each invocation; sampling reuses an app per phase', (t) 
       mode === 'memory'
         ? []
         : [
+            `--import=${new URL('../finish-gc.mjs', import.meta.url).href}`,
+            '--no-predictable-gc-schedule',
+            '--heap-growing-percent=30',
+            '--min-semi-space-size=64',
+            '--max-semi-space-size=64',
             '--initial-old-space-size=512',
             '--invocation-count-for-feedback-allocation=4',
             '--memory-pool-timeout=0',
           ],
-    )
-    assert.deepEqual(
-      cpuSimulationExecArgv('--minor-ms'),
-      mode === 'memory' ? [] : [...cpuSimulationExecArgv(), '--minor-ms'],
     )
   }
 
@@ -82,4 +80,21 @@ test('analysis isolates each invocation; sampling reuses an app per phase', (t) 
     beforeAll: scenario.before,
     afterAll: scenario.after,
   })
+})
+
+test('the garbage collection flags win over the ones of CodSpeed', async (t) => {
+  t.mock.property(process, 'env', {
+    ...process.env,
+    VITEST: 'true',
+    WITH_INSTRUMENTATION: '1',
+    CODSPEED_ENV: 'true',
+    CODSPEED_RUNNER_MODE: 'simulation',
+  })
+  const config = await resolveConfig({
+    config: fileURLToPath(new URL('./vitest.config.ts', import.meta.url)),
+  })
+  assert.deepEqual(
+    config.test!.execArgv!.filter((flag) => flag.includes('gc-schedule')),
+    ['--predictable-gc-schedule', '--no-predictable-gc-schedule'],
+  )
 })

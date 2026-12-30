@@ -8,5 +8,6 @@ export async function runServerFlameBenchmark(
 
   for (const workload of workloadGroup.workloads) {
     await profileFlameWorkload(workload.run, workload.name)
+    await workload.after?.()
   }
 }

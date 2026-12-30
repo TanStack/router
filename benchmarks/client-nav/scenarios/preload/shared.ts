@@ -70,12 +70,24 @@ interface StepDef {
   marker?: string
 }
 
+/**
+ * A click on a preloaded section. Its data is stale at once, so the router
+ * renders it and then reloads it in the background. Two timer hops keep that
+ * reload inside the step, as in the `loaders` scenario.
+ */
+function visit(section: string): StepDef {
+  return {
+    step: { type: 'click', testId: `s-${section}`, settleHops: 2 },
+    marker: sectionMarker(section),
+  }
+}
+
 export const stepDefs: ReadonlyArray<StepDef> = [
   { step: { type: 'hover', testId: 's-a' } },
   { step: { type: 'hover', testId: 's-b' } },
-  { step: 's-a', marker: sectionMarker('a') },
+  visit('a'),
   { step: { type: 'hover', testId: 's-c' } },
-  { step: 's-c', marker: sectionMarker('c') },
+  visit('c'),
   {
     step: {
       type: 'preload',
@@ -85,7 +97,7 @@ export const stepDefs: ReadonlyArray<StepDef> = [
       }),
     },
   },
-  { step: 's-d', marker: sectionMarker('d') },
+  visit('d'),
   { step: { type: 'hover', testId: 's-e' } },
   { step: 'go-docs', marker: docsMarker },
   { step: 'go-home', marker: homeMarker },

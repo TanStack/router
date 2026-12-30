@@ -1,12 +1,4 @@
-export { memoryBenchHooks } from '../turn'
-
-export const memoryBenchOptions = {
-  iterations: 1,
-  warmupIterations: 1,
-  time: 0,
-  warmupTime: 0,
-  throws: true,
-}
+export { retainedBench } from '../retained.ts'
 
 export function createDeterministicRandom(seed: number) {
   let state = seed >>> 0
