@@ -38,6 +38,10 @@
         "cwd": "benchmarks/client-nav"
       }
     },
+    "test:types": {
+      "executor": "nx:noop",
+      "dependsOn": ["test:types:client"]
+    },
     "test:types:client": {
       "executor": "nx:run-commands",
       "dependsOn": [

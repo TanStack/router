@@ -115,6 +115,9 @@ Typecheck benchmark sources (baseline + scenarios):
 CI=1 NX_DAEMON=false pnpm nx run @benchmarks/client-nav:test:types --outputStyle=stream --skipRemoteCache
 ```
 
+PR checks select each changed app's `test:types` target, which depends on its
+`test:types:client`. When adding an app, keep both targets.
+
 ## Hydration
 
 `scenarios/hydration/{react,solid}` provide the same initial-hydration

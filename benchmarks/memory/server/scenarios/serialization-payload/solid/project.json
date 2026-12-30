@@ -38,6 +38,10 @@
         "cwd": "."
       }
     },
+    "test:types": {
+      "executor": "nx:noop",
+      "dependsOn": ["test:types:ssr"]
+    },
     "test:types:ssr": {
       "executor": "nx:run-commands",
       "dependsOn": [
