@@ -1,30 +1,41 @@
 import { execFileSync } from 'node:child_process'
-import { globSync } from 'node:fs'
+import { globSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import ts from 'typescript'
 import { expect, it } from 'vitest'
 
-it('selects only the owning SSR typecheck for a changed benchmark', () => {
+it('selects only the typecheck of each changed benchmark app', () => {
+  const root = resolve(import.meta.dirname, '../..')
+  const files = globSync(
+    [
+      'benchmarks/ssr/*/project.json',
+      'benchmarks/{client-nav,memory/*,ssr}/scenarios/*/*/project.json',
+    ],
+    { cwd: root },
+  )
+  expect(files.length).toBeGreaterThan(0)
   const graph = execFileSync(
     'pnpm',
-    [
-      '--silent',
-      'run',
-      'test:pr',
-      '--files=benchmarks/ssr/scenarios/assets/react/speed.assets-linked-css-control.bench.ts',
-      '--graph=stdout',
-    ],
+    ['--silent', 'run', 'test:pr', `--files=${files.join()}`, '--graph=stdout'],
     {
-      cwd: resolve(import.meta.dirname, '../..'),
+      cwd: root,
       env: { ...process.env, NX_DAEMON: 'false', NX_NO_CLOUD: 'true' },
       encoding: 'utf8',
       maxBuffer: 16 * 1024 * 1024,
     },
   )
   const tasks = Object.keys(JSON.parse(graph).tasks.tasks)
-  expect(tasks.filter((task) => task.endsWith(':test:types:ssr'))).toEqual([
-    '@benchmarks/ssr-assets-react:test:types:ssr',
-  ])
+  const typechecks = files.flatMap((file) => {
+    const { name, targets } = JSON.parse(
+      readFileSync(resolve(root, file), 'utf8'),
+    )
+    return Object.keys(targets)
+      .filter((target) => target.startsWith('test:types'))
+      .map((target) => `${name}:${target}`)
+  })
+  expect(tasks.filter((task) => task.includes(':test:types')).sort()).toEqual(
+    typechecks.sort(),
+  )
 }, 60_000)
 
 it('includes every SSR benchmark in the TypeScript project for its app', () => {

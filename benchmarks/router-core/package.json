@@ -57,7 +57,8 @@
           "{workspaceRoot}/benchmarks/browser-nav/src/stats.ts",
           "{workspaceRoot}/benchmarks/revision.ts",
           "{workspaceRoot}/benchmarks/*machine.ts",
-          "{workspaceRoot}/benchmarks/cpu-simulation.ts"
+          "{workspaceRoot}/benchmarks/cpu-simulation.ts",
+          "{workspaceRoot}/benchmarks/memory/turn.ts"
         ]
       }
     }

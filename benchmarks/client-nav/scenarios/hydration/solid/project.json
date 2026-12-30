@@ -39,8 +39,20 @@
         "cwd": "benchmarks/client-nav"
       }
     },
+    "test:types": {
+      "executor": "nx:noop",
+      "inputs": [
+        "...",
+        "{workspaceRoot}/benchmarks/client-nav/scenarios/hydration/react/fixture.ts"
+      ],
+      "dependsOn": ["test:types:client"]
+    },
     "test:types:client": {
       "executor": "nx:run-commands",
+      "inputs": [
+        "...",
+        "{workspaceRoot}/benchmarks/client-nav/scenarios/hydration/react/fixture.ts"
+      ],
       "dependsOn": [
         { "projects": ["@tanstack/solid-router"], "target": "build" }
       ],

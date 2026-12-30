@@ -280,6 +280,9 @@ pnpm nx run @benchmarks/memory-server:test:types --outputStyle=stream --skipRemo
 pnpm nx run @benchmarks/memory-client:test:types --outputStyle=stream --skipRemoteCache
 ```
 
+PR checks select each changed app's `test:types` target, which depends on its
+`test:types:client` or `test:types:ssr`. When adding an app, keep both targets.
+
 Local attribution profiling, without CodSpeed CLI/login/sudo/upload, uses
 `@datadog/pprof` heap sampling and `@platformatic/flame` only to render the
 captured pprof files as HTML/Markdown. These targets rebuild the scenarios with

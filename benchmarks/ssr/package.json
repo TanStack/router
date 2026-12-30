@@ -130,7 +130,7 @@
         "inputs": [
           "default",
           "{workspaceRoot}/benchmarks/ssr/**/*.bench.ts",
-          "{workspaceRoot}/benchmarks/ssr/**/project.json",
+          "{workspaceRoot}/benchmarks/**/project.json",
           "{workspaceRoot}/benchmarks/ssr/**/tsconfig.json"
         ],
         "options": {
