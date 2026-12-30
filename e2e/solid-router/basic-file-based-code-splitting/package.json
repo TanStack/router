@@ -7,8 +7,7 @@
     "dev:e2e": "vite",
     "build": "vite build && tsc --noEmit",
     "preview": "vite preview",
-    "start": "vite",
-    "test:e2e": "playwright install firefox webkit && playwright test"
+    "start": "vite"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.2.2",
@@ -25,5 +24,14 @@
     "@tanstack/router-e2e-utils": "workspace:^",
     "vite": "^8.0.14",
     "vite-plugin-solid": "^2.11.11"
+  },
+  "nx": {
+    "metadata": {
+      "playwrightBrowsers": [
+        "chromium",
+        "firefox",
+        "webkit"
+      ]
+    }
   }
 }
