@@ -188,8 +188,15 @@ If you intentionally handle CSRF another way, disable this warning:
 // Pre-computed constants
 const ROUTER_BASEPATH = process.env.TSS_ROUTER_BASEPATH || '/'
 const SERVER_FN_BASE = process.env.TSS_SERVER_FN_BASE
-const IS_PRERENDERING = process.env.TSS_PRERENDERING === 'true'
-const IS_SHELL_ENV = process.env.TSS_SHELL === 'true'
+// Unlike the three reads above, neither of these flags is defined by the
+// bundlers for a production build, so they survive into the bundle and must
+// not throw when it runs in a host without a `process` global. Prerendering
+// sets `TSS_PRERENDERING` in-process at runtime, so it has to stay a runtime
+// read either way.
+const IS_PRERENDERING =
+  typeof process !== 'undefined' && process.env.TSS_PRERENDERING === 'true'
+const IS_SHELL_ENV =
+  typeof process !== 'undefined' && process.env.TSS_SHELL === 'true'
 const IS_DEV = process.env.NODE_ENV === 'development'
 
 // Reusable error messages
