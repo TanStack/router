@@ -142,8 +142,8 @@ export {
   hasMissingPathParams,
 } from './path'
 export { encode, decode } from './qss'
-export { rootRouteId } from './root'
-export type { RootRouteId } from './root'
+export { rootRouteId, notFoundRouteId } from './root'
+export type { RootRouteId, NotFoundRouteId } from './root'
 
 export { BaseRoute, BaseRouteApi, BaseRootRoute } from './route'
 export type {
