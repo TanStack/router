@@ -3,6 +3,48 @@ import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute, retainSearchParams } from '../src'
 import { createTestRouter, loadServerResponse } from './routerTestUtils'
 
+test('loader dependencies see the first materialized validator result', () => {
+  let page = 0
+  const root = new BaseRootRoute({
+    validateSearch: () => ({
+      get page() {
+        return ++page
+      },
+    }),
+    loaderDeps: ({ search }) => ({ page: search.page }),
+  })
+  const router = createTestRouter({
+    routeTree: root,
+    history: createMemoryHistory(),
+  })
+  expect(router.matchRoutes('/')[0]).toMatchObject({
+    search: { page: 1 },
+    loaderDeps: { page: 1 },
+  })
+})
+
+test('routes without validators receive ordinary search objects even when no search was supplied', async () => {
+  const root = new BaseRootRoute()
+  const items = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/items',
+    loaderDeps: ({ search }) => Object.keys(search),
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([items]),
+    history: createMemoryHistory({ initialEntries: ['/items?page=1'] }),
+  })
+  expect(router.matchRoutes('/items').at(-1)).toMatchObject({
+    search: {},
+    loaderDeps: [],
+  })
+  await router.load()
+  for (const match of router.state.matches) {
+    expect(match.search).toEqual({ page: 1 })
+    expect(Object.getPrototypeOf(match.search)).toBe(Object.prototype)
+  }
+})
+
 const path = '/parent/child?name=Alice&__proto__=%7B%22isAdmin%22%3Atrue%7D'
 
 function createRouteTree() {
