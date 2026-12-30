@@ -1887,6 +1887,49 @@ describe('createStartHandler request location reuse', () => {
     expect(input).toHaveBeenCalledOnce()
   })
 
+  it('runs a request middleware shared across route and handler middleware once', async () => {
+    let globalRuns = 0
+    let sharedRuns = 0
+    const globalMw = createMiddleware().server(({ next }) => {
+      globalRuns++
+      return next()
+    })
+    const sharedMw = createMiddleware().server(({ next }) => {
+      sharedRuns++
+      return next()
+    })
+    startMocks.requestMiddleware = [globalMw]
+    const root = new BaseRootRoute({ server: { middleware: [sharedMw] } })
+    const route = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/api/items',
+      server: {
+        middleware: [sharedMw],
+        handlers: ({ createHandlers }) =>
+          createHandlers({
+            GET: {
+              middleware: [globalMw, sharedMw],
+              handler: () => Response.json({ ok: true }),
+            },
+          }),
+      },
+    })
+    startMocks.router = new RouterCore(
+      { isServer: true, routeTree: root.addChildren([route]) },
+      getStoreConfig,
+    )
+    const handler = createStartHandler(() => new Response('unused'))
+
+    const response = await handler(
+      new Request('http://localhost/api/items'),
+      {},
+    )
+
+    expect(await response.json()).toEqual({ ok: true })
+    expect(globalRuns).toBe(1)
+    expect(sharedRuns).toBe(1)
+  })
+
   it('reuses search parsed after route middleware updates the router', async () => {
     const parseSearch = vi.fn((search: string) =>
       Object.fromEntries(new URLSearchParams(search)),
