@@ -233,3 +233,75 @@ test('switches between default and custom state props without stale attributes',
   await router.navigate({ to: '/' })
   await waitFor(() => expect(link).not.toHaveClass('active'))
 })
+
+test('merges Solid 2 array and object classes with active and inactive props', async () => {
+  const router = renderLinks(() => (
+    <>
+      <Link
+        to="/target"
+        activeOptions={{ exact: true }}
+        class={['a b', 'c d']}
+        activeProps={{ class: 'active' }}
+      >
+        ArrayActive
+      </Link>
+      <Link
+        to="/target"
+        activeOptions={{ exact: true }}
+        class={{ base: true, off: false }}
+        activeProps={{ class: ['active', { current: true, hidden: false }] }}
+      >
+        ObjectActive
+      </Link>
+      <Link
+        to="/"
+        activeOptions={{ exact: true }}
+        class={['a b', 'c d']}
+        inactiveProps={{ class: ['idle', { muted: true, off: false }] }}
+      >
+        ArrayInactive
+      </Link>
+      <Link
+        to="/target"
+        activeOptions={{ exact: true }}
+        class={0}
+        activeProps={{ class: 'active' }}
+      >
+        ZeroBase
+      </Link>
+      <Link
+        to="/"
+        activeOptions={{ exact: true }}
+        class="base"
+        inactiveProps={{ class: 0 }}
+      >
+        ZeroState
+      </Link>
+    </>
+  ))
+
+  const arrayActive = await screen.findByRole('link', { name: 'ArrayActive' })
+  const objectActive = screen.getByRole('link', { name: 'ObjectActive' })
+  const arrayInactive = screen.getByRole('link', { name: 'ArrayInactive' })
+  const zeroBase = screen.getByRole('link', { name: 'ZeroBase' })
+  const zeroState = screen.getByRole('link', { name: 'ZeroState' })
+
+  expect([...arrayActive.classList]).toEqual(['a', 'b', 'c', 'd', 'active'])
+  expect([...objectActive.classList]).toEqual(['base', 'active', 'current'])
+  expect([...arrayInactive.classList]).toEqual([
+    'a',
+    'b',
+    'c',
+    'd',
+    'idle',
+    'muted',
+  ])
+  expect([...zeroBase.classList]).toEqual(['0', 'active'])
+  expect([...zeroState.classList]).toEqual(['0', 'base'])
+
+  await router.navigate({ to: '/' })
+  await waitFor(() => {
+    expect([...arrayActive.classList]).toEqual(['a', 'b', 'c', 'd'])
+    expect([...zeroBase.classList]).toEqual(['0'])
+  })
+})
