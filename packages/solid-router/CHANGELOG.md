@@ -1,5 +1,15 @@
 # @tanstack/solid-router
 
+## 2.0.0-rc.13
+
+### Patch Changes
+
+- [#9177](https://github.com/TanStack/router/pull/9177) [`9fb18f9`](https://github.com/TanStack/router/commit/9fb18f9c764b8e5039428769d34bfe4ccbc40761) - Reduce the cost of rendering Solid links by reading navigation options directly and skipping event handler composition for server-rendered anchors.
+
+- [#9017](https://github.com/TanStack/router/pull/9017) [`7e5c0fc`](https://github.com/TanStack/router/commit/7e5c0fcd5111fd7bed6a8dfadecd9095953e2572) - `renderRouterToStream` renders the document type with the shell instead of prepending it to the first stream chunk, so a page rendered as one chunk is no longer held in memory twice.
+
+- [#9187](https://github.com/TanStack/router/pull/9187) [`082036b`](https://github.com/TanStack/router/commit/082036bfec80bf92b6a10c14a1690611c5e2049e) - Preserve Solid 2 array and object `class` values when merging `Link` active and inactive classes
+
 ## 2.0.0-rc.12
 
 ### Patch Changes
