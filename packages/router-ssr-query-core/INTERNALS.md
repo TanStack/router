@@ -214,7 +214,9 @@ Then cleanup closes the Query stream.
 
 Cleanup releases the pending-query map and its unflushed data.
 
-Finally, cleanup calls `QueryClient.clear()`. This call removes the cache entries for the request.
+Before clearing the cache, cleanup subscribes an eviction listener to the TanStack Query `QueryCache` that retains only the `QueryCache` (no TanStack Router, `serverSsr`, or stream references). When a query is added during abort callbacks or after teardown, the listener sets `query.gcTime = Infinity` and removes the query so its GC timer is cancelled and cannot be re-armed.
+
+Cleanup then sets `query.gcTime = Infinity` on every cached query and calls `QueryClient.clear()`. This disarms finite `gcTime` timers on removed in-flight queries when they settle later and removes the cache entries for the request.
 
 Query removal clears GC timers. It cancels active retryers. It also aborts the query-function signal.
 
@@ -228,9 +230,7 @@ A reused integrated Router keeps `cleanedUp` set to `true`. Subsequent Query deh
 
 Cleanup can occur before the Router dehydration function completes. An aborted request is one cause of this race.
 
-The integration uses a `finally` block around the Router dehydration function.
-
-The block clears entries that the Router dehydration function creates after cleanup.
+If cleanup occurs before the TanStack Router dehydration function settles, post-teardown eviction already removes late queries and cancels their GC timers. As a fallback (for example if an earlier `QueryCache` subscriber throws before the eviction listener runs), the dehydration wrapper also sets `query.gcTime = Infinity` on cached queries and clears the `QueryClient`, preserving any original dehydration error.
 
 If cleanup occurs first and Router dehydration succeeds, the integration returns `undefined`.
 
@@ -309,6 +309,7 @@ Only `false` preserves the original rejection error. Other values cause `Error('
 This package owns these resources:
 
 - The Query cache subscription for the render phase
+- The minimal post-teardown TanStack Query cache eviction listener (retaining only the `QueryCache`)
 - The set of sent query hashes
 - The pending-query map
 - The controller for the server Query stream
@@ -355,7 +356,12 @@ The core unit tests cover these behaviors:
 - Cleanup after Query stream cancellation
 - Cleanup before dehydration
 - Query cancellation during cleanup
-- Cleanup registration during server SSR attachment.
+- Cleanup registration during server SSR attachment
+- Post-teardown query eviction and zero surviving finite `gcTime` timers (`setQueryData`, `fetchQuery`, `ensureQueryData`, `prefetchQuery`, `QueryObserver`)
+- In-flight queries started before cleanup settling after cleanup with a single `destroy()` call and zero surviving finite `gcTime` timers
+- Queries added synchronously inside abort callbacks during cleanup
+- Fallback cleanup during late dehydration when an earlier `QueryCache` subscriber throws on `'added'` (and preserving the original error even if cleanup also encounters a throwing subscriber)
+- Optional GC verification that TanStack Router is released even when `QueryClient` stays referenced after cleanup, and that both are released after post-teardown finite-`gcTime` writes.
 
 Additional validation can cover these behaviors:
 
