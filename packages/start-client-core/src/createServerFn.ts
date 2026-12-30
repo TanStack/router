@@ -315,7 +315,11 @@ export async function executeMiddleware(
           )
           ctx.data = composeValidatorData(ctx.data, output)
         } else {
-          validatorState = { input: ctx.data }
+          // Snapshot the original input so a validator that mutates its
+          // argument cannot affect what later validators receive.
+          validatorState = {
+            input: isPlainRecord(ctx.data) ? { ...ctx.data } : ctx.data,
+          }
           ctx.data = await execValidator(validator, ctx.data)
         }
       }

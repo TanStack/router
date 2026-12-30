@@ -216,15 +216,20 @@ export type AnyFunctionMiddleware = FunctionMiddlewareWithTypes<
 >
 
 /**
- * Recursively merge the output type produced by a sequence of middleware
+ * Recursively merge the output type produced by a sequence of middleware.
+ *
+ * Uses `Assign` (shallow override) rather than `IntersectAssign` because the
+ * runtime `composeValidatorData` performs a shallow merge: when two validators
+ * return the same top-level key, the later object replaces the earlier one.
+ * `IntersectAssign` would instead promise `{ id } & { name }` for that key.
  */
 export type IntersectAllValidatorOutputs<TMiddlewares, TInputValidator> =
   unknown extends TInputValidator
     ? TInputValidator
     : TInputValidator extends undefined
-      ? IntersectAllMiddleware<TMiddlewares, 'allOutput'>
-      : IntersectAssign<
-          IntersectAllMiddleware<TMiddlewares, 'allOutput'>,
+      ? AssignAllMiddleware<TMiddlewares, 'allOutput'>
+      : Assign<
+          AssignAllMiddleware<TMiddlewares, 'allOutput'>,
           Awaited<ResolveValidatorOutput<TInputValidator>>
         >
 

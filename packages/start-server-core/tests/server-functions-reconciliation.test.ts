@@ -1573,6 +1573,48 @@ describe('function middleware', () => {
     await expect(call('input')).resolves.toBe(2)
   })
 
+  it('gives later validators the original input even if the first validator mutates it', async () => {
+    const { call } = defineServerFn(
+      'POST',
+      (({ data }: { data: unknown }) => data) as () => unknown,
+      [
+        createMiddleware({ type: 'function' })
+          .validator((input: Record<string, unknown>) => {
+            delete input.keep
+            return { first: true }
+          })
+          .server(({ next }) => next()),
+        createMiddleware({ type: 'function' })
+          .validator((input: Record<string, unknown>) => ({
+            second: input.keep,
+          }))
+          .server(({ next }) => next()),
+      ],
+    )
+
+    await expect(call({ keep: 'value' })).resolves.toEqual({
+      first: true,
+      second: 'value',
+    })
+  })
+
+  it('shallow-merges validator outputs, so a later nested object replaces the earlier one', async () => {
+    const { call } = defineServerFn(
+      'POST',
+      (({ data }: { data: unknown }) => data) as () => unknown,
+      [
+        createMiddleware({ type: 'function' })
+          .validator(() => ({ user: { id: 1 } }))
+          .server(({ next }) => next()),
+        createMiddleware({ type: 'function' })
+          .validator(() => ({ user: { name: 'Ada' } }))
+          .server(({ next }) => next()),
+      ],
+    )
+
+    await expect(call({})).resolves.toEqual({ user: { name: 'Ada' } })
+  })
+
   it('runs the validator of middleware that has no server function', async () => {
     const { call } = defineServerFn(
       'POST',
