@@ -16,8 +16,9 @@ declare module '#tanstack-start-server-fn-resolver' {
   export type ServerFn = ((...args: Array<any>) => Promise<any>) & {
     method?: 'GET' | 'POST'
   }
+  /** Returns the function itself when its module is already loaded. */
   export function getServerFnById(
     id: string,
     access: ServerFnLookupAccess,
-  ): Promise<ServerFn>
+  ): ServerFn | Promise<ServerFn>
 }
