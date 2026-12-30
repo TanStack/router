@@ -1,13 +1,22 @@
 {
   "name": "@benchmarks/client-nav-hydration-react",
   "projectType": "application",
+  "implicitDependencies": ["@tanstack/react-router"],
   "targets": {
     "build:client": {
       "executor": "nx:run-commands",
-      "cache": false,
+      "cache": true,
       "dependsOn": [
         { "projects": ["@tanstack/react-router"], "target": "build" }
       ],
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/benchmarks/client-nav/package.json",
+        "{workspaceRoot}/benchmarks/cpu-simulation.ts",
+        "dependentTaskOutputs"
+      ],
+      "outputs": ["{projectRoot}/dist"],
       "options": {
         "command": "NODE_ENV=production vite build --config {projectRoot}/vite.server.config.ts && NODE_ENV=production node {projectRoot}/generate-fixture.mjs && NODE_ENV=production vite build --config {projectRoot}/vite.config.ts"
       }
