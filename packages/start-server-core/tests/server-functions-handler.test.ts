@@ -634,3 +634,39 @@ test('still reports an application error after the request aborts', async () => 
     consoleError.mockRestore()
   }
 })
+
+test.each([
+  [
+    'AbortError',
+    () => new DOMException('The operation was aborted.', 'AbortError'),
+  ],
+  [
+    'ECONNRESET',
+    () => Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }),
+  ],
+])(
+  'still reports an unrelated application error after the request aborts: %s',
+  async (_name, createFailure) => {
+    const abortController = new AbortController()
+    abortController.abort(new Error('request disconnected'))
+    const failure = createFailure()
+    mocks.action.mockRejectedValue(failure)
+    const request = new Request('http://localhost/_serverFn/test', {
+      headers: { 'x-tsr-serverFn': 'true' },
+      signal: abortController.signal,
+    })
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    try {
+      const response = await callServerAction({
+        request,
+        serverFnId: 'test',
+      })
+
+      expect(response.status).toBe(500)
+      expect(consoleError).toHaveBeenCalledExactlyOnceWith(failure)
+    } finally {
+      consoleError.mockRestore()
+    }
+  },
+)

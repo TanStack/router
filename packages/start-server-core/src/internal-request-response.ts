@@ -679,6 +679,24 @@ const ABORT_ERROR_CODES: ReadonlySet<string> = new Set([
 ])
 
 /**
+ * Errors that a request-abort path produced while the request signal was
+ * already aborted. Only these may be matched by name or code: an unrelated
+ * application error that happens to be named `AbortError` or carry
+ * `ECONNRESET` must still be logged.
+ */
+const abortedRequestErrors = new WeakSet<object>()
+
+/**
+ * Mark an error as produced by an aborted request. Call this only when the
+ * error came from a read or wait that was interrupted by the request signal.
+ */
+export function markAbortedRequestError(error: unknown): void {
+  if (typeof error === 'object' && error !== null) {
+    abortedRequestErrors.add(error)
+  }
+}
+
+/**
  * An aborted client leaves no response to deliver. Its request body can reject
  * with the signal's reason or with a runtime-generated abort or connection
  * error, such as under Bun or srvx.
@@ -693,6 +711,12 @@ function isAbortedRequestError(
   }
   if (error === signal.reason) {
     return true
+  }
+  if (typeof error !== 'object' || error === null) {
+    return false
+  }
+  if (!abortedRequestErrors.has(error)) {
+    return false
   }
   if (getObjectProperty(error, 'name') === 'AbortError') {
     return true

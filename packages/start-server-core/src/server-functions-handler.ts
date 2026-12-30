@@ -20,6 +20,7 @@ import {
   getErrorHeaders,
   getParsedRequestUrl,
   getSerializedResponseState,
+  markAbortedRequestError,
   protectResponseHeaders,
   resolveErrorResponseStatus,
   setProtectedResponseHeaders,
@@ -205,6 +206,21 @@ export const handleServerAction = async ({
   }
   const contentType = headers.get('content-type')
 
+  // A request body read that fails because the client disconnected produces a
+  // runtime abort or connection error. Mark only those errors so the abort
+  // check cannot swallow an unrelated application failure that happens to
+  // carry the same name or code.
+  const readBody = async <T>(read: () => Promise<T>): Promise<T> => {
+    try {
+      return await read()
+    } catch (error) {
+      if (request.signal.aborted) {
+        markAbortedRequestError(error)
+      }
+      throw error
+    }
+  }
+
   try {
     let res: any
     if (
@@ -222,7 +238,7 @@ export const handleServerAction = async ({
 
         invariant()
       }
-      const formData = await request.formData()
+      const formData = await readBody(() => request.formData())
       const serializedContext = formData.get(TSS_FORMDATA_CONTEXT)
       formData.delete(TSS_FORMDATA_CONTEXT)
 
@@ -260,7 +276,7 @@ export const handleServerAction = async ({
         }
         json = payloadParam ? JSON.parse(payloadParam) : undefined
       } else if (contentType?.includes('application/json')) {
-        json = await request.json()
+        json = await readBody(() => request.json())
       }
       const payload: any =
         json === undefined
