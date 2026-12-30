@@ -11,6 +11,10 @@ Pinning the OS and architecture keeps the runner environment consistent.
 | [ssr](./ssr/README.md)                                | TanStack Start requests and nested React rendering | Simulation |
 | [memory-client and memory-server](./memory/README.md) | Client and server allocations and retention        | Memory     |
 
+[browser-nav](./browser-nav/README.md) (navigation in real Chromium) and
+[ssr-load](./ssr-load/README.md) (maximum requests per second of a Start
+server) only run locally.
+
 The framework suites run separately for React, Solid and Vue. Every
 simulation job starts four Vitest shards, one per core, inside a single
 CodSpeed run. Each shard runs its files serially. Simulation counts
@@ -87,7 +91,7 @@ If CPU counters are missing or don't advance, status and measurements exit
 4 with a diagnostic instead of reporting an idle CPU. `--allow-load` only
 relaxes the limit for valid samples.
 
-On macOS and Linux, local browser-nav runs, CPU suites, bundle builds and
+On macOS and Linux, local browser-nav and ssr-load runs, CPU suites, bundle builds and
 variant tools, and memory flame scripts share one reservation across
 checkouts under the same home directory. The owner holds it through build
 and measurement. Bundle queries, diffs, history, analysis of existing files,

@@ -39,6 +39,7 @@
     "benchmark:client-nav": "node benchmarks/local-cpu.mjs client-nav",
     "benchmark:router-core": "node benchmarks/local-cpu.mjs router-core",
     "benchmark:ssr": "node benchmarks/local-cpu.mjs ssr",
+    "benchmark:ssr-load": "node benchmarks/ssr-load/src/cli.ts",
     "benchmark:memory:client:flame": "node benchmarks/with-machine.ts memory -- nx run @benchmarks/memory-client:test:flame:react --parallel=1",
     "benchmark:memory:client:flame:react": "node benchmarks/with-machine.ts memory -- nx run @benchmarks/memory-client:test:flame:react --parallel=1",
     "benchmark:memory:client:flame:solid": "node benchmarks/with-machine.ts memory -- nx run @benchmarks/memory-client:test:flame:solid --parallel=1",
