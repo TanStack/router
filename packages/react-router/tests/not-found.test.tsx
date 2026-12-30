@@ -12,6 +12,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   notFound,
   rootRouteId,
 } from '../src'
@@ -176,7 +177,7 @@ test.each(['client', 'server'] as const)(
     const parentRoute = createRoute({
       getParentRoute: () => rootRoute,
       path: '/parent',
-      component: Outlet,
+      component: lazyRouteComponent(async () => ({ default: Outlet })),
       notFoundComponent: () => <div>Parent fuzzy boundary</div>,
     })
     const childRoute = createRoute({
