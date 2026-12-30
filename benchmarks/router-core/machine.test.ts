@@ -7,13 +7,14 @@ import os from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test } from 'node:test'
-import { setImmediate } from 'node:timers/promises'
+import { setImmediate, setTimeout as sleep } from 'node:timers/promises'
 import type { TestContext } from 'node:test'
 
 const cli = resolve(import.meta.dirname, '../with-machine.ts')
 const cpu = resolve(import.meta.dirname, '../local-cpu.mjs')
 const machine = new URL('../machine.ts', import.meta.url).href
 const node = process.execPath
+const hold = `console.log('ready'); process.stdin.resume()`
 
 function fixture(t: TestContext) {
   const home = fs.mkdtempSync(join(os.tmpdir(), 'benchmark-'))
@@ -54,11 +55,11 @@ function fixture(t: TestContext) {
   return { home, start, run, status }
 }
 
-test('waits report changes, not every poll, and time out on the current holder', async (t) => {
+test('waiters keep their own deadlines and report changes, not every poll', async (t) => {
   const { home } = fixture(t)
   t.mock.method(os, 'homedir', () => home)
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
-  t.mock.method(performance, 'now', () => Date.now())
+  t.mock.method(process.hrtime, 'bigint', () => BigInt(Date.now()) * 1_000_000n)
   // The lock imports setTimeout by name from node:timers/promises.
   syncBuiltinESMExports()
   t.after(() => {
@@ -67,7 +68,11 @@ test('waits report changes, not every poll, and time out on the current holder',
   })
   const { acquireLock } = await import('../machine.ts')
   const messages: Array<string> = []
-  t.mock.method(console, 'error', (message: string) => messages.push(message))
+  t.mock.method(console, 'error', (message: string) => {
+    if (message.includes('--lock-timeout 2 min')) {
+      messages.push(message)
+    }
+  })
   async function advance(ms: number) {
     t.mock.timers.tick(ms)
     await setImmediate()
@@ -75,7 +80,11 @@ test('waits report changes, not every poll, and time out on the current holder',
 
   const first = await acquireLock('router-core')
   first.progress('build')
-  await advance(5000)
+  await advance(3000)
+  const install = acquireLock('install')
+  await advance(1000)
+  const ssr = acquireLock('ssr')
+  await advance(1000)
   const waiter = acquireLock('memory', 120_000)
   await advance(1000)
   first.progress('measure')
@@ -83,28 +92,70 @@ test('waits report changes, not every poll, and time out on the current holder',
   first.progress('replica 2')
   await advance(1000)
   first.release()
-  const second = await acquireLock('install')
-  second.progress('running')
   await advance(1000)
-  await advance(60_000)
+  const second = await install
+  await advance(59_000)
+  await advance(1000)
   second.release()
-  const last = await acquireLock('ssr')
+  await advance(1000)
+  const last = await ssr
   last.progress('checking CPU before build')
-  t.mock.timers.tick(43_000)
+  t.mock.timers.tick(42_000)
   await assert.rejects(
     waiter,
     /ssr .*checking CPU before build.*still holds the benchmark lock.*waited 120s.*--lock-timeout 2 min/,
   )
+  const shortWait = acquireLock('build', 600)
   last.release()
+  await advance(500)
+  t.mock.timers.tick(100)
+  const next = await shortWait
+  next.release()
 
-  assert.equal(messages.length, 4)
+  assert.equal(messages.length, 5)
   assert.match(
     messages[0]!,
     /router-core .*pid \d+.*build.*held 5s.*waited 0s.*--lock-timeout 2 min/,
   )
   assert.match(messages[1]!, /router-core .*measure.*waited 15s/)
-  assert.match(messages[2]!, /install .*running.*waited 17s/)
-  assert.match(messages[3]!, /install .*running.*waited 77s/)
+  assert.match(messages[2]!, /install .*waited 17s/)
+  assert.match(messages[3]!, /install .*waited 77s/)
+  assert.match(messages[4]!, /ssr .*waited 78s/)
+})
+
+async function probeHandoff(t: TestContext, limit: string, pauseMs: number) {
+  const { start, run } = fixture(t)
+  const owner = start(cli, 'build', '--', node, '-e', hold)
+  await once(owner.child.stdout, 'data')
+  const older = start(cli, 'memory', '--lock-timeout', limit, '--', node, '-v')
+  await once(older.child.stderr, 'data')
+  // Keep the gap between the owner's release and the next poll deterministic.
+  older.child.kill('SIGSTOP')
+  try {
+    await sleep(pauseMs)
+    owner.child.stdin.end()
+    assert.equal((await owner.done)[0], 0)
+    const attempt = run(cli, 'install', '--lock-timeout', '0', '--', node, '-v')
+    return { attempt, older }
+  } finally {
+    older.child.kill('SIGCONT')
+  }
+}
+
+test('new checkouts cannot jump ahead between polls', async (t) => {
+  const { attempt, older } = await probeHandoff(t, '10', 0)
+  assert.equal(attempt.status, 1, attempt.stderr)
+  assert.match(
+    attempt.stderr,
+    new RegExp(`pid ${older.child.pid}.*--lock-timeout 0 min`),
+  )
+  assert.equal((await older.done)[0], 0)
+})
+
+test('a suspended waiter loses its turn on timeout', async (t) => {
+  const { attempt, older } = await probeHandoff(t, '0.01', 600)
+  assert.equal(attempt.status, 0, attempt.stderr)
+  assert.equal((await older.done)[0], 1)
 })
 
 test('only one checkout can replace a stale owner; status never takes the lock', async (t) => {
@@ -129,7 +180,7 @@ test('only one checkout can replace a stale owner; status never takes the lock',
       '--',
       node,
       '-e',
-      `console.log('ready'); process.stdin.resume()`,
+      hold,
       'private-argument',
     ),
   )
@@ -141,6 +192,7 @@ test('only one checkout can replace a stale owner; status never takes the lock',
     }),
   )
   const winner = contenders.find((job) => job !== loser)!
+  await once(winner.child.stdout, 'data')
   const current = status()
   assert.equal(current.state, 'running')
   assert.equal(current.pid, winner.child.pid)
@@ -166,7 +218,7 @@ test('only one checkout can replace a stale owner; status never takes the lock',
 })
 
 test('cancelling a waiter leaves the owner intact; cancelling the owner stops its workers', async (t) => {
-  const { start, status } = fixture(t)
+  const { start, run, status } = fixture(t)
   const owner = start(
     cli,
     'build',
@@ -198,6 +250,8 @@ test('cancelling a waiter leaves the owner intact; cancelling the owner stops it
   assert.equal((await owner.done)[0], 143)
   assert.throws(() => process.kill(worker, 0), { code: 'ESRCH' })
   assert.equal(status().state, 'idle')
+  const next = run(cli, 'build', '--lock-timeout', '0', '--', node, '-v')
+  assert.equal(next.status, 0, next.stderr)
 })
 
 test('nested wrappers pass literal arguments, exit codes and spawn failures through', (t) => {

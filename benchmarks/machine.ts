@@ -11,6 +11,7 @@ const lock = path.join(
   'tanstack-router',
   'benchmark.lock',
 )
+const waiters = `${lock}.waiters`
 
 interface Owner {
   pid: number
@@ -91,8 +92,26 @@ function release(id: string) {
   }
 }
 
+function earlierWaiter(ticket: string, now: number) {
+  for (const entry of fs.readdirSync(waiters).sort()) {
+    if (entry >= ticket) {
+      break
+    }
+    const [, processId, deadline] = entry.split('-')
+    const pid = Number(processId)
+    if (!alive(pid)) {
+      fs.rmSync(path.join(waiters, entry), { recursive: true, force: true })
+    } else if (Number(deadline) > now) {
+      return pid
+    }
+  }
+  return undefined
+}
+
 export async function acquireLock(workload: string, timeoutMs = 600_000) {
-  const start = performance.now()
+  // Unlike performance.now(), the monotonic clock is shared across processes.
+  const arrival = process.hrtime.bigint()
+  const start = Number(arrival) / 1e6
   const deadline = start + timeoutMs
   const id = crypto.randomUUID()
   const { status, stdout } = spawnSync(
@@ -108,64 +127,80 @@ export async function acquireLock(workload: string, timeoutMs = 600_000) {
     workload,
     revision: status === 0 ? stdout.trim() : null,
   }
-  const staging = `${lock}.${id}`
+  // The staging directory doubles as a sortable, uniquely owned queue entry.
+  const order = arrival.toString().padStart(20, '0')
+  const ticket = `${order}-${process.pid}-${deadline}-${id}`
+  const staging = path.join(waiters, ticket)
+  fs.mkdirSync(staging, { recursive: true, mode: 0o700 })
   let reported: { id: string; progress?: string; at: number } | undefined
-  for (;;) {
-    const current = readOwner()
-    if (current) {
-      if (!current.running) {
+  try {
+    for (;;) {
+      const current = readOwner()
+      if (current && !current.running) {
         release(current.id)
         continue
       }
-      if (current.id === process.env.TSR_BENCHMARK_OWNER) {
+      if (current && current.id === process.env.TSR_BENCHMARK_OWNER) {
         return { release() {}, progress() {}, id: current.id, nested: true }
       }
-      const now = performance.now()
+      const now = Number(process.hrtime.bigint()) / 1e6
       const remaining = deadline - now
+      const timing = `waited ${Math.floor((now - start) / 1000)}s, --lock-timeout ${timeoutMs / 60_000} min`
+      const ahead = !current && earlierWaiter(ticket, now)
+      if (!current && !ahead) {
+        if (timeoutMs > 0 && remaining <= 0) {
+          throw new Error(`Benchmark lock timeout (${timing})`)
+        }
+        // Only the atomic rename grants ownership, including when racing
+        // a checkout that doesn't know about the queue.
+        owner.started = Date.now()
+        fs.writeFileSync(path.join(staging, id), JSON.stringify(owner))
+        try {
+          fs.renameSync(staging, lock)
+          break
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code
+          if (code !== 'ENOTEMPTY' && code !== 'EEXIST') {
+            throw error
+          }
+          continue
+        }
+      }
+      const holder = current?.owner
+      const blocker = current?.id ?? `waiter-${ahead}`
       if (
         remaining <= 0 ||
-        reported?.id !== current.id ||
+        reported?.id !== blocker ||
         now - reported.at >=
-          (reported.progress === current.owner.progress ? 60_000 : 15_000)
+          (reported.progress === holder?.progress ? 60_000 : 15_000)
       ) {
-        const holder = current.owner
-        const phase = holder.progress ? `, ${holder.progress}` : ''
-        const label = `${holder.workload} (pid ${holder.pid}${phase}, held ${elapsedSeconds(holder.started)}s)`
-        const timing = `waited ${Math.floor((now - start) / 1000)}s, --lock-timeout ${timeoutMs / 60_000} min`
+        const phase = holder?.progress ? `, ${holder.progress}` : ''
+        const label = holder
+          ? `${holder.workload} (pid ${holder.pid}${phase}, held ${elapsedSeconds(holder.started)}s)`
+          : `earlier waiter (pid ${ahead})`
         if (remaining <= 0) {
-          throw new Error(`${label} still holds the benchmark lock (${timing})`)
+          const reason = holder ? 'still holds' : 'is ahead in line for'
+          throw new Error(`${label} ${reason} the benchmark lock (${timing})`)
         }
         console.error(`Waiting for ${label} to finish (${timing})…`)
-        reported = { id: current.id, progress: holder.progress, at: now }
+        reported = { id: blocker, progress: holder?.progress, at: now }
       }
-      await sleep(Math.min(remaining, 1000))
-      continue
+      // Even a subsecond timeout should get a poll before its deadline.
+      await sleep(Math.min(1000, timeoutMs / 2, remaining))
     }
-    // Atomically publish an already populated directory. POSIX rename
-    // cannot replace a nonempty directory, even during stale recovery.
-    fs.mkdirSync(staging, { recursive: true, mode: 0o700 })
-    try {
-      owner.started = Date.now()
-      fs.writeFileSync(path.join(staging, id), JSON.stringify(owner))
-      fs.renameSync(staging, lock)
-      break
-    } catch (error) {
-      fs.rmSync(staging, { recursive: true, force: true })
-      const code = (error as NodeJS.ErrnoException).code
-      if (code !== 'ENOTEMPTY' && code !== 'EEXIST') {
-        throw error
-      }
-    }
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true })
   }
+  const update = `${lock}.${id}`
   return {
     id,
     nested: false,
     release: () => release(id),
     progress(progress: string, group?: number) {
-      fs.writeFileSync(staging, JSON.stringify({ ...owner, progress, group }), {
+      fs.writeFileSync(update, JSON.stringify({ ...owner, progress, group }), {
         mode: 0o600,
       })
-      fs.renameSync(staging, path.join(lock, id))
+      fs.renameSync(update, path.join(lock, id))
     },
   }
 }
