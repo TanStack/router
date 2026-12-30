@@ -1,14 +1,29 @@
 import { expect, test } from 'vitest'
 import { hashLinkCount, ordinaryLinkCount, readers } from './fixture'
-import { setup, setupRender } from './setup'
+import { setup, setupUpdates } from './setup'
 import { settleHydration } from './settle'
 
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve))
 
-test.each(['react', 'from', 'nearest', 'bound'] as const)(
-  're-renders each %s reader once in every freshly hydrated document',
-  async (workload) => {
-    const scenario = setupRender({ workload, countRenders: true })
+test.each([
+  ['react', 'render'],
+  ['from', 'render'],
+  ['nearest', 'render'],
+  ['bound', 'render'],
+  ['from', 'loaderDeps'],
+  ['nearest', 'loaderDeps'],
+  ['bound', 'loaderDeps'],
+  ['from', 'sibling'],
+  ['nearest', 'sibling'],
+  ['bound', 'sibling'],
+  ['from', 'team'],
+  ['nearest', 'team'],
+  ['bound', 'team'],
+  ['bound-default', 'team'],
+] as const)(
+  '%s: reuses readers on the first %s update in each freshly hydrated document',
+  async (workload, update) => {
+    const scenario = setupUpdates({ workload, update, countRenders: true })
     await scenario.before()
     try {
       expect(scenario.samples.length).toBeGreaterThan(1)
@@ -17,42 +32,23 @@ test.each(['react', 'from', 'nearest', 'bound'] as const)(
       }
       await scenario.run()
       for (const sample of scenario.samples) {
-        const { mounts, renders } = sample.snapshot().diagnostics
+        const { loaders, mounts, renders } = sample.snapshot().diagnostics
+        expect(loaders).toBe(update === 'render' ? 0 : 1)
         expect(mounts).toBe(1)
-        expect(renders).toBe(2 * readers)
+        if (update === 'render' || update === 'team') {
+          expect(renders).toBe(2 * readers)
+        } else if (workload === 'nearest' && update === 'sibling') {
+          // The route context changes, but the selected team ID doesn't.
+          expect(renders).toBeLessThanOrEqual(2 * readers)
+        } else {
+          expect(renders).toBe(readers)
+        }
       }
     } finally {
       await scenario.after()
     }
   },
 )
-
-for (const workload of ['from', 'nearest', 'bound', 'bound-default'] as const) {
-  const changes =
-    workload === 'bound-default'
-      ? (['team'] as const)
-      : (['team', 'loaderDeps', 'sibling'] as const)
-  test.each(changes)(
-    `${workload}: reuses readers across %s changes`,
-    async (update) => {
-      const scenario = setup({ workload, update, countRenders: true })
-      await scenario.before()
-      try {
-        expect(scenario.snapshot().diagnostics.renders).toBe(readers)
-        await scenario.run()
-        const { mounts, renders } = scenario.snapshot().diagnostics
-        expect(mounts).toBe(1)
-        if (update === 'team') {
-          expect(renders).toBe(2 * readers)
-        } else if (workload !== 'nearest' || update !== 'sibling') {
-          expect(renders).toBe(readers)
-        }
-      } finally {
-        await scenario.after()
-      }
-    },
-  )
-}
 
 test.each(['cached', 0, 1, 4] as const)(
   'hydrates a lazy route (%s)',
