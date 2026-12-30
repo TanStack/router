@@ -1,5 +1,5 @@
 import { createSignal } from 'solid-js'
-import { createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/solid-router'
 
 export const Route = createFileRoute('/')({
   component: Home,
@@ -20,6 +20,9 @@ function Home() {
       <button data-testid="counter-btn" onClick={() => setCount((c) => c + 1)}>
         Count: <span data-testid="counter-value">{count()}</span>
       </button>
+      <ClientOnly>
+        <Link to="/lazy-css">Lazy CSS</Link>
+      </ClientOnly>
     </div>
   )
 }

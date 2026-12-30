@@ -10,12 +10,18 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as LazyCssRouteImport } from './routes/lazy-css'
 import { Route as ManagedScriptsRouteImport } from './routes/managed-scripts'
 import { Route as ManagedScriptsChildRouteImport } from './routes/managed-scripts.child'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LazyCssRoute = LazyCssRouteImport.update({
+  id: '/lazy-css',
+  path: '/lazy-css',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ManagedScriptsRoute = ManagedScriptsRouteImport.update({
@@ -31,30 +37,39 @@ const ManagedScriptsChildRoute = ManagedScriptsChildRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/lazy-css': typeof LazyCssRoute
   '/managed-scripts': typeof ManagedScriptsRouteWithChildren
   '/managed-scripts/child': typeof ManagedScriptsChildRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/lazy-css': typeof LazyCssRoute
   '/managed-scripts': typeof ManagedScriptsRouteWithChildren
   '/managed-scripts/child': typeof ManagedScriptsChildRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/lazy-css': typeof LazyCssRoute
   '/managed-scripts': typeof ManagedScriptsRouteWithChildren
   '/managed-scripts/child': typeof ManagedScriptsChildRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/managed-scripts' | '/managed-scripts/child'
+  fullPaths: '/' | '/lazy-css' | '/managed-scripts' | '/managed-scripts/child'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/managed-scripts' | '/managed-scripts/child'
-  id: '__root__' | '/' | '/managed-scripts' | '/managed-scripts/child'
+  to: '/' | '/lazy-css' | '/managed-scripts' | '/managed-scripts/child'
+  id:
+    | '__root__'
+    | '/'
+    | '/lazy-css'
+    | '/managed-scripts'
+    | '/managed-scripts/child'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  LazyCssRoute: typeof LazyCssRoute
   ManagedScriptsRoute: typeof ManagedScriptsRouteWithChildren
 }
 
@@ -65,6 +80,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lazy-css': {
+      id: '/lazy-css'
+      path: '/lazy-css'
+      fullPath: '/lazy-css'
+      preLoaderRoute: typeof LazyCssRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/managed-scripts': {
@@ -98,6 +120,7 @@ const ManagedScriptsRouteWithChildren = ManagedScriptsRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  LazyCssRoute: LazyCssRoute,
   ManagedScriptsRoute: ManagedScriptsRouteWithChildren,
 }
 export const routeTree = rootRouteImport

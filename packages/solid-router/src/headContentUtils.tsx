@@ -83,12 +83,14 @@ export const useTags = (assetCrossOrigin?: AssetCrossOriginConfig) => {
       resultMeta.push(title)
     }
 
-    if (router.options.ssr?.nonce) {
+    if (nonce) {
       resultMeta.push({
         tag: 'meta',
         attrs: {
           property: 'csp-nonce',
-          content: router.options.ssr.nonce,
+          content: nonce,
+          // Read by the bundler's runtime when it loads the CSS of a lazy chunk.
+          nonce,
         },
       })
     }

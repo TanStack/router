@@ -27,6 +27,16 @@ export const RSBUILD_RSC_LAYERS = {
 
 export const RSBUILD_CLIENT_ASSETS_DIR = 'assets'
 
+/**
+ * Rspack's runtime sets this nonce on the CSS and scripts of lazy chunks.
+ * (Vite's runtime reads the tag itself.) The code runs before every client
+ * entry. An app can add one for a worker, which has no `document`.
+ * The new name, `import.meta.rspackNonce`, needs Rspack 2.1.2.
+ */
+const CSP_NONCE_MODULE = `data:text/javascript,${encodeURIComponent(
+  `__webpack_nonce__ = globalThis.document?.querySelector('meta[property="csp-nonce"]')?.nonce`,
+)}`
+
 export type RsbuildEnvironmentName =
   (typeof RSBUILD_ENVIRONMENT_NAMES)[keyof typeof RSBUILD_ENVIRONMENT_NAMES]
 
@@ -140,6 +150,7 @@ export function createRsbuildEnvironmentPlan(opts: {
                 html: false,
               },
             },
+            preEntry: CSP_NONCE_MODULE,
           },
           output: {
             target: 'web',

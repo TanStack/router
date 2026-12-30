@@ -1,6 +1,9 @@
 import { defineConfig, devices } from '@playwright/test'
-import { appServerReady, buildThen } from '@tanstack/router-e2e-utils'
+import { appServerReady } from '@tanstack/router-e2e-utils'
 
+const distDir = process.env.E2E_DIST_DIR ?? 'dist'
+const serverEntry =
+  process.env.E2E_TOOLCHAIN === 'rsbuild' ? 'index.js' : 'server.js'
 const PORT = Number(process.env.E2E_APP_PORT ?? 0)
 const baseURL = `http://localhost:${PORT}`
 
@@ -19,7 +22,7 @@ export default defineConfig({
   },
 
   webServer: {
-    command: buildThen(`PORT=${PORT} VITE_SERVER_PORT=${PORT} pnpm start`),
+    command: `PORT=${PORT} pnpm exec srvx --prod --dir=. -s ${distDir}/client --entry ${distDir}/server/${serverEntry}`,
     wait: appServerReady,
     reuseExistingServer: false,
     stdout: 'pipe',

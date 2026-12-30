@@ -88,6 +88,8 @@ function buildTagsFromMatches(
       attrs: {
         property: 'csp-nonce',
         content: nonce,
+        // Read by the bundler's runtime when it loads the CSS of a lazy chunk.
+        nonce,
       },
     })
   }
