@@ -1,6 +1,6 @@
 import React from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { act, render } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 
 // Force the client implementation to be used in tests.
 vi.mock('@tanstack/start-client-core', () => {
@@ -34,12 +34,15 @@ vi.mock('@vitejs/plugin-rsc/ssr', () => {
   }
 })
 
+import { trackPostProcessPromise } from '@tanstack/start-client-core'
 import { createFromReadableStream as browserDecode } from '@vitejs/plugin-rsc/browser'
 
 import {
   createCompositeFromStream,
+  createRenderableFromStream,
   createServerComponentFromStream,
 } from '../src/createServerComponentFromStream'
+import { CompositeComponent } from '../src/CompositeComponent'
 import {
   SERVER_COMPONENT_CSS_HREFS,
   SERVER_COMPONENT_JS_PRELOADS,
@@ -68,8 +71,6 @@ describe('ServerComponent (client)', () => {
     })
 
     const Component = createServerComponentFromStream(stream)
-
-    const { CompositeComponent } = await import('../src/CompositeComponent')
 
     await act(async () => {
       render(
@@ -114,5 +115,15 @@ describe('ServerComponent (client)', () => {
     expect(Array.from(Component[SERVER_COMPONENT_JS_PRELOADS]!)).toEqual([
       '/assets/component.js',
     ])
+  })
+
+  it('renders without suspending when decoding finished before the first render', async () => {
+    vi.mocked(browserDecode).mockResolvedValue(<div>decoded</div>)
+
+    const element = createRenderableFromStream(new ReadableStream<Uint8Array>())
+    await vi.mocked(trackPostProcessPromise).mock.lastCall![0]
+
+    render(element)
+    expect(screen.getByText('decoded')).toBeTruthy()
   })
 })

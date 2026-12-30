@@ -91,9 +91,6 @@ function setupStreamDecode(
     : undefined
   const shouldDeferDecode = cssHrefs.size > 0 || !!jsPreloads?.size
 
-  // Synchronous cache for the decoded tree.
-  let cachedTree: unknown = undefined
-  let cacheReady = false
   let transformedTreePromise: Promise<unknown> | undefined
 
   const startDecode = () => {
@@ -104,9 +101,13 @@ function setupStreamDecode(
           await awaitLazyElements(result, (href) => {
             cssHrefs.add(href)
           })
-          cachedTree = unwrapRscCssEnvelope(result)
-          cacheReady = true
-          return cachedTree
+          const tree = unwrapRscCssEnvelope(result)
+          // `use()` reads these, so a decoded tree renders without suspending.
+          Object.assign(transformedTreePromise!, {
+            status: 'fulfilled',
+            value: tree,
+          })
+          return tree
         },
       )
 
@@ -126,11 +127,10 @@ function setupStreamDecode(
     createReplayStream: () => stream,
   }
 
-  const getTree = () => {
-    if (cacheReady) return cachedTree
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    return use(startDecode())
-  }
+  // Call `use()` even once decoded: React 19.3+ warns when a render that
+  // suspended in `use()` finishes without calling it.
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  const getTree = () => use(startDecode())
 
   return { getTree, streamWrapper, cssHrefs, jsPreloads }
 }
