@@ -359,7 +359,7 @@ export function render({ request }: { request: Request }) {
 
 ### Emitting an import map (React)
 
-Set `ssr.importMap` on the router to add an [import map](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/script/type/importmap) to the server-rendered HTML.
+Set `ssr.importMap` on the router to add an [import map](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/script/type/importmap) to the server-rendered HTML. The browser uses this map. The server only writes it into the HTML, and the map does not change how imports resolve on the server.
 
 ```tsx
 const router = createRouter({
@@ -375,6 +375,30 @@ const router = createRouter({
 This requires React 19 and `defaultStreamHandler` or `renderRouterToStream`. React 18, `defaultRenderHandler` and `renderRouterToString` ignore the option.
 
 React adds `ssr.nonce` to the import map script from version 19.3. With earlier versions, a Content Security Policy that requires a nonce blocks the import map.
+
+In TanStack Start, `getRouter` also runs in the browser, so an inline map is included in the client bundle. To leave it out, return the options from a [server-only function](../../start/framework/react/guide/environment-functions.md):
+
+```tsx title="src/router.tsx"
+import { createRouter } from '@tanstack/react-router'
+import { createIsomorphicFn } from '@tanstack/react-start'
+import { routeTree } from './routeTree.gen'
+
+const getSSROptions = createIsomorphicFn().server(() => ({
+  importMap: {
+    imports: { 'my-package': 'https://example.com/my-package.js' },
+  },
+}))
+
+export function getRouter() {
+  return createRouter({ routeTree, ssr: getSSROptions() })
+}
+```
+
+The browser must receive the map before it loads modules that depend on it:
+
+- Do not add the map with `head().scripts`. React outputs those scripts after the `modulepreload` links, so imports can fail to resolve.
+- If you send `modulepreload` links as [Early Hints](../../start/framework/react/guide/early-hints.md), the browser can receive them before the map.
+- In a client-only app, add the map to `index.html` before any module scripts or `modulepreload` links. The router runs too late to add it.
 
 ### Choosing when to send the shell
 
