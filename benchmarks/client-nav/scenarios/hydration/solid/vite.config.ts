@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import solid from 'vite-plugin-solid'
 import codspeedPlugin from '@codspeed/vitest-plugin'
-import { cpuSimulationExecArgv } from '../../../../cpu-simulation'
+import { cpuSimulation } from '../../../../cpu-simulation'
 
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
@@ -10,6 +10,7 @@ export default defineConfig({
   plugins: [
     !!(process.env.VITEST && process.env.WITH_INSTRUMENTATION) &&
       codspeedPlugin(),
+    cpuSimulation(),
     // The Node worker evaluates the prebuilt bundle and needs no JSX transform
     // or browser test setup injected by vite-plugin-solid.
     !process.env.VITEST && solid({ ssr: true, hot: false, dev: false }),
@@ -27,7 +28,6 @@ export default defineConfig({
     },
   },
   test: {
-    execArgv: cpuSimulationExecArgv(),
     name: '@benchmarks/client-nav hydration (solid)',
     watch: false,
     environment: 'node',

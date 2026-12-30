@@ -10,14 +10,16 @@ TanStack Router is a community project. Contributions to both TanStack Router an
    gh repo clone TanStack/router
    ```
 
-2. Install [Node.js](https://nodejs.org/en/) and [pnpm](https://pnpm.io/installation). This repository requires pnpm `11.x.x` or newer.
-3. Install dependencies:
+2. Install [Node.js](https://nodejs.org/en/) and [pnpm](https://pnpm.io/installation) using the versions in `.nvmrc` and the root `package.json`, respectively.
+3. Install dependencies from the repository root:
 
    ```sh
-   pnpm install
+   pnpm install --frozen-lockfile
    ```
 
    This installs dependencies for the entire monorepo, including examples. Workspace dependencies are linked automatically.
+
+   `pnpm run` and `pnpm exec` report `ERR_PNPM_VERIFY_DEPS_BEFORE_RUN` instead of installing dependencies automatically. If you see this after a pull, branch switch, or version bump, rerun the install above. If you edited dependencies, run `pnpm install --no-frozen-lockfile` to update the lockfile.
 
 4. Install the Playwright browsers if you will run end-to-end tests:
 
@@ -84,6 +86,12 @@ pnpm nx run @tanstack/react-router:test:unit -- tests/link.test.tsx -t "preloadi
 ```
 
 Add appropriate unit tests for isolated behavior and end-to-end tests for browser or application workflows. Test relevant example applications when the change affects them.
+
+### Checking a pull request
+
+With `gh` signed in, run `node scripts/pr-checks.ts 123` for a read-only snapshot or `node scripts/pr-checks.ts 123 --head "$(git rev-parse HEAD)" --watch 1800` to wait up to 30 minutes. Without `--head`, the first response pins the revision. A rebase stops the watch; run it again for the new head.
+
+The command waits for the applicable PR workflows and, for benchmark changes, CodSpeed Performance Analysis separately from the upload jobs. Watch mode retries failed reads and only prints changes. Exit codes: `0` passed, `1` failed or cancelled, `8` pending, `2` unverified (including a changed head, timeout or more than 100 files or checks).
 
 ## Documentation
 

@@ -1,8 +1,8 @@
 import * as Solid from 'solid-js/web'
-import { isbot } from 'isbot'
 import {
   createSsrStreamResponse,
   getSsrStatus,
+  shouldStreamRender,
   transformReadableStreamWithRouter,
   waitForRequest,
 } from '@tanstack/router-core/ssr/server'
@@ -43,9 +43,9 @@ export const renderRouterToStream = async ({
     // Solid's later writes reject and be ignored. Solid exposes no disposal
     // handle for unresolved renderer work; see router-core's STREAMING.md.
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
-    const rendererAbort = isbot(request.headers.get('User-Agent'))
-      ? new AbortController()
-      : undefined
+    const rendererAbort = shouldStreamRender(router, request)
+      ? undefined
+      : new AbortController()
     const responseStream = transformReadableStreamWithRouter(router, readable, {
       rendererSafePoint: 'record-end',
       signal,

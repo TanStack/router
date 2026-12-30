@@ -4,9 +4,10 @@ import {
   type RouterHistory,
 } from '@tanstack/history'
 import { JSDOM } from 'jsdom'
-import { getRequiredLink, waitForRequiredLink } from '../setup-helpers'
+import { getRequiredLink, waitForRequiredLink } from '../setup-helpers.ts'
 
 export interface ScenarioRouter {
+  state: { matches: ReadonlyArray<unknown> }
   load: () => Promise<void>
   subscribe: (eventType: 'onRendered', callback: () => void) => () => void
   navigate: (options: any) => Promise<void>
@@ -30,12 +31,24 @@ export interface MountedScenarioApp {
  * `forward`, `go`) are awaited through the router's `onRendered` event; steps
  * that do background work (`hover`, `preload`, `invalidate`) are awaited
  * through a fixed number of 0ms timer hops so the loop stays deterministic.
+ * A `click` that starts background work as well takes both (`settleHops`).
  */
 export type ScenarioStep =
   | string
   | {
       type: 'click'
       testId: string
+      /** Route-local links must be queried again after each remount. */
+      transient?: boolean
+      /**
+       * Fixed number of 0ms timer hops after `onRendered`, for a click that
+       * leaves work running which the router does not await before it
+       * renders, such as the background reload of a stale cached match. The
+       * next step would otherwise start while that work is pending, and
+       * whether it still completes would depend on the number of microtasks
+       * a router revision needs.
+       */
+      settleHops?: number
       /**
        * Optional post-render settle predicate for steps that trigger work
        * finishing after `onRendered` (e.g. deferred data resolving through a
@@ -57,12 +70,29 @@ export type ScenarioStep =
       testId: string
       settleHops?: number
     }
+  | {
+      /**
+       * Runs app work that leaves the router location unchanged, such as
+       * mounting or unmounting a list of Links. `run` must resolve only after
+       * that work has rendered.
+       */
+      type: 'run'
+      run: () => void | Promise<void>
+    }
   | { type: 'navigate'; getOptions: () => object }
   | { type: 'preload'; getOptions: () => object; settleHops?: number }
   | { type: 'invalidate'; settleHops?: number }
   | { type: 'back' }
   | { type: 'forward' }
   | { type: 'go'; delta: number }
+
+/** How many `onRendered` events a step causes. */
+function rendersOf(step: ScenarioStep) {
+  return typeof step !== 'string' &&
+    (step.type === 'hover' || step.type === 'preload' || step.type === 'run')
+    ? 0
+    : 1
+}
 
 /**
  * One macrotask turn via `setImmediate` rather than `setTimeout(0)`: both
@@ -123,8 +153,7 @@ interface TimerWindow {
 }
 
 function patchZeroDelayTimeouts(targetWindow: TimerWindow) {
-  const originalSetTimeout = targetWindow.setTimeout.bind(targetWindow)
-  const originalClearTimeout = targetWindow.clearTimeout.bind(targetWindow)
+  const { setTimeout, clearTimeout } = targetWindow
   const immediates = new Map<number, NodeJS.Immediate>()
   // Negative ids cannot collide with real jsdom timer ids.
   let nextImmediateId = -2
@@ -145,7 +174,7 @@ function patchZeroDelayTimeouts(targetWindow: TimerWindow) {
       )
       return id
     }
-    return originalSetTimeout(handler, delay, ...args)
+    return setTimeout.call(targetWindow, handler, delay, ...args)
   }) as typeof targetWindow.setTimeout
 
   targetWindow.clearTimeout = ((id: number) => {
@@ -155,29 +184,19 @@ function patchZeroDelayTimeouts(targetWindow: TimerWindow) {
       immediates.delete(id)
       return
     }
-    originalClearTimeout(id)
+    clearTimeout.call(targetWindow, id)
   }) as typeof targetWindow.clearTimeout
 
   return () => {
-    targetWindow.setTimeout =
-      originalSetTimeout as typeof targetWindow.setTimeout
-    targetWindow.clearTimeout =
-      originalClearTimeout as typeof targetWindow.clearTimeout
+    targetWindow.setTimeout = setTimeout
+    targetWindow.clearTimeout = clearTimeout
   }
 }
 
-interface ListenerTarget {
-  addEventListener: (
-    type: string,
-    listener: EventListenerOrEventListenerObject | null,
-    options?: boolean | AddEventListenerOptions,
-  ) => void
-  removeEventListener: (
-    type: string,
-    listener: EventListenerOrEventListenerObject | null,
-    options?: boolean | EventListenerOptions,
-  ) => void
-}
+type ListenerTarget = Pick<
+  EventTarget,
+  'addEventListener' | 'removeEventListener'
+>
 
 /**
  * Scroll restoration installs page-lifetime listeners without a public router
@@ -196,36 +215,28 @@ function captureScrollRestorationListeners() {
     addEventListener: ListenerTarget['addEventListener']
   }> = []
 
-  const patch = (target: ListenerTarget, capturedType: string) => {
+  const patch = (target: ListenerTarget, ...types: Array<string>) => {
     const originalAddEventListener = target.addEventListener
     patches.push({ target, addEventListener: originalAddEventListener })
 
     target.addEventListener = function (type, listener, options) {
-      if (type === capturedType) {
+      if (types.includes(type)) {
         captured.push({ target, type, listener, options })
       }
       originalAddEventListener.call(target, type, listener, options)
     }
   }
 
-  patch(document as unknown as ListenerTarget, 'scroll')
-  patch(globalThis as unknown as ListenerTarget, 'pagehide')
-
-  let stopped = false
-  const stop = () => {
-    if (stopped) {
-      return
-    }
-    stopped = true
-    for (const entry of patches) {
-      entry.target.addEventListener = entry.addEventListener
-    }
-  }
+  patch(document, 'scroll')
+  patch(globalThis, 'pagehide', 'pageshow')
 
   return {
-    stop,
+    stop() {
+      for (const entry of patches) {
+        entry.target.addEventListener = entry.addEventListener
+      }
+    },
     cleanup() {
-      stop()
       for (const { target, type, listener, options } of captured) {
         target.removeEventListener(type, listener, options)
       }
@@ -271,14 +282,13 @@ export interface ScenarioSetupOptions {
   mount: (container: HTMLElement, history: RouterHistory) => MountedScenarioApp
   /**
    * Circular sequence of steps advanced by `tick()`. Link steps must target
-   * links rendered from the start (e.g. in the root layout), no two
+   * links rendered from the start unless marked transient, no two
    * consecutive location-changing steps may target the same location (a
    * same-location click never triggers `onRendered`), and the sequence must
-   * leave the app back on the initial route so the warm-up lap ends in the
-   * starting state.
+   * end at the starting location for the next lap.
    */
   steps: ReadonlyArray<ScenarioStep>
-  /** Sanity check run once per step during the warm-up lap in `before()`. */
+  /** Sanity check run once per step of every warm-up lap in `before()`. */
   assertAfterStep?: (
     stepIndex: number,
     container: HTMLElement,
@@ -295,6 +305,11 @@ export interface ScenarioSetupOptions {
    * browser history traversal. All other scenarios use fresh memory history.
    */
   historyMode?: 'memory' | 'browser'
+  /**
+   * Test id that must render before the warm-up lap. Needed by scenarios
+   * whose steps click no links, so nothing else waits for the first render.
+   */
+  readyTestId?: string
 }
 
 function warnAboutDevMode(frameworkLabel: string) {
@@ -313,19 +328,27 @@ function warnAboutDevMode(frameworkLabel: string) {
 export function createScenarioSetup(options: ScenarioSetupOptions) {
   warnAboutDevMode(options.frameworkLabel)
 
-  let container: HTMLDivElement | undefined = undefined
-  let unmount: (() => void) | undefined = undefined
-  let unsub = () => {}
-  let restoreTimeouts = () => {}
-  let cleanupScrollRestorationListeners = () => {}
-  let historyResource: ScenarioHistoryResource | undefined = undefined
-  let stepIndex = 0
-  let next: () => Promise<void> = () =>
+  const notInitialized = () =>
     Promise.reject(new Error('Benchmark not initialized'))
+  let next: () => Promise<void> = notInitialized
+  let teardown: (() => void) | undefined
+  let isChecked = false
+  // Since the warm-up
+  let steps = 0
+  let renders = 0
+  let isBatchFinished = false
 
   async function before() {
-    stepIndex = 0
-    historyResource = createScenarioHistory(
+    try {
+      await prepare()
+    } catch (error) {
+      dispose()
+      throw error
+    }
+  }
+
+  async function prepare() {
+    const historyResource = createScenarioHistory(
       options.historyMode ?? 'memory',
       options.initialUrl ?? '/',
     )
@@ -333,29 +356,41 @@ export function createScenarioSetup(options: ScenarioSetupOptions) {
     const restoreGlobalTimeouts = patchZeroDelayTimeouts(window)
     const restoreHistoryTimeouts = historyResource.timeoutWindow
       ? patchZeroDelayTimeouts(historyResource.timeoutWindow)
-      : () => {}
-    restoreTimeouts = () => {
-      restoreHistoryTimeouts()
-      restoreGlobalTimeouts()
-    }
+      : undefined
 
-    container = document.createElement('div')
+    const container = document.createElement('div')
     document.body.append(container)
 
+    const previousRouter = self.__TSR_ROUTER__
     const capturedListeners = captureScrollRestorationListeners()
-    let mounted: MountedScenarioApp
+    let mounted: MountedScenarioApp | undefined
+    let unsub: (() => void) | undefined
+    teardown = () => {
+      try {
+        unsub?.()
+        mounted?.unmount()
+      } finally {
+        if (!mounted || self.__TSR_ROUTER__ === mounted.router) {
+          self.__TSR_ROUTER__ = previousRouter
+        }
+        container.remove()
+        capturedListeners.cleanup()
+        restoreHistoryTimeouts?.()
+        restoreGlobalTimeouts()
+        historyResource.dispose()
+      }
+    }
     try {
       mounted = options.mount(container, historyResource.history)
     } finally {
       capturedListeners.stop()
-      cleanupScrollRestorationListeners = capturedListeners.cleanup
     }
 
-    const { router, unmount: dispose } = mounted
-    unmount = dispose
+    const { router } = mounted
 
     let resolveRendered: () => void = () => {}
     unsub = router.subscribe('onRendered', () => {
+      renders++
       resolveRendered()
     })
 
@@ -373,7 +408,12 @@ export function createScenarioSetup(options: ScenarioSetupOptions) {
       switch (step.type) {
         case 'click': {
           const renderedPromise = rendered()
-          getRequiredLink(container!, step.testId, cachedLinks).dispatchEvent(
+          const link = getRequiredLink(
+            container,
+            step.testId,
+            step.transient ? undefined : cachedLinks,
+          )
+          link.dispatchEvent(
             new MouseEvent('click', {
               bubbles: true,
               cancelable: true,
@@ -381,17 +421,24 @@ export function createScenarioSetup(options: ScenarioSetupOptions) {
             }),
           )
           await renderedPromise
+          if (step.settleHops) {
+            await settle(step.settleHops)
+          }
           if (step.isSettled) {
             await settleUntil(step.isSettled, `click ${step.testId}`)
           }
           return
         }
         case 'hover': {
-          const link = getRequiredLink(container!, step.testId, cachedLinks)
+          const link = getRequiredLink(container, step.testId, cachedLinks)
           link.dispatchEvent(
             new MouseEvent('mouseover', { bubbles: true, cancelable: true }),
           )
           await settle(step.settleHops ?? 4)
+          return
+        }
+        case 'run': {
+          await step.run()
           return
         }
         case 'navigate': {
@@ -431,13 +478,36 @@ export function createScenarioSetup(options: ScenarioSetupOptions) {
       }
     }
 
+    // A step has to contain all of its work. Otherwise the next one overlaps it,
+    // and how much of it is measured depends on the number of microtasks a
+    // revision needs. This lap has filled caches like the measured ones, so it
+    // also reloads stale data in the background.
+    const checkSteps = async () => {
+      for (const [index, step] of options.steps.entries()) {
+        const expected = renders + rendersOf(step)
+        await runStep(step)
+        const { matches } = router.state
+        await settle(BATCH_SETTLE_HOPS)
+        if (renders !== expected || router.state.matches !== matches) {
+          throw new Error(`Step ${index} ended before all of its work was done`)
+        }
+        options.assertAfterStep?.(index, container, historyResource.history)
+      }
+    }
+
     await router.load()
 
     const linkTestIds = new Set<string>()
+    if (options.readyTestId) {
+      linkTestIds.add(options.readyTestId)
+    }
     for (const step of options.steps) {
       if (typeof step === 'string') {
         linkTestIds.add(step)
-      } else if (step.type === 'click' || step.type === 'hover') {
+      } else if (
+        (step.type === 'click' && !step.transient) ||
+        step.type === 'hover'
+      ) {
         linkTestIds.add(step.testId)
       }
     }
@@ -446,42 +516,70 @@ export function createScenarioSetup(options: ScenarioSetupOptions) {
     }
 
     // One warm-up lap that also sanity-checks each step's observable output,
-    // ending back on the initial route so measurement starts from a known state.
+    // so measurement starts from a known state.
     for (const [index, step] of options.steps.entries()) {
       await runStep(step)
       options.assertAfterStep?.(index, container, historyResource.history)
     }
+    if (!isChecked) {
+      await checkSteps()
+      isChecked = true
+    }
     await finishBatch()
 
+    steps = 0
+    renders = 0
     next = () => {
-      const step = options.steps[stepIndex % options.steps.length]!
-      stepIndex += 1
+      const step = options.steps[steps % options.steps.length]!
+      steps += 1
       return runStep(step)
     }
   }
 
+  function dispose() {
+    const run = teardown
+    teardown = undefined
+    isBatchFinished = false
+    next = notInitialized
+    run?.()
+  }
+
+  function assertRenders() {
+    let expected = 0
+    for (let index = 0; index < steps; index++) {
+      expected += rendersOf(options.steps[index % options.steps.length]!)
+    }
+    if (renders !== expected) {
+      throw new Error(
+        `Expected ${expected} renders in ${steps} steps, received ${renders}`,
+      )
+    }
+  }
+
+  /** Throws if the measured steps did other work than the ones in the warm-up. */
   function after() {
-    unmount?.()
-    container?.remove()
-    unsub()
-    cleanupScrollRestorationListeners()
-    restoreTimeouts()
-    historyResource?.dispose()
-    restoreTimeouts = () => {}
-    cleanupScrollRestorationListeners = () => {}
-    unmount = undefined
-    container = undefined
-    historyResource = undefined
+    try {
+      // A profile can stop at any step, and a failed step has its own error.
+      if (isBatchFinished) {
+        assertRenders()
+      }
+    } finally {
+      dispose()
+    }
   }
 
   function tick() {
+    isBatchFinished = false
     return next()
   }
 
   return {
     before,
     tick,
-    finishBatch,
+    async finishBatch() {
+      await finishBatch()
+      isBatchFinished = true
+    },
     after,
   }
 }

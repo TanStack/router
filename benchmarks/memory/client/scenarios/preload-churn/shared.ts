@@ -176,7 +176,7 @@ export function createWorkload(
   }
 
   return {
-    name: `mem client preload-churn (${framework})`,
+    name: `retained client preload-churn (${framework})`,
     before,
     preload: (id: string) => preloadItem(id),
     evictPreloads,
@@ -190,6 +190,7 @@ export function createWorkload(
           await evictPreloads()
         }
       }
+      assertRenderedIndex()
     },
     async sanity() {
       await before()

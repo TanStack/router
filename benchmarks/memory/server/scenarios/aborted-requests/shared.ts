@@ -7,6 +7,7 @@ type Framework = 'react' | 'solid' | 'vue'
 
 type AbortedRequestReadMode = 'first-chunk' | 'shell-before-deferred'
 const abortedRequestIterations = 40
+const openRequests = 8
 let abortedRequestCounter = 0
 const eagerMarker = 'data-bench="aborted-requests-eager"'
 const alphaFallbackMarker = 'data-bench="aborted-requests-alpha-fallback"'
@@ -198,37 +199,46 @@ async function assertAbortedRequestsSanity(
   await settle()
 }
 
-async function runAbortedRequestLoop(
-  handler: StartRequestHandler,
-  mode: AbortedRequestReadMode,
-) {
-  for (let index = 0; index < abortedRequestIterations; index++) {
-    const controller = new AbortController()
-    const id = `abort-${(abortedRequestCounter++).toString(36)}`
-    const request = buildStreamRequest(id, controller.signal)
-    const response = await handler.fetch(request)
-    validateDocumentResponse(response, request)
-
-    const { reader } = await readLoopStream(mode, response, request, id)
-    controller.abort()
-    await cancelReader(reader)
-    await settle()
-  }
-}
-
 export function createWorkloadGroup(
   framework: Framework,
   handler: StartRequestHandler,
 ) {
   const mode = abortedRequestModes[framework]
-  const run = async () => runAbortedRequestLoop(handler, mode)
+  let open: Array<() => Promise<void>> = []
 
   return {
     sanity: () => assertAbortedRequestsSanity(handler, mode),
     workloads: [
       {
-        name: `mem server aborted-requests (${framework})`,
-        run,
+        name: `retained server aborted-requests (${framework})`,
+        async run() {
+          for (let index = 0; index < abortedRequestIterations; index++) {
+            const controller = new AbortController()
+            const id = `abort-${(abortedRequestCounter++).toString(36)}`
+            const request = buildStreamRequest(id, controller.signal)
+            const response = await handler.fetch(request)
+            validateDocumentResponse(response, request)
+
+            const { reader } = await readLoopStream(mode, response, request, id)
+            const abort = async () => {
+              controller.abort()
+              await cancelReader(reader)
+              await settle()
+            }
+
+            if (index < abortedRequestIterations - openRequests) {
+              await abort()
+            } else {
+              open.push(abort)
+            }
+          }
+        },
+        async after() {
+          for (const abort of open) {
+            await abort()
+          }
+          open = []
+        },
       },
     ],
   }

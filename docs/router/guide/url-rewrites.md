@@ -146,12 +146,17 @@ const router = createRouter({
     },
     output: ({ url }) => {
       // Reverse the transformation for link generation
-      if (url.pathname.startsWith('/admin')) {
+      const firstSegment = url.pathname.split('/')[1]
+      if (firstSegment === 'admin') {
         url.hostname = 'admin.example.com'
         url.pathname = url.pathname.replace(/^\/admin/, '') || '/'
-      } else if (url.pathname.startsWith('/api')) {
+      } else if (firstSegment === 'api') {
         url.hostname = 'api.example.com'
         url.pathname = url.pathname.replace(/^\/api/, '') || '/'
+      } else {
+        // All other routes are on the main domain:
+        // admin.example.com/about → example.com/about
+        url.hostname = url.hostname.replace(/^(admin|api)\./, '')
       }
       return url
     },
@@ -211,6 +216,10 @@ const router = createRouter({
         const [, tenant, rest] = match
         url.hostname = `${tenant}.app.com`
         url.pathname = rest || '/'
+      } else if (url.hostname.endsWith('.app.com')) {
+        // All other routes are on the main domain:
+        // acme.app.com/pricing → app.com/pricing
+        url.hostname = 'app.com'
       }
       return url
     },
@@ -254,7 +263,7 @@ import { composeRewrites } from '@tanstack/react-router'
 const localeRewrite = {
   input: ({ url }) => {
     // Strip locale prefix
-    const match = url.pathname.match(/^\/(en|fr|es)(\/.*)$/)
+    const match = url.pathname.match(/^\/(en|fr|es)(\/.*)?$/)
     if (match) {
       url.pathname = match[2] || '/'
     }
@@ -355,7 +364,7 @@ const router = createRouter({
   routeTree,
   rewrite: {
     output: ({ url }) => {
-      if (url.pathname.startsWith('/admin')) {
+      if (url.pathname.split('/')[1] === 'admin') {
         url.hostname = 'admin.example.com'
         url.pathname = url.pathname.replace(/^\/admin/, '') || '/'
       }

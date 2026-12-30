@@ -3,9 +3,9 @@ import {
   createServerEntry,
   getResponseHeaders,
   setResponseHeaders,
-} from '../src/request-response'
-import type { ReadonlyResponseHeaders } from '../src/request-response'
-import type { RequestHandler } from '../src/request-handler'
+} from '@tanstack/start-server-core'
+import type { ReadonlyResponseHeaders } from '@tanstack/start-server-core'
+import type { RequestHandler } from '@tanstack/start-server-core'
 
 function checkSnapshot(headers: ReturnType<typeof getResponseHeaders>) {
   expectTypeOf(headers).toEqualTypeOf<ReadonlyResponseHeaders>()

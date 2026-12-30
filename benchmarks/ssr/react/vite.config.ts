@@ -3,7 +3,7 @@ import { defineConfig } from 'vitest/config'
 import codspeedPlugin from '@codspeed/vitest-plugin'
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import react from '@vitejs/plugin-react'
-import { cpuSimulationExecArgv } from '../../cpu-simulation'
+import { cpuSimulation, nativePackages } from '../../cpu-simulation'
 
 const rootDir = fileURLToPath(new URL('.', import.meta.url))
 
@@ -12,6 +12,7 @@ export default defineConfig({
   plugins: [
     !!(process.env.VITEST && process.env.WITH_INSTRUMENTATION) &&
       codspeedPlugin(),
+    cpuSimulation(),
     tanstackStart({
       srcDirectory: 'src',
     }),
@@ -23,10 +24,10 @@ export default defineConfig({
     minify: false,
   },
   test: {
-    execArgv: cpuSimulationExecArgv(),
     isolate: true,
     name: '@benchmarks/ssr (react)',
     watch: false,
     environment: 'node',
+    server: { deps: nativePackages },
   },
 })

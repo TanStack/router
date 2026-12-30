@@ -1,4 +1,4 @@
-import { useMatch } from './useMatch'
+import { useMatchField } from './useMatch'
 import type {
   StructuralSharingOption,
   ValidateSelected,
@@ -94,13 +94,5 @@ export function useSearch<
   UseSearchResult<TRouter, TFrom, TStrict, TSelected>,
   TThrow
 > {
-  return useMatch({
-    from: opts.from!,
-    strict: opts.strict,
-    shouldThrow: opts.shouldThrow,
-    structuralSharing: opts.structuralSharing,
-    select: (match) => {
-      return opts.select ? opts.select(match.search) : match.search
-    },
-  }) as any
+  return useMatchField(opts, 'search')
 }

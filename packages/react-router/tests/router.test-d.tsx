@@ -5,8 +5,8 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
-} from '../src'
-import type { RouterHistory } from '../src'
+} from '@tanstack/react-router'
+import type { RouterHistory } from '@tanstack/react-router'
 
 test('when creating a router without context', () => {
   // eslint-disable-next-line unused-imports/no-unused-vars

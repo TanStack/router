@@ -881,6 +881,43 @@ describe('router emits events during rendering', () => {
     unsub()
   })
 
+  it('should not scroll when router.invalidate() loads the same page again', async () => {
+    const { router } = createTestRouter({
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+    })
+
+    const mockOnRendered = vi.fn()
+    const unsub = router.subscribe('onRendered', mockOnRendered)
+    render(() => <RouterProvider router={router} />)
+    await waitFor(() => expect(mockOnRendered).toBeCalledTimes(1))
+    vi.mocked(window.scrollTo).mockClear()
+
+    await router.invalidate()
+
+    await waitFor(() => expect(mockOnRendered).toBeCalledTimes(2))
+    expect(window.scrollTo).not.toHaveBeenCalled()
+
+    unsub()
+  })
+
+  it('should not scroll when it renders a page that is already there, like after hydration', async () => {
+    const { router } = createTestRouter({
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+    })
+
+    const mockOnRendered = vi.fn()
+    const unsub = router.subscribe('onRendered', mockOnRendered)
+    await router.load()
+    vi.mocked(window.scrollTo).mockClear()
+
+    render(() => <RouterProvider router={router} />)
+
+    await waitFor(() => expect(mockOnRendered).toBeCalledTimes(1))
+    expect(window.scrollTo).not.toHaveBeenCalled()
+
+    unsub()
+  })
+
   it('during initial load, should emit the "onBeforeRouteMount" and "onResolved" events in the correct order', async () => {
     const mockOnBeforeRouteMount = vi.fn()
     const mockOnResolved = vi.fn()

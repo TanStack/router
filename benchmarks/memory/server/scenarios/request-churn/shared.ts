@@ -1,7 +1,7 @@
 import {
   createDeterministicRandom,
+  createRequestWorkload,
   randomSegment,
-  runSequentialRequestLoop,
 } from '#memory-server/bench-utils'
 import type { StartRequestHandler } from '#memory-server/bench-utils'
 
@@ -11,6 +11,7 @@ type Framework = 'react' | 'solid' | 'vue'
 
 const benchmarkSeed = 0xdecafbad
 const requestChurnIterations = 40
+const openRequests = 8
 const itemPageMarker = 'data-bench="request-churn-item"'
 // Module-level so CodSpeed warmups and measurement never replay URLs.
 const benchmarkRandom = createDeterministicRandom(benchmarkSeed)
@@ -62,21 +63,20 @@ export function createWorkloadGroup(
     return new Request(`http://localhost/items/${id}?q=${q}`, requestInit)
   }
 
-  const run = async () =>
-    runSequentialRequestLoop(handler, {
-      random: benchmarkRandom,
-      iterations: requestChurnIterations,
-      buildRequest: buildItemRequest,
-      validateResponse: validateItemResponse,
-    })
-
   return {
     sanity: () => assertRequestChurnSanity(handler),
     workloads: [
-      {
-        name: `mem server request-churn (${framework})`,
-        run,
-      },
+      createRequestWorkload(
+        `retained server request-churn (${framework})`,
+        handler,
+        {
+          random: benchmarkRandom,
+          iterations: requestChurnIterations,
+          keepOpen: openRequests,
+          buildRequest: buildItemRequest,
+          validateResponse: validateItemResponse,
+        },
+      ),
     ],
   }
 }

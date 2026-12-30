@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, test } from 'vitest'
 
-import type { PartialMergeAll } from '../src/utils'
+import type { PartialMergeAll } from '@tanstack/router-core'
 
 describe('PartialMergeAll', () => {
   test('should be `undefined` if `TUnion` is `undefined`', () => {

@@ -113,63 +113,136 @@ test('element props are compared by reference: new children re-render, a cyclic 
   expect(hostRenders).toBe(2)
 })
 
-test('a forwarded callback ref is notified once per element, not per Link render', async () => {
-  const router = await createPostsRouter()
-  const ref = vi.fn<(element: HTMLAnchorElement | null) => void>()
+const ForwardedAnchor = React.forwardRef<
+  HTMLAnchorElement,
+  React.ComponentProps<'a'>
+>((props, ref) => <a {...props} ref={ref} />)
+const refLinks = [
+  ['Link', Link],
+  ['a created Link', createLink(ForwardedAnchor)],
+] as const
 
+test.each(refLinks)(
+  '%s re-renders when a removed prop is replaced by a new undefined one',
+  async (_name, TestLink) => {
+    const router = await createPostsRouter()
+    const view = render(
+      <RouterContextProvider router={router}>
+        <TestLink to="/posts/$postId" params={{ postId: '1' }} disabled>
+          Post
+        </TestLink>
+      </RouterContextProvider>,
+    )
+    expect(view.getByText('Post')).not.toHaveAttribute('href')
+
+    // Same key count, but `disabled` is gone: the Link must render again.
+    view.rerender(
+      <RouterContextProvider router={router}>
+        <TestLink to="/posts/$postId" params={{ postId: '1' }} ref={undefined}>
+          Post
+        </TestLink>
+      </RouterContextProvider>,
+    )
+    expect(view.getByText('Post')).toHaveAttribute('href', '/posts/1')
+  },
+)
+
+test('a removed prop replaced by an inherited name still re-renders', async () => {
+  const Host = React.forwardRef<
+    HTMLAnchorElement,
+    React.ComponentProps<'a'> & { toString?: () => string }
+  >(({ toString: _toString, ...props }, ref) => <a {...props} ref={ref} />)
+  const CustomLink = createLink(Host)
+  const router = await createPostsRouter()
+  const params = { postId: '1' }
   const view = render(
     <RouterContextProvider router={router}>
-      <Link ref={ref} to="/posts/$postId" params={{ postId: '1' }}>
+      <CustomLink to="/posts/$postId" params={params} disabled>
         Post
-      </Link>
+      </CustomLink>
     </RouterContextProvider>,
   )
-  const anchor = view.getByText('Post')
-  expect(ref.mock.calls).toEqual([[anchor]])
-  expect(anchor).toHaveAttribute('data-status', 'active')
+  expect(view.getByText('Post')).not.toHaveAttribute('href')
 
-  // A location change re-renders the Link (it is no longer active) without
-  // detaching and re-attaching the consumer's ref.
-  await act(() =>
-    router.navigate({ to: '/posts/$postId', params: { postId: '2' } }),
-  )
-  expect(anchor).not.toHaveAttribute('data-status')
-  expect(ref).toHaveBeenCalledTimes(1)
-
-  // A different ref is attached to the same element; the old one is released.
-  const next = vi.fn<(element: HTMLAnchorElement | null) => void>()
+  // `toString` is inherited by every props object, so only an own-key check
+  // notices that `disabled` was replaced.
   view.rerender(
     <RouterContextProvider router={router}>
-      <Link ref={next} to="/posts/$postId" params={{ postId: '1' }}>
+      <CustomLink
+        to="/posts/$postId"
+        params={params}
+        toString={Object.prototype.toString}
+      >
         Post
-      </Link>
+      </CustomLink>
     </RouterContextProvider>,
   )
-  expect(ref.mock.calls).toEqual([[anchor], [null]])
-  expect(next.mock.calls).toEqual([[anchor]])
-
-  view.unmount()
-  expect(next.mock.calls).toEqual([[anchor], [null]])
+  expect(view.getByText('Post')).toHaveAttribute('href', '/posts/1')
 })
 
-test('a cleanup returned by a forwarded callback ref runs on unmount', async () => {
-  const router = await createPostsRouter()
-  const cleanup = vi.fn()
-  const ref = vi.fn((_element: HTMLAnchorElement | null) => cleanup)
+test.each(refLinks)(
+  '%s notifies a forwarded callback ref once per element, not per render',
+  async (_name, TestLink) => {
+    const router = await createPostsRouter()
+    const ref = vi.fn<(element: HTMLAnchorElement | null) => void>()
 
-  const view = render(
-    <RouterContextProvider router={router}>
-      <Link ref={ref} to="/posts/$postId" params={{ postId: '1' }}>
-        Post
-      </Link>
-    </RouterContextProvider>,
-  )
-  const anchor = view.getByText('Post')
-  expect(ref.mock.calls).toEqual([[anchor]])
-  expect(cleanup).not.toHaveBeenCalled()
+    const view = render(
+      <RouterContextProvider router={router}>
+        <TestLink ref={ref} to="/posts/$postId" params={{ postId: '1' }}>
+          Post
+        </TestLink>
+      </RouterContextProvider>,
+    )
+    const anchor = view.getByText('Post')
+    expect(ref.mock.calls).toEqual([[anchor]])
+    expect(anchor).toHaveAttribute('data-status', 'active')
 
-  view.unmount()
-  // React runs the cleanup instead of calling the ref with `null`.
-  expect(cleanup).toHaveBeenCalledTimes(1)
-  expect(ref).toHaveBeenCalledTimes(1)
-})
+    // A location change re-renders the Link (it is no longer active) without
+    // detaching and re-attaching the consumer's ref.
+    await act(() =>
+      router.navigate({ to: '/posts/$postId', params: { postId: '2' } }),
+    )
+    expect(anchor).not.toHaveAttribute('data-status')
+    expect(ref).toHaveBeenCalledTimes(1)
+
+    // A different ref is attached to the same element; the old one is released.
+    const next = vi.fn<(element: HTMLAnchorElement | null) => void>()
+    view.rerender(
+      <RouterContextProvider router={router}>
+        <TestLink ref={next} to="/posts/$postId" params={{ postId: '1' }}>
+          Post
+        </TestLink>
+      </RouterContextProvider>,
+    )
+    expect(ref.mock.calls).toEqual([[anchor], [null]])
+    expect(next.mock.calls).toEqual([[anchor]])
+
+    view.unmount()
+    expect(next.mock.calls).toEqual([[anchor], [null]])
+  },
+)
+
+test.each(refLinks)(
+  '%s runs a cleanup returned by a forwarded callback ref on unmount',
+  async (_name, TestLink) => {
+    const router = await createPostsRouter()
+    const cleanup = vi.fn()
+    const ref = vi.fn((_element: HTMLAnchorElement | null) => cleanup)
+
+    const view = render(
+      <RouterContextProvider router={router}>
+        <TestLink ref={ref} to="/posts/$postId" params={{ postId: '1' }}>
+          Post
+        </TestLink>
+      </RouterContextProvider>,
+    )
+    const anchor = view.getByText('Post')
+    expect(ref.mock.calls).toEqual([[anchor]])
+    expect(cleanup).not.toHaveBeenCalled()
+
+    view.unmount()
+    // React runs the cleanup instead of calling the ref with `null`.
+    expect(cleanup).toHaveBeenCalledTimes(1)
+    expect(ref).toHaveBeenCalledTimes(1)
+  },
+)

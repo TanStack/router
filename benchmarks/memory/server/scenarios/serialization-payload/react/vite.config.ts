@@ -23,7 +23,7 @@ export default defineConfig({
     minify: false,
   },
   test: {
-    ...memoryConfig('server'),
+    ...memoryConfig('server', 'peak'),
     name: '@benchmarks/memory-server serialization-payload (react)',
     watch: false,
     environment: 'node',

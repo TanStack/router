@@ -39,6 +39,18 @@ export function tanstackStart(
                     '@tanstack/vue-router',
                     '@tanstack/start-static-server-functions',
                   ],
+                  include: [
+                    // `@tanstack/vue-router` is excluded, so the scanner never
+                    // sees its `@tanstack/vue-store` import; discovered while
+                    // crawling, it imports `vue` and re-chunks the already
+                    // optimized `vue`, which forces a full page reload on
+                    // every cold start (and loses an in-flight page load).
+                    // The path starts at `@tanstack/vue-start`, because a
+                    // package that only uses Start's compile-time APIs may
+                    // not depend on `@tanstack/vue-router` itself, and Vite
+                    // resolves the path from the project.
+                    '@tanstack/vue-start > @tanstack/vue-router > @tanstack/vue-store',
+                  ],
                 }
               : undefined,
         }

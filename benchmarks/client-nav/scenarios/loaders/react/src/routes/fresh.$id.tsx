@@ -1,11 +1,8 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { computeChecksum, itemsChecksum, makeItems } from '../../../shared'
+import { makeLoaderData } from '../../../shared'
 
 export const Route = createFileRoute('/fresh/$id')({
-  loader: ({ params }) => {
-    const items = makeItems(`fresh-${params.id}`)
-    return { items, checksum: itemsChecksum(items) }
-  },
+  loader: ({ params }) => makeLoaderData('fresh', params.id),
   staleTime: 0,
   gcTime: 0,
   component: FreshPage,
@@ -15,19 +12,19 @@ const subscriberIndexes = Array.from({ length: 2 }, (_, index) => index)
 
 function SumSubscriber() {
   const value = Route.useLoaderData({
-    select: (data) => computeChecksum(data.checksum),
+    select: (data) => data.checksum,
   })
 
-  void computeChecksum(value)
+  void value
   return null
 }
 
 function FirstItemSubscriber() {
   const value = Route.useLoaderData({
-    select: (data) => computeChecksum(data.items[0]?.value ?? 0),
+    select: (data) => data.items[0]?.value ?? 0,
   })
 
-  void computeChecksum(value)
+  void value
   return null
 }
 

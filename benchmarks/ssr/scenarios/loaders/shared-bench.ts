@@ -59,12 +59,6 @@ export async function assertLoadersSanity(handler: StartRequestHandler) {
   }
 }
 
-export const benchOptions = {
-  warmupIterations: 100,
-  time: 10_000,
-  throws: true,
-}
-
 export function runLoadersLoop(handler: StartRequestHandler) {
   return runRequestLoop(handler, {
     seed: benchmarkSeed,

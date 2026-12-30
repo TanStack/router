@@ -1,10 +1,13 @@
-export { memoryBenchHooks } from '../turn'
+import type { ServerMemoryWorkload } from './benchmark.ts'
+
+export { retainedBench } from '../retained.ts'
+export { memoryBenchHooks } from '../turn.ts'
 
 export interface StartRequestHandler {
   fetch: (request: Request) => Promise<Response> | Response
 }
 
-type RunSequentialRequestLoopRandomOptions =
+type RequestLoopRandomOptions =
   | {
       seed: number
       random?: never
@@ -14,12 +17,13 @@ type RunSequentialRequestLoopRandomOptions =
       seed?: never
     }
 
-export type RunSequentialRequestLoopOptions =
-  RunSequentialRequestLoopRandomOptions & {
-    iterations?: number
-    buildRequest: (random: () => number, index: number) => Request
-    validateResponse?: (response: Response, request: Request) => void
-  }
+export type RequestLoopOptions = RequestLoopRandomOptions & {
+  iterations?: number
+  /** How many of the last responses are not read. */
+  keepOpen?: number
+  buildRequest: (random: () => number, index: number) => Request
+  validateResponse?: (response: Response, request: Request) => void
+}
 
 export const memoryBenchOptions = {
   iterations: 1,
@@ -62,11 +66,13 @@ export async function drainResponse(response: Response) {
   }
 }
 
-export async function runSequentialRequestLoop(
-  handler: StartRequestHandler,
-  options: RunSequentialRequestLoopOptions,
-) {
-  const { iterations = 10, buildRequest, validateResponse } = options
+function resolveRequestLoopOptions(options: RequestLoopOptions) {
+  const {
+    iterations = 10,
+    keepOpen = 0,
+    buildRequest,
+    validateResponse,
+  } = options
   const random =
     options.seed !== undefined
       ? createDeterministicRandom(options.seed)
@@ -81,13 +87,54 @@ export async function runSequentialRequestLoop(
       }
     })
 
+  return { iterations, keepOpen, buildRequest, random, validate }
+}
+
+/** Returns the responses that are still open. */
+export async function runSequentialRequestLoop(
+  handler: StartRequestHandler,
+  options: RequestLoopOptions,
+) {
+  const { iterations, keepOpen, buildRequest, random, validate } =
+    resolveRequestLoopOptions(options)
+  const open: Array<Response> = []
+
   for (let index = 0; index < iterations; index++) {
     const request = buildRequest(random, index)
     const response = await handler.fetch(request)
 
     validate(response, request)
 
-    await drainResponse(response)
+    if (index < iterations - keepOpen) {
+      await drainResponse(response)
+    } else {
+      open.push(response)
+    }
+  }
+
+  return open
+}
+
+/**
+ * A workload for `retainedBench`. The server has answered most requests, but
+ * the last clients still have to read their response.
+ */
+export function createRequestWorkload(
+  name: string,
+  handler: StartRequestHandler,
+  options: RequestLoopOptions,
+): ServerMemoryWorkload {
+  let open: Array<Response> = []
+
+  return {
+    name,
+    async run() {
+      open = await runSequentialRequestLoop(handler, options)
+    },
+    async after() {
+      await Promise.all(open.map(drainResponse))
+      open = []
+    },
   }
 }
 

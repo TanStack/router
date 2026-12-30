@@ -23,7 +23,7 @@ export default defineConfig({
     minify: false,
   },
   test: {
-    ...memoryConfig('server'),
+    ...memoryConfig('server', 'peak'),
     name: '@benchmarks/memory-server streaming-peak (vue)',
     watch: false,
     environment: 'node',

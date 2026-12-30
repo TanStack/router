@@ -1,7 +1,7 @@
 import {
   createDeterministicRandom,
+  createRequestWorkload,
   randomSegment,
-  runSequentialRequestLoop,
 } from '#memory-server/bench-utils'
 import type { StartRequestHandler } from '#memory-server/bench-utils'
 
@@ -9,7 +9,9 @@ export type { StartRequestHandler }
 
 type Framework = 'react' | 'solid' | 'vue'
 
-const errorPathsIterations = 18
+const pages = { iterations: 40, keepOpen: 8 }
+// A redirect keeps little memory, so the result needs more of them.
+const redirects = { iterations: 200, keepOpen: 40 }
 const redirectSeed = 0xdecafbad
 const notFoundSeed = 0xdecafb0d
 const errorSeed = 0xdecafbed
@@ -136,57 +138,55 @@ export function createWorkloadGroup(
   framework: Framework,
   handler: StartRequestHandler,
 ) {
-  const runRedirect = async () =>
-    runSequentialRequestLoop(handler, {
-      random: redirectRandom,
-      iterations: errorPathsIterations,
-      buildRequest: buildRedirectRequest,
-      validateResponse: validateRedirectResponse,
-    })
-
-  const runNotFound = async () =>
-    runSequentialRequestLoop(handler, {
-      random: notFoundRandom,
-      iterations: errorPathsIterations,
-      buildRequest: buildNotFoundRequest,
-      validateResponse: validateNotFoundResponse,
-    })
-
-  const runError = async () =>
-    runSequentialRequestLoop(handler, {
-      random: errorRandom,
-      iterations: errorPathsIterations,
-      buildRequest: buildErrorRequest,
-      validateResponse: validateErrorResponse,
-    })
-
-  const runUnmatched = async () =>
-    runSequentialRequestLoop(handler, {
-      random: unmatchedRandom,
-      iterations: errorPathsIterations,
-      buildRequest: buildUnmatchedRequest,
-      validateResponse: validateNotFoundResponse,
-    })
+  const workload = (
+    name: string,
+    counts: typeof pages,
+    random: () => number,
+    buildRequest: (random: () => number) => Request,
+    validateResponse: (response: Response, request: Request) => void,
+  ) =>
+    createRequestWorkload(
+      `retained server error-paths ${name} (${framework})`,
+      handler,
+      {
+        ...counts,
+        random,
+        buildRequest,
+        validateResponse,
+      },
+    )
 
   return {
     sanity: () => assertErrorPathsSanity(handler),
     workloads: [
-      {
-        name: `mem server error-paths redirect (${framework})`,
-        run: runRedirect,
-      },
-      {
-        name: `mem server error-paths not-found (${framework})`,
-        run: runNotFound,
-      },
-      {
-        name: `mem server error-paths error (${framework})`,
-        run: runError,
-      },
-      {
-        name: `mem server error-paths unmatched (${framework})`,
-        run: runUnmatched,
-      },
+      workload(
+        'redirect',
+        redirects,
+        redirectRandom,
+        buildRedirectRequest,
+        validateRedirectResponse,
+      ),
+      workload(
+        'not-found',
+        pages,
+        notFoundRandom,
+        buildNotFoundRequest,
+        validateNotFoundResponse,
+      ),
+      workload(
+        'error',
+        pages,
+        errorRandom,
+        buildErrorRequest,
+        validateErrorResponse,
+      ),
+      workload(
+        'unmatched',
+        pages,
+        unmatchedRandom,
+        buildUnmatchedRequest,
+        validateNotFoundResponse,
+      ),
     ],
   }
 }

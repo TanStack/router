@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/nx/schemas/nx-schema.json",
   "defaultBase": "main",
+  "bust": "nx24-exclusive-e2e-16-medium-baseline-2026-10-25-05",
   "nxCloudId": "6442f7de8226a6291646a813",
   "useInferencePlugins": false,
   "parallel": 5,
@@ -10,7 +11,11 @@
   "namedInputs": {
     "sharedGlobals": [
       "{workspaceRoot}/.npmrc",
-      "{workspaceRoot}/.nx/workflows/sandboxing-config.yaml",
+      "{workspaceRoot}/nx.json",
+      "{workspaceRoot}/.github/workflows/pr.yml",
+      "{workspaceRoot}/.nx/ci-config.yaml",
+      "{workspaceRoot}/.nx/workflows/agents.yaml",
+      "{workspaceRoot}/.nx/workflows/ultracache-config.yaml",
       "{workspaceRoot}/.nvmrc",
       "{workspaceRoot}/package.json",
       "{workspaceRoot}/tsconfig.json"
@@ -26,6 +31,14 @@
       "{workspaceRoot}/e2e/streaming-ssr-fixtures/**/*",
       "{workspaceRoot}/e2e/streaming-ssr-specs/**/*"
     ],
+    "typeTests": [
+      "{workspaceRoot}/packages/*/tests/**/*.test-d.*",
+      "{workspaceRoot}/packages/*/src/tests/**/*.test-d.*",
+      "{workspaceRoot}/packages/router-generator/tests/generator/nested/**/*",
+      "{workspaceRoot}/packages/*/tsconfig.json",
+      "{workspaceRoot}/pnpm-lock.yaml",
+      "{workspaceRoot}/scripts/e2e/run-as-installed.mjs"
+    ],
     "default": [
       "sharedGlobals",
       "{projectRoot}/**/*",
@@ -36,12 +49,21 @@
       "!{projectRoot}/tests/**/*",
       "!{projectRoot}/eslint.config.js"
     ],
-    "buildProduction": ["sharedGlobals", "{projectRoot}/**/*"]
+    "buildProduction": [
+      "sharedGlobals",
+      "{workspaceRoot}/scripts/tsdown-config.js",
+      "{projectRoot}/**/*"
+    ]
   },
   "targetDefaults": {
     "test:docs": {
       "cache": true,
-      "inputs": ["{workspaceRoot}/docs/**/*"]
+      "inputs": [
+        "sharedGlobals",
+        "{workspaceRoot}/scripts/verify-links.ts",
+        "{workspaceRoot}/docs/**/*",
+        "{workspaceRoot}/examples/**/*"
+      ]
     },
     "test:eslint": {
       "cache": true,
@@ -60,13 +82,14 @@
         "default",
         "^production",
         "{workspaceRoot}/eslint.config.js",
+        "{workspaceRoot}/scripts/vitest-projects.js",
         "dependentTaskOutputs"
       ],
       "outputs": ["{projectRoot}/coverage"]
     },
     "test:e2e": {
       "cache": true,
-      "dependsOn": ["^build", "test:e2e--*"],
+      "dependsOn": ["^build", "build", "test:e2e--*"],
       "inputs": ["buildProduction", "^production", "dependentTaskOutputs"],
       "outputs": ["{projectRoot}/dist", "{projectRoot}/test-results"],
       "parallelism": false
@@ -99,6 +122,12 @@
         "dependentTaskOutputs"
       ]
     },
+    "test:types--*": {
+      "cache": true,
+      "dependsOn": ["^build"],
+      "inputs": ["default", "^production", "typeTests", "dependentTaskOutputs"],
+      "parallelism": false
+    },
     "test:types:client": {
       "cache": true,
       "inputs": [
@@ -120,6 +149,7 @@
       "inputs": [
         "default",
         "^production",
+        "{workspaceRoot}/benchmarks/ssr/bench.ts",
         "{workspaceRoot}/benchmarks/ssr/bench-utils.ts",
         "{workspaceRoot}/benchmarks/cpu-simulation.ts",
         "{workspaceRoot}/benchmarks/ssr/scenarios/*/*.ts",

@@ -2,7 +2,7 @@ const turn = () => new Promise<void>((resolve) => setImmediate(resolve))
 
 export async function settleHydration(
   committed: Promise<void>,
-  isIdle: () => boolean,
+  isIdle: (() => boolean) | undefined,
   describeProgress: () => string,
   timeoutMs = 60_000,
 ) {
@@ -21,6 +21,9 @@ export async function settleHydration(
     // instrumentation. Await its commit instead of limiting successful work
     // to an arbitrary number of event-loop polls.
     await Promise.race([committed, timeout])
+    if (!isIdle) {
+      return
+    }
     let idleTurns = 0
     while (idleTurns < 2) {
       await turn()

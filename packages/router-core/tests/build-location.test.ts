@@ -552,10 +552,11 @@ describe('buildLocation - search params', () => {
     const indexRoute = new BaseRoute({
       getParentRoute: () => rootRoute,
       path: '/',
+      validateSearch: (search: { param1?: number; param2?: string }) => search,
       search: {
         middlewares: [
           retainSearchParams(['param2']),
-          stripSearchParams<Record<string, unknown>>(['param2']),
+          stripSearchParams(['param2']),
         ],
       },
     })
@@ -584,11 +585,16 @@ describe('buildLocation - search params', () => {
     const indexRoute = new BaseRoute({
       getParentRoute: () => rootRoute,
       path: '/',
+      validateSearch: (search: {
+        param1?: string
+        param2?: string
+        param3?: string
+      }) => search,
       search: {
         middlewares: [
           retainSearchParams(['param1']),
           retainSearchParams(['param2']),
-          stripSearchParams<Record<string, unknown>>(['param1']),
+          stripSearchParams(['param1']),
         ],
       },
     })

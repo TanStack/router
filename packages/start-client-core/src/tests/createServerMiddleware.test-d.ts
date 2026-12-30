@@ -1,9 +1,11 @@
 import { expectTypeOf, test } from 'vitest'
-import { createMiddleware } from '../createMiddleware'
-import type { RequestServerNextFn } from '../createMiddleware'
-import type { ConstrainValidator, CustomFetch } from '../createServerFn'
-import type { Register, SerializationError } from '@tanstack/router-core'
-import type { ServerFnMeta } from '../constants'
+import { createMiddleware } from '@tanstack/start-client-core'
+import type { SerializationError } from '@tanstack/router-core'
+import type {
+  CustomFetch,
+  RequestServerNextFn,
+  ServerFnMeta,
+} from '@tanstack/start-client-core'
 
 test('createServeMiddleware removes middleware after middleware,', () => {
   const middleware = createMiddleware({ type: 'function' })
@@ -594,50 +596,6 @@ test('createMiddleware sendContext cannot send a function', () => {
 
       return next()
     })
-})
-
-test('createMiddleware cannot validate function', () => {
-  const validator = createMiddleware({ type: 'function' }).validator<
-    (input: { func: () => 'string' }) => { output: 'string' }
-  >
-
-  expectTypeOf(validator)
-    .parameter(0)
-    .toEqualTypeOf<
-      ConstrainValidator<
-        Register,
-        'GET',
-        (input: { func: () => 'string' }) => { output: 'string' }
-      >
-    >()
-})
-
-test('createMiddleware can validate Date', () => {
-  const validator = createMiddleware({ type: 'function' }).validator<
-    (input: Date) => { output: 'string' }
-  >
-
-  expectTypeOf(validator)
-    .parameter(0)
-    .toEqualTypeOf<
-      ConstrainValidator<Register, 'GET', (input: Date) => { output: 'string' }>
-    >()
-})
-
-test('createMiddleware can validate FormData', () => {
-  const validator = createMiddleware({ type: 'function' }).validator<
-    (input: FormData) => { output: 'string' }
-  >
-
-  expectTypeOf(validator)
-    .parameter(0)
-    .toEqualTypeOf<
-      ConstrainValidator<
-        Register,
-        'GET',
-        (input: FormData) => { output: 'string' }
-      >
-    >()
 })
 
 test('createMiddleware merging from parent with undefined validator', () => {

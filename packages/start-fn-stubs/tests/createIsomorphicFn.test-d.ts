@@ -1,5 +1,5 @@
 import { expectTypeOf, test } from 'vitest'
-import { createIsomorphicFn } from '../src/createIsomorphicFn'
+import { createIsomorphicFn } from '@tanstack/start-fn-stubs'
 
 test('createIsomorphicFn with no implementations', () => {
   const fn = createIsomorphicFn()

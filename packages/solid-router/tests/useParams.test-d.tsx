@@ -1,5 +1,10 @@
 import { describe, expectTypeOf, test } from 'vitest'
-import { createRootRoute, createRoute, createRouter, useParams } from '../src'
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  useParams,
+} from '@tanstack/solid-router'
 import type { Accessor } from 'solid-js'
 
 describe('useParams', () => {

@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, test, vi } from 'vitest'
+import { composeSsrBodyScripts } from '../src/ssr/bodyScripts'
 import {
   HydrationScriptOutputState,
   MAX_HYDRATION_OUTPUT_CHUNK_BYTES,
   createHydrationScripts,
 } from '../src/ssr/hydrationScripts'
+import type { RouterManagedTag } from '../src/manifest'
 import type { HydrationScriptOutput } from '../src/ssr/hydrationScripts'
 
 const decoder = new TextDecoder()
@@ -12,7 +14,7 @@ const encoder = new TextEncoder()
 
 function getBoundarySource() {
   const scripts = createHydrationScripts(undefined, [])
-  const source = scripts.takeInitialHydrationScriptTags()!.boundary.children!
+  const source = scripts.takeInitialHydrationScriptTags()!.boundary!.children!
   scripts.cleanup()
   return source
 }
@@ -59,11 +61,80 @@ describe('hydration script ownership', () => {
       attrs: { 'data-tsr-stream-part': '' },
     })
     expect(initial.before[0]!.children).toMatch(/^first\(\);second\(\);/)
-    expect(initial.boundary.children).toBe(HYDRATION_SCRIPT_BOUNDARY_SOURCE)
-    expect(initial.boundary.attrs).not.toHaveProperty('id')
+    expect(initial.boundary?.children).toBe(HYDRATION_SCRIPT_BOUNDARY_SOURCE)
+    expect(initial.boundary?.attrs).not.toHaveProperty('id')
 
     const output = scripts.claimOutput()
     expect(output.state).toBe(HydrationScriptOutputState.Waiting)
+    scripts.cleanup()
+  })
+
+  test('omits the boundary when producerDone is true at initial take and never stalls claimed output', () => {
+    const routeScript: RouterManagedTag = {
+      tag: 'script',
+      attrs: { src: '/route.js' },
+    }
+    const manifestScript: RouterManagedTag = {
+      tag: 'script',
+      attrs: { src: '/entry.js' },
+    }
+
+    // Claiming output after initial take still observes Done immediately.
+    const afterClaimScripts = createHydrationScripts(undefined, ['boot()'])
+    afterClaimScripts.finish()
+    const initial = afterClaimScripts.takeInitialHydrationScriptTags()!
+
+    expect(initial.before).toHaveLength(1)
+    expect(initial.before[0]!.children).toContain('boot()')
+    expect(initial.before[0]!.children).toContain('$_TSR.e()')
+    expect(initial.boundary).toBeUndefined()
+    expect(
+      composeSsrBodyScripts([[routeScript], [manifestScript]], initial),
+    ).toEqual([...initial.before, routeScript, manifestScript])
+
+    const afterOutput = afterClaimScripts.claimOutput()
+    expect(afterOutput.state).toBe(HydrationScriptOutputState.Done)
+    expect(afterClaimScripts.reserveFastPath(afterOutput)).toBe(true)
+    afterClaimScripts.cleanup()
+
+    // Claiming output before initial take transitions straight to Done without a boundary.
+    const beforeClaimScripts = createHydrationScripts(undefined, ['boot()'])
+    const beforeOutput = beforeClaimScripts.claimOutput()
+    const onChange = vi.fn()
+    const unsubscribe = beforeOutput.subscribe(onChange)
+    beforeClaimScripts.finish()
+    expect(beforeOutput.state).toBe(HydrationScriptOutputState.Waiting)
+
+    const beforeInitial = beforeClaimScripts.takeInitialHydrationScriptTags()!
+    expect(beforeInitial.boundary).toBeUndefined()
+    expect(beforeOutput.state).toBe(HydrationScriptOutputState.Done)
+    expect(onChange).toHaveBeenCalledOnce()
+    expect(beforeClaimScripts.reserveFastPath(beforeOutput)).toBe(true)
+    unsubscribe()
+    beforeClaimScripts.cleanup()
+  })
+
+  test('includes the boundary in composed body scripts while producerDone is false', () => {
+    const routeScript: RouterManagedTag = {
+      tag: 'script',
+      attrs: { src: '/route.js' },
+    }
+    const manifestScript: RouterManagedTag = {
+      tag: 'script',
+      attrs: { src: '/entry.js' },
+    }
+    const scripts = createHydrationScripts(undefined, ['boot()'])
+    const initial = scripts.takeInitialHydrationScriptTags()!
+
+    expect(initial.boundary?.children).toBe(HYDRATION_SCRIPT_BOUNDARY_SOURCE)
+    expect(
+      composeSsrBodyScripts([[routeScript], [manifestScript]], initial),
+    ).toEqual([
+      ...initial.before,
+      routeScript,
+      manifestScript,
+      initial.boundary,
+    ])
     scripts.cleanup()
   })
 
@@ -108,6 +179,35 @@ describe('hydration script ownership', () => {
       '<script>boot();late();document.currentScript.remove()</script>',
     )
     expect(scripts.takeInitialHydrationScriptTags()).toBeUndefined()
+    scripts.cleanup()
+  })
+
+  test('releases the default bootstrap even when no producer has written yet', () => {
+    const scripts = createHydrationScripts('early')
+    const output = scripts.claimOutput()
+    scripts.skipInitialTake()
+    scripts.liftBarrier()
+    expect(output.state).toBe(HydrationScriptOutputState.Ready)
+    const bootstrap = decodeChunks(drainChunks(output))
+    expect(bootstrap).toContain('<script nonce="early">')
+    expect(bootstrap).toContain('$_TSR')
+
+    scripts.pushSource('afterBootstrap()')
+    expect(decodeChunks(drainChunks(output))).toBe(
+      '<script nonce="early">afterBootstrap();document.currentScript.remove()</script>',
+    )
+    scripts.cleanup()
+  })
+
+  test('counts the default bootstrap against the initial source limit', () => {
+    const scripts = createHydrationScripts(undefined)
+    for (let index = 0; index < 4_094; index++) {
+      scripts.pushSource('a()')
+    }
+    const output = scripts.claimOutput()
+    expect(output.state).toBe(HydrationScriptOutputState.Waiting)
+    expect(scripts.pushSource('overflow()')).toBe(false)
+    expect(output.state).toBe(HydrationScriptOutputState.Failed)
     scripts.cleanup()
   })
 
@@ -288,6 +388,23 @@ describe('hydration script encoding', () => {
     scripts.cleanup()
   })
 
+  test.each([0, 1])(
+    'keeps the separator with %i bytes left in the chunk',
+    (remaining) => {
+      const { scripts, output } = createReadyOutput()
+      const source = 'x'.repeat(
+        MAX_HYDRATION_OUTPUT_CHUNK_BYTES - '<script>'.length - remaining,
+      )
+      scripts.pushSource(source)
+      scripts.pushSource('next()')
+      expect(decodeChunks(drainChunks(output))).toBe(
+        `<script>${source};document.currentScript.remove()</script>` +
+          '<script>next();document.currentScript.remove()</script>',
+      )
+      scripts.cleanup()
+    },
+  )
+
   test.each([
     ['CJK', '漢字語'.repeat(30_000)],
     ['emoji', '🦄🚀'.repeat(30_000)],
@@ -422,6 +539,38 @@ describe('hydration script encoding', () => {
       expect(secondRecord).toContain(second)
       expect(secondRecord).not.toContain(first)
       expect(output.state).toBe(HydrationScriptOutputState.Waiting)
+    } finally {
+      scripts.cleanup()
+    }
+  })
+
+  test('reuses a drained slot during UTF-8 encoding and the full budget after a direct batch', () => {
+    const { scripts, output } = createReadyOutput()
+    const first = 'x'.repeat(22_000)
+    const second = '€'.repeat(22_000)
+    const appended = Array.from({ length: 4_095 }, (_, i) => i.toString(36))
+    try {
+      scripts.pushSource(first)
+      scripts.pushSource(second)
+      const head = output.pullChunk()
+      expect(output.state).toBe(HydrationScriptOutputState.Active)
+      for (const source of appended) {
+        if (!scripts.pushSource(source)) {
+          throw output.error
+        }
+      }
+      expect(decodeChunks([head, ...drainChunks(output)])).toBe(
+        `<script>${first};${second};document.currentScript.remove()</script>` +
+          `<script>${appended.join(';')};document.currentScript.remove()</script>`,
+      )
+      expect(output.state).toBe(HydrationScriptOutputState.Waiting)
+      for (let i = 0; i < 4_096; i++) {
+        if (!scripts.pushSource('a')) {
+          throw output.error
+        }
+      }
+      expect(scripts.pushSource('overflow')).toBe(false)
+      expect(output.state).toBe(HydrationScriptOutputState.Failed)
     } finally {
       scripts.cleanup()
     }
@@ -804,5 +953,47 @@ describe('hydration script completion and failure', () => {
       scripts.cleanup()
       vi.useRealTimers()
     }
+  })
+
+  test('direct-encodes up to 21,845 code units in one <= 64 KiB chunk even for 3-byte UTF-8', async () => {
+    const maxDirectCodeUnits = Math.floor(MAX_HYDRATION_OUTPUT_CHUNK_BYTES / 3)
+    const wrapperLength =
+      '<script>'.length + ';document.currentScript.remove()</script>'.length
+
+    // Exact direct threshold with 3-byte UTF-8 characters (`€` = 3 UTF-8 bytes)
+    // stays within 64 KiB in a single direct-encoded chunk.
+    const { scripts: directScripts, output: directOutput } = createReadyOutput()
+    const directSource = '€'.repeat(maxDirectCodeUnits - wrapperLength)
+    directScripts.pushSource(directSource)
+    await flushMicrotasks()
+
+    const directChunk = directOutput.pullChunk()
+    expect(directOutput.state).toBe(HydrationScriptOutputState.Waiting)
+    expect(directChunk.byteLength).toBeLessThanOrEqual(
+      MAX_HYDRATION_OUTPUT_CHUNK_BYTES,
+    )
+    expect(decoder.decode(directChunk)).toBe(
+      `<script>${directSource};document.currentScript.remove()</script>`,
+    )
+    directScripts.cleanup()
+
+    // One code unit over the threshold takes the bounded segmented path and
+    // still caps every emitted chunk to 64 KiB.
+    const { scripts: segScripts, output: segOutput } = createReadyOutput()
+    const segSource = '€'.repeat(maxDirectCodeUnits - wrapperLength + 1)
+    segScripts.pushSource(segSource)
+    await flushMicrotasks()
+
+    const chunks = drainChunks(segOutput)
+    expect(chunks.length).toBeGreaterThan(1)
+    for (const chunk of chunks) {
+      expect(chunk.byteLength).toBeLessThanOrEqual(
+        MAX_HYDRATION_OUTPUT_CHUNK_BYTES,
+      )
+    }
+    expect(decodeChunks(chunks)).toBe(
+      `<script>${segSource};document.currentScript.remove()</script>`,
+    )
+    segScripts.cleanup()
   })
 })

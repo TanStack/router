@@ -7,7 +7,7 @@ import {
   getScriptPreloadAttrs,
   resolveManifestCssLink,
 } from '@tanstack/router-core'
-import { useSelector } from '@tanstack/vue-store'
+import { useRouterStore } from './routerStores'
 import { useRouter } from './useRouter'
 import type {
   AssetCrossOriginConfig,
@@ -16,7 +16,11 @@ import type {
 
 export const useTags = (assetCrossOrigin?: AssetCrossOriginConfig) => {
   const router = useRouter()
-  const matches = useSelector(router.stores.matches, _getAssetMatches)
+  const matches = useRouterStore(
+    router,
+    router.stores.published,
+    _getAssetMatches,
+  )
 
   const tags = Vue.computed<Array<RouterManagedTag>>(() => {
     const currentMatches = matches.value
