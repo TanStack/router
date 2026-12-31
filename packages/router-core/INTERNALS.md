@@ -680,11 +680,11 @@ Normal component readiness is part of route readiness, not merely an asset
 prefetch side effect. Client loader and normal component work may run in
 parallel, and a match that is not on screen becomes successful only after both
 are ready.
-When a client lane installs a `pendingComponent` from lazy options, that
-component wakes pending selection once it is itself ready, without waiting for
-the normal component. This does not require retaining a component promise on
-the match: the route's lazy-option owner and the framework/module loader provide
-the necessary work identity.
+A `pendingComponent` that a client lane installs from lazy options can be shown
+as soon as its own code is ready, without waiting for the normal component. This
+does not require retaining a component promise on the match: the route's
+lazy-option owner and the framework/module loader provide the necessary work
+identity.
 
 An error or not-found view can be declared in a `route.lazy()` file. Before a
 match is chosen to display a failure or an unknown URL, client, server and
@@ -860,10 +860,10 @@ On the server, prepare pending UI for visible layouts, including a healthy
 handler: rendering that layout can still suspend above its outlet. The first
 match left to the client gets its pending component prepared as well.
 
-On the client, lazy/chunk readiness starts independently of loader completion
-and notifies pending selection when it settles. A `pendingComponent` installed
-by lazy options can therefore become the visible boundary while an eager loader
-is still unresolved.
+On the client, lazy/chunk readiness starts independently of loader completion,
+and everything that arrives asks for pending UI again. A `pendingComponent`
+installed by lazy options can therefore become the visible boundary while an
+eager loader is still unresolved.
 
 ### Projection errors
 
@@ -972,6 +972,16 @@ a failed guard, the first match that is not ready can already show its pending
 UI. Until then the failure belongs to the route whose guard failed, so a mounted
 route above it stays on screen.
 
+A pending component can have code of its own, which its `preload` loads. Core asks
+for it as soon as the match becomes the candidate, so that code can arrive during
+`pendingMs`. The code of a page is requested before that of its pending
+component. If the code is missing when pending UI is due, the component is shown
+in a task after that code has settled, so a page that arrives with the same chunk
+commits first. Until then the screen stays as it is: rendering the component
+earlier would suspend, and the fallback of a parent would replace a layout that
+is on screen. On the first load of a client-only app, the layouts therefore
+appear together with the pending component.
+
 When pending is offered:
 
 - the owning transition takes a snapshot without leases of the complete
@@ -994,18 +1004,18 @@ does nothing.
 
 The session also remembers the pending component identity. An active client
 lane loading a lazy route chunk can install a more specific `pendingComponent`
-after the default fallback has already rendered. Once that pending component is
-ready, core re-offers the same lane so the framework can replace the fallback
-without creating another pending session or deadline.
+after the default fallback has already rendered. Once its code is there, core
+offers the same lane again so the framework can replace the fallback without
+creating another pending session or deadline.
 
 The reveal deadline is anchored to the transaction's lane-level `startedAt`.
 Discovering lazy pending options later, advancing to another boundary, or
 retrying the offer does not restart `pendingMs`. If the absolute deadline is
 already past when a guard, a loader or the import of a route file starts, core
-publishes the pending component in the current turn. A match that only waits for
-component code, or whose guard failed without waiting, shows it in a later task:
-that code can already be there and still come as a promise, for example with
-Solid's `lazy()`.
+publishes the pending component in the current turn, provided that its code is
+there. A match that only waits for component code, or whose guard failed without
+waiting, shows it in a later task: that code can already be there and still come
+as a promise, for example with Solid's `lazy()`.
 
 An invalid match whose committed version with the same ID is not a success does
 not wait for `pendingMs`. Its pending UI replaces a failure, or
@@ -1017,7 +1027,7 @@ waits for. If the deadline is past, a fallback that is only eligible because of
 such an arrival appears in a later task, so a load that is done commits first.
 Otherwise the fallback of a finished page would hold that page back for
 `pendingMinMs`. A match whose fallback is already on screen gets a more specific
-one in the current turn.
+one in the current turn, unless the code of that one is missing.
 
 `pendingMinMs` starts only after the framework confirms that the pending
 publication rendered. A deferred callback that lost ownership cannot install

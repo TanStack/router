@@ -37,20 +37,15 @@ export function replaceRouteChunk(
 
 export function preloadComponent(
   component: unknown,
-  notify?: () => void,
 ): Promise<void> | undefined {
   // Lazy components surface import errors at render time. The loader only
   // needs to know when preparation settled, never the imported value.
-  const done = () => notify?.()
-  let work: Promise<void> | undefined
   try {
-    work = (component as PreloadableObj | undefined)?.preload?.()
+    return (component as PreloadableObj | undefined)
+      ?.preload?.()
+      ?.catch(() => {})
   } catch {}
-  if (!work) {
-    done()
-    return
-  }
-  return work.then(done, done)
+  return
 }
 
 function preloadPair(page: unknown, fallback: unknown) {
@@ -827,15 +822,16 @@ async function executeClientLane(
       target = { ...match, status: 'pending', _flight: undefined }
       refreshing.push(target)
     }
-    // How much the page still waits for: its data and its code. Once all of it
-    // is there, pending UI moves on to the next match that waits. Data that a
+    // How much the page still waits for: its data and its code. Data that a
     // preload skips never arrives.
     let missing = successful || reload ? 0 : 1
     const arrived = () => {
       if (!--missing) {
         match.status = 'success'
-        offer()
       }
+      // Pending UI moves on to the first match that still waits. A route file
+      // can also bring the pending component.
+      offer()
     }
     if (loader && reload) {
       const flight =
@@ -894,14 +890,14 @@ async function executeClientLane(
     }
     const lazy = loadOptions(route)
     const open = () => {
-      // A spinner may become visible during the load, but its code is not
-      // needed to commit the page or its fallback.
-      void preloadComponent(routeOptions.pendingComponent, lazy && offer)
       const page = preloadPair(
         routeOptions.component,
         // What its outlet shows for an unknown URL.
         match._outlet && fallbackComponent(router, match),
       )
+      // The code of the page goes first. A spinner may become visible during
+      // the load, but nothing waits for its code.
+      void preloadComponent(routeOptions.pendingComponent)
       if (page) {
         missing++
         pages[index] = page.then(arrived)
@@ -1137,14 +1133,15 @@ async function executeClientLane(
  * match resets it. `pendingMinMs` starts after the fallback renders.
  *
  * Without `now`, a fallback appears a task later at the earliest: a load that
- * can end in this turn shows none.
+ * can end in this turn shows none. With the pending component as `now`, its code
+ * has settled.
  */
 function offerPending(
   router: AnyRouter,
   tx: LoadTransaction,
   // The matches before it stay on screen.
   retainedEnd = 0,
-  now?: boolean,
+  now?: unknown,
 ): void {
   if (router._tx !== tx) {
     return
@@ -1180,23 +1177,38 @@ function offerPending(
       ? [match.id, Date.now() + min, undefined, tx, component]
       : [match.id, tx[4 /* startedAt */] + delay!]
   }
+  if (
+    session[3 /* shownBy */] === tx &&
+    session[4 /* component */] === component
+  ) {
+    return
+  }
+  if (
+    now !== component &&
+    // Without its code the framework would show the fallback of a parent. The
+    // code of the page can arrive with it.
+    preloadComponent(component)?.then(() =>
+      setTimeout(offerPending, 0, router, tx, retainedEnd, component),
+    )
+  ) {
+    return
+  }
   if (!session[3 /* shownBy */]) {
     clearTimeout(session[2 /* revealTimer */])
     // Node.js warns about a negative delay.
     const remaining = Math.max(0, session[1 /* deadline */] - Date.now())
     if (!now || remaining) {
       session[2 /* revealTimer */] = setTimeout(
-        () => offerPending(router, tx, retainedEnd, true),
+        offerPending,
         remaining,
+        router,
+        tx,
+        retainedEnd,
+        true,
       )
       return
     }
     session[1 /* deadline */] = 0
-  } else if (
-    session[3 /* shownBy */] === tx &&
-    session[4 /* component */] === component
-  ) {
-    return
   }
   session[3 /* shownBy */] = tx
   session[4 /* component */] = component

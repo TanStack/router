@@ -424,6 +424,98 @@ describe('pending UI timing', () => {
     await navigation
   })
 
+  test.each<{
+    name: string
+    code: () => Promise<unknown>
+    /** When the pending UI appears. */
+    at: number
+    options: Record<string, unknown>
+    from?: 'file' | 'router'
+  }>([
+    {
+      name: 'a page that loads',
+      code: () => wait(300),
+      at: 300,
+      options: { loader: () => wait(1000) },
+    },
+    {
+      name: 'a page whose guard runs',
+      code: () => wait(300),
+      at: 300,
+      options: { beforeLoad: () => wait(1000) },
+    },
+    {
+      name: 'a page whose guard runs, code that arrives within pendingMs',
+      code: () => wait(50),
+      at: 100,
+      options: { beforeLoad: () => wait(1000) },
+    },
+    {
+      name: 'a page without a pending component of its own',
+      code: () => wait(50),
+      at: 100,
+      options: { loader: () => wait(1000) },
+      from: 'router',
+    },
+    {
+      name: 'a page whose pending component cannot be loaded',
+      code: () => wait(300).then(() => Promise.reject('offline')),
+      at: 300,
+      options: { loader: () => wait(1000) },
+    },
+    {
+      name: 'a page whose route file brings its pending component',
+      code: () => wait(250),
+      at: 300,
+      options: { loader: () => wait(1000) },
+      from: 'file',
+    },
+  ])(
+    'pending UI appears once its own code is there: $name',
+    async ({ code, at, options, from }) => {
+      const root = new BaseRootRoute({})
+      const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+      let preloading: Promise<unknown> | undefined
+      const pendingComponent = Object.assign(() => null, {
+        preload: () => (preloading ??= code()),
+      })
+      const page = new BaseRoute({
+        getParentRoute: () => root,
+        path: '/page',
+        pendingMs: 100,
+        ...options,
+        ...(!from && { pendingComponent }),
+      })
+      if (from === 'file') {
+        page.lazy(() =>
+          wait(50).then(() => ({ options: { pendingComponent } }) as any),
+        )
+      }
+      const router = createTestRouter({
+        routeTree: root.addChildren([home, page]),
+        history: createMemoryHistory({ initialEntries: ['/'] }),
+        ...(from === 'router' && { defaultPendingComponent: pendingComponent }),
+      } as any)
+      await router.load()
+
+      const navigation = router.navigate({ to: '/page' })
+      await vi.advanceTimersByTimeAsync(at - 1)
+      expect(router.state.matches.at(-1)?.routeId).toBe(home.id)
+      // The code arrives, and the pending UI follows in a task of its own.
+      await vi.advanceTimersByTimeAsync(2)
+      expect(router.state.matches.at(-1)).toMatchObject({
+        routeId: page.id,
+        status: 'pending',
+      })
+      await vi.runAllTimersAsync()
+      await navigation
+      expect(router.state.matches.at(-1)).toMatchObject({
+        routeId: page.id,
+        status: 'success',
+      })
+    },
+  )
+
   test.each([
     { name: 'nothing else to load', child: {} },
     { name: 'a child that loads', child: { loader: () => wait(20) } },
@@ -740,6 +832,36 @@ describe('pending UI timing', () => {
         let response: Promise<void> | undefined
         const loader = () => (response ??= wait(150))
         return { layout: { loader }, page: { loader } }
+      })(),
+    },
+    {
+      last: 'its code and the code of its pending UI arrive together',
+      end: 'success',
+      page: (() => {
+        let chunk: Promise<void> | undefined
+        const split = () => {
+          let code: Promise<void> | undefined
+          return Object.assign(() => null, {
+            preload: () => (code ??= (chunk ??= wait(150)).then(() => {})),
+          })
+        }
+        return { component: split(), pendingComponent: split() }
+      })(),
+    },
+    {
+      last: 'a slow connection brings its code before that of its pending UI',
+      end: 'success',
+      page: (() => {
+        // It loads one file after the other.
+        let connection: Promise<unknown> = Promise.resolve()
+        const split = () => {
+          let code: Promise<unknown> | undefined
+          return Object.assign(() => null, {
+            preload: () =>
+              (code ??= connection = connection.then(() => wait(150))),
+          })
+        }
+        return { component: split(), pendingComponent: split() }
       })(),
     },
     {

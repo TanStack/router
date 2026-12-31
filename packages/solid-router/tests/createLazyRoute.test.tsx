@@ -150,7 +150,7 @@ it('replaces default pending UI when delayed lazy options provide pending UI', a
   lazyOptions.resolve(lazyPageOptions)
   await vi.waitFor(() => {
     expect(preloadComponent).toHaveBeenCalledOnce()
-    expect(preloadPendingComponent).toHaveBeenCalledOnce()
+    expect(preloadPendingComponent).toHaveBeenCalled()
   })
   expect(screen.getByRole('status')).toHaveTextContent('Loading default')
   expect(pendingComponentPreload.status).toBe('pending')
