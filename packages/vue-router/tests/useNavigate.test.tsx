@@ -1,5 +1,13 @@
 import * as Vue from 'vue'
-import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest'
 import {
   cleanup,
   fireEvent,
@@ -11,6 +19,7 @@ import {
 import { z } from 'zod'
 import { trailingSlashOptions } from '@tanstack/router-core'
 import {
+  Navigate,
   Outlet,
   RouterProvider,
   createBrowserHistory,
@@ -2797,4 +2806,77 @@ describe('encoded and unicode paths', () => {
       })
     },
   )
+})
+
+test('<Navigate> navigates when it is mounted', async () => {
+  const rootRoute = createRootRoute()
+  const indexRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/',
+    component: () => (
+      <Navigate
+        to="/posts/$postId"
+        params={{ postId: '42' }}
+        search={{ page: 2 }}
+        hash="comments"
+        replace
+      />
+    ),
+  })
+  const postRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/posts/$postId',
+    validateSearch: (search: { page?: number }) => search,
+    component: () => <h1>Post</h1>,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([indexRoute, postRoute]),
+    history,
+  })
+  const entries = window.history.length
+
+  render(<RouterProvider router={router} />)
+
+  expect(await screen.findByRole('heading')).toHaveTextContent('Post')
+  expect(router.state.location.href).toBe('/posts/42?page=2#comments')
+  expect(window.history.length).toBe(entries)
+})
+
+test('<Navigate> takes its options from a template', async () => {
+  const { scrollIntoView } = Element.prototype
+  onTestFinished(() => {
+    Element.prototype.scrollIntoView = scrollIntoView
+  })
+  const scrolled = (Element.prototype.scrollIntoView = vi.fn())
+  const rootRoute = createRootRoute()
+  const indexRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/',
+    component: Vue.defineComponent({
+      components: { Navigate },
+      template:
+        '<Navigate to="/login" hash="form" replace :hash-scroll-into-view="false" />',
+    }),
+  })
+  const loginRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/login',
+    component: () => <form id="form">Login</form>,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([indexRoute, loginRoute]),
+    history,
+  })
+  const rendered: Array<string> = []
+  router.subscribe('onRendered', ({ toLocation }) => {
+    rendered.push(toLocation.href)
+  })
+  const entries = window.history.length
+
+  render(<RouterProvider router={router} />)
+
+  await vi.waitFor(() => expect(rendered).toContain('/login#form'))
+  expect(screen.getByText('Login')).toBeInTheDocument()
+  expect(window.history.length).toBe(entries)
+  expect(scrolled).not.toHaveBeenCalled()
 })

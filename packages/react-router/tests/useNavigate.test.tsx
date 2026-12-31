@@ -24,6 +24,7 @@ import {
   getRouteApi,
   useNavigate,
   useParams,
+  useRouterState,
 } from '../src'
 import type { RouterHistory } from '../src'
 
@@ -1366,6 +1367,82 @@ test('<Navigate> navigates only once in <StrictMode>', async () => {
 
   expect(await screen.findByTestId('posts-title')).toBeInTheDocument()
   expect(navigateSpy.mock.calls.length).toBe(1)
+})
+
+test('<Navigate> navigates only once when its parent renders again', async () => {
+  const beforeLoad = vi.fn(() => new Promise<void>((r) => setTimeout(r, 30)))
+  let renderAgain!: () => void
+  const rootRoute = createRootRoute()
+
+  const indexRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/',
+    component: function Index() {
+      const [renders, setRenders] = React.useState(0)
+      renderAgain = () => setRenders((count) => count + 1)
+      return (
+        <>
+          <span>Rendered {renders}</span>
+          <Navigate to="/posts" />
+        </>
+      )
+    },
+  })
+
+  const postsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/posts',
+    beforeLoad,
+    component: () => <h1>Posts</h1>,
+  })
+
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([indexRoute, postsRoute]),
+    history,
+  })
+
+  render(<RouterProvider router={router} />)
+  expect(await screen.findByText('Rendered 0')).toBeInTheDocument()
+  await vi.waitFor(() => expect(beforeLoad).toHaveBeenCalledTimes(1))
+  // For example the answer of a request that the page has started.
+  act(() => renderAgain())
+  expect(screen.getByText('Rendered 1')).toBeInTheDocument()
+
+  expect(await screen.findByText('Posts')).toBeInTheDocument()
+  expect(beforeLoad).toHaveBeenCalledTimes(1)
+})
+
+test('<Navigate> navigates only once when the navigation renders its parent again', async () => {
+  let renders = 0
+  const rootRoute = createRootRoute()
+
+  const indexRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/',
+    component: function Index() {
+      useRouterState()
+      // An endless loop would stop the test runner.
+      return ++renders < 20 && <Navigate to="/posts" />
+    },
+  })
+
+  const postsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/posts',
+    component: () => <h1>Posts</h1>,
+  })
+
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([indexRoute, postsRoute]),
+    history,
+  })
+  const navigateSpy = vi.spyOn(router, 'navigate')
+
+  render(<RouterProvider router={router} />)
+
+  expect(await screen.findByText('Posts')).toBeInTheDocument()
+  expect(renders).toBeGreaterThan(1)
+  expect(navigateSpy).toHaveBeenCalledTimes(1)
 })
 
 test.each([true, false])(
