@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798705961221,
+  "lastUpdate": 1798748869702,
   "repoUrl": "https://github.com/TanStack/router",
   "entries": {
     "Benchmark": [
@@ -33640,6 +33640,138 @@ window.BENCHMARK_DATA = {
             "value": 152538,
             "unit": "bytes",
             "extra": "raw=152656; initial_brotli=47664; brotli=47784; initial_gzip=53686; gzip=53816"
+          },
+          {
+            "name": "vue-start.minimal",
+            "value": 189785,
+            "unit": "bytes",
+            "extra": "raw=189903; initial_brotli=61049; brotli=61151; initial_gzip=68354; gzip=68482"
+          },
+          {
+            "name": "vue-start.full",
+            "value": 201964,
+            "unit": "bytes",
+            "extra": "raw=202082; initial_brotli=64374; brotli=64476; initial_gzip=72250; gzip=72378"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "6340397+schiller-manuel@users.noreply.github.com",
+            "name": "Manuel Schiller",
+            "username": "schiller-manuel"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "bc968cd060f5dc3239db11be523bbcb1c1078ce8",
+          "message": "fix(start): load imported CSS with a nonce-only style-src (#9500)\n\n* fix(start): load the CSS of lazy routes with a nonce-only style-src\n\nWith a `style-src` that only allows the nonce, the browser blocked the CSS\nfile of a lazy route, because the bundler added its `<link>` without the\nnonce. The route showed the error component.\n\n- Vite reads the `nonce` attribute of the `csp-nonce` tag. We only wrote\n  `content`.\n- Rspack doesn't read the tag. With Rsbuild, every client entry now starts\n  with a line that passes the nonce to Rspack's runtime.\n\nVue doesn't write the tag yet, so it isn't fixed.\n\nCo-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>\nCopilot-Session: dca74529-4437-452f-8e47-cac3d3401b32\n\n* fix(start-plugin-core): set the nonce with import.meta.rspackNonce\n\nA plain file now runs before the client entry and sets the nonce with\nRspack's current API. It replaces the data URI in `preEntry` and the\ndeprecated `__webpack_nonce__`, and an app's own `preEntry` is kept.\n\nThe `@rsbuild/core` peer is now `^2.1.2`, the first version whose Rspack\nhas the new API.\n\nCo-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>\nCopilot-Session: dca74529-4437-452f-8e47-cac3d3401b32\n\n* test(start): rename the CSP test route and wait for hydration\n\nThe route isn't lazy in the router's sense. Start splits every route's\ncomponent, and the CSS it imports goes with it.\n\nThe test now waits for a marker instead of a link that only exists after\nhydration. A click before hydration loads the page from the server, which\nadds the nonce itself, so the test would pass without the fix.\n\nCo-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>\nCopilot-Session: dca74529-4437-452f-8e47-cac3d3401b32\n\n---------\n\nCo-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>\nCopilot-Session: dca74529-4437-452f-8e47-cac3d3401b32",
+          "timestamp": "2026-12-31T21:25:07+01:00",
+          "tree_id": "775e98f250598b5152901f4761cdc7a6a3b6f97e",
+          "url": "https://github.com/TanStack/router/commit/bc968cd060f5dc3239db11be523bbcb1c1078ce8"
+        },
+        "date": 1798748867264,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "react-router.minimal",
+            "value": 294338,
+            "unit": "bytes",
+            "extra": "raw=294472; initial_brotli=82144; brotli=82242; initial_gzip=94476; gzip=94614"
+          },
+          {
+            "name": "react-router.full",
+            "value": 306186,
+            "unit": "bytes",
+            "extra": "raw=306320; initial_brotli=85277; brotli=85376; initial_gzip=98049; gzip=98187"
+          },
+          {
+            "name": "solid-router.minimal",
+            "value": 94317,
+            "unit": "bytes",
+            "extra": "raw=94432; initial_brotli=30789; brotli=30903; initial_gzip=33952; gzip=34079"
+          },
+          {
+            "name": "solid-router.full",
+            "value": 109392,
+            "unit": "bytes",
+            "extra": "raw=109507; initial_brotli=35227; brotli=35341; initial_gzip=38905; gzip=39033"
+          },
+          {
+            "name": "vue-router.minimal",
+            "value": 137263,
+            "unit": "bytes",
+            "extra": "raw=137381; initial_brotli=45858; brotli=45953; initial_gzip=50608; gzip=50735"
+          },
+          {
+            "name": "vue-router.full",
+            "value": 155833,
+            "unit": "bytes",
+            "extra": "raw=155951; initial_brotli=50869; brotli=50982; initial_gzip=56310; gzip=56434"
+          },
+          {
+            "name": "react-start.minimal",
+            "value": 337709,
+            "unit": "bytes",
+            "extra": "raw=337843; initial_brotli=94324; brotli=94453; initial_gzip=108956; gzip=109096"
+          },
+          {
+            "name": "react-start.query-integration",
+            "value": 364942,
+            "unit": "bytes",
+            "extra": "raw=365076; initial_brotli=100915; brotli=101015; initial_gzip=116466; gzip=116606"
+          },
+          {
+            "name": "react-start.deferred-hydration",
+            "value": 337747,
+            "unit": "bytes",
+            "extra": "raw=339232; initial_brotli=94364; brotli=95118; initial_gzip=108977; gzip=109825"
+          },
+          {
+            "name": "react-start.full",
+            "value": 347517,
+            "unit": "bytes",
+            "extra": "raw=347651; initial_brotli=97287; brotli=97418; initial_gzip=112194; gzip=112335"
+          },
+          {
+            "name": "react-start.rsbuild.minimal",
+            "value": 334597,
+            "unit": "bytes",
+            "extra": "raw=334780; initial_brotli=93907; brotli=94035; initial_gzip=109257; gzip=109418"
+          },
+          {
+            "name": "react-start.rsbuild.minimal-iife",
+            "value": 335773,
+            "unit": "bytes",
+            "extra": "raw=335954; initial_brotli=94314; brotli=94449; initial_gzip=109740; gzip=109900"
+          },
+          {
+            "name": "react-start.rsbuild.full",
+            "value": 345005,
+            "unit": "bytes",
+            "extra": "raw=345188; initial_brotli=96878; brotli=97006; initial_gzip=112862; gzip=113023"
+          },
+          {
+            "name": "solid-start.minimal",
+            "value": 137328,
+            "unit": "bytes",
+            "extra": "raw=137446; initial_brotli=43260; brotli=43381; initial_gzip=48554; gzip=48684"
+          },
+          {
+            "name": "solid-start.deferred-hydration",
+            "value": 137434,
+            "unit": "bytes",
+            "extra": "raw=144986; initial_brotli=43372; brotli=46267; initial_gzip=48622; gzip=51827"
+          },
+          {
+            "name": "solid-start.full",
+            "value": 152509,
+            "unit": "bytes",
+            "extra": "raw=152627; initial_brotli=47681; brotli=47799; initial_gzip=53677; gzip=53803"
           },
           {
             "name": "vue-start.minimal",
