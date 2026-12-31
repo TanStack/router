@@ -36,7 +36,7 @@ import {
 const router = createRouter({
   // ...
   parseSearch: parseSearchWith(JSON.parse),
-  stringifySearch: stringifySearchWith(JSON.stringify),
+  stringifySearch: stringifySearchWith(JSON.stringify, JSON.parse),
 })
 ```
 
@@ -52,11 +52,13 @@ import {
 const router = createRouter({
   // ...
   parseSearch: parseSearchWith(JSON.parse),
-  stringifySearch: stringifySearchWith(JSON.stringify),
+  stringifySearch: stringifySearchWith(JSON.stringify, JSON.parse),
 })
 ```
 
 <!-- ::end:framework -->
+
+`stringifySearchWith` takes an optional second `parser` argument. When provided, string values that the parser can parse (e.g. `"123"` or `"true"` with `JSON.parse`) are passed through `stringify` too, so they stay strings after `parseSearch` runs. Without it, `{ id: '123' }` is written as `?id=123` and read back as the number `123`.
 
 However, this default behavior may not be suitable for all use cases. For example, you may want to use a different serialization format, such as base64 encoding, or you may want to use a purpose-built serialization/deserialization library, like [query-string](https://github.com/sindresorhus/query-string), [JSURL2](https://github.com/wmertens/jsurl2), or [Zipson](https://jgranstrom.github.io/zipson/).
 
