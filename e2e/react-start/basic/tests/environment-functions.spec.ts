@@ -17,6 +17,7 @@ test('a server-only loader works on the server but rejects client navigation', a
   await expect(page.getByTestId('execution-result')).toHaveText(
     'Read on the server',
   )
+  await expect(page.getByTestId('execution-rpc-hydrated')).toBeAttached()
   await page
     .getByRole('link', { name: 'Call the server-only helper directly' })
     .click()
@@ -33,6 +34,7 @@ test('a server function preserves the loader result on direct requests and navig
     expect(await direct.text()).toContain('Read on the server')
   }
   await page.goto('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
   await page
     .getByRole('link', { name: 'Server function loader', exact: true })
     .click()

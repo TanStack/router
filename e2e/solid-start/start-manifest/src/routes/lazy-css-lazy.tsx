@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, createFileRoute } from '@tanstack/solid-router'
 import { Suspense, lazy } from 'solid-js'
 
 const LazySharedWidget = lazy(() => import('~/components/SharedWidgetLazy'))
@@ -11,6 +11,9 @@ function LazyCssLazyRoute() {
   return (
     <section>
       <h1 data-testid="lazy-css-lazy-heading">Lazy CSS Repro - Lazy Route</h1>
+      <ClientOnly>
+        <span data-testid="lazy-css-lazy-hydrated" hidden />
+      </ClientOnly>
       <p>
         This route renders the same widget through a lazy component so the CSS
         only exists behind a dynamic import boundary.

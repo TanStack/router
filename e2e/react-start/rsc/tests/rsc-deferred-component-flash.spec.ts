@@ -1,6 +1,5 @@
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
-import { waitForHydration } from './hydration'
 
 /**
  * RSC Deferred Component Flash Prevention Tests
@@ -74,7 +73,7 @@ test.describe('RSC Deferred Component Flash Prevention', () => {
     await expect(page.getByTestId('rsc-basic-content')).toBeVisible({
       timeout: 10000,
     })
-    await waitForHydration(page)
+    await expect(page.getByTestId('rsc-basic-hydrated')).toBeAttached()
 
     // Navigate to deferred component route
     await page.getByTestId('nav-deferred-component').click()
@@ -149,7 +148,7 @@ test.describe('RSC Deferred Component Flash Prevention', () => {
     // Start at home
     await page.goto('/')
     await page.waitForURL('/')
-    await waitForHydration(page)
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
     await page.evaluate(() => {
       ;(window as any).__navigation_marker__ = 'client-side-navigation'

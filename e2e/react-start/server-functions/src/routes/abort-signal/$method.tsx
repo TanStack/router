@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'
 import { getRequest } from '@tanstack/react-start/server'
 import React from 'react'
@@ -53,6 +53,9 @@ function RouteComponent() {
   }
   return (
     <div>
+      <ClientOnly>
+        <span data-testid="abort-signal-hydrated" hidden />
+      </ClientOnly>
       <button
         data-testid="run-with-abort-btn"
         onClick={async () => {

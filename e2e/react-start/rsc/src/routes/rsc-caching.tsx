@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createFileRoute, useRouter } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute, useRouter } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { renderServerComponent } from '@tanstack/react-start/rsc'
 import {
@@ -130,6 +130,9 @@ function RscCachingComponent() {
       <h1 data-testid="rsc-caching-title" style={pageStyles.title}>
         Analytics Widget - RSC Caching
       </h1>
+      <ClientOnly>
+        <span data-testid="rsc-caching-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         This example tests RSC caching behavior. The route has a 10 second
         staleTime. Navigate away and back quickly - you'll see cached data. Wait

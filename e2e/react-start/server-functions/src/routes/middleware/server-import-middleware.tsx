@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createMiddleware, createServerFn } from '@tanstack/react-start'
 import { getRequestHeaders } from '@tanstack/react-start/server'
 import React from 'react'
@@ -59,6 +59,9 @@ function RouteComponent() {
   return (
     <div>
       <h2>Server Import in Middleware Test</h2>
+      <ClientOnly>
+        <span data-testid="server-import-hydrated" hidden />
+      </ClientOnly>
       <p>
         This test verifies that server-only imports (getRequestHeaders) inside
         createMiddleware().server() are properly stripped from the client build.

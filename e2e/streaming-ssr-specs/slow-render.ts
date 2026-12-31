@@ -32,7 +32,7 @@ test.describe('Slow render (render takes longer than serialization)', () => {
 
   testWithHydration('hydration works after slow render', async ({ page }) => {
     await page.goto('/slow-render')
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('route-hydrated')).toBeAttached()
 
     // Wait for content and verify server source
     await expect(page.getByTestId('slow-component-1')).toBeVisible()
@@ -43,7 +43,7 @@ test.describe('Slow render (render takes longer than serialization)', () => {
 
   test('client-side navigation works', async ({ page }) => {
     await page.goto('/')
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('route-hydrated')).toBeAttached()
 
     // Navigate via nav link
     await page.getByRole('link', { name: 'Slow Render' }).first().click()

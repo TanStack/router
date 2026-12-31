@@ -1,4 +1,4 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/(tests)/nested-scroll-carry-over-a')({
   component: Component,
@@ -28,6 +28,9 @@ function Component() {
   return (
     <div className="grid gap-4 p-2">
       <h3>nested-scroll-carry-over-a</h3>
+      <ClientOnly>
+        <span data-testid="carry-over-a-hydrated" hidden />
+      </ClientOnly>
       <Link
         to="/nested-scroll-carry-over-b"
         data-testid="nested-scroll-carry-over-link"

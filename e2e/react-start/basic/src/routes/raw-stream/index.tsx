@@ -1,4 +1,4 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/raw-stream/')({
   component: RawStreamIndex,
@@ -7,6 +7,9 @@ export const Route = createFileRoute('/raw-stream/')({
 function RawStreamIndex() {
   return (
     <div>
+      <ClientOnly>
+        <span data-testid="raw-stream-hydrated" hidden />
+      </ClientOnly>
       <p>Select a test category above to begin testing.</p>
       <ul className="list-disc pl-6 mt-4 space-y-2">
         <li>

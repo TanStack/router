@@ -1,5 +1,5 @@
 import { defineComponent } from 'vue'
-import { Link, createFileRoute } from '@tanstack/vue-router'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/vue-router'
 import { z } from 'zod'
 
 const cookieSchema = z
@@ -10,14 +10,19 @@ const RouteComponent = defineComponent({
   setup() {
     const search = Route.useSearch()
     return () => (
-      <Link
-        data-testid="link-to-set"
-        from="/cookies/"
-        to="./set"
-        search={search.value}
-      >
-        got to route that sets the cookies with {JSON.stringify(search.value)}
-      </Link>
+      <>
+        <Link
+          data-testid="link-to-set"
+          from="/cookies/"
+          to="./set"
+          search={search.value}
+        >
+          got to route that sets the cookies with {JSON.stringify(search.value)}
+        </Link>
+        <ClientOnly>
+          <span data-testid="cookies-hydrated" hidden />
+        </ClientOnly>
+      </>
     )
   },
 })

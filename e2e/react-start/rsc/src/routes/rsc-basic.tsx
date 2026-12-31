@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { getBasicServerComponent } from '~/utils/basicServerComponent'
 import { formatTime, pageStyles } from '~/utils/styles'
 
@@ -27,6 +27,9 @@ function RscBasicComponent() {
       <h1 data-testid="rsc-basic-title" style={pageStyles.title}>
         User Profile Card
       </h1>
+      <ClientOnly>
+        <span data-testid="rsc-basic-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         This example shows a simple RSC with no client interaction. The user
         profile is fetched and rendered entirely on the server. Notice the

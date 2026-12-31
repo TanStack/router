@@ -9,7 +9,7 @@ test.use({
 test('Navigating to post', async ({ page }) => {
   await page.goto('/')
 
-  await page.waitForURL('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
   await page.getByRole('link', { name: 'Posts' }).click()
   await page.getByRole('link', { name: 'sunt aut facere repe' }).click()
@@ -20,7 +20,7 @@ test('Navigating to post', async ({ page }) => {
 test('Navigating to user', async ({ page }) => {
   await page.goto('/')
 
-  await page.waitForURL('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
   await page.getByRole('link', { name: 'Users' }).click()
   await page.getByRole('link', { name: 'Leanne Graham' }).click()
@@ -30,7 +30,7 @@ test('Navigating to user', async ({ page }) => {
 test('Navigating nested layouts', async ({ page }) => {
   await page.goto('/')
 
-  await page.waitForURL('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
   await page.getByRole('link', { name: 'Layout', exact: true }).click()
 
@@ -47,7 +47,7 @@ test('Navigating nested layouts', async ({ page }) => {
 test('client side navigating to a route with scripts', async ({ page }) => {
   await page.goto('/')
 
-  await page.waitForURL('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
   await page.getByRole('link', { name: 'Scripts', exact: true }).click()
   await expect(page.getByTestId('scripts-test-heading')).toBeInViewport()
   await page.waitForFunction(() => (window as any).SCRIPT_1 === true)
@@ -66,7 +66,7 @@ test('directly going to a route with scripts', async ({ page }) => {
 test('Navigating to a not-found route', async ({ page }) => {
   await page.goto('/')
 
-  await page.waitForURL('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
   await page.getByRole('link', { name: 'This Route Does Not Exist' }).click()
   await page.getByRole('link', { name: 'Start Over' }).click()
@@ -76,7 +76,7 @@ test('Navigating to a not-found route', async ({ page }) => {
 test('Should change title on client side navigation', async ({ page }) => {
   await page.goto('/')
 
-  await page.waitForURL('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
   await page.getByRole('link', { name: 'Posts' }).click()
 

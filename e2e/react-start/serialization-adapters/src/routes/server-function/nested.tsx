@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { useState } from 'react'
 import type { NestedOuter } from '~/data'
@@ -17,6 +17,9 @@ function RouteComponent() {
 
   return (
     <div>
+      <ClientOnly>
+        <span data-testid="nested-hydrated" hidden />
+      </ClientOnly>
       <button
         data-testid="server-function-trigger"
         onClick={() => serverFnReturningNested().then(setNestedResponse)}

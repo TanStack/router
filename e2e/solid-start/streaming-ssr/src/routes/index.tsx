@@ -1,4 +1,4 @@
-import { Link, createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/solid-router'
 
 export const Route = createFileRoute('/')({
   component: Index,
@@ -8,6 +8,9 @@ function Index() {
   return (
     <div style={{ padding: '20px' }}>
       <h1 data-testid="index-title">Streaming SSR Test Scenarios</h1>
+      <ClientOnly>
+        <span data-testid="route-hydrated" hidden />
+      </ClientOnly>
       <p>This e2e project tests various SSR streaming scenarios:</p>
       <ul>
         <li>

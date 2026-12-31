@@ -6,7 +6,7 @@ test('layout with useQuery renders child after client navigation', async ({
 }) => {
   await page.goto('/')
   await expect(page.getByText('👉 To page2')).toBeVisible()
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
   await page.getByText('👉 To page2').click()
 

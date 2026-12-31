@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, createFileRoute } from '@tanstack/solid-router'
 import {
   createClientOnlyFn,
   createServerFn,
@@ -50,6 +50,9 @@ function RouteComponent() {
 
   return (
     <div>
+      <ClientOnly>
+        <span data-testid="env-only-hydrated" hidden />
+      </ClientOnly>
       <button onClick={handleClick} data-testid="test-env-only-results-btn">
         Run
       </button>

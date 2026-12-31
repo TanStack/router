@@ -1,4 +1,4 @@
-import { Await, createFileRoute } from '@tanstack/solid-router'
+import { Await, ClientOnly, createFileRoute } from '@tanstack/solid-router'
 import { createServerFn } from '@tanstack/solid-start'
 import { Suspense } from 'solid-js'
 import {
@@ -44,6 +44,9 @@ function SlowRender() {
   return (
     <div style={{ padding: '20px' }}>
       <h2>Slow Render Test</h2>
+      <ClientOnly>
+        <span data-testid="route-hydrated" hidden />
+      </ClientOnly>
       <p>Tests when render takes longer than serialization.</p>
       <div data-testid="quick-data">
         Quick: {data().quickData.name} @ {data().quickData.timestamp}

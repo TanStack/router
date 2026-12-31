@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { m } from '@/paraglide/messages.js'
 import { createServerFn } from '@tanstack/react-start'
 
@@ -23,6 +23,9 @@ function Home() {
   return (
     <div className="p-2">
       <h2>Message from loader: {messageFromLoader}</h2>
+      <ClientOnly>
+        <span data-testid="home-hydrated" hidden />
+      </ClientOnly>
       <h2>Server function message: {serverFunctionMessage}:</h2>
       <h2>{m.example_message({ username: 'John Doe' })}</h2>
     </div>

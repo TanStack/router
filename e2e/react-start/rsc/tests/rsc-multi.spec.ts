@@ -48,6 +48,8 @@ test.describe('RSC Multi Tests - Multiple RSCs with mixed slots', () => {
     await page.goto('/')
     await expect(page.getByTestId('main-nav')).toBeVisible()
 
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
+
     // Navigate to multi RSC page
     await page.getByTestId('nav-multi').click()
     await page.waitForURL('/rsc-multi')

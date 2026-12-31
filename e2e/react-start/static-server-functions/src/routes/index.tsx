@@ -1,4 +1,4 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { staticFunctionMiddleware } from '@tanstack/start-static-server-functions'
 
@@ -18,6 +18,9 @@ function Home() {
   return (
     <div>
       <h1 data-testid="index-heading">Home</h1>
+      <ClientOnly>
+        <span data-testid="home-hydrated" hidden />
+      </ClientOnly>
       <p data-testid="index-message">{data.message}</p>
       <Link to="/posts" data-testid="link-to-posts">
         Go to Posts

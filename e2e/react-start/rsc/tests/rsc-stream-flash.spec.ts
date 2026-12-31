@@ -1,6 +1,5 @@
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
-import { waitForHydration } from './hydration'
 
 /**
  * RSC Stream Flash Prevention Tests
@@ -58,7 +57,7 @@ test.describe('RSC Stream Flash Prevention', () => {
   test('no flash when RSCs stream via ReadableStream', async ({ page }) => {
     await page.goto('/rsc-stream-readable')
     await page.waitForURL('/rsc-stream-readable')
-    await waitForHydration(page)
+    await expect(page.getByTestId('stream-readable-hydrated')).toBeAttached()
 
     // Start streaming and monitor for flash on notification elements
     const flashDetected = await monitorElementsForFlash(
@@ -83,7 +82,7 @@ test.describe('RSC Stream Flash Prevention', () => {
   test('no flash when RSCs stream via async generator', async ({ page }) => {
     await page.goto('/rsc-stream-generator')
     await page.waitForURL('/rsc-stream-generator')
-    await waitForHydration(page)
+    await expect(page.getByTestId('stream-generator-hydrated')).toBeAttached()
 
     const flashDetected = await monitorElementsForFlash(
       page,
@@ -125,7 +124,7 @@ test.describe('RSC Stream Flash Prevention', () => {
   test('streamed RSCs have SERVER COMPONENT badge', async ({ page }) => {
     await page.goto('/rsc-stream-readable')
     await page.waitForURL('/rsc-stream-readable')
-    await waitForHydration(page)
+    await expect(page.getByTestId('stream-readable-hydrated')).toBeAttached()
 
     // Start streaming
     await page.getByTestId('start-stream-btn').click()
@@ -148,7 +147,7 @@ test.describe('RSC Stream Flash Prevention', () => {
   test('client interactivity works on streamed RSCs', async ({ page }) => {
     await page.goto('/rsc-stream-readable')
     await page.waitForURL('/rsc-stream-readable')
-    await waitForHydration(page)
+    await expect(page.getByTestId('stream-readable-hydrated')).toBeAttached()
 
     // Start streaming
     await page.getByTestId('start-stream-btn').click()
@@ -160,7 +159,6 @@ test.describe('RSC Stream Flash Prevention', () => {
     await expect(page.getByTestId('expand-btn-0')).toBeVisible({
       timeout: 5000,
     })
-    await expect(page.getByTestId('expand-btn-0')).toBeEnabled()
     await page.getByTestId('expand-btn-0').click()
 
     // Expanded content should appear without flash

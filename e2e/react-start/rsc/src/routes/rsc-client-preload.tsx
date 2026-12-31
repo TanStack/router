@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { formatTime, pageStyles } from '~/utils/styles'
 import { getClientPreloadServerComponent } from '~/utils/clientPreloadServerComponent'
 
@@ -32,6 +32,9 @@ function RscClientPreloadComponent() {
       <h1 data-testid="rsc-client-preload-page-title" style={pageStyles.title}>
         Client Component Preload Test
       </h1>
+      <ClientOnly>
+        <span data-testid="client-preload-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         This page tests that when a server component contains a client component
         with CSS modules, both the JS and CSS are preloaded in the document head

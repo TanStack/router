@@ -8,6 +8,9 @@ test('preserves absent and explicit sendContext through SSR and client calls', a
   await expect(page.getByTestId('send-context-loader')).toHaveText(
     'absent,empty,nonempty,accessors',
   )
+  await expect(
+    page.getByTestId('send-context-contract-hydrated'),
+  ).toBeAttached()
   await page.getByTestId('invoke-send-context-contract').click()
   await expect(page.getByTestId('send-context-client')).toHaveText(
     'absent,empty,nonempty,accessors',

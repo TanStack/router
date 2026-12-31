@@ -1,4 +1,4 @@
-import { Link, createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/solid-router'
 import { Suspense } from 'solid-js'
 import { queryOptions, useQuery } from '@tanstack/solid-query'
 import { z } from 'zod'
@@ -34,6 +34,9 @@ function TransitionPage() {
   return (
     <Suspense fallback="Loading...">
       <div class="p-2">
+        <ClientOnly>
+          <span data-testid="count-query-hydrated" hidden />
+        </ClientOnly>
         <Link
           data-testid="increase-button"
           class="border bg-gray-50 px-3 py-1"

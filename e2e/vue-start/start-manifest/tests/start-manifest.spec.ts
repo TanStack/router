@@ -166,7 +166,7 @@ test('SSR and client navigation keep CSS module styles correct without hydration
   await page.goto(routeOneUrl)
 
   await expect(page.getByTestId('route-r1-card')).toBeVisible()
-  await expect(page.getByTestId('hydration-marker')).toBeVisible()
+  await expect(page.getByTestId('r1-hydrated')).toBeAttached()
 
   await expect
     .poll(async () => {
@@ -352,6 +352,7 @@ test('shared CSS chunk persists across client-side nav', async ({
     page.locator('head link[rel="stylesheet"][href*="SharedCard"]'),
   ).toHaveCount(1)
 
+  await expect(page.getByTestId('a-hydrated')).toBeAttached()
   await page.getByTestId('nav-/b').click()
   await page.waitForURL('**/b')
   await expect(page.getByTestId('page-b')).toBeVisible()
@@ -375,7 +376,7 @@ test('shared widget CSS stays applied when navigating from static to lazy route'
   await expect(widget).toHaveCSS('background-color', SHARED_WIDGET_BG)
   await expect(widget).toHaveCSS('border-top-color', SHARED_WIDGET_BORDER)
 
-  await expect(page.getByTestId('lazy-css-static-hydrated')).toBeVisible()
+  await expect(page.getByTestId('lazy-css-static-hydrated')).toBeAttached()
 
   await page.getByTestId('nav-/lazy-css-lazy').click()
   await page.waitForURL('**/lazy-css-lazy')
@@ -398,6 +399,7 @@ test('shared widget CSS stays applied when navigating from lazy to static route'
   await expect(widget).toHaveCSS('background-color', SHARED_WIDGET_BG)
   await expect(widget).toHaveCSS('border-top-color', SHARED_WIDGET_BORDER)
 
+  await expect(page.getByTestId('lazy-css-lazy-hydrated')).toBeAttached()
   await page.getByTestId('nav-/lazy-css-static').click()
   await page.waitForURL('**/lazy-css-static')
   // The URL updates before the lazy route unmounts, and both routes render
@@ -427,7 +429,7 @@ test('shared widget CSS persists after navigating away from lazy and back', asyn
   baseURL,
 }) => {
   await page.goto(buildUrl(baseURL!, '/lazy-css-static'))
-  await expect(page.getByTestId('lazy-css-static-hydrated')).toBeVisible()
+  await expect(page.getByTestId('lazy-css-static-hydrated')).toBeAttached()
 
   const widget = page.getByTestId('shared-widget')
 

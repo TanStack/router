@@ -36,6 +36,7 @@ test.describe('selective ssr', () => {
     page,
   }) => {
     await page.goto('/')
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
     await page.getByTestId('issue-4614-cached-link').hover()
 
     await expect
@@ -74,6 +75,7 @@ test.describe('selective ssr', () => {
     page,
   }) => {
     await page.goto('/')
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
     await page.getByTestId('issue-4614-reload-link').hover()
 
     await expect
@@ -110,6 +112,7 @@ test.describe('selective ssr', () => {
   for (let i = 0; i < testCount; i++) {
     test(`run test ${i}`, async ({ page }) => {
       await page.goto('/')
+      await expect(page.getByTestId('home-hydrated')).toBeAttached()
       const testId = `testcase-${i}-link`
       await page.getByTestId(testId).click()
 

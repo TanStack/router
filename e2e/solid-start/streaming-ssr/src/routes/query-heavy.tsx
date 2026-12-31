@@ -1,5 +1,5 @@
 import { queryOptions, useQuery } from '@tanstack/solid-query'
-import { createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, createFileRoute } from '@tanstack/solid-router'
 import { Suspense } from 'solid-js'
 
 import {
@@ -74,6 +74,9 @@ function QueryHeavy() {
   return (
     <div style={{ padding: '20px' }}>
       <h2>Query Heavy Test (9 useQuery calls)</h2>
+      <ClientOnly>
+        <span data-testid="route-hydrated" hidden />
+      </ClientOnly>
       <p>Tests multiple useQuery with mixed sync/async queryFn.</p>
       <p>
         All queries should show "source: server" if SSR streaming works

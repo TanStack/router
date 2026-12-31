@@ -1,4 +1,4 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/react-router'
 import { createClientOnlyFn } from '@tanstack/react-start'
 
 const isAuthed = createClientOnlyFn(
@@ -29,6 +29,9 @@ function Article() {
 
   return (
     <div>
+      <ClientOnly>
+        <span data-testid="issue-6221-article-hydrated" hidden />
+      </ClientOnly>
       <Link to="/issue-6221/dashboard" data-testid="issue-6221-dashboard-link">
         Dashboard
       </Link>

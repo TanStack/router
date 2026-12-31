@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { CompositeComponent } from '@tanstack/react-start/rsc'
 import { getProductDetailComponent } from '~/utils/serverComponents'
@@ -38,6 +38,9 @@ function ProductPage() {
   return (
     <div data-testid="rsc-query-page" style={pageStyles.container}>
       <h1 style={pageStyles.title}>Product Detail Page</h1>
+      <ClientOnly>
+        <span data-testid="rsc-query-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         This page demonstrates RSC + React Query integration. The product info
         is rendered on the server (blue), while interactive elements are

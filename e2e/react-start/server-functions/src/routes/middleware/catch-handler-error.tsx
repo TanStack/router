@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createMiddleware, createServerFn } from '@tanstack/react-start'
 import { useState } from 'react'
 
@@ -45,6 +45,9 @@ function RouteComponent() {
       <h1 data-testid="catch-handler-error-title">
         Middleware Error Catching Test
       </h1>
+      <ClientOnly>
+        <span data-testid="catch-handler-error-hydrated" hidden />
+      </ClientOnly>
       <p className="mt-2">
         This tests that middleware can catch and transform errors thrown by
         server function handlers

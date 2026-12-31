@@ -71,7 +71,7 @@ export const getProductDetailComponent = createServerFn({ method: 'GET' })
             style={{ fontSize: '12px', color: '#64748b' }}
             data-testid="rsc-server-timestamp"
           >
-            Fetched: {new Date(fetchedAt).toLocaleTimeString()}
+            Fetched: {new Date(fetchedAt).toISOString()}
           </span>
         </div>
 

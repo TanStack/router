@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/vue-router'
+import { ClientOnly, createFileRoute } from '@tanstack/vue-router'
 import { createServerFn } from '@tanstack/vue-start'
 import {
   getRequestHeaders,
@@ -30,6 +30,9 @@ const HeadersRouteComponent = defineComponent({
     return () => (
       <div class="p-2 m-2 grid gap-2">
         <h3>Headers Test</h3>
+        <ClientOnly>
+          <span data-testid="headers-hydrated" hidden />
+        </ClientOnly>
         <form
           class="flex flex-col gap-2"
           data-testid="serialize-formdata-form"

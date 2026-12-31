@@ -26,6 +26,7 @@ test('SSR HTML emits IIFE client scripts and classic script preloads', async ({
     page.getByRole('link', { name: 'sunt aut facere repe' }),
   ).toBeVisible()
 
+  await expect(page.getByTestId('posts-hydrated')).toBeAttached()
   await page.getByRole('link', { name: 'sunt aut facere repe' }).click()
 
   await expect(page.getByRole('heading')).toContainText('sunt aut facere')

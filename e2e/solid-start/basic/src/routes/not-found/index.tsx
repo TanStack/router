@@ -1,10 +1,13 @@
-import { Link, createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/solid-router'
 
 export const Route = createFileRoute('/not-found/')({
   component: () => {
     const preload = Route.useSearch({ select: (s) => s.preload })
     return (
       <div>
+        <ClientOnly>
+          <span data-testid="not-found-hydrated" hidden />
+        </ClientOnly>
         <div class="mb-2">
           <Link
             from={Route.fullPath}

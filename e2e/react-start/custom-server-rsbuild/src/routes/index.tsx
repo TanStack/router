@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { useState } from 'react'
 
@@ -26,6 +26,9 @@ function ServerFnsComponent() {
   return (
     <div className="p-2">
       <h3>Server Functions</h3>
+      <ClientOnly>
+        <span data-testid="home-hydrated" hidden />
+      </ClientOnly>
 
       <section className="mt-2">
         <h4>Loader (SSR)</h4>

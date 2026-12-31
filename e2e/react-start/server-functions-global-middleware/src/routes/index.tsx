@@ -1,4 +1,4 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/')({
   component: Home,
@@ -10,6 +10,9 @@ function Home() {
       <h1 className="font-bold text-lg">
         Global Middleware Deduplication E2E Tests
       </h1>
+      <ClientOnly>
+        <span data-testid="home-hydrated" hidden />
+      </ClientOnly>
       <p className="text-gray-600 mb-4">
         Tests for issue #5239: global request middleware is executed multiple
         times for single request

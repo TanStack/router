@@ -1,11 +1,14 @@
 import { defineComponent } from 'vue'
-import { Link, createFileRoute } from '@tanstack/vue-router'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/vue-router'
 
 const RouteComponent = defineComponent({
   setup() {
     const preload = Route.useSearch({ select: (s) => s.preload })
     return () => (
       <div>
+        <ClientOnly>
+          <span data-testid="redirect-hydrated" hidden />
+        </ClientOnly>
         <div class="mb-2">
           <Link
             from={Route.fullPath}

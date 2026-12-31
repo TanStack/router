@@ -1,6 +1,5 @@
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
-import { waitForHydration } from './hydration'
 
 test.describe('RSC Slot Arg Tests - JSX element argument', () => {
   test('Client slot receives and renders JSX arg from server', async ({
@@ -8,7 +7,7 @@ test.describe('RSC Slot Arg Tests - JSX element argument', () => {
   }) => {
     await page.goto('/rsc-slot-jsx-args')
     await page.waitForURL('/rsc-slot-jsx-args')
-    await waitForHydration(page)
+    await expect(page.getByTestId('slot-jsx-args-hydrated')).toBeAttached()
 
     await expect(page.getByTestId('rsc-jsx-args-server')).toBeVisible()
     await expect(page.getByTestId('rsc-jsx-args-client')).toBeVisible()

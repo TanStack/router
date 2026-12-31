@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, createFileRoute } from '@tanstack/solid-router'
 import * as Solid from 'solid-js'
 
 import { createServerFn } from '@tanstack/solid-start'
@@ -40,6 +40,9 @@ export function SerializeFormDataFnCall() {
   return (
     <div class="p-2 m-2 grid gap-2">
       <h3>Serialize FormData Fn POST Call</h3>
+      <ClientOnly>
+        <span data-testid="serialize-form-data-hydrated" hidden />
+      </ClientOnly>
       <div class="overflow-y-auto">
         It should return{' '}
         <code>

@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/navigate-test')({
   component: NavigateTest,
@@ -10,6 +10,9 @@ function NavigateTest() {
   return (
     <div className="p-2">
       <h3 data-testid="navigate-test-component">Navigate Test</h3>
+      <ClientOnly>
+        <span data-testid="navigate-test-hydrated" hidden />
+      </ClientOnly>
       <button
         data-testid="to-posts-href-with-basepath-btn"
         onClick={() =>

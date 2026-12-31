@@ -42,7 +42,7 @@ test('should navigate between locales without redirect loops', async ({
 }) => {
   // Start at English page
   await page.goto('/en')
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
   // Click the German locale button
   await page.getByRole('button', { name: 'de' }).click()

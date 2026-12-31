@@ -6,7 +6,7 @@ test('carries existing nested scroll entries to the next key', async ({
   page,
 }) => {
   await page.goto('/nested-scroll-carry-over-a')
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('carry-over-a-hydrated')).toBeAttached()
   await expect(
     page.getByRole('heading', { name: 'nested-scroll-carry-over-a' }),
   ).toBeVisible()
@@ -131,7 +131,7 @@ test('restores carried nested scroll after search navigation and browser back', 
   page,
 }) => {
   await page.goto('/nested-scroll-search')
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('nested-scroll-search-hydrated')).toBeAttached()
   await expect(
     page.getByRole('heading', { name: 'nested-scroll-search' }),
   ).toBeVisible()

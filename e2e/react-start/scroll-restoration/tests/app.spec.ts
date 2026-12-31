@@ -12,6 +12,7 @@ test('restores window scroll after force reload of a navigated route', async ({
   page,
 }) => {
   await page.goto('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
   await page.getByRole('link', { name: '/reset-scroll-false-a' }).click()
   await expect(
     page.getByRole('heading', { name: 'reset-scroll-false-a' }),
@@ -58,6 +59,7 @@ test('initial hard navigation to a hash scrolls to the hash target', async ({
     page,
   }) => {
     await page.goto('/')
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
     await page.getByRole('link', { name: `Head-${options.to}` }).click()
     await expect(page.getByTestId('at-the-top')).toBeInViewport()
   })
@@ -67,6 +69,7 @@ test('initial hard navigation to a hash scrolls to the hash target', async ({
     page,
   }) => {
     await page.goto('/')
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
     await page
       .getByRole('link', { name: `${options.to}#at-the-bottom` })
       .click()

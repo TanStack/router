@@ -27,7 +27,7 @@ test.describe('Nested deferred (multiple levels of deferred data)', () => {
     'hydration works with nested deferred',
     async ({ page }) => {
       await page.goto('/nested-deferred')
-      await page.waitForLoadState('networkidle')
+      await expect(page.getByTestId('route-hydrated')).toBeAttached()
 
       // Wait for all data
       await expect(page.getByTestId('level3-data')).toBeVisible({
@@ -38,7 +38,7 @@ test.describe('Nested deferred (multiple levels of deferred data)', () => {
 
   test('client-side navigation works', async ({ page }) => {
     await page.goto('/')
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('route-hydrated')).toBeAttached()
 
     // Navigate via nav link
     await page.getByRole('link', { name: 'Nested Deferred' }).first().click()

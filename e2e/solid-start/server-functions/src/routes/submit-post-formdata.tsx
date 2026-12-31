@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, createFileRoute } from '@tanstack/solid-router'
 import { createServerFn } from '@tanstack/solid-start'
 
 export const Route = createFileRoute('/submit-post-formdata')({
@@ -32,6 +32,9 @@ function SubmitPostFormDataFn() {
   return (
     <div class="p-2 m-2 grid gap-2">
       <h3>Submit POST FormData Fn Call</h3>
+      <ClientOnly>
+        <span data-testid="submit-post-formdata-hydrated" hidden />
+      </ClientOnly>
       <div class="overflow-y-auto">
         It should return navigate and return{' '}
         <code>

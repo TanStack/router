@@ -1,6 +1,5 @@
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
-import { waitForHydration } from './hydration'
 
 test.describe('RSC Link Tests', () => {
   test('RSC renders with Link component', async ({ page }) => {
@@ -25,7 +24,7 @@ test.describe('RSC Link Tests', () => {
   test('Link inside RSC navigates correctly on click', async ({ page }) => {
     await page.goto('/rsc-link')
     await page.waitForURL('/rsc-link')
-    await waitForHydration(page)
+    await expect(page.getByTestId('rsc-link-hydrated')).toBeAttached()
 
     // Verify we're on the RSC link page
     await expect(page.getByTestId('rsc-link-title')).toBeVisible()
@@ -50,7 +49,7 @@ test.describe('RSC Link Tests', () => {
     // Start from home page
     await page.goto('/')
     await page.waitForURL('/')
-    await waitForHydration(page)
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
     // Navigate to RSC link page via nav bar (need to be specific to avoid matching example cards)
     await page.getByTestId('nav-link').click()
@@ -73,7 +72,7 @@ test.describe('RSC Link Tests', () => {
   }) => {
     await page.goto('/rsc-link')
     await page.waitForURL('/rsc-link')
-    await waitForHydration(page)
+    await expect(page.getByTestId('rsc-link-hydrated')).toBeAttached()
 
     // Set a marker in window to detect full page reload
     await page.evaluate(() => {

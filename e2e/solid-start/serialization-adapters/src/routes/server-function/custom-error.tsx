@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, createFileRoute } from '@tanstack/solid-router'
 import { createServerFn } from '@tanstack/solid-start'
 import { setResponseStatus } from '@tanstack/solid-start/server'
 import { createSignal } from 'solid-js'
@@ -27,6 +27,9 @@ function RouteComponent() {
 
   return (
     <div>
+      <ClientOnly>
+        <span data-testid="custom-error-hydrated" hidden />
+      </ClientOnly>
       <button
         data-testid="server-function-valid-input"
         onClick={() =>

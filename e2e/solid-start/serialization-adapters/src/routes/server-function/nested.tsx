@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, createFileRoute } from '@tanstack/solid-router'
 import { createServerFn } from '@tanstack/solid-start'
 import { createSignal } from 'solid-js'
 import type { NestedOuter } from '~/data'
@@ -17,6 +17,9 @@ function RouteComponent() {
 
   return (
     <div>
+      <ClientOnly>
+        <span data-testid="nested-hydrated" hidden />
+      </ClientOnly>
       <button
         data-testid="server-function-trigger"
         onClick={() => serverFnReturningNested().then(setNestedResponse)}

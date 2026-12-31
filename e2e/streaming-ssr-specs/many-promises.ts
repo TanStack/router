@@ -62,7 +62,7 @@ test.describe('Many promises streaming (15 deferred)', () => {
 
   testWithHydration('hydration works with many promises', async ({ page }) => {
     await page.goto('/many-promises')
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('route-hydrated')).toBeAttached()
 
     // Wait for all promises to resolve
     await expect(page.getByTestId('very-slow-2')).toBeVisible({ timeout: 5000 })
@@ -70,7 +70,7 @@ test.describe('Many promises streaming (15 deferred)', () => {
 
   test('client-side navigation works', async ({ page }) => {
     await page.goto('/')
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('route-hydrated')).toBeAttached()
 
     // Navigate via nav link
     await page.getByRole('link', { name: 'Many Promises' }).click()

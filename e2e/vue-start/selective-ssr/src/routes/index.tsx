@@ -1,4 +1,9 @@
-import { Link, createFileRoute, linkOptions } from '@tanstack/vue-router'
+import {
+  ClientOnly,
+  Link,
+  createFileRoute,
+  linkOptions,
+} from '@tanstack/vue-router'
 
 export const Route = createFileRoute('/')({
   component: Home,
@@ -171,6 +176,9 @@ function Home() {
 
   return (
     <>
+      <ClientOnly>
+        <span data-testid="home-hydrated" hidden />
+      </ClientOnly>
       <div>
         test count: <b data-testid="test-count">{links.length}</b>
       </div>

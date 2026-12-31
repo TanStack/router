@@ -1,4 +1,4 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/redirect/$target/serverFn/')({
   component: () => (
@@ -6,6 +6,9 @@ export const Route = createFileRoute('/redirect/$target/serverFn/')({
       <h1 className="mb-4 text-4xl font-extrabold lmd:text-5xl lg:text-6xl ">
         redirect test with server functions (target {Route.useParams().target})
       </h1>
+      <ClientOnly>
+        <span data-testid="server-fn-hydrated" hidden />
+      </ClientOnly>
       <div className="mb-2">
         <Link
           from={Route.fullPath}

@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
 
 export const Route = createFileRoute('/component-hmr-lowercase-named-split')({
@@ -10,6 +10,9 @@ function component() {
 
   return (
     <main className="hmr-card flex flex-col gap-5">
+      <ClientOnly>
+        <span data-testid="route-hydrated" hidden />
+      </ClientOnly>
       <p className="hmr-marker" data-testid="component-hmr-marker">
         component-hmr-lowercase-named-split-baseline
       </p>

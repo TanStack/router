@@ -1,4 +1,9 @@
-import { createFileRoute, Link, linkOptions } from '@tanstack/react-router'
+import {
+  ClientOnly,
+  createFileRoute,
+  Link,
+  linkOptions,
+} from '@tanstack/react-router'
 import { pageStyles, colors } from '~/utils/styles'
 
 export const Route = createFileRoute('/')({
@@ -252,6 +257,9 @@ function HomeComponent() {
       <h1 data-testid="home-title" style={pageStyles.title}>
         React Server Components E2E Tests
       </h1>
+      <ClientOnly>
+        <span data-testid="home-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         These examples demonstrate RSC capabilities with clear visual
         distinction between server-rendered (blue) and client-interactive

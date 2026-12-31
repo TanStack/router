@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 
 async function goToList(page: Page) {
   await page.goto('/issue-7687')
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('issue-7687-hydrated')).toBeAttached()
   await expect(
     page.getByRole('heading', { name: 'issue-7687-list' }),
   ).toBeVisible()

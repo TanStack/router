@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, createFileRoute } from '@tanstack/solid-router'
 import { createIsomorphicFn, createServerFn } from '@tanstack/solid-start'
 import { createSignal } from 'solid-js'
 
@@ -40,6 +40,9 @@ function RouteComponent() {
 
   return (
     <div>
+      <ClientOnly>
+        <span data-testid="isomorphic-fns-hydrated" hidden />
+      </ClientOnly>
       <button onClick={handleClick} data-testid="test-isomorphic-results-btn">
         Run
       </button>

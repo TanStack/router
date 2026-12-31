@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute, Link } from '@tanstack/react-router'
 import type { CSSProperties } from 'react'
 import { getNodeModuleClientServerComponent } from '~/utils/nodeModuleClientServerComponent'
 
@@ -66,6 +66,9 @@ function RscNodeModuleClientComponent() {
 
   return (
     <main style={styles.page}>
+      <ClientOnly>
+        <span data-testid="node-module-client-hydrated" hidden />
+      </ClientOnly>
       <Link to="/" style={styles.backLink}>
         Back to examples
       </Link>

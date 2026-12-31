@@ -12,6 +12,7 @@ test('GET server function resolves on the client', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByTestId('loader-greeting')).toHaveText('Hello, Loader!')
 
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
   await page.getByRole('button', { name: 'Call getGreeting' }).click()
 
   await expect(page.getByTestId('client-greeting')).toHaveText('Hello, Client!')
@@ -21,6 +22,7 @@ test('POST server function resolves on the client', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByTestId('loader-greeting')).toHaveText('Hello, Loader!')
 
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
   await page.getByRole('button', { name: 'Call postMessage' }).click()
 
   await expect(page.getByTestId('echo-result')).toHaveText(

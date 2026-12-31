@@ -42,7 +42,7 @@ test.describe('Fast serialization (serialization completes before render)', () =
 
   testWithHydration('hydration works correctly', async ({ page }) => {
     await page.goto('/fast-serial')
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('route-hydrated')).toBeAttached()
 
     // Verify data came from server after hydration
     await expect(page.getByTestId('loader-source')).toContainText(
@@ -63,7 +63,7 @@ test.describe('Fast serialization (serialization completes before render)', () =
 
   test('client-side navigation works', async ({ page }) => {
     await page.goto('/')
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('route-hydrated')).toBeAttached()
 
     // Navigate via nav link
     await page.getByRole('link', { name: 'Fast Serial' }).first().click()

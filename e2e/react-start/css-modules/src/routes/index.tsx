@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import '~/styles/global.css'
 
 export const Route = createFileRoute('/')({
@@ -9,6 +9,9 @@ function Home() {
   return (
     <div>
       <h1>CSS Collection Test - Global CSS</h1>
+      <ClientOnly>
+        <span data-testid="home-hydrated" hidden />
+      </ClientOnly>
       <p>This page tests that global CSS is collected and served during SSR.</p>
 
       <div className="global-container" data-testid="global-styled">

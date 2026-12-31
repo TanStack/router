@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { renderServerComponent } from '@tanstack/react-start/rsc'
 import {
@@ -115,6 +115,9 @@ function RscLinkComponent() {
       <h1 data-testid="rsc-link-title" style={pageStyles.title}>
         Email Notification - RSC with Link
       </h1>
+      <ClientOnly>
+        <span data-testid="rsc-link-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         This RSC contains a TanStack Router Link component. Even though the
         entire email is server-rendered, the Link provides client-side

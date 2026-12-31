@@ -1,4 +1,4 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/react-router'
 import { Suspense } from 'react'
 import { queryOptions, useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
@@ -34,6 +34,9 @@ function TransitionPage() {
   return (
     <Suspense fallback="Loading...">
       <div className="p-2">
+        <ClientOnly>
+          <span data-testid="count-query-hydrated" hidden />
+        </ClientOnly>
         <Link
           data-testid="increase-button"
           className="border bg-gray-50 px-3 py-1"

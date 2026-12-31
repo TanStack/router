@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { getCssModulesServerComponent } from '~/utils/cssModulesServerComponent'
 import { formatTime, pageStyles } from '~/utils/styles'
 
@@ -27,6 +27,9 @@ function RscCssModulesComponent() {
       <h1 data-testid="rsc-css-modules-page-title" style={pageStyles.title}>
         CSS Modules in RSC
       </h1>
+      <ClientOnly>
+        <span data-testid="css-modules-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         This example demonstrates using CSS Modules (`.module.css` files) within
         server components. The styles are scoped, extracted, and work seamlessly

@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createFileRoute, useHydrated } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { CompositeComponent } from '@tanstack/react-start/rsc'
 import { streamNotificationsGenerator } from '~/utils/streamingServerComponents'
 import {
@@ -22,7 +22,6 @@ export const Route = createFileRoute('/rsc-stream-generator')({
 type NotificationRSC = any
 
 function RscStreamGeneratorComponent() {
-  const hydrated = useHydrated()
   const [notifications, setNotifications] = React.useState<
     Array<NotificationRSC>
   >([])
@@ -73,6 +72,9 @@ function RscStreamGeneratorComponent() {
       <h1 data-testid="rsc-stream-generator-title" style={pageStyles.title}>
         Streaming RSCs - Async Generator Pattern
       </h1>
+      <ClientOnly>
+        <span data-testid="stream-generator-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         This demonstrates streaming individual React Server Components from the
         server using an async generator function. This pattern provides cleaner
@@ -116,7 +118,7 @@ function RscStreamGeneratorComponent() {
         <button
           data-testid="start-stream-btn"
           onClick={startStreaming}
-          disabled={isStreaming || !hydrated}
+          disabled={isStreaming}
           style={{
             ...clientStyles.button,
             ...clientStyles.primaryButton,
@@ -220,7 +222,6 @@ function RscStreamGeneratorComponent() {
                     <button
                       data-testid={`dismiss-btn-${index}`}
                       onClick={() => toggleDismissed(id)}
-                      disabled={!hydrated}
                       style={{
                         ...clientStyles.button,
                         ...clientStyles.secondaryButton,

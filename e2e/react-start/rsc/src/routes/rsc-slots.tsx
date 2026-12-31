@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import {
   CompositeComponent,
@@ -204,6 +204,9 @@ function RscSlotsComponent() {
       <h1 data-testid="rsc-slots-title" style={pageStyles.title}>
         Dashboard with Interactive Widgets
       </h1>
+      <ClientOnly>
+        <span data-testid="rsc-slots-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         The dashboard layout and metrics are server-rendered (blue), but the
         widgets inside are client-interactive (green). Changing the widgets does

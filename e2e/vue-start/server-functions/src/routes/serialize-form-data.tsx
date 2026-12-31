@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/vue-router'
+import { ClientOnly, createFileRoute } from '@tanstack/vue-router'
 import { createServerFn } from '@tanstack/vue-start'
 import { defineComponent, ref } from 'vue'
 
@@ -40,6 +40,9 @@ export const SerializeFormDataFnCall = defineComponent({
     return () => (
       <div class="p-2 m-2 grid gap-2">
         <h3>Serialize FormData Fn POST Call</h3>
+        <ClientOnly>
+          <span data-testid="serialize-form-data-hydrated" hidden />
+        </ClientOnly>
         <div class="overflow-y-auto">
           It should return{' '}
           <code>

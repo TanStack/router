@@ -1,4 +1,4 @@
-import { Link, createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/solid-router'
 
 export const Route = createFileRoute('/')({
   component: Home,
@@ -8,6 +8,9 @@ function Home() {
   return (
     <div data-testid="home-container">
       <h1 data-testid="home-heading">Home</h1>
+      <ClientOnly>
+        <span data-testid="home-hydrated" hidden />
+      </ClientOnly>
       <div>
         <Link
           to="/posts/$postId"

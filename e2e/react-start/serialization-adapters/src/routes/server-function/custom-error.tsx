@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { setResponseStatus } from '@tanstack/react-start/server'
 import { useState } from 'react'
@@ -28,6 +28,9 @@ function RouteComponent() {
 
   return (
     <div>
+      <ClientOnly>
+        <span data-testid="custom-error-hydrated" hidden />
+      </ClientOnly>
       <button
         data-testid="server-function-valid-input"
         onClick={() =>

@@ -1,5 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
-import * as React from 'react'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { ScrollBlock } from '../-components/scroll-block'
 
 export const Route = createFileRoute('/(tests)/ssr-scroll-key')({
@@ -7,16 +6,12 @@ export const Route = createFileRoute('/(tests)/ssr-scroll-key')({
 })
 
 function Component() {
-  const [hydrated, setHydrated] = React.useState(false)
-
-  React.useEffect(() => {
-    setHydrated(true)
-  }, [])
-
   return (
     <div className="p-2">
       <h3>ssr-scroll-key</h3>
-      {hydrated ? <span data-testid="ssr-scroll-key-hydrated" /> : null}
+      <ClientOnly>
+        <span data-testid="ssr-scroll-key-hydrated" hidden />
+      </ClientOnly>
       <div
         id="ssr-scroll-key-nested"
         data-scroll-restoration-id="ssr-scroll-key-nested"

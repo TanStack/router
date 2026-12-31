@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/vue-router'
+import { ClientOnly, createFileRoute } from '@tanstack/vue-router'
 import { createServerFn } from '@tanstack/vue-start'
 import { defineComponent, ref } from 'vue'
 
@@ -45,6 +45,9 @@ const ConsistentServerFnCalls = defineComponent({
     return () => (
       <div class="p-2 m-2 grid gap-2">
         <h3>Consistent Server Fn GET Calls</h3>
+        <ClientOnly>
+          <span data-testid="consistent-hydrated" hidden />
+        </ClientOnly>
         <p>
           This component checks whether the returned payloads from server
           function are the same, regardless of whether the server function is

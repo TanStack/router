@@ -1,4 +1,4 @@
-import { createFileRoute, deepEqual } from '@tanstack/solid-router'
+import { ClientOnly, createFileRoute, deepEqual } from '@tanstack/solid-router'
 
 import { createSignal, For } from 'solid-js'
 import { createServerFn } from '@tanstack/solid-start'
@@ -206,6 +206,9 @@ function RouteComponent() {
   return (
     <div class="p-2 m-2 grid gap-2" data-testid="factory-route-component">
       <h1 class="font-bold text-lg">Server functions middleware E2E tests</h1>
+      <ClientOnly>
+        <span data-testid="factory-hydrated" hidden />
+      </ClientOnly>
       <For each={Object.entries(functions)}>
         {([name, testCase]) => <Test {...testCase} />}
       </For>

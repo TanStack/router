@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import React from 'react'
 import { z } from 'zod'
@@ -35,6 +35,9 @@ function RouteComponent() {
 
   return (
     <div>
+      <ClientOnly>
+        <span data-testid="async-validation-hydrated" hidden />
+      </ClientOnly>
       <button
         data-testid="run-with-valid-btn"
         onClick={() => {

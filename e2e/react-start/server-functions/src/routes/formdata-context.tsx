@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createMiddleware, createServerFn } from '@tanstack/react-start'
 import React from 'react'
 import { z } from 'zod'
@@ -86,6 +86,9 @@ function FormDataContextComponent() {
   return (
     <div className="p-2 m-2 grid gap-2">
       <h3>FormData with Context Test</h3>
+      <ClientOnly>
+        <span data-testid="formdata-context-hydrated" hidden />
+      </ClientOnly>
       <div className="overflow-y-auto">
         Expected context value:{' '}
         <code>

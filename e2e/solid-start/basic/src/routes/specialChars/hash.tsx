@@ -1,4 +1,8 @@
-import { createFileRoute, useLocation } from '@tanstack/solid-router'
+import {
+  ClientOnly,
+  createFileRoute,
+  useLocation,
+} from '@tanstack/solid-router'
 import { createSignal } from 'solid-js'
 
 export const Route = createFileRoute('/specialChars/hash')({
@@ -11,6 +15,9 @@ function RouteComponent() {
 
   return (
     <div data-testid="special-hash-heading">
+      <ClientOnly>
+        <span data-testid="special-hash-hydrated" hidden />
+      </ClientOnly>
       <div>Hello "/specialChars/hash"!</div>
       <button
         class={

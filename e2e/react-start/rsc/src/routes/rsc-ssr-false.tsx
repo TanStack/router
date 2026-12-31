@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import {
   createCompositeComponent,
@@ -429,6 +429,9 @@ function RscSsrFalseComponent() {
       <h1 data-testid="rsc-ssr-false-title" style={pageStyles.title}>
         Drawing Canvas (SSR: false)
       </h1>
+      <ClientOnly>
+        <span data-testid="ssr-false-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         This example uses <code>ssr: false</code> - both the loader AND the
         route component run on the client only. The loader reads from{' '}

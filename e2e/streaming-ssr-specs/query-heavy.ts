@@ -98,7 +98,7 @@ test.describe('Query heavy route (9 queries)', () => {
 
   testWithHydration('hydration works with many queries', async ({ page }) => {
     await page.goto('/query-heavy')
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('route-hydrated')).toBeAttached()
 
     // Wait for all queries to resolve
     await expect(page.getByTestId('slow-async-query-3')).toBeVisible({
@@ -108,7 +108,7 @@ test.describe('Query heavy route (9 queries)', () => {
 
   test('client-side navigation works', async ({ page }) => {
     await page.goto('/')
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('route-hydrated')).toBeAttached()
 
     // Navigate via nav link
     await page.getByRole('link', { name: 'Query Heavy' }).click()

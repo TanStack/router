@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 
 const LazySharedWidget = React.lazy(
   () => import('~/components/SharedWidgetLazy'),
@@ -13,6 +13,9 @@ function LazyCssLazyRoute() {
   return (
     <section>
       <h1 data-testid="lazy-css-lazy-heading">Lazy CSS Repro - Lazy Route</h1>
+      <ClientOnly>
+        <span data-testid="lazy-css-lazy-hydrated" hidden />
+      </ClientOnly>
       <p>
         This route renders the same widget through React.lazy so the CSS only
         exists behind a dynamic import boundary.

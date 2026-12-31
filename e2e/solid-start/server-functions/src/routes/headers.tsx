@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, createFileRoute } from '@tanstack/solid-router'
 import * as Solid from 'solid-js'
 import { createServerFn } from '@tanstack/solid-start'
 import {
@@ -45,6 +45,9 @@ function ResponseHeaders({
   return (
     <div class="p-2 m-2 grid gap-2">
       <h3>Headers Test</h3>
+      <ClientOnly>
+        <span data-testid="headers-hydrated" hidden />
+      </ClientOnly>
       <form
         class="flex flex-col gap-2"
         data-testid="serialize-formdata-form"

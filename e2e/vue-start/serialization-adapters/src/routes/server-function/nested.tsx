@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/vue-router'
+import { ClientOnly, createFileRoute } from '@tanstack/vue-router'
 import { createServerFn } from '@tanstack/vue-start'
 import { defineComponent, ref } from 'vue'
 import type { NestedOuter } from '~/data'
@@ -15,6 +15,9 @@ const RouteComponent = defineComponent({
 
     return () => (
       <div>
+        <ClientOnly>
+          <span data-testid="nested-hydrated" hidden />
+        </ClientOnly>
         <button
           data-testid="server-function-trigger"
           onClick={() =>

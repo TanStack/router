@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { useState } from 'react'
 import z from 'zod'
@@ -73,6 +73,9 @@ function MethodNotAllowedFn() {
   return (
     <div className="flex flex-col gap-2">
       <h1>Method Not Allowed {method.toUpperCase()}</h1>
+      <ClientOnly>
+        <span data-testid="method-not-allowed-hydrated" hidden />
+      </ClientOnly>
 
       {TEST_METHODS.map((testMethod) => (
         <MethodButton

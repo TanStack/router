@@ -1,5 +1,5 @@
 import { queryOptions, useQuery } from '@tanstack/solid-query'
-import { Link, createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/solid-router'
 import { Suspense } from 'solid-js'
 
 const doubleQueryOptions = (n: number) =>
@@ -23,6 +23,9 @@ function SuspenseTransitionComponent() {
   return (
     <div class="p-2">
       <h1 data-testid="suspense-transition-title">Suspense Transition Test</h1>
+      <ClientOnly>
+        <span data-testid="suspense-transition-hydrated" hidden />
+      </ClientOnly>
 
       <div class="flex gap-2 my-4">
         <Link

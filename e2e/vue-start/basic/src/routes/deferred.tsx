@@ -1,4 +1,4 @@
-import { Await, createFileRoute } from '@tanstack/vue-router'
+import { Await, ClientOnly, createFileRoute } from '@tanstack/vue-router'
 import { createServerFn } from '@tanstack/vue-start'
 import { Suspense, ref, defineComponent } from 'vue'
 
@@ -22,6 +22,9 @@ const Deferred = defineComponent({
 
     return () => (
       <div class="p-2">
+        <ClientOnly>
+          <span data-testid="deferred-hydrated" hidden />
+        </ClientOnly>
         <div data-testid="regular-person">
           {loaderData.value.person.name} -{' '}
           {loaderData.value.person.randomNumber}

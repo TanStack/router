@@ -1,4 +1,4 @@
-import { Link, Outlet } from '@tanstack/react-router'
+import { ClientOnly, Link, Outlet } from '@tanstack/react-router'
 import { Route as childRoute } from '../routes/aliased-route-imports.$id.child'
 import { Route } from '../routes/aliased-route-imports.$id'
 
@@ -7,6 +7,9 @@ export function AliasedRouteImportParentPanel() {
 
   return (
     <main className="hmr-card flex flex-col gap-4">
+      <ClientOnly>
+        <span data-testid="aliased-parent-hydrated" hidden />
+      </ClientOnly>
       <p className="hmr-marker" data-testid="aliased-parent-marker">
         aliased-parent-baseline
       </p>

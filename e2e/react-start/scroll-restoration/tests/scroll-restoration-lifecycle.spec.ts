@@ -16,8 +16,9 @@ test('hands native scroll restoration back to the browser on reload', async ({
     ;(window as any).__initialScrollRestoration = history.scrollRestoration
   })
   await page.goto('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
   await page.getByRole('link', { name: '/reset-scroll-false-a' }).click()
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('reset-scroll-false-link-6')).toBeVisible()
   expect(await page.evaluate(() => history.scrollRestoration)).toBe('manual')
 
   const position = await page.evaluate(

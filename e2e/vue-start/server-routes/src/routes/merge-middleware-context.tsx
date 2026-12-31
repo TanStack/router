@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/vue-router'
+import { ClientOnly, createFileRoute } from '@tanstack/vue-router'
 import { defineComponent, ref } from 'vue'
 
 const MergeMiddlewareContext = defineComponent({
@@ -20,6 +20,9 @@ const MergeMiddlewareContext = defineComponent({
     return () => (
       <div class="p-2 m-2 grid gap-2">
         <h3>Merge Server Route Middleware Context Test</h3>
+        <ClientOnly>
+          <span data-testid="merge-context-hydrated" hidden />
+        </ClientOnly>
         <div class="flex flex-col gap-2">
           <button
             type="button"

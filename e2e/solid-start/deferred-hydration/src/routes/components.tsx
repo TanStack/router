@@ -1,6 +1,6 @@
 import * as Solid from 'solid-js'
 
-import { createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, createFileRoute } from '@tanstack/solid-router'
 import { Hydrate } from '@tanstack/solid-start'
 import {
   condition,
@@ -61,6 +61,9 @@ function ComponentHydrationPage() {
   return (
     <section>
       <h1 data-testid="component-heading">Component Deferred Hydration</h1>
+      <ClientOnly>
+        <span data-testid="components-hydrated" hidden />
+      </ClientOnly>
       <div class="dh-guide">
         <strong>Manual test guide</strong>
         <span>

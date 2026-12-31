@@ -3,7 +3,8 @@ import type { Page } from '@playwright/test'
 
 async function goToRepro(page: Page) {
   await page.goto('/hash-scroll-repro#five')
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('hash-scroll-repro-hydrated')).toBeAttached()
+
   // Wait for the browser to scroll to #five
   await page.waitForFunction(() => window.scrollY > 0, null, { timeout: 5000 })
   await expect(page.getByTestId('hash-scroll-section-five')).toBeInViewport()
@@ -87,7 +88,7 @@ test('hash navigation wins over stale same-tab scroll restoration entries', asyn
   const staleScrollY = await scrollUpFromHashTarget(page)
 
   await page.reload()
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('hash-scroll-repro-hydrated')).toBeAttached()
   await expect(
     page.getByTestId('hash-scroll-repro-invalidate-count'),
   ).toBeVisible()
@@ -110,7 +111,7 @@ test('hash navigation wins when the destination invalidates in a layout effect',
   const staleScrollY = await scrollUpFromHashTarget(page)
 
   await page.reload()
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('hash-scroll-repro-hydrated')).toBeAttached()
   await expect(
     page.getByTestId('hash-scroll-repro-invalidate-count'),
   ).toHaveText('Invalidate count: 0')
@@ -160,7 +161,7 @@ test('hash navigation still runs when a configured nested target restores', asyn
 
 test('hash navigation scrolls when resetScroll is false', async ({ page }) => {
   await page.goto('/hash-scroll-repro#one')
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('hash-scroll-repro-hydrated')).toBeAttached()
   await expect(page.getByTestId('hash-scroll-section-one')).toBeInViewport()
 
   const scrollYBeforeHashNavigation = await page.evaluate(() => window.scrollY)

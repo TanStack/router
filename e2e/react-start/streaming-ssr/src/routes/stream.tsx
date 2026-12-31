@@ -1,4 +1,4 @@
-import { Await, createFileRoute } from '@tanstack/react-router'
+import { Await, ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { Suspense, useEffect, useRef, useState } from 'react'
 import {
   createChunkStream,
@@ -73,6 +73,9 @@ function StreamRoute() {
   return (
     <div style={{ padding: '20px' }}>
       <h2>ReadableStream Test</h2>
+      <ClientOnly>
+        <span data-testid="route-hydrated" hidden />
+      </ClientOnly>
 
       <Suspense
         fallback={<div data-testid="promise-loading">Loading promise...</div>}

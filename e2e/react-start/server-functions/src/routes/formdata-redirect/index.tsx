@@ -1,4 +1,4 @@
-import { createFileRoute, redirect } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute, redirect } from '@tanstack/react-router'
 import { createServerFn, useServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 
@@ -38,6 +38,9 @@ function SubmitPostFormDataFn() {
   return (
     <div className="p-2 m-2 grid gap-2">
       <h3>Submit POST FormData Fn Call</h3>
+      <ClientOnly>
+        <span data-testid="formdata-redirect-hydrated" hidden />
+      </ClientOnly>
       <div className="overflow-y-auto">
         It should return redirect to /formdata-redirect/target/{testValues.name}{' '}
         and greet the user with their name:

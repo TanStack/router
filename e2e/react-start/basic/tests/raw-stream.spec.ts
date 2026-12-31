@@ -11,20 +11,12 @@ import { isPrerender } from './utils/isPrerender'
  * - SSR loaders: Base64 encoding via seroval's stream mechanism
  */
 
-// Wait time for hydration to complete after page load
-// This needs to be long enough for React hydration to attach event handlers
-const HYDRATION_WAIT = 1000
-
 test.describe('RawStream - Client RPC Tests', () => {
   test('Single raw stream - returns stream with binary data', async ({
     page,
   }) => {
     await page.goto('/raw-stream/client-call')
-    await page.waitForURL('/raw-stream/client-call')
-
-    // Wait for hydration
-    await page.getByTestId('test1-btn').waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('client-call-hydrated')).toBeAttached()
 
     await page.getByTestId('test1-btn').click()
     await page
@@ -41,10 +33,7 @@ test.describe('RawStream - Client RPC Tests', () => {
     page,
   }) => {
     await page.goto('/raw-stream/client-call')
-    await page.waitForURL('/raw-stream/client-call')
-
-    await page.getByTestId('test2-btn').waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('client-call-hydrated')).toBeAttached()
 
     await page.getByTestId('test2-btn').click()
     await page
@@ -62,10 +51,7 @@ test.describe('RawStream - Client RPC Tests', () => {
     page,
   }) => {
     await page.goto('/raw-stream/client-call')
-    await page.waitForURL('/raw-stream/client-call')
-
-    await page.getByTestId('test3-btn').waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('client-call-hydrated')).toBeAttached()
 
     await page.getByTestId('test3-btn').click()
     await page
@@ -82,10 +68,7 @@ test.describe('RawStream - Client RPC Tests', () => {
     page,
   }) => {
     await page.goto('/raw-stream/client-call')
-    await page.waitForURL('/raw-stream/client-call')
-
-    await page.getByTestId('test4-btn').waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('client-call-hydrated')).toBeAttached()
 
     await page.getByTestId('test4-btn').click()
     await page
@@ -102,10 +85,7 @@ test.describe('RawStream - Client RPC Tests', () => {
     page,
   }) => {
     await page.goto('/raw-stream/client-call')
-    await page.waitForURL('/raw-stream/client-call')
-
-    await page.getByTestId('test5-btn').waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('client-call-hydrated')).toBeAttached()
 
     await page.getByTestId('test5-btn').click()
     await page
@@ -120,10 +100,7 @@ test.describe('RawStream - Client RPC Tests', () => {
 
   test('Mixed streaming - Promise and RawStream together', async ({ page }) => {
     await page.goto('/raw-stream/client-call')
-    await page.waitForURL('/raw-stream/client-call')
-
-    await page.getByTestId('test6-btn').waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('client-call-hydrated')).toBeAttached()
 
     await page.getByTestId('test6-btn').click()
     await page
@@ -199,14 +176,7 @@ test.describe('RawStream - SSR Loader Tests', () => {
   test('SSR single stream - client-side navigation', async ({ page }) => {
     // Start from index, then navigate client-side to SSR route
     await page.goto('/raw-stream')
-    await page.waitForURL('/raw-stream')
-
-    // Wait for hydration (use navigation to be specific)
-    await page
-      .getByRole('navigation')
-      .getByRole('link', { name: 'SSR Single' })
-      .waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('raw-stream-hydrated')).toBeAttached()
 
     // Client-side navigation
     await page
@@ -224,13 +194,7 @@ test.describe('RawStream - SSR Loader Tests', () => {
 
   test('SSR multiple streams - client-side navigation', async ({ page }) => {
     await page.goto('/raw-stream')
-    await page.waitForURL('/raw-stream')
-
-    await page
-      .getByRole('navigation')
-      .getByRole('link', { name: 'SSR Multiple' })
-      .waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('raw-stream-hydrated')).toBeAttached()
 
     await page
       .getByRole('navigation')
@@ -251,10 +215,7 @@ test.describe('RawStream - SSR Loader Tests', () => {
 test.describe('RawStream - Hint Parameter (RPC)', () => {
   test('Text hint with pure text - uses UTF-8 encoding', async ({ page }) => {
     await page.goto('/raw-stream/client-call')
-    await page.waitForURL('/raw-stream/client-call')
-
-    await page.getByTestId('test7-btn').waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('client-call-hydrated')).toBeAttached()
 
     await page.getByTestId('test7-btn').click()
     await page
@@ -269,10 +230,7 @@ test.describe('RawStream - Hint Parameter (RPC)', () => {
 
   test('Text hint with pure binary - fallback to base64', async ({ page }) => {
     await page.goto('/raw-stream/client-call')
-    await page.waitForURL('/raw-stream/client-call')
-
-    await page.getByTestId('test8-btn').waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('client-call-hydrated')).toBeAttached()
 
     await page.getByTestId('test8-btn').click()
     await page
@@ -286,10 +244,7 @@ test.describe('RawStream - Hint Parameter (RPC)', () => {
 
   test('Text hint with mixed content - handles both', async ({ page }) => {
     await page.goto('/raw-stream/client-call')
-    await page.waitForURL('/raw-stream/client-call')
-
-    await page.getByTestId('test9-btn').waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('client-call-hydrated')).toBeAttached()
 
     await page.getByTestId('test9-btn').click()
     await page
@@ -303,10 +258,7 @@ test.describe('RawStream - Hint Parameter (RPC)', () => {
 
   test('Binary hint with text data - uses base64', async ({ page }) => {
     await page.goto('/raw-stream/client-call')
-    await page.waitForURL('/raw-stream/client-call')
-
-    await page.getByTestId('test10-btn').waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('client-call-hydrated')).toBeAttached()
 
     await page.getByTestId('test10-btn').click()
     await page
@@ -320,10 +272,7 @@ test.describe('RawStream - Hint Parameter (RPC)', () => {
 
   test('Binary hint with binary data - uses base64', async ({ page }) => {
     await page.goto('/raw-stream/client-call')
-    await page.waitForURL('/raw-stream/client-call')
-
-    await page.getByTestId('test11-btn').waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('client-call-hydrated')).toBeAttached()
 
     await page.getByTestId('test11-btn').click()
     await page
@@ -409,13 +358,7 @@ test.describe('RawStream - SSR Hint Parameter Tests', () => {
 
   test('SSR text hint - client-side navigation', async ({ page }) => {
     await page.goto('/raw-stream')
-    await page.waitForURL('/raw-stream')
-
-    await page
-      .getByRole('navigation')
-      .getByRole('link', { name: 'SSR Text Hint' })
-      .waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('raw-stream-hydrated')).toBeAttached()
 
     await page
       .getByRole('navigation')
@@ -437,13 +380,7 @@ test.describe('RawStream - SSR Hint Parameter Tests', () => {
 
   test('SSR binary hint - client-side navigation', async ({ page }) => {
     await page.goto('/raw-stream')
-    await page.waitForURL('/raw-stream')
-
-    await page
-      .getByRole('navigation')
-      .getByRole('link', { name: 'SSR Binary Hint' })
-      .waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('raw-stream-hydrated')).toBeAttached()
 
     await page
       .getByRole('navigation')
@@ -466,10 +403,7 @@ test.describe('RawStream - Multiplexing Tests (RPC)', () => {
     page,
   }) => {
     await page.goto('/raw-stream/client-call')
-    await page.waitForURL('/raw-stream/client-call')
-
-    await page.getByTestId('test12-btn').waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('client-call-hydrated')).toBeAttached()
 
     await page.getByTestId('test12-btn').click()
     await page
@@ -489,10 +423,7 @@ test.describe('RawStream - Multiplexing Tests (RPC)', () => {
     page,
   }) => {
     await page.goto('/raw-stream/client-call')
-    await page.waitForURL('/raw-stream/client-call')
-
-    await page.getByTestId('test13-btn').waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('client-call-hydrated')).toBeAttached()
 
     await page.getByTestId('test13-btn').click()
     await page
@@ -508,10 +439,7 @@ test.describe('RawStream - Multiplexing Tests (RPC)', () => {
     page,
   }) => {
     await page.goto('/raw-stream/client-call')
-    await page.waitForURL('/raw-stream/client-call')
-
-    await page.getByTestId('test14-btn').waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('client-call-hydrated')).toBeAttached()
 
     await page.getByTestId('test14-btn').click()
     await page
@@ -533,9 +461,9 @@ test.describe('RawStream - Cross Navigation', () => {
   test('Client RPC works after navigating from SSR route', async ({ page }) => {
     // Start with SSR route
     await page.goto('/raw-stream/ssr-single')
-    await page.waitForURL('/raw-stream/ssr-single')
+    await expect(page.getByTestId('ssr-single-hydrated')).toBeAttached()
 
-    // Wait for SSR stream to complete (ensures hydration is done)
+    // Wait for SSR stream to complete
     await expect(page.getByTestId('ssr-single-stream')).toContainText(
       'ssr-chunk1ssr-chunk2ssr-chunk3',
       { timeout: 10000 },
@@ -547,10 +475,6 @@ test.describe('RawStream - Cross Navigation', () => {
       .getByRole('link', { name: 'Client Calls' })
       .click()
     await page.waitForURL('/raw-stream/client-call')
-
-    // Wait for hydration
-    await page.getByTestId('test1-btn').waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
 
     // Run RPC test
     await page.getByTestId('test1-btn').click()
@@ -564,20 +488,11 @@ test.describe('RawStream - Cross Navigation', () => {
   test('Navigation from home to raw-stream routes', async ({ page }) => {
     // Start from home
     await page.goto('/')
-    await page.waitForURL('/')
-
-    // Wait for hydration
-    await page
-      .getByRole('link', { name: 'Raw Stream' })
-      .waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
     // Navigate via client-side to raw-stream
     await page.getByRole('link', { name: 'Raw Stream' }).click()
     await page.waitForURL('/raw-stream')
-
-    // Wait for hydration on the new page
-    await page.waitForTimeout(HYDRATION_WAIT)
 
     // Then to client-call (use navigation area to avoid duplicates)
     await page
@@ -585,10 +500,6 @@ test.describe('RawStream - Cross Navigation', () => {
       .getByRole('link', { name: 'Client Calls' })
       .click()
     await page.waitForURL('/raw-stream/client-call')
-
-    // Wait for button
-    await page.getByTestId('test1-btn').waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
 
     // Run a test
     await page.getByTestId('test1-btn').click()
@@ -605,10 +516,7 @@ test.describe('RawStream - Edge Cases (RPC)', () => {
     page,
   }) => {
     await page.goto('/raw-stream/client-call')
-    await page.waitForURL('/raw-stream/client-call')
-
-    await page.getByTestId('test15-btn').waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('client-call-hydrated')).toBeAttached()
 
     await page.getByTestId('test15-btn').click()
 
@@ -624,10 +532,7 @@ test.describe('RawStream - Edge Cases (RPC)', () => {
 
   test('Stream error - propagates error to client', async ({ page }) => {
     await page.goto('/raw-stream/client-call')
-    await page.waitForURL('/raw-stream/client-call')
-
-    await page.getByTestId('test16-btn').waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('client-call-hydrated')).toBeAttached()
 
     await page.getByTestId('test16-btn').click()
 
@@ -648,10 +553,7 @@ test.describe('RawStream - Late RawStream Tests (RPC)', () => {
     page,
   }) => {
     await page.goto('/raw-stream/client-call')
-    await page.waitForURL('/raw-stream/client-call')
-
-    await page.getByTestId('test17-btn').waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('client-call-hydrated')).toBeAttached()
 
     await page.getByTestId('test17-btn').click()
 
@@ -668,10 +570,7 @@ test.describe('RawStream - Late RawStream Tests (RPC)', () => {
     page,
   }) => {
     await page.goto('/raw-stream/client-call')
-    await page.waitForURL('/raw-stream/client-call')
-
-    await page.getByTestId('test18-btn').waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('client-call-hydrated')).toBeAttached()
 
     await page.getByTestId('test18-btn').click()
 
@@ -692,10 +591,7 @@ test.describe('RawStream - Late RawStream Tests (RPC)', () => {
     page,
   }) => {
     await page.goto('/raw-stream/client-call')
-    await page.waitForURL('/raw-stream/client-call')
-
-    await page.getByTestId('test19-btn').waitFor({ state: 'visible' })
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('client-call-hydrated')).toBeAttached()
 
     await page.getByTestId('test19-btn').click()
 

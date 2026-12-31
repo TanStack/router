@@ -4,7 +4,7 @@ test('preserves carried window scroll for intermediate resetScroll=false entries
   page,
 }) => {
   await page.goto('/reset-scroll-false-a')
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('reset-scroll-false-a-hydrated')).toBeAttached()
   await expect(
     page.getByRole('heading', { name: 'reset-scroll-false-a' }),
   ).toBeVisible()

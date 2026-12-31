@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 
 test('Navigating to post', async ({ page }) => {
   await page.goto('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
   await page.getByRole('link', { name: 'Posts' }).click()
   await page.getByRole('link', { name: 'sunt aut facere repe' }).click()
@@ -11,6 +12,7 @@ test('Navigating to post', async ({ page }) => {
 
 test('Navigating to user', async ({ page }) => {
   await page.goto('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
   await page.getByRole('link', { name: 'Users' }).click()
   await page.getByRole('link', { name: 'Leanne Graham' }).click()
@@ -19,6 +21,7 @@ test('Navigating to user', async ({ page }) => {
 
 test('Navigating nested layouts', async ({ page }) => {
   await page.goto('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
   await page.getByRole('link', { name: 'Layout', exact: true }).click()
   await page.getByRole('link', { name: 'Layout A' }).click()
@@ -29,6 +32,7 @@ test('Navigating nested layouts', async ({ page }) => {
 
 test('Navigating to a not-found route', async ({ page }) => {
   await page.goto('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
   await page.getByRole('link', { name: 'This Route Does Not Exist' }).click()
   await page.getByRole('link', { name: 'Start Over' }).click()
@@ -44,6 +48,8 @@ test('Manual Suspense boundaries should transition on navigation', async ({
   // Wait for initial content to load
   await expect(page.getByTestId('n-value')).toHaveText('1')
   await expect(page.getByTestId('double-value')).toHaveText('2')
+
+  await expect(page.getByTestId('suspense-transition-hydrated')).toBeAttached()
 
   // Click the increase button to trigger navigation with search params change
   await page.getByTestId('increase-button').click()

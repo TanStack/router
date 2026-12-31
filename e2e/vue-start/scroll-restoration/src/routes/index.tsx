@@ -1,4 +1,9 @@
-import { Link, createFileRoute, linkOptions } from '@tanstack/vue-router'
+import {
+  ClientOnly,
+  Link,
+  createFileRoute,
+  linkOptions,
+} from '@tanstack/vue-router'
 
 export const Route = createFileRoute('/')({
   component: HomeComponent,
@@ -8,6 +13,9 @@ function HomeComponent() {
   return (
     <div class="p-2 grid gap-2">
       <h3>Welcome Home!</h3>
+      <ClientOnly>
+        <span data-testid="home-hydrated" hidden />
+      </ClientOnly>
       <p>
         The are the links to be tested when navigating away from the index page.
         Otherwise known as NOT first-load tests, rather known as navigation

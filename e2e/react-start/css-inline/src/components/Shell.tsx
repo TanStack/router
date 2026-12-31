@@ -1,12 +1,7 @@
 import { Link, Outlet } from '@tanstack/react-router'
-import { useEffect } from 'react'
 import styles from '~/styles/shell.module.css'
 
 export function Shell() {
-  useEffect(() => {
-    ;(window as any).__CSS_INLINE_E2E_HYDRATED__ = true
-  }, [])
-
   return (
     <main className={styles.shell} data-testid="shell">
       <nav className={styles.nav}>

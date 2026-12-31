@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/vue-router'
+import { ClientOnly, createFileRoute } from '@tanstack/vue-router'
 import { createIsomorphicFn, createServerFn } from '@tanstack/vue-start'
 import { defineComponent, ref } from 'vue'
 
@@ -33,6 +33,9 @@ const RouteComponent = defineComponent({
 
     return () => (
       <div>
+        <ClientOnly>
+          <span data-testid="isomorphic-fns-hydrated" hidden />
+        </ClientOnly>
         <button onClick={handleClick} data-testid="test-isomorphic-results-btn">
           Run
         </button>

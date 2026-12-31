@@ -29,6 +29,7 @@ test('browser back uses fresh loaderData for both the body and head (#6221)', as
   await expect(page).toHaveTitle('title n/a')
 
   await page.evaluate(() => localStorage.setItem('issue-6221-auth', 'good'))
+  await expect(page.getByTestId('issue-6221-article-hydrated')).toBeAttached()
   await page.getByTestId('issue-6221-dashboard-link').click()
   await expect(page.getByTestId('issue-6221-dashboard')).toBeVisible()
   await expect(page).toHaveTitle('Dashboard')

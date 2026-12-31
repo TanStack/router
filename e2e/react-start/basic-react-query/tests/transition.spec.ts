@@ -7,6 +7,7 @@ test('transitions/count/query should keep old values visible during navigation',
 
   await expect(page.getByTestId('n-value')).toContainText('n: 1')
   await expect(page.getByTestId('double-value')).toContainText('double: 2')
+  await expect(page.getByTestId('count-query-hydrated')).toBeAttached()
 
   const bodyTexts: Array<string> = []
 

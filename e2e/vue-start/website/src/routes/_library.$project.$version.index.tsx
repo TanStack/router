@@ -1,5 +1,5 @@
 import { defineComponent } from 'vue'
-import { Link, createFileRoute } from '@tanstack/vue-router'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/vue-router'
 
 const Page = defineComponent({
   setup() {
@@ -9,6 +9,9 @@ const Page = defineComponent({
         <h1 class="text-2xl mb-2" data-testid="landing-page-heading">
           {params.value.project} landing page
         </h1>
+        <ClientOnly>
+          <span data-testid="landing-page-hydrated" hidden />
+        </ClientOnly>
         <p data-testid="landing-page-version">
           version: {params.value.version}
         </p>

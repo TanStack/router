@@ -38,8 +38,7 @@ test('managed scripts across hydration, first navigation and cleanup', async ({
   const nonce = csp?.match(/'nonce-([^']+)'/)?.[1]
   expect(nonce).toBeTruthy()
 
-  const addScripts = page.getByRole('link', { name: 'Add scripts' })
-  await expect(addScripts).toBeVisible()
+  await expect(page.getByTestId('managed-scripts-hydrated')).toBeAttached()
   const pending = page.locator('script[src*="managed.js"]:not([data-executed])')
   await expect(pending).toHaveCount(0)
   // Report repeated layout executions without pinning the current CSP behavior.
@@ -48,7 +47,7 @@ test('managed scripts across hydration, first navigation and cleanup', async ({
     expect.arrayContaining(['head', 'body', '?layout-head', '?layout-body']),
   )
 
-  await addScripts.click()
+  await page.getByRole('link', { name: 'Add scripts' }).click()
   const data = page.locator('script#managed-data[type="text/plain"]')
   await expect(data).toHaveJSProperty('nonce', nonce)
   expect(await data.textContent()).toContain('window.recordScript')

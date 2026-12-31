@@ -1,13 +1,9 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 
-async function waitForHydration(page: Page) {
-  await page.waitForFunction(() => typeof (window as any).$_TSR === 'undefined')
-}
-
 async function signup(page: Page, email: string, password: string) {
   await page.goto('/signup')
-  await waitForHydration(page)
+  await expect(page.getByTestId('signup-hydrated')).toBeAttached()
   await page.fill('input[name="email"]', email)
   await page.fill('input[name="password"]', password)
   await page.getByRole('button', { name: 'Sign Up' }).click()
@@ -21,7 +17,7 @@ async function login(
   signupOnFail = false,
 ) {
   await page.goto('/login')
-  await waitForHydration(page)
+  await expect(page.getByTestId('login-hydrated')).toBeAttached()
   await page.fill('input[name="email"]', email)
   await page.fill('input[name="password"]', password)
   await page.getByRole('button', { name: 'Login' }).click()

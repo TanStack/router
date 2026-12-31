@@ -1,5 +1,9 @@
 import * as React from 'react'
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import {
+  ClientOnly,
+  createFileRoute,
+  useNavigate,
+} from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { renderServerComponent } from '@tanstack/react-start/rsc'
 import {
@@ -200,6 +204,9 @@ function RscInvalidationComponent() {
       <h1 data-testid="rsc-invalidation-title" style={pageStyles.title}>
         Product Search - RSC Invalidation
       </h1>
+      <ClientOnly>
+        <span data-testid="invalidation-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         This example tests RSC invalidation when search params change. The RSC
         refetches when you search or change pages - watch the timestamp and

@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import {
   createCompositeComponent,
@@ -323,6 +323,9 @@ function RscComponentSlotPage() {
       <h1 data-testid="rsc-component-slot-title" style={pageStyles.title}>
         Product Card with Component Slots
       </h1>
+      <ClientOnly>
+        <span data-testid="component-slot-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         The product card layout and data are server-rendered (blue), while
         interactive components are passed as props (green). Changing client

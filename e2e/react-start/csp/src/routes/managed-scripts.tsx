@@ -29,9 +29,10 @@ function ManagedScripts() {
   return (
     <>
       <ClientOnly>
-        <Link to="/managed-scripts/child">Add scripts</Link>
-        <Link to="/">Leave layout</Link>
+        <span data-testid="managed-scripts-hydrated" hidden />
       </ClientOnly>
+      <Link to="/managed-scripts/child">Add scripts</Link>
+      <Link to="/">Leave layout</Link>
       <Outlet />
     </>
   )

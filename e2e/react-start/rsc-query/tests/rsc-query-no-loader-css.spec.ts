@@ -1,7 +1,6 @@
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
 
-const HYDRATION_WAIT = 1000
 const whitelistErrors = [
   'Failed to load resource: the server responded with a status of 504',
 ]
@@ -43,8 +42,7 @@ test.describe('RSC Query Without Loader CSS Tests', () => {
     page,
   }) => {
     await page.goto('/')
-    await page.waitForURL('/')
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
     await page.getByTestId('nav-rsc-query-no-loader-css').click()
     await page.waitForURL('/rsc-query-no-loader-css')

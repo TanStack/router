@@ -1,6 +1,5 @@
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
-import { waitForHydration } from './hydration'
 
 test.describe('RSC Nested Tests - RSCs composed inside each other via client', () => {
   test('Nested RSCs render correctly on initial load', async ({ page }) => {
@@ -47,7 +46,7 @@ test.describe('RSC Nested Tests - RSCs composed inside each other via client', (
   }) => {
     await page.goto('/rsc-nested')
     await page.waitForURL('/rsc-nested')
-    await waitForHydration(page)
+    await expect(page.getByTestId('rsc-nested-hydrated')).toBeAttached()
 
     // Get initial timestamps for both RSCs
     const initialProductTimestamp = await page
@@ -85,7 +84,7 @@ test.describe('RSC Nested Tests - RSCs composed inside each other via client', (
   }) => {
     await page.goto('/rsc-nested')
     await page.waitForURL('/rsc-nested')
-    await waitForHydration(page)
+    await expect(page.getByTestId('rsc-nested-hydrated')).toBeAttached()
 
     // Get initial timestamps
     const initialProductTimestamp = await page
@@ -145,7 +144,7 @@ test.describe('RSC Nested Tests - RSCs composed inside each other via client', (
     // Start at home
     await page.goto('/')
     await page.waitForURL('/')
-    await waitForHydration(page)
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
     // Navigate to nested RSC page via nav bar
     await page.getByTestId('nav-nested').click()
@@ -190,7 +189,7 @@ test.describe('RSC Nested Tests - RSCs composed inside each other via client', (
   }) => {
     await page.goto('/rsc-nested')
     await page.waitForURL('/rsc-nested')
-    await waitForHydration(page)
+    await expect(page.getByTestId('rsc-nested-hydrated')).toBeAttached()
 
     // Get initial timestamps
     const initialProductTimestamp = await page

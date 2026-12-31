@@ -44,7 +44,7 @@ test('parsed path params agree when a server handler defers to rendering', async
 test('merge-middleware-context', async ({ page }) => {
   await page.goto('/merge-middleware-context')
 
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('merge-context-hydrated')).toBeAttached()
 
   await page.getByTestId('test-middleware-context-btn').click()
   await page.waitForLoadState('networkidle')

@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import {
   CompositeComponent,
@@ -94,6 +94,9 @@ function RscCssAutoinjectComponent() {
   return (
     <div style={pageStyles.container} data-testid="rsc-css-autoinject-page">
       <h1 style={pageStyles.title}>RSC CSS Auto Injection</h1>
+      <ClientOnly>
+        <span data-testid="css-autoinject-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         This route verifies Start injects RSC CSS resources for same-file CSS
         module server components across all Start RSC render APIs.

@@ -1,4 +1,4 @@
-import { Link, Outlet, createFileRoute } from '@tanstack/vue-router'
+import { ClientOnly, Link, Outlet, createFileRoute } from '@tanstack/vue-router'
 
 export const Route = createFileRoute('/specialChars/malformed')({
   component: RouteComponent,
@@ -7,6 +7,9 @@ export const Route = createFileRoute('/specialChars/malformed')({
 function RouteComponent() {
   return (
     <div>
+      <ClientOnly>
+        <span data-testid="malformed-hydrated" hidden />
+      </ClientOnly>
       <div>Hello "/specialChars/malformed"!</div>
       <Link
         from={Route.fullPath}

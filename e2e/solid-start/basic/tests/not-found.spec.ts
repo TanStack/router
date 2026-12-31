@@ -35,6 +35,7 @@ test.describe('not-found', () => {
         await page.goto(
           `/not-found/${preload === false ? '?preload=false' : ''}`,
         )
+        await expect(page.getByTestId('not-found-hydrated')).toBeAttached()
         const link = page.getByTestId(`via-${thrower}`)
 
         if (preload) {

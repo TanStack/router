@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createFileRoute, useRouter } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute, useRouter } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import {
   createCompositeComponent,
@@ -203,6 +203,9 @@ function RscFormsComponent() {
       <h1 data-testid="rsc-forms-title" style={pageStyles.title}>
         Todo List - RSC with Forms
       </h1>
+      <ClientOnly>
+        <span data-testid="rsc-forms-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         This example tests RSC interaction with server mutations. Add, toggle,
         or delete todos - the form submits to server functions, then the RSC

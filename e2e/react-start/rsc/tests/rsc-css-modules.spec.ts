@@ -1,6 +1,5 @@
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
-import { waitForHydration } from './hydration'
 
 test.describe('RSC CSS Modules Tests', () => {
   test('RSC with CSS modules hydrates without errors', async ({ page }) => {
@@ -14,7 +13,7 @@ test.describe('RSC CSS Modules Tests', () => {
 
     await page.goto('/rsc-css-modules')
     await page.waitForURL('/rsc-css-modules')
-    await waitForHydration(page)
+    await expect(page.getByTestId('css-modules-hydrated')).toBeAttached()
 
     // Verify content is visible
     await expect(page.getByTestId('rsc-css-modules-content')).toBeVisible()
@@ -107,7 +106,7 @@ test.describe('RSC CSS Modules Tests', () => {
   }) => {
     await page.goto('/')
     await page.waitForURL('/')
-    await waitForHydration(page)
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
     await page.getByTestId('nav-css-modules').click()
     await page.waitForURL('/rsc-css-modules')
@@ -128,7 +127,7 @@ test.describe('RSC CSS Modules Tests', () => {
     page,
   }) => {
     await page.goto('/rsc-css-modules')
-    await page.waitForURL('/rsc-css-modules')
+    await expect(page.getByTestId('css-modules-hydrated')).toBeAttached()
 
     const cssModulesContent = page.getByTestId('rsc-css-modules-content')
     await expect(cssModulesContent).toBeVisible()

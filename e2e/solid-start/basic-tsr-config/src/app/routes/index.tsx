@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { useRouter, createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, useRouter, createFileRoute } from '@tanstack/solid-router'
 import { createServerFn } from '@tanstack/solid-start'
 
 const filePath = 'count.txt'
@@ -27,15 +27,20 @@ function Home() {
   const state = Route.useLoaderData()
 
   return (
-    <button
-      data-testid="add-button"
-      onClick={() => {
-        updateCount({ data: 1 }).then(() => {
-          router.invalidate()
-        })
-      }}
-    >
-      Add 1 to {state()}?
-    </button>
+    <>
+      <button
+        data-testid="add-button"
+        onClick={() => {
+          updateCount({ data: 1 }).then(() => {
+            router.invalidate()
+          })
+        }}
+      >
+        Add 1 to {state()}?
+      </button>
+      <ClientOnly>
+        <span data-testid="home-hydrated" hidden />
+      </ClientOnly>
+    </>
   )
 }

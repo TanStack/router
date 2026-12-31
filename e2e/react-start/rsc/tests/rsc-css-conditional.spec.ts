@@ -22,7 +22,9 @@ test.describe('RSC Conditional CSS Tests', () => {
     await page.waitForURL('/rsc-css-conditional/orange')
 
     const orangePanel = page.getByTestId('rsc-conditional-orange-panel')
-    await expect(page.getByTestId('rsc-css-conditional-hydrated')).toBeVisible()
+    await expect(
+      page.getByTestId('rsc-css-conditional-hydrated'),
+    ).toBeAttached()
     await expect(orangePanel).toBeVisible()
     await expect(page.getByTestId('rsc-conditional-violet-panel')).toHaveCount(
       0,
@@ -39,7 +41,9 @@ test.describe('RSC Conditional CSS Tests', () => {
     await page.waitForURL('/rsc-css-conditional/violet')
 
     const violetPanel = page.getByTestId('rsc-conditional-violet-panel')
-    await expect(page.getByTestId('rsc-css-conditional-hydrated')).toBeVisible()
+    await expect(
+      page.getByTestId('rsc-css-conditional-hydrated'),
+    ).toBeAttached()
     await expect(violetPanel).toBeVisible()
     await expect(page.getByTestId('rsc-conditional-orange-panel')).toHaveCount(
       0,
@@ -53,7 +57,9 @@ test.describe('RSC Conditional CSS Tests', () => {
 
   test('conditional branch switches CSS on navigation', async ({ page }) => {
     await page.goto('/rsc-css-conditional/orange')
-    await page.waitForURL('/rsc-css-conditional/orange')
+    await expect(
+      page.getByTestId('rsc-css-conditional-hydrated'),
+    ).toBeAttached()
 
     await expect(page.getByTestId('rsc-conditional-orange-panel')).toBeVisible()
     await page.getByTestId('rsc-css-conditional-switch-link').click()

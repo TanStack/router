@@ -1,4 +1,4 @@
-import { createFileRoute, redirect } from '@tanstack/vue-router'
+import { ClientOnly, createFileRoute, redirect } from '@tanstack/vue-router'
 import { createServerFn, useServerFn } from '@tanstack/vue-start'
 import { defineComponent } from 'vue'
 
@@ -74,29 +74,34 @@ const SignupComp = defineComponent({
     })
 
     return () => (
-      <Auth
-        actionText="Sign Up"
-        status={signupMutation.status.value}
-        onSubmit={(form) => {
-          const formData = new FormData(form)
+      <>
+        <Auth
+          actionText="Sign Up"
+          status={signupMutation.status.value}
+          onSubmit={(form) => {
+            const formData = new FormData(form)
 
-          signupMutation.mutate({
-            data: {
-              email: formData.get('email') as string,
-              password: formData.get('password') as string,
-            },
-          })
-        }}
-        afterSubmit={
-          signupMutation.data.value?.error ? (
-            <>
-              <div class="text-red-400">
-                {signupMutation.data.value?.message}
-              </div>
-            </>
-          ) : null
-        }
-      />
+            signupMutation.mutate({
+              data: {
+                email: formData.get('email') as string,
+                password: formData.get('password') as string,
+              },
+            })
+          }}
+          afterSubmit={
+            signupMutation.data.value?.error ? (
+              <>
+                <div class="text-red-400">
+                  {signupMutation.data.value?.message}
+                </div>
+              </>
+            ) : null
+          }
+        />
+        <ClientOnly>
+          <span data-testid="signup-hydrated" hidden />
+        </ClientOnly>
+      </>
     )
   },
 })

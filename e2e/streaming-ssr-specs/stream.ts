@@ -41,7 +41,7 @@ test.describe('ReadableStream deserialization', () => {
     'client-side navigation to stream route works',
     async ({ page }) => {
       await page.goto('/')
-      await page.waitForLoadState('networkidle')
+      await expect(page.getByTestId('route-hydrated')).toBeAttached()
 
       // Navigate via nav link
       await page.getByRole('link', { name: 'Stream' }).first().click()

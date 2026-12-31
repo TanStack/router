@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/vue-router'
+import { ClientOnly, createFileRoute } from '@tanstack/vue-router'
 import { createServerFn } from '@tanstack/vue-start'
 import { getRequest } from '@tanstack/vue-start/server'
 import { defineComponent, ref } from 'vue'
@@ -35,6 +35,9 @@ const RouteComponent = defineComponent({
 
     return () => (
       <div>
+        <ClientOnly>
+          <span data-testid="abort-signal-hydrated" hidden />
+        </ClientOnly>
         <button
           data-testid="run-with-abort-btn"
           onClick={async () => {

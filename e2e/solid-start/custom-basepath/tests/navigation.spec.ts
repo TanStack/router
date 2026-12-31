@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 
 test('Navigating to post', async ({ page }) => {
   await page.goto('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
   await page.getByRole('link', { name: 'Posts' }).click()
   await page.getByRole('link', { name: 'sunt aut facere repe' }).click()
@@ -11,6 +12,7 @@ test('Navigating to post', async ({ page }) => {
 
 test('Navigating to user', async ({ page }) => {
   await page.goto('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
   await page.getByRole('link', { name: 'Users' }).click()
   await page.getByRole('link', { name: 'Leanne Graham' }).click()
@@ -19,6 +21,7 @@ test('Navigating to user', async ({ page }) => {
 
 test('Navigating to a not-found route', async ({ page }) => {
   await page.goto('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
   await page.getByRole('link', { name: 'This Route Does Not Exist' }).click()
   await page.getByRole('link', { name: 'Start Over' }).click()
@@ -27,6 +30,7 @@ test('Navigating to a not-found route', async ({ page }) => {
 
 test('Should change title on client side navigation', async ({ page }) => {
   await page.goto('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
   await page.getByRole('link', { name: 'Posts' }).click()
 
@@ -46,11 +50,11 @@ test('Server function URLs correctly include app basepath', async ({
 
 test('client-side redirect', async ({ page, baseURL }) => {
   await page.goto('/redirect')
+  await expect(page.getByTestId('redirect-hydrated')).toBeAttached()
   await page.getByTestId('link-to-throw-it').click()
-  await page.waitForLoadState('networkidle')
 
-  expect(await page.getByTestId('post-view').isVisible()).toBe(true)
-  expect(page.url()).toBe(`${baseURL}/posts/1`)
+  await expect(page.getByTestId('post-view')).toBeVisible()
+  await expect(page).toHaveURL(`${baseURL}/posts/1`)
 })
 
 test('server-side redirect', async ({ page, baseURL }) => {
@@ -81,6 +85,7 @@ test('navigate() with href containing basepath', async ({ page, baseURL }) => {
   await expect(page.getByTestId('navigate-test-component')).toBeVisible()
 
   const btn = page.getByTestId('to-posts-href-with-basepath-btn')
+  await expect(page.getByTestId('navigate-test-hydrated')).toBeAttached()
   await btn.click()
   // Should navigate to /custom/basepath/posts, NOT /custom/basepath/custom/basepath/posts
   await page.waitForURL(`${baseURL}/posts`)
@@ -95,6 +100,7 @@ test('navigate() with href containing basepath and reloadDocument=true', async (
   await expect(page.getByTestId('navigate-test-component')).toBeVisible()
 
   const btn = page.getByTestId('to-posts-href-with-basepath-reload-btn')
+  await expect(page.getByTestId('navigate-test-hydrated')).toBeAttached()
   await btn.click()
   // Should navigate to /custom/basepath/posts, NOT stay on current page
   await page.waitForURL(`${baseURL}/posts`)

@@ -1,5 +1,5 @@
 import { defineComponent } from 'vue'
-import { Link, createFileRoute } from '@tanstack/vue-router'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/vue-router'
 
 const RouteComponent = defineComponent({
   setup() {
@@ -9,6 +9,9 @@ const RouteComponent = defineComponent({
         <h1 class="mb-4 text-4xl font-extrabold lmd:text-5xl lg:text-6xl ">
           redirect test with server functions (target {params.value.target})
         </h1>
+        <ClientOnly>
+          <span data-testid="server-fn-hydrated" hidden />
+        </ClientOnly>
         <div class="mb-2">
           <Link
             from={Route.fullPath}

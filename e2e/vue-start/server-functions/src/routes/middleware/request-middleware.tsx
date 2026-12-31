@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/vue-router'
+import { ClientOnly, createFileRoute } from '@tanstack/vue-router'
 import { createMiddleware, createServerFn } from '@tanstack/vue-start'
 import { getRequest } from '@tanstack/vue-start/server'
 import { defineComponent, ref } from 'vue'
@@ -30,6 +30,9 @@ const RouteComponent = defineComponent({
     return () => (
       <div>
         <h2>Request Middleware in combination with server function</h2>
+        <ClientOnly>
+          <span data-testid="request-middleware-hydrated" hidden />
+        </ClientOnly>
         <br />
         <div>
           <div data-testid="loader-data">

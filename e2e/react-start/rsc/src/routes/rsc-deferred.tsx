@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { renderServerComponent } from '@tanstack/react-start/rsc'
 import {
@@ -124,6 +124,9 @@ function AnalyticsDisplay({ data }: { data: AnalyticsData }) {
 
   return (
     <div style={clientStyles.container} data-testid="analytics-display">
+      <ClientOnly>
+        <span data-testid="rsc-deferred-hydrated" hidden />
+      </ClientOnly>
       <div style={clientStyles.header}>
         <span style={clientStyles.badge}>
           CLIENT RENDERED (FROM STREAMED DATA)

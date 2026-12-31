@@ -4,6 +4,7 @@ import { isSpaMode } from './utils/isSpaMode'
 
 test('Navigating to deferred route', async ({ page }) => {
   await page.goto('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
   await page.getByRole('link', { name: 'Deferred' }).click()
 

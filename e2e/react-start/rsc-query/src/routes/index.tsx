@@ -1,4 +1,9 @@
-import { createFileRoute, Link, linkOptions } from '@tanstack/react-router'
+import {
+  ClientOnly,
+  createFileRoute,
+  Link,
+  linkOptions,
+} from '@tanstack/react-router'
 import { pageStyles, colors } from '~/utils/styles'
 
 export const Route = createFileRoute('/')({
@@ -28,6 +33,9 @@ function IndexComponent() {
       <h1 data-testid="home-title" style={pageStyles.title}>
         RSC + React Query E2E Tests
       </h1>
+      <ClientOnly>
+        <span data-testid="home-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         These examples demonstrate RSC integration with React Query, showing how
         server-rendered content (blue) and client-interactive elements (green)

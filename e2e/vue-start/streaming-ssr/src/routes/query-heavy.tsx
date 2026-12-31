@@ -1,5 +1,5 @@
 import { queryOptions, useQuery } from '@tanstack/vue-query'
-import { createFileRoute } from '@tanstack/vue-router'
+import { ClientOnly, createFileRoute } from '@tanstack/vue-router'
 import { Suspense, defineComponent } from 'vue'
 import type { PropType } from 'vue'
 
@@ -87,6 +87,9 @@ const QueryHeavy = defineComponent({
     return () => (
       <div style={{ padding: '20px' }}>
         <h2>Query Heavy Test (9 useQuery calls)</h2>
+        <ClientOnly>
+          <span data-testid="route-hydrated" hidden />
+        </ClientOnly>
         <p>Tests multiple useQuery with mixed sync/async queryFn.</p>
         <p>
           All queries should show "source: server" if SSR streaming works

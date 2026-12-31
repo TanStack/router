@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { CompositeComponent } from '@tanstack/react-start/rsc'
 import { formatTime, pageStyles } from '~/utils/styles'
 import { getComplexPreloadServerComponentA } from '~/utils/complexPreloadServerComponentA'
@@ -46,6 +46,9 @@ function RscCssPreloadComplexComponent() {
       <h1 data-testid="page-title" style={pageStyles.title}>
         Complex CSS Preload Test
       </h1>
+      <ClientOnly>
+        <span data-testid="css-preload-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         Tests CSS preloading with multiple client components in different
         scenarios: direct render, children slot, and unused RSC.

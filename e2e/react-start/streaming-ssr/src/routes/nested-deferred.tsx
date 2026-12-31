@@ -1,4 +1,4 @@
-import { Await, createFileRoute } from '@tanstack/react-router'
+import { Await, ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { Suspense } from 'react'
 import {
@@ -104,6 +104,9 @@ function NestedDeferred() {
   return (
     <div style={{ padding: '20px' }}>
       <h2>Nested Deferred Test</h2>
+      <ClientOnly>
+        <span data-testid="route-hydrated" hidden />
+      </ClientOnly>
       <p>
         Tests multiple nested deferred promises resolving at different times.
       </p>

@@ -1,5 +1,10 @@
 import { useState } from 'react'
-import { Link, Outlet, createFileRoute } from '@tanstack/react-router'
+import {
+  ClientOnly,
+  Link,
+  Outlet,
+  createFileRoute,
+} from '@tanstack/react-router'
 
 import { fetchPosts } from '~/utils/posts'
 
@@ -21,6 +26,9 @@ function PostsComponent() {
 
   return (
     <div className="p-2 flex gap-2">
+      <ClientOnly>
+        <span data-testid="posts-hydrated" hidden />
+      </ClientOnly>
       <button
         data-testid="posts-parent-hydration-counter"
         onClick={() => setHydrationCount((count) => count + 1)}

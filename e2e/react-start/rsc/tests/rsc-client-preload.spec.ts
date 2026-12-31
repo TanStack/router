@@ -1,6 +1,5 @@
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
-import { waitForHydration } from './hydration'
 
 test.describe('RSC Client Component Preload Tests', () => {
   function getLinkHrefs(html: string, rel: string): Array<string> {
@@ -88,7 +87,7 @@ test.describe('RSC Client Component Preload Tests', () => {
   test('client component is interactive after hydration', async ({ page }) => {
     await page.goto('/rsc-client-preload')
     await page.waitForURL('/rsc-client-preload')
-    await waitForHydration(page)
+    await expect(page.getByTestId('client-preload-hydrated')).toBeAttached()
 
     // Verify initial count is 0
     await expect(page.getByTestId('client-widget-count')).toHaveText('0')
@@ -116,7 +115,7 @@ test.describe('RSC Client Component Preload Tests', () => {
 
     await page.goto('/rsc-client-preload')
     await page.waitForURL('/rsc-client-preload')
-    await waitForHydration(page)
+    await expect(page.getByTestId('client-preload-hydrated')).toBeAttached()
 
     // Verify content is visible
     await expect(page.getByTestId('client-widget')).toBeVisible()

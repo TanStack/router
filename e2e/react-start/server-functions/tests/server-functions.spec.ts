@@ -29,6 +29,9 @@ test('invoking a server function with custom response status code', async ({
 }) => {
   await page.goto('/status')
 
+  await expect(page.getByTestId('status-hydrated')).toBeAttached()
+
+  // The listener below must not see responses of the page load.
   await page.waitForLoadState('networkidle')
 
   const requestPromise = new Promise<void>((resolve) => {
@@ -80,7 +83,7 @@ test('submitting multipart/form-data as server function input', async ({
 }) => {
   await page.goto('/multipart')
 
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('multipart-hydrated')).toBeAttached()
   const expected =
     (await page
       .getByTestId('expected-multipart-server-fn-result')
@@ -108,7 +111,7 @@ test('isomorphic functions can have different implementations on client and serv
 }) => {
   await page.goto('/isomorphic-fns')
 
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('isomorphic-fns-hydrated')).toBeAttached()
 
   await page.getByTestId('test-isomorphic-results-btn').click()
   await page.waitForLoadState('networkidle')
@@ -130,7 +133,7 @@ test('env-only functions can only be called on the server or client respectively
 }) => {
   await page.goto('/env-only')
 
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('env-only-hydrated')).toBeAttached()
 
   await page.getByTestId('test-env-only-results-btn').click()
   await page.waitForLoadState('networkidle')
@@ -155,7 +158,7 @@ test('Server function can return null for GET and POST calls', async ({
 }) => {
   await page.goto('/return-null')
 
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('return-null-hydrated')).toBeAttached()
   await page.getByTestId('test-allow-server-fn-return-null-btn').click()
   await page.waitForLoadState('networkidle')
 
@@ -175,7 +178,7 @@ test('Server function can correctly send and receive FormData', async ({
 }) => {
   await page.goto('/serialize-form-data')
 
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('serialize-form-data-hydrated')).toBeAttached()
   const expected =
     (await page
       .getByTestId('expected-serialize-formdata-server-fn-result')
@@ -195,7 +198,7 @@ test('server function correctly passes context when using FormData', async ({
 }) => {
   await page.goto('/formdata-context')
 
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('formdata-context-hydrated')).toBeAttached()
 
   const expectedContextValue =
     (await page.getByTestId('expected-formdata-context-value').textContent()) ||
@@ -247,7 +250,7 @@ test('server function can correctly send and receive headers', async ({
 }) => {
   await page.goto('/headers')
 
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('headers-hydrated')).toBeAttached()
   let headers = JSON.parse(
     await page.getByTestId('initial-headers-result').innerText(),
   )
@@ -273,7 +276,7 @@ test('Direct POST submitting FormData to a Server function returns the correct m
 }) => {
   await page.goto('/submit-post-formdata')
 
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('submit-post-formdata-hydrated')).toBeAttached()
 
   const expected =
     (await page
@@ -319,7 +322,7 @@ test("server function's dead code is preserved if already there", async ({
 }) => {
   await page.goto('/dead-code-preserve')
 
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('dead-code-preserve-hydrated')).toBeAttached()
   await page.getByTestId('test-dead-code-fn-call-btn').click()
   await page.waitForLoadState('networkidle')
 
@@ -348,6 +351,7 @@ test.describe('server function sets cookies', () => {
   test('client side navigation', async ({ page }) => {
     const expectedCookieValue = `CLIENT-${Date.now()}`
     await page.goto(`/cookies?value=${expectedCookieValue}`)
+    await expect(page.getByTestId('cookies-hydrated')).toBeAttached()
     await page.getByTestId('link-to-set').click()
     await runCookieTest(page, expectedCookieValue)
   })
@@ -357,7 +361,7 @@ test.describe('server function sets cookies', () => {
     test('without aborting', async ({ page }) => {
       await page.goto('/abort-signal/' + method)
 
-      await page.waitForLoadState('networkidle')
+      await expect(page.getByTestId('abort-signal-hydrated')).toBeAttached()
 
       await page.getByTestId('run-without-abort-btn').click()
       await page.waitForLoadState('networkidle')
@@ -378,7 +382,7 @@ test.describe('server function sets cookies', () => {
 
     test('aborting', async ({ page }) => {
       await page.goto('/abort-signal/' + method)
-      await page.waitForLoadState('networkidle')
+      await expect(page.getByTestId('abort-signal-hydrated')).toBeAttached()
 
       await page.getByTestId('run-with-abort-btn').click()
       await page.waitForLoadState('networkidle')
@@ -409,7 +413,7 @@ test.describe('server functions with async validation', () => {
   test('with valid input', async ({ page }) => {
     await page.goto('/async-validation')
 
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('async-validation-hydrated')).toBeAttached()
 
     await page.getByTestId('run-with-valid-btn').click()
     await page.waitForLoadState('networkidle')
@@ -429,7 +433,7 @@ test.describe('server functions with async validation', () => {
   test('with invalid input', async ({ page }) => {
     await page.goto('/async-validation')
 
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('async-validation-hydrated')).toBeAttached()
 
     await page.getByTestId('run-with-invalid-btn').click()
     await page.waitForLoadState('networkidle')
@@ -450,7 +454,7 @@ test.describe('server functions with async validation', () => {
 test('raw response', async ({ page }) => {
   await page.goto('/raw-response')
 
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('raw-response-hydrated')).toBeAttached()
 
   const expectedValue = (await page.getByTestId('expected').textContent()) || ''
   expect(expectedValue).not.toBe('')
@@ -466,7 +470,7 @@ test('raw response', async ({ page }) => {
   }) => {
     await page.goto('/formdata-redirect?mode=' + mode)
 
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('formdata-redirect-hydrated')).toBeAttached()
     const expected =
       (await page
         .getByTestId('expected-submit-post-formdata-server-fn-result')
@@ -488,7 +492,9 @@ test('raw response', async ({ page }) => {
 test.describe('middleware', () => {
   test.describe('client middleware should have access to router context via the router instance', () => {
     async function runTest(page: Page) {
-      await page.waitForLoadState('networkidle')
+      await expect(
+        page.getByTestId('client-middleware-hydrated'),
+      ).toBeAttached()
 
       const expected =
         (await page.getByTestId('expected-server-fn-result').textContent()) ||
@@ -512,6 +518,7 @@ test.describe('middleware', () => {
 
     test('client navigation', async ({ page }) => {
       await page.goto('/middleware')
+      await expect(page.getByTestId('middleware-hydrated')).toBeAttached()
       await page.getByTestId('client-middleware-router-link').click()
       await runTest(page)
     })
@@ -522,7 +529,7 @@ test.describe('middleware', () => {
   }) => {
     await page.goto('/middleware/request-middleware')
 
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('request-middleware-hydrated')).toBeAttached()
 
     async function checkEqual(prefix: string) {
       const requestParam = await page
@@ -548,6 +555,7 @@ test('factory', async ({ page }) => {
   await page.goto('/factory')
 
   await expect(page.getByTestId('factory-route-component')).toBeInViewport()
+  await expect(page.getByTestId('factory-hydrated')).toBeAttached()
 
   const buttons = await page
     .locator('[data-testid^="btn-fn-"]')
@@ -634,6 +642,8 @@ test('re-exported server function factory middleware executes correctly', async 
 
   await expect(page.getByTestId('factory-route-component')).toBeInViewport()
 
+  await expect(page.getByTestId('factory-hydrated')).toBeAttached()
+
   // Click the button for the re-exported factory function
   await page.getByTestId('btn-fn-reexportedFactoryFn').click()
 
@@ -657,6 +667,8 @@ test('star re-exported server function factory middleware executes correctly', a
   await page.goto('/factory')
 
   await expect(page.getByTestId('factory-route-component')).toBeInViewport()
+
+  await expect(page.getByTestId('factory-hydrated')).toBeAttached()
 
   // Click the button for the star re-exported factory function
   await page.getByTestId('btn-fn-starReexportedFactoryFn').click()
@@ -682,6 +694,8 @@ test('nested star re-exported server function factory middleware executes correc
 
   await expect(page.getByTestId('factory-route-component')).toBeInViewport()
 
+  await expect(page.getByTestId('factory-hydrated')).toBeAttached()
+
   // Click the button for the nested re-exported factory function
   await page.getByTestId('btn-fn-nestedReexportedFactoryFn').click()
 
@@ -705,7 +719,7 @@ test('server-only imports in middleware.server() are stripped from client build'
   // The fact that this page loads at all proves the server code was stripped correctly.
   await page.goto('/middleware/server-import-middleware')
 
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('server-import-hydrated')).toBeAttached()
 
   // Click the button to call the server function with middleware
   await page.getByTestId('test-server-import-middleware-btn').click()
@@ -726,7 +740,7 @@ test('middleware factories with server-only imports are stripped from client bui
   // The fact that this page loads at all proves the server code was stripped correctly.
   await page.goto('/middleware/middleware-factory')
 
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('middleware-factory-hydrated')).toBeAttached()
 
   // Click the button to call the server function with factory middlewares
   await page.getByTestId('test-middleware-factory-btn').click()
@@ -753,7 +767,7 @@ test('redirect via server function with middleware does not cause serialization 
   // Issue #5372: Middleware causes serialization error when throwing redirects via server function
   await page.goto('/middleware/redirect-with-middleware')
 
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('redirect-middleware-hydrated')).toBeAttached()
 
   // Verify we're on the source page
   await expect(page.getByTestId('middleware-redirect-source')).toBeVisible()
@@ -801,7 +815,7 @@ test('function middleware receives serverFnMeta in options', async ({
   // 5. Client middleware can send the function metadata to the server via sendContext
   await page.goto('/middleware/function-metadata')
 
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('function-metadata-hydrated')).toBeAttached()
 
   // First, verify that for page requests, serverFnMeta is undefined
   // This is captured by the route-level server middleware and passed via serverContext
@@ -919,9 +933,10 @@ test('function middleware receives serverFnMeta in options', async ({
 test('server function is called with correct method option', async ({
   page,
 }) => {
-  await page.goto('/function-method', { waitUntil: 'networkidle' })
+  await page.goto('/function-method')
 
   await expect(page.getByTestId('method-route-component')).toBeInViewport()
+  await expect(page.getByTestId('function-method-hydrated')).toBeAttached()
 
   const buttons = await page
     .locator('[data-testid^="btn-fn-"]')
@@ -1059,7 +1074,7 @@ test('middleware can catch errors thrown by server function handlers', async ({
 }) => {
   await page.goto('/middleware/catch-handler-error')
 
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('catch-handler-error-hydrated')).toBeAttached()
 
   await expect(page.getByTestId('catch-handler-error-title')).toBeVisible()
 
@@ -1080,7 +1095,7 @@ test('server function with custom fetch implementation passed directly', async (
   page,
 }) => {
   await page.goto('/custom-fetch')
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('custom-fetch-hydrated')).toBeAttached()
 
   await page.getByTestId('test-direct-custom-fetch-btn').click()
   await page.waitForSelector(
@@ -1097,7 +1112,7 @@ test('server function with custom fetch implementation via middleware', async ({
   page,
 }) => {
   await page.goto('/custom-fetch')
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('custom-fetch-hydrated')).toBeAttached()
 
   await page.getByTestId('test-middleware-custom-fetch-btn').click()
   await page.waitForSelector(
@@ -1114,7 +1129,7 @@ test('server function with chained middleware - later middleware overrides earli
   page,
 }) => {
   await page.goto('/custom-fetch')
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('custom-fetch-hydrated')).toBeAttached()
 
   await page.getByTestId('test-chained-middleware-btn').click()
   await page.waitForSelector(
@@ -1133,7 +1148,7 @@ test('server function with direct fetch overrides middleware fetch', async ({
   page,
 }) => {
   await page.goto('/custom-fetch')
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('custom-fetch-hydrated')).toBeAttached()
 
   await page.getByTestId('test-direct-override-btn').click()
   await page.waitForSelector(
@@ -1151,7 +1166,7 @@ test('server function without custom fetch uses global serverFnFetch from create
   page,
 }) => {
   await page.goto('/custom-fetch')
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('custom-fetch-hydrated')).toBeAttached()
 
   await page.getByTestId('test-no-custom-fetch-btn').click()
   await page.waitForLoadState('networkidle')
@@ -1174,7 +1189,7 @@ test('server function uses global serverFnFetch from createStart', async ({
   page,
 }) => {
   await page.goto('/custom-fetch')
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('custom-fetch-hydrated')).toBeAttached()
 
   await page.getByTestId('test-global-fetch-btn').click()
   await page.waitForSelector(
@@ -1190,7 +1205,7 @@ test('middleware fetch overrides global serverFnFetch from createStart', async (
   page,
 }) => {
   await page.goto('/custom-fetch')
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('custom-fetch-hydrated')).toBeAttached()
 
   await page.getByTestId('test-middleware-overrides-global-btn').click()
   await page.waitForSelector(
@@ -1210,7 +1225,7 @@ test('direct fetch overrides global serverFnFetch from createStart', async ({
   page,
 }) => {
   await page.goto('/custom-fetch')
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('custom-fetch-hydrated')).toBeAttached()
 
   await page.getByTestId('test-direct-overrides-global-btn').click()
   await page.waitForSelector(
@@ -1236,7 +1251,7 @@ test.describe('server function returns 405 when method is not allowed', () => {
     allowedMethod: string,
   ) {
     await page.goto(`/method-not-allowed/${methodParam}`)
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('method-not-allowed-hydrated')).toBeAttached()
 
     for (const testMethod of ['GET', 'POST', 'PUT', 'OPTIONS']) {
       const lower = testMethod.toLowerCase()

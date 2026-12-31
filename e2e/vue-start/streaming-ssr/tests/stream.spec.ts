@@ -5,7 +5,7 @@ testWithHydration(
   'reads a replacement stream after an active read',
   async ({ page }) => {
     await page.goto('/')
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('route-hydrated')).toBeAttached()
     await page.getByRole('link', { name: 'Stream' }).first().click()
     await expect(page.getByTestId('stream-chunk-0')).toHaveText('chunk-0')
     await expect(page.getByTestId('stream-complete')).toHaveCount(0)
