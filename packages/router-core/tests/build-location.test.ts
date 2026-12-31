@@ -3106,6 +3106,28 @@ describe('buildLocation - location output structure', () => {
     })
     expect(options).toEqual({ href: '/posts?page=1#section' })
   })
+
+  test('validateSearch gets an ordinary object for an href, too', async () => {
+    const rootRoute = new BaseRootRoute({})
+    const postsRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/posts',
+      validateSearch: (search: Record<string, unknown>) => ({
+        ...search,
+        page: search.hasOwnProperty('page') ? Number(search.page) : 1,
+      }),
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([postsRoute]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+    })
+
+    await router.navigate({ to: '/posts', search: { q: 'a' } } as any)
+    expect(router.latestLocation.href).toBe('/posts?q=a&page=1')
+
+    await router.navigate({ href: '/posts?q=b' })
+    expect(router.latestLocation.href).toBe('/posts?q=b&page=1')
+  })
 })
 
 describe('buildLocation - optional params', () => {
