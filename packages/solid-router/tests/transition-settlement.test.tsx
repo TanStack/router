@@ -1,18 +1,31 @@
-import { cleanup, render, screen, waitFor } from '@solidjs/testing-library'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@solidjs/testing-library'
 import { afterEach, expect, test, vi } from 'vitest'
 import * as Solid from 'solid-js'
 import { createControlledPromise } from '@tanstack/router-core'
 import {
+  Link,
   Outlet,
   RouterProvider,
+  createBrowserHistory,
   createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
+  useRouterState,
 } from '../src'
+
+const browserHistories: Array<ReturnType<typeof createBrowserHistory>> = []
 
 afterEach(() => {
   cleanup()
+  browserHistories.splice(0).forEach((history) => history.destroy())
+  window.history.replaceState(null, 'root', '/')
   vi.restoreAllMocks()
 })
 
@@ -149,3 +162,125 @@ test('a synchronous navigation acks within the same flush and microtask budget',
   expect(router.stores.status.get()).toBe('idle')
   unsubscribe()
 })
+
+test.each(['Link', 'browser history Back'] as const)(
+  'returning to A while B is held keeps URL, view, matches, and status on A via %s',
+  async (returnMethod) => {
+    const data = createControlledPromise<string>()
+    const bRenderStarted = createControlledPromise<void>()
+    window.history.replaceState(null, 'root', '/a')
+    const history = createBrowserHistory()
+    browserHistories.push(history)
+
+    const rootRoute = createRootRoute({
+      component: () => (
+        <>
+          <Link to="/a">Go to A</Link>
+          <Link to="/b">Go to B</Link>
+          <Outlet />
+        </>
+      ),
+    })
+    const aRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/a',
+      component: () => {
+        const publicState = useRouterState({
+          select: (state) => ({
+            pathname: state.location.pathname,
+            status: state.status,
+            matchRouteIds: state.matches.map((match) => match.routeId),
+          }),
+        })
+        return (
+          <>
+            <h1 data-testid="route-a">A</h1>
+            <output data-testid="reactive-state">
+              {JSON.stringify(publicState())}
+            </output>
+          </>
+        )
+      },
+    })
+    const bRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/b',
+      component: () => {
+        bRenderStarted.resolve()
+        const value = Solid.createMemo(() => data)
+        return <div data-testid="route-b">{value()}</div>
+      },
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([aRoute, bRoute]),
+      history,
+    })
+
+    render(() => <RouterProvider router={router} />)
+    expect(await screen.findByTestId('route-a')).toHaveTextContent('A')
+
+    fireEvent.click(screen.getByRole('link', { name: 'Go to B' }))
+    await bRenderStarted
+    expect(window.location.pathname).toBe('/b')
+    expect(screen.getByTestId('route-a')).toBeInTheDocument()
+    expect(router.stores.status.get()).not.toBe('idle')
+
+    if (returnMethod === 'Link') {
+      fireEvent.click(screen.getByRole('link', { name: 'Go to A' }))
+    } else {
+      window.history.back()
+    }
+
+    await waitFor(() => {
+      expect({
+        url: window.location.pathname,
+        visibleRoute: screen.queryByTestId('route-a')
+          ? '/a'
+          : screen.queryByTestId('route-b')
+            ? '/b'
+            : null,
+        matchRouteIds: router.state.matches.map((match) => match.routeId),
+        status: router.state.status,
+        resolvedPathname: router.state.resolvedLocation?.pathname,
+        reactiveState: JSON.parse(
+          screen.getByTestId('reactive-state').textContent,
+        ),
+      }).toEqual({
+        url: '/a',
+        visibleRoute: '/a',
+        matchRouteIds: [rootRoute.id, aRoute.id],
+        status: 'idle',
+        resolvedPathname: '/a',
+        reactiveState: {
+          pathname: '/a',
+          status: 'idle',
+          matchRouteIds: [rootRoute.id, aRoute.id],
+        },
+      })
+    })
+
+    data.resolve('late B data')
+    await tick()
+    expect(screen.queryByTestId('route-a')).toBeVisible()
+    expect(screen.queryByTestId('route-b')).not.toBeInTheDocument()
+    expect({
+      url: window.location.pathname,
+      matchRouteIds: router.state.matches.map((match) => match.routeId),
+      status: router.state.status,
+      resolvedPathname: router.state.resolvedLocation?.pathname,
+      reactiveState: JSON.parse(
+        screen.getByTestId('reactive-state').textContent,
+      ),
+    }).toEqual({
+      url: '/a',
+      matchRouteIds: [rootRoute.id, aRoute.id],
+      status: 'idle',
+      resolvedPathname: '/a',
+      reactiveState: {
+        pathname: '/a',
+        status: 'idle',
+        matchRouteIds: [rootRoute.id, aRoute.id],
+      },
+    })
+  },
+)

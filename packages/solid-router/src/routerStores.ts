@@ -33,22 +33,21 @@ export const getStoreFactory: GetStoreConfig = (opts) => {
   ): RouterWritableStore<TValue> {
     const [signal, setSignal] = Solid.createSignal(initialValue as any)
     let current = initialValue
-    let dirty = false
 
     return {
       get: () => {
-        const settled = signal()
-        // `current` is always the post-flush value, so once the signal
-        // catches up the shadow can retire until the next write.
-        if (dirty && settled === current) dirty = false
-        return dirty ? current : settled
+        // The signal tracks reactivity, but reads use the synchronous shadow:
+        // Solid transitions can expose a speculative value before a held
+        // write settles. Value equality does not prove that write caught up,
+        // because transitions skip equal-value updates.
+        signal()
+        return current
       },
       set: (next: TValue | ((prev: TValue) => TValue)) => {
         current =
           typeof next === 'function'
             ? (next as (prev: TValue) => TValue)(current)
             : next
-        dirty = true
         writeEpoch++
         setSignal(() => current)
       },

@@ -35,6 +35,8 @@ import { Route as NonNestedPrefixRouteRouteImport } from './routes/non-nested/pr
 import { Route as NonNestedSuffixRouteRouteImport } from './routes/non-nested/suffix/route'
 import { Route as ParamsPsIndexRouteImport } from './routes/params-ps/index'
 import { Route as ParamsPsNonNestedRouteRouteImport } from './routes/params-ps/non-nested/route'
+import { Route as PendingBackARouteImport } from './routes/pending-back/a'
+import { Route as PendingBackBRouteImport } from './routes/pending-back/b'
 import { Route as PostsIndexRouteImport } from './routes/posts.index'
 import { Route as PostsPostIdRouteImport } from './routes/posts.$postId'
 import { Route as RedirectIndexRouteImport } from './routes/redirect/index'
@@ -244,6 +246,16 @@ const ParamsPsIndexRoute = ParamsPsIndexRouteImport.update({
 const ParamsPsNonNestedRouteRoute = ParamsPsNonNestedRouteRouteImport.update({
   id: '/params-ps/non-nested',
   path: '/params-ps/non-nested',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PendingBackARoute = PendingBackARouteImport.update({
+  id: '/pending-back/a',
+  path: '/pending-back/a',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PendingBackBRoute = PendingBackBRouteImport.update({
+  id: '/pending-back/b',
+  path: '/pending-back/b',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PostsIndexRoute = PostsIndexRouteImport.update({
@@ -706,6 +718,8 @@ export interface FileRoutesByFullPath {
   '/onlyrouteinside': typeof anotherGroupOnlyrouteinsideRoute
   '/inside': typeof groupInsideRoute
   '/lazyinside': typeof groupLazyinsideRoute
+  '/pending-back/a': typeof PendingBackARoute
+  '/pending-back/b': typeof PendingBackBRoute
   '/posts/$postId': typeof PostsPostIdRoute
   '/redirect/$target': typeof RedirectTargetRouteWithChildren
   '/search-params/default': typeof SearchParamsDefaultRoute
@@ -808,6 +822,8 @@ export interface FileRoutesByTo {
   '/onlyrouteinside': typeof anotherGroupOnlyrouteinsideRoute
   '/inside': typeof groupInsideRoute
   '/lazyinside': typeof groupLazyinsideRoute
+  '/pending-back/a': typeof PendingBackARoute
+  '/pending-back/b': typeof PendingBackBRoute
   '/posts/$postId': typeof PostsPostIdRoute
   '/search-params/default': typeof SearchParamsDefaultRoute
   '/params-ps': typeof ParamsPsIndexRoute
@@ -908,6 +924,8 @@ export interface FileRoutesById {
   '/(group)/inside': typeof groupInsideRoute
   '/(group)/lazyinside': typeof groupLazyinsideRoute
   '/_layout/_layout-2': typeof LayoutLayout2RouteWithChildren
+  '/pending-back/a': typeof PendingBackARoute
+  '/pending-back/b': typeof PendingBackBRoute
   '/posts/$postId': typeof PostsPostIdRoute
   '/redirect/$target': typeof RedirectTargetRouteWithChildren
   '/search-params/default': typeof SearchParamsDefaultRoute
@@ -1014,6 +1032,8 @@ export interface FileRouteTypes {
     | '/onlyrouteinside'
     | '/inside'
     | '/lazyinside'
+    | '/pending-back/a'
+    | '/pending-back/b'
     | '/posts/$postId'
     | '/redirect/$target'
     | '/search-params/default'
@@ -1116,6 +1136,8 @@ export interface FileRouteTypes {
     | '/onlyrouteinside'
     | '/inside'
     | '/lazyinside'
+    | '/pending-back/a'
+    | '/pending-back/b'
     | '/posts/$postId'
     | '/search-params/default'
     | '/params-ps'
@@ -1215,6 +1237,8 @@ export interface FileRouteTypes {
     | '/(group)/inside'
     | '/(group)/lazyinside'
     | '/_layout/_layout-2'
+    | '/pending-back/a'
+    | '/pending-back/b'
     | '/posts/$postId'
     | '/redirect/$target'
     | '/search-params/default'
@@ -1317,6 +1341,8 @@ export interface RootRouteChildren {
   groupLayoutRoute: typeof groupLayoutRouteWithChildren
   groupInsideRoute: typeof groupInsideRoute
   groupLazyinsideRoute: typeof groupLazyinsideRoute
+  PendingBackARoute: typeof PendingBackARoute
+  PendingBackBRoute: typeof PendingBackBRoute
   RedirectTargetRoute: typeof RedirectTargetRouteWithChildren
   ParamsPsIndexRoute: typeof ParamsPsIndexRoute
   RedirectIndexRoute: typeof RedirectIndexRoute
@@ -1523,6 +1549,20 @@ declare module '@tanstack/solid-router' {
       path: '/params-ps/non-nested'
       fullPath: '/params-ps/non-nested'
       preLoaderRoute: typeof ParamsPsNonNestedRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pending-back/a': {
+      id: '/pending-back/a'
+      path: '/pending-back/a'
+      fullPath: '/pending-back/a'
+      preLoaderRoute: typeof PendingBackARouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pending-back/b': {
+      id: '/pending-back/b'
+      path: '/pending-back/b'
+      fullPath: '/pending-back/b'
+      preLoaderRoute: typeof PendingBackBRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/posts/': {
@@ -2525,6 +2565,8 @@ const rootRouteChildren: RootRouteChildren = {
   groupLayoutRoute: groupLayoutRouteWithChildren,
   groupInsideRoute: groupInsideRoute,
   groupLazyinsideRoute: groupLazyinsideRoute,
+  PendingBackARoute: PendingBackARoute,
+  PendingBackBRoute: PendingBackBRoute,
   RedirectTargetRoute: RedirectTargetRouteWithChildren,
   ParamsPsIndexRoute: ParamsPsIndexRoute,
   RedirectIndexRoute: RedirectIndexRoute,
