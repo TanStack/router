@@ -20,12 +20,19 @@ export const getStoreFactory: GetStoreConfig = (opts) => {
   }
 
   // router-core writes stores and re-reads them synchronously mid-pipeline,
-  // but Solid 2 defers signal commits to its scheduler. Rather than forcing a
-  // full synchronous flush after every core batch (which runs all effects,
-  // including renders, several times per navigation), each store keeps a
-  // synchronous shadow of its eventual settled value and serves it until the
-  // scheduler catches up. The reactive graph settles on its own schedule; the
-  // one explicit flush per navigation is the settle point in `startTransition`.
+  // while Solid 2 defers signal commits to its scheduler and may hold a
+  // commit across a suspended transition (serving the committed world to
+  // screen readers and the held world to readers inside the transition).
+  //
+  // Each store keeps a synchronous shadow so imperative reads (no observer)
+  // and pre-flush or hydration-time writes (such as `router.update({ basepath })`
+  // during `RouterProvider` render or registry priming before `hydrate()`)
+  // are visible immediately without forcing a synchronous flush. Once Solid
+  // holds a commit (`isPending` on the underlying signal/memo), reactive
+  // reads return Solid's signal/memo value directly so committed screen
+  // readers and held transition readers never mix worlds. Reading the
+  // underlying signal/memo unconditionally also lets untracked `isPending()`
+  // probes observe held transitions.
   let writeEpoch = 0
 
   function createSolidMutableStore<TValue>(
@@ -38,10 +45,17 @@ export const getStoreFactory: GetStoreConfig = (opts) => {
     return {
       get: () => {
         const settled = signal()
-        // `current` is always the post-flush value, so once the signal
-        // catches up the shadow can retire until the next write.
-        if (dirty && settled === current) dirty = false
-        return dirty ? current : settled
+        if (!Solid.getObserver()) {
+          return current
+        }
+        if (dirty) {
+          if (settled === current) {
+            dirty = false
+          } else if (!Solid.runWithOwner(null, () => Solid.isPending(signal))) {
+            return current
+          }
+        }
+        return settled
       },
       set: (next: TValue | ((prev: TValue) => TValue)) => {
         current =
@@ -58,21 +72,33 @@ export const getStoreFactory: GetStoreConfig = (opts) => {
   function createSolidReadonlyStore<TValue>(
     read: () => TValue,
   ): RouterReadableStore<TValue> {
-    const memo = Solid.createRoot(() => Solid.createMemo(read))
+    let lastValue: TValue
+    const memo = Solid.createRoot(() =>
+      Solid.createMemo(() => {
+        lastValue = read()
+        return lastValue
+      }),
+    )
     let cache: TValue
     let cachedAt = -1
 
     return {
       get: () => {
-        // The memo carries reactive subscriptions; the served value comes
-        // from the epoch cache so it is fresh before the scheduler settles
-        // and identity-stable across flushes that change nothing.
-        memo()
-        if (cachedAt !== writeEpoch) {
-          cache = Solid.untrack(read)
-          cachedAt = writeEpoch
+        const settled = memo()
+        if (!Solid.getObserver()) {
+          if (cachedAt !== writeEpoch) {
+            cache = Solid.untrack(read)
+            cachedAt = writeEpoch
+          }
+          return cache
         }
-        return cache
+        if (
+          settled !== lastValue &&
+          !Solid.runWithOwner(null, () => Solid.isPending(memo))
+        ) {
+          return lastValue
+        }
+        return settled
       },
     }
   }
