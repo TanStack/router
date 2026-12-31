@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as InputsRouteImport } from './routes/inputs'
 import { Route as PostsRouteImport } from './routes/posts'
 import { Route as RawStreamRouteImport } from './routes/raw-stream'
 import { Route as PostsIndexRouteImport } from './routes/posts.index'
@@ -17,6 +18,11 @@ import { Route as PostsIndexRouteImport } from './routes/posts.index'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InputsRoute = InputsRouteImport.update({
+  id: '/inputs',
+  path: '/inputs',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PostsRoute = PostsRouteImport.update({
@@ -37,32 +43,36 @@ const PostsIndexRoute = PostsIndexRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/inputs': typeof InputsRoute
   '/posts': typeof PostsRouteWithChildren
   '/raw-stream': typeof RawStreamRoute
   '/posts/': typeof PostsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/inputs': typeof InputsRoute
   '/raw-stream': typeof RawStreamRoute
   '/posts': typeof PostsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/inputs': typeof InputsRoute
   '/posts': typeof PostsRouteWithChildren
   '/raw-stream': typeof RawStreamRoute
   '/posts/': typeof PostsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/posts' | '/raw-stream' | '/posts/'
+  fullPaths: '/' | '/inputs' | '/posts' | '/raw-stream' | '/posts/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/raw-stream' | '/posts'
-  id: '__root__' | '/' | '/posts' | '/raw-stream' | '/posts/'
+  to: '/' | '/inputs' | '/raw-stream' | '/posts'
+  id: '__root__' | '/' | '/inputs' | '/posts' | '/raw-stream' | '/posts/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  InputsRoute: typeof InputsRoute
   PostsRoute: typeof PostsRouteWithChildren
   RawStreamRoute: typeof RawStreamRoute
 }
@@ -74,6 +84,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/inputs': {
+      id: '/inputs'
+      path: '/inputs'
+      fullPath: '/inputs'
+      preLoaderRoute: typeof InputsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/posts': {
@@ -112,6 +129,7 @@ const PostsRouteWithChildren = PostsRoute._addFileChildren(PostsRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  InputsRoute: InputsRoute,
   PostsRoute: PostsRouteWithChildren,
   RawStreamRoute: RawStreamRoute,
 }

@@ -33,6 +33,9 @@ function RootComponent() {
         <Link to="/raw-stream" data-testid="link-raw-stream">
           Raw Stream
         </Link>
+        <Link to="/inputs" data-testid="link-inputs">
+          Inputs
+        </Link>
       </div>
       <hr />
       <Outlet />
