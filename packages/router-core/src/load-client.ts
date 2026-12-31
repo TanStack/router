@@ -388,20 +388,20 @@ function setFetching(
 }
 
 /**
- * Starts a loader that every load with the same match can join. The registry
+ * Prepares a loader that every load with the same match can join. The registry
  * controls who finds it; the leases of its matches keep it alive.
  */
-function startLoader(
+function prepareLoader(
   router: AnyRouter,
   route: AnyRoute,
   matchId: string,
   run: (controller: AbortController) => unknown,
+  starts: Array<() => void>,
 ): LoaderFlight {
   const controller = new AbortController()
   const load = async (): Promise<LoaderOutcome> => {
     let outcome: LoaderOutcome
     try {
-      await null
       // Every load that wanted the data can be gone before the loader starts.
       outcome = normalize(
         controller.signal.aborted ? undefined : await run(controller),
@@ -425,7 +425,12 @@ function startLoader(
     }
     return outcome
   }
-  const flight: LoaderFlight = [load(), controller, 0, matchId]
+  const flight: LoaderFlight = [
+    new Promise((resolve) => starts.push(() => resolve(load()))),
+    controller,
+    0,
+    matchId,
+  ]
   ;(router._flights ??= new Map()).set(matchId, flight)
   return flight
 }
@@ -656,6 +661,12 @@ async function executeClientLane(
   const base = _getRenderedMatches(router._committed)
   const offer = () => offerPending(router, tx, retainedEnd)
   const tasks: Array<LoaderTask> = []
+  // The loaders of this lane. They start once all of them are planned: a loader
+  // can start another load.
+  const starts: Array<() => void> = []
+  // Whether something can replace this load before they start: a guard queues a
+  // navigation, or the caller goes on.
+  let replaceable = sync || preload
   // The code of a page that is still loading, by match index.
   const pages: Array<Promise<void> | undefined> = []
   // Loaders that refresh stale data while the lane already shows it.
@@ -725,8 +736,8 @@ async function executeClientLane(
     route,
   })
 
-  // Decides how a match gets its data, then starts that work and the import
-  // of its route code.
+  // Decides how a match gets its data, prepares its loader and imports its route
+  // code.
   const plan = (index: number): void => {
     const match = matches[index]!
     const route = getRoute(router, match)
@@ -834,8 +845,13 @@ async function executeClientLane(
     if (loader && reload) {
       const flight =
         donor ??
-        startLoader(router, route, match.id, (abortController) =>
-          loader(loaderContext(target, route, abortController, readParent())),
+        prepareLoader(
+          router,
+          route,
+          match.id,
+          (abortController) =>
+            loader(loaderContext(target, route, abortController, readParent())),
+          starts,
         )
       flight[2 /* leases */]++
       tx[6 /* reserved */].push({ _flight: target._flight })
@@ -1050,6 +1066,7 @@ async function executeClientLane(
       if (!beforeLoad || signal.aborted) {
         continue
       }
+      replaceable = true
       let result = beforeLoad({
         ...common!,
         search: match.search,
@@ -1096,6 +1113,13 @@ async function executeClientLane(
   }
   for (let index = start; index < end && !signal.aborted; index++) {
     plan(index)
+  }
+  // At once is before the framework renders the new location.
+  const run = () => starts.forEach((start) => start())
+  if (replaceable) {
+    queueMicrotask(run)
+  } else {
+    run()
   }
   const waits = tasks.length || pages.length || failure
   if (waits || router._pending) {

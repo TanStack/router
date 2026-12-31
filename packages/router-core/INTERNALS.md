@@ -614,6 +614,16 @@ replaces the registry entry synchronously. A flight has its own abort
 controller; it does not use one consumer transaction's controller as its
 lifetime.
 
+The loaders of a lane start together, once all of its matches are planned. A
+loader can synchronously start another load, which has to find every flight of
+this one. In a navigation without a guard they start at once, in the first
+microtask after the navigation has published its new location: the requests do
+not wait until the framework has rendered it, for example in all links of the
+page. In all other lanes they wait one microtask: a guard can have queued a
+navigation, and code that calls `load({ sync: true })` or `preloadRoute()` goes
+on before a loader runs. A loader whose flight has lost its last lease by then is
+skipped.
+
 Two facts must remain separate:
 
 - registry membership means new consumers may join the flight;
