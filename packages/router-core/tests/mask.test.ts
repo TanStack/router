@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute } from '../src'
 import { createTestRouter } from './routerTestUtils'
@@ -1052,6 +1052,29 @@ describe('navigate - masked locations', () => {
       expect(router.state.matches.at(-1)?.fullPath).toBe('/tenant/real')
     },
   )
+})
+
+test('matchRoute does not build the mask of link options', async () => {
+  const rootRoute = new BaseRootRoute({})
+  const modalRoute = new BaseRoute({
+    getParentRoute: () => rootRoute,
+    path: '/photos/$photoId/modal',
+  })
+  const router = createTestRouter({
+    routeTree: rootRoute.addChildren([modalRoute]),
+    history: createMemoryHistory({ initialEntries: ['/photos/7/modal'] }),
+  })
+  await router.load()
+
+  const maskParams = vi.fn(() => ({ photoId: '7' }))
+  const linkOptions = {
+    to: '/photos/$photoId/modal',
+    params: { photoId: '7' },
+    mask: { to: '/photos/$photoId', params: maskParams },
+  }
+
+  expect(router.matchRoute(linkOptions as any)).toEqual({ photoId: '7' })
+  expect(maskParams).not.toHaveBeenCalled()
 })
 
 test('a masked entry stores a complete location, so an earlier version can open it', async () => {

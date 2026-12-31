@@ -304,6 +304,50 @@ describe('buildLocation - params function receives parsed params', () => {
   })
 })
 
+describe('buildLocation - a URL that contains `$`', () => {
+  const setup = (validate = false) => {
+    const rootRoute = new BaseRootRoute({})
+    const stockRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/stocks/$symbol',
+      validateSearch: validate
+        ? (search: { range?: string }) => ({ range: search.range ?? '1y' })
+        : undefined,
+    })
+    const docsRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/docs/$',
+    })
+    return createTestRouter({
+      routeTree: rootRoute.addChildren([stockRoute, docsRoute]),
+      history: createMemoryHistory({ initialEntries: ['/stocks/MSFT'] }),
+    })
+  }
+
+  test.each([
+    ['/stocks/$AAPL', { symbol: '$AAPL' }],
+    ['/stocks/$symbol', { symbol: '$symbol' }],
+    ['/docs/api/$get', { _splat: 'api/$get' }],
+  ])('navigates to the href %s', async (href, params) => {
+    const router = setup()
+    await router.load()
+
+    await router.navigate({ href })
+
+    expect(router.history.location.href).toBe(href)
+    expect(router.state.matches.at(-1)?.params).toMatchObject(params)
+  })
+
+  test('validates the search of an href', async () => {
+    const router = setup(true)
+    await router.load()
+
+    await router.navigate({ href: '/stocks/$AAPL?tab=news' })
+
+    expect(router.history.location.href).toBe('/stocks/$AAPL?tab=news&range=1y')
+  })
+})
+
 describe('buildLocation - search params', () => {
   test('collects updated middleware options from the whole route branch', () => {
     const rootRoute = new BaseRootRoute({
