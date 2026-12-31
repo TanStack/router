@@ -24,6 +24,7 @@ Once you've chosen a deployment target, you can follow the deployment guidelines
 - [`node-server`](#nodejs--docker): Deploy to a Node.js server
 - [`bun`](#bun): Deploy to a Bun server
 - [`appwrite-sites`](#appwrite-sites): Deploy to Appwrite Sites
+- [`eurobase`](#eurobase): Deploy to Eurobase
 - ... and more to come!
 
 ### Cloudflare Workers ⭐ _Official Partner_
@@ -508,3 +509,28 @@ In your Appwrite project, navigate to the **Sites** page from the sidebar. Click
 5. Click **Deploy**
 
 After successful deployment, click the **Visit site** button to see your deployed application.
+
+### Eurobase
+
+[Eurobase](https://eurobase.dev) runs TanStack Start apps on V8 Workers isolates using `@cloudflare/vite-plugin` and your Wrangler configuration.
+
+1. **Create a TanStack Start app** (or use an existing one)
+
+```bash
+npx @tanstack/cli@latest create
+```
+
+2. **Add the Cloudflare Vite plugin and `wrangler.jsonc`**
+
+Configure `@cloudflare/vite-plugin` in `vite.config.ts` and add a `wrangler.jsonc` file with `"main": "@tanstack/react-start/server-entry"` and `"compatibility_flags": ["nodejs_compat"]`, as shown in the [Cloudflare Workers](#cloudflare-workers--official-partner) section above.
+
+3. **Deploy with the CLI or from GitHub**
+
+From your app directory, run:
+
+```bash
+npx eurobase login
+npx eurobase deploy --name my-tanstack-app
+```
+
+Or connect your GitHub repository in the [Eurobase dashboard](https://eurobase.dev) and select **New project** — Eurobase detects TanStack Start automatically without a custom build command. See the [Eurobase TanStack Start guide](https://eurobase.dev/docs/guides/tanstack-start) for details.
