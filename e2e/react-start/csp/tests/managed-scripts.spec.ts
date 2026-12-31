@@ -4,7 +4,7 @@ import { test } from '@tanstack/router-e2e-utils'
 
 // Compare the same workload on each revision, including its built dependencies:
 // TSS_SCRIPT_DIAGNOSTICS=1 pnpm nx run-many -p tanstack-react-start-e2e-csp -t test:e2e--vite-ssr --skipNxCache -- tests/managed-scripts.spec.ts
-// Read e2e/react-start/csp/test-results/*/managed-scripts.json after each run.
+// Read e2e/react-start/csp/test-results/*/*/managed-scripts.json after each run.
 test.skip(
   process.env.TSS_SCRIPT_DIAGNOSTICS !== '1',
   'Opt-in managed script execution diagnostic',
