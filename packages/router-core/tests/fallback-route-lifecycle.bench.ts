@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { lifecycleEnd, runRouteLifecycle } from '../src/router'
-import type { AnyRouteMatch, AnyRouter, AnyRoute } from '../src'
+import { _getRenderedMatches, runRouteLifecycle } from '../src/load-client'
+import type { AnyRoute, AnyRouteMatch, AnyRouter } from '../src'
 import type { LoadTransaction } from '../src/load-client'
 
 function baselineEnd(matches: Array<AnyRouteMatch>) {
@@ -96,6 +96,7 @@ for (const depth of [1, 2, 3, 4, 5, 6]) {
       }
       const makeMatches = (prefix: string, hidden: boolean) =>
         Array.from({ length: depth }, (_, index) => ({
+          index,
           routeId: index < 1 ? `shared${index}` : `${prefix}${index}`,
           status: 'success',
           _notFound: hidden && index === Math.min(1, depth - 1),
@@ -143,7 +144,7 @@ for (const depth of [1, 2, 3, 4, 5, 6]) {
           ]),
         ),
       } as unknown as AnyRouter
-      const previousEnd = lifecycleEnd(previous)
+      const entered = _getRenderedMatches(previous)
       const baselinePreviousEnd = baselineEnd(previous)
       const candidateLifecycle = (
         router: AnyRouter,
@@ -151,15 +152,8 @@ for (const depth of [1, 2, 3, 4, 5, 6]) {
         matches: Array<AnyRouteMatch>,
         owner: LoadTransaction,
       ) => {
-        const nextEnd = (router._lifecycleEnd = lifecycleEnd(matches))
-        runRouteLifecycle(
-          router,
-          previous,
-          matches,
-          previousEnd,
-          nextEnd,
-          owner,
-        )
+        const rendered = (router._entered = _getRenderedMatches(matches))
+        runRouteLifecycle(router, owner, previous, entered, rendered)
       }
       const originalLifecycle = (
         router: AnyRouter,
@@ -167,7 +161,7 @@ for (const depth of [1, 2, 3, 4, 5, 6]) {
         matches: Array<AnyRouteMatch>,
         owner: LoadTransaction,
       ) => {
-        const nextEnd = (router._lifecycleEnd = baselineEnd(matches))
+        const nextEnd = baselineEnd(matches)
         baselineLifecycle(
           router,
           previous,
@@ -191,7 +185,7 @@ for (const depth of [1, 2, 3, 4, 5, 6]) {
         test(name, async ({ bench }) => {
           await bench(name, () => {
             for (let i = 0; i < 100; i++) {
-              router._lifecycleEnd = previousEnd
+              router._entered = entered
               run(router, previous, matches, owner)
             }
           }).run({

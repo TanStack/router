@@ -284,11 +284,13 @@ export function interpolatePath(
       continue
     }
     if (usedParams) {
-      // Match identity needs current raw values, never data retained from another call.
-      usedParams[key] = paramValue
+      // A param that is there already stays: a route above has parsed it.
+      if (!(key in usedParams)) {
+        usedParams[key] = paramValue
+      }
       // TODO: Deprecate *
       if (splat) {
-        usedParams['*'] = paramValue
+        usedParams['*'] ??= paramValue
       }
     }
     if (splat && isMissingSplat(paramValue)) {

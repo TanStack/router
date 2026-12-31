@@ -217,8 +217,17 @@ export function hasKeys(obj: Record<string, unknown>) {
   return false
 }
 
-export const createNull = () => Object.create(null)
-// Search and params objects use null prototypes so keys like `__proto__` stay data.
+/**
+ * An object without a prototype that has the properties of `source`.
+ *
+ * V8 keeps the result of `Object.create(null)` as a hash table, which is many
+ * times slower to copy from. An object that loses its prototype later takes
+ * longer to create, but is read and copied like an ordinary one.
+ */
+export const createNull = (source?: object): any =>
+  Object.assign(Object.setPrototypeOf({}, null), source)
+// The search of a location and the params have no prototype, so that a key like
+// `toString` or `__proto__` is either data or missing.
 export const nullReplaceEqualDeep: typeof replaceEqualDeep = (prev, next) =>
   replaceEqualDeep(prev, next, true)
 
@@ -226,7 +235,7 @@ export const nullReplaceEqualDeep: typeof replaceEqualDeep = (prev, next) =>
  * Reuse equal children between immutable plain objects and dense arrays.
  * Return `prev` for deeply equal values; otherwise return an object already
  * containing the resolved children or create a copy with the shared children.
- * Getters and own `__proto__` keys in ordinary object copies are unsupported.
+ * Getters are unsupported.
  * Do not use this with signals.
  */
 export function replaceEqualDeep<T>(
@@ -330,7 +339,13 @@ export function replaceEqualDeep(
   }
 
   // Reuse the validated array key list; it is private and has the right length.
-  const copy: any = array ? nextKeys.fill(0) : _nullProto ? createNull() : {}
+  // The spread defines an own `__proto__` key. Writing it to `{}` would change
+  // the prototype.
+  const copy: any = array
+    ? nextKeys.fill(0)
+    : _nullProto
+      ? createNull()
+      : { ...next }
   for (let j = 0; j < length; j++) {
     key = array ? j : nextKeys[j]!
     if (array) {
@@ -530,17 +545,6 @@ export function isPromise<T>(
   )
 }
 
-export function findLast<T>(
-  array: ReadonlyArray<T>,
-  predicate: (item: T) => boolean,
-): T | undefined {
-  for (let i = array.length - 1; i >= 0; i--) {
-    const item = array[i]!
-    if (predicate(item)) return item
-  }
-  return undefined
-}
-
 /**
  * Re-encode characters that are unsafe in URL paths.
  * Includes ASCII control characters (0x00-0x1F, 0x7F) and a subset of the
@@ -622,7 +626,7 @@ export function getUrlScheme(url: string): string | undefined {
 // and control-character variants. Stop at the second separator so validation
 // does not scan or normalize the URL body.
 // eslint-disable-next-line no-control-regex
-export const protocolRelativePrefixRegex = /^[\x00-\x20]*[\\/][\t\n\r]*[\\/]/
+const protocolRelativePrefixRegex = /^[\x00-\x20]*[\\/][\t\n\r]*[\\/]/
 
 /**
  * Check if a URL string uses a protocol that is not in the allowlist or is

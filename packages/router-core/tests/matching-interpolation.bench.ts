@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute } from '../src'
+import { matchLocation } from '../src/router'
 import { createTestRouter } from './routerTestUtils'
 import type { AnyRoute } from '../src'
 
@@ -62,7 +63,13 @@ for (const server of [false, true]) {
           scrollRestoration: false,
         })
         history.destroy()
-        const options = { _controller: new AbortController() }
+        const controller = new AbortController()
+        const matchPath = (pathname: string) =>
+          matchLocation(
+            router,
+            { pathname, search: {} },
+            controller,
+          )[0 /* matches */]
 
         for (const path of scenario.paths) {
           router.getMatchedRoutes(path)
@@ -86,7 +93,7 @@ for (const server of [false, true]) {
 
         let expected = 0
         for (const path of scenario.paths) {
-          const matches = router.matchRoutes(path, {}, options)
+          const matches = matchPath(path)
           expect(matches.at(-1)?.routeId).toBe(parent.id)
           for (const match of matches) {
             expect(match.paramsError).toBeUndefined()
@@ -102,7 +109,7 @@ for (const server of [false, true]) {
             () => {
               let length = 0
               for (const path of scenario.paths) {
-                for (const match of router.matchRoutes(path, {}, options)) {
+                for (const match of matchPath(path)) {
                   length +=
                     match.id.length + Object.keys(match._strictParams).length
                 }

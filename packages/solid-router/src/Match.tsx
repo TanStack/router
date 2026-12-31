@@ -48,7 +48,7 @@ function matchView(routeId: string) {
   const route = router.routesById[routeId]!
   let currentMatch: () => AnyRouteMatch
   if (isServer ?? router.isServer) {
-    const match = router.stores.byRoute.get(route.id)!.get()!
+    const match = router.stores.byRoute!.get(route.id)!
     currentMatch = () => match
   } else {
     currentMatch = Solid.createMemo(
@@ -272,18 +272,13 @@ export const Outlet = () => {
   // displays in its place.
   const outlet = () => {
     const parent = parentMatch()
-    return (
-      parent &&
-      (parent._notFound
-        ? 1
-        : parent._error
-          ? 2
-          : // A route that failed itself gives up the pages below it.
-            (!parent.error ||
-              router.stores.published.get()[parent.index + 1]?.status !==
-                'pending') &&
-            router.stores.ids.get()[parent.index + 1])
-    )
+    const next = parent && router.stores.published.get()[parent.index + 1]
+    return parent?._notFound
+      ? 1
+      : parent?._error
+        ? 2
+        : // A route that failed itself gives up the pages below it.
+          (!parent?.error || next?.status !== 'pending') && next?.routeId
   }
 
   return (

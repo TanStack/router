@@ -37,6 +37,48 @@ describe('public preload lane contracts', () => {
     expect(router.state.matches.at(-1)?.loaderData).toBe('shared')
   })
 
+  test('the guard of a preload is not shown as progress of the page', async () => {
+    let guard = Promise.resolve()
+    const seen: Array<unknown> = []
+    const root = new BaseRootRoute({})
+    const layout = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/layout',
+      beforeLoad: () => guard,
+    })
+    const a = new BaseRoute({ getParentRoute: () => layout, path: '/a' })
+    const loaderGate = createControlledPromise<string>()
+    const loader = vi.fn(() => loaderGate)
+    const b = new BaseRoute({
+      getParentRoute: () => layout,
+      path: '/b',
+      loader,
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([layout.addChildren([a, b])]),
+      history: createMemoryHistory({ initialEntries: ['/layout/a'] }),
+    })
+    await router.load()
+    const gate = createControlledPromise<void>()
+    guard = gate
+    const before = router.state.matches
+    const preload = router.preloadRoute({ to: '/layout/b' })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    seen.push(router.state.matches)
+    gate.resolve()
+    await vi.waitFor(() => expect(loader).toHaveBeenCalled())
+    seen.push(router.state.matches)
+    loaderGate.resolve('data')
+    await preload
+    seen.push(router.state.matches)
+    expect(seen).toEqual([before, before, before])
+    expect(before.map((match) => match.isFetching)).toEqual([
+      false,
+      false,
+      false,
+    ])
+  })
+
   test('clearing a failing preload from onError also cancels its head', async () => {
     const head = vi.fn(() => ({}))
     const root = new BaseRootRoute({})

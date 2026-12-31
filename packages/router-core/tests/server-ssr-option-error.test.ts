@@ -11,7 +11,7 @@ import { createTestRouter, loadServerResponse } from './routerTestUtils'
  */
 describe('server functional ssr() errors', () => {
   test.each(['sync', 'async'] as const)(
-    'commits a %s failure and returns 500',
+    'commits a %s failure with the context of its parent and returns 500',
     async (failureMode) => {
       const boom = new Error('feature flag lookup failed')
       const loader = vi.fn(() => 'reports data')
@@ -55,7 +55,15 @@ describe('server functional ssr() errors', () => {
       expect(response.status).toBe(500)
       expect(onError).toHaveBeenCalledTimes(1)
       expect(onError).toHaveBeenCalledWith(boom)
-      expect(reportsMatch).toMatchObject({ status: 'error', error: boom })
+      expect(reportsMatch).toMatchObject({
+        status: 'error',
+        error: boom,
+        context: {
+          routerContext: true,
+          rootContext: true,
+          rootBeforeLoadContext: true,
+        },
+      })
     },
   )
 

@@ -88,16 +88,17 @@ export function useMatchField(
 ) {
   const router = useRouter()
   const [nearestRouteId, nearestMatch] = Solid.useContext(nearestMatchContext)
-  const match = () => {
-    const from = opts.from
-    if (field) {
-      return from &&
-        ((isServer ?? router.isServer) || from !== nearestRouteId())
-        ? router.stores.published.get().find((match) => match.routeId === from)
-        : nearestMatch()
+  const readMatch = () => {
+    const routeId = opts.from ?? nearestRouteId()
+    if (isServer ?? router.isServer) {
+      return router.stores.byRoute?.get(routeId!)
     }
-    const id = from ?? nearestRouteId()
-    return id ? router.stores.getMatchStore(id).get() : undefined
+    if (field && routeId === nearestRouteId()) {
+      return nearestMatch()
+    }
+    return (field ? router.stores.published : router.stores.matches)
+      .get()
+      .find((match) => match.routeId === routeId)
   }
 
   const check = (current: AnyRouteMatch | undefined) => {
@@ -124,11 +125,13 @@ export function useMatchField(
     return opts.select ? opts.select(value) : value
   }
   if (isServer ?? router.isServer) {
-    const current = match()
+    const current = readMatch()
     check(current)
     const value = select(current)
     return () => value
   }
+  // The list with live progress also changes while other routes load.
+  const match = field ? readMatch : Solid.createMemo(readMatch)
   Solid.createEffect(() => check(match()))
   return Solid.createMemo((prev) => replaceEqualDeep(prev, select(match())))
 }

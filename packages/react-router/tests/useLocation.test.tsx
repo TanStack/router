@@ -1,11 +1,12 @@
 import { useEffect } from 'react'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import {
   Outlet,
   RouterProvider,
   createMemoryHistory,
   createRootRoute,
+  createRootRouteWithContext,
   createRoute,
   createRouter,
   useLocation,
@@ -88,5 +89,37 @@ describe('useLocation', () => {
 
     expect(pathnameSelections).toHaveLength(1)
     expect(pathnameSelections[0]).toBe(initialPathnameSelection)
+  })
+
+  test('does not render again when the provider gets another context', async () => {
+    const rendered = vi.fn()
+    const consoleError = vi.spyOn(console, 'error').mockReturnValue()
+    onTestFinished(() => consoleError.mockRestore())
+    const rootRoute = createRootRouteWithContext<{ user: string }>()()
+    const postsRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/posts',
+      component: function Posts() {
+        rendered(useLocation().pathname)
+        return <h1>Posts</h1>
+      },
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([postsRoute]),
+      history: createMemoryHistory({ initialEntries: ['/posts'] }),
+      context: { user: 'Ann' },
+    })
+
+    const { rerender } = render(
+      <RouterProvider router={router} context={{ user: 'Ann' }} />,
+    )
+    await screen.findByRole('heading', { name: 'Posts' })
+    rendered.mockClear()
+
+    rerender(<RouterProvider router={router} context={{ user: 'Bob' }} />)
+
+    expect(router.options.context.user).toBe('Bob')
+    expect(rendered).not.toHaveBeenCalled()
+    expect(consoleError).not.toHaveBeenCalled()
   })
 })

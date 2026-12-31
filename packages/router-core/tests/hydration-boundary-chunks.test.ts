@@ -108,6 +108,41 @@ describe('hydration route chunks below a server boundary', () => {
     },
   )
 
+  test('a client-only route reports an unknown URL in the document of another page', async () => {
+    const create = (path: string, isServer: boolean) => {
+      const loader = vi.fn(() => 'ready')
+      const root = new BaseRootRoute({})
+      const app = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'app',
+        ssr: false,
+        loader,
+        notFoundComponent: () => null,
+      })
+      const known = new BaseRoute({ getParentRoute: () => app, path: 'known' })
+      const router = createTestRouter({
+        routeTree: root.addChildren([app.addChildren([known])]),
+        history: createMemoryHistory({ initialEntries: [path] }),
+        isServer,
+      })
+      return { router, loader }
+    }
+    mockWindow.$_TSR = await dehydrateToBootstrap(
+      create('/app/known', true).router,
+      testManifest,
+    )
+    const { router, loader } = create('/app/missing', false)
+    await hydrate(router)
+    expect(router.state.matches[1]?.status).toBe('pending')
+    await router.load()
+    expect(loader).toHaveBeenCalledOnce()
+    expect(router.state.matches[1]).toMatchObject({
+      status: 'success',
+      loaderData: 'ready',
+      _notFound: true,
+    })
+  })
+
   test('hydrates an error boundary without requiring its normal component chunk', async () => {
     const serverError = new Error('server beforeLoad failed')
     const serverBeforeLoad = vi.fn(() => {

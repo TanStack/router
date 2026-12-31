@@ -4,13 +4,11 @@ import type {
   NotFoundRouteProps,
   RegisteredRouter,
   RouteIds,
-  RouterReadableStore,
 } from '@tanstack/router-core'
 
-test('route readers are optional and publications contain complete matches', () => {
+test('publications contain complete matches', () => {
   const stores = {} as RegisteredRouter['stores']
-  type MatchReader = RouterReadableStore<AnyRouteMatch | undefined>
-  expectTypeOf(stores.getMatchStore('/posts')).toEqualTypeOf<MatchReader>()
+  expectTypeOf(stores.matches.get()).toEqualTypeOf<Array<AnyRouteMatch>>()
   expectTypeOf(stores.published.get()).toEqualTypeOf<Array<AnyRouteMatch>>()
 })
 

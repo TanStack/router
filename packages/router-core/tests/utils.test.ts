@@ -61,8 +61,7 @@ describe('replaceEqualDeep', () => {
     },
   )
 
-  // Known unsupported edge case for ordinary object copies.
-  it.skip('copies an own __proto__ property as data in the incoming key order', () => {
+  it('copies an own __proto__ property as data in the incoming key order', () => {
     const prev = JSON.parse('{"first":1,"__proto__":{"shared":1},"last":1}')
     const next = JSON.parse('{"first":2,"__proto__":{"shared":1},"last":1}')
     const result = replaceEqualDeep(prev, next)
@@ -73,7 +72,7 @@ describe('replaceEqualDeep', () => {
     expect(result).toStrictEqual(next)
   })
 
-  it.skip.each([undefined, { shared: 1 }])(
+  it.each([undefined, { shared: 1 }])(
     'preserves a newly added own __proto__ property with value %j',
     (value) => {
       const prev = { first: 1, last: 1 }

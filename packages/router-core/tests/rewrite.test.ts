@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
-import { BaseRootRoute, composeRewrites } from '../src'
+import { BaseRootRoute, BaseRoute, composeRewrites } from '../src'
 import {
   executeRewriteInput,
   executeRewriteOutput,
@@ -372,6 +372,48 @@ describe('router rewrites', () => {
     expect(router.buildLocation({ to: '/internal' }).publicHref).toBe(
       '/app/internal',
     )
+  })
+
+  describe('an input rewrite that reads who has signed in', () => {
+    async function openStartPage() {
+      const session: { user?: string } = {}
+      const rootRoute = new BaseRootRoute({})
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren(
+          ['/welcome', '/dashboard'].map(
+            (path) => new BaseRoute({ getParentRoute: () => rootRoute, path }),
+          ),
+        ),
+        history: createMemoryHistory({ initialEntries: ['/'] }),
+        rewrite: {
+          input: ({ url }): undefined => {
+            if (url.pathname === '/') {
+              url.pathname = session.user ? '/dashboard' : '/welcome'
+            }
+          },
+        },
+      })
+      await router.load()
+      expect(router.state.matches.at(-1)!.fullPath).toBe('/welcome')
+      return { router, session }
+    }
+
+    test('invalidate shows the other page', async () => {
+      const { router, session } = await openStartPage()
+      session.user = 'flo'
+      await router.invalidate()
+      expect(router.state.location.pathname).toBe('/dashboard')
+      expect(router.state.matches.at(-1)!.fullPath).toBe('/dashboard')
+    })
+
+    test('a navigation after an update of the router starts at the other page', async () => {
+      const { router, session } = await openStartPage()
+      session.user = 'flo'
+      // Every render of a router provider with a context does this.
+      router.update({ context: { user: session.user } })
+      await router.navigate({ to: '.', search: { tab: 1 } } as any)
+      expect(router.state.location.href).toBe('/dashboard?tab=1')
+    })
   })
 
   test('composes a nested public rewrite chain inside the basepath', () => {
