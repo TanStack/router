@@ -1,6 +1,6 @@
 import { createMemoryHistory } from '@tanstack/history'
-import { describe, expect, test } from 'vitest'
-import { BaseRootRoute, redirect } from '../src'
+import { describe, expect, test, vi } from 'vitest'
+import { BaseRootRoute, BaseRoute, redirect } from '../src'
 import { createTestRouter } from './routerTestUtils'
 
 function createRouter(protocolAllowlist?: Array<string>) {
@@ -12,6 +12,67 @@ function createRouter(protocolAllowlist?: Array<string>) {
     isServer: true,
   })
 }
+
+test.each(['beforeLoad', 'loader'])(
+  'a redirect of `%s` leads to the URL of a navigation',
+  async (hook) => {
+    const rootRoute = new BaseRootRoute({})
+    const oldRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/old',
+      [hook]: () => {
+        throw redirect({ to: '/list' })
+      },
+    })
+    const listRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/list',
+      validateSearch: (search: { page?: unknown }) => ({
+        page: Number(search.page ?? 1),
+      }),
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([oldRoute, listRoute]),
+      history: createMemoryHistory(),
+    })
+
+    await router.navigate({ to: '/list' })
+    expect(router.state.location.href).toBe('/list?page=1')
+    await router.navigate({ to: '/' })
+    await router.navigate({ to: '/old' })
+    expect(router.state.location.href).toBe('/list?page=1')
+  },
+)
+
+test('a blocker is asked about a navigation, but not about its redirect', async () => {
+  const rootRoute = new BaseRootRoute({})
+  const oldRoute = new BaseRoute({
+    getParentRoute: () => rootRoute,
+    path: '/old',
+    beforeLoad: () => {
+      throw redirect({ to: '/new' })
+    },
+  })
+  const newRoute = new BaseRoute({
+    getParentRoute: () => rootRoute,
+    path: '/new',
+  })
+  const router = createTestRouter({
+    routeTree: rootRoute.addChildren([oldRoute, newRoute]),
+    history: createMemoryHistory(),
+  })
+  await router.load()
+  router.history.subscribe(router.load)
+  const blockerFn = vi.fn(() => false)
+  router.history.block({ blockerFn })
+
+  void router.navigate({ to: '/old' })
+
+  await vi.waitFor(() => {
+    expect(router.state.resolvedLocation?.pathname).toBe('/new')
+  })
+  expect(blockerFn).toHaveBeenCalledOnce()
+})
 
 describe('redirect destination classification', () => {
   const cases = [

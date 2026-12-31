@@ -43,7 +43,7 @@ function bootstrap(
         s: status,
         ssr,
         u: Date.now(),
-        ...(notFound ? { g: true } : {}),
+        ...(notFound ? { o: 'notFound' } : {}),
       })),
     },
     h: vi.fn(),
@@ -299,7 +299,7 @@ describe('hydration terminal lane', () => {
       routeTree: rootRoute,
     })
     const matches = router.matchRoutes(router.state.location)
-    expect(matches[0]?._notFound).toBe(true)
+    expect(matches[0]?._outlet).toBe('notFound')
     bootstrap([
       {
         match: matches[0]!,

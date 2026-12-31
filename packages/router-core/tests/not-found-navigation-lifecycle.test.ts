@@ -78,7 +78,7 @@ test('retains the not-found owner while its hidden child loads again', async () 
     expect(sourceOwner).toMatchObject({
       routeId: layoutRoute.id,
       status: 'success',
-      _notFound: true,
+      _outlet: 'notFound',
     })
     expect(router.state.matches[2]).toMatchObject({
       routeId: agentsRoute.id,
@@ -106,7 +106,7 @@ test('retains the not-found owner while its hidden child loads again', async () 
       id: sourceOwner?.id,
       routeId: layoutRoute.id,
       status: 'success',
-      _notFound: true,
+      _outlet: 'notFound',
     })
     expect(childBeforeLoad).not.toHaveBeenCalled()
     expect(layoutOnStay).not.toHaveBeenCalled()
@@ -129,7 +129,7 @@ test('retains the not-found owner while its hidden child loads again', async () 
       routeId: layoutRoute.id,
       status: 'success',
     })
-    expect(router.state.matches[1]?._notFound).toBeFalsy()
+    expect(router.state.matches[1]?._outlet).toBeUndefined()
     expect(layoutOnStay).not.toHaveBeenCalled()
     expect(childOnEnter).not.toHaveBeenCalled()
     expect(childOnLeave).not.toHaveBeenCalled()
@@ -158,7 +158,7 @@ test('retains the not-found owner while its hidden child loads again', async () 
         status: 'success',
       }),
     ])
-    expect(router.state.matches.some((match) => match._notFound)).toBe(false)
+    expect(router.state.matches.some((match) => match._outlet)).toBe(false)
     expect(ownerBeforeLoad).toHaveBeenCalledTimes(1)
     expect(childBeforeLoad).toHaveBeenCalledTimes(1)
     expect(layoutOnStay).toHaveBeenCalledTimes(1)

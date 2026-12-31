@@ -84,7 +84,6 @@ The main authorities are:
 | Flight lease                 | Ownership keeping that loader work alive                            |
 | Pending session              | One reveal/minimum-visible deadline and its current owner           |
 | React acknowledgement slot   | The one requested publication whose render may settle a transition  |
-| Refresh transaction          | Forced rematerialization                                            |
 | Request signal               | Lifetime of one server request and any accepted SSR stream          |
 | Accepted SSR stream response | Cleanup ownership transferred from the handler to the response body |
 
@@ -503,12 +502,12 @@ stays on the page: the committed match with the same ID is a success. A page tha
 shows a failure, or is hidden by one, does not show its data. The next navigation
 refreshes it.
 
-Every eligible successful blocking loader task from a foreground navigation,
-development refresh, or preload attempts cache admission immediately after loader
-settlement. It does not wait for component readiness, whole-lane reduction,
-projection, commit, or render acknowledgement. The cache receives a
-non-terminal copy with merged context removed and an additional flight lease;
-the private lane keeps its own match and lease until it commits or is discarded.
+Every eligible successful blocking loader task from a foreground navigation or
+preload attempts cache admission immediately after loader settlement. It does not
+wait for component readiness, whole-lane reduction, projection, commit, or render
+acknowledgement. The cache receives a non-terminal copy with merged context
+removed and an additional flight lease; the private lane keeps its own match and
+lease until it commits or is discarded.
 If a navigation is superseded, a settled cached generation therefore survives
 the lane's lease release, while an unresolved loader has no cache owner and is
 aborted when its last consumer releases it. Navigation-produced entries retain
@@ -516,10 +515,7 @@ normal navigation staleness and GC semantics rather than becoming synthetic
 preloads.
 
 Background loader candidates remain private until their exact transaction and
-committed base authorize background publication. A development refresh may
-admit successful loader work while its lane is private, but refresh commit
-discards every cache generation instead of preserving stale rematerialization
-inputs.
+committed base authorize background publication.
 
 It is valid for cached loader data to have been produced under context from an
 older `beforeLoad` generation. Loaders are the cache boundary; guards are not.
@@ -811,14 +807,14 @@ target falls back to the thrower. `false` counts as no handler. When no route
 on the path has an explicit handler, the router default or the built-in view
 is displayed at the start of the search.
 A healthy handling ancestor stays successful and renders the fallback in its
-outlet (`_error` or `_notFound`), even for an undefined payload. That fallback
-has no outlet of its own: an `<Outlet />` in it would display the same match
-again. The outlets of another router in it work. A failed route or explicitly
-targeted non-root handler is replaced. An `<Outlet />` in that view renders the
-page below if the page has loaded, and no pending UI, because nothing loads any
-more. The result of the search stays on the failure for the rest of the load: a
-file that could not be imported before the choice and is imported later cannot
-move the failure to a layout that has not loaded its data.
+outlet (`_outlet` names the kind of failure), even for an undefined payload. That
+fallback has no outlet of its own: an `<Outlet />` in it would display the same
+match again. The outlets of another router in it work. A failed route or
+explicitly targeted non-root handler is replaced. An `<Outlet />` in that view
+renders the page below if the page has loaded, and no pending UI, because nothing
+loads any more. The result of the search stays on the failure for the rest of the
+load: a file that could not be imported before the choice and is imported later
+cannot move the failure to a layout that has not loaded its data.
 
 A placed failure is not thrown again, so no error boundary of the framework sees
 it. The client reports it to `onCatch` of the displaying route or to
@@ -830,7 +826,7 @@ the transition that shows the page, because the state changes for the rest of th
 app when that transition ends. Nothing is reported for a preload or for a load that
 is replaced before its commit, because nobody sees it.
 
-A global path miss is terminal by `_notFound` even when the selected match
+A global path miss is terminal by `_outlet` even when the selected match
 remains successful and has no error attached. An explicit not-found reduced to
 root also attaches its error there. Both forms cap rendering and hydration and
 produce a 404 response.
@@ -923,12 +919,12 @@ the client reconstructs hidden descendants without executing them.
 The page moves to its scroll position on `onRendered`. Every load emits this
 event, but a load that is no navigation, like `invalidate()`, must not move what
 the user has scrolled. `_scroll.p` therefore holds the statuses of the page that
-is on screen in its position. The page only moves after a reload when they have
-changed: it appears after an error, or after pending UI, which sets `_scroll.p`
-to `false`. An empty string asks for a move to the location on screen, for
-example after a click on a link to it. It is unset until the first page has
-rendered. A page that is hydrated is already in its position by then, so nothing
-moves unless a navigation came first.
+is on screen in its position, and the failures that its layouts show. The page
+only moves after a reload when they have changed: it appears after an error, or
+after pending UI, which sets `_scroll.p` to `false`. An empty string asks for a
+move to the location on screen, for example after a click on a link to it. It is
+unset until the first page has rendered. A page that is hydrated is already in
+its position by then, so nothing moves unless a navigation came first.
 
 With restoration, `_scroll.s` collects what has been scrolled. Its live positions
 are saved when a load starts and again when the next page replaces the old one,
@@ -954,19 +950,18 @@ A match that is on screen as a success when a load starts stays there while its
 that is not committed, such as a layout above the pending UI of its page.
 `isFetching` exposes that work without replacing its rendered UI. A different
 match ID, or a match below one that shows a failure or pending UI, is not on
-screen and remains eligible for pending UI. So does a match below the one that
-shows a failure on the committed page, even when a presentation that is not
-committed shows it, and a match that `invalidate({ forcePending: true })`
-selected.
+screen and remains eligible for pending UI. So does a match that
+`invalidate({ forcePending: true })` selected.
 
 A failure is only placed once the code of its view is there. Until then the failed
 match is pending like any other: it can show its pending UI below the layout that
 is going to display the failure, and a layout that is on screen stays. After that
 nothing in the lane waits any more, so a failure never makes room for pending UI.
 
-The match that displays an unknown URL is not retained: its pending UI can
-replace it after `pendingMs` until its own work is done and the code of its
-not-found view is there. It stays while only its parents load again.
+The match that displays an unknown URL follows the same rule. When it is on
+screen, the page that the user leaves stays in its outlet until all guards have
+passed, its own blocking loader is done and the code of the not-found view is
+there.
 
 Components read the route context, and every lane builds it again, one match
 after the other. So no lane is presented below a match whose guard has not
@@ -1032,11 +1027,11 @@ failure.
 
 Core considers actual non-success matches and an exact pending presentation in
 route order. A match hidden below a displayed failure is not presented, even
-when it is still `pending`. An earlier boundary without pending UI ends the
-minimum of a deeper fallback that is already painted, without replacing it. Once
-the deeper boundary is the first unresolved one again, core publishes the lane
-of the current transaction there, but the minimum does not start again. A
-fallback that was never shown keeps its reveal deadline.
+when it is still `pending`. An earlier boundary without pending UI does not
+replace a deeper fallback that is already painted, and does not shorten its
+minimum. Once the deeper boundary is the first unresolved one again, core
+publishes the lane of the current transaction there, but the minimum does not
+start again. A fallback that was never shown keeps its reveal deadline.
 
 Hydration or a redirect can leave an already visible pending presentation
 without a pending session that owns its original acknowledgement. When there is
@@ -1210,25 +1205,16 @@ cancel the current transaction, so an active navigation loader that settles
 afterward may establish a new cache generation. Invalidation is the API that
 replaces active semantic generations.
 
-Development refresh is deliberately aggressive about reuse. It removes all
-loader flights from discovery, discards active preloads and cache entries, and
-rematches with committed/cache reuse disabled so obsolete params, context,
-loader data, or projected assets cannot seed the refreshed lane. Selected cache
-and preload resources are detached before their controllers are aborted. A
-refresh also replaces the committed array, which refuses a hydration handoff.
+Development refresh is an ordinary load that finds nothing to use again. Before it
+starts, all loader flights leave discovery, active preloads and cache entries are
+discarded, and the committed matches are replaced by copies without an ID and a
+success, so the params, context, loader data, or projected assets that the old
+code made cannot seed any later lane. The page on screen stays. The new array
+also refuses a hydration handoff.
 
-Before publication, a failed or superseded refresh leaves the painted
-presentation alone because its candidate is still private. Once published, the
-refresh is the accepted semantic and presentation generation even while exact
-framework acknowledgement is pending. Publication uses the ordinary commit
-ownership transfer, releases the replaced generation immediately, and retains no
-prior cache or presentation checkpoint.
-
-A rapid successor refresh rematerializes again, settles the older framework
-receipt as `false`, and owns convergence and public completion through the same
-`_tx` and `_settled` promise as ordinary navigation. Taking over also releases
-the private background work of the older transaction. No refresh has authority to
-restore a predecessor or settle the router for a successor.
+Everything after that is what a navigation does: a refresh replaces a navigation
+that still loads, another load that replaces the refresh runs or joins loaders of
+the new code, and so do preloads that start meanwhile.
 
 ## Speculative preloading
 
@@ -1383,9 +1369,9 @@ navigation can supersede hydration by installing a new `_preflight`; a preload
 started directly in this gap is unsupported rather than blocked.
 
 A replacement installs itself before aborting the prior controller. The signal
-is checked after every wait of the hydration (the application's `hydrate` hook,
-route code, `head` and `scripts`) and after every `context` hook, so a replaced
-hydration neither mutates nor publishes. `hydrate()` then waits for the load that
+is checked after the application's `hydrate` hook, before every match and before
+the publication, so a replaced hydration changes no location, calls no further
+`context` hook and publishes no matches. `hydrate()` then waits for the load that
 replaced it, and no longer for the page that this load leaves, which can still
 need a slow route file. Frameworks mount the application once `hydrate()`
 settles, and without committed matches they would mount it without a page.

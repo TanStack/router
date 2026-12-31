@@ -100,6 +100,47 @@ describe('route boundary component preloads', () => {
     expect((await response).status).toBe(500)
   })
 
+  test.each([
+    ['route', 'errorComponent', 'error'],
+    ['route', 'notFoundComponent', 'notFound'],
+    ['router', 'defaultErrorComponent', 'error'],
+    ['router', 'defaultNotFoundComponent', 'notFound'],
+  ] as const)(
+    'a failure is shown once the code of the %s option `%s` is there',
+    async (owner, option, status) => {
+      const code = createControlledPromise<void>()
+      const preload = vi.fn(() => code)
+      pendingGates.push(code)
+      const view = { [option]: Object.assign(() => null, { preload }) }
+      const rootRoute = new BaseRootRoute({})
+      const route = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/page',
+        loader: () => {
+          throw status === 'error' ? new Error('The loader failed') : notFound()
+        },
+        ...(owner === 'route' && view),
+      })
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([route]),
+        history: createMemoryHistory({ initialEntries: ['/page'] }),
+        ...(owner === 'router' && view),
+      })
+
+      const load = router.load()
+      pendingLoads.push(load)
+      const done = vi.fn()
+      void load.then(done)
+      await vi.waitFor(() => expect(preload).toHaveBeenCalled())
+      await new Promise((resolve) => setTimeout(resolve))
+      expect(done).not.toHaveBeenCalled()
+
+      code.resolve()
+      await load
+      expect(router.state.matches.at(-1)!.status).toBe(status)
+    },
+  )
+
   test('errorComponent preload resolves without waiting for a pending route component preload', async () => {
     const componentGate = createControlledPromise<void>()
     const errorComponentGate = createControlledPromise<void>()
@@ -231,7 +272,7 @@ describe('route boundary component preloads', () => {
 
     expect(hiddenComponentGate.status).toBe('pending')
     expect(notFoundPreload).toHaveBeenCalledOnce()
-    expect(router.state.matches.find((match) => match._notFound)?.routeId).toBe(
+    expect(router.state.matches.find((match) => match._outlet)?.routeId).toBe(
       layoutRoute.id,
     )
   })
@@ -274,7 +315,7 @@ describe('route boundary component preloads', () => {
       await load
       expect(router.state.matches[0]).toMatchObject({
         status: 'success',
-        _notFound: true,
+        _outlet: 'notFound',
       })
     },
   )

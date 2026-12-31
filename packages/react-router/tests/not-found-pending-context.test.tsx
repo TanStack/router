@@ -18,7 +18,7 @@ function createGate() {
   return { promise, resolve }
 }
 
-test('an automatic not-found destination shows pending UI until owner context is ready', async () => {
+test('an automatic not-found destination keeps the page until owner context is ready', async () => {
   const beforeLoadStarted = createGate()
   const beforeLoadGate = createGate()
   let gateNextBeforeLoad = false
@@ -85,11 +85,15 @@ test('an automatic not-found destination shows pending UI until owner context is
     await act(async () => {
       navigation = router.navigate({ to: '/missing' } as any)
       await beforeLoadStarted.promise
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      // Longer than `pendingMs`.
+      await new Promise((resolve) => setTimeout(resolve, 5))
     })
 
-    expect(screen.getByRole('status')).toHaveTextContent('Loading account')
-    expect(screen.getByTestId('owner-context')).not.toBeVisible()
+    expect(screen.queryByText('Loading account')).not.toBeInTheDocument()
+    expect(screen.getByText('Dashboard')).toBeVisible()
+    expect(screen.getByTestId('owner-context')).toHaveTextContent(
+      'Router Cloud / Ada / reader',
+    )
 
     await act(async () => {
       beforeLoadGate.resolve()
@@ -107,7 +111,6 @@ test('an automatic not-found destination shows pending UI until owner context is
       'Missing page for Router Cloud / Grace / editor',
     )
     expect(screen.queryByText('Dashboard')).not.toBeInTheDocument()
-    expect(screen.queryByText('Loading account')).not.toBeInTheDocument()
   } finally {
     beforeLoadGate.resolve()
     await act(async () => {

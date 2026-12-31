@@ -409,6 +409,58 @@ describe('hydration asset currentness', () => {
     },
   )
 
+  test('leaves the location of the navigation that replaced it alone', async () => {
+    const page = createControlledPromise<string>()
+    const { router, gate, hydration } = await hydrateOldPage(
+      'a hydrate hook',
+      () => page,
+    )
+    const navigation = router.navigate({ to: '/new' })
+    // No app is mounted yet, so nobody follows the history.
+    router.history.push('/new#details')
+    gate.resolve(undefined)
+    await new Promise((resolve) => setTimeout(resolve))
+    router.history.back()
+
+    page.resolve('new page')
+    await hydration
+    await navigation
+    expect(router.history.location.href).toBe('/new')
+    expect(router.state.location.href).toBe('/new')
+  })
+
+  test('does not wait for a load that began before it', async () => {
+    const data = createControlledPromise<string>()
+    const root = new BaseRootRoute({})
+    const page = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/page',
+      loader: () => data,
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([page]),
+      history: createMemoryHistory({ initialEntries: ['/page'] }),
+    })
+    installHydrationPayload(
+      mockWindow,
+      router.matchRoutes(router.stores.location.get()).map((match, index) => ({
+        i: dehydrateSsrMatchId(match.id),
+        s: 'success' as const,
+        ssr: true,
+        l: index ? 'server data' : undefined,
+        u: Date.now(),
+      })),
+    )
+
+    const refresh = router.invalidate()
+    await hydrate(router)
+    expect(router.state.resolvedLocation?.pathname).toBe('/page')
+    expect(router.state.matches.at(-1)?.loaderData).toBe('server data')
+
+    data.resolve('client data')
+    await refresh
+  })
+
   test('does not publish an old hydration lane after a newer navigation commits', async () => {
     const oldChunkGate = createControlledPromise<void>()
     const oldChunkStarted = createControlledPromise<void>()
@@ -581,43 +633,52 @@ describe('hydration asset currentness', () => {
     expect(childLoader).toHaveBeenCalledTimes(2)
   })
 
-  test('pending UI loads together with the pages above it', async () => {
-    const pending = vi.fn()
-    const started = createControlledPromise<void>()
-    const layout = createControlledPromise<void>()
-    const preload = vi.fn().mockImplementationOnce(() => {
-      started.resolve()
-      return layout
-    })
-    const root = new BaseRootRoute({
-      component: Object.assign(() => null, { preload }),
-    })
-    const old = new BaseRoute({
-      getParentRoute: () => root,
-      path: 'old',
-      ssr: false,
-      pendingComponent: Object.assign(() => null, { preload: pending }),
-    })
-    const router = createTestRouter({
-      routeTree: root.addChildren([old]),
-      history: createMemoryHistory({ initialEntries: ['/old'] }),
-    })
-    const matches = router.matchRoutes(router.stores.location.get())
-    installHydrationPayload(
-      mockWindow,
-      matches.map((match, index) => ({
-        i: dehydrateSsrMatchId(match.id),
-        s: index ? 'pending' : 'success',
-        ssr: !index,
-        u: Date.now(),
-      })),
-    )
-    const hydration = hydrate(router)
-    await started
-    expect(pending).toHaveBeenCalledOnce()
-    layout.resolve()
-    await hydration
-  })
+  test.each(['route', 'router'])(
+    'the pending UI of a %s loads together with the pages above it',
+    async (owner) => {
+      const pending = vi.fn()
+      const pendingComponent = Object.assign(() => null, { preload: pending })
+      const started = createControlledPromise<void>()
+      const layout = createControlledPromise<void>()
+      const preload = vi.fn().mockImplementationOnce(() => {
+        started.resolve()
+        return layout
+      })
+      const root = new BaseRootRoute({
+        component: Object.assign(() => null, { preload }),
+      })
+      const old = new BaseRoute({
+        getParentRoute: () => root,
+        path: 'old',
+        ssr: false,
+        ...(owner === 'route' && { pendingComponent }),
+      })
+      // Adapters declare the router default; core only reads it.
+      const options = {
+        routeTree: root.addChildren([old]),
+        history: createMemoryHistory({ initialEntries: ['/old'] }),
+        ...(owner === 'router' && {
+          defaultPendingComponent: pendingComponent,
+        }),
+      }
+      const router = createTestRouter(options)
+      const matches = router.matchRoutes(router.stores.location.get())
+      installHydrationPayload(
+        mockWindow,
+        matches.map((match, index) => ({
+          i: dehydrateSsrMatchId(match.id),
+          s: index ? 'pending' : 'success',
+          ssr: !index,
+          u: Date.now(),
+        })),
+      )
+      const hydration = hydrate(router)
+      await started
+      expect(pending).toHaveBeenCalledOnce()
+      layout.resolve()
+      await hydration
+    },
+  )
 
   test('a synchronous context navigation prevents stale hydration assets from running', async () => {
     const oldHead = vi.fn(() => ({ meta: [{ title: 'Old route' }] }))

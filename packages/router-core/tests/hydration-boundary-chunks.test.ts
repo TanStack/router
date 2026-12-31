@@ -139,7 +139,7 @@ describe('hydration route chunks below a server boundary', () => {
     expect(router.state.matches[1]).toMatchObject({
       status: 'success',
       loaderData: 'ready',
-      _notFound: true,
+      _outlet: 'notFound',
     })
   })
 

@@ -10,8 +10,7 @@ export interface DehydratedMatch {
   u: MakeRouteMatch['updatedAt']
   s: MakeRouteMatch['status']
   ssr?: MakeRouteMatch['ssr']
-  g?: true
-  x?: true
+  o?: MakeRouteMatch['_outlet']
 }
 
 export interface DehydratedRouter {

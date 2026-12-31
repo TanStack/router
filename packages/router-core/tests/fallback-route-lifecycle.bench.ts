@@ -6,9 +6,7 @@ import type { LoadTransaction } from '../src/load-client'
 function baselineEnd(matches: Array<AnyRouteMatch>) {
   const boundary = matches.findIndex(
     (match) =>
-      match.status === 'error' ||
-      match.status === 'notFound' ||
-      match._notFound,
+      match.status === 'error' || match.status === 'notFound' || match._outlet,
   )
   return boundary < 0 ? matches.length : boundary + 1
 }
@@ -99,7 +97,8 @@ for (const depth of [1, 2, 3, 4, 5, 6]) {
           index,
           routeId: index < 1 ? `shared${index}` : `${prefix}${index}`,
           status: 'success',
-          _notFound: hidden && index === Math.min(1, depth - 1),
+          _outlet:
+            hidden && index === Math.min(1, depth - 1) ? 'notFound' : undefined,
         })) as Array<AnyRouteMatch>
       const previous =
         scenario === 'first-load'

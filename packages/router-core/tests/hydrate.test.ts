@@ -484,7 +484,7 @@ describe('hydrate', () => {
     expect(clientLoader).not.toHaveBeenCalled()
   })
 
-  it('round-trips a server root notFound lane as _notFound', async () => {
+  it('round-trips a server root notFound lane as _outlet', async () => {
     const serverRootRoute = new BaseRootRoute({
       notFoundComponent: () => 'Not Found',
     })
@@ -507,7 +507,7 @@ describe('hydrate', () => {
     expect(serverRouter.state.matches[0]).toMatchObject({
       routeId: serverRootRoute.id,
       status: 'success',
-      _notFound: true,
+      _outlet: 'notFound',
     })
     expect(isNotFound(serverRouter.state.matches[0]?.error)).toBe(true)
 
@@ -532,7 +532,7 @@ describe('hydrate', () => {
     expect(clientRouter.state.matches[0]).toMatchObject({
       routeId: clientRootRoute.id,
       status: 'success',
-      _notFound: true,
+      _outlet: 'notFound',
     })
     expect(clientRouter.state.matches[1]).toMatchObject({
       routeId: clientMissingRoute.id,
@@ -545,7 +545,7 @@ describe('hydrate', () => {
     expect(clientLoader).not.toHaveBeenCalled()
   })
 
-  it('preserves a client-matched _notFound when a shell payload omits the flag', async () => {
+  it('preserves a client-matched _outlet when a shell payload omits it', async () => {
     const serverRootRoute = new BaseRootRoute({
       notFoundComponent: () => 'Not Found',
     })
@@ -580,7 +580,7 @@ describe('hydrate', () => {
     expect(clientRouter.state.matches[0]).toMatchObject({
       routeId: clientRootRoute.id,
       status: 'success',
-      _notFound: true,
+      _outlet: 'notFound',
     })
   })
 

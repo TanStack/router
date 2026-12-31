@@ -66,7 +66,7 @@ test('#8128: leaving a hydrated root not-found page preserves beforeLoad context
     u: Date.now(),
     s: 'success',
     ssr: true,
-    g: true,
+    o: 'notFound',
   }
   window.$_TSR = {
     router: {
@@ -87,7 +87,7 @@ test('#8128: leaving a hydrated root not-found page preserves beforeLoad context
 
   expect(router.state.matches[0]).toMatchObject({
     status: 'success',
-    _notFound: true,
+    _outlet: 'notFound',
     context: { locale: 'en' },
   })
   expect(screen.getByText('Not found')).toBeInTheDocument()
@@ -100,7 +100,7 @@ test('#8128: leaving a hydrated root not-found page preserves beforeLoad context
 
   expect(router.state.matches[0]).toMatchObject({
     status: 'success',
-    _notFound: true,
+    _outlet: 'notFound',
     context: { locale: 'en' },
   })
   expect(screen.getByTestId('root-locale')).toHaveTextContent('Locale: en')

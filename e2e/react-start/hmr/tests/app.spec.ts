@@ -47,10 +47,8 @@ const childBeforeLoadBlock =
 const childLoaderBlock = "  loader: () => ({\n    crumb: 'Child',\n  }),\n"
 const failingChildOnStayBlock =
   "  onStay: () => {\n    ;(window as any).__TSR_HMR_FAILURE_RAN__ = true\n    throw new Error('intentional HMR lifecycle failure')\n  },\n"
-const pendingNavigationChildLoaderBlock =
-  "  loader: async () => {\n    if (typeof window !== 'undefined') {\n      const gate = (window as any).__TSR_HMR_PENDING_NAV_GATE__\n      if (gate) {\n        ;(window as any).__TSR_HMR_PENDING_NAV_GATE__ = undefined\n        ;(window as any).__TSR_HMR_PENDING_NAV_EVENTS__.push('loader-start')\n        await gate\n        ;(window as any).__TSR_HMR_PENDING_NAV_EVENTS__.push('loader-end')\n      }\n    }\n    return { crumb: 'Child' }\n  },\n"
-const pendingNavigationChildOnStayBlock =
-  "  onStay: () => {\n    ;(window as any).__TSR_HMR_PENDING_NAV_EVENTS__.push('onStay')\n    throw new Error('intentional HMR failure after pending navigation')\n  },\n"
+const hangingChildLoaderBlock =
+  '  loader: () => {\n    ;(globalThis as any).__TSR_HMR_LOADER_HANGS__ = true\n    return new Promise<{ crumb: string }>(() => {})\n  },\n'
 const redirectChildBeforeLoadBlock =
   "  beforeLoad: () => {\n    throw redirect({ to: '/' })\n  },\n"
 
@@ -229,8 +227,7 @@ function normalizeRouteSource(routeFileKey: RouteFileKey, source: string) {
   if (routeFileKey === 'child') {
     next = replaceAll(next, "greeting: 'Hi'", "greeting: 'Hello'")
     next = next.replace(failingChildOnStayBlock, '')
-    next = next.replace(pendingNavigationChildOnStayBlock, '')
-    next = next.replace(pendingNavigationChildLoaderBlock, childLoaderBlock)
+    next = next.replace(hangingChildLoaderBlock, childLoaderBlock)
     next = next.replace(redirectChildBeforeLoadBlock, childBeforeLoadBlock)
     next = next.replace(
       "import { createFileRoute, redirect } from '@tanstack/react-router'",
@@ -794,74 +791,46 @@ test.describe('react-start hmr', () => {
     )
   })
 
-  test('waits for a pending navigation before applying an HMR refresh', async ({
+  test('applies an HMR refresh while a navigation is pending', async ({
     page,
   }) => {
     await page.goto('/')
     await page.getByTestId('hydrated').waitFor({ state: 'visible' })
     await page.getByTestId('root-message').fill('preserved while pending')
 
-    await page.evaluate(() => {
-      let release!: () => void
-      const gate = new Promise<void>((resolve) => {
-        release = resolve
-      })
-      ;(window as any).__TSR_HMR_PENDING_NAV_EVENTS__ = []
-      ;(window as any).__TSR_HMR_PENDING_NAV_GATE__ = gate
-      ;(window as any).__TSR_HMR_RELEASE_PENDING_NAV__ = release
-    })
-
     await rewriteRouteFile(
       page,
       'child',
-      (source) =>
-        source.replace(childLoaderBlock, pendingNavigationChildLoaderBlock),
+      (source) => source.replace(childLoaderBlock, hangingChildLoaderBlock),
       async () => {
         await page.waitForFunction(() => {
           const loader = (window as any).__TSR_ROUTER__?.routesById?.['/child']
             ?.options?.loader
-          return String(loader).includes('__TSR_HMR_PENDING_NAV_GATE__')
+          return String(loader).includes('__TSR_HMR_LOADER_HANGS__')
         })
       },
     )
 
     await page.getByTestId('child-link').click()
-    await page.waitForFunction(
-      () =>
-        (window as any).__TSR_HMR_PENDING_NAV_EVENTS__?.[0] === 'loader-start',
-    )
+    await page.waitForFunction(() => (window as any).__TSR_HMR_LOADER_HANGS__)
 
+    // The new code does not wait for the loader that never ends.
     await rewriteRouteFile(
       page,
       'child',
       (source) =>
         source.replace(
-          pendingNavigationChildLoaderBlock,
-          `${pendingNavigationChildOnStayBlock}${pendingNavigationChildLoaderBlock}`,
+          hangingChildLoaderBlock,
+          "  loader: () => ({\n    crumb: 'Child Recovered',\n  }),\n",
         ),
       async () => {
-        await page.waitForFunction(() => {
-          const onStay = (window as any).__TSR_ROUTER__?.routesById?.['/child']
-            ?.options?.onStay
-          return String(onStay).includes(
-            'intentional HMR failure after pending navigation',
-          )
-        })
+        await hmrExpect(page.getByTestId('child')).toHaveText('child')
+        await hmrExpect(page.getByTestId('crumb-/child')).toHaveText(
+          'Child Recovered',
+        )
       },
     )
 
-    await page.evaluate(() => {
-      ;(window as any).__TSR_HMR_RELEASE_PENDING_NAV__()
-    })
-
-    await page.waitForFunction(() =>
-      (window as any).__TSR_HMR_PENDING_NAV_EVENTS__?.includes('onStay'),
-    )
-    await hmrExpect(page.getByTestId('child')).toHaveText('child')
-    await hmrExpect(page.getByTestId('crumb-/child')).toHaveText('Child')
-    expect(
-      await page.evaluate(() => (window as any).__TSR_HMR_PENDING_NAV_EVENTS__),
-    ).toEqual(['loader-start', 'loader-end', 'onStay'])
     await expect(page.getByTestId('root-message')).toHaveValue(
       'preserved while pending',
     )

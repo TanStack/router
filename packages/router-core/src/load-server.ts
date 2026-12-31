@@ -119,7 +119,7 @@ async function executeServerLane(
     await importViews(router, matches, index)
     signal?.throwIfAborted()
   }
-  let shown = matches.find((match) => match._notFound)
+  let shown = matches.find((match) => match._outlet)
   if (shown) {
     await findViews(shown.index)
     shown = placeMiss(router, matches, shown)
@@ -481,32 +481,26 @@ export async function loadServerRoute(
   }
 
   router._serverResult = result
-  router.batch(() => {
-    router.stores.location.set(next)
-    router.stores.status.set('idle')
-    if (result.type === 'render') {
-      router._committed = result.matches
-      router.stores.setMatches(result.matches)
-      // Nested routes look their match up. A legacy not-found route can repeat
-      // one of the branch: the first match renders it.
-      router.stores.byRoute = new Map()
-      for (const match of result.matches) {
-        if (!router.stores.byRoute.has(match.routeId)) {
-          router.stores.byRoute.set(match.routeId, match)
-        }
-      }
-      router.stores.resolvedLocation.set(next)
-    }
-  })
+  router.stores.location.set(next)
   if (result.type === 'render') {
+    router._committed = result.matches
+    router.stores.setMatches(result.matches)
+    // Nested routes look their match up. A legacy not-found route can repeat
+    // one of the branch: the first match renders it.
+    router.stores.byRoute = new Map()
+    for (const match of result.matches) {
+      if (!router.stores.byRoute.has(match.routeId)) {
+        router.stores.byRoute.set(match.routeId, match)
+      }
+    }
+    router.stores.resolvedLocation.set(next)
     for (const match of result.matches) {
       getRoute(router, match).options.onEnter?.(match)
       // Nothing is entered below a failure.
       if (
+        match._outlet ||
         match.status === 'error' ||
-        match.status === 'notFound' ||
-        match._error ||
-        match._notFound
+        match.status === 'notFound'
       ) {
         break
       }

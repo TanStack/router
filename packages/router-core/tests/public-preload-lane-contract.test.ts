@@ -1101,7 +1101,7 @@ describe('public preload lane contracts', () => {
     expect(terminal?.[0]).toMatchObject({
       routeId: rootRoute.id,
       status: 'success',
-      _notFound: true,
+      _outlet: 'notFound',
       error: { isNotFound: true },
       loaderData: 1,
     })
@@ -1118,7 +1118,7 @@ describe('public preload lane contracts', () => {
     expect(loader).toHaveBeenCalledTimes(2)
     expect(router.state.matches[0]).toMatchObject({
       status: 'success',
-      _notFound: true,
+      _outlet: 'notFound',
       loaderData: 1,
     })
     expect(router.state.matches[1]).toMatchObject({
@@ -1166,7 +1166,7 @@ describe('public preload lane contracts', () => {
     expect(loader).toHaveBeenCalledTimes(2)
     expect(terminal?.[0]).toMatchObject({
       routeId: rootRoute.id,
-      _notFound: true,
+      _outlet: 'notFound',
       loaderData: 'navigation data',
     })
   })

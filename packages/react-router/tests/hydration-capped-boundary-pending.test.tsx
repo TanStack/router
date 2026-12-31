@@ -77,7 +77,7 @@ describe('hydrating a server-capped boundary lane', () => {
           l: match.loaderData,
           e: match.error,
           ssr: match.ssr,
-          ...(match._notFound ? { g: true } : {}),
+          ...(match._outlet ? { o: 'notFound' } : {}),
         })),
       },
       h: vi.fn(),
@@ -107,7 +107,7 @@ describe('hydrating a server-capped boundary lane', () => {
     expect(container).toHaveTextContent('Missing page')
     expect(clientRouter.state.resolvedLocation?.pathname).toBe('/missing')
     expect(clientRouter.state.matches).toHaveLength(1)
-    expect(clientRouter.state.matches[0]).toMatchObject({ _notFound: true })
+    expect(clientRouter.state.matches[0]).toMatchObject({ _outlet: 'notFound' })
   })
 
   test.each([
@@ -212,7 +212,7 @@ describe('hydrating a server-capped boundary lane', () => {
               l: match.loaderData,
               e: match.error,
               ssr: match.ssr,
-              ...(match._notFound ? { g: true } : {}),
+              ...(match._outlet ? { o: 'notFound' } : {}),
             })),
         },
         h: vi.fn(),

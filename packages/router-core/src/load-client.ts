@@ -56,7 +56,7 @@ export function preloadComponent(
 function preloadPair(page: unknown, fallback: unknown) {
   const first = preloadComponent(page)
   const second = preloadComponent(fallback)
-  return first && second ? first.then(() => second) : (first ?? second)
+  return first ? first.then(() => second) : second
 }
 
 export function preparePending(router: AnyRouter, route: AnyRoute) {
@@ -66,11 +66,9 @@ export function preparePending(router: AnyRouter, route: AnyRoute) {
   )
 }
 
-export function loadRouteChunk(route: AnyRoute): Promise<void> | undefined {
-  const prepare = () =>
-    preloadPair(route.options.component, route.options.pendingComponent)
-  const loading = loadOptions(route)
-  return loading ? loading.then(prepare) : prepare()
+export async function loadRouteChunk(route: AnyRoute): Promise<void> {
+  await loadOptions(route)
+  await preloadPair(route.options.component, route.options.pendingComponent)
 }
 
 export function loadOptions(route: AnyRoute): Promise<void> | undefined {
@@ -118,13 +116,8 @@ export function importViews(
   return files.some(Boolean) ? Promise.allSettled(files) : undefined
 }
 
-/** Whether the outlet of a match shows a failure. */
-function hasOutlet(match?: AnyRouteMatch) {
-  return match?._notFound || match?._error
-}
-
 export function isTerminalMatch(match: AnyRouteMatch) {
-  return match.status !== 'success' || hasOutlet(match)
+  return match.status !== 'success' || match._outlet
 }
 
 /** Return the structural lane through the first terminal render boundary. */
@@ -218,11 +211,6 @@ export type LoadTransaction = [
   refreshing: Array<AnyRouteMatch>,
   /** What else keeps loaders alive until this load has planned its own. */
   reserved: Array<LoaderUser>,
-  /**
-   * Dev-only HMR refresh mode: a load that replaces this one rematerializes
-   * too, until this publication is acknowledged.
-   */
-  refresh?: boolean,
 ]
 
 export type PendingSession = [
@@ -241,7 +229,6 @@ export type PendingSession = [
 type CoordinatorRouter = AnyRouter & {
   /** Active speculative lanes retained for cancellation, invalidation, and cache clearing. */
   _preloads?: Map<AbortController, Array<AnyRouteMatch>>
-  _refreshNextLoad?: boolean
 }
 
 /** A loader or route-file import that the lane waits for. */
@@ -436,8 +423,8 @@ function startLoader(
         ) ?? [],
       )
       // Only a failure that a load waits for is reported.
-      if (outcome[0 /* kind */] === ERROR && flight[2 /* leases */]) {
-        outcome = normalizeError(route, outcome[1 /* error */])
+      if (flight[2 /* leases */]) {
+        outcome = normalizeError(route, outcome[1])
       }
     }
     return outcome
@@ -506,8 +493,8 @@ export function placeMiss<TMatch extends AnyRouteMatch>(
     miss.index,
     [ERROR, { isNotFound: true }],
   ])
-  miss._notFound = false
-  matches[index]!._notFound = true
+  miss._outlet = undefined
+  matches[index]!._outlet = 'notFound'
   return matches[index]!
 }
 
@@ -521,17 +508,17 @@ export function displayFailure(
 ): AnyRouteMatch {
   const outlet = match.index < boundary![1 /* requiredEnd */]
   const missing = isNotFound(error)
+  const failure = missing ? 'notFound' : 'error'
   return {
     ...match,
-    status: outlet ? 'success' : missing ? 'notFound' : 'error',
+    status: outlet ? 'success' : failure,
     error: missing ? { ...error, routeId: match.routeId } : error,
-    _notFound: outlet && missing,
-    _error: outlet && !missing,
+    _outlet: outlet ? failure : undefined,
   }
 }
 
 export function fallbackComponent(router: AnyRouter, match: AnyRouteMatch) {
-  const error = match._error || match.status === 'error'
+  const error = (match._outlet || match.status) === 'error'
   return (
     getRoute(router, match).options[
       error ? 'errorComponent' : 'notFoundComponent'
@@ -549,7 +536,7 @@ export function fallbackComponent(router: AnyRouter, match: AnyRouteMatch) {
  */
 function reportError(router: AnyRouter, matches: Array<AnyRouteMatch>): void {
   const match = matches.find(isTerminalMatch)
-  if (match?._error || match?.status === 'error') {
+  if (match && (match._outlet || match.status) === 'error') {
     const report = (error: unknown) => {
       if (process.env.NODE_ENV !== 'production') {
         console.warn(`Warning: Error in route match: ${match.id}`, error)
@@ -671,8 +658,6 @@ async function executeClientLane(
   const signal = controller.signal
   // The committed page. A match below a failure is not on it.
   const base = _getRenderedMatches(router._committed)
-  // What is on screen.
-  const presented = _getRenderedMatches(router.stores.published.get())
   const offer = (now?: boolean) => offerPending(router, tx, retainedEnd, now)
   const tasks: Array<LoaderTask> = []
   // The code of a page that is still loading, by match index.
@@ -745,7 +730,6 @@ async function executeClientLane(
     parentMatchPromise: parentMatchPromise as any,
     context: match.context,
     route,
-    ...router.options.additionalContext,
   })
 
   // Decides how a match gets its data, then starts that work and the import
@@ -815,12 +799,7 @@ async function executeClientLane(
       }
       // A navigation also joins a loader that already runs for data it would
       // not reload itself.
-      if (
-        (reload || (!preload && configured === undefined)) &&
-        !(
-          process.env.NODE_ENV !== 'production' && router._tx?.[7 /* refresh */]
-        )
-      ) {
+      if (reload || (!preload && configured === undefined)) {
         const flight = router._flights?.get(match.id)
         if (flight && flight !== match._flight) {
           donor = flight
@@ -842,7 +821,6 @@ async function executeClientLane(
     if (preload && routeOptions.preload === false) {
       reload = false
     }
-    const blocking = reload && !background
     let target = match
     if (background) {
       // What is shown stays invalid until its refresh replaces it.
@@ -866,13 +844,11 @@ async function executeClientLane(
           loader(loaderContext(target, route, abortController, readParent())),
         )
       flight[2 /* leases */]++
-      if (target._flight) {
-        tx[6 /* reserved */].push({ _flight: target._flight })
-      }
+      tx[6 /* reserved */].push({ _flight: target._flight })
       target._flight = flight
       target.abortController = flight[1 /* controller */]
       setFetching(router, tx, target, 'loader')
-      if (blocking) {
+      if (!background) {
         missing++
       }
       outcome = flight[0 /* outcome */].then((settled) => {
@@ -887,7 +863,7 @@ async function executeClientLane(
           // The data can be used again even if this load never commits, unless
           // the cache changed since it was planned or the page has it already.
           if (
-            blocking &&
+            !background &&
             !signal.aborted &&
             cached === plannedCacheMatch &&
             (router._committed[index] as WorkMatch | undefined)?._flight !==
@@ -904,10 +880,10 @@ async function executeClientLane(
               releaseLoaders(router, [cached])
             }
           }
-          if (blocking) {
-            arrived()
-          } else {
+          if (background) {
             target.status = 'success'
+          } else {
+            arrived()
           }
         } else {
           // Old data can stay on screen, but it has to load again.
@@ -924,7 +900,7 @@ async function executeClientLane(
       const page = preloadPair(
         routeOptions.component,
         // What its outlet shows for an unknown URL.
-        match._notFound && fallbackComponent(router, match),
+        match._outlet && fallbackComponent(router, match),
       )
       if (page) {
         missing++
@@ -959,7 +935,7 @@ async function executeClientLane(
         match.status = 'pending'
         needsMore ??= missing > 1 || !pages[index]
       }
-    } else if (blocking) {
+    } else {
       match.status = 'success'
     }
     parentLoad = outcome
@@ -1003,9 +979,9 @@ async function executeClientLane(
       ...match,
     }))
     for (const candidate of refreshing) {
-      const { status, error, _error, _notFound } = next[candidate.index]!
+      const { status, error, _outlet } = next[candidate.index]!
       // New data does not change which failure is shown.
-      next[candidate.index] = { ...candidate, status, error, _error, _notFound }
+      next[candidate.index] = { ...candidate, status, error, _outlet }
     }
     if (failure) {
       await place(next, failure)
@@ -1031,7 +1007,7 @@ async function executeClientLane(
   }
 
   const start = resolvedPrefix ?? 0
-  let planned = matches.find(hasOutlet)
+  let planned = matches.find((match) => match._outlet)
   if (planned) {
     const files = importViews(router, matches, planned.index)
     if (files) {
@@ -1040,25 +1016,18 @@ async function executeClientLane(
     planned = placeMiss(router, matches, planned)
   }
   let end = planned ? planned.index + 1 : matches.length
-  // The matches before it stay on screen while the lane loads.
-  let retainedEnd = planned?.index ?? end
+  // The matches before it are on screen and stay there while the lane loads.
+  const presented = _getRenderedMatches(router.stores.published.get())
+  const leaving = matches.find(
+    (match) =>
+      statusIn(presented, match) !== 'success' ||
+      // `invalidate` can ask for pending UI.
+      (match.invalid && match.status === 'pending'),
+  )
+  const retainedEnd = leaving?.index ?? end
   let failure: IndexedOutcome | undefined
-  for (let index = 0; index < end && !signal.aborted; index++) {
+  for (let index = start; index < end && !signal.aborted; index++) {
     const match = matches[index]!
-    if (index < retainedEnd) {
-      if (
-        statusIn(presented, match) !== 'success' ||
-        // `invalidate` can ask for pending UI.
-        (match.invalid && match.status === 'pending')
-      ) {
-        retainedEnd = index
-      } else if (hasOutlet(base[index])) {
-        retainedEnd = index + 1
-      }
-    }
-    if (index < start) {
-      continue
-    }
     const route = getRoute(router, match)
     const parentContext =
       matches[index - 1]?.context ?? router.options.context ?? {}
@@ -1092,7 +1061,6 @@ async function executeClientLane(
         ...common!,
         search: match.search,
         context: match.context,
-        ...router.options.additionalContext,
       })
       // A synchronous guard costs no turn and needs no pending UI.
       if (isPromise(result)) {
@@ -1200,15 +1168,11 @@ function offerPending(
     match.invalid && committed && committed !== 'success'
       ? 0
       : (options.pendingMs ?? router.options.defaultPendingMs)
-  let session = router._pending
   if (!component || !(delay! < Infinity)) {
-    if (session?.[3 /* shownBy */]) {
-      // The fallback of a deeper match stays, but nothing waits for it.
-      session[1 /* deadline */] = Date.now()
-    }
     return
   }
   const min = options.pendingMinMs ?? router.options.defaultPendingMinMs ?? 0
+  let session = router._pending
   if (session?.[0 /* matchId */] !== match.id) {
     // Hydration and redirects can preserve pending presentation without a session.
     // Do not delay it again; conservatively start pendingMinMs from now.
@@ -1309,41 +1273,37 @@ export function commitMatches(
   const cached = new Map<string, AnyRouteMatch>()
   // Committed matches are cached as copies without their loader.
   const departing = [...previous]
-  if (process.env.NODE_ENV === 'production' || !tx[7 /* refresh */]) {
-    const now = Date.now()
-    const keep = (match: WorkMatch, isCached?: boolean) => {
-      const { options } = getRoute(router, match)
-      if (
-        match.status === 'success' &&
-        !superseded.has(match.id) &&
-        options.loader &&
-        now - match.updatedAt <
-          (match.preload
-            ? (options.preloadGcTime ??
-              router.options.defaultPreloadGcTime ??
-              300_000)
-            : (options.gcTime ?? router.options.defaultGcTime ?? 300_000))
-      ) {
-        cached.set(
-          match.id,
-          isCached
-            ? match
-            : ({
-                ...match,
-                context: {},
-                _flight: undefined,
-              } as WorkMatch),
-        )
-      } else if (isCached) {
-        departing.push(match)
-      }
+  const now = Date.now()
+  const keep = (match: WorkMatch, isCached?: boolean) => {
+    const { options } = getRoute(router, match)
+    if (
+      match.status === 'success' &&
+      !superseded.has(match.id) &&
+      options.loader &&
+      now - match.updatedAt <
+        (match.preload
+          ? (options.preloadGcTime ??
+            router.options.defaultPreloadGcTime ??
+            300_000)
+          : (options.gcTime ?? router.options.defaultGcTime ?? 300_000))
+    ) {
+      cached.set(
+        match.id,
+        isCached
+          ? match
+          : ({
+              ...match,
+              context: {},
+              _flight: undefined,
+            } as WorkMatch),
+      )
+    } else if (isCached) {
+      departing.push(match)
     }
-    // A newer cached generation wins over a same-ID departure.
-    previous.forEach((match) => keep(match))
-    previousCached.forEach((match) => keep(match, true))
-  } else {
-    departing.push(...previousCached.values())
   }
+  // A newer cached generation wins over a same-ID departure.
+  previous.forEach((match) => keep(match))
+  previousCached.forEach((match) => keep(match, true))
   // The lane becomes committed before publication can synchronously reenter.
   tx[3 /* matches */] = []
   router._cache = cached
@@ -1456,9 +1416,6 @@ async function runClientTransaction(
   // Only a redirect is a tuple.
   if (typeof result === 'object') {
     if (router._tx === tx) {
-      if (process.env.NODE_ENV !== 'production' && tx[7 /* refresh */]) {
-        router._refreshNextLoad = true
-      }
       await followRedirect(router, tx, result)
     }
     return
@@ -1494,9 +1451,6 @@ async function runClientTransaction(
       emit('onLoad')
       emit('onBeforeRouteMount')
     }, matches)
-    if (process.env.NODE_ENV !== 'production') {
-      tx[7 /* refresh */] = false
-    }
     // Publish background matches only after the foreground acknowledgement.
     // Otherwise fast work can replace the acknowledged generation
     // before the framework commits it and strand the navigation.
@@ -1519,10 +1473,6 @@ export async function loadClientRoute(
   router: CoordinatorRouter,
   opts?: { sync?: boolean },
 ): Promise<void> {
-  let rematerialize = false
-  if (process.env.NODE_ENV !== 'production') {
-    rematerialize = !!router._refreshNextLoad || !!router._tx?.[7 /* refresh */]
-  }
   // The same URL can lead to another page or make other links, because rewrites
   // and search middleware can read more than the URL, like who has signed in.
   const location = router.updateLatestLocation()
@@ -1544,15 +1494,10 @@ export async function loadClientRoute(
       router.emit({ type, ...changeInfo })
     }
   }
-  if (preflight.signal.aborted) {
-    return router._settled
-  }
   // The first load after a hydration continues the lane that it restored.
   const [controller, [matches, base], resolvedPrefix] = router._handoff?.() || [
     preflight,
-    process.env.NODE_ENV !== 'production' && rematerialize
-      ? matchLocation(router, location, preflight, false, true)
-      : matchLocation(router, location, preflight),
+    matchLocation(router, location, preflight),
   ]
   if (preflight.signal.aborted) {
     return router._settled
@@ -1577,10 +1522,6 @@ export async function loadClientRoute(
   ]
   retainLoaders([...matches, ...tx[6 /* reserved */]])
   const settled = settling(router)
-  if (process.env.NODE_ENV !== 'production' && rematerialize) {
-    tx[7 /* refresh */] = true
-    router._refreshNextLoad = undefined
-  }
   const previousOwner = router._tx
   router._tx = tx
   if (previousOwner) {
@@ -1611,19 +1552,15 @@ export async function loadClientRoute(
 export async function refreshClientRoute(
   router: CoordinatorRouter,
 ): Promise<void> {
-  const pending = router._tx
-  if (
-    pending &&
-    !pending[7 /* refresh */] &&
-    router.stores.status.get() === 'pending'
-  ) {
-    await router._settled
-  }
-  // Existing owners remain presented but cannot donate stale work.
-  router._committed = [...router._committed]
+  // No load can use what the old code made: a match is only used again by its
+  // id, and only its successful state is cached. The page stays on screen.
+  router._committed = router._committed.map((match) => ({
+    ...match,
+    id: '',
+    status: 'pending',
+  }))
   router._flights?.clear()
   router.clearCache()
-  router._refreshNextLoad = true
   await loadClientRoute(router, { sync: true })
 }
 
@@ -1659,13 +1596,6 @@ export async function preloadClientRoute<
     TMaskTo
   >,
 ): Promise<Array<AnyRouteMatch> | undefined> {
-  if (
-    process.env.NODE_ENV !== 'production' &&
-    ((router as CoordinatorRouter)._refreshNextLoad ||
-      router._tx?.[7 /* refresh */])
-  ) {
-    return
-  }
   let location = router.buildLocation(
     opts as Parameters<typeof router.buildLocation>[0],
   )
@@ -1690,12 +1620,7 @@ export async function preloadClientRoute<
       return matches
     }
     // Only a redirect within the app has a location.
-    if (
-      !result[2 /* location */] ||
-      (process.env.NODE_ENV !== 'production' &&
-        ((router as CoordinatorRouter)._refreshNextLoad ||
-          router._tx?.[7 /* refresh */]))
-    ) {
+    if (!result[2 /* location */]) {
       return
     }
     location = result[2 /* location */]
@@ -1776,12 +1701,9 @@ async function restoreLane(
   const [candidates, base] = matchLocation(router, location, controller)
   router._base.set(location, base)
 
-  const miss = candidates.find((match) => match._notFound)
+  const miss = candidates.find((match) => match._outlet)
   if (miss) {
     await importViews(router, candidates, miss.index)
-    if (signal.aborted) {
-      return
-    }
     placeMiss(router, candidates, miss)
   }
   // How many matches the server finished, how many it knew, and how many of
@@ -1793,7 +1715,11 @@ async function restoreLane(
   let boundary: number | undefined
   // Whether that load has work to do for the match after the accepted ones.
   let isOpen: boolean | undefined
+  let context = router.options.context ?? {}
   for (const match of candidates) {
+    if (signal.aborted) {
+      return
+    }
     const { index } = match
     const route = getRoute(router, match)
     // A longer lane of the server belongs to another page, unless this one ends
@@ -1825,8 +1751,6 @@ async function restoreLane(
         isOpen = true
       }
     }
-    const parentContext =
-      candidates[index - 1]?.context ?? router.options.context ?? {}
     if (route.options.context) {
       try {
         match._ctx =
@@ -1840,7 +1764,7 @@ async function restoreLane(
               false,
             ),
             deps: match.loaderDeps,
-            context: parentContext,
+            context,
           }) || {}
       } catch {
         // Only a match that shows its own failure can do without its context.
@@ -1848,13 +1772,10 @@ async function restoreLane(
         // failure.
         isOpen ||= match.status === 'success'
       }
-      if (signal.aborted) {
-        return
-      }
     }
     // The pending UI of an open match can read its route context.
-    match.context = {
-      ...parentContext,
+    context = match.context = {
+      ...context,
       ...match._ctx,
       ...(!isOpen && dehydrated!.b),
     }
@@ -1866,11 +1787,10 @@ async function restoreLane(
     }
     accepted++
     match.error = dehydrated!.e
-    match._error = dehydrated!.x
     // A document that was rendered for another URL does not know that this one
     // matches nothing. A failure on the server hides that.
-    match._notFound =
-      dehydrated!.g || (match._notFound && match.status === 'success')
+    match._outlet =
+      dehydrated!.o || (match.status === 'success' ? match._outlet : undefined)
     if (isTerminalMatch(match)) {
       break
     }
@@ -1895,10 +1815,6 @@ async function restoreLane(
       return lazy ? lazy.then(prepare) : prepare()
     }),
   )
-  if (signal.aborted) {
-    return
-  }
-
   await projectLane(router, candidates, signal, verified)
   if (signal.aborted) {
     return
@@ -1939,12 +1855,9 @@ async function restoreLane(
   }
   router._committed = committed
   router._entered = candidates.slice(0, accepted)
-  router.batch(() => {
-    router.stores.setMatches(presented)
-    router.stores.status.set('idle')
-    if (boundary === undefined) {
-      router.stores.resolvedLocation.set(location)
-    }
-  })
+  router.stores.setMatches(presented)
+  if (boundary === undefined) {
+    router.stores.resolvedLocation.set(location)
+  }
   reportError(router, presented)
 }

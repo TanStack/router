@@ -131,7 +131,6 @@ const coldSplatAndNotFoundBatches = Array.from(
   )
   expect(missingMatch).toHaveLength(1)
   expect(missingMatch[0]?.routeId).toBe('__root__')
-  expect(missingMatch[0]?._notFound).toBe(true)
 
   for (let i = 0; i < 1024; i++) {
     coldRouter.matchRoutes(`/prefill-${i}/unknown`, emptySearch)

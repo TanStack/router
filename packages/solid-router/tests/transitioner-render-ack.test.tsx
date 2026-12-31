@@ -1,6 +1,6 @@
 import * as Solid from 'solid-js'
 import { cleanup, render, screen, waitFor } from '@solidjs/testing-library'
-import { afterEach, expect, onTestFinished, test } from 'vitest'
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
 import {
   Outlet,
   RouterProvider,
@@ -484,4 +484,66 @@ test('same-location invalidation resolves after its refreshed DOM commits', asyn
   await router.invalidate()
   expect(await screen.findByText('Generation 2')).toBeInTheDocument()
   expect(refreshedDomWasVisible).toEqual([true])
+})
+
+test('pending UI that a replaced load only offered starts its minimum when it appears', async () => {
+  vi.useFakeTimers()
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  const sleep = (ms: number) =>
+    new Promise<void>((resolve) => setTimeout(resolve, ms))
+  const rootRoute = createRootRoute({ component: () => <Outlet /> })
+  const indexRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/',
+    component: () => <div>Index</div>,
+  })
+  const layoutRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    id: '_layout',
+    beforeLoad: () => sleep(100),
+    component: () => <Outlet />,
+  })
+  const shopRoute = createRoute({
+    getParentRoute: () => layoutRoute,
+    path: '/shop',
+    validateSearch: (search: { tab?: string }) => search,
+    loader: ({ location }) => {
+      if (!('tab' in location.search)) {
+        void router.navigate({
+          to: '/shop',
+          search: { tab: 'new' },
+          replace: true,
+        })
+      }
+      return sleep(110)
+    },
+    pendingMs: 0,
+    pendingMinMs: 150,
+    pendingComponent: () => <div>Loading</div>,
+    component: () => <div>Shop {shopRoute.useSearch()().tab}</div>,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([
+      indexRoute,
+      layoutRoute.addChildren([shopRoute]),
+    ]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+
+  render(() => <RouterProvider router={router} />)
+  await vi.advanceTimersByTimeAsync(10)
+  expect(screen.getByText('Index')).toBeInTheDocument()
+
+  void router.navigate({ to: '/shop' })
+  await vi.advanceTimersByTimeAsync(195)
+  expect(screen.queryByText('Loading')).not.toBeInTheDocument()
+  await vi.advanceTimersByTimeAsync(10)
+  expect(screen.getByText('Loading')).toBeInTheDocument()
+
+  await vi.advanceTimersByTimeAsync(140)
+  expect(screen.getByText('Loading')).toBeInTheDocument()
+  await vi.advanceTimersByTimeAsync(10)
+  expect(screen.getByText('Shop new')).toBeInTheDocument()
 })

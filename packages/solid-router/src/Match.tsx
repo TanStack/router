@@ -242,7 +242,7 @@ export function renderPendingComponent(
 
 function renderFallback(router: AnyRouter, current: () => AnyRouteMatch) {
   const match = current()
-  const missing = match.status === 'notFound' || match._notFound
+  const missing = (match._outlet || match.status) === 'notFound'
   const Component = _getFallbackComponent(router, match)
   if (!Component) {
     if (missing) {
@@ -309,23 +309,22 @@ export const Outlet = () => {
   const routeId = nearestParentMatch[0 /* route id */]
   const route = router.routesById[routeId()!]!
 
-  // The child route, or a number for the kind of failure that this route
-  // displays in its place.
+  // The child route, or the kind of failure that this route displays in its
+  // place.
   const outlet = () => {
     const parent = parentMatch()
     const next = parent && router.stores.published.get()[parent.index + 1]
-    return parent?._notFound
-      ? 1
-      : parent?._error
-        ? 2
-        : // A route that failed itself gives up the pages below it.
-          (!parent?.error || next?.status !== 'pending') && next?.routeId
+    return (
+      parent?._outlet ||
+      // A route that failed itself gives up the pages below it.
+      ((!parent?.error || next?.status !== 'pending') && next?.routeId)
+    )
   }
 
   return (
     <Solid.Show when={outlet()} keyed>
-      {(child: string | number) => {
-        if (typeof child !== 'string') {
+      {(child: string) => {
+        if (parentMatch()!._outlet) {
           const fallback = (
             <nearestMatchContext.Provider
               value={[routeId, parentMatch, nearestParentMatch[2], true]}

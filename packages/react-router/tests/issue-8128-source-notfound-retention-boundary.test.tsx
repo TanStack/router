@@ -107,7 +107,7 @@ test('#8128: returning from a layout-owned fuzzy not-found retains only through 
   }
 })
 
-test('#8128: retention stops at the earlier committed boundary when the presented boundary is deeper', async () => {
+test('#8128: a layout stays that only the pending page of an abandoned navigation shows', async () => {
   const groupsBeforeLoadStarted = createGate()
   const groupsBeforeLoadGate = createGate()
   const workspaceReloadStarted = createGate()
@@ -220,7 +220,7 @@ test('#8128: retention stops at the earlier committed boundary when the presente
 
     expect(screen.getByText('Workspace page not found')).toBeVisible()
     const committedBoundaryIndex = router.state.matches.findIndex(
-      (match) => match._notFound,
+      (match) => match._outlet,
     )
     expect(committedBoundaryIndex).toBeGreaterThanOrEqual(0)
     expect(router.state.matches[committedBoundaryIndex]?.routeId).toBe(
@@ -239,7 +239,7 @@ test('#8128: retention stops at the earlier committed boundary when the presente
 
     expect(await screen.findByText('Loading groups')).toBeVisible()
     const presentedBoundaryIndex = router.state.matches.findIndex(
-      (match) => match._notFound,
+      (match) => match._outlet,
     )
     expect(presentedBoundaryIndex).toBeGreaterThan(committedBoundaryIndex)
     expect(router.state.matches[presentedBoundaryIndex]?.routeId).toBe(
@@ -272,10 +272,10 @@ test('#8128: retention stops at the earlier committed boundary when the presente
       await agentsReloadStarted.promise
     })
 
-    expect(await screen.findByText('Loading agents destination')).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Agents area' })).toBeVisible()
     expect(
-      router.state.matches.find((match) => match.routeId === agentsRoute.id),
-    ).toMatchObject({ status: 'pending' })
+      screen.queryByText('Loading agents destination'),
+    ).not.toBeInTheDocument()
 
     await act(async () => {
       agentsReloadGate.resolve()
@@ -288,7 +288,7 @@ test('#8128: retention stops at the earlier committed boundary when the presente
       pathname: '/agents',
       search: { reload: 1 },
     })
-    expect(router.state.matches.some((match) => match._notFound)).toBe(false)
+    expect(router.state.matches.some((match) => match._outlet)).toBe(false)
     expect(agentsLoaderCalls).toBe(2)
   } finally {
     groupsBeforeLoadGate.resolve()
