@@ -347,7 +347,7 @@ The `loader` function receives:
 - `params` — parsed path params
 - `deps` — object from `loaderDeps`
 - `context` — merged parent + beforeLoad context
-- `abortController` — cancelled when route unloads or becomes stale
+- `abortController` — cancelled when the user leaves before the loader is done, or when its data is replaced or no longer cached
 - `cause` — `'enter'`, `'stay'`, or `'preload'`
 - `preload` — `true` during preloading
 - `location` — current location object

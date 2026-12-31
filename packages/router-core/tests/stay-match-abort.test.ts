@@ -16,9 +16,10 @@ afterEach(() => {
  * A settled success stay-match must keep its abortController un-aborted
  * across navigations and invalidations: loaders can hand that signal to
  * still-streaming deferred data (fetch(url, { signal }) consumed via
- * <Await>), and the documented contract only cancels the signal when the
- * route unloads or the loader call becomes outdated. Only pending or
- * actively-fetching matches are cancelled at load start.
+ * <Await>), and the documented contract only cancels the signal when nothing
+ * needs the data anymore: the loader call is outdated, or the route is
+ * unloaded and no longer cached. Only pending or actively-fetching matches are
+ * cancelled at load start.
  */
 
 function setup(reloadGate?: Promise<void>) {
@@ -37,7 +38,7 @@ function setup(reloadGate?: Promise<void>) {
 
       // A common streaming pattern is to return immediately-available data
       // alongside a request consumed later by <Await>. That request must stay
-      // alive while this layout is reused, then be cancelled when it unloads.
+      // alive while this layout is reused or cached, then be cancelled.
       const deferredRequest = new Promise<'aborted'>((resolve) => {
         abortController.signal.addEventListener(
           'abort',
@@ -79,7 +80,7 @@ function setup(reloadGate?: Promise<void>) {
 }
 
 describe('stay-match abort scope', () => {
-  test('unloading a reused match aborts the signal exposed to its loader', async () => {
+  test('dropping a reused match aborts the signal exposed to its loader', async () => {
     const { router, getSignal, getDeferredRequestAbortCount } = setup()
 
     await router.load()
@@ -91,8 +92,11 @@ describe('stay-match abort scope', () => {
     expect(dashboardLoaderSignal?.aborted).toBe(false)
     expect(getDeferredRequestAbortCount()).toBe(0)
 
-    // Leaving the layout altogether must now cancel that same request.
+    // The cache keeps the layout and its request after the user has left.
     await router.navigate({ to: '/login' })
+    expect(dashboardLoaderSignal?.aborted).toBe(false)
+
+    router.clearCache()
     expect(dashboardLoaderSignal?.aborted).toBe(true)
     expect(getDeferredRequestAbortCount()).toBe(1)
   })

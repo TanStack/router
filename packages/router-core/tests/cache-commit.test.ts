@@ -100,11 +100,12 @@ describe('commit cache ownership', () => {
     },
   )
 
-  test('retains cached identities and releases the committed owner cloned into cache', () => {
+  test('retains cached identities and hands a committed loader to its clone in the cache', () => {
     const retainedFlight = resource('retained')
     const departedFlight = resource('departed')
     const retained = match('retained', retainedFlight)
     const departed = match('departed', departedFlight)
+    departed.context = { user: 'Ada' }
     const { router, commit } = setup([departed], [retained])
 
     commit()
@@ -113,10 +114,13 @@ describe('commit cache ownership', () => {
     expect(retained._flight).toBe(retainedFlight)
     expect(retainedFlight[2]).toBe(1)
     expect(retainedFlight[1].signal.aborted).toBe(false)
-    expect(router._cache.get('departed')).not.toBe(departed)
-    expect((router._cache.get('departed') as Match)._flight).toBeUndefined()
-    expect(departed._flight).toBeUndefined()
-    expect(departedFlight[1].signal.aborted).toBe(true)
+    const clone = router._cache.get('departed') as Match
+    expect(clone).not.toBe(departed)
+    // Every visit gets its context from its own guards.
+    expect(clone.context).toEqual({})
+    expect(clone._flight).toBe(departedFlight)
+    expect(departedFlight[2]).toBe(1)
+    expect(departedFlight[1].signal.aborted).toBe(false)
   })
 
   test('keeps a retained generation alive when a departing generation shares its flight', () => {

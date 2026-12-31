@@ -37,13 +37,39 @@ export const Await = Vue.defineComponent({
     },
   },
   setup(props) {
-    return defer(props.promise).then(
-      (data) => () => (props.children as (result: unknown) => Vue.VNode)(data),
-      // The deferred rejection travels with the loader data. Let the client
-      // boundary handle it without terminating the server's HTML stream.
-      (isServer ?? typeof document === 'undefined')
-        ? () => () => null
-        : undefined,
-    )
+    const show = (data: unknown) =>
+      (props.children as (result: unknown) => Vue.VNode)(data)
+
+    if (isServer ?? typeof document === 'undefined') {
+      return defer(props.promise).then(
+        (data) => () => show(data),
+        // The deferred rejection travels with the loader data. Let the client
+        // boundary handle it without terminating the server's HTML stream.
+        () => () => null,
+      )
+    }
+
+    const read = Vue.shallowRef<() => unknown>()
+
+    return new Promise<() => Vue.VNode>((resolve) => {
+      Vue.watchEffect(() => {
+        const { promise } = props
+        const settle = (result: () => unknown) => {
+          // A page that loads again cancels its old request, but renders the
+          // new promise first. So an old promise changes nothing any more.
+          if (promise === props.promise) {
+            read.value = result
+            resolve(() => show(read.value!()))
+          }
+        }
+        promise.then(
+          (data) => settle(() => data),
+          (error) =>
+            settle(() => {
+              throw error
+            }),
+        )
+      })
+    })
   },
 })

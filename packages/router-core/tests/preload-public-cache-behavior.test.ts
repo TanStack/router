@@ -113,43 +113,49 @@ test('fresh navigation data keeps its gc policy when a preload reuses it', async
   ).toBe(2)
 })
 
-// Public contract: clearCache must remain authoritative even if an older
-// preload finishes unrelated asset work after the clear.
-test('data that a visit has used is not preloaded data when its preload ends later', async () => {
-  const guard = createControlledPromise<void>()
-  const signals: Array<AbortSignal> = []
-  const rootRoute = new BaseRootRoute({})
-  const indexRoute = new BaseRoute({
-    getParentRoute: () => rootRoute,
-    path: '/',
-  })
-  const pageRoute = new BaseRoute({
-    getParentRoute: () => rootRoute,
-    path: '/page',
-    beforeLoad: ({ preload }) => (preload ? guard : undefined),
-    loader: ({ abortController }) => {
-      signals.push(abortController.signal)
-      return `data ${signals.length}`
-    },
-  })
-  const router = createTestRouter({
-    routeTree: rootRoute.addChildren([indexRoute, pageRoute]),
-    history: createMemoryHistory({ initialEntries: ['/'] }),
-  })
-  await router.load()
+test.each([
+  { when: 'during the visit', left: false },
+  { when: 'after the visit', left: true },
+])(
+  'data that a visit has used is not preloaded data when its preload ends $when',
+  async ({ left }) => {
+    const guard = createControlledPromise<void>()
+    const signals: Array<AbortSignal> = []
+    const rootRoute = new BaseRootRoute({})
+    const indexRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+    })
+    const pageRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/page',
+      beforeLoad: ({ preload }) => (preload ? guard : undefined),
+      loader: ({ abortController }) => {
+        signals.push(abortController.signal)
+        return `data ${signals.length}`
+      },
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([indexRoute, pageRoute]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+    })
+    await router.load()
 
-  const preload = router.preloadRoute({ to: '/page' })
-  await router.navigate({ to: '/page' })
-  guard.resolve()
-  await preload
-  expect(signals).toHaveLength(1)
+    const preload = router.preloadRoute({ to: '/page' })
+    await router.navigate({ to: '/page' })
+    if (left) {
+      await router.navigate({ to: '/' })
+    }
+    guard.resolve()
+    await preload
+    expect(signals).toHaveLength(1)
 
-  // Leaving the page ends its data, so the next visit loads again.
-  await router.navigate({ to: '/' })
-  expect(signals[0]!.aborted).toBe(true)
-  await router.navigate({ to: '/page' })
-  await vi.waitFor(() => expect(signals).toHaveLength(2))
-})
+    // The data of a visit is stale at once, so the next visit loads again.
+    await router.navigate({ to: '/' })
+    await router.navigate({ to: '/page' })
+    await vi.waitFor(() => expect(signals).toHaveLength(2))
+  },
+)
 
 test('data that a background reload has shown is not preloaded data when a preload shares it', async () => {
   let guard: Promise<void> | undefined
@@ -198,6 +204,8 @@ test('data that a background reload has shown is not preloaded data when a prelo
   await vi.waitFor(() => expect(loader).toHaveBeenCalledTimes(3))
 })
 
+// Public contract: clearCache must remain authoritative even if an older
+// preload finishes unrelated asset work after the clear.
 test('clearCache during an in-flight preload cannot resurrect its borrowed data', async () => {
   const headGate = createControlledPromise<{
     meta: Array<{ title: string }>

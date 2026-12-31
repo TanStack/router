@@ -29,6 +29,7 @@ describe('navigation adopting an in-flight preload', () => {
     const fooRoute = new BaseRoute({
       getParentRoute: () => rootRoute,
       path: '/foo',
+      gcTime: 0,
       beforeLoad,
       loader,
     })

@@ -4,6 +4,7 @@ title: useAwaited hook
 ---
 
 The `useAwaited` method is a hook that suspends until the provided promise is resolved or rejected.
+It needs React's Suspense. In Solid and Vue, use the [`<Await>`](./awaitComponent.md) component instead.
 
 ## useAwaited options
 
@@ -29,7 +30,7 @@ import { useAwaited } from '@tanstack/react-router'
 function Component() {
   const { deferredPromise } = route.useLoaderData()
 
-  const data = useAwaited({ promise: myDeferredPromise })
+  const data = useAwaited({ promise: deferredPromise })
   // ...
 }
 ```

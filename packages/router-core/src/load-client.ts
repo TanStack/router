@@ -439,15 +439,17 @@ async function executeClientLane(
           target.loaderData = result[1 /* data */]
           target.invalid = false
           target.updatedAt = Date.now()
-          const cached = router._cache.get(match.id)
+          const cached: WorkMatch | undefined = router._cache.get(match.id)
+          const shown: WorkMatch | undefined = router._committed[index]
           // The data can be used again even if this load never commits, unless
-          // the cache changed since it was planned or the page has it already.
+          // the cache changed since it was planned or a visit has used the data
+          // already. Then the page has it, or the cache after the visit.
           if (
             !background &&
             !signal.aborted &&
             cached === plannedCacheMatch &&
-            (router._committed[index] as WorkMatch | undefined)?._flight !==
-              flight
+            cached?._flight !== flight &&
+            shown?._flight !== flight
           ) {
             flight[2 /* leases */]++
             // The page of a loaded match can still be missing its code.
@@ -745,10 +747,11 @@ export function commitMatches(
     }
   }
   const cached = new Map<string, AnyRouteMatch>()
-  // Committed matches are cached as copies without their loader.
-  const departing = [...previous]
+  const departing: Array<AnyRouteMatch> = []
   const now = Date.now()
-  const keep = (match: WorkMatch, isCached?: boolean) => {
+  // The cache takes over the loader of a match, because deferred data can still
+  // be on its way.
+  const keep = (match: AnyRouteMatch, _: unknown, owner: unknown) => {
     const { options } = getRoute(router, match)
     if (
       match.status === 'success' &&
@@ -761,23 +764,19 @@ export function commitMatches(
             300_000)
           : (options.gcTime ?? router.options.defaultGcTime ?? 300_000))
     ) {
+      superseded.add(match.id)
       cached.set(
         match.id,
-        isCached
-          ? match
-          : ({
-              ...match,
-              context: {},
-              _flight: undefined,
-            } as WorkMatch),
+        // A committed match can still be on screen.
+        owner === previous ? { ...match, context: {} } : match,
       )
-    } else if (isCached) {
+    } else {
       departing.push(match)
     }
   }
   // A newer cached generation wins over a same-ID departure.
-  previous.forEach((match) => keep(match))
-  previousCached.forEach((match) => keep(match, true))
+  previousCached.forEach(keep)
+  previous.forEach(keep)
   // The lane becomes committed before publication can synchronously reenter.
   tx[3 /* matches */] = []
   router._cache = cached

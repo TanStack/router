@@ -510,6 +510,8 @@ export const Route = createFileRoute('/posts')({
 })
 ```
 
+The signal stays active for as long as the loaded data is shown or cached, so [deferred data](./deferred-data-loading.md) goes on loading after the user has left the page. With `gcTime: 0`, leaving the page cancels these requests at once.
+
 ## Using the `preload` flag
 
 The `preload` property of the `loader` function is a boolean which is `true` when the route is being preloaded instead of loaded. Some data loading libraries may handle preloading differently than a standard fetch, so you may want to pass `preload` to your data loading library, or use it to execute the appropriate data loading logic:

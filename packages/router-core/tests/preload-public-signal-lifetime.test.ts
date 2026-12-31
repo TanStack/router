@@ -5,7 +5,8 @@ import { createTestRouter } from './routerTestUtils'
 
 // Public contract: the AbortSignal supplied to loader code belongs to the
 // accepted data generation. Adopting preloaded data keeps it alive; accepting
-// replacement data aborts it; unloading aborts the replacement generation.
+// replacement data aborts it; unloading aborts the replacement generation,
+// because the route is not cached.
 test('an adopted loader signal lives until public replacement and unload', async () => {
   const replacementGate = createControlledPromise<{ generation: number }>()
   let generation = 0
@@ -34,6 +35,7 @@ test('an adopted loader signal lives until public replacement and unload', async
     path: '/reports',
     staleTime: Infinity,
     preloadStaleTime: Infinity,
+    gcTime: 0,
     loader: {
       staleReloadMode: 'blocking',
       handler: loader,
@@ -90,6 +92,7 @@ test('a superseded preload releases its borrowed loader signal lease', async () 
   const parentRoute = new BaseRoute({
     getParentRoute: () => rootRoute,
     path: '/parent',
+    gcTime: 0,
     loader: ({ abortController }) => {
       parentSignal = abortController.signal
       return 'parent data'
