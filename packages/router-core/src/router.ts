@@ -2434,7 +2434,8 @@ function matchPathname(
   const { notFoundRoute } = router.options
   return [
     branch,
-    copy || !params ? createNull(params) : params,
+    // Nothing in the router copies this one, so it only has to be cheap to create.
+    copy || !params ? Object.assign(Object.create(null), params) : params,
     foundRoute,
     isMissing,
     isMissing && notFoundRoute ? [...branch, notFoundRoute] : branch,
