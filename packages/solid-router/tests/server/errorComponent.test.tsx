@@ -1,5 +1,5 @@
 import { Suspense, onCleanup } from 'solid-js'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
   Await,
   createRootRoute,
@@ -99,6 +99,42 @@ describe('errorComponent (server)', () => {
 
     expect(response.status).toBe(200)
     expect(await response.text()).toContain('Missing page</p>')
+  })
+
+  it('keeps the shell when no route handles an error of a component, and leaves the report to the browser', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
+    const onCatch = vi.fn()
+    const rootRoute = createRootRoute({
+      shellComponent: (props) => <main>{props.children}</main>,
+    })
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: () => {
+        throw new Error('render boom')
+      },
+    })
+    const handler = createRequestHandler({
+      request: new Request('http://localhost/'),
+      createRouter: () =>
+        createRouter({
+          routeTree: rootRoute.addChildren([indexRoute]),
+          isServer: true,
+          defaultOnCatch: onCatch,
+        }),
+    })
+
+    const response = await handler(({ router, responseHeaders }) =>
+      renderRouterToString({
+        router,
+        responseHeaders,
+        children: () => <RouterServer router={router} />,
+      }),
+    )
+
+    expect(await response.text()).toMatch(/<main.*render boom.*<\/main>/s)
+    expect(onCatch).not.toHaveBeenCalled()
   })
 
   it.each([

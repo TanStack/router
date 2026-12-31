@@ -74,7 +74,7 @@ describe('load errors are reported', () => {
         hook === 'validateSearch' ? { cause: error } : { message: 'down' },
       )
       expect(warn).toHaveBeenCalledExactlyOnceWith(
-        'Warning: Error in route match: /shop/shop',
+        expect.stringContaining("wasn't caught by any route"),
         report.mock.calls[0]![0],
       )
 
@@ -113,6 +113,10 @@ describe('load errors are reported', () => {
     expect(layoutReport).toHaveBeenCalledOnce()
     expect(pageReport).not.toHaveBeenCalled()
     expect(report).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      'Warning: Error in route match: /shop',
+      layoutReport.mock.calls[0]![0],
+    )
   })
 
   test('when the router shows the failed page', async () => {

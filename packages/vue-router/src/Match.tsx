@@ -1,6 +1,7 @@
 import * as Vue from 'vue'
 import {
   _getFallbackComponent,
+  _warnFailure,
   isNotFound,
   rootRouteId,
 } from '@tanstack/router-core'
@@ -60,15 +61,14 @@ export const Match = Vue.defineComponent({
       const route: AnyRoute = router.routesById[routeId]
       const options = route.options
       const defaults = router.options
+      // The root is the last stop of a failure and shows it inside of the shell.
+      const isLast = route.isRoot && !defaults.disableGlobalCatchBoundary
       const routeErrorComponent =
-        options.errorComponent ?? defaults.defaultErrorComponent
-      // The root is the last stop of a miss. The default view stands in for the
-      // global boundary.
+        (options.errorComponent ?? defaults.defaultErrorComponent) ||
+        (isLast && ErrorComponent)
       const routeNotFoundComponent: any =
         options.notFoundComponent ??
-        (route.isRoot &&
-          !defaults.disableGlobalCatchBoundary &&
-          defaults.defaultNotFoundComponent)
+        (isLast && (defaults.defaultNotFoundComponent ?? DefaultGlobalNotFound))
       const ShellComponent = route.isRoot
         ? ((options as RootRouteOptions).shellComponent as any)
         : undefined
@@ -95,7 +95,7 @@ export const Match = Vue.defineComponent({
           (routeErrorComponent || routeNotFoundComponent)
         ) {
           content = renderCatchBoundary(
-            match,
+            () => match,
             content,
             (error: any, reset) => {
               const missing = isNotFound(error)
@@ -119,10 +119,11 @@ export const Match = Vue.defineComponent({
                 : Vue.h(View, viewProps)
             },
             (error) => {
-              if (!isNotFound(error)) {
-                if (process.env.NODE_ENV !== 'production') {
-                  console.warn(`Warning: Error in route match: ${match.id}`)
-                }
+              const missing = isNotFound(error)
+              if (process.env.NODE_ENV !== 'production') {
+                _warnFailure(router, route, missing, error)
+              }
+              if (!missing) {
                 ;(options.onCatch ?? defaults.defaultOnCatch)?.(error as any)
               }
             },
@@ -198,9 +199,7 @@ function renderFallback(router: AnyRouter, match: AnyRouteMatch) {
   if (!View) {
     if (missing) {
       if (process.env.NODE_ENV !== 'production') {
-        console.warn(
-          `Warning: A notFoundError was encountered on the route with ID "${match.routeId}", but a notFoundComponent option was not configured, nor was a router level defaultNotFoundComponent configured. Consider configuring at least one of these to avoid TanStack Router's overly generic defaultNotFoundComponent (<p>Not Found</p>)`,
-        )
+        _warnFailure(router, router.routesById[match.routeId], true)
       }
     } else if (
       !(isServer ?? router.isServer) &&

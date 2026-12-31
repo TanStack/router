@@ -1,5 +1,9 @@
 import * as Solid from 'solid-js'
-import { _getFallbackComponent, rootRouteId } from '@tanstack/router-core'
+import {
+  _getFallbackComponent,
+  _warnFailure,
+  rootRouteId,
+} from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { CatchBoundary, ErrorComponent } from './CatchBoundary'
 import { useRouter } from './useRouter'
@@ -81,16 +85,18 @@ export function matchView(routeId: string) {
     </Solid.Show>
   )
 
-  const routeErrorComponent = () =>
-    routeOptions().errorComponent ?? router.options.defaultErrorComponent
+  // The root is the last stop of a failure and shows it inside of the shell.
+  const isLast = () =>
+    route.isRoot && !router.options.disableGlobalCatchBoundary
 
-  // The root is the last stop of a miss. The default view stands in for the
-  // global boundary.
+  const routeErrorComponent = () =>
+    (routeOptions().errorComponent ?? router.options.defaultErrorComponent) ||
+    (isLast() && ErrorComponent)
+
   const routeNotFoundComponent = () =>
     routeOptions().notFoundComponent ??
-    (route.isRoot &&
-      !router.options.disableGlobalCatchBoundary &&
-      router.options.defaultNotFoundComponent)
+    (isLast() &&
+      (router.options.defaultNotFoundComponent ?? DefaultGlobalNotFound))
 
   // The view of this route for an error, if the error belongs to it.
   const errorView = (
@@ -156,10 +162,11 @@ export function matchView(routeId: string) {
             // It belongs to the boundary of a parent.
             throw error
           }
-          if (!missing) {
-            if (process.env.NODE_ENV !== 'production') {
-              console.warn(`Warning: Error in route match: ${route.id}`)
-            }
+          if (process.env.NODE_ENV !== 'production') {
+            _warnFailure(router, route, !!missing, error)
+          }
+          // The browser reports it while it hydrates.
+          if (!missing && !(isServer ?? router.isServer)) {
             ;(route.options.onCatch ?? router.options.defaultOnCatch)?.(error)
           }
         }}
@@ -228,9 +235,7 @@ function renderFallback(router: AnyRouter, current: () => AnyRouteMatch) {
   if (!Component) {
     if (missing) {
       if (process.env.NODE_ENV !== 'production') {
-        console.warn(
-          `Warning: A notFoundError was encountered on the route with ID "${match.routeId}", but a notFoundComponent option was not configured, nor was a router level defaultNotFoundComponent configured. Consider configuring at least one of these to avoid TanStack Router's overly generic defaultNotFoundComponent (<p>Not Found</p>)`,
-        )
+        _warnFailure(router, router.routesById[match.routeId], true)
       }
     } else if (
       !(isServer ?? router.isServer) &&

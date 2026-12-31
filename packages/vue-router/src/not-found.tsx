@@ -27,7 +27,7 @@ export const CatchNotFound = Vue.defineComponent({
 
     return () =>
       renderCatchBoundary(
-        matches.value,
+        () => matches.value,
         props.children,
         (error) =>
           isNotFound(error) ? renderErrorView(Fallback, error) : undefined,
