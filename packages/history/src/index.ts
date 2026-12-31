@@ -79,21 +79,6 @@ export type NavigationBlocker = {
   enableBeforeUnload?: (() => boolean) | boolean
 }
 
-type TryNavigateArgs = {
-  task: () => void
-  type: 'PUSH' | 'REPLACE' | 'BACK' | 'FORWARD' | 'GO'
-  navigateOpts?: NavigateOptions
-} & (
-  | {
-      type: 'PUSH' | 'REPLACE'
-      path: string
-      state: any
-    }
-  | {
-      type: 'BACK' | 'FORWARD' | 'GO'
-    }
-)
-
 const stateIndexKey = '__TSR_index'
 const popStateEvent = 'popstate'
 const beforeUnloadEvent = 'beforeunload'
@@ -137,13 +122,16 @@ export function createHistory(opts: {
   createHref: (path: string) => string
   flush?: () => void
   destroy?: () => void
+  /** @deprecated Never called: a blocked navigation changes nothing. */
   onBlocked?: () => void
+  /** @deprecated Never called: the history keeps its blockers itself. */
   getBlockers?: () => Array<NavigationBlocker>
   setBlockers?: (blockers: Array<NavigationBlocker>) => void
   // Avoid notifying on forward/back/go, used for browser history as we already get notified by the popstate event
   notifyOnIndexChange?: boolean
 }): RouterHistory {
   let location = opts.getLocation()
+  let blockers: Array<NavigationBlocker> = []
   const subscribers = new Set<(opts: SubscriberArgs) => void>()
 
   const notify = (action: SubscriberHistoryAction) => {
@@ -152,34 +140,42 @@ export function createHistory(opts: {
   }
 
   const handleIndexChange = (action: SubscriberHistoryAction) => {
-    if (opts.notifyOnIndexChange ?? true) notify(action)
-    else location = opts.getLocation()
+    if (opts.notifyOnIndexChange ?? true) {
+      notify(action)
+    } else {
+      location = opts.getLocation()
+    }
   }
 
-  const tryNavigation = async (args: TryNavigateArgs) => {
-    const blockers = args.navigateOpts?.ignoreBlocker
-      ? undefined
-      : opts.getBlockers?.()
-    if (
-      typeof document !== 'undefined' &&
-      blockers?.length &&
-      (args.type === 'PUSH' || args.type === 'REPLACE')
-    ) {
+  const setBlockers = (next: Array<NavigationBlocker>) => {
+    blockers = next
+    opts.setBlockers?.(next)
+  }
+
+  const commit = async (
+    type: 'PUSH' | 'REPLACE',
+    path: string,
+    state: any,
+    navigateOpts: NavigateOptions | undefined,
+  ) => {
+    const isPush = type === 'PUSH'
+    const index = location.state[stateIndexKey]
+    state = assignKeyAndIndex(isPush ? index + 1 : index, state)
+    if (!navigateOpts?.ignoreBlocker && typeof document !== 'undefined') {
       for (const blocker of blockers) {
-        const nextLocation = parseHref(args.path, args.state)
-        const isBlocked = await blocker.blockerFn({
-          currentLocation: location,
-          nextLocation,
-          action: args.type,
-        })
-        if (isBlocked) {
-          opts.onBlocked?.()
+        if (
+          await blocker.blockerFn({
+            currentLocation: location,
+            nextLocation: parseHref(path, state),
+            action: type,
+          })
+        ) {
           return
         }
       }
     }
-
-    args.task()
+    opts[isPush ? 'pushState' : 'replaceState'](path, state)
+    notify({ type })
   }
 
   return {
@@ -190,7 +186,7 @@ export function createHistory(opts: {
       return opts.getLength()
     },
     subscribers,
-    subscribe: (cb: (opts: SubscriberArgs) => void) => {
+    subscribe: (cb) => {
       subscribers.add(cb)
 
       return () => {
@@ -198,89 +194,46 @@ export function createHistory(opts: {
       }
     },
     push: (path, state, navigateOpts) => {
-      const currentIndex = location.state[stateIndexKey]
-      state = assignKeyAndIndex(currentIndex + 1, state)
-      tryNavigation({
-        task: () => {
-          opts.pushState(path, state)
-          notify({ type: 'PUSH' })
-        },
-        navigateOpts,
-        type: 'PUSH',
-        path,
-        state,
-      })
+      commit('PUSH', path, state, navigateOpts)
     },
     replace: (path, state, navigateOpts) => {
-      const currentIndex = location.state[stateIndexKey]
-      state = assignKeyAndIndex(currentIndex, state)
-      tryNavigation({
-        task: () => {
-          opts.replaceState(path, state)
-          notify({ type: 'REPLACE' })
-        },
-        navigateOpts,
-        type: 'REPLACE',
-        path,
-        state,
-      })
+      commit('REPLACE', path, state, navigateOpts)
     },
     go: (index, navigateOpts) => {
-      tryNavigation({
-        task: () => {
-          opts.go(index, navigateOpts?.ignoreBlocker ?? false)
-          handleIndexChange({ type: 'GO', index })
-        },
-        navigateOpts,
-        type: 'GO',
-      })
+      opts.go(index, !!navigateOpts?.ignoreBlocker)
+      handleIndexChange({ type: 'GO', index })
     },
     back: (navigateOpts) => {
-      tryNavigation({
-        task: () => {
-          opts.back(navigateOpts?.ignoreBlocker ?? false)
-          handleIndexChange({ type: 'BACK' })
-        },
-        navigateOpts,
-        type: 'BACK',
-      })
+      opts.back(!!navigateOpts?.ignoreBlocker)
+      handleIndexChange({ type: 'BACK' })
     },
     forward: (navigateOpts) => {
-      tryNavigation({
-        task: () => {
-          opts.forward(navigateOpts?.ignoreBlocker ?? false)
-          handleIndexChange({ type: 'FORWARD' })
-        },
-        navigateOpts,
-        type: 'FORWARD',
-      })
+      opts.forward(!!navigateOpts?.ignoreBlocker)
+      handleIndexChange({ type: 'FORWARD' })
     },
     canGoBack: () => location.state[stateIndexKey] !== 0,
     createHref: (str) => opts.createHref(str),
     block: (blocker) => {
-      if (!opts.setBlockers) return () => {}
-      const blockers = opts.getBlockers?.() ?? []
-      opts.setBlockers([...blockers, blocker])
+      setBlockers([...blockers, blocker])
 
       return () => {
-        const blockers = opts.getBlockers?.() ?? []
-        opts.setBlockers?.(blockers.filter((b) => b !== blocker))
+        setBlockers(blockers.filter((b) => b !== blocker))
       }
     },
     flush: () => opts.flush?.(),
     destroy: () => opts.destroy?.(),
     notify,
-    _getBlockers: () => opts.getBlockers?.() ?? [],
+    _getBlockers: () => blockers,
   }
 }
 
-function assignKeyAndIndex(index: number, state: HistoryState | undefined) {
-  const key = createRandomKey()
+function assignKeyAndIndex(index: number, state?: HistoryState) {
+  const key = ((Math.random() * 1e9) | 0).toString(36)
   return {
     ...state,
     key, // TODO: Remove in v2 - use __TSR_key instead
     __TSR_key: key,
-    [stateIndexKey]: index,
+    __TSR_index: index,
   } as ParsedHistoryState
 }
 
@@ -305,17 +258,8 @@ export function createBrowserHistory(opts?: {
   createHref?: (path: string) => string
   window?: any
 }): RouterHistory {
-  const win =
-    opts?.window ??
-    (typeof document !== 'undefined' ? window : (undefined as any))
-
-  const originalPushState = win.history.pushState
-  const originalReplaceState = win.history.replaceState
-
-  let blockers: Array<NavigationBlocker> = []
-  const _getBlockers = () => blockers
-  const _setBlockers = (newBlockers: Array<NavigationBlocker>) =>
-    (blockers = newBlockers)
+  const win = opts?.window ?? window
+  const nativeHistory = win.history
 
   const createHref = (path: string) =>
     normalizeHref(opts?.createHref ? opts.createHref(path) : path)
@@ -323,25 +267,26 @@ export function createBrowserHistory(opts?: {
     opts?.parseLocation ??
     (() =>
       parseHref(
-        `${win.location.pathname}${win.location.search}${win.location.hash}`,
-        win.history.state,
+        win.location.pathname + win.location.search + win.location.hash,
+        nativeHistory.state,
       ))
 
-  // Ensure there is always a key to start
-  if (!win.history.state?.__TSR_key && !win.history.state?.key) {
-    const addedKey = createRandomKey()
-    win.history.replaceState(
-      {
-        [stateIndexKey]: 0,
-        key: addedKey, // TODO: Remove in v2 - use __TSR_key instead
-        __TSR_key: addedKey,
-      },
+  // The entry at which the router starts needs a key and an index.
+  if (!(nativeHistory.state?.[stateIndexKey] >= 0)) {
+    nativeHistory.replaceState(
+      { ...assignKeyAndIndex(0), ...nativeHistory.state },
       '',
     )
   }
 
+  // The entry that the router shows, and the one that the browser shows. They
+  // differ from a press of the back or forward button until the blockers let the
+  // router follow, or until the browser has returned.
   let currentLocation = parseLocation()
-  let rollbackLocation: HistoryLocation | undefined
+  let browserLocation = currentLocation
+  // Other code can create an entry without an index.
+  const getIndex = (location: HistoryLocation) =>
+    location.state[stateIndexKey] || 0
 
   let nextPopIsGo = false
   let ignoreNextPop = false
@@ -350,8 +295,6 @@ export function createBrowserHistory(opts?: {
   // The History API provides no completion signal for such no-op traversals.
   let skipBlockerNextPop = false
   let ignoreNextBeforeUnload = false
-
-  const getLocation = () => currentLocation
 
   let next:
     | undefined
@@ -364,28 +307,31 @@ export function createBrowserHistory(opts?: {
         isPush: boolean,
       ]
 
+  // Whether the browser history changes because of `flush`.
+  let isFlushing = false
+  let isDestroyed = false
+
   // This function flushes the next update to the browser history
   const flush = () => {
-    if (!next) {
-      return
+    const update = next
+    if (update && !isDestroyed) {
+      // The browser or a patch of its history can throw or navigate.
+      next = undefined
+      isFlushing = true
+      try {
+        nativeHistory[update[2 /* is push */] ? 'pushState' : 'replaceState'](
+          update[1 /* state */],
+          '',
+          update[0 /* href */],
+        )
+      } catch (error) {
+        // The browser still shows the entry before.
+        browserLocation = parseLocation()
+        throw error
+      } finally {
+        isFlushing = false
+      }
     }
-
-    // We need to ignore any updates to the subscribers while we update the browser history
-    history._ignoreSubscribers = true
-
-    // Update the browser history
-    ;(next[2 /* is push */] ? win.history.pushState : win.history.replaceState)(
-      next[1 /* state */],
-      '',
-      next[0 /* href */],
-    )
-
-    // Stop ignoring subscriber updates
-    history._ignoreSubscribers = false
-
-    // Clear the queued action after it reaches browser history.
-    next = undefined
-    rollbackLocation = undefined
   }
 
   // This function queues up a call to update the browser history
@@ -396,15 +342,22 @@ export function createBrowserHistory(opts?: {
   ) => {
     // A formatter changes the URL space and must receive the original input.
     // Otherwise parseHref below already produces the browser destination.
-    const href = opts?.createHref ? createHref(destHref) : undefined
-    const hasPendingAction = !!next
+    const href = opts?.createHref && createHref(destHref)
 
-    if (!hasPendingAction) {
-      rollbackLocation = currentLocation
-    }
+    // The updates of one tick make one entry. A replace keeps the index of its
+    // entry, also when it has none.
+    state[stateIndexKey] =
+      isPush && !next?.[2 /* is push */]
+        ? getIndex(browserLocation) + 1
+        : browserLocation.state[stateIndexKey]
 
     // Keep the optimistic location in the router's logical URL space.
-    currentLocation = parseHref(destHref, state)
+    browserLocation = currentLocation = parseHref(destHref, state)
+
+    if (!next) {
+      // Schedule an update to the browser history
+      queueMicrotask(flush)
+    }
 
     // Keep track of the next location we need to flush to the URL
     next = [
@@ -412,17 +365,14 @@ export function createBrowserHistory(opts?: {
       state,
       next?.[2 /* is push */] || isPush,
     ]
-
-    if (!hasPendingAction) {
-      // Schedule an update to the browser history
-      queueMicrotask(() => flush())
-    }
   }
 
-  // NOTE: this function can probably be removed
-  const onPushPop = (type: 'PUSH' | 'REPLACE') => {
-    currentLocation = parseLocation()
-    history.notify({ type })
+  const traverse = (n: number, ignoreBlocker: boolean) => {
+    if (ignoreBlocker) {
+      skipBlockerNextPop = true
+      ignoreNextBeforeUnload = true
+    }
+    nativeHistory.go(n)
   }
 
   const onPushPopEvent = async () => {
@@ -430,135 +380,86 @@ export function createBrowserHistory(opts?: {
     // exemption here instead of carrying it into a later document navigation.
     ignoreNextBeforeUnload = false
 
+    const nextLocation = (browserLocation = parseLocation())
     if (ignoreNextPop) {
       ignoreNextPop = false
       return
     }
 
-    const nextLocation = parseLocation()
-    const delta =
-      nextLocation.state[stateIndexKey] - currentLocation.state[stateIndexKey]
-    const isForward = delta === 1
-    const isBack = delta === -1
-    const isGo = (!isForward && !isBack) || nextPopIsGo
-    nextPopIsGo = false
+    const delta = getIndex(nextLocation) - getIndex(currentLocation)
+    const type =
+      nextPopIsGo || Math.abs(delta) !== 1
+        ? 'GO'
+        : delta < 0
+          ? 'BACK'
+          : 'FORWARD'
+    const blockers = skipBlockerNextPop ? [] : history._getBlockers()
+    nextPopIsGo = skipBlockerNextPop = false
 
-    const action = isGo ? 'GO' : isBack ? 'BACK' : 'FORWARD'
-    const notify: SubscriberHistoryAction = isGo
-      ? {
-          type: 'GO',
-          index: delta,
+    for (const blocker of blockers) {
+      const isBlocked = await blocker.blockerFn({
+        currentLocation,
+        nextLocation,
+        action: type,
+      })
+      if (isDestroyed || browserLocation !== nextLocation) {
+        // Another navigation has already taken the place of this one.
+        return
+      }
+      if (isBlocked) {
+        // `go(0)` would reload the page.
+        if (delta) {
+          ignoreNextPop = true
+          nativeHistory.go(-delta)
         }
-      : {
-          type: isBack ? 'BACK' : 'FORWARD',
-        }
-
-    if (skipBlockerNextPop) {
-      skipBlockerNextPop = false
-    } else {
-      const blockers = _getBlockers()
-      if (typeof document !== 'undefined' && blockers.length) {
-        for (const blocker of blockers) {
-          const isBlocked = await blocker.blockerFn({
-            currentLocation,
-            nextLocation,
-            action,
-          })
-          if (isBlocked) {
-            ignoreNextPop = true
-            win.history.go(-delta)
-            history.notify(notify)
-            return
-          }
-        }
+        return
       }
     }
 
-    currentLocation = parseLocation()
-    history.notify(notify)
+    currentLocation = nextLocation
+    history.notify(type === 'GO' ? { type, index: delta } : { type })
   }
 
   const onBeforeUnload = (e: BeforeUnloadEvent) => {
-    if (ignoreNextBeforeUnload) {
-      ignoreNextBeforeUnload = false
-      return
-    }
-
-    let shouldBlock = false
-
-    // If one blocker has a non-disabled beforeUnload, we should block
-    const blockers = _getBlockers()
-    if (typeof document !== 'undefined' && blockers.length) {
-      for (const blocker of blockers) {
-        const shouldHaveBeforeUnload = blocker.enableBeforeUnload ?? true
-        if (shouldHaveBeforeUnload === true) {
-          shouldBlock = true
-          break
-        }
-
-        if (
-          typeof shouldHaveBeforeUnload === 'function' &&
-          shouldHaveBeforeUnload() === true
-        ) {
-          shouldBlock = true
-          break
-        }
-      }
-    }
-
-    if (shouldBlock) {
+    // One blocker that wants it is enough.
+    if (
+      !ignoreNextBeforeUnload &&
+      history
+        ._getBlockers()
+        .some(
+          ({ enableBeforeUnload }) =>
+            (typeof enableBeforeUnload === 'function'
+              ? enableBeforeUnload()
+              : (enableBeforeUnload ?? true)) === true,
+        )
+    ) {
       e.preventDefault()
-      return (e.returnValue = '')
+      e.returnValue = ''
     }
-    return
+    ignoreNextBeforeUnload = false
   }
 
   const history = createHistory({
-    getLocation,
-    getLength: () => win.history.length,
+    getLocation: () => currentLocation,
+    getLength: () => nativeHistory.length,
     pushState: (href, state) => queueHistoryAction(true, href, state),
     replaceState: (href, state) => queueHistoryAction(false, href, state),
-    back: (ignoreBlocker) => {
-      if (ignoreBlocker) {
-        skipBlockerNextPop = true
-        ignoreNextBeforeUnload = true
-      }
-      return win.history.back()
-    },
-    forward: (ignoreBlocker) => {
-      if (ignoreBlocker) {
-        skipBlockerNextPop = true
-        ignoreNextBeforeUnload = true
-      }
-      win.history.forward()
-    },
+    back: (ignoreBlocker) => traverse(-1, ignoreBlocker),
+    forward: (ignoreBlocker) => traverse(1, ignoreBlocker),
     go: (n, ignoreBlocker) => {
       nextPopIsGo = true
-      if (ignoreBlocker) {
-        skipBlockerNextPop = true
-        ignoreNextBeforeUnload = true
-      }
-      win.history.go(n)
+      traverse(n, ignoreBlocker)
     },
     createHref,
     flush,
     destroy: () => {
-      win.history.pushState = originalPushState
-      win.history.replaceState = originalReplaceState
-      win.removeEventListener(beforeUnloadEvent, onBeforeUnload, {
-        capture: true,
-      })
+      // A load that is still running must not change the URL of another app.
+      isDestroyed = true
+      restorePushState()
+      restoreReplaceState()
+      win.removeEventListener(beforeUnloadEvent, onBeforeUnload, true)
       win.removeEventListener(popStateEvent, onPushPopEvent)
     },
-    onBlocked: () => {
-      // If a navigation is blocked, we need to rollback the location
-      // that we optimistically updated in memory.
-      if (rollbackLocation && currentLocation !== rollbackLocation) {
-        currentLocation = rollbackLocation
-      }
-    },
-    getBlockers: _getBlockers,
-    setBlockers: _setBlockers,
     notifyOnIndexChange: false,
   })
 
@@ -570,27 +471,36 @@ export function createBrowserHistory(opts?: {
       // beforeunload nor popstate, leaving an exemption for a later departure.
       ignoreNextBeforeUnload =
         /^https?:/.test(href) &&
-        (!href.includes('#') ||
-          href.split('#')[0] !== win.location.href.split('#')[0])
+        !href.startsWith(win.location.href.split('#')[0] + '#')
     } catch {
       // Invalid URLs cannot unload the document.
     }
   }
 
-  win.addEventListener(beforeUnloadEvent, onBeforeUnload, { capture: true })
+  win.addEventListener(beforeUnloadEvent, onBeforeUnload, true)
   win.addEventListener(popStateEvent, onPushPopEvent)
 
-  win.history.pushState = function (...args: Array<any>) {
-    const res = originalPushState.apply(win.history, args as any)
-    if (!history._ignoreSubscribers) onPushPop('PUSH')
-    return res
+  // Other code can change the browser history, too.
+  const patch = (
+    method: 'pushState' | 'replaceState',
+    type: 'PUSH' | 'REPLACE',
+  ) => {
+    const original = nativeHistory[method]
+    nativeHistory[method] = (...args: Array<unknown>) => {
+      // The update that the router has queued before comes first.
+      flush()
+      original.apply(nativeHistory, args)
+      if (!isFlushing && !history._ignoreSubscribers) {
+        browserLocation = currentLocation = parseLocation()
+        history.notify({ type })
+      }
+    }
+    return () => {
+      nativeHistory[method] = original
+    }
   }
-
-  win.history.replaceState = function (...args: Array<any>) {
-    const res = originalReplaceState.apply(win.history, args as any)
-    if (!history._ignoreSubscribers) onPushPop('REPLACE')
-    return res
-  }
+  const restorePushState = patch('pushState', 'PUSH')
+  const restoreReplaceState = patch('replaceState', 'REPLACE')
 
   return history
 }
@@ -601,9 +511,7 @@ export function createBrowserHistory(opts?: {
  * @link https://tanstack.com/router/latest/docs/framework/react/guide/history-types
  */
 export function createHashHistory(opts?: { window?: any }): RouterHistory {
-  const win =
-    opts?.window ??
-    (typeof document !== 'undefined' ? window : (undefined as any))
+  const win = opts?.window ?? window
   return createBrowserHistory({
     window: win,
     parseLocation: () => {
@@ -638,49 +546,35 @@ export function createMemoryHistory(
   },
 ): RouterHistory {
   const entries = opts.initialEntries
-  let index = opts.initialIndex
-    ? Math.min(Math.max(opts.initialIndex, 0), entries.length - 1)
-    : entries.length - 1
-  const states = entries.map((_entry, index) =>
-    assignKeyAndIndex(index, undefined),
-  )
-
-  const getLocation = () => parseHref(entries[index]!, states[index])
-
-  let blockers: Array<NavigationBlocker> = []
-  const _getBlockers = () => blockers
-  const _setBlockers = (newBlockers: Array<NavigationBlocker>) =>
-    (blockers = newBlockers)
+  const states = entries.map((_entry, index) => assignKeyAndIndex(index))
+  let index = opts.initialIndex ?? entries.length
+  const go = (n: number) => {
+    index = Math.min(Math.max(index + n, 0), entries.length - 1)
+  }
+  // Start at one of the entries, by default at the last one.
+  go(0)
+  const replaceState = (path: string, state: any) => {
+    // Another navigation can change the index while a blocker decides.
+    state[stateIndexKey] = index
+    states[index] = state
+    entries[index] = path
+  }
 
   return createHistory({
-    getLocation,
+    getLocation: () => parseHref(entries[index]!, states[index]),
     getLength: () => entries.length,
     pushState: (path, state) => {
       // Removes all subsequent entries after the current index to start a new branch
-      index = index < entries.length - 1 ? index + 1 : entries.length
-      states[index] = state
-      entries[index] = path
-      if (index < entries.length - 1) {
-        entries.length = index + 1
-        states.length = index + 1
+      if (++index < entries.length) {
+        entries.length = states.length = index
       }
+      replaceState(path, state)
     },
-    replaceState: (path, state) => {
-      states[index] = state
-      entries[index] = path
-    },
-    back: () => {
-      index = Math.max(index - 1, 0)
-    },
-    forward: () => {
-      index = Math.min(index + 1, entries.length - 1)
-    },
-    go: (n) => {
-      index = Math.min(Math.max(index + n, 0), entries.length - 1)
-    },
+    replaceState,
+    go,
+    back: () => go(-1),
+    forward: () => go(1),
     createHref: normalizeHref,
-    getBlockers: _getBlockers,
-    setBlockers: _setBlockers,
   })
 }
 
@@ -740,39 +634,22 @@ export function parseHref(
   href: string,
   state: ParsedHistoryState | undefined,
 ): HistoryLocation {
-  const sanitizedHref = normalizeHref(href)
-  const hashIndex = sanitizedHref.indexOf('#')
-  const searchIndex = sanitizedHref.indexOf('?')
-  if (!state) {
-    const key = createRandomKey()
-    state = { [stateIndexKey]: 0, key, __TSR_key: key }
+  href = normalizeHref(href)
+  // Each part starts where the one before it ends.
+  let hashIndex = href.indexOf('#')
+  if (hashIndex < 0) {
+    hashIndex = href.length
+  }
+  let searchIndex = href.indexOf('?')
+  if (searchIndex < 0 || searchIndex > hashIndex) {
+    searchIndex = hashIndex
   }
 
   return {
-    href: sanitizedHref,
-    pathname: sanitizedHref.slice(
-      0,
-      hashIndex > -1
-        ? searchIndex > -1
-          ? Math.min(hashIndex, searchIndex)
-          : hashIndex
-        : searchIndex > -1
-          ? searchIndex
-          : sanitizedHref.length,
-    ),
-    hash: hashIndex > -1 ? sanitizedHref.slice(hashIndex) : '',
-    search:
-      searchIndex > -1
-        ? sanitizedHref.slice(
-            searchIndex,
-            hashIndex === -1 ? undefined : hashIndex,
-          )
-        : '',
-    state,
+    href,
+    pathname: href.slice(0, searchIndex),
+    search: href.slice(searchIndex, hashIndex),
+    hash: href.slice(hashIndex),
+    state: state || assignKeyAndIndex(0),
   }
-}
-
-// Thanks co-pilot!
-function createRandomKey() {
-  return (Math.random() + 1).toString(36).slice(7)
 }

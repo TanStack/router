@@ -154,6 +154,31 @@ for (const [direction, delta] of [
       page.getByText(`Step ${delta < 0 ? -delta : 0}`, { exact: true }),
     ).toBeVisible()
   })
+
+  test(`same-document ${direction} asks again after staying`, async ({
+    page,
+  }) => {
+    await prepareSameDocumentTraversal(page, delta)
+    const traverse = page.getByRole('button', {
+      name: `History ${direction}`,
+      exact: true,
+    })
+
+    await traverse.click()
+    await page.getByRole('button', { name: 'Stay here' }).click()
+    await expect(
+      page.getByText('Blocker status: idle', { exact: true }),
+    ).toBeVisible()
+
+    await traverse.click()
+    await page.getByRole('button', { name: 'Continue navigation' }).click()
+    await expect(
+      page.getByText(`Step ${delta < 0 ? 0 : delta}`, { exact: true }),
+    ).toBeVisible()
+    await expect(page).toHaveURL(
+      `/history-blocking?step=${delta < 0 ? 0 : delta}`,
+    )
+  })
 }
 
 for (const ignoreBlocker of [false, true]) {

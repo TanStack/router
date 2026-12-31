@@ -26,6 +26,8 @@ describe('parseHref', () => {
     ['#top', { pathname: '', search: '', hash: '#top' }],
     ['?x=1#top', { pathname: '', search: '?x=1', hash: '#top' }],
     ['#top?x=1', { pathname: '', search: '', hash: '#top?x=1' }],
+    ['/a?#', { pathname: '/a', search: '?', hash: '#' }],
+    ['', { pathname: '', search: '', hash: '' }],
   ])(
     'keeps a leading query or fragment out of the pathname: %j',
     (href, expected) => {
