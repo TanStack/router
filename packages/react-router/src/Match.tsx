@@ -21,7 +21,6 @@ import {
 import type {
   AnyRoute,
   AnyRouteMatch,
-  NotFoundRouteProps,
   RootRouteOptions,
 } from '@tanstack/router-core'
 
@@ -41,17 +40,24 @@ export function renderPending(
     : pendingElement
 }
 
-const canWrapInSuspense = (
+/** The server sends the pending UI of this match instead of its component. */
+const isClientOnly = (match: AnyRouteMatch) =>
+  match.ssr === false || match.ssr === 'data-only'
+
+/**
+ * Whether the root component may render the document itself. Pending UI in its
+ * place would remove `<html>`.
+ */
+const rendersDocument = (
   router: ReturnType<typeof useRouter>,
   route: AnyRoute,
-  ssr: AnyRouteMatch['ssr'],
+  match: AnyRouteMatch,
 ) =>
-  !route.isRoot ||
-  (route.options as RootRouteOptions).shellComponent ||
-  route.options.wrapInSuspense ||
-  ssr === false ||
-  ssr === 'data-only' ||
-  !((isServer ?? router.isServer) || router.ssr)
+  route.isRoot &&
+  !(route.options as RootRouteOptions).shellComponent &&
+  !route.options.wrapInSuspense &&
+  !isClientOnly(match) &&
+  ((isServer ?? router.isServer) || router.ssr)
 
 export const Match = /* @__PURE__ */ React.memo(function MatchImpl({
   routeId,
@@ -77,7 +83,9 @@ export function matchView(
   const route: AnyRoute = router.routesById[routeId]
   const { options } = route
   const { wrapInSuspense, errorComponent } = options
-  const Shell = route.isRoot && (options as RootRouteOptions).shellComponent
+  const Shell =
+    (route.isRoot && (options as RootRouteOptions).shellComponent) ||
+    React.Fragment
 
   const routeErrorComponent =
     errorComponent ?? router.options.defaultErrorComponent
@@ -86,15 +94,10 @@ export function matchView(
     options.notFoundComponent ??
     (route.isRoot && router.options.notFoundRoute?.options.component)
 
-  const resolvedNoSsr = match.ssr === false || match.ssr === 'data-only'
-  // A root component may render the document itself. Only place its Suspense
-  // boundary in pure CSR, inside an explicit shell, or when explicitly opted in.
-  const canSuspend =
-    wrapInSuspense ?? canWrapInSuspense(router, route, match.ssr)
+  const resolvedNoSsr = isClientOnly(match)
+  const canSuspend = wrapInSuspense ?? !rendersDocument(router, route, match)
   const pendingElement =
     (canSuspend || resolvedNoSsr) && renderPending(router, route)
-
-  const getResetKey = () => match
 
   // A shell can inspect its children. Keep its tree and any remount keys
   // intact, but skip MatchInner's client memoization for ordinary SSR.
@@ -103,7 +106,7 @@ export function matchView(
     (isServer ?? router.isServer) &&
     match.status === 'success' &&
     !resolvedNoSsr &&
-    !Shell &&
+    Shell === React.Fragment &&
     !options.remountDeps &&
     !router.options.defaultRemountDeps
   ) {
@@ -115,47 +118,39 @@ export function matchView(
   if (resolvedNoSsr) {
     content = <ClientOnly fallback={pendingElement}>{content}</ClientOnly>
   }
-  if (routeNotFoundComponent) {
+  // React's server renderer has no error boundaries.
+  if (
+    !(isServer ?? router.isServer) &&
+    (routeErrorComponent || routeNotFoundComponent)
+  ) {
     content = (
       <CatchBoundary
-        getResetKey={getResetKey}
-        errorComponent={({ error }) => {
-          if (!isNotFound(error) || (error.routeId ??= routeId) !== routeId) {
+        getResetKey={() => match}
+        fallback={(props) => {
+          const error: unknown = props.error
+          const missing = isNotFound(error)
+          const View: any = missing
+            ? routeNotFoundComponent
+            : routeErrorComponent
+          if (!View || (missing && (error.routeId ??= routeId) !== routeId)) {
+            // It belongs to the boundary of a parent.
             throw error
           }
-          const notFoundElement = React.createElement(
-            routeNotFoundComponent,
-            error as any,
-          )
-          return process.env.NODE_ENV !== 'production'
-            ? wrapInNonRouteComponentContext(
-                notFoundElement,
-                'notFoundComponent',
-              )
-            : notFoundElement
+          const element = <View {...(missing ? error : props)} />
+          return process.env.NODE_ENV !== 'production' && missing
+            ? wrapInNonRouteComponentContext(element, 'notFoundComponent')
+            : element
         }}
-      >
-        {content}
-      </CatchBoundary>
-    )
-  }
-  if (routeErrorComponent) {
-    content = (
-      <CatchBoundary
-        getResetKey={getResetKey}
-        errorComponent={routeErrorComponent}
         onCatch={(error, errorInfo) => {
-          // Not-found errors belong to the enclosing not-found boundary.
-          if (isNotFound(error)) {
-            throw error
+          if (!isNotFound(error)) {
+            if (process.env.NODE_ENV !== 'production') {
+              console.warn(`Warning: Error in route match: ${match.id}`)
+            }
+            ;(options.onCatch ?? router.options.defaultOnCatch)?.(
+              error,
+              errorInfo,
+            )
           }
-          if (process.env.NODE_ENV !== 'production') {
-            console.warn(`Warning: Error in route match: ${match.id}`)
-          }
-          ;(route.options.onCatch ?? router.options.defaultOnCatch)?.(
-            error,
-            errorInfo,
-          )
         }}
       >
         {content}
@@ -183,17 +178,18 @@ export function matchView(
       <ScrollRestoration />
     ) : null
 
-  return Shell ? (
+  // The client drops a fragment that is the only child, the server renders it.
+  return (isServer ?? router.isServer) && Shell === React.Fragment ? (
+    <matchContext.Provider value={routeId}>
+      {content}
+      {scrollRestoration}
+    </matchContext.Provider>
+  ) : (
     <matchContext.Provider value={routeId}>
       <Shell>
         {content}
         {scrollRestoration}
       </Shell>
-    </matchContext.Provider>
-  ) : (
-    <matchContext.Provider value={routeId}>
-      {content}
-      {scrollRestoration}
     </matchContext.Provider>
   )
 }
@@ -215,15 +211,15 @@ export const MatchInner = React.memo(function MatchInnerImpl({
     search: match._strictSearch,
   })
   const key = remountDeps ? JSON.stringify(remountDeps) : undefined
-  const out = React.useMemo(() => {
-    const Comp = route.options.component ?? router.options.defaultComponent
-    return Comp ? <Comp key={key} /> : <Outlet />
-  }, [key, route.options.component, router.options.defaultComponent])
+  const Comp = route.options.component ?? router.options.defaultComponent
+  const out = React.useMemo(
+    () => (Comp ? <Comp key={key} /> : <Outlet />),
+    [key, Comp],
+  )
 
   if (match.status === 'pending') {
-    if (router.ssr && !canWrapInSuspense(router, route, match.ssr)) {
-      // Replacing an SSR document root with pending UI would remove <html>.
-      // Hydrated matches retain their prior data, so keep rendering it.
+    if (rendersDocument(router, route, match)) {
+      // A hydrated match keeps its data, so its component can stay.
       return out
     }
     if (router._settled) {
@@ -239,30 +235,27 @@ function renderFallback(
   router: ReturnType<typeof useRouter>,
   match: AnyRouteMatch,
 ) {
-  const Component = _getFallbackComponent(router, match)
   const missing = match.status === 'notFound' || match._notFound
-  if (!Component) {
+  let View: any = _getFallbackComponent(router, match)
+  if (!View) {
     if (missing) {
       if (process.env.NODE_ENV !== 'production') {
         console.warn(
           `Warning: A notFoundError was encountered on the route with ID "${match.routeId}", but a notFoundComponent option was not configured, nor was a router level defaultNotFoundComponent configured. Consider configuring at least one of these to avoid TanStack Router's overly generic defaultNotFoundComponent (<p>Not Found</p>)`,
         )
       }
-      return <DefaultGlobalNotFound />
-    }
-    if (
+    } else if (
       !(isServer ?? router.isServer) &&
       router.options.disableGlobalCatchBoundary
     ) {
       throw match.error
     }
+    View = missing ? DefaultGlobalNotFound : ErrorComponent
   }
-  const View = Component || ErrorComponent
-  const element = missing ? (
-    <View {...(match.error as NotFoundRouteProps)} />
-  ) : (
-    <View error={match.error} reset={() => {}} info={{ componentStack: '' }} />
-  )
+  const props = missing
+    ? match.error
+    : { error: match.error, reset() {}, info: { componentStack: '' } }
+  const element = <View {...(props as object)} />
   return process.env.NODE_ENV !== 'production'
     ? wrapInNonRouteComponentContext(
         element,

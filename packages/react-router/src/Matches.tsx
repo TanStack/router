@@ -6,7 +6,7 @@ import { rootRouteId } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { CatchBoundary } from './CatchBoundary'
 import { useRouter } from './useRouter'
-import { useStructuralSharing } from './useMatch'
+import { useRouterStore } from './useMatch'
 import { useLayoutEffect } from './utils'
 import { Transitioner, settleOwner } from './Transitioner'
 import { matchContext } from './matchContext'
@@ -161,41 +161,22 @@ export function useMatchRoute<TRouter extends AnyRouter = RegisteredRouter>(): <
   opts: UseMatchRouteOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>,
 ) => false | Expand<ResolveRoute<TRouter, TFrom, TTo>['types']['allParams']> {
   const router = useRouter()
+  // The router reads the location and the match options from one object.
+  const matchRoute = (opts: any) => router.matchRoute(opts, opts)
   if (isServer ?? router.isServer) {
-    return (opts) => {
-      const { pending, caseSensitive, fuzzy, includeSearch, ...rest } = opts
-
-      return router.matchRoute(rest as any, {
-        pending,
-        caseSensitive,
-        fuzzy,
-        includeSearch,
-      })
-    }
+    return matchRoute
   }
 
   // eslint-disable-next-line react-hooks/rules-of-hooks
-  return React.useCallback(
-    (opts) => {
-      const { pending, caseSensitive, fuzzy, includeSearch, ...rest } = opts
-
-      return router.matchRoute(rest as any, {
-        pending,
-        caseSensitive,
-        fuzzy,
-        includeSearch,
-      })
-    },
-    [
-      router,
-      // eslint-disable-next-line react-hooks/rules-of-hooks, react-hooks/exhaustive-deps
-      useSelector(router.stores.location, (location) => location.href),
-      // eslint-disable-next-line react-hooks/rules-of-hooks, react-hooks/exhaustive-deps
-      useSelector(router.stores.resolvedLocation, (location) => location?.href),
-      // eslint-disable-next-line react-hooks/rules-of-hooks, react-hooks/exhaustive-deps
-      useSelector(router.stores.status),
-    ],
-  )
+  return React.useCallback(matchRoute, [
+    router,
+    // eslint-disable-next-line react-hooks/rules-of-hooks, react-hooks/exhaustive-deps
+    useSelector(router.stores.location, (location) => location.href),
+    // eslint-disable-next-line react-hooks/rules-of-hooks, react-hooks/exhaustive-deps
+    useSelector(router.stores.resolvedLocation, (location) => location?.href),
+    // eslint-disable-next-line react-hooks/rules-of-hooks, react-hooks/exhaustive-deps
+    useSelector(router.stores.status),
+  ])
 }
 
 export type MakeMatchRouteOptions<
@@ -263,23 +244,7 @@ export function useMatches<
     StructuralSharingOption<TRouter, TSelected, TStructuralSharing>,
 ): UseMatchesResult<TRouter, TSelected> {
   const router = useRouter<TRouter>()
-
-  if (isServer ?? router.isServer) {
-    const matches = router.stores.matches.get() as Array<
-      MakeRouteMatchUnion<TRouter>
-    >
-    return (opts?.select ? opts.select(matches) : matches) as UseMatchesResult<
-      TRouter,
-      TSelected
-    >
-  }
-
-  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-  return useSelector(
-    router.stores.matches,
-    // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-    useStructuralSharing(opts, router),
-  ) as UseMatchesResult<TRouter, TSelected>
+  return useRouterStore(router, router.stores.matches, opts)
 }
 
 /**

@@ -101,37 +101,35 @@ export function useMatchField(
       .find((match) => match.routeId === routeId)
   }
 
-  const check = (current: AnyRouteMatch | undefined) => {
-    if (current === undefined && (opts.shouldThrow ?? true)) {
-      if (process.env.NODE_ENV !== 'production') {
-        throw new Error(
-          `Invariant failed: Could not find ${opts.from ? `an active match from "${opts.from}"` : 'a nearest match!'}`,
-        )
+  const select = (match: AnyRouteMatch | undefined) => {
+    if (!match) {
+      if (opts.shouldThrow ?? true) {
+        if (process.env.NODE_ENV !== 'production') {
+          throw new Error(
+            `Invariant failed: Could not find ${opts.from ? `an active match from "${opts.from}"` : 'a nearest match!'}`,
+          )
+        }
+
+        invariant()
       }
-
-      invariant()
-    }
-  }
-
-  const select = (selectedMatch: AnyRouteMatch | undefined) => {
-    if (selectedMatch === undefined) {
-      return undefined
+      return
     }
     const value = field
-      ? selectedMatch[
+      ? match[
           field === 'params' && opts.strict !== false ? '_strictParams' : field
         ]
-      : selectedMatch
+      : match
     return opts.select ? opts.select(value) : value
   }
   if (isServer ?? router.isServer) {
-    const current = readMatch()
-    check(current)
-    const value = select(current)
+    const value = select(readMatch())
     return () => value
   }
   // The list with live progress also changes while other routes load.
   const match = field ? readMatch : Solid.createMemo(readMatch)
-  Solid.createEffect(() => check(match()))
+  if (!Solid.untrack(match)) {
+    // Throw here: an error inside of a memo does not stop the component.
+    select(undefined)
+  }
   return Solid.createMemo((prev) => replaceEqualDeep(prev, select(match())))
 }

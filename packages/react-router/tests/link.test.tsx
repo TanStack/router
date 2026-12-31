@@ -143,6 +143,51 @@ test('a fresh history state object does not drop a pending hover for the same de
   expect(loader).toHaveBeenCalledOnce()
 })
 
+test.each(['intent', 'viewport'] as const)(
+  'a waiting %s preload uses the latest history state',
+  async (preload) => {
+    const root = createRootRoute()
+    const states: Array<unknown> = []
+    const target = createRoute({
+      getParentRoute: () => root,
+      path: '/next',
+      loader: ({ location }) => {
+        states.push(location.state.payload?.self)
+      },
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([target]),
+      history,
+    })
+    const app = (self: string) => (
+      <RouterContextProvider router={router}>
+        <Link
+          to="/next"
+          state={{ payload: { self } }}
+          preload={preload}
+          preloadDelay={50}
+        >
+          Next
+        </Link>
+      </RouterContextProvider>
+    )
+    vi.useFakeTimers()
+    const { rerender } = render(app('first'))
+    if (preload === 'intent') {
+      fireEvent.mouseOver(screen.getByRole('link'))
+      rerender(app('second'))
+    } else {
+      rerender(app('second'))
+      ioCallback(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      )
+    }
+    await act(() => vi.advanceTimersByTimeAsync(50))
+    expect(states).toEqual(['second'])
+  },
+)
+
 test.each(['params', 'hash', 'search'])(
   'changing %s behind a fixed mask cancels the old hover',
   async (change) => {

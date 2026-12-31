@@ -1,4 +1,3 @@
-import { Dynamic } from 'solid-js/web'
 import { lazy } from 'solid-js'
 import { isModuleNotFoundError } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
@@ -86,7 +85,9 @@ export function lazyRouteComponent<
       throw error
     }
 
-    return <Dynamic component={comp} {...props} />
+    const Comp = comp as any
+    // Development reports a missing export while it loads.
+    return Comp && <Comp {...props} />
   }
 
   const Loadable = lazy(async () => {

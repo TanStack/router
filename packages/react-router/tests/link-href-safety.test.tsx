@@ -1,10 +1,11 @@
 import React from 'react'
 import { renderToString } from 'react-dom/server'
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
   Link,
   RouterContextProvider,
+  RouterProvider,
   createMemoryHistory,
   createRootRoute,
   createRouter,
@@ -88,3 +89,22 @@ for (const isServer of [true, false]) {
     },
   )
 }
+
+test('a blocked link is reported once, not again for every navigation', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const router = createRouter({
+    routeTree: createRootRoute({
+      component: () => <Link to="javascript:blocked()">Blocked</Link>,
+    }),
+    history: createMemoryHistory(),
+  })
+  render(<RouterProvider router={router} />)
+  await screen.findByText('Blocked')
+
+  await act(() => router.navigate({ to: '/', search: { page: 1 } as any }))
+  await act(() => router.navigate({ to: '/', search: { page: 2 } as any }))
+
+  expect(warn.mock.calls).toEqual([
+    ['Blocked Link with dangerous protocol: javascript:blocked()'],
+  ])
+})

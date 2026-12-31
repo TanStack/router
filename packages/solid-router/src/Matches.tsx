@@ -6,10 +6,8 @@ import { useRouter } from './useRouter'
 import { Transitioner } from './Transitioner'
 import { nearestMatchContext } from './matchContext'
 import { SafeFragment } from './SafeFragment'
-import { Match } from './Match'
-import { renderInNonRouteComponentContext } from './nonRouteComponentContext'
+import { Match, renderPendingComponent } from './Match'
 import type {
-  AnyRoute,
   AnyRouter,
   DeepPartial,
   Expand,
@@ -42,29 +40,15 @@ export function Matches() {
       ? SafeFragment
       : Solid.Suspense
 
-  const rootRoute: () => AnyRoute = () => router.routesById[rootRouteId]
-  const PendingComponent =
-    rootRoute().options.pendingComponent ??
-    router.options.defaultPendingComponent
-
   const OptionalWrapper = router.options.InnerWrap || SafeFragment
 
   return (
     <OptionalWrapper>
       <ResolvedSuspense
-        fallback={
-          PendingComponent
-            ? (() => {
-                if (process.env.NODE_ENV !== 'production') {
-                  return renderInNonRouteComponentContext(
-                    () => <PendingComponent />,
-                    'pendingComponent',
-                  )
-                }
-                return <PendingComponent />
-              })()
-            : null
-        }
+        fallback={renderPendingComponent(
+          router.routesById[rootRouteId]!.options.pendingComponent ??
+            router.options.defaultPendingComponent,
+        )}
       >
         <MatchesInner />
         <Transitioner />
@@ -133,17 +117,11 @@ export function useMatchRoute<TRouter extends AnyRouter = RegisteredRouter>() {
     false | Expand<ResolveRoute<TRouter, TFrom, TTo>['types']['allParams']>
   > => {
     return Solid.createMemo(() => {
-      const { pending, caseSensitive, fuzzy, includeSearch, ...rest } = opts
-
       router.stores.location.get()
       router.stores.resolvedLocation.get()
       router.stores.status.get()
-      return router.matchRoute(rest as any, {
-        pending,
-        caseSensitive,
-        fuzzy,
-        includeSearch,
-      })
+      // The router reads the location and the match options from one object.
+      return router.matchRoute(opts as any, opts)
     })
   }
 }

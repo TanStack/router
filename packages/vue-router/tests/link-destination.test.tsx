@@ -73,6 +73,72 @@ test('reuses a fixed destination across navigations', async () => {
   await vi.waitFor(() => expect(link).toHaveAttribute('data-status', 'active'))
 })
 
+test('updates when the router gets another rewrite', async () => {
+  // Prefixes every URL with a locale.
+  const localize = (locale: string) => ({
+    input: ({ url }: { url: URL }): undefined => {
+      url.pathname = url.pathname.replace(/^\/(en|de)/, '')
+    },
+    output: ({ url }: { url: URL }): undefined => {
+      url.pathname = `/${locale}${url.pathname}`
+    },
+  })
+  const rootRoute = createRootRoute({
+    component: () => (
+      <>
+        <Link to="/posts">Posts</Link>
+        <Link to="." search={true}>
+          This page
+        </Link>
+      </>
+    ),
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([
+      createRoute({ getParentRoute: () => rootRoute, path: '/posts' }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ['/en/posts?page=2'] }),
+    rewrite: localize('en'),
+  })
+  render(<RouterProvider router={router} />)
+  const posts = await screen.findByText('Posts')
+  const page = screen.getByText('This page')
+  expect(posts).toHaveAttribute('href', '/en/posts')
+  expect(page).toHaveAttribute('href', '/en/posts?page=2')
+
+  router.update({ rewrite: localize('de') })
+  await Vue.nextTick()
+  expect(posts).toHaveAttribute('href', '/de/posts')
+  expect(page).toHaveAttribute('href', '/de/posts?page=2')
+})
+
+test('updates after invalidate when search middleware reads more than the URL', async () => {
+  let tenant = 'a'
+  const rootRoute = createRootRoute({
+    component: () => <Link to="/posts">Posts</Link>,
+  })
+  const postsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/posts',
+    validateSearch: (search: { tenant?: string }) => search,
+    search: {
+      middlewares: [({ search, next }) => ({ ...next(search), tenant })],
+    },
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([postsRoute]),
+    history: createMemoryHistory(),
+  })
+  render(<RouterProvider router={router} />)
+  const link = await screen.findByText('Posts')
+  expect(link).toHaveAttribute('href', '/posts?tenant=a')
+
+  tenant = 'b'
+  await router.invalidate()
+  await Vue.nextTick()
+  expect(link).toHaveAttribute('href', '/posts?tenant=b')
+})
+
 test('rebuilds on a destination prop change, not a presentation prop change', async () => {
   const id = Vue.ref('one')
   const cls = Vue.ref('a')
@@ -234,3 +300,92 @@ test.each([
     })
   },
 )
+
+test('equal options of a parent that renders again build nothing', async () => {
+  const renders = Vue.ref(0)
+  const { go, builds } = setup(() => (
+    <Link
+      to="/target/$id"
+      params={{ id: 'fixed' }}
+      search={{ build: 1 }}
+      activeOptions={{ exact: true }}
+      title={`Render ${renders.value}`}
+      data-testid="link"
+    />
+  ))
+  const link = await screen.findByTestId('link')
+  await go('two')
+  const initial = builds()
+
+  renders.value++
+  await Vue.nextTick()
+  expect(link).toHaveAttribute('title', 'Render 1')
+  expect(link).toHaveAttribute('href', '/target/fixed?build=1')
+  expect(builds()).toBe(initial)
+})
+
+test('a fixed destination is reused although its active options are reactive', async () => {
+  const activeOptions = Vue.reactive({ exact: true, includeSearch: false })
+  const search = { build: 1 }
+  const { go, builds } = setup(() => (
+    <Link
+      to="/source"
+      search={search}
+      activeOptions={activeOptions}
+      data-testid="link"
+    />
+  ))
+  const link = await screen.findByTestId('link')
+  expect(link).not.toHaveAttribute('data-status')
+  const initial = builds()
+
+  await go('two')
+  await go('three')
+  expect(builds()).toBe(initial)
+
+  activeOptions.exact = false
+  await Vue.nextTick()
+  expect(link).toHaveAttribute('data-status', 'active')
+})
+
+test('a render preload never loads a mix of old options and a new location', async () => {
+  const loaded: Array<string> = []
+  const id = Vue.ref('one')
+  const root = createRootRoute()
+  const org = createRoute({
+    getParentRoute: () => root,
+    path: '/$org',
+    component: () => (
+      <>
+        <Link
+          from="/$org"
+          to="/$org/posts/$id"
+          params={{ id: id.value }}
+          preload="render"
+          data-testid="link"
+        />
+        <Outlet />
+      </>
+    ),
+  })
+  const post = createRoute({
+    getParentRoute: () => org,
+    path: '/posts/$id',
+    loader: ({ location }) => {
+      loaded.push(location.pathname)
+    },
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([org.addChildren([post])]),
+    history: createMemoryHistory({ initialEntries: ['/a'] }),
+  })
+  render(<RouterProvider router={router} />)
+  const link = await screen.findByTestId('link')
+  await vi.waitFor(() => expect(loaded).toEqual(['/a/posts/one']))
+
+  id.value = 'two'
+  await router.navigate({ to: '/$org', params: { org: 'b' } })
+  await vi.waitFor(() => expect(link).toHaveAttribute('href', '/b/posts/two'))
+  await vi.waitFor(() => expect(loaded).toContain('/b/posts/two'))
+  expect(loaded).not.toContain('/b/posts/one')
+})

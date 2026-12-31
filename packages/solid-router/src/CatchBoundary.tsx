@@ -1,5 +1,4 @@
 import * as Solid from 'solid-js'
-import { Dynamic } from 'solid-js/web'
 import { renderInNonRouteComponentContext } from './nonRouteComponentContext'
 import type { ErrorRouteComponent } from './route'
 
@@ -16,39 +15,27 @@ export function CatchBoundary(
       fallback={(error, reset) => {
         props.onCatch?.(error)
 
-        Solid.createEffect(
-          Solid.on(props.getResetKey, () => reset(), { defer: true }),
-        )
+        let isStale = false
+        Solid.createEffect(() => {
+          props.getResetKey()
+          if (isStale) {
+            reset()
+          }
+          isStale = true
+        })
 
+        const ErrorView = props.errorComponent ?? ErrorComponent
         // A lazy error component can suspend after the route enters its
         // error state. Keep that suspension here so it does not render the
         // route's pending fallback again.
-        if (process.env.NODE_ENV !== 'production') {
-          return (
-            <Solid.Suspense>
-              {renderInNonRouteComponentContext(
-                () => (
-                  <Dynamic
-                    component={props.errorComponent ?? ErrorComponent}
-                    error={error}
-                    reset={reset}
-                  />
-                ),
-                'errorComponent',
-              )}
-            </Solid.Suspense>
-          )
-        }
-
-        return (
+        const view = () => (
           <Solid.Suspense>
-            <Dynamic
-              component={props.errorComponent ?? ErrorComponent}
-              error={error}
-              reset={reset}
-            />
+            <ErrorView error={error} reset={reset} />
           </Solid.Suspense>
         )
+        return process.env.NODE_ENV !== 'production'
+          ? renderInNonRouteComponentContext(view, 'errorComponent')
+          : view()
       }}
     >
       {props.children}
