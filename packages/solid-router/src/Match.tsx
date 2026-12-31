@@ -37,15 +37,9 @@ const renderScrollRestoration =
           <ScrollRestoration />
         ) : null
 
-export const Match = (props: { routeId: string }) => (
-  <Solid.Show when={props.routeId} keyed>
-    {matchView}
-  </Solid.Show>
-)
-
 // The root's outlet calls this in a tracked scope: a signal that the body itself
 // reads would create the page again whenever it changes.
-function matchView(routeId: string) {
+export function matchView(routeId: string) {
   const router = useRouter()
 
   const route = router.routesById[routeId]!

@@ -226,9 +226,7 @@ function createLinkParts(options: ElementProps, from?: string): LinkParts {
           onBlur: listen('onBlur', cancelPreload),
           onFocus: listen('onFocus', enqueuePreload),
           onMouseEnter: listen('onMouseEnter', enqueuePreload),
-          onMouseOver: listen('onMouseOver', enqueuePreload),
           onMouseLeave: listen('onMouseLeave', cancelPreload),
-          onMouseOut: listen('onMouseOut', cancelPreload),
           onTouchStart: listen('onTouchStart', doPreload),
         })
       : clickHandler
@@ -333,7 +331,7 @@ function getAnchorProps(
 ): ElementProps {
   const anchorProps: ElementProps = {}
   for (const key in props) {
-    if (!LINK_ELEMENT_KEYS.includes(key)) {
+    if (key !== 'type' && !LINK_ELEMENT_KEYS.includes(key)) {
       const value = props[key]
       // Solid writes to the array of a bound listener, links can share it.
       anchorProps[key] = Array.isArray(value) ? [...value] : value
@@ -404,8 +402,8 @@ const LINK_OPTION_KEYS = [
   'class',
   'style',
 ]
-// A Link also consumes its children, and drops `type`.
-const LINK_ELEMENT_KEYS = [...LINK_OPTION_KEYS, 'children', 'type']
+// A Link also consumes its children.
+const LINK_ELEMENT_KEYS = [...LINK_OPTION_KEYS, 'children']
 const STATIC_ACTIVE_PROPS = { class: 'active' }
 const STATIC_ACTIVE_ATTRIBUTES = {
   'data-status': 'active',

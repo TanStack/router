@@ -4,9 +4,7 @@ import { renderToString } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
   Await,
-  Match,
   Outlet,
-  RouterContextProvider,
   RouterProvider,
   createControlledPromise,
   createMemoryHistory,
@@ -15,7 +13,6 @@ import {
   createRouter,
   lazyRouteComponent,
   notFound,
-  rootRouteId,
   useMatch,
 } from '../src'
 
@@ -87,19 +84,6 @@ test.each([
     }
   },
 )
-
-test('rendering the root Match directly retains its shell', async () => {
-  const router = createTestRouter()
-  await router.load()
-  render(
-    <RouterContextProvider router={router}>
-      <Match routeId={rootRouteId} />
-    </RouterContextProvider>,
-  )
-  expect(screen.getByTestId('shell')).toContainElement(
-    screen.getByTestId('leaf-match'),
-  )
-})
 
 test('navigating retries a root that suspended inside the shell', async () => {
   const wait = createControlledPromise<void>()

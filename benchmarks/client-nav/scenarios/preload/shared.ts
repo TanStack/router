@@ -8,12 +8,10 @@
  * work, keeping the loop stationary.
  *
  * Hover-intent preloading was verified manually per adapter (standalone jsdom
- * run inspecting the router's cached matches after dispatching `mouseover` on
- * a link). The harness hover step dispatches a single `mouseover`, which
- * triggers the preload pipeline exactly once in every adapter: React
- * synthesizes mouseEnter from it, Solid/Vue attach a native `mouseover`
- * handler. (Solid/Vue also listen to `mouseenter`; dispatching both events
- * would preload twice for them but once for React.)
+ * run inspecting the router's cached matches after a hover step). That step
+ * dispatches `mouseover` and `mouseenter`, which triggers the preload pipeline
+ * exactly once in every adapter: React synthesizes mouseEnter from the first,
+ * Solid and Vue listen to the second.
  */
 import type { ScenarioStep } from '../harness'
 

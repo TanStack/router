@@ -248,8 +248,8 @@ test('intent preloading follows the user handlers of each event', async () => {
   const onMouseEnter = vi.fn()
   const onFocus = vi.fn()
   const onTouchStart = vi.fn()
-  // `mouseover` is cancelable: preventing it skips the Link's preload.
-  const onMouseOver = vi.fn((event: MouseEvent) => event.preventDefault())
+  // Also fires between the children of a Link, so it starts no preload.
+  const onMouseOver = vi.fn()
   const router = renderLinks(
     () => (
       <Link
@@ -313,6 +313,32 @@ test('leaving a Link cancels a delayed intent preload after the user handlers', 
 
     fireEvent.mouseEnter(link)
     await vi.advanceTimersByTimeAsync(100)
+    expect(preloadRoute).toHaveBeenCalledOnce()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('moving between the children of a Link does not restart the preload delay', async () => {
+  vi.useFakeTimers()
+  try {
+    const router = renderLinks(
+      () => (
+        <Link to="/target">
+          <span>Icon</span>
+          <span>Text</span>
+        </Link>
+      ),
+      { preload: 'intent', preloadDelay: 50 },
+    )
+    const preloadRoute = vi.spyOn(router, 'preloadRoute')
+    await vi.runAllTimersAsync()
+
+    fireEvent.mouseEnter(screen.getByRole('link'))
+    await vi.advanceTimersByTimeAsync(40)
+    fireEvent.mouseOut(screen.getByText('Icon'))
+    fireEvent.mouseOver(screen.getByText('Text'))
+    await vi.advanceTimersByTimeAsync(10)
     expect(preloadRoute).toHaveBeenCalledOnce()
   } finally {
     vi.useRealTimers()

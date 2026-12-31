@@ -107,7 +107,7 @@ describe.each([true, false])(
               })
 
               expect(linkToAbout).toBeInTheDocument()
-              fireEvent.mouseOver(linkToAbout)
+              fireEvent.mouseEnter(linkToAbout)
               fireEvent.focus(linkToAbout)
               fireEvent.click(linkToAbout)
 

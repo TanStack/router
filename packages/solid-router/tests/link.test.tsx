@@ -4421,7 +4421,7 @@ describe('Link', () => {
 
     expect(postLink).toHaveAttribute('href', '/posts/id1')
 
-    fireEvent.mouseOver(postLink)
+    fireEvent.mouseEnter(postLink)
 
     await waitFor(() => expect(loaderFn).toHaveBeenCalled())
 
@@ -4722,7 +4722,7 @@ describe('Link', () => {
 
     expect(postLink).toHaveAttribute('href', '/posts/id1')
 
-    fireEvent.mouseOver(postLink)
+    fireEvent.mouseEnter(postLink)
 
     await waitFor(() => expect(search).toHaveBeenCalledWith({ postPage: 0 }))
 
@@ -4825,7 +4825,7 @@ describe('Link', () => {
 
     expect(postLink).toHaveAttribute('href', '/posts/id1')
 
-    fireEvent.mouseOver(postLink)
+    fireEvent.mouseEnter(postLink)
 
     await waitFor(() => expect(search).toHaveBeenCalledWith({ postPage: 0 }))
 
@@ -5625,7 +5625,7 @@ describe('Link', () => {
       const baselineCalls = preloadRouteSpy.mock.calls.length
 
       fireEvent.focus(aboutLink)
-      fireEvent.mouseOver(aboutLink)
+      fireEvent.mouseEnter(aboutLink)
       fireEvent.touchStart(aboutLink)
 
       await sleep(100)
@@ -5677,7 +5677,7 @@ describe('Link', () => {
       expect(preloadRouteSpy).toHaveBeenCalledTimes(baselineCalls + 1),
     )
 
-    fireEvent.mouseOver(aboutLink)
+    fireEvent.mouseEnter(aboutLink)
     await waitFor(() =>
       expect(preloadRouteSpy).toHaveBeenCalledTimes(baselineCalls + 2),
     )
@@ -5840,7 +5840,7 @@ describe('Link', () => {
 
       render(() => <RouterProvider router={router} />)
       const link = await screen.findByTestId(testIdToHover)
-      fireEvent.mouseOver(link)
+      fireEvent.mouseEnter(link)
 
       const expected = expect.objectContaining({ preload: expectedPreload })
       await waitFor(() =>

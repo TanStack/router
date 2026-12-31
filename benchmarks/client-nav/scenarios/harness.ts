@@ -59,12 +59,10 @@ export type ScenarioStep =
     }
   | {
       /**
-       * Dispatches a single `mouseover` on the link, which triggers
-       * `preload: 'intent'` exactly once in every adapter: React synthesizes
-       * `mouseEnter` from `mouseover`, and Solid/Vue attach a native
-       * `mouseover` preload handler. (Solid/Vue also listen to `mouseenter` —
-       * dispatching both events would run the preload pipeline twice for them
-       * but only once for React.) Then settles via counted 0ms hops.
+       * Dispatches `mouseover` and `mouseenter` on the link like a pointer that
+       * enters it, which triggers `preload: 'intent'` exactly once in every
+       * adapter: React synthesizes `mouseEnter` from `mouseover`, Solid and Vue
+       * listen to `mouseenter`. Then settles via counted 0ms hops.
        */
       type: 'hover'
       testId: string
@@ -434,6 +432,7 @@ export function createScenarioSetup(options: ScenarioSetupOptions) {
           link.dispatchEvent(
             new MouseEvent('mouseover', { bubbles: true, cancelable: true }),
           )
+          link.dispatchEvent(new MouseEvent('mouseenter'))
           await settle(step.settleHops ?? 4)
           return
         }

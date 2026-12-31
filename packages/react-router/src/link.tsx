@@ -62,9 +62,9 @@ export function useLinkProps<
 ): React.ComponentPropsWithRef<'a'>
 /**
  * `host` is what the props are rendered on: `'a'` for `Link` or the component
- * given to `createLink`. `Link` never renders `type` and an anchor never
- * receives `disabled`, so those are left out here rather than copied away
- * from the result in the component. Stripped from the public declarations.
+ * given to `createLink`. `Link` renders neither `type` nor `disabled`, so those
+ * are left out here rather than copied away from the result in the component.
+ * Stripped from the public declarations.
  *
  * @internal
  */
@@ -394,7 +394,7 @@ const ROUTER_OPTION_KEYS = /* @__PURE__ */ new Set([
 ])
 
 // Copies the element props. An object rest would test every key against the
-// whole exclusion list; the key set is much cheaper. `Link` hosts never render
+// whole exclusion list; the key set is much cheaper. `Link` never renders
 // `type`, and an anchor has no `disabled` attribute.
 function collectElementProps(
   options: object,
@@ -404,8 +404,7 @@ function collectElementProps(
   for (const key in options) {
     if (
       ROUTER_OPTION_KEYS.has(key) ||
-      (key === 'type' && host !== undefined) ||
-      (key === 'disabled' && host === 'a')
+      (host === 'a' && (key === 'type' || key === 'disabled'))
     ) {
       continue
     }

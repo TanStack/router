@@ -59,22 +59,6 @@ const rendersDocument = (
   !isClientOnly(match) &&
   ((isServer ?? router.isServer) || router.ssr)
 
-export const Match = /* @__PURE__ */ React.memo(function MatchImpl({
-  routeId,
-}: {
-  routeId: string
-}) {
-  const router = useRouter()
-  const match =
-    (isServer ?? router.isServer)
-      ? router.stores.byRoute?.get(routeId)
-      : // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-        useSelector(router.stores.published, (matches) =>
-          matches.find((match) => match.routeId === routeId),
-        )
-  return match ? matchView(router, match) : null
-})
-
 export function matchView(
   router: ReturnType<typeof useRouter>,
   match: AnyRouteMatch,

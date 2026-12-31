@@ -289,9 +289,7 @@ function createLinkParts(
                 onBlur: listen('onBlur', cancelPreload),
                 onFocus: listen('onFocus', enqueuePreload),
                 onMouseenter: listen('onMouseenter', enqueuePreload),
-                onMouseover: listen('onMouseover', enqueuePreload),
                 onMouseleave: listen('onMouseleave', cancelPreload),
-                onMouseout: listen('onMouseout', cancelPreload),
                 onTouchstart: listen('onTouchstart', () => {
                   if (shouldPreload()) {
                     doPreload()

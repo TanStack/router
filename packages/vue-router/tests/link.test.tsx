@@ -4682,7 +4682,7 @@ describe('Link', () => {
 
     expect(postLink).toHaveAttribute('href', '/posts/id1')
 
-    fireEvent.mouseOver(postLink)
+    fireEvent.mouseEnter(postLink)
 
     await waitFor(() => expect(loaderFn).toHaveBeenCalled())
 
@@ -4989,7 +4989,7 @@ describe('Link', () => {
 
     expect(postLink).toHaveAttribute('href', '/posts/id1')
 
-    fireEvent.mouseOver(postLink)
+    fireEvent.mouseEnter(postLink)
 
     await waitFor(() => expect(search).toHaveBeenCalledWith({ postPage: 0 }))
 
@@ -5094,7 +5094,7 @@ describe('Link', () => {
 
     expect(postLink).toHaveAttribute('href', '/posts/id1')
 
-    fireEvent.mouseOver(postLink)
+    fireEvent.mouseEnter(postLink)
 
     await waitFor(() => expect(search).toHaveBeenCalledWith({ postPage: 0 }))
 
@@ -5970,6 +5970,40 @@ describe('Link', () => {
     expect(preloadRouteSpy).toHaveBeenCalledOnce()
   })
 
+  test('moving between the children of a link does not restart the preload delay', async () => {
+    const rootRoute = createRootRoute()
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: () => (
+        <Link to="/about" preload="intent" preloadDelay={50}>
+          <span>Icon</span>
+          <span>Text</span>
+        </Link>
+      ),
+    })
+    const aboutRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/about',
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute, aboutRoute]),
+      history,
+    })
+    const preloadRouteSpy = vi.spyOn(router, 'preloadRoute')
+
+    render(<RouterProvider router={router} />)
+    const link = await screen.findByRole('link')
+    vi.useFakeTimers()
+
+    await fireEvent.mouseEnter(link)
+    await vi.advanceTimersByTimeAsync(40)
+    await fireEvent.mouseOut(screen.getByText('Icon'))
+    await fireEvent.mouseOver(screen.getByText('Text'))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(preloadRouteSpy).toHaveBeenCalledOnce()
+  })
+
   test.each([undefined, false, 'render', 'viewport'] as const)(
     'Link.preload="%s" should not preload on focus, hover, or touchstart',
     async (preloadMode) => {
@@ -6018,7 +6052,7 @@ describe('Link', () => {
       const baselineCalls = preloadRouteSpy.mock.calls.length
 
       fireEvent.focus(aboutLink)
-      fireEvent.mouseOver(aboutLink)
+      fireEvent.mouseEnter(aboutLink)
       fireEvent.touchStart(aboutLink)
 
       await sleep(100)
@@ -6070,7 +6104,7 @@ describe('Link', () => {
       expect(preloadRouteSpy).toHaveBeenCalledTimes(baselineCalls + 1),
     )
 
-    fireEvent.mouseOver(aboutLink)
+    fireEvent.mouseEnter(aboutLink)
     await waitFor(() =>
       expect(preloadRouteSpy).toHaveBeenCalledTimes(baselineCalls + 2),
     )
@@ -6235,7 +6269,7 @@ describe('Link', () => {
 
       render(<RouterProvider router={router} />)
       const link = await screen.findByTestId(testIdToHover)
-      fireEvent.mouseOver(link)
+      fireEvent.mouseEnter(link)
 
       const expected = expect.objectContaining({ preload: expectedPreload })
       await waitFor(() =>
