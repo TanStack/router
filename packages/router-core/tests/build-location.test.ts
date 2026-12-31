@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest'
-import { createMemoryHistory } from '@tanstack/history'
+import { createBrowserHistory, createMemoryHistory } from '@tanstack/history'
 import { isServer as serverEnvironment } from '@tanstack/router-core/isServer'
 import * as pathUtils from '../src/path'
 import {
@@ -53,6 +53,44 @@ test.each([false, true])(
       expect(matches.at(-1)?._strictParams).toEqual({ id: 'one' })
     } finally {
       interpolate.mockRestore()
+    }
+  },
+)
+
+// The browser encodes and shortens the path that `history.pushState` gets, the
+// history keeps the string as it was given.
+test.each([
+  ['/tags/"new york"', '/tags/%22new%20york%22', '"new york"'],
+  ['/über uns/../tags/all', '/tags/all', 'all'],
+])(
+  'the path %s in a browser history is read like the URL of its link',
+  async (pushed, href, tag) => {
+    const rootRoute = new BaseRootRoute({})
+    const tagRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/tags/$tag',
+    })
+    const history = createBrowserHistory()
+    try {
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([tagRoute]),
+        history,
+      })
+      history.push(pushed)
+      await router.load()
+
+      expect(window.location.pathname).toBe(href)
+      expect(router.state.location.href).toBe(href)
+      expect(router.state.matches.at(-1)).toMatchObject({
+        routeId: '/tags/$tag',
+        params: { tag },
+      })
+      expect(
+        router.buildLocation({ to: '/tags/$tag', params: { tag } }).pathname,
+      ).toBe(router.state.location.pathname)
+    } finally {
+      history.destroy()
+      window.history.replaceState(null, '', '/')
     }
   },
 )
@@ -978,6 +1016,31 @@ describe('buildLocation - search params', () => {
 
     expect(location.search).toEqual({ page: 11 })
   })
+
+  test.each([
+    { strict: true, href: '/about' },
+    { strict: false, href: '/about?page=5' },
+  ])(
+    'a page without validateSearch gets the current search only if `strict` is not set ($strict)',
+    async ({ strict, href }) => {
+      const rootRoute = new BaseRootRoute({})
+      const routeTree = rootRoute.addChildren([
+        new BaseRoute({ getParentRoute: () => rootRoute, path: '/posts' }),
+        new BaseRoute({ getParentRoute: () => rootRoute, path: '/about' }),
+      ])
+      const history = createMemoryHistory({ initialEntries: ['/posts?page=5'] })
+      const router = createTestRouter({
+        routeTree,
+        history,
+        search: { strict },
+      })
+      await router.load()
+
+      await router.navigate({ to: '/about', search: true })
+
+      expect(history.location.href).toBe(href)
+    },
+  )
 
   test('empty search object should clear search params', async () => {
     const rootRoute = new BaseRootRoute({})

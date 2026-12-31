@@ -10,7 +10,6 @@ import {
   decodePath,
   deepEqual,
   encodePathLikeUrl,
-  functionalUpdate,
   getUrlScheme,
   hasKeys,
   hasOwn,
@@ -95,6 +94,7 @@ import type {
   LoaderStaleReloadMode,
   MakeRemountDepsOptionsUnion,
   RouteMask,
+  SearchFilter,
   SearchMiddleware,
   SearchMiddlewareMeta,
 } from './route'
@@ -132,13 +132,9 @@ import type { GetStoreConfig, RouterStores } from './stores'
 // build drops a plain `import './history'` from the published declarations.
 export type * from './history'
 
+/** Every URL of an origin starts with it, unless there are credentials in between. */
 function isExternalUrl(url: URL, origin: string) {
-  return (
-    (url.protocol !== 'http:' && url.protocol !== 'https:') ||
-    url.origin !== origin ||
-    !!url.username ||
-    !!url.password
-  )
+  return !url.href.startsWith(origin + '/')
 }
 
 function getUrlPath(url: URL) {
@@ -813,6 +809,8 @@ export type GetMatchRoutesFn = (pathname: string) => [
   foundRoute: AnyRoute | undefined,
   /** Truthy when no route matched, or only the start of the path did. */
   isMissing: unknown,
+  /** `matchedRoutes`, followed by the legacy `notFoundRoute` when missing. */
+  routes: ReadonlyArray<AnyRoute>,
 ]
 
 /** What `buildLocation` reads of a location that it builds from. */
@@ -1222,8 +1220,6 @@ export class RouterCore<
       ...options,
       stringifySearch: options.stringifySearch ?? defaultStringifySearch,
       parseSearch: options.parseSearch ?? defaultParseSearch,
-      protocolAllowlist:
-        options.protocolAllowlist ?? DEFAULT_PROTOCOL_ALLOWLIST,
     })
 
     const config = getStoreConfig(this)
@@ -1273,7 +1269,9 @@ export class RouterCore<
       this.staticLocations = new WeakMap()
     }
 
-    this.protocolAllowlist = new Set(options.protocolAllowlist)
+    this.protocolAllowlist = new Set(
+      options.protocolAllowlist ?? DEFAULT_PROTOCOL_ALLOWLIST,
+    )
 
     this.history =
       options.history ??
@@ -1439,74 +1437,64 @@ export class RouterCore<
    * current router options, rewrite rules and search parser/stringifier.
    */
   parseLocation(
-    locationToParse: HistoryLocation,
+    { pathname, search, hash, href, state }: HistoryLocation,
     previousLocation?: ParsedLocation<FullSearchSchema<TRouteTree>>,
   ): ParsedLocation<FullSearchSchema<TRouteTree>> {
-    const parse = ({
-      pathname,
-      search,
-      hash,
-      href,
-      state,
-    }: HistoryLocation): ParsedLocation<FullSearchSchema<TRouteTree>> => {
-      let url: URL | undefined
-      // Most paths need no URL: there is no rewrite and nothing to encode, which
-      // are spaces, high unicode and control characters.
-      // eslint-disable-next-line no-control-regex
-      if (this.rewrite || /[ \x00-\x1f\x7f\u0080-\uffff]/.test(pathname)) {
-        // The URL constructor normalizes the encoding of the history href; an
-        // input rewrite may then change the URL before it is parsed.
-        url = executeRewriteInput(this.rewrite, new URL(href, this.origin))
-        search = url.search
-        hash = url.hash
-      }
-
-      const parsedSearch = this.options.parseSearch(search)
-      const searchStr = this.options.stringifySearch(parsedSearch)
-      let publicHref = href
-      if (url) {
-        url.search = searchStr
-        href = getUrlPath(url)
-        // An input rewrite can expose a path like "//evil.example".
-        // Normalize it to "/evil.example" to keep it on the current origin.
-        pathname = normalizeProtocolRelative(url.pathname)
-      } else {
-        // A custom serializer may return a search string that is not encoded.
-        href = publicHref = encodePathLikeUrl(pathname + searchStr + hash)
-      }
-
-      return {
-        href,
-        publicHref,
-        pathname: decodePath(pathname),
-        external: false,
-        searchStr,
-        search: nullReplaceEqualDeep(
-          previousLocation?.search,
-          parsedSearch,
-        ) as any,
-        hash: decodePath(hash.slice(1)),
-        state: replaceEqualDeep(previousLocation?.state, state),
-      }
+    let url: URL | undefined
+    // Most paths need no URL: there is no rewrite and nothing to encode, which
+    // are spaces, control characters and everything beyond ASCII.
+    if (this.rewrite || /[^!-~]/.test(pathname)) {
+      // The URL constructor normalizes the encoding of the history href; an
+      // input rewrite may then change the URL before it is parsed.
+      url = executeRewriteInput(this.rewrite, new URL(href, this.origin))
+      search = url.search
+      hash = url.hash
     }
 
-    const location = parse(locationToParse)
+    const parsedSearch = this.options.parseSearch(search)
+    const searchStr = this.options.stringifySearch(parsedSearch)
+    let publicHref = href
+    if (url) {
+      url.search = searchStr
+      href = getUrlPath(url)
+      // An input rewrite can expose a path like "//evil.example".
+      // Normalize it to "/evil.example" to keep it on the current origin.
+      pathname = normalizeProtocolRelative(url.pathname)
+    } else {
+      // A custom serializer may return a search string that is not encoded.
+      href = publicHref = encodePathLikeUrl(pathname + searchStr + hash)
+    }
 
-    const { __tempLocation, __tempKey } = location.state
+    const location: ParsedLocation<FullSearchSchema<TRouteTree>> = {
+      href,
+      publicHref,
+      pathname: decodePath(pathname),
+      external: false,
+      searchStr,
+      search: nullReplaceEqualDeep(
+        previousLocation?.search,
+        parsedSearch,
+      ) as any,
+      hash: decodePath(hash.slice(1)),
+      state: replaceEqualDeep(previousLocation?.state, state),
+    }
+
+    const { __tempLocation, __tempKey, key, __TSR_key } = state
 
     if (__tempLocation && (!__tempKey || __tempKey === this.tempLocationKey)) {
       // A masked entry stores the real location in its state. That location is
       // presented, adopting the committed entry's keys, while the URL that was
       // written to history remains available as `maskedLocation`.
-      const parsedTempLocation = parse(
+      const realLocation = this.parseLocation(
         parseHref(__tempLocation.href, {
           ...__tempLocation.state,
-          key: location.state.key, // TODO: Remove in v2 - use __TSR_key instead
-          __TSR_key: location.state.__TSR_key,
+          key, // TODO: Remove in v2 - use __TSR_key instead
+          __TSR_key,
         }),
+        previousLocation,
       )
-      parsedTempLocation.maskedLocation = location
-      return parsedTempLocation
+      realLocation.maskedLocation = location
+      return realLocation
     }
     return location
   }
@@ -1597,7 +1585,7 @@ export class RouterCore<
         return base
       }
 
-      const to = dest.to ? `${dest.to}` : '.'
+      const to = `${dest.to || '.'}`
       const nextTo = resolvePath(
         // Absolute destinations resolve without a base.
         to[0] === '/'
@@ -1615,81 +1603,70 @@ export class RouterCore<
       ] as AnyRoute | undefined
 
       const isTemplate = nextTo.includes('$')
-      let destRoutes: ReadonlyArray<AnyRoute>
-      if (destRoute) {
-        destRoutes = destRoute._branch ??= buildRouteBranch(destRoute)
-      } else if (isTemplate) {
-        // Route templates must match routesByPath exactly. A miss here is a
-        // typed destination mismatch, not a concrete URL to route-match.
-        destRoutes = []
-      } else {
-        const [branch, , , isMissing] = matchPathname(this, nextTo)
-        const { notFoundRoute } = this.options
-        destRoutes =
-          isMissing && notFoundRoute ? [...branch, notFoundRoute] : branch
-      }
+      const destRoutes = destRoute
+        ? (destRoute._branch ??= buildRouteBranch(destRoute))
+        : isTemplate
+          ? // Route templates must match routesByPath exactly. A miss here is a
+            // typed destination mismatch, not a concrete URL to route-match.
+            []
+          : matchPathname(this, nextTo)[4 /* routes */]
 
       let nextPathname = nextTo
       // `matchRoute` matches against the template.
       if (!opts.leaveParams) {
-        // One parsed template serves both trailing-slash variants.
-        const interpolation = isTemplate
-          ? (destRoute?._interpolation ??
-            parseSegments(false, { fullPath: nextTo }, 0))
-          : undefined
+        // A path without params never reads them.
+        if (isTemplate) {
+          // One parsed template serves both trailing-slash variants.
+          const interpolation =
+            destRoute?._interpolation ??
+            parseSegments(false, { fullPath: nextTo }, 0)
 
-        const spec: any = dest.params
-        let nextParams: Record<string, unknown> | undefined
-        for (const route of destRoutes) {
-          const fn =
-            route.options.params?.stringify ?? route.options.stringifyParams
-          if (fn) {
-            // Stringifiers receive the merged params, so they always see inherited ones.
-            const fromParams = currentMatch()[2 /* params */]
-            nextParams ??= resolveNextParams(spec, fromParams)
-            if (!hasKeys(nextParams)) {
-              break
-            }
-            if (nextParams === fromParams) {
-              nextParams = createNull(nextParams) as Record<string, unknown>
-            }
-            try {
-              Object.assign(nextParams, fn(nextParams))
-            } catch {
-              // Ignore errors here. When a paired parseParams is defined,
-              // matching throws again and stores the error on the match, which
-              // renders the route's errorComponent. If no parseParams is
-              // defined, the stringify error is silently dropped.
+          const spec: any = dest.params
+          let nextParams: Record<string, unknown> | undefined
+          for (const { options } of destRoutes) {
+            const fn = options.params?.stringify ?? options.stringifyParams
+            if (fn) {
+              // Stringifiers receive the merged params, so they always see inherited ones.
+              const fromParams = currentMatch()[2 /* params */]
+              nextParams ??= resolveNextParams(spec, fromParams)
+              if (!hasKeys(nextParams)) {
+                break
+              }
+              if (nextParams === fromParams) {
+                nextParams = createNull(nextParams) as Record<string, unknown>
+              }
+              try {
+                Object.assign(nextParams, fn(nextParams))
+              } catch {
+                // Ignore errors here. When a paired parseParams is defined,
+                // matching throws again and stores the error on the match, which
+                // renders the route's errorComponent. If no parseParams is
+                // defined, the stringify error is silently dropped.
+              }
             }
           }
+          // Param updaters read the current params, and so do keys of the template
+          // that the destination leaves open.
+          nextParams ??= interpolation.some(
+            (part) =>
+              typeof part !== 'string' &&
+              !(
+                spec &&
+                typeof spec === 'object' &&
+                hasOwn.call(spec, part[1 /* key */])
+              ),
+          )
+            ? resolveNextParams(spec, currentMatch()[2 /* params */])
+            : // Has every param of the template, and nothing writes to it.
+              (spec as Record<string, unknown>)
+          nextPathname = interpolatePath(
+            nextTo,
+            interpolation,
+            nextParams,
+            this.pathParamsDecoder,
+          )
         }
-        // Param updaters read the current params, and so do keys of the template
-        // that the destination leaves open.
-        nextParams ??= interpolation?.some(
-          (part) =>
-            typeof part !== 'string' &&
-            !(
-              spec &&
-              typeof spec === 'object' &&
-              hasOwn.call(spec, part[1 /* key */])
-            ),
-        )
-          ? resolveNextParams(spec, currentMatch()[2 /* params */])
-          : // Has every param of the template, and nothing writes to it.
-            (spec as Record<string, unknown>)
-
-        nextPathname = normalizeProtocolRelative(
-          decodePath(
-            interpolation
-              ? interpolatePath(
-                  nextTo,
-                  interpolation,
-                  nextParams,
-                  this.pathParamsDecoder,
-                )
-              : nextTo,
-          ),
-        )
+        nextPathname = normalizeProtocolRelative(decodePath(nextPathname))
 
         if (process.env.NODE_ENV !== 'production' && destRoute) {
           try {
@@ -1711,52 +1688,37 @@ export class RouterCore<
         destRoutes,
         opts._includeValidateSearch,
       )
-      const fromSearch = () => {
+      const currentSearch = () => {
         const search = currentMatch()[1 /* search */]
         return opts._includeValidateSearch && this.options.search?.strict
           ? validatedSearch(destRoutes, search)
           : // An updater gets a copy, as it does of the params.
             { ...search }
       }
-      const resolveField = (
-        value: any,
-        key?: 'hash' | 'state',
-        fallback?: any,
-      ) =>
-        value === true
-          ? key
-            ? current()[key]
-            : fromSearch()
-          : typeof value === 'function'
-            ? value(key ? current()[key] : fromSearch())
-            : value || fallback
 
       // A literal search never reads the current one. The result is not
       // structurally shared with the current search: `parseLocation` keeps
       // equal nested values stable once the location is committed.
       const nextSearch: Record<string, unknown> = middlewares.length
-        ? applySearchMiddleware(middlewares, fromSearch(), dest)
-        : resolveField(dest.search, undefined, EMPTY_RECORD)
+        ? applySearchMiddleware(middlewares, currentSearch(), dest)
+        : resolveField(dest.search, currentSearch, EMPTY_RECORD)
 
       // Stringify the next search
       const searchStr = this.options.stringifySearch(nextSearch)
 
       // Resolve the next hash
-      const hash = resolveField(dest.hash, 'hash')
-
-      // Resolve the next hash string
-      const hashStr = hash ? `#${hash}` : ''
+      const hash = resolveField(dest.hash, () => current().hash, '')
 
       // Resolve the next state. A literal state never reads the current one
       // and, like the search, is not shared with it here.
       const nextState: HistoryState = resolveField(
         dest.state,
-        'state',
+        () => current().state,
         EMPTY_RECORD,
       )
 
       // Create the full path of the location
-      const fullPath = `${nextPathname}${searchStr}${hashStr}`
+      const fullPath = nextPathname + searchStr + (hash && `#${hash}`)
 
       // Compute href and publicHref without URL construction when no rewrite
       let href: string
@@ -1766,19 +1728,18 @@ export class RouterCore<
       if (this.rewrite) {
         // With rewrite, we need to construct URL to apply the rewrite
         const url = new URL(fullPath, this.origin)
-        const origin = url.origin
+        // `url.origin` can be "null" for a custom scheme.
+        const origin = url.protocol + '//' + url.host
         const rewrittenUrl = executeRewriteOutput(this.rewrite, url)
         href = getUrlPath(url)
         // If rewrite changed the origin, publicHref needs full URL
         // Otherwise just use the path components
-        if (isExternalUrl(rewrittenUrl, origin)) {
-          publicHref = rewrittenUrl.href
-          external = true
-        } else {
-          // A same-origin rewrite can produce a pathname like "//evil.example".
-          // Normalize it to "/evil.example" so the link stays on this origin.
-          publicHref = normalizeProtocolRelative(getUrlPath(rewrittenUrl))
-        }
+        external = isExternalUrl(rewrittenUrl, origin)
+        publicHref = external
+          ? rewrittenUrl.href
+          : // A same-origin rewrite can produce a pathname like "//evil.example".
+            // Normalize it to "/evil.example" so the link stays on this origin.
+            normalizeProtocolRelative(getUrlPath(rewrittenUrl))
       } else {
         // Fast path: no rewrite, skip URL construction entirely
         // fullPath is already the correct href (origin-stripped)
@@ -1795,7 +1756,7 @@ export class RouterCore<
         search: nextSearch,
         searchStr,
         state: nextState as any,
-        hash: hash ?? '',
+        hash,
         external,
         unmaskOnReload: dest.unmaskOnReload,
         // Options that were made from another location can still have its mask.
@@ -1813,12 +1774,10 @@ export class RouterCore<
         this.processedTree,
       )
       if (match) {
-        const { from: _from, params: maskParams, ...maskProps } = match.route
-
         next.maskedLocation = build({
-          ...maskProps,
+          ...match.route,
           // The mask reads the params of the location that it hides.
-          params: resolveNextParams(maskParams, match.rawParams),
+          params: resolveNextParams(match.route.params, match.rawParams),
         })
       }
     }
@@ -2065,7 +2024,7 @@ export class RouterCore<
     discard(this, (match) => selected.has(match.id))
 
     this.shouldViewTransition = false
-    return this.load({ sync: opts?.sync })
+    return this.load(opts)
   }
 
   resolveRedirect(redirect: AnyRedirect): AnyRedirect {
@@ -2178,13 +2137,10 @@ export function matchLocation(
   throwOnError?: boolean,
   rematerialize?: boolean,
 ): [matches: Array<AnyRouteMatch>, base: LocationBase] {
-  const { notFoundRoute } = router.options
-  const [branch, rawParams, , isMissing] = matchPathname(
+  const [branch, rawParams, , isMissing, routes] = matchPathname(
     router,
     location.pathname,
   )
-  const routes =
-    isMissing && notFoundRoute ? [...branch, notFoundRoute] : branch
 
   const matches: Array<AnyRouteMatch> = []
   let missing!: AnyRouteMatch
@@ -2333,7 +2289,7 @@ export function matchLocation(
   for (const match of matches) {
     match.params = params
   }
-  if (isMissing && !notFoundRoute) {
+  if (isMissing && routes === branch) {
     // The deepest route that can have children has none for this URL.
     missing._notFound = true
   }
@@ -2474,31 +2430,43 @@ function matchPathname(
 ): ReturnType<GetMatchRoutesFn> {
   const path = trimPathRight(pathname)
   const match = findRouteMatch(path, router.processedTree, true)
-  const route = match?.route ?? router.routesById[rootRouteId]!
+  const foundRoute = match?.route
+  const route = foundRoute ?? router.routesById[rootRouteId]!
+  const branch = (route._branch ??= buildRouteBranch(route))
   const params = match?.rawParams
+  const isMissing = params ? route.path !== '/' && params['**'] : path
+  const { notFoundRoute } = router.options
   return [
-    (route._branch ??= buildRouteBranch(route)),
+    branch,
     copy || !params ? createNull(params) : params,
-    match?.route,
-    params ? route.path !== '/' && params['**'] : path,
+    foundRoute,
+    isMissing,
+    isMissing && notFoundRoute ? [...branch, notFoundRoute] : branch,
   ]
 }
 
 function resolveNextParams(
-  spec: unknown,
+  spec: any = true,
   base: Record<string, unknown>,
 ): Record<string, unknown> {
-  if (spec === undefined || spec === true) {
+  if (spec === true) {
     return base
   }
-  if (spec === false || spec === null) {
-    return createNull()
-  }
-  const next: Record<string, unknown> = createNull(base)
+  // `false` and `null` drop the current params.
+  const next: Record<string, unknown> = createNull(spec && base)
   return Object.assign(next, typeof spec === 'function' ? spec(next) : spec)
 }
 
 const EMPTY_RECORD: Record<string, never> = Object.freeze({})
+
+/** `true` keeps the current value, a function updates it. */
+const resolveField = (spec: any, read: () => any, fallback: any): any =>
+  (spec === true ? read() : typeof spec === 'function' ? spec(read()) : spec) ||
+  fallback
+
+// TODO remove preSearchFilters and postSearchFilters in v2
+const applyFilters = (filters: Array<SearchFilter<any>> = [], search: any) =>
+  filters.reduce((prev, filter) => filter(prev), search)
 
 // Keep this separate from recursive execution to limit JIT compiler memory.
 // A counted loop instead of `for...of`: Maglev's inlined array iteration
@@ -2511,38 +2479,26 @@ function getSearchMiddlewares(
   const middlewares = [] as Array<SearchMiddleware<any>>
 
   for (let i = 0; i < destRoutes.length; i++) {
-    const routeOptions = destRoutes[i]!.options
-    if ('search' in routeOptions) {
-      if (routeOptions.search?.middlewares) {
-        middlewares.push(...routeOptions.search.middlewares)
-      }
-    }
-    // TODO remove preSearchFilters and postSearchFilters in v2
-    else if (routeOptions.preSearchFilters || routeOptions.postSearchFilters) {
-      const legacyMiddleware: SearchMiddleware<any> = ({ search, next }) => {
-        const nextSearch = routeOptions.preSearchFilters
-          ? routeOptions.preSearchFilters.reduce(
-              (prev, next) => next(prev),
-              search,
-            )
-          : search
-
-        const result = next(nextSearch)
-
-        return routeOptions.postSearchFilters
-          ? routeOptions.postSearchFilters.reduce(
-              (prev, next) => next(prev),
-              result,
-            )
-          : result
-      }
-      middlewares.push(legacyMiddleware)
+    const {
+      search,
+      preSearchFilters,
+      postSearchFilters,
+      validateSearch: routeValidateSearch,
+    } = destRoutes[i]!.options
+    if (search) {
+      middlewares.push(...(search.middlewares ?? []))
+    } else if (preSearchFilters || postSearchFilters) {
+      middlewares.push(({ search, next }) =>
+        applyFilters(
+          postSearchFilters,
+          next(applyFilters(preSearchFilters, search)),
+        ),
+      )
     }
 
-    const routeValidateSearch = routeOptions.validateSearch
     if (includeValidateSearch && routeValidateSearch) {
-      const validate: SearchMiddleware<any> = ({ search, next, meta }) => {
-        const result = next(search)
+      middlewares.push(({ search, next, meta }) => {
+        let result = next(search)
         try {
           const validated = validateSearch(routeValidateSearch, result)
 
@@ -2553,14 +2509,12 @@ function getSearchMiddlewares(
               }
             }
           }
-          return { ...result, ...validated }
+          result = { ...result, ...validated }
         } catch {
           // ignore errors here because they are already handled in matchRoutes
         }
         return result
-      }
-
-      middlewares.push(validate)
+      })
     }
   }
 
@@ -2579,14 +2533,8 @@ function applySearchMiddleware(
   ): any => {
     // no more middlewares left, return the current search
     if (index >= middlewares.length) {
-      if (!dest.search) {
-        return {}
-      }
-      if (dest.search === true) {
-        return currentSearch
-      }
-      const result = functionalUpdate(dest.search, currentSearch)
-      if (meta) {
+      const result = resolveField(dest.search, () => currentSearch, {})
+      if (meta && dest.search !== true) {
         meta.explicit = result
       }
       return result
