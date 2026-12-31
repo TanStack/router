@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { format } from 'node:util'
 
 const isWindows: boolean =
   typeof process !== 'undefined' && process.platform === 'win32'
@@ -25,8 +26,28 @@ export function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-export function createLogger(prefix: string) {
+/**
+ * The subset of Vite's `Logger` that `createLogger` forwards to. A bundler's
+ * logger applies the user's log level, so passing one makes these logs follow it.
+ */
+export interface BaseLogger {
+  info: (msg: string) => void
+  warn: (msg: string) => void
+  error: (msg: string) => void
+}
+
+export function createLogger(prefix: string, base?: BaseLogger) {
   const label = `[${prefix}]`
+  if (base) {
+    const line = (args: Array<any>) => `${label} ${format(...args)}`
+    return {
+      log: (...args: any) => base.info(line(args)),
+      debug: (...args: any) => console.debug(label, ...args),
+      info: (...args: any) => base.info(line(args)),
+      warn: (...args: any) => base.warn(line(args)),
+      error: (...args: any) => base.error(line(args)),
+    }
+  }
   return {
     log: (...args: any) => console.log(label, ...args),
     debug: (...args: any) => console.debug(label, ...args),

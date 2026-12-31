@@ -4,6 +4,7 @@ import path from 'pathe'
 import { joinURL, withBase, withTrailingSlash, withoutBase } from 'ufo'
 import { createLogger } from './utils'
 import { Queue } from './queue'
+import type { BaseLogger } from './utils'
 import type { Page, TanStackStartOutputConfig } from './schema'
 
 const DEFAULT_RETRY_DELAY = 500
@@ -13,6 +14,8 @@ export interface PrerenderHandler {
   getOrigin?: () => string
   request: (path: string, options?: RequestInit) => Promise<Response>
   close?: () => Promise<void>
+  /** Receives the prerenderer's logs; without one they go to the console. */
+  logger?: BaseLogger
 }
 
 export async function prerender({
@@ -22,7 +25,7 @@ export async function prerender({
   startConfig: TanStackStartOutputConfig
   handler: PrerenderHandler
 }) {
-  const logger = createLogger('prerender')
+  const logger = createLogger('prerender', handler.logger)
   logger.info('Prerendering pages...')
 
   if (startConfig.prerender?.enabled) {

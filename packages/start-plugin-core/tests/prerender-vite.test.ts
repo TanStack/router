@@ -3,13 +3,6 @@ import { prerenderWithVite } from '../src/vite/prerender'
 
 const preview = vi.hoisted(() => vi.fn())
 
-vi.mock('../src/utils', async () => {
-  const actual = await vi.importActual<any>('../src/utils')
-  return {
-    ...actual,
-    createLogger: () => ({ info: () => {}, warn: () => {}, error: () => {} }),
-  }
-})
 vi.mock('vite', () => ({ preview }))
 
 const originalPrerendering = process.env.TSS_PRERENDERING
@@ -21,6 +14,20 @@ function restoreEnv(name: string, value: string | undefined) {
   } else {
     process.env[name] = value
   }
+}
+
+function makeLogger() {
+  return { info: vi.fn(), warn: vi.fn(), error: vi.fn() }
+}
+
+function makeBuilder(logger = makeLogger()) {
+  return {
+    config: { logger },
+    environments: {
+      ssr: { config: { configFile: '/vite.config.ts' } },
+      client: { config: { build: { outDir: '/client' } } },
+    },
+  } as any
 }
 
 function makeStartConfig() {
@@ -69,12 +76,7 @@ describe('Vite prerender network sink', () => {
         }),
     )
     vi.stubGlobal('fetch', fetch)
-    const builder = {
-      environments: {
-        ssr: { config: { configFile: '/vite.config.ts' } },
-        client: { config: { build: { outDir: '/client' } } },
-      },
-    } as any
+    const builder = makeBuilder()
 
     await prerenderWithVite({ startConfig: makeStartConfig(), builder })
 
@@ -108,12 +110,7 @@ describe('Vite prerender network sink', () => {
       }),
     )
     vi.stubGlobal('fetch', fetch)
-    const builder = {
-      environments: {
-        ssr: { config: { configFile: '/vite.config.ts' } },
-        client: { config: { build: { outDir: '/client' } } },
-      },
-    } as any
+    const builder = makeBuilder()
 
     await prerenderWithVite({ startConfig: makeStartConfig(), builder })
 
@@ -130,5 +127,41 @@ describe('Vite prerender network sink', () => {
       `http://${host}:4173/about/`,
       `http://${host}:4173/next/?from=about`,
     ])
+  })
+
+  it("sends prerender logs through Vite's logger instead of the console", async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(null, { status: 404 })),
+    )
+    const consoleInfo = vi.spyOn(console, 'info').mockImplementation(() => {})
+    const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const logger = makeLogger()
+
+    try {
+      await prerenderWithVite({
+        startConfig: makeStartConfig(),
+        builder: makeBuilder(logger),
+      })
+
+      expect(logger.info).toHaveBeenCalledWith(
+        '[prerender] Prerendering pages...',
+      )
+      expect(logger.info).toHaveBeenCalledWith(
+        '[prerender] Prerendered 0 pages:',
+      )
+      // `mockRestore()` clears call history, so check before restoring.
+      expect(consoleInfo).not.toHaveBeenCalled()
+      expect(consoleLog).not.toHaveBeenCalled()
+      expect(consoleWarn).not.toHaveBeenCalled()
+      expect(consoleError).not.toHaveBeenCalled()
+    } finally {
+      consoleInfo.mockRestore()
+      consoleLog.mockRestore()
+      consoleWarn.mockRestore()
+      consoleError.mockRestore()
+    }
   })
 })
