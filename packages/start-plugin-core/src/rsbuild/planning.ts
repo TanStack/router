@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module'
-import { join } from 'pathe'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'pathe'
 import { mergeRsbuildConfig } from '@rsbuild/core'
 import { ENTRY_POINTS } from '../constants'
 import type { EnvironmentConfig } from '@rsbuild/core'
@@ -8,6 +9,7 @@ import type { RsbuildEnvironmentOverrides } from './types'
 import type { ScriptFormat } from '@tanstack/router-core'
 
 const require = createRequire(import.meta.url)
+const currentDir = dirname(fileURLToPath(import.meta.url))
 
 export const RSBUILD_ENVIRONMENT_NAMES = {
   client: 'client',
@@ -136,7 +138,10 @@ export function createRsbuildEnvironmentPlan(opts: {
           source: {
             entry: {
               index: {
-                import: opts.entryAliases.client,
+                import: [
+                  join(currentDir, 'client-nonce.js'),
+                  opts.entryAliases.client,
+                ],
                 html: false,
               },
             },

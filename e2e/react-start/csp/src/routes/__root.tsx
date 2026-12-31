@@ -13,7 +13,7 @@ export const Route = createRootRoute({
       'Content-Security-Policy': [
         "default-src 'self'",
         `script-src 'self' 'nonce-${nonce}'`,
-        `style-src 'self' 'nonce-${nonce}'`,
+        `style-src 'nonce-${nonce}'`,
       ].join('; '),
     }
   },

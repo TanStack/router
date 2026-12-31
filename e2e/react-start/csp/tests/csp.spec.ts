@@ -20,7 +20,7 @@ test('CSP header is set with nonce', async ({ page }) => {
   const response = await page.goto('/')
   const csp = response?.headers()['content-security-policy']
   expect(csp).toContain("script-src 'self' 'nonce-")
-  expect(csp).toContain("style-src 'self' 'nonce-")
+  expect(csp).toContain("style-src 'nonce-")
 })
 
 test('Inline scripts have nonce attribute', async ({ page }) => {
@@ -134,6 +134,18 @@ test('External styles work with CSP', async ({ page }) => {
   // Verify the style was applied (blue color)
   const color = await el.evaluate((e) => getComputedStyle(e).color)
   expect(color).toBe('rgb(0, 0, 255)') // blue
+})
+
+test('Imported styles work with CSP after a client navigation', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
+  await page.getByRole('link', { name: 'Imported CSS' }).click()
+  await expect(page.getByTestId('imported-styled')).toHaveCSS(
+    'color',
+    'rgb(128, 0, 128)',
+  )
 })
 
 test('External script executes with CSP', async ({ page }) => {

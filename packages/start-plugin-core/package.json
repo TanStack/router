@@ -139,7 +139,7 @@
     "rimraf": "catalog:"
   },
   "peerDependencies": {
-    "@rsbuild/core": "^2.0.5",
+    "@rsbuild/core": "^2.1.2",
     "vite": ">=8.0.0"
   },
   "peerDependenciesMeta": {

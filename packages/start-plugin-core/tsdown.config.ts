@@ -7,6 +7,7 @@ export default packageConfig({
     './src/vite/index.ts',
     './src/rsbuild/index.ts',
     './src/rsbuild/types.ts',
+    './src/rsbuild/client-nonce.ts',
     './src/rsbuild/import-protection-loader.ts',
     './src/rsbuild/start-compiler-metadata-loader.ts',
   ],
