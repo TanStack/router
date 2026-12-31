@@ -307,9 +307,8 @@ for (const scenario of redirectScenarios) {
       : [],
   )
   expect(Array.from(redirectHeaders)).toEqual(originalRedirectHeaders)
-  expect(await response.json()).toEqual({
+  expect(await response.json()).toMatchObject({
     href: redirectHref,
-    statusCode: 307,
     isSerializedRedirect: true,
   })
 }

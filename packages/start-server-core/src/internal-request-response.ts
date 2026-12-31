@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { isRedirect } from '@tanstack/router-core'
+import { isResolvedRedirect } from '@tanstack/router-core'
+import { createRedirectResponse } from '@tanstack/router-core/ssr/server'
 
 import { parseCookie, parseSetCookie, serializeCookie } from 'cookie-es'
 import { getSetCookieValues } from './headers'
@@ -413,7 +414,7 @@ function hasProtectedHeaderChanges(
   return false
 }
 
-function applyProtectedHeaders(
+export function applyProtectedHeaders(
   protectedHeaders: ProtectedHeaders,
   headers: Headers,
 ): void {
@@ -755,20 +756,21 @@ function createErrorResponse(error: unknown, event: StartEvent): Response {
   )
 }
 
-function finalizeError(error: unknown, event: StartEvent): Response {
-  if (error instanceof Response) {
-    return finalizeResponse(error, event)
-  }
-  return createErrorResponse(error, event)
-}
-
 export function handleStartError(error: unknown): Response {
-  const event = eventStorage.getStore()
-  if (event) {
-    return finalizeError(error, event)
+  if (isResolvedRedirect(error)) {
+    // A server entry has no router to resolve other destinations.
+    try {
+      error = createRedirectResponse(error)
+    } catch (cause) {
+      error = cause
+    }
   }
+  const event = eventStorage.getStore()
   if (error instanceof Response) {
-    return error
+    return event ? finalizeResponse(error, event) : error
+  }
+  if (event) {
+    return createErrorResponse(error, event)
   }
   // Outside a server entry there is no invocation to recover. The thrown
   // value is never used as a request identifier.
@@ -786,15 +788,10 @@ export function reconcileResponse(
   disposeBody?: (reason: string) => void,
 ): Response {
   // Without helper writes, only a bodyless status could change the response,
-  // and the response Start last published already satisfies it. Router
-  // redirects still need destination resolution (or an RPC envelope), so they
-  // keep their identity until createStartHandler resolves them; response
-  // getters can already read the helper overlay on this snapshot.
+  // and the response Start last published already satisfies it.
   if (
-    (!event.responseState &&
-      (response === event.currentResponse ||
-        canHaveBody('GET', response.status))) ||
-    isRedirect(response)
+    !event.responseState &&
+    (response === event.currentResponse || canHaveBody('GET', response.status))
   ) {
     event.currentResponse = response
     return response

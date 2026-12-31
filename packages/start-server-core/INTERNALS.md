@@ -30,6 +30,12 @@ Only the same body object keeps the transport headers that Start protects for se
 
 When Start rebuilds the current response to apply response helpers or restore protocol headers, the rebuilt response takes over the ownership record directly. Start does not compare bodies for its own rebuilds.
 
+## Redirects
+
+`redirect()` returns an object with the options of a redirect, not a response. When a handler or request middleware returns or throws one, Start resolves its `href` first, which can wait for the router of the request. Then it creates the reply: an HTTP redirect, or a JSON envelope for the client of a server function. Middleware that waits for `next()` gets that reply like any other response. When that middleware has returned in the meantime, Start drops the redirect before it creates a reply.
+
+A redirect that cannot be resolved is an error of the handler or middleware that used it.
+
 ## Replacement and disposal
 
 A response with an unrelated body replaces the current ownership record when nothing reads the current body. Start disposes the old record before it stores the replacement.
@@ -62,7 +68,7 @@ Middleware owns every clone or `tee()` branch that it does not return. Middlewar
 
 ## Final handoff
 
-Redirect conversion and `HEAD` handling dispose any body that they replace or remove.
+`HEAD` handling disposes the body that it removes.
 
 Before returning a Router SSR stream, Start checks request cancellation. Start disposes the stream immediately if the request is already aborted.
 
