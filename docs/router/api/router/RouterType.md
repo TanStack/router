@@ -139,7 +139,7 @@ protocol.
 - If `filter` is supplied, it is evaluated against committed, cached, and in-flight matches. Selecting one generation invalidates every committed, cached, or in-flight generation with the same match ID.
 - Invalidation reruns `beforeLoad`; reusable loader data is marked stale and reloads through the normal loading protocol. Route-level `context` remains reusable while the match ID is unchanged.
 - If `sync` is `true`, stale loader work is blocking and the returned promise resolves after it finishes instead of leaving a background refresh detached.
-- If `forcePending` is `true`, selected routes that need loading enter the normal pending protocol even when successful data was already available.
+- If `forcePending` is `true`, the selected routes of the current page that need loading show their `pendingComponent` at once, even if they have data. A route whose load failed does this without `forcePending`.
 - You might also want to invalidate the Router if you imperatively `reset` the router's `CatchBoundary` to trigger loaders again.
 
 ### `.clearCache` method

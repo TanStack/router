@@ -183,7 +183,7 @@ test('a background notFound stays private until its parent boundary is ready', a
       routeId: parentRoute.id,
       status: 'success',
     })
-    expect(router.state.matches[2]?.status).toBe('success')
+    expect(router.state.matches[2]?.status).toBe('pending')
   })
 })
 
@@ -196,6 +196,7 @@ test.each(['layout', 'hidden'] as const)(
       .fn()
       .mockReturnValueOnce('old')
       .mockReturnValueOnce(refresh)
+      .mockReturnValue('newer')
     const root = new BaseRootRoute({ errorComponent: () => null })
     const layout = new BaseRoute({
       getParentRoute: () => root,
@@ -235,7 +236,8 @@ test.each(['layout', 'hidden'] as const)(
     expect(router.state.matches[index]?.error).toBe(error)
     await router.navigate({ to: '/posts' })
     expect(router.state.matches[index]?.error).toBeUndefined()
-    expect(loader).toHaveBeenCalledTimes(2)
+    // A redirect that nobody followed did not deliver any data.
+    expect(loader).toHaveBeenCalledTimes(owner === 'layout' ? 2 : 3)
   },
 )
 

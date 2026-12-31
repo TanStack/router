@@ -123,6 +123,51 @@ test('a superseded preload releases its borrowed loader signal lease', async () 
   expect(parentSignal?.aborted).toBe(true)
 })
 
+test('clearing the cache while a preload loads its error view keeps the signal of a layout on screen', async () => {
+  const errorView = createControlledPromise<void>()
+  const loadErrorView = vi.fn(() => errorView)
+  let layoutSignal: AbortSignal | undefined
+
+  const rootRoute = new BaseRootRoute({})
+  const layoutRoute = new BaseRoute({
+    getParentRoute: () => rootRoute,
+    path: '/layout',
+    staleTime: Infinity,
+    errorComponent: Object.assign(() => null, { preload: loadErrorView }),
+    loader: ({ abortController }) => {
+      layoutSignal = abortController.signal
+      return 'layout data'
+    },
+  })
+  const pageRoute = new BaseRoute({
+    getParentRoute: () => layoutRoute,
+    path: '/page',
+  })
+  const deniedRoute = new BaseRoute({
+    getParentRoute: () => layoutRoute,
+    path: '/denied',
+    beforeLoad: () => {
+      throw new Error('denied')
+    },
+  })
+  const router = createTestRouter({
+    routeTree: rootRoute.addChildren([
+      layoutRoute.addChildren([pageRoute, deniedRoute]),
+    ]),
+    history: createMemoryHistory({ initialEntries: ['/layout/page'] }),
+  })
+  await router.load()
+  expect(loadErrorView).not.toHaveBeenCalled()
+
+  const preload = router.preloadRoute({ to: '/layout/denied' })
+  await vi.waitFor(() => expect(loadErrorView).toHaveBeenCalled())
+  router.clearCache()
+  errorView.resolve()
+  await preload
+
+  expect(layoutSignal?.aborted).toBe(false)
+})
+
 test('a terminal preload aborts its loader generation', async () => {
   const routeError = new Error('preload failed')
   let signal: AbortSignal | undefined
