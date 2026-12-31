@@ -23,9 +23,10 @@ export const getStoreFactory: GetStoreConfig = (opts) => {
   // but Solid 2 defers signal commits to its scheduler. Rather than forcing a
   // full synchronous flush after every core batch (which runs all effects,
   // including renders, several times per navigation), each store keeps a
-  // synchronous shadow of its eventual settled value and serves it until the
-  // scheduler catches up. The reactive graph settles on its own schedule; the
-  // one explicit flush per navigation is the settle point in `startTransition`.
+  // synchronous shadow of its latest written value and serves that value to
+  // every read. Signal reads retain reactive subscriptions, while the reactive
+  // graph settles on its own schedule; the one explicit flush per navigation
+  // is the settle point in `startTransition`.
   let writeEpoch = 0
 
   function createSolidMutableStore<TValue>(
@@ -33,22 +34,21 @@ export const getStoreFactory: GetStoreConfig = (opts) => {
   ): RouterWritableStore<TValue> {
     const [signal, setSignal] = Solid.createSignal(initialValue as any)
     let current = initialValue
-    let dirty = false
 
     return {
       get: () => {
-        const settled = signal()
-        // `current` is always the post-flush value, so once the signal
-        // catches up the shadow can retire until the next write.
-        if (dirty && settled === current) dirty = false
-        return dirty ? current : settled
+        // The signal tracks reactivity, but reads use the synchronous shadow:
+        // Solid transitions can expose a speculative value before a held
+        // write settles. Value equality does not prove that write caught up,
+        // because transitions skip equal-value updates.
+        signal()
+        return current
       },
       set: (next: TValue | ((prev: TValue) => TValue)) => {
         current =
           typeof next === 'function'
             ? (next as (prev: TValue) => TValue)(current)
             : next
-        dirty = true
         writeEpoch++
         setSignal(() => current)
       },
