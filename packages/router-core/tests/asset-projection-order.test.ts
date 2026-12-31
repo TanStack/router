@@ -1,5 +1,5 @@
 import { createMemoryHistory } from '@tanstack/history'
-import { describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { BaseRootRoute, BaseRoute } from '../src'
 import { createTestRouter, loadServerResponse } from './routerTestUtils'
 import type { AnyRouteMatch } from '../src'
@@ -192,5 +192,69 @@ describe('asset projection order', () => {
 
     const response = await loadServerResponse(router, '/')
     expect(response.headers.get('x-parent-meta')).toBe(JSON.stringify(meta))
+  })
+})
+
+describe('errors in head, scripts and headers on the server', () => {
+  const policy = "default-src 'self'"
+
+  function setupRoot(options: ConstructorParameters<typeof BaseRootRoute>[0]) {
+    const root = new BaseRootRoute(options)
+    const child = new BaseRoute({ getParentRoute: () => root, path: '/' })
+    return createTestRouter({
+      routeTree: root.addChildren([child]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      isServer: true,
+    })
+  }
+
+  function fail(how: 'throws' | 'rejects', error: Error): Promise<never> {
+    if (how === 'throws') {
+      throw error
+    }
+    return Promise.reject(error)
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  test.each(['throws', 'rejects'] as const)(
+    'the request fails when headers %s',
+    async (how) => {
+      const error = new Error('no policy')
+      const router = setupRoot({ headers: () => fail(how, error) })
+
+      await expect(loadServerResponse(router, '/')).rejects.toBe(error)
+    },
+  )
+
+  test('the request fails with the error of headers when head fails too', async () => {
+    const error = new Error('no policy')
+    const router = setupRoot({
+      head: () => fail('rejects', new Error('no tags')),
+      headers: () => fail('throws', error),
+    })
+
+    await expect(loadServerResponse(router, '/')).rejects.toBe(error)
+  })
+
+  test.each([
+    ['head', 'throws'],
+    ['head', 'rejects'],
+    ['scripts', 'throws'],
+  ] as const)('the response has its headers when %s %s', async (hook, how) => {
+    const error = new Error('no tags')
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const router = setupRoot({
+      [hook]: () => fail(how, error),
+      headers: () => ({ 'content-security-policy': policy }),
+    })
+
+    const response = await loadServerResponse(router, '/')
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-security-policy')).toBe(policy)
+    expect(logged.mock.calls).toEqual([[error]])
   })
 })

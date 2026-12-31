@@ -351,6 +351,8 @@ type headers = (opts: {
 
 - Optional
 - Allows you to specify custom HTTP headers to be sent when this route is rendered during SSR. The function receives the current match context and should return a plain object of header name/value pairs.
+- If the function throws or its promise rejects, the request fails and the page is not sent. This way, a page never goes out without a header it needs, such as `Content-Security-Policy`.
+- `loaderData` is `undefined` when the route's own loader failed, threw `notFound()` or did not run on the server. Check it before you read from it.
 
 ### `head` method
 

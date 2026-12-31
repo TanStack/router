@@ -724,10 +724,16 @@ is still unresolved.
 
 ### Projection errors
 
-Client `head` and `scripts`, plus server `head`, `scripts`, and `headers`, are
-decorative with respect to route control flow. They run only after semantic
-reduction. Rejections are logged and swallowed; they never replace the chosen
-loader/before-load outcome or trigger another boundary-selection pass.
+`head` and `scripts` are decorative with respect to route control flow, on the
+client and on the server. They run only after semantic reduction. Rejections are
+logged and swallowed; they never replace the chosen loader/before-load outcome or
+trigger another boundary-selection pass.
+
+The server's `headers` hook runs in the same phase but is not decorative. A page
+without its headers can lack its `Content-Security-Policy` or end up in a shared
+cache. A failure therefore fails the request, also when the chosen outcome is an
+error or not-found page. It does not trigger another boundary-selection pass
+either. When `head` or `scripts` fails, the server still waits for `headers`.
 
 The implementation should stay this simple. If a proposed fix requires a new
 error candidate list, ranking pass, boundary score, or convergence loop, it is
@@ -1121,8 +1127,8 @@ redirect. Redirects short-circuit framework rendering and preserve their real
 status, `Location`, and custom headers.
 
 Projection parity is intentional: server `head`, `scripts`, and `headers` use
-the final reduced lane and loader data. As on the client, failures are logged and
-swallowed.
+the final reduced lane and loader data. As on the client, failures in `head` and
+`scripts` are logged and swallowed. A failure in `headers` fails the request.
 
 ### Stream cleanup handoff
 
@@ -1393,8 +1399,11 @@ algorithm here.
   selective-SSR hydration asset-prefix exception?
 - Are pending snapshots flight-free, and do reveal/minimum timing remain owned
   by one transferable pending session?
-- Do projection failures remain logged and swallowed, and does `isFetching`
-  clear on every success, failure, cancellation, and supersession path?
+- Do `head` and `scripts` failures remain logged and swallowed, and does
+  `isFetching` clear on every success, failure, cancellation, and supersession
+  path?
+- Does a `headers` failure fail the request instead of sending the page without
+  its headers?
 
 ### Server and hydration lifetime
 
