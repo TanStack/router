@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute } from '../src'
 import { GLOBAL_TSR } from '../src/ssr/constants'
-
+import { dehydrateSsrMatchId } from '../src/ssr/ssr-match-id'
 import { attachRouterServerSsrUtils } from '../src/ssr/ssr-server'
 import { createTestRouter, dehydrateToBootstrap } from './routerTestUtils'
 import type { AnyRouter } from '../src'
@@ -181,8 +181,75 @@ describe('attachRouterServerSsrUtils manifest dehydration', () => {
   test('omits unmatched route assets by default', async () => {
     const manifest = await dehydrateManifest()
 
-    expect(manifest.routes['/posts']).toBeUndefined()
-    expect(manifest.routes['/']?.preloads).toEqual(['/assets/index.js'])
+    expect(manifest.routes[dehydrateSsrMatchId('/posts')]).toBeUndefined()
+    expect(manifest.routes[dehydrateSsrMatchId('/')]?.preloads).toEqual([
+      '/assets/index.js',
+    ])
+  })
+
+  test('encodes route-id slashes in dehydrated manifest keys while keeping raw keys on the server', async () => {
+    const rootRoute = new BaseRootRoute({})
+    const localeRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/{-$locale}',
+      component: () => null,
+    })
+    const galleryRoute = new BaseRoute({
+      getParentRoute: () => localeRoute,
+      path: '/gallery',
+      component: () => null,
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([
+        localeRoute.addChildren([galleryRoute]),
+      ]),
+      history: createMemoryHistory({ initialEntries: ['/gallery'] }),
+      isServer: true,
+    })
+    const manifest: ServerManifest = {
+      routes: {
+        __root__: { preloads: ['/assets/root.js'] },
+        [localeRoute.id]: { preloads: ['/assets/locale.js'] },
+        [galleryRoute.id]: {
+          preloads: ['/assets/gallery.js'],
+          css: ['/assets/gallery.css'],
+        },
+      },
+    }
+
+    attachRouterServerSsrUtils({ router, manifest })
+
+    try {
+      await router.load()
+
+      expect(Object.keys(router.ssr!.manifest!.routes)).toEqual([
+        '__root__',
+        localeRoute.id,
+        galleryRoute.id,
+      ])
+
+      await router.serverSsr!.dehydrate()
+      const scripts = router.serverSsr!.takeInitialHydrationScriptTags()!
+      const rawHtmlScripts = scripts.before.map((s) => s.children).join('\n')
+
+      expect(rawHtmlScripts).not.toContain(`"${localeRoute.id}"`)
+      expect(rawHtmlScripts).not.toContain(`"${galleryRoute.id}"`)
+      expect(rawHtmlScripts).toContain(
+        `"${dehydrateSsrMatchId(localeRoute.id)}"`,
+      )
+      expect(rawHtmlScripts).toContain(
+        `"${dehydrateSsrMatchId(galleryRoute.id)}"`,
+      )
+
+      const dehydratedManifest = parseSerializedRouter(scripts).manifest!
+      expect(Object.keys(dehydratedManifest.routes)).toEqual([
+        '__root__',
+        dehydrateSsrMatchId(localeRoute.id),
+        dehydrateSsrMatchId(galleryRoute.id),
+      ])
+    } finally {
+      router.serverSsr?.cleanup()
+    }
   })
 
   test('preserves script format when dehydrating the manifest', async () => {
@@ -396,9 +463,9 @@ describe('attachRouterServerSsrUtils manifest dehydration', () => {
           : asset.href === '/assets/shared.css',
       ),
     ).toBe(false)
-    expect(dehydratedManifest.routes['/']?.preloads).toEqual([
-      '/assets/index.js',
-    ])
+    expect(
+      dehydratedManifest.routes[dehydrateSsrMatchId('/')]?.preloads,
+    ).toEqual(['/assets/index.js'])
   })
 
   test('memoizes prepared inline CSS while composing request assets freshly', async () => {
@@ -537,12 +604,12 @@ describe('attachRouterServerSsrUtils manifest dehydration', () => {
         crossOrigin: 'anonymous',
       },
     ])
-    expect(dehydratedManifest.routes['/']?.css).toEqual([
+    expect(dehydratedManifest.routes[dehydrateSsrMatchId('/')]?.css).toEqual([
       '/assets/index-linked.css',
     ])
-    expect(dehydratedManifest.routes['/']?.preloads).toEqual([
-      '/assets/index.js',
-    ])
+    expect(
+      dehydratedManifest.routes[dehydrateSsrMatchId('/')]?.preloads,
+    ).toEqual(['/assets/index.js'])
   })
 
   test('omits descendant assets past a terminal parent boundary', async () => {
@@ -592,6 +659,8 @@ describe('attachRouterServerSsrUtils manifest dehydration', () => {
     expect(scripts).toBeDefined()
     const dehydratedManifest = parseSerializedRouter(scripts!).manifest!
 
-    expect(dehydratedManifest.routes[childRoute.id]).toBeUndefined()
+    expect(
+      dehydratedManifest.routes[dehydrateSsrMatchId(childRoute.id)],
+    ).toBeUndefined()
   })
 })
