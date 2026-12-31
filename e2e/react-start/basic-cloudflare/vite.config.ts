@@ -12,8 +12,11 @@ export default defineConfig({
     tanstackStart({
       prerender: {
         enabled: true,
-        filter: (page) => page.path === '/static',
+        filter: (page) =>
+          page.path === '/static' || page.prerender?.outputPath === '/_shell',
       },
+      // Only adds the shell. The server still renders each URL.
+      spa: { enabled: true },
     }),
     viteReact(),
   ],

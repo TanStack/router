@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
@@ -30,6 +30,16 @@ test('prerender with Cloudflare Workers runtime', async ({ page }) => {
   await expect(page.getByTestId('static-content')).toHaveText(
     'The value is Hello from Cloudflare',
   )
+})
+
+// Issue #7740
+test('the shell for SPA mode does not contain a page', () => {
+  const shell = readFileSync(
+    join(process.cwd(), 'dist', 'client', '_shell.html'),
+    'utf8',
+  )
+  expect(shell).toContain('Home</a>')
+  expect(shell).not.toContain('Welcome Home!!!')
 })
 
 test('the built Cloudflare app passes a deployment dry run', () => {

@@ -6,7 +6,7 @@ import {
   ENTRY_POINTS,
   START_ENVIRONMENT_NAMES,
 } from '../constants'
-import { getBundlerOptions } from '../utils'
+import { getBundlerOptions, getShellEnv } from '../utils'
 import type { CompileStartFrameworkOptions } from '../types'
 import type { ResolvedStartEntryPlan } from '../planning'
 import type * as vite from 'vite'
@@ -186,9 +186,10 @@ export function createViteDefineConfig(opts: {
   return {
     ...defineReplaceEnv('TSS_SERVER_FN_BASE', opts.serverFnBase),
     ...defineReplaceEnv('TSS_ROUTER_BASEPATH', opts.routerBasepath),
-    ...(opts.command === 'serve'
-      ? defineReplaceEnv('TSS_SHELL', opts.spaEnabled ? 'true' : 'false')
-      : {}),
+    ...defineReplaceEnv(
+      'TSS_SHELL',
+      getShellEnv(opts.spaEnabled, opts.command === 'serve'),
+    ),
     ...defineReplaceEnv(
       'TSS_DEV_SERVER',
       opts.command === 'serve' ? 'true' : 'false',
