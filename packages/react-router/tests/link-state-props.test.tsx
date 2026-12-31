@@ -592,3 +592,44 @@ test.each([
     }
   },
 )
+
+test.each([false, true])(
+  'a disabled Link keeps the role that it is given (server: %s)',
+  (server) => {
+    const router = createRouter({
+      routeTree: createRootRoute(),
+      history: createMemoryHistory(),
+      isServer: server,
+    })
+    disposers.push(router.history.destroy)
+    const tree = (
+      <RouterContextProvider router={router}>
+        <Link to="/" disabled>
+          Plain
+        </Link>
+        <Link to="/" disabled role="menuitem">
+          Item
+        </Link>
+        <Link to="/" disabled activeProps={{ role: 'tab' }}>
+          Tab
+        </Link>
+        <Link to="/" disabled role={undefined}>
+          Undefined
+        </Link>
+      </RouterContextProvider>
+    )
+    const container = server
+      ? document.createElement('div')
+      : render(tree).container
+    if (server) {
+      container.innerHTML = renderToString(tree)
+    }
+    const links = [...container.querySelectorAll('a')]
+    expect(links.map((link) => link.getAttribute('role'))).toEqual([
+      'link',
+      'menuitem',
+      'tab',
+      'link',
+    ])
+  },
+)

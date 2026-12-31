@@ -216,7 +216,7 @@ export const MatchInner = React.memo(function MatchInnerImpl({
     params: match._strictParams,
     search: match._strictSearch,
   })
-  const key = remountDeps ? JSON.stringify(remountDeps) : undefined
+  const key = JSON.stringify(remountDeps)
   const Comp = route.options.component ?? router.options.defaultComponent
   const out = React.useMemo(
     () => (Comp ? <Comp key={key} /> : <Outlet />),

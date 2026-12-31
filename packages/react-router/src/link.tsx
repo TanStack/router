@@ -466,7 +466,7 @@ function applyLinkState(
   }
   props.target = target
   if (linkDisabled) {
-    props.role = 'link'
+    props.role ??= 'link'
     props['aria-disabled'] = true
   }
   if (isActive) {

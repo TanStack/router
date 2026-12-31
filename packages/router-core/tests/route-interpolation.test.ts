@@ -78,7 +78,7 @@ describe.each([false, true])(
       ['/items/Pre{-$id}Suffix/$lang', { lang: 'en' }, '/items/en'],
       ['/files/$', { _splat: 'docs/a b/100%' }, '/files/docs/a%20b/100%25'],
       ['/files/$', { _splat: '' }, '/files', true],
-      ['/files/Pre{$}Suffix/', { _splat: 'a/b' }, '/files/Prea/bSuffix//'],
+      ['/files/Pre{$}Suffix/', { _splat: 'a/b' }, '/files/Prea/bSuffix/'],
       ['/files/$/child', { _splat: 'a/b' }, '/files/a/b'],
       [
         '/{-$lang}/files/{$}.txt',
@@ -217,11 +217,31 @@ test.each([false, true])(
       '/files/pre{$}.txt',
     ]) {
       expect(interpolatePath(path, segments, { _splat: 'a/b' })).toBe(
-        path.endsWith('/') ? '/files/prea/b.txt//' : '/files/prea/b.txt',
+        path.endsWith('/') ? '/files/prea/b.txt/' : '/files/prea/b.txt',
       )
     }
   },
 )
+
+test.each([
+  ['/files/{$}.json', 'a/b', '/files/a/b.json/'],
+  ['/docs/{$}', 'intro', '/docs/intro/'],
+  ['/docs/{$}', '', '/docs/'],
+  ['/docs/$', 'intro', '/docs/intro/'],
+])('a splat ends with one slash: %s with "%s"', (path, _splat, pathname) => {
+  const root = new BaseRootRoute({})
+  const route = new BaseRoute({ getParentRoute: () => root, path })
+  const history = createMemoryHistory({ initialEntries: ['/'] })
+  const router = createTestRouter({
+    routeTree: root.addChildren([route]),
+    history,
+    trailingSlash: 'always',
+  })
+  expect(
+    router.buildLocation({ to: path, params: { _splat } } as any).pathname,
+  ).toBe(pathname)
+  history.destroy()
+})
 
 test.each([false, true])(
   'preserves inherited wildcard tails (server: %s)',

@@ -478,6 +478,54 @@ test('matchRoute resolves a relative path without from at the root', async () =>
   })
 })
 
+test('matchRoute builds the link from the location that it compares it with', async () => {
+  let finishGuard: (() => void) | undefined
+  const root = new BaseRootRoute({
+    validateSearch: (search: Record<string, unknown>) => ({
+      tab: String(search.tab),
+    }),
+    search: { middlewares: [retainSearchParams(['tab'])] },
+  })
+  const items = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/items',
+    beforeLoad: ({ search }) =>
+      search.tab === 'b'
+        ? new Promise<void>((resolve) => {
+            finishGuard = resolve
+          })
+        : undefined,
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([items]),
+    history: createMemoryHistory({ initialEntries: ['/items?tab=a'] }),
+  })
+  await router.load()
+  const navigation = router.navigate({ to: '/items', search: { tab: 'b' } })
+  await vi.waitFor(() => expect(finishGuard).toBeDefined())
+  expect(router.state.status).toBe('pending')
+
+  // The link has no tab of its own.
+  for (const search of [undefined, (prev: object) => prev, true]) {
+    const link = { to: '/items', search } as any
+    expect(router.matchRoute(link)).toEqual({})
+    expect(router.matchRoute(link, { pending: true })).toEqual({})
+  }
+  // The page on screen still shows the first tab.
+  const first = { to: '/items', search: { tab: 'a' } } as any
+  const second = { to: '/items', search: { tab: 'b' } } as any
+  expect(router.matchRoute(first)).toEqual({})
+  expect(router.matchRoute(first, { pending: true })).toBe(false)
+  expect(router.matchRoute(second)).toBe(false)
+  expect(router.matchRoute(second, { pending: true })).toEqual({})
+
+  finishGuard!()
+  await navigation
+  expect(router.matchRoute({ to: '/items' } as any)).toEqual({})
+  expect(router.matchRoute(first)).toBe(false)
+  expect(router.matchRoute(second)).toEqual({})
+})
+
 test('the context of the last load is neither handed to guards nor lost for readers', async () => {
   const seen: Array<unknown> = []
   const root = new BaseRootRoute({
