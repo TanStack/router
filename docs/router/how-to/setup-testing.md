@@ -1,984 +1,669 @@
-# How to Set Up Testing with Code-Based Routing
+---
+title: How to Set Up Testing with Code-Based Routing
+---
 
-This guide covers setting up comprehensive testing for TanStack Router applications that use code-based routing, including unit tests, integration tests, and end-to-end testing strategies.
+This guide sets up [Vitest](https://vitest.dev/guide/) and [React Testing Library](https://testing-library.com/docs/react-testing-library/intro/) for an app with code-based routes. It shows how to test pages, links, search params, loaders, redirects and single components.
+
+> **Using File-Based Routing?** Start with [How to Test File-Based Routing](./test-file-based-routing.md). Only the setup differs, the tests are the same.
+
+> **Using TanStack Start?** Start's Vite plugin has to compile your tests. See [Testing](../../start/framework/react/guide/testing.md) in the Start docs.
 
 ## Quick Start
 
-Set up testing by configuring your test framework (Vitest/Jest), creating router test utilities, and implementing patterns for testing navigation, route components, and data loading with manually defined routes.
+Open your real route tree at a URL, use the page like a visitor, and check what is on the screen:
 
-> **Using File-Based Routing?** See [How to Test File-Based Routing](./test-file-based-routing.md) for patterns specific to file-based routing applications.
+```tsx
+test('a link leads to the posts', async () => {
+  const { router, user } = renderApp('/')
+
+  await user.click(await screen.findByRole('link', { name: 'Posts' }))
+
+  expect(
+    await screen.findByRole('heading', { name: 'Posts, page 1' }),
+  ).toBeInTheDocument()
+  expect(router.state.location.pathname).toBe('/posts')
+})
+```
+
+`renderApp` is a small helper that you write in step 3. It creates a router with a memory history, which takes the place of the browser's address bar. You don't need to mock the router.
 
 ---
 
-## Configure Test Framework
+## 1. Set Up Vitest
 
-### 1. Install Dependencies
-
-For **Vitest** (recommended):
+Install the packages:
 
 ```bash
-npm install -D vitest @testing-library/react @testing-library/jest-dom @testing-library/user-event jsdom
+npm install -D vitest jsdom @testing-library/react @testing-library/dom @testing-library/jest-dom @testing-library/user-event
 ```
 
-For **Jest**:
+Create the configuration:
 
-```bash
-npm install -D jest @testing-library/react @testing-library/jest-dom @testing-library/user-event jest-environment-jsdom
-```
-
-### 2. Configure Vitest
-
-Create `vitest.config.ts`:
-
-```ts
+```ts title="vitest.config.ts"
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   plugins: [react()],
   test: {
+    dir: './src',
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
-    typecheck: { enabled: true },
-    watch: false,
   },
 })
 ```
 
-### 3. Create Test Setup
+`dir` keeps Vitest away from the browser tests of step 10. Without it, Vitest runs them as well and fails with `Playwright Test did not expect test() to be called here`.
 
-Create `src/test/setup.ts`:
+Create the setup file, which runs before every test file:
 
-```ts
+```ts title="src/test/setup.ts"
 import '@testing-library/jest-dom/vitest'
-
-// @ts-expect-error
-global.IS_REACT_ACT_ENVIRONMENT = true
-```
-
----
-
-## Code-Based Router Testing Patterns
-
-The following patterns are specifically designed for applications using code-based routing where you manually create routes with `createRoute()` and build route trees programmatically.
-
-### 1. TanStack Router Internal Pattern (Recommended)
-
-The TanStack Router team uses this pattern internally for testing router components:
-
-```tsx
-import { beforeEach, afterEach, describe, expect, test, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
-import {
-  RouterProvider,
-  createBrowserHistory,
-  createRootRoute,
-  createRoute,
-  createRouter,
-} from '@tanstack/react-router'
-import type { RouterHistory } from '@tanstack/react-router'
-
-let history: RouterHistory
-
-beforeEach(() => {
-  history = createBrowserHistory()
-  expect(window.location.pathname).toBe('/')
-})
+import { cleanup } from '@testing-library/react'
+import { afterEach, vi } from 'vitest'
 
 afterEach(() => {
-  history.destroy()
-  window.history.replaceState(null, 'root', '/')
-  vi.clearAllMocks()
-  vi.resetAllMocks()
   cleanup()
 })
 
-describe('Router Component Testing', () => {
-  test('should render route component', async () => {
-    const rootRoute = createRootRoute()
-    const indexRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/',
-      component: () => <h1>IndexTitle</h1>,
-    })
+// The router scrolls to the top after a navigation. jsdom cannot scroll.
+window.scrollTo = vi.fn()
+```
 
-    const routeTree = rootRoute.addChildren([indexRoute])
-    const router = createRouter({ routeTree, history })
+`cleanup` removes the rendered app after each test. Without it, a test also finds the links and headings of the test before.
 
-    render(<RouterProvider router={router} />)
+## 2. Export the Route Tree
 
-    expect(await screen.findByText('IndexTitle')).toBeInTheDocument()
+Every test creates its own router, so export the route tree as well as the router. If your routes use a router context, export its type, too. This is the app that the tests of this guide open:
+
+```tsx title="src/router.tsx"
+import {
+  Link,
+  Outlet,
+  createRootRouteWithContext,
+  createRoute,
+  createRouter,
+} from '@tanstack/react-router'
+
+export interface RouterContext {
+  user: { name: string } | null
+}
+
+const rootRoute = createRootRouteWithContext<RouterContext>()({
+  component: () => (
+    <>
+      <nav>
+        <Link to="/">Home</Link>
+        <Link to="/posts" search={{ page: 1 }}>
+          Posts
+        </Link>
+      </nav>
+      <Outlet />
+    </>
+  ),
+  notFoundComponent: () => <h1>Page not found</h1>,
+})
+
+const homeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/',
+  component: () => <h1>Home</h1>,
+})
+
+const postsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/posts',
+  validateSearch: (search) => ({ page: Number(search.page) || 1 }),
+  component: PostsPage,
+})
+
+function PostsPage() {
+  const { page } = postsRoute.useSearch()
+  return (
+    <>
+      <h1>Posts, page {page}</h1>
+      <Link from="/posts" search={{ page: page + 1 }}>
+        Next page
+      </Link>
+    </>
+  )
+}
+
+export const routeTree = rootRoute.addChildren([homeRoute, postsRoute])
+
+export const router = createRouter({ routeTree, context: { user: null } })
+
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: typeof router
+  }
+}
+```
+
+## 3. Write a Helper That Opens the App
+
+```tsx title="src/test/render-app.tsx"
+import { render } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import {
+  RouterProvider,
+  createMemoryHistory,
+  createRouter,
+} from '@tanstack/react-router'
+import { routeTree } from '../router'
+import type { RouterContext } from '../router'
+
+/** Opens the app at a URL, like a visitor who follows a link to it. */
+export function renderApp(
+  url: string,
+  context: RouterContext = { user: null },
+) {
+  const router = createRouter({
+    routeTree,
+    context,
+    history: createMemoryHistory({ initialEntries: [url] }),
+    // Show pending components at once, and only as long as something loads.
+    defaultPendingMs: 0,
+    defaultPendingMinMs: 0,
   })
+  render(<RouterProvider router={router} />)
+
+  return { router, user: userEvent.setup() }
+}
+```
+
+The two pending options keep the tests fast. By default, a pending component appears after one second and then stays for at least half a second. With `0` for both, it appears at once and leaves as soon as the data is there. Always set both: with `defaultPendingMs: 0` alone, every loader of a route with a pending component takes at least half a second.
+
+If your app passes more options to `createRouter`, for example `defaultErrorComponent`, pass them here, too.
+
+## 4. Test Pages and Links
+
+```tsx title="src/test/navigation.test.tsx"
+import { screen } from '@testing-library/react'
+import { expect, test } from 'vitest'
+import { renderApp } from './render-app'
+
+test('opens the home page', async () => {
+  renderApp('/')
+
+  expect(
+    await screen.findByRole('heading', { name: 'Home' }),
+  ).toBeInTheDocument()
+})
+
+test('a link leads to the posts', async () => {
+  const { router, user } = renderApp('/')
+
+  await user.click(await screen.findByRole('link', { name: 'Posts' }))
+
+  expect(
+    await screen.findByRole('heading', { name: 'Posts, page 1' }),
+  ).toBeInTheDocument()
+  expect(router.state.location.pathname).toBe('/posts')
+})
+
+test('an unknown URL shows the not-found page', async () => {
+  renderApp('/unknown')
+
+  expect(
+    await screen.findByRole('heading', { name: 'Page not found' }),
+  ).toBeInTheDocument()
 })
 ```
 
-### 2. Alternative: Router Test Utilities (For Simpler Cases)
+Run the tests with `npx vitest`. In a terminal, it keeps running and repeats the affected tests after every change. `npx vitest run` runs them once.
 
-Create `src/test/router-utils.tsx`:
+The router loads a route before it renders it, so the page is not there yet when `render` returns. Use `findBy…` for the first query of a test and after every navigation, because it waits. `getBy…` looks only once.
 
-```tsx
-import React from 'react'
-import { render, RenderOptions } from '@testing-library/react'
-import {
-  createRouter,
-  createRootRoute,
-  createRoute,
-  RouterProvider,
-  Outlet,
-} from '@tanstack/react-router'
-import { createMemoryHistory } from '@tanstack/react-router'
+Test a button that calls `navigate()` in the same way: click it and look for the new page. To change the page without a click, call `await router.navigate({ to: '/posts' })` in the test.
 
-// Create a root route for testing
-const rootRoute = createRootRoute({
-  component: () => <Outlet />,
+## 5. Test Search Params
+
+The posts page reads its number from the URL, and its link changes it. Open the page with search params to test both:
+
+```tsx title="src/test/search.test.tsx"
+import { screen } from '@testing-library/react'
+import { expect, test } from 'vitest'
+import { renderApp } from './render-app'
+
+test('the link to the next page changes the URL', async () => {
+  const { router, user } = renderApp('/posts?page=2')
+
+  await user.click(await screen.findByRole('link', { name: 'Next page' }))
+
+  expect(
+    await screen.findByRole('heading', { name: 'Posts, page 3' }),
+  ).toBeInTheDocument()
+  expect(router.state.location.search).toEqual({ page: 3 })
 })
 
-// Test router factory
-export function createTestRouter(routes: any[], initialLocation = '/') {
-  const routeTree = rootRoute.addChildren(routes)
+test('an invalid page falls back to the first one', async () => {
+  renderApp('/posts?page=abc')
 
+  expect(
+    await screen.findByRole('heading', { name: 'Posts, page 1' }),
+  ).toBeInTheDocument()
+})
+```
+
+## 6. Test Loaders
+
+Mock the function that fetches the data and let the loader itself run. Then the test also covers the params, the pending component and the error component of the route. This function fetches a post:
+
+```ts title="src/api.ts"
+export interface Post {
+  id: string
+  title: string
+}
+
+export async function fetchPost(id: string): Promise<Post> {
+  const response = await fetch(`https://api.example.com/posts/${id}`)
+  if (!response.ok) {
+    throw new Error('Post not found')
+  }
+  return response.json()
+}
+```
+
+Load it in a new route, and add the route to the route tree of step 2:
+
+```tsx title="src/router.tsx"
+import { fetchPost } from './api'
+
+const postRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/posts/$postId',
+  loader: ({ params }) => fetchPost(params.postId),
+  component: PostPage,
+  pendingComponent: () => <p>Loading the post...</p>,
+  errorComponent: ({ error }) => (
+    <p role="alert">{error instanceof Error ? error.message : String(error)}</p>
+  ),
+})
+
+function PostPage() {
+  const post = postRoute.useLoaderData()
+  return <h1>{post.title}</h1>
+}
+
+export const routeTree = rootRoute.addChildren([
+  homeRoute,
+  postsRoute,
+  postRoute,
+])
+```
+
+Each test decides what the mocked function returns:
+
+```tsx title="src/test/post.test.tsx"
+import { screen } from '@testing-library/react'
+import { expect, test, vi } from 'vitest'
+import { fetchPost } from '../api'
+import { renderApp } from './render-app'
+
+// Replaces every function that the module exports with a mock.
+vi.mock('../api')
+
+test('shows the post that the loader fetches', async () => {
+  vi.mocked(fetchPost).mockResolvedValue({ id: '7', title: 'Hello Router' })
+  renderApp('/posts/7')
+
+  expect(
+    await screen.findByRole('heading', { name: 'Hello Router' }),
+  ).toBeInTheDocument()
+  expect(fetchPost).toHaveBeenCalledWith('7')
+})
+
+test('shows the pending component while the loader runs', async () => {
+  vi.mocked(fetchPost).mockReturnValue(new Promise(() => {}))
+  renderApp('/posts/7')
+
+  expect(await screen.findByText('Loading the post...')).toBeInTheDocument()
+})
+
+test('shows the error component when the loader fails', async () => {
+  vi.mocked(fetchPost).mockRejectedValue(new Error('Post not found'))
+  renderApp('/posts/7')
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Post not found')
+})
+```
+
+The last test passes, but it also prints the error to the console.
+
+## 7. Test Redirects
+
+The account page sends visitors without an account to the login page. Import `redirect` from `@tanstack/react-router`, too, and add both routes:
+
+```tsx title="src/router.tsx"
+const accountRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/account',
+  beforeLoad: ({ context }) => {
+    if (!context.user) {
+      throw redirect({ to: '/login' })
+    }
+    return { user: context.user }
+  },
+  component: AccountPage,
+})
+
+function AccountPage() {
+  const { user } = accountRoute.useRouteContext()
+  return <h1>Hello {user.name}</h1>
+}
+
+const loginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/login',
+  component: () => <h1>Log in</h1>,
+})
+
+export const routeTree = rootRoute.addChildren([
+  homeRoute,
+  postsRoute,
+  postRoute,
+  accountRoute,
+  loginRoute,
+])
+```
+
+The router context is the second argument of `renderApp`, so a test can sign in a user without a mock:
+
+```tsx title="src/test/account.test.tsx"
+import { screen } from '@testing-library/react'
+import { expect, test } from 'vitest'
+import { renderApp } from './render-app'
+
+test('sends visitors without an account to the login page', async () => {
+  const { router } = renderApp('/account')
+
+  expect(
+    await screen.findByRole('heading', { name: 'Log in' }),
+  ).toBeInTheDocument()
+  expect(router.state.location.pathname).toBe('/login')
+})
+
+test('shows the account of the user', async () => {
+  renderApp('/account', { user: { name: 'Ada' } })
+
+  expect(
+    await screen.findByRole('heading', { name: 'Hello Ada' }),
+  ).toBeInTheDocument()
+})
+```
+
+## 8. Test Routes That Use TanStack Query
+
+Suppose your app also uses [TanStack Query](../integrations/query.md) (`@tanstack/react-query`): the loader of step 6 fills its cache, and the page reads from it. The router gets the `QueryClient` through its context:
+
+```tsx title="src/router.tsx"
+import {
+  QueryClient,
+  queryOptions,
+  useSuspenseQuery,
+} from '@tanstack/react-query'
+
+export interface RouterContext {
+  user: { name: string } | null
+  queryClient: QueryClient
+}
+
+const postOptions = (postId: string) =>
+  queryOptions({
+    queryKey: ['posts', postId],
+    queryFn: () => fetchPost(postId),
+  })
+
+const postRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/posts/$postId',
+  loader: ({ context, params }) =>
+    context.queryClient.query({
+      ...postOptions(params.postId),
+      // Use the cached post if there is one.
+      staleTime: 'static',
+    }),
+  component: PostPage,
+  pendingComponent: () => <p>Loading the post...</p>,
+  errorComponent: ({ error }) => (
+    <p role="alert">{error instanceof Error ? error.message : String(error)}</p>
+  ),
+})
+
+function PostPage() {
+  const { postId } = postRoute.useParams()
+  const { data: post } = useSuspenseQuery(postOptions(postId))
+  return <h1>{post.title}</h1>
+}
+
+export const queryClient = new QueryClient()
+
+export const router = createRouter({
+  routeTree,
+  context: { user: null, queryClient },
+})
+```
+
+Your app passes the same `queryClient` to a `<QueryClientProvider>` around the `<RouterProvider>`.
+
+Give every test its own `QueryClient`. Otherwise it gets the cached data of the test before:
+
+```tsx title="src/test/render-app.tsx"
+import { render } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  RouterProvider,
+  createMemoryHistory,
+  createRouter,
+} from '@tanstack/react-router'
+import { routeTree } from '../router'
+import type { RouterContext } from '../router'
+
+/** Opens the app at a URL, like a visitor who follows a link to it. */
+export function renderApp(
+  url: string,
+  context: Omit<RouterContext, 'queryClient'> = { user: null },
+) {
+  const queryClient = new QueryClient({
+    // A failed request shows its error at once.
+    defaultOptions: { queries: { retry: false } },
+  })
   const router = createRouter({
     routeTree,
-    history: createMemoryHistory({
-      initialEntries: [initialLocation],
-    }),
+    context: { ...context, queryClient },
+    history: createMemoryHistory({ initialEntries: [url] }),
+    defaultPendingMs: 0,
+    defaultPendingMinMs: 0,
   })
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+
+  return { router, user: userEvent.setup() }
+}
+```
+
+Turn off retries as well. `useSuspenseQuery` and `useQuery` repeat a failed request three times with growing pauses, so a test of their error would time out. The tests of step 6 stay as they are.
+
+## 9. Test a Single Component
+
+A component with a `<Link>` or a router hook needs a router around it, but none of your routes. Render it as the root route of a small router:
+
+```tsx title="src/test/render-with-router.tsx"
+import { render } from '@testing-library/react'
+import {
+  RouterProvider,
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+} from '@tanstack/react-router'
+import type { ReactNode } from 'react'
+
+/** Renders a component that needs a router, but none of your routes. */
+export function renderWithRouter(ui: ReactNode) {
+  const router = createRouter({
+    routeTree: createRootRoute({ component: () => ui }),
+    history: createMemoryHistory(),
+  })
+  render(<RouterProvider router={router} />)
 
   return router
 }
-
-// Wrapper component for testing
-interface RouterWrapperProps {
-  children: React.ReactNode
-  router: any
-}
-
-function RouterWrapper({ children, router }: RouterWrapperProps) {
-  return <RouterProvider router={router}>{children}</RouterProvider>
-}
-
-// Custom render function with router
-interface RenderWithRouterOptions extends Omit<RenderOptions, 'wrapper'> {
-  router?: any
-  initialLocation?: string
-  routes?: any[]
-}
-
-export function renderWithRouter(
-  ui: React.ReactElement,
-  {
-    router,
-    initialLocation = '/',
-    routes = [],
-    ...renderOptions
-  }: RenderWithRouterOptions = {},
-) {
-  if (!router && routes.length > 0) {
-    router = createTestRouter(routes, initialLocation)
-  }
-
-  if (!router) {
-    throw new Error(
-      'Router is required. Provide either a router or routes array.',
-    )
-  }
-
-  function Wrapper({ children }: { children: React.ReactNode }) {
-    return <RouterWrapper router={router}>{children}</RouterWrapper>
-  }
-
-  return {
-    ...render(ui, { wrapper: Wrapper, ...renderOptions }),
-    router,
-  }
-}
 ```
 
-### 2. Mock Route Factory
+```tsx title="src/components/PostLink.tsx"
+import { Link } from '@tanstack/react-router'
+import type { Post } from '../api'
 
-Create `src/test/mock-routes.tsx`:
-
-```tsx
-import { createRoute } from '@tanstack/react-router'
-import { rootRoute } from './router-utils'
-
-export const createMockRoute = (
-  path: string,
-  component: React.ComponentType,
-  options: any = {},
-) => {
-  return createRoute({
-    getParentRoute: () => rootRoute,
-    path,
-    component,
-    ...options,
-  })
-}
-
-// Common test components
-export function TestComponent({ title = 'Test' }: { title?: string }) {
-  return <div data-testid="test-component">{title}</div>
-}
-
-export function LoadingComponent() {
-  return <div data-testid="loading">Loading...</div>
-}
-
-export function ErrorComponent({ error }: { error: unknown }) {
+export function PostLink({ post }: { post: Post }) {
   return (
-    <div data-testid="error">
-      Error: {error instanceof Error ? error.message : String(error)}
-    </div>
+    <Link to="/posts/$postId" params={{ postId: post.id }}>
+      {post.title}
+    </Link>
   )
 }
 ```
 
----
-
-## Test Code-Based Route Components
-
-### 1. Basic Component Testing
-
-```tsx
-import { describe, it, expect } from 'vitest'
+```tsx title="src/components/PostLink.test.tsx"
 import { screen } from '@testing-library/react'
-import { createRoute } from '@tanstack/react-router'
-import {
-  renderWithRouter,
-  rootRoute,
-  TestComponent,
-} from '../test/router-utils'
+import { expect, test } from 'vitest'
+import { renderWithRouter } from '../test/render-with-router'
+import { PostLink } from './PostLink'
 
-describe('Code-Based Route Component Testing', () => {
-  it('should render route component', () => {
-    const testRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/',
-      component: TestComponent,
-    })
+test('links to the post', async () => {
+  renderWithRouter(<PostLink post={{ id: '7', title: 'Hello Router' }} />)
 
-    renderWithRouter(<div />, {
-      routes: [testRoute],
-      initialLocation: '/',
-    })
-
-    expect(screen.getByTestId('test-component')).toBeInTheDocument()
-  })
-
-  it('should render component with props from route context', () => {
-    function ComponentWithContext() {
-      const { title } = Route.useLoaderData()
-      return <div data-testid="context-component">{title}</div>
-    }
-
-    const contextRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/context',
-      component: ComponentWithContext,
-      loader: () => ({ title: 'From Context' }),
-    })
-
-    renderWithRouter(<div />, {
-      routes: [contextRoute],
-      initialLocation: '/context',
-    })
-
-    expect(screen.getByText('From Context')).toBeInTheDocument()
-  })
+  expect(
+    await screen.findByRole('link', { name: 'Hello Router' }),
+  ).toHaveAttribute('href', '/posts/7')
 })
 ```
 
-### 2. Testing Route Parameters
+A component that reads the params or the data of a route needs this route. Test it with `renderApp` on a URL of the route.
 
-```tsx
-import { describe, it, expect } from 'vitest'
-import { screen } from '@testing-library/react'
-import { createRoute } from '@tanstack/react-router'
-import { renderWithRouter, rootRoute } from '../test/router-utils'
+## 10. Test in a Real Browser
 
-describe('Route Parameters', () => {
-  it('should handle route params correctly', () => {
-    function UserProfile() {
-      const { userId } = Route.useParams()
-      return <div data-testid="user-profile">User: {userId}</div>
-    }
+jsdom has no layout, cannot scroll and does not run your production build. Test these things and the browser's Back button with [Playwright](https://playwright.dev/docs/intro):
 
-    const userRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/users/$userId',
-      component: UserProfile,
-    })
-
-    renderWithRouter(<div />, {
-      routes: [userRoute],
-      initialLocation: '/users/123',
-    })
-
-    expect(screen.getByText('User: 123')).toBeInTheDocument()
-  })
-
-  it('should handle search params correctly', () => {
-    function SearchPage() {
-      const { q, page } = Route.useSearch()
-      return (
-        <div data-testid="search-results">
-          Query: {q}, Page: {page}
-        </div>
-      )
-    }
-
-    const searchRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/search',
-      component: SearchPage,
-      validateSearch: (search) => ({
-        q: (search.q as string) || '',
-        page: Number(search.page) || 1,
-      }),
-    })
-
-    renderWithRouter(<div />, {
-      routes: [searchRoute],
-      initialLocation: '/search?q=react&page=2',
-    })
-
-    expect(screen.getByText('Query: react, Page: 2')).toBeInTheDocument()
-  })
-})
+```bash
+npm install -D @playwright/test
+npx playwright install chromium
 ```
 
----
-
-## Test Navigation
-
-### 1. Testing Link Components
-
-```tsx
-import { describe, it, expect } from 'vitest'
-import { screen, fireEvent } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
-import { Link, createRoute } from '@tanstack/react-router'
-import {
-  renderWithRouter,
-  rootRoute,
-  TestComponent,
-} from '../test/router-utils'
-
-describe('Code-Based Route Navigation', () => {
-  it('should navigate when link is clicked', async () => {
-    const user = userEvent.setup()
-
-    function HomePage() {
-      return (
-        <div>
-          <h1>Home</h1>
-          <Link to="/about" data-testid="about-link">
-            About
-          </Link>
-        </div>
-      )
-    }
-
-    function AboutPage() {
-      return <h1>About Page</h1>
-    }
-
-    const homeRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/',
-      component: HomePage,
-    })
-
-    const aboutRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/about',
-      component: AboutPage,
-    })
-
-    const { router } = renderWithRouter(<div />, {
-      routes: [homeRoute, aboutRoute],
-      initialLocation: '/',
-    })
-
-    // Initial state
-    expect(screen.getByText('Home')).toBeInTheDocument()
-    expect(router.state.location.pathname).toBe('/')
-
-    // Click link
-    await user.click(screen.getByTestId('about-link'))
-
-    // Check navigation
-    expect(screen.getByText('About Page')).toBeInTheDocument()
-    expect(router.state.location.pathname).toBe('/about')
-  })
-
-  it('should navigate programmatically', async () => {
-    function NavigationTest() {
-      const navigate = Route.useNavigate()
-
-      const handleNavigate = () => {
-        navigate({ to: '/dashboard', search: { tab: 'settings' } })
-      }
-
-      return (
-        <div>
-          <h1>Navigation Test</h1>
-          <button onClick={handleNavigate} data-testid="navigate-btn">
-            Go to Dashboard
-          </button>
-        </div>
-      )
-    }
-
-    const testRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/',
-      component: NavigationTest,
-    })
-
-    const dashboardRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/dashboard',
-      component: () => <h1>Dashboard</h1>,
-      validateSearch: (search) => ({
-        tab: (search.tab as string) || 'general',
-      }),
-    })
-
-    const { router } = renderWithRouter(<div />, {
-      routes: [testRoute, dashboardRoute],
-      initialLocation: '/',
-    })
-
-    await userEvent.click(screen.getByTestId('navigate-btn'))
-
-    expect(router.state.location.pathname).toBe('/dashboard')
-    expect(router.state.location.search).toEqual({ tab: 'settings' })
-  })
-})
-```
-
-### 2. Testing Route Guards
-
-```tsx
-import { describe, it, expect } from 'vitest'
-import { screen } from '@testing-library/react'
-import { createRoute, redirect } from '@tanstack/react-router'
-import { renderWithRouter, rootRoute } from '../test/router-utils'
-
-describe('Code-Based Route Guards', () => {
-  it('should redirect unauthenticated users', () => {
-    const mockAuth = { isAuthenticated: false }
-
-    function ProtectedPage() {
-      return <h1>Protected Content</h1>
-    }
-
-    function LoginPage() {
-      return <h1>Login Required</h1>
-    }
-
-    const protectedRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/protected',
-      component: ProtectedPage,
-      beforeLoad: ({ context }) => {
-        if (!mockAuth.isAuthenticated) {
-          throw redirect({ to: '/login' })
-        }
-      },
-    })
-
-    const loginRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/login',
-      component: LoginPage,
-    })
-
-    renderWithRouter(<div />, {
-      routes: [protectedRoute, loginRoute],
-      initialLocation: '/protected',
-    })
-
-    // Should redirect to login
-    expect(screen.getByText('Login Required')).toBeInTheDocument()
-  })
-
-  it('should allow authenticated users', () => {
-    const mockAuth = { isAuthenticated: true }
-
-    function ProtectedPage() {
-      return <h1>Protected Content</h1>
-    }
-
-    const protectedRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/protected',
-      component: ProtectedPage,
-      beforeLoad: ({ context }) => {
-        if (!mockAuth.isAuthenticated) {
-          throw redirect({ to: '/login' })
-        }
-      },
-    })
-
-    renderWithRouter(<div />, {
-      routes: [protectedRoute],
-      initialLocation: '/protected',
-    })
-
-    expect(screen.getByText('Protected Content')).toBeInTheDocument()
-  })
-})
-```
-
----
-
-## Test Data Loading
-
-### 1. Testing Loaders
-
-```tsx
-import { describe, it, expect, vi } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
-import { createRoute } from '@tanstack/react-router'
-import { renderWithRouter, rootRoute } from '../test/router-utils'
-
-describe('Code-Based Route Data Loading', () => {
-  it('should load and display data from loader', async () => {
-    const mockFetchUser = vi.fn().mockResolvedValue({
-      id: 1,
-      name: 'John Doe',
-      email: 'john@example.com',
-    })
-
-    function UserProfile() {
-      const user = Route.useLoaderData()
-      return (
-        <div data-testid="user-profile">
-          <h1>{user.name}</h1>
-          <p>{user.email}</p>
-        </div>
-      )
-    }
-
-    const userRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/users/$userId',
-      component: UserProfile,
-      loader: ({ params }) => mockFetchUser(params.userId),
-    })
-
-    renderWithRouter(<div />, {
-      routes: [userRoute],
-      initialLocation: '/users/1',
-    })
-
-    await waitFor(() => {
-      expect(screen.getByText('John Doe')).toBeInTheDocument()
-      expect(screen.getByText('john@example.com')).toBeInTheDocument()
-    })
-
-    expect(mockFetchUser).toHaveBeenCalledWith('1')
-  })
-
-  it('should handle loader errors', async () => {
-    const mockFetchUser = vi.fn().mockRejectedValue(new Error('User not found'))
-
-    function UserProfile() {
-      const user = Route.useLoaderData()
-      return <div>{user.name}</div>
-    }
-
-    function ErrorComponent({ error }: { error: unknown }) {
-      return (
-        <div data-testid="error">
-          Error: {error instanceof Error ? error.message : String(error)}
-        </div>
-      )
-    }
-
-    const userRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/users/$userId',
-      component: UserProfile,
-      loader: ({ params }) => mockFetchUser(params.userId),
-      errorComponent: ErrorComponent,
-    })
-
-    renderWithRouter(<div />, {
-      routes: [userRoute],
-      initialLocation: '/users/1',
-    })
-
-    await waitFor(() => {
-      expect(screen.getByTestId('error')).toBeInTheDocument()
-      expect(screen.getByText('Error: User not found')).toBeInTheDocument()
-    })
-  })
-})
-```
-
-### 2. Testing with React Query
-
-```tsx
-import { describe, it, expect, vi } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { createRoute } from '@tanstack/react-router'
-import { renderWithRouter, rootRoute } from '../test/router-utils'
-
-describe('React Query Integration', () => {
-  it('should work with React Query', async () => {
-    const queryClient = new QueryClient({
-      defaultOptions: {
-        queries: {
-          retry: false,
-        },
-      },
-    })
-
-    const mockFetchPosts = vi.fn().mockResolvedValue([
-      { id: 1, title: 'Post 1' },
-      { id: 2, title: 'Post 2' },
-    ])
-
-    function PostsList() {
-      const posts = Route.useLoaderData()
-      return (
-        <div data-testid="posts-list">
-          {posts.map((post: any) => (
-            <div key={post.id}>{post.title}</div>
-          ))}
-        </div>
-      )
-    }
-
-    const postsRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/posts',
-      component: PostsList,
-      loader: ({ context: { queryClient } }) =>
-        queryClient.query({
-          queryKey: ['posts'],
-          queryFn: mockFetchPosts,
-          staleTime: 'static',
-        }),
-    })
-
-    function TestWrapper({ children }: { children: React.ReactNode }) {
-      return (
-        <QueryClientProvider client={queryClient}>
-          {children}
-        </QueryClientProvider>
-      )
-    }
-
-    renderWithRouter(<div />, {
-      routes: [postsRoute],
-      initialLocation: '/posts',
-      wrapper: TestWrapper,
-    })
-
-    await waitFor(() => {
-      expect(screen.getByText('Post 1')).toBeInTheDocument()
-      expect(screen.getByText('Post 2')).toBeInTheDocument()
-    })
-  })
-})
-```
-
----
-
-## Test with Context
-
-### 1. Testing Router Context
-
-```tsx
-import { describe, it, expect } from 'vitest'
-import { screen } from '@testing-library/react'
-import {
-  createRootRouteWithContext,
-  createRoute,
-  Outlet,
-} from '@tanstack/react-router'
-
-interface RouterContext {
-  auth: {
-    user: { id: string; name: string } | null
-    isAuthenticated: boolean
-  }
-}
-
-describe('Code-Based Router Context', () => {
-  it('should provide context to routes', () => {
-    const rootRouteWithContext = createRootRouteWithContext<RouterContext>()({
-      component: () => <Outlet />,
-    })
-
-    function UserDashboard() {
-      const { auth } = Route.useRouteContext()
-      return (
-        <div data-testid="dashboard">
-          Welcome, {auth.user?.name || 'Guest'}!
-        </div>
-      )
-    }
-
-    const dashboardRoute = createRoute({
-      getParentRoute: () => rootRouteWithContext,
-      path: '/dashboard',
-      component: UserDashboard,
-    })
-
-    const mockContext = {
-      auth: {
-        user: { id: '1', name: 'John Doe' },
-        isAuthenticated: true,
-      },
-    }
-
-    const router = createRouter({
-      routeTree: rootRouteWithContext.addChildren([dashboardRoute]),
-      context: mockContext,
-      history: createMemoryHistory({
-        initialEntries: ['/dashboard'],
-      }),
-    })
-
-    render(<RouterProvider router={router} />)
-
-    expect(screen.getByText('Welcome, John Doe!')).toBeInTheDocument()
-  })
-})
-```
-
----
-
-## E2E Testing with Playwright
-
-### 1. Playwright Configuration
-
-Create `playwright.config.ts`:
-
-```ts
+```ts title="playwright.config.ts"
 import { defineConfig, devices } from '@playwright/test'
 
 export default defineConfig({
   testDir: './e2e',
-  fullyParallel: true,
-  forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : undefined,
-  reporter: 'html',
-  use: {
-    baseURL: 'http://localhost:3000',
-    trace: 'on-first-retry',
-  },
-  projects: [
-    {
-      name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
-    },
-  ],
+  use: { baseURL: 'http://localhost:4173' },
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
-    command: 'npm run dev',
-    url: 'http://localhost:3000',
-    reuseExistingServer: !process.env.CI,
+    // Test what you deploy: the built app.
+    command: 'npx vite build && npx vite preview --port 4173 --strictPort',
+    url: 'http://localhost:4173',
   },
 })
 ```
 
-### 2. E2E Test Example
+```ts title="e2e/navigation.spec.ts"
+import { expect, test } from '@playwright/test'
 
-Create `e2e/navigation.spec.ts`:
+test('Back returns to the page before', async ({ page }) => {
+  await page.goto('/posts?page=2')
+  await page.getByRole('link', { name: 'Next page' }).click()
+  await expect(page).toHaveURL('/posts?page=3')
 
-```ts
-import { test, expect } from '@playwright/test'
+  await page.goBack()
+  await expect(
+    page.getByRole('heading', { name: 'Posts, page 2' }),
+  ).toBeVisible()
+})
 
-test.describe('Code-Based Router Navigation', () => {
-  test('should navigate between pages', async ({ page }) => {
-    await page.goto('/')
-
-    // Check home page
-    await expect(page.locator('h1')).toContainText('Home')
-
-    // Navigate to about page
-    await page.click('text=About')
-    await expect(page).toHaveURL('/about')
-    await expect(page.locator('h1')).toContainText('About')
-
-    // Use browser back button
-    await page.goBack()
-    await expect(page).toHaveURL('/')
-    await expect(page.locator('h1')).toContainText('Home')
-  })
-
-  test('should handle search parameters', async ({ page }) => {
-    await page.goto('/search?q=react')
-
-    await expect(page.locator('[data-testid="search-input"]')).toHaveValue(
-      'react',
-    )
-    await expect(page).toHaveURL('/search?q=react')
-
-    // Update search
-    await page.fill('[data-testid="search-input"]', 'vue')
-    await page.press('[data-testid="search-input"]', 'Enter')
-
-    await expect(page).toHaveURL('/search?q=vue')
-  })
-
-  test('should handle authentication flow', async ({ page }) => {
-    // Try to access protected route
-    await page.goto('/dashboard')
-
-    // Should redirect to login
-    await expect(page).toHaveURL('/login')
-
-    // Login
-    await page.fill('[data-testid="username"]', 'testuser')
-    await page.fill('[data-testid="password"]', 'password')
-    await page.click('[data-testid="login-btn"]')
-
-    // Should redirect back to dashboard
-    await expect(page).toHaveURL('/dashboard')
-    await expect(page.locator('h1')).toContainText('Dashboard')
-  })
+test('a redirect replaces the URL', async ({ page }) => {
+  await page.goto('/account')
+  await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible()
+  await expect(page).toHaveURL('/login')
 })
 ```
 
----
+Run these tests with `npx playwright test`. Playwright builds and serves the app first. If something else already uses the port, it stops with an error, so you never test an old build by accident.
 
-## Code-Based Routing Testing Best Practices
+## With Solid
 
-### 1. Test Organization
+The setup and the tests are the same for Solid, except for this:
 
-```
-src/
-├── components/
-│   ├── Header.tsx
-│   └── Header.test.tsx
-├── routes/
-│   ├── posts.tsx     # Code-based route definitions
-│   ├── posts.test.tsx
-│   └── index.tsx
-├── test/
-│   ├── setup.ts
-│   ├── router-utils.tsx  # Code-based router utilities
-│   └── mock-routes.tsx   # Manual route factories
-└── __tests__/
-    ├── integration/
-    └── e2e/
-```
-
-### 2. Common Patterns
-
-```tsx
-// Mock external dependencies for code-based routes
-vi.mock('../api/users', () => ({
-  fetchUser: vi.fn(),
-  updateUser: vi.fn(),
-}))
-
-// Test utility for common code-based route setups
-export function createAuthenticatedRouter(user = mockUser) {
-  // Manually create routes for testing
-  const protectedRoutes = [
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/dashboard',
-      component: DashboardComponent,
-    }),
-  ]
-
-  return createTestRouter(protectedRoutes, {
-    context: {
-      auth: { user, isAuthenticated: true },
-    },
-  })
-}
-
-// Group related tests
-describe('User Management', () => {
-  describe('when authenticated', () => {
-    it('should show user dashboard', () => {
-      // Test implementation
-    })
-  })
-
-  describe('when not authenticated', () => {
-    it('should redirect to login', () => {
-      // Test implementation
-    })
-  })
-})
-```
-
----
+- Import from `@tanstack/solid-router` and `@tanstack/solid-query`.
+- Install `@solidjs/testing-library` in place of `@testing-library/react` and `@testing-library/dom`. `render`, `screen` and `cleanup` come from there.
+- Use the plugin `vite-plugin-solid` in `vitest.config.ts`.
+- `render` takes a function: `render(() => <RouterProvider router={router} />)`. Let `renderWithRouter` take one, too. Its parameter is `ui: () => JSX.Element`, the root route gets `component: ui`, and the test calls `renderWithRouter(() => <PostLink … />)`.
+- The hooks of the router return accessors, so your components read `post().title` in place of `post.title`.
+- With TanStack Query, read the data with `useQuery`, because Solid Query has no `useSuspenseQuery`. Give the query a `staleTime`. Without it, the page fetches the post again when it appears and leaves the document for a moment, so `toBeInTheDocument()` can fail for a heading that `findBy…` has just found.
 
 ## Common Problems
 
-### Test Environment Issues
+### A Link or Heading Is Not Found
 
-**Problem:** Tests fail with "window is not defined" errors.
-
-**Solution:** Ensure jsdom environment is configured:
-
-```ts
-// vitest.config.ts
-export default defineConfig({
-  test: {
-    environment: 'jsdom',
-  },
-})
+```
+Unable to find an accessible element with the role "link" and name "Posts"
 ```
 
-### Router Context Missing
-
-**Problem:** Components can't access router context in tests.
-
-**Solution:** Use the custom render function with router:
+The route is still loading. Wait for the element:
 
 ```tsx
-// ✅ Correct
-renderWithRouter(<Component />, { routes, initialLocation })
-
-// ❌ Wrong
-render(<Component />)
+await user.click(await screen.findByRole('link', { name: 'Posts' }))
 ```
 
-### Async Data Loading
+If `findBy…` does not find it either, look at the document that Testing Library prints below the message. It shows what your app renders instead, for example an error component or another page. `router.state.location.pathname` is the path of that page.
 
-**Problem:** Tests fail because they don't wait for data loading.
+### A Test Finds the App of the Test Before
 
-**Solution:** Use proper async testing patterns:
-
-```tsx
-await waitFor(() => {
-  expect(screen.getByText('Loaded Data')).toBeInTheDocument()
-})
 ```
+Found multiple elements with the role "link" and name "Posts"
+```
+
+The app of the test before is still in the document. A click can also go to a link of that app, and then your router stays where it is: `expected '/' to be '/posts'`. Call `cleanup()` after each test, like the setup file of step 1.
+
+### A Component Has No Router
+
+```
+Warning: useRouter must be used inside a <RouterProvider> component!
+TypeError: Cannot read properties of null (reading 'isServer')
+```
+
+The test renders a component with a `<Link>` or a router hook on its own. Use `renderWithRouter` of step 9. Children of `<RouterProvider>` don't help, because it only renders the routes of its router.
+
+### A Route Hook Finds No Match
+
+The page shows "Something went wrong!" with this error:
+
+```
+Invariant failed: Could not find an active match from "/posts/$postId"
+```
+
+The component reads from a route that is not on the screen, for example with `getRouteApi('/posts/$postId').useLoaderData()`. Open a URL of this route with `renderApp`.
+
+### Tests Are Slow
+
+A test of a route with a pending component takes half a second or longer. Set both `defaultPendingMs: 0` and `defaultPendingMinMs: 0`, see step 3.
 
 ---
 
 ## Common Next Steps
 
-After setting up code-based routing testing, you might want to:
+After setting up your tests, you might want to:
 
-- [How to Test File-Based Routing](./test-file-based-routing.md) - Specific patterns for file-based routing apps
-- [How to Set Up Basic Authentication](./setup-authentication.md) - Test authentication flows
-- [How to Debug Common Router Issues](./debug-router-issues.md) - Debug test failures
-
-<!-- TODO: Uncomment as guides are created
-- [How to Set Up Continuous Integration](./setup-ci.md)
-- [How to Optimize Test Performance](./optimize-test-performance.md)
--->
+- [Set Up Basic Authentication](./setup-authentication.md) and test who can open which page
+- [Validate Search Parameters](./validate-search-params.md) and test what happens with invalid ones
+- [Debug Router Issues](./debug-router-issues.md) that a test has found
 
 ## Related Resources
 
-- [Code-Based Routing Guide](../routing/code-based-routing.md) - Understanding code-based routing
-- [Vitest Documentation](https://vitest.dev/) - Testing framework
-- [Testing Library React](https://testing-library.com/docs/react-testing-library/intro/) - Component testing utilities
-- [Playwright Documentation](https://playwright.dev/) - E2E testing framework
-- [TanStack Router Examples](https://github.com/TanStack/router/tree/main/examples) - Example test setups
+- [Router Context](../guide/router-context.md) - Pass a user, a client or other dependencies to your routes
+- [Data Loading](../guide/data-loading.md) - Pending components, error components and caching
+- [History Types](../guide/history-types.md) - More about the memory history
+- [About Queries](https://testing-library.com/docs/queries/about/) - `getBy…`, `findBy…` and `queryBy…` of Testing Library
+- [Mocking Modules](https://vitest.dev/guide/mocking/modules) - More about `vi.mock`
