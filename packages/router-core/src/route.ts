@@ -2042,7 +2042,7 @@ export class BaseRouteApi<TId, TRouter extends AnyRouter = RegisteredRouter> {
   }
 
   /**
-   * Create a redirect with `from` automatically set to this route's path.
+   * Create a redirect whose relative `to` starts at this route's path.
    * Enables relative redirects like `routeApi.redirect({ to: './overview' })`.
    * @param opts Redirect options (same as `redirect()` but without `from`)
    * @returns A redirect that can be thrown from loaders/beforeLoad
@@ -2050,7 +2050,7 @@ export class BaseRouteApi<TId, TRouter extends AnyRouter = RegisteredRouter> {
    */
   redirect: RedirectFnRoute<RouteTypesById<TRouter, TId>['fullPath']> = (
     opts,
-  ) => redirect({ from: this.id as string, ...opts } as any)
+  ) => redirect({ _fromId: this.id, ...opts } as any)
 }
 
 export interface RootRoute<
