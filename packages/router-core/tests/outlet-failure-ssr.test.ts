@@ -99,6 +99,7 @@ describe('a child failure that a healthy layout displays in its outlet', () => {
       status: 'success',
       loaderData: 'layout data',
       error: expect.objectContaining({ message: 'child failed' }),
+      _outlet: 'error',
     })
     expect(layoutLoader).not.toHaveBeenCalled()
     expect(childLoader).not.toHaveBeenCalled()

@@ -41,9 +41,6 @@ async function runTest(
   await expect(page.getByTestId('router-status')).toContainText('idle')
 }
 test.describe('SPA mode', () => {
-  // The SPA shell doesn't match the content of `/`: #8473
-  test.use({ whitelistErrors: ['Minified React error #418'] })
-
   test(`directly visiting prerendered /posts/1`, async ({
     page,
   }: {
@@ -86,6 +83,23 @@ test.describe('SPA mode', () => {
     await expect(page.getByTestId('home-heading')).toBeVisible()
     await expect(home).toHaveAttribute('aria-current', 'page')
     await expect(home).toContainClass('font-bold')
+  })
+
+  test('the shell hydrates at every URL', async ({ page }: { page: Page }) => {
+    // Hosts answer with the shell when a page was not prerendered.
+    await page.route(/\/(posts\/2|unknown)$/, (route) =>
+      route.fulfill({
+        path: 'dist/client/index.html',
+        contentType: 'text/html',
+      }),
+    )
+
+    await page.goto('/')
+    await expect(page.getByTestId('home-heading')).toBeVisible()
+    await page.goto('/posts/2')
+    await expect(page.getByTestId('postId-heading')).toBeVisible()
+    await page.goto('/unknown')
+    await expect(page.getByText('Not Found')).toBeVisible()
   })
 
   test(`client-side navigation to /posts/1`, async ({

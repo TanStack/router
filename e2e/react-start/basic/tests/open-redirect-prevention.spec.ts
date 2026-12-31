@@ -1,12 +1,9 @@
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
-import { isSpaMode } from './utils/isSpaMode'
 
 test.use({
   whitelistErrors: [
     'Failed to load resource: the server responded with a status of 404',
-    // The SPA shell doesn't match the not-found page: #8473
-    ...(isSpaMode ? ['Minified React error #418'] : []),
   ],
 })
 

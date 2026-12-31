@@ -9,11 +9,13 @@ import {
   rootRouteId,
 } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
+import { isSpaMode } from '@tanstack/router-core/isSpaMode'
 import { CatchBoundary, ErrorComponent } from './CatchBoundary'
 import { useRouter } from './useRouter'
 import { failureViewContext, matchContext } from './matchContext'
 import { DefaultGlobalNotFound } from './not-found'
 import { ScrollRestoration } from './scroll-restoration'
+import { useShellSelector } from './spa-shell'
 import { ClientOnly } from './ClientOnly'
 import {
   nonRouteComponentContext,
@@ -288,8 +290,11 @@ export const Outlet = React.memo(function OutletImpl() {
   const child =
     (isServer ?? router.isServer)
       ? select(router.stores.published.get())
-      : // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-        useSelector(router.stores.published, select)
+      : isSpaMode
+        ? // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+          useShellSelector(router, router.stores.published, select)
+        : // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+          useSelector(router.stores.published, select)
 
   if (!child) {
     return null

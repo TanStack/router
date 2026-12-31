@@ -23,6 +23,13 @@ export const ENTRY_POINTS = {
   router: '#tanstack-router-entry',
 } as const
 
+// In SPA mode the prerendered shell is the document of every URL. Only then
+// the router contains the code for it. An alias also matches what follows after
+// a slash, so the replacement must not: a plugin can resolve it once more.
+export const SPA_MODE_ALIAS = {
+  '@tanstack/router-core/isSpaMode': '@tanstack/router-core/isSpaMode-enabled',
+} as const
+
 export const DEV_CLIENT_ENTRY = 'virtual:tanstack-start-dev-client-entry'
 
 export const SERVER_FN_LOOKUP = 'server-fn-module-lookup'

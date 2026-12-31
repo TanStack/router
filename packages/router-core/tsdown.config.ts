@@ -12,6 +12,8 @@ export default packageConfig({
     './src/isServer/server.ts',
     './src/isServer/client.ts',
     './src/isServer/development.ts',
+    './src/isSpaMode/disabled.ts',
+    './src/isSpaMode/enabled.ts',
   ],
   cjs: true,
   plugins: [

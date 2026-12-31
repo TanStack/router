@@ -3,7 +3,6 @@ import {
   ClientOnly,
   HeadContent,
   Link,
-  Outlet,
   Scripts,
   createRootRoute,
   useRouterState,
@@ -44,23 +43,6 @@ export const Route = createRootRoute({
     return { root: typeof window === 'undefined' ? 'server' : 'client' }
   },
   shellComponent: RootDocument,
-  component: () => {
-    const loaderData = Route.useLoaderData()
-    const context = Route.useRouteContext()
-    return (
-      <div data-testid="root-container">
-        <h2 data-testid="root-heading">root</h2>
-        <div>
-          loader: <b data-testid="root-loader">{loaderData().root}</b>
-        </div>
-        <div>
-          context: <b data-testid="root-context">{context().root}</b>
-        </div>
-        <hr />
-        <Outlet />
-      </div>
-    )
-  },
   pendingComponent: () => <div>__root Loading...</div>,
 })
 

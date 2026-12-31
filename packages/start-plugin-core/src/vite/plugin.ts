@@ -217,6 +217,7 @@ export function tanStackStartVite(
           clientOutputDirectory: resolvedStartConfig.outputDirectories.client,
           serverOutputDirectory: resolvedStartConfig.outputDirectories.server,
           serverFnProviderEnv,
+          spaEnabled: startConfig.spa?.enabled,
           optimizeDepsExclude: crawlFrameworkPkgsResult.optimizeDeps.exclude,
           noExternal: crawlFrameworkPkgsResult.ssr.noExternal.sort(),
         })

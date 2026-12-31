@@ -2,6 +2,7 @@ import { Link, createFileRoute } from '@tanstack/solid-router'
 
 export const Route = createFileRoute('/')({
   component: Home,
+  pendingComponent: () => <p>Loading home</p>,
 })
 
 function Home() {

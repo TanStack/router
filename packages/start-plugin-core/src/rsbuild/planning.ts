@@ -2,7 +2,7 @@ import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'pathe'
 import { mergeRsbuildConfig } from '@rsbuild/core'
-import { ENTRY_POINTS } from '../constants'
+import { ENTRY_POINTS, SPA_MODE_ALIAS } from '../constants'
 import type { EnvironmentConfig } from '@rsbuild/core'
 import type { ResolvedStartEntryPlan } from '../planning'
 import type { RsbuildEnvironmentOverrides } from './types'
@@ -99,6 +99,7 @@ export function createRsbuildEnvironmentPlan(opts: {
   serverOutputDirectory: string
   publicBase: string
   serverFnProviderEnv: string
+  spaEnabled: boolean | undefined
   environmentOverrides?: RsbuildEnvironmentOverrides
   scriptFormat?: ScriptFormat
   rsc?: boolean | undefined
@@ -106,6 +107,7 @@ export function createRsbuildEnvironmentPlan(opts: {
 }): RsbuildEnvironmentPlanResult {
   const alias = {
     ...opts.entryAliases.alias,
+    ...(opts.spaEnabled && SPA_MODE_ALIAS),
     ...(opts.rsc
       ? {
           'react-server-dom-rspack/server$': resolveFromRoot(

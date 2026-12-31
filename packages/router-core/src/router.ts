@@ -2120,6 +2120,8 @@ export class RouterCore<
 
   /** The location that the server has rendered the document for. */
   _document?: ParsedLocation
+  /** The matches that the document of an SPA shows. */
+  _shell?: Array<AnyRouteMatch>
 
   serverSsr?: ServerSsr
 
