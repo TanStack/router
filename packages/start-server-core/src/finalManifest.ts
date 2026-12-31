@@ -37,12 +37,10 @@ export interface FinalManifestOptions {
 }
 
 type FinalManifestCacheKey = 'inline-css' | 'linked-css'
-// An entry holds the pending manifest, then the manifest itself once it
-// resolves, so later requests read it without waiting.
-type FinalManifestCache = Map<
-  FinalManifestCacheKey,
-  ServerManifest | Promise<ServerManifest>
->
+// Cache only resolved manifests. Storing a pending promise would hang later
+// Cloudflare Worker requests if the request that started the load ended first
+// (`handle_cross_request_promise_resolution`).
+type FinalManifestCache = Map<FinalManifestCacheKey, ServerManifest>
 export type GetBaseManifest = () => Promise<ServerManifest>
 
 export interface FinalManifestRequestOptions {
@@ -57,7 +55,7 @@ interface FinalManifestTransformResolver {
   getTransformFn: (
     ctx: CreateTransformAssetsContext,
   ) => Promise<TransformAssetsFn | undefined>
-  clearCachedCreateTransform: () => void
+  clearCachedCreateTransform: (owner: TransformAssetsFn | undefined) => void
 }
 
 export interface FinalManifestResolver {
@@ -75,17 +73,19 @@ export interface FinalManifestResolver {
 export function createCachedBaseManifestLoader(
   loadBaseManifest: GetBaseManifest,
 ): GetBaseManifest {
-  let baseManifestPromise: Promise<ServerManifest> | undefined
+  let baseManifest: ServerManifest | undefined
 
   return () => {
-    if (!baseManifestPromise) {
-      baseManifestPromise = loadBaseManifest().catch((error) => {
-        baseManifestPromise = undefined
-        throw error
-      })
+    if (baseManifest) {
+      return Promise.resolve(baseManifest)
     }
 
-    return baseManifestPromise
+    return loadBaseManifest().then(
+      (manifest) => (baseManifest ??= manifest),
+      (error) => {
+        throw error
+      },
+    )
   }
 }
 
@@ -104,10 +104,14 @@ function createFinalManifestTransformResolver(
     'warmup' in transformAssets &&
     transformAssets.warmup === true
 
-  let cachedCreateTransformPromise: Promise<TransformAssetsFn> | undefined
+  let cachedCreateTransform: TransformAssetsFn | undefined
 
-  const clearCachedCreateTransform = () => {
-    cachedCreateTransformPromise = undefined
+  // Only drop the cached transform the failed warmup itself used, so a
+  // transform published by a successful request load stays cached.
+  const clearCachedCreateTransform = (owner: TransformAssetsFn | undefined) => {
+    if (owner && cachedCreateTransform === owner) {
+      cachedCreateTransform = undefined
+    }
   }
 
   return {
@@ -125,16 +129,16 @@ function createFinalManifestTransformResolver(
         return transformConfig.createTransform(ctx)
       }
 
-      if (!cachedCreateTransformPromise) {
-        cachedCreateTransformPromise = Promise.resolve(
-          transformConfig.createTransform(ctx),
-        ).catch((error) => {
-          clearCachedCreateTransform()
-          throw error
-        })
+      if (cachedCreateTransform) {
+        return cachedCreateTransform
       }
 
-      return cachedCreateTransformPromise
+      return Promise.resolve(transformConfig.createTransform(ctx)).then(
+        (fn) => (cachedCreateTransform ??= fn),
+        (error) => {
+          throw error
+        },
+      )
     },
   }
 }
@@ -223,23 +227,14 @@ function cacheFinalManifestPromise(
   cacheKey: FinalManifestCacheKey,
   promise: Promise<ServerManifest>,
 ): Promise<ServerManifest> {
-  const cachedPromise = promise.then(
-    (manifest) => {
-      if (finalManifestCache.get(cacheKey) === cachedPromise) {
-        finalManifestCache.set(cacheKey, manifest)
-      }
-      return manifest
-    },
-    (error) => {
-      if (finalManifestCache.get(cacheKey) === cachedPromise) {
-        finalManifestCache.delete(cacheKey)
-      }
-      throw error
-    },
-  )
-
-  finalManifestCache.set(cacheKey, cachedPromise)
-  return cachedPromise
+  return promise.then((manifest) => {
+    const existing = finalManifestCache.get(cacheKey)
+    if (existing) {
+      return existing
+    }
+    finalManifestCache.set(cacheKey, manifest)
+    return manifest
+  })
 }
 
 function getOrCreateCachedFinalManifest(
@@ -304,7 +299,7 @@ function warmupFinalManifest(opts: {
   finalManifestCache: FinalManifestCache
   getBaseManifest: () => Promise<ServerManifest>
   getTransformFn: () => Promise<TransformAssetsFn | undefined>
-  onError?: () => void
+  onError?: (transformFn: TransformAssetsFn | undefined) => void
 }): Promise<ServerManifest> | undefined {
   if (
     !opts.enabled ||
@@ -317,6 +312,7 @@ function warmupFinalManifest(opts: {
   // Warmup runs when the handler is created, before any request fills the
   // cache.
   const inlineCss = opts.handlerDefaultInlineCss
+  let warmupTransformFn: TransformAssetsFn | undefined
   const warmupPromise = cacheFinalManifestPromise(
     opts.finalManifestCache,
     getFinalManifestCacheKey(inlineCss),
@@ -325,6 +321,7 @@ function warmupFinalManifest(opts: {
         opts.getBaseManifest(),
         opts.getTransformFn(),
       ])
+      warmupTransformFn = transformFn
 
       return buildFinalManifest({
         base,
@@ -335,7 +332,8 @@ function warmupFinalManifest(opts: {
   )
 
   if (opts.onError) {
-    void warmupPromise.catch(opts.onError)
+    const onError = opts.onError
+    void warmupPromise.catch(() => onError(warmupTransformFn))
   }
 
   return warmupPromise
