@@ -42,16 +42,14 @@ import { isNotFound } from './not-found'
 import { setupScrollRestoration } from './scroll-restoration'
 import { defaultParseSearch, defaultStringifySearch } from './searchParams'
 import { isRedirect } from './redirect'
+import { abort, releaseLoaders } from './loader-flights'
 import {
-  abort,
   loadClientRoute,
-  loadRouteChunk,
   preloadClientRoute,
   refreshClientRoute,
-  releaseLoaders,
-  replaceRouteChunk,
   settling,
 } from './load-client'
+import { loadRouteChunk, replaceRouteChunk } from './route-chunks'
 import {
   executeRewriteInput,
   executeRewriteOutput,
@@ -65,12 +63,9 @@ import type {
 } from './new-process-route-tree'
 import type { SearchParser, SearchSerializer } from './searchParams'
 import type { AnyRedirect, ResolvedRedirect } from './redirect'
-import type {
-  LoadTransaction,
-  LoaderFlight,
-  LoaderUser,
-  PendingSession,
-} from './load-client'
+import type { LoadTransaction } from './load-client'
+import type { LoaderFlight, LoaderUser } from './loader-flights'
+import type { PendingSession } from './pending-ui'
 import type { ServerLoadResult } from './load-server'
 import type {
   HistoryAction,

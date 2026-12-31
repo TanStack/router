@@ -1,5 +1,5 @@
 import { addMatchTags } from '../head'
-import { _getAssetMatches } from '../load-client'
+import { _getAssetMatches } from '../failure-placement'
 import type { Manifest, RouterManagedTag } from '../manifest'
 import type { AnyRouteMatch } from '../Matches'
 import type { InitialHydrationScriptTags } from './hydrationScripts'
