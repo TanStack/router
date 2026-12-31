@@ -23,8 +23,8 @@ This directory contains focused, step-by-step instructions for common TanStack R
 
 ### Testing & Debugging
 
-- [Set Up Testing with Code-Based Routing](./setup-testing.md) - Comprehensive testing setup for manually defined routes
-- [Test File-Based Routing](./test-file-based-routing.md) - Specific patterns for testing file-based routing applications
+- [Set Up Testing with Code-Based Routing](./setup-testing.md) - Test pages, links, search params, loaders, redirects and single components
+- [Test File-Based Routing](./test-file-based-routing.md) - Set up tests with the generated route tree and keep them fast
 - [Debug Router Issues](./debug-router-issues.md) - Troubleshoot common routing problems and performance issues
 
 ### UI Library Integration
