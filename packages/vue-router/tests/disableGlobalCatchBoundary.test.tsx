@@ -1,12 +1,13 @@
 import * as Vue from 'vue'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/vue'
+import { cleanup, fireEvent, render, screen } from '@testing-library/vue'
 import {
   Outlet,
   RouterProvider,
   createRootRoute,
   createRoute,
   createRouter,
+  notFound,
 } from '../src'
 
 function ThrowingComponent(): Vue.VNode {
@@ -79,6 +80,38 @@ describe('disableGlobalCatchBoundary option', () => {
       'External Error Boundary Caught: Test error',
     )
     expect(externalErrorElement).toBeInTheDocument()
+  })
+
+  // Vue hands errors of event handlers to `onErrorCaptured`, too.
+  test('a notFound() from an event handler leaves the page alone, although there is a default view', async () => {
+    const errorHandler = vi.fn()
+    const rootRoute = createRootRoute()
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: () => (
+        <button
+          onClick={async () => {
+            throw notFound()
+          }}
+        >
+          Search
+        </button>
+      ),
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute]),
+      disableGlobalCatchBoundary: true,
+      defaultNotFoundComponent: () => <p>Default view</p>,
+    })
+    render(<RouterProvider router={router} />, {
+      global: { config: { errorHandler } },
+    })
+
+    await fireEvent.click(await screen.findByText('Search'))
+
+    await vi.waitFor(() => expect(errorHandler).toHaveBeenCalledOnce())
+    expect(screen.getByText('Search')).toBeInTheDocument()
   })
 
   test('the global boundary recovers when the same match is reloaded', async () => {
