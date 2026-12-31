@@ -274,4 +274,6 @@ export interface MatchRouteOptions {
    * @link [API Docs](https://tanstack.com/router/latest/docs/framework/react/api/router/MatchRouteOptionsType#fuzzy-property)
    */
   fuzzy?: boolean
+  /** @internal The router that has the state. */
+  _router?: AnyRouter
 }

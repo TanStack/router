@@ -134,6 +134,11 @@ export {
   warnFailure as _warnFailure,
 } from './failure-placement'
 export { _isRouteDeparting } from './load-client'
+export {
+  createPageRouter as _createPageRouter,
+  createPageStore as _createPageStore,
+  getOutletKey as _getOutletKey,
+} from './outlet-page'
 export { composeSsrBodyScripts, getSsrBodyScriptParts } from './ssr/bodyScripts'
 export type {
   AnyMatchAndValue,

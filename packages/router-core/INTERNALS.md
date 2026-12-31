@@ -98,8 +98,8 @@ resource ownership, and a promise settling is not permission to publish.
 - `src/stores.ts` holds the status, the locations and the two lists of visible
   matches.
 - `src/link-state.ts` derives what a link shows, `src/blocker.ts` implements
-  `useBlocker`, and `src/head.ts` builds the tags of the document, each for all
-  frameworks.
+  `useBlocker`, `src/outlet-page.ts` creates what a page of `useOutlet` reads,
+  and `src/head.ts` builds the tags of the document, each for all frameworks.
 - `src/load-client.ts` owns client planning, transactions, preloads, redirects,
   background reloads, commits, and hydration reconstruction.
 - `src/loader-flights.ts` holds the loaders that several loads share,
@@ -240,6 +240,42 @@ start with the location that the document was rendered for
 (`_getDocumentLocation`) and change to the current one when they are hydrated,
 which can be after a navigation. A server knows neither a hash nor what a mask
 hides.
+
+### Pages of `useOutlet`
+
+The hook is experimental.
+
+An app can keep a page of `useOutlet` rendered after the router has left it, for
+example to animate it out. Its matches are no longer in the lists then, or have
+other params. So the page renders below a router of its own
+(`createPageRouter`). That object inherits from the real router and only replaces
+what a page reads: the stores, `latestLocation`, `matchRoute` and the load that
+links ask about (`_tx`). Its `_isLeft` tells blockers that the router has left the
+page. Navigations, loads, the cache and the history stay with the real router, so
+`navigate()` and `buildLocation()` with a relative `to` start at its location. The
+page of a layout inside of another page builds on the router of that page.
+
+`getOutletKey` names a page: its route and path params, or the layout and the
+kind of its failure view. While the router is at the page, the stores of the page
+answer like the real ones. Afterwards they return what the page had when its
+matches were published last: plain values that later loads do not change, in a
+state that loads nothing.
+
+- React keeps the state of a page behind its pending UI. If the router leaves the
+  page then, the page goes back to the matches it had before (`settled`), so that
+  its state stays. Solid and Vue have already dropped the state, so there the
+  pending UI stays.
+- The router lets go of a page that an app removes. So the stores of a page in
+  React and Vue (`createPageStore`) are no computed atoms: an atom that is read
+  without a subscriber stays with its sources.
+- React's `<Activity>` ends the subscriptions of a hidden page. When it shows the
+  page again, effects run before React notices that the values have changed. So
+  when the state of the page changes while it is hidden, the page gets another
+  router object in its context, which renders everything that reads the router in
+  the same step. In all other cases the object stays the same, and effects that
+  depend on it do not run again.
+
+The server renders a page once, so it uses the real router.
 
 ### Head tags and scripts
 

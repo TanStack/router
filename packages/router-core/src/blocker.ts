@@ -157,6 +157,8 @@ export function blockNavigation(
       const { routeId } = current
       if (
         !opts ||
+        // The router has left the page, which stays mounted.
+        router._isLeft ||
         // Nothing keeps a visitor on a page that does not exist.
         (routeId === '__notFound__' && routeId !== next.routeId)
       ) {

@@ -230,6 +230,7 @@ export {
 export type { UseMatchRouteOptions, MakeMatchRouteOptions } from './Matches'
 
 export { Outlet } from './Match'
+export { useOutlet } from './useOutlet'
 
 export { useMatch } from './useMatch'
 export { useLoaderDeps } from './useLoaderDeps'

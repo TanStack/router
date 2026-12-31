@@ -198,7 +198,7 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
   if (state.r) {
     return
   }
-  state.r = true
+  state.r = router
 
   // Move to the position of the destination after it has rendered.
   router.subscribe(
