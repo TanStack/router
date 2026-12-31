@@ -440,6 +440,23 @@ describe('hydration after a reload', () => {
     },
   )
 
+  test('leaves the window where the user has scrolled to when the loaders run again', async () => {
+    createTarget('section')
+    const options = {
+      history: createMemoryHistory({ initialEntries: ['/a#section'] }),
+    }
+    const { router: server } = createPages({ ...options, isServer: true })
+    vi.stubGlobal('$_TSR', await dehydrateToBootstrap(server, { routes: {} }))
+    const { router } = createPages(options)
+    await hydrate(router)
+    mount(router)
+    scrollWindow(120)
+
+    await router.invalidate()
+
+    expect(windowTop).toBe(120)
+  })
+
   test('shows the hash of a navigation before the first render', async () => {
     const router = await hydrateAfterReload('/a')
     await router.navigate({ to: '/b', hash: 'section' })

@@ -1,4 +1,4 @@
-import { StrictMode, act } from 'react'
+import { StrictMode, act, useEffect } from 'react'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
@@ -55,6 +55,46 @@ test('same-location invalidation resolves after its refreshed DOM commits', asyn
   expect(screen.getByText('Generation 2')).toBeInTheDocument()
   expect(screen.queryByText('Generation 1')).not.toBeInTheDocument()
   expect(refreshedDomWasVisible).toEqual([true])
+})
+
+test('an effect that navigates in the same commit keeps the refresh of the page', async () => {
+  const refresh = createControlledPromise<string>()
+  const rootRoute = createRootRoute({ component: Outlet })
+  const indexRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/',
+    validateSearch: (search: { saved?: boolean }) => search,
+    loader: vi.fn().mockReturnValueOnce('old').mockReturnValue(refresh),
+    component: function Index() {
+      const { saved } = indexRoute.useSearch()
+      const navigate = indexRoute.useNavigate()
+      useEffect(() => {
+        if (saved) {
+          void navigate({ search: {}, replace: true })
+        }
+      }, [saved, navigate])
+      return <div>{indexRoute.useLoaderData()}</div>
+    },
+  })
+  const editRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/edit',
+    component: () => <div>edit</div>,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([indexRoute, editRoute]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+
+  render(<RouterProvider router={router} />)
+  expect(await screen.findByText('old')).toBeVisible()
+  await act(() => router.navigate({ to: '/edit' }))
+  await act(() => router.navigate({ to: '/', search: { saved: true } }))
+  await waitFor(() => expect(router.state.location.href).toBe('/'))
+  expect(screen.getByText('old')).toBeVisible()
+
+  await act(() => refresh.resolve('new'))
+  expect(await screen.findByText('new')).toBeVisible()
 })
 
 test('a suspended initial mount acknowledges the refreshed content it renders', async () => {

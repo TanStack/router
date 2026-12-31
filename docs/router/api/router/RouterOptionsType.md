@@ -73,14 +73,14 @@ The `RouterOptions` type accepts an object with the following properties and met
 - Type: `RouteComponent`
 - Optional
 - Defaults to `ErrorComponent`
-- The default `errorComponent` a route should use if no error component is provided.
+- For load errors, used at the nearest eligible route when neither the failing route nor its parents have an explicit `errorComponent`.
 
 ### `defaultNotFoundComponent` property
 
 - Type: `NotFoundRouteComponent`
 - Optional
 - Defaults to `NotFound`
-- The default `notFoundComponent` a route should use if no notFound component is provided.
+- Used when no matching route provides a `notFoundComponent`.
 
 ### `defaultPendingComponent` property
 
@@ -141,9 +141,10 @@ The `RouterOptions` type accepts an object with the following properties and met
 
 ### `defaultOnCatch` property
 
-- Type: `(error: unknown, errorInfo: ErrorInfo) => void`
+- Type: `(error: unknown, errorInfo: ErrorInfo) => void` in React; `(error: Error) => void` in Solid; `(error: unknown) => void` in Vue
 - Optional
-- The default `onCatch` handler for errors caught by the Router ErrorBoundary
+- The default [`onCatch`](./RouteOptionsType.md#oncatch-property) handler of routes. Use it to send the errors that users see, thrown while loading or rendering, to an error reporting service
+- In React, `errorInfo.componentStack` is only set for errors thrown while rendering, and the `onCaughtError` option of `createRoot` and `hydrateRoot` doesn't receive load errors
 
 ### `disableGlobalCatchBoundary` property
 

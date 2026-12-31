@@ -229,8 +229,7 @@ describe('document streaming policy', () => {
       matches: [
         expect.objectContaining({
           routeId: root.id,
-          status: 'success',
-          _notFound: true,
+          status: 'notFound',
           context: {},
         }),
       ],

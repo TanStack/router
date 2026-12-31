@@ -154,6 +154,8 @@ export interface RouteMatch<
   invalid: boolean
   headers?: Record<string, string>
   _notFound?: boolean
+  /** A successful layout displaying an ordinary error in its outlet. */
+  _error?: boolean
   staticData: StaticDataRouteOption
   /** This attribute is not reactive */
   ssr?: SSROption

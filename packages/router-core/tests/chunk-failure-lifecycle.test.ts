@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute } from '../src'
 import { createTestRouter } from './routerTestUtils'
@@ -78,5 +78,58 @@ describe('route chunk failure lifecycle', () => {
     expect(lazyMatch?.status).toBe('error')
     expect(lazyMatch?.error).toBe(chunkError)
     expect(capturedError).toBe(chunkError)
+  })
+
+  // Like a failed import, a component shows what is wrong when it renders.
+  describe('a component `preload` that throws', () => {
+    function createRouter(isServer: boolean, url: string) {
+      const loader = vi.fn(() => 'data')
+      const rootRoute = new BaseRootRoute({})
+      const pageRoute = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/page',
+        loader,
+        component: Object.assign(() => null, {
+          preload: () => {
+            throw new Error('preload failed')
+          },
+        }),
+      })
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([pageRoute]),
+        history: createMemoryHistory({ initialEntries: [url] }),
+        isServer,
+      })
+      return { router, pageRoute, loader }
+    }
+
+    test.each([true, false])(
+      'does not stop the load of its page (isServer: %s)',
+      async (isServer) => {
+        const { router, pageRoute } = createRouter(isServer, '/page')
+
+        await router.load()
+
+        expect(router.state.matches.at(-1)).toMatchObject({
+          routeId: pageRoute.id,
+          status: 'success',
+          loaderData: 'data',
+        })
+      },
+    )
+
+    test('does not lose the data of a preload', async () => {
+      const { router, pageRoute, loader } = createRouter(false, '/')
+      await router.load()
+
+      await router.preloadRoute({ to: '/page' })
+      await router.navigate({ to: '/page' })
+
+      expect(router.state.matches.at(-1)).toMatchObject({
+        routeId: pageRoute.id,
+        loaderData: 'data',
+      })
+      expect(loader).toHaveBeenCalledOnce()
+    })
   })
 })

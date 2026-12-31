@@ -14,6 +14,46 @@ afterEach(() => {
 })
 
 describe('public preload lane contracts', () => {
+  test('a preload shares the active loader during component preparation', async () => {
+    const loader = vi.fn(() => 'shared')
+    const ready = createControlledPromise<void>()
+    const root = new BaseRootRoute({})
+    const page = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'page',
+      loader,
+      component: Object.assign(() => null, { preload: () => ready }),
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([page]),
+      history: createMemoryHistory({ initialEntries: ['/page'] }),
+    })
+    const load = router.load({ sync: true })
+    const preload = router.preloadRoute({ to: '/page' })
+    ready.resolve()
+    await load
+    expect(await preload).toMatchObject([{}, { loaderData: 'shared' }])
+    expect(loader).toHaveBeenCalledOnce()
+    expect(router.state.matches.at(-1)?.loaderData).toBe('shared')
+  })
+
+  test('clearing a failing preload from onError also cancels its head', async () => {
+    const head = vi.fn(() => ({}))
+    const root = new BaseRootRoute({})
+    const child = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'child',
+      beforeLoad: () => {
+        throw new Error('canceled')
+      },
+      onError: () => router.clearCache(),
+      head,
+    })
+    const router = createTestRouter({ routeTree: root.addChildren([child]) })
+    expect(await router.preloadRoute({ to: '/child' })).toBeUndefined()
+    expect(head).not.toHaveBeenCalled()
+  })
+
   test('completed preload matches retain context without caching beforeLoad context', async () => {
     let beforeLoadGeneration = 0
     const loader = vi.fn(() => 'loader data')
@@ -234,7 +274,7 @@ describe('public preload lane contracts', () => {
     expect(
       router.state.matches.find((match) => match.status !== 'success'),
     ).toMatchObject({
-      routeId: rootRoute.id,
+      routeId: sharedRoute.id,
       status: 'error',
       error: expect.objectContaining({ message: 'Too many redirects' }),
     })
@@ -1377,7 +1417,7 @@ describe('public preload lane contracts', () => {
 
     expect(beforeLoad).toHaveBeenCalledTimes(21)
     expect(matches?.find((match) => match.status !== 'success')).toMatchObject({
-      routeId: rootRoute.id,
+      routeId: hopRoute.id,
       status: 'error',
       error: expect.objectContaining({
         message: 'Too many redirects',
@@ -1413,7 +1453,7 @@ describe('public preload lane contracts', () => {
 
     expect(beforeLoad).toHaveBeenCalledTimes(21)
     expect(matches?.find((match) => match.status !== 'success')).toMatchObject({
-      routeId: rootRoute.id,
+      routeId: hopRoute.id,
       status: 'error',
       error: expect.objectContaining({ message: 'Too many redirects' }),
     })
@@ -1448,7 +1488,7 @@ describe('public preload lane contracts', () => {
     expect(matches).toBeUndefined()
   })
 
-  test('reports a chunk redirect limit at root', async () => {
+  test('reports a chunk redirect limit', async () => {
     const chunkError = new Error('route chunk failed')
     const rootRoute = new BaseRootRoute({})
     const loopRoute = new BaseRoute({
@@ -1467,7 +1507,7 @@ describe('public preload lane contracts', () => {
 
     const terminal = matches?.find((match) => match.status !== 'success')
     expect(terminal).toMatchObject({
-      routeId: rootRoute.id,
+      routeId: loopRoute.id,
       status: 'error',
       error: expect.objectContaining({ message: 'Too many redirects' }),
     })

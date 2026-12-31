@@ -1,6 +1,7 @@
 import * as Vue from 'vue'
 
 import { TSR_DEFERRED_PROMISE, defer } from '@tanstack/router-core'
+import { isServer } from '@tanstack/router-core/isServer'
 import type { DeferredPromise } from '@tanstack/router-core'
 
 export type AwaitOptions<T> = {
@@ -35,9 +36,14 @@ export const Await = Vue.defineComponent({
       required: true,
     },
   },
-  async setup(props) {
-    const deferred = defer(props.promise)
-    const data = await deferred
-    return () => (props.children as (result: unknown) => Vue.VNode)(data)
+  setup(props) {
+    return defer(props.promise).then(
+      (data) => () => (props.children as (result: unknown) => Vue.VNode)(data),
+      // The deferred rejection travels with the loader data. Let the client
+      // boundary handle it without terminating the server's HTML stream.
+      (isServer ?? typeof document === 'undefined')
+        ? () => () => null
+        : undefined,
+    )
   },
 })

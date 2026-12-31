@@ -10,18 +10,18 @@ There are 2 uses for not-found errors in TanStack Router:
 
 - **Non-matching route paths**: When a path does not match any known route matching pattern **OR** when it partially matches a route, but with extra path segments
   - The **router** will automatically throw a not-found error when a path does not match any known route matching pattern
-  - If the router's `notFoundMode` is set to `fuzzy`, the nearest matching route with a `notFoundComponent` will handle the error. If the router's `notFoundMode` is set to `root`, the root route will handle the error.
+  - If the router's `notFoundMode` is set to `fuzzy`, the nearest matching route with children and a `notFoundComponent` will handle the error. If the router's `notFoundMode` is set to `root`, the root route will handle the error.
   - Examples:
     - Attempting to access `/users` when there is no `/users` route
     - Attempting to access `/posts/1/edit` when the route tree only handles `/posts/$postId`
 - **Missing resources**: When a resource cannot be found, such as a post with a given ID or any asynchronous data that is not available or does not exist
   - **You, the developer** must throw a not-found error when a resource cannot be found. This can be done in the `beforeLoad` or `loader` functions using the `notFound` utility.
-  - Will be handled by the nearest matching route with a `notFoundComponent` (when `notFound` is called within `loader`) or the root route.
+  - TanStack Router looks for the nearest explicit `notFoundComponent` before using a default.
   - Examples:
     - Attempting to access `/posts/1` when the post with ID 1 does not exist
     - Attempting to access `/docs/path/to/document` when the document does not exist
 
-Under the hood, both of these cases are implemented using the same `notFound` function and `notFoundComponent` API.
+`notFoundMode` controls unmatched paths. It does not change where a `notFound()` thrown during loading is handled.
 
 ## The `notFoundMode` option
 
@@ -30,17 +30,18 @@ When TanStack Router encounters a **pathname** that doesn't match any known rout
 Depending on the `notFoundMode` option, the router will handle these automatic errors differently:
 
 - ["fuzzy" mode](#notfoundmode-fuzzy) (default): The router will intelligently find the closest matching suitable route and display the `notFoundComponent`.
-- ["root" mode](#notfoundmode-root): All not-found errors will be handled by the root route's `notFoundComponent`, regardless of the nearest matching route.
+- ["root" mode](#notfoundmode-root): The root route handles unmatched paths.
 
 ### `notFoundMode: 'fuzzy'`
 
-By default, the router's `notFoundMode` is set to `fuzzy`, which indicates that if a pathname doesn't match any known route, the router will attempt to use the closest matching route with a configured `notFoundComponent`.
+By default, the router's `notFoundMode` is set to `fuzzy`, which indicates that if a pathname doesn't match any known route, the router will attempt to use the closest matching route with children (and therefore an `Outlet`) and a configured `notFoundComponent`.
 
 > **❓ Why is this the default?** Fuzzy matching to preserve as much parent layout as possible for the user gives them more context to navigate to a useful location based on where they thought they would arrive.
 
 The nearest suitable route is found using the following criteria:
 
-- The route must have a `notFoundComponent` configured or the router must have a `defaultNotFoundComponent` configured
+- The route must have children and therefore an `Outlet` to render the `notFoundComponent`
+- The route must have a `notFoundComponent` configured. If no matching route has one, the deepest matching route with children renders the router's `defaultNotFoundComponent`
 
 For example, consider the following route tree:
 
@@ -52,14 +53,13 @@ If provided the path of `/posts/1/edit`, the following component structure will 
 
 - `<Root>`
   - `<Posts>`
-    - `<Post>`
-      - `<Post.notFoundComponent>`
+    - `<Posts.notFoundComponent>`
 
-The `notFoundComponent` of the `$postId` route will be rendered because it is the **nearest matching route with a `notFoundComponent` configured**.
+The `notFoundComponent` of the `posts` route will be rendered because it is the **nearest matching route with children (and therefore an outlet) and a `notFoundComponent` configured**. The `$postId` route has no children, so its `notFoundComponent` only handles a `notFound()` that is thrown while the post loads.
 
 ### `notFoundMode: 'root'`
 
-When `notFoundMode` is set to `root`, all not-found errors will be handled by the root route's `notFoundComponent` instead of bubbling up from the nearest fuzzy-matched route.
+When `notFoundMode` is set to `root`, the root route handles unmatched paths instead of the nearest fuzzy match.
 
 For example, consider the following route tree:
 
@@ -123,7 +123,7 @@ export const Route = createFileRoute('/posts/$postId')({
 
 You may want to provide a default not-found component for every route in your app with child routes.
 
-> Why only routes with children? **Leaf-node routes (routes without children) will never render an `Outlet` and therefore are not able to handle not-found errors.**
+> Why only routes with children? **Leaf-node routes (routes without children) will never render an `Outlet` and therefore are not able to handle unmatched paths.** When a leaf-node route throws `notFound()` itself and no route has a `notFoundComponent`, the default component replaces it.
 
 To do this, pass a `defaultNotFoundComponent` to the `createRouter` function:
 
@@ -162,21 +162,15 @@ export const Route = createFileRoute('/posts/$postId')({
 })
 ```
 
-The not-found error above will be handled by the same route or nearest parent route that has either a `notFoundComponent` route option or the `defaultNotFoundComponent` router option configured.
+For both `beforeLoad` and `loader`, TanStack Router looks for a `notFoundComponent` starting at the failed route and working up to the root. A route handling its own miss is replaced. A healthy parent keeps its data and renders the fallback in its outlet, skipping intervening layouts. Required parent loaders still run.
 
-If neither the route nor any suitable parent route is found to handle the error, the root route will handle it using TanStack Router's **extremely basic (and purposefully undesirable)** default not-found component that simply renders `<p>Not Found</p>`. It's highly recommended to either attach at least one `notFoundComponent` to the root route or configure a router-wide `defaultNotFoundComponent` to handle not-found errors.
-
-> ⚠️ When you throw `notFound()` in `beforeLoad`, TanStack Router resolves it the same way as other not-found errors:
->
-> - If you pass `routeId`, that route (or the nearest valid ancestor boundary) handles it.
-> - If you don't pass `routeId`, the nearest route/ancestor with a `notFoundComponent` handles it (based on the router's mode and matching rules).
-> - If no suitable boundary is found, handling falls back to the root/default not-found behavior.
->
-> For `beforeLoad`-thrown not-found errors, TanStack Router still runs required parent loaders so the selected not-found boundary can render with the loader data it depends on.
+For example, if `/posts/42/comments` is missing and only `/posts` has a handler, the posts sidebar stays visible but the post title and comments disappear. If no route has a handler, `defaultNotFoundComponent` or the built-in `<p>Not Found</p>` replaces only the failed route.
 
 ## Specifying Which Routes Handle Not Found Errors
 
-Sometimes you may want to trigger a not-found on a specific parent route and bypass the normal not-found component propagation. To do this, pass in a route id to the `route` option in the `notFound` function.
+Pass `routeId` to start the search at a specific matched route. Only the route that throws or one of its parents can be targeted; any other `routeId` is ignored. If the targeted non-root route has a handler, its fallback replaces the entire route. Otherwise lookup continues toward the root. A healthy root always handles a child's miss in its outlet.
+
+A layout replaced this way loads again the next time it is shown.
 
 ```tsx
 // _pathlessLayout.tsx
@@ -211,7 +205,7 @@ export const Route = createFileRoute('/_pathless/route-a')({
 
 ### Manually targeting the root route
 
-You can also target the root route by passing the exported `rootRouteId` variable to the `notFound` function's `route` property:
+To target the root, pass `rootRouteId` as `routeId`:
 
 ```tsx
 export const Route = createFileRoute('/posts/$postId')({

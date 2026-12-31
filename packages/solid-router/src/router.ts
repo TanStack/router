@@ -1,5 +1,7 @@
+import * as Solid from 'solid-js'
 import { RouterCore } from '@tanstack/router-core'
 import { getStoreFactory } from './routerStores'
+import { asError } from './utils'
 import type { RouterHistory } from '@tanstack/history'
 import type {
   AnyRoute,
@@ -100,5 +102,9 @@ export class Router<
     >,
   ) {
     super(options, getStoreFactory)
+    // While Solid waits for code, `state` has the failed page only inside of the
+    // transition that is going to show it.
+    this._report = (report, error) =>
+      Solid.startTransition(() => report(asError(error)))
   }
 }

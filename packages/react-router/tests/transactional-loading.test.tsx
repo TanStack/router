@@ -236,7 +236,7 @@ describe('transactional route loading', () => {
     expect(screen.getByText('Parent shell')).toBeInTheDocument()
   })
 
-  test('renders the first settled background failure after foreground work completes', async () => {
+  test('renders the shallowest background failure after foreground work completes', async () => {
     const rootRefresh = deferred<void>()
     const parentStarted = deferred<void>()
     const childStarted = deferred<void>()
@@ -322,7 +322,7 @@ describe('transactional route loading', () => {
       await invalidation
     })
 
-    expect(screen.getByText('Child refresh failed')).toBeInTheDocument()
-    expect(screen.queryByText('Parent refresh failed')).not.toBeInTheDocument()
+    expect(screen.getByText('Parent refresh failed')).toBeInTheDocument()
+    expect(screen.queryByText('Child refresh failed')).not.toBeInTheDocument()
   })
 })

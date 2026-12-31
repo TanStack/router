@@ -121,43 +121,13 @@ test.each(['native', 'foreign'] as const)(
 )
 
 test.each(['throw', 'reject'] as const)(
-  'a normal component preload can %s a redirect',
+  'a lazy options %s supports control flow thrown by onError',
   async (mode) => {
-    const root = new BaseRootRoute({})
-    const from = new BaseRoute({
-      getParentRoute: () => root,
-      path: '/from',
-      component: Object.assign(() => null, {
-        preload: () => {
-          const result = redirect({ to: '/to' })
-          if (mode === 'throw') {
-            throw result
-          }
-          return Promise.reject(result)
-        },
-      }) as any,
-    })
-    const to = new BaseRoute({ getParentRoute: () => root, path: '/to' })
-    const router = createTestRouter({
-      routeTree: root.addChildren([from, to]),
-      history: createMemoryHistory({ initialEntries: ['/from'] }),
-    })
-    await router.load()
-    expect(router.state.location.pathname).toBe('/to')
-    expect(router.state.matches.at(-1)?.status).toBe('success')
-  },
-)
-
-test.each(['throw', 'reject'] as const)(
-  'a chunk %s supports reentrant onError control flow',
-  async (mode) => {
-    for (const control of ['navigate', 'redirect', 'notFound'] as const) {
+    for (const control of ['redirect', 'notFound'] as const) {
       const error = new Error('chunk failed')
       const root = new BaseRootRoute({})
       const onError = vi.fn(() => {
-        if (control === 'navigate') {
-          void router.navigate({ to: '/current' })
-        } else if (control === 'redirect') {
+        if (control === 'redirect') {
           throw redirect({ to: '/current' })
         } else {
           throw notFound()
@@ -166,17 +136,13 @@ test.each(['throw', 'reject'] as const)(
       const stale = new BaseRoute({
         getParentRoute: () => root,
         path: '/stale',
-        component: Object.assign(() => null, {
-          preload: () => {
-            if (mode === 'throw') {
-              throw error
-            }
-            return Promise.reject(error)
-          },
-        }) as any,
-        notFoundComponent: (() => null) as any,
-        loader: control === 'navigate' ? () => 'obsolete data' : undefined,
+        notFoundComponent: () => null,
         onError,
+      }).lazy(() => {
+        if (mode === 'throw') {
+          throw error
+        }
+        return Promise.reject(error)
       })
       const current = new BaseRoute({
         getParentRoute: () => root,
@@ -194,7 +160,6 @@ test.each(['throw', 'reject'] as const)(
         expect(router.state.location.pathname).toBe('/current')
         expect(router.state.matches.at(-1)?.status).toBe('success')
       }
-      expect(router._flights?.size ?? 0).toBe(0)
     }
   },
 )

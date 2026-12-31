@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createControlledPromise } from '@tanstack/router-core'
 import {
   RouterProvider,
+  createLazyRoute,
   createMemoryHistory,
   createRootRoute,
   createRoute,
@@ -45,31 +46,21 @@ test('delayed component preload reveals pending UI', async () => {
   expect(screen.queryByText('Loading page...')).not.toBeInTheDocument()
 })
 
-/**
- * A component-only route can fail while preloading its code, then retry from
- * its error UI through invalidate(). The retry is a fresh pending generation:
- * its fallback must remain visible until the retried component preload is
- * ready and pendingMinMs has elapsed.
- */
-test('component preload retry remains pending through pendingMinMs', async () => {
+test('retrying failed lazy route options respects pendingMinMs', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
 
   const retryChunk = createControlledPromise<void>()
-  let preloadAttempt = 0
   let retryInvalidation!: Promise<void>
   let retrySettled = false
 
-  const Page = Object.assign(
-    () => <div data-testid="page-content">Page content</div>,
-    {
-      preload: vi.fn(() => {
-        preloadAttempt++
-        return preloadAttempt === 1
-          ? Promise.reject(new Error('initial chunk request failed'))
-          : retryChunk
-      }),
-    },
-  )
+  const importer = vi
+    .fn(async () => {
+      await retryChunk
+      return createLazyRoute('/page')({
+        component: () => <div data-testid="page-content">Page content</div>,
+      })
+    })
+    .mockRejectedValueOnce(new Error('initial chunk request failed'))
 
   function RetryError({ reset }: ErrorComponentProps) {
     const router = useRouter()
@@ -93,14 +84,13 @@ test('component preload retry remains pending through pendingMinMs', async () =>
   const pageRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/page',
-    component: Page,
     errorComponent: RetryError,
     pendingMs: 0,
     pendingMinMs: 100,
     pendingComponent: () => (
       <div data-testid="page-pending">Loading page...</div>
     ),
-  })
+  }).lazy(importer)
   const router = createRouter({
     routeTree: rootRoute.addChildren([pageRoute]),
     history: createMemoryHistory({ initialEntries: ['/page'] }),
@@ -111,7 +101,7 @@ test('component preload retry remains pending through pendingMinMs', async () =>
   expect(
     await screen.findByRole('button', { name: 'Retry chunk' }),
   ).toBeInTheDocument()
-  expect(Page.preload).toHaveBeenCalledTimes(1)
+  expect(importer).toHaveBeenCalledTimes(1)
 
   vi.useFakeTimers()
   fireEvent.click(screen.getByRole('button', { name: 'Retry chunk' }))
@@ -120,7 +110,7 @@ test('component preload retry remains pending through pendingMinMs', async () =>
   await act(async () => {
     await vi.advanceTimersByTimeAsync(0)
   })
-  expect(Page.preload).toHaveBeenCalledTimes(2)
+  expect(importer).toHaveBeenCalledTimes(2)
   expect(screen.getByTestId('page-pending')).toBeInTheDocument()
   expect(
     screen.queryByRole('button', { name: 'Retry chunk' }),

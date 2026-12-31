@@ -988,6 +988,7 @@ export function lifecycleEnd(matches: Array<AnyRouteMatch>) {
       (match) =>
         match.status === 'error' ||
         match.status === 'notFound' ||
+        match._error ||
         match._notFound,
     ) + 1
   )
@@ -1113,6 +1114,8 @@ export interface RouterCore<
   _lifecycleEnd?: number
   /** Current client load transaction and owner of navigation writes. */
   _tx?: LoadTransaction
+  /** Redirects followed so far, for the load that a redirect starts. */
+  _redirects?: number
   /** Joinable in-flight loader generations keyed by match ID. */
   _flights?: Map<string, LoaderFlight>
   /** Active speculative lanes retained for cancellation, invalidation, and cache clearing. */
@@ -1179,6 +1182,11 @@ export class RouterCore<
   _cache = new Map<string, AnyRouteMatch>()
   /** Accepted semantic lane, excluding temporary pending presentation. */
   _committed: Array<AnyRouteMatch> = []
+  /** Solid reports load errors like its own error boundary. */
+  declare _report?: (
+    report: (error: unknown) => void,
+    error: unknown,
+  ) => Promise<void>
 
   // Must build in constructor
   stores!: RouterStores<TRouteTree>
@@ -1603,11 +1611,8 @@ export class RouterCore<
       }
     }
 
-    const _notFoundRouteId = isGlobalNotFound
-      ? findGlobalNotFoundRouteId(this.options.notFoundMode, matchedRoutes)
-      : undefined
-
     const matches = new Array<AnyRouteMatch>(matchedRoutes.length)
+    let missing!: AnyRouteMatch
     const committed = this._committed
     const previousAt = (route: AnyRoute, index: number) => {
       const match = committed[index]
@@ -1792,12 +1797,17 @@ export class RouterCore<
         }
       }
 
-      // If we have a global not found, mark the right match as global not found
-      const _notFound = _notFoundRouteId === route.id
-      if (match._notFound && !_notFound) {
-        match.error = undefined
+      // A failure belongs to the load that placed it: the route loads again.
+      if (existingMatch) {
+        if (match.status !== 'success') {
+          match.status = 'pending'
+        }
+        match._error = match.error = undefined
       }
-      match._notFound = _notFound
+      match._notFound = false
+      if (!index || (route.children && this.options.notFoundMode !== 'root')) {
+        missing = match
+      }
 
       matches[index] = match
     }
@@ -1810,6 +1820,10 @@ export class RouterCore<
           : strictParams!
     }
 
+    if (isGlobalNotFound) {
+      // The deepest route that can have children has none for this URL.
+      missing._notFound = true
+    }
     return matches
   }
 
@@ -2559,10 +2573,7 @@ export class RouterCore<
         const next = {
           ...d,
           invalid: true,
-          ...((opts?.forcePending ||
-            d.status === 'error' ||
-            d.status === 'notFound') &&
-          routeNeedsLoad(route)
+          ...(opts?.forcePending && routeNeedsLoad(route)
             ? ({ status: 'pending', error: undefined } as const)
             : undefined),
         }
@@ -2692,10 +2703,8 @@ export class RouterCore<
     }
   }
 
-  loadRouteChunk: (
-    route: AnyRoute,
-    componentType?: 'errorComponent' | 'notFoundComponent' | false,
-  ) => Promise<void> | undefined = loadRouteChunk
+  loadRouteChunk: (route: AnyRoute) => Promise<void> | undefined =
+    loadRouteChunk
 
   preloadRoute: PreloadRouteFn<
     TRouteTree,
@@ -3072,26 +3081,6 @@ function applySearchMiddleware(
   }
 
   return applyNext(0, search)
-}
-
-function findGlobalNotFoundRouteId(
-  notFoundMode: 'root' | 'fuzzy' | undefined,
-  routes: ReadonlyArray<AnyRoute>,
-) {
-  if (notFoundMode !== 'root') {
-    let fallback
-    for (let i = routes.length - 1; i >= 0; i--) {
-      const route = routes[i]!
-      if (route.options.notFoundComponent) {
-        return route.id
-      }
-      fallback ||= route.children && route.id
-    }
-    if (fallback) {
-      return fallback
-    }
-  }
-  return rootRouteId
 }
 
 function extractStrictParams(

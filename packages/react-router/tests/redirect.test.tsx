@@ -130,7 +130,7 @@ describe('redirect', () => {
       expect(router.state.status).toBe('idle')
     })
 
-    test('renders a root error after too many same-location redirects', async () => {
+    test('renders the redirecting route error after too many same-location redirects', async () => {
       const loader = vi.fn(() => {
         throw redirect({ to: '/' })
       })
@@ -154,16 +154,16 @@ describe('redirect', () => {
 
       render(<RouterProvider router={router} />)
 
-      expect(await screen.findByTestId('root-error')).toHaveTextContent(
-        'Root: Too many redirects',
+      expect(await screen.findByTestId('index-error')).toHaveTextContent(
+        'Index: Too many redirects',
       )
-      expect(screen.queryByTestId('index-error')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('root-error')).not.toBeInTheDocument()
       expect(window.location.pathname).toBe('/')
       expect(loader).toHaveBeenCalledTimes(21)
       expect(router.state.status).toBe('idle')
     })
 
-    test('renders a root error after too many alternating redirects', async () => {
+    test('renders the redirecting route error after too many alternating redirects', async () => {
       const indexLoader = vi.fn(() => {
         throw redirect({ to: '/other' })
       })
@@ -198,10 +198,10 @@ describe('redirect', () => {
 
       render(<RouterProvider router={router} />)
 
-      expect(await screen.findByTestId('root-error')).toHaveTextContent(
-        'Root: Too many redirects',
+      expect(await screen.findByTestId('index-error')).toHaveTextContent(
+        'Index: Too many redirects',
       )
-      expect(screen.queryByTestId('index-error')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('root-error')).not.toBeInTheDocument()
       expect(screen.queryByTestId('other-error')).not.toBeInTheDocument()
       expect(window.location.pathname).toBe('/')
       expect(indexLoader).toHaveBeenCalledTimes(11)

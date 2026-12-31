@@ -105,6 +105,7 @@ export {
 export { isMatch } from './Matches'
 export {
   _getAssetMatches,
+  fallbackComponent as _getFallbackComponent,
   _getRenderedMatches,
   _isRouteDeparting,
 } from './load-client'

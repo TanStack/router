@@ -4,6 +4,7 @@ import {
   Outlet,
   RouterProvider,
   createControlledPromise,
+  createLazyRoute,
   createMemoryHistory,
   createRootRoute,
   createRoute,
@@ -295,4 +296,139 @@ test('overlapping invalidations keep the latest context through completion', asy
     })
     view.unmount()
   }
+})
+
+test('a layout keeps its context while a route file loads for an unknown URL', async () => {
+  const file = createControlledPromise<void>()
+  const rootRoute = createRootRoute({
+    beforeLoad: () => ({ user: { name: 'Ada' } }),
+    component: () => (
+      <main>
+        <h1>{rootRoute.useRouteContext().user.name}</h1>
+        <Outlet />
+      </main>
+    ),
+  })
+  const homeRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/',
+    component: () => <p>Home</p>,
+  })
+  const shopRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/shop',
+    pendingMs: 0,
+    pendingMinMs: 0,
+    pendingComponent: () => <p>Loading shop</p>,
+  }).lazy(async () => {
+    await file
+    return createLazyRoute('/shop')({
+      notFoundComponent: () => <p>No such product</p>,
+    })
+  })
+  const productRoute = createRoute({
+    getParentRoute: () => shopRoute,
+    path: '/shoes',
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([
+      homeRoute,
+      shopRoute.addChildren([productRoute]),
+    ]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  render(<RouterProvider router={router} />)
+  expect(await screen.findByText('Home')).toBeVisible()
+
+  let navigation: Promise<void> | undefined
+  await act(async () => {
+    navigation = router.navigate({ to: '/shop/unknown' } as any)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  })
+  expect(screen.getByRole('heading')).toHaveTextContent('Ada')
+  expect(screen.getByText('Home')).toBeVisible()
+
+  await act(async () => {
+    file.resolve()
+    await navigation
+  })
+  expect(screen.getByRole('heading')).toHaveTextContent('Ada')
+  expect(screen.getByText('No such product')).toBeVisible()
+})
+
+test('a layout keeps its context while the code of its error view loads', async () => {
+  const code = createControlledPromise<void>()
+  const member = createControlledPromise<void>()
+  const rootRoute = createRootRoute()
+  const homeRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/',
+    component: () => <p>Home</p>,
+  })
+  const teamRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/team',
+    validateSearch: (search: { tab?: string }) => {
+      if (search.tab === 'gone') {
+        throw new Error('Unknown tab')
+      }
+      return search
+    },
+    beforeLoad: () => ({ role: { name: 'Editor' } }),
+    loader: () => 'team',
+    component: () => (
+      <section>
+        <h1>{teamRoute.useRouteContext().role.name}</h1>
+        <Outlet />
+      </section>
+    ),
+    errorComponent: Object.assign(
+      ({ error }: { error: unknown }) => <p>{(error as Error).message}</p>,
+      { preload: () => code },
+    ),
+  })
+  const memberRoute = createRoute({
+    getParentRoute: () => teamRoute,
+    path: '/$member',
+    loader: () => member,
+    pendingMs: 0,
+    pendingMinMs: 0,
+    pendingComponent: () => <p>Loading member</p>,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([
+      homeRoute,
+      teamRoute.addChildren([memberRoute]),
+    ]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  render(<RouterProvider router={router} />)
+  expect(await screen.findByText('Home')).toBeVisible()
+
+  let navigation: Promise<void> | undefined
+  await act(async () => {
+    await router.preloadRoute({ to: '/team' })
+    void router.navigate({ to: '/team/$member', params: { member: '1' } })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  })
+  expect(screen.getByRole('heading')).toHaveTextContent('Editor')
+  expect(screen.getByText('Loading member')).toBeVisible()
+
+  await act(async () => {
+    navigation = router.navigate({
+      to: '/team/$member',
+      params: { member: '1' },
+      search: { tab: 'gone' },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  })
+  expect(screen.getByRole('heading')).toHaveTextContent('Editor')
+  expect(screen.getByText('Loading member')).toBeVisible()
+
+  await act(async () => {
+    code.resolve()
+    await navigation
+  })
+  expect(screen.getByText('Unknown tab')).toBeVisible()
+  expect(screen.queryByRole('heading')).not.toBeInTheDocument()
 })

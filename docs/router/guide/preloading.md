@@ -203,16 +203,14 @@ This would then allow you, for instance, to use an option like React Query's `st
 If you need to manually preload a route, use the router's `preloadRoute` method.
 It accepts a standard TanStack `NavigateOptions` object and returns the
 speculative match lane. An ordinary error or not-found thrown while loading is
-represented in that returned lane; cancellation or control flow that produces
-no reusable lane can return `undefined`.
+the `error` of the match that displays it in that returned lane; cancellation or
+control flow that produces no reusable lane can return `undefined`.
 
 <!-- ::start:framework -->
 
 # React
 
 ```tsx
-import { isNotFound } from '@tanstack/react-router'
-
 function Component() {
   const router = useRouter()
 
@@ -224,10 +222,7 @@ function Component() {
       })
 
       const routeFailure = matches?.find(
-        (match) =>
-          match.status === 'error' ||
-          match.status === 'notFound' ||
-          isNotFound(match.error),
+        (match) => match.status === 'error' || match.error !== undefined,
       )
 
       if (routeFailure) {
@@ -245,8 +240,6 @@ function Component() {
 # Solid
 
 ```tsx
-import { isNotFound } from '@tanstack/solid-router'
-
 function Component() {
   const router = useRouter()
 
@@ -258,10 +251,7 @@ function Component() {
       })
 
       const routeFailure = matches?.find(
-        (match) =>
-          match.status === 'error' ||
-          match.status === 'notFound' ||
-          isNotFound(match.error),
+        (match) => match.status === 'error' || match.error !== undefined,
       )
 
       if (routeFailure) {

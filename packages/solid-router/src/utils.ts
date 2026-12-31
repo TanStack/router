@@ -1,5 +1,13 @@
 import * as Solid from 'solid-js'
 
+/** Matches Solid.ErrorBoundary without changing the value exposed by the router. */
+export const asError = (thrown: unknown) =>
+  thrown instanceof Error
+    ? thrown
+    : new Error(typeof thrown === 'string' ? thrown : 'Unknown error', {
+        cause: thrown,
+      })
+
 /**
  * Observe a Link's element while it preloads on `'viewport'`: `callback`
  * receives each intersection entry. Whenever the element or preload mode

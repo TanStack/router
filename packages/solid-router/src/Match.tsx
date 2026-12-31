@@ -1,15 +1,15 @@
 import * as Solid from 'solid-js'
-import { rootRouteId } from '@tanstack/router-core'
+import { _getFallbackComponent, rootRouteId } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { Dynamic } from 'solid-js/web'
 import { CatchBoundary, ErrorComponent } from './CatchBoundary'
 import { useRouter } from './useRouter'
-import { CatchNotFound, getNotFound } from './not-found'
+import { CatchNotFound, DefaultGlobalNotFound, getNotFound } from './not-found'
 import { nearestMatchContext } from './matchContext'
 import { SafeFragment } from './SafeFragment'
-import { renderRouteNotFound } from './renderRouteNotFound'
 import { ScrollRestoration } from './scroll-restoration'
 import { ClientOnly } from './ClientOnly'
+import { asError } from './utils'
 import {
   nonRouteComponentContext,
   renderInNonRouteComponentContext,
@@ -27,9 +27,11 @@ import type {
 const renderScrollRestoration =
   isServer === false
     ? undefined
-    : (router: AnyRouter, route: AnyRoute) =>
+    : (router: AnyRouter, route: AnyRoute, outlet?: boolean) =>
         (isServer ?? router.isServer) &&
-        route.parentRoute?.id === rootRouteId &&
+        // After each first-level route, and after a fallback in the root's
+        // outlet.
+        (outlet ? route.isRoot : route.parentRoute?.id === rootRouteId) &&
         router.options.scrollRestoration ? (
           <ScrollRestoration />
         ) : null
@@ -120,7 +122,6 @@ function matchView(routeId: string) {
               // Forward not found errors (we don't want to show the error component for these)
               const notFoundError = getNotFound(error)
               if (notFoundError) {
-                notFoundError.routeId ??= route.id
                 throw notFoundError
               }
               if (process.env.NODE_ENV !== 'production') {
@@ -171,31 +172,8 @@ function matchView(routeId: string) {
     if (status === 'pending') {
       return renderPending()
     }
-    if (status === 'notFound') {
-      return renderRouteNotFound(router, route, currentMatch().error)
-    }
-    if (status === 'error') {
-      const thrown = currentMatch().error
-      if (isServer ?? router.isServer) {
-        // Match Solid.ErrorBoundary's normalization without changing router state.
-        const error =
-          thrown instanceof Error
-            ? thrown
-            : new Error(typeof thrown === 'string' ? thrown : 'Unknown error', {
-                cause: thrown,
-              })
-        const RouteErrorComponent =
-          (route.options.errorComponent ??
-            router.options.defaultErrorComponent) ||
-          ErrorComponent
-        const renderError = () => (
-          <RouteErrorComponent error={error} info={{ componentStack: '' }} />
-        )
-        return process.env.NODE_ENV !== 'production'
-          ? renderInNonRouteComponentContext(renderError, 'errorComponent')
-          : renderError()
-      }
-      throw thrown
+    if (status !== 'success') {
+      return renderFallback(router, currentMatch)
     }
 
     const componentKey = () => {
@@ -226,6 +204,51 @@ function matchView(routeId: string) {
   }
 }
 
+function renderFallback(router: AnyRouter, current: () => AnyRouteMatch) {
+  const match = current()
+  const Component = _getFallbackComponent(router, match)
+  if (match.status === 'notFound' || match._notFound) {
+    if (!Component) {
+      if (process.env.NODE_ENV !== 'production') {
+        console.warn(
+          `Warning: A notFoundError was encountered on the route with ID "${match.routeId}", but a notFoundComponent option was not configured, nor was a router level defaultNotFoundComponent configured. Consider configuring at least one of these to avoid TanStack Router's overly generic defaultNotFoundComponent (<p>Not Found</p>)`,
+        )
+      }
+      return <DefaultGlobalNotFound />
+    }
+    const render = () => (
+      <Component {...(current().error as NotFoundRouteProps)} />
+    )
+    return process.env.NODE_ENV !== 'production'
+      ? renderInNonRouteComponentContext(render, 'notFoundComponent')
+      : render()
+  }
+  if (
+    !Component &&
+    !(isServer ?? router.isServer) &&
+    router.options.disableGlobalCatchBoundary
+  ) {
+    throw match.error
+  }
+  const ErrorView = Component || ErrorComponent
+  const render = () => (
+    // Like an error boundary, one view displays one error: a component may
+    // read its props once.
+    <Solid.Show when={asError(current().error)} keyed>
+      {(error) => (
+        <ErrorView
+          error={error}
+          reset={() => {}}
+          info={{ componentStack: '' }}
+        />
+      )}
+    </Solid.Show>
+  )
+  return process.env.NODE_ENV !== 'production'
+    ? renderInNonRouteComponentContext(render, 'errorComponent')
+    : render()
+}
+
 export const Outlet = () => {
   if (process.env.NODE_ENV !== 'production') {
     const nonRouteComponent = Solid.useContext(nonRouteComponentContext!)
@@ -238,29 +261,45 @@ export const Outlet = () => {
 
   const router = useRouter()
   const nearestParentMatch = Solid.useContext(nearestMatchContext)
+  if (nearestParentMatch[2 /* isFailureView */]) {
+    return null
+  }
   const parentMatch = nearestParentMatch[1 /* match */]
   const routeId = nearestParentMatch[0 /* route id */]
   const route = router.routesById[routeId()!]!
 
-  const childRouteId = () => {
+  // The child route, or a number for the kind of failure that this route
+  // displays in its place.
+  const outlet = () => {
     const parent = parentMatch()
-    if (parent && !parent._notFound) {
-      return router.stores.ids.get()[parent.index + 1]
-    }
-    return
+    return (
+      parent &&
+      (parent._notFound
+        ? 1
+        : parent._error
+          ? 2
+          : // A route that failed itself gives up the pages below it.
+            (!parent.error ||
+              router.stores.published.get()[parent.index + 1]?.status !==
+                'pending') &&
+            router.stores.ids.get()[parent.index + 1])
+    )
   }
 
   return (
-    <Solid.Show
-      when={childRouteId()}
-      keyed
-      fallback={
-        parentMatch()!._notFound
-          ? renderRouteNotFound(router, route, parentMatch()!.error)
-          : undefined
-      }
-    >
-      {(child: string) => {
+    <Solid.Show when={outlet()} keyed>
+      {(child: string | number) => {
+        if (typeof child !== 'string') {
+          const fallback = (
+            <nearestMatchContext.Provider value={[routeId, parentMatch, true]}>
+              {renderFallback(router, parentMatch as () => AnyRouteMatch)}
+            </nearestMatchContext.Provider>
+          )
+          // The root's outlet restores scroll like the page it replaces.
+          return renderScrollRestoration
+            ? [fallback, renderScrollRestoration(router, route, true)]
+            : fallback
+        }
         return route.isRoot ? (
           <Solid.Suspense
             fallback={(() => {

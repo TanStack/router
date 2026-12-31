@@ -6,9 +6,12 @@ export const Route = createFileRoute(
   '/not-found/parent-boundary/via-beforeLoad',
 )({
   validateSearch: z.object({
-    target: z.enum(['parent', 'none']).optional(),
+    target: z.enum(['parent', 'none', 'error']).optional(),
   }),
   beforeLoad: ({ search }) => {
+    if (search.target === 'error') {
+      throw new Error('Child unavailable')
+    }
     if (search.target === 'none') {
       throw notFound({
         data: { source: 'without-routeId' },
