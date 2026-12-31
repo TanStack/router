@@ -93,6 +93,9 @@ for (const returnMethod of ['Link', 'browser history Back'] as const) {
       }
       control.resolve('B')
     })
+    // Let the superseded B resolution flush so a late stale render cannot
+    // slip past the assertions below.
+    await page.waitForTimeout(100)
     await expect(page).toHaveURL('/pending-back/a')
     await expect(page.getByTestId('pending-back-a')).toBeVisible()
     await expect(page.getByTestId('pending-back-b')).not.toBeVisible()
