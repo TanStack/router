@@ -9,6 +9,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  useRouterState,
 } from '../src'
 
 afterEach(() => {
@@ -330,4 +331,105 @@ test('navigating back to the committed route while a commit is held clears the h
   expect(screen.queryByTestId('route-b')).not.toBeInTheDocument()
   expect(boundaryErrors).toEqual([])
   expect(errorSpy).not.toHaveBeenCalled()
+})
+
+test('isPending() without an observer detects a held navigation through useRouterState()', async () => {
+  const data = createControlledPromise<string>()
+  let pendingFromUnselected: boolean | undefined
+  let pendingFromSelected: boolean | undefined
+  let pendingFromIds: boolean | undefined
+  let pendingFromMatches: boolean | undefined
+
+  const rootRoute = createRootRoute({
+    component: () => {
+      const state = useRouterState()
+      const selectedMatches = useRouterState({ select: (s) => s.matches })
+      return (
+        <div>
+          <button
+            data-testid="probe"
+            onClick={() => {
+              pendingFromUnselected = Solid.isPending(() => state().matches)
+              pendingFromSelected = Solid.isPending(() => selectedMatches())
+              pendingFromIds = Solid.isPending(() =>
+                probeRouter.stores.ids.get(),
+              )
+              pendingFromMatches = Solid.isPending(() =>
+                probeRouter.stores.matches.get(),
+              )
+            }}
+          >
+            Probe
+          </button>
+          <Outlet />
+        </div>
+      )
+    },
+  })
+  const aRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/',
+    component: () => <div data-testid="route-a">A</div>,
+  })
+  const bRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/b',
+    component: () => {
+      const value = Solid.createMemo(() => data)
+      return <div data-testid="route-b">{value()}</div>
+    },
+  })
+  const probeRouter = createRouter({
+    routeTree: rootRoute.addChildren([aRoute, bRoute]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+
+  render(() => <RouterProvider router={probeRouter} />)
+  const probeButton = await screen.findByTestId('probe')
+  await tick()
+
+  const navigation = probeRouter.navigate({ to: '/b' })
+  await tick()
+
+  // First click in an event handler (no reactive observer).
+  probeButton.click()
+  expect({
+    pendingFromSelected,
+    pendingFromUnselected,
+    pendingFromIds,
+    pendingFromMatches,
+  }).toEqual({
+    pendingFromSelected: true,
+    pendingFromUnselected: true,
+    pendingFromIds: true,
+    pendingFromMatches: true,
+  })
+
+  // Second click checks when the epoch cache is already populated.
+  pendingFromUnselected = undefined
+  pendingFromSelected = undefined
+  pendingFromIds = undefined
+  pendingFromMatches = undefined
+  probeButton.click()
+  expect({
+    pendingFromSelected,
+    pendingFromUnselected,
+    pendingFromIds,
+    pendingFromMatches,
+  }).toEqual({
+    pendingFromSelected: true,
+    pendingFromUnselected: true,
+    pendingFromIds: true,
+    pendingFromMatches: true,
+  })
+
+  data.resolve('done')
+  await navigation
+  await waitFor(() => {
+    expect(screen.getByTestId('route-b')).toHaveTextContent('done')
+  })
+  expect(Solid.isPending(() => probeRouter.stores.__store.get().matches)).toBe(
+    false,
+  )
+  expect(Solid.isPending(() => probeRouter.stores.ids.get())).toBe(false)
 })

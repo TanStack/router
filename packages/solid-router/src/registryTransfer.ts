@@ -1,4 +1,4 @@
-import { flush, isHydratable } from 'solid-js'
+import { isHydratable } from 'solid-js'
 import { getHydrationWriter, takeHydrationValue } from '@solidjs/web'
 import type { AnyRouteMatch, AnyRouter } from '@tanstack/router-core'
 
@@ -109,11 +109,6 @@ export function primeRouterFromRegistry(router: AnyRouter): boolean {
     router.stores.status.set('idle')
     router.stores.resolvedLocation.set(router.stores.location.get())
   })
-  try {
-    flush()
-  } catch {
-    // Solid auto-flushes when router creation runs inside a reactive context.
-  }
   return true
 }
 
