@@ -117,7 +117,7 @@ describe('public presentation lane contracts', () => {
         retryLoad = router.load()
         await retryStarted
       })
-      expect(screen.getByText('Retrying page')).toBeInTheDocument()
+      expect(await screen.findByText('Retrying page')).toBeInTheDocument()
       expect(screen.getByText('Page failed')).not.toBeVisible()
 
       await act(async () => {

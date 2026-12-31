@@ -653,6 +653,8 @@ describe('public client loading contracts', () => {
 
       navigation = router.navigate({ to: '/successor' })
       await successorStarted
+      // Pending UI appears in a task of its own.
+      await new Promise<void>((resolve) => setTimeout(resolve, 0))
 
       expect(router.state.matches.at(-1)).toMatchObject({
         routeId: successorRoute.id,

@@ -308,6 +308,90 @@ describe('pending UI timing', () => {
     await navigation
   })
 
+  test.each<{
+    name: string
+    pendingMs: number
+    layout?: () => Promise<void>
+    page: Record<string, unknown>
+  }>([
+    {
+      name: 'its loader reads from a cache',
+      pendingMs: 0,
+      page: { loader: () => Promise.resolve('data') },
+    },
+    {
+      name: 'its guard reads from a cache',
+      pendingMs: 0,
+      page: { beforeLoad: () => Promise.resolve({ user: 'user' }) },
+    },
+    {
+      name: 'its loader reads from a cache after the slow guard of a layout',
+      pendingMs: 100,
+      layout: () => wait(200),
+      page: { loader: () => Promise.resolve('data') },
+    },
+  ])(
+    'a page that is ready at once shows no pending UI: $name',
+    async ({ pendingMs, layout, page: options }) => {
+      const root = new BaseRootRoute({})
+      const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+      const parent = new BaseRoute({
+        getParentRoute: () => root,
+        path: '/parent',
+        beforeLoad: layout,
+      })
+      const page = new BaseRoute({
+        getParentRoute: () => parent,
+        path: '/page',
+        pendingMs,
+        pendingComponent: () => null,
+        ...options,
+      })
+      const router = createTestRouter({
+        routeTree: root.addChildren([home, parent.addChildren([page])]),
+        history: createMemoryHistory({ initialEntries: ['/'] }),
+      })
+      renderUpdates(router)
+      await router.load()
+
+      const navigation = router.navigate({ to: '/parent/page' })
+      await vi.advanceTimersByTimeAsync(layout ? 200 : 0)
+      expect(router.state.matches.at(-1)).toMatchObject({
+        routeId: page.id,
+        status: 'success',
+      })
+      await navigation
+    },
+  )
+
+  test('the first page of an app shows its pending UI in the current turn', async () => {
+    const root = new BaseRootRoute({})
+    const page = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/',
+      pendingMs: 0,
+      pendingComponent: () => null,
+      loader: () => wait(100),
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([page]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+    })
+    renderUpdates(router)
+
+    const load = router.load()
+    // No timer has run yet: the browser cannot have painted an empty page.
+    for (let i = 0; i < 20; i++) {
+      await Promise.resolve()
+    }
+    expect(router.state.matches.at(-1)).toMatchObject({
+      routeId: page.id,
+      status: 'pending',
+    })
+    await vi.advanceTimersByTimeAsync(1_000)
+    await load
+  })
+
   test('a pending component gets the context of a synchronous beforeLoad', async () => {
     const root = new BaseRootRoute({})
     const layout = new BaseRoute({
@@ -333,7 +417,8 @@ describe('pending UI timing', () => {
     await vi.advanceTimersByTimeAsync(50)
 
     const navigation = router.navigate({ to: '/page' })
-    await vi.advanceTimersByTimeAsync(50)
+    // The pending UI follows the guard of the layout in a task of its own.
+    await vi.advanceTimersByTimeAsync(51)
     expect(router.state.matches.at(-1)).toMatchObject({
       routeId: page.id,
       status: 'pending',
