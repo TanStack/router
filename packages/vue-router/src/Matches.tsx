@@ -193,6 +193,8 @@ export interface MatchRouteComponentType {
     $props: {
       from?: string
       to?: string
+      params?: any
+      search?: any
       fuzzy?: boolean
       caseSensitive?: boolean
       includeSearch?: boolean
@@ -205,30 +207,15 @@ export const MatchRoute = Vue.defineComponent({
   name: 'MatchRoute',
   props: {
     // Define props to match MakeMatchRouteOptions
-    from: {
-      type: String,
-      required: false,
-    },
-    to: {
-      type: String,
-      required: false,
-    },
-    fuzzy: {
-      type: Boolean,
-      required: false,
-    },
-    caseSensitive: {
-      type: Boolean,
-      required: false,
-    },
-    includeSearch: {
-      type: Boolean,
-      required: false,
-    },
-    pending: {
-      type: Boolean,
-      required: false,
-    },
+    from: String,
+    to: String,
+    params: null as any,
+    search: null as any,
+    fuzzy: Boolean,
+    caseSensitive: Boolean,
+    // Without a default, a boolean prop that is not set is `false`.
+    includeSearch: { type: Boolean, default: undefined },
+    pending: { type: Boolean, default: undefined },
   },
   setup(props, { slots }) {
     const params = useMatchRoute()(props)

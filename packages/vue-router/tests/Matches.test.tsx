@@ -11,6 +11,7 @@ import { createMemoryHistory } from '@tanstack/history'
 import { createControlledPromise } from '@tanstack/router-core'
 import {
   Link,
+  MatchRoute,
   Outlet,
   RouterProvider,
   createRootRoute,
@@ -233,6 +234,60 @@ test('useMatchRoute follows superseding pending locations', async () => {
     expect(screen.getByTestId('pending-b')).toHaveTextContent('false')
     expect(screen.getByTestId('resolved-b')).toHaveTextContent('true')
   })
+})
+
+test('MatchRoute compares the params and the search', async () => {
+  const rootRoute = createRootRoute({
+    component: () => (
+      <>
+        <MatchRoute to="/posts/$postId" params={{ postId: '1' }}>
+          <span>First post</span>
+        </MatchRoute>
+        <MatchRoute to="/posts/$postId" search={{ tab: 'comments' }}>
+          <span>Comments</span>
+        </MatchRoute>
+        <MatchRoute
+          to="/posts/$postId"
+          search={{ tab: 'comments' }}
+          includeSearch={false}
+        >
+          <span>Any tab</span>
+        </MatchRoute>
+        <Outlet />
+      </>
+    ),
+  })
+  const postRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/posts/$postId',
+    component: () => <h1>Post</h1>,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([postRoute]),
+    history: createMemoryHistory({
+      initialEntries: ['/posts/1?tab=comments'],
+    }),
+  })
+  render(<RouterProvider router={router} />)
+
+  expect(await screen.findByText('Post')).toBeInTheDocument()
+  expect(screen.getByText('First post')).toBeInTheDocument()
+  expect(screen.getByText('Comments')).toBeInTheDocument()
+  expect(screen.getByText('Any tab')).toBeInTheDocument()
+
+  await router.navigate({
+    to: '/posts/$postId',
+    params: { postId: '2' },
+    search: { tab: 'comments' },
+  })
+  await Vue.nextTick()
+  expect(screen.queryByText('First post')).not.toBeInTheDocument()
+  expect(screen.getByText('Comments')).toBeInTheDocument()
+
+  await router.navigate({ to: '/posts/$postId', params: { postId: '2' } })
+  await Vue.nextTick()
+  expect(screen.queryByText('Comments')).not.toBeInTheDocument()
+  expect(screen.getByText('Any tab')).toBeInTheDocument()
 })
 
 describe('matching on different param types', () => {

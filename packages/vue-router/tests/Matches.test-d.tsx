@@ -160,6 +160,14 @@ test('when matching a route with params', () => {
     .parameter(0)
     .toHaveProperty('to')
 
+  // The props in a template
+  expectTypeOf<InstanceType<typeof MatchRoute>['$props']>().toHaveProperty(
+    'params',
+  )
+  expectTypeOf<InstanceType<typeof MatchRoute>['$props']>().toHaveProperty(
+    'search',
+  )
+
   const result = matchRoute({
     to: '/invoices/$invoiceId',
   })
