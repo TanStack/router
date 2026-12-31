@@ -166,6 +166,7 @@ describe('public client loading contracts', () => {
       onStay,
       onLeave,
       staleTime: Infinity,
+      shouldReload: vi.fn().mockReturnValueOnce(true),
       loader: vi
         .fn()
         .mockReturnValueOnce('cached')
@@ -185,7 +186,7 @@ describe('public client loading contracts', () => {
       history: createMemoryHistory({ initialEntries: ['/a'] }),
     })
     await router.load()
-    await router.invalidate()
+    await router.load()
     const loading = router.state.matches.at(-1)!
     expect(loading.isFetching).toBe('loader')
     expect(onStay).toHaveBeenCalledWith(
@@ -1048,7 +1049,7 @@ describe('public client loading contracts', () => {
     })
 
     allowReload = true
-    const invalidation = router.invalidate()
+    const reload = router.load()
     await vi.waitFor(() => expect(loader).toHaveBeenCalledTimes(2))
     reloadGate.resolve({ title: 'fresh' })
     await freshHeadStarted
@@ -1061,7 +1062,7 @@ describe('public client loading contracts', () => {
     await router.navigate({ to: '/other' })
     allowReload = false
     headGate.resolve()
-    await invalidation
+    await reload
     await Promise.resolve()
 
     await router.navigate({ to: '/page' })
