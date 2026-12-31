@@ -1,6 +1,8 @@
 export type SieveCache<TKey, TValue> = {
   get: (key: TKey) => TValue | undefined
+  /** Adds a key that `get` has not found. */
   set: (key: TKey, value: TValue) => void
+  /** Development only. */
   clear: () => void
 }
 
@@ -28,7 +30,7 @@ export function createSieveCache<TKey, TValue>(
   let hand: IterableIterator<Node> | undefined
   let newest: Node | undefined
 
-  return {
+  const sieve = {
     get(key) {
       const entry = cache.get(key)
       if (!entry) {
@@ -38,11 +40,6 @@ export function createSieveCache<TKey, TValue>(
       return entry.value
     },
     set(key, value) {
-      const existing = cache.get(key)
-      if (existing) {
-        existing.value = value
-        return
-      }
       if (cache.size >= max) {
         // sweep from `hand` towards `newest` (wrapping around to `oldest`),
         // clearing `visited` bits, and evict the first unvisited entry
@@ -62,14 +59,18 @@ export function createSieveCache<TKey, TValue>(
         }
         cache.delete(node.key)
       }
-      const entry: Node = { key, value, visited: false }
-      newest = entry
-      cache.set(key, entry)
+      newest = { key, value, visited: false }
+      cache.set(key, newest)
     },
-    clear() {
+  } as SieveCache<TKey, TValue>
+
+  // Only a hot update clears a cache.
+  if (process.env.NODE_ENV !== 'production') {
+    sieve.clear = () => {
       cache.clear()
       hand = undefined
-      newest = undefined
-    },
+    }
   }
+
+  return sieve
 }

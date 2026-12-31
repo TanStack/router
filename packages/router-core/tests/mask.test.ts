@@ -383,6 +383,30 @@ describe('buildLocation - route masks', () => {
     expect(location.pathname).toBe('/posts/123/info')
   })
 
+  test('should not match a mask above the pathname', () => {
+    const router = setup([
+      { routeTree: null as any, from: '/photos/$photoId', to: '/posts' },
+    ])
+
+    expect(
+      router.buildLocation({ to: '/photos/1/modal' }).maskedLocation,
+    ).toBeUndefined()
+    expect(router.buildLocation({ to: '/photos/1' }).maskedLocation?.href).toBe(
+      '/posts',
+    )
+  })
+
+  test('should not match a mask with a malformed pathname', () => {
+    const router = setup([
+      { routeTree: null as any, from: '/photos/$photoId', to: '/posts' },
+    ])
+
+    expect(router.buildLocation({ to: '/photos/%ZZ' })).toMatchObject({
+      pathname: '/photos/%ZZ',
+      maskedLocation: undefined,
+    })
+  })
+
   test('should handle mask with complex param transformation', () => {
     const routeMasks: Array<RouteMask<any>> = [
       {
@@ -739,7 +763,10 @@ describe('buildLocation - masked locations and the static location cache', () =>
     const buildFromEachSource = (opts: Record<string, unknown>) =>
       sources.map((source) =>
         router.buildLocation(
-          Object.assign(opts, { _fromLocation: source }) as any,
+          Object.assign(opts, {
+            _fromLocation: source,
+            _built: opts._built ?? [],
+          }) as any,
         ),
       )
     return { router, routeTree, buildFromEachSource }
@@ -841,6 +868,16 @@ describe('buildLocation - masked locations and the static location cache', () =>
     const [afterUpdate] = buildFromEachSource(opts)
     expect(afterUpdate).not.toBe(first)
     expect(afterUpdate!.maskedLocation).toBeUndefined()
+  })
+
+  test('uses route masks that the router gets in an update', () => {
+    const { router, buildFromEachSource } = setup()
+    router.update({
+      ...router.options,
+      routeMasks: [{ routeTree: null as any, from: '/photo', to: '/posts' }],
+    })
+    const [location] = buildFromEachSource({ to: '/photo' })
+    expect(location!.maskedLocation!.href).toBe('/posts')
   })
 })
 

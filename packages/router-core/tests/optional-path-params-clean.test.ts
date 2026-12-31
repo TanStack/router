@@ -53,7 +53,7 @@ describe('Optional Path Parameters - Clean Comprehensive Tests', () => {
     describe('interpolatePath', () => {
       it('should interpolate optional dynamic params when present', () => {
         const path = '/posts/{-$category}'
-        const segments = parseSegments(false, { fullPath: path }, 0)
+        const segments = parseSegments(path)
         expect(interpolatePath(path, segments, { category: 'tech' })).toBe(
           '/posts/tech',
         )
@@ -61,13 +61,13 @@ describe('Optional Path Parameters - Clean Comprehensive Tests', () => {
 
       it('should omit optional dynamic params when missing', () => {
         const path = '/posts/{-$category}'
-        const segments = parseSegments(false, { fullPath: path }, 0)
+        const segments = parseSegments(path)
         expect(interpolatePath(path, segments, {})).toBe('/posts')
       })
 
       it('should handle multiple optional dynamic params', () => {
         const path = '/posts/{-$category}/{-$slug}'
-        const segments = parseSegments(false, { fullPath: path }, 0)
+        const segments = parseSegments(path)
         expect(
           interpolatePath(path, segments, { category: 'tech', slug: 'hello' }),
         ).toBe('/posts/tech/hello')
@@ -79,7 +79,7 @@ describe('Optional Path Parameters - Clean Comprehensive Tests', () => {
 
       it('should handle mixed required and optional dynamic params', () => {
         const path = '/posts/{-$category}/user/$id'
-        const segments = parseSegments(false, { fullPath: path }, 0)
+        const segments = parseSegments(path)
         expect(
           interpolatePath(path, segments, { category: 'tech', id: '123' }),
         ).toBe('/posts/tech/user/123')
@@ -159,7 +159,7 @@ describe('Optional Path Parameters - Clean Comprehensive Tests', () => {
   describe('Edge Cases', () => {
     it('should handle optional params with wildcards', () => {
       const path = '/docs/{-$version}/$'
-      const segments = parseSegments(false, { fullPath: path }, 0)
+      const segments = parseSegments(path)
       expect(
         interpolatePath(path, segments, {
           version: 'v1',
@@ -173,7 +173,7 @@ describe('Optional Path Parameters - Clean Comprehensive Tests', () => {
 
     it('should work with complex patterns', () => {
       const pattern = '/app/{-$env}/api/{-$version}/users/$id/{-$tab}'
-      const segments = parseSegments(false, { fullPath: pattern }, 0)
+      const segments = parseSegments(pattern)
 
       // All params provided
       expect(

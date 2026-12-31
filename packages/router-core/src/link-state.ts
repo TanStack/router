@@ -1,9 +1,10 @@
+import { isServer } from '@tanstack/router-core/isServer'
 import { removeTrailingSlash } from './path'
 import { getShownLocation } from './router'
 import { deepEqual, getUrlScheme, isDangerousProtocol } from './utils'
 import type { LinkOptionsProps } from './link'
 import type { ParsedLocation } from './location'
-import type { AnyRouter, BuildNextOptions } from './router'
+import type { AnyRouter } from './router'
 
 /**
  * What a link shows. Without an active state its `href` leaves the app, or the
@@ -23,8 +24,8 @@ export type LinkState = [
  */
 export function getLinkState(
   router: AnyRouter,
-  // The router reuses a location that it built from the same object.
-  dest: BuildNextOptions,
+  // The copy of the options that the link owns.
+  dest: Parameters<AnyRouter['buildLocation']>[0],
   {
     to,
     disabled,
@@ -38,7 +39,10 @@ export function getLinkState(
   let href = typeof to === 'string' && getUrlScheme(to) ? to : undefined
   // Only a URL that the router did not format itself can be dangerous.
   let foreign = !!href
-  const next = foreign ? undefined : router.buildLocation(dest as any)
+  if (!(isServer ?? router.isServer)) {
+    dest._built ||= []
+  }
+  const next = foreign ? undefined : router.buildLocation(dest)
   if (next && !disabled) {
     const { external, publicHref } = getShownLocation(next)
     // A rewritten external URL must bypass history's relative-path formatting.

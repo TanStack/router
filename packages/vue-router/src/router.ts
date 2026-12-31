@@ -75,7 +75,7 @@ declare module '@tanstack/router-core' {
 }
 
 export const createRouter: CreateRouterFn = (options) => {
-  return new Router(options)
+  return new RouterCore(options, getStoreFactory)
 }
 
 export class Router<

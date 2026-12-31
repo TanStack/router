@@ -1,6 +1,5 @@
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
-  findFlatMatch,
   findRouteMatch,
   processRouteMasks,
 } from '../src/new-process-route-tree'
@@ -1623,211 +1622,156 @@ describe('findRouteMatch', () => {
       expect(processedTree.segmentTree).toMatchInlineSnapshot(`
         {
           "caseSensitive": undefined,
-          "data": undefined,
           "depth": 0,
           "dynamic": [
             {
               "caseSensitive": false,
-              "data": undefined,
               "depth": 1,
               "dynamic": null,
-              "index": null,
+              "exits": 2,
+              "index": {
+                "caseSensitive": undefined,
+                "depth": 1000002,
+                "dynamic": null,
+                "exits": 0,
+                "index": null,
+                "kind": 4,
+                "leaf": null,
+                "names": [
+                  "foo",
+                ],
+                "optional": null,
+                "parent": [Circular],
+                "parse": null,
+                "pathless": null,
+                "position": undefined,
+                "prefix": undefined,
+                "priority": undefined,
+                "rank": -Infinity,
+                "route": {
+                  "fullPath": "/$foo/",
+                  "id": "/$foo/_layout/",
+                  "options": {},
+                  "path": "/",
+                },
+                "static": null,
+                "staticInsensitive": null,
+                "suffix": undefined,
+                "wildcard": null,
+              },
               "kind": 1,
+              "leaf": null,
+              "names": [
+                "foo",
+              ],
               "optional": null,
               "parent": [Circular],
-              "parse": null,
-              "pathless": [
-                {
+              "parse": [Function],
+              "pathless": null,
+              "position": 0,
+              "prefix": "",
+              "priority": 0,
+              "rank": 0,
+              "route": {
+                "children": [
+                  {
+                    "fullPath": "/$foo/bar",
+                    "id": "/$foo/_layout/bar",
+                    "options": {},
+                    "path": "bar",
+                  },
+                  {
+                    "fullPath": "/$foo/",
+                    "id": "/$foo/_layout/",
+                    "options": {},
+                    "path": "/",
+                  },
+                ],
+                "fullPath": "/$foo",
+                "id": "/$foo/_layout",
+                "options": {
+                  "params": {
+                    "parse": [Function],
+                  },
+                },
+                "path": "$foo",
+              },
+              "static": null,
+              "staticInsensitive": Map {
+                "bar" => {
                   "caseSensitive": undefined,
-                  "data": [
-                    [
-                      1,
-                      "foo",
-                      "/",
-                      "",
-                    ],
-                  ],
                   "depth": 2,
                   "dynamic": null,
-                  "index": {
-                    "caseSensitive": undefined,
-                    "data": [
-                      [
-                        1,
-                        "foo",
-                        "/",
-                        "",
-                      ],
-                    ],
-                    "depth": 3,
-                    "dynamic": null,
-                    "index": null,
-                    "kind": 4,
-                    "optional": null,
-                    "parent": [Circular],
-                    "parse": null,
-                    "pathless": null,
-                    "prefix": undefined,
-                    "priority": 0,
-                    "route": {
-                      "_interpolation": [
-                        [
-                          1,
-                          "foo",
-                          "/",
-                          "",
-                        ],
-                      ],
-                      "fullPath": "/$foo/",
-                      "id": "/$foo/_layout/",
-                      "options": {},
-                      "path": "/",
-                    },
-                    "static": null,
-                    "staticInsensitive": null,
-                    "suffix": undefined,
-                    "wildcard": null,
-                  },
-                  "kind": 5,
+                  "exits": 0,
+                  "index": null,
+                  "kind": 0,
+                  "leaf": null,
+                  "names": [
+                    "foo",
+                  ],
                   "optional": null,
                   "parent": [Circular],
-                  "parse": [Function],
+                  "parse": null,
                   "pathless": null,
+                  "position": undefined,
                   "prefix": undefined,
-                  "priority": 0,
+                  "priority": undefined,
+                  "rank": -Infinity,
                   "route": {
-                    "_interpolation": [
-                      [
-                        1,
-                        "foo",
-                        "/",
-                        "",
-                      ],
-                    ],
-                    "children": [
-                      {
-                        "_interpolation": [
-                          [
-                            1,
-                            "foo",
-                            "/",
-                            "",
-                          ],
-                          "/bar",
-                        ],
-                        "fullPath": "/$foo/bar",
-                        "id": "/$foo/_layout/bar",
-                        "options": {},
-                        "path": "bar",
-                      },
-                      {
-                        "_interpolation": [
-                          [
-                            1,
-                            "foo",
-                            "/",
-                            "",
-                          ],
-                        ],
-                        "fullPath": "/$foo/",
-                        "id": "/$foo/_layout/",
-                        "options": {},
-                        "path": "/",
-                      },
-                    ],
-                    "fullPath": "/$foo",
-                    "id": "/$foo/_layout",
-                    "options": {
-                      "params": {
-                        "parse": [Function],
-                      },
-                    },
-                    "path": "$foo",
+                    "fullPath": "/$foo/bar",
+                    "id": "/$foo/_layout/bar",
+                    "options": {},
+                    "path": "bar",
                   },
                   "static": null,
-                  "staticInsensitive": Map {
-                    "bar" => {
-                      "caseSensitive": undefined,
-                      "data": [
-                        [
-                          1,
-                          "foo",
-                          "/",
-                          "",
-                        ],
-                        "/bar",
-                      ],
-                      "depth": 3,
-                      "dynamic": null,
-                      "index": null,
-                      "kind": 0,
-                      "optional": null,
-                      "parent": [Circular],
-                      "parse": null,
-                      "pathless": null,
-                      "prefix": undefined,
-                      "priority": 0,
-                      "route": {
-                        "_interpolation": [
-                          [
-                            1,
-                            "foo",
-                            "/",
-                            "",
-                          ],
-                          "/bar",
-                        ],
-                        "fullPath": "/$foo/bar",
-                        "id": "/$foo/_layout/bar",
-                        "options": {},
-                        "path": "bar",
-                      },
-                      "static": null,
-                      "staticInsensitive": null,
-                      "suffix": undefined,
-                      "wildcard": null,
-                    },
-                  },
+                  "staticInsensitive": null,
                   "suffix": undefined,
                   "wildcard": null,
                 },
-              ],
+              },
+              "suffix": "",
+              "wildcard": null,
+            },
+            {
+              "caseSensitive": false,
+              "depth": 1,
+              "dynamic": null,
+              "exits": 1,
+              "index": null,
+              "kind": 1,
+              "leaf": null,
+              "names": null,
+              "optional": null,
+              "parent": [Circular],
+              "parse": null,
+              "pathless": null,
+              "position": 0,
               "prefix": "",
-              "priority": 0,
+              "priority": -Infinity,
+              "rank": -Infinity,
               "route": null,
               "static": null,
               "staticInsensitive": Map {
                 "hello" => {
                   "caseSensitive": undefined,
-                  "data": [
-                    [
-                      1,
-                      "foo",
-                      "/",
-                      "",
-                    ],
-                    "/hello",
-                  ],
                   "depth": 2,
                   "dynamic": null,
+                  "exits": 0,
                   "index": null,
                   "kind": 0,
+                  "leaf": null,
+                  "names": [
+                    "foo",
+                  ],
                   "optional": null,
                   "parent": [Circular],
                   "parse": null,
                   "pathless": null,
+                  "position": undefined,
                   "prefix": undefined,
-                  "priority": 0,
+                  "priority": undefined,
+                  "rank": -Infinity,
                   "route": {
-                    "_interpolation": [
-                      [
-                        1,
-                        "foo",
-                        "/",
-                        "",
-                      ],
-                      "/hello",
-                    ],
                     "fullPath": "/$foo/hello",
                     "id": "/$foo/hello",
                     "options": {},
@@ -1843,21 +1787,25 @@ describe('findRouteMatch', () => {
               "wildcard": null,
             },
           ],
+          "exits": 3,
           "index": {
             "caseSensitive": undefined,
-            "data": undefined,
-            "depth": 1,
+            "depth": 1000001,
             "dynamic": null,
+            "exits": 0,
             "index": null,
             "kind": 4,
+            "leaf": null,
+            "names": [],
             "optional": null,
             "parent": [Circular],
             "parse": null,
             "pathless": null,
+            "position": undefined,
             "prefix": undefined,
-            "priority": 0,
+            "priority": undefined,
+            "rank": -Infinity,
             "route": {
-              "_interpolation": undefined,
               "fullPath": "/",
               "id": "/",
               "options": {},
@@ -1869,12 +1817,16 @@ describe('findRouteMatch', () => {
             "wildcard": null,
           },
           "kind": 0,
+          "leaf": null,
+          "names": [],
           "optional": null,
           "parent": undefined,
           "parse": null,
           "pathless": null,
+          "position": undefined,
           "prefix": undefined,
-          "priority": 0,
+          "priority": undefined,
+          "rank": -Infinity,
           "route": null,
           "static": null,
           "staticInsensitive": null,
@@ -1967,7 +1919,6 @@ describe('processRouteMasks', { concurrent: false }, () => {
     isRoot: true,
     fullPath: '/',
   } as AnyRoute
-  const { processedTree } = processRouteTree(routeTree)
   const routeMasks: Array<RouteMask<AnyRoute>> = [
     { from: '/a/b/c', routeTree },
     { from: '/a/b/d', routeTree },
@@ -1984,88 +1935,81 @@ describe('processRouteMasks', { concurrent: false }, () => {
     { from: '/Admin/Panel', routeTree },
   ]
 
-  beforeAll(() => {
-    processRouteMasks(routeMasks, processedTree)
-  })
+  const processedMasks = processRouteMasks(routeMasks)
 
   it('processes a route masks list into a segment tree', () => {
-    const aBranch = processedTree.masksTree?.staticInsensitive?.get('a')
+    const aBranch = processedMasks.segmentTree.staticInsensitive?.get('a')
     expect(aBranch).toBeDefined()
     expect(aBranch?.staticInsensitive?.get('b')).toBeDefined()
     expect(aBranch?.dynamic).toHaveLength(1)
     expect(aBranch?.optional).toHaveLength(1)
   })
-  it('can match static routes masks w/ `findFlatMatch`', () => {
-    const res = findFlatMatch('/a/b/c', processedTree)
+  it('can match static routes masks w/ `findRouteMatch`', () => {
+    const res = findRouteMatch('/a/b/c', processedMasks)
     expect(res?.route.from).toBe('/a/b/c')
   })
   it('caches route mask misses', () => {
-    const localTree = processRouteTree(routeTree).processedTree
-    processRouteMasks(routeMasks, localTree)
-    const cacheSet = vi.spyOn(localTree.flatCache!, 'set')
+    const localMasks = processRouteMasks(routeMasks)
+    const cacheSet = vi.spyOn(localMasks.matchCache, 'set')
 
-    expect(findFlatMatch('/missing', localTree)).toBeNull()
-    expect(findFlatMatch('/missing', localTree)).toBeNull()
+    expect(findRouteMatch('/missing', localMasks)).toBeNull()
+    expect(findRouteMatch('/missing', localMasks)).toBeNull()
     expect(cacheSet).toHaveBeenCalledTimes(1)
     cacheSet.mockRestore()
   })
   it('matches uppercase static route masks case-insensitively', () => {
-    const res = findFlatMatch('/admin/panel', processedTree)
+    const res = findRouteMatch('/admin/panel', processedMasks)
     expect(res?.route.from).toBe('/Admin/Panel')
   })
-  it('can match dynamic route masks w/ `findFlatMatch`', () => {
-    const res = findFlatMatch('/a/123/d', processedTree)
+  it('can match dynamic route masks w/ `findRouteMatch`', () => {
+    const res = findRouteMatch('/a/123/d', processedMasks)
     expect(res?.route.from).toBe('/a/$param/d')
     expect(res?.rawParams).toEqual({ param: '123' })
   })
-  it('can match optional route masks w/ `findFlatMatch`', () => {
-    const res = findFlatMatch('/a/d', processedTree)
+  it('can match optional route masks w/ `findRouteMatch`', () => {
+    const res = findRouteMatch('/a/d', processedMasks)
     expect(res?.route.from).toBe('/a/{-$optional}/d')
     expect(res?.rawParams).toEqual({})
   })
-  it('can match prefix/suffix wildcard route masks w/ `findFlatMatch`', () => {
-    const res = findFlatMatch('/a/b/file/path.txt', processedTree)
+  it('can match prefix/suffix wildcard route masks w/ `findRouteMatch`', () => {
+    const res = findRouteMatch('/a/b/file/path.txt', processedMasks)
     expect(res?.route.from).toBe('/a/b/{$}.txt')
     expect(res?.rawParams).toEqual({ '*': 'file/path', _splat: 'file/path' })
   })
   it('sorts competing wildcard masks by specificity', () => {
-    const res = findFlatMatch('/a/fooxbar', processedTree)
+    const res = findRouteMatch('/a/fooxbar', processedMasks)
     expect(res?.route.from).toBe('/a/foo{$}bar')
     expect(res?.rawParams).toEqual({ '*': 'x', _splat: 'x' })
   })
   it('sorts competing required masks by specificity', () => {
-    const res = findFlatMatch('/required/fooxbar', processedTree)
+    const res = findRouteMatch('/required/fooxbar', processedMasks)
     expect(res?.route.from).toBe('/required/foo{$param}bar')
     expect(res?.rawParams).toEqual({ param: 'x' })
   })
   it('sorts competing optional masks by specificity', () => {
-    const res = findFlatMatch('/optional/fooxbar', processedTree)
+    const res = findRouteMatch('/optional/fooxbar', processedMasks)
     expect(res?.route.from).toBe('/optional/foo{-$param}bar')
     expect(res?.rawParams).toEqual({ param: 'x' })
   })
   it('sorts competing route masks declared least-specific first', () => {
-    const localTree = processRouteTree(routeTree).processedTree
-    processRouteMasks(
-      [
-        { from: '/dynamic/$param', routeTree },
-        { from: '/dynamic/prefix{$param}', routeTree },
-        { from: '/optional/{-$param}', routeTree },
-        { from: '/optional/prefix{-$param}', routeTree },
-        { from: '/wildcard/$', routeTree },
-        { from: '/wildcard/prefix{$}', routeTree },
-        { from: '/wildcard/prefix{$}.txt', routeTree },
-      ],
-      localTree,
-    )
+    const localMasks = processRouteMasks<RouteMask<AnyRoute>>([
+      { from: '/dynamic/$param', routeTree },
+      { from: '/dynamic/prefix{$param}', routeTree },
+      { from: '/optional/{-$param}', routeTree },
+      { from: '/optional/prefix{-$param}', routeTree },
+      { from: '/wildcard/$', routeTree },
+      { from: '/wildcard/prefix{$}', routeTree },
+      { from: '/wildcard/prefix{$}.txt', routeTree },
+    ])
 
-    expect(findFlatMatch('/dynamic/prefixvalue', localTree)?.route.from).toBe(
+    expect(findRouteMatch('/dynamic/prefixvalue', localMasks)?.route.from).toBe(
       '/dynamic/prefix{$param}',
     )
-    expect(findFlatMatch('/optional/prefixvalue', localTree)?.route.from).toBe(
-      '/optional/prefix{-$param}',
-    )
     expect(
-      findFlatMatch('/wildcard/prefixvalue.txt', localTree)?.route.from,
+      findRouteMatch('/optional/prefixvalue', localMasks)?.route.from,
+    ).toBe('/optional/prefix{-$param}')
+    expect(
+      findRouteMatch('/wildcard/prefixvalue.txt', localMasks)?.route.from,
     ).toBe('/wildcard/prefix{$}.txt')
   })
 })

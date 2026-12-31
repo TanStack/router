@@ -89,7 +89,7 @@ declare module '@tanstack/router-core' {
  * @link https://tanstack.com/router/latest/docs/framework/react/api/router/createRouterFunction
  */
 export const createRouter: CreateRouterFn = (options) => {
-  return new Router(options)
+  return new RouterCore(options, getStoreFactory)
 }
 
 export class Router<

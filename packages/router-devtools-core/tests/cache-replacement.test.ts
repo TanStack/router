@@ -42,7 +42,6 @@ describe('cached matches', () => {
       id: '/cached',
       path: 'cached',
       fullPath: '/cached',
-      rank: 0,
       children: [],
       options: { loader: () => undefined },
     }
@@ -50,7 +49,6 @@ describe('cached matches', () => {
       id: '__root__',
       path: '/',
       fullPath: '/',
-      rank: 0,
       children: [route],
       options: {},
     }

@@ -27,6 +27,13 @@ describe('rewrite helpers', () => {
     expect(executeRewriteOutput(rewrite, url).pathname).toBe('/app/')
   })
 
+  test('basepath rewrite keeps a path that only starts with the same text', () => {
+    const rewrite = rewriteBasepath('/app')
+    const url = new URL('https://example.com/application')
+
+    expect(executeRewriteInput(rewrite, url).pathname).toBe('/application')
+  })
+
   test('case-insensitive basepath input preserves original suffix casing', () => {
     const rewrite = rewriteBasepath('/App')
     const url = new URL('https://example.com/app/Users')

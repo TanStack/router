@@ -26,20 +26,16 @@ export const defaultStringifySearch = stringifySearchWith(
 export function parseSearchWith(parser: (str: string) => any) {
   const isJsonParser = parser === JSON.parse
   return (searchStr: string): AnySchema => {
-    if (searchStr[0] === '?') {
-      searchStr = searchStr.slice(1)
-    }
-
     const query: Record<string, unknown> = decode(searchStr)
 
     // Try to parse any query params that might be json
     for (const key in query) {
       const value = query[key]
-      if (typeof value === 'string') {
+      if (
+        typeof value === 'string' &&
         // Skip JSON.parse when the value cannot begin valid JSON.
-        if (isJsonParser && !jsonStart.test(value)) {
-          continue
-        }
+        (!isJsonParser || jsonStart.test(value))
+      ) {
         try {
           query[key] = parser(value)
         } catch (_err) {
@@ -70,21 +66,19 @@ export function stringifySearchWith(
 ) {
   const isJsonParser = parser === JSON.parse
   function stringifyValue(val: any) {
-    if (val && typeof val === 'object') {
+    const isString = typeof val === 'string'
+    if (
+      isString
+        ? // Skip JSON.parse when the value cannot begin valid JSON.
+          parser && (!isJsonParser || jsonStart.test(val))
+        : val && typeof val === 'object'
+    ) {
       try {
-        return stringify(val)
-      } catch (_err) {
-        // silent
-      }
-    } else if (parser && typeof val === 'string') {
-      // Skip JSON.parse when the value cannot begin valid JSON.
-      if (isJsonParser && !jsonStart.test(val)) {
-        return val
-      }
-      try {
-        // Check if it's a valid parseable string.
-        // If it is, then stringify it again.
-        parser(val)
+        if (isString) {
+          // Check if it's a valid parseable string.
+          // If it is, then stringify it again.
+          parser!(val)
+        }
         return stringify(val)
       } catch (_err) {
         // silent
@@ -95,7 +89,7 @@ export function stringifySearchWith(
 
   return (search: Record<string, any>) => {
     const searchStr = encode(search, stringifyValue)
-    return searchStr ? `?${searchStr}` : ''
+    return searchStr && '?' + searchStr
   }
 }
 

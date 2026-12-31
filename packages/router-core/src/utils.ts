@@ -257,13 +257,12 @@ export function replaceEqualDeep(
     return prev
   }
 
-  if (_depth++ > 500) {
-    return next
-  }
-
   const array = Array.isArray(prev) && Array.isArray(next)
 
-  if (!array && !(isPlainObject(prev) && isPlainObject(next))) {
+  if (
+    _depth++ > 500 ||
+    (!array && !(isPlainObject(prev) && isPlainObject(next)))
+  ) {
     return next
   }
 
@@ -287,82 +286,59 @@ export function replaceEqualDeep(
     return next
   }
 
-  let i = 0
-  let child: any
-  let previous: any
-  let key: any
+  let equal = previousCount === length
 
   if (array) {
-    // Entries before the first difference already resolve to prev.
-    for (; i < length; i++) {
-      key = i
-      previous = prev[key]
-      child = next[key]
-      child =
-        previous === child
-          ? previous
-          : typeof previous === 'object'
-            ? replaceEqualDeep(previous, child, _nullProto, _depth)
-            : child
+    // The key list is private and has the right length.
+    let result = equal ? prev : nextKeys
+    for (let i = 0; i < length; i++) {
+      const previous = prev[i]
+      let child = next[i]
       if (child !== previous) {
-        break
+        if (typeof previous === 'object') {
+          child = replaceEqualDeep(previous, child, _nullProto, _depth)
+        }
+        if (!equal || child !== previous) {
+          if (result === prev) {
+            result = Object.values(prev)
+          }
+          result[i] = child
+        }
+      } else if (!equal) {
+        result[i] = previous
       }
     }
-    if (i === length && previousCount === length) {
-      return prev
-    }
-  } else {
-    let equal = previousCount === length
-    let unchanged = true
-    for (; i < length; i++) {
-      key = nextKeys[i]!
-      previous = prev[key]
-      const incoming = next[key]
-      child =
-        previous === incoming
-          ? previous
-          : typeof previous === 'object'
-            ? replaceEqualDeep(previous, incoming, _nullProto, _depth)
-            : incoming
-      equal &&=
-        child === previous && (prevKeys[i] === key || hasOwn.call(prev, key))
-      unchanged &&= Object.is(child, incoming)
-      // This key has been checked; its private slot can hold the result.
-      prevKeys[i] = child
-    }
-    if (equal) {
-      return Object.getOwnPropertySymbols(prev).length ? next : prev
-    }
-    if (unchanged) {
-      return next
-    }
+    return result
   }
 
-  // Reuse the validated array key list; it is private and has the right length.
+  let unchanged = true
+  for (let i = 0; i < length; i++) {
+    const key = nextKeys[i]
+    const previous = prev[key]
+    const incoming = next[key]
+    const child =
+      previous === incoming
+        ? previous
+        : typeof previous === 'object'
+          ? replaceEqualDeep(previous, incoming, _nullProto, _depth)
+          : incoming
+    equal &&=
+      child === previous && (prevKeys[i] === key || hasOwn.call(prev, key))
+    unchanged &&= Object.is(child, incoming)
+    // This key has been checked; its private slot can hold the result.
+    prevKeys[i] = child
+  }
+  if (equal) {
+    return Object.getOwnPropertySymbols(prev).length ? next : prev
+  }
+  if (unchanged) {
+    return next
+  }
   // The spread defines an own `__proto__` key. Writing it to `{}` would change
   // the prototype.
-  const copy: any = array
-    ? nextKeys.fill(0)
-    : _nullProto
-      ? createNull()
-      : { ...next }
-  for (let j = 0; j < length; j++) {
-    key = array ? j : nextKeys[j]!
-    if (array) {
-      previous = prev[key]
-      if (j > i) {
-        child = next[key]
-        child =
-          previous === child
-            ? previous
-            : typeof previous === 'object'
-              ? replaceEqualDeep(previous, child, _nullProto, _depth)
-              : child
-      }
-      copy[key] = j < i ? previous : child
-    } else {
-      copy[key] = prevKeys[j]
-    }
+  const copy = _nullProto ? createNull() : { ...next }
+  for (let i = 0; i < length; i++) {
+    copy[nextKeys[i]] = prevKeys[i]
   }
   return copy
 }
@@ -402,55 +378,49 @@ export function deepEqual(
   }
 
   if (Array.isArray(a) && Array.isArray(b)) {
-    if (a.length !== b.length) return false
-    for (let i = 0, l = a.length; i < l; i++) {
-      const av = a[i]
-      const bv = b[i]
-      if (av !== bv && !deepEqual(av, bv, partial, explicitUndefined)) {
+    if (a.length !== b.length) {
+      return false
+    }
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] !== b[i] && !deepEqual(a[i], b[i], partial, explicitUndefined)) {
         return false
       }
     }
     return true
   }
 
-  if (isPlainObject(a) && isPlainObject(b)) {
-    if (partial) {
-      for (const k in b) {
-        if (explicitUndefined || b[k] !== undefined) {
-          if (!deepEqual(a[k], b[k], partial, explicitUndefined)) return false
-        }
-      }
-      return true
-    }
-
-    let aCount = 0
-    if (explicitUndefined) {
-      aCount = Object.keys(a).length
-    } else {
-      for (const k in a) {
-        if (a[k] !== undefined) aCount++
-      }
-    }
-
-    for (const k in b) {
-      if (explicitUndefined || b[k] !== undefined) {
-        if (aCount-- === 0) {
-          return false
-        }
-        const av = a[k]
-        if (
-          !deepEqual(av, b[k], partial, explicitUndefined) ||
-          (av === undefined && explicitUndefined && !(k in a))
-        ) {
-          return false
-        }
-      }
-    }
-
-    return aCount === 0
+  if (!isPlainObject(a) || !isPlainObject(b)) {
+    return false
   }
 
-  return false
+  // The keys of `a` that `b` must have, too.
+  let missing = 0
+  if (!partial) {
+    for (const key in a) {
+      if (explicitUndefined || a[key] !== undefined) {
+        missing++
+      }
+    }
+  }
+
+  for (const key in b) {
+    if (explicitUndefined || b[key] !== undefined) {
+      if (!partial && missing-- === 0) {
+        return false
+      }
+      const value = a[key]
+      const other = b[key]
+      if (
+        value === other
+          ? value === undefined && !partial && !(key in a)
+          : !deepEqual(value, other, partial, explicitUndefined)
+      ) {
+        return false
+      }
+    }
+  }
+
+  return !missing
 }
 
 export type StringLiteral<T> = T extends string
@@ -527,62 +497,15 @@ export function isModuleNotFoundError(error: any): boolean {
   // chrome: "Failed to fetch dynamically imported module: http://localhost:5173/src/routes/posts.index.tsx?tsr-split"
   // firefox: "error loading dynamically imported module: http://localhost:5173/src/routes/posts.index.tsx?tsr-split"
   // safari: "Importing a module script failed."
-  return (
-    typeof error?.message === 'string' &&
-    /^(?:(?:Failed to fetch|error loading) dynamically imported module|Importing a module script failed)/.test(
-      error.message,
-    )
+  return /^(?:(?:Failed to fetch|error loading) dynamically imported module|Importing a module script failed)/.test(
+    error?.message,
   )
 }
 
 export function isPromise<T>(
   value: Promise<Awaited<T>> | T,
 ): value is Promise<Awaited<T>> {
-  return Boolean(
-    value &&
-    typeof value === 'object' &&
-    typeof (value as Promise<T>).then === 'function',
-  )
-}
-
-/**
- * Re-encode characters that are unsafe in URL paths.
- * Includes ASCII control characters (0x00-0x1F, 0x7F) and a subset of the
- * WHATWG URL "path percent-encode set" (", <, >, `, {, }).
- *
- * Space (0x20) is intentionally excluded — decodeURI decodes %20 to space
- * and the router stores decoded spaces in location.pathname. The existing
- * encodePathLikeUrl already handles re-encoding spaces for outgoing URLs.
- *
- * These characters are decoded by decodeURI but must remain percent-encoded
- * in paths to match how upstream layers (CDNs, edge middleware, browsers)
- * interpret the URL, preventing infinite redirect loops and path mismatches.
- */
-// eslint-disable-next-line no-control-regex
-const PATH_UNSAFE_RE = /[\x00-\x1f\x7f"<>`{}]/g
-
-function sanitizePathSegment(segment: string): string {
-  return segment.replace(
-    PATH_UNSAFE_RE,
-    (ch) => '%' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'),
-  )
-}
-
-function decodeSegment(segment: string): string {
-  let decoded: string
-  try {
-    decoded = decodeURI(segment)
-  } catch {
-    // if the decoding fails, try to decode the various parts leaving the malformed tags in place
-    decoded = segment.replaceAll(/%[0-9A-F]{2}/gi, (match) => {
-      try {
-        return decodeURI(match)
-      } catch {
-        return match
-      }
-    })
-  }
-  return sanitizePathSegment(decoded)
+  return typeof (value as Promise<T> | undefined)?.then === 'function'
 }
 
 /**
@@ -685,27 +608,36 @@ export function escapeHtml(str: string): string {
   return str.replace(HTML_ESCAPE_REGEX, (match) => HTML_ESCAPE_LOOKUP[match]!)
 }
 
-// Decode component data only. Leave protocol-relative URL handling to callers;
-// this decoder also receives fragments, where slashes and backslashes are data.
+/**
+ * Decode component data only. Leave protocol-relative URL handling to callers;
+ * this decoder also receives fragments, where slashes and backslashes are data.
+ *
+ * `%25` and `%5C` stay encoded, and so do ASCII control characters (0x00-0x1F,
+ * 0x7F) and a subset of the WHATWG URL "path percent-encode set" (", <, >, `,
+ * {, }): the result must match how upstream layers (CDNs, edge middleware,
+ * browsers) interpret the URL. This prevents infinite redirect loops and path
+ * mismatches.
+ *
+ * Space (0x20) is decoded. The router stores decoded spaces in
+ * location.pathname, and encodePathLikeUrl encodes them for outgoing URLs.
+ */
 export function decodePath(path: string) {
-  if (!path) {
+  // eslint-disable-next-line no-control-regex
+  if (!path || !/[%\\\x00-\x1f\x7f]/.test(path)) {
     return path
   }
-  let result = path
-  // eslint-disable-next-line no-control-regex
-  if (/[%\\\x00-\x1f\x7f]/.test(path)) {
-    const re = /%25|%5C/gi
-    let cursor = 0
-    let match
-    result = ''
-    while (null !== (match = re.exec(path))) {
-      result += decodeSegment(path.slice(cursor, match.index)) + match[0]
-      cursor = re.lastIndex
-    }
-    result += decodeSegment(cursor ? path.slice(cursor) : path)
+  let decoded: string
+  try {
+    // Escaped once more, both are what the decoding leaves behind.
+    decoded = decodeURI(
+      /%25|%5C/i.test(path) ? path.replace(/%(?=25|5C)/gi, '%25') : path,
+    )
+  } catch {
+    // Leave the malformed parts in place. An escape alone can only be ASCII.
+    decoded = path.replace(/%(?!25|5C)[0-7][0-9A-F]/gi, decodeURI)
   }
-
-  return result
+  // eslint-disable-next-line no-control-regex
+  return decoded.replace(/[\x00-\x1f\x7f"<>`{}]+/g, encodeURIComponent)
 }
 
 /**

@@ -41,7 +41,7 @@ const InterpolatePathLink = Vue.defineComponent({
     const router = useRouter()
     const href = interpolatePath(
       props.to,
-      getRouteSegments(router.routesByPath[props.to])!,
+      getRouteSegments(router.routesByPath[props.to]) || [],
       props.params,
     )
 

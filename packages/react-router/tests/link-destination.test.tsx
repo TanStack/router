@@ -196,6 +196,40 @@ describe('Link destination updates', () => {
     expect(stringify).toHaveBeenCalled()
   })
 
+  test('a click commits the search that its route validates, not the one in the href', async () => {
+    const rootRoute = createRootRoute({
+      component: () => (
+        <>
+          <Link to="/posts">Posts</Link>
+          <Outlet />
+        </>
+      ),
+    })
+    const postsRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/posts',
+      validateSearch: (search: { page?: number }) => ({
+        page: search.page ?? 1,
+      }),
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([postsRoute]),
+      history: createMemoryHistory(),
+    })
+    render(<RouterProvider router={router} />)
+
+    const link = await screen.findByRole('link', { name: 'Posts' })
+    expect(link).toHaveAttribute('href', '/posts')
+
+    await act(async () => {
+      fireEvent.click(link)
+      await vi.waitFor(() =>
+        expect(router.state.location.href).toBe('/posts?page=1'),
+      )
+    })
+    expect(link).toHaveAttribute('href', '/posts')
+  })
+
   test('updates when the route tree is rebuilt after route options change', async () => {
     // Only hot reloading does this, and it does not exist in production.
     vi.unstubAllEnvs()

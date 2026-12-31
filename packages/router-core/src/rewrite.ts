@@ -19,79 +19,45 @@ export function composeRewrites(rewrites: Array<LocationRewrite>) {
   } satisfies LocationRewrite
 }
 
-/** Create a rewrite pair that strips/adds a basepath on input/output. */
+/**
+ * Create a rewrite pair that strips/adds a basepath on input/output. A custom
+ * rewrite only sees URLs without the basepath.
+ */
 export function rewriteBasepath(
   basepath: string,
   caseSensitive?: boolean,
   rewrite?: LocationRewrite,
 ) {
-  const trimmedBasepath = trimPath(basepath)
-  const normalizedBasepath = `/${trimmedBasepath}`
-  const checkBasepath = caseSensitive
-    ? normalizedBasepath
-    : normalizedBasepath.toLowerCase()
-  const checkBasepathWithSlash = `${checkBasepath}/`
+  const prefix = `/${trimPath(basepath)}`
+  const fold = (path: string) => (caseSensitive ? path : path.toLowerCase())
+  const start = fold(`${prefix}/`)
 
-  const basepathRewrite = {
+  return {
     input: ({ url }) => {
-      const pathname = caseSensitive ? url.pathname : url.pathname.toLowerCase()
-
-      // Handle exact basepath match (e.g., /my-app -> /)
-      if (pathname === checkBasepath) {
-        url.pathname = '/'
-      } else if (pathname.startsWith(checkBasepathWithSlash)) {
-        // Handle basepath with trailing content (e.g., /my-app/users -> /users)
-        url.pathname = url.pathname.slice(normalizedBasepath.length)
+      // The slash at the end lets the basepath itself match: /my-app -> /
+      if (fold(`${url.pathname}/`).startsWith(start)) {
+        url.pathname = url.pathname.slice(prefix.length) || '/'
       }
-      return url
+      return executeRewriteInput(rewrite, url)
     },
     output: ({ url }) => {
-      // `url.pathname` always starts with "/", so only slashes already inside
-      // it can repeat; cleanPath keeps the joinPaths normalization.
-      url.pathname = cleanPath(`/${trimmedBasepath}${url.pathname}`)
+      url = executeRewriteOutput(rewrite, url)
+      url.pathname = cleanPath(prefix + url.pathname)
       return url
     },
   } satisfies LocationRewrite
+}
 
-  // Strip the basepath before custom input and restore it after custom output.
-  return rewrite
-    ? ({
-        input: ({ url }) =>
-          executeRewriteInput(rewrite, basepathRewrite.input({ url })),
-        output: ({ url }) =>
-          basepathRewrite.output({ url: executeRewriteOutput(rewrite, url) }),
-      } satisfies LocationRewrite)
-    : basepathRewrite
+/** Makes a function that runs one side of a rewrite, if there is one. */
+function executeRewrite(side: 'input' | 'output') {
+  return (rewrite: LocationRewrite | undefined, url: URL): URL => {
+    const result = rewrite?.[side]?.({ url })
+    return result instanceof URL ? result : result ? new URL(result) : url
+  }
 }
 
 /** Execute a location input rewrite if provided. */
-export function executeRewriteInput(
-  rewrite: LocationRewrite | undefined,
-  url: URL,
-): URL {
-  const res = rewrite?.input?.({ url })
-  if (res) {
-    if (typeof res === 'string') {
-      return new URL(res)
-    } else if (res instanceof URL) {
-      return res
-    }
-  }
-  return url
-}
+export const executeRewriteInput = /* @__PURE__ */ executeRewrite('input')
 
 /** Execute a location output rewrite if provided. */
-export function executeRewriteOutput(
-  rewrite: LocationRewrite | undefined,
-  url: URL,
-): URL {
-  const res = rewrite?.output?.({ url })
-  if (res) {
-    if (typeof res === 'string') {
-      return new URL(res)
-    } else if (res instanceof URL) {
-      return res
-    }
-  }
-  return url
-}
+export const executeRewriteOutput = /* @__PURE__ */ executeRewrite('output')

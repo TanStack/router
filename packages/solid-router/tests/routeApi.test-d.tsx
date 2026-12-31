@@ -1,5 +1,8 @@
 import { describe, expectTypeOf, test } from 'vitest'
 import {
+  RootRoute,
+  Route,
+  RouteApi,
   createRootRoute,
   createRoute,
   createRouter,
@@ -140,5 +143,83 @@ describe('createRoute', () => {
         ExtractDefaultFrom<typeof navigate>
       >().toEqualTypeOf<'/invoices/$invoiceId'>()
     })
+  })
+})
+
+describe('root routes and classes', () => {
+  const typedRootRoute = createRootRoute({
+    validateSearch: () => ({ rootPage: 1 }),
+    beforeLoad: () => ({ rootAuth: true }),
+    loaderDeps: ({ search }) => ({ rootDep: search.rootPage }),
+    loader: () => ({ rootData: 'ok' }),
+  })
+
+  const childRoute = createRoute({
+    getParentRoute: () => typedRootRoute,
+    path: 'items',
+  })
+
+  const typedRouteTree = typedRootRoute.addChildren([childRoute])
+
+  const _typedRouter = createRouter({
+    routeTree: typedRouteTree,
+  })
+
+  type TypedRouter = typeof _typedRouter
+
+  test('createRootRoute has typed hooks and a typed Link', () => {
+    expectTypeOf(typedRootRoute.useMatch<TypedRouter>()).toEqualTypeOf<
+      Accessor<MakeRouteMatch<typeof typedRouteTree, '__root__'>>
+    >()
+    expectTypeOf(typedRootRoute.useRouteContext<TypedRouter>()).toEqualTypeOf<
+      Accessor<{ rootAuth: boolean }>
+    >()
+    expectTypeOf(typedRootRoute.useSearch<TypedRouter>()).toEqualTypeOf<
+      Accessor<{ rootPage: number }>
+    >()
+    expectTypeOf(typedRootRoute.useParams<TypedRouter>()).toEqualTypeOf<
+      Accessor<{}>
+    >()
+    expectTypeOf(typedRootRoute.useLoaderDeps<TypedRouter>()).toEqualTypeOf<
+      Accessor<{ rootDep: number }>
+    >()
+    expectTypeOf(typedRootRoute.useLoaderData<TypedRouter>()).toEqualTypeOf<
+      Accessor<{ rootData: string }>
+    >()
+    expectTypeOf<
+      ExtractDefaultFrom<ReturnType<typeof typedRootRoute.useNavigate>>
+    >().toEqualTypeOf<'/'>()
+    expectTypeOf(typedRootRoute.Link.defaultFrom).toEqualTypeOf<'/'>()
+  })
+
+  test('the deprecated classes have the same types', () => {
+    const legacyRoot = new RootRoute({
+      loader: () => ({ legacyRoot: 1 }),
+    })
+    const legacyChild = new Route({
+      getParentRoute: () => legacyRoot,
+      path: 'legacy/$id',
+      loader: () => ({ legacyChild: 'a' }),
+    })
+    const legacyTree = legacyRoot.addChildren([legacyChild])
+    const _legacyRouter = createRouter({ routeTree: legacyTree })
+    type LegacyRouter = typeof _legacyRouter
+
+    const legacyApi = new RouteApi<'/legacy/$id', LegacyRouter>({
+      id: '/legacy/$id',
+    })
+
+    expectTypeOf(legacyRoot.useLoaderData<LegacyRouter>()).toEqualTypeOf<
+      Accessor<{ legacyRoot: number }>
+    >()
+    expectTypeOf(legacyRoot.Link.defaultFrom).toEqualTypeOf<'/'>()
+    expectTypeOf(legacyChild.useLoaderData<LegacyRouter>()).toEqualTypeOf<
+      Accessor<{ legacyChild: string }>
+    >()
+    expectTypeOf(legacyChild.Link.defaultFrom).toEqualTypeOf<'/legacy/$id'>()
+    expectTypeOf(legacyApi.useLoaderData<LegacyRouter>()).toEqualTypeOf<
+      Accessor<{ legacyChild: string }>
+    >()
+    expectTypeOf(legacyApi.Link.defaultFrom).toEqualTypeOf<'/legacy/$id'>()
   })
 })

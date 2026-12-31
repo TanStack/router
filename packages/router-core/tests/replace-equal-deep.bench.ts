@@ -562,15 +562,20 @@ describe('replaceEqualDeep', () => {
     })
   }
 
-  test('small primitive array with the first item changed', async ({
-    bench,
-  }) => {
-    await bench('small primitive array with the first item changed', () => {
-      for (let i = 0; i < iterations; i++) {
-        sink = replaceEqualDeep(smallNumbers, smallNumbersChanged)
-      }
-    }).run()
-  })
+  for (const [name, next] of [
+    ['the first item changed', smallNumbersChanged],
+    ['an item appended', [...smallNumbers, 5]],
+    ['the last item removed', smallNumbers.slice(0, 3)],
+  ] as const) {
+    expect(replaceEqualDeep(smallNumbers, next)).toStrictEqual(next)
+    test(`small primitive array with ${name}`, async ({ bench }) => {
+      await bench(`small primitive array with ${name}`, () => {
+        for (let i = 0; i < iterations; i++) {
+          sink = replaceEqualDeep(smallNumbers, next)
+        }
+      }).run()
+    })
+  }
 
   test('mixed search and array updates', async ({ bench }) => {
     await bench('mixed search and array updates', () => {

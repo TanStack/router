@@ -48,13 +48,18 @@ export function encode(
  * // Example input: toValue("123")
  * // Expected output: 123
  */
-function toValue(str: unknown) {
-  if (!str) return ''
-
-  if (str === 'false') return false
-  if (str === 'true') return true
-  return +str * 0 === 0 && +str + '' === str ? +str : str
+function toValue(str: string) {
+  return (
+    str &&
+    (str === 'true' ||
+      (str === 'false'
+        ? false
+        : +str * 0 === 0 && +str + '' === str
+          ? +str
+          : str))
+  )
 }
+
 /**
  * Decodes a query string into an object.
  * @param str - The query string to decode.
@@ -66,20 +71,16 @@ function toValue(str: unknown) {
 export function decode(str: any): any {
   const result: Record<string, unknown> = createNull()
 
-  if (str === '') {
-    return result
-  }
-
-  for (const [key, value] of new URLSearchParams(str)) {
-    const previousValue = result[key]
-    const parsed = toValue(value)
-    if (previousValue == null) {
-      result[key] = parsed
-    } else if (Array.isArray(previousValue)) {
-      previousValue.push(parsed)
-    } else {
-      result[key] = [previousValue, parsed]
-    }
+  if (str !== '') {
+    new URLSearchParams(str).forEach((value, key) => {
+      const previous = result[key]
+      const parsed = toValue(value)
+      if (Array.isArray(previous)) {
+        previous.push(parsed)
+      } else {
+        result[key] = previous === undefined ? parsed : [previous, parsed]
+      }
+    })
   }
 
   return result

@@ -138,6 +138,38 @@ test('updates after invalidate when search middleware reads more than the URL', 
   )
 })
 
+test('a click commits the search that its route validates, not the one in the href', async () => {
+  const rootRoute = createRootRoute({
+    component: () => (
+      <>
+        <Link to="/posts">Posts</Link>
+        <Outlet />
+      </>
+    ),
+  })
+  const postsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/posts',
+    validateSearch: (search: { page?: number }) => ({
+      page: search.page ?? 1,
+    }),
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([postsRoute]),
+    history: createMemoryHistory(),
+  })
+  render(() => <RouterProvider router={router} />)
+
+  const link = await screen.findByRole('link', { name: 'Posts' })
+  expect(link).toHaveAttribute('href', '/posts')
+
+  fireEvent.click(link)
+  await vi.waitFor(() =>
+    expect(router.state.location.href).toBe('/posts?page=1'),
+  )
+  expect(link).toHaveAttribute('href', '/posts')
+})
+
 test('rebuilds on a destination prop change, not a presentation prop change', async () => {
   const [id, setId] = createSignal('one')
   const [search, setSearch] = createSignal<Record<string, unknown>>({

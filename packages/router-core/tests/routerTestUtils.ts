@@ -17,7 +17,7 @@ import {
   processRouteTree,
 } from '../src/new-process-route-tree'
 import { attachRouterServerSsrUtils } from '../src/ssr/ssr-server'
-import type { interpolatePath } from '../src/path'
+import type { RouteInterpolation, interpolatePath } from '../src/path'
 import type { SegmentKind } from '../src/new-process-route-tree'
 import type { ServerManifest } from '../src/manifest'
 import type { TsrSsrGlobal } from '../src/ssr/types'
@@ -63,6 +63,13 @@ export function createTestRouter<
   >,
 ) {
   return new RouterCore(options, getStoreConfig)
+}
+
+/** The names of the dynamic segments of a compiled template. */
+export function getTestParamNames(segments: RouteInterpolation) {
+  return segments.flatMap((segment) =>
+    typeof segment === 'string' ? [] : segment[1],
+  )
 }
 
 type RouteTreeInput = Parameters<typeof processRouteTree>[0]

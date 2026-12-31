@@ -19,8 +19,6 @@ import {
   replaceEqualDeep,
 } from './utils'
 import {
-  buildRouteBranch,
-  findFlatMatch,
   findRouteMatch,
   findSingleMatch,
   parseSegments,
@@ -29,6 +27,7 @@ import {
 } from './new-process-route-tree'
 import {
   compileDecodeCharMap,
+  getRouteSegments,
   interpolatePath,
   resolvePath,
   trimPath,
@@ -42,7 +41,6 @@ import {
 import { isNotFound } from './not-found'
 import { setupScrollRestoration } from './scroll-restoration'
 import { defaultParseSearch, defaultStringifySearch } from './searchParams'
-import { rootRouteId } from './root'
 import { isRedirect } from './redirect'
 import {
   abort,
@@ -1191,11 +1189,6 @@ export class RouterCore<
   processedTree!: ProcessedTree<TRouteTree, any, any>
   resolvePathCache!: SieveCache<string, string>
   _base!: WeakMap<ParsedLocation, LocationBase>
-  // Locations built without reading the current location, keyed by the stable
-  // options object a Link owns. Links pass a new object when their values change.
-  // Client only: server renders never repeat an options object, so server
-  // bundles fold `isServer` and drop the cache entirely.
-  private staticLocations: WeakMap<object, ParsedLocation> | undefined
   isServer!: boolean
   readonly pathParamsDecoder?: (encoded: string) => string
   protocolAllowlist!: Set<string>
@@ -1270,10 +1263,6 @@ export class RouterCore<
     // Resolved on its own so that a bundle folds its `isServer` constant.
     const detected = isServer ?? typeof document === 'undefined'
     this.isServer = options.isServer ?? detected
-    // `isServer` is a per-bundle constant, so server builds drop the cache.
-    if (!(isServer ?? this.isServer)) {
-      this.staticLocations = new WeakMap()
-    }
 
     this.protocolAllowlist = new Set(
       options.protocolAllowlist ?? DEFAULT_PROTOCOL_ALLOWLIST,
@@ -1376,13 +1365,8 @@ export class RouterCore<
   }
 
   buildRouteTree(): RouteTreeCaches<TRouteTree> {
-    const result = processRouteTree(this.routeTree, this.options.caseSensitive)
-    if (this.options.routeMasks) {
-      processRouteMasks(this.options.routeMasks, result.processedTree)
-    }
-
     return {
-      ...result,
+      ...processRouteTree(this.routeTree, this.options.caseSensitive),
       resolvePathCache: createSieveCache(1000),
     }
   }
@@ -1390,19 +1374,16 @@ export class RouterCore<
   setRoutes(caches: RouteTreeCaches<TRouteTree>) {
     Object.assign(this, caches)
     this._base = new WeakMap()
-    // `update` starts a new cache itself. Hot reloading only comes here.
-    if (process.env.NODE_ENV !== 'production' && this.staticLocations) {
-      this.staticLocations = new WeakMap()
+    // A link reuses the location that it built with the same router options.
+    // `update` replaces them itself, hot reloading only comes here.
+    if (process.env.NODE_ENV !== 'production') {
+      this.options = { ...this.options }
     }
 
     const notFoundRoute = this.options.notFoundRoute
 
     if (notFoundRoute) {
-      notFoundRoute.init(99999999999)
-      if (this.routesById[notFoundRoute.id] !== notFoundRoute) {
-        // Standalone legacy fallbacks are not processed by the matching tree.
-        notFoundRoute._interpolation = parseSegments(false, notFoundRoute, 0)
-      }
+      notFoundRoute.init()
       this.routesById[notFoundRoute.id] = notFoundRoute
     }
   }
@@ -1537,11 +1518,12 @@ export class RouterCore<
    * @link https://tanstack.com/router/latest/docs/framework/react/api/router/RouterType#buildlocation-method
    */
   buildLocation: BuildLocationFn = (opts) => {
-    if (!(isServer ?? this.isServer)) {
-      const cached = this.staticLocations!.get(opts)
-      if (cached) {
-        return cached
-      }
+    const built = opts._built
+    if (
+      !(isServer ?? this.isServer) &&
+      built?.[0 /* options */] === this.options
+    ) {
+      return built[1 /* location */]!
     }
 
     // Set by `current()` whenever a build reads the current location. A
@@ -1606,16 +1588,21 @@ export class RouterCore<
         this.resolvePathCache,
       )
 
-      const destRoute = this.routesByPath[
-        trimPathRight(nextTo) as keyof typeof this.routesByPath
-      ] as AnyRoute | undefined
+      const destRoute: AnyRoute | undefined =
+        this.routesByPath[
+          trimPathRight(nextTo) as keyof RoutesByPath<TRouteTree>
+        ]
 
       // In the path of a URL, `$` is an ordinary character. `matchRoute` keeps
       // the template.
-      const isTemplate = !dest.leaveParams && nextTo.includes('$')
+      const segments =
+        !dest.leaveParams &&
+        (destRoute
+          ? getRouteSegments(destRoute)
+          : nextTo.includes('$') && parseSegments(nextTo))
       const destRoutes = destRoute
-        ? (destRoute._branch ??= buildRouteBranch(destRoute))
-        : isTemplate
+        ? destRoute._branch
+        : segments
           ? // Route templates must match routesByPath exactly. A miss here is a
             // typed destination mismatch, not a concrete URL to route-match.
             []
@@ -1623,12 +1610,7 @@ export class RouterCore<
 
       let nextPathname = nextTo
       // A path without params never reads them.
-      if (isTemplate) {
-        // One parsed template serves both trailing-slash variants.
-        const interpolation =
-          destRoute?._interpolation ??
-          parseSegments(false, { fullPath: nextTo }, 0)
-
+      if (segments) {
         const spec: any = dest.params
         let nextParams: Record<string, unknown> | undefined
         for (const { options } of destRoutes) {
@@ -1655,7 +1637,7 @@ export class RouterCore<
         }
         // Param updaters read the current params, and so do keys of the template
         // that the destination leaves open.
-        nextParams ??= interpolation.some(
+        nextParams ??= segments.some(
           (part) =>
             typeof part !== 'string' &&
             !(
@@ -1669,7 +1651,7 @@ export class RouterCore<
             (spec as Record<string, unknown>)
         nextPathname = interpolatePath(
           nextTo,
-          interpolation,
+          segments,
           nextParams,
           this.pathParamsDecoder,
         )
@@ -1782,9 +1764,11 @@ export class RouterCore<
     if (opts.mask) {
       next.maskedLocation = build(opts.mask, opts.mask.from)
     } else if (this.options.routeMasks) {
-      const match = findFlatMatch<RouteMask<TRouteTree>>(
+      const match = findRouteMatch<RouteMask<TRouteTree>>(
         next.pathname,
-        this.processedTree,
+        (this.processedTree.masks ??= processRouteMasks(
+          this.options.routeMasks,
+        )),
       )
       if (match) {
         next.maskedLocation = build({
@@ -1797,9 +1781,10 @@ export class RouterCore<
 
     // A mask that reads the current location marks the whole result through
     // `usedCurrent`. Route masks belong to the route tree and options, whose
-    // updates replace the cache.
-    if (!(isServer ?? this.isServer) && !usedCurrent && opts._fromLocation) {
-      this.staticLocations!.set(opts, next)
+    // updates replace the options.
+    if (!(isServer ?? this.isServer) && built && !usedCurrent) {
+      built[0 /* options */] = this.options
+      built[1 /* location */] = next
     }
 
     return next
@@ -1911,6 +1896,8 @@ export class RouterCore<
     const location = this.buildLocation({
       ...options,
       _includeValidateSearch: true,
+      // The search of a link is not validated.
+      _built: undefined,
     })
 
     this._pendingLocation = location as ParsedLocation<
@@ -2203,10 +2190,11 @@ export function matchLocation(
     }
 
     let ownParams: Record<string, unknown> | undefined
-    const pathname = route._interpolation
+    const segments = getRouteSegments(route)
+    const pathname = segments
       ? interpolatePath(
           route.fullPath,
-          route._interpolation,
+          segments,
           // Match identity must only use the raw params captured from the URL.
           rawParams,
           router.pathParamsDecoder,
@@ -2441,8 +2429,8 @@ function matchPathname(
   const path = trimPathRight(pathname)
   const match = findRouteMatch(path, router.processedTree, true)
   const foundRoute = match?.route
-  const route = foundRoute ?? router.routesById[rootRouteId]!
-  const branch = (route._branch ??= buildRouteBranch(route))
+  const route = foundRoute ?? router.routeTree
+  const branch = route._branch
   const params = match?.rawParams
   const isMissing = params ? route.path !== '/' && params['**'] : path
   const { notFoundRoute } = router.options

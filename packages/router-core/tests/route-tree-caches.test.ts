@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute } from '../src'
-import * as routeTreeUtils from '../src/new-process-route-tree'
 import { createRequestHandler } from '../src/ssr/createRequestHandler'
 import { createTestRouter } from './routerTestUtils'
 import type { AnyRoute, AnyRouter } from '../src'
@@ -48,21 +47,13 @@ test.each([false, true])(
     const router = createTestRouter({ routeTree, history: history(), isServer })
     const [branch, params] = router.getMatchedRoutes('/items/a%2Fb')
     expect(Object.getPrototypeOf(params)).toBeNull()
-    expect(Object.getOwnPropertyDescriptor(params, marker)).toEqual({
-      value: 'a/b',
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    })
+    // What the parser writes into its input does not end up in the raw params.
+    expect(params).toEqual({ id: 'a/b' })
     params.id = 'changed'
-    Reflect.deleteProperty(params, marker)
     const [otherBranch, otherParams] = router.getMatchedRoutes('/items/two')
     expect(otherBranch).toBe(branch)
-    expect(otherParams).toEqual({ id: 'two', [marker]: 'two' })
-    expect(router.getMatchedRoutes('/items/a%2Fb')[1]).toEqual({
-      id: 'a/b',
-      [marker]: 'a/b',
-    })
+    expect(otherParams).toEqual({ id: 'two' })
+    expect(router.getMatchedRoutes('/items/a%2Fb')[1]).toEqual({ id: 'a/b' })
     expect(router.matchRoutes('/items/a%2Fb', {}).at(-1)?.pathname).toBe(
       '/items/a%2Fb',
     )
@@ -319,15 +310,13 @@ test('keeps different route objects independent and resets derived caches when r
   const previousInterpolation = firstTree.item._interpolation
   first.setRoutes(first.buildRouteTree())
   expect(first.resolvePathCache).not.toBe(previousResolve)
-  expect(firstTree.item._branch).toBeUndefined()
-  expect(firstTree.item._interpolation).not.toBe(previousInterpolation)
-  expect([...firstTree.item._interpolation!]).toEqual([
-    ...previousInterpolation!,
-  ])
+  expect(firstTree.item._interpolation).toBeUndefined()
   expect(
     first.buildLocation({ to: '/items/$id', params: { id: 'one' } }).href,
   ).toBe('/items/one')
   expect(firstTree.item._branch).not.toBe(previousBranch)
+  expect(firstTree.item._interpolation).not.toBe(previousInterpolation)
+  expect(firstTree.item._interpolation).toEqual(previousInterpolation)
 })
 
 test('refreshes branches and segments when an existing route is reparented', () => {
@@ -350,26 +339,21 @@ test('refreshes branches and segments when an existing route is reparented', () 
   ).toBe('/left/child/one%20two')
   expect(child._branch).toEqual([root, left, child])
   const [oldBranch] = router.getMatchedRoutes('/left/child/one')
-  const previousInterpolation = child._interpolation
 
   parent = right
   left.addChildren([])
   right.addChildren([child])
   router.setRoutes(router.buildRouteTree())
-  expect(child._branch).toBeUndefined()
-  expect(child._interpolation).not.toBe(previousInterpolation)
   expect(child.fullPath).toBe('/right/child/$id')
-  expect(child._interpolation?.[0]).toBe('/right/child')
   const [newBranch] = router.getMatchedRoutes('/right/child/two')
   expect(newBranch).not.toBe(oldBranch)
   expect(newBranch).toEqual([root, right, child])
-  const parse = vi.spyOn(routeTreeUtils, 'parseSegments')
   expect(
     router.buildLocation({ to: '/right/child/$id', params: { id: 'one two' } })
       .href,
   ).toBe('/right/child/one%20two')
   expect(child._branch).toEqual([root, right, child])
-  expect(parse).not.toHaveBeenCalled()
+  expect(child._interpolation).toContain('/right/child')
 })
 
 test('uses updated callbacks with rebuilt segments in development', () => {
@@ -379,17 +363,13 @@ test('uses updated callbacks with rebuilt segments in development', () => {
   expect(
     router.buildLocation({ to: '/items/$id', params: { id: 'one' } }).href,
   ).toBe('/items/one')
-  const prepared = item._interpolation
   item.options.params = {
     stringify: ({ id }) => ({ id: `updated ${id}` }),
   }
   router.setRoutes(router.buildRouteTree())
-  expect(item._interpolation).not.toBe(prepared)
-  const parse = vi.spyOn(routeTreeUtils, 'parseSegments')
   expect(
     router.buildLocation({ to: '/items/$id', params: { id: 'one' } }).href,
   ).toBe('/items/updated%20one')
-  expect(parse).not.toHaveBeenCalled()
 })
 
 test('uses fixed encodings and trailing-slash policies on independent routes', () => {
@@ -431,19 +411,6 @@ test('uses fixed encodings and trailing-slash policies on independent routes', (
   expect(
     allowAt.buildLocation({ to: '/items/$id', params: { id: '@+' } }).pathname,
   ).toBe('/items/@%2B')
-})
-
-test('does not reparse a legacy fallback already registered in the tree', () => {
-  const { routeTree, item } = createRoutes()
-  const parse = vi.spyOn(routeTreeUtils, 'parseSegments')
-  const router = createTestRouter({
-    routeTree,
-    notFoundRoute: item,
-    history: history(),
-  })
-  expect(router.routesById[item.id]).toBe(item)
-  expect(item._interpolation).toBeDefined()
-  expect(parse).not.toHaveBeenCalled()
 })
 
 test('formats masked destinations without registered templates', () => {

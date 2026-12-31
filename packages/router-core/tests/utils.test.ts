@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, test } from 'vitest'
 import {
   decodePath,
   deepEqual,
   encodePathLikeUrl,
   escapeHtml,
   hasOwn,
+  isModuleNotFoundError,
   isPlainArray,
   isPlainObject,
   nullReplaceEqualDeep,
@@ -40,6 +41,11 @@ describe('replaceEqualDeep', () => {
   it('returns the previous signed zero when strict equality matches', () => {
     expect(replaceEqualDeep(-0, 0)).toBe(-0)
     expect(replaceEqualDeep(0, -0)).toBe(0)
+  })
+
+  it('keeps the previous signed zero of an array that changes its length', () => {
+    expect(replaceEqualDeep([-0], [0, 1])).toStrictEqual([-0, 1])
+    expect(replaceEqualDeep([0, 1], [-0])).toStrictEqual([0])
   })
 
   it.each([false, true])(
@@ -1166,18 +1172,14 @@ describe('deepEqual', () => {
     )
   })
 
-  // We voluntarily fail in this case, because users should not do it, and ignoring it enables some performance improvements
-  describe('augmented object prototype fail case (no one should do this anyway)', () => {
-    it.fails(
-      'should not compare objects with augmented prototype properties',
-      () => {
-        // @ts-expect-error -- typescript is right to complain here, don't do this!
-        Object.prototype.x = 'x'
-        const a = { a: 1 }
-        const b = { a: 1 }
-        expect(deepEqual(a, b, false, true)).toEqual(true)
-      },
-    )
+  describe('augmented object prototype (no one should do this anyway)', () => {
+    it('should compare equal objects with augmented prototype properties', () => {
+      // @ts-expect-error -- typescript is right to complain here, don't do this!
+      Object.prototype.x = 'x'
+      const a = { a: 1 }
+      const b = { a: 1 }
+      expect(deepEqual(a, b, false, true)).toEqual(true)
+    })
 
     afterEach(() => {
       // it's probably not necessary to clean this up because vitest isolates tests
@@ -1200,10 +1202,10 @@ describe('decodePath', () => {
   })
 
   it('should handle malformed percent-encodings gracefully', () => {
-    const stringToCheck = 'path%ZZ%D1%88test%5C%C3%A9'
-    // Malformed sequences should remain as-is, valid ones decoded
+    const stringToCheck = 'path%ZZ%D1%88te%73t%5C%C3%A9'
+    // Next to a malformed sequence, only ASCII characters are decoded
     const result = decodePath(stringToCheck)
-    expect(result).toBe(`path%ZZ%D1%88test%5Cé`)
+    expect(result).toBe(`path%ZZ%D1%88test%5C%C3%A9`)
   })
 
   it('should return empty string unchanged', () => {
@@ -1247,6 +1249,16 @@ describe('decodePath', () => {
       const result = decodePath('/%0a/evil.com/')
       expect(result).toBe('/%0A/evil.com/')
       expect(result).not.toMatch(/^\/\//)
+    })
+
+    it('should keep control characters encoded next to a malformed escape', () => {
+      expect(decodePath('/%0d/evil.com/%ZZ')).toBe('/%0D/evil.com/%ZZ')
+      expect(decodePath('/%ZZ/%0a/evil.com')).toBe('/%ZZ/%0A/evil.com')
+    })
+
+    it('should encode raw control characters', () => {
+      expect(decodePath('/\r/evil.com')).toBe('/%0D/evil.com')
+      expect(decodePath('/\n/evil.com')).toBe('/%0A/evil.com')
     })
 
     it('should keep CRLF (%0d%0a) encoded to prevent open redirect', () => {
@@ -1747,6 +1759,22 @@ describe('key handling (via replaceEqualDeep)', () => {
       expect(result.shared).toBe(prev.shared)
     })
   })
+})
+
+test.each([
+  ['Failed to fetch dynamically imported module: /assets/posts.js', true],
+  ['error loading dynamically imported module: /assets/posts.js', true],
+  ['Importing a module script failed.', true],
+  ['Failed to fetch', false],
+  [undefined, false],
+])('isModuleNotFoundError knows the message %j', (message, expected) => {
+  expect(isModuleNotFoundError({ message })).toBe(expected)
+})
+
+test('isModuleNotFoundError accepts any thrown value', () => {
+  expect(
+    [undefined, null, 'Failed to fetch', 1].map(isModuleNotFoundError),
+  ).toEqual([false, false, false, false])
 })
 
 describe('escapeHtml', () => {

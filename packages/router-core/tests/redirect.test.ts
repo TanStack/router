@@ -4,6 +4,7 @@ import { serialize } from 'seroval'
 import { describe, expect, test, vi } from 'vitest'
 import { BaseRootRoute, BaseRoute, isRedirect, redirect } from '../src'
 import { createTestRouter, loadServerResponse } from './routerTestUtils'
+import type { AnyRedirect, AnyRouter } from '../src'
 
 describe('redirect values', () => {
   test('loader data that looks like a redirect is data', async () => {
@@ -33,6 +34,70 @@ describe('redirect values', () => {
       loaderData: data,
     })
   })
+
+  test.each([
+    [
+      'a load',
+      (router: AnyRouter) => router.navigate({ to: '/private' } as any),
+    ],
+    [
+      '`useServerFn`',
+      (router: AnyRouter, target: AnyRedirect) => {
+        target.options._fromLocation = router.stores.location.get()
+        return router.navigate(router.resolveRedirect(target).options as any)
+      },
+    ],
+  ])(
+    'a redirect that %s has followed can be serialized and extended',
+    async (_, follow) => {
+      const toLogin = redirect({ to: '/login' })
+      const rootRoute = new BaseRootRoute({})
+      const privateRoute = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/private',
+        beforeLoad: () => {
+          throw toLogin
+        },
+      })
+      const loginRoute = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/login',
+      })
+      const newRoute = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/new',
+        beforeLoad: () => {
+          throw redirect({
+            ...toLogin.options,
+            href: undefined,
+            to: '/signup',
+          })
+        },
+      })
+      const signupRoute = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/signup',
+      })
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([
+          privateRoute,
+          loginRoute,
+          newRoute,
+          signupRoute,
+        ]),
+        history: createMemoryHistory({ initialEntries: ['/'] }),
+      })
+      await router.load()
+
+      await follow(router, toLogin)
+      expect(router.state.location.pathname).toBe('/login')
+      // For example with the cache of a query that has thrown it.
+      expect(() => JSON.stringify(toLogin)).not.toThrow()
+
+      await router.navigate({ to: '/new' })
+      expect(router.state.location.pathname).toBe('/signup')
+    },
+  )
 
   test('requests can share the options of a redirect', async () => {
     const toLogin = { to: '/login', headers: { 'x-reason': 'guest' } } as const

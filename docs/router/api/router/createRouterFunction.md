@@ -3,7 +3,7 @@ id: createRouterFunction
 title: createRouter function
 ---
 
-The `createRouter` function accepts a [`RouterOptions`](./RouterOptionsType.md) object and creates a new [`Router`](./RouterClass.md) instance.
+The `createRouter` function accepts a [`RouterOptions`](./RouterOptionsType.md) object and creates a new [`Router`](./RouterType.md) instance.
 
 ## createRouter options
 

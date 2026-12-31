@@ -112,17 +112,6 @@ describe('Sieve Cache', () => {
     expect(cache.get('c')).toBe(3)
   })
 
-  it('overwrites an existing key without evicting', () => {
-    const cache = createSieveCache<string, number>(3)
-    cache.set('a', 1)
-    cache.set('b', 2)
-    cache.set('c', 3)
-    cache.set('b', 20)
-    expect(cache.get('a')).toBe(1)
-    expect(cache.get('b')).toBe(20)
-    expect(cache.get('c')).toBe(3)
-  })
-
   it('clears entries and resets an active hand', () => {
     const cache = createSieveCache<string, number>(3)
     cache.set('a', 1)

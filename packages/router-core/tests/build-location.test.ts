@@ -2220,6 +2220,33 @@ describe('buildLocation - relative paths', () => {
     expect(location.pathname).toBe('/posts')
   })
 
+  test('relative path follows an updated `trailingSlash`', () => {
+    const rootRoute = new BaseRootRoute({})
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([
+        new BaseRoute({ getParentRoute: () => rootRoute, path: '/a' }),
+      ]),
+      history: createMemoryHistory(),
+    })
+    const getHref = () => router.buildLocation({ from: '/a', to: './b' }).href
+
+    expect(getHref()).toBe('/a/b')
+    router.update({ ...router.options, trailingSlash: 'always' as never })
+    expect(getHref()).toBe('/a/b/')
+  })
+
+  test('. below an empty `from` is the root', () => {
+    const router = createTestRouter({
+      routeTree: new BaseRootRoute({}),
+      history: createMemoryHistory({ initialEntries: ['/posts'] }),
+    })
+
+    expect(
+      router.buildLocation({ from: '', to: '.', search: { page: 2 } } as any)
+        .href,
+    ).toBe('/?page=2')
+  })
+
   test('relative path with child segment', async () => {
     const rootRoute = new BaseRootRoute({})
     const usersRoute = new BaseRoute({
