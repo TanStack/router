@@ -220,36 +220,26 @@ export function hasKeys(obj: Record<string, unknown>) {
 /**
  * An object without a prototype that has the properties of `source`.
  *
+ * The search of a location and the params have none, so that a key like
+ * `toString` or `__proto__` is either data or missing.
+ *
  * V8 keeps the result of `Object.create(null)` as a hash table, which is many
  * times slower to copy from. An object that loses its prototype later takes
  * longer to create, but is read and copied like an ordinary one.
  */
 export const createNull = (source?: object): any =>
   Object.assign(Object.setPrototypeOf({}, null), source)
-// The search of a location and the params have no prototype, so that a key like
-// `toString` or `__proto__` is either data or missing.
-export const nullReplaceEqualDeep: typeof replaceEqualDeep = (prev, next) =>
-  replaceEqualDeep(prev, next, true)
 
 /**
  * Reuse equal children between immutable plain objects and dense arrays.
  * Return `prev` for deeply equal values; otherwise return an object already
  * containing the resolved children or create a copy with the shared children.
+ * A copy has no prototype if the object in `next` has none.
  * Getters are unsupported.
  * Do not use this with signals.
  */
-export function replaceEqualDeep<T>(
-  prev: any,
-  next: T,
-  _nullProto?: boolean,
-  _depth?: number,
-): T
-export function replaceEqualDeep(
-  prev: any,
-  next: any,
-  _nullProto?: boolean,
-  _depth = 0,
-): any {
+export function replaceEqualDeep<T>(prev: any, next: T, _depth?: number): T
+export function replaceEqualDeep(prev: any, next: any, _depth = 0): any {
   if (isServer) {
     return next
   }
@@ -296,7 +286,7 @@ export function replaceEqualDeep(
       let child = next[i]
       if (child !== previous) {
         if (typeof previous === 'object') {
-          child = replaceEqualDeep(previous, child, _nullProto, _depth)
+          child = replaceEqualDeep(previous, child, _depth)
         }
         if (!equal || child !== previous) {
           if (result === prev) {
@@ -320,7 +310,7 @@ export function replaceEqualDeep(
       previous === incoming
         ? previous
         : typeof previous === 'object'
-          ? replaceEqualDeep(previous, incoming, _nullProto, _depth)
+          ? replaceEqualDeep(previous, incoming, _depth)
           : incoming
     equal &&=
       child === previous && (prevKeys[i] === key || hasOwn.call(prev, key))
@@ -336,7 +326,7 @@ export function replaceEqualDeep(
   }
   // The spread defines an own `__proto__` key. Writing it to `{}` would change
   // the prototype.
-  const copy = _nullProto ? createNull() : { ...next }
+  const copy = Object.getPrototypeOf(next) ? { ...next } : createNull()
   for (let i = 0; i < length; i++) {
     copy[nextKeys[i]] = prevKeys[i]
   }

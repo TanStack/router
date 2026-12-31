@@ -387,6 +387,54 @@ describe('the matches of the next page', () => {
     }
   })
 
+  test('have ordinary nested objects when a navigation keeps a part of one', async () => {
+    const root = new BaseRootRoute({})
+    const router = createTestRouter({
+      routeTree: root.addChildren([
+        new BaseRoute({ getParentRoute: () => root, path: '/shop' }),
+      ]),
+      history: createMemoryHistory({
+        initialEntries: [
+          '/shop?filter={"color":"red","range":{"min":1,"max":5}}',
+        ],
+      }),
+    })
+    await router.load()
+    const first = router.state.matches.at(-1)!.search
+    await router.navigate({
+      to: '/shop',
+      search: { filter: { color: 'blue', range: { min: 1, max: 5 } } },
+    } as any)
+    const { filter } = router.state.matches.at(-1)!.search
+    expect(filter.range).toBe(first.filter.range)
+    expect(filter.hasOwnProperty('color')).toBe(true)
+    expect(filter).toStrictEqual({ color: 'blue', range: { min: 1, max: 5 } })
+  })
+
+  // `copy['__proto__'] = value` would change the prototype of an ordinary copy,
+  // and `filter.isAdmin` would be true.
+  test('keep a `__proto__` key in a nested object of the URL as data', async () => {
+    const getUrl = (color: string) =>
+      `/shop?filter={"color":"${color}","range":{"min":1},"__proto__":{"isAdmin":true}}`
+    const root = new BaseRootRoute({})
+    const router = createTestRouter({
+      routeTree: root.addChildren([
+        new BaseRoute({ getParentRoute: () => root, path: '/shop' }),
+      ]),
+      history: createMemoryHistory({ initialEntries: [getUrl('red')] }),
+    })
+    await router.load()
+    const { range } = router.state.matches.at(-1)!.search.filter
+    router.history.push(getUrl('blue'))
+    await router.load()
+    const { location, matches } = router.state
+    for (const { filter } of [location.search, matches.at(-1)!.search] as any) {
+      expect(filter.range).toBe(range)
+      expect(filter.isAdmin).toBeUndefined()
+      expect(Object.keys(filter)).toEqual(['color', 'range', '__proto__'])
+    }
+  })
+
   test('keep their search when loaderDeps changes its argument', async () => {
     const { options, item } = setup('/items/1?page=2&tab=info')
     item.options.loaderDeps = ({ search }: any) => {

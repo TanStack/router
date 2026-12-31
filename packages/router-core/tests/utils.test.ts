@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, test } from 'vitest'
 import {
+  createNull,
   decodePath,
   deepEqual,
   encodePathLikeUrl,
@@ -8,7 +9,6 @@ import {
   isModuleNotFoundError,
   isPlainArray,
   isPlainObject,
-  nullReplaceEqualDeep,
   replaceEqualDeep,
 } from '../src/utils'
 import { decode } from '../src/qss'
@@ -26,13 +26,13 @@ describe('replaceEqualDeep', () => {
     const prev = decode('page=1&sort=newest')
     const next = decode('page=2&sort=newest')
 
-    expect(nullReplaceEqualDeep(prev, next)).toBe(next)
+    expect(replaceEqualDeep(prev, next)).toBe(next)
   })
 
-  it('reuses a changed ordinary object in null-prototype mode', () => {
+  it('reuses a changed ordinary object that follows a null-prototype one', () => {
     const prev = decode('page=1&sort=newest')
     const next = { page: '2', sort: 'newest' }
-    const result = nullReplaceEqualDeep(prev, next)
+    const result = replaceEqualDeep(prev, next)
 
     expect(result).toBe(next)
     expect(Object.getPrototypeOf(result)).toBe(Object.prototype)
@@ -48,24 +48,14 @@ describe('replaceEqualDeep', () => {
     expect(replaceEqualDeep([0, 1], [-0])).toStrictEqual([0])
   })
 
-  it.each([false, true])(
-    'uses the same signed-zero sharing rule for every child (nullProto=%s)',
-    (nullProto) => {
-      const prev = { first: -0, changed: 1, last: -0 }
-      const next = { first: 0, changed: 2, last: 0 }
-      const result = replaceEqualDeep(prev, next, nullProto)
-      expect(result).not.toBe(next)
-      expect(Object.getPrototypeOf(result)).toBe(
-        nullProto ? null : Object.prototype,
-      )
-      expect(result.first).toBe(-0)
-      expect(result.changed).toBe(2)
-      expect(result.last).toBe(-0)
-      expect(replaceEqualDeep([-0, 1, -0], [0, 2, 0], nullProto)).toStrictEqual(
-        [-0, 2, -0],
-      )
-    },
-  )
+  it('uses the same signed-zero sharing rule for every child', () => {
+    const result = replaceEqualDeep(
+      { first: -0, changed: 1, last: -0 },
+      { first: 0, changed: 2, last: 0 },
+    )
+    expect(result).toStrictEqual({ first: -0, changed: 2, last: -0 })
+    expect(replaceEqualDeep([-0, 1, -0], [0, 2, 0])).toStrictEqual([-0, 2, -0])
+  })
 
   it('copies an own __proto__ property as data in the incoming key order', () => {
     const prev = JSON.parse('{"first":1,"__proto__":{"shared":1},"last":1}')
@@ -235,7 +225,7 @@ describe('replaceEqualDeep', () => {
 
   it('preserves identity even when the recursion budget is exhausted', () => {
     const value = [{ id: 1 }]
-    expect(replaceEqualDeep(value, value, false, 10_000)).toBe(value)
+    expect(replaceEqualDeep(value, value, 10_000)).toBe(value)
   })
 
   it('should return the same object if the input objects are equal', () => {
@@ -794,62 +784,58 @@ describe('replaceEqualDeep', () => {
   })
 })
 
-describe('nullReplaceEqualDeep', () => {
-  it('keeps a shared array prefix and reuses unchanged child results', () => {
-    const shared = { id: 1 }
-    const prev = [shared, { id: 2 }]
-    const next = [shared, { id: 3 }]
-    const result = nullReplaceEqualDeep(prev, next)
-    expect(Array.isArray(result)).toBe(true)
-    expect(result[0]).toBe(shared)
-    expect(Object.getPrototypeOf(result[0])).toBe(Object.prototype)
-    expect(result[1]).toBe(next[1])
-    expect(Object.getPrototypeOf(result[1])).toBe(Object.prototype)
-  })
-
-  it('creates null-prototype copies on the first difference', () => {
-    const prev = { a: { x: 1 }, b: 2 }
-    const result = nullReplaceEqualDeep(prev, { a: { x: 1 }, b: 3 })
+describe('replaceEqualDeep copies of objects without a prototype', () => {
+  it('have none either when a value differs', () => {
+    const prev = createNull({ a: { x: 1 }, b: 2 })
+    const result = replaceEqualDeep(prev, createNull({ a: { x: 1 }, b: 3 }))
     expect(Object.getPrototypeOf(result)).toBeNull()
     expect(result.a).toBe(prev.a)
     expect(result.b).toBe(3)
   })
 
-  it('creates null-prototype copies when only the key sets differ', () => {
-    const prev = { a: { x: 1 } }
-    const result = nullReplaceEqualDeep(prev, { a: { x: 1 }, b: undefined })
+  it('have none either when only the key sets differ', () => {
+    const prev = createNull({ a: { x: 1 } })
+    const next = createNull({ a: { x: 1 }, b: undefined })
+    const result = replaceEqualDeep(prev, next)
     expect(Object.getPrototypeOf(result)).toBeNull()
     expect(result.a).toBe(prev.a)
     expect('b' in result).toBe(true)
   })
 
-  it('reuses a changed child when only the root needs a null-prototype copy', () => {
-    const prev = { shared: { x: 1 }, changed: { y: 1 } }
-    const next = { shared: { x: 1 }, changed: { y: 2 } }
-    const result = nullReplaceEqualDeep(prev, next)
-    expect(Object.getPrototypeOf(result)).toBeNull()
-    expect(result.changed).toBe(next.changed)
-    expect(result.shared).toBe(prev.shared)
-  })
-
-  it('creates null-prototype copies at every level that needs replacements', () => {
-    const prev = { outer: { shared: { id: 1 }, page: 1 } }
-    const next = { outer: { shared: { id: 1 }, page: 2 } }
-    const result = nullReplaceEqualDeep(prev, next)
-    expect(Object.getPrototypeOf(result)).toBeNull()
-    expect(Object.getPrototypeOf(result.outer)).toBeNull()
+  it('keep the prototype of the objects inside', () => {
+    const prev = createNull({ outer: { shared: { id: 1 }, page: 1 } })
+    const next = createNull({ outer: { shared: { id: 1 }, page: 2 } })
+    const result = replaceEqualDeep(prev, next)
+    expect(result.outer).toStrictEqual({ shared: { id: 1 }, page: 2 })
     expect(result.outer.shared).toBe(prev.outer.shared)
-    expect(result.outer.page).toBe(2)
-    expect(prev).toStrictEqual({ outer: { shared: { id: 1 }, page: 1 } })
-    expect(next).toStrictEqual({ outer: { shared: { id: 1 }, page: 2 } })
+    expect(prev.outer.page).toBe(1)
+    expect(next.outer.shared).not.toBe(prev.outer.shared)
   })
 
-  it('stores an own __proto__ key instead of changing the prototype', () => {
-    const prev = { name: 'Bob', shared: { id: 1 } }
-    const next = JSON.parse(
-      '{"__proto__":{"isAdmin":true},"name":"Alice","shared":{"id":1}}',
+  it('have the prototype of the incoming object', () => {
+    const shared = { id: 1 }
+    const ordinary = replaceEqualDeep(createNull({ shared, page: 1 }), {
+      shared: { id: 1 },
+      page: 2,
+    })
+    expect(Object.getPrototypeOf(ordinary)).toBe(Object.prototype)
+    expect(ordinary.shared).toBe(shared)
+    const without = replaceEqualDeep(
+      { shared, page: 1 },
+      createNull({ shared: { id: 1 }, page: 2 }),
     )
-    const result = nullReplaceEqualDeep(prev, next)
+    expect(Object.getPrototypeOf(without)).toBeNull()
+    expect(without.shared).toBe(shared)
+  })
+
+  it('store an own __proto__ key as data', () => {
+    const prev = createNull({ name: 'Bob', shared: { id: 1 } })
+    const next = createNull(
+      JSON.parse(
+        '{"__proto__":{"isAdmin":true},"name":"Alice","shared":{"id":1}}',
+      ),
+    )
+    const result = replaceEqualDeep(prev, next)
     expect(result.shared).toBe(prev.shared)
     expect(Object.getPrototypeOf(result)).toBeNull()
     expect(hasOwn.call(result, '__proto__')).toBe(true)
@@ -858,9 +844,9 @@ describe('nullReplaceEqualDeep', () => {
     expect(({} as any).isAdmin).toBeUndefined()
   })
 
-  it('returns prev when a plain next equals a null-prototype prev', () => {
-    const prev = Object.assign(Object.create(null), { a: 1, b: { c: 2 } })
-    expect(nullReplaceEqualDeep(prev, { a: 1, b: { c: 2 } })).toBe(prev)
+  it('are not made when an ordinary object has the same content', () => {
+    const prev = createNull({ a: 1, b: { c: 2 } })
+    expect(replaceEqualDeep(prev, { a: 1, b: { c: 2 } })).toBe(prev)
   })
 })
 
@@ -968,7 +954,6 @@ describe('isPlainObject', () => {
           constructor,
           filters: { status: 'open' },
         })
-      const share = proto === null ? nullReplaceEqualDeep : replaceEqualDeep
 
       const prev = makeSearch('foo')
       const equal = makeSearch('foo')
@@ -976,10 +961,10 @@ describe('isPlainObject', () => {
 
       expect(isPlainObject(prev)).toBe(true)
       expect(deepEqual(prev, equal)).toBe(true)
-      expect(share(prev, equal)).toBe(prev)
+      expect(replaceEqualDeep(prev, equal)).toBe(prev)
 
       expect(deepEqual(prev, changed)).toBe(false)
-      const result = share(prev, changed)
+      const result = replaceEqualDeep(prev, changed)
       expect(result).not.toBe(prev)
       expect(result.constructor).toBe('bar')
       expect(result.filters).toBe(prev.filters)
@@ -991,12 +976,10 @@ describe('isPlainObject', () => {
     const prev = decode('constructor=foo&page=1')
     expect(prev.constructor).toBe('foo')
 
-    expect(nullReplaceEqualDeep(prev, decode('constructor=foo&page=1'))).toBe(
-      prev,
-    )
+    expect(replaceEqualDeep(prev, decode('constructor=foo&page=1'))).toBe(prev)
     expect(deepEqual(prev, decode('page=1&constructor=foo'))).toBe(true)
 
-    const changed = nullReplaceEqualDeep(prev, decode('constructor=bar&page=1'))
+    const changed = replaceEqualDeep(prev, decode('constructor=bar&page=1'))
     expect(changed).not.toBe(prev)
     expect(changed.constructor).toBe('bar')
     expect(changed.page).toBe(1)
@@ -1432,6 +1415,11 @@ describe('key handling (via replaceEqualDeep)', () => {
       expect(replaceEqualDeep(prev, next)).toBe(next)
     })
 
+    it('returns next when only next has a symbol', () => {
+      const next = { child: { a: 1 }, [Symbol('metadata')]: 'kept' }
+      expect(replaceEqualDeep({ child: { a: 1 } }, next)).toBe(next)
+    })
+
     it('removes a previous non-enumerable symbol', () => {
       const sym = Symbol('hidden')
       const prev = Object.defineProperty({ a: 1 }, sym, { value: 'old' })
@@ -1464,24 +1452,19 @@ describe('key handling (via replaceEqualDeep)', () => {
       const sym = Symbol('metadata')
       const prev = Object.assign(Object.create(null), { a: 1, [sym]: 'old' })
       const next = Object.assign(Object.create(null), { a: 1 })
-      expect(nullReplaceEqualDeep(prev, next)).toBe(next)
+      expect(replaceEqualDeep(prev, next)).toBe(next)
     })
 
-    it('preserves incoming values when previous symbols exist in null-prototype mode', () => {
-      const sym = Symbol('metadata')
-      const prev = { child: { a: 1 }, page: 1, [sym]: 'old' }
-      const next = { child: { a: 1 }, page: 2 }
-      const result = nullReplaceEqualDeep(prev, next)
-      expect({ ...result }).toStrictEqual(next)
-      expect(Object.getOwnPropertySymbols(result)).toEqual([])
-      expect(result.page).toBe(2)
-    })
-
-    it('keeps an opaque next object unchanged in null-prototype mode', () => {
-      const next = { child: { a: 1 }, [Symbol('metadata')]: 'kept' }
-      const result = nullReplaceEqualDeep({ child: { a: 1 } }, next)
-      expect(result).toBe(next)
-      expect(Object.getPrototypeOf(result)).toBe(Object.prototype)
+    it('does not copy a previous symbol to an object without a prototype', () => {
+      const prev = createNull({
+        child: { a: 1 },
+        page: 1,
+        [Symbol('metadata')]: 'old',
+      })
+      const next = createNull({ child: { a: 1 }, page: 2 })
+      const result = replaceEqualDeep(prev, next)
+      expect(result).toStrictEqual(next)
+      expect(result.child).toBe(prev.child)
     })
 
     it('preserves incoming values when previous symbols accompany changed string keys', () => {

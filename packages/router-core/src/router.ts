@@ -15,7 +15,6 @@ import {
   hasOwn,
   isDangerousProtocol,
   last,
-  nullReplaceEqualDeep,
   replaceEqualDeep,
 } from './utils'
 import {
@@ -1453,10 +1452,7 @@ export class RouterCore<
       pathname: decodePath(pathname),
       external: false,
       searchStr,
-      search: nullReplaceEqualDeep(
-        previousLocation?.search,
-        parsedSearch,
-      ) as any,
+      search: replaceEqualDeep(previousLocation?.search, parsedSearch) as any,
       hash: decodePath(hash.slice(1)),
       state: replaceEqualDeep(previousLocation?.state, state),
     }
@@ -2285,7 +2281,7 @@ export function matchLocation(
   }
 
   // All matches of a lane show the same params.
-  const params = nullReplaceEqualDeep(committed[0]?.params, strictParams!)
+  const params = replaceEqualDeep(committed[0]?.params, strictParams!)
   for (const match of matches) {
     match.params = params
   }
