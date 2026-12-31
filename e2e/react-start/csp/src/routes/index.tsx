@@ -20,8 +20,9 @@ function Home() {
       <button data-testid="counter-btn" onClick={() => setCount((c) => c + 1)}>
         Count: <span data-testid="counter-value">{count}</span>
       </button>
+      <Link to="/imported-css">Imported CSS</Link>
       <ClientOnly>
-        <Link to="/lazy-css">Lazy CSS</Link>
+        <span data-testid="home-hydrated" hidden />
       </ClientOnly>
     </div>
   )

@@ -10,43 +10,43 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as LazyCssRouteImport } from './routes/lazy-css'
+import { Route as ImportedCssRouteImport } from './routes/imported-css'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const LazyCssRoute = LazyCssRouteImport.update({
-  id: '/lazy-css',
-  path: '/lazy-css',
+const ImportedCssRoute = ImportedCssRouteImport.update({
+  id: '/imported-css',
+  path: '/imported-css',
   getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/lazy-css': typeof LazyCssRoute
+  '/imported-css': typeof ImportedCssRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/lazy-css': typeof LazyCssRoute
+  '/imported-css': typeof ImportedCssRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/lazy-css': typeof LazyCssRoute
+  '/imported-css': typeof ImportedCssRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/lazy-css'
+  fullPaths: '/' | '/imported-css'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/lazy-css'
-  id: '__root__' | '/' | '/lazy-css'
+  to: '/' | '/imported-css'
+  id: '__root__' | '/' | '/imported-css'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  LazyCssRoute: typeof LazyCssRoute
+  ImportedCssRoute: typeof ImportedCssRoute
 }
 
 declare module '@tanstack/solid-router' {
@@ -58,11 +58,11 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/lazy-css': {
-      id: '/lazy-css'
-      path: '/lazy-css'
-      fullPath: '/lazy-css'
-      preLoaderRoute: typeof LazyCssRouteImport
+    '/imported-css': {
+      id: '/imported-css'
+      path: '/imported-css'
+      fullPath: '/imported-css'
+      preLoaderRoute: typeof ImportedCssRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -70,7 +70,7 @@ declare module '@tanstack/solid-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  LazyCssRoute: LazyCssRoute,
+  ImportedCssRoute: ImportedCssRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

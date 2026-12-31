@@ -136,10 +136,13 @@ test('External styles work with CSP', async ({ page }) => {
   expect(color).toBe('rgb(0, 0, 255)') // blue
 })
 
-test('CSS file of a lazy route works with CSP', async ({ page }) => {
+test('Imported styles work with CSP after a client navigation', async ({
+  page,
+}) => {
   await page.goto('/')
-  await page.getByRole('link', { name: 'Lazy CSS' }).click()
-  await expect(page.getByTestId('lazy-styled')).toHaveCSS(
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
+  await page.getByRole('link', { name: 'Imported CSS' }).click()
+  await expect(page.getByTestId('imported-styled')).toHaveCSS(
     'color',
     'rgb(128, 0, 128)',
   )
