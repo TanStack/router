@@ -126,6 +126,8 @@ export type RouterManagedLinkTag = {
   tag: 'link'
   attrs?: Record<string, any>
   children?: never
+  /** What the server has rendered stays when the page is left. */
+  permanent?: true
 }
 
 export type RouterManagedScriptTag = {
@@ -149,30 +151,6 @@ export type RouterManagedTag =
   | RouterManagedLinkTag
   | RouterManagedScriptTag
   | RouterManagedStyleTag
-
-export function appendUniqueUserTags(
-  target: Array<RouterManagedTag>,
-  tags: Array<RouterManagedTag>,
-) {
-  if (tags.length === 0) {
-    return
-  }
-
-  if (tags.length === 1) {
-    target.push(tags[0]!)
-    return
-  }
-
-  const seen = new Set<string>()
-  for (const tag of tags) {
-    const key = JSON.stringify(tag)
-    if (seen.has(key)) {
-      continue
-    }
-    seen.add(key)
-    target.push(tag)
-  }
-}
 
 export type ManifestCssLink =
   | string

@@ -7,6 +7,7 @@ import {
   waitFor,
 } from '@testing-library/vue'
 import { Teleport } from 'vue'
+import { _renderTags } from '@tanstack/router-core'
 import { hydrate } from '@tanstack/router-core/ssr/client'
 import { dehydrateSsrMatchId } from '../../router-core/src/ssr/ssr-match-id'
 
@@ -23,7 +24,7 @@ import {
   createRouter,
 } from '../src'
 import { Scripts } from '../src/Scripts'
-import type { Manifest } from '@tanstack/router-core'
+import type { Manifest, RouterManagedTag } from '@tanstack/router-core'
 
 const createTestManifest = (
   routeId: string,
@@ -38,6 +39,13 @@ const createTestManifest = (
       },
     },
   }) satisfies Manifest
+
+/** An element as the server renders it. */
+const createServerElement = (tag: RouterManagedTag) => {
+  const template = document.createElement('template')
+  template.innerHTML = _renderTags([tag])
+  return template.content.firstElementChild!
+}
 
 const browserHistories: Array<ReturnType<typeof createBrowserHistory>> = []
 
@@ -309,14 +317,15 @@ describe('ssr HeadContent', () => {
   test('does not duplicate SSR head links and cleans up preloads on unmount', async () => {
     const history = createTestBrowserHistory()
 
-    const ssrStylesheet = document.createElement('link')
-    ssrStylesheet.setAttribute('rel', 'stylesheet')
-    ssrStylesheet.setAttribute('href', '/main.css')
-
-    const ssrPreload = document.createElement('link')
-    ssrPreload.setAttribute('rel', 'modulepreload')
-    ssrPreload.setAttribute('href', '/main.js')
-    ssrPreload.setAttribute('fetchpriority', 'low')
+    const ssrStylesheet = createServerElement({
+      tag: 'link',
+      attrs: { rel: 'stylesheet', href: '/main.css' },
+      permanent: true,
+    })
+    const ssrPreload = createServerElement({
+      tag: 'link',
+      attrs: { rel: 'modulepreload', href: '/main.js', fetchPriority: 'low' },
+    })
 
     document.head.append(ssrStylesheet, ssrPreload)
 
@@ -396,14 +405,15 @@ describe('ssr HeadContent', () => {
   test('removes preserved SSR-rendered route preload links after navigation', async () => {
     const history = createTestBrowserHistory()
 
-    const ssrStylesheet = document.createElement('link')
-    ssrStylesheet.setAttribute('rel', 'stylesheet')
-    ssrStylesheet.setAttribute('href', '/index.css')
-
-    const ssrPreload = document.createElement('link')
-    ssrPreload.setAttribute('rel', 'modulepreload')
-    ssrPreload.setAttribute('href', '/index.js')
-    ssrPreload.setAttribute('fetchpriority', 'low')
+    const ssrStylesheet = createServerElement({
+      tag: 'link',
+      attrs: { rel: 'stylesheet', href: '/index.css' },
+      permanent: true,
+    })
+    const ssrPreload = createServerElement({
+      tag: 'link',
+      attrs: { rel: 'modulepreload', href: '/index.js', fetchPriority: 'low' },
+    })
 
     document.head.append(ssrStylesheet, ssrPreload)
 
@@ -496,9 +506,10 @@ describe('ssr HeadContent', () => {
   test('does not reuse one SSR-rendered head link for multiple managed tags', async () => {
     const history = createTestBrowserHistory()
 
-    const ssrStylesheet = document.createElement('link')
-    ssrStylesheet.setAttribute('rel', 'stylesheet')
-    ssrStylesheet.setAttribute('href', '/main.css')
+    const ssrStylesheet = createServerElement({
+      tag: 'link',
+      attrs: { rel: 'stylesheet', href: '/main.css' },
+    })
 
     document.head.append(ssrStylesheet)
 

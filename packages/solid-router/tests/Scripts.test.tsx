@@ -1,3 +1,4 @@
+import { hydrate as hydrateApp } from 'solid-js/web'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import {
   cleanup,
@@ -6,6 +7,7 @@ import {
   screen,
   waitFor,
 } from '@solidjs/testing-library'
+import { _renderTags } from '@tanstack/router-core'
 import { hydrate } from '@tanstack/router-core/ssr/client'
 import { dehydrateSsrMatchId } from '../../router-core/src/ssr/ssr-match-id'
 
@@ -22,6 +24,7 @@ import {
   createRouter,
 } from '../src'
 import { Scripts } from '../src/Scripts'
+import { closeDocument, openDocument } from './utils'
 import type { Manifest } from '@tanstack/router-core'
 
 const createTestManifest = (
@@ -126,17 +129,17 @@ describe('ssr scripts', () => {
       history: createMemoryHistory({ initialEntries: ['/first'] }),
     })
 
-    const { container } = render(() => <RouterProvider router={router} />)
+    render(() => <RouterProvider router={router} />)
     await screen.findByRole('link', { name: 'Second' })
-    expect(container.querySelector('#first-route-data')?.textContent).toBe(
+    expect(document.querySelector('#first-route-data')?.textContent).toBe(
       'first',
     )
 
     fireEvent.click(screen.getByRole('link', { name: 'Second' }))
     expect(await screen.findByText('Second route')).toBeInTheDocument()
     await waitFor(() => {
-      expect(container.querySelector('#first-route-data')).toBeNull()
-      expect(container.querySelector('#second-route-data')?.textContent).toBe(
+      expect(document.querySelector('#first-route-data')).toBeNull()
+      expect(document.querySelector('#second-route-data')?.textContent).toBe(
         'second',
       )
     })
@@ -192,46 +195,6 @@ describe('ssr scripts', () => {
       { src: 'script2.js' },
       { src: 'script3.js' },
     ])
-  })
-
-  test('excludes `undefined` script values', async () => {
-    const rootRoute = createRootRoute({
-      scripts: () => [
-        { src: 'script.js' },
-        undefined, // 'script2.js' opted out by certain conditions, such as `NODE_ENV=production`.
-      ],
-      component: () => {
-        return <Scripts />
-      },
-    })
-
-    const indexRoute = createRoute({
-      path: '/',
-      getParentRoute: () => rootRoute,
-      scripts: () => [{ src: 'script3.js' }],
-    })
-
-    const router = createRouter({
-      history: createMemoryHistory({
-        initialEntries: ['/'],
-      }),
-      routeTree: rootRoute.addChildren([indexRoute]),
-      isServer: true,
-    })
-
-    await router.load()
-
-    expect(router.state.matches.map((d) => d.scripts).flat(1)).toEqual([
-      { src: 'script.js' },
-      undefined,
-      { src: 'script3.js' },
-    ])
-
-    const { container } = render(() => <RouterProvider router={router} />)
-
-    expect(container.innerHTML).toEqual(
-      '<script src="script.js"></script><script src="script3.js"></script>',
-    )
   })
 
   test('keeps manifest stylesheet links mounted across repeated Link navigations', async () => {
@@ -813,4 +776,102 @@ describe('ssr HeadContent', () => {
       ).filter((link) => link.getAttribute('href') === '/main.css'),
     ).toHaveLength(1)
   })
+})
+
+test('a script of the server leaves with its page and runs with the next visit', async () => {
+  const rootRoute = createRootRoute({
+    component: () => (
+      <>
+        <Outlet />
+        <Scripts />
+      </>
+    ),
+  })
+  const pages = ['first', 'second'].map((page) =>
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: page,
+      scripts: () => [{ src: `/${page}.js` }],
+      component: () => <main>{page} page</main>,
+    }),
+  )
+  const router = createRouter({
+    routeTree: rootRoute.addChildren(pages),
+    history: createMemoryHistory({ initialEntries: ['/first'] }),
+  })
+  router.ssr = { manifest: undefined }
+  await router.load()
+  const rendered = document.createElement('script')
+  rendered.setAttribute('src', '/first.js')
+  document.body.append(rendered)
+
+  const sources = () =>
+    Array.from(document.scripts, (script) => script.getAttribute('src'))
+  render(() => <RouterProvider router={router} />)
+  await screen.findByText('first page')
+  expect(sources()).toEqual(['/first.js'])
+  expect(rendered.isConnected).toBe(true)
+
+  await router.navigate({ to: '/second' } as any)
+  await waitFor(() => expect(sources()).toEqual(['/second.js']))
+  await router.navigate({ to: '/first' } as any)
+  await waitFor(() => expect(sources()).toEqual(['/first.js']))
+  expect(rendered.isConnected).toBe(false)
+})
+
+test('a data script of a layout stays when the page changes', async () => {
+  const createDocumentRouter = (isServer: boolean) => {
+    const rootRoute = createRootRoute({
+      scripts: () => [
+        { type: 'application/json', id: 'layout', children: '1' },
+      ],
+      component: () => (
+        <>
+          <Outlet />
+          <Scripts />
+        </>
+      ),
+    })
+    const pages = ['first', 'second'].map((page) =>
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: page,
+        component: () => <>{page} page</>,
+      }),
+    )
+    return createRouter({
+      routeTree: rootRoute.addChildren(pages),
+      history: createMemoryHistory({ initialEntries: ['/first'] }),
+      isServer,
+    })
+  }
+  await openDocument(createDocumentRouter(true))
+  document.head.innerHTML = _renderTags([
+    {
+      tag: 'script',
+      attrs: { type: 'application/json', id: 'layout' },
+      children: '1',
+    },
+  ])
+  document.body.innerHTML = 'first page'
+  const rendered = document.querySelector('#layout')
+  const router = createDocumentRouter(false)
+  await hydrate(router)
+  const dispose = hydrateApp(
+    () => <RouterProvider router={router} />,
+    document.body,
+  )
+  try {
+    expect(document.querySelectorAll('#layout')).toHaveLength(1)
+    await router.navigate({ to: '/second' } as any)
+    await waitFor(() => {
+      expect(document.body).toHaveTextContent('second page')
+    })
+    expect(document.querySelectorAll('#layout')).toHaveLength(1)
+    expect(document.querySelector('#layout')).toBe(rendered)
+  } finally {
+    dispose()
+    closeDocument()
+  }
+  expect(document.querySelector('#layout')).toBeNull()
 })

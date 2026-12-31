@@ -1,6 +1,6 @@
 # @tanstack/solid-router — Skill Spec
 
-Solid bindings for TanStack Router. Accessor<T> returns, Solid primitives, createLink, @solidjs/meta head management.
+Solid bindings for TanStack Router. Accessor<T> returns, Solid primitives, createLink, head management.
 
 ## Domains
 
@@ -10,9 +10,9 @@ Solid bindings for TanStack Router. Accessor<T> returns, Solid primitives, creat
 
 ## Skill Inventory
 
-| Skill        | Type      | Domain                | What it covers                                                   | Failure modes |
-| ------------ | --------- | --------------------- | ---------------------------------------------------------------- | ------------- |
-| solid-router | framework | solid-router-bindings | Accessor<T> returns, createLink, Solid primitives, @solidjs/meta | 2             |
+| Skill        | Type      | Domain                | What it covers                                                     | Failure modes |
+| ------------ | --------- | --------------------- | ------------------------------------------------------------------ | ------------- |
+| solid-router | framework | solid-router-bindings | Accessor<T> returns, createLink, Solid primitives, head management | 2             |
 
 ## Failure Mode Inventory
 

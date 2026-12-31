@@ -43,24 +43,18 @@ export const Scripts = () => {
     )
   }
 
-  const getScripts = (matches: Array<any>) => {
-    const [routeScripts, manifestScripts] = getSsrBodyScriptParts(
-      matches,
-      router.ssr?.manifest,
-      nonce,
-    )
-    return [...routeScripts, ...manifestScripts]
-  }
-
   // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-  const scripts = useSelector(router.stores.published, getScripts, {
-    compare: deepEqual,
-  })
+  const scripts = useSelector(
+    router.stores.published,
+    (matches) =>
+      getSsrBodyScriptParts(matches, router.ssr?.manifest, nonce).flat(),
+    { compare: deepEqual },
+  )
 
   return (
     <>
       {scripts.map((asset, i) => (
-        <Script key={`tsr-scripts-${asset.tag}-${i}`} asset={asset} />
+        <Script key={i} asset={asset} />
       ))}
     </>
   )

@@ -113,20 +113,24 @@ export const Route = createRootRoute({
 
 ```tsx
 import { HeadContent } from '@tanstack/solid-router'
+import { HydrationScript } from 'solid-js/web'
 
 export const Route = createRootRoute({
   component: () => (
     <html>
       <head>
-        <HeadContent />
+        <HydrationScript />
       </head>
       <body>
+        <HeadContent />
         <Outlet />
       </body>
     </html>
   ),
 })
 ```
+
+Solid does not hydrate the content of `<head>`. Render `<HeadContent />` in the `<body>`: it adds the tags to the `<head>` and updates them on every navigation.
 
 <!-- ::end:framework -->
 

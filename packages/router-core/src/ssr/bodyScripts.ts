@@ -1,3 +1,4 @@
+import { addMatchTags } from '../head'
 import { _getAssetMatches } from '../load-client'
 import type { Manifest, RouterManagedTag } from '../manifest'
 import type { AnyRouteMatch } from '../Matches'
@@ -10,37 +11,23 @@ export function getSsrBodyScriptParts(
   matches: Array<AnyRouteMatch>,
   manifest: Manifest | undefined,
   nonce: string | undefined,
-  routeScriptAttrs?: Record<string, unknown>,
 ): SsrBodyScriptParts {
-  const assetMatches = _getAssetMatches(matches)
   const routeScripts: ScriptTags = []
   const manifestScripts: ScriptTags = []
-  for (const match of assetMatches) {
-    for (const script of Array.isArray(match.scripts) ? match.scripts : []) {
-      if (!script) {
-        continue
-      }
-      const { children, ...attrs } = script
-      routeScripts.push({
+  for (const { routeId, scripts } of _getAssetMatches(matches)) {
+    addMatchTags(routeScripts, 'script', scripts, nonce)
+    for (const { attrs, children } of manifest?.routes[routeId]?.scripts ??
+      []) {
+      manifestScripts.push({
         tag: 'script',
-        attrs: { ...attrs, ...routeScriptAttrs, nonce },
+        attrs: { ...attrs, nonce },
         children,
       })
     }
   }
-  if (manifest) {
-    for (const match of assetMatches) {
-      for (const asset of manifest.routes[match.routeId]?.scripts ?? []) {
-        manifestScripts.push({
-          tag: 'script',
-          attrs: { ...asset.attrs, nonce },
-          children: asset.children,
-        })
-      }
-    }
-  }
   return [routeScripts, manifestScripts]
 }
+
 export function composeSsrBodyScripts(
   [routeScripts, manifestScripts]: SsrBodyScriptParts,
   initialHydrationScripts?: InitialHydrationScriptTags,

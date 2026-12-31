@@ -4,7 +4,7 @@ library:
   repository: 'https://github.com/TanStack/router'
   description: >-
     Solid bindings for TanStack Router. Accessor<T> returns,
-    Solid primitives, createLink, @solidjs/meta head management.
+    Solid primitives, createLink, head management.
 generated_at: '2026-03-08'
 skills:
   - name: 'Solid Router'
@@ -15,6 +15,6 @@ skills:
     package: 'packages/solid-router'
     description: >-
       Solid bindings for TanStack Router. Accessor<T> returns,
-      Solid primitives, createLink, @solidjs/meta head management.
+      Solid primitives, createLink, head management.
     sources:
       - 'TanStack/router:packages/solid-router/src'

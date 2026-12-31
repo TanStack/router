@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
+import { _injectScript, _isDataScript } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { useRouter } from './useRouter'
 import { useHydrated } from './ClientOnly'
@@ -32,7 +33,6 @@ function renderServerAsset(
   asset: RouterManagedTag & {
     preventScriptHoist?: boolean
   },
-  nonce: string | undefined,
   props: NonNullable<RouterManagedTag['attrs']> = asset.attrs ?? {},
 ): React.ReactElement | null {
   const { children } = asset
@@ -46,7 +46,6 @@ function renderServerAsset(
       if (props.precedence == null && props.rel === 'stylesheet') {
         props.precedence = 'default'
       }
-      props.nonce = nonce
       return jsx('link', props)
     case 'style':
       if (
@@ -60,7 +59,6 @@ function renderServerAsset(
         props.dangerouslySetInnerHTML =
           children === undefined ? undefined : { __html: children }
       }
-      props.nonce = nonce
       return jsx('style', props)
     case 'script':
       if (process.env.NODE_ENV !== 'production') {
@@ -81,37 +79,22 @@ function renderServerAsset(
   }
 }
 
-export function renderServerAssets(
-  assets: Array<RouterManagedTag>,
-  nonce?: string,
-) {
-  const children = assets.map((asset) => renderServerAsset(asset, nonce))
+export function renderServerAssets(assets: Array<RouterManagedTag>) {
+  const children = assets.map((asset) => renderServerAsset(asset))
   // This server-only list is never reconciled, so it needs no per-tag keys.
   return jsxs(Fragment, { children })
 }
 
-function setScriptAttrs(
-  script: HTMLScriptElement,
-  attrs: ScriptAttrs | undefined,
-) {
-  if (!attrs) {
-    return
-  }
-
-  for (const [key, value] of Object.entries(attrs)) {
-    if (
-      key !== 'suppressHydrationWarning' &&
-      value !== undefined &&
-      value !== false
-    ) {
-      script.setAttribute(key, typeof value === 'boolean' ? '' : String(value))
-    }
-  }
+/** React compares this object by reference before it writes the content. */
+function useInnerHTML(html: string | undefined) {
+  return React.useMemo(
+    () => (html === undefined ? undefined : { __html: html }),
+    [html],
+  )
 }
 
 export function Asset(
   asset: RouterManagedTag & {
-    nonce?: string
     preventScriptHoist?: boolean
   },
 ): React.ReactElement | null {
@@ -123,211 +106,91 @@ export function Asset(
     typeof document === 'undefined'
   ) {
     // React can freeze props in development. Only generated tags own their attrs.
-    return renderServerAsset(asset, asset.nonce, { ...asset.attrs })
+    return renderServerAsset(asset, { ...asset.attrs })
   }
 
   // --- Client rendering ---
-  const { attrs, children, nonce } = asset
-  // React 19 compares this object by reference before assigning innerHTML.
+  const { tag, attrs, children } = asset
   // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-  const innerHTML = React.useMemo(
-    () => (children === undefined ? undefined : { __html: children }),
-    [children],
-  )
-
-  switch (asset.tag) {
-    case 'title':
-      return (
-        <title {...attrs} suppressHydrationWarning>
-          {children}
-        </title>
-      )
-    case 'meta':
-      return <meta {...attrs} suppressHydrationWarning />
-    case 'link':
-      return (
-        <link
-          {...attrs}
-          precedence={
-            attrs?.precedence ??
-            (attrs?.rel === 'stylesheet' ? 'default' : undefined)
-          }
-          nonce={nonce}
-          suppressHydrationWarning
-        />
-      )
-    case 'style':
-      if (
-        asset.inlineCss &&
-        (process.env.TSS_INLINE_CSS_ENABLED === 'true' ||
-          (process.env.TSS_INLINE_CSS_ENABLED === undefined && isServer))
-      ) {
-        return (
-          <InlineCssStyle attrs={attrs} nonce={nonce}>
-            {children}
-          </InlineCssStyle>
-        )
-      }
-
-      return (
-        <style {...attrs} dangerouslySetInnerHTML={innerHTML} nonce={nonce} />
-      )
-    case 'script':
-      return <Script asset={asset} />
-    default:
-      return null
+  const innerHTML = useInnerHTML(children)
+  if (tag === 'script') {
+    return <Script asset={asset} />
   }
+  if (tag === 'style') {
+    return asset.inlineCss &&
+      (process.env.TSS_INLINE_CSS_ENABLED === 'true' ||
+        (process.env.TSS_INLINE_CSS_ENABLED === undefined && isServer)) ? (
+      <InlineCssStyle attrs={attrs}>{children}</InlineCssStyle>
+    ) : (
+      <style {...attrs} dangerouslySetInnerHTML={innerHTML} />
+    )
+  }
+  return jsx(tag, {
+    ...attrs,
+    // Only links have a `rel`.
+    precedence:
+      attrs?.precedence ??
+      (attrs?.rel === 'stylesheet' ? 'default' : undefined),
+    children,
+    suppressHydrationWarning: true,
+  })
 }
 
 function InlineCssStyle({
   attrs,
   children,
-  nonce,
 }: {
   attrs?: Record<string, any>
-  children?: RouterManagedTag['children']
-  nonce?: string
+  children?: string
 }) {
-  const isInlineCssPlaceholder = children === undefined
-  const [hydratedInlineCss] = React.useState(() => {
-    if (!isInlineCssPlaceholder || typeof document === 'undefined') {
-      return undefined
-    }
-
-    return (
-      document.querySelector<HTMLStyleElement>(
-        `style[${INLINE_CSS_HYDRATION_ATTR}]`,
-      )?.textContent ?? undefined
-    )
-  })
-  const html = isInlineCssPlaceholder
-    ? (hydratedInlineCss ?? '')
-    : (children ?? '')
-  const innerHTML = React.useMemo(() => ({ __html: html }), [html])
-
+  // The manifest of the browser has no content for it, but the document has.
+  const [hydratedCss] = React.useState(
+    () =>
+      document.querySelector(`style[${INLINE_CSS_HYDRATION_ATTR}]`)
+        ?.textContent,
+  )
   return (
     <style
       {...attrs}
       {...{ [INLINE_CSS_HYDRATION_ATTR]: '' }}
-      dangerouslySetInnerHTML={innerHTML}
-      nonce={nonce}
+      dangerouslySetInnerHTML={useInnerHTML(children ?? hydratedCss ?? '')}
       suppressHydrationWarning
     />
   )
 }
 
 export function Script({
-  asset,
+  asset: { attrs, children },
 }: {
   asset: {
     attrs?: ScriptAttrs
     children?: string
   }
 }) {
-  const { attrs, children } = asset
-  const hydrated = useHydrated()
-  const innerHTML = React.useMemo(
-    () => (children === undefined ? undefined : { __html: children }),
-    [children],
-  )
-  const dataScript =
-    typeof attrs?.type === 'string' &&
-    attrs.type !== '' &&
-    attrs.type !== 'text/javascript' &&
-    attrs.type !== 'module'
+  const isData = _isDataScript(attrs?.type)
+  // A data script looks the same during and after hydration.
+  const hydrated = useHydrated(!isData)
+  const innerHTML = useInnerHTML(children)
 
   if (process.env.NODE_ENV !== 'production') {
     warnScriptSrcAndChildren(attrs, children)
   }
 
-  React.useEffect(() => {
-    if (dataScript) {
-      return
-    }
+  React.useEffect(
+    () => (isData ? undefined : _injectScript(attrs, children)),
+    // The attributes are a new object whenever another tag has changed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [JSON.stringify([attrs, children])],
+  )
 
-    if (attrs?.src) {
-      // Anchors resolve relative URLs and preserve invalid URLs without throwing.
-      const link = document.createElement('a')
-      link.href = attrs.src
-      const normSrc = link.href
-      for (const el of document.scripts) {
-        if (el.src === normSrc) {
-          return
-        }
-      }
-
-      const script = document.createElement('script')
-
-      setScriptAttrs(script, attrs)
-
-      document.head.appendChild(script)
-
-      return () => script.remove()
-    }
-
-    if (typeof children === 'string') {
-      const typeAttr =
-        typeof attrs?.type === 'string' ? attrs.type : 'text/javascript'
-      const nonceAttr =
-        typeof attrs?.nonce === 'string' ? attrs.nonce : undefined
-      for (const el of document.scripts) {
-        if (el.hasAttribute('src')) {
-          continue
-        }
-
-        const sType = el.getAttribute('type') ?? 'text/javascript'
-        const sNonce = el.getAttribute('nonce') ?? undefined
-        if (
-          el.textContent === children &&
-          sType === typeAttr &&
-          sNonce === nonceAttr
-        ) {
-          return
-        }
-      }
-
-      const script = document.createElement('script')
-      script.textContent = children
-      setScriptAttrs(script, attrs)
-
-      document.head.appendChild(script)
-
-      return () => script.remove()
-    }
-
-    return undefined
-  }, [attrs, children, dataScript])
-
-  // Data scripts (e.g. application/ld+json) are rendered in the tree;
-  // the useEffect intentionally skips them.
-  if (dataScript && typeof children === 'string') {
-    return (
-      <script
-        {...attrs}
-        suppressHydrationWarning
-        dangerouslySetInnerHTML={innerHTML}
-      />
-    )
-  }
-
-  // During hydration (before useEffect has fired), render the script element
-  // to match the server-rendered HTML and avoid structural hydration mismatches.
-  // After hydration, return null — the useEffect handles imperative injection.
-  if (!hydrated) {
-    if (attrs?.src) {
-      return <script {...attrs} suppressHydrationWarning />
-    }
-
-    if (typeof children === 'string') {
-      return (
-        <script
-          {...attrs}
-          dangerouslySetInnerHTML={innerHTML}
-          suppressHydrationWarning
-        />
-      )
-    }
-  }
-
-  return null
+  // React renders data scripts (e.g. application/ld+json). The others are run by
+  // the effect and only rendered during hydration, to match the server's HTML.
+  return (isData || !hydrated) &&
+    (attrs?.src || typeof children === 'string') ? (
+    <script
+      {...attrs}
+      dangerouslySetInnerHTML={attrs?.src ? undefined : innerHTML}
+      suppressHydrationWarning
+    />
+  ) : null
 }

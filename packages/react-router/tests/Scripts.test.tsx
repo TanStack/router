@@ -719,6 +719,62 @@ describe('scripts with async/defer attributes', () => {
     expect(script?.hasAttribute('async')).toBe(true)
     expect(script?.getAttribute('crossorigin')).toBe('anonymous')
   })
+
+  test('a script of a layout runs once while its pages change', async () => {
+    const runs = document.createElement('p')
+    runs.id = 'runs'
+    document.body.append(runs)
+    const run = (name: string) =>
+      `document.getElementById('runs').append('${name} ')`
+    const rootRoute = createRootRoute({
+      head: () => ({
+        scripts: [
+          { children: run('layout-head') },
+          { src: '/layout.js', onLoad: () => {} },
+        ],
+      }),
+      scripts: () => [{ children: run('layout-body') }],
+      component: () => (
+        <>
+          <HeadContent />
+          <Outlet />
+          <Scripts />
+        </>
+      ),
+    })
+    const pages = ['first', 'second'].map((name) =>
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: name,
+        head: () => ({
+          meta: [{ title: name }],
+          scripts: [{ children: run(`${name}-head`) }],
+        }),
+        scripts: () => [{ children: run(`${name}-body`) }],
+        component: () => <main>{name} page</main>,
+      }),
+    )
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ['/first'] }),
+      routeTree: rootRoute.addChildren(pages),
+    })
+    await router.load()
+    await act(() => render(<RouterProvider router={router} />))
+    const external = document.querySelector('script[src="/layout.js"]')
+    expect(external).toBeInTheDocument()
+    expect(runs.textContent.split(' ').sort().join(' ').trim()).toBe(
+      'first-body first-head layout-body layout-head',
+    )
+
+    runs.textContent = ''
+    await act(() => router.navigate({ to: '/second' } as any))
+    expect(screen.getByRole('main')).toHaveTextContent('second page')
+    expect(runs.textContent.split(' ').sort().join(' ').trim()).toBe(
+      'second-body second-head',
+    )
+    expect(document.querySelector('script[src="/layout.js"]')).toBe(external)
+    runs.remove()
+  })
 })
 
 describe('ssr HeadContent', () => {
@@ -1741,6 +1797,24 @@ describe('data script rendering', () => {
     const scriptEl = container.querySelector('script[type="application/json"]')
     expect(scriptEl).not.toBeNull()
     expect(scriptEl!.innerHTML).toBe(jsonData)
+  })
+
+  test('external data scripts are in the document', async () => {
+    const rootRoute = createRootRoute({
+      head: () => ({
+        scripts: [{ type: 'text/partytown', src: '/analytics.js' }],
+      }),
+      component: HeadContent,
+    })
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routeTree: rootRoute,
+    })
+    await router.load()
+    await act(() => render(<RouterProvider router={router} />))
+    expect(
+      document.querySelectorAll('script[src="/analytics.js"]'),
+    ).toHaveLength(1)
   })
 
   test('data script does not duplicate into document.head', async () => {

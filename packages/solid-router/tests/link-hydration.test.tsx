@@ -1,8 +1,7 @@
 import * as Solid from 'solid-js'
 import { hydrate as hydrateApp } from 'solid-js/web'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, expect, test } from 'vitest'
 import { hydrate } from '@tanstack/router-core/ssr/client'
-import { attachRouterServerSsrUtils } from '@tanstack/router-core/ssr/server'
 import {
   Outlet,
   RouterProvider,
@@ -12,33 +11,9 @@ import {
   createRouter,
   useLinkProps,
 } from '../src'
-import type { AnyRouter } from '../src'
+import { closeDocument, openDocument } from './utils'
 
-afterEach(() => {
-  vi.restoreAllMocks()
-  delete window.$_TSR
-  delete (window as { $R?: unknown }).$R
-  delete (window as { _$HY?: unknown })._$HY
-  document.body.innerHTML = ''
-})
-
-/** Runs the scripts of the document that a server renders. */
-async function openDocument(router: AnyRouter) {
-  attachRouterServerSsrUtils({ router, manifest: undefined })
-  await router.load()
-  await router.serverSsr!.dehydrate()
-  const currentScript = vi.spyOn(document, 'currentScript', 'get')
-  for (const { children } of router.serverSsr!.takeInitialHydrationScriptTags()!
-    .before) {
-    currentScript.mockReturnValue(document.createElement('script'))
-    new Function(children!)()
-  }
-  router.serverSsr!.cleanup()
-  // What `generateHydrationScript()` adds.
-  Object.assign(window, {
-    _$HY: { events: [], completed: new WeakSet(), r: {}, fe() {} },
-  })
-}
+afterEach(closeDocument)
 
 test.each([
   {
