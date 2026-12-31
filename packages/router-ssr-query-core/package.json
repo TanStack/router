@@ -71,6 +71,6 @@
   },
   "peerDependencies": {
     "@tanstack/router-core": ">=1.171.28",
-    "@tanstack/query-core": ">=5.102.0"
+    "@tanstack/query-core": ">=5.102.0 || >=6.0.0-next.0"
   }
 }

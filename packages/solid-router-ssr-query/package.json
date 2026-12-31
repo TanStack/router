@@ -74,8 +74,8 @@
     "rimraf": "catalog:"
   },
   "peerDependencies": {
-    "@tanstack/query-core": ">=5.102.0",
-    "@tanstack/solid-query": ">=5.102.0",
+    "@tanstack/query-core": ">=5.102.0 || >=6.0.0-next.0",
+    "@tanstack/solid-query": ">=5.102.0 || >=6.0.0-next.0",
     "@tanstack/solid-router": ">=1.170.31",
     "solid-js": "^1.9.10"
   }
