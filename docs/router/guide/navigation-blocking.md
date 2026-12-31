@@ -18,7 +18,7 @@ In these situations, a prompt or custom UI should be shown to the user to confir
 Navigation blocking adds one or more layers of "blockers" to the entire underlying history API. If any blockers are present, navigation will be paused via one of the following ways:
 
 - Custom UI
-  - If the navigation is triggered by something we control at the router level, we can allow you to perform any task or show any UI you'd like to the user to confirm the action. Each blocker's `blocker` function will be asynchronously and sequentially executed. If any blocker function resolves or returns `true`, the navigation will be allowed and all other blockers will continue to do the same until all blockers have been allowed to proceed. If any single blocker resolves or returns `false`, the navigation will be canceled and the rest of the `blocker` functions will be ignored.
+  - If the navigation is triggered by something we control at the router level, we can allow you to perform any task or show any UI you'd like to the user to confirm the action. Each blocker's `shouldBlockFn` function will be asynchronously and sequentially executed. If it resolves or returns `false`, the next blocker is asked, and the navigation continues once all blockers have allowed it. If any single blocker resolves or returns `true`, the navigation will be canceled and the rest of the `shouldBlockFn` functions will be ignored.
 - The `onbeforeunload` event
   - For page events that we cannot control directly, we rely on the browser's `onbeforeunload` event. If the user attempts to close the tab or window, refresh, or "unload" the page assets in any way, the browser's generic "Are you sure you want to leave?" dialog will be shown. If the user confirms, all blockers will be bypassed and the page will unload. If the user cancels, the unload will be cancelled, and the page will remain as is.
 
@@ -113,7 +113,7 @@ import { useBlocker } from '@tanstack/solid-router'
 
 function MyComponent() {
   // always block going from /foo to /bar/123?hello=world
-  const { proceed, reset, status } = useBlocker({
+  const resolver = useBlocker({
     shouldBlockFn: ({ current, next }) => {
       return (
         current.routeId === '/foo' &&
@@ -158,11 +158,11 @@ function MyComponent() {
 import { useBlocker } from '@tanstack/solid-router'
 
 function MyComponent() {
-  const [formIsDirty, setFormIsDirty] = useState(false)
+  const [formIsDirty, setFormIsDirty] = createSignal(false)
 
   useBlocker({
     {/* ... */}
-    enableBeforeUnload: formIsDirty(),
+    enableBeforeUnload: () => formIsDirty(),
   })
 
   // ...
@@ -182,7 +182,7 @@ In addition to logical/hook based blocking, you can use the `Block` component to
 # React
 
 ```tsx
-import { Block } from '@tanstack/solid-router'
+import { Block } from '@tanstack/react-router'
 
 function MyComponent() {
   const [formIsDirty, setFormIsDirty] = useState(false)
@@ -235,7 +235,7 @@ function MyComponent() {
   // OR
 
   return (
-    <Block shouldBlockFn={() => !formIsDirty} withResolver>
+    <Block shouldBlockFn={() => formIsDirty()} withResolver>
       {({ status, proceed, reset }) => <>{/* ... */}</>}
     </Block>
   )
@@ -282,6 +282,7 @@ function MyComponent() {
         </div>
       )}
     </>
+  )
 }
 ```
 
@@ -293,7 +294,7 @@ import { useBlocker } from '@tanstack/solid-router'
 function MyComponent() {
   const [formIsDirty, setFormIsDirty] = createSignal(false)
 
-  const { proceed, reset, status } = useBlocker({
+  const resolver = useBlocker({
     shouldBlockFn: () => formIsDirty(),
     withResolver: true,
   })
@@ -303,14 +304,15 @@ function MyComponent() {
   return (
     <>
       {/* ... */}
-      {status === 'blocked' && (
+      {resolver().status === 'blocked' && (
         <div>
           <p>Are you sure you want to leave?</p>
-          <button onClick={proceed}>Yes</button>
-          <button onClick={reset}>No</button>
+          <button onClick={() => resolver().proceed?.()}>Yes</button>
+          <button onClick={() => resolver().reset?.()}>No</button>
         </div>
       )}
     </>
+  )
 }
 ```
 

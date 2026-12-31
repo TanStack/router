@@ -97,7 +97,8 @@ resource ownership, and a promise settling is not permission to publish.
   state, history, cache operations, and entry points into loading.
 - `src/stores.ts` holds the status, the locations and the two lists of visible
   matches.
-- `src/link-state.ts` derives what a link shows, for all frameworks.
+- `src/link-state.ts` derives what a link shows and `src/blocker.ts` implements
+  `useBlocker`, for all frameworks.
 - `src/load-client.ts` owns client planning, transactions, preloads, loader
   flights, lazy route and component readiness, reduction, pending presentation,
   background reloads, commits, and hydration reconstruction.
