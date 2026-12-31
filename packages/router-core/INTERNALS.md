@@ -228,6 +228,12 @@ work. The route unmounts with the commit, and every other outcome publishes a
 newer location. A click and a preload use the location that the shown `href` was
 built from.
 
+No framework corrects the attributes of the server while it hydrates. So links
+start with the location that the document was rendered for
+(`_getDocumentLocation`) and change to the current one when they are hydrated,
+which can be after a navigation. A server knows neither a hash nor what a mask
+hides.
+
 ### Errors during rendering
 
 The loader reduces failures before anything renders. What a component throws is
@@ -1420,8 +1426,10 @@ SSR, the data was produced for the exact document URL by the same route build,
 and its serialized matches form an ordered prefix of the client lane. An SPA
 shell uses the same prefix protocol for its root-only payload; the framework is
 responsible for serving a shell that applies to the document. Core does not
-serialize a second URL identity. Instead, hydration bounds reconstruction to
-the local lane and validates every transported position with a compact match ID.
+compare URLs. Instead, hydration bounds reconstruction to the local lane and
+validates every transported position with a compact match ID. Only a shell and a
+prerendered page serialize the URL that they were rendered for, because their
+links show it.
 
 A mismatch ends the accepted prefix and leaves the local suffix for normal
 client loading. A document can be rendered for another URL, for example a static

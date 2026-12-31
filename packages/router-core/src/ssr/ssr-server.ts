@@ -550,6 +550,9 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
         manifest: manifestToDehydrate,
         matches,
       }
+      if (isShell || router.options.isPrerendering) {
+        dehydratedRouter.href = router.stores.location.get().publicHref
+      }
       const dehydrate = router.options.dehydrate
       const dehydratedData = dehydrate
         ? opts?.signal

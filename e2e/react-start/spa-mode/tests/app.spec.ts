@@ -64,6 +64,30 @@ test.describe('SPA mode', () => {
     })
   })
 
+  test('the links of the shell follow the URL of the page', async ({
+    page,
+  }: {
+    page: Page
+  }) => {
+    // Hosts answer with the shell when a page was not prerendered.
+    await page.route('**/posts/2', (route) =>
+      route.fulfill({
+        path: 'dist/client/index.html',
+        contentType: 'text/html',
+      }),
+    )
+    await page.goto('/posts/2')
+    await expect(page.getByTestId('postId-heading')).toContainText('postId')
+    const home = page.getByRole('link', { name: 'Home' })
+    await expect(home).not.toHaveAttribute('aria-current')
+    await expect(home).not.toContainClass('font-bold')
+
+    await home.click()
+    await expect(page.getByTestId('home-heading')).toBeVisible()
+    await expect(home).toHaveAttribute('aria-current', 'page')
+    await expect(home).toContainClass('font-bold')
+  })
+
   test(`client-side navigation to /posts/1`, async ({
     page,
   }: {

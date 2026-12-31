@@ -1,5 +1,6 @@
 // Keep this filename free of a secondary extension so declaration generation
 // can rewrite relative imports for both ESM and CJS.
+import { parseHref } from '@tanstack/history'
 import { isNotFound } from './not-found'
 import { isRedirect } from './redirect'
 import {
@@ -1706,6 +1707,11 @@ async function restoreLane(
   }
   const entry = router.history.location
   const location = router.updateLatestLocation()
+  const { href } = dehydratedRouter!
+  router._document = href
+    ? router.parseLocation(parseHref(href, undefined))
+    : // The server does not know what a mask hides.
+      (location.maskedLocation ?? location)
   router.stores.location.set(location)
   const [candidates, base] = matchLocation(router, location, controller)
   router._base.set(location, base)

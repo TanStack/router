@@ -1,5 +1,5 @@
 import * as Vue from 'vue'
-import { _isRouteDeparting } from '@tanstack/router-core'
+import { _getDocumentLocation, _isRouteDeparting } from '@tanstack/router-core'
 import { useHydrated } from './ClientOnly'
 import type { InjectionKey, Ref } from 'vue'
 import type {
@@ -47,12 +47,12 @@ export function provideLinkLocation(router: AnyRouter, routeId?: string) {
     }).unsubscribe,
   )
   let linkLocation: Readonly<Ref<ParsedLocation>> = location
-  // Vue sets the element before the setup only to hydrate it. The markup of the
-  // server knows no hash.
-  if (location.value.hash && Vue.getCurrentInstance()!.vnode.el) {
+  // Vue sets the element before the setup only to hydrate it, and it leaves the
+  // attributes of the server as they are.
+  if (Vue.getCurrentInstance()!.vnode.el) {
     const hydrated = useHydrated()
     linkLocation = Vue.computed(() =>
-      hydrated.value ? location.value : { ...location.value, hash: '' },
+      hydrated.value ? location.value : _getDocumentLocation(router),
     )
   }
   Vue.provide(linkLocationContext, linkLocation)

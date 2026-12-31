@@ -1,14 +1,10 @@
 import * as Solid from 'solid-js'
-import {
-  _getFallbackComponent,
-  _isRouteDeparting,
-  rootRouteId,
-} from '@tanstack/router-core'
+import { _getFallbackComponent, rootRouteId } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { CatchBoundary, ErrorComponent } from './CatchBoundary'
 import { useRouter } from './useRouter'
 import { DefaultGlobalNotFound, getNotFound } from './not-found'
-import { nearestMatchContext } from './matchContext'
+import { createLinkLocation, nearestMatchContext } from './matchContext'
 import { SafeFragment } from './SafeFragment'
 import { ScrollRestoration } from './scroll-restoration'
 import { ClientOnly } from './ClientOnly'
@@ -65,16 +61,7 @@ function matchView(routeId: string) {
           .get()
           .find((match) => match.routeId === routeId)!,
     )
-    // While a publishing navigation leaves this route, its links keep the
-    // location that the route still presents, so they do no work. The route
-    // unmounts when that navigation commits, and any other outcome publishes a
-    // newer location.
-    linkLocation = Solid.createMemo((prev?: ParsedLocation) => {
-      const location = router.stores.location.get()
-      return prev && _isRouteDeparting(router, routeId, location)
-        ? prev
-        : location
-    })
+    linkLocation = createLinkLocation(router, routeId)
   }
   const nearestMatch = [() => routeId, currentMatch, linkLocation] as const
 
