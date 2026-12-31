@@ -1,5 +1,7 @@
-import { cleanup, render, screen } from '@testing-library/vue'
+import { cleanup, render, screen, waitFor } from '@testing-library/vue'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
+import { createControlledPromise } from '@tanstack/router-core'
+import { defineComponent } from 'vue'
 import { createMemoryHistory } from '@tanstack/history'
 import {
   Outlet,
@@ -7,6 +9,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  useRouterState,
 } from '../src'
 
 afterEach(() => {
@@ -72,4 +75,58 @@ test('a throwing load-event listener cannot interrupt later listeners, route hoo
   expect(secondOnEnter).toHaveBeenCalledTimes(1)
   expect(throwingOnLoad.mock.calls).toEqual([['/first'], ['/second']])
   expect(laterOnLoad.mock.calls).toEqual([['/first'], ['/second']])
+})
+
+test('a throwing route hook does not leave the page loading', async () => {
+  const error = new Error('onEnter failed')
+  const uncaught: Array<unknown> = []
+  const onError = (event: ErrorEvent) => {
+    event.preventDefault()
+    uncaught.push(event.error)
+  }
+  window.addEventListener('error', onError)
+  onTestFinished(() => window.removeEventListener('error', onError))
+  const data = createControlledPromise<void>()
+
+  const Root = defineComponent({
+    setup() {
+      const isLoading = useRouterState({ select: (state) => state.isLoading })
+      return () => (
+        <>
+          {isLoading.value ? <progress /> : null}
+          <Outlet />
+        </>
+      )
+    },
+  })
+  const rootRoute = createRootRoute({ component: Root })
+  const indexRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/',
+    component: () => <div>Index route</div>,
+  })
+  const nextRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/next',
+    loader: () => data,
+    onEnter: () => {
+      throw error
+    },
+    component: () => <div>Next route</div>,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([indexRoute, nextRoute]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+
+  render(<RouterProvider router={router} />)
+  expect(await screen.findByText('Index route')).toBeTruthy()
+
+  router.navigate({ to: '/next' })
+  expect(await screen.findByRole('progressbar')).toBeTruthy()
+  data.resolve()
+
+  expect(await screen.findByText('Next route')).toBeTruthy()
+  await waitFor(() => expect(screen.queryByRole('progressbar')).toBeNull())
+  expect(uncaught).toEqual([error])
 })

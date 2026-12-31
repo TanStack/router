@@ -281,6 +281,7 @@ type loaderDeps = (opts: { search: TFullSearchSchema }) => Record<string, any>
 - Optional
 - A function that will be called when a route is matched and loaded after not being matched in the previous location.
 - During SSR, each active route receives `onEnter` after the router publishes its matches. Redirects skip these callbacks. `onStay` and `onLeave` run only on the client.
+- In the browser, an error in `onEnter`, `onStay` or `onLeave` is an uncaught error. It does not stop the navigation or the callbacks of other routes.
 - Routes below an error or not-found boundary do not enter the active route lifecycle. The boundary itself remains active. A previously hidden route receives `onEnter` when a navigation makes it active again.
 
 ### `onStay` property

@@ -9,7 +9,7 @@ afterEach(() => {
 
 const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve))
 
-function setup(options?: { onEnter?: () => void }) {
+function setup() {
   const rootRoute = new BaseRootRoute({})
   const indexRoute = new BaseRoute({
     getParentRoute: () => rootRoute,
@@ -18,7 +18,6 @@ function setup(options?: { onEnter?: () => void }) {
   const pageRoute = new BaseRoute({
     getParentRoute: () => rootRoute,
     path: '/page',
-    ...options,
   })
   const slowRoute = new BaseRoute({
     getParentRoute: () => rootRoute,
@@ -56,14 +55,11 @@ describe('settling of navigations and loads', () => {
     }
   })
 
-  test('a navigation resolves when a lifecycle hook throws', async () => {
-    const cause = new Error('onEnter failed')
-    const router = setup({
-      onEnter: () => {
-        throw cause
-      },
-    })
+  test("a navigation resolves when the app's own view transition fails", async () => {
+    const cause = new Error('transition failed')
+    const router = setup()
     await router.load()
+    router.startViewTransition = () => Promise.reject(cause)
 
     const failures: Array<unknown> = []
     const unsubscribe = router.history.subscribe(() => {
