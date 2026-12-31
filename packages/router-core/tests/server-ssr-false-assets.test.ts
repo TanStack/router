@@ -148,6 +148,46 @@ describe('server assets for ssr:false routes', () => {
     expect(response.headers.get('x-child')).toBeNull()
   })
 
+  // The host sends the shell of an SPA for every URL.
+  test('executes only the assets of the root for a shell', async () => {
+    const head = vi.fn(() => ({
+      meta: [{ title: 'Home' }],
+      links: [{ rel: 'canonical', href: 'https://example.com/' }],
+    }))
+    const scripts = vi.fn(() => [{ children: 'window.homeRan = true' }])
+    const headers = vi.fn(() => ({ 'x-home': 'unexpected' }))
+    const rootRoute = new BaseRootRoute({
+      head: () => ({ meta: [{ title: 'App' }] }),
+      scripts: () => [{ children: 'window.rootRan = true' }],
+      headers: () => ({ 'x-root': 'projected' }),
+    })
+    const homeRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      head,
+      scripts,
+      headers,
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([homeRoute]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      isServer: true,
+      isShell: true,
+    })
+
+    const response = await loadServerResponse(router, '/')
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('x-root')).toBe('projected')
+    expect(router.state.matches[0]).toMatchObject({
+      meta: [{ title: 'App' }],
+      scripts: [{ children: 'window.rootRan = true' }],
+    })
+    expect(head).not.toHaveBeenCalled()
+    expect(scripts).not.toHaveBeenCalled()
+    expect(headers).not.toHaveBeenCalled()
+  })
+
   test('projects assets for a data-only branch', async () => {
     const head = vi.fn(({ loaderData }) => ({
       meta: [{ title: `report: ${loaderData}` }],

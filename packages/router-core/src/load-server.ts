@@ -861,7 +861,8 @@ async function executeServerLane(
         console.error(cause)
       }
     }
-    if (isProjectionBoundary(match)) {
+    // The host sends a shell for every URL, so it has no tags of a page.
+    if (isProjectionBoundary(match) || router.isShell()) {
       break
     }
   }
