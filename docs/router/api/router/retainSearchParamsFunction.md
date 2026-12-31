@@ -10,6 +10,8 @@ title: Search middleware to retain search params
 The `retainSearchParams` either accepts `true` or a list of keys of those search params that shall be retained.
 If `true` is passed in, all search params will be retained.
 
+A param keeps its current value if the navigation leaves it open, or if only `validateSearch` sets it, to a default. A value that the navigation or another middleware sets wins, and so does a `stripSearchParams` that comes later in the list or belongs to a child route.
+
 ## Examples
 
 ```tsx
