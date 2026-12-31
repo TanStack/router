@@ -1710,6 +1710,15 @@ export class BaseRoute<
   _branch!: ReadonlyArray<AnyRoute>
   /** @internal */
   _interpolation?: RouteInterpolation | false
+  /**
+   * Returns the hooks of this route, and creates them the first time. It's an own
+   * function, so that copies and proxies of a route have the hooks of the route.
+   *
+   * @internal
+   */
+  _getHooks: (
+    bindHooks: (target: any, source: any) => void,
+  ) => Record<string, any>
   constructor(
     options?: RouteOptions<
       TRegister,
@@ -1732,6 +1741,15 @@ export class BaseRoute<
   ) {
     this.options = (options as any) || {}
     this.isRoot = !options?.getParentRoute as any
+
+    let hooks: Record<string, any> | undefined
+    this._getHooks = (bindHooks) => {
+      if (!hooks) {
+        hooks = {}
+        bindHooks(hooks, this)
+      }
+      return hooks
+    }
 
     if ((options as any)?.id && (options as any).path) {
       if (process.env.NODE_ENV !== 'production') {
@@ -1802,7 +1820,12 @@ export class BaseRoute<
     this._interpolation = undefined
   }
 
-  addChildren: RouteAddChildrenFn<
+  addChildren<const TNewChildren>(
+    children: Constrain<
+      TNewChildren,
+      ReadonlyArray<AnyRoute> | Record<string, AnyRoute>
+    >,
+  ): Route<
     TRegister,
     TParentRoute,
     TPath,
@@ -1816,16 +1839,19 @@ export class BaseRoute<
     TBeforeLoadFn,
     TLoaderDeps,
     TLoaderFn,
+    TNewChildren,
     TFileRouteTypes,
     TSSR,
     TServerMiddlewares,
     THandlers
-  > = (children) => {
+  > {
     this.children = Object.values(children as object) as TChildren
     return this as any
   }
 
-  _addFileChildren: RouteAddFileChildrenFn<
+  _addFileChildren<const TNewChildren>(
+    children: TNewChildren,
+  ): Route<
     TRegister,
     TParentRoute,
     TPath,
@@ -1839,13 +1865,16 @@ export class BaseRoute<
     TBeforeLoadFn,
     TLoaderDeps,
     TLoaderFn,
+    TNewChildren,
     TFileRouteTypes,
     TSSR,
     TServerMiddlewares,
     THandlers
-  > = this.addChildren as any
+  > {
+    return this.addChildren(children as any) as any
+  }
 
-  _addFileTypes: RouteAddFileTypesFn<
+  _addFileTypes<TNewFileRouteTypes>(): Route<
     TRegister,
     TParentRoute,
     TPath,
@@ -1860,32 +1889,15 @@ export class BaseRoute<
     TLoaderDeps,
     TLoaderFn,
     TChildren,
+    TNewFileRouteTypes,
     TSSR,
     TServerMiddlewares,
     THandlers
-  > = () => {
+  > {
     return this as any
   }
 
-  update = (
-    options: UpdatableRouteOptions<
-      TParentRoute,
-      TCustomId,
-      TFullPath,
-      TParams,
-      TSearchValidator,
-      TLoaderFn,
-      TLoaderDeps,
-      TRouterContext,
-      TRouteContextFn,
-      TBeforeLoadFn
-    >,
-  ): this => {
-    Object.assign(this.options, options)
-    return this
-  }
-
-  updateLoader = this.update as unknown as <TNewLoaderFn>(options: {
+  updateLoader<TNewLoaderFn>(options: {
     loader: Constrain<
       TNewLoaderFn,
       RouteLoaderFn<
@@ -1899,29 +1911,8 @@ export class BaseRoute<
         TBeforeLoadFn
       >
     >
-  }) => BaseRoute<
-    TRegister,
-    TParentRoute,
-    TPath,
-    TFullPath,
-    TCustomId,
-    TId,
-    TSearchValidator,
-    TParams,
-    TRouterContext,
-    TRouteContextFn,
-    TBeforeLoadFn,
-    TLoaderDeps,
-    TNewLoaderFn,
-    TChildren,
-    TFileRouteTypes,
-    TSSR,
-    TServerMiddlewares,
-    THandlers
-  >
-
-  lazy: RouteLazyFn<
-    Route<
+  }) {
+    return this.update(options as any) as unknown as BaseRoute<
       TRegister,
       TParentRoute,
       TPath,
@@ -1934,14 +1925,78 @@ export class BaseRoute<
       TRouteContextFn,
       TBeforeLoadFn,
       TLoaderDeps,
-      TLoaderFn,
+      TNewLoaderFn,
       TChildren,
       TFileRouteTypes,
       TSSR,
       TServerMiddlewares,
       THandlers
     >
-  > = (lazyFn) => {
+  }
+
+  update(
+    options: UpdatableRouteOptions<
+      TParentRoute,
+      TCustomId,
+      TFullPath,
+      TParams,
+      TSearchValidator,
+      TLoaderFn,
+      TLoaderDeps,
+      TRouterContext,
+      TRouteContextFn,
+      TBeforeLoadFn
+    >,
+  ): this {
+    Object.assign(this.options, options)
+    return this
+  }
+
+  lazy(
+    lazyFn: () => Promise<
+      LazyRoute<
+        Route<
+          TRegister,
+          TParentRoute,
+          TPath,
+          TFullPath,
+          TCustomId,
+          TId,
+          TSearchValidator,
+          TParams,
+          TRouterContext,
+          TRouteContextFn,
+          TBeforeLoadFn,
+          TLoaderDeps,
+          TLoaderFn,
+          TChildren,
+          TFileRouteTypes,
+          TSSR,
+          TServerMiddlewares,
+          THandlers
+        >
+      >
+    >,
+  ): Route<
+    TRegister,
+    TParentRoute,
+    TPath,
+    TFullPath,
+    TCustomId,
+    TId,
+    TSearchValidator,
+    TParams,
+    TRouterContext,
+    TRouteContextFn,
+    TBeforeLoadFn,
+    TLoaderDeps,
+    TLoaderFn,
+    TChildren,
+    TFileRouteTypes,
+    TSSR,
+    TServerMiddlewares,
+    THandlers
+  > {
     this.lazyFn = lazyFn
     return this
   }
@@ -1955,6 +2010,50 @@ export class BaseRoute<
    */
   redirect: RedirectFnRoute<TFullPath> = (opts) =>
     redirect({ from: this.fullPath, ...opts } as any)
+}
+
+/**
+ * Gives a new route the hooks of its framework.
+ *
+ * Creating them is a large part of creating a route, and most routes of a large
+ * tree are never rendered. So production creates the hooks of a route when one of
+ * them is first read. They don't become properties of the route: that would give
+ * routes different shapes, which slows down all code that reads routes.
+ *
+ * In development and in tests, hooks are plain properties of their route, because
+ * not every test tool can spy on a getter.
+ */
+export function bindHooksOnRead(
+  route: object,
+  prototype: object,
+  bindHooks: (target: any, source: any) => void,
+): void {
+  // The first route of a class adds the getters for all of them.
+  if ('useMatch' in prototype) {
+    return
+  }
+
+  if (process.env.NODE_ENV !== 'production') {
+    bindHooks(route, route)
+    return
+  }
+
+  const unboundHooks: Record<string, any> = {}
+  bindHooks(unboundHooks, {})
+
+  for (const name in unboundHooks) {
+    Object.defineProperty(prototype, name, {
+      configurable: true,
+      get() {
+        // Tools that spy on a getter call it without the route.
+        return (this?._getHooks?.(bindHooks) ?? unboundHooks)[name]
+      },
+      set(hook) {
+        // Adds a plain property to `this`, as if there was no setter.
+        super[name] = hook
+      },
+    })
+  }
 }
 
 export class BaseRouteApi<TId, TRouter extends AnyRouter = RegisteredRouter> {

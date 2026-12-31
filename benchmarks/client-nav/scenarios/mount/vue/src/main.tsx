@@ -1,5 +1,10 @@
 import * as Vue from 'vue'
-import { RouterProvider, createRouter } from '@tanstack/vue-router'
+import {
+  RouterProvider,
+  createRootRoute,
+  createRoute,
+  createRouter,
+} from '@tanstack/vue-router'
 import { routeTree } from './routeTree.gen'
 import type { RouterHistory } from '@tanstack/history'
 
@@ -39,4 +44,20 @@ export function mountTestApp(container: HTMLElement, history: RouterHistory) {
       app.unmount()
     },
   }
+}
+
+// All trees share it. With a root per tree, V8 would keep the dropped trees until
+// its next full garbage collection, and the benchmarks would mostly time that.
+const rootRoute = createRootRoute()
+
+/** Creates routes like the route files of an app do when they are imported. */
+export function createRoutes(count: number) {
+  return rootRoute.addChildren(
+    Array.from({ length: count }, (_, index) =>
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: `/section-${index}/$itemId`,
+      }),
+    ),
+  )
 }

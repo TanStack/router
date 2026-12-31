@@ -126,3 +126,24 @@ test('explains wrong routes', () => {
     }),
   ).toThrow('Duplicate routes found with id: /a')
 })
+
+test('sets up routes the way a generated route tree does', async () => {
+  const component = () => null
+  const root = new BaseRootRoute({})
+  const settingsImport: any = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/',
+  })
+  const settings: AnyRoute = settingsImport
+    .update({ id: '/settings', path: '/settings' })
+    .updateLoader({ loader: () => 'data' })
+    .lazy(() => Promise.resolve({ options: { component } }))
+  const router = createTestRouter({
+    routeTree: root._addFileChildren({ settings })._addFileTypes(),
+    history: createMemoryHistory({ initialEntries: ['/settings'] }),
+  })
+  await router.load()
+
+  expect(router.state.matches.at(-1)!.loaderData).toBe('data')
+  expect(settings.options.component).toBe(component)
+})

@@ -16,6 +16,7 @@ import {
   getRouteApi,
   notFound,
 } from '../src'
+import type * as ReactRouter from '../src'
 import type { RouterHistory } from '../src'
 
 let history: RouterHistory
@@ -70,10 +71,9 @@ it('binds detached hooks and links before the route tree is initialized', async 
       </>
     )
   }
-  const { addChildren } = root
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: ['/posts/details'] }),
-    routeTree: addChildren([
+    routeTree: root.addChildren([
       layout.addChildren([posts.addChildren([details])]),
     ]),
   })
@@ -190,6 +190,141 @@ describe('createRoute has the same hooks as getRouteApi', () => {
     (hookName) => {
       expect(route[hookName as keyof typeof route]).toBeDefined()
     },
+  )
+})
+
+// Production creates the hooks of a route when one of them is first read.
+describe.each(['test', 'production'])('hooks of a route in %s', (env) => {
+  let pkg: typeof ReactRouter
+
+  beforeEach(async () => {
+    vi.stubEnv('NODE_ENV', env)
+    vi.resetModules()
+    pkg = await import('../src')
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('work when they are taken off the route before the router exists', async () => {
+    window.history.replaceState(null, '', '/posts/1')
+    const rootRoute = pkg.createRootRoute()
+    const userRoute = pkg.createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/users/$id',
+    })
+    const postRoute = pkg.createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/posts/$id',
+      component: Post,
+    })
+    const { useParams, Link: PostLink } = postRoute
+    const { Link: UserLink } = userRoute
+    function Post() {
+      return (
+        <>
+          <p>Post {useParams().id}</p>
+          <PostLink to="./comments">Comments</PostLink>
+          <UserLink to=".">User</UserLink>
+        </>
+      )
+    }
+    const router = pkg.createRouter({
+      routeTree: rootRoute.addChildren([userRoute, postRoute]),
+      history: pkg.createBrowserHistory(),
+    })
+    render(<pkg.RouterProvider router={router} />)
+
+    expect(await screen.findByText('Post 1')).toBeInTheDocument()
+    expect(screen.getByText('Comments')).toHaveAttribute(
+      'href',
+      '/posts/1/comments',
+    )
+    expect(screen.getByText('User')).toHaveAttribute('href', '/users/1')
+  })
+
+  it('stay the same until they are replaced', () => {
+    const route = pkg.createRoute({} as any)
+    const { Link, useSearch } = route
+    expect(useSearch).toBeTypeOf('function')
+    expect(route.useSearch).toBe(useSearch)
+
+    const useMock = vi.fn()
+    route.useSearch = useMock
+    expect(route.useSearch).toBe(useMock)
+    expect(route.Link).toBe(Link)
+  })
+
+  it('can be replaced before anything reads them', () => {
+    const route = pkg.createRoute({} as any)
+    const otherRoute = pkg.createRoute({} as any)
+    const useMock = vi.fn()
+    route.useSearch = useMock
+
+    expect(route.useSearch).toBe(useMock)
+    expect(route.useParams).toBeTypeOf('function')
+    expect(otherRoute.useSearch).not.toBe(useMock)
+  })
+
+  // State libraries create such copies, for example Valtio's `snapshot()`.
+  function copyRoute(route: ReactRouter.AnyRoute): ReactRouter.AnyRoute {
+    return Object.create(
+      pkg.Route.prototype,
+      Object.getOwnPropertyDescriptors(route),
+    )
+  }
+
+  it('are the same on a copy of their route', () => {
+    const route = pkg.createRoute({} as any)
+    const { Link, useSearch } = Object.freeze(copyRoute(route))
+
+    expect(useSearch).toBeTypeOf('function')
+    expect(route.useSearch).toBe(useSearch)
+    expect(route.Link).toBe(Link)
+  })
+
+  it('are only replaced on the route or the copy they are set on', () => {
+    const route = pkg.createRoute({} as any)
+    const copy = copyRoute(route)
+    const { useParams, useSearch } = route
+    const useMock = vi.fn()
+    route.useParams = useMock
+    copy.useSearch = useMock
+
+    expect(route.useParams).toBe(useMock)
+    expect(copy.useParams).toBe(useParams)
+    expect(copy.useSearch).toBe(useMock)
+    expect(route.useSearch).toBe(useSearch)
+  })
+
+  it('can not be replaced on a frozen copy', () => {
+    const route = pkg.createRoute({} as any)
+    const copy = copyRoute(route)
+    const useMock = vi.fn()
+    Object.freeze(copy)
+
+    expect(() => {
+      copy.useSearch = useMock
+    }).toThrow(TypeError)
+    expect(copy.useSearch).toBe(route.useSearch)
+  })
+
+  it('can be mocked and restored', () => {
+    const route = pkg.createRoute({} as any)
+    const spy = vi.spyOn(route, 'useSearch').mockReturnValue({ page: 1 })
+    expect(route.useSearch()).toEqual({ page: 1 })
+
+    spy.mockRestore()
+    expect(route.useSearch).toBeTypeOf('function')
+    expect(vi.isMockFunction(route.useSearch)).toBe(false)
+  })
+})
+
+it('has plain properties for hooks in tests, as not every tool can spy on a getter', () => {
+  const route = createRoute({} as any)
+  expect(Object.getOwnPropertyDescriptor(route, 'useSearch')?.value).toBe(
+    route.useSearch,
   )
 })
 
