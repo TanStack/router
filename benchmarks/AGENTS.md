@@ -8,11 +8,12 @@ Read the relevant README before running benchmarks. Compare baseline and candida
 | Standalone TanStack Router nav/render CPU  | [client-nav](client-nav/README.md)   | `@benchmarks/client-nav`                                 |
 | TanStack Start request/SSR CPU             | [ssr](ssr/README.md)                 | `@benchmarks/ssr`                                        |
 | Client/server retention and allocations    | [memory](memory/README.md)           | `@benchmarks/memory-client`, `@benchmarks/memory-server` |
+| Start server's maximum requests per second | [ssr-load](ssr-load/README.md)       | local only: `pnpm benchmark:ssr-load` (never CI)         |
 | Real-browser click → paint, frames, chunks | [browser-nav](browser-nav/README.md) | local only: `pnpm -s benchmark:browser-nav` (never CI)   |
 
 For [local CPU results](README.md#local-cpu-benchmarks), use `pnpm benchmark:router-core`, `pnpm benchmark:client-nav` or `pnpm benchmark:ssr` from the repo root. Pass an exact benchmark file and/or `-t 'test name regex'` to these scripts, not through Nx. They build through Nx and print Vitest measurements even with summary output. Plain memory runs print the result of every `retained` benchmark; the `peak` ones only smoke-test and require CodSpeed. Client navigation benchmarks do not cover TanStack Start hydration or client server-function calls.
 
-Check `node benchmarks/with-machine.ts status` before heavy local work. Browser-nav, local CPU, bundle builds/variant tools and memory flame scripts [coordinate automatically](README.md#coordinating-local-work). Wrap competing raw installs, builds and direct memory runs with `node benchmarks/with-machine.ts <install|build|memory> -- …` (put `env CI=1` after `--`). Leave ordinary development and read-only commands unwrapped.
+Check `node benchmarks/with-machine.ts status` before heavy local work. Browser-nav, ssr-load, local CPU, bundle builds/variant tools and memory flame scripts [coordinate automatically](README.md#coordinating-local-work). Wrap competing raw installs, builds and direct memory runs with `node benchmarks/with-machine.ts <install|build|memory> -- …` (put `env CI=1` after `--`). Leave ordinary development and read-only commands unwrapped.
 
 For [paired CPU comparisons](README.md#comparing-two-revisions-locally), use `pnpm benchmark:compare router-core --baseline origin/main --candidate HEAD --filter navigation --replicas 6` or select a `client-nav` or `ssr` workload. Both revisions run the committed HEAD harness. Report paired intervals and verdicts, including inconclusive cases.
 

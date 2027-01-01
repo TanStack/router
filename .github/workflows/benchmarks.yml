@@ -22,8 +22,9 @@ on:
       - '!packages/**/__tests__/**'
       - '!packages/**/*.test.*'
       - 'benchmarks/**'
-      # The real-browser harness is local-only; CodSpeed never runs it.
+      # These harnesses are local-only; CodSpeed never runs them.
       - '!benchmarks/browser-nav/**'
+      - '!benchmarks/ssr-load/**'
       - '.nvmrc'
       - '.github/workflows/benchmarks.yml'
       - 'package.json'

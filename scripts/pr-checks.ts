@@ -82,7 +82,7 @@ function expected(files: Page<{ path: string }>) {
       path === 'pnpm-workspace.yaml' ||
       path === '.github/workflows/benchmarks.yml' ||
       (pkg && !/\/(tests|__tests__)\/|\.test\.[^/]*$/.test(path)) ||
-      (bench && !path.startsWith('benchmarks/browser-nav/'))
+      (bench && !/^benchmarks\/(browser-nav|ssr-load)\//.test(path))
     ) {
       names.add('Benchmarks')
     }
