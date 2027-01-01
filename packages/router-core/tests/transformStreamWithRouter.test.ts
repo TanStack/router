@@ -43,6 +43,8 @@ const HYDRATION_SCRIPT_BOUNDARY_SOURCE =
   `document.currentScript.remove()` +
   HYDRATION_SCRIPT_BOUNDARY_SUFFIX.slice(0, -SCRIPT_CLOSE.length)
 const SCRIPT_BARRIER_HTML = `<script>${HYDRATION_SCRIPT_BOUNDARY_SOURCE}</script>`
+// How React reveals a boundary. Its global is what makes the end a safe point.
+const REACT_PATCH = '<script>$RC("B:0","S:0")</script>'
 
 function internalSplitOffsets(value: string) {
   return Array.from({ length: value.length - 1 }, (_, index) => index + 1)
@@ -1825,8 +1827,7 @@ describe('transformReadableStreamWithRouter — cleanup side-effects', () => {
     // Minimal resolved segment and replacement call. The runtime helper can be
     // installed by the shell.
     const rendererPatch =
-      '<div hidden id="S:0"><p>resolved</p></div>' +
-      '<script>applyPatch("B:0","S:0")</script>'
+      '<div hidden id="S:0"><p>resolved</p></div>' + REACT_PATCH
     const appHtml = `${shell}</body></html>${rendererPatch}`
 
     upstream.push(appHtml)
@@ -1878,6 +1879,45 @@ describe('transformReadableStreamWithRouter — cleanup side-effects', () => {
     expect(cleanupCalls.count).toBe(1)
   })
 
+  test.each(
+    [18, 19].flatMap((react) =>
+      [
+        '<div hidden id="S:0">',
+        '<div hidden id="S:0"><template><script>app()</script>',
+      ].map((sent) => ({ react, sent })),
+    ),
+  )(
+    'keeps a router batch out of a template that React $react streams after $sent',
+    async ({ react, sent }) => {
+      const { router, emitScriptBatch, finishSerialization } = makeRouter()
+      const upstream = makeManualUpstream()
+      const output = transformReadableStreamWithRouter(
+        router as any,
+        upstream.stream as any,
+        { rendererSafePoint: 'script-close' },
+      )
+      const reader = output.getReader()
+      const patch = `<div hidden id="S:0"><template><script>app()</script></template></div>${REACT_PATCH}`
+      const rest = patch.slice(sent.length)
+
+      // React 18 closes the document before it streams the first patch.
+      upstream.push(
+        SCRIPT_BARRIER_HTML + (react === 18 ? DOCUMENT_CLOSE : '') + sent,
+      )
+      await reader.read()
+      expect(Buffer.from((await reader.read()).value!).toString()).toBe(sent)
+      emitScriptBatch(['late()'])
+      finishSerialization()
+      upstream.push(rest + (react === 18 ? '' : DOCUMENT_CLOSE))
+      upstream.close()
+      reader.releaseLock()
+
+      await expect(readAll(output)).resolves.toBe(
+        rest + renderScriptBatch(['late()']) + DOCUMENT_CLOSE,
+      )
+    },
+  )
+
   test.each(internalSplitOffsets(SCRIPT_CLOSE))(
     'waits for a script-close safe point split at byte %s before a router batch',
     async (splitAt) => {
@@ -1892,8 +1932,8 @@ describe('transformReadableStreamWithRouter — cleanup side-effects', () => {
       )
       const reader = output.getReader()
       const patchPrefix =
-        '<div hidden id="S:0">resolved</div><script>applyPatch()' +
-        SCRIPT_CLOSE.slice(0, splitAt)
+        '<div hidden id="S:0">resolved</div>' +
+        REACT_PATCH.slice(0, splitAt - SCRIPT_CLOSE.length)
       const patchSuffix = SCRIPT_CLOSE.slice(splitAt)
 
       upstream.push(`${SCRIPT_BARRIER_HTML}${DOCUMENT_CLOSE}${patchPrefix}`)
@@ -1950,13 +1990,11 @@ describe('transformReadableStreamWithRouter — cleanup side-effects', () => {
         },
       )
       const reader = stream.getReader()
-      const opening = '<script>// </scr'
+      const opening = REACT_PATCH.slice(0, -SCRIPT_CLOSE.length)
       const carry = DOCUMENT_CLOSE.slice(0, length)
-      const suffix = carry.endsWith('</')
-        ? 'script>'
-        : carry.endsWith('<')
-          ? '/script>'
-          : 'ipt>more()</script>'
+      const suffix = SCRIPT_CLOSE.startsWith(carry)
+        ? SCRIPT_CLOSE.slice(length)
+        : `x>${REACT_PATCH}`
 
       upstream.push(shell + opening + carry)
       expect(decoder.decode((await reader.read()).value)).toBe(shell)
@@ -2041,10 +2079,9 @@ describe('transformReadableStreamWithRouter — cleanup side-effects', () => {
     const shell =
       `<html><head></head><body><!--$?--><template id="B:0"></template>` +
       `<p>loading</p><!--/$-->${SCRIPT_BARRIER_HTML}` +
-      '<script id="_R_">requestAnimationFrame(function(){})</script>'
+      '<script id="_R_">requestAnimationFrame(function(){$RT=performance.now()});</script>'
     const rendererPatch =
-      '<div hidden id="S:0"><p>resolved</p></div>' +
-      '<script>applyPatch("B:0","S:0")</script>'
+      '<div hidden id="S:0"><p>resolved</p></div>' + REACT_PATCH
 
     upstream.push(shell)
     const shellChunks = [await reader.read(), await reader.read()]
@@ -2136,7 +2173,7 @@ describe('transformReadableStreamWithRouter — cleanup side-effects', () => {
       )
       const reader = output.getReader()
       const intro = '<main>intro</main>'
-      const patch = '<script>firstPatch()</script>'
+      const patch = REACT_PATCH
       const filler = 'x'.repeat(
         MAX_HYDRATION_OUTPUT_CHUNK_BYTES -
           SCRIPT_BARRIER_HTML.length -
@@ -2310,7 +2347,7 @@ describe('transformReadableStreamWithRouter — cleanup side-effects', () => {
 
     // Chunk 2 (Waiting): interior </script> + trailing </script> emitted as one chunk,
     // and trailing </script> still opens an insertion boundary.
-    const chunk2 = '<script>a()</script><div>mid</div><script>b()</script>'
+    const chunk2 = `<script>a()</script><div>mid</div>${REACT_PATCH}`
     upstream.push(chunk2)
     expect(Buffer.from((await reader.read()).value!).toString()).toBe(chunk2)
 
@@ -2321,7 +2358,7 @@ describe('transformReadableStreamWithRouter — cleanup side-effects', () => {
     )
 
     // Chunk 3 (Waiting again): ends mid-</script> after an interior </script>.
-    const chunk3 = '<script>c()</script><div>more</div></scr'
+    const chunk3 = `<script>c()</script><div>more</div>${REACT_PATCH.slice(0, -4)}`
     upstream.push(chunk3)
     expect(Buffer.from((await reader.read()).value!).toString()).toBe(chunk3)
 
@@ -3418,10 +3455,10 @@ describe('transformReadableStreamWithRouter — hydration output ordering', () =
     held.emitScriptBatch(['midReady()'])
     heldUpstream.controller.enqueue(
       encoder.encode(
-        `${largeBeforeScript}<script>a()</script><div>after-ready</div>`,
+        `${largeBeforeScript}${REACT_PATCH}<div>after-ready</div>`,
       ),
     )
-    heldParts.push(await detachRead()) // 8 KiB + <script>a()</script>
+    heldParts.push(await detachRead()) // 8 KiB + REACT_PATCH
     heldParts.push(await detachRead()) // midReady()
     heldParts.push(await detachRead()) // <div>after-ready</div>
 
@@ -3444,7 +3481,7 @@ describe('transformReadableStreamWithRouter — hydration output ordering', () =
     }
 
     expect(heldParts.join('')).toBe(
-      `<html><body>${SCRIPT_BARRIER_HTML}<div>shell-tail</div>${largeBeforeScript}<script>a()</script>${renderScriptBatch(['midReady()'])}<div>after-ready</div>${largeBeforeClose}<script>after()</script>${DOCUMENT_CLOSE}`,
+      `<html><body>${SCRIPT_BARRIER_HTML}<div>shell-tail</div>${largeBeforeScript}${REACT_PATCH}${renderScriptBatch(['midReady()'])}<div>after-ready</div>${largeBeforeClose}<script>after()</script>${DOCUMENT_CLOSE}`,
     )
     expect(held.cleanupCalls.count).toBe(1)
   })
@@ -3748,10 +3785,9 @@ describe('transformReadableStreamWithRouter — hydration output ordering', () =
 
     // Also verify `</script>` spanning carry (`<`) + value (`/script>after`)
     // still triggers safe-point insertion when Ready.
-    upstream.controller.enqueue(encoder.encode('<div>before</div><'))
-    expect(decoder.decode((await reader.read()).value!)).toBe(
-      '<div>before</div>',
-    )
+    const opening = REACT_PATCH.slice(0, -SCRIPT_CLOSE.length)
+    upstream.controller.enqueue(encoder.encode(`${opening}<`))
+    expect(decoder.decode((await reader.read()).value!)).toBe(opening)
     emitScriptBatch(['afterSplitScript()'])
     upstream.controller.enqueue(encoder.encode('/script><div>after</div>'))
     upstream.controller.enqueue(encoder.encode(DOCUMENT_CLOSE))

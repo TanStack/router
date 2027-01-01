@@ -24,8 +24,8 @@ const REACT_PATCH =
 const SMALL_REACT_PATCH =
   '<div hidden id="S:0">x</div><script>$RC("B:0","S:0")</script>'
 const SMALL_SOLID_RECORD = '<template id="solid-patch">x</template>'
-const COALESCED_PATCH = '<script>applyPatch()</script>'
-const COALESCED_LAST_PATCH = '<script>lastPatch()</script>'
+const COALESCED_PATCH = '<script>$RC("B:0","S:0")</script>'
+const COALESCED_LAST_PATCH = '<script>$RC("B:1","S:1")</script>'
 const COALESCED_FILLER = '<div class="body">ordinary text</div>'
 // Mirrors of `src/ssr/hydrationScripts.ts` limits and states. The worker
 // also runs against a baseline worktree, so it cannot import them; keep these

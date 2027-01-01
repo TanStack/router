@@ -11,27 +11,14 @@ export function encodeUtf8(value: string) {
 const DOCUMENT_CLOSE = '</body></html>'
 export const SCRIPT_CLOSE = '</script>'
 // Short (< 7 byte) needles keep Buffer.prototype.indexOf on Node's SIMD memchr
-// path, and 'm' ('ml>') / 'c' ('cript>') occur far less often in HTML markup
-// than '<', 'y', or 'p'.
+// path, and 'm' ('ml>') occurs far less often in HTML markup than '<', 'y', or
+// 'p'.
 export const DOCUMENT_CLOSE_ANCHOR_INDEX = DOCUMENT_CLOSE.indexOf('m')
-export const SCRIPT_CLOSE_ANCHOR_INDEX = SCRIPT_CLOSE.indexOf('c')
 
 export const DOCUMENT_CLOSE_BYTES = textEncoder.encode(DOCUMENT_CLOSE)
 export const DOCUMENT_CLOSE_ANCHOR_NEEDLE: Uint8Array = Buffer.from(
   DOCUMENT_CLOSE.slice(DOCUMENT_CLOSE_ANCHOR_INDEX),
 )
-export const SCRIPT_CLOSE_BYTES = textEncoder.encode(SCRIPT_CLOSE)
-export const SCRIPT_CLOSE_ANCHOR_NEEDLE: Uint8Array = Buffer.from(
-  SCRIPT_CLOSE.slice(SCRIPT_CLOSE_ANCHOR_INDEX),
-)
-
-// Every byte of `</script>` is pairwise distinct, so the last byte of any
-// chunk of length >= 9 uniquely identifies the only possible prefix or complete
-// match length ending at that byte (1..9).
-const SCRIPT_CLOSE_TAIL_POS = new Uint8Array(128)
-for (let index = 0; index < SCRIPT_CLOSE_BYTES.length; index++) {
-  SCRIPT_CLOSE_TAIL_POS[SCRIPT_CLOSE_BYTES[index]!] = index + 1
-}
 
 export function encodeIntoBoundedChunk(
   source: string,
@@ -119,65 +106,6 @@ export function advanceByteMatcher(
   const partial = getExactBytesPrefixAtEnd(value, pattern, index, endIndex)
   matcher.matched = partial === undefined ? 0 : endIndex - partial
   return undefined
-}
-
-/**
- * O(1) tail update for `</script>` while hydration is waiting with nothing
- * queued. Updates `matcher.matched` for any trailing prefix and returns `true`
- * when `value[startIndex..endIndex)` ends with a complete `</script>`.
- */
-export function advanceScriptCloseTail(
-  matcher: ByteMatcherState,
-  value: Uint8Array,
-  startIndex = 0,
-  endIndex = value.length,
-) {
-  const length = endIndex - startIndex
-  if (length <= 0) {
-    return false
-  }
-
-  const patternLength = SCRIPT_CLOSE_BYTES.length
-  if (length >= patternLength) {
-    const lastByte = value[endIndex - 1]!
-    const pos = lastByte < 128 ? SCRIPT_CLOSE_TAIL_POS[lastByte]! : 0
-    if (pos === 0) {
-      matcher.matched = 0
-      return false
-    }
-    const candidateStart = endIndex - pos
-    for (let index = 0; index < pos - 1; index++) {
-      if (value[candidateStart + index] !== SCRIPT_CLOSE_BYTES[index]) {
-        matcher.matched = 0
-        return false
-      }
-    }
-    if (pos === patternLength) {
-      matcher.matched = 0
-      return true
-    }
-    matcher.matched = pos
-    return false
-  }
-
-  let matched = matcher.matched
-  let ended = false
-  const firstByte = SCRIPT_CLOSE_BYTES[0]!
-  for (let index = startIndex; index < endIndex; index++) {
-    const byte = value[index]!
-    if (byte === SCRIPT_CLOSE_BYTES[matched]) {
-      matched++
-      if (matched === patternLength) {
-        matched = 0
-        ended = index === endIndex - 1
-      }
-    } else {
-      matched = byte === firstByte ? 1 : 0
-      ended = false
-    }
-  }
-  matcher.matched = matched
-  return ended
 }
 
 /** Find a complete fixed sequence that is contained in one byte chunk. */
@@ -309,4 +237,197 @@ export function getExactBytesPrefixAtEnd(
     }
   }
   return undefined
+}
+
+const LESS_THAN = 0x3c
+const GREATER_THAN = 0x3e
+const SLASH = 0x2f
+const DOLLAR = 0x24
+const LESS_THAN_BYTES = textEncoder.encode('<')
+const REACT_GLOBAL_BYTES = textEncoder.encode('$R')
+// No other HTML element starts with `sc`.
+const SCRIPT_TAGS_BYTES = textEncoder.encode(SCRIPT_CLOSE + '<sc')
+// Below this, a look-back or a native call costs more than it saves.
+const SHORT_SCAN_BYTES = 24
+const MAX_REACT_SCRIPT_CHUNK_BYTES = 4096
+
+/**
+ * Finds the script ends in React's output where a router script can follow.
+ *
+ * The `</script>` of an app does not qualify: it can be inside `<template>`,
+ * `<noscript>` or raw text, where a router script never runs. Safe are only:
+ *
+ * - Scripts that React writes itself. After their last `<` they set or call a
+ *   global of React's runtime, such as `$RT=` or `$RC("B:0","S:0")`. React
+ *   escapes every `<` in the arguments.
+ * - Scripts without `<` in their text that start at a safe point, also behind
+ *   void elements. Nothing that opened after the safe point can contain them.
+ *
+ * A form that is not recognized only delays router scripts to the next safe
+ * point. The state is one number, so input chunks can end at any byte.
+ */
+export type ReactScriptScanner = {
+  /** What the scanned bytes end with. 0 is nothing that matters. */
+  tail: number
+}
+
+// 1 to 3 count the bytes of `$R?(`. From here to IN_SAFE_TAG, `tail` counts the
+// bytes of `</script><sc`.
+const IN_SAFE_SCRIPT = 4
+const AT_SAFE_POINT = IN_SAFE_SCRIPT + SCRIPT_CLOSE.length
+// Another tag that starts at a safe point.
+const IN_SAFE_TAG = IN_SAFE_SCRIPT + SCRIPT_TAGS_BYTES.length
+const IN_SAFE_TAG_AFTER_SLASH = IN_SAFE_TAG + 1
+
+/** Scan from a safe point, such as the end of the router's boundary script. */
+export function createReactScriptScanner(): ReactScriptScanner {
+  return { tail: AT_SAFE_POINT }
+}
+
+/** Return `tail` after a byte that does not continue `</script><sc`. */
+function getNextTail(tail: number, byte: number) {
+  if (byte === DOLLAR) {
+    return 1
+  }
+  if (tail > AT_SAFE_POINT) {
+    if (byte === GREATER_THAN) {
+      // React ends only void elements with `/>`.
+      return tail === IN_SAFE_TAG_AFTER_SLASH ? AT_SAFE_POINT : 0
+    }
+    return byte === SLASH ? IN_SAFE_TAG_AFTER_SLASH : IN_SAFE_TAG
+  }
+  return (tail === 1 && byte === 0x52) /* R */ ||
+    (tail === 2 && byte >= 0x41 && byte <= 0x5a) /* A-Z */ ||
+    (tail === 3 && (byte === 0x28 || byte === 0x3d)) /* ( or = */
+    ? tail + 1
+    : 0
+}
+
+/** Return the offset after the first safe point, or `undefined` without one. */
+export function findReactSafePoint(
+  scanner: ReactScriptScanner,
+  value: Uint8Array,
+  startIndex: number,
+  endIndex: number,
+) {
+  let tail = scanner.tail
+  let index = startIndex
+  while (index < endIndex) {
+    if (tail === 0 || tail === IN_SAFE_SCRIPT) {
+      // Only the start of the needle can change these two.
+      const needle = tail ? LESS_THAN_BYTES : REACT_GLOBAL_BYTES
+      index = skipTo(value, needle, index, endIndex)
+      if (index === endIndex) {
+        break
+      }
+    }
+    const byte = value[index]!
+    index++
+    if (
+      tail >= IN_SAFE_SCRIPT &&
+      byte === SCRIPT_TAGS_BYTES[tail - IN_SAFE_SCRIPT]
+    ) {
+      tail++
+      if (tail === IN_SAFE_TAG) {
+        tail = IN_SAFE_SCRIPT
+      }
+    } else {
+      tail = getNextTail(tail, byte)
+    }
+    if (tail === AT_SAFE_POINT) {
+      scanner.tail = tail
+      return index
+    }
+  }
+  scanner.tail = tail
+  return undefined
+}
+
+/** Find `needle`, or its first byte at the end. Return `endIndex` without one. */
+function skipTo(
+  value: Uint8Array,
+  needle: Uint8Array,
+  startIndex: number,
+  endIndex: number,
+) {
+  // Without this loop, a text with many matches would need a native call for each.
+  const nativeStart = Math.min(startIndex + SHORT_SCAN_BYTES, endIndex)
+  const firstByte = needle[0]
+  let index = startIndex
+  while (index < nativeStart && value[index] !== firstByte) {
+    index++
+  }
+  if (index < nativeStart || index === endIndex) {
+    return index
+  }
+  index = findExactBytes(value, needle, index, 0, endIndex)
+  if (index >= 0) {
+    return index
+  }
+  return value[endIndex - 1] === firstByte ? endIndex - 1 : endIndex
+}
+
+/**
+ * Advance to `endIndex`, and return whether it is a safe point. Reads only the
+ * end of a typical chunk: what comes before a complete `$R?(`, or before a tag
+ * that is no script and no void element, does not matter after it.
+ */
+export function advanceReactScriptScanner(
+  scanner: ReactScriptScanner,
+  value: Uint8Array,
+  startIndex: number,
+  endIndex: number,
+) {
+  const length = endIndex - startIndex
+  let scanStart: number | undefined = startIndex
+  if (length > MAX_REACT_SCRIPT_CHUNK_BYTES) {
+    // React writes its own scripts in chunks of up to 4 KiB, so a longer chunk is
+    // one text of the app.
+    if (!scanner.tail) {
+      scanStart = endIndex - MAX_REACT_SCRIPT_CHUNK_BYTES
+    }
+  } else if (length > SHORT_SCAN_BYTES) {
+    const lookBackEnd =
+      length > MIN_BUFFER_SCAN_BYTES
+        ? endIndex - MIN_BUFFER_SCAN_BYTES
+        : startIndex
+    let nextTag = endIndex
+    let tagEnd = 0
+    // Calls in this loop would make each byte much more expensive.
+    for (let index = endIndex - 1; index >= lookBackEnd; index--) {
+      const byte = value[index]
+      if (byte === GREATER_THAN) {
+        tagEnd = index
+      } else if (byte === LESS_THAN) {
+        if (tagEnd && value[tagEnd - 1] !== SLASH) {
+          const name = value[index + 1] === SLASH ? index + 2 : index + 1
+          if (
+            value[name] !== 0x73 /* s */ ||
+            value[name + 1] !== 0x63 /* c */
+          ) {
+            // Only a split `$R?(` at the end can matter now.
+            scanner.tail = 0
+            scanStart = endIndex - tagEnd > 3 ? endIndex - 3 : tagEnd + 1
+            break
+          }
+        }
+        nextTag = index
+      } else if (
+        byte === DOLLAR &&
+        index + 3 < endIndex &&
+        value[index + 1] === 0x52 /* R */ &&
+        value[index + 2]! >= 0x41 /* A */ &&
+        value[index + 2]! <= 0x5a /* Z */ &&
+        (value[index + 3] === 0x28 /* ( */ || value[index + 3] === 0x3d) /* = */
+      ) {
+        scanner.tail = IN_SAFE_SCRIPT
+        scanStart = nextTag
+        break
+      }
+    }
+  }
+  while (scanStart !== undefined && scanStart < endIndex) {
+    scanStart = findReactSafePoint(scanner, value, scanStart, endIndex)
+  }
+  return scanner.tail === AT_SAFE_POINT
 }

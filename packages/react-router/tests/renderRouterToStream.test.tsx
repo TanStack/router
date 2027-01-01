@@ -285,7 +285,7 @@ describe('renderRouterToStream - renderer selection and pipeable errors', () => 
 
     const patch =
       '<div hidden id="S:0">resolved</div>' +
-      '<script>applyPatch("B:0","S:0")</script>'
+      '<script>$RC("B:0","S:0")</script>'
     const response = unwrapResponse(
       await renderRouterToStream({
         request: new Request('http://localhost/'),

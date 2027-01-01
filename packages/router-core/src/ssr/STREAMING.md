@@ -149,8 +149,9 @@ While the transform remains in the `Merge` phase, it treats the first exact `</b
 The structural document close normally supplies this sequence.
 Raw application data after the boundary must not contain an earlier exact copy.
 
-React treats each exact lowercase `</script>` as a safe point.
-After the boundary, each such sequence must be a position where script insertion is valid.
+With React, application scripts can be anywhere after the boundary.
+A script inside `<template>` or `<noscript>` must not use the globals of React's runtime, such as `$RC("B:0","S:0")`.
+Those mark the scripts that React writes itself, which are safe points.
 
 These rules are application and adapter contracts.
 The byte scanner cannot tell structural markup from matching text.
@@ -232,14 +233,15 @@ Merge mode recognizes these universal byte patterns:
 
 An adapter can add one safe-point profile:
 
-- `script-close` matches exact lowercase `</script>`.
+- `script-close` finds the end of a script that React wrote, as [described below](#react).
 - `record-end` uses the end of a complete renderer record.
 
 The core does not select a profile from a framework name.
 The adapter selects it.
 
-The boundary and script-close matchers keep partial matches across input chunks.
-Their patterns have a unique first byte.
+The boundary matcher keeps a partial match across input chunks.
+Its pattern has a unique first byte.
+The script-close scanner keeps one number across input chunks.
 
 The canonical close repeats its first byte.
 The transform uses an exact search and remembers the length of a matching prefix (at most 13 bytes).
@@ -269,7 +271,7 @@ While hydration output is `Waiting` (no eligible record is ready yet):
 - `BeforeBoundary` forwards chunks unchanged without scanning until `<Scripts>` takes initial hydration tags.
 - `Merge` scans only for the canonical `</body></html>` close and skips interior `</script>` scanning and mid-chunk splitting.
 - `HeldClose` forwards chunks unchanged without scanning their interior.
-- For `script-close` adapters, `Merge` and `HeldClose` maintain the trailing 9-byte `</script>` boundary in O(1) time so a chunk ending in `</script>` (or a split prefix of `</script>`) transitions cleanly into safe-point insertion as soon as a late record actually enters `Ready`.
+- For `script-close` adapters, `Merge` and `HeldClose` also check whether a chunk ends at a safe point, so that a late record can go out as soon as it enters `Ready`. This check usually reads only the end of the chunk.
 
 ### Dynamic pass-through
 
@@ -289,7 +291,7 @@ The transform does not scan or move later document closes.
 
 | Adapter or path | Additional safe point             |
 | --------------- | --------------------------------- |
-| React           | Exact lowercase `</script>`       |
+| React           | End of a script that React wrote  |
 | Solid           | End of a complete renderer record |
 | Vue             | None                              |
 | Eager string    | None                              |
@@ -305,6 +307,20 @@ It does not use them as safe points.
 
 The script-close profile lets a late record follow a complete React patch script.
 It can also emit router data while React waits for later Suspense work.
+
+A `</script>` alone does not make a safe point.
+An application script can be inside `<template>`, `<noscript>`, or raw text, where a late record never runs.
+The end of a script is a safe point only in these cases:
+
+1. The text after the last `<` of the script sets or calls a global of React's runtime: `$R`, a capital letter, and `(` or `=`.
+   Every React patch script ends in such a call, for example `$RC("B:0","S:0")`, and React escapes each `<` in its arguments.
+   React DOM 19.2 and later also end a shell with pending Suspense work this way, with `$RT=performance.now()`.
+2. The script starts at a safe point, or after void elements such as `<link/>` that start there, and its text contains no `<`.
+   No element that opened after the safe point can contain it.
+   This covers the form replay script and the scripts that React hoists from a pending Suspense boundary.
+
+These rules fit every stable React DOM release from 18.0.0 to 19.3.1.
+A script that matches neither rule only delays late records to the next safe point.
 
 The adapter uses `renderToReadableStream` when that function exists.
 Otherwise, it uses `renderToPipeableStream`.
@@ -650,7 +666,7 @@ Hydration-state tests cover initial ownership, exact framing, nonce escaping, FI
 Transform tests cover safe points, content after `<Scripts>`, EOF, close carry, ordering, cancellation, timeouts, Unicode, and stream errors.
 
 Adapter tests make sure that React, Solid, and Vue select the documented safe-point profiles.
-Real-renderer tests cover React 19 script closes and Solid record ends.
+Real-renderer tests cover React 19 script closes, also of application scripts in inert elements, and Solid record ends.
 
 React and Solid browser suites cover CSP for ordinary SSR output.
 No browser CSP test forces a late dynamic hydration record.
@@ -660,6 +676,7 @@ Normal unit tests cover backpressure correctness and lost-record prevention.
 Slow-consumer memory tests run only when `RUN_BACKPRESSURE_PERF=1`.
 
 Browser tests cover hydration data, interaction, data order, and removal of initial hydration tags and the boundary.
+For React, they also cover late data next to an application script in `<template>` or `<noscript>`.
 
 The [SSR streaming benchmark](../../benchmarks/ssr-streaming/README.md) measures throughput and retained memory.
 Use interleaved warm runs for latency comparisons.

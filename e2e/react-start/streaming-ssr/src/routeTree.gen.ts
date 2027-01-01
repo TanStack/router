@@ -21,6 +21,7 @@ import { Route as RouterHtmlBufferRouteImport } from './routes/router-html-buffe
 import { Route as SlowRenderRouteImport } from './routes/slow-render'
 import { Route as StreamRouteImport } from './routes/stream'
 import { Route as SyncOnlyRouteImport } from './routes/sync-only'
+import { Route as InertScriptsElementRouteImport } from './routes/inert-scripts.$element'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -82,6 +83,11 @@ const SyncOnlyRoute = SyncOnlyRouteImport.update({
   path: '/sync-only',
   getParentRoute: () => rootRouteImport,
 } as any)
+const InertScriptsElementRoute = InertScriptsElementRouteImport.update({
+  id: '/inert-scripts/$element',
+  path: '/inert-scripts/$element',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -96,6 +102,7 @@ export interface FileRoutesByFullPath {
   '/slow-render': typeof SlowRenderRoute
   '/stream': typeof StreamRoute
   '/sync-only': typeof SyncOnlyRoute
+  '/inert-scripts/$element': typeof InertScriptsElementRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -110,6 +117,7 @@ export interface FileRoutesByTo {
   '/slow-render': typeof SlowRenderRoute
   '/stream': typeof StreamRoute
   '/sync-only': typeof SyncOnlyRoute
+  '/inert-scripts/$element': typeof InertScriptsElementRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -125,6 +133,7 @@ export interface FileRoutesById {
   '/slow-render': typeof SlowRenderRoute
   '/stream': typeof StreamRoute
   '/sync-only': typeof SyncOnlyRoute
+  '/inert-scripts/$element': typeof InertScriptsElementRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -141,6 +150,7 @@ export interface FileRouteTypes {
     | '/slow-render'
     | '/stream'
     | '/sync-only'
+    | '/inert-scripts/$element'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -155,6 +165,7 @@ export interface FileRouteTypes {
     | '/slow-render'
     | '/stream'
     | '/sync-only'
+    | '/inert-scripts/$element'
   id:
     | '__root__'
     | '/'
@@ -169,6 +180,7 @@ export interface FileRouteTypes {
     | '/slow-render'
     | '/stream'
     | '/sync-only'
+    | '/inert-scripts/$element'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -184,6 +196,7 @@ export interface RootRouteChildren {
   SlowRenderRoute: typeof SlowRenderRoute
   StreamRoute: typeof StreamRoute
   SyncOnlyRoute: typeof SyncOnlyRoute
+  InertScriptsElementRoute: typeof InertScriptsElementRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -272,6 +285,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SyncOnlyRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/inert-scripts/$element': {
+      id: '/inert-scripts/$element'
+      path: '/inert-scripts/$element'
+      fullPath: '/inert-scripts/$element'
+      preLoaderRoute: typeof InertScriptsElementRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -288,6 +308,7 @@ const rootRouteChildren: RootRouteChildren = {
   SlowRenderRoute: SlowRenderRoute,
   StreamRoute: StreamRoute,
   SyncOnlyRoute: SyncOnlyRoute,
+  InertScriptsElementRoute: InertScriptsElementRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

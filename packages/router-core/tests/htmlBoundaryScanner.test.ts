@@ -10,13 +10,12 @@ import {
   DOCUMENT_CLOSE_ANCHOR_NEEDLE,
   DOCUMENT_CLOSE_BYTES,
   SCRIPT_CLOSE,
-  SCRIPT_CLOSE_ANCHOR_INDEX,
-  SCRIPT_CLOSE_ANCHOR_NEEDLE,
-  SCRIPT_CLOSE_BYTES,
   advanceByteMatcher,
-  advanceScriptCloseTail,
+  advanceReactScriptScanner,
+  createReactScriptScanner,
   encodeIntoBoundedChunk,
   findExactBytes,
+  findReactSafePoint,
   getExactBytesPrefixAtEnd,
 } from '../src/ssr/htmlBoundaryScanner'
 import type { ByteMatcherState } from '../src/ssr/htmlBoundaryScanner'
@@ -24,6 +23,8 @@ import type { ByteMatcherState } from '../src/ssr/htmlBoundaryScanner'
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 const DOCUMENT_CLOSE = decoder.decode(DOCUMENT_CLOSE_BYTES)
+const SCRIPT_CLOSE_BYTES = encoder.encode(SCRIPT_CLOSE)
+const SCRIPT_CLOSE_ANCHOR_INDEX = SCRIPT_CLOSE.indexOf('c')
 const HYDRATION_SCRIPT_BOUNDARY_SUFFIX = decoder.decode(
   HYDRATION_SCRIPT_BOUNDARY_BYTES,
 )
@@ -110,42 +111,6 @@ describe('SSR exact byte matcher', () => {
       advanceByteMatcher(matcher, bounded, 0, bounded.length - 1),
     ).toBeUndefined()
     expect(matcher.matched).toBe(SCRIPT_CLOSE_BYTES.length - 1)
-  })
-
-  test('advanceScriptCloseTail tracks trailing </script> in O(1) without splitting interior matches', () => {
-    const matcher = matcherFor(SCRIPT_CLOSE_BYTES, SCRIPT_CLOSE_ANCHOR_INDEX)
-
-    // Interior </script> followed by non-matching bytes does not trigger
-    const interior = encoder.encode('<script>a()</script><div>content</div>')
-    expect(advanceScriptCloseTail(matcher, interior)).toBe(false)
-    expect(matcher.matched).toBe(0)
-
-    // Trailing </script> on a >= 9 byte chunk triggers and resets matched
-    const trailing = encoder.encode('<div>before</div><script>b()</script>')
-    expect(advanceScriptCloseTail(matcher, trailing)).toBe(true)
-    expect(matcher.matched).toBe(0)
-
-    // Every partial trailing prefix (1..8 bytes) is tracked accurately on large chunks
-    for (let split = 1; split < SCRIPT_CLOSE.length; split++) {
-      matcher.matched = 0
-      const chunk = encoder.encode(
-        '<div>padding-over-9-bytes</div>' + SCRIPT_CLOSE.slice(0, split),
-      )
-      expect(advanceScriptCloseTail(matcher, chunk)).toBe(false)
-      expect(matcher.matched).toBe(split)
-
-      // Completing across a tiny (< 9 byte) chunk reports true at exact end
-      const rest = encoder.encode(SCRIPT_CLOSE.slice(split))
-      expect(advanceScriptCloseTail(matcher, rest)).toBe(true)
-      expect(matcher.matched).toBe(0)
-    }
-
-    // Non-ASCII trailing byte resets matched cleanly
-    matcher.matched = 4
-    expect(
-      advanceScriptCloseTail(matcher, encoder.encode('0123456789😀')),
-    ).toBe(false)
-    expect(matcher.matched).toBe(0)
   })
 
   test.each([
@@ -239,6 +204,84 @@ describe('SSR exact byte matcher', () => {
   })
 })
 
+describe('React safe points', () => {
+  const longText = 'x'.repeat(200)
+
+  // Shortened React output, with `^` at each safe point.
+  test.each([
+    ['a revealed boundary', '<p>a</p><script>$RC("B:0","S:0")</script>^'],
+    [
+      'the first patch with its runtime',
+      '<p>a</p><script>$RC=function(b,c){for(;b<c.length;)b++};$RC("B:0","S:0")</script>^',
+    ],
+    [
+      'a segment and a boundary with styles',
+      '<p>a</p><script>$RS("S:1","P:1")</script>^<p>b</p><script nonce="n">$RR("B:0","S:0",[["/a.css"]])</script>^',
+    ],
+    [
+      'an error with markup in its message',
+      '<script>$RX("B:0","","\\u003c/script>\\u003cFoo/>")</script>^<p>a</p>',
+    ],
+    [
+      'the end of a shell',
+      '<p>a</p><script id="_R_">requestAnimationFrame(function(){$RT=performance.now()});</script>^<script>addEventListener("submit",replay)</script>^',
+    ],
+    [
+      'scripts that start at a safe point',
+      `<script src="/a.js" async=""></script>^<script>app("${longText}")</script>^<p>a</p><script>app()</script>`,
+    ],
+    [
+      'void elements that start at a safe point',
+      '<link rel="preload" href="/a.js" as="script"/>^<script src="/a.js" async=""></script>^<p>a<br/></p><script>app()</script>',
+    ],
+    [
+      'no app script in inert content',
+      '<template><script>app()</script></template><noscript><script src="/a.js"></script></noscript><!--<script>app()</script>-->',
+    ],
+    [
+      'no app script that resembles one of React',
+      `<p>$RC(</p><script>app("$RC","$R","${longText}")</script><script>if(a<b)$R=(a)</script><script>app("$R</sC(")</script>`,
+    ],
+  ])('finds %s, however the input is split', (_, marked) => {
+    const html = marked.replaceAll('^', '')
+    const expected = marked
+      .split('^')
+      .slice(0, -1)
+      .map((_part, index, parts) => parts.slice(0, index + 1).join('').length)
+    const bytes = encoder.encode(html)
+    const everySplit = [
+      ...chunksAtEverySplit(bytes),
+      Array.from(bytes, (_byte, index) => bytes.subarray(index, index + 1)),
+    ]
+
+    for (const chunks of everySplit) {
+      const ready = createReactScriptScanner()
+      const waiting = createReactScriptScanner()
+      const found: Array<number> = []
+      let chunkStart = 0
+      for (const chunk of chunks) {
+        if (!chunk.length) {
+          continue
+        }
+        let index = 0
+        while (index < chunk.length) {
+          const end = findReactSafePoint(ready, chunk, index, chunk.length)
+          if (end === undefined) {
+            break
+          }
+          found.push(chunkStart + end)
+          index = end
+        }
+        chunkStart += chunk.length
+        expect(advanceReactScriptScanner(waiting, chunk, 0, chunk.length)).toBe(
+          expected.includes(chunkStart),
+        )
+      }
+      expect(found).toEqual(expected)
+    }
+  })
+})
+
 describe('SSR exact byte helpers', () => {
   test('scanner boundary is the exact end of the emitted script', () => {
     expect(HYDRATION_SCRIPT_BOUNDARY_SUFFIX.endsWith(SCRIPT_CLOSE)).toBe(true)
@@ -252,11 +295,9 @@ describe('SSR exact byte helpers', () => {
     )
   })
 
-  test('anchors document-close and script-close scans on short uncommon needles', () => {
+  test('anchors document-close scans on a short uncommon needle', () => {
     expect(DOCUMENT_CLOSE_ANCHOR_INDEX).toBe(DOCUMENT_CLOSE.indexOf('m'))
     expect(decoder.decode(DOCUMENT_CLOSE_ANCHOR_NEEDLE)).toBe('ml>')
-    expect(SCRIPT_CLOSE_ANCHOR_INDEX).toBe(SCRIPT_CLOSE.indexOf('c'))
-    expect(decoder.decode(SCRIPT_CLOSE_ANCHOR_NEEDLE)).toBe('cript>')
     expect(decoder.decode(HYDRATION_SCRIPT_BOUNDARY_ANCHOR_NEEDLE)).toBe('*/<')
   })
 

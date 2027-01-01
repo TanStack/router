@@ -3,14 +3,13 @@ import {
   DOCUMENT_CLOSE_ANCHOR_INDEX,
   DOCUMENT_CLOSE_ANCHOR_NEEDLE,
   DOCUMENT_CLOSE_BYTES,
-  SCRIPT_CLOSE_ANCHOR_INDEX,
-  SCRIPT_CLOSE_ANCHOR_NEEDLE,
-  SCRIPT_CLOSE_BYTES,
   advanceByteMatcher,
-  advanceScriptCloseTail,
+  advanceReactScriptScanner,
+  createReactScriptScanner,
   encodeIntoBoundedChunk,
   encodeUtf8,
   findExactBytes,
+  findReactSafePoint,
   getExactBytesPrefixAtEnd,
 } from './htmlBoundaryScanner'
 import {
@@ -21,7 +20,10 @@ import {
 } from './hydrationScripts'
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
 import type { AnyRouter } from '../router'
-import type { ByteMatcherState } from './htmlBoundaryScanner'
+import type {
+  ByteMatcherState,
+  ReactScriptScanner,
+} from './htmlBoundaryScanner'
 import type { HydrationScriptOutput } from './hydrationScripts'
 
 export type TransformStreamWithRouterOptions = {
@@ -35,6 +37,10 @@ export type TransformStreamWithRouterOptions = {
    * Additional point after which the renderer guarantees that a router script
    * can be inserted. This is an adapter contract, not a user streaming policy.
    * The router boundary, canonical document close, and EOF are always safe.
+   *
+   * `script-close` is for React only. It is the end of a script that React wrote
+   * itself, or of one that starts at a safe point. Scripts inside application
+   * content do not count, because that content can be inert.
    */
   rendererSafePoint?: 'script-close' | 'record-end'
   /**
@@ -448,9 +454,10 @@ function makeMergeStream(
   const useScriptCloseSafePoints = opts?.rendererSafePoint === 'script-close'
   const useRecordEndSafePoints = opts?.rendererSafePoint === 'record-end'
 
-  // Both matchers are created on first use; pass-through never needs them.
+  // Both are created on first use; pass-through never needs them. A new scanner
+  // starts at a safe point, and must then see all application output.
   let barrierMatcher: ByteMatcherState | undefined
-  let safePointMatcher: ByteMatcherState | undefined
+  let reactScanner: ReactScriptScanner | undefined
   // The withheld bytes are always a known prefix of `</body></html>`.
   let closeCarryLength = 0
   let closeCarryAtRecordEnd = false
@@ -571,13 +578,14 @@ function makeMergeStream(
     }
   }
 
-  function getSafePointMatcher() {
-    return (safePointMatcher ??= {
-      pattern: SCRIPT_CLOSE_BYTES,
-      anchorIndex: SCRIPT_CLOSE_ANCHOR_INDEX,
-      anchorNeedle: SCRIPT_CLOSE_ANCHOR_NEEDLE,
-      matched: 0,
-    })
+  // Return whether the application output up to `end` ends at a safe point.
+  function advanceSafePoint(value: Uint8Array, start: number, end: number) {
+    return advanceReactScriptScanner(
+      (reactScanner ??= createReactScriptScanner()),
+      value,
+      start,
+      end,
+    )
   }
 
   function enterPassThrough() {
@@ -630,10 +638,8 @@ function makeMergeStream(
     appOffset = consumed
     documentCloseIndex = undefined
     applicationPhase = ApplicationPhase.HeldClose
-    if (safePointMatcher) {
-      // The removed close breaks byte continuity with later renderer bytes.
-      safePointMatcher.matched = 0
-    }
+    // Later renderer bytes start at a safe point.
+    reactScanner = undefined
     insertionBoundary = true
     if (appOffset === appBytes!.length) {
       finishAppChunk()
@@ -665,16 +671,16 @@ function makeMergeStream(
     if (endIndex === appOffset) {
       return false
     }
-    const matchEnd = advanceByteMatcher(
-      getSafePointMatcher(),
+    const safePoint = findReactSafePoint(
+      (reactScanner ??= createReactScriptScanner()),
       appBytes!,
       appOffset,
       endIndex,
     )
-    if (matchEnd === undefined) {
+    if (safePoint === undefined) {
       return false
     }
-    return emitAppRange(matchEnd, true)
+    return emitAppRange(safePoint, true)
   }
 
   function takeCloseCarry() {
@@ -717,23 +723,19 @@ function makeMergeStream(
         return false
       }
       insertionBoundary = false
-      if (safePointMatcher) {
-        safePointMatcher.matched = 0
+      const prefix = DOCUMENT_CLOSE_BYTES.slice(0, prefixLength)
+      if (useScriptCloseSafePoints) {
+        advanceSafePoint(prefix, 0, prefix.length)
       }
-      return enqueueAppBytes(DOCUMENT_CLOSE_BYTES.slice(0, prefixLength))
+      return enqueueAppBytes(prefix)
     }
 
     // No candidate starting inside carry can complete `</body></html>`, so
     // flush only the carried prefix and leave `value` intact for the main scan.
     const atRecordEnd = closeCarryAtRecordEnd
     const carry = takeCloseCarry()
-    if (
-      useScriptCloseSafePoints &&
-      hydrationOutput!.state !== HydrationScriptOutputState.Done
-    ) {
-      // After skipping any overlapping `</body>`, only `<` or `</` can start `</script>`.
-      const tailLength = carry.length - prefixLength
-      getSafePointMatcher().matched = tailLength <= 2 ? tailLength : 0
+    if (useScriptCloseSafePoints) {
+      advanceSafePoint(carry, 0, carry.length)
     }
     insertionBoundary = useRecordEndSafePoints && atRecordEnd
     return enqueueAppBytes(carry)
@@ -778,13 +780,13 @@ function makeMergeStream(
     if (readyForScriptClose && processUntilSafePoint(safeEnd)) {
       return true
     }
-    const endedAtScriptClose =
+    const endsAtSafePoint =
       useScriptCloseSafePoints &&
       hydrationState === HydrationScriptOutputState.Waiting &&
-      advanceScriptCloseTail(getSafePointMatcher(), value, appOffset, safeEnd)
+      advanceSafePoint(value, appOffset, safeEnd)
     closeCarryLength = value.length - safeEnd
     closeCarryAtRecordEnd = partial !== undefined && appString === undefined
-    return emitAppRange(safeEnd, endedAtScriptClose, true)
+    return emitAppRange(safeEnd, endsAtSafePoint, true)
   }
 
   function processAppChunk() {
@@ -806,13 +808,8 @@ function makeMergeStream(
           return true
         }
       } else if (hydrationState === HydrationScriptOutputState.Waiting) {
-        const endedAtScriptClose = advanceScriptCloseTail(
-          getSafePointMatcher(),
-          value,
-          appOffset,
-          value.length,
-        )
-        return emitAppRange(value.length, endedAtScriptClose)
+        const endsAtSafePoint = advanceSafePoint(value, appOffset, value.length)
+        return emitAppRange(value.length, endsAtSafePoint)
       }
     }
 
