@@ -180,7 +180,8 @@ export function MatchRoute<
     const matchedParams = params()
     const child = props.children
 
-    if (typeof child === 'function') {
+    // Components like `<Show>` return a function as well, but without parameters.
+    if (typeof child === 'function' && child.length) {
       return (child as any)(matchedParams)
     }
 

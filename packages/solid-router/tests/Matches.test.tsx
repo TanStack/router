@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'vitest'
-import { createSignal } from 'solid-js'
+import { Show, createSignal } from 'solid-js'
 import {
   cleanup,
   fireEvent,
@@ -221,6 +221,47 @@ test('useMatchRoute follows superseding pending locations', async () => {
     expect(screen.getByTestId('pending-b')).toHaveTextContent('false')
     expect(screen.getByTestId('resolved-b')).toHaveTextContent('true')
   })
+})
+
+test('MatchRoute hides components that return a function', async () => {
+  const rootRoute = createRootRoute({
+    component: () => (
+      <>
+        <MatchRoute to="/posts">
+          <Link to="/posts/new">New post</Link>
+        </MatchRoute>
+        <MatchRoute to="/posts">
+          <Show when={true}>
+            <span>All posts</span>
+          </Show>
+        </MatchRoute>
+        <Outlet />
+      </>
+    ),
+  })
+  const indexRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/',
+    component: () => <h1>Home</h1>,
+  })
+  const postsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/posts',
+    component: () => <h1>Posts</h1>,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([indexRoute, postsRoute]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  render(() => <RouterProvider router={router} />)
+
+  expect(await screen.findByText('Home')).toBeInTheDocument()
+  expect(screen.queryByText('New post')).not.toBeInTheDocument()
+  expect(screen.queryByText('All posts')).not.toBeInTheDocument()
+
+  await router.navigate({ to: '/posts' })
+  expect(await screen.findByText('New post')).toBeInTheDocument()
+  expect(screen.getByText('All posts')).toBeInTheDocument()
 })
 
 test('MatchRoute updates for navigation and reactive params changes', async () => {
