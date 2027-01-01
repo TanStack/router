@@ -1541,7 +1541,8 @@ export class RouterCore<
             new URL(parsed.pathname, this.origin),
           ).pathname,
           leaveParams: true,
-          search: this.options.parseSearch(parsed.search),
+          // Validators expect an ordinary object.
+          search: { ...this.options.parseSearch(parsed.search) },
           hash: parsed.hash.slice(1),
         }
       }
