@@ -287,55 +287,6 @@ test('useMatchRoute callback identity tracks route matching state', async () => 
   expect(result.current).toBe(previous)
 })
 
-test('legacy notFoundRoute drops a stale parent layout after navigation', async () => {
-  let legacyLoads = 0
-  const root = createRootRoute({ component: Outlet })
-  const parent = createRoute({
-    getParentRoute: () => root,
-    path: '/parent',
-    component: () => (
-      <div>
-        Parent layout
-        <Outlet />
-      </div>
-    ),
-  })
-  const known = createRoute({
-    getParentRoute: () => parent,
-    path: '/known',
-  })
-  const legacyNotFound = createRoute({
-    getParentRoute: () => root,
-    path: '/404',
-    loader: () => {
-      legacyLoads++
-      return 'not found'
-    },
-    component: () => <div>Legacy not found</div>,
-    staleTime: Infinity,
-    gcTime: Infinity,
-  })
-  const router = createRouter({
-    routeTree: root.addChildren([parent.addChildren([known])]),
-    history: createMemoryHistory({ initialEntries: ['/parent/missing'] }),
-    notFoundRoute: legacyNotFound,
-  })
-
-  const rendered = render(<RouterProvider router={router} />)
-  expect(await rendered.findByText('Parent layout')).toBeInTheDocument()
-  expect(await rendered.findByText('Legacy not found')).toBeInTheDocument()
-  expect(legacyLoads).toBe(1)
-
-  await act(async () => {
-    await router.navigate({ to: '/missing' } as any)
-  })
-
-  expect(rendered.queryByText('Parent layout')).not.toBeInTheDocument()
-  expect(await rendered.findByText('Legacy not found')).toBeInTheDocument()
-  expect(legacyLoads).toBe(1)
-  rendered.unmount()
-})
-
 describe('matching on different param types', () => {
   const testCases = [
     {

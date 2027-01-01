@@ -182,9 +182,8 @@ state or match observer can supersede an offer before they queue the render.
 Solid renders while the stores are set, so its adapter reverses that order. A
 departing match is then released together with the render of its successor.
 
-A legacy `notFoundRoute` that is also part of the route tree can occur twice in
-a branch. The first match renders the route and answers its hooks. On the server
-`stores.byRoute` holds these matches, so nested outlets need no search.
+On the server, `stores.byRoute` holds the matches by the ID of their route, so
+nested outlets need no search.
 
 This distinction matters for user code. Once the destination is presented, a
 selector can inspect every destination match and observe `isFetching` while the
@@ -1118,9 +1117,8 @@ reveal again.
 A successor may take over timing only when its selected boundary has the same
 match ID. It keeps the existing deadline but republishes a full snapshot from
 the successor, so pending UI cannot show stale search, params, or context from
-the superseded navigation. Normal route matches preserve position with their
-IDs; the deprecated relocatable `notFoundRoute` is not given separate positional
-session identity. Changing the selected boundary discards the old session.
+the superseded navigation. Changing the selected boundary discards the old
+session.
 
 ## Exact framework acknowledgement
 

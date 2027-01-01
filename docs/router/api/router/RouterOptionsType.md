@@ -357,13 +357,6 @@ const router = createRouter({
 - Defaults to `'fuzzy'`
 - This property controls how TanStack Router will handle scenarios where it cannot find a route to match the current location. See the [Not Found Errors guide](../../guide/not-found-errors.md) for more information.
 
-### `notFoundRoute` property
-
-- **Deprecated**
-- Type: `NotFoundRoute`
-- Optional
-- A route that will be used as the default not found route for every branch of the route tree. This can be overridden on a per-branch basis by providing a not found route to the `NotFoundRoute` option on the root route of the branch.
-
 ### `trailingSlash` property
 
 - Type: `'always' | 'never' | 'preserve'`

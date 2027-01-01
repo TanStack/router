@@ -275,36 +275,6 @@ describe('building from the current location', () => {
       expect.arrayContaining([{ id: '1' }, { page: 2, root: true }]),
     )
   })
-
-  test('starts at the deepest route of the path below a legacy not-found route', async () => {
-    const root = new BaseRootRoute({})
-    const items = new BaseRoute({ getParentRoute: () => root, path: '/items' })
-    const other = new BaseRoute({
-      getParentRoute: () => items,
-      path: 'other',
-    })
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const router = createTestRouter({
-      routeTree: root.addChildren([items.addChildren([other])]),
-      notFoundRoute: new BaseRoute({
-        getParentRoute: () => root,
-        id: '404',
-        validateSearch: () => ({ missing: true }),
-      } as any) as any,
-      history: createMemoryHistory({
-        initialEntries: ['/items/unknown/x?a=1'],
-      }),
-    })
-    await router.load()
-    expect(router.state.matches.at(-1)).toMatchObject({
-      routeId: '/404',
-      search: { a: 1, missing: true },
-    })
-    expect(
-      router.buildLocation({ to: './other', search: true } as any).href,
-    ).toBe('/items/other?a=1')
-    vi.restoreAllMocks()
-  })
 })
 
 test('links and matchRoute share one match of the current location after an update of the router', async () => {

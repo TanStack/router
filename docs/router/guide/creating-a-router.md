@@ -91,9 +91,7 @@ With your router registered, you'll now get type-safety across your entire proje
 
 ## 404 Not Found Route
 
-As promised in earlier guides, we'll now cover the `notFoundRoute` option. This option is used to configure a route that will render when no other suitable match is found. This is useful for rendering a 404 page or redirecting to a default route.
-
-If you are using either file-based or code-based routing, then you'll need to add a `notFoundComponent` key to `createRootRoute`:
+When a URL matches neither a page nor a layout, the router renders the `notFoundComponent` of the root route. Use it to show a 404 page, with file-based as well as code-based routing:
 
 ```tsx
 export const Route = createRootRoute({
