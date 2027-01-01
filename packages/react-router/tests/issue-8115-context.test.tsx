@@ -580,11 +580,11 @@ test('a same-id child retry presents one coherent beforeLoad context generation'
       await childReloadStarted
     })
 
+    expect(
+      await screen.findByTestId('child-pending-generation'),
+    ).toHaveTextContent('Child generation 2')
     expect(screen.getByTestId('parent-generation')).toHaveTextContent(
       'Parent generation 2',
-    )
-    expect(screen.getByTestId('child-pending-generation')).toHaveTextContent(
-      'Child generation 2',
     )
     expect(
       router.state.matches.find((match) => match.routeId === parentRoute.id),

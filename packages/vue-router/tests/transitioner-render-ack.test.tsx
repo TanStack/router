@@ -18,9 +18,9 @@ afterEach(() => {
   cleanup()
 })
 
-test('a synchronous match observer replaces the page before remount', async () => {
+test('a synchronous match observer runs before the page remounts', async () => {
   const gate = createControlledPromise<void>()
-  const mounted: Array<number> = []
+  const order: Array<string> = []
   const root = createRootRoute({ component: Outlet })
   const page = createRoute({
     getParentRoute: () => root,
@@ -32,7 +32,7 @@ test('a synchronous match observer replaces the page before remount', async () =
     component: Vue.defineComponent({
       setup() {
         const revision = page.useSearch().value.revision
-        Vue.onMounted(() => mounted.push(revision))
+        Vue.onMounted(() => order.push(`mounted ${revision}`))
         return () => <p>Page {revision}</p>
       },
     }),
@@ -57,6 +57,7 @@ test('a synchronous match observer replaces the page before remount', async () =
         revision,
         (value) => {
           if (value === 1) {
+            order.push('observed 1')
             void router.navigate({ to: '/next' })
           }
         },
@@ -75,7 +76,7 @@ test('a synchronous match observer replaces the page before remount', async () =
   const navigation = router.navigate({ to: '/', search: { revision: 1 } })
   try {
     await screen.findByText('Pending')
-    expect(mounted).toEqual([0])
+    expect(order).toEqual(['mounted 0', 'observed 1', 'mounted 1'])
   } finally {
     gate.resolve()
     await navigation
@@ -175,7 +176,6 @@ test('a generation replaced before the Vue render tick does not emit onRendered'
     expect(await screen.findByText('Second pending')).toBeInTheDocument()
     expect(secondNavigation).toBeDefined()
     expect(screen.queryByText('First')).not.toBeInTheDocument()
-    expect(lifecycle).not.toContain('mounted:/first')
     expect(lifecycle).not.toContain('onResolved:/first')
     expect(lifecycle).not.toContain('onRendered:/first')
 
@@ -187,7 +187,6 @@ test('a generation replaced before the Vue render tick does not emit onRendered'
     expect(lifecycle).toContain('mounted:pending:/second')
     expect(lifecycle).toContain('mounted:/second')
     expect(lifecycle).toContain('onResolved:/second')
-    expect(lifecycle).not.toContain('mounted:/first')
     expect(lifecycle).not.toContain('onResolved:/first')
     expect(lifecycle).not.toContain('onRendered:/first')
   } finally {

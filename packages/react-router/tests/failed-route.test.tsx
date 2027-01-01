@@ -72,7 +72,7 @@ test('a layout whose loader failed is not rendered while its page still loads', 
   expect(await screen.findByText('Home')).toBeInTheDocument()
 
   await start(() => router.navigate({ to: '/posts/$id', params: { id: '1' } }))
-  expect(screen.getByText('Loading')).toBeInTheDocument()
+  expect(await screen.findByText('Loading')).toBeInTheDocument()
 
   post.resolve('1')
   expect(await screen.findByText('Posts failed')).toBeInTheDocument()
@@ -142,7 +142,7 @@ test.each(['sync', 'async'] as const)(
     if (kind === 'async') {
       // The data of the page is still cached when the user comes back.
       await start(() => router.navigate({ to: '/app/home' }))
-      expect(screen.getByText('Home')).toBeInTheDocument()
+      expect(await screen.findByText('Home')).toBeInTheDocument()
     }
 
     signedIn = false
@@ -150,7 +150,7 @@ test.each(['sync', 'async'] as const)(
       router.navigate({ to: '/app/posts/$id', params: { id: '2' } }),
     )
     if (kind === 'async') {
-      expect(screen.getByText('Loading')).toBeInTheDocument()
+      expect(await screen.findByText('Loading')).toBeInTheDocument()
     }
     reload.resolve('app')
 

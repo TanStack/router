@@ -1010,24 +1010,24 @@ creating another pending session or deadline.
 
 The reveal deadline is anchored to the transaction's lane-level `startedAt`.
 Discovering lazy pending options later, advancing to another boundary, or
-retrying the offer does not restart `pendingMs`. If the absolute deadline is
-already past when a guard, a loader or the import of a route file starts, core
-publishes the pending component in the current turn, provided that its code is
-there. A match that only waits for component code, or whose guard failed without
-waiting, shows it in a later task: that code can already be there and still come
-as a promise, for example with Solid's `lazy()`.
+retrying the offer does not restart `pendingMs`.
 
 An invalid match whose committed version with the same ID is not a success does
 not wait for `pendingMs`. Its pending UI replaces a failure, or
 `invalidate({ forcePending: true })` asked for it. Invalid data alone is no
 reason: a cached page that is visited again waits like every other page.
 
-Data, page code or a route file that arrives can be the last thing that the lane
-waits for. If the deadline is past, a fallback that is only eligible because of
-such an arrival appears in a later task, so a load that is done commits first.
-Otherwise the fallback of a finished page would hold that page back for
-`pendingMinMs`. A match whose fallback is already on screen gets a more specific
-one in the current turn, unless the code of that one is missing.
+A fallback appears in a task of its own, also when its deadline is already past.
+Data from a cache and code that is already there can still come as promises, for
+example with an async loader or Solid's `lazy()`. A load that ends in the current
+turn therefore commits first. Otherwise the fallback of a finished page would
+hold that page back for `pendingMinMs`. A match whose fallback is already on
+screen gets a more specific one in the current turn, unless the code of that
+one is missing.
+
+The first page of an app is the exception: nothing is on screen that could stay.
+Its fallback appears in the current turn, because React renders it before the
+browser paints. A task later the browser could paint an empty page first.
 
 `pendingMinMs` starts only after the framework confirms that the pending
 publication rendered. A deferred callback that lost ownership cannot install

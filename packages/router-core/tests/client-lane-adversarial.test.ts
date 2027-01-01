@@ -216,6 +216,8 @@ describe('adversarial client lane ownership', () => {
     history.push('/missing')
     const supersededLoad = router.load()
     await lazyStarted
+    // Pending UI appears in a task of its own.
+    await new Promise<void>((resolve) => setTimeout(resolve, 0))
     const supersededTx = router._tx!
     expect(router._pending?.[3]).toBe(supersededTx)
 
