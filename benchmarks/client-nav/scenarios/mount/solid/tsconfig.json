@@ -8,6 +8,7 @@
   },
   "include": [
     "speed.bench.ts",
+    "speed-routes.bench.ts",
     "speed.flame.ts",
     "setup.ts",
     "vite.config.ts",

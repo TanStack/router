@@ -66,10 +66,9 @@ it('binds detached hooks and links before the route tree is initialized', async 
       </>
     )
   }
-  const { addChildren } = root
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: ['/posts/details'] }),
-    routeTree: addChildren([
+    routeTree: root.addChildren([
       layout.addChildren([posts.addChildren([details])]),
     ]),
   })

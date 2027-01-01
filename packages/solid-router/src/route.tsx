@@ -1,4 +1,9 @@
-import { BaseRootRoute, BaseRoute, BaseRouteApi } from '@tanstack/router-core'
+import {
+  BaseRootRoute,
+  BaseRoute,
+  BaseRouteApi,
+  _bindHooksOnRead,
+} from '@tanstack/router-core'
 import { renderLink } from './link'
 import { useNavigate } from './useNavigate'
 import { useMatchField } from './useMatch'
@@ -224,7 +229,7 @@ export class Route<
     >,
   ) {
     super(options)
-    bindRouteHooks(this)
+    _bindHooksOnRead(this, Route.prototype, bindRouteHooks)
   }
 
   declare useMatch: UseMatchRoute<TId>
@@ -297,7 +302,7 @@ export function createRoute<
   TSSR,
   THandlers
 > {
-  return bindRouteHooks(new BaseRoute(options as any))
+  return new Route(options as any) as any
 }
 
 export type AnyRootRoute = RootRoute<

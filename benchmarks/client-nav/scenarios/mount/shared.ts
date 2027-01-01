@@ -68,6 +68,12 @@ export function assertReady(container: HTMLElement) {
 // quantization; 6 keeps the measure comfortably above ~50ms simulated.
 export const ticksPerIteration = 6
 
+// Route creation benches. Creating the routes of one app takes only microseconds
+// once the code is warm, so an iteration repeats it. More trees would trigger
+// garbage collections during the one call that CodSpeed measures.
+export const routeCount = 100
+export const treesPerIteration = 10
+
 export const benchOptions = {
   warmupIterations: 100,
   time: 10_000,
