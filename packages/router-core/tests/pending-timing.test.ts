@@ -895,6 +895,41 @@ describe('pending UI timing', () => {
     },
   )
 
+  test('a layout that refreshes stays for pendingMs while the code of its not-found view loads', async () => {
+    const root = new BaseRootRoute({})
+    const layout = new BaseRoute({
+      getParentRoute: () => root,
+      path: '/layout',
+      loader: () => wait(300),
+      pendingMs: 100,
+      pendingComponent: () => null,
+      notFoundComponent: Object.assign(() => null, {
+        preload: () => wait(200),
+      }),
+    })
+    const page = new BaseRoute({ getParentRoute: () => layout, path: '/page' })
+    const router = createTestRouter({
+      routeTree: root.addChildren([layout.addChildren([page])]),
+      history: createMemoryHistory({ initialEntries: ['/layout/page'] }),
+    })
+    const load = router.load()
+    await vi.advanceTimersByTimeAsync(300)
+    await load
+
+    await router.invalidate()
+    const navigation = router.navigate({ to: '/layout/unknown' as string })
+    await vi.advanceTimersByTimeAsync(99)
+    expect(router.state.matches[1]?.status).toBe('success')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(router.state.matches[1]?.status).toBe('pending')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(router.state.matches[1]).toMatchObject({
+      status: 'success',
+      _notFound: true,
+    })
+    await navigation
+  })
+
   test('a not-found page stays on screen while the parents of its layout load again', async () => {
     const root = new BaseRootRoute({})
     const outer = new BaseRoute({
