@@ -1367,23 +1367,33 @@ export function runRouteLifecycle(
   entered: Array<AnyRouteMatch>,
   rendered: Array<AnyRouteMatch>,
 ): void {
+  const call = (
+    hook: 'onEnter' | 'onStay' | 'onLeave',
+    match: AnyRouteMatch,
+  ) => {
+    if (router._tx === tx) {
+      try {
+        getRoute(router, match).options[hook]?.(match)
+      } catch (error) {
+        // An uncaught error that stops neither the other hooks nor the load.
+        queueMicrotask(() => {
+          throw error
+        })
+      }
+    }
+  }
   for (const { index, routeId } of entered) {
-    if (
-      router._tx === tx &&
-      !rendered.some((match) => match.routeId === routeId)
-    ) {
-      const match = previous[index]!
-      getRoute(router, match).options.onLeave?.(match)
+    if (!rendered.some((match) => match.routeId === routeId)) {
+      call('onLeave', previous[index]!)
     }
   }
   for (const match of rendered) {
-    if (router._tx === tx) {
-      getRoute(router, match).options[
-        entered.some(({ routeId }) => routeId === match.routeId)
-          ? 'onStay'
-          : 'onEnter'
-      ]?.(match)
-    }
+    call(
+      entered.some(({ routeId }) => routeId === match.routeId)
+        ? 'onStay'
+        : 'onEnter',
+      match,
+    )
   }
 }
 

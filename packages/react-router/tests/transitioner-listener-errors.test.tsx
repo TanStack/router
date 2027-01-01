@@ -79,3 +79,54 @@ test('a throwing load-event listener cannot interrupt route hooks or later navig
   expect(laterOnLoad).toHaveBeenCalledTimes(2)
   expect(loadedPaths).toEqual(['/first', '/second'])
 })
+
+test('a throwing route hook cannot interrupt the hooks and listeners after it', async () => {
+  const error = new Error('onEnter failed')
+  const uncaught: Array<unknown> = []
+  const onError = (event: ErrorEvent) => {
+    event.preventDefault()
+    uncaught.push(event.error)
+  }
+  window.addEventListener('error', onError)
+  testCleanups.push(() => window.removeEventListener('error', onError))
+  const pageOnEnter = vi.fn()
+  const onLoad = vi.fn()
+
+  const rootRoute = createRootRoute({ component: Outlet })
+  const indexRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/',
+    component: () => <div>Index route</div>,
+  })
+  const layoutRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    id: '_layout',
+    onEnter: () => {
+      throw error
+    },
+  })
+  const pageRoute = createRoute({
+    getParentRoute: () => layoutRoute,
+    path: '/page',
+    onEnter: pageOnEnter,
+    component: () => <div>Page</div>,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([
+      indexRoute,
+      layoutRoute.addChildren([pageRoute]),
+    ]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+
+  render(<RouterProvider router={router} />)
+  expect(await screen.findByText('Index route')).toBeInTheDocument()
+  testCleanups.push(router.subscribe('onLoad', onLoad))
+
+  await act(() => router.navigate({ to: '/page' }))
+
+  expect(screen.getByText('Page')).toBeInTheDocument()
+  expect(pageOnEnter).toHaveBeenCalledTimes(1)
+  expect(onLoad).toHaveBeenCalledTimes(1)
+  expect(uncaught).toEqual([error])
+})

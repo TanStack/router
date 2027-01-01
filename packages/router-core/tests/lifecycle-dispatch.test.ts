@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute } from '../src'
 import { hydrate } from '../src/ssr/client'
@@ -104,6 +104,60 @@ test.each([
         ],
       }[hook],
     )
+  },
+)
+
+test.each([
+  ['onLeave', '/parent/child', '/other'],
+  ['onEnter', '/other', '/parent/child'],
+  ['onStay', '/parent/child', '/parent/child?again=1'],
+] as const)(
+  'an error in %s stops neither the other hooks nor the navigation',
+  async (hook, from, to) => {
+    const error = new Error(`${hook} failed`)
+    const uncaught: Array<unknown> = []
+    const onError = (event: ErrorEvent) => {
+      event.preventDefault()
+      uncaught.push(event.error)
+    }
+    window.addEventListener('error', onError)
+    onTestFinished(() => window.removeEventListener('error', onError))
+    let fails = false
+    const { router, events } = setup({
+      initialEntry: from,
+      onHook: (event) => {
+        if (fails && event === `${hook}:parent`) {
+          throw error
+        }
+      },
+    })
+    await router.load()
+    events.length = 0
+    fails = true
+    for (const type of [
+      'onLoad',
+      'onBeforeRouteMount',
+      'onResolved',
+    ] as const) {
+      router.subscribe(type, () => events.push(type))
+    }
+
+    router.history.push(to)
+    await router.load()
+
+    expect(router.state.status).toBe('idle')
+    expect(router.state.resolvedLocation?.href).toBe(to)
+    expect(events).toEqual([
+      ...{
+        onLeave: ['onLeave:parent:', 'onLeave:child:', 'onEnter:other:'],
+        onEnter: ['onLeave:other:', 'onEnter:parent:', 'onEnter:child:'],
+        onStay: ['onStay:parent:', 'onStay:child:'],
+      }[hook],
+      'onLoad',
+      'onBeforeRouteMount',
+      'onResolved',
+    ])
+    expect(uncaught).toEqual([error])
   },
 )
 

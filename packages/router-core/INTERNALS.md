@@ -901,16 +901,16 @@ transaction is still current after each publication boundary suppresses stale
 later events. In particular, an `onResolved` navigation suppresses the old
 transaction's `onRendered`.
 
-Route lifecycle callbacks are invoked directly and are expected not to throw.
-The coordinator does not carry a second error-handling path for callback
-failures. All `onLeave` callbacks run before callbacks for retained or newly
-entered routes; the relative ordering of `onEnter` and `onStay` is not a public
-contract.
+An error in a route lifecycle callback is thrown again in a microtask. It is an
+uncaught error that stops neither the other callbacks nor the load. All `onLeave`
+callbacks run before callbacks for retained or newly entered routes; the relative
+ordering of `onEnter` and `onStay` is not a public contract.
 
 On the server, a render result publishes the final matches before running
-`onEnter` for each active route. There is no previous navigation to compare
-against, so `onStay` and `onLeave` are client-only. A redirect publishes no
-matches and runs no route lifecycle callbacks.
+`onEnter` for each active route, and an error in one of them rejects the load.
+There is no previous navigation to compare against, so `onStay` and `onLeave` are
+client-only. A redirect publishes no matches and runs no route lifecycle
+callbacks.
 
 Client and server state keep the complete structurally matched branch.
 The active lifecycle ends at the first error or not-found boundary, inclusive.

@@ -1,4 +1,6 @@
-import { cleanup, render, screen } from '@solidjs/testing-library'
+import { cleanup, render, screen, waitFor } from '@solidjs/testing-library'
+import { createControlledPromise } from '@tanstack/router-core'
+import { Show } from 'solid-js'
 import { afterEach, expect, onTestFinished, test } from 'vitest'
 import {
   Outlet,
@@ -7,6 +9,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  useRouterState,
 } from '../src'
 
 afterEach(() => {
@@ -77,4 +80,61 @@ test('a throwing load-event listener cannot interrupt route hooks or later navig
     'enter:/second',
     'load:/second',
   ])
+})
+
+test('a throwing route hook does not leave the page loading', async () => {
+  const error = new Error('onEnter failed')
+  const uncaught: Array<unknown> = []
+  const onError = (event: ErrorEvent) => {
+    event.preventDefault()
+    uncaught.push(event.error)
+  }
+  window.addEventListener('error', onError)
+  onTestFinished(() => window.removeEventListener('error', onError))
+  const data = createControlledPromise<void>()
+
+  const rootRoute = createRootRoute({
+    component: () => {
+      const isLoading = useRouterState({ select: (state) => state.isLoading })
+      return (
+        <>
+          <Show when={isLoading()}>
+            <progress />
+          </Show>
+          <Outlet />
+        </>
+      )
+    },
+  })
+  const indexRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/',
+    component: () => <div>Index route</div>,
+  })
+  const nextRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/next',
+    loader: () => data,
+    onEnter: () => {
+      throw error
+    },
+    component: () => <div>Next route</div>,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([indexRoute, nextRoute]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+
+  render(() => <RouterProvider router={router} />)
+  expect(await screen.findByText('Index route')).toBeInTheDocument()
+
+  router.navigate({ to: '/next' })
+  expect(await screen.findByRole('progressbar')).toBeInTheDocument()
+  data.resolve()
+
+  expect(await screen.findByText('Next route')).toBeInTheDocument()
+  await waitFor(() =>
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument(),
+  )
+  expect(uncaught).toEqual([error])
 })
