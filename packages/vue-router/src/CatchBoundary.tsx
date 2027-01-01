@@ -1,5 +1,5 @@
 import * as Vue from 'vue'
-import { isPromise } from '@tanstack/router-core'
+import { isNotFound, isPromise } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { renderInNonRouteComponentContext } from './nonRouteComponentContext'
 import { useRouter } from './useRouter'
@@ -39,6 +39,7 @@ const VueErrorBoundary = Vue.defineComponent({
       // it. Let the request renderer see the failure instead of an empty 200.
       return () => props.children as Vue.VNode
     }
+    const instance = Vue.getCurrentInstance()!
     const error = Vue.shallowRef<{ cause: unknown; rendered?: true }>()
 
     const reset = () => {
@@ -48,14 +49,13 @@ const VueErrorBoundary = Vue.defineComponent({
     Vue.watch(() => props.resetKey, reset)
 
     Vue.onErrorCaptured((err: unknown, origin) => {
-      if (
-        error.value?.rendered
-          ? // A failing fallback escapes. A child that was removed with the
-            // failed subtree may still report late and stays here, whatever
-            // it throws.
-            !origin?.$.isUnmounted
-          : !props.view!(err)
-      ) {
+      if (origin?.$.isUnmounted && !instance.isUnmounted) {
+        // Too late for a component that has left the page. Its error goes on to
+        // the app's error handler, unless another one is already displayed.
+        return error.value || isNotFound(err) ? false : undefined
+      }
+      // A failing fallback escapes.
+      if (error.value?.rendered || !props.view!(err)) {
         return
       }
       // Vue may render after setup throws.

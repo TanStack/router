@@ -248,6 +248,55 @@ test.each([
   },
 )
 
+test.each([
+  ['notFound()', () => notFound(), 0],
+  ['error', () => new Error('too late'), 1],
+] as const)(
+  'a late %s of a page that the user has left does not replace the next page',
+  async (_, lateFailure, reports) => {
+    const request = createControlledPromise<void>()
+    const errorHandler = vi.fn()
+    const root = createRootRoute({
+      errorComponent: () => <div>Unexpected error</div>,
+      notFoundComponent: () => <div>Unexpected not found</div>,
+    })
+    const slowRoute = createRoute({
+      getParentRoute: () => root,
+      path: '/',
+      component: defineComponent({
+        setup() {
+          onMounted(async () => {
+            await request
+            throw lateFailure()
+          })
+          return () => <div>Slow page</div>
+        },
+      }),
+    })
+    const nextRoute = createRoute({
+      getParentRoute: () => root,
+      path: '/next',
+      component: () => <div>Next page</div>,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([slowRoute, nextRoute]),
+    })
+    render(<RouterProvider router={router} />, {
+      global: { config: { errorHandler } },
+    })
+    expect(await screen.findByText('Slow page')).toBeVisible()
+    await router.navigate({ to: '/next' })
+    expect(await screen.findByText('Next page')).toBeVisible()
+
+    request.resolve()
+    await new Promise((resolve) => setTimeout(resolve))
+
+    expect(screen.queryByText(/Unexpected/)).not.toBeInTheDocument()
+    expect(screen.getByText('Next page')).toBeVisible()
+    expect(errorHandler).toHaveBeenCalledTimes(reports)
+  },
+)
+
 test('a load failure bypasses the application catch until the selected fallback throws', async () => {
   const caught = vi.fn()
   const root = createRootRoute({
