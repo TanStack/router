@@ -536,3 +536,23 @@ test.each(['error', 'not found'] as const)(
     ).toBeInTheDocument()
   },
 )
+
+test('a disabled Link keeps the role that it is given', async () => {
+  const [role, setRole] = Solid.createSignal<'menuitem' | undefined>('menuitem')
+  renderLinks(() => (
+    <>
+      <Link to="/target" disabled role={role()} data-testid="disabled">
+        Disabled
+      </Link>
+      <Link to="/" disabled activeProps={{ role: 'tab' }}>
+        Tab
+      </Link>
+    </>
+  ))
+  expect(await screen.findByRole('tab')).toHaveTextContent('Tab')
+  const link = await screen.findByTestId('disabled')
+  expect(link).toHaveAttribute('role', 'menuitem')
+  expect(link).toHaveAttribute('aria-disabled', 'true')
+  setRole(undefined)
+  expect(link).toHaveAttribute('role', 'link')
+})

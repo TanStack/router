@@ -99,3 +99,47 @@ test('leaves out an undefined class and style', async () => {
   )
   expect(html).toContain('<a href="/other">Other</a>')
 })
+
+test.each([false, true])(
+  'a disabled Link keeps the role that it is given (server: %s)',
+  async (server) => {
+    const router = createRouter({
+      routeTree: createRootRoute(),
+      history: createMemoryHistory(),
+      isServer: server,
+    })
+    const app = Vue.createSSRApp(() => (
+      <RouterContextProvider router={router}>
+        <Link to="/" disabled>
+          Plain
+        </Link>
+        <Link to="/" disabled role="menuitem">
+          Item
+        </Link>
+        <Link to="/" disabled activeProps={{ role: 'tab' }}>
+          Tab
+        </Link>
+        <Link to="/" disabled role={undefined}>
+          Undefined
+        </Link>
+      </RouterContextProvider>
+    ))
+    const container = document.createElement('div')
+    if (server) {
+      container.innerHTML = await renderToString(app)
+    } else {
+      app.mount(container)
+    }
+    const links = [...container.querySelectorAll('a')]
+    expect(links.map((link) => link.getAttribute('role'))).toEqual([
+      'link',
+      'menuitem',
+      'tab',
+      'link',
+    ])
+    if (!server) {
+      app.unmount()
+    }
+    router.history.destroy()
+  },
+)

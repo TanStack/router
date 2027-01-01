@@ -193,3 +193,26 @@ test.each([{ to: '/about' }, { href: '/about' }])(
     expect(created).toBe(2)
   },
 )
+
+test('a disabled Link keeps the role that it is given', () => {
+  const router = createRouter({
+    routeTree: createRootRoute(),
+    history: createMemoryHistory(),
+    isServer: true,
+  })
+  const html = renderToString(() => (
+    <RouterContextProvider router={router}>
+      {() => (
+        <>
+          <Link to="/" disabled />
+          <Link to="/" disabled role="menuitem" />
+          <Link to="/" disabled activeProps={{ role: 'tab' }} />
+        </>
+      )}
+    </RouterContextProvider>
+  ))
+  expect(
+    [...html.matchAll(/ role="([^"]*)"/g)].map(([, role]) => role),
+  ).toEqual(['link', 'menuitem', 'tab'])
+  router.history.destroy()
+})

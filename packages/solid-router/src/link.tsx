@@ -284,7 +284,11 @@ function assignLinkProps(
       : baseClass || stateClass
   const baseStyle = options.style
   const stateStyle = stateProps?.style
-  Object.assign(target, handlers, disabled && STATIC_DISABLED_PROPS)
+  Object.assign(
+    target,
+    handlers,
+    disabled && { role: options.role ?? 'link', 'aria-disabled': true },
+  )
   for (const key in stateProps) {
     // Like in Solid's `mergeProps`, a missing value replaces nothing.
     if (stateProps[key] !== undefined) {
@@ -415,10 +419,6 @@ const LINK_OPTION_KEYS = [
 // A Link also consumes its children, and drops `type`.
 const LINK_ELEMENT_KEYS = [...LINK_OPTION_KEYS, 'children', 'type']
 const STATIC_ACTIVE_PROPS = { class: 'active' }
-const STATIC_DISABLED_PROPS = {
-  role: 'link' as const,
-  'aria-disabled': true,
-}
 const STATIC_ACTIVE_ATTRIBUTES = {
   'data-status': 'active',
   'aria-current': 'page',

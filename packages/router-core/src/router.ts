@@ -2087,19 +2087,21 @@ export class RouterCore<
       return false
     }
 
+    const baseLocation =
+      (opts?.pending ?? !isPending)
+        ? this.latestLocation
+        : this.stores.resolvedLocation.get() || this.stores.location.get()
+
     const next = this.buildLocation({
       ...location,
       // A relative `to` without `from` starts at the root.
       from: location.to ? location.from || '' : location.from,
       leaveParams: true,
+      // The search of a link can depend on the location that it is built from.
+      _fromLocation: baseLocation,
       // Options of a link can bring one. It plays no part here.
       mask: undefined,
     } as any)
-
-    const baseLocation =
-      (opts?.pending ?? !isPending)
-        ? this.latestLocation
-        : this.stores.resolvedLocation.get() || this.stores.location.get()
 
     const match = findSingleMatch(
       next.pathname,
