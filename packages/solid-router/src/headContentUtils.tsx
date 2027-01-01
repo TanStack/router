@@ -20,6 +20,8 @@ import type {
 export const useTags = (assetCrossOrigin?: AssetCrossOriginConfig) => {
   const router = useRouter()
   const nonce = router.options.ssr?.nonce
+  // On the server, `@solidjs/meta` renders an undefined attribute as "undefined"
+  const nonceAttrs = nonce && { nonce }
   return Solid.createMemo((prev: Array<RouterManagedTag> | undefined) => {
     const matches = _getAssetMatches(router.stores.published.get())
     const resultMeta: Array<RouterManagedTag> = []
@@ -72,7 +74,7 @@ export const useTags = (assetCrossOrigin?: AssetCrossOriginConfig) => {
             tag: 'meta',
             attrs: {
               ...m,
-              nonce,
+              ...nonceAttrs,
             },
           })
         }
@@ -109,7 +111,7 @@ export const useTags = (assetCrossOrigin?: AssetCrossOriginConfig) => {
           tag: 'link',
           attrs: {
             ...getScriptPreloadAttrs(manifest, preload, assetCrossOrigin),
-            nonce,
+            ...nonceAttrs,
           },
         })
       }
@@ -122,7 +124,7 @@ export const useTags = (assetCrossOrigin?: AssetCrossOriginConfig) => {
         if (link === undefined) {
           continue
         }
-        links.push({ tag: 'link', attrs: { ...link, nonce } })
+        links.push({ tag: 'link', attrs: { ...link, ...nonceAttrs } })
       }
     }
     appendUniqueUserTags(next, links)
@@ -130,16 +132,18 @@ export const useTags = (assetCrossOrigin?: AssetCrossOriginConfig) => {
     if (manifest) {
       for (const match of matches) {
         for (const link of manifest.routes[match.routeId]?.css ?? []) {
-          const resolvedLink = resolveManifestCssLink(link)
+          const { crossOrigin: linkCrossOrigin, ...attrs } =
+            resolveManifestCssLink(link)
+          const crossOrigin =
+            getAssetCrossOrigin(assetCrossOrigin, 'stylesheet') ??
+            linkCrossOrigin
           next.push({
             tag: 'link',
             attrs: {
               rel: 'stylesheet',
-              ...resolvedLink,
-              crossOrigin:
-                getAssetCrossOrigin(assetCrossOrigin, 'stylesheet') ??
-                resolvedLink.crossOrigin,
-              nonce,
+              ...attrs,
+              ...(crossOrigin && { crossOrigin }),
+              ...nonceAttrs,
             },
           })
         }
@@ -149,7 +153,7 @@ export const useTags = (assetCrossOrigin?: AssetCrossOriginConfig) => {
           tag: 'style',
           attrs: {
             ...manifest.inlineStyle.attrs,
-            nonce,
+            ...nonceAttrs,
           },
           children: manifest.inlineStyle.children,
           inlineCss: true,
@@ -167,7 +171,7 @@ export const useTags = (assetCrossOrigin?: AssetCrossOriginConfig) => {
         const { children, ...attrs } = style
         styles.push({
           tag: 'style',
-          attrs: { ...attrs, nonce },
+          attrs: { ...attrs, ...nonceAttrs },
           children: children as string | undefined,
         })
       }
@@ -180,7 +184,7 @@ export const useTags = (assetCrossOrigin?: AssetCrossOriginConfig) => {
           tag: 'script',
           attrs: {
             ...attrs,
-            nonce,
+            ...nonceAttrs,
           },
           children: children as string | undefined,
         })
