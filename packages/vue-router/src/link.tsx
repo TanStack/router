@@ -305,15 +305,21 @@ function createLinkParts(
   ]
 }
 
-// Options that decide where and how a Link navigates and whether it is active.
-const STATE_KEYS = [
-  'to',
+const SWITCHES = [
   'replace',
   'resetScroll',
   'hashScrollIntoView',
   'startTransition',
   'viewTransition',
   'ignoreBlocker',
+  'reloadDocument',
+  'disabled',
+] as const
+
+// Options that decide where and how a Link navigates and whether it is active.
+const STATE_KEYS = [
+  ...SWITCHES,
+  'to',
   'params',
   'search',
   'hash',
@@ -322,7 +328,6 @@ const STATE_KEYS = [
   'unsafeRelative',
   'from',
   'href',
-  'disabled',
 ] as const
 
 // Options the Link consumes; every other option is an element prop.
@@ -333,7 +338,6 @@ const LINK_OPTIONS = [
   'inactiveProps',
   'preload',
   'preloadDelay',
-  'reloadDocument',
 ] as const
 const LINK_OPTION_KEYS = new Set<string>([...LINK_OPTIONS, 'children'])
 
@@ -530,6 +534,17 @@ function defineLink(Component: any, isCustom?: boolean) {
     setup(props, { slots }) {
       const instance = Vue.getCurrentInstance()!
       const rawProps = Vue.toRaw(props) as AnyLinkPropsOptions
+      // In a template, `<Link replace>` passes an empty string. Vue itself would
+      // only read it as `true` for declared booleans, and check each of them
+      // whenever the parent renders the Link.
+      const readSwitches = () => {
+        for (const key of SWITCHES) {
+          if ((rawProps[key] as unknown) === '') {
+            rawProps[key] = true
+          }
+        }
+      }
+      readSwitches()
       let getOptions = () => rawProps
       if (!(isServer ?? useRouter()?.isServer)) {
         // Reading a prop from its proxy tracks it. One ref for all of them is
@@ -539,6 +554,7 @@ function defineLink(Component: any, isCustom?: boolean) {
         Vue.onBeforeUpdate(() => {
           if (vnode !== instance.vnode) {
             vnode = instance.vnode
+            readSwitches()
             Vue.triggerRef(options)
           }
         })
