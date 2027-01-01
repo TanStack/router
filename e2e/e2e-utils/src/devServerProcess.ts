@@ -31,7 +31,11 @@ export async function stopDevServer(child: ChildProcess): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) {
     return
   }
-  const exited = new Promise((resolve) => child.once('exit', resolve))
+  const exited = new Promise((resolve) => {
+    child.once('exit', resolve)
+    // (a server that could not start emits no `exit`)
+    child.once('error', resolve)
+  })
   child.kill('SIGTERM')
   const kill = setTimeout(() => child.kill('SIGKILL'), 3000)
   await exited
