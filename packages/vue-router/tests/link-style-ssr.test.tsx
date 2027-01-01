@@ -3,6 +3,7 @@ import { renderToString } from 'vue/server-renderer'
 import { expect, test, vi } from 'vitest'
 import {
   Link,
+  RouterContextProvider,
   RouterProvider,
   createMemoryHistory,
   createRootRoute,
@@ -79,4 +80,22 @@ test('preserves selected state props and styling during SSR', async () => {
   } finally {
     history.destroy()
   }
+})
+
+test('leaves out an undefined class and style', async () => {
+  const router = createRouter({
+    routeTree: createRootRoute(),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+    isServer: true,
+  })
+  const html = await renderToString(
+    Vue.h(RouterContextProvider, { router }, () =>
+      Vue.h(
+        Link,
+        { to: '/other', class: undefined, style: undefined },
+        () => 'Other',
+      ),
+    ),
+  )
+  expect(html).toContain('<a href="/other">Other</a>')
 })

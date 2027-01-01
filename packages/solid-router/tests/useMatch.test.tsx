@@ -273,6 +273,22 @@ describe('useMatch', () => {
       },
     )
 
+    test('the component does not go on without a match', async () => {
+      const afterHook = vi.fn()
+      function RootComponent() {
+        const match = useMatch({ from: '/posts' })
+        afterHook(match())
+        return <Outlet />
+      }
+      setup({ RootComponent })
+      expect(
+        await screen.findByText(
+          'Invariant failed: Could not find an active match from "/posts"',
+        ),
+      ).toBeInTheDocument()
+      expect(afterHook).not.toHaveBeenCalled()
+    })
+
     describe('returns undefined if shouldThrow = false', () => {
       test('without select function', async () => {
         function RootComponent() {

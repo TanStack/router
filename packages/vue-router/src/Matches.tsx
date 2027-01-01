@@ -148,20 +148,13 @@ export function useMatchRoute<TRouter extends AnyRouter = RegisteredRouter>() {
   ): Vue.Ref<
     false | ResolveRoute<TRouter, TFrom, TTo>['types']['allParams']
   > => {
-    const matchRoute = Vue.computed(() => {
+    return Vue.computed(() => {
       location.value
       resolvedLocation.value
       status.value
-      const { pending, caseSensitive, fuzzy, includeSearch, ...rest } = opts
-      return router.matchRoute(rest as any, {
-        pending,
-        caseSensitive,
-        fuzzy,
-        includeSearch,
-      })
+      // The router reads the location and the match options from one object.
+      return router.matchRoute(opts as any, opts)
     })
-
-    return matchRoute
   }
 }
 
@@ -220,23 +213,7 @@ export const MatchRoute = Vue.defineComponent({
   setup(props, { slots }) {
     const params = useMatchRoute()(props)
 
-    return () => {
-      const match = params.value as boolean
-
-      // Create a component that renders the slot in a reactive manner
-      if (!match || !slots.default) {
-        return null
-      }
-
-      // For function slots, pass the params
-      if (typeof slots.default === 'function') {
-        // Use h to create a wrapper component that will call the slot function
-        return Vue.h(Vue.Fragment, null, slots.default(match))
-      }
-
-      // For normal slots, just render them
-      return Vue.h(Vue.Fragment, null, slots.default)
-    }
+    return () => params.value && slots.default?.(params.value)
   },
 }) as unknown as MatchRouteComponentType
 

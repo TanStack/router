@@ -12,14 +12,22 @@ type CatchBoundaryProps = {
   onCatch?: (error: unknown) => void
 }
 
+/**
+ * Renders what displays a caught error, or returns nothing when a boundary
+ * further up has to display it.
+ */
+type ErrorView = (
+  error: unknown,
+  reset?: () => void,
+) => Vue.VNode | false | undefined
+
 const VueErrorBoundary = Vue.defineComponent({
   name: 'VueErrorBoundary',
   props: {
+    view: Function,
     onError: Function,
-    accept: Function,
     resetKey: [String, Number, Object],
     children: null,
-    errorComponent: null,
   },
   setup(props) {
     if (
@@ -37,14 +45,7 @@ const VueErrorBoundary = Vue.defineComponent({
       error.value = undefined
     }
 
-    Vue.watch(
-      () => props.resetKey,
-      () => {
-        if (error.value) {
-          reset()
-        }
-      },
-    )
+    Vue.watch(() => props.resetKey, reset)
 
     Vue.onErrorCaptured((err: unknown, origin) => {
       if (
@@ -53,7 +54,7 @@ const VueErrorBoundary = Vue.defineComponent({
             // failed subtree may still report late and stays here, whatever
             // it throws.
             !origin?.$.isUnmounted
-          : props.accept && !props.accept(err)
+          : !props.view!(err)
       ) {
         return
       }
@@ -63,11 +64,7 @@ const VueErrorBoundary = Vue.defineComponent({
       }
 
       error.value = { cause: err }
-
-      if (props.onError) {
-        props.onError(err)
-      }
-
+      props.onError?.(err)
       return false
     })
 
@@ -79,38 +76,39 @@ const VueErrorBoundary = Vue.defineComponent({
       }
 
       error.value.rendered = true
-      const errorComponent = props.errorComponent ?? ErrorComponent
-      const errorProps = {
-        error: error.value.cause,
-        reset,
-      }
-
-      return process.env.NODE_ENV !== 'production'
-        ? renderInNonRouteComponentContext(
-            errorComponent,
-            errorProps,
-            'errorComponent',
-          )
-        : Vue.h(errorComponent, errorProps)
+      return props.view!(error.value.cause, reset)
     }
   },
 })
 
-export function renderCatchBoundary(
-  props: CatchBoundaryProps,
-  accept?: (error: unknown) => boolean,
+export function renderErrorView(
+  component: ErrorRouteComponent | Vue.Component,
+  error: unknown,
+  reset?: () => void,
 ) {
-  return Vue.h(VueErrorBoundary, {
-    resetKey: props.getResetKey() as any,
-    onError: props.onCatch,
-    accept,
-    children: props.children,
-    errorComponent: props.errorComponent,
-  })
+  const props = { error, reset }
+  return process.env.NODE_ENV !== 'production'
+    ? renderInNonRouteComponentContext(component, props, 'errorComponent')
+    : Vue.h(component, props)
+}
+
+export function renderCatchBoundary(
+  resetKey: any,
+  children: Vue.VNode,
+  view: ErrorView,
+  onError?: (error: unknown) => void,
+) {
+  return Vue.h(VueErrorBoundary, { resetKey, children, view, onError })
 }
 
 export function CatchBoundary(props: CatchBoundaryProps) {
-  return renderCatchBoundary(props)
+  return renderCatchBoundary(
+    props.getResetKey(),
+    props.children,
+    (error, reset) =>
+      renderErrorView(props.errorComponent ?? ErrorComponent, error, reset),
+    props.onCatch,
+  )
 }
 CatchBoundary.inheritAttrs = false
 CatchBoundary.props = ['getResetKey', 'children', 'errorComponent', 'onCatch']

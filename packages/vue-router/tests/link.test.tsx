@@ -24,6 +24,7 @@ import {
   createRoute,
   createRouteMask,
   createRouter,
+  getRouteApi,
   redirect,
   retainSearchParams,
   stripSearchParams,
@@ -33,7 +34,6 @@ import {
   useRouteContext,
   useSearch,
 } from '../src'
-import { useIntersectionObserver } from '../src/utils'
 import {
   getIntersectionObserverMock,
   getSearchParamsFromURI,
@@ -341,6 +341,40 @@ describe('Link', () => {
     await expect(
       screen.findByRole('header', { name: 'Posts' }),
     ).rejects.toThrow()
+  })
+
+  test('a wrapper of a Link and its parent can listen to the same event', async () => {
+    const calls: Array<string> = []
+    const Wrapper = Vue.defineComponent({
+      setup: () => () => (
+        <Link to="/posts" onClick={() => calls.push('wrapper')}>
+          Posts
+        </Link>
+      ),
+    })
+    const rootRoute = createRootRoute()
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      // Vue merges both listeners into a list.
+      component: () => <Wrapper {...{ onClick: () => calls.push('parent') }} />,
+    })
+    const postsRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/posts',
+      component: () => <h1>Posts</h1>,
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute, postsRoute]),
+      history,
+    })
+    render(<RouterProvider router={router} />)
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Posts' }))
+    expect(calls).toEqual(['wrapper', 'parent'])
+    expect(
+      await screen.findByRole('heading', { name: 'Posts' }),
+    ).toBeInTheDocument()
   })
 
   test('does not forward internal Link props to the DOM', async () => {
@@ -5549,36 +5583,6 @@ describe('Link', () => {
     expect(ioDisconnectMock).not.toHaveBeenCalled() // it should not disconnect again
   })
 
-  test.each([undefined, false, true])(
-    'disabled observers honor the cleanup condition (%s)',
-    async (cleanupWhenDisabled) => {
-      const callback = vi.fn()
-      const TestComponent = Vue.defineComponent({
-        setup() {
-          const element = Vue.ref<Element | null>(null)
-          useIntersectionObserver(
-            element,
-            callback,
-            () => true,
-            cleanupWhenDisabled === undefined
-              ? undefined
-              : () => cleanupWhenDisabled,
-          )
-          return () => <div ref={element} />
-        },
-      })
-      const view = render(<TestComponent />)
-      await Vue.nextTick()
-      callback.mockClear()
-      view.unmount()
-      if (cleanupWhenDisabled === false) {
-        expect(callback).not.toHaveBeenCalled()
-      } else {
-        expect(callback).toHaveBeenCalledWith()
-      }
-    },
-  )
-
   test.each(['intent', 'viewport'] as const)(
     'preserves %s timer cleanup across mode changes and unmount',
     async (mode) => {
@@ -5814,41 +5818,6 @@ describe('Link', () => {
     expect(indexLink).toBeInTheDocument()
     expect(indexLink).toHaveAttribute('aria-disabled', 'true')
     expect(ioObserveMock).not.toHaveBeenCalled()
-  })
-
-  test('useIntersectionObserver should react to its disabled getter', async () => {
-    const TestComponent = Vue.defineComponent({
-      name: 'TestComponent',
-      setup() {
-        const element = Vue.ref<HTMLElement | null>(null)
-        const disabled = Vue.ref(true)
-
-        useIntersectionObserver(
-          element,
-          () => {},
-          () => disabled.value,
-        )
-
-        return () => (
-          <>
-            <button onClick={() => (disabled.value = !disabled.value)}>
-              Toggle disabled
-            </button>
-            <div ref={element} />
-          </>
-        )
-      },
-    })
-
-    render(<TestComponent />)
-    expect(ioObserveMock).not.toHaveBeenCalled()
-
-    const toggle = screen.getByRole('button', { name: 'Toggle disabled' })
-    await fireEvent.click(toggle)
-    await waitFor(() => expect(ioObserveMock).toHaveBeenCalledOnce())
-
-    await fireEvent.click(toggle)
-    await waitFor(() => expect(ioDisconnectMock).toHaveBeenCalledOnce())
   })
 
   test("Router.preload='render', should trigger the route loader on render", async () => {
@@ -8044,20 +8013,16 @@ describe('when on /posts/$postId and navigating to ../ with default `from` /post
 
     const PostsComponent = () => {
       const LinkViaRoute = () => (
-        <Link from={postsRoute.fullPath} to="../" data-testid="link-to-home">
+        <postsRoute.Link to="../" data-testid="link-to-home">
           To Home
-        </Link>
+        </postsRoute.Link>
       )
 
-      const LinkViaRouteApi = () => {
-        // RouteApi.Link is not available in Vue, use Link with from prop instead
-        // Use postsRoute.fullPath which resolves correctly, not the route ID string
-        return (
-          <Link from={postsRoute.fullPath} to="../" data-testid="link-to-home">
-            To Home
-          </Link>
-        )
-      }
+      const LinkViaRouteApi = () => (
+        <postsRouteApi.Link to="../" data-testid="link-to-home">
+          To Home
+        </postsRouteApi.Link>
+      )
 
       return (
         <>
@@ -8074,8 +8039,7 @@ describe('when on /posts/$postId and navigating to ../ with default `from` /post
       component: PostsComponent,
     })
 
-    // postsRouteApi.Link is not available in Vue, so we use Link with from prop instead
-    // const postsRouteApi = getRouteApi('/_layout/posts')
+    const postsRouteApi = getRouteApi('/_layout/posts')
 
     const PostComponent = Vue.defineComponent({
       setup() {

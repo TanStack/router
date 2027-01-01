@@ -6,10 +6,14 @@ import {
 } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { useRouterStore } from './routerStores'
-import { ErrorComponent, renderCatchBoundary } from './CatchBoundary'
+import {
+  ErrorComponent,
+  renderCatchBoundary,
+  renderErrorView,
+} from './CatchBoundary'
 import { ClientOnly } from './ClientOnly'
 import { useRouter } from './useRouter'
-import { CatchNotFound, DefaultGlobalNotFound } from './not-found'
+import { DefaultGlobalNotFound } from './not-found'
 import { matchContext, provideLinkLocation } from './matchContext'
 import { ScrollRestoration } from './scroll-restoration'
 import {
@@ -62,8 +66,7 @@ export const Match = Vue.defineComponent({
       const defaults = router.options
       const routeErrorComponent =
         options.errorComponent ?? defaults.defaultErrorComponent
-      const routeOnCatch = options.onCatch ?? defaults.defaultOnCatch
-      const routeNotFoundComponent =
+      const routeNotFoundComponent: any =
         options.notFoundComponent ??
         (route.isRoot && defaults.notFoundRoute?.options.component)
       const ShellComponent = route.isRoot
@@ -86,41 +89,43 @@ export const Match = Vue.defineComponent({
             )
           : matchInner
 
-        // Wrap in NotFound boundary if needed
-        if (routeNotFoundComponent && match.status !== 'notFound') {
-          content = Vue.h(CatchNotFound, {
-            fallback: (error: any) => {
-              if ((error.routeId ??= routeId) !== routeId) {
-                throw error
+        // A server render has no error boundaries.
+        if (
+          !(isServer ?? router.isServer) &&
+          (routeErrorComponent || routeNotFoundComponent)
+        ) {
+          content = renderCatchBoundary(
+            match,
+            content,
+            (error: any, reset) => {
+              if (!isNotFound(error)) {
+                return (
+                  routeErrorComponent &&
+                  renderErrorView(routeErrorComponent, error, reset)
+                )
               }
-
+              if (
+                !routeNotFoundComponent ||
+                (error.routeId ??= routeId) !== routeId
+              ) {
+                return undefined
+              }
               return process.env.NODE_ENV !== 'production'
                 ? renderInNonRouteComponentContext(
                     routeNotFoundComponent,
                     error,
                     'notFoundComponent',
                   )
-                : Vue.h(routeNotFoundComponent, error)
+                : Vue.h(routeNotFoundComponent, error as any)
             },
-            children: content,
-          })
-        }
-
-        // Wrap in error boundary if needed
-        if (routeErrorComponent) {
-          content = renderCatchBoundary(
-            {
-              getResetKey: () => match,
-              errorComponent: routeErrorComponent,
-              onCatch: (error: unknown) => {
+            (error) => {
+              if (!isNotFound(error)) {
                 if (process.env.NODE_ENV !== 'production') {
                   console.warn(`Warning: Error in route match: ${match.id}`)
                 }
-                routeOnCatch?.(error)
-              },
-              children: content,
+                ;(options.onCatch ?? defaults.defaultOnCatch)?.(error as any)
+              }
             },
-            (error) => !isNotFound(error),
           )
         }
 
@@ -176,46 +181,35 @@ function MatchInner({ match }: { match: AnyRouteMatch }): VNode | null {
   }
   const options = route.options
   const defaults = router.options
-  const remountFn = options.remountDeps ?? defaults.defaultRemountDeps
-
-  const remountKey = remountFn
-    ? JSON.stringify(
-        remountFn({
-          routeId: match.routeId,
-          loaderDeps: match.loaderDeps,
-          params: match._strictParams,
-          search: match._strictSearch,
-        }),
-      )
-    : undefined
-
-  const Comp = options.component ?? defaults.defaultComponent
-  return Vue.h(
-    Comp ?? Outlet,
-    remountKey !== undefined ? { key: remountKey } : undefined,
-  )
+  const remountDeps = (options.remountDeps ?? defaults.defaultRemountDeps)?.({
+    routeId: match.routeId,
+    loaderDeps: match.loaderDeps,
+    params: match._strictParams,
+    search: match._strictSearch,
+  })
+  return Vue.h(options.component ?? defaults.defaultComponent ?? Outlet, {
+    key: JSON.stringify(remountDeps),
+  })
 }
 
 function renderFallback(router: AnyRouter, match: AnyRouteMatch) {
-  const Component = _getFallbackComponent(router, match)
   const missing = match.status === 'notFound' || match._notFound
-  if (!Component) {
+  let View: any = _getFallbackComponent(router, match)
+  if (!View) {
     if (missing) {
       if (process.env.NODE_ENV !== 'production') {
         console.warn(
           `Warning: A notFoundError was encountered on the route with ID "${match.routeId}", but a notFoundComponent option was not configured, nor was a router level defaultNotFoundComponent configured. Consider configuring at least one of these to avoid TanStack Router's overly generic defaultNotFoundComponent (<p>Not Found</p>)`,
         )
       }
-      return Vue.h(DefaultGlobalNotFound)
-    }
-    if (
+    } else if (
       !(isServer ?? router.isServer) &&
       router.options.disableGlobalCatchBoundary
     ) {
       throw match.error
     }
+    View = missing ? DefaultGlobalNotFound : ErrorComponent
   }
-  const View = Component || ErrorComponent
   const props = missing
     ? (match.error as Record<string, unknown>)
     : { error: match.error, reset() {}, info: { componentStack: '' } }

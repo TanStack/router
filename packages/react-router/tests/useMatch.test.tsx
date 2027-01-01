@@ -168,6 +168,54 @@ describe('useMatch', () => {
     expect(screen.getByTestId('targeted-route')).toHaveTextContent('/posts')
   })
 
+  test('a hook with `from` does not render again when a sibling route with the same component opens', async () => {
+    const rootRoute = createRootRoute()
+    const teamRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/teams/$teamId',
+    })
+    const renders = vi.fn()
+    const TeamPage = () => {
+      const fromHook = useMatch({
+        from: '/teams/$teamId',
+        select: (match) => match.params.teamId,
+      })
+      const fromRoute = teamRoute.useParams({
+        select: (params) => params.teamId,
+      })
+      renders()
+      return <h1>{`Team ${fromHook} ${fromRoute}`}</h1>
+    }
+    const itemsRoute = createRoute({
+      getParentRoute: () => teamRoute,
+      path: '/items',
+      component: TeamPage,
+    })
+    const archiveRoute = createRoute({
+      getParentRoute: () => teamRoute,
+      path: '/archive',
+      component: TeamPage,
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([
+        teamRoute.addChildren([itemsRoute, archiveRoute]),
+      ]),
+      history: createMemoryHistory({ initialEntries: ['/teams/1/items'] }),
+    })
+    render(<RouterProvider router={router} />)
+    await screen.findByText('Team 1 1')
+    renders.mockClear()
+
+    await act(() =>
+      router.navigate({
+        to: '/teams/$teamId/archive',
+        params: { teamId: '1' },
+      }),
+    )
+    expect(router.state.matches.at(-1)!.routeId).toBe('/teams/$teamId/archive')
+    expect(renders).not.toHaveBeenCalled()
+  })
+
   test('the progress of another route neither selects nor renders again', async () => {
     let guard = Promise.resolve()
     const select = vi.fn((match: { id: string }) => ({ id: match.id }))

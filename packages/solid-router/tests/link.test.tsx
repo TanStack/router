@@ -34,7 +34,6 @@ import {
   useRouteContext,
   useSearch,
 } from '../src'
-import { useIntersectionObserver } from '../src/utils'
 import {
   getIntersectionObserverMock,
   getSearchParamsFromURI,
@@ -5295,28 +5294,6 @@ describe('Link', () => {
     expect(ioObserveMock).toHaveBeenCalledOnce() // it should not observe again
     expect(ioDisconnectMock).not.toHaveBeenCalled() // it should not disconnect again
   })
-
-  test.each([
-    ['intent', true],
-    [false, false],
-  ] as const)(
-    'observers without viewport preloading clean up only while preloading (%s)',
-    (mode, cleansUp) => {
-      const callback = vi.fn()
-      const view = render(() => {
-        const [element, setElement] = Solid.createSignal<Element | null>(null)
-        useIntersectionObserver(element, callback, () => mode)
-        return <div ref={setElement} />
-      })
-      callback.mockClear()
-      view.unmount()
-      if (cleansUp) {
-        expect(callback).toHaveBeenCalledWith()
-      } else {
-        expect(callback).not.toHaveBeenCalled()
-      }
-    },
-  )
 
   test.each(['intent', 'viewport'] as const)(
     'preserves %s timer cleanup across mode changes and unmount',

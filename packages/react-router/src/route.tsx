@@ -1,26 +1,16 @@
-import {
-  BaseRootRoute,
-  BaseRoute,
-  BaseRouteApi,
-  notFound,
-} from '@tanstack/router-core'
+import { BaseRootRoute, BaseRoute, BaseRouteApi } from '@tanstack/router-core'
 import React from 'react'
-import { useLoaderData } from './useLoaderData'
-import { useLoaderDeps } from './useLoaderDeps'
-import { useParams } from './useParams'
-import { useSearch } from './useSearch'
 import { useNavigate } from './useNavigate'
-import { useMatch } from './useMatch'
-import { useRouteContext } from './useRouteContext'
+import { useMatchField } from './useMatch'
 import { useRouter } from './useRouter'
 import { Link } from './link'
 import type {
   AnyContext,
   AnyRoute,
+  AnyRouteMatch,
   AnyRouter,
   ConstrainLiteral,
   ErrorComponentProps,
-  NotFoundError,
   NotFoundRouteProps,
   Register,
   RegisteredRouter,
@@ -80,6 +70,34 @@ declare module '@tanstack/router-core' {
 }
 
 /**
+ * Gives a route object its hooks and its `Link`, all bound to `source`. They
+ * read the id when they run: a route gets its own when it joins the tree.
+ */
+export function bindRouteHooks(
+  target: any,
+  source: { id: any; fullPath?: string },
+) {
+  const bindField = (field?: keyof AnyRouteMatch) => (opts?: object) =>
+    useMatchField({ ...opts, from: source.id }, field)
+  // Only a route knows its path. It has none before it joins a tree.
+  const useFullPath = (): any =>
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- static per object
+    source.fullPath ?? useRouter().routesById[source.id]?.fullPath
+  const useBoundNavigate = () => useNavigate({ from: useFullPath() })
+
+  target.useMatch = bindField()
+  target.useRouteContext = bindField('context')
+  target.useSearch = bindField('search')
+  target.useParams = bindField('_strictParams')
+  target.useLoaderDeps = bindField('loaderDeps')
+  target.useLoaderData = bindField('loaderData')
+  target.useNavigate = useBoundNavigate
+  target.Link = React.forwardRef((props: any, ref: any) => (
+    <Link ref={ref} from={useFullPath() as never} {...props} />
+  ))
+}
+
+/**
  * Returns a route-specific API that exposes type-safe hooks pre-bound
  * to a single route ID. Useful for consuming a route's APIs from files
  * where the route object isn't directly imported (e.g. code-split files).
@@ -104,51 +122,19 @@ export class RouteApi<
    */
   constructor({ id }: { id: TId }) {
     super({ id })
+    bindRouteHooks(this, this)
   }
 
-  useMatch: UseMatchRoute<TId> = (opts) => {
-    return useMatch({ ...opts, from: this.id } as any) as any
-  }
-
-  useRouteContext: UseRouteContextRoute<TId> = (opts) => {
-    return useRouteContext({ ...(opts as any), from: this.id })
-  }
-
-  useSearch: UseSearchRoute<TId> = (opts) => {
-    return useSearch({ ...opts, from: this.id } as any)
-  }
-
-  useParams: UseParamsRoute<TId> = (opts) => {
-    return useParams({ ...opts, from: this.id } as any)
-  }
-
-  useLoaderDeps: UseLoaderDepsRoute<TId> = (opts) => {
-    return useLoaderDeps({ ...opts, from: this.id, strict: false } as any)
-  }
-
-  useLoaderData: UseLoaderDataRoute<TId> = (opts) => {
-    return useLoaderData({ ...opts, from: this.id, strict: false } as any)
-  }
-
-  useNavigate = (): UseNavigateResult<
+  declare useMatch: UseMatchRoute<TId>
+  declare useRouteContext: UseRouteContextRoute<TId>
+  declare useSearch: UseSearchRoute<TId>
+  declare useParams: UseParamsRoute<TId>
+  declare useLoaderDeps: UseLoaderDepsRoute<TId>
+  declare useLoaderData: UseLoaderDataRoute<TId>
+  declare useNavigate: () => UseNavigateResult<
     RouteTypesById<TRouter, TId>['fullPath']
-  > => {
-    const router = useRouter()
-    return useNavigate({ from: router.routesById[this.id as string].fullPath })
-  }
-
-  notFound = (opts?: NotFoundError) => {
-    return notFound({ routeId: this.id as string, ...opts })
-  }
-
-  Link: LinkComponentRoute<RouteTypesById<TRouter, TId>['fullPath']> =
-    React.forwardRef((props, ref: React.ForwardedRef<HTMLAnchorElement>) => {
-      const router = useRouter()
-      const fullPath = router.routesById[this.id as string].fullPath
-      return <Link ref={ref} from={fullPath as never} {...props} />
-    }) as unknown as LinkComponentRoute<
-      RouteTypesById<TRouter, TId>['fullPath']
-    >
+  >
+  declare Link: LinkComponentRoute<RouteTypesById<TRouter, TId>['fullPath']>
 }
 
 export class Route<
@@ -244,41 +230,17 @@ export class Route<
     >,
   ) {
     super(options)
+    bindRouteHooks(this, this)
   }
 
-  useMatch: UseMatchRoute<TId> = (opts) => {
-    return useMatch({ ...opts, from: this.id } as any) as any
-  }
-
-  useRouteContext: UseRouteContextRoute<TId> = (opts?) => {
-    return useRouteContext({ ...(opts as any), from: this.id })
-  }
-
-  useSearch: UseSearchRoute<TId> = (opts) => {
-    return useSearch({ ...opts, from: this.id } as any)
-  }
-
-  useParams: UseParamsRoute<TId> = (opts) => {
-    return useParams({ ...opts, from: this.id } as any)
-  }
-
-  useLoaderDeps: UseLoaderDepsRoute<TId> = (opts) => {
-    return useLoaderDeps({ ...opts, from: this.id } as any)
-  }
-
-  useLoaderData: UseLoaderDataRoute<TId> = (opts) => {
-    return useLoaderData({ ...opts, from: this.id } as any)
-  }
-
-  useNavigate = (): UseNavigateResult<TFullPath> => {
-    return useNavigate({ from: this.fullPath })
-  }
-
-  Link: LinkComponentRoute<TFullPath> = React.forwardRef(
-    (props, ref: React.ForwardedRef<HTMLAnchorElement>) => {
-      return <Link ref={ref} from={this.fullPath as never} {...props} />
-    },
-  ) as unknown as LinkComponentRoute<TFullPath>
+  declare useMatch: UseMatchRoute<TId>
+  declare useRouteContext: UseRouteContextRoute<TId>
+  declare useSearch: UseSearchRoute<TId>
+  declare useParams: UseParamsRoute<TId>
+  declare useLoaderDeps: UseLoaderDepsRoute<TId>
+  declare useLoaderData: UseLoaderDataRoute<TId>
+  declare useNavigate: () => UseNavigateResult<TFullPath>
+  declare Link: LinkComponentRoute<TFullPath>
 }
 
 /**
@@ -501,41 +463,17 @@ export class RootRoute<
     >,
   ) {
     super(options)
+    bindRouteHooks(this, this)
   }
 
-  useMatch: UseMatchRoute<RootRouteId> = (opts) => {
-    return useMatch({ ...opts, from: this.id } as any) as any
-  }
-
-  useRouteContext: UseRouteContextRoute<RootRouteId> = (opts) => {
-    return useRouteContext({ ...(opts as any), from: this.id })
-  }
-
-  useSearch: UseSearchRoute<RootRouteId> = (opts) => {
-    return useSearch({ ...opts, from: this.id } as any)
-  }
-
-  useParams: UseParamsRoute<RootRouteId> = (opts) => {
-    return useParams({ ...opts, from: this.id } as any)
-  }
-
-  useLoaderDeps: UseLoaderDepsRoute<RootRouteId> = (opts) => {
-    return useLoaderDeps({ ...opts, from: this.id } as any)
-  }
-
-  useLoaderData: UseLoaderDataRoute<RootRouteId> = (opts) => {
-    return useLoaderData({ ...opts, from: this.id } as any)
-  }
-
-  useNavigate = (): UseNavigateResult<'/'> => {
-    return useNavigate({ from: this.fullPath })
-  }
-
-  Link: LinkComponentRoute<'/'> = React.forwardRef(
-    (props, ref: React.ForwardedRef<HTMLAnchorElement>) => {
-      return <Link ref={ref} from={this.fullPath} {...props} />
-    },
-  ) as unknown as LinkComponentRoute<'/'>
+  declare useMatch: UseMatchRoute<RootRouteId>
+  declare useRouteContext: UseRouteContextRoute<RootRouteId>
+  declare useSearch: UseSearchRoute<RootRouteId>
+  declare useParams: UseParamsRoute<RootRouteId>
+  declare useLoaderDeps: UseLoaderDepsRoute<RootRouteId>
+  declare useLoaderData: UseLoaderDataRoute<RootRouteId>
+  declare useNavigate: () => UseNavigateResult<'/'>
+  declare Link: LinkComponentRoute<'/'>
 }
 
 /**
