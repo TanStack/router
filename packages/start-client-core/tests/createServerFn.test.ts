@@ -161,10 +161,12 @@ describe('flattenMiddlewares', () => {
   })
 
   test('throws for nesting deeper than the limit', () => {
-    const looped = createMiddleware({ type: 'function' })
-    looped.middleware([looped])
+    let nested = createMiddleware({ type: 'function' })
+    for (let i = 0; i < 4; i++) {
+      nested = createMiddleware({ type: 'function' }).middleware([nested])
+    }
 
-    expect(() => flattenMiddlewares([looped], 3)).toThrow(
+    expect(() => flattenMiddlewares([nested], 3)).toThrow(
       'Middleware nesting depth exceeded maximum of 3. Check for circular references.',
     )
   })
