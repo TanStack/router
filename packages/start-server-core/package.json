@@ -30,7 +30,7 @@
     "test:perf": "NODE_ENV=production vitest bench --config vitest.bench.config.ts",
     "test:eslint": "eslint ./src",
     "test:types": "tsc",
-    "test:build": "publint --strict && attw --ignore-rules no-resolution --pack .",
+    "test:build": "publint --strict && attw --ignore-rules no-resolution --pack . && node ../../scripts/check-published-types.mjs",
     "build": "tsdown"
   },
   "nx": {
