@@ -85,4 +85,19 @@ test.describe('SPA mode', () => {
       },
     })
   })
+
+  test('the shell only has the head tags of the root', async ({
+    page,
+    request,
+  }) => {
+    const shell = await (await request.get('/')).text()
+    expect(shell).toContain('<title>SPA Mode E2E Test</title>')
+    expect(shell).not.toContain('The start page')
+
+    await page.goto('/')
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+      'content',
+      'The start page',
+    )
+  })
 })

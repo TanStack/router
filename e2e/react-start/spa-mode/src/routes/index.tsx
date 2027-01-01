@@ -1,6 +1,9 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/')({
+  head: () => ({
+    meta: [{ name: 'description', content: 'The start page' }],
+  }),
   component: Home,
 })
 
