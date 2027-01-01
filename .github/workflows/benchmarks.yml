@@ -95,11 +95,15 @@ jobs:
           # Valgrind gives every process the same random numbers, so each shard
           # gets its own seed. Otherwise Vite's and Vitest's temporary files can
           # share a name, and one shard deletes or overwrites another one's file.
+          # The seed also decides where V8 puts its heap. With seed 2, a block can
+          # cross the address limit that Valgrind has on arm64, which crashed some
+          # jobs. Seeds 10 to 40 avoid that until CodSpeed raises the limit:
+          # https://github.com/CodSpeedHQ/valgrind-codspeed/pull/82
           run: >-
             seq 4 |
             NODE_ENV=production WITH_INSTRUMENTATION=1
             xargs -P 4 -I {}
-            node --random-seed={} ./node_modules/vitest/vitest.mjs
+            node --random-seed={}0 ./node_modules/vitest/vitest.mjs
             bench --run --mode benchmark
             --config ./vitest.${{ matrix.framework }}.config.ts --shard={}/4
 
@@ -159,7 +163,7 @@ jobs:
             seq 4 |
             NODE_ENV=production WITH_INSTRUMENTATION=1
             xargs -P 4 -I {}
-            node --random-seed={} ./node_modules/vitest/vitest.mjs
+            node --random-seed={}0 ./node_modules/vitest/vitest.mjs
             bench --run --mode benchmark --shard={}/4
 
   # Keep [walltime] out of the default baseline and ordinary PR comparisons.
