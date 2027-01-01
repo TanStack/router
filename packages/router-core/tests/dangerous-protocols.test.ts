@@ -849,6 +849,18 @@ describe('integration test on Router', () => {
       expect(() => router.resolveRedirect(redir)).not.toThrow()
     }
   })
+  it('keeps the default protocols when an update leaves the allowlist undefined', () => {
+    const router = createTestRouter({ routeTree: new BaseRootRoute() })
+    router.update({ protocolAllowlist: undefined })
+
+    const redirected = router.resolveRedirect(
+      redirect({ href: 'https://example.com/' }),
+    )
+    expect(redirected.options.href).toBe('https://example.com/')
+    expect(() =>
+      router.resolveRedirect(redirect({ href: 'javascript:alert(1)' })),
+    ).toThrow(/Redirect blocked: unsafe protocol/)
+  })
   it('should block weird protocols not in the allowlist', () => {
     const router = createTestRouter({
       routeTree: new BaseRootRoute(),
