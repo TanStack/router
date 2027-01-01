@@ -7,22 +7,26 @@ import {
   load as coreLoad,
   withHydrationRenderer,
 } from '@tanstack/start-client-core/hydration'
+import { hydrateWhenAttribute } from '@tanstack/start-client-core/hydration/constants'
 import { renderServerBoundary } from './renderServerBoundary'
 import type { HydrationPrefetchStrategy } from '@tanstack/start-client-core/hydration'
 import type { HydrateProps, ReactHydrationStrategy } from '../Hydrate'
 
 function HydratedBoundary(props: {
+  markerRef: React.RefObject<HTMLDivElement | null>
   onHydrated?: () => void
   children: React.ReactNode
 }) {
-  const { onHydrated, children } = props
+  const { markerRef, onHydrated, children } = props
   const didHydrateRef = React.useRef(false)
 
   React.useEffect(() => {
     if (didHydrateRef.current) return
     didHydrateRef.current = true
     onHydrated?.()
-  }, [onHydrated])
+    // From the server HTML of a `when` function, which holds back clicks
+    markerRef.current?.removeAttribute(hydrateWhenAttribute)
+  }, [markerRef, onHydrated])
 
   return children as React.JSX.Element
 }
@@ -33,10 +37,13 @@ export function LoadHydrate(props: HydrateProps): React.JSX.Element {
     return renderServerBoundary(props.children, props.fallback ?? null)
   }
 
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+  const markerRef = React.useRef<HTMLDivElement | null>(null)
+
   return (
-    <div>
+    <div ref={markerRef} suppressHydrationWarning>
       <React.Suspense fallback={props.fallback ?? null}>
-        <HydratedBoundary onHydrated={props.onHydrated}>
+        <HydratedBoundary markerRef={markerRef} onHydrated={props.onHydrated}>
           {props.children}
         </HydratedBoundary>
       </React.Suspense>

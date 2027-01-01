@@ -14,6 +14,7 @@ import { Route as ComponentsRouteImport } from './routes/components'
 import { Route as CssRouteImport } from './routes/css'
 import { Route as EnhancedRouteImport } from './routes/enhanced'
 import { Route as ImportedRouteImport } from './routes/imported'
+import { Route as InteractionRouteImport } from './routes/interaction'
 import { Route as ScrollRestorationRouteImport } from './routes/scroll-restoration'
 
 const IndexRoute = IndexRouteImport.update({
@@ -41,6 +42,11 @@ const ImportedRoute = ImportedRouteImport.update({
   path: '/imported',
   getParentRoute: () => rootRouteImport,
 } as any)
+const InteractionRoute = InteractionRouteImport.update({
+  id: '/interaction',
+  path: '/interaction',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ScrollRestorationRoute = ScrollRestorationRouteImport.update({
   id: '/scroll-restoration',
   path: '/scroll-restoration',
@@ -53,6 +59,7 @@ export interface FileRoutesByFullPath {
   '/css': typeof CssRoute
   '/enhanced': typeof EnhancedRoute
   '/imported': typeof ImportedRoute
+  '/interaction': typeof InteractionRoute
   '/scroll-restoration': typeof ScrollRestorationRoute
 }
 export interface FileRoutesByTo {
@@ -61,6 +68,7 @@ export interface FileRoutesByTo {
   '/css': typeof CssRoute
   '/enhanced': typeof EnhancedRoute
   '/imported': typeof ImportedRoute
+  '/interaction': typeof InteractionRoute
   '/scroll-restoration': typeof ScrollRestorationRoute
 }
 export interface FileRoutesById {
@@ -70,6 +78,7 @@ export interface FileRoutesById {
   '/css': typeof CssRoute
   '/enhanced': typeof EnhancedRoute
   '/imported': typeof ImportedRoute
+  '/interaction': typeof InteractionRoute
   '/scroll-restoration': typeof ScrollRestorationRoute
 }
 export interface FileRouteTypes {
@@ -80,6 +89,7 @@ export interface FileRouteTypes {
     | '/css'
     | '/enhanced'
     | '/imported'
+    | '/interaction'
     | '/scroll-restoration'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -88,6 +98,7 @@ export interface FileRouteTypes {
     | '/css'
     | '/enhanced'
     | '/imported'
+    | '/interaction'
     | '/scroll-restoration'
   id:
     | '__root__'
@@ -96,6 +107,7 @@ export interface FileRouteTypes {
     | '/css'
     | '/enhanced'
     | '/imported'
+    | '/interaction'
     | '/scroll-restoration'
   fileRoutesById: FileRoutesById
 }
@@ -105,6 +117,7 @@ export interface RootRouteChildren {
   CssRoute: typeof CssRoute
   EnhancedRoute: typeof EnhancedRoute
   ImportedRoute: typeof ImportedRoute
+  InteractionRoute: typeof InteractionRoute
   ScrollRestorationRoute: typeof ScrollRestorationRoute
 }
 
@@ -145,6 +158,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ImportedRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/interaction': {
+      id: '/interaction'
+      path: '/interaction'
+      fullPath: '/interaction'
+      preLoaderRoute: typeof InteractionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/scroll-restoration': {
       id: '/scroll-restoration'
       path: '/scroll-restoration'
@@ -161,6 +181,7 @@ const rootRouteChildren: RootRouteChildren = {
   CssRoute: CssRoute,
   EnhancedRoute: EnhancedRoute,
   ImportedRoute: ImportedRoute,
+  InteractionRoute: InteractionRoute,
   ScrollRestorationRoute: ScrollRestorationRoute,
 }
 export const routeTree = rootRouteImport

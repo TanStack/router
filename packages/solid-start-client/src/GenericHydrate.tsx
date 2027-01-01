@@ -4,6 +4,7 @@ import { Dynamic } from 'solid-js/web'
 import { useHydrated } from '@tanstack/solid-router'
 import { isServer } from '@tanstack/router-core/isServer'
 import {
+  hydrateCopyAttribute,
   hydrateIdAttribute,
   hydrateWhenAttribute,
 } from '@tanstack/start-client-core/hydration/constants'
@@ -13,12 +14,16 @@ import {
   getOrCreateGate,
   onGateResolve,
   releaseGate,
+  resolveDynamicMarker,
   retainGate,
   runHydrationStrategyCleanup,
   saveFallbackHtml,
   waitForHydrationPrefetchStrategy,
 } from '@tanstack/start-client-core/hydration/runtime'
-import { listenForDelegatedHydrationIntent } from '@tanstack/start-client-core/hydration'
+import {
+  getPress,
+  listenForHydrationIntent,
+} from '@tanstack/start-client-core/hydration'
 import type {
   HydrationRuntimeContext,
   HydrationStrategy,
@@ -28,7 +33,9 @@ import type { HydrationGateRecord } from '@tanstack/start-client-core/hydration/
 import type { InternalHydrateProps } from './Hydrate'
 import type { DynamicProps } from 'solid-js/web'
 
-type HydrationFallbackDynamicProps = DynamicProps<'div'>
+type HydrationFallbackDynamicProps = DynamicProps<'div'> & {
+  [hydrateCopyAttribute]: string
+}
 type HydrationMarkerDynamicProps = DynamicProps<'div'> & {
   [hydrateIdAttribute]: string
   [hydrateWhenAttribute]: HydrationWhen
@@ -49,15 +56,23 @@ const dynamicHydrateStrategy = {
   _d: () => true,
 } satisfies HydrationStrategy<typeof dynamicType, false>
 
+// Not in `interaction()`, because the code of a nested boundary can load later
+// than its server HTML gets clicked.
+if (
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+  !(isServer ?? typeof window === 'undefined')
+) {
+  listenForHydrationIntent()
+}
+
 function shouldDeferHydration(strategy: HydrationStrategy) {
   return strategy._d ? strategy._d() : strategy._t !== 'load'
 }
 
 /* @__NO_SIDE_EFFECTS__ */
 function HydratedBoundary(props: {
-  id: string
   onHydrated?: () => void
-  onStrategyHydrated?: (id: string) => void
+  onStrategyHydrated: () => void
   children: Solid.JSX.Element
 }) {
   let didHydrate = false
@@ -66,7 +81,7 @@ function HydratedBoundary(props: {
     if (didHydrate) return
     didHydrate = true
     props.onHydrated?.()
-    props.onStrategyHydrated?.(props.id)
+    props.onStrategyHydrated()
   })
 
   return props.children
@@ -172,6 +187,7 @@ export function GenericHydrate(props: InternalHydrateProps) {
     const currentHydrateType = currentHydrateStrategy._t!
     gate.when = currentHydrateType
     if (markerElement) {
+      resolveDynamicMarker(markerElement, currentHydrateStrategy)
       saveFallbackHtml(id, markerElement)
     }
 
@@ -241,7 +257,10 @@ export function GenericHydrate(props: InternalHydrateProps) {
     let disposed = false
 
     const resolveBoundary = () => {
-      setReady(true)
+      // The server HTML stays until the children can replace it.
+      void Promise.resolve(props.p?.())
+        .then(getPress)
+        .then(() => setReady(true))
     }
 
     const cleanup = () => {
@@ -292,16 +311,6 @@ export function GenericHydrate(props: InternalHydrateProps) {
     addCleanup(
       runHydrationStrategyCleanup(currentHydrateStrategy._s?.(context)),
     )
-
-    if (currentHydrateStrategy._t !== 'interaction') {
-      addCleanup(
-        runHydrationStrategyCleanup(
-          markerElement
-            ? listenForDelegatedHydrationIntent(markerElement, context)
-            : undefined,
-        ),
-      )
-    }
   })
 
   Solid.createRenderEffect(() => {
@@ -328,7 +337,11 @@ export function GenericHydrate(props: InternalHydrateProps) {
       markerElement = element
     },
     [hydrateIdAttribute]: id,
-    [hydrateWhenAttribute]: markerHydrateType,
+    // A client-only mount renders right away, except `never()`
+    [hydrateWhenAttribute]:
+      shouldPreserveServerHTML || initialHydrateType === 'never'
+        ? markerHydrateType
+        : 'load',
     ...markerAttributes,
   }
   const fallback = () => {
@@ -339,6 +352,7 @@ export function GenericHydrate(props: InternalHydrateProps) {
 
     const fallbackProps: HydrationFallbackDynamicProps = {
       component: 'div',
+      [hydrateCopyAttribute]: '',
       style: { display: 'contents' },
       innerHTML: html,
     }
@@ -359,12 +373,10 @@ export function GenericHydrate(props: InternalHydrateProps) {
         <Solid.Suspense fallback={fallback()}>
           <Solid.Show when={ready()} fallback={fallback()}>
             <HydratedBoundary
-              id={id}
               onHydrated={props.onHydrated}
-              onStrategyHydrated={(id) => {
+              onStrategyHydrated={() =>
                 markerElement?.removeAttribute(hydrateWhenAttribute)
-                initialHydrateStrategy._o?.(id)
-              }}
+              }
             >
               {props.children}
             </HydratedBoundary>

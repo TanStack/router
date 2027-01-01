@@ -42,7 +42,6 @@ export type HydrationRuntimeContext = {
   element: Element | null
   gate?: HydrationRuntimeGate
   prefetch?: () => void
-  delegated?: boolean
 }
 
 export type HydrationStrategyTypes<
@@ -61,7 +60,6 @@ export type HydrationStrategy<
   readonly '~types'?: HydrationStrategyTypes<TWhen, TCanPrefetch>
   _d?: () => boolean
   _s?: (context: HydrationRuntimeContext) => void | (() => void)
-  _o?: (id: string) => void
   _a?: () => HydrationMarkerAttributes | undefined
 }
 

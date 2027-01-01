@@ -22,6 +22,9 @@ import {
 } from '../hydration'
 import type { HydrateProps, HydrationPrefetchStrategy } from '../Hydrate'
 
+// Without focus in the document, jsdom's `:hover` matches every element
+document.hasFocus = () => true
+
 const InternalHydrate = Hydrate as React.ComponentType<
   HydrateProps & { p?: () => Promise<void>; h?: string }
 >
@@ -130,9 +133,10 @@ async function renderAsync(ui: React.ReactElement) {
 }
 
 async function hydrateFromServer(ui: React.ReactElement) {
+  const browserWindow = window
   vi.stubGlobal('window', undefined)
   const html = renderToString(ui)
-  vi.unstubAllGlobals()
+  vi.stubGlobal('window', browserWindow)
 
   const container = document.createElement('div')
   document.body.append(container)
@@ -979,5 +983,412 @@ describe('Hydrate', () => {
       actEnvironment.IS_REACT_ACT_ENVIRONMENT = wasActEnvironment
     }
     expect(failed).toEqual([])
+  })
+})
+
+describe('interactions while an island is not hydrated yet', () => {
+  function Toolbar(props: { onAction: (action: string) => void }) {
+    return (
+      <div onClick={() => props.onAction('toolbar')}>
+        <button onClick={() => props.onAction('delete')}>
+          <span>x</span>
+          <span data-testid="delete">Delete</span>
+        </button>
+        <button data-testid="cancel" onClick={() => props.onAction('cancel')}>
+          Cancel
+        </button>
+        <input data-testid="input" />
+      </div>
+    )
+  }
+
+  // Suspends in the browser until `load` is called, like a split child.
+  function createChunk() {
+    let loaded = false
+    let resolve!: () => void
+    const promise = new Promise<void>((resolvePromise) => {
+      resolve = resolvePromise
+    })
+    return {
+      load: () =>
+        act(async () => {
+          loaded = true
+          resolve()
+        }),
+      Chunk: (props: { children: React.ReactNode }) => {
+        if (!loaded && typeof window !== 'undefined') {
+          throw promise
+        }
+        return props.children
+      },
+    }
+  }
+
+  function press(element: Element) {
+    fireEvent.pointerEnter(element)
+    fireEvent.pointerDown(element)
+    fireEvent.focusIn(element)
+    fireEvent.click(element)
+  }
+
+  it.each([
+    { name: 'default events', when: interaction() },
+    {
+      name: 'focusin and click',
+      when: interaction({ events: ['focusin', 'click'] }),
+    },
+    { name: 'click', when: interaction({ events: 'click' }) },
+    { name: 'pointerdown', when: interaction({ events: 'pointerdown' }) },
+    { name: 'a function', when: () => interaction() },
+  ])('replays each click once on its own button ($name)', async ({ when }) => {
+    const { load, Chunk } = createChunk()
+    const onAction = vi.fn()
+    const { container, root } = await hydrateFromServer(
+      <Hydrate when={when}>
+        <Chunk>
+          <Toolbar onAction={onAction} />
+        </Chunk>
+      </Hydrate>,
+    )
+
+    try {
+      await fireIntent(() => press(screen.getByTestId('cancel')))
+      await fireIntent(() => press(screen.getByTestId('delete')))
+      expect(onAction).not.toHaveBeenCalled()
+
+      await load()
+      await waitFor(() =>
+        expect(onAction.mock.calls.flat()).toEqual([
+          'cancel',
+          'toolbar',
+          'delete',
+          'toolbar',
+        ]),
+      )
+
+      fireEvent.click(screen.getByTestId('cancel'))
+      expect(onAction).toHaveBeenCalledTimes(6)
+    } finally {
+      await unmountHydratedRoot(root, container)
+    }
+  })
+
+  it.each([
+    { name: 'interaction()', outer: interaction() },
+    { name: 'idle()', outer: idle({ timeout: 60_000 }) },
+    { name: 'condition(false)', outer: condition(false) },
+  ])(
+    'replays a click on an island nested in $name through both islands',
+    async ({ outer }) => {
+      const outerChunk = createChunk()
+      const innerChunk = createChunk()
+      const onAction = vi.fn()
+      const { container, root } = await hydrateFromServer(
+        <Hydrate when={outer}>
+          <outerChunk.Chunk>
+            <div onClick={() => onAction('outer')}>
+              <Hydrate when={interaction({ events: 'click' })}>
+                <innerChunk.Chunk>
+                  <Toolbar onAction={onAction} />
+                </innerChunk.Chunk>
+              </Hydrate>
+            </div>
+          </outerChunk.Chunk>
+        </Hydrate>,
+      )
+
+      try {
+        await fireIntent(() => press(screen.getByTestId('cancel')))
+        await outerChunk.load()
+        expect(onAction).not.toHaveBeenCalled()
+
+        await innerChunk.load()
+        await waitFor(() =>
+          expect(onAction.mock.calls.flat()).toEqual([
+            'cancel',
+            'toolbar',
+            'outer',
+          ]),
+        )
+      } finally {
+        await unmountHydratedRoot(root, container)
+      }
+    },
+  )
+
+  it('hydrates an interaction() island in place', async () => {
+    const { load, Chunk } = createChunk()
+    const onAction = vi.fn()
+    const { container, root } = await hydrateFromServer(
+      <Hydrate when={interaction()}>
+        <Chunk>
+          <Toolbar onAction={onAction} />
+        </Chunk>
+      </Hydrate>,
+    )
+
+    try {
+      const input = screen.getByTestId<HTMLInputElement>('input')
+      await act(async () => {
+        expect(fireEvent.pointerDown(input)).toBe(true)
+        input.focus()
+        input.value = 'typed'
+      })
+      await load()
+
+      expect(screen.getByTestId('input')).toBe(input)
+      expect(document.activeElement).toBe(input)
+      expect(input.value).toBe('typed')
+    } finally {
+      await unmountHydratedRoot(root, container)
+    }
+  })
+
+  it.each(['props', 'context'])(
+    'replays a click after new %s replaced the pending server HTML',
+    async (update) => {
+      const { load, Chunk } = createChunk()
+      const onAction = vi.fn()
+      const Label = React.createContext('')
+      function LabelledToolbar() {
+        const label = React.useContext(Label)
+        return <Toolbar onAction={(action) => onAction(label, action)} />
+      }
+      const renderIsland = () => (
+        <Hydrate when={interaction()}>
+          <Chunk>
+            <LabelledToolbar />
+          </Chunk>
+        </Hydrate>
+      )
+      const island = renderIsland()
+      const app = (label: string) => (
+        <Label.Provider value={label}>
+          {update === 'context' ? island : renderIsland()}
+        </Label.Provider>
+      )
+      const { container, root } = await hydrateFromServer(app('first'))
+
+      try {
+        const cancel = screen.getByTestId('cancel')
+        await fireIntent(() => press(cancel))
+        await act(async () => root.render(app('second')))
+        expect(cancel.isConnected).toBe(false)
+        await fireIntent(() => press(screen.getByTestId('delete')))
+        await load()
+
+        await waitFor(() =>
+          expect(onAction.mock.calls).toEqual([
+            ['second', 'cancel'],
+            ['second', 'toolbar'],
+            ['second', 'delete'],
+            ['second', 'toolbar'],
+          ]),
+        )
+      } finally {
+        await unmountHydratedRoot(root, container)
+      }
+    },
+  )
+
+  it('keeps a pressed copy of the server HTML until its click', async () => {
+    const { load, Chunk } = createChunk()
+    const onAction = vi.fn()
+    const renderIsland = () => (
+      <Hydrate when={interaction()}>
+        <Chunk>
+          <Toolbar onAction={onAction} />
+        </Chunk>
+      </Hydrate>
+    )
+    const { container, root } = await hydrateFromServer(renderIsland())
+
+    try {
+      const original = screen.getByTestId('cancel')
+      await act(async () => root.render(renderIsland()))
+      const copy = screen.getByTestId('cancel')
+      expect(copy).not.toBe(original)
+
+      await fireIntent(() => {
+        fireEvent.pointerEnter(copy)
+        fireEvent.pointerDown(copy)
+      })
+      await load()
+      expect(screen.getByTestId('cancel')).toBe(copy)
+
+      await fireIntent(() => fireEvent.click(copy))
+      await waitFor(() =>
+        expect(onAction.mock.calls.flat()).toEqual(['cancel', 'toolbar']),
+      )
+      expect(copy.isConnected).toBe(false)
+    } finally {
+      await unmountHydratedRoot(root, container)
+    }
+  })
+
+  it.each([
+    { name: 'default events', when: interaction() },
+    { name: 'click', when: interaction({ events: 'click' }) },
+  ])('focuses a clicked input that got replaced ($name)', async ({ when }) => {
+    const { load, Chunk } = createChunk()
+    const onFocus = vi.fn()
+    const renderIsland = () => (
+      <Hydrate when={when}>
+        <Chunk>
+          <input data-testid="input" onFocus={onFocus} />
+        </Chunk>
+      </Hydrate>
+    )
+    const { container, root } = await hydrateFromServer(renderIsland())
+
+    try {
+      await act(async () => root.render(renderIsland()))
+      const copy = screen.getByTestId('input')
+      await fireIntent(() => {
+        fireEvent.pointerDown(copy)
+        copy.focus()
+        fireEvent.click(copy)
+      })
+      await load()
+
+      await waitFor(() =>
+        expect(document.activeElement).toBe(screen.getByTestId('input')),
+      )
+      expect(copy.isConnected).toBe(false)
+      expect(onFocus).toHaveBeenCalledTimes(1)
+    } finally {
+      await unmountHydratedRoot(root, container)
+    }
+  })
+
+  it('leaves a click that opens a link in a new tab to the browser', async () => {
+    const { load, Chunk } = createChunk()
+    const onClick = vi.fn()
+    const { container, root } = await hydrateFromServer(
+      <Hydrate when={interaction({ events: 'click' })}>
+        <Chunk>
+          <a href="#link" data-testid="link" onClick={onClick}>
+            link
+          </a>
+          <InteractiveChild />
+        </Chunk>
+      </Hydrate>,
+    )
+
+    try {
+      const link = screen.getByTestId('link')
+      await fireIntent(() =>
+        expect(fireEvent.click(link, { metaKey: true })).toBe(true),
+      )
+      await load()
+      await waitFor(() =>
+        expect(screen.getByTestId('child').getAttribute('data-hydrated')).toBe(
+          'true',
+        ),
+      )
+      expect(onClick).not.toHaveBeenCalled()
+    } finally {
+      await unmountHydratedRoot(root, container)
+    }
+  })
+
+  it('leaves the fallback of a client-only mount interactive', async () => {
+    const { Chunk } = createChunk()
+    const onCancel = vi.fn()
+    await renderAsync(
+      <Hydrate
+        when={interaction()}
+        fallback={
+          <button data-testid="cancel" onClick={onCancel}>
+            Cancel
+          </button>
+        }
+      >
+        <Chunk>child</Chunk>
+      </Hydrate>,
+    )
+
+    fireEvent.click(screen.getByTestId('cancel'))
+    expect(onCancel).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    { name: 'never()', when: never() },
+    { name: '() => never()', when: () => never() },
+  ])('leaves links in $name to the browser', async ({ when }) => {
+    const { container, root } = await hydrateFromServer(
+      <Hydrate when={when}>
+        <a href="#one" data-testid="link">
+          link
+        </a>
+        <Hydrate when={interaction()}>
+          <a href="#two" data-testid="nested-link">
+            nested link
+          </a>
+        </Hydrate>
+      </Hydrate>,
+    )
+
+    try {
+      expect(fireEvent.click(screen.getByTestId('link'))).toBe(true)
+      expect(fireEvent.click(screen.getByTestId('nested-link'))).toBe(true)
+    } finally {
+      await unmountHydratedRoot(root, container)
+    }
+  })
+
+  it.each([
+    { name: 'load', when: () => load() },
+    { name: 'visible', when: () => visible() },
+  ])('hands clicks to a function that returns $name()', async ({ when }) => {
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(private notify: (entries: Array<unknown>) => void) {}
+        observe() {
+          this.notify([{ isIntersecting: true }])
+        }
+        disconnect() {}
+      },
+    )
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const onAction = vi.fn()
+    const { container, root } = await hydrateFromServer(
+      <Hydrate when={when}>
+        <Toolbar onAction={onAction} />
+      </Hydrate>,
+    )
+
+    try {
+      expect(consoleError).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByTestId('cancel'))
+      expect(onAction.mock.calls.flat()).toEqual(['cancel', 'toolbar'])
+    } finally {
+      consoleError.mockRestore()
+      await unmountHydratedRoot(root, container)
+    }
+  })
+
+  it('prefetches on an interaction that does not hydrate the island', async () => {
+    const preload = vi.fn(() => Promise.resolve())
+    const { container, root } = await hydrateFromServer(
+      <InternalHydrate
+        when={interaction({ events: 'click' })}
+        prefetch={interaction({ events: 'focusin' })}
+        p={preload}
+      >
+        <InteractiveChild />
+      </InternalHydrate>,
+    )
+
+    try {
+      await fireIntent(() => fireEvent.focusIn(screen.getByTestId('child')))
+      expect(preload).toHaveBeenCalledTimes(1)
+      expect(screen.getByTestId('child').getAttribute('data-hydrated')).toBe(
+        'false',
+      )
+    } finally {
+      await unmountHydratedRoot(root, container)
+    }
   })
 })

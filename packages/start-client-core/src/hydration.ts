@@ -10,18 +10,23 @@ export {
 export const hydrateIdSelector = `[${hydrateIdAttribute}]`
 export { idle } from './hydration/idle'
 export type { IdleHydrationOptions } from './hydration/idle'
-export { interaction } from './hydration/interaction'
+export {
+  getCopy,
+  getPress,
+  interaction,
+  listenForHydrationIntent,
+} from './hydration/interaction'
 export { load } from './hydration/load'
 export { media } from './hydration/media'
 export { never } from './hydration/never'
 export {
-  clearResolvedGateIdsInMarker,
   createResolvedGate,
   getFallbackHtml,
   getMarkerGate,
   getOrCreateGate,
   onGateResolve,
   releaseGate,
+  resolveDynamicMarker,
   resolveHydrationMarker,
   retainGate,
   runHydrationStrategyCleanup,
@@ -30,7 +35,6 @@ export {
 } from './hydration/runtime'
 export { withHydrationRenderer } from './hydration/renderer'
 export { visible } from './hydration/visible'
-export { listenForDelegatedHydrationIntent } from './hydration/interaction'
 export type { VisibleHydrationOptions } from './hydration/visible'
 export type { HydrationGateRecord } from './hydration/runtime'
 export type { HydrationStrategyWithRenderer } from './hydration/renderer'

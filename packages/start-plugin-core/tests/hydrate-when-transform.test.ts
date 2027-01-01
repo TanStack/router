@@ -265,7 +265,7 @@ const props = { when: true, fallback: <p>server-fallback</p> }`,
     )
     expect(result?.code).toContain('tss-hydrate=')
     expect(result?.code).toContain('h=')
-    expect(result?.code).not.toContain('p=')
+    expect(result?.code).toContain('p={_H0_preload}')
   })
 
   test('rejects function-as-children unless the boundary opts out of splitting', () => {

@@ -3,10 +3,9 @@ import type {
   HydrationPrefetchStrategy,
   HydrationPrefetchWaitReason,
   HydrationRuntimeGate,
+  HydrationStrategy,
   HydrationWhen,
 } from './types'
-
-const hydrateIdSelector = `[${hydrateIdAttribute}]`
 
 export type HydrationGateRecord = HydrationRuntimeGate & {
   id: string
@@ -184,18 +183,22 @@ export function resolveHydrationMarker(marker: Element) {
   resolvedGateIds.add(id)
 }
 
-export function clearResolvedGateIdsInMarker(marker: Element) {
-  const ownId = marker.getAttribute(hydrateIdAttribute)
-  if (ownId) {
-    resolvedGateIds.delete(ownId)
+/**
+ * Replaces `dynamic` in the server HTML by the strategy the `when` function
+ * returned. Without effect on hydrated and on client-only boundaries.
+ */
+export function resolveDynamicMarker(
+  marker: Element,
+  strategy: HydrationStrategy,
+) {
+  if (marker.getAttribute(hydrateWhenAttribute) !== 'dynamic') {
+    return
   }
-
-  marker.querySelectorAll(hydrateIdSelector).forEach((childMarker) => {
-    const childId = childMarker.getAttribute(hydrateIdAttribute)
-    if (childId) {
-      resolvedGateIds.delete(childId)
-    }
-  })
+  const attributes = strategy._a?.()
+  for (const name in attributes) {
+    marker.setAttribute(name, attributes[name]!)
+  }
+  marker.setAttribute(hydrateWhenAttribute, strategy._t!)
 }
 
 export function saveFallbackHtml(id: string, element: Element) {
