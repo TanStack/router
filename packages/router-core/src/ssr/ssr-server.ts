@@ -18,7 +18,10 @@ import {
   SSR_SERIALIZATION_SCOPE_ID,
   createHydrationScripts,
 } from './hydrationScripts'
-import { dehydrateSsrMatchId } from './ssr-match-id'
+import {
+  dehydrateSsrManifestRouteId,
+  dehydrateSsrMatchId,
+} from './ssr-match-id'
 import { disposeSsrResponse } from './handlerCallback'
 import { defaultStreaming } from './streaming'
 import { ssrSerovalPlugins } from './serializer/seroval-plugins.ssr'
@@ -544,6 +547,12 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
             : undefined,
           preparedManifest.routes,
           opts?.requestAssets,
+        )
+        manifestToDehydrate.routes = Object.fromEntries(
+          Object.entries(manifestToDehydrate.routes).map(([id, route]) => [
+            dehydrateSsrManifestRouteId(id),
+            route,
+          ]),
         )
       }
       const dehydratedRouter: DehydratedRouter = {
