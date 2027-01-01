@@ -213,7 +213,7 @@ export const MatchInner = React.memo(function MatchInnerImpl({
       params: match._strictParams,
       search: match._strictSearch,
     })
-    return remountDeps ? JSON.stringify(remountDeps) : undefined
+    return JSON.stringify(remountDeps)
   }, [
     routeId,
     match.loaderDeps,
