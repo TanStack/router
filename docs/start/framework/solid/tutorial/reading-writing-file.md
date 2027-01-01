@@ -317,25 +317,27 @@ In this code:
 
 ### Step 2.2: Adding a Form to Add Jokes to our JSON File
 
-Now, let's modify our home page to display jokes and provide a form to add new ones. Let's create a new component called `JokeForm.jsx` and add the following form to it:
+Now, let's modify our home page to display jokes and provide a form to add new ones. Let's create a new component called `JokeForm.tsx` and add the following form to it:
 
 ```tsx
 // src/components/JokeForm.tsx
-import { createSignal } from 'solid'
-import { useRouter } from '@tanstack/solid-router'
-import { addJoke } from '../serverActions/jokesActions'
+import { createSignal } from 'solid-js'
 
 export function JokeForm() {
-  const router = useRouter()
   const [question, setQuestion] = createSignal('')
   const [answer, setAnswer] = createSignal('')
-  const [isSubmitting, setIsSubmitting] = createSignal(false)
-  const [error, setError] = createSignal<string | null>(null)
+  const [isSubmitting] = createSignal(false)
+  const [error] = createSignal<string | null>(null)
+
+  const handleSubmit = (event: SubmitEvent) => {
+    event.preventDefault()
+    // Submit the joke in the next step.
+  }
 
   return (
     <form onSubmit={handleSubmit} class="mb-8">
-      {error && (
-        <div class="bg-red-100 text-red-700 p-2 rounded mb-4">{error}</div>
+      {error() && (
+        <div class="bg-red-100 text-red-700 p-2 rounded mb-4">{error()}</div>
       )}
 
       <div class="flex flex-col sm:flex-row gap-4 mb-8">
@@ -345,7 +347,7 @@ export function JokeForm() {
           placeholder="Enter joke question"
           class="w-full p-2 border rounded focus:ring focus:ring-blue-300 flex-1"
           value={question()}
-          onChange={(e) => setQuestion(e.target.value)}
+          onInput={(e) => setQuestion(e.currentTarget.value)}
           required
         />
 
@@ -355,7 +357,7 @@ export function JokeForm() {
           placeholder="Enter joke answer"
           class="w-full p-2 border rounded focus:ring focus:ring-blue-300 flex-1 py-4"
           value={answer()}
-          onChange={(e) => setAnswer(e.target.value)}
+          onInput={(e) => setAnswer(e.currentTarget.value)}
           required
         />
 
@@ -378,7 +380,7 @@ Now, let's wire the form up to our `addJoke` server function in the `handleSubmi
 
 ```tsx
 //JokeForm.tsx
-import { createSignal } from 'solid'
+import { createSignal } from 'solid-js'
 import { useRouter } from '@tanstack/solid-router'
 import { addJoke } from '../serverActions/jokesActions'
 
@@ -389,12 +391,14 @@ export function JokeForm() {
   const [isSubmitting, setIsSubmitting] = createSignal(false)
   const [error, setError] = createSignal<string | null>(null)
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (event: SubmitEvent) => {
+    event.preventDefault()
     if (!question() || !answer() || isSubmitting()) return
     try {
+      setError(null)
       setIsSubmitting(true)
       await addJoke({
-        data: { question(), answer() },
+        data: { question: question(), answer: answer() },
       })
 
       // Clear form
@@ -413,8 +417,8 @@ export function JokeForm() {
 
   return (
     <form onSubmit={handleSubmit} class="mb-8">
-      {error && (
-        <div class="bg-red-100 text-red-700 p-2 rounded mb-4">{error}</div>
+      {error() && (
+        <div class="bg-red-100 text-red-700 p-2 rounded mb-4">{error()}</div>
       )}
       <div class="flex flex-col sm:flex-row gap-4 mb-8">
         <input
@@ -423,7 +427,7 @@ export function JokeForm() {
           placeholder="Enter joke question"
           class="w-full p-2 border rounded focus:ring focus:ring-blue-300 flex-1"
           value={question()}
-          onChange={(e) => setQuestion(e.target.value)}
+          onInput={(e) => setQuestion(e.currentTarget.value)}
           required
         />
         <input
@@ -432,7 +436,7 @@ export function JokeForm() {
           placeholder="Enter joke answer"
           class="w-full p-2 border rounded focus:ring focus:ring-blue-300 flex-1 py-4"
           value={answer()}
-          onChange={(e) => setAnswer(e.target.value)}
+          onInput={(e) => setAnswer(e.currentTarget.value)}
           required
         />
         <button
