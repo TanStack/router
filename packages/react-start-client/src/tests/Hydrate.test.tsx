@@ -980,4 +980,29 @@ describe('Hydrate', () => {
     }
     expect(failed).toEqual([])
   })
+
+  it('keeps server HTML when a hidden Activity boundary renders again', async () => {
+    const app = (mode: 'visible' | 'hidden', tick: number) => (
+      <div data-tick={tick}>
+        <React.Activity mode={mode}>
+          <Hydrate when={interaction()}>
+            <p>Server HTML</p>
+          </Hydrate>
+        </React.Activity>
+      </div>
+    )
+    const { container, root } = await hydrateFromServer(app('visible', 0))
+
+    try {
+      expect(container.textContent).toContain('Server HTML')
+
+      await act(async () => root.render(app('hidden', 1)))
+      await act(async () => root.render(app('hidden', 2)))
+      await act(async () => root.render(app('visible', 3)))
+
+      expect(container.textContent).toContain('Server HTML')
+    } finally {
+      await unmountHydratedRoot(root, container)
+    }
+  })
 })
