@@ -1,7 +1,23 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import './setup.ts'
-import { setupNavigation, setupPreload, targets } from './navigation.ts'
+import {
+  setupNavigation,
+  setupNotFound,
+  setupPreload,
+  targets,
+} from './navigation.ts'
+
+test('not-found laps recover on the valid sibling', async (t) => {
+  const { router, hooks, run } = await setupNotFound()
+  t.after(() => router.history.destroy())
+  for (let lap = 0; lap < 2; lap++) {
+    hooks.beforeEach()
+    await run()
+    hooks.afterEach()
+    assert.equal(router.state.matches[2]?.loaderData, 'valid')
+  }
+})
 
 test('each lap revisits eight warm destinations and returns to the same project', async (t) => {
   const { router, hooks, run } = await setupNavigation()

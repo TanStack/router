@@ -13,6 +13,15 @@ import type { Component } from 'vue'
 
 const DOCTYPE = new TextEncoder().encode('<!DOCTYPE html>')
 
+// Vue reports unhandled setup/render errors to the app and may otherwise
+// resolve the render with an empty comment where the component failed.
+export function renderAppToString(app: Vue.App) {
+  return new Promise<string>((resolve, reject) => {
+    app.config.errorHandler = reject
+    renderToString(app).then(resolve, reject)
+  })
+}
+
 /** The router transport needs `<html>` as the outer root, not a fragment. */
 export function warnUnlessHtmlRoot(html: string) {
   if (process.env.NODE_ENV !== 'production' && !html.startsWith('<html')) {
@@ -41,9 +50,8 @@ export const renderRouterToStream = async ({
 
   try {
     const app = Vue.createSSRApp(App, { router })
-
     if (!shouldStreamRender(router, request)) {
-      const html = await waitForRequest(renderToString(app), signal)
+      const html = await waitForRequest(renderAppToString(app), signal)
       warnUnlessHtmlRoot(html)
       const body = transformRenderedHtmlWithRouter(router, html, { signal })
       const response = new Response(body, {
@@ -55,9 +63,20 @@ export const renderRouterToStream = async ({
         : createSsrStreamResponse(router, response)
     }
 
-    const readable = renderToWebStream(app).pipeThrough(
+    // Vue may report setup errors synchronously, before there's a response.
+    let failure: { cause: unknown } | undefined
+    app.config.errorHandler = (cause) => {
+      failure ??= { cause }
+    }
+    const source = renderToWebStream(app)
+    if (failure) {
+      void source.cancel(failure.cause).catch(console.error)
+      throw failure.cause
+    }
+    const readable = source.pipeThrough(
       new TransformStream<Uint8Array, Uint8Array>({
         start(controller) {
+          app.config.errorHandler = (error) => controller.error(error)
           // Copy per request because the router transform forwards whole chunks
           // zero-copy and a downstream transfer/detach must not detach DOCTYPE.
           controller.enqueue(DOCTYPE.slice())

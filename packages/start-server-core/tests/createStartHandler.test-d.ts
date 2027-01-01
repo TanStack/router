@@ -32,8 +32,7 @@ function checkStreamingPolicy(request: Request) {
           if (
             match.routeId === '/posts/$postId' &&
             match.status === 'success' &&
-            match.ssr !== false &&
-            !match._notFound
+            match.ssr !== false
           ) {
             expectTypeOf(match.params.postId).toEqualTypeOf<string>()
             expectTypeOf(match.loaderData?.published).toEqualTypeOf<

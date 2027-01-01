@@ -73,6 +73,13 @@ export function createLinkScope(
 
 export const matchContext = React.createContext<string | undefined>(undefined)
 
+// The router of the nearest view that an outlet displays for a failure. That
+// view has no outlet of its own, it would display itself again. A router inside
+// of it has outlets.
+export const failureViewContext = React.createContext<AnyRouter | undefined>(
+  undefined,
+)
+
 // N.B. this only exists so we can conditionally call useContext on it when we are not interested in the nearest match
 export const dummyMatchContext = React.createContext<string | undefined>(
   undefined,

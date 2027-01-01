@@ -206,3 +206,161 @@ test('warns when Outlet is rendered inside a notFoundComponent', async () => {
   expect(await screen.findByText('Not found route')).toBeInTheDocument()
   expect(warn).toHaveBeenCalledWith(outletWarning('notFoundComponent'))
 })
+
+test.each([
+  [
+    'an error',
+    '/layout/page',
+    () => {
+      throw new Error('Loader failed')
+    },
+  ],
+  [
+    'a notFound()',
+    '/layout/page',
+    () => {
+      throw notFound()
+    },
+  ],
+  ['an unknown URL', '/layout/unknown', () => {}],
+])(
+  'an Outlet inside the view that a layout displays for %s stays empty',
+  async (_, url, loader) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    let renders = 0
+    const FailureView = () => (
+      <div>
+        <span>Failure</span>
+        {/* The limit ends a view that renders itself again and again. */}
+        {++renders < 20 ? <Outlet /> : null}
+      </div>
+    )
+    const rootRoute = createRootRoute()
+    const layoutRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/layout',
+      component: () => (
+        <div>
+          <span>Layout</span>
+          <Outlet />
+        </div>
+      ),
+      errorComponent: FailureView,
+      notFoundComponent: FailureView,
+    })
+    const pageRoute = createRoute({
+      getParentRoute: () => layoutRoute,
+      path: '/page',
+      loader,
+      component: () => <span>Page</span>,
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([layoutRoute.addChildren([pageRoute])]),
+      history: createMemoryHistory({ initialEntries: [url] }),
+    })
+
+    render(<RouterProvider router={router} />)
+
+    expect(await screen.findAllByText('Failure')).toHaveLength(1)
+    expect(screen.getByText('Layout')).toBeInTheDocument()
+    expect(screen.queryByText('Page')).not.toBeInTheDocument()
+  },
+)
+
+test('a router inside the view that a layout displays shows its own failures', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const innerRoot = createRootRoute({
+    notFoundComponent: () => <span>Inner not found</span>,
+  })
+  const innerRouter = createRouter({
+    routeTree: innerRoot.addChildren([
+      createRoute({
+        getParentRoute: () => innerRoot,
+        path: '/',
+        component: () => <span>Inner page</span>,
+      }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  const rootRoute = createRootRoute({
+    notFoundComponent: () => <RouterProvider router={innerRouter} />,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([
+      createRoute({ getParentRoute: () => rootRoute, path: '/' }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ['/unknown'] }),
+  })
+
+  render(<RouterProvider router={router} />)
+
+  expect(await screen.findByText('Inner page')).toBeInTheDocument()
+  await innerRouter.navigate({ to: '/unknown' as any })
+  expect(await screen.findByText('Inner not found')).toBeInTheDocument()
+})
+
+const fail = () => {
+  throw new Error('Loader failed')
+}
+
+async function renderFailedLayout(
+  layoutLoader: () => void,
+  pageLoader: () => void,
+) {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const FailureView = () => (
+    <div>
+      <span>Failure</span>
+      <Outlet />
+    </div>
+  )
+  const rootRoute = createRootRoute()
+  const layoutRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/layout',
+    loader: layoutLoader,
+    component: Outlet,
+    errorComponent: FailureView,
+    notFoundComponent: FailureView,
+  })
+  const pageRoute = createRoute({
+    getParentRoute: () => layoutRoute,
+    path: '/page',
+    loader: pageLoader,
+    component: () => <span>Page</span>,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([layoutRoute.addChildren([pageRoute])]),
+    history: createMemoryHistory({ initialEntries: ['/layout/page'] }),
+    defaultPendingComponent: () => <span>Loading</span>,
+  })
+
+  render(<RouterProvider router={router} />)
+
+  expect(await screen.findByText('Failure')).toBeInTheDocument()
+  await vi.waitFor(() => expect(router.state.status).toBe('idle'))
+}
+
+test('an Outlet inside the view that replaces a layout shows a page that has loaded', async () => {
+  await renderFailedLayout(fail, () => {})
+
+  expect(screen.getByText('Page')).toBeInTheDocument()
+})
+
+test.each([
+  ['failed, too', fail, fail],
+  [
+    'thrown a notFound() for the layout',
+    () => {},
+    () => {
+      throw notFound({ routeId: '/layout' })
+    },
+  ],
+])(
+  'an Outlet inside the view that replaces a layout does not wait for a page that has %s',
+  async (_, layoutLoader, pageLoader) => {
+    await renderFailedLayout(layoutLoader, pageLoader)
+
+    expect(screen.queryByText('Loading')).not.toBeInTheDocument()
+  },
+)

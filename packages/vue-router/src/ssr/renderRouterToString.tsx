@@ -1,7 +1,6 @@
 import * as Vue from 'vue'
-import { renderToString as vueRenderToString } from 'vue/server-renderer'
 import { renderSsrHtmlResponse } from '@tanstack/router-core/ssr/server'
-import { warnUnlessHtmlRoot } from './renderRouterToStream'
+import { renderAppToString, warnUnlessHtmlRoot } from './renderRouterToStream'
 import type { AnyRouter } from '@tanstack/router-core'
 import type { Component } from 'vue'
 
@@ -19,7 +18,7 @@ export const renderRouterToString = async ({
     responseHeaders,
     render: async () => {
       const app = Vue.createSSRApp(App, { router })
-      const rendered = await vueRenderToString(app)
+      const rendered = await renderAppToString(app)
       warnUnlessHtmlRoot(rendered)
       return rendered
     },

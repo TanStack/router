@@ -129,10 +129,8 @@ test('a root beforeLoad not-found exposes only completed root data', async () =>
       throw notFound()
     },
     loader,
-    component: RootComponent,
-    notFoundComponent: () => (
-      <div data-testid="root-not-found">Root not found</div>
-    ),
+    component: () => <Outlet />,
+    notFoundComponent: RootMissing,
   })
   const indexRoute = createRoute({
     getParentRoute: () => rootRoute,
@@ -140,12 +138,12 @@ test('a root beforeLoad not-found exposes only completed root data', async () =>
     component: () => <div>Index content</div>,
   })
 
-  function RootComponent() {
+  function RootMissing() {
     const context = rootRoute.useRouteContext()
     const loaderData = rootRoute.useLoaderData()
 
     return (
-      <main data-testid="root-component">
+      <main data-testid="root-not-found">
         <output data-testid="context-value">
           Context: {context.contextValue ?? 'unavailable'}
         </output>
@@ -155,7 +153,6 @@ test('a root beforeLoad not-found exposes only completed root data', async () =>
         <output data-testid="loader-value">
           Loader: {loaderData?.loaderValue ?? 'unavailable'}
         </output>
-        <Outlet />
       </main>
     )
   }
@@ -167,10 +164,7 @@ test('a root beforeLoad not-found exposes only completed root data', async () =>
 
   render(<RouterProvider router={router} />)
 
-  const notFoundContent = await screen.findByTestId('root-not-found')
-  const rootComponent = screen.getByTestId('root-component')
-
-  expect(rootComponent).toContainElement(notFoundContent)
+  await screen.findByTestId('root-not-found')
   expect(screen.getByTestId('context-value')).toHaveTextContent(
     'Context: from context',
   )

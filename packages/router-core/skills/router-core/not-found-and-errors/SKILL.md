@@ -92,9 +92,19 @@ function PostComponent() {
 }
 ```
 
+### Where a Miss Is Shown
+
+When `loader` or `beforeLoad` throws `notFound()`, the router looks for a `notFoundComponent` on the failed route, then on each parent:
+
+- A route that handles its own miss is replaced by the fallback.
+- A parent that handles a child's miss keeps its layout and loader data and renders the fallback in its `<Outlet />`. Layouts in between are skipped.
+- With no handler, `defaultNotFoundComponent` (or the built-in `<p>Not Found</p>`) replaces only the failed route.
+
+`errorComponent` follows the same rule for thrown errors.
+
 ### Targeting a Specific Route with `notFound({ routeId })`
 
-You can force a specific parent route to handle the not-found error:
+Pass `routeId` to start the lookup at a specific matched route: the throwing route or one of its parents. Any other `routeId` is ignored. A targeted non-root layout with a `notFoundComponent` is replaced by its fallback instead of keeping its layout:
 
 ```tsx
 // src/routes/_layout/posts.$postId.tsx
@@ -137,7 +147,7 @@ Given routes: `__root__` → `posts` → `$postId`, accessing `/posts/1/edit`:
 
 ### `root`
 
-All not-found errors go to the root route's `notFoundComponent`, regardless of matching:
+Unmatched paths go to the root route's `notFoundComponent`. `notFoundMode` does not change where a `notFound()` thrown from `loader` or `beforeLoad` is handled:
 
 ```tsx
 const router = createRouter({
@@ -150,7 +160,7 @@ const router = createRouter({
 
 ### `errorComponent` Per Route
 
-`errorComponent` receives `error`, `info`, and `reset` props. For loader errors, use `router.invalidate()` to re-run the loader — it automatically resets the error boundary.
+`errorComponent` receives `error`, `info`, and `reset` props. For loader errors, call `router.invalidate()` to run the loader again. `reset()` only retries a render error; for a load error it leaves the fallback in place.
 
 ```tsx
 // src/routes/posts.$postId.tsx
@@ -180,7 +190,7 @@ function PostErrorComponent({
       <p>Error: {error instanceof Error ? error.message : String(error)}</p>
       <button
         onClick={() => {
-          // Invalidate re-runs the loader and resets the error boundary
+          // Invalidate runs the loader again
           router.invalidate()
         }}
       >
@@ -394,7 +404,7 @@ notFoundComponent: () => {
 
 ### 3. MEDIUM: Leaf routes cannot handle not-found errors
 
-Only routes with children (and therefore an `<Outlet>`) can render `notFoundComponent`. Leaf routes (routes without children) will never catch not-found errors — the error bubbles up to the nearest parent with children.
+Only routes with children (and therefore an `<Outlet>`) can handle an unmatched path. Leaf routes (routes without children) never catch one — it goes to the nearest parent with children and a `notFoundComponent`.
 
 ```tsx
 // This route has NO children — notFoundComponent here will not catch
@@ -413,7 +423,7 @@ Masking data lives in `location.state` (browser history). When a masked URL is c
 ### 5. HIGH (cross-skill): Using `reset()` alone instead of `router.invalidate()`
 
 ```tsx
-// WRONG — reset() clears the error boundary but does NOT re-run the loader
+// WRONG — reset() only retries rendering, it does NOT re-run the loader
 function ErrorFallback({
   error,
   reset,
@@ -424,7 +434,7 @@ function ErrorFallback({
   return <button onClick={reset}>Retry</button>
 }
 
-// CORRECT — invalidate re-runs loaders and resets the error boundary
+// CORRECT — invalidate re-runs the loaders
 function ErrorFallback({ error }: { error: unknown; reset: () => void }) {
   const router = useRouter()
   return (
@@ -437,6 +447,29 @@ function ErrorFallback({ error }: { error: unknown; reset: () => void }) {
     </button>
   )
 }
+```
+
+### 6. MEDIUM: Rendering the document from the root's fallbacks
+
+A healthy root shows a child's error or 404 in its `<Outlet />`, and the root's own failure replaces the root `component`. In TanStack Start, put `<html>`, `<head>`, `<body>` and scripts in the root `shellComponent`, which wraps every view, and return page content only from `errorComponent` and `notFoundComponent`.
+
+```tsx
+// WRONG — the fallback renders a second document inside the root layout
+export const Route = createRootRoute({
+  component: RootDocument, // <html>…<Outlet />…</html>
+  notFoundComponent: () => (
+    <RootDocument>
+      <p>Not found</p>
+    </RootDocument>
+  ),
+})
+
+// CORRECT — the shell owns the document, fallbacks return content
+export const Route = createRootRoute({
+  shellComponent: RootDocument, // <html>…{children}…</html>
+  component: () => <Outlet />,
+  notFoundComponent: () => <p>Not found</p>,
+})
 ```
 
 ## Cross-References

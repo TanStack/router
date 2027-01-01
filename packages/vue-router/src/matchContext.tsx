@@ -9,7 +9,15 @@ import type {
 
 // Field readers can share their route's published selection. Full matches stay live.
 export const matchContext = Symbol('TanStackRouterMatch') as InjectionKey<
-  readonly [routeId: string, match: Readonly<Ref<AnyRouteMatch | undefined>>]
+  readonly [
+    routeId: string,
+    match: Readonly<Ref<AnyRouteMatch | undefined>>,
+    /**
+     * A view that an outlet displays for a failure has no outlet of its own. It
+     * would display itself again.
+     */
+    isFailureView?: boolean,
+  ]
 >
 
 // The location the links of the nearest match, or of the router outside every

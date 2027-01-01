@@ -183,14 +183,7 @@ describe('hydrating a server-capped boundary lane', () => {
       const serverMatches = serverRouter.stores.matches.get()
       expect(serverMatches).toHaveLength(3)
       const serverBoundary = serverMatches[boundary === 'root' ? 0 : 1]!
-      if (outcome === 'notFound' && boundary === 'root') {
-        expect(serverBoundary).toMatchObject({
-          status: 'success',
-          _notFound: true,
-        })
-      } else {
-        expect(serverBoundary.status).toBe(outcome)
-      }
+      expect(serverBoundary.status).toBe(outcome)
       const serverHtml = renderToString(
         <RouterProvider router={serverRouter} />,
       )

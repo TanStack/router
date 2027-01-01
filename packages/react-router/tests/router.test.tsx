@@ -2634,7 +2634,9 @@ describe('notFound in beforeLoad with pendingComponent', () => {
       'Parent Not Found',
     )
     expect(screen.queryByTestId('root-not-found')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('parent-component')).not.toBeInTheDocument()
+    expect(screen.getByTestId('parent-component')).toContainElement(
+      screen.getByTestId('parent-not-found'),
+    )
     expect(screen.queryByTestId('child-component')).not.toBeInTheDocument()
     expect(screen.queryByTestId('home-page')).not.toBeInTheDocument()
     expect(router.state.matches.map((match) => match.routeId)).toEqual([
@@ -2754,7 +2756,9 @@ describe('notFound in beforeLoad with pendingComponent', () => {
       )
       expect(screen.queryByTestId('root-not-found')).not.toBeInTheDocument()
       expect(screen.queryByTestId(pendingTestId)).not.toBeInTheDocument()
-      expect(screen.queryByTestId('parent-component')).not.toBeInTheDocument()
+      expect(screen.getByTestId('parent-component')).toContainElement(
+        screen.getByTestId('parent-not-found'),
+      )
       expect(screen.queryByTestId('child-component')).not.toBeInTheDocument()
       expect(screen.queryByTestId('home-page')).not.toBeInTheDocument()
       expect(router.state.matches.map((match) => match.routeId)).toEqual([
