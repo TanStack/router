@@ -44,5 +44,15 @@
     "@tanstack/vue-start-server": "1.167.53",
     "@tanstack/zod-adapter": "1.167.1"
   },
-  "changesets": []
+  "changesets": [
+    "answered-redirects",
+    "calm-trees-decode",
+    "imported-styles-load",
+    "prerender-localhost-addresses",
+    "quiet-links-leave",
+    "quiet-owls-resolve",
+    "router-start-v2",
+    "solid-await-new-promise",
+    "steady-pages-stay"
+  ]
 }

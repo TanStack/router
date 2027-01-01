@@ -1,5 +1,24 @@
 # @tanstack/start-plugin-core
 
+## 2.0.0-next.0
+
+### Major Changes
+
+- [#9507](https://github.com/TanStack/router/pull/9507) [`35bb219`](https://github.com/TanStack/router/commit/35bb219ad7a6d797a003a60d62960834d44e7f58) - TanStack Router and TanStack Start v2.
+
+### Patch Changes
+
+- [#9500](https://github.com/TanStack/router/pull/9500) [`bc968cd`](https://github.com/TanStack/router/commit/bc968cd060f5dc3239db11be523bbcb1c1078ce8) - With `ssr.nonce`, CSS that a route imports now also loads on client-side navigation when the page's Content Security Policy only allows styles with the nonce. Before, the browser blocked the file and the page showed an error. The optional `@rsbuild/core` peer is now `^2.1.2`, the first version whose Rspack has `import.meta.rspackNonce`.
+
+- [#9422](https://github.com/TanStack/router/pull/9422) [`0fdacb5`](https://github.com/TanStack/router/commit/0fdacb55fd4096a38e37b5b753675afa59c3ac46) - Prerendering with Vite no longer fails with `ECONNREFUSED` in Docker containers without IPv6 or on busy machines. The preview server usually listens on `::1`, while requests to `localhost` could go to `127.0.0.1`. They now go to `[::1]` directly, which is also the host your app sees while prerendering.
+
+- Updated dependencies [[`778eaf0`](https://github.com/TanStack/router/commit/778eaf0d0d1e4021cb1e270679f150ec0144ca39), [`4de16eb`](https://github.com/TanStack/router/commit/4de16ebc94e56efe18de6564181f503bcdb27698), [`35bb219`](https://github.com/TanStack/router/commit/35bb219ad7a6d797a003a60d62960834d44e7f58), [`572cb8e`](https://github.com/TanStack/router/commit/572cb8e9e21ce9300aa94124b5f2860899baa796)]:
+  - @tanstack/router-core@2.0.0-next.0
+  - @tanstack/router-generator@2.0.0-next.0
+  - @tanstack/router-plugin@2.0.0-next.0
+  - @tanstack/router-utils@2.0.0-next.0
+  - @tanstack/start-server-core@2.0.0-next.0
+
 ## 1.173.3
 
 ### Patch Changes

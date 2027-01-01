@@ -1,5 +1,17 @@
 # @tanstack/solid-router-ssr-query
 
+## 2.0.0-next.0
+
+### Major Changes
+
+- [#9507](https://github.com/TanStack/router/pull/9507) [`35bb219`](https://github.com/TanStack/router/commit/35bb219ad7a6d797a003a60d62960834d44e7f58) - TanStack Router and TanStack Start v2.
+
+### Patch Changes
+
+- Updated dependencies [[`bc968cd`](https://github.com/TanStack/router/commit/bc968cd060f5dc3239db11be523bbcb1c1078ce8), [`35bb219`](https://github.com/TanStack/router/commit/35bb219ad7a6d797a003a60d62960834d44e7f58), [`757fd71`](https://github.com/TanStack/router/commit/757fd717dc77e467e8cf173d14bff634df88816b)]:
+  - @tanstack/solid-router@2.0.0-next.0
+  - @tanstack/router-ssr-query-core@2.0.0-next.0
+
 ## 1.167.4
 
 ### Patch Changes

@@ -1,5 +1,18 @@
 # @tanstack/start-static-server-functions
 
+## 2.0.0-next.0
+
+### Major Changes
+
+- [#9507](https://github.com/TanStack/router/pull/9507) [`35bb219`](https://github.com/TanStack/router/commit/35bb219ad7a6d797a003a60d62960834d44e7f58) - TanStack Router and TanStack Start v2.
+
+### Patch Changes
+
+- Updated dependencies [[`bc968cd`](https://github.com/TanStack/router/commit/bc968cd060f5dc3239db11be523bbcb1c1078ce8), [`35bb219`](https://github.com/TanStack/router/commit/35bb219ad7a6d797a003a60d62960834d44e7f58)]:
+  - @tanstack/react-start@2.0.0-next.0
+  - @tanstack/solid-start@2.0.0-next.0
+  - @tanstack/start-client-core@2.0.0-next.0
+
 ## 1.167.47
 
 ### Patch Changes

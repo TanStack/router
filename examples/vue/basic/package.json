@@ -9,8 +9,8 @@
     "start": "vite"
   },
   "dependencies": {
-    "@tanstack/vue-router": "^1.171.1",
-    "@tanstack/vue-router-devtools": "^1.167.7",
+    "@tanstack/vue-router": "^2.0.0-next.0",
+    "@tanstack/vue-router-devtools": "^2.0.0-next.0",
     "redaxios": "^0.5.1",
     "vue": "^3.5.13",
     "tailwindcss": "4.1.18"
