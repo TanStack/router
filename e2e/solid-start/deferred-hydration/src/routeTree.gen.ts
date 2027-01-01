@@ -14,6 +14,7 @@ import { Route as ComponentsRouteImport } from './routes/components'
 import { Route as CssRouteImport } from './routes/css'
 import { Route as EnhancedRouteImport } from './routes/enhanced'
 import { Route as ImportedRouteImport } from './routes/imported'
+import { Route as InteractionRouteImport } from './routes/interaction'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -40,6 +41,11 @@ const ImportedRoute = ImportedRouteImport.update({
   path: '/imported',
   getParentRoute: () => rootRouteImport,
 } as any)
+const InteractionRoute = InteractionRouteImport.update({
+  id: '/interaction',
+  path: '/interaction',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -47,6 +53,7 @@ export interface FileRoutesByFullPath {
   '/css': typeof CssRoute
   '/enhanced': typeof EnhancedRoute
   '/imported': typeof ImportedRoute
+  '/interaction': typeof InteractionRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -54,6 +61,7 @@ export interface FileRoutesByTo {
   '/css': typeof CssRoute
   '/enhanced': typeof EnhancedRoute
   '/imported': typeof ImportedRoute
+  '/interaction': typeof InteractionRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -62,13 +70,22 @@ export interface FileRoutesById {
   '/css': typeof CssRoute
   '/enhanced': typeof EnhancedRoute
   '/imported': typeof ImportedRoute
+  '/interaction': typeof InteractionRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/components' | '/css' | '/enhanced' | '/imported'
+  fullPaths:
+    '/' | '/components' | '/css' | '/enhanced' | '/imported' | '/interaction'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/components' | '/css' | '/enhanced' | '/imported'
-  id: '__root__' | '/' | '/components' | '/css' | '/enhanced' | '/imported'
+  to: '/' | '/components' | '/css' | '/enhanced' | '/imported' | '/interaction'
+  id:
+    | '__root__'
+    | '/'
+    | '/components'
+    | '/css'
+    | '/enhanced'
+    | '/imported'
+    | '/interaction'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -77,6 +94,7 @@ export interface RootRouteChildren {
   CssRoute: typeof CssRoute
   EnhancedRoute: typeof EnhancedRoute
   ImportedRoute: typeof ImportedRoute
+  InteractionRoute: typeof InteractionRoute
 }
 
 declare module '@tanstack/solid-router' {
@@ -116,6 +134,13 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof ImportedRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/interaction': {
+      id: '/interaction'
+      path: '/interaction'
+      fullPath: '/interaction'
+      preLoaderRoute: typeof InteractionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -125,6 +150,7 @@ const rootRouteChildren: RootRouteChildren = {
   CssRoute: CssRoute,
   EnhancedRoute: EnhancedRoute,
   ImportedRoute: ImportedRoute,
+  InteractionRoute: InteractionRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

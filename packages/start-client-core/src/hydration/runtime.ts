@@ -3,10 +3,9 @@ import type {
   HydrationPrefetchStrategy,
   HydrationPrefetchWaitReason,
   HydrationRuntimeGate,
+  HydrationStrategy,
   HydrationWhen,
 } from './types'
-
-const hydrateIdSelector = `[${hydrateIdAttribute}]`
 
 export type HydrationGateRecord = HydrationRuntimeGate & {
   id: string
@@ -19,6 +18,23 @@ export type HydrationGateRecord = HydrationRuntimeGate & {
 const gateRegistry = /* @__PURE__ */ new Map<string, HydrationGateRecord>()
 const resolvedGateIds = /* @__PURE__ */ new Set<string>()
 const fallbackHtmlByGateId = /* @__PURE__ */ new Map<string, string>()
+
+/** Once resolved, React reads the promise without suspending. */
+export function createDeferred() {
+  let resolvePromise!: () => void
+  const promise: Promise<void> & { status?: string } = new Promise(
+    (resolve) => {
+      resolvePromise = resolve
+    },
+  )
+  return {
+    promise,
+    resolve: () => {
+      promise.status = 'fulfilled'
+      resolvePromise()
+    },
+  }
+}
 
 export function createResolvedGate(
   id: string,
@@ -44,16 +60,10 @@ export function getOrCreateGate(
     return existing
   }
 
-  let resolvePromise!: () => void
-  const promise: Promise<void> & { status?: string } = new Promise(
-    (resolve) => {
-      resolvePromise = resolve
-    },
-  )
-
+  const deferred = createDeferred()
   const gate: HydrationGateRecord = {
     id,
-    promise,
+    promise: deferred.promise,
     resolved: false,
     consumers: 0,
     when,
@@ -61,9 +71,7 @@ export function getOrCreateGate(
     resolve: () => {
       if (gate.resolved) return
       gate.resolved = true
-      // Lets React's use() read the open gate without suspending
-      promise.status = 'fulfilled'
-      resolvePromise()
+      deferred.resolve()
       gate.resolveListeners.forEach((listener) => listener())
       gate.resolveListeners.clear()
     },
@@ -184,18 +192,22 @@ export function resolveHydrationMarker(marker: Element) {
   resolvedGateIds.add(id)
 }
 
-export function clearResolvedGateIdsInMarker(marker: Element) {
-  const ownId = marker.getAttribute(hydrateIdAttribute)
-  if (ownId) {
-    resolvedGateIds.delete(ownId)
+/**
+ * Replaces `dynamic` in the server HTML by the strategy the `when` function
+ * returned. Without effect on hydrated and on client-only boundaries.
+ */
+export function resolveDynamicMarker(
+  marker: Element,
+  strategy: HydrationStrategy,
+) {
+  if (marker.getAttribute(hydrateWhenAttribute) !== 'dynamic') {
+    return
   }
-
-  marker.querySelectorAll(hydrateIdSelector).forEach((childMarker) => {
-    const childId = childMarker.getAttribute(hydrateIdAttribute)
-    if (childId) {
-      resolvedGateIds.delete(childId)
-    }
-  })
+  const attributes = strategy._a?.()
+  for (const name in attributes) {
+    marker.setAttribute(name, attributes[name]!)
+  }
+  marker.setAttribute(hydrateWhenAttribute, strategy._t!)
 }
 
 export function saveFallbackHtml(id: string, element: Element) {

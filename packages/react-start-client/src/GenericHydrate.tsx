@@ -9,6 +9,7 @@ import {
 } from '@tanstack/react-router'
 import { isServer } from '@tanstack/router-core/isServer'
 import {
+  hydrateCopyAttribute,
   hydrateIdAttribute,
   hydrateWhenAttribute,
 } from '@tanstack/start-client-core/hydration/constants'
@@ -18,12 +19,17 @@ import {
   getOrCreateGate,
   onGateResolve,
   releaseGate,
+  resolveDynamicMarker,
   retainGate,
   runHydrationStrategyCleanup,
   saveFallbackHtml,
   waitForHydrationPrefetchStrategy,
 } from '@tanstack/start-client-core/hydration/runtime'
-import { listenForDelegatedHydrationIntent } from '@tanstack/start-client-core/hydration'
+import {
+  getCopy,
+  getPress,
+  listenForHydrationIntent,
+} from '@tanstack/start-client-core/hydration'
 import type {
   HydrationRuntimeContext,
   HydrationStrategy,
@@ -48,6 +54,15 @@ const dynamicHydrateStrategy = {
   _t: dynamicType,
   _d: () => true,
 } satisfies HydrationStrategy<typeof dynamicType, false>
+
+// Not in `interaction()`, because the code of a nested boundary can load later
+// than its server HTML gets clicked.
+if (
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+  !(isServer ?? typeof window === 'undefined')
+) {
+  listenForHydrationIntent()
+}
 
 function shouldDeferHydration(strategy: HydrationStrategy) {
   return strategy._d ? strategy._d() : strategy._t !== 'load'
@@ -244,6 +259,10 @@ function useHydrationGate(props: InternalHydrateProps) {
   }, [hydrateStrategy, latestRef])
 
   useLayoutEffect(() => {
+    if (markerElementRef.current) {
+      resolveDynamicMarker(markerElementRef.current, hydrateStrategy)
+    }
+
     const gate = gateRef.current!
     if (
       !shouldDeferInitialHydrationRef.current ||
@@ -314,24 +333,12 @@ function useHydrationGate(props: InternalHydrateProps) {
     }
     addCleanup(runHydrationStrategyCleanup(hydrateStrategy._s?.(context)))
 
-    if (hydrateStrategy._t !== 'interaction') {
-      addCleanup(
-        runHydrationStrategyCleanup(
-          markerElementRef.current
-            ? listenForDelegatedHydrationIntent(
-                markerElementRef.current,
-                context,
-              )
-            : undefined,
-        ),
-      )
-    }
-
     return cleanup
   }, [hydrateStrategy, latestRef])
 
   return {
     gate: gateRef.current,
+    hydrated,
     markerRef,
     markerElementRef,
     hydrateStrategy,
@@ -356,28 +363,52 @@ function HydrationGate(props: { gate: Gate; children: React.ReactNode }) {
 }
 
 function HydratedBoundary(props: {
-  id: string
+  markerElementRef: React.RefObject<HTMLDivElement | null>
   onHydrated?: () => void
-  onStrategyHydrated?: (id: string) => void
   children: React.ReactNode
 }) {
-  const { id, onHydrated, onStrategyHydrated } = props
+  const { markerElementRef, onHydrated } = props
   const didHydrateRef = React.useRef(false)
 
   React.useEffect(() => {
     if (didHydrateRef.current) return
     didHydrateRef.current = true
     onHydrated?.()
-    onStrategyHydrated?.(id)
-  }, [id, onHydrated, onStrategyHydrated])
+    markerElementRef.current?.removeAttribute(hydrateWhenAttribute)
+  }, [markerElementRef, onHydrated])
 
   return props.children as React.JSX.Element
+}
+
+/** Comes after the children, so they are loaded when this renders. */
+function PressGate(props: {
+  markerElementRef: React.RefObject<HTMLDivElement | null>
+}) {
+  const press = getPress()
+  const marker = props.markerElementRef.current
+  if (press && marker && getCopy(marker)) {
+    readPromise(press)
+  }
+  return null
+}
+
+/** A static copy of the server HTML, for when React can't keep the original. */
+function ServerHtml(props: { id: string }) {
+  const html = getFallbackHtml(props.id)
+  return html ? (
+    <div
+      {...{ [hydrateCopyAttribute]: '' }}
+      style={{ display: 'contents' }}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  ) : null
 }
 
 export function GenericHydrate(props: HydrateProps): React.JSX.Element {
   const internalProps = props as InternalHydrateProps
   const {
     gate,
+    hydrated,
     hydrateStrategy,
     markerHydrateType,
     markerElementRef,
@@ -385,23 +416,41 @@ export function GenericHydrate(props: HydrateProps): React.JSX.Element {
     prefetchError,
     shouldPreserveServerHTML,
   } = useHydrationGate(internalProps)
-  if (prefetchError) throw prefetchError
-
-  const fallback = shouldPreserveServerHTML
-    ? (() => {
-        const html = getFallbackHtml(gate.id)
-        return html ? (
-          <div
-            style={{ display: 'contents' }}
-            dangerouslySetInnerHTML={{ __html: html }}
-          />
-        ) : null
-      })()
-    : (props.fallback ?? null)
-  const markerAttributes =
-    markerHydrateType === dynamicType ? undefined : hydrateStrategy._a?.()
 
   const hydrateType = hydrateStrategy._t!
+  // React hydrates the server HTML in place if the first update brings the same
+  // element again. Until then it hides events in there from the page around, so
+  // boundaries that may stay static get a copy that React leaves alone.
+  const updateId = hydrated || hydrateType === 'interaction'
+  const content = React.useMemo(
+    () => (
+      <React.Suspense
+        fallback={
+          shouldPreserveServerHTML ? (
+            <ServerHtml id={gate.id} />
+          ) : (
+            (props.fallback ?? null)
+          )
+        }
+      >
+        <HydrationGate gate={gate}>
+          <HydratedBoundary
+            markerElementRef={markerElementRef}
+            onHydrated={props.onHydrated}
+          >
+            {props.children}
+            <PressGate markerElementRef={markerElementRef} />
+          </HydratedBoundary>
+        </HydrationGate>
+      </React.Suspense>
+    ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new `updateId` must create a new element
+    [props, updateId, gate, markerElementRef, shouldPreserveServerHTML],
+  )
+  if (prefetchError) throw prefetchError
+
+  const markerAttributes =
+    markerHydrateType === dynamicType ? undefined : hydrateStrategy._a?.()
 
   if (hydrateType === 'never' && !shouldPreserveServerHTML) {
     return (
@@ -423,24 +472,14 @@ export function GenericHydrate(props: HydrateProps): React.JSX.Element {
       ref={markerRef}
       {...{
         [hydrateIdAttribute]: gate.id,
-        [hydrateWhenAttribute]: markerHydrateType,
+        // A client-only mount renders right away
+        [hydrateWhenAttribute]: shouldPreserveServerHTML
+          ? markerHydrateType
+          : 'load',
         ...markerAttributes,
       }}
     >
-      <React.Suspense fallback={fallback}>
-        <HydrationGate gate={gate}>
-          <HydratedBoundary
-            id={gate.id}
-            onHydrated={props.onHydrated}
-            onStrategyHydrated={(id) => {
-              markerElementRef.current?.removeAttribute(hydrateWhenAttribute)
-              hydrateStrategy._o?.(id)
-            }}
-          >
-            {props.children}
-          </HydratedBoundary>
-        </HydrationGate>
-      </React.Suspense>
+      {content}
     </div>
   )
 }

@@ -4,6 +4,7 @@ import * as React from 'react'
 
 import { readPromise } from '@tanstack/react-router'
 import { isServer } from '@tanstack/router-core/isServer'
+import { hydrateWhenAttribute } from '@tanstack/start-client-core/hydration/constants'
 import { renderServerBoundary } from './renderServerBoundary'
 import type {
   HydrationPrefetchStrategy,
@@ -83,6 +84,8 @@ export function VisibleHydrate(
 
   // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
   React.useEffect(() => {
+    // From the server HTML of a `when` function, which holds back clicks
+    markerRef.current?.removeAttribute(hydrateWhenAttribute)
     if (gate.p.status === 'fulfilled') return
 
     return strategy._s?.({
@@ -92,7 +95,7 @@ export function VisibleHydrate(
   }, [gate, strategy])
 
   return (
-    <div ref={markerRef}>
+    <div ref={markerRef} suppressHydrationWarning>
       <React.Suspense fallback={props.fallback}>
         <HydrationBoundary g={gate} o={props.onHydrated}>
           {props.children}

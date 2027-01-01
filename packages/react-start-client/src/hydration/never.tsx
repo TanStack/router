@@ -9,6 +9,7 @@ import {
   withHydrationRenderer,
 } from '@tanstack/start-client-core/hydration'
 import {
+  hydrateCopyAttribute,
   hydrateIdAttribute,
   hydrateWhenAttribute,
 } from '@tanstack/start-client-core/hydration/constants'
@@ -49,6 +50,8 @@ export function NeverHydrate(props: HydrateProps): React.JSX.Element {
   const markerRef = React.useCallback(
     (element: HTMLDivElement | null) => {
       if (element) {
+        // The server HTML of a `when` function says `dynamic`
+        element.setAttribute(hydrateWhenAttribute, neverType)
         saveFallbackHtml(id, element)
       }
     },
@@ -62,6 +65,7 @@ export function NeverHydrate(props: HydrateProps): React.JSX.Element {
   const html = getFallbackHtml(id)
   const fallback = html ? (
     <div
+      {...{ [hydrateCopyAttribute]: '' }}
       style={{ display: 'contents' }}
       dangerouslySetInnerHTML={{ __html: html }}
     />
@@ -72,6 +76,7 @@ export function NeverHydrate(props: HydrateProps): React.JSX.Element {
   return (
     <div
       ref={markerRef}
+      suppressHydrationWarning
       {...{
         [hydrateIdAttribute]: id,
         [hydrateWhenAttribute]: neverType,

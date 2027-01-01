@@ -613,8 +613,11 @@ function transformHydrateAst(options: {
 
           if (options.env === 'server') return
 
-          const needsPreloadProp = path.node.openingElement.attributes.some(
-            (attribute) => {
+          // Solid replaces the server HTML once the children are loaded. React
+          // hydrates it in place and needs this only to prefetch.
+          const needsPreloadProp =
+            options.framework === 'solid' ||
+            path.node.openingElement.attributes.some((attribute) => {
               if (t.isJSXAttribute(attribute)) {
                 return t.isJSXIdentifier(attribute.name, { name: 'prefetch' })
               }
@@ -641,8 +644,7 @@ function transformHydrateAst(options: {
               }
 
               return false
-            },
-          )
+            })
           const childReferenceNodes = getMeaningfulChildren(path.node.children)
 
           state.extractedChildNodes.push(...childReferenceNodes)
