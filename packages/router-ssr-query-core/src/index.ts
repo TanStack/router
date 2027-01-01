@@ -9,6 +9,7 @@ import type {
   DehydrateOptions,
   HydrateOptions,
   Query,
+  QueryCacheNotifyEvent,
   QueryClient,
 } from '@tanstack/query-core'
 
@@ -28,6 +29,14 @@ export type RouterSsrQueryOptions<TRouter extends AnyRouter> = {
   queryClient: QueryClient
   dehydrateOptions?: DehydrateOptions
   hydrateOptions?: HydrateOptions
+
+  /**
+   * Receives the live client query after an initial or streamed SSR result
+   * is restored. Pending queries can finish after the stream closes.
+   * This is best effort: reentrant writes to the same key can be ambiguous.
+   * The integration logs callback errors and does not await the callback.
+   */
+  onQueryHydrated?: (query: Query) => void | Promise<void>
 
   /**
    * If `true`, the QueryClient will handle errors thrown by `redirect()` inside of mutations and queries.
@@ -50,6 +59,7 @@ export function setupCoreRouterSsrQueryIntegration<TRouter extends AnyRouter>({
   queryClient,
   dehydrateOptions,
   hydrateOptions,
+  onQueryHydrated,
   handleRedirects = true,
 }: RouterSsrQueryOptions<TRouter>) {
   if (isServer ?? router.isServer) {
@@ -224,17 +234,17 @@ export function setupCoreRouterSsrQueryIntegration<TRouter extends AnyRouter>({
     return
   }
   const originalHydrate = router.options.hydrate
+  const hydrate = onQueryHydrated
+    ? createNotifyingHydrator(queryClient, hydrateOptions, onQueryHydrated)
+    : (queries: Array<DehydratedQuery>) =>
+        hydrateQueryClient(queryClient, { queries }, hydrateOptions)
   router.options.hydrate = async (dehydrated: DehydratedRouterQueryState) => {
     const query = dehydrated.query
     try {
       await originalHydrate?.(dehydrated)
 
       if (query.initial) {
-        hydrateQueryClient(
-          queryClient,
-          { queries: query.initial },
-          hydrateOptions,
-        )
+        hydrate(query.initial)
       }
     } catch (error) {
       void query.stream.cancel(error).catch(() => {})
@@ -249,7 +259,7 @@ export function setupCoreRouterSsrQueryIntegration<TRouter extends AnyRouter>({
           if (done) {
             return
           }
-          hydrateQueryClient(queryClient, { queries: value }, hydrateOptions)
+          hydrate(value)
         }
       } catch (error) {
         console.error('Error reading query stream:', error)
@@ -284,6 +294,133 @@ export function setupCoreRouterSsrQueryIntegration<TRouter extends AnyRouter>({
 
         return originalQueryCacheConfig.onError?.(error, ...rest)
       },
+    }
+  }
+}
+
+function createNotifyingHydrator(
+  client: QueryClient,
+  options: HydrateOptions | undefined,
+  onQueryHydrated: (query: Query) => void | Promise<void>,
+) {
+  const cache = client.getQueryCache()
+  // Before success, remember the last write count. Afterwards, remember the
+  // candidate state until synchronous observers and cache callbacks finish.
+  const pending = new Map<Promise<unknown>, number | Query['state']>()
+  let unsubscribe: (() => void) | undefined
+  let current: DehydratedQuery | undefined
+  let write: QueryCacheNotifyEvent | undefined
+
+  const notify = (query: Query, written: Query['state']) => {
+    const state = query.state
+    if (
+      state.status !== 'success' ||
+      state.data === undefined ||
+      state.dataUpdateCount !== written.dataUpdateCount ||
+      state.dataUpdatedAt !== written.dataUpdatedAt ||
+      cache.get(query.queryHash) !== query
+    ) {
+      return
+    }
+    try {
+      const result = onQueryHydrated(query)
+      if (result !== undefined) {
+        void Promise.resolve(result).catch(console.error)
+      }
+    } catch (error) {
+      console.error(error)
+    }
+  }
+
+  const release = (promise?: Promise<unknown>) => {
+    if (promise) {
+      pending.delete(promise)
+    }
+    if (!pending.size && !current) {
+      unsubscribe?.()
+      unsubscribe = undefined
+    }
+  }
+
+  const observe = (event: QueryCacheNotifyEvent) => {
+    const { query } = event
+    const action = event.type === 'updated' ? event.action : undefined
+    const restored =
+      action?.type === 'setState' &&
+      ('data' in action.state || 'dataUpdateCount' in action.state)
+    if (
+      current?.queryHash === query.queryHash &&
+      (event.type === 'added' || restored || action?.type === 'fetch')
+    ) {
+      write = event
+    }
+    const promise = query.promise
+    if (!action || !promise) {
+      return
+    }
+    const previous = pending.get(promise)
+    if (previous === undefined) {
+      return
+    }
+    // Retries share the original fetch promise but not its SSR result.
+    if (action.type === 'failed') {
+      release(promise)
+    } else if (restored || action.type === 'success') {
+      const count = query.state.dataUpdateCount
+      pending.set(
+        promise,
+        action.type === 'success' &&
+          !action.manual &&
+          previous === count - 1 &&
+          Object.is(query.state.data, action.data)
+          ? query.state
+          : count,
+      )
+    }
+  }
+
+  const accept = (entry: DehydratedQuery, event?: QueryCacheNotifyEvent) => {
+    if (!event) {
+      return
+    }
+    const { query } = event
+    const promise = query.promise
+    if (event.type === 'updated' && event.action.type === 'fetch') {
+      if (!entry.promise || !promise) {
+        return
+      }
+
+      // The retryer is installed after the fetch event. Read it after hydrate
+      // and check the retained write after Query's synchronous cache callbacks.
+      pending.set(promise, query.state.dataUpdateCount)
+      void promise.then(
+        () => {
+          const written = pending.get(promise)
+          release(promise)
+          if (typeof written === 'object') {
+            notify(query, written)
+          }
+        },
+        () => release(promise),
+      )
+    } else if (entry.state.status === 'success') {
+      notify(query, entry.state)
+    }
+  }
+
+  return (queries: Array<DehydratedQuery>) => {
+    unsubscribe ??= cache.subscribe(observe)
+    try {
+      for (const entry of queries) {
+        current = entry
+        write = undefined
+        hydrateQueryClient(client, { queries: [entry] }, options)
+        accept(entry, write)
+      }
+    } finally {
+      current = undefined
+      write = undefined
+      release()
     }
   }
 }

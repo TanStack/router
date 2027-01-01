@@ -125,6 +125,22 @@ export function getRouter() {
 - On the client, the integration hydrates the initial state, then incrementally hydrates streamed queries.
 - Queries from `useSuspenseQuery` or loader prefetches participate in SSR/streaming. Plain `useQuery` does not execute on the server.
 
+### Observing restored queries
+
+Pass `onQueryHydrated` to receive the live client query when the integration restores a successful SSR result. Read `query.state` inside the callback if you need the restored value and timestamp. Pending results can arrive after the stream closes, in any order.
+
+```tsx
+setupRouterSsrQueryIntegration({
+  router,
+  queryClient,
+  onQueryHydrated(query) {
+    console.log(query.queryKey, query.state.dataUpdatedAt)
+  },
+})
+```
+
+The integration does not wait for the callback and logs errors it throws or returns as rejected promises. It skips stale snapshots and client retries. This notification is best effort: TanStack Query doesn't identify the writer on cache events, so a synchronous listener that starts another fetch or restore for the same key during hydration can make its source ambiguous.
+
 ## Use in routes
 
 ### Using useSuspenseQuery vs useQuery
