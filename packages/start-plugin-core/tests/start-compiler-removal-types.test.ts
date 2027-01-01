@@ -1541,6 +1541,27 @@ describe('a type never keeps a value', () => {
         gone: true,
       }),
     ),
+    ...[
+      [
+        'an abstract member',
+        'export abstract class C {\n  abstract [getServerVal.name](): void\n}',
+      ],
+      [
+        'a declare field',
+        'export class C {\n  declare [getServerVal.name]: string\n}',
+      ],
+    ].map(
+      ([name, decl]): Row => ({
+        name: `the computed key of ${name} keeps no import removed code reads`,
+        code: `${SO}import { getServerVal } from './db.server'
+${decl}
+export const f = createServerOnlyFn(() => getServerVal())
+export const run = () => 1
+`,
+        expected: { value: 1 },
+        gone: true,
+      }),
+    ),
     {
       name: 'a type export of the import frees it beside a type naming a value',
       code: `${SO}import { getServerVal } from './db.server'

@@ -5,7 +5,7 @@
  * clusters, roots, homes, inclusion, glue needs: `placement.ts` over
  * `clusters.ts` and `reads.ts`)
  * and `freeze()` renders everything into a plain `EmitPlan` from which no
- * Yuku object is reachable (`freeze.ts`).
+ * parser object is reachable (`freeze.ts`).
  */
 import { wrappedParent } from '../syntax'
 import { annotationBefore } from './header'
@@ -17,7 +17,7 @@ import { RegionTable, RewriteSet } from './rewrite'
 import { internalError } from './self-checks'
 import { removeItems } from './removal/lists'
 import { nextToken } from './source'
-import type { Node } from 'yuku'
+import type { Node } from '../parser'
 import type {
   HeaderPolicy,
   OutputDecl,
@@ -652,7 +652,7 @@ export class AnalysisPlan implements Omit<PlanContext, 'config'> {
       const u = units[uid]!
       for (const r of u.declNameRanges) {
         const id = this.t1.nodeAt(r.start)
-        if (id?.type !== 'Identifier' || id.name !== name) {
+        if (id.type !== 'Identifier' || id.name !== name) {
           continue // another binding of the same declarator (destructuring)
         }
         if (this.isShorthandPatternName(r)) {
@@ -681,7 +681,7 @@ export class AnalysisPlan implements Omit<PlanContext, 'config'> {
   /** Whether a declaration name is the shorthand of an object pattern property (`{ a }`, `{ a = d }`). */
   private isShorthandPatternName(r: Range): boolean {
     const node = this.t1.nodeAt(r.start)
-    if (!node || node.start !== r.start || node.end !== r.end) {
+    if (node.start !== r.start || node.end !== r.end) {
       return false
     }
     let parent = this.t1.parentOf(node)

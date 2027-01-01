@@ -8,40 +8,40 @@
  * (`resolve`).
  *
  * This is the one place that reads a declaration's syntax and its binding's
- * flags to say what it means. The units, placement's removal rule, the
+ * spaces to say what it means. The units, placement's removal rule, the
  * definitions below the units and the closure read it.
  */
-import { BindingFlags } from 'yuku'
 import { staticMemberName } from '../syntax'
 import { rangeCover } from './header'
 import { declaredNames, namespaceName } from './source'
-import type { Binding, Node, Reference, Scope, SourceFile } from 'yuku'
+import type {
+  Binding,
+  Identifier,
+  Node,
+  Reference,
+  Scope,
+  SourceFile,
+} from '../parser'
 import type { Range } from './header'
 
 export const VALUE = 1
 export const TYPE = 2
 export const NAMESPACE = 4
 
-/** Binding flags of declarations with a runtime value. */
-const VALUE_BINDING_FLAGS =
-  BindingFlags.FunctionScopedVariable |
-  BindingFlags.BlockScopedVariable |
-  BindingFlags.Function |
-  BindingFlags.Class |
-  BindingFlags.RegularEnum |
-  BindingFlags.ConstEnum |
-  BindingFlags.ValueModule |
-  BindingFlags.ValueImport
-
 /**
  * Whether a binding has a runtime value: a type-only import (`import type
  * * as React`, `import { type X }`), an interface, a type alias or a
  * type-only namespace has none, so no value read ever binds to it (a
  * reference TypeScript erases keeps nothing alive and crosses no output).
+ * Nor has the bare name of an enum's member: TypeScript writes `E.A` for it.
  */
 export function hasRuntimeValue(b: Binding): boolean {
-  return b.has(VALUE_BINDING_FLAGS)
+  return b.isValue && b.node?.type !== 'TSEnumMember'
 }
+
+/** Whether a declaration of the name is ambient (an overload's signature counts as one). */
+const hasAmbient = (file: SourceFile, b: Binding): boolean =>
+  b.declarations.some((id) => file.declarationOf(id)?.isAmbient === true)
 
 export interface Declaration {
   /**
@@ -76,20 +76,12 @@ const runs = (declare: boolean | undefined): Declaration['kind'] =>
 export function classify(
   file: SourceFile,
   node: Node,
-  /**
-   * The binding the row is for: an inner name of `namespace A.B` has its own
-   * runtime content, and a name with an ambient declaration may have this
-   * one inside `declare global {}` or `declare namespace {}`, where a
-   * declaration is ambient without the keyword. The binding's flag alone
-   * does not make a declaration ambient: a definition beside a `declare`
-   * of its name runs.
-   */
+  /** The binding the row is for: an inner name of `namespace A.B` has its own runtime content. */
   binding?: Binding,
   /** The statement of a declarator or an import specifier, when the caller holds it. */
   statement?: Node,
 ): Row | null {
-  const ambient =
-    binding?.has(BindingFlags.Ambient) === true && inAmbientContext(file, node)
+  const ambient = inAmbientContext(file, node)
   switch (node.type) {
     case 'VariableDeclarator': {
       const s = statement ?? file.parentOf(node)
@@ -128,14 +120,13 @@ export function classify(
       }
     case 'TSModuleDeclaration': {
       // (runtime content anywhere makes every declaration of the namespace
-      // the value's: the parser's flag is the binding's)
+      // the value's)
       const id = namespaceName(node)
       const value =
         node.kind === 'global'
-          ? // (`declare global {}` binds no name: it has a value when one of
-            // its declarations does, as a namespace's flag says; tsc in
-            // program mode inlines the members of a `const enum` there)
-            node.body?.type === 'TSModuleBlock' &&
+          ? // (`declare global {}` has a value when one of its declarations
+            // does, as a namespace has; tsc in program mode inlines the
+            // members of a `const enum` there)
             node.body.body.some((s) => {
               const d =
                 s.type === 'ExportNamedDeclaration' && s.declaration !== null
@@ -143,9 +134,12 @@ export function classify(
                   : s
               return ((classify(file, d)?.spaces ?? 0) & VALUE) !== 0
             })
-          : (binding ?? (id === null ? null : file.bindingOf(id)))?.has(
-              BindingFlags.ValueModule,
-            ) === true
+          : (
+              binding ?? (id === null ? null : file.bindingOf(id))
+            )?.declarations.some((d) => {
+              const declared = file.declarationOf(d)!
+              return declared.kind === 'namespace' && declared.isValue
+            }) === true
       return {
         node,
         spaces: value ? VALUE | NAMESPACE : NAMESPACE,
@@ -269,7 +263,7 @@ function rowsOf(file: SourceFile, b: Binding): Array<Declaration> {
  */
 export function isAmbient(file: SourceFile, b: Binding): boolean {
   return (
-    b.has(BindingFlags.Ambient) &&
+    hasAmbient(file, b) &&
     rowsOf(file, b).every(
       (d) => d.kind === 'erased' || (d.spaces & VALUE) === 0,
     )
@@ -283,6 +277,55 @@ export function isDefinition(
   binding?: Binding,
 ): boolean {
   return classify(file, node, binding)?.kind === 'definition'
+}
+
+/**
+ * The members a namespace declaration exports: in a dotted one (`namespace
+ * A.B {}`) the name after the one `d` declares, else the names its block
+ * exports (explicitly, or all it declares in an ambient one without an
+ * export statement of its own).
+ */
+export function exportedMembers(
+  file: SourceFile,
+  d: Declaration,
+): Array<Identifier> {
+  if (d.node.type !== 'TSModuleDeclaration') {
+    return []
+  }
+  const dotted: Array<Identifier> = []
+  for (let id: Node = d.node.id; id.type === 'TSQualifiedName'; id = id.left) {
+    dotted.unshift(id.right)
+  }
+  const next = dotted[dotted.indexOf(d.id as Identifier) + 1]
+  if (next !== undefined) {
+    return [next]
+  }
+  const block = d.node.body
+  if (block?.type !== 'TSModuleBlock') {
+    return []
+  }
+  const implicit =
+    inAmbientContext(file, block) &&
+    !block.body.some(
+      (s) => s.type === 'ExportNamedDeclaration' && s.declaration === null,
+    )
+  return block.body.flatMap((s) =>
+    s.type === 'ExportNamedDeclaration' && s.declaration !== null
+      ? declaredNames(s.declaration)
+      : implicit
+        ? declaredNames(s)
+        : [],
+  )
+}
+
+/**
+ * Whether a reference is the `M` of an `import A = N.M`: it is a name of `N`
+ * there, and what the path selects is for whoever names `A`
+ * (`Declarations.at`).
+ */
+export function isAliasedMember(file: SourceFile, ref: Reference): boolean {
+  const parent = ref.isType ? file.parentOf(ref.node) : null
+  return parent?.type === 'TSQualifiedName' && parent.right === ref.node
 }
 
 /** What a reference names. */
@@ -303,9 +346,6 @@ export interface Named {
   path: ReadonlyArray<string> | null
 }
 
-/** A binding with these has more than one meaning, or a type's only. */
-const SEVERAL =
-  BindingFlags.Interface | BindingFlags.TypeAlias | BindingFlags.NamespaceModule
 const THE_VALUE: Named = { value: true, aliases: null, types: null, path: null }
 const NOTHING: Named = {
   value: false,
@@ -317,16 +357,14 @@ const NONE: ReadonlyArray<Declaration> = []
 const NO_ALIASES: ReadonlyArray<Binding> = []
 
 export class Declarations {
-  private readonly rows: Array<ReadonlyArray<Declaration> | undefined> = []
-  private readonly named = new Map<number, Named>()
+  private readonly rows = new Map<Binding, ReadonlyArray<Declaration>>()
+  /** Per spaces asked for. */
+  private readonly named: Array<Map<Binding, Named> | undefined> = []
   /** Per `import A = N.M` binding: `N`'s binding and the names after it; null: no such alias. */
   private readonly aliases = new Map<
-    number,
+    Binding,
     { target: Binding; names: Array<string> } | null
   >()
-  private declared: Set<number> | null = null
-  /** Per scope id: whether it is an alias's or an interface's (`inNamedDeclaration`). */
-  private readonly typeScopes = new Map<number, boolean>()
   /** Whether an offset stands in an ambient declaration (`ambientAt`). */
   private ambientCover: ((at: number) => boolean) | null = null
 
@@ -343,10 +381,14 @@ export class Declarations {
   inNamedDeclaration(ref: Reference): boolean {
     for (
       let scope: Scope | null = ref.scope;
-      scope !== null && scope.kind !== 'module';
+      scope !== null && scope !== this.file.rootScope;
       scope = scope.parent
     ) {
-      if (scope.kind === 'block' && this.declaresType(scope)) {
+      const type = scope.node?.type
+      if (
+        type === 'TSTypeAliasDeclaration' ||
+        type === 'TSInterfaceDeclaration'
+      ) {
         return true
       }
     }
@@ -361,8 +403,6 @@ export class Declarations {
   ambientAt(at: number): boolean {
     if (this.ambientCover === null) {
       const ranges: Array<Range> = []
-      // (every binding: beside a type of its name, `declare const x` + `type
-      // x`, the parser's ambient flag is not set)
       for (const b of this.file.bindings) {
         for (const d of this.ambient(b)) {
           ranges.push(d.node)
@@ -379,94 +419,47 @@ export class Declarations {
    * of an export (`export interface X`, `export { X }`, `export default X`,
    * an `export declare`), or a member an exported namespace exports.
    */
-  exportedErased(
-    /** Whether a binding is declared in a namespace's block (`SymbolTable.namespaceBlocks`): else no namespace exports a member. */
-    namespaces: boolean,
-  ): Array<Binding> {
-    const exported = new Set<number>()
-    for (const e of this.file.exports) {
-      if (e.local) {
-        exported.add(e.local.id)
-      }
-    }
+  exportedErased(): Array<Binding> {
     const out: Array<Binding> = []
-    const seen = new Set<number>()
-    const add = (b: Binding) => {
-      if (!seen.has(b.id)) {
-        seen.add(b.id)
-        // (only these have an erased declaration: a `declare`, a type, a
-        // namespace, a type-only import; the parser's flags say so without
-        // the rows)
-        if (
-          (b.has(BindingFlags.Ambient | SEVERAL | BindingFlags.Import) ||
-            this.declares().has(b.id)) &&
-          this.of(b).some((d) => d.kind === 'erased')
-        ) {
-          out.push(b)
-        }
+    const seen = new Set<Binding>()
+    const add = (name: Node) => {
+      const b = this.file.bindingOf(name)
+      if (b === null || seen.has(b)) {
+        return
+      }
+      seen.add(b)
+      const rows = this.of(b)
+      if (rows.some((d) => d.kind === 'erased')) {
+        out.push(b)
+      }
+      for (const d of rows) {
+        exportedMembers(this.file, d).forEach(add)
       }
     }
-    for (const id of exported) {
-      add(this.file.bindings[id]!)
-    }
-    if (!namespaces) {
-      return out
-    }
-    for (const b of this.file.bindings) {
-      if (
-        b.has(BindingFlags.Exported) &&
-        b.scope.kind === 'tsModule' &&
-        this.exportedNamespace(b.scope, exported)
-      ) {
-        add(b)
+    for (const statement of this.file.program.body) {
+      if (statement.type === 'ExportNamedDeclaration') {
+        if (statement.declaration !== null) {
+          declaredNames(statement.declaration).forEach(add)
+        } else if (statement.source === null) {
+          statement.specifiers.forEach((spec) => add(spec.local))
+        }
+      } else if (statement.type === 'ExportDefaultDeclaration') {
+        const { declaration } = statement
+        add(('id' in declaration && declaration.id) || declaration)
+      } else if (statement.type === 'TSExportAssignment') {
+        add(statement.expression)
       }
     }
     return out
   }
 
-  /** Whether a namespace's block belongs to a namespace the module exports, from the module or as a member of one. */
-  private exportedNamespace(scope: Scope, exported: Set<number>): boolean {
-    const block = scope.node
-    const decl =
-      block.type === 'TSModuleBlock' ? this.file.parentOf(block) : block
-    if (decl?.type !== 'TSModuleDeclaration' || decl.kind === 'global') {
-      return false
-    }
-    const id = namespaceName(decl)
-    if (id === null) {
-      return false
-    }
-    // (past the scopes of a dotted declaration, `namespace A.B.C`)
-    let outer = scope.parent
-    while (outer !== null && outer.node === decl) {
-      outer = outer.parent
-    }
-    if (outer === null || outer.kind === 'module') {
-      const b = this.file.rootScope.find(id.name)
-      return b !== null && exported.has(b.id)
-    }
-    const member = outer.kind === 'tsModule' ? outer.find(id.name) : null
-    return (
-      member !== null &&
-      member.has(BindingFlags.Exported) &&
-      this.exportedNamespace(outer, exported)
-    )
-  }
-
-  private declaresType(scope: Scope): boolean {
-    let type = this.typeScopes.get(scope.id)
-    if (type === undefined) {
-      const node = scope.node.type
-      type =
-        node === 'TSTypeAliasDeclaration' || node === 'TSInterfaceDeclaration'
-      this.typeScopes.set(scope.id, type)
-    }
-    return type
-  }
-
   /** Every declaration of a binding. */
   of(b: Binding): ReadonlyArray<Declaration> {
-    return (this.rows[b.id] ??= rowsOf(this.file, b))
+    let rows = this.rows.get(b)
+    if (rows === undefined) {
+      this.rows.set(b, (rows = rowsOf(this.file, b)))
+    }
+    return rows
   }
 
   /**
@@ -474,50 +467,11 @@ export class Declarations {
    * Their text is the value's, and no output holds code for it.
    */
   ambient(b: Binding): ReadonlyArray<Declaration> {
-    return b.has(BindingFlags.Ambient | SEVERAL) || this.declares().has(b.id)
+    return hasAmbient(this.file, b)
       ? this.of(b).filter(
           (d) => d.kind === 'erased' && (d.spaces & VALUE) !== 0,
         )
       : NONE
-  }
-
-  /**
-   * The bindings a `declare` of a value declares, at the top level or in a
-   * namespace's block. Beside a definition of the same name (`declare var
-   * x` + `var x`) the parser's ambient flag is not set, and nothing else
-   * says the name has such a row.
-   */
-  private declares(): Set<number> {
-    if (this.declared === null) {
-      const declared = new Set<number>()
-      const scan = (body: ReadonlyArray<Node>) => {
-        for (const statement of body) {
-          const decl =
-            statement.type === 'ExportNamedDeclaration' &&
-            statement.declaration !== null
-              ? statement.declaration
-              : statement
-          const row = classify(this.file, decl)
-          if (row?.kind === 'erased' && (row.spaces & VALUE) !== 0) {
-            for (const id of declaredNames(decl)) {
-              const b = this.file.bindingOf(id)
-              if (b !== null) {
-                declared.add(b.id)
-              }
-            }
-          }
-          if (
-            decl.type === 'TSModuleDeclaration' &&
-            decl.body?.type === 'TSModuleBlock'
-          ) {
-            scan(decl.body.body)
-          }
-        }
-      }
-      scan(this.file.program.body)
-      this.declared = declared
-    }
-    return this.declared
   }
 
   /** The declarations a reference names: those of its space. */
@@ -543,42 +497,32 @@ export class Declarations {
     /** The aliases followed to get here (a cycle of them, not valid TypeScript, names the value). */
     chain: ReadonlyArray<Binding> = NO_ALIASES,
   ): Named {
-    if (!b.has(SEVERAL)) {
-      // one meaning: a type-only import (a type from elsewhere: nothing of
-      // this file), or the value
-      if (!hasRuntimeValue(b)) {
-        return NOTHING
-      }
-      if (asked !== VALUE && b.has(BindingFlags.ValueImport)) {
-        // `import A = N.M` is a name for what `N.M` names: a reference to
-        // it names what the whole path selects there. Where that is a type
-        // declaration and no value, the alias is named for a type only: a
-        // value declared beside `N`'s namespace was not used
-        const alias = this.alias(b)
-        if (alias !== null && !chain.includes(b)) {
-          // (`import A = N` without a path names `N` in the spaces asked)
-          const through =
-            alias.names.length > 0 || path !== null
-              ? this.at(
-                  alias.target,
-                  NAMESPACE,
-                  [...alias.names, ...(path ?? [])],
-                  [...chain, b],
-                )
-              : this.at(alias.target, asked, null, [...chain, b])
-          return through.types === null
-            ? through.value
-              ? THE_VALUE
-              : NOTHING
-            : through.value
-              ? through
-              : { ...through, aliases: [b, ...(through.aliases ?? [])] }
-        }
-      }
-      // (a type-only import beside a value of its name is two meanings)
-      if (!b.has(BindingFlags.TypeImport)) {
-        return THE_VALUE
-      }
+    // `import A = N.M` is a name for what `N.M` names: a reference to it names
+    // what the whole path selects there. Where that is a type declaration and
+    // no value, the alias is named for a type only: a value declared beside
+    // `N`'s namespace was not used
+    const alias = asked === VALUE ? null : this.alias(b)
+    if (alias !== null && !chain.includes(b)) {
+      // (`import A = N` without a path names `N` in the spaces asked)
+      const through =
+        alias.names.length > 0 || path !== null
+          ? this.at(
+              alias.target,
+              NAMESPACE,
+              [...alias.names, ...(path ?? [])],
+              [...chain, b],
+            )
+          : this.at(alias.target, asked, null, [...chain, b])
+      return through.types === null
+        ? through.value
+          ? THE_VALUE
+          : NOTHING
+        : through.value
+          ? through
+          : { ...through, aliases: [b, ...(through.aliases ?? [])] }
+    }
+    if (!b.isType && !b.isNamespace) {
+      return THE_VALUE
     }
     const rows = this.of(b)
     if (path !== null) {
@@ -594,15 +538,15 @@ export class Declarations {
             path,
           )
     }
-    const key = b.id * 8 + asked
-    let named = this.named.get(key)
+    const known = (this.named[asked] ??= new Map())
+    let named = known.get(b)
     if (named === undefined) {
       let hit = rows.filter((d) => answers(d, asked))
       // (`export type { x }` of a name with no type: the value)
       if (hit.length === 0 && asked === (TYPE | NAMESPACE)) {
         hit = rows.filter((d) => answers(d, VALUE))
       }
-      this.named.set(key, (named = naming(hit, null)))
+      known.set(b, (named = naming(hit, null)))
     }
     return named
   }
@@ -620,15 +564,14 @@ export class Declarations {
 
   /** What `import A = N.M` stands for, when `N` is a name of this file. */
   private alias(b: Binding): { target: Binding; names: Array<string> } | null {
-    let alias = this.aliases.get(b.id)
+    if (b.kind !== 'import' || b.declarations.length > 1) {
+      return null
+    }
+    let alias = this.aliases.get(b)
     if (alias === undefined) {
       alias = null
-      // (an import with no module: `import A = N`, at any level)
-      const decl =
-        b.has(BindingFlags.ValueImport) && b.import === null
-          ? this.of(b)[0]?.node
-          : undefined
-      if (decl?.type === 'TSImportEqualsDeclaration') {
+      const decl = this.of(b)[0]!.node
+      if (decl.type === 'TSImportEqualsDeclaration') {
         const names: Array<string> = []
         let left: Node = decl.moduleReference
         while (left.type === 'TSQualifiedName') {
@@ -640,7 +583,7 @@ export class Declarations {
           alias = { target, names }
         }
       }
-      this.aliases.set(b.id, alias)
+      this.aliases.set(b, alias)
     }
     return alias
   }

@@ -229,12 +229,9 @@ function renderedUse(
       continue
     }
     for (const spec of imp.specifiers) {
-      const binding =
-        spec.typeOnly || (spec.local as number) < 0
-          ? undefined
-          : file.bindings[spec.local]
+      const binding = spec.typeOnly ? undefined : file.bindings[spec.local]
       for (const ref of binding?.references ?? []) {
-        if (ref.inTypePosition || ref.isWrite) {
+        if (ref.isType || ref.isWrite) {
           continue
         }
         const node = ref.node as unknown as NodeLike
@@ -304,9 +301,13 @@ const pascalCase = (key: string) => key.charAt(0).toUpperCase() + key.slice(1)
 
 /** `name`, or `name` and a number, that no module-level binding of the module has. */
 function freeName(analysis: ModuleAnalysis, name: string): string {
-  const scope = analysis.file.rootScope
+  const { bindings, rootScope } = analysis.file
   let free = name
-  for (let n = 2; scope.find(free); n++) {
+  for (
+    let n = 2;
+    bindings.some((b) => b.scope === rootScope && b.name === free);
+    n++
+  ) {
     free = `${name}${n}`
   }
   return free

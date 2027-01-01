@@ -10,9 +10,14 @@
  * once it knows what the imports are (`applyMember`/`applyCall` are the
  * transfer function on already-known values).
  */
-import { propertyKeyName, staticMemberName, unwrapExpression } from '../syntax'
+import {
+  importOf,
+  propertyKeyName,
+  staticMemberName,
+  unwrapExpression,
+} from '../syntax'
 import { ownEntry } from './strings'
-import type { Node, SourceFile } from 'yuku'
+import type { Binding, Node, SourceFile } from '../parser'
 
 type Kind = string
 
@@ -316,24 +321,6 @@ interface ValueAnalysisOptions {
   table: RecognizerTable
   /** Cross-module lookups (phase A results); default keeps imports symbolic. */
   resolveImport?: ImportResolver
-  /** The module's top-level declarations by name offset (`ModuleAnalysis.declarations`): read before `parentOf`. */
-  declarations: ReadonlyMap<number, Node>
-}
-
-/**
- * The declaration (declarator or function declaration) a top-level name
- * belongs to, from a module's `declarations`; null for a nested name.
- */
-function declaredIn(
-  declarations: ReadonlyMap<number, Node>,
-  name: Node,
-): Node | null {
-  const d = declarations.get(name.start)
-  return d !== undefined &&
-    (d.type === 'VariableDeclarator' || d.type === 'FunctionDeclaration') &&
-    d.id === name
-    ? d
-    : null
 }
 
 /**
@@ -349,26 +336,19 @@ export class ValueAnalysis {
     private readonly opts: ValueAnalysisOptions,
   ) {}
 
-  valueOfBinding(bindingId: number): AbstractValue {
-    const b = this.file.bindings[bindingId]
-    if (!b) {
-      return UNKNOWN
-    }
-    const imp = b.import
+  valueOfBinding(b: Binding): AbstractValue {
+    const imp = importOf(this.file, b)
     if (imp) {
-      if (imp.kind === 'namespace') {
+      if (imp.name === null) {
         return { t: 'namespace', specifier: imp.specifier }
       }
-      if (imp.kind === 'named' && imp.name !== null) {
-        const known = recognizeImport(this.opts.table, imp.specifier, imp.name)
-        if (known.t !== 'unknown') {
-          return known
-        }
-        return this.opts.resolveImport
-          ? this.opts.resolveImport(imp.specifier, imp.name)
-          : { t: 'importRef', specifier: imp.specifier, name: imp.name }
+      const known = recognizeImport(this.opts.table, imp.specifier, imp.name)
+      if (known.t !== 'unknown') {
+        return known
       }
-      return UNKNOWN
+      return this.opts.resolveImport
+        ? this.opts.resolveImport(imp.specifier, imp.name)
+        : { t: 'importRef', specifier: imp.specifier, name: imp.name }
     }
     // (a type, an interface, a type-only namespace, an overload or a `declare`
     // of the same name holds no value)
@@ -386,23 +366,13 @@ export class ValueAnalysis {
    * with a value, or null (an import, none with a value). A later
    * declaration with a value (`var a = 1; var a = …`) does not decide it.
    */
-  valuedDeclarationOf(bindingId: number): Node | null {
-    const b = this.file.bindings[bindingId]
-    if (!b || b.import) {
-      return null
-    }
-    for (const decl of b.declarations) {
-      if (this.valueOfDeclaration(decl)) {
-        return decl
-      }
-    }
-    return null
+  valuedDeclarationOf(b: Binding): Node | null {
+    return b.declarations.find((decl) => this.valueOfDeclaration(decl)) ?? null
   }
 
   /** The value a declaration gives its name (an initialiser's, a destructured member's, a function's), or null when it gives none. */
   valueOfDeclaration(decl: Node): AbstractValue | null {
-    const parent =
-      declaredIn(this.opts.declarations, decl) ?? this.file.parentOf(decl)
+    const parent = this.file.parentOf(decl)
     if (!parent) {
       return null
     }
@@ -410,7 +380,7 @@ export class ValueAnalysis {
       return parent.init ? this.valueOf(parent.init) : null
     }
     if (parent.type === 'FunctionDeclaration' && parent.id === decl) {
-      return parent.body ? this.functionValue(parent) : null
+      return this.functionValue(parent)
     }
     // `const { createServerFn: csf } = Start`: the member of the initialiser
     if (parent.type === 'Property' && parent.value === decl) {
@@ -476,14 +446,8 @@ export class ValueAnalysis {
     if (node.type !== 'Identifier') {
       return null
     }
-    const id = this.file.referenceOf(node)?.binding?.id
-    const b = id === undefined ? undefined : this.file.bindings[id]
-    if (!b || b.import) {
-      return null
-    }
-    for (const decl of b.declarations) {
-      const parent =
-        declaredIn(this.opts.declarations, decl) ?? this.file.parentOf(decl)
+    for (const decl of this.file.bindingOf(node)?.declarations ?? []) {
+      const parent = this.file.parentOf(decl)
       if (parent?.type !== 'VariableDeclarator' || parent.id !== decl) {
         return null
       }
@@ -498,11 +462,8 @@ export class ValueAnalysis {
     const node = unwrapExpression(expr)
     switch (node.type) {
       case 'Identifier': {
-        const ref = this.file.referenceOf(node)
-        if (!ref || !ref.binding) {
-          return UNKNOWN
-        }
-        return this.valueOfBinding(ref.binding.id)
+        const b = this.file.bindingOf(node)
+        return b === null ? UNKNOWN : this.valueOfBinding(b)
       }
       case 'ArrowFunctionExpression':
       case 'FunctionExpression':
@@ -552,7 +513,7 @@ export class ValueAnalysis {
     const body = fn.body
     let ret: Node | null = null
     // an async or generator function returns a promise or an iterator
-    if (body === null || fn.async || fn.generator) {
+    if (fn.async || fn.generator) {
       return UNKNOWN
     }
     if (fn.type === 'ArrowFunctionExpression' && fn.expression) {

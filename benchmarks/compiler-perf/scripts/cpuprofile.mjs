@@ -14,7 +14,7 @@
 import fs from 'node:fs'
 
 const DEFAULT_COMPILER_RE =
-  /\/(?:packages|node_modules\/@tanstack)\/(?:router-plugin|router-generator|router-utils|start-plugin-core|react-start-rsc|solid-start-rsc|virtual-file-routes|[a-z-]*compiler[a-z-]*)\/(?!node_modules)|\/(?:packages|node_modules\/@tanstack)\/(?:react|solid|vue)-start\/dist\/esm\/plugin\/|\/node_modules\/(?:@yuku|yuku)[^/]*\//
+  /\/(?:packages|node_modules\/@tanstack)\/(?:router-plugin|router-generator|router-utils|start-plugin-core|react-start-rsc|solid-start-rsc|virtual-file-routes|[a-z-]*compiler[a-z-]*)\/(?!node_modules)|\/(?:packages|node_modules\/@tanstack)\/(?:react|solid|vue)-start\/dist\/esm\/plugin\/|\/node_modules\/@swc-next\//
 
 function compilerRe() {
   const extra = process.env.COMPILER_PERF_COMPILER_RE

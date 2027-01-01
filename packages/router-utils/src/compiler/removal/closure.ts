@@ -20,11 +20,15 @@
  * - `REMOVED`: removed text leads to it (not only a type that stays): a
  *   `declare` of it, text that stays as written, names imports for it.
  */
-import { BindingFlags } from 'yuku'
 import { NEED_KINDS } from '../clusters'
-import { Declarations, hasRuntimeValue } from '../declarations'
+import {
+  Declarations,
+  exportedMembers,
+  hasRuntimeValue,
+  isAliasedMember,
+} from '../declarations'
 import { rangeCover } from '../header'
-import type { Binding, Node, Reference, SourceFile } from 'yuku'
+import type { Binding, Node, SourceFile } from '../../parser'
 import type { Declaration, Named } from '../declarations'
 import type { ClusterGraph, ClusterId } from '../clusters'
 import type { Range } from '../header'
@@ -111,17 +115,12 @@ class TypeRefs {
     /** Only the references outside this range. */
     outside?: Range,
   ): void {
-    if (b.has(BindingFlags.TypeParameter)) {
-      return
-    }
+    const sym = this.symbols.ofBinding(b)
     // (the value references hold none of an ambient binding, `analysis.ts`:
     // every one of them is read here)
-    const unindexed = this.symbols.kind(b.id as SymbolId) === 'ambient'
-    const refs: ReadonlyArray<Reference> = b.references
-    for (const ref of refs) {
-      // (a reference in the type space is in a type position: Yuku's
-      // `inTypePosition` says it is erased with the types)
-      if (!ref.inTypePosition && !unindexed) {
+    const unindexed = this.symbols.kind(sym) === 'ambient'
+    for (const ref of b.references) {
+      if ((!ref.isType && !unindexed) || isAliasedMember(this.file, ref)) {
         continue
       }
       const at = ref.node.start
@@ -130,7 +129,7 @@ class TypeRefs {
       }
       into.push({
         at,
-        sym: b.id as SymbolId,
+        sym,
         named: this.table.resolve(b, ref),
       })
     }
@@ -139,18 +138,15 @@ class TypeRefs {
   private moduleRefs(): Array<TypeRef> {
     if (this.module === null) {
       const list: Array<TypeRef> = []
-      for (const b of this.file.rootScope.bindings) {
-        this.collect(b, list)
-      }
-      // a namespace's member is visible in the namespace's other blocks (a
-      // reopened namespace), where no scope around the text declares it:
-      // those references are looked up with the module's
-      if (this.symbols.namespaceBlocks) {
-        for (const b of this.file.bindings) {
-          const block = b.scope.node
-          if (block.type === 'TSModuleBlock') {
-            this.collect(b, list, block)
-          }
+      for (const b of this.file.bindings) {
+        const block = b.scope.node
+        if (b.scope === this.file.rootScope) {
+          this.collect(b, list)
+        } else if (block?.type === 'TSModuleBlock') {
+          // a namespace's member is visible in the namespace's other blocks
+          // (a reopened namespace), where no scope around the text declares
+          // it: those references are looked up with the module's
+          this.collect(b, list, block)
         }
       }
       this.module = list.sort(byOffset)
@@ -381,7 +377,7 @@ export function closure(a: ClosureInput): Provenance {
   }
   const table = new Declarations(file)
   if (ownTypes) {
-    for (const b of table.exportedErased(symbols.namespaceBlocks)) {
+    for (const b of table.exportedErased()) {
       for (const d of table.of(b)) {
         if (d.kind === 'erased') {
           erased(d.node)
@@ -465,29 +461,10 @@ export function closure(a: ClosureInput): Provenance {
       return true
     }
     // the member of the next name, with every declaration it has, across
-    // reopened namespaces: in a dotted declaration (`namespace A.B {}`) the
-    // name after the one it was reached by, else the one the namespace's
-    // block exports (explicitly, or implicitly in an ambient one)
-    const dotted: Array<Node> = []
-    for (let id: Node = ns.id; id.type === 'TSQualifiedName'; id = id.left) {
-      dotted.unshift(id.right)
-    }
-    const next = dotted[dotted.indexOf(d.id) + 1]
-    let member: Binding | null
-    if (next !== undefined) {
-      member =
-        (next as { name: string }).name === rest[0]
-          ? file.bindingOf(next)
-          : null
-    } else if (ns.body?.type === 'TSModuleBlock') {
-      member = file.scopeOf(ns.body).find(rest[0]!)
-      if (member !== null && !member.has(BindingFlags.Exported)) {
-        member = null
-      }
-    } else {
-      member = null
-    }
-    // (what the member is there, a type or a namespace, is the table's)
+    // reopened namespaces (what it is there, a type or a namespace, is the
+    // table's)
+    const next = exportedMembers(file, d).find((id) => id.name === rest[0])
+    const member = next === undefined ? null : file.bindingOf(next)
     return (
       member !== null && name(table.member(member, rest.slice(1)), b, imports)
     )
@@ -602,21 +579,20 @@ export function closure(a: ClosureInput): Provenance {
   }
 
   // a type never keeps a value: a type in code that stays is erased text
-  // where it stands (TypeScript's `inTypePosition`, the parser's), and what
-  // it names was used by the source. Not a named erased declaration's text
+  // where it stands (the parser's `isType`), and what it names was used by
+  // the source. Not a named erased declaration's text
   // (an alias, an interface, a `declare`): that is read when the declaration
   // is named or exported. Not an import, directly or through
   // aliases: whether it stays is the host's (`verbatimModuleSyntax`)
   if (t1.typesNameValues) {
     const removed = rangeCover(parts)
     for (const ref of file.references) {
-      if (!ref.inTypePosition) {
-        continue
-      }
       const b = ref.binding
       if (
+        !ref.isType ||
         b === null ||
-        b.has(BindingFlags.Import | BindingFlags.TypeParameter)
+        b.kind === 'import' ||
+        isAliasedMember(file, ref)
       ) {
         continue
       }
@@ -626,7 +602,7 @@ export function closure(a: ClosureInput): Provenance {
         continue
       }
       typed(
-        { at, sym: b.id as SymbolId, named: table.resolve(b, ref) },
+        { at, sym: symbols.ofBinding(b), named: table.resolve(b, ref) },
         ERASED,
         true,
         false,
@@ -802,7 +778,7 @@ export function sourceUses(input: PlacementInput, s: SymbolId): boolean {
     }
   }
   for (const ref of symbols.binding(s)?.references ?? []) {
-    if (ref.inTypePosition) {
+    if (ref.isType) {
       return true
     }
   }

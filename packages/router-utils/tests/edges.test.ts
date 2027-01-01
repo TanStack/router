@@ -83,9 +83,7 @@ describe('glue edges', () => {
       tier: 1,
       gate: () => true,
       plan(ctx) {
-        const binding = ctx.analysis.file.rootScope.bindings.find(
-          (b) => b.name === 'shared',
-        )!
+        const binding = ctx.analysis.file.rootScope.getBinding('shared')!
         ctx.setRouteModule({
           imported: new Set(),
           shared: new Set([ctx.symbols.ofBinding(binding)]),

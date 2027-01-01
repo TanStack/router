@@ -48,7 +48,7 @@ no tests of its own. What the suite is and how to read it: [oracle/README.md](or
   `development` for a dev server, the mode for a build) and puts back what it found when it closes; concurrent
   projects set it in their config.
 - `./importers` (`loadMarker`, `loadedModulesExpression`, `expectNotLoaded`): load markers.
-- `./free-names`, `./known-globals`: a module's free names (Yuku), minus the environment's globals.
+- `./free-names`, `./known-globals`: a module's free names (SWC Next), minus the environment's globals.
 - `./global-trap`: trap a page's dev-only globals (SPEC G7).
 - `./source-maps`: map assertions through `@jridgewell/trace-mapping`.
 - `./determinism`: compare builds across roots and orders (SPEC G4).

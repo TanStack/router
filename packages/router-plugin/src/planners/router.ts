@@ -28,7 +28,7 @@ import type { RouteEntryFacts, RouteModuleInfo } from './route'
 import type { SplitPlan } from './decisions'
 import type { RouterPlannerConfig } from './config'
 import type {
-  YukuNode as Node,
+  Node,
   PlanContext,
   Planner,
 } from '@tanstack/router-utils/compiler'
@@ -239,15 +239,15 @@ function createHandlersArgument(node: Node): Node | null {
     return null
   }
   let body = node.body
-  if (body?.type === 'BlockStatement') {
+  if (body.type === 'BlockStatement') {
     const only = body.body.length === 1 ? body.body[0]! : null
     if (only?.type !== 'ReturnStatement' || !only.argument) {
       return null
     }
     body = only.argument
   }
-  const call = body ? unwrapExpression(body) : null
-  if (call?.type !== 'CallExpression') {
+  const call = unwrapExpression(body)
+  if (call.type !== 'CallExpression') {
     return null
   }
   const callee = unwrapExpression(call.callee)

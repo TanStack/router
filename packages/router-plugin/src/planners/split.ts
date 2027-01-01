@@ -30,7 +30,7 @@ import type {
   SymRef,
   SymbolId,
 } from '@tanstack/router-utils/compiler'
-import type { Node } from 'yuku'
+import type { Node } from '@tanstack/router-utils/syntax'
 
 /** Per split group (its key): its output, and whether it holds a component option and the loader. */
 export type SplitGroups = ReadonlyMap<

@@ -10,7 +10,7 @@ import {
   langFromId,
   parseModule,
 } from '@tanstack/router-utils/compiler'
-import type { YukuNode as Node } from '@tanstack/router-utils/compiler'
+import type { Node } from '@tanstack/router-utils/compiler'
 
 /**
  * Whether `specifier`, imported from `importer`, may be `file`: a relative

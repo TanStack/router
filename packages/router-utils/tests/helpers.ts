@@ -19,7 +19,7 @@ import type {
   Unit,
 } from '../src/compiler'
 import type { Settlement } from '../src/compiler/pipeline'
-import type { Node } from 'yuku'
+import type { Node } from '../src/parser'
 
 export const ROUTER_SPEC = 'toy-router'
 

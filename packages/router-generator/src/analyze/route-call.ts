@@ -5,17 +5,22 @@
  * splits a listed file only when it is `ours` with nothing to repair.
  */
 import {
+  importOf,
+  moduleExportName,
   staticMemberName,
+  stringValue,
   unwrapExpression,
   wrappedParent,
 } from '@tanstack/router-utils/syntax'
 import type {
+  Binding,
   CallExpression,
-  Expression,
+  ImportedName,
   Node,
+  Reference,
   SourceFile,
   VariableDeclarator,
-} from 'yuku'
+} from '@tanstack/router-utils/syntax'
 
 /** A route file's kind, from its place in the route tree (the generator's scan). */
 export type RouteFileKind = 'root' | 'file' | 'lazy'
@@ -134,6 +139,26 @@ export type RouteCall =
       repair: 'none' | 'import' | 'curry' | 'constructor'
     }
 
+/**
+ * What a name read as a value stands for. A type-only import holds no value,
+ * so the parser binds no such read to it: it is found by its name.
+ */
+function bindingOfRead(
+  file: SourceFile,
+  read: Reference['node'],
+): Binding | null {
+  return (
+    file.bindingOf(read) ??
+    file.bindings.find(
+      (b) =>
+        b.kind === 'import' &&
+        b.scope === file.rootScope &&
+        b.name === read.name,
+    ) ??
+    null
+  )
+}
+
 /** The constructor a callee is (an identifier or a namespace member), by its binding. */
 function constructorOf(
   file: SourceFile,
@@ -147,7 +172,7 @@ function constructorOf(
   typeOnly: boolean
 } | null {
   if (callee.type === 'Identifier') {
-    const binding = file.referenceOf(callee)?.binding ?? null
+    const binding = bindingOfRead(file, callee)
     if (!binding) {
       // an unbound `createFileRoute`: the import is missing
       return fileConstructors.has(callee.name)
@@ -159,9 +184,8 @@ function constructorOf(
           }
         : null
     }
-    const imported = binding.import
+    const imported = importOf(file, binding)
     return imported &&
-      imported.kind === 'named' &&
       imported.specifier === routerPackage &&
       imported.name !== null &&
       routeConstructors.has(imported.name)
@@ -183,9 +207,10 @@ function constructorOf(
     ) {
       return null
     }
-    const imported = file.referenceOf(object)?.binding?.import
+    const binding = bindingOfRead(file, object)
+    const imported = binding && importOf(file, binding)
     return imported &&
-      imported.kind === 'namespace' &&
+      imported.name === null &&
       imported.specifier === routerPackage
       ? {
           name: property.name as RouteConstructorName | 'createRoute',
@@ -199,20 +224,6 @@ function constructorOf(
 }
 
 /**
- * The string literal `node` is, through parentheses and TypeScript
- * assertions (`('/x')`, `'/x' as const`): the route id as the generator
- * keeps it up, or null.
- */
-function stringLiteralOf(
-  node: Node | undefined,
-): (Node & { type: 'Literal'; value: string }) | null {
-  const inner = node ? unwrapExpression(node) : null
-  return inner?.type === 'Literal' && typeof inner.value === 'string'
-    ? (inner as Node & { type: 'Literal'; value: string })
-    : null
-}
-
-/**
  * A route id as written, through parentheses and TypeScript assertions: a
  * string literal or a template literal without substitutions (`` `/x` ``),
  * with its value; or null.
@@ -220,33 +231,24 @@ function stringLiteralOf(
 export function routeIdLiteralOf(
   node: Node | undefined,
 ): { node: Node; value: string } | null {
-  const literal = stringLiteralOf(node)
-  if (literal) {
-    return { node: literal, value: literal.value }
-  }
-  const inner = node ? unwrapExpression(node) : null
-  if (inner?.type !== 'TemplateLiteral' || inner.expressions.length !== 0) {
-    return null
-  }
-  const cooked = inner.quasis[0]?.value.cooked
-  return typeof cooked === 'string' ? { node: inner, value: cooked } : null
+  const literal = node ? unwrapExpression(node) : null
+  const value = literal && stringValue(literal)
+  return value === null ? null : { node: literal!, value }
 }
 
-/** The nodes of a destructuring pattern between a name it declares and its declarator. */
-const patternParts: ReadonlySet<string> = new Set([
-  'ObjectPattern',
-  'ArrayPattern',
-  'Property',
-  'AssignmentPattern',
-  'RestElement',
-])
-
-/** The declarations whose value is a function: a `Route` they declare is no route. */
-const functionOrClass: ReadonlySet<string> = new Set([
-  'FunctionDeclaration',
-  'TSDeclareFunction',
-  'ClassDeclaration',
-])
+/** Every name the file imports from `specifier`, with its local binding. */
+export function importsFrom(
+  file: SourceFile,
+  specifier: string,
+): Array<ImportedName & { local: Binding }> {
+  return file.module.imports
+    .filter((declaration) => declaration.source.value === specifier)
+    .flatMap((declaration) => declaration.specifiers)
+    .map((name) => {
+      const local = file.bindingOf(name.local)!
+      return { ...importOf(file, local)!, local }
+    })
+}
 
 /**
  * Where the file uses a route constructor of the router package: each
@@ -255,35 +257,23 @@ const functionOrClass: ReadonlySet<string> = new Set([
  */
 function constructorUses(file: SourceFile, routerPackage: string): Array<Node> {
   const uses: Array<Node> = []
-  for (const imported of file.imports) {
-    if (
-      imported.specifier !== routerPackage ||
-      !imported.local ||
-      !(
-        imported.kind === 'namespace' ||
-        (imported.kind === 'named' &&
-          imported.name !== null &&
-          routeConstructors.has(imported.name))
-      )
-    ) {
+  for (const { node, isType } of file.references) {
+    const binding = isType ? null : bindingOfRead(file, node)
+    const imported = binding && importOf(file, binding)
+    if (imported?.specifier !== routerPackage) {
       continue
     }
-    for (const reference of imported.local.references) {
-      if (reference.inTypePosition) {
-        continue
-      }
-      if (imported.kind === 'named') {
-        uses.push(reference.node)
-        continue
-      }
-      const [node, parent] = wrappedParent(file, reference.node)
-      if (
-        parent?.type === 'MemberExpression' &&
-        parent.object.start === node.start &&
-        routeConstructors.has(staticMemberName(parent) ?? '')
-      ) {
-        uses.push(reference.node)
-      }
+    let { name } = imported
+    if (name === null) {
+      const [object, access] = wrappedParent(file, node)
+      name =
+        access?.type === 'MemberExpression' &&
+        access.object.start === object.start
+          ? staticMemberName(access)
+          : null
+    }
+    if (name !== null && routeConstructors.has(name)) {
+      uses.push(node)
     }
   }
   return uses
@@ -305,7 +295,6 @@ function usesConstructorIn(
   if (uses.length === 0) {
     return false
   }
-  const rootScope = file.rootScope.id
   const statementOf = (node: Node) =>
     file.program.body.find((s) => s.start <= node.start && node.end <= s.end)
   const seen = new Set<Node>(nodes)
@@ -319,9 +308,9 @@ function usesConstructorIn(
       const binding = reference.binding
       if (
         !binding ||
-        binding.import ||
-        binding.scope.id !== rootScope ||
-        reference.inTypePosition
+        binding.scope !== file.rootScope ||
+        reference.isType ||
+        importOf(file, binding)
       ) {
         continue
       }
@@ -341,6 +330,53 @@ function usesConstructorIn(
   return false
 }
 
+/** The binding the file exports as the value `Route`: null when another module's, undefined when there is none. */
+function exportedRoute(file: SourceFile): Binding | null | undefined {
+  const declared = file.rootScope.bindings.get('Route')
+  for (const statement of file.module.exports) {
+    if (
+      statement.type === 'ExportDefaultDeclaration' ||
+      statement.exportKind === 'type'
+    ) {
+      continue
+    }
+    if (statement.type === 'ExportAllDeclaration') {
+      if (
+        statement.exported !== null &&
+        moduleExportName(statement.exported) === 'Route'
+      ) {
+        return null
+      }
+      continue
+    }
+    if (
+      statement.declaration !== null &&
+      declared?.declarations.some(
+        (name) => statement.start <= name.start && name.end <= statement.end,
+      )
+    ) {
+      return declared
+    }
+    const specifier = statement.specifiers.find(
+      (s) =>
+        s.exportKind !== 'type' && moduleExportName(s.exported) === 'Route',
+    )
+    if (specifier) {
+      return statement.source === null ? file.bindingOf(specifier.local) : null
+    }
+  }
+  return undefined
+}
+
+/** The declarator of a name a `var`, `let` or `const` declares, in a pattern or not. */
+function declaratorOf(file: SourceFile, name: Node): VariableDeclarator {
+  let node = file.parentOf(name)!
+  while (node.type !== 'VariableDeclarator') {
+    node = file.parentOf(node)!
+  }
+  return node
+}
+
 /**
  * How a route file of `expected.kind` makes its `Route`: the call of the
  * router package's route constructor bound to its `Route` export, found by
@@ -352,40 +388,27 @@ export function routeCallOf(
   file: SourceFile,
   expected: { routerPackage: string; kind: RouteFileKind },
 ): RouteCall {
-  const routeExport = file.exports.find(
-    (e) => e.name === 'Route' && !e.typeOnly,
-  )
-  if (!routeExport) {
+  const route = exportedRoute(file)
+  if (route === undefined) {
     return { kind: 'none' }
   }
   // the declarators of the binding, a destructuring pattern's included (a
   // type, interface or type namespace of the same name declares no value)
   const declarators: Array<VariableDeclarator> = []
   let otherDeclaration = false
-  for (const name of routeExport.kind === 'named'
-    ? (routeExport.local?.declarations ?? [])
-    : []) {
-    const declaration = file.parentOf(name)?.type ?? ''
-    if (functionOrClass.has(declaration)) {
+  for (const name of route?.declarations ?? []) {
+    const { kind, isAmbient } = file.declarationOf(name)!
+    if (kind === 'function' || kind === 'class') {
       // a function or class is never a route (the tree calls a route's `update`)
       return { kind: 'none' }
     }
-    if (
-      declaration === 'TSEnumDeclaration' ||
-      declaration === 'TSModuleDeclaration'
-    ) {
+    if (kind === 'enum' || kind === 'namespace') {
       otherDeclaration = true
-    }
-    let parent = file.parentOf(name)
-    while (parent && patternParts.has(parent.type)) {
-      parent = file.parentOf(parent)
-    }
-    if (parent?.type === 'VariableDeclarator') {
-      const statement = file.parentOf(parent)
-      if (statement?.type === 'VariableDeclaration' && statement.declare) {
+    } else if (kind === 'var' || kind === 'let' || kind === 'const') {
+      if (isAmbient) {
         otherDeclaration = true
       } else {
-        declarators.push(parent)
+        declarators.push(declaratorOf(file, name))
       }
     }
   }
@@ -406,7 +429,7 @@ export function routeCallOf(
         ? 'wrapped'
         : 'other',
     })
-  const write = routeExport.local?.references.find((r) => r.isWrite)
+  const write = route?.references.find((r) => r.isWrite)
   if (write) {
     return foreign({ kind: 'reassigned', write: write.node })
   }
@@ -442,7 +465,7 @@ export function routeCallOf(
     !curried &&
     first !== undefined &&
     (routeIdLiteralOf(first) !== null ||
-      unwrapExpression(first as Expression).type === 'TemplateLiteral')
+      unwrapExpression(first).type === 'TemplateLiteral')
   if (found.typeOnly) {
     return foreign({
       kind: 'type-only',

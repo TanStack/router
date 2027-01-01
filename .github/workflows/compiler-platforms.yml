@@ -1,7 +1,7 @@
 name: Compiler Platforms
 
 # The main PR workflow only runs on Linux x64 (glibc). The compilers load a
-# native Yuku binary per platform and handle platform-specific paths, so run
+# native SWC Next binary per platform and handle platform-specific paths, so run
 # their fast test tier (test:unit, the compiler core's included; its client
 # checks run in pages of a headless Chromium), a small integration smoke set
 # (test:integration:smoke: real Vite, Rspack, webpack and Rsbuild builds,
@@ -31,7 +31,7 @@ on:
       - 'pnpm-lock.yaml'
       - '.github/workflows/compiler-platforms.yml'
   schedule:
-    # Weekly, to catch new Yuku releases and runner image updates
+    # Weekly, to catch new SWC Next releases and runner image updates
     - cron: '0 6 * * 1'
   workflow_dispatch:
 

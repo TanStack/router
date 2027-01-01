@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { parseSync } from 'vite'
 import { MemoryHost } from './helpers'
 import type { PlanContext, Planner } from '../src/compiler'
-import type { Node } from 'yuku'
+import type { Node } from '../src/parser'
 
 // Renderer contracts for any planner's edits and generated units,
 // checked as text and re-parsed. Sole coverage: no shipped planner writes these.
@@ -21,7 +21,7 @@ function callOf(ctx: PlanContext, callee: string, nth = 0): Node {
   for (let i = 0; i <= nth; i++) {
     at = code.indexOf(`${callee}(`, at + 1)
   }
-  const call = ctx.t1.parentOf(ctx.t1.nodeAt(at)!)
+  const call = ctx.t1.parentOf(ctx.t1.nodeAt(at))
   if (call?.type !== 'CallExpression') {
     throw new Error(`no call of ${callee}`)
   }

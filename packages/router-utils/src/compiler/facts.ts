@@ -40,7 +40,7 @@ import { count, countFromEnv } from './stats'
 import type { JsxDialect } from './analysis'
 import type { Range } from './header'
 import type { ModuleSummary } from './summary'
-import type { ParseModuleOptions } from './source'
+import type { ParseOptions } from '../parser'
 import type { AbstractValue, RecognizerTable } from './values'
 
 export interface TargetFacts {
@@ -130,7 +130,7 @@ export const isVirtualId = (canonicalId: string): boolean =>
  * without an extension parses as TypeScript without JSX (which reads any
  * JavaScript but JSX), a file without a language is not parsed.
  */
-function summaryParse(canonicalId: string): ParseModuleOptions | null {
+function summaryParse(canonicalId: string): ParseOptions | null {
   const id = identify(canonicalId)
   if (id.lang === null && !isVirtualId(canonicalId)) {
     return null
@@ -780,11 +780,15 @@ export class RawFactsCache {
  * it reads `module` or `exports` (a `.js` file parses as a module).
  */
 function commonJs(analysis: ModuleAnalysis): boolean {
-  const flags = analysis.file.moduleFlags
+  const { file } = analysis
   return (
-    (flags.usesModule || flags.usesExports) &&
-    !flags.usesImportMeta &&
-    analysis.imports.length === 0 &&
-    analysis.exports.length === 0
+    !analysis.hasImportOrExport &&
+    file.module.importMetas.length === 0 &&
+    file.references.some(
+      ({ node, binding, isType }) =>
+        (node.name === 'module' || node.name === 'exports') &&
+        binding === null &&
+        !isType,
+    )
   )
 }

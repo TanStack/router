@@ -1,13 +1,12 @@
 /**
- * Parsing. One Yuku parse with the semantic model
- * per (env, module id, input text); the `SourceFile` lives only for the
- * compile attempt (nothing cached may reach a Yuku object).
+ * Parsing. One parse with the semantic model per (env, module id, input
+ * text); the `SourceFile` lives only for the compile attempt (nothing cached
+ * may reach a parser object).
  */
-import { CHILD_KEYS, parse } from 'yuku'
+import { childKeys, parse } from '../parser'
 import { SourceText } from './output-builder'
 import { ID_PART } from './strings'
-import type { Node, SourceFile } from 'yuku'
-import type { Lang } from './identity'
+import type { Identifier, Node, ParseOptions, SourceFile } from '../parser'
 import type { Diagnostic } from './diagnostics'
 import type { Range } from './header'
 
@@ -27,48 +26,28 @@ type ParsedModule =
   | { ok: true; file: SourceFile; source: SourceText }
   | { ok: false; source: SourceText; diagnostics: Array<Diagnostic> }
 
-export interface ParseModuleOptions {
-  lang: Lang
-  /** Defaults from the path extension (`.cjs`/`.cts` → commonjs). */
-  sourceType?: 'module' | 'script' | 'commonjs'
-  /** The path (query stripped) the diagnostics and Yuku's defaults use. */
-  path?: string
-  /** Build the semantic model (default true). Tier-0-only parses may skip it. */
-  semantic?: boolean
-}
-
-export function parseModule(
-  code: string,
-  opts: ParseModuleOptions,
-): ParsedModule {
+export function parseModule(code: string, opts: ParseOptions): ParsedModule {
   const source = new SourceText(code)
-  const file = parse(code, {
-    lang: opts.lang,
-    sourceType: opts.sourceType,
-    path: opts.path,
-    analyze: opts.semantic !== false,
-    preserveParens: true,
-  })
-  const errors = file.diagnostics.filter((d) => d.severity === 'error')
-  if (errors.length > 0) {
-    return {
-      ok: false,
-      source,
-      diagnostics: errors.map((d) => ({
-        severity: 'error' as const,
-        message: d.message,
-        range: { start: d.start, end: d.end },
-        by: 'parse',
-      })),
-    }
+  const parsed = parse(code, opts)
+  if (parsed.ok) {
+    return { ok: true, file: parsed.file, source }
   }
-  return { ok: true, file, source }
+  return {
+    ok: false,
+    source,
+    diagnostics: parsed.errors.map(({ message, start, end }) => ({
+      severity: 'error' as const,
+      message,
+      range: { start, end },
+      by: 'parse',
+    })),
+  }
 }
 
-/** Calls `fn` on each child node of `node` (Yuku's `CHILD_KEYS`, in source order). */
+/** Calls `fn` on each child node of `node`, in source order. */
 export function forEachChild(node: Node, fn: (child: Node) => void): void {
   const fields = node as unknown as Record<string, unknown>
-  for (const key of CHILD_KEYS[node.type] ?? []) {
+  for (const key of childKeys[node.type] ?? []) {
     const value = fields[key] as Node | ReadonlyArray<Node | null> | null
     if (Array.isArray(value)) {
       for (const item of value) {
@@ -83,9 +62,7 @@ export function forEachChild(node: Node, fn: (child: Node) => void): void {
 }
 
 /** The identifiers a binding pattern declares, in source order. */
-export function patternIdentifiers(
-  p: Node,
-): Array<Extract<Node, { type: 'Identifier' }>> {
+export function patternIdentifiers(p: Node): Array<Identifier> {
   switch (p.type) {
     case 'Identifier':
       return [p]
@@ -116,10 +93,7 @@ const IDENTIFIER_NAME = new RegExp(
  * its annotation (`comp: FC`, `b!: T`, as in every TypeScript AST) and an
  * escaped name is longer than its value.
  */
-export function bindingNameRange(
-  code: string,
-  id: Extract<Node, { type: 'Identifier' }>,
-): Range {
+export function bindingNameRange(code: string, id: Identifier): Range {
   if (id.end - id.start === id.name.length) {
     return { start: id.start, end: id.end }
   }
@@ -128,11 +102,14 @@ export function bindingNameRange(
   return { start: id.start, end: IDENTIFIER_NAME.lastIndex }
 }
 
-/** The name a namespace declares: `A` of `namespace A` and of `namespace A.B.C`; a `declare module 'x'` has none. */
-export function namespaceName(decl: {
-  id: Node
-}): Extract<Node, { type: 'Identifier' }> | null {
-  let id = decl.id
+/** The name a namespace declares: `A` of `namespace A` and of `namespace A.B.C`; a `declare module 'x'` and a `declare global` have none. */
+export function namespaceName(
+  decl: Extract<Node, { type: 'TSModuleDeclaration' }>,
+): Identifier | null {
+  if (decl.kind === 'global') {
+    return null
+  }
+  let id: Node = decl.id
   while (id.type === 'TSQualifiedName') {
     id = id.left
   }
@@ -160,12 +137,10 @@ export function nextToken(code: string, pos: number): number {
 }
 
 /** The names a declaration statement declares. */
-export function declaredNames(
-  decl: Node,
-): Array<Extract<Node, { type: 'Identifier' }>> {
+export function declaredNames(decl: Node): Array<Identifier> {
   switch (decl.type) {
     case 'VariableDeclaration': {
-      const out: Array<Extract<Node, { type: 'Identifier' }>> = []
+      const out: Array<Identifier> = []
       for (const d of decl.declarations) {
         for (const id of patternIdentifiers(d.id)) {
           out.push(id)

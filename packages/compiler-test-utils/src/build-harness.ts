@@ -1208,7 +1208,7 @@ export async function describeBuild(
 /**
  * Throws a `DanglingNameError` when production client chunks read a name
  * that is neither declared, imported nor a browser global (SPEC G8). Free
- * names are Yuku's (`free-names.ts`), decided per module. A free read counts
+ * names are SWC Next's (`free-names.ts`), decided per module. A free read counts
  * when a module whose code after the transforms reads it free is the app's,
  * virtual, or a dependency the build changed and whose original does not
  * read it free. It does not count when a module binds it at top level (the

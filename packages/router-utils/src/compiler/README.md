@@ -2,8 +2,9 @@
 
 The shared compiler behind route code splitting and route HMR (`@tanstack/router-plugin`) and every TanStack Start
 transform (`@tanstack/start-plugin-core`: server functions, environment separation, `<Hydrate>`, RSC CSS, import
-protection). It is built on [Yuku](https://github.com/yuku-toolchain/yuku) (parser + semantic model). The route
-generator (`@tanstack/router-generator`) uses Yuku directly and does not go through this core.
+protection). It is built on [SWC Next](https://github.com/swc-project/swc-next) (parser + semantic model), which only
+[`../parser.ts`](../parser.ts) imports. The route generator (`@tanstack/router-generator`) uses that parser directly
+and does not go through this core.
 
 This file is the map: the model, the rules each subsystem keeps, and where each lives. Leaf rules live in the module
 that implements them (each module's header comment). The contract the compilers must satisfy is the oracle's
@@ -17,7 +18,7 @@ that compatibility alone.
 ## The model
 
 **One analysis per (environment, module, input text), one plan, many outputs.** A compile parses its module once with
-Yuku's semantic model. Every job is a _planner_ that reads that analysis and adds to one shared plan; no job re-parses,
+the parser's semantic model. Every job is a _planner_ that reads that analysis and adds to one shared plan; no job re-parses,
 re-prints or reads another job's output. The plan yields:
 
 - the **env module** (the code returned for the requested id);
@@ -333,7 +334,7 @@ Text never needs reading to be separated:
 - Not cached: resolutions across compiles (a barrel's re-exports are asked once per importing module; the bundler's
   resolver keeps its own cache) and emitted outputs (emission
   from a frozen recipe costs microseconds).
-- Invariants: no Yuku object is reachable from any cache (measured by `benchmarks/compiler-perf`'s `memory` and `leak`
+- Invariants: no parser object is reachable from any cache (measured by `benchmarks/compiler-perf`'s `memory` and `leak`
   scenarios); every cache is bounded by the live module set; derived outputs are pure functions of (env, source,
   config, summaries).
 
@@ -416,7 +417,7 @@ builder (`routerPlannerConfigFrom`) are exported from `@tanstack/router-plugin/p
    derived modules, `setFacts`, `diagnostic`), and an optional per-output `policy` (async: it may resolve and read
    other files' parts too, recorded as dependencies the same way).
 2. Never walk the whole AST when a semantic query from the import table or a binding's references answers the
-   question; never keep a Yuku node beyond `plan()`; facts must be JSON data.
+   question; never keep a node beyond `plan()`; facts must be JSON data.
 3. Declare its `PlannerData` entry (`host.ts`: the types of its config, prefetch result and facts, by its name) next to
    it with `declare module '@tanstack/router-utils/compiler'`, and type it `Planner<typeof NAME>`: `ctx.config`,
    `ctx.prefetched.get(name)`, `setFacts` and `facts.planners[name]` then carry those types, for the planner and for
@@ -462,4 +463,4 @@ nothing per compile.
 - Client bytes: `pnpm benchmark:bundle-size:run` (18 scenarios); server bytes and cold start:
   `scripts/benchmarks/bundle-size/server.mjs`. Client production bytes must not grow.
 - Rules: semantic queries over full-AST walks, cheap planner gates on the Tier 0 tables (after the parse, before Tier 1
-  and any cross-module work), no worker pool, `yuku` pinned to an exact version, every cache bounded and invalidated.
+  and any cross-module work), no worker pool, `@swc-next/parser` pinned to an exact version, every cache bounded and invalidated.

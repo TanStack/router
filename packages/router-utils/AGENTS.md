@@ -1,7 +1,7 @@
 # Router utils
 
 - `src/compiler/` is the compiler core shared by `router-plugin` and `start-plugin-core`. Read its
-  [README](src/compiler/README.md) before changing it. Keep its invariants: no Yuku object reachable from a cache or from
+  [README](src/compiler/README.md) before changing it. Keep its invariants: no parser object reachable from a cache or from
   plan facts, a plan answers only its own text and goes when an answer it read changes (the hosts' rule), edges per
   output, every cache bounded.
 - Core changes are tested by behaviour, through the public plugins in the oracle suites of the consuming packages
@@ -11,4 +11,6 @@
   (`strings`, `output-builder`, `identity`), a filesystem assumption (`file-times`), and rows kept as the sole
   coverage of a path the oracle does not reach yet, each file saying which (toy planners and the memory host in
   `tests/helpers.ts`). Add no other core unit test.
-- `yuku` is pinned to an exact version. Report Yuku bugs upstream instead of working around them here.
+- `@swc-next/parser` is pinned to an exact version and only imported in `src/parser.ts`. Report its bugs upstream
+  instead of working around them here. `@swc-next/parser-wasm` must have the same version: the parser loads it by itself
+  where its native binary can't run (StackBlitz and other WebContainers, FreeBSD), and throws on import without it.

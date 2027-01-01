@@ -71,7 +71,6 @@
     "chokidar": "catalog:",
     "jiti": "^2.7.0",
     "prettier": "^3.9.6",
-    "yuku": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

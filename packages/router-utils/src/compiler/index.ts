@@ -1,5 +1,5 @@
 /**
- * `@tanstack/router-utils/compiler` — the shared compiler core on Yuku (see
+ * `@tanstack/router-utils/compiler` — the shared compiler core on SWC Next (see
  * README.md). Planners live in `@tanstack/router-plugin` and
  * `@tanstack/start-plugin-core`; hosts compose them through `compileModule`.
  * Not a public API: an internal subpath for those packages, without semver.
@@ -181,6 +181,6 @@ export type {
   LocatedDiagnostic,
   LocatedDiagnosticsOptions,
 } from './hosts/located-diagnostics'
-/** Yuku's walker and node type, for planners (the core owns the yuku dependency). */
-export { walk } from 'yuku'
-export type { Node as YukuNode } from 'yuku'
+/** The parser's walker and node type, for planners (only `../parser` imports the parser). */
+export { walk } from '../parser'
+export type { Node } from '../parser'

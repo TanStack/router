@@ -13,6 +13,7 @@ import {
   wrappedParent,
   writePosition,
 } from '@tanstack/router-utils/compiler'
+import { importOf } from '@tanstack/router-utils/syntax'
 import { routeCallOf } from '@tanstack/router-generator'
 import { GROUPINGS_SHAPE, groupingsProblem } from '../core/config'
 import { ROUTER_PLANNER } from './config'
@@ -24,7 +25,7 @@ import type {
   SymbolId,
   Unit,
 } from '@tanstack/router-utils/compiler'
-import type { Node, ObjectExpression } from 'yuku'
+import type { Node, ObjectExpression } from '@tanstack/router-utils/syntax'
 import type { ForeignRoute } from '@tanstack/router-generator'
 import type { CodeSplitGroupings } from '../core/constants'
 import type { RouterPlannerConfig } from './config'
@@ -327,7 +328,7 @@ export function recognizeRoute(
     // (through the wrappers around the namespace and the member:
     // `(Router).createFileRoute`, `Router!.createFileRoute`,
     // `(Router.createFileRoute)(…)`)
-    const [object, access] = wrappedParent(file, file.nodeAt(r.range.start)!)
+    const [object, access] = wrappedParent(file, file.nodeAt(r.range.start))
     if (access?.type !== 'MemberExpression') {
       continue
     }
@@ -633,11 +634,11 @@ export function isAlreadyLazy(
   if (callee.type !== 'Identifier') {
     return false
   }
-  const b = ctx.analysis.file.referenceOf(callee)?.binding ?? null
-  const imp = b?.import ?? null
+  const { file } = ctx.analysis
+  const b = file.bindingOf(callee)
+  const imp = b && importOf(file, b)
   return (
     imp !== null &&
-    imp.kind === 'named' &&
     (imp.name === 'lazyRouteComponent' || imp.name === 'lazyFn') &&
     imp.specifier === routerPackage
   )

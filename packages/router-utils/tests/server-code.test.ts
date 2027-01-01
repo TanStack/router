@@ -88,7 +88,7 @@ const CASES: Array<{
     name: 'a reference in it renders, rewritten',
     plan: (ctx) => {
       const ident = reference(ctx.analysis.source.code)
-      const node = ctx.t1.nodeAt(ident.start)!
+      const node = ctx.t1.nodeAt(ident.start)
       const binding = ctx.analysis.file.referenceOf(node)!.binding!
       ctx.replace({
         node,
@@ -157,7 +157,7 @@ describe('the server-code check', () => {
     const planner = recorder(code, ['12345'], (ctx) => {
       const at = code.indexOf('12345')
       ctx.replace({
-        node: ctx.t1.nodeAt(at)!,
+        node: ctx.t1.nodeAt(at),
         body: [{ k: 'text', parts: ['null'] }],
         by: 'toy-server-only',
       })

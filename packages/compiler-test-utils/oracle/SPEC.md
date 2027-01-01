@@ -66,7 +66,7 @@ chunks, mock modules, server-fn provider modules); and the order of the compiler
 - Unused exported router-generator helpers; `server.build.staticNodeEnv` on Rsbuild (C10).
 - Runtime bugs. A pin's cause is in a compiler: the J1–J7 sources or their bundler integrations. The libraries a
   compiler is built on (the parser, printer, dead-code elimination and bundler integration: Babel,
-  babel-dead-code-elimination and unplugin before the Yuku rewrite) are its implementation choices, so their bugs
+  babel-dead-code-elimination and unplugin before the rewrite) are its implementation choices, so their bugs
   count as compiler bugs. A bug caused by a runtime package (for example a hydration boundary in `react-start-client`)
   is out of scope.
 - Exported compiler internals and raw factory exports (router-utils and Start-compiler helpers, unplugin factories,

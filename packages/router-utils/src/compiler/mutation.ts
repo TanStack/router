@@ -15,7 +15,7 @@ import type { ClassifiedRef, RefIndex } from './analysis'
 import type { PlanContext } from './plan'
 import type { Range } from './header'
 import type { SymbolId } from './symbols'
-import type { Node } from 'yuku'
+import type { Node } from '../parser'
 
 export class MutationModel {
   private sites: Map<SymbolId, ReadonlyArray<ClassifiedRef>> | null = null

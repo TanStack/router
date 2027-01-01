@@ -9,7 +9,7 @@
 import { SEAM } from '../output-builder'
 import { nextToken } from '../source'
 import { removeItems } from './lists'
-import type { Node } from 'yuku'
+import type { Node } from '../../parser'
 import type { Range } from '../header'
 import type { PlacementInput } from '../placement'
 import type { EditScope, Frag, OutputView } from '../rewrite'

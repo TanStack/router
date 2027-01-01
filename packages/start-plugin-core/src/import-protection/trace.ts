@@ -9,6 +9,7 @@ import { Locator } from './locate'
 import { literalNaming, relativeSpecifier } from './literal-naming'
 import { importerInScope, ownFileRule } from './rules'
 import { relativizePath } from './utils'
+import type { Node } from '@tanstack/router-utils/compiler'
 import type { ImportProtectionConfig } from './config'
 import type { CodeFrame, OriginalLocation } from './locate'
 import type { SourceReader, Trace } from './graph-trace'
@@ -155,8 +156,13 @@ function locateIn<T>(
   return { loc, frame: loc && locator.frame(loc), value: found.value }
 }
 
-/** The static records of a marker import (`markerOf`): an import declaration or a re-export, not an `import()` or `require()`. */
-const STATIC_IMPORT_KINDS = new Set(['named', 'namespace', 'sideEffect'])
+/** Whether an import or a re-export (or one specifier of it) is erased as a type. */
+const isTypeOnly = (node: Node): boolean =>
+  ('importKind' in node && node.importKind === 'type') ||
+  ('exportKind' in node && node.exportKind === 'type') ||
+  ('specifiers' in node &&
+    node.specifiers.length > 0 &&
+    node.specifiers.every(isTypeOnly))
 
 /**
  * The marker import that restricts `file` (the kind a violation in
@@ -180,29 +186,22 @@ function markerOf(
     if (!parsed || !parsed.ok) {
       return null
     }
+    const { imports, exports } = parsed.file.module
     let best: { offset: number; value: string } | null = null
-    const records = [
-      ...parsed.file.imports.filter((r) => STATIC_IMPORT_KINDS.has(r.kind)),
-      ...parsed.file.exports,
-    ]
-    for (const record of records) {
-      const s = record.specifier
-      if (s === null || record.typeOnly || !specifiers.includes(s)) {
+    for (const node of [...imports, ...exports]) {
+      const literal = 'source' in node ? node.source : null
+      if (
+        !literal ||
+        isTypeOnly(node) ||
+        !specifiers.includes(literal.value) ||
+        // (a marker is its specifier written plainly, as the analysis reads
+        // it: an escaped spelling is an ordinary import)
+        text.slice(literal.start + 1, literal.end - 1) !== literal.value
+      ) {
         continue
       }
-      // (a named import's record is its specifier: the declaration holds the literal)
-      const node = /^Import.*Specifier$/.test(record.node.type)
-        ? parsed.file.parentOf(record.node)!
-        : record.node
-      const literal = 'source' in node && node.source ? node.source : node
-      // (a marker is its specifier written plainly, as the analysis reads
-      // it: an escaped spelling is an ordinary import)
-      if (text.slice(literal.start + 1, literal.end - 1) !== s) {
-        continue
-      }
-      const offset = literal.start
-      if (best === null || offset < best.offset) {
-        best = { offset, value: s }
+      if (best === null || literal.start < best.offset) {
+        best = { offset: literal.start, value: literal.value }
       }
     }
     return best

@@ -33,7 +33,7 @@ import type {
   SymbolId,
   Unit,
 } from '@tanstack/router-utils/compiler'
-import type { Node, ObjectExpression } from 'yuku'
+import type { Node, ObjectExpression } from '@tanstack/router-utils/syntax'
 
 type SplitShape = 'init' | 'shorthand' | 'method'
 
@@ -596,11 +596,7 @@ export function ownThisOf(ctx: PlanContext, fn: Node): 'this' | 'super' | null {
   ) {
     return null
   }
-  const roots: Array<Node> = [...fn.params]
-  if (fn.body) {
-    roots.push(fn.body)
-  }
-  for (const use of walkMoved(ctx.t1, roots).uses) {
+  for (const use of walkMoved(ctx.t1, [...fn.params, fn.body]).uses) {
     if (use.kind === 'this' || use.kind === 'super') {
       return use.kind
     }
@@ -796,7 +792,7 @@ function sharedNamesOnMain(
             r.range.start < except.start ||
             r.range.start >= except.end) &&
           (r.kind !== 'write' ||
-            file.parentOf(file.nodeAt(r.range.start)!)?.type ===
+            file.parentOf(file.nodeAt(r.range.start))?.type ===
               'UpdateExpression') &&
           !env.isRelocatedAt(r.range.start) &&
           !env.isErasedAt(r.range.start),
