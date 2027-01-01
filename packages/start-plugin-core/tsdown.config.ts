@@ -9,6 +9,8 @@ export default packageConfig({
     './src/rsbuild/types.ts',
     './src/rsbuild/client-nonce.ts',
     './src/rsbuild/import-protection-loader.ts',
+    './src/rsbuild/mock-loader.ts',
+    './src/rsbuild/mock.ts',
     './src/rsbuild/start-compiler-metadata-loader.ts',
   ],
 })
