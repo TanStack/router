@@ -45,8 +45,8 @@ export function useNavigate<
 }
 
 /**
- * Component that triggers a navigation when rendered. Navigation executes
- * in an effect after mount/update.
+ * Component that navigates once, in an effect after it has mounted. It does not
+ * navigate again when it renders again, also not with other props.
  *
  * Props are the same as `NavigateOptions` used by `navigate()`.
  *
@@ -61,20 +61,14 @@ export function Navigate<
   const TMaskTo extends string = '',
 >(props: NavigateOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>): null {
   const router = useRouter()
-  const navigate = useNavigate()
+  const hasNavigated = React.useRef(false)
 
-  const previousPropsRef = React.useRef<NavigateOptions<
-    TRouter,
-    TFrom,
-    TTo,
-    TMaskFrom,
-    TMaskTo
-  > | null>(null)
   useLayoutEffect(() => {
-    if (previousPropsRef.current !== props) {
-      navigate(props)
-      previousPropsRef.current = props
+    // StrictMode runs the effects of a new component twice.
+    if (!hasNavigated.current) {
+      hasNavigated.current = true
+      router.navigate(props)
     }
-  }, [router, props, navigate])
+  })
   return null
 }
