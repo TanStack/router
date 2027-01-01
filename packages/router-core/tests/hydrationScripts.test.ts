@@ -22,7 +22,7 @@ function getBoundarySource() {
 const HYDRATION_SCRIPT_BOUNDARY_SOURCE = getBoundarySource()
 
 function createReadyOutput(nonce?: string) {
-  const scripts = createHydrationScripts(nonce, ['boot()'])
+  const scripts = createHydrationScripts(() => nonce, ['boot()'])
   const initial = scripts.takeInitialHydrationScriptTags()!
   const output = scripts.claimOutput()
   scripts.liftBarrier()
@@ -183,7 +183,7 @@ describe('hydration script ownership', () => {
   })
 
   test('releases the default bootstrap even when no producer has written yet', () => {
-    const scripts = createHydrationScripts('early')
+    const scripts = createHydrationScripts(() => 'early')
     const output = scripts.claimOutput()
     scripts.skipInitialTake()
     scripts.liftBarrier()

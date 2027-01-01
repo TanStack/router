@@ -449,7 +449,9 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
   // still be pending when the response ends.
   let settled = false
   let disposeSerialization: (() => void) | undefined
-  const hydrationScripts = createHydrationScripts(router.options.ssr?.nonce)
+  const hydrationScripts = createHydrationScripts(
+    () => router.options.ssr?.nonce,
+  )
   let streamRender: boolean | undefined
 
   function resolveStreaming(matches: Array<AnyRouteMatch>) {
