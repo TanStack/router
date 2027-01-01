@@ -664,6 +664,7 @@ type Candidate<T extends RouteLike> = {
   /** Existing 32-bit mask: depths 32 apart share a skip bit. */
   skipped: number
   statics: number
+  affixes: number
   dynamics: number
   optionals: number
   capture?: Capture
@@ -722,6 +723,7 @@ function findMatch<T extends RouteLike>(
     index: 1,
     skipped: 0,
     statics: 0,
+    affixes: 0,
     dynamics: 0,
     optionals: 0,
     capture: undefined,
@@ -884,6 +886,7 @@ function findMatch<T extends RouteLike>(
   function outranks(candidate: Candidate<T>, prev: Candidate<T>) {
     return (
       (candidate.statics - prev.statics ||
+        candidate.affixes - prev.affixes ||
         candidate.dynamics - prev.dynamics ||
         candidate.optionals - prev.optionals ||
         Number(candidate.node.kind === SEGMENT_TYPE_INDEX) -
@@ -904,6 +907,9 @@ function findMatch<T extends RouteLike>(
       frame.index = end
     } else if (node.parent && kind !== SEGMENT_TYPE_PATHLESS) {
       const weight = score(end - ++frame.index)
+      if (node.prefix || node.suffix) {
+        frame.affixes += weight
+      }
       if (kind === SEGMENT_TYPE_PATHNAME) {
         frame.statics += weight
       } else if (kind === SEGMENT_TYPE_PARAM) {

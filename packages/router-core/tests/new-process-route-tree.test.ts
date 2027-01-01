@@ -135,6 +135,30 @@ describe('findRouteMatch', () => {
         const tree = makeTree(['/a/$', '/a/b{$}', '/a/b{$}b'])
         expect(findRouteMatch('/a/bbb', tree)?.route.id).toBe('/a/b{$}b')
       })
+
+      describe.each(['/a{$b}', '/a{-$b}'])('%s', (affixed) => {
+        describe.each(['/$d', '/$d/'])('against %s', (plain) => {
+          const tree = makeTree([plain, affixed])
+
+          it('matches the affixed route', () => {
+            const match = findRouteMatch('/a1', tree)
+            expect(match?.route.id).toBe(affixed)
+            expect(match?.rawParams).toEqual({ b: '1' })
+          })
+
+          it('still matches the plain param for other URLs', () => {
+            const match = findRouteMatch('/hello', tree)
+            expect(match?.route.id).toBe(plain)
+            expect(match?.rawParams).toEqual({ d: 'hello' })
+          })
+        })
+      })
+      it('matches the optional affixed route without the param', () => {
+        const tree = makeTree(['/$a', '/b{-$c}'])
+        const match = findRouteMatch('/b', tree)
+        expect(match?.route.id).toBe('/b{-$c}')
+        expect(match?.rawParams).toEqual({})
+      })
     })
 
     it('sorts parser priorities after building required, optional, and wildcard siblings', () => {
