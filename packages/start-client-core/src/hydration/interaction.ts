@@ -44,6 +44,9 @@ const interactionType = 'interaction'
 const markerSelector = `[${hydrateWhenAttribute}]`
 const pendingSelector = `${markerSelector}:not([${hydrateWhenAttribute}="never"])`
 
+/** Events made by `deliverEvent`. They don't start or end a press. */
+const deliveredEvents = new WeakSet<Event>()
+
 let press: ReturnType<typeof createDeferred> | undefined
 
 /**
@@ -128,9 +131,9 @@ function deliverEvent(
         return
       }
     }
-    target.dispatchEvent(
-      new (event.constructor as typeof Event)(event.type, event),
-    )
+    const delivered = new (event.constructor as typeof Event)(event.type, event)
+    deliveredEvents.add(delivered)
+    target.dispatchEvent(delivered)
     return
   }
 
@@ -167,6 +170,10 @@ function deliverEvent(
 }
 
 function onIntent(event: Event) {
+  if (deliveredEvents.has(event)) {
+    return
+  }
+
   if (event.type === 'pointerdown') {
     press = createDeferred()
     // Scrolling, dragging or a long press ends without a click

@@ -1226,6 +1226,47 @@ describe('interactions while an island is not hydrated yet', () => {
     }
   })
 
+  it('does not end a press with the replayed click of another island', async () => {
+    const onAction = vi.fn()
+    const renderIsland = (id: string, Chunk: typeof first.Chunk) => (
+      <Hydrate when={interaction()}>
+        <Chunk>
+          <button data-testid={id} onClick={() => onAction(id)} />
+        </Chunk>
+      </Hydrate>
+    )
+    const first = createChunk()
+    const second = createChunk()
+    const firstIsland = renderIsland('first', first.Chunk)
+    const renderApp = () => (
+      <>
+        {firstIsland}
+        {renderIsland('second', second.Chunk)}
+      </>
+    )
+    const { container, root } = await hydrateFromServer(renderApp())
+
+    try {
+      // Only the second island has a copy that gets replaced
+      await act(async () => root.render(renderApp()))
+      await fireIntent(() => press(screen.getByTestId('first')))
+      const pressed = screen.getByTestId('second')
+      await fireIntent(() => fireEvent.pointerDown(pressed))
+
+      await first.load()
+      expect(onAction.mock.calls.flat()).toEqual(['first'])
+      await second.load()
+      expect(screen.getByTestId('second')).toBe(pressed)
+
+      await fireIntent(() => fireEvent.click(pressed))
+      await waitFor(() =>
+        expect(onAction.mock.calls.flat()).toEqual(['first', 'second']),
+      )
+    } finally {
+      await unmountHydratedRoot(root, container)
+    }
+  })
+
   it.each([
     { name: 'default events', when: interaction() },
     { name: 'click', when: interaction({ events: 'click' }) },

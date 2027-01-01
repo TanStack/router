@@ -7,14 +7,18 @@ async function openPage(page: Page) {
   await expect(page.getByTestId('interaction-hydrated')).toBeAttached()
 }
 
-/** Holds back all scripts until the returned function is called. */
+/** Holds back all scripts and data until the returned function is called. */
 async function holdChunks(page: Page) {
   let release!: () => void
   const released = new Promise<void>((resolve) => {
     release = resolve
   })
-  await page.route('**/*.js', async (route) => {
-    await released
+  await page.route('**/*', async (route) => {
+    // WebKit ignores the mouse until the styles are there
+    const type = route.request().resourceType()
+    if (type !== 'document' && type !== 'stylesheet') {
+      await released
+    }
     await route.continue()
   })
   return release
