@@ -260,7 +260,7 @@ describe('public presentation lane contracts', () => {
     expect(screen.queryByText('Loading page')).not.toBeInTheDocument()
   }
 
-  test('an earlier pending-ineligible boundary retires a deeper pending minimum', async () => {
+  test('a layout without pending UI that loads again does not shorten a deeper pending minimum', async () => {
     const childReloadStarted = createControlledPromise<void>()
     const childReload = createControlledPromise<void>()
     const parentReloadStarted = createControlledPromise<void>()
@@ -321,8 +321,7 @@ describe('public presentation lane contracts', () => {
 
     let firstNavigation: Promise<void> | undefined
     let secondNavigation: Promise<void> | undefined
-    let settledBeforeOldMinimum = false
-    let renderedBeforeOldMinimum = false
+    const settled = vi.fn()
     try {
       await act(async () => {
         firstNavigation = router.invalidate({
@@ -350,14 +349,13 @@ describe('public presentation lane contracts', () => {
       if (!successor) {
         throw new Error('Expected the successor navigation to start')
       }
-      void successor.then(() => {
-        settledBeforeOldMinimum = true
-      })
+      void successor.then(settled)
       await act(async () => {
         parentReload.resolve()
         await vi.advanceTimersByTimeAsync(5)
       })
-      renderedBeforeOldMinimum = screen.queryByText('Child revision 2') !== null
+      expect(settled).not.toHaveBeenCalled()
+      expect(screen.getByText('Loading child')).toBeInTheDocument()
     } finally {
       childReload.resolve()
       parentReload.resolve()
@@ -371,10 +369,7 @@ describe('public presentation lane contracts', () => {
       })
     }
 
-    expect({
-      settled: settledBeforeOldMinimum,
-      rendered: renderedBeforeOldMinimum,
-    }).toEqual({ settled: true, rendered: true })
+    expect(screen.getByText('Child revision 2')).toBeInTheDocument()
   })
 
   test('same-boundary timing survives a private retained-context barrier', async () => {

@@ -13,7 +13,9 @@ import {
   BaseRootRoute,
   BaseRoute,
   _getAssetMatches,
+  _getRenderedMatches,
   createControlledPromise,
+  createSerializationAdapter,
   notFound,
   redirect,
 } from '../src'
@@ -201,6 +203,45 @@ describe('public hydration contracts', () => {
       loaderData: true,
     })
     expect(router.state.resolvedLocation?.href).toBe('/client-only/child')
+  })
+
+  test('the loader of a client-only page gets the layout of the document as its parent', async () => {
+    const create = (isServer: boolean) => {
+      const seen = vi.fn()
+      const root = new BaseRootRoute({})
+      const layout = new BaseRoute({
+        getParentRoute: () => root,
+        path: '/layout',
+        loader: () => (isServer ? 'server data' : 'client data'),
+      })
+      const page = new BaseRoute({
+        getParentRoute: () => layout,
+        path: '/page',
+        ssr: false,
+        loader: async ({ parentMatchPromise }) =>
+          seen(await parentMatchPromise),
+      })
+      const router = createTestRouter({
+        routeTree: root.addChildren([layout.addChildren([page])]),
+        history: createMemoryHistory({ initialEntries: ['/layout/page'] }),
+        isServer,
+      })
+      return { router, seen }
+    }
+    mockWindow.$_TSR = await dehydrateToBootstrap(
+      create(true).router,
+      testManifest,
+    )
+    const { router, seen } = create(false)
+
+    await hydrate(router)
+    await router.load()
+
+    expect(seen).toHaveBeenCalledOnce()
+    expect(seen.mock.calls[0]![0]).toMatchObject({
+      routeId: '/layout',
+      loaderData: 'server data',
+    })
   })
 
   test('a client-only root computes its route context once', async () => {
@@ -1154,6 +1195,300 @@ describe('public hydration contracts', () => {
       'server data',
       'page data',
     ])
+  })
+
+  test('leaving a page of the server aborts the controller of its match', async () => {
+    const rootRoute = new BaseRootRoute({})
+    const oldRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/old',
+    })
+    const newRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/new',
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([oldRoute, newRoute]),
+      history: createMemoryHistory({ initialEntries: ['/old'] }),
+    })
+    installHydrationPayload(
+      mockWindow,
+      router.matchRoutes(router.stores.location.get()).map((match) => ({
+        i: dehydrateSsrMatchId(match.id),
+        s: 'success' as const,
+        ssr: true,
+        u: Date.now(),
+      })),
+    )
+
+    await hydrate(router)
+    const { signal } = router.state.matches.at(-1)!.abortController
+    expect(signal.aborted).toBe(false)
+
+    await router.navigate({ to: '/new' })
+    expect(signal.aborted).toBe(true)
+  })
+
+  test('a page is restored with the history entry that is open by then', async () => {
+    const rootRoute = new BaseRootRoute({})
+    const pageRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/page',
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([pageRoute]),
+      history: createMemoryHistory({ initialEntries: ['/page'] }),
+    })
+    installHydrationPayload(
+      mockWindow,
+      router.matchRoutes(router.stores.location.get()).map((match) => ({
+        i: dehydrateSsrMatchId(match.id),
+        s: 'success' as const,
+        ssr: true,
+        u: Date.now(),
+      })),
+    )
+    // Like a click on a plain link to a heading while the scripts still load.
+    router.history.push('/page#details')
+
+    await hydrate(router)
+    expect(router.state.location.hash).toBe('details')
+    expect(router.state.resolvedLocation?.hash).toBe('details')
+  })
+
+  test.each([
+    { name: 'the context of the router', context: { theme: 'dark' } },
+    { name: 'an empty object', context: undefined },
+  ])('the root is restored with $name', async ({ context }) => {
+    const rootContext = vi.fn()
+    const rootRoute = new BaseRootRoute({ context: rootContext })
+    const pageRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/page',
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([pageRoute]),
+      history: createMemoryHistory({ initialEntries: ['/page'] }),
+      context,
+    })
+    installHydrationPayload(
+      mockWindow,
+      router.matchRoutes(router.stores.location.get()).map((match) => ({
+        i: dehydrateSsrMatchId(match.id),
+        s: 'success' as const,
+        ssr: true,
+        u: Date.now(),
+      })),
+    )
+
+    await hydrate(router)
+    expect(rootContext).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ context: context ?? {} }),
+    )
+    expect(router.state.matches.at(-1)?.context).toEqual(context ?? {})
+  })
+
+  test('the head of a restored page gets the nonce of the document', async () => {
+    const meta = document.createElement('meta')
+    meta.setAttribute('property', 'csp-nonce')
+    meta.content = 'abc'
+    document.head.append(meta)
+    onTestFinished(() => meta.remove())
+    const head = vi.fn()
+    const rootRoute = new BaseRootRoute({ head })
+    const router = createTestRouter({
+      routeTree: rootRoute,
+      history: createMemoryHistory(),
+    })
+    installHydrationPayload(
+      mockWindow,
+      router.matchRoutes(router.stores.location.get()).map((match) => ({
+        i: dehydrateSsrMatchId(match.id),
+        s: 'success' as const,
+        ssr: true,
+        u: Date.now(),
+      })),
+    )
+
+    await hydrate(router)
+    expect(head).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ ssr: { nonce: 'abc' } }),
+    )
+  })
+
+  test('a restored page has the tags of its asynchronous head at once', async () => {
+    const meta = [{ title: 'Page' }]
+    const rootRoute = new BaseRootRoute({
+      head: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        return { meta }
+      },
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute,
+      history: createMemoryHistory(),
+    })
+    installHydrationPayload(
+      mockWindow,
+      router.matchRoutes(router.stores.location.get()).map((match) => ({
+        i: dehydrateSsrMatchId(match.id),
+        s: 'success' as const,
+        ssr: true,
+        u: Date.now(),
+      })),
+    )
+
+    await hydrate(router)
+    expect(router.state.matches[0]!.meta).toEqual(meta)
+  })
+
+  test('a not-found view in a route file keeps its layout', async () => {
+    const createTree = (fileView: unknown, view?: () => null) => {
+      const root = new BaseRootRoute({ notFoundComponent: () => null })
+      const layout = new BaseRoute({
+        getParentRoute: () => root,
+        path: '/layout',
+        notFoundComponent: view,
+      })
+      const page = new BaseRoute({
+        getParentRoute: () => layout,
+        path: '/page',
+      })
+      if (!view) {
+        layout.lazy(
+          async (): Promise<any> => ({
+            options: { notFoundComponent: fileView },
+          }),
+        )
+      }
+      return root.addChildren([layout.addChildren([page])])
+    }
+    const view = () => null
+    const history = () =>
+      createMemoryHistory({ initialEntries: ['/layout/missing'] })
+    mockWindow.$_TSR = await dehydrateToBootstrap(
+      createTestRouter({
+        routeTree: createTree(undefined, view),
+        history: history(),
+        isServer: true,
+      }),
+      testManifest,
+    )
+    const router = createTestRouter({
+      routeTree: createTree(view),
+      history: history(),
+    })
+
+    await hydrate(router)
+    expect(
+      _getRenderedMatches(router.state.matches).map((match) => match.routeId),
+    ).toEqual(['__root__', '/layout'])
+  })
+
+  test('scripts that arrive after the hydration began run at once', async () => {
+    const adapter = createSerializationAdapter({
+      key: 'date',
+      test: (value): value is Date => value instanceof Date,
+      toSerializable: (value) => value.getTime(),
+      fromSerializable: (value) => new Date(value),
+    })
+    const createRouter = (isServer: boolean) => {
+      const router = createTestRouter({
+        routeTree: new BaseRootRoute({}),
+        history: createMemoryHistory(),
+        isServer,
+      })
+      router.options.serializationAdapters = [adapter]
+      return router
+    }
+    const bootstrap = await dehydrateToBootstrap(
+      createRouter(true),
+      testManifest,
+    )
+    mockWindow.$_TSR = bootstrap
+    const early = vi.fn()
+    bootstrap.p(early)
+    expect(early).not.toHaveBeenCalled()
+
+    await hydrate(createRouter(false))
+    expect(early).toHaveBeenCalledOnce()
+    const late = vi.fn()
+    bootstrap.p(late)
+    expect(late).toHaveBeenCalledOnce()
+  })
+
+  test('data that the server loaded a while ago is stale', async () => {
+    const loader = vi.fn(() => 'client data')
+    const rootRoute = new BaseRootRoute({})
+    const pageRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/page',
+      loader,
+      staleTime: 10_000,
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([pageRoute]),
+      history: createMemoryHistory({ initialEntries: ['/page'] }),
+      isServer: false,
+    })
+    const matches = router.matchRoutes(router.stores.location.get())
+    installHydrationPayload(
+      mockWindow,
+      matches.map((match) => ({
+        i: dehydrateSsrMatchId(match.id),
+        s: 'success' as const,
+        l: 'server data',
+        ssr: true,
+        // For example a document that a CDN kept for a minute.
+        u: Date.now() - 60_000,
+      })),
+    )
+
+    await hydrate(router)
+    expect(router.state.matches.at(-1)?.loaderData).toBe('server data')
+    expect(loader).not.toHaveBeenCalled()
+
+    // Another visit of the page loads its stale data again.
+    await router.navigate({ to: '/page' })
+    await vi.waitFor(() => {
+      expect(router.state.matches.at(-1)?.loaderData).toBe('client data')
+    })
+    expect(loader).toHaveBeenCalledTimes(1)
+  })
+
+  test('route context gets the loader deps of its match', async () => {
+    const rootRoute = new BaseRootRoute({})
+    const pageRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/page',
+      validateSearch: (search: { offset?: number }) => ({
+        offset: search.offset ?? 0,
+      }),
+      loaderDeps: ({ search }) => ({ offset: search.offset }),
+      context: ({ deps }) => ({ first: deps.offset + 1 }),
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([pageRoute]),
+      history: createMemoryHistory({ initialEntries: ['/page?offset=20'] }),
+      isServer: false,
+    })
+    const matches = router.matchRoutes(router.stores.location.get())
+    installHydrationPayload(
+      mockWindow,
+      matches.map((match) => ({
+        i: dehydrateSsrMatchId(match.id),
+        s: 'success' as const,
+        ssr: true,
+        u: Date.now(),
+      })),
+    )
+
+    await hydrate(router)
+
+    expect(router.state.matches.at(-1)).toMatchObject({
+      status: 'success',
+      context: { first: 21 },
+    })
   })
 
   test('does not hand transported context to a reentrant history-state change', async () => {

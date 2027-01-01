@@ -380,7 +380,7 @@ test('a success hidden below an error boundary retries through pending UI', asyn
   expect(screen.getByTestId('content')).toHaveTextContent('reloaded child')
 })
 
-test('a global not-found destination keeps pending until its terminal component is ready', async () => {
+test('a global not-found destination keeps the page until its terminal component is ready', async () => {
   const missingStarted = deferred()
   const missingLoader = deferred()
   const terminalStarted = deferred()
@@ -431,10 +431,12 @@ test('a global not-found destination keeps pending until its terminal component 
   await act(async () => {
     navigation = router.navigate({ to: '/missing' } as any)
     await missingStarted.promise
+    // Longer than `pendingMs`.
+    await new Promise((resolve) => setTimeout(resolve, 5))
   })
 
-  expect(await screen.findByTestId('pending')).toBeVisible()
-  expect(screen.getByTestId('content')).not.toBeVisible()
+  expect(screen.getByTestId('content')).toBeVisible()
+  expect(screen.queryByTestId('pending')).not.toBeInTheDocument()
 
   let settled = false
   void navigation.then(() => {
@@ -444,7 +446,7 @@ test('a global not-found destination keeps pending until its terminal component 
     missingLoader.resolve()
     await terminalStarted.promise
   })
-  expect(screen.getByTestId('pending')).toBeVisible()
+  expect(screen.getByTestId('content')).toBeVisible()
   expect(screen.queryByTestId('missing')).not.toBeInTheDocument()
   expect(settled).toBe(false)
 
@@ -453,7 +455,7 @@ test('a global not-found destination keeps pending until its terminal component 
     await navigation
   })
 
-  expect(screen.queryByTestId('pending')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('content')).not.toBeInTheDocument()
   expect(screen.getByTestId('missing')).toBeVisible()
 })
 

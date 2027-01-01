@@ -356,6 +356,10 @@ export interface RouterOptions<
    */
   context?: InferRouterContext<TRouteTree>
 
+  /**
+   * What a server adds to the parameters of every `beforeLoad` and `loader`.
+   * TanStack Start sets it for each request.
+   */
   additionalContext?: any
 
   /**
@@ -1141,8 +1145,9 @@ export class RouterCore<
   _scroll: {
     // Options of the current PUSH/REPLACE until it renders. Unset for traversals.
     n?: Pick<CommitLocationOptions, 'resetScroll' | 'hashScrollIntoView'>
-    // Statuses of the page that is on screen in its position. Empty when it has
-    // to move there again, false while something else is on screen.
+    // Statuses of the page that is on screen in its position, and the failures
+    // that its layouts show. Empty when it has to move there again, false while
+    // something else is on screen.
     p?: string | false
     // What was scrolled since the last positions were taken. Exists when
     // restoration is enabled.
@@ -2074,8 +2079,7 @@ export class RouterCore<
     )
   }
 
-  loadRouteChunk: (route: AnyRoute) => Promise<void> | undefined =
-    loadRouteChunk
+  loadRouteChunk: (route: AnyRoute) => Promise<void> = loadRouteChunk
 
   preloadRoute: PreloadRouteFn<
     TRouteTree,
@@ -2145,7 +2149,6 @@ export function matchLocation(
   /** Belongs to the load that the matches are for. */
   controller?: AbortController,
   throwOnError?: boolean,
-  rematerialize?: boolean,
 ): [matches: Array<AnyRouteMatch>, base: LocationBase] {
   const [branch, rawParams, , isMissing, routes] = matchPathname(
     router,
@@ -2216,10 +2219,8 @@ export function matchLocation(
     // from the committed generation for this route. Presentation stores are
     // deliberately not a semantic reuse authority.
     const existingMatch =
-      process.env.NODE_ENV !== 'production' && rematerialize
-        ? undefined
-        : (router._cache.get(id) ??
-          (previousMatch?.id === id ? previousMatch : undefined))
+      router._cache.get(id) ??
+      (previousMatch?.id === id ? previousMatch : undefined)
     const cause = previousMatch ? 'stay' : 'enter'
     // Carry parsed ancestors forward without mutating the raw route params.
     strictParams =
@@ -2234,7 +2235,7 @@ export function matchLocation(
         status: existingMatch.status === 'success' ? 'success' : 'pending',
         isFetching: false,
         error: undefined,
-        _error: undefined,
+        _outlet: undefined,
         cause,
         search,
         _strictSearch: strictSearch,
@@ -2287,7 +2288,6 @@ export function matchLocation(
     if (throwOnError && (searchError ??= match.paramsError) !== undefined) {
       throw searchError
     }
-    match._notFound = false
     if (!index || (route.children && router.options.notFoundMode !== 'root')) {
       missing = match
     }
@@ -2301,7 +2301,7 @@ export function matchLocation(
   }
   if (isMissing && routes === branch) {
     // The deepest route that can have children has none for this URL.
-    missing._notFound = true
+    missing._outlet = 'notFound'
   }
   const deepest = matches[branch.length - 1]!
   return [matches, [deepest.fullPath, deepest.search, params]]

@@ -119,6 +119,81 @@ describe('asset projection order', () => {
     expectSequentialProjection(result)
   })
 
+  test.each(['client', 'server'])(
+    '%s calls head and scripts with the params and the data of their match',
+    async (side) => {
+      const head = vi.fn()
+      const scripts = vi.fn()
+      const rootRoute = new BaseRootRoute({})
+      const pageRoute = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/posts/$postId',
+        loader: () => 'a post',
+        head,
+        scripts,
+      })
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([pageRoute]),
+        history: createMemoryHistory({ initialEntries: ['/posts/1'] }),
+        isServer: side === 'server',
+        ssr: { nonce: 'abc' },
+      })
+
+      if (side === 'server') {
+        await loadServerResponse(router, '/posts/1')
+      } else {
+        await router.load()
+      }
+
+      for (const hook of [head, scripts]) {
+        expect(hook).toHaveBeenCalledOnce()
+        expect(hook.mock.calls[0]![0]).toMatchObject({
+          match: { routeId: pageRoute.id },
+          params: { postId: '1' },
+          loaderData: 'a post',
+          ssr: { nonce: 'abc' },
+        })
+      }
+    },
+  )
+
+  test('a match receives everything that its head returns', async () => {
+    const head = {
+      meta: [{ title: 'Page' }],
+      links: [{ rel: 'icon', href: '/icon.svg' }],
+      styles: [{ children: 'body { margin: 0 }' }],
+      scripts: [{ children: 'window.page = true' }],
+    }
+    const router = createTestRouter({
+      routeTree: new BaseRootRoute({ head: () => head }),
+      history: createMemoryHistory(),
+    })
+
+    await router.load()
+
+    const { scripts: headScripts, ...tags } = head
+    expect(router.state.matches[0]).toMatchObject({ ...tags, headScripts })
+  })
+
+  test.each(['a value', 'a promise'])(
+    'a route without a head can return %s from scripts',
+    async (kind) => {
+      const scripts = [{ children: 'window.page = true' }]
+      const rootRoute = new BaseRootRoute({
+        scripts: () =>
+          kind === 'a promise' ? Promise.resolve(scripts) : scripts,
+      })
+      const router = createTestRouter({
+        routeTree: rootRoute,
+        history: createMemoryHistory(),
+      })
+
+      await router.load()
+
+      expect(router.state.matches[0]!.scripts).toEqual(scripts)
+    },
+  )
+
   test.each([
     ['queued', ['scripts', 'headers', 'child']],
     ['pending', ['scripts', 'headers']],

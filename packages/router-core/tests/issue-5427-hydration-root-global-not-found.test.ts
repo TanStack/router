@@ -109,7 +109,7 @@ describe('issue #5427: root-only global not-found hydration', () => {
 
     expect(router.state.resolvedLocation?.pathname).toBe('/agents/missing')
     expect(_getRenderedMatches(router.state.matches)).toMatchObject([
-      { routeId: '__root__', status: 'success', _notFound: true },
+      { routeId: '__root__', status: 'success', _outlet: 'notFound' },
     ])
   })
 
@@ -134,7 +134,7 @@ describe('issue #5427: root-only global not-found hydration', () => {
     await hydrate(router)
 
     expect(router.state.matches).toMatchObject([{ status: 'error' }])
-    expect(router.state.matches[0]!._notFound).toBeFalsy()
+    expect(router.state.matches[0]!._outlet).toBeUndefined()
     expect(router.state.resolvedLocation?.pathname).toBe('/missing')
   })
 
@@ -170,7 +170,7 @@ describe('issue #5427: root-only global not-found hydration', () => {
     expect(router.state.matches).toHaveLength(1)
     expect(router.state.matches[0]).toMatchObject({
       routeId: rootRoute.id,
-      _notFound: true,
+      _outlet: 'notFound',
     })
   })
 
@@ -205,7 +205,7 @@ describe('issue #5427: root-only global not-found hydration', () => {
     expect(router.state.matches).toHaveLength(3)
     expect(router.state.matches[1]).toMatchObject({
       routeId: layoutRoute.id,
-      _notFound: true,
+      _outlet: 'notFound',
     })
   })
 })

@@ -212,7 +212,7 @@ export function setupScrollRestoration(router: AnyRouter, force?: boolean) {
         hrefChanged || previousKey !== key || previousPage === ''
       state.n = undefined
       state.p =
-        '' + router.stores.matches.get().map((d) => d.status + d._notFound)
+        '' + router.stores.matches.get().map((d) => d.status + d._outlet)
 
       // A reload of the page on screen, like `invalidate()`, moves nothing. It
       // does when the page itself only appears now, after an error or pending UI.

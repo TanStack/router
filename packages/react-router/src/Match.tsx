@@ -241,7 +241,7 @@ function renderFallback(
   router: ReturnType<typeof useRouter>,
   match: AnyRouteMatch,
 ) {
-  const missing = match.status === 'notFound' || match._notFound
+  const missing = (match._outlet || match.status) === 'notFound'
   let View: any = _getFallbackComponent(router, match)
   if (!View) {
     if (missing) {
@@ -297,7 +297,7 @@ export const Outlet = React.memo(function OutletImpl() {
         ? router.stores.byRoute?.get(routeId)
         : matches.find((match) => match.routeId === routeId)
     const next = parent && matches[parent.index + 1]
-    return parent?._notFound || parent?._error
+    return parent?._outlet
       ? !isFailureView && parent
       : // A route that failed itself gives up the pages below it.
         (!parent?.error || next?.status !== 'pending') && next

@@ -193,7 +193,7 @@ function MatchInner({ match }: { match: AnyRouteMatch }): VNode | null {
 }
 
 function renderFallback(router: AnyRouter, match: AnyRouteMatch) {
-  const missing = match.status === 'notFound' || match._notFound
+  const missing = (match._outlet || match.status) === 'notFound'
   let View: any = _getFallbackComponent(router, match)
   if (!View) {
     if (missing) {
@@ -258,7 +258,7 @@ export const Outlet = Vue.defineComponent({
             ? router.stores.byRoute?.get(parentRouteId)
             : matches.find((match) => match.routeId === parentRouteId)
         const next = parent && matches[parent.index + 1]
-        return parent?._notFound || parent?._error
+        return parent?._outlet
           ? parent
           : // A route that failed itself gives up the pages below it.
             (!parent?.error || next?.status !== 'pending') && next?.routeId

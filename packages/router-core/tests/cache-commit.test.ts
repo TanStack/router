@@ -78,7 +78,7 @@ describe('commit cache ownership', () => {
       ].map((id) => match(id, resource(id)))
       const next = cached.slice(0, -1).map((entry) => match(entry.id))
       if (boundaryKind === 'global not found') {
-        next[1]!._notFound = true
+        next[1]!._outlet = 'notFound'
       } else {
         next[1]!.status = boundaryKind
       }

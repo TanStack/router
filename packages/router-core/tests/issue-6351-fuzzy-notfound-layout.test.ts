@@ -61,10 +61,10 @@ function setup(opts: {
 }
 
 function _notFoundRouteIds(router: {
-  state: { matches: Array<{ routeId: string; _notFound?: boolean }> }
+  state: { matches: Array<{ routeId: string; _outlet?: string }> }
 }) {
   return router.state.matches
-    .filter((match) => match._notFound)
+    .filter((match) => match._outlet)
     .map((match) => match.routeId)
 }
 

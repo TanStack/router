@@ -153,9 +153,8 @@ export interface RouteMatch<
   preload: boolean
   invalid: boolean
   headers?: Record<string, string>
-  _notFound?: boolean
-  /** A successful layout displaying an ordinary error in its outlet. */
-  _error?: boolean
+  /** The failure that a successful layout displays in its outlet. */
+  _outlet?: 'error' | 'notFound'
   staticData: StaticDataRouteOption
   /** This attribute is not reactive */
   ssr?: SSROption

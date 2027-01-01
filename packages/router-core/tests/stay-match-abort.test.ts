@@ -97,6 +97,17 @@ describe('stay-match abort scope', () => {
     expect(getDeferredRequestAbortCount()).toBe(1)
   })
 
+  test('a match has the abort controller of its loader', async () => {
+    const { router, dashboardRoute, getSignal } = setup()
+
+    await router.load()
+
+    const match = router.state.matches.find(
+      ({ routeId }) => routeId === dashboardRoute.id,
+    )!
+    expect(match.abortController.signal).toBe(getSignal())
+  })
+
   test('background invalidation keeps the old loader signal until fresh data commits', async () => {
     const reloadGate = createControlledPromise<void>()
     const { router, dashboardRoute, getSignal } = setup(reloadGate)
