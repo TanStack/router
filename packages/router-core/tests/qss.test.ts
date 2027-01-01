@@ -109,7 +109,7 @@ describe('decode function', () => {
     vi.stubGlobal('URLSearchParams', constructor)
 
     const result = decode('')
-    expect(Object.getPrototypeOf(result)).toBeNull()
+    expect(Object.getPrototypeOf(result)).toBe(Object.prototype)
     expect(Object.keys(result)).toEqual([])
     expect(decode('')).not.toBe(result)
     expect(constructor).not.toHaveBeenCalled()

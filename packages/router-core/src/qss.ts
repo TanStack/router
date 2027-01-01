@@ -69,19 +69,20 @@ function toValue(str: string) {
  * // Expected output: { "token": "foo", "key": "value" }
  */
 export function decode(str: any): any {
-  const result: Record<string, unknown> = createNull()
-
-  if (str !== '') {
-    new URLSearchParams(str).forEach((value, key) => {
-      const previous = result[key]
-      const parsed = toValue(value)
-      if (Array.isArray(previous)) {
-        previous.push(parsed)
-      } else {
-        result[key] = previous === undefined ? parsed : [previous, parsed]
-      }
-    })
+  if (str === '') {
+    // Only keys from a URL need an object without a prototype.
+    return {}
   }
 
+  const result: Record<string, unknown> = createNull()
+  new URLSearchParams(str).forEach((value, key) => {
+    const previous = result[key]
+    const parsed = toValue(value)
+    if (Array.isArray(previous)) {
+      previous.push(parsed)
+    } else {
+      result[key] = previous === undefined ? parsed : [previous, parsed]
+    }
+  })
   return result
 }
