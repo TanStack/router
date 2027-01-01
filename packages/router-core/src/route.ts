@@ -1154,7 +1154,9 @@ export interface ContextOptions<
   navigate: NavigateFn
   buildLocation: BuildLocationFn
   cause: 'preload' | 'enter' | 'stay'
-  matches: Array<MakeRouteMatchUnion>
+  matches: {
+    [K in keyof Array<MakeRouteMatchUnion>]: Array<MakeRouteMatchUnion>[K]
+  }
   routeId: TRouteId
 }
 
