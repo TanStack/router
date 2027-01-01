@@ -26,6 +26,10 @@ test.describe(`dev.ssrStyles (mode=${ssrStylesMode})`, () => {
 
   test('page renders correctly', async ({ page }) => {
     const runtimeErrors: Array<string> = []
+    const consoleMsgs: Array<string> = []
+    page.on('console', (m) =>
+      consoleMsgs.push(m.type() + ':' + m.text().slice(0, 160)),
+    )
     page.on('pageerror', (error) => {
       runtimeErrors.push(error.message)
     })
@@ -189,6 +193,47 @@ test.describe(`dev.ssrStyles (mode=${ssrStylesMode})`, () => {
       })
     })
   }
+
+  test('server function with a zod validator loads its dependency lazily', async ({
+    page,
+  }) => {
+    const errors: Array<string> = []
+    page.on('pageerror', (error) => {
+      errors.push(error.message)
+    })
+    const reqs: Array<string> = []
+    page.on('response', (r) =>
+      reqs.push(`${r.status()} ${r.url().replace(/^https?:\/\/[^/]+/, '')}`),
+    )
+    page.on('requestfailed', (r) =>
+      reqs.push(
+        `FAIL ${r.url().replace(/^https?:\/\/[^/]+/, '')} ${r.failure()?.errorText}`,
+      ),
+    )
+    const logs: Array<string> = []
+    page.on('console', (m) =>
+      logs.push(`${m.type()}: ${m.text().slice(0, 300)}`),
+    )
+
+    for (const pass of ['first', 'reload']) {
+      // Let the home route compile the sibling module from the client before
+      // the server has rendered it, so the client is the first to ask for it.
+      await page.goto('/')
+      await expect(page.getByTestId('sibling-route-loaded')).toBeVisible({
+        timeout: 15000,
+      })
+      await page.getByRole('link', { name: 'Server Fn Zod' }).click()
+      if (pass === 'reload') await page.reload()
+      await expect(page.getByTestId('server-fn-heading')).toBeVisible()
+      await expect(page.getByTestId('server-fn-result')).toHaveText('21:42', {
+        timeout: 15000,
+      })
+    }
+
+    expect(errors).toEqual([])
+    expect(reqs).not.toContainEqual(expect.stringMatching(/^FAIL /))
+    expect(logs.join('\n')).not.toContain('could not load module info')
+  })
 
   if (ssrStylesMode === 'disabled') {
     test.describe('disabled (enabled=false)', () => {
