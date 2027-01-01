@@ -1,6 +1,5 @@
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
-import { waitForHydration } from './hydration'
 
 test.describe('RSC Context Tests - React Context interaction', () => {
   test('Page loads with context controls visible', async ({ page }) => {
@@ -26,7 +25,7 @@ test.describe('RSC Context Tests - React Context interaction', () => {
   test('Theme toggle changes context', async ({ page }) => {
     await page.goto('/rsc-context')
     await page.waitForURL('/rsc-context')
-    await waitForHydration(page)
+    await expect(page.getByTestId('rsc-context-hydrated')).toBeAttached()
 
     // Verify initial theme
     await expect(page.getByTestId('current-theme')).toContainText(
@@ -54,7 +53,7 @@ test.describe('RSC Context Tests - React Context interaction', () => {
   test('Notifications toggle works correctly', async ({ page }) => {
     await page.goto('/rsc-context')
     await page.waitForURL('/rsc-context')
-    await waitForHydration(page)
+    await expect(page.getByTestId('rsc-context-hydrated')).toBeAttached()
 
     // Verify initial notifications state is ON
     await expect(page.getByTestId('toggle-notifications-btn')).toContainText(
@@ -84,7 +83,7 @@ test.describe('RSC Context Tests - React Context interaction', () => {
   test('Theme changes do not refetch RSC', async ({ page }) => {
     await page.goto('/rsc-context')
     await page.waitForURL('/rsc-context')
-    await waitForHydration(page)
+    await expect(page.getByTestId('rsc-context-hydrated')).toBeAttached()
 
     // Get initial timestamp
     const initialTimestamp = await page
@@ -122,7 +121,7 @@ test.describe('RSC Context Tests - React Context interaction', () => {
   }) => {
     await page.goto('/rsc-context')
     await page.waitForURL('/rsc-context')
-    await waitForHydration(page)
+    await expect(page.getByTestId('rsc-context-hydrated')).toBeAttached()
 
     // Verify context consumer is visible
     await expect(page.getByTestId('context-consumer')).toBeVisible()
@@ -145,7 +144,7 @@ test.describe('RSC Context Tests - React Context interaction', () => {
   test('Multiple context changes work correctly', async ({ page }) => {
     await page.goto('/rsc-context')
     await page.waitForURL('/rsc-context')
-    await waitForHydration(page)
+    await expect(page.getByTestId('rsc-context-hydrated')).toBeAttached()
 
     // Change both theme and notifications
     await page.getByTestId('toggle-theme-btn').click()

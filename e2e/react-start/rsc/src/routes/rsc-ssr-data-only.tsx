@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import {
   createCompositeComponent,
@@ -237,6 +237,9 @@ function RscSsrDataOnlyComponent() {
       <h1 data-testid="rsc-ssr-data-only-title" style={pageStyles.title}>
         Analytics Dashboard (SSR: data-only)
       </h1>
+      <ClientOnly>
+        <span data-testid="ssr-data-only-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         This example uses <code>ssr: 'data-only'</code> - the loader runs on the
         server to fetch both the React Server Component and its analytics data,

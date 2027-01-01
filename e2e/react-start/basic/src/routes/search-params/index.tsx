@@ -1,4 +1,4 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/search-params/')({
   component: RouteComponent,
@@ -7,6 +7,9 @@ export const Route = createFileRoute('/search-params/')({
 function RouteComponent() {
   return (
     <div>
+      <ClientOnly>
+        <span data-testid="search-params-hydrated" hidden />
+      </ClientOnly>
       <Link
         data-testid="link-to-default-without-search"
         to="/search-params/default"

@@ -16,7 +16,7 @@ function CssHydrationPage() {
   return (
     <section className="dh-page">
       <ClientOnly>
-        <span data-testid="css-hydrated" />
+        <span data-testid="css-hydrated" hidden />
       </ClientOnly>
       <header className="dh-hero dh-css">
         <h1 data-testid="css-heading" className={outerStyles.heading}>

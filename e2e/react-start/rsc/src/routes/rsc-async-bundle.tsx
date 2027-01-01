@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createFileRoute, useHydrated } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import {
   renderServerComponent,
@@ -281,13 +281,15 @@ function RscAsyncBundleComponent() {
   } = Route.useLoaderData()
 
   const [interactionCount, setInteractionCount] = React.useState(0)
-  const hydrated = useHydrated()
 
   return (
     <div style={pageStyles.container}>
       <h1 data-testid="rsc-async-bundle-page-title" style={pageStyles.title}>
         Async RSC Bundle - Progressive Loading with React.use()
       </h1>
+      <ClientOnly>
+        <span data-testid="async-bundle-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         This example demonstrates returning multiple RSC Promises from a single
         server function <strong>without awaiting them</strong>. Each RSC loads
@@ -336,10 +338,12 @@ function RscAsyncBundleComponent() {
             props={{
               children: (
                 <div style={clientStyles.container}>
+                  <ClientOnly>
+                    <span data-testid="medium-slot-hydrated" hidden />
+                  </ClientOnly>
                   <span style={clientStyles.badge}>CLIENT SLOT</span>
                   <button
                     data-testid="medium-slot-btn"
-                    disabled={!hydrated}
                     onClick={() => setInteractionCount((c) => c + 1)}
                     style={{
                       ...clientStyles.button,
@@ -408,7 +412,6 @@ function RscAsyncBundleComponent() {
         </span>
         <button
           data-testid="increment-btn"
-          disabled={!hydrated}
           onClick={() => setInteractionCount((c) => c + 1)}
           style={{
             ...clientStyles.button,

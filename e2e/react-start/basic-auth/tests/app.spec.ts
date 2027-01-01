@@ -8,6 +8,7 @@ async function signup(
   password: string,
 ) {
   await page.goto(baseUrl + '/signup')
+  await expect(page.getByTestId('signup-hydrated')).toBeAttached()
   await page.fill('input[name="email"]', email)
   await page.fill('input[name="password"]', password)
   await page.click('button[type="submit"]')
@@ -20,6 +21,7 @@ async function login(
   signupOnFail = false,
 ) {
   await page.goto('/login')
+  await expect(page.getByTestId('login-hydrated')).toBeAttached()
   await page.fill('input[name="email"]', email)
   await page.fill('input[name="password"]', password)
   await page.click('button[type="submit"]')

@@ -828,9 +828,7 @@ test('alias-path-leak does not expose real secret after hydration', async ({
   page,
 }) => {
   await page.goto('/alias-path-leak')
-  await expect(page.getByTestId('alias-path-secret-hydration')).toContainText(
-    'hydrated',
-  )
+  await expect(page.getByTestId('alias-path-leak-hydrated')).toBeAttached()
 
   await expect(page.getByTestId('alias-path-secret-client')).not.toContainText(
     'super-secret-server-key-12345',
@@ -862,8 +860,8 @@ test('alias-path-namespace-leak does not expose real secret after hydration', as
 }) => {
   await page.goto('/alias-path-namespace-leak')
   await expect(
-    page.getByTestId('alias-path-namespace-leak-secret-hydration'),
-  ).toContainText('hydrated')
+    page.getByTestId('alias-path-namespace-leak-hydrated'),
+  ).toBeAttached()
 
   await expect(
     page.getByTestId('alias-path-namespace-leak-secret-client'),
@@ -895,8 +893,8 @@ test('non-alias-namespace-leak does not expose real secret after hydration', asy
 }) => {
   await page.goto('/non-alias-namespace-leak')
   await expect(
-    page.getByTestId('non-alias-namespace-leak-secret-hydration'),
-  ).toContainText('hydrated')
+    page.getByTestId('non-alias-namespace-leak-hydrated'),
+  ).toBeAttached()
 
   await expect(
     page.getByTestId('non-alias-namespace-leak-secret-client'),

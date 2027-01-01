@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/vue-router'
+import { ClientOnly, createFileRoute } from '@tanstack/vue-router'
 import * as fs from 'node:fs'
 import { createServerFn } from '@tanstack/vue-start'
 import { getRequestHeader } from '@tanstack/vue-start/server'
@@ -37,6 +37,9 @@ const RouteComponent = defineComponent({
     return () => (
       <div class="p-2 m-2 grid gap-2">
         <h3>Dead code test</h3>
+        <ClientOnly>
+          <span data-testid="dead-code-preserve-hydrated" hidden />
+        </ClientOnly>
         <p>
           This server function writes to a file as a side effect, then reads it.
         </p>

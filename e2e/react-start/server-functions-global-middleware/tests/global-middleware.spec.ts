@@ -14,7 +14,7 @@ async function navigateToRoute(
   } else {
     // Client-side navigation: go to home first, then click link
     await page.goto('/')
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
     await page.getByTestId(linkTestId).click()
   }
   await page.waitForLoadState('networkidle')
@@ -143,7 +143,7 @@ test.describe('Request middleware pathname (issue #6647)', () => {
     page,
   }) => {
     await page.goto('/')
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
     await page.getByTestId('link-pathname').click()
     await page.waitForLoadState('networkidle')
     const pathnameText = await page
@@ -159,7 +159,7 @@ test.describe('Client sendContext collisions (TSR-003)', () => {
     page,
   }) => {
     await page.goto('/context-collision')
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('context-collision-hydrated')).toBeAttached()
 
     await expect(page.getByTestId('loader-status')).toHaveText('PASS')
     await expect(page.getByTestId('loader-trusted-user')).toHaveText(

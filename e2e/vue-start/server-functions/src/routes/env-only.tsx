@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/vue-router'
+import { ClientOnly, createFileRoute } from '@tanstack/vue-router'
 import {
   createClientOnlyFn,
   createServerFn,
@@ -47,6 +47,9 @@ const RouteComponent = defineComponent({
 
     return () => (
       <div>
+        <ClientOnly>
+          <span data-testid="env-only-hydrated" hidden />
+        </ClientOnly>
         <button onClick={handleClick} data-testid="test-env-only-results-btn">
           Run
         </button>

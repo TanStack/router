@@ -1,6 +1,5 @@
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
-import { waitForHydration } from './hydration'
 
 type Point = {
   x: number
@@ -97,7 +96,7 @@ test.describe('RSC SSR False Tests - Both loader and component on client', () =>
   test('Canvas is rendered and visible', async ({ page }) => {
     await page.goto('/rsc-ssr-false')
     await page.waitForURL('/rsc-ssr-false')
-    await waitForHydration(page)
+    await expect(page.getByTestId('ssr-false-hydrated')).toBeAttached()
 
     // Verify canvas container
     await expect(page.getByTestId('canvas-container')).toBeVisible()
@@ -109,7 +108,7 @@ test.describe('RSC SSR False Tests - Both loader and component on client', () =>
   test('Brush size selection works', async ({ page }) => {
     await page.goto('/rsc-ssr-false')
     await page.waitForURL('/rsc-ssr-false')
-    await waitForHydration(page)
+    await expect(page.getByTestId('ssr-false-hydrated')).toBeAttached()
 
     await expect(page.getByTestId('canvas-container')).toBeVisible()
 
@@ -126,7 +125,7 @@ test.describe('RSC SSR False Tests - Both loader and component on client', () =>
   test('Color selection works', async ({ page }) => {
     await page.goto('/rsc-ssr-false')
     await page.waitForURL('/rsc-ssr-false')
-    await waitForHydration(page)
+    await expect(page.getByTestId('ssr-false-hydrated')).toBeAttached()
 
     await expect(page.getByTestId('canvas-container')).toBeVisible()
 
@@ -144,7 +143,7 @@ test.describe('RSC SSR False Tests - Both loader and component on client', () =>
   test('Drawing on canvas updates stroke count', async ({ page }) => {
     await page.goto('/rsc-ssr-false')
     await page.waitForURL('/rsc-ssr-false')
-    await waitForHydration(page)
+    await expect(page.getByTestId('ssr-false-hydrated')).toBeAttached()
 
     await expect(page.getByTestId('canvas-container')).toBeVisible()
 
@@ -168,7 +167,7 @@ test.describe('RSC SSR False Tests - Both loader and component on client', () =>
   test('Clear canvas button works', async ({ page }) => {
     await page.goto('/rsc-ssr-false')
     await page.waitForURL('/rsc-ssr-false')
-    await waitForHydration(page)
+    await expect(page.getByTestId('ssr-false-hydrated')).toBeAttached()
 
     await expect(page.getByTestId('canvas-container')).toBeVisible()
 
@@ -192,7 +191,7 @@ test.describe('RSC SSR False Tests - Both loader and component on client', () =>
   test('Save controls are visible and functional', async ({ page }) => {
     await page.goto('/rsc-ssr-false')
     await page.waitForURL('/rsc-ssr-false')
-    await waitForHydration(page)
+    await expect(page.getByTestId('ssr-false-hydrated')).toBeAttached()
 
     // Verify save controls section exists
     await expect(page.getByTestId('save-controls')).toBeVisible()
@@ -220,7 +219,7 @@ test.describe('RSC SSR False Tests - Both loader and component on client', () =>
   }) => {
     await page.goto('/rsc-ssr-false')
     await page.waitForURL('/rsc-ssr-false')
-    await waitForHydration(page)
+    await expect(page.getByTestId('ssr-false-hydrated')).toBeAttached()
 
     await expect(page.getByTestId('rsc-ssr-false-content')).toBeVisible()
 
@@ -249,7 +248,7 @@ test.describe('RSC SSR False Tests - Both loader and component on client', () =>
     // Start at home
     await page.goto('/')
     await page.waitForURL('/')
-    await waitForHydration(page)
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
     // Navigate to the page via nav bar
     await page.getByTestId('nav-ssr-false').click()
@@ -273,7 +272,7 @@ test.describe('RSC SSR False Tests - Both loader and component on client', () =>
     // First visit - clear any previous state and save a name
     await page.goto('/rsc-ssr-false')
     await page.waitForURL('/rsc-ssr-false')
-    await waitForHydration(page)
+    await expect(page.getByTestId('ssr-false-hydrated')).toBeAttached()
 
     // Clear canvas to reset state
     await page.getByTestId('clear-canvas-btn').click()
@@ -293,12 +292,12 @@ test.describe('RSC SSR False Tests - Both loader and component on client', () =>
     // Navigate away
     await page.goto('/')
     await page.waitForURL('/')
-    await waitForHydration(page)
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
     // Navigate back
     await page.goto('/rsc-ssr-false')
     await page.waitForURL('/rsc-ssr-false')
-    await waitForHydration(page)
+    await expect(page.getByTestId('ssr-false-hydrated')).toBeAttached()
 
     // Verify saved name is restored
     await expect(page.getByTestId('rsc-saved-name')).toBeVisible()
@@ -318,7 +317,7 @@ test.describe('RSC SSR False Tests - Both loader and component on client', () =>
   test('Full page reload works correctly', async ({ page }) => {
     await page.goto('/rsc-ssr-false')
     await page.waitForURL('/rsc-ssr-false')
-    await waitForHydration(page)
+    await expect(page.getByTestId('ssr-false-hydrated')).toBeAttached()
 
     // Verify initial load
     await expect(page.getByTestId('rsc-ssr-false-content')).toBeVisible()
@@ -337,7 +336,7 @@ test.describe('RSC SSR False Tests - Both loader and component on client', () =>
     // Reload page
     await page.reload()
     await page.waitForURL('/rsc-ssr-false')
-    await waitForHydration(page)
+    await expect(page.getByTestId('ssr-false-hydrated')).toBeAttached()
 
     // Verify content reloads and drawing was restored from localStorage
     await expect(page.getByTestId('rsc-ssr-false-content')).toBeVisible()

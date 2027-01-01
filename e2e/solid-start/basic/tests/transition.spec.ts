@@ -14,6 +14,7 @@ test('transitions/count/create-resource should keep old values visible during na
   }
 
   await page.goto('/transition/count/create-resource')
+  await expect(page.getByTestId('create-resource-hydrated')).toBeAttached()
 
   await expect(page.getByTestId('n-value')).toContainText('n: 1')
   await expect(page.getByTestId('double-value')).toContainText('double: 2')

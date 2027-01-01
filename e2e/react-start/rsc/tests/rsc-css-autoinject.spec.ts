@@ -1,6 +1,5 @@
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
-import { waitForHydration } from './hydration'
 
 test.describe('RSC CSS Auto Injection Tests', () => {
   test('same-file CSS modules are auto-injected for all RSC render APIs', async ({
@@ -8,7 +7,7 @@ test.describe('RSC CSS Auto Injection Tests', () => {
   }) => {
     await page.goto('/rsc-css-autoinject')
     await page.waitForURL('/rsc-css-autoinject')
-    await waitForHydration(page)
+    await expect(page.getByTestId('css-autoinject-hydrated')).toBeAttached()
 
     const renderable = page.getByTestId('rsc-css-autoinject-renderable')
     const composite = page.getByTestId('rsc-css-autoinject-composite')

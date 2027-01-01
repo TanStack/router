@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { getGlobalCssServerComponent } from '~/utils/globalCssServerComponent'
 import { formatTime, pageStyles } from '~/utils/styles'
 // Import global CSS to ensure styles are included in the client bundle
@@ -29,6 +29,9 @@ function RscGlobalCssComponent() {
       <h1 data-testid="rsc-global-css-page-title" style={pageStyles.title}>
         Global CSS in RSC
       </h1>
+      <ClientOnly>
+        <span data-testid="global-css-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         This example demonstrates using global CSS (`import 'styles.css'`)
         within server components. Unlike CSS Modules, class names are not

@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { ClientOnly, Link, Outlet, linkOptions } from '@tanstack/vue-router'
+import { Link, Outlet, linkOptions } from '@tanstack/vue-router'
 import styles from '~/styles/root-shell.module.css'
 
 const ROUTES = linkOptions([
@@ -28,9 +28,6 @@ export function AppShell() {
         <div class={styles.rootBadge} data-testid="root-shell-marker">
           Start manifest CSS root shell
         </div>
-        <ClientOnly>
-          <div data-testid="hydration-marker">hydrated</div>
-        </ClientOnly>
         <Outlet />
       </main>
     </div>

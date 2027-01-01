@@ -1,5 +1,5 @@
 import { defineComponent } from 'vue'
-import { createFileRoute, redirect } from '@tanstack/vue-router'
+import { ClientOnly, createFileRoute, redirect } from '@tanstack/vue-router'
 import { createServerFn, useServerFn } from '@tanstack/vue-start'
 import { z } from 'zod'
 
@@ -10,6 +10,9 @@ const SubmitPostFormDataFn = defineComponent({
     return () => (
       <div class="p-2 m-2 grid gap-2">
         <h3>Submit POST FormData Fn Call</h3>
+        <ClientOnly>
+          <span data-testid="formdata-redirect-hydrated" hidden />
+        </ClientOnly>
         <div class="overflow-y-auto">
           It should return redirect to /formdata-redirect/target/
           {testValues.name} and greet the user with their name:

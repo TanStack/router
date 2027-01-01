@@ -4,7 +4,7 @@ test.describe('Client-side navigation between all routes', () => {
   test.beforeEach(async ({ page }) => {
     // Start from home page
     await page.goto('/')
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('route-hydrated')).toBeAttached()
   })
 
   test('home -> sync-only -> home works', async ({ page }) => {
@@ -238,6 +238,7 @@ test.describe('Direct navigation followed by client navigation', () => {
     await expect(page.getByTestId('promise-data')).toBeVisible({
       timeout: 5000,
     })
+    await expect(page.getByTestId('route-hydrated')).toBeAttached()
 
     // Client navigation to deferred (use exact: true)
     await page
@@ -254,6 +255,7 @@ test.describe('Direct navigation followed by client navigation', () => {
     // Direct navigation to deferred
     await page.goto('/deferred')
     await expect(page.getByTestId('immediate-data')).toBeVisible()
+    await expect(page.getByTestId('route-hydrated')).toBeAttached()
 
     // Client navigation to stream
     await page
@@ -271,6 +273,7 @@ test.describe('Direct navigation followed by client navigation', () => {
   }) => {
     await page.goto('/sync-only')
     await expect(page.getByTestId('sync-message')).toBeVisible()
+    await expect(page.getByTestId('route-hydrated')).toBeAttached()
 
     // Navigate through all routes
     await page
@@ -304,7 +307,7 @@ testWithHydration.describe('Hydration after client navigation', () => {
     'interactive elements work after navigating to deferred',
     async ({ page }) => {
       await page.goto('/')
-      await page.waitForLoadState('networkidle')
+      await expect(page.getByTestId('route-hydrated')).toBeAttached()
 
       await page
         .getByRole('navigation')
@@ -321,7 +324,7 @@ testWithHydration.describe('Hydration after client navigation', () => {
     'interactive elements work after navigating to fast-serial',
     async ({ page }) => {
       await page.goto('/')
-      await page.waitForLoadState('networkidle')
+      await expect(page.getByTestId('route-hydrated')).toBeAttached()
 
       await page
         .getByRole('navigation')
@@ -338,7 +341,7 @@ testWithHydration.describe('Hydration after client navigation', () => {
     'interactive elements work after navigating to nested-deferred',
     async ({ page }) => {
       await page.goto('/')
-      await page.waitForLoadState('networkidle')
+      await expect(page.getByTestId('route-hydrated')).toBeAttached()
 
       await page
         .getByRole('navigation')
@@ -357,7 +360,7 @@ testWithHydration.describe('Hydration after client navigation', () => {
     'interactive elements work after navigating to slow-render',
     async ({ page }) => {
       await page.goto('/')
-      await page.waitForLoadState('networkidle')
+      await expect(page.getByTestId('route-hydrated')).toBeAttached()
 
       await page
         .getByRole('navigation')

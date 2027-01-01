@@ -87,11 +87,10 @@ for (const mode of ['stream', 'hold'] as const) {
       await expect(page.getByTestId('resolved')).toHaveText(`server:${doc.id}`)
       await expect(fallback).toHaveCount(0)
 
+      await expect(page.getByTestId('route-hydrated')).toBeAttached()
+      await page.getByTestId('hydration-check-btn').click()
       const status = page.getByTestId('hydration-status')
-      await expect(async () => {
-        await page.getByTestId('hydration-check-btn').click()
-        await expect(status).toHaveText('hydrated', { timeout: 100 })
-      }).toPass({ timeout: 10_000 })
+      await expect(status).toHaveText('hydrated')
       await page.getByRole('link', { name: 'Home' }).click()
       await expect(page.getByRole('heading')).toHaveText('Home')
       await expect(status).toHaveText('hydrated')

@@ -94,28 +94,11 @@ test('Nonces match between header and elements', async ({ page }) => {
 
 test('Hydration works - counter increments', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByTestId('counter-value')).toContainText('0')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
+  await expect(page.getByTestId('counter-value')).toHaveText('0')
 
-  // Keep clicking until React hydrates and the counter increments
-  // This handles the race between test execution and hydration
-  await expect
-    .poll(
-      async () => {
-        await page.getByTestId('counter-btn').click()
-        return page.getByTestId('counter-value').textContent()
-      },
-      { timeout: 10000, intervals: [100, 200, 500, 1000] },
-    )
-    .not.toBe('0')
-
-  // Now that hydration is confirmed, verify further increments work
-  const currentValue = parseInt(
-    (await page.getByTestId('counter-value').textContent()) || '0',
-  )
   await page.getByTestId('counter-btn').click()
-  await expect(page.getByTestId('counter-value')).toContainText(
-    String(currentValue + 1),
-  )
+  await expect(page.getByTestId('counter-value')).toHaveText('1')
 })
 
 test('Inline styles work with CSP', async ({ page }) => {
@@ -169,6 +152,7 @@ test('No CSP violations in console', async ({ page }) => {
     }
   })
   await page.goto('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
   await page.getByTestId('counter-btn').click()
   // Small wait to ensure any async violations are caught
   await page.waitForTimeout(100)

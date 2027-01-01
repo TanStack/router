@@ -88,6 +88,7 @@ test.describe('server functions serialization adapters', () => {
       page.getByTestId('server-function-invalid-response'),
     ).toContainText('null')
 
+    await expect(page.getByTestId('custom-error-hydrated')).toBeAttached()
     await page.getByTestId('server-function-valid-input').click()
     await expect(
       page.getByTestId('server-function-valid-response'),
@@ -106,6 +107,7 @@ test.describe('server functions serialization adapters', () => {
       'waiting for response...',
     )
 
+    await expect(page.getByTestId('nested-hydrated')).toBeAttached()
     await page.getByTestId('server-function-trigger').click()
     await checkNestedData(page)
   })

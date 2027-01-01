@@ -1,4 +1,4 @@
-import { Await, createFileRoute } from '@tanstack/solid-router'
+import { Await, ClientOnly, createFileRoute } from '@tanstack/solid-router'
 import { Suspense } from 'solid-js'
 import { createConcurrentLoaderData } from '../../../../streaming-ssr-fixtures'
 
@@ -26,6 +26,9 @@ function Concurrent() {
   return (
     <div style={{ padding: '20px' }}>
       <h2>Concurrent Resolution Test (15 promises in 3 batches)</h2>
+      <ClientOnly>
+        <span data-testid="route-hydrated" hidden />
+      </ClientOnly>
       <p>Tests multiple promises resolving at the exact same instant.</p>
       <PromiseItem promise={data().concurrent1_1} testId="concurrent-1-1" />
       <PromiseItem promise={data().concurrent1_2} testId="concurrent-1-2" />

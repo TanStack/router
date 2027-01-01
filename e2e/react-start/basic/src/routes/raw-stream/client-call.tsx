@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import * as React from 'react'
 import {
   singleRawStreamFn,
@@ -74,6 +74,9 @@ function ClientCallTests() {
   return (
     <div className="space-y-4">
       <h2>Client-Side Server Function Calls (RPC)</h2>
+      <ClientOnly>
+        <span data-testid="client-call-hydrated" hidden />
+      </ClientOnly>
       <p className="text-gray-600">
         These tests invoke server functions directly from the client, using the
         binary framing protocol for RawStream data.

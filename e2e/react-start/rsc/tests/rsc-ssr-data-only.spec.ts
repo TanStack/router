@@ -1,6 +1,5 @@
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
-import { waitForHydration } from './hydration'
 
 test.describe('RSC SSR Data-Only Tests - Loader on server, component on client', () => {
   test('Page renders with RSC content after initial load', async ({ page }) => {
@@ -61,7 +60,7 @@ test.describe('RSC SSR Data-Only Tests - Loader on server, component on client',
 
   test('Client interactivity works - selecting referrers', async ({ page }) => {
     await page.goto('/rsc-ssr-data-only')
-    await page.waitForURL('/rsc-ssr-data-only')
+    await expect(page.getByTestId('ssr-data-only-hydrated')).toBeAttached()
     await expect(page.getByTestId('visualization')).toContainText(
       /Window: \d+px/,
     )
@@ -91,7 +90,7 @@ test.describe('RSC SSR Data-Only Tests - Loader on server, component on client',
     page,
   }) => {
     await page.goto('/rsc-ssr-data-only')
-    await page.waitForURL('/rsc-ssr-data-only')
+    await expect(page.getByTestId('ssr-data-only-hydrated')).toBeAttached()
     await expect(page.getByTestId('visualization')).toContainText(
       /Window: \d+px/,
     )
@@ -123,7 +122,7 @@ test.describe('RSC SSR Data-Only Tests - Loader on server, component on client',
     // Start at home
     await page.goto('/')
     await page.waitForURL('/')
-    await waitForHydration(page)
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
     // Navigate to the page via nav bar
     await page.getByTestId('nav-ssr-data-only').click()
@@ -145,7 +144,7 @@ test.describe('RSC SSR Data-Only Tests - Loader on server, component on client',
     page,
   }) => {
     await page.goto('/rsc-ssr-data-only')
-    await page.waitForURL('/rsc-ssr-data-only')
+    await expect(page.getByTestId('ssr-data-only-hydrated')).toBeAttached()
     await expect(page.getByTestId('visualization')).toContainText(
       /Window: \d+px/,
     )
@@ -162,7 +161,7 @@ test.describe('RSC SSR Data-Only Tests - Loader on server, component on client',
 
   test('Full page reload works correctly', async ({ page }) => {
     await page.goto('/rsc-ssr-data-only')
-    await page.waitForURL('/rsc-ssr-data-only')
+    await expect(page.getByTestId('ssr-data-only-hydrated')).toBeAttached()
     await expect(page.getByTestId('visualization')).toContainText(
       /Window: \d+px/,
     )

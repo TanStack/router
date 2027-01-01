@@ -79,7 +79,7 @@ test.describe('RSC Stream Loader Tests - Streaming RSCs via loader', () => {
 
   test('Client slots work after streaming completes', async ({ page }) => {
     await page.goto('/rsc-stream-loader')
-    await page.waitForURL('/rsc-stream-loader')
+    await expect(page.getByTestId('stream-loader-hydrated')).toBeAttached()
 
     // Wait for stream to complete
     await expect(page.getByTestId('stream-complete')).toBeVisible({
@@ -88,7 +88,6 @@ test.describe('RSC Stream Loader Tests - Streaming RSCs via loader', () => {
 
     // Expand button should be visible and functional
     await expect(page.getByTestId('expand-btn-0')).toBeVisible()
-    await expect(page.getByTestId('expand-btn-0')).toBeEnabled()
     await page.getByTestId('expand-btn-0').click()
 
     // Expanded content should appear
@@ -106,7 +105,7 @@ test.describe('RSC Stream Loader Tests - Streaming RSCs via loader', () => {
     page,
   }) => {
     await page.goto('/rsc-stream-loader')
-    await page.waitForURL('/rsc-stream-loader')
+    await expect(page.getByTestId('stream-loader-hydrated')).toBeAttached()
 
     // Wait for stream to complete
     await expect(page.getByTestId('stream-complete')).toBeVisible({
@@ -114,8 +113,6 @@ test.describe('RSC Stream Loader Tests - Streaming RSCs via loader', () => {
     })
 
     // Expand first and third notifications
-    await expect(page.getByTestId('expand-btn-0')).toBeEnabled()
-    await expect(page.getByTestId('expand-btn-2')).toBeEnabled()
     await page.getByTestId('expand-btn-0').click()
     await page.getByTestId('expand-btn-2').click()
 
@@ -144,7 +141,7 @@ test.describe('RSC Stream Loader Tests - Streaming RSCs via loader', () => {
   test('Streaming works after client-side navigation', async ({ page }) => {
     // Start at the streaming hub page
     await page.goto('/rsc-streaming')
-    await page.waitForURL('/rsc-streaming')
+    await expect(page.getByTestId('rsc-streaming-hydrated')).toBeAttached()
 
     // Navigate to loader streaming page via client-side navigation
     await page.getByTestId('link-rsc-stream-loader').click()
@@ -169,7 +166,6 @@ test.describe('RSC Stream Loader Tests - Streaming RSCs via loader', () => {
     )
 
     // Client interactivity should work
-    await expect(page.getByTestId('expand-btn-0')).toBeEnabled()
     await page.getByTestId('expand-btn-0').click()
     await expect(page.getByTestId('expanded-content-0')).toBeVisible()
   })

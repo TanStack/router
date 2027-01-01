@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createMiddleware, createServerFn } from '@tanstack/react-start'
 import { getRequestHeaders } from '@tanstack/react-start/server'
 import React from 'react'
@@ -102,6 +102,9 @@ function RouteComponent() {
   return (
     <div>
       <h2>Middleware Factory Test</h2>
+      <ClientOnly>
+        <span data-testid="middleware-factory-hydrated" hidden />
+      </ClientOnly>
       <p>
         This test verifies that middleware factories (functions returning
         createMiddleware().server()) have their server-only code properly

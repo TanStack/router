@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, createFileRoute } from '@tanstack/solid-router'
 import { makeSyncOnlyData } from '../../../../streaming-ssr-fixtures'
 
 export const Route = createFileRoute('/sync-only')({
@@ -12,6 +12,9 @@ function SyncOnly() {
   return (
     <div style={{ padding: '20px' }}>
       <h1 data-testid="sync-title">Synchronous Serialization Test</h1>
+      <ClientOnly>
+        <span data-testid="route-hydrated" hidden />
+      </ClientOnly>
       <p data-testid="sync-message">{data().message}</p>
       <p data-testid="sync-timestamp">Loaded at: {data().timestamp}</p>
       <p data-testid="sync-source">Source: {data().source}</p>

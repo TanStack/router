@@ -1,5 +1,10 @@
 import { For, createSignal } from 'solid-js'
-import { Link, createFileRoute, deepEqual } from '@tanstack/solid-router'
+import {
+  ClientOnly,
+  Link,
+  createFileRoute,
+  deepEqual,
+} from '@tanstack/solid-router'
 import {
   getServerFnCallingPost,
   postServerFnCallingGet,
@@ -36,6 +41,9 @@ function RouteComponent() {
   return (
     <div class="p-2 m-2 grid gap-2" data-testid="method-route-component">
       <h1 class="font-bold text-lg">Server functions methods E2E tests</h1>
+      <ClientOnly>
+        <span data-testid="function-method-hydrated" hidden />
+      </ClientOnly>
       <div>
         <Link class="inline" to="/factory">
           <h2>Go to Factory Functions and request method E2E test</h2>

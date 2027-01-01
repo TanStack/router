@@ -1,4 +1,5 @@
 import {
+  ClientOnly,
   createFileRoute,
   Outlet,
   useHydrated,
@@ -57,6 +58,9 @@ function AuthDocs() {
 
   return (
     <div>
+      <ClientOnly>
+        <span data-testid="auth-docs-hydrated" hidden />
+      </ClientOnly>
       <p data-testid="auth-docs-user">{user?.email ?? 'Signed out'}</p>
       <form method="post" onSubmit={handleSubmit}>
         <fieldset disabled={!hydrated || isLoading}>

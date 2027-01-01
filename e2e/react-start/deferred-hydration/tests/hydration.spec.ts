@@ -291,25 +291,9 @@ function isClientJavaScriptResource(url: string) {
   )
 }
 
-async function expectClientRouterReady(page: Page) {
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        Boolean(
-          (
-            globalThis as typeof globalThis & {
-              __TSR_ROUTER__?: unknown
-            }
-          ).__TSR_ROUTER__,
-        ),
-      ),
-    )
-    .toBe(true)
-}
-
 async function gotoEnhanced(page: Page, search = '') {
   await page.goto(`/enhanced${search}`)
-  await expectClientRouterReady(page)
+  await expect(page.getByTestId('enhanced-hydrated')).toBeAttached()
 }
 
 test.describe('Hydrate HMR', () => {
@@ -338,7 +322,7 @@ test.describe('Hydrate HMR', () => {
     })
 
     await page.goto('/components')
-    await expectClientRouterReady(page)
+    await hmrExpect(page.getByTestId('components-hydrated')).toBeAttached()
     await expectRouteToStayUnhydrated(page, 'component-visible-button')
 
     await componentsRouteEditor.replaceText(
@@ -353,7 +337,7 @@ test.describe('Hydrate HMR', () => {
     }
 
     await page.goto('/components')
-    await expectClientRouterReady(page)
+    await hmrExpect(page.getByTestId('components-hydrated')).toBeAttached()
     await expectRouteToStayUnhydrated(page, 'component-visible-button')
     await scrollToBoundary(page, 'component-visible-button')
     await hmrExpect(page.getByTestId('component-visible-button')).toContainText(
@@ -385,6 +369,7 @@ test.describe('component-level Hydrate runtime strategies', () => {
       'Component Deferred Hydration',
     )
 
+    await expect(page.getByTestId('components-hydrated')).toBeAttached()
     await clickAndExpectCount(
       page,
       'component-load-button',
@@ -529,7 +514,7 @@ test.describe('component-level Hydrate runtime strategies', () => {
     page,
   }) => {
     await page.goto('/components')
-    await expectClientRouterReady(page)
+    await expect(page.getByTestId('components-hydrated')).toBeAttached()
 
     await scrollToBoundary(page, 'component-custom-multi-button')
     await expectRouteToStayUnhydrated(page, 'component-custom-multi-button')
@@ -555,10 +540,7 @@ test.describe('component-level Hydrate runtime strategies', () => {
     page,
   }) => {
     await page.goto('/components')
-    await expect(page.getByTestId('component-load-button')).toHaveAttribute(
-      'data-hydrated',
-      'true',
-    )
+    await expect(page.getByTestId('components-hydrated')).toBeAttached()
     await page.getByTestId('component-show-client-fallback').click()
 
     await expect(page.getByTestId('component-client-fallback')).toHaveText(
@@ -574,7 +556,7 @@ test.describe('component-level Hydrate runtime strategies', () => {
     page,
   }) => {
     await page.goto('/scroll-restoration')
-    await expectClientRouterReady(page)
+    await expect(page.getByTestId('scroll-restoration-hydrated')).toBeAttached()
     await page
       .getByTestId('scroll-restoration-skeleton')
       .scrollIntoViewIfNeeded()
@@ -599,7 +581,7 @@ test.describe('component-level Hydrate runtime strategies', () => {
     await client.send('Page.reload', { ignoreCache: true })
     await reloaded
 
-    await expectClientRouterReady(page)
+    await expect(page.getByTestId('scroll-restoration-hydrated')).toBeAttached()
     await expect(page.getByTestId('scroll-restoration-widget')).toHaveAttribute(
       'data-hydrated',
       'true',
@@ -998,7 +980,7 @@ test.describe('imported Hydrate boundaries', () => {
     await expect(page.getByTestId('home-heading')).toHaveText(
       'Deferred Hydration',
     )
-    await expectClientRouterReady(page)
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
     const link = page.getByRole('link', { name: 'imported Hydrate' })
     await page.mouse.move(0, 0)
@@ -1040,7 +1022,7 @@ test.describe('imported Hydrate boundaries', () => {
     await expect(page.getByTestId('imported-heading')).toHaveText(
       'Imported Hydrate',
     )
-    await expectClientRouterReady(page)
+    await expect(page.getByTestId('imported-hydrated')).toBeAttached()
     await expect(page.getByTestId('imported-hydrate-fallback')).toHaveCount(0)
     await expectRouteToStayUnhydrated(page, 'imported-hydrate-child')
     await expect(

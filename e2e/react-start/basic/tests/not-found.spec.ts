@@ -20,7 +20,7 @@ test.describe('not-found', () => {
     test.skip(isSpaMode, 'issue #5106 requires a server-rendered direct visit')
 
     const response = await page.goto('/posts/i-do-not-exist')
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('posts-hydrated')).toBeAttached()
 
     const serverHtml = await response?.text()
     expect(serverHtml).toContain('posts-parent-hydration-counter')
@@ -55,6 +55,7 @@ test.describe('not-found', () => {
         await page.goto(
           `/not-found/${preload === false ? '?preload=false' : ''}`,
         )
+        await expect(page.getByTestId('not-found-hydrated')).toBeAttached()
         const link = page.getByTestId(`via-${thrower}`)
 
         if (preload) {

@@ -1,5 +1,4 @@
-import { Link, createFileRoute } from '@tanstack/solid-router'
-import { createSignal, onMount } from 'solid-js'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/solid-router'
 
 export const Route = createFileRoute('/error-normalization')({
   validateSearch: (search) => ({
@@ -10,17 +9,16 @@ export const Route = createFileRoute('/error-normalization')({
     throw deps.kind === 'string' ? 'loader failure' : null
   },
   errorComponent: ({ error }) => {
-    const [hydrated, setHydrated] = createSignal(false)
-    onMount(() => setHydrated(true))
-
     return (
       <section
         data-testid="error-details"
         data-name={error.name}
         data-message={error.message}
         data-cause={String(error.cause)}
-        data-hydrated={hydrated()}
       >
+        <ClientOnly>
+          <span data-testid="error-hydrated" hidden />
+        </ClientOnly>
         <Link to="/error-normalization" search={{ kind: 'null' }}>
           Throw null
         </Link>

@@ -1,6 +1,6 @@
 import { defineComponent } from 'vue'
 import * as fs from 'node:fs'
-import { createFileRoute, useRouter } from '@tanstack/vue-router'
+import { ClientOnly, createFileRoute, useRouter } from '@tanstack/vue-router'
 import { createServerFn } from '@tanstack/vue-start'
 
 const filePath = 'count.txt'
@@ -23,16 +23,21 @@ const Home = defineComponent({
     const router = useRouter()
     const state = Route.useLoaderData()
     return () => (
-      <button
-        data-testid="add-button"
-        onClick={() => {
-          updateCount({ data: 1 }).then(() => {
-            router.invalidate()
-          })
-        }}
-      >
-        Add 1 to {state.value}?
-      </button>
+      <>
+        <button
+          data-testid="add-button"
+          onClick={() => {
+            updateCount({ data: 1 }).then(() => {
+              router.invalidate()
+            })
+          }}
+        >
+          Add 1 to {state.value}?
+        </button>
+        <ClientOnly>
+          <span data-testid="home-hydrated" hidden />
+        </ClientOnly>
+      </>
     )
   },
 })

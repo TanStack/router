@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import {
   CompositeComponent,
@@ -124,6 +124,9 @@ function RscParamIdComponent() {
   return (
     <div style={pageStyles.container} data-testid="rsc-param-page">
       <h1 style={pageStyles.title}>RSC path param: {id}</h1>
+      <ClientOnly>
+        <span data-testid="rsc-param-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         This page mixes a renderable RSC that renders a client component
         directly and a composite RSC with slots.

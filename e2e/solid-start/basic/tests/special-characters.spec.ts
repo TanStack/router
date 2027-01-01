@@ -10,6 +10,7 @@ test.use({
 test.describe('Unicode route rendering', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/specialChars')
+    await expect(page.getByTestId('special-chars-hydrated')).toBeAttached()
   })
 
   test('should render non-latin route correctly with direct navigation', async ({
@@ -130,6 +131,7 @@ test.describe('Unicode route rendering', () => {
         'font-bold',
       )
 
+      await expect(page.getByTestId('special-hash-hydrated')).toBeAttached()
       await page.getByTestId('toggle-hash-button').click()
 
       const hashValue = await page.getByTestId('special-hash').textContent()
@@ -207,10 +209,9 @@ test.describe('Unicode route rendering', () => {
 
     test('malformed path params should return not found on router link', async ({
       page,
-      baseURL,
     }) => {
       await page.goto('/specialChars/malformed')
-      await page.waitForURL(`${baseURL}/specialChars/malformed`)
+      await expect(page.getByTestId('malformed-hydrated')).toBeAttached()
 
       const link = page.getByTestId('special-malformed-path-link')
 

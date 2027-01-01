@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/vue-router'
+import { ClientOnly, createFileRoute } from '@tanstack/vue-router'
 import { Suspense, defineAsyncComponent } from 'vue'
 
 const LazySharedWidget = defineAsyncComponent(
@@ -13,6 +13,9 @@ function LazyCssLazyRoute() {
   return (
     <section>
       <h1 data-testid="lazy-css-lazy-heading">Lazy CSS Repro - Lazy Route</h1>
+      <ClientOnly>
+        <span data-testid="lazy-css-lazy-hydrated" hidden />
+      </ClientOnly>
       <p>
         This route renders the same widget through a lazy component so the CSS
         only exists behind a dynamic import boundary.

@@ -3,6 +3,7 @@ import { apiTest as test } from '@tanstack/router-e2e-utils'
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 })
 
 test('Navigating to a post page', async ({ page }) => {

@@ -1,4 +1,4 @@
-import { createFileRoute, useRouter } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute, useRouter } from '@tanstack/react-router'
 import {
   createMiddleware,
   createServerFn,
@@ -38,6 +38,9 @@ function RouteComponent() {
       data-testid="client-middleware-router-route-component"
     >
       <h3>Client Middleware has access to router instance</h3>
+      <ClientOnly>
+        <span data-testid="client-middleware-hydrated" hidden />
+      </ClientOnly>
       <p>
         This component checks that the client middleware has access to the
         router instance and thus its context.

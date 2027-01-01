@@ -1,6 +1,5 @@
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
-import { waitForHydration } from './hydration'
 
 test.describe('RSC React.cache Tests', () => {
   test('Page loads with React.cache test button', async ({ page }) => {
@@ -23,7 +22,7 @@ test.describe('RSC React.cache Tests', () => {
     page,
   }) => {
     await page.goto('/rsc-react-cache')
-    await page.waitForURL('/rsc-react-cache')
+    await expect(page.getByTestId('react-cache-hydrated')).toBeAttached()
 
     // Click the test link
     await page.getByTestId('test-cache-link').click()
@@ -97,7 +96,7 @@ test.describe('RSC React.cache Tests', () => {
     // Start at home
     await page.goto('/')
     await page.waitForURL('/')
-    await waitForHydration(page)
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
     // Navigate to React.cache page via nav bar
     await page.getByTestId('nav-react-cache').click()

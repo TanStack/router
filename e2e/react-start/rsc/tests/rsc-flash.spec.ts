@@ -26,7 +26,7 @@ test.describe('RSC Flash Prevention', () => {
     await expect(page.getByTestId('rsc-tree-content')).toBeVisible({
       timeout: 10000,
     })
-    await page.waitForTimeout(300)
+    await expect(page.getByTestId('rsc-tree-hydrated')).toBeAttached()
 
     // Clear logs from initial page load (expected on SSR)
     pendingLogs.length = 0
@@ -65,7 +65,7 @@ test.describe('RSC Flash Prevention', () => {
     await expect(page.getByTestId('rsc-basic-content')).toBeVisible({
       timeout: 10000,
     })
-    await page.waitForTimeout(300)
+    await expect(page.getByTestId('rsc-basic-hydrated')).toBeAttached()
 
     // Clear logs from initial page load
     pendingLogs.length = 0
@@ -102,7 +102,7 @@ test.describe('RSC Flash Prevention', () => {
     await expect(page.getByTestId('rsc-basic-content')).toBeVisible({
       timeout: 10000,
     })
-    await page.waitForTimeout(300)
+    await expect(page.getByTestId('rsc-basic-hydrated')).toBeAttached()
 
     // Clear logs from initial page load
     pendingLogs.length = 0
@@ -132,7 +132,7 @@ test.describe('RSC Flash Prevention', () => {
     await expect(page.getByTestId('rsc-streaming-title')).toBeVisible({
       timeout: 10000,
     })
-    await page.waitForTimeout(300)
+    await expect(page.getByTestId('rsc-streaming-hydrated')).toBeAttached()
 
     // Clear logs from initial page load
     pendingLogs.length = 0

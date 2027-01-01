@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import {
   CompositeComponent,
@@ -340,6 +340,9 @@ function RscNestedStructureComponent() {
       <h1 data-testid="rsc-nested-structure-title" style={pageStyles.title}>
         Nested RSC Structure with Slots
       </h1>
+      <ClientOnly>
+        <span data-testid="nested-structure-hydrated" hidden />
+      </ClientOnly>
 
       <div style={{ marginBottom: '20px' }}>
         <h2

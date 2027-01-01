@@ -1,5 +1,5 @@
 import { Suspense } from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { renderServerComponent } from '@tanstack/react-start/rsc'
 import {
@@ -232,6 +232,9 @@ function RscSuspenseComponent() {
       <h1 data-testid="rsc-suspense-title" style={pageStyles.title}>
         Analytics Dashboard - Async Loading
       </h1>
+      <ClientOnly>
+        <span data-testid="rsc-suspense-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         This demonstrates RSC with async data fetching. Each metric card has a
         different delay (0.5s to 3.5s) to show how RSC streams content

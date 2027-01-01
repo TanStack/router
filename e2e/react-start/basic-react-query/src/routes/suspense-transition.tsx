@@ -1,5 +1,5 @@
 import { queryOptions, useQuery } from '@tanstack/react-query'
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/react-router'
 import { Suspense } from 'react'
 
 const doubleQueryOptions = (n: number) =>
@@ -22,6 +22,9 @@ function SuspenseTransitionComponent() {
   return (
     <div className="p-2">
       <h1 data-testid="suspense-transition-title">Suspense Transition Test</h1>
+      <ClientOnly>
+        <span data-testid="suspense-transition-hydrated" hidden />
+      </ClientOnly>
 
       <div className="flex gap-2 my-4">
         <Link

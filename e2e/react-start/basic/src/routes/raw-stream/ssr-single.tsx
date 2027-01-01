@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import * as React from 'react'
 import { RawStream } from '@tanstack/react-start'
 import {
@@ -44,6 +44,9 @@ function SSRSingleTest() {
   return (
     <div className="space-y-4">
       <h2>SSR Single RawStream Test</h2>
+      <ClientOnly>
+        <span data-testid="ssr-single-hydrated" hidden />
+      </ClientOnly>
       <p className="text-gray-600">
         This route returns a single RawStream from its loader. The stream is
         serialized during SSR using base64 encoding.

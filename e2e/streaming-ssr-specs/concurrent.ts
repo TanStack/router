@@ -75,7 +75,7 @@ test.describe('Concurrent promise resolution (15 promises in 3 batches)', () => 
     'hydration works with concurrent resolutions',
     async ({ page }) => {
       await page.goto('/concurrent')
-      await page.waitForLoadState('networkidle')
+      await expect(page.getByTestId('route-hydrated')).toBeAttached()
 
       // Wait for all batches
       await expect(page.getByTestId('concurrent-3-5')).toBeVisible({

@@ -1,4 +1,4 @@
-import { Await, createFileRoute } from '@tanstack/vue-router'
+import { Await, ClientOnly, createFileRoute } from '@tanstack/vue-router'
 import { Suspense } from 'vue'
 import { createManyPromises } from '../../../../streaming-ssr-fixtures'
 
@@ -41,6 +41,9 @@ function ManyPromises() {
   return (
     <div style={{ padding: '20px' }}>
       <h2>Many Promises Test (15 deferred)</h2>
+      <ClientOnly>
+        <span data-testid="route-hydrated" hidden />
+      </ClientOnly>
       <p>Tests streaming with many concurrent deferred promises.</p>
       <PromiseItem
         promise={data.value.immediate1}

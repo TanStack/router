@@ -1,4 +1,4 @@
-import { Await, createFileRoute } from '@tanstack/vue-router'
+import { Await, ClientOnly, createFileRoute } from '@tanstack/vue-router'
 import { createServerFn } from '@tanstack/vue-start'
 import { Suspense } from 'vue'
 import {
@@ -97,6 +97,9 @@ function NestedDeferred() {
   return (
     <div style={{ padding: '20px' }}>
       <h2>Nested Deferred Test</h2>
+      <ClientOnly>
+        <span data-testid="route-hydrated" hidden />
+      </ClientOnly>
       <p>
         Tests multiple nested deferred promises resolving at different times.
       </p>

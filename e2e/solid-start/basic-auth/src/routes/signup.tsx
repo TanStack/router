@@ -1,4 +1,4 @@
-import { createFileRoute, redirect } from '@tanstack/solid-router'
+import { ClientOnly, createFileRoute, redirect } from '@tanstack/solid-router'
 import { createServerFn, useServerFn } from '@tanstack/solid-start'
 
 import { hashPassword, prismaClient } from '~/utils/prisma'
@@ -73,26 +73,31 @@ function SignupComp() {
   })
 
   return (
-    <Auth
-      actionText="Sign Up"
-      status={signupMutation.status()}
-      onSubmit={(e) => {
-        const formData = new FormData(e.target as any as HTMLFormElement)
+    <>
+      <Auth
+        actionText="Sign Up"
+        status={signupMutation.status()}
+        onSubmit={(e) => {
+          const formData = new FormData(e.target as any as HTMLFormElement)
 
-        signupMutation.mutate({
-          data: {
-            email: formData.get('email') as string,
-            password: formData.get('password') as string,
-          },
-        })
-      }}
-      afterSubmit={() =>
-        signupMutation.data()?.error ? (
-          <>
-            <div class="text-red-400">{signupMutation.data()?.message}</div>
-          </>
-        ) : null
-      }
-    />
+          signupMutation.mutate({
+            data: {
+              email: formData.get('email') as string,
+              password: formData.get('password') as string,
+            },
+          })
+        }}
+        afterSubmit={() =>
+          signupMutation.data()?.error ? (
+            <>
+              <div class="text-red-400">{signupMutation.data()?.message}</div>
+            </>
+          ) : null
+        }
+      />
+      <ClientOnly>
+        <span data-testid="signup-hydrated" hidden />
+      </ClientOnly>
+    </>
   )
 }

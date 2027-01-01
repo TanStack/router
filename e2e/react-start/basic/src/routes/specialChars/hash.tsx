@@ -1,4 +1,8 @@
-import { createFileRoute, useLocation } from '@tanstack/react-router'
+import {
+  ClientOnly,
+  createFileRoute,
+  useLocation,
+} from '@tanstack/react-router'
 import { useState } from 'react'
 
 export const Route = createFileRoute('/specialChars/hash')({
@@ -10,6 +14,9 @@ function RouteComponent() {
   const [toggleHashValue, setToggleHashValue] = useState(false)
   return (
     <div data-testid="special-hash-heading">
+      <ClientOnly>
+        <span data-testid="special-hash-hydrated" hidden />
+      </ClientOnly>
       <div>Hello "/specialChars/hash"!</div>
       <button
         className={

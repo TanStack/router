@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, createFileRoute } from '@tanstack/solid-router'
 import { createServerFn, createServerOnlyFn } from '@tanstack/solid-start'
 import { getRequest } from '@tanstack/solid-start/server'
 import * as Solid from 'solid-js'
@@ -52,6 +52,9 @@ function RouteComponent() {
   }
   return (
     <div>
+      <ClientOnly>
+        <span data-testid="abort-signal-hydrated" hidden />
+      </ClientOnly>
       <button
         data-testid="run-with-abort-btn"
         onClick={async () => {

@@ -1,4 +1,4 @@
-import { Await, createFileRoute } from '@tanstack/react-router'
+import { Await, ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { Suspense } from 'react'
 import {
@@ -47,6 +47,9 @@ function Deferred() {
   return (
     <div style={{ padding: '20px' }}>
       <h2>Deferred Data Test</h2>
+      <ClientOnly>
+        <span data-testid="route-hydrated" hidden />
+      </ClientOnly>
 
       <div data-testid="immediate-data">
         Immediate: {immediateData.name} @ {immediateData.timestamp}

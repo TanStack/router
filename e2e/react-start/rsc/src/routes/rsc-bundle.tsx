@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import {
   renderServerComponent,
@@ -278,6 +278,9 @@ function RscBundleComponent() {
       <h1 data-testid="rsc-bundle-page-title" style={pageStyles.title}>
         Page Layout Bundle - Multiple RSCs from Single Server Function
       </h1>
+      <ClientOnly>
+        <span data-testid="rsc-bundle-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         This example demonstrates returning multiple RSCs from a single server
         function call. The Header, Content, and Footer are all returned as an

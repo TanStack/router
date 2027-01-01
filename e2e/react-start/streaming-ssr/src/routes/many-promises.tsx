@@ -1,4 +1,4 @@
-import { Await, createFileRoute } from '@tanstack/react-router'
+import { Await, ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { Suspense } from 'react'
 import { createManyPromises } from '../../../../streaming-ssr-fixtures'
 
@@ -38,6 +38,9 @@ function ManyPromises() {
   return (
     <div style={{ padding: '20px' }}>
       <h2>Many Promises Test (15 deferred)</h2>
+      <ClientOnly>
+        <span data-testid="route-hydrated" hidden />
+      </ClientOnly>
       <p>Tests streaming with many concurrent deferred promises.</p>
 
       <div

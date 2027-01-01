@@ -202,6 +202,7 @@ test.describe('transformAssets with CDN prefix', () => {
     ).origin
 
     await page.goto('/')
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
     await page.waitForLoadState('networkidle')
 
     // Start tracking network requests after initial page load so we only

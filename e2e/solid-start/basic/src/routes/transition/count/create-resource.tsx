@@ -1,4 +1,4 @@
-import { Link, createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/solid-router'
 import { Suspense, createResource } from 'solid-js'
 import { z } from 'zod'
 
@@ -12,6 +12,9 @@ export const Route = createFileRoute('/transition/count/create-resource')({
 function Home() {
   return (
     <div class="p-2">
+      <ClientOnly>
+        <span data-testid="create-resource-hydrated" hidden />
+      </ClientOnly>
       <Link
         data-testid="increase-button"
         class="border bg-gray-50 px-3 py-1"

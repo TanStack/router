@@ -1,4 +1,9 @@
-import { Link, Outlet, createFileRoute } from '@tanstack/solid-router'
+import {
+  ClientOnly,
+  Link,
+  Outlet,
+  createFileRoute,
+} from '@tanstack/solid-router'
 
 export const Route = createFileRoute('/specialChars')({
   component: RouteComponent,
@@ -7,6 +12,9 @@ export const Route = createFileRoute('/specialChars')({
 function RouteComponent() {
   return (
     <div>
+      <ClientOnly>
+        <span data-testid="special-chars-hydrated" hidden />
+      </ClientOnly>
       <div>Hello "/specialChars"!</div>
       <Link
         to="/specialChars/대한민국"

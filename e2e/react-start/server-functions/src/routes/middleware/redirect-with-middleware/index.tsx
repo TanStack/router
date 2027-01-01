@@ -1,4 +1,4 @@
-import { createFileRoute, redirect } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute, redirect } from '@tanstack/react-router'
 import {
   createMiddleware,
   createServerFn,
@@ -36,6 +36,9 @@ function RouteComponent() {
   return (
     <div className="p-4">
       <h1 data-testid="middleware-redirect-source">Middleware Redirect Test</h1>
+      <ClientOnly>
+        <span data-testid="redirect-middleware-hydrated" hidden />
+      </ClientOnly>
       <p className="mt-2">
         This tests that redirects thrown via server functions work correctly
         when function middleware is attached (Issue #5372)

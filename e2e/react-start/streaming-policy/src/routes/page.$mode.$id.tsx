@@ -1,4 +1,9 @@
-import { Await, createFileRoute, redirect } from '@tanstack/react-router'
+import {
+  Await,
+  ClientOnly,
+  createFileRoute,
+  redirect,
+} from '@tanstack/react-router'
 import { loadDeferred, record } from '../gates'
 
 export const Route = createFileRoute('/page/$mode/$id')({
@@ -24,6 +29,9 @@ function Page() {
   return (
     <main>
       <h1 data-testid="shell">{id}</h1>
+      <ClientOnly>
+        <span data-testid="route-hydrated" hidden />
+      </ClientOnly>
       <Await promise={deferred} fallback={<Fallback id={id} />}>
         {(value) => <p data-testid="resolved">{value}</p>}
       </Await>

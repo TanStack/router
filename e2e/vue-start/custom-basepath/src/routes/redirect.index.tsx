@@ -1,4 +1,4 @@
-import { Link, createFileRoute } from '@tanstack/vue-router'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/vue-router'
 
 export const Route = createFileRoute('/redirect/')({
   component: RouteComponent,
@@ -7,6 +7,9 @@ export const Route = createFileRoute('/redirect/')({
 function RouteComponent() {
   return (
     <div class="p-2 flex gap-2">
+      <ClientOnly>
+        <span data-testid="redirect-hydrated" hidden />
+      </ClientOnly>
       <Link to="/redirect/throw-it">
         <div data-testid="link-to-throw-it">Throw It</div>
       </Link>

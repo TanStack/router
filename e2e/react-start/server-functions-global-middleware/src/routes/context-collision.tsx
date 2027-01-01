@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createMiddleware, createServerFn } from '@tanstack/react-start'
 import { useState } from 'react'
 
@@ -101,6 +101,9 @@ function ContextCollisionComponent() {
       <h1 className="font-bold text-lg mb-4">
         Client Context Collision Regression
       </h1>
+      <ClientOnly>
+        <span data-testid="context-collision-hydrated" hidden />
+      </ClientOnly>
 
       <p className="mb-4 text-gray-600">
         Trusted request middleware context should win over colliding client

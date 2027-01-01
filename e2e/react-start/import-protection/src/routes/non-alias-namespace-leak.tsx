@@ -15,7 +15,7 @@ function NonAliasNamespaceLeak() {
       </h1>
       <p data-testid="non-alias-namespace-leak-secret">{secret}</p>
       <ClientOnly>
-        <p data-testid="non-alias-namespace-leak-secret-hydration">hydrated</p>
+        <span data-testid="non-alias-namespace-leak-hydrated" hidden />
         <p data-testid="non-alias-namespace-leak-secret-client">{secret}</p>
       </ClientOnly>
     </div>

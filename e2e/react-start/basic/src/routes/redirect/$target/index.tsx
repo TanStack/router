@@ -1,10 +1,13 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/redirect/$target/')({
   component: () => {
     const preload = Route.useSearch({ select: (s) => s.preload })
     return (
       <div>
+        <ClientOnly>
+          <span data-testid="redirect-hydrated" hidden />
+        </ClientOnly>
         <div className="mb-2">
           <Link
             from={Route.fullPath}

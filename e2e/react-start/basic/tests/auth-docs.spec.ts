@@ -8,6 +8,7 @@ test('authentication docs pattern handles login, logout, route context, and serv
   await expect(page).toHaveURL(/\/auth-docs$/)
   await expect(page.getByTestId('auth-docs-user')).toHaveText('Signed out')
 
+  await expect(page.getByTestId('auth-docs-hydrated')).toBeAttached()
   await page
     .getByRole('button', { name: 'Request private data directly' })
     .click()
@@ -43,6 +44,7 @@ test('authentication docs pattern handles login, logout, route context, and serv
   await expect(page.getByTestId('auth-docs-user')).toHaveText(
     'reader@example.com',
   )
+  await expect(page.getByTestId('auth-docs-hydrated')).toBeAttached()
   await page.getByRole('button', { name: 'Logout', exact: true }).click()
   await expect(page).toHaveURL(/\/auth-docs$/)
   await expect(page.getByTestId('auth-docs-user')).toHaveText('Signed out')

@@ -66,6 +66,9 @@ function ScrollRestorationRoute() {
       <h1 data-testid="scroll-restoration-heading">
         Scroll restoration deferred hydration
       </h1>
+      <ClientOnly>
+        <span data-testid="scroll-restoration-hydrated" hidden />
+      </ClientOnly>
       <p>
         This route keeps the reproduction small: a tall page, a visible Hydrate
         boundary near the bottom, and normal router scroll restoration.

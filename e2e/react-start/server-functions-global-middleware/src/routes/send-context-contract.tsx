@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createMiddleware, createServerFn } from '@tanstack/react-start'
 
 function verifyCopy(
@@ -161,6 +161,9 @@ function SendContextContract() {
   const [result, setResult] = useState('pending')
   return (
     <main>
+      <ClientOnly>
+        <span data-testid="send-context-contract-hydrated" hidden />
+      </ClientOnly>
       <div data-testid="send-context-loader">{loaderResult}</div>
       <button
         type="button"

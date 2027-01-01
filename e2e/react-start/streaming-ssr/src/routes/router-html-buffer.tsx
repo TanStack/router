@@ -1,5 +1,5 @@
 import { Suspense, useState } from 'react'
-import { Await, createFileRoute } from '@tanstack/react-router'
+import { Await, ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createRouterHtmlPayload } from '../../../../streaming-ssr-fixtures'
 
 export const Route = createFileRoute('/router-html-buffer')({
@@ -40,6 +40,9 @@ function HydratedPayload({
 
   return (
     <>
+      <ClientOnly>
+        <span data-testid="route-hydrated" hidden />
+      </ClientOnly>
       <p data-testid="router-html-payload-length">{payload.length}</p>
       <button
         data-testid="router-html-payload-check"

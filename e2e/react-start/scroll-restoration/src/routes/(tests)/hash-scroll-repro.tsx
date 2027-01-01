@@ -1,5 +1,10 @@
 import * as React from 'react'
-import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
+import {
+  ClientOnly,
+  Link,
+  createFileRoute,
+  useRouter,
+} from '@tanstack/react-router'
 import { z } from 'zod'
 import { sleep } from '~/utils/posts'
 
@@ -36,6 +41,9 @@ function Component() {
 
   return (
     <div className="p-2">
+      <ClientOnly>
+        <span data-testid="hash-scroll-repro-hydrated" hidden />
+      </ClientOnly>
       <div className="sticky top-0 z-40 grid gap-2 border-b bg-white/95 p-2 backdrop-blur dark:bg-black/95">
         <h3>hash-scroll-repro</h3>
         <p data-testid="hash-scroll-repro-invalidate-count">

@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { RawStream, createServerFn } from '@tanstack/react-start'
 import { Suspense, use, useEffect, useState } from 'react'
 
@@ -218,6 +218,9 @@ function RouteComponent() {
   return (
     <div>
       <h1>Late RawStream Tests</h1>
+      <ClientOnly>
+        <span data-testid="late-raw-stream-hydrated" hidden />
+      </ClientOnly>
 
       <section>
         <h2>Single Late Stream</h2>

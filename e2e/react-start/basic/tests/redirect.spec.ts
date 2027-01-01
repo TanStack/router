@@ -40,6 +40,7 @@ test.describe('redirects', () => {
           await page.goto(
             `/redirect/internal${preload === false ? '?preload=false' : ''}`,
           )
+          await expect(page.getByTestId('redirect-hydrated')).toBeAttached()
 
           const link = page.getByTestId(
             `via-${thrower}${reloadDocument ? '-reloadDocument' : ''}`,
@@ -111,6 +112,7 @@ test.describe('redirects', () => {
 
         if (scenario === 'navigate') {
           await page.goto(`/redirect/external?${q}`)
+          await expect(page.getByTestId('redirect-hydrated')).toBeAttached()
           await waitForRouterIdle(page)
           const link = page.getByTestId(`via-${thrower}`)
           await link.focus()
@@ -148,6 +150,7 @@ test.describe('redirects', () => {
 
           if (scenario === 'navigate') {
             await page.goto(`/redirect/${target}/serverFn?${q}`)
+            await expect(page.getByTestId('server-fn-hydrated')).toBeAttached()
             await waitForRouterIdle(page)
 
             const link = page.getByTestId(
@@ -199,6 +202,7 @@ test.describe('redirects', () => {
         })
 
         await page.goto(`/redirect/${target}/serverFn/via-useServerFn?${q}`)
+        await expect(page.getByTestId('use-server-fn-hydrated')).toBeAttached()
 
         await waitForRouterIdle(page)
 

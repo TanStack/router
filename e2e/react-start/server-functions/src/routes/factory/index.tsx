@@ -1,4 +1,4 @@
-import { createFileRoute, deepEqual } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute, deepEqual } from '@tanstack/react-router'
 
 import React from 'react'
 import { createServerFn } from '@tanstack/react-start'
@@ -240,6 +240,9 @@ function RouteComponent() {
   return (
     <div className="p-2 m-2 grid gap-2" data-testid="factory-route-component">
       <h1 className="font-bold text-lg">Server functions factory E2E tests</h1>
+      <ClientOnly>
+        <span data-testid="factory-hydrated" hidden />
+      </ClientOnly>
       {Object.entries(functions).map(([name, testCase]) => (
         <Test key={name} {...testCase} />
       ))}

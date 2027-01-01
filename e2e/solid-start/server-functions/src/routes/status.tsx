@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, createFileRoute } from '@tanstack/solid-router'
 import { createServerFn, useServerFn } from '@tanstack/solid-start'
 import { setResponseStatus } from '@tanstack/solid-start/server'
 
@@ -18,6 +18,9 @@ function StatusComponent() {
 
   return (
     <div class="p-2">
+      <ClientOnly>
+        <span data-testid="status-hydrated" hidden />
+      </ClientOnly>
       <button
         data-testid="invoke-server-fn"
         class="px-4 py-2 bg-blue-500 text-white rounded-md"

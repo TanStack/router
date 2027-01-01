@@ -17,6 +17,7 @@ test('Smoke - Renders home', async ({ page }) => {
     page,
   }) => {
     await page.goto('/')
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
     await page.getByRole('link', { name: `Head-${options.to}` }).click()
     await expect(page.getByTestId('at-the-top')).toBeInViewport()
   })
@@ -26,6 +27,7 @@ test('Smoke - Renders home', async ({ page }) => {
     page,
   }) => {
     await page.goto('/')
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
     await page
       .getByRole('link', { name: `${options.to}#at-the-bottom` })
       .click()

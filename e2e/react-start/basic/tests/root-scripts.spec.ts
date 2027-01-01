@@ -46,6 +46,7 @@ test.describe('User-rendered scripts in __root.tsx', () => {
   }) => {
     await page.goto('/posts')
 
+    await expect(page.getByTestId('posts-hydrated')).toBeAttached()
     await page.getByRole('link', { name: 'Home' }).click()
     await expect(page.getByText('Welcome Home!!!')).toBeInViewport()
 

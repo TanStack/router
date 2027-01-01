@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/vue-router'
+import { ClientOnly, createFileRoute } from '@tanstack/vue-router'
 import { createServerFn } from '@tanstack/vue-start'
 import { defineComponent, ref } from 'vue'
 
@@ -57,6 +57,9 @@ const MultipartServerFnCall = defineComponent({
     return () => (
       <div class="p-2 m-2 grid gap-2">
         <h3>Multipart Server Fn POST Call</h3>
+        <ClientOnly>
+          <span data-testid="multipart-hydrated" hidden />
+        </ClientOnly>
         <div class="overflow-y-auto">
           It should return{' '}
           <code>

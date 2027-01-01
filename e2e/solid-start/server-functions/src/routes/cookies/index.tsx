@@ -1,4 +1,4 @@
-import { Link, createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/solid-router'
 import { z } from 'zod'
 
 const cookieSchema = z
@@ -13,13 +13,18 @@ export const Route = createFileRoute('/cookies/')({
 function RouteComponent() {
   const search = Route.useSearch()
   return (
-    <Link
-      data-testid="link-to-set"
-      from="/cookies/"
-      to="./set"
-      search={search()}
-    >
-      got to route that sets the cookies with {JSON.stringify(search())}
-    </Link>
+    <>
+      <Link
+        data-testid="link-to-set"
+        from="/cookies/"
+        to="./set"
+        search={search()}
+      >
+        got to route that sets the cookies with {JSON.stringify(search())}
+      </Link>
+      <ClientOnly>
+        <span data-testid="cookies-hydrated" hidden />
+      </ClientOnly>
+    </>
   )
 }

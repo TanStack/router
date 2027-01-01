@@ -1,6 +1,5 @@
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
-import { waitForHydration } from './hydration'
 
 test.describe('RSC Global CSS Tests', () => {
   test('RSC with global CSS hydrates without errors', async ({ page }) => {
@@ -14,7 +13,7 @@ test.describe('RSC Global CSS Tests', () => {
 
     await page.goto('/rsc-global-css')
     await page.waitForURL('/rsc-global-css')
-    await waitForHydration(page)
+    await expect(page.getByTestId('global-css-hydrated')).toBeAttached()
 
     // Verify content is visible
     await expect(page.getByTestId('rsc-global-css-content')).toBeVisible()
@@ -43,7 +42,7 @@ test.describe('RSC Global CSS Tests', () => {
     // Start from home
     await page.goto('/')
     await page.waitForURL('/')
-    await waitForHydration(page)
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
     // Navigate to RSC global CSS page via nav bar
     await page.getByTestId('nav-global-css').click()
@@ -134,7 +133,7 @@ test.describe('RSC Global CSS Tests', () => {
     // Start from home
     await page.goto('/')
     await page.waitForURL('/')
-    await waitForHydration(page)
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
     // Navigate to RSC global CSS page via nav bar
     await page.getByTestId('nav-global-css').click()

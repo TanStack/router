@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { Login } from '~/components/Login'
 
 export const Route = createFileRoute('/login')({
@@ -6,5 +6,12 @@ export const Route = createFileRoute('/login')({
 })
 
 function LoginComp() {
-  return <Login />
+  return (
+    <>
+      <Login />
+      <ClientOnly>
+        <span data-testid="login-hydrated" hidden />
+      </ClientOnly>
+    </>
+  )
 }

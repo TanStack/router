@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, createFileRoute } from '@tanstack/solid-router'
 
 export const Route = createFileRoute('/middleware/')({
   component: RouteComponent,
@@ -8,6 +8,9 @@ function RouteComponent() {
   return (
     <div class="p-8">
       <h1 class="font-bold text-lg">Server functions middleware E2E tests</h1>
+      <ClientOnly>
+        <span data-testid="middleware-hydrated" hidden />
+      </ClientOnly>
       <ul class="list-disc p-4">
         <li>
           <Route.Link

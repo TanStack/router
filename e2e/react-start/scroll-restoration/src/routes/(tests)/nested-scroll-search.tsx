@@ -1,4 +1,4 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
 
 export const Route = createFileRoute('/(tests)/nested-scroll-search')({
@@ -15,6 +15,9 @@ function Component() {
   return (
     <div className="grid gap-4 p-2">
       <h3>nested-scroll-search</h3>
+      <ClientOnly>
+        <span data-testid="nested-scroll-search-hydrated" hidden />
+      </ClientOnly>
       <p data-testid="nested-scroll-search-query">query: {query}</p>
       <div className="flex gap-2">
         <Link

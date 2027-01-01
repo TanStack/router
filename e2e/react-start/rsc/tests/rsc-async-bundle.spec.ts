@@ -1,6 +1,5 @@
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
-import { waitForHydration } from './hydration'
 
 test.describe('RSC Async Bundle Tests - Multiple RSC Promises with React.use()', () => {
   test('Loading states appear for each RSC before they resolve', async ({
@@ -103,7 +102,7 @@ test.describe('RSC Async Bundle Tests - Multiple RSC Promises with React.use()',
     ).toBeVisible({
       timeout: 3000,
     })
-    await expect(page.getByTestId('medium-slot-btn')).toBeEnabled()
+    await expect(page.getByTestId('medium-slot-hydrated')).toBeAttached()
 
     // Verify the slot content is rendered
     await expect(
@@ -132,7 +131,7 @@ test.describe('RSC Async Bundle Tests - Multiple RSC Promises with React.use()',
     ).toBeVisible({
       timeout: 5000,
     })
-    await expect(page.getByTestId('increment-btn')).toBeEnabled()
+    await expect(page.getByTestId('async-bundle-hydrated')).toBeAttached()
 
     // Verify render prop content is displayed
     await expect(page.getByTestId('rsc-async-slow-status')).toBeVisible()
@@ -183,7 +182,8 @@ test.describe('RSC Async Bundle Tests - Multiple RSC Promises with React.use()',
     ).toBeVisible({
       timeout: 5000,
     })
-    await expect(page.getByTestId('increment-btn')).toBeEnabled()
+    await expect(page.getByTestId('async-bundle-hydrated')).toBeAttached()
+    await expect(page.getByTestId('medium-slot-hydrated')).toBeAttached()
 
     // Get initial timestamps
     const fastTimestamp = await page
@@ -223,7 +223,7 @@ test.describe('RSC Async Bundle Tests - Multiple RSC Promises with React.use()',
     // Start at home
     await page.goto('/')
     await page.waitForURL('/')
-    await waitForHydration(page)
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
     // Navigate to async bundle page via link (if nav exists) or direct navigation
     await page.goto('/rsc-async-bundle')
@@ -248,7 +248,7 @@ test.describe('RSC Async Bundle Tests - Multiple RSC Promises with React.use()',
     ).toBeVisible()
 
     // Verify interactivity works after navigation
-    await expect(page.getByTestId('increment-btn')).toBeEnabled()
+    await expect(page.getByTestId('async-bundle-hydrated')).toBeAttached()
     await page.getByTestId('increment-btn').click()
     await expect(page.getByTestId('interaction-count')).toHaveText('1')
   })
@@ -266,7 +266,7 @@ test.describe('RSC Async Bundle Tests - Multiple RSC Promises with React.use()',
     // Navigate away
     await page.goto('/')
     await page.waitForURL('/')
-    await waitForHydration(page)
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
     // Second visit (force new request)
     await page.goto('/rsc-async-bundle')

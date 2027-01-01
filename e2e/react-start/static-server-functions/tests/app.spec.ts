@@ -64,6 +64,8 @@ test.describe('Static Server Functions with Nitro', () => {
       page,
     }) => {
       await page.goto('/')
+      await expect(page.getByTestId('home-hydrated')).toBeAttached()
+
       // Nitro snapshots public assets before Start prerenders (see #6787).
       // Serve the generated file as a static host would to isolate decoding.
       await page.route('**/__tsr/staticServerFnCache/*.json', (route) =>

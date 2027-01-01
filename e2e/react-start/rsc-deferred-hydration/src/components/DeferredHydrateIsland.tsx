@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { ClientOnly } from '@tanstack/react-router'
 import { Hydrate } from '@tanstack/react-start'
 import { interaction, media, visible } from '@tanstack/react-start/hydration'
 
@@ -62,6 +63,9 @@ export function DeferredHydrateIsland(props: {
       <Hydrate when={getStrategy(props.strategy)}>
         <CounterButton id={props.id} label={props.strategy} />
       </Hydrate>
+      <ClientOnly>
+        <span data-testid={`${props.id}-island-hydrated`} hidden />
+      </ClientOnly>
     </div>
   )
 }

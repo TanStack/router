@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import * as React from 'react'
 
@@ -28,6 +28,9 @@ function AllowServerFnReturnNull() {
   return (
     <div className="p-2 m-2 grid gap-2">
       <h3>Allow ServerFn to return `null`</h3>
+      <ClientOnly>
+        <span data-testid="return-null-hydrated" hidden />
+      </ClientOnly>
       <p>
         This component checks whether the server function can return null
         without throwing an error.

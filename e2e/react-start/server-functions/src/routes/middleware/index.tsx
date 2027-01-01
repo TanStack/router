@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/middleware/')({
   component: RouteComponent,
@@ -10,6 +10,9 @@ function RouteComponent() {
       <h1 className="font-bold text-lg">
         Server functions middleware E2E tests
       </h1>
+      <ClientOnly>
+        <span data-testid="middleware-hydrated" hidden />
+      </ClientOnly>
       <ul className="list-disc p-4">
         <li>
           <Route.Link

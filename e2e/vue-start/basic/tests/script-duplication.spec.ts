@@ -18,6 +18,7 @@ test.describe('Script Duplication Prevention', () => {
     page,
   }) => {
     await page.goto('/')
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
     await page.getByRole('link', { name: 'Scripts', exact: true }).click()
     await expect(page.getByTestId('scripts-test-heading')).toBeInViewport()
@@ -44,6 +45,7 @@ test.describe('Script Duplication Prevention', () => {
     page,
   }) => {
     await page.goto('/')
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
     for (let i = 0; i < 3; i++) {
       await page.getByRole('link', { name: 'Scripts', exact: true }).click()
@@ -98,6 +100,7 @@ test.describe('Script Duplication Prevention', () => {
     page,
   }) => {
     await page.goto('/')
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
     await page.getByRole('link', { name: 'Inline Scripts' }).click()
     await expect(

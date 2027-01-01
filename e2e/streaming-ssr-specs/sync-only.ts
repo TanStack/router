@@ -33,6 +33,7 @@ test('Sync-only route renders with loader data', async ({ page }) => {
 
 testWithHydration('Sync-only route hydrates correctly', async ({ page }) => {
   await page.goto('/sync-only')
+  await expect(page.getByTestId('route-hydrated')).toBeAttached()
 
   // Verify client-side navigation works (proves hydration succeeded)
   await page.getByRole('navigation').getByRole('link', { name: 'Home' }).click()
@@ -68,6 +69,7 @@ test('Sync-only route has bootstrap scripts in initial HTML', async ({
 
 test('Navigating to sync-only from home page', async ({ page }) => {
   await page.goto('/')
+  await expect(page.getByTestId('route-hydrated')).toBeAttached()
 
   await page.getByTestId('link-sync-only').click()
 

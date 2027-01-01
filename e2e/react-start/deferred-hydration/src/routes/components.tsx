@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import * as React from 'react'
 import { Hydrate } from '@tanstack/react-start'
 import {
@@ -67,6 +67,9 @@ function ComponentHydrationPage() {
   return (
     <section>
       <h1 data-testid="component-heading">Component Deferred Hydration</h1>
+      <ClientOnly>
+        <span data-testid="components-hydrated" hidden />
+      </ClientOnly>
       <div className="dh-guide">
         <strong>Manual test guide</strong>
         <span>

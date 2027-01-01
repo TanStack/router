@@ -1,5 +1,5 @@
 import { defineComponent } from 'vue'
-import { createFileRoute } from '@tanstack/vue-router'
+import { ClientOnly, createFileRoute } from '@tanstack/vue-router'
 import { RedirectOnClick } from '~/components/RedirectOnClick'
 
 const RouteComponent = defineComponent({
@@ -7,11 +7,16 @@ const RouteComponent = defineComponent({
     const params = Route.useParams()
     const search = Route.useSearch()
     return () => (
-      <RedirectOnClick
-        target={params.value.target}
-        reloadDocument={search.value.reloadDocument}
-        externalHost={search.value.externalHost}
-      />
+      <>
+        <RedirectOnClick
+          target={params.value.target}
+          reloadDocument={search.value.reloadDocument}
+          externalHost={search.value.externalHost}
+        />
+        <ClientOnly>
+          <span data-testid="use-server-fn-hydrated" hidden />
+        </ClientOnly>
+      </>
     )
   },
 })

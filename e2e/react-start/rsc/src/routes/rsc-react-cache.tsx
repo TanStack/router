@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { renderServerComponent } from '@tanstack/react-start/rsc'
 import {
@@ -547,6 +547,9 @@ function RscReactCacheComponent() {
       <h1 data-testid="rsc-react-cache-title" style={pageStyles.title}>
         React.cache Demo
       </h1>
+      <ClientOnly>
+        <span data-testid="react-cache-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         <code>React.cache</code> memoizes function results within a single
         server render. When you call a cached function multiple times with the

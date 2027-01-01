@@ -1,4 +1,4 @@
-import { Await, createFileRoute } from '@tanstack/solid-router'
+import { Await, ClientOnly, createFileRoute } from '@tanstack/solid-router'
 import { createServerFn } from '@tanstack/solid-start'
 import { Suspense } from 'solid-js'
 import {
@@ -46,6 +46,9 @@ function Deferred() {
   return (
     <div style={{ padding: '20px' }}>
       <h2>Deferred Data Test</h2>
+      <ClientOnly>
+        <span data-testid="route-hydrated" hidden />
+      </ClientOnly>
       <div data-testid="immediate-data">
         Immediate: {data().immediateData.name} @{' '}
         {data().immediateData.timestamp}

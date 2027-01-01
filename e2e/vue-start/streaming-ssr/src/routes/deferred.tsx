@@ -1,4 +1,4 @@
-import { Await, createFileRoute } from '@tanstack/vue-router'
+import { Await, ClientOnly, createFileRoute } from '@tanstack/vue-router'
 import { createServerFn } from '@tanstack/vue-start'
 import { Suspense } from 'vue'
 import {
@@ -46,6 +46,9 @@ function Deferred() {
   return (
     <div style={{ padding: '20px' }}>
       <h2>Deferred Data Test</h2>
+      <ClientOnly>
+        <span data-testid="route-hydrated" hidden />
+      </ClientOnly>
       <div data-testid="immediate-data">
         Immediate: {data.value.immediateData.name} @{' '}
         {data.value.immediateData.timestamp}

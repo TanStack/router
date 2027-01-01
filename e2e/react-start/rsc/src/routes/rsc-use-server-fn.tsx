@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn, useServerFn } from '@tanstack/react-start'
 import { pageStyles } from '~/utils/styles'
 
@@ -20,6 +20,9 @@ function RscUseServerFnComponent() {
       <h1 data-testid="rsc-use-server-fn-title" style={pageStyles.title}>
         useServerFn with RSC
       </h1>
+      <ClientOnly>
+        <span data-testid="use-server-fn-hydrated" hidden />
+      </ClientOnly>
       <button
         type="button"
         data-testid="rsc-use-server-fn-button"

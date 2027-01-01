@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/child')({
   component: Child,
@@ -14,6 +14,9 @@ function Child() {
   const context = Route.useRouteContext()
   return (
     <main className="hmr-card flex flex-col gap-4">
+      <ClientOnly>
+        <span data-testid="route-hydrated" hidden />
+      </ClientOnly>
       <div className="flex items-center justify-between gap-4">
         <div>
           <p className="hmr-label">Child route</p>

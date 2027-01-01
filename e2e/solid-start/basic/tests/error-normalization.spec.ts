@@ -21,14 +21,13 @@ test('normalizes errors during SSR, hydration, and client navigation', async ({
   expect(html).toContain('data-message="loader failure"')
   expect(html).toContain('data-cause="loader failure"')
 
+  await expect(page.getByTestId('error-hydrated')).toBeAttached()
   const details = page.getByTestId('error-details')
-  await expect(details).toHaveAttribute('data-hydrated', 'true')
   await expect(details).toHaveAttribute('data-name', 'Error')
   await expect(details).toHaveAttribute('data-message', 'loader failure')
   await expect(details).toHaveAttribute('data-cause', 'loader failure')
 
   await page.getByRole('link', { name: 'Throw null' }).click()
-  await expect(details).toHaveAttribute('data-hydrated', 'true')
   await expect(details).toHaveAttribute('data-name', 'Error')
   await expect(details).toHaveAttribute('data-message', 'Unknown error')
   await expect(details).toHaveAttribute('data-cause', 'null')

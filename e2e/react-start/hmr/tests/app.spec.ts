@@ -233,8 +233,8 @@ function normalizeRouteSource(routeFileKey: RouteFileKey, source: string) {
     next = next.replace(pendingNavigationChildLoaderBlock, childLoaderBlock)
     next = next.replace(redirectChildBeforeLoadBlock, childBeforeLoadBlock)
     next = next.replace(
-      "import { createFileRoute, redirect } from '@tanstack/react-router'",
-      "import { createFileRoute } from '@tanstack/react-router'",
+      "import { ClientOnly, createFileRoute, redirect } from '@tanstack/react-router'",
+      "import { ClientOnly, createFileRoute } from '@tanstack/react-router'",
     )
     next = replaceAll(next, "crumb: 'Child Recovered'", "crumb: 'Child'")
     next = replaceAll(next, "crumb: 'Child Failed'", "crumb: 'Child'")
@@ -459,7 +459,7 @@ async function reloadPageAndWait(page: Page, url: string) {
       await page.waitForTimeout(250)
     }
   }
-  await page.getByTestId('hydrated').waitFor({ state: 'visible' })
+  await hmrExpect(page.getByTestId('route-hydrated')).toBeAttached()
 }
 
 async function reloadPageAndWaitForText(
@@ -489,7 +489,7 @@ async function reloadPageAndWaitForText(
 }
 
 async function waitForServerFnHmrReady(page: Page) {
-  await page.getByTestId('hydrated').waitFor({ state: 'visible' })
+  await hmrExpect(page.getByTestId('route-hydrated')).toBeAttached()
   await expect(page.getByTestId('invoke-server-fn-hmr')).toBeVisible()
 }
 
@@ -545,7 +545,7 @@ async function waitForRestoredRouteFile(
 
 async function seedHomeState(page: Page) {
   await page.goto('/')
-  await page.getByTestId('hydrated').waitFor({ state: 'visible' })
+  await hmrExpect(page.getByTestId('route-hydrated')).toBeAttached()
   await page.getByTestId('increment').click()
   await page.getByTestId('message').fill('index preserved')
   await page.getByTestId('root-message').fill('root preserved')
@@ -559,7 +559,7 @@ async function expectHomeStatePreserved(page: Page) {
 
 async function seedComponentHmrState(page: Page, url: string) {
   await page.goto(url)
-  await page.getByTestId('hydrated').waitFor({ state: 'visible' })
+  await hmrExpect(page.getByTestId('route-hydrated')).toBeAttached()
   await page.getByTestId('component-hmr-increment').click()
   await page.getByTestId('component-hmr-message').fill('component preserved')
   await page.getByTestId('root-message').fill('root preserved')
@@ -618,7 +618,7 @@ test.describe('react-start hmr', () => {
           })
         : Promise.resolve()
     await page.goto('/')
-    await page.getByTestId('hydrated').waitFor({ state: 'visible' })
+    await hmrExpect(page.getByTestId('route-hydrated')).toBeAttached()
     await hmrReady
 
     await page.getByTestId('increment').click()
@@ -645,7 +645,7 @@ test.describe('react-start hmr', () => {
     page,
   }) => {
     await page.goto('/child')
-    await page.getByTestId('hydrated').waitFor({ state: 'visible' })
+    await hmrExpect(page.getByTestId('route-hydrated')).toBeAttached()
 
     await expect(page.getByTestId('child')).toHaveText('child')
     await expect(page.getByTestId('crumb-__root__')).toHaveText('Home')
@@ -671,7 +671,7 @@ test.describe('react-start hmr', () => {
     page,
   }) => {
     await page.goto('/child')
-    await page.getByTestId('hydrated').waitFor({ state: 'visible' })
+    await hmrExpect(page.getByTestId('route-hydrated')).toBeAttached()
     await page.getByTestId('root-message').fill('child preserved')
 
     await expect(page.getByTestId('crumb-/child')).toHaveText('Child')
@@ -699,7 +699,7 @@ test.describe('react-start hmr', () => {
     page,
   }) => {
     await page.goto('/child')
-    await page.getByTestId('hydrated').waitFor({ state: 'visible' })
+    await hmrExpect(page.getByTestId('route-hydrated')).toBeAttached()
     await page.getByTestId('root-message').fill('preserved through failure')
     await expect(page.getByTestId('crumb-/child')).toHaveText('Child')
 
@@ -752,7 +752,7 @@ test.describe('react-start hmr', () => {
     page,
   }) => {
     await page.goto('/child')
-    await page.getByTestId('hydrated').waitFor({ state: 'visible' })
+    await hmrExpect(page.getByTestId('route-hydrated')).toBeAttached()
     await page.getByTestId('root-message').fill('preserved through redirect')
 
     await rewriteRouteFile(
@@ -777,8 +777,8 @@ test.describe('react-start hmr', () => {
       (source) =>
         source
           .replace(
-            "import { createFileRoute } from '@tanstack/react-router'",
-            "import { createFileRoute, redirect } from '@tanstack/react-router'",
+            "import { ClientOnly, createFileRoute } from '@tanstack/react-router'",
+            "import { ClientOnly, createFileRoute, redirect } from '@tanstack/react-router'",
           )
           .replace(childBeforeLoadBlock, redirectChildBeforeLoadBlock),
       async () => {
@@ -798,7 +798,7 @@ test.describe('react-start hmr', () => {
     page,
   }) => {
     await page.goto('/')
-    await page.getByTestId('hydrated').waitFor({ state: 'visible' })
+    await hmrExpect(page.getByTestId('route-hydrated')).toBeAttached()
     await page.getByTestId('root-message').fill('preserved while pending')
 
     await page.evaluate(() => {
@@ -869,7 +869,7 @@ test.describe('react-start hmr', () => {
 
   test('adds a createFileRoute property during HMR', async ({ page }) => {
     await page.goto('/')
-    await page.getByTestId('hydrated').waitFor({ state: 'visible' })
+    await hmrExpect(page.getByTestId('route-hydrated')).toBeAttached()
     await page.getByTestId('root-message').fill('property added')
     await page.getByTestId('message').fill('index preserved')
 
@@ -895,7 +895,7 @@ test.describe('react-start hmr', () => {
 
   test('removes a createFileRoute property during HMR', async ({ page }) => {
     await page.goto('/child')
-    await page.getByTestId('hydrated').waitFor({ state: 'visible' })
+    await hmrExpect(page.getByTestId('route-hydrated')).toBeAttached()
     await page.getByTestId('root-message').fill('property removed')
 
     await expect(page.getByTestId('crumb-/child')).toHaveText('Child')
@@ -921,7 +921,7 @@ test.describe('react-start hmr', () => {
     page,
   }) => {
     await page.goto('/')
-    await page.getByTestId('hydrated').waitFor({ state: 'visible' })
+    await hmrExpect(page.getByTestId('route-hydrated')).toBeAttached()
 
     // First edit: change child loader while on /
     await replaceRouteTextAndWait(
@@ -960,7 +960,7 @@ test.describe('react-start hmr', () => {
     page,
   }) => {
     await page.goto('/')
-    await page.getByTestId('hydrated').waitFor({ state: 'visible' })
+    await hmrExpect(page.getByTestId('route-hydrated')).toBeAttached()
 
     // Set up local state in the index route
     await page.getByTestId('increment').click()
@@ -1024,7 +1024,7 @@ test.describe('react-start hmr', () => {
 
   test('updates beforeLoad context value during HMR', async ({ page }) => {
     await page.goto('/child')
-    await page.getByTestId('hydrated').waitFor({ state: 'visible' })
+    await hmrExpect(page.getByTestId('route-hydrated')).toBeAttached()
     await page.getByTestId('root-message').fill('beforeLoad test')
 
     await expect(page.getByTestId('child-greeting')).toHaveText('Hello')
@@ -1051,7 +1051,7 @@ test.describe('react-start hmr', () => {
     page,
   }) => {
     await page.goto('/aliased-route-imports/A')
-    await page.getByTestId('hydrated').waitFor({ state: 'visible' })
+    await hmrExpect(page.getByTestId('aliased-parent-hydrated')).toBeAttached()
 
     await expect(page.getByTestId('aliased-parent-marker')).toHaveText(
       'aliased-parent-baseline',
@@ -1081,7 +1081,7 @@ test.describe('react-start hmr', () => {
     await expect(page).toHaveURL(/\/aliased-route-imports\/A\/child$/)
 
     await page.goto('/aliased-route-imports/A/child')
-    await page.getByTestId('hydrated').waitFor({ state: 'visible' })
+    await hmrExpect(page.getByTestId('aliased-child-hydrated')).toBeAttached()
     await expect(page.getByTestId('aliased-child-marker')).toHaveText(
       'aliased-child-baseline',
     )
@@ -1114,7 +1114,7 @@ test.describe('react-start hmr', () => {
     page,
   }) => {
     await page.goto('/child')
-    await page.getByTestId('hydrated').waitFor({ state: 'visible' })
+    await hmrExpect(page.getByTestId('route-hydrated')).toBeAttached()
     await page.getByTestId('root-message').fill('beforeLoad removal')
 
     await expect(page.getByTestId('child-greeting')).toHaveText('Hello')

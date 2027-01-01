@@ -52,7 +52,7 @@ test.describe('Deferred data streaming', () => {
     'hydration works - interactive elements respond',
     async ({ page }) => {
       await page.goto('/deferred')
-      await page.waitForLoadState('networkidle')
+      await expect(page.getByTestId('route-hydrated')).toBeAttached()
 
       // Wait for all deferred content to load
       await expect(page.getByTestId('deferred-data')).toBeVisible({
@@ -71,7 +71,7 @@ test.describe('Deferred data streaming', () => {
 
   test('client-side navigation to deferred route works', async ({ page }) => {
     await page.goto('/')
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('route-hydrated')).toBeAttached()
 
     // Navigate via client-side routing using nav link
     await page.getByRole('link', { name: 'Deferred' }).first().click()

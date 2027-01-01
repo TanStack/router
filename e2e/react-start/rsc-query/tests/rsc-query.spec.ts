@@ -1,8 +1,6 @@
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
 
-const HYDRATION_WAIT = 1000
-
 test.describe('RSC + React Query Integration', () => {
   test('renders product RSC fetched via React Query', async ({ page }) => {
     await page.goto('/rsc-query')
@@ -30,8 +28,7 @@ test.describe('RSC + React Query Integration', () => {
     page,
   }) => {
     await page.goto('/rsc-query')
-    await page.waitForURL('/rsc-query')
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('rsc-query-hydrated')).toBeAttached()
 
     // Client slot should render
     await expect(page.getByTestId('client-slot')).toBeVisible()
@@ -43,8 +40,7 @@ test.describe('RSC + React Query Integration', () => {
 
   test('quantity selector works without reloading RSC', async ({ page }) => {
     await page.goto('/rsc-query')
-    await page.waitForURL('/rsc-query')
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('rsc-query-hydrated')).toBeAttached()
 
     // Wait for RSC to render
     await expect(page.getByTestId('rsc-query-content')).toBeVisible()
@@ -78,8 +74,7 @@ test.describe('RSC + React Query Integration', () => {
 
   test('add to cart updates button without reloading RSC', async ({ page }) => {
     await page.goto('/rsc-query')
-    await page.waitForURL('/rsc-query')
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('rsc-query-hydrated')).toBeAttached()
 
     // Capture initial RSC timestamp
     const initialTimestamp = await page
@@ -105,8 +100,7 @@ test.describe('RSC + React Query Integration', () => {
 
   test('refetch RSC via React Query updates timestamp', async ({ page }) => {
     await page.goto('/rsc-query')
-    await page.waitForURL('/rsc-query')
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('rsc-query-hydrated')).toBeAttached()
 
     // Wait for RSC to render
     await expect(page.getByTestId('rsc-query-content')).toBeVisible()
@@ -143,8 +137,7 @@ test.describe('RSC + React Query Integration', () => {
     page,
   }) => {
     await page.goto('/rsc-query')
-    await page.waitForURL('/rsc-query')
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('rsc-query-hydrated')).toBeAttached()
 
     // Wait for RSC to render
     await expect(page.getByTestId('rsc-query-content')).toBeVisible()
@@ -179,8 +172,7 @@ test.describe('RSC + React Query Integration', () => {
     page,
   }) => {
     await page.goto('/')
-    await page.waitForURL('/')
-    await page.waitForTimeout(HYDRATION_WAIT)
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
     // Verify home page
     await expect(page.getByTestId('index-page')).toBeVisible()

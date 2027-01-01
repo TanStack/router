@@ -1,4 +1,9 @@
-import { Await, createFileRoute, useRouter } from '@tanstack/vue-router'
+import {
+  Await,
+  ClientOnly,
+  createFileRoute,
+  useRouter,
+} from '@tanstack/vue-router'
 import {
   Suspense,
   defineComponent,
@@ -130,6 +135,9 @@ const StreamRoute = defineComponent({
     return () => (
       <div style={{ padding: '20px' }}>
         <h2>ReadableStream Test</h2>
+        <ClientOnly>
+          <span data-testid="route-hydrated" hidden />
+        </ClientOnly>
         <button
           data-testid="refresh-stream"
           onClick={() => router.invalidate()}

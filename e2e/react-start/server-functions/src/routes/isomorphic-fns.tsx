@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createIsomorphicFn, createServerFn } from '@tanstack/react-start'
 import { useState } from 'react'
 
@@ -40,6 +40,9 @@ function RouteComponent() {
   const { envOnClick, echo, serverEnv, serverEcho } = results || {}
   return (
     <div>
+      <ClientOnly>
+        <span data-testid="isomorphic-fns-hydrated" hidden />
+      </ClientOnly>
       <button onClick={handleClick} data-testid="test-isomorphic-results-btn">
         Run
       </button>

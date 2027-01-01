@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import {
   CompositeComponent,
@@ -196,6 +196,9 @@ function RscTreeComponent() {
       <h1 data-testid="rsc-tree-title" style={pageStyles.title}>
         Comment Thread - Tree Restructuring
       </h1>
+      <ClientOnly>
+        <span data-testid="rsc-tree-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         This RSC can be moved around the DOM tree without losing its identity.
         Change the parent element, add wrapper divs, or move it - the server

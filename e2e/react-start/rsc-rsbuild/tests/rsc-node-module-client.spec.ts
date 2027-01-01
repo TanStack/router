@@ -1,6 +1,5 @@
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
-import { waitForHydration } from './hydration'
 
 test('hydrates client component imported from node_modules in RSC', async ({
   page,
@@ -16,7 +15,7 @@ test('hydrates client component imported from node_modules in RSC', async ({
     'Node module clicks: 0',
   )
 
-  await waitForHydration(page)
+  await expect(page.getByTestId('node-module-client-hydrated')).toBeAttached()
   await page.getByTestId('node-module-client-widget').click()
   await expect(page.getByTestId('node-module-client-widget')).toHaveText(
     'Node module clicks: 1',

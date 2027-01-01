@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createMiddleware, createServerFn } from '@tanstack/react-start'
 import React from 'react'
 
@@ -104,6 +104,9 @@ function RouteComponent() {
   return (
     <div>
       <h2>Function Metadata in Middleware</h2>
+      <ClientOnly>
+        <span data-testid="function-metadata-hydrated" hidden />
+      </ClientOnly>
       <p>
         This test verifies that client, server, and request middleware receive
         serverFnMeta in their options. Client middleware gets only the id, while

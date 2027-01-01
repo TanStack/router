@@ -38,6 +38,7 @@ test('the route loads in the browser', async ({ page }) => {
 test('client navigation works from the shell', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading')).toContainText('Welcome Home')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
   await expect(page.getByTestId('router-status')).toHaveText('idle')
 
   // A full page load would drop this.

@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createFileRoute, useHydrated } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { CompositeComponent } from '@tanstack/react-start/rsc'
 import { streamNotificationsReadable } from '~/utils/streamingServerComponents'
 import {
@@ -22,7 +22,6 @@ export const Route = createFileRoute('/rsc-stream-readable')({
 type NotificationRSC = any
 
 function RscStreamReadableComponent() {
-  const hydrated = useHydrated()
   const [notifications, setNotifications] = React.useState<
     Array<NotificationRSC>
   >([])
@@ -78,6 +77,9 @@ function RscStreamReadableComponent() {
       <h1 data-testid="rsc-stream-readable-title" style={pageStyles.title}>
         Streaming RSCs - ReadableStream Pattern
       </h1>
+      <ClientOnly>
+        <span data-testid="stream-readable-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         This demonstrates streaming individual React Server Components from the
         server using a ReadableStream. The first 3 notifications arrive
@@ -121,7 +123,7 @@ function RscStreamReadableComponent() {
         <button
           data-testid="start-stream-btn"
           onClick={startStreaming}
-          disabled={isStreaming || !hydrated}
+          disabled={isStreaming}
           style={{
             ...clientStyles.button,
             ...clientStyles.primaryButton,
@@ -212,7 +214,6 @@ function RscStreamReadableComponent() {
                 <button
                   data-testid={`expand-btn-${index}`}
                   onClick={() => toggleExpanded(id)}
-                  disabled={!hydrated}
                   style={{
                     ...clientStyles.button,
                     ...clientStyles.secondaryButton,

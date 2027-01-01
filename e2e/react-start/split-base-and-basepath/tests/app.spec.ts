@@ -60,6 +60,8 @@ test.describe('split base and basepath', () => {
     await page.goto('/')
     await expect(page.getByTestId('home-heading')).toBeVisible()
 
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
+
     // Click the About link
     await page.getByTestId('link-about').click()
 
@@ -91,6 +93,7 @@ test.describe('split base and basepath', () => {
 
   test('navigate back to home after visiting about', async ({ page }) => {
     await page.goto('/')
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
     await page.getByTestId('link-about').click()
     await expect(page.getByTestId('about-heading')).toBeVisible()
 

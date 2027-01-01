@@ -112,18 +112,14 @@ function expectCompleteRouterStreamBeforeDocumentCloses(
   expect(bodyCloseIndex).toBeLessThan(htmlCloseIndex)
 }
 
-async function verifyHydration(
-  page: Page,
-  { timeout = 10_000 }: { timeout?: number } = {},
-) {
-  const button = page.getByTestId('hydration-check-btn')
-  const status = page.getByTestId('hydration-status')
-
-  await expect(button).toBeVisible()
-  await expect(async () => {
-    await button.click()
-    await expect(status).toHaveText('hydrated', { timeout: 100 })
-  }).toPass({ timeout })
+/**
+ * Runs after every streaming test: the page reacts to a click and the
+ * stream's scripts are gone.
+ */
+async function verifyHydration(page: Page) {
+  await expect(page.getByTestId('route-hydrated')).toBeAttached()
+  await page.getByTestId('hydration-check-btn').click()
+  await expect(page.getByTestId('hydration-status')).toHaveText('hydrated')
 
   await expect(page.locator(STREAM_PART_SELECTOR)).toHaveCount(0)
   await expect(

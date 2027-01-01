@@ -70,6 +70,7 @@ test.describe('SPA mode', () => {
     page: Page
   }) => {
     await page.goto('/')
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
     const testId = 'link-posts-1'
     await page.getByTestId(testId).click()
     await runTest(page, {

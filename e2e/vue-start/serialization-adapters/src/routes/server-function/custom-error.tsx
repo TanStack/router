@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/vue-router'
+import { ClientOnly, createFileRoute } from '@tanstack/vue-router'
 import { createServerFn } from '@tanstack/vue-start'
 import { setResponseStatus } from '@tanstack/vue-start/server'
 import { defineComponent, ref } from 'vue'
@@ -24,6 +24,9 @@ const RouteComponent = defineComponent({
 
     return () => (
       <div>
+        <ClientOnly>
+          <span data-testid="custom-error-hydrated" hidden />
+        </ClientOnly>
         <button
           data-testid="server-function-valid-input"
           onClick={() =>

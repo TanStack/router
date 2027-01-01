@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import {
   createCompositeComponent,
@@ -434,6 +434,9 @@ function RscNestedComponent() {
       <h1 data-testid="rsc-nested-title" style={pageStyles.title}>
         E-commerce Product Page - Nested RSCs
       </h1>
+      <ClientOnly>
+        <span data-testid="rsc-nested-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         This example shows RSCs nested inside each other via client composition.
         The outer RSC (Product Card - blue) contains a client component (Reviews

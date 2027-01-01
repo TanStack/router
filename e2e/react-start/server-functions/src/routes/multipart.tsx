@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import * as React from 'react'
 import { createServerFn } from '@tanstack/react-start'
 
@@ -58,6 +58,9 @@ function MultipartServerFnCall() {
   return (
     <div className="p-2 m-2 grid gap-2">
       <h3>Multipart Server Fn POST Call</h3>
+      <ClientOnly>
+        <span data-testid="multipart-hydrated" hidden />
+      </ClientOnly>
       <div className="overflow-y-auto">
         It should return{' '}
         <code>

@@ -74,12 +74,12 @@ test.describe('RSC Complex CSS Preload Tests', () => {
   test('ClientWidgetA counter is interactive', async ({ page }) => {
     await page.goto('/rsc-css-preload-complex')
 
-    // Wait for hydration by waiting for button to be clickable
+    await expect(page.getByTestId('css-preload-hydrated')).toBeAttached()
+
     const incrementBtn = page.locator(
       '[data-testid="client-widget-a-increment"]',
     )
     await expect(incrementBtn).toBeVisible()
-    await expect(incrementBtn).toBeEnabled()
 
     const count = page.locator('[data-testid="client-widget-a-count"]')
     await expect(count).toHaveText('0')
@@ -96,10 +96,10 @@ test.describe('RSC Complex CSS Preload Tests', () => {
 
   test('ClientWidgetB toggle is interactive', async ({ page }) => {
     await page.goto('/rsc-css-preload-complex')
+    await expect(page.getByTestId('css-preload-hydrated')).toBeAttached()
 
     const toggle = page.locator('[data-testid="client-widget-b-toggle"]')
     await expect(toggle).toBeVisible()
-    await expect(toggle).toBeEnabled()
 
     await expect(toggle).toHaveText('Inactive')
 
@@ -163,13 +163,12 @@ test.describe('RSC Complex CSS Preload Tests', () => {
     })
 
     await page.goto('/rsc-css-preload-complex')
+    await expect(page.getByTestId('css-preload-hydrated')).toBeAttached()
 
-    // Wait for hydration
     const incrementBtn = page.locator(
       '[data-testid="client-widget-a-increment"]',
     )
     await expect(incrementBtn).toBeVisible()
-    await expect(incrementBtn).toBeEnabled()
 
     // Click to verify hydration
     await incrementBtn.click()

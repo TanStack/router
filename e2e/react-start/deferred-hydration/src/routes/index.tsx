@@ -9,7 +9,7 @@ function Home() {
     <section>
       <h1 data-testid="home-heading">Deferred Hydration</h1>
       <ClientOnly>
-        <span data-testid="home-hydrated" />
+        <span data-testid="home-hydrated" hidden />
       </ClientOnly>
       <h2>Component strategies</h2>
       <Link to="/components">component strategies</Link>

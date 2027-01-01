@@ -78,8 +78,9 @@ for (const holdBootstrap of [false, true]) {
       }
     })
     await page.goto('/')
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
     await page.getByRole('link', { name: '/reset-scroll-false-a' }).click()
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('reset-scroll-false-link-6')).toBeVisible()
     const before = await page.evaluate(async (holdBootstrap) => {
       scrollTo(0, 500)
       await new Promise<void>((resolve) =>

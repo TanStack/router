@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
 
 export const Route = createFileRoute('/component-hmr-named-error-split')({
@@ -12,6 +12,9 @@ function ComponentHmrPage() {
 
   return (
     <main className="hmr-card flex flex-col gap-5">
+      <ClientOnly>
+        <span data-testid="route-hydrated" hidden />
+      </ClientOnly>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="hmr-label">Named error split route</p>

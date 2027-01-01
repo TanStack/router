@@ -13,6 +13,7 @@ test.describe('selective ssr', () => {
   for (let i = 0; i < testCount; i++) {
     test(`run test ${i}`, async ({ page }) => {
       await page.goto('/')
+      await expect(page.getByTestId('home-hydrated')).toBeAttached()
       const testId = `testcase-${i}-link`
       await page.getByTestId(testId).click()
 

@@ -183,6 +183,8 @@ test.describe('CSS styles in SSR (dev mode)', () => {
     )
     expect(backgroundColor).toBe('rgb(59, 130, 246)')
 
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
+
     // Navigate to modules page
     await page.getByTestId('nav-modules').click()
     await page.waitForURL('**/modules')

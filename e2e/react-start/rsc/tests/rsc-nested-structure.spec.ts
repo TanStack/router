@@ -1,6 +1,5 @@
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
-import { waitForHydration } from './hydration'
 
 test.describe('RSC Nested Structure Tests', () => {
   test('Nested renderServerComponent parts render via dot access', async ({
@@ -25,7 +24,7 @@ test.describe('RSC Nested Structure Tests', () => {
   }) => {
     await page.goto('/rsc-nested-structure')
     await page.waitForURL('/rsc-nested-structure')
-    await waitForHydration(page)
+    await expect(page.getByTestId('nested-structure-hydrated')).toBeAttached()
 
     // Verify Header component
     await expect(page.getByTestId('rsc-nested-header')).toBeVisible()
@@ -46,7 +45,7 @@ test.describe('RSC Nested Structure Tests', () => {
   }) => {
     await page.goto('/rsc-nested-structure')
     await page.waitForURL('/rsc-nested-structure')
-    await waitForHydration(page)
+    await expect(page.getByTestId('nested-structure-hydrated')).toBeAttached()
 
     // Verify Stats component
     await expect(page.getByTestId('rsc-nested-stats')).toBeVisible()
@@ -70,7 +69,7 @@ test.describe('RSC Nested Structure Tests', () => {
   }) => {
     await page.goto('/rsc-nested-structure')
     await page.waitForURL('/rsc-nested-structure')
-    await waitForHydration(page)
+    await expect(page.getByTestId('nested-structure-hydrated')).toBeAttached()
 
     // Verify Info component
     await expect(page.getByTestId('rsc-nested-info')).toBeVisible()
@@ -90,7 +89,7 @@ test.describe('RSC Nested Structure Tests', () => {
   }) => {
     await page.goto('/rsc-nested-structure')
     await page.waitForURL('/rsc-nested-structure')
-    await waitForHydration(page)
+    await expect(page.getByTestId('nested-structure-hydrated')).toBeAttached()
 
     // Verify Footer component
     await expect(page.getByTestId('rsc-nested-footer')).toBeVisible()
@@ -116,7 +115,7 @@ test.describe('RSC Nested Structure Tests', () => {
   }) => {
     await page.goto('/rsc-nested-structure')
     await page.waitForURL('/rsc-nested-structure')
-    await waitForHydration(page)
+    await expect(page.getByTestId('nested-structure-hydrated')).toBeAttached()
 
     // Get initial server timestamp
     const initialTimestamp = await page
@@ -149,7 +148,7 @@ test.describe('RSC Nested Structure Tests', () => {
   }) => {
     await page.goto('/rsc-nested-structure')
     await page.waitForURL('/rsc-nested-structure')
-    await waitForHydration(page)
+    await expect(page.getByTestId('nested-structure-hydrated')).toBeAttached()
 
     // Initial: 13624 * 1 = 13624
     await expect(page.getByTestId('stats-computed-value')).toContainText(
@@ -178,7 +177,7 @@ test.describe('RSC Nested Structure Tests', () => {
   test('Nested slot visibility can be toggled', async ({ page }) => {
     await page.goto('/rsc-nested-structure')
     await page.waitForURL('/rsc-nested-structure')
-    await waitForHydration(page)
+    await expect(page.getByTestId('nested-structure-hydrated')).toBeAttached()
 
     // Initially visible
     await expect(page.getByTestId('info-slot-content')).toBeVisible()
@@ -199,7 +198,7 @@ test.describe('RSC Nested Structure Tests', () => {
   }) => {
     await page.goto('/rsc-nested-structure')
     await page.waitForURL('/rsc-nested-structure')
-    await waitForHydration(page)
+    await expect(page.getByTestId('nested-structure-hydrated')).toBeAttached()
 
     // Get initial server timestamp from footer
     const initialVersion = await page
@@ -233,7 +232,7 @@ test.describe('RSC Nested Structure Tests', () => {
     // Start from home
     await page.goto('/')
     await page.waitForURL('/')
-    await waitForHydration(page)
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
     // Navigate via nav link
     await page.getByTestId('nav-nested-structure').click()
@@ -258,7 +257,7 @@ test.describe('RSC Destructured Access Tests', () => {
   test('Destructured components render correctly', async ({ page }) => {
     await page.goto('/rsc-nested-structure')
     await page.waitForURL('/rsc-nested-structure')
-    await waitForHydration(page)
+    await expect(page.getByTestId('nested-structure-hydrated')).toBeAttached()
 
     // Verify destructured Header
     await expect(page.getByTestId('rsc-destructured-header')).toBeVisible()
@@ -276,7 +275,7 @@ test.describe('RSC Destructured Access Tests', () => {
   }) => {
     await page.goto('/rsc-nested-structure')
     await page.waitForURL('/rsc-nested-structure')
-    await waitForHydration(page)
+    await expect(page.getByTestId('nested-structure-hydrated')).toBeAttached()
 
     // Verify header slot
     await expect(page.getByTestId('destructured-header-slot')).toBeVisible()
@@ -296,7 +295,7 @@ test.describe('RSC Destructured Access Tests', () => {
   }) => {
     await page.goto('/rsc-nested-structure')
     await page.waitForURL('/rsc-nested-structure')
-    await waitForHydration(page)
+    await expect(page.getByTestId('nested-structure-hydrated')).toBeAttached()
 
     // Verify render prop slot with server data (count = 42)
     await expect(page.getByTestId('destructured-content-slot')).toBeVisible()
@@ -314,7 +313,7 @@ test.describe('RSC Destructured Access Tests', () => {
   }) => {
     await page.goto('/rsc-nested-structure')
     await page.waitForURL('/rsc-nested-structure')
-    await waitForHydration(page)
+    await expect(page.getByTestId('nested-structure-hydrated')).toBeAttached()
 
     // Get initial timestamp
     const initialTimestamp = await page
@@ -347,7 +346,7 @@ test.describe('RSC Destructured Access Tests', () => {
   }) => {
     await page.goto('/rsc-nested-structure')
     await page.waitForURL('/rsc-nested-structure')
-    await waitForHydration(page)
+    await expect(page.getByTestId('nested-structure-hydrated')).toBeAttached()
 
     // Initial: 42 * 1 = 42
     await expect(page.getByTestId('destructured-computed-value')).toContainText(

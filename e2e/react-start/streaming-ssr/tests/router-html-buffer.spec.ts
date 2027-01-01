@@ -25,6 +25,7 @@ test.describe('SSR router HTML buffer', () => {
       )
       await expect(page.locator(STREAM_PART_SELECTOR)).toHaveCount(0)
 
+      await expect(page.getByTestId('route-hydrated')).toBeAttached()
       await page.getByTestId('router-html-payload-check').click()
       await expect(page.getByTestId('router-html-payload-result')).toHaveText(
         'server:17825792:x',

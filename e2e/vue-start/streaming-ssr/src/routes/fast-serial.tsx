@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/vue-router'
+import { ClientOnly, createFileRoute } from '@tanstack/vue-router'
 import { createServerFn } from '@tanstack/vue-start'
 import {
   fastSerialStaticData,
@@ -29,6 +29,9 @@ function FastSerial() {
   return (
     <div style={{ padding: '20px' }}>
       <h2>Fast Serialization Test</h2>
+      <ClientOnly>
+        <span data-testid="route-hydrated" hidden />
+      </ClientOnly>
       <p>This route tests when serialization completes before render.</p>
       <div data-testid="server-data">
         Server: {data.value.serverData.value} @{' '}

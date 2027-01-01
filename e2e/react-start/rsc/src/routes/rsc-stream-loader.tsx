@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createFileRoute, useHydrated } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { CompositeComponent } from '@tanstack/react-start/rsc'
 import { streamNotificationsGenerator } from '~/utils/streamingServerComponents'
 import {
@@ -34,7 +34,6 @@ type NotificationRSC = any
 
 function RscStreamLoaderComponent() {
   const { notificationStream, loaderTimestamp } = Route.useLoaderData()
-  const hydrated = useHydrated()
   const [notifications, setNotifications] = React.useState<
     Array<NotificationRSC>
   >([])
@@ -78,6 +77,9 @@ function RscStreamLoaderComponent() {
       <h1 data-testid="rsc-stream-loader-title" style={pageStyles.title}>
         Streaming RSCs via Loader
       </h1>
+      <ClientOnly>
+        <span data-testid="stream-loader-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         This page demonstrates RSC streaming where the stream is initiated in
         the route loader but consumed progressively in the component. Watch as
@@ -200,7 +202,6 @@ function RscStreamLoaderComponent() {
                 <button
                   data-testid={`expand-btn-${index}`}
                   onClick={() => toggleExpanded(id)}
-                  disabled={!hydrated}
                   style={{
                     ...clientStyles.button,
                     ...clientStyles.secondaryButton,

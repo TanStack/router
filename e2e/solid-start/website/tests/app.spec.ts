@@ -22,12 +22,10 @@ test('clicking on Documentation link navigates to the overview docs page', async
   page,
 }) => {
   await page.goto('/router')
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('landing-page-hydrated')).toBeAttached()
 
   const documentationLink = page.getByLabel('Documentation')
   await documentationLink.click()
-  await page.waitForLoadState('networkidle')
 
-  const pathname = new URL(page.url()).pathname
-  expect(pathname).toBe('/router/latest/docs/framework/solid/overview')
+  await expect(page).toHaveURL('/router/latest/docs/framework/solid/overview')
 })

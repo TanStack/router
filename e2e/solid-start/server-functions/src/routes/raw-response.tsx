@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, createFileRoute } from '@tanstack/solid-router'
 import * as Solid from 'solid-js'
 
 import { createServerFn } from '@tanstack/solid-start'
@@ -18,6 +18,9 @@ function RouteComponent() {
   return (
     <div class="p-2 m-2 grid gap-2">
       <h3>Raw Response</h3>
+      <ClientOnly>
+        <span data-testid="raw-response-hydrated" hidden />
+      </ClientOnly>
       <div class="overflow-y-auto">
         It should return{' '}
         <code>

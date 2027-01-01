@@ -3,6 +3,7 @@ import { test } from '@tanstack/router-e2e-utils'
 
 test('Navigating to deferred route', async ({ page }) => {
   await page.goto('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
   await page.getByRole('link', { name: 'Deferred' }).click()
 
@@ -30,12 +31,10 @@ test('Directly visiting the deferred route', async ({ page }) => {
 test('Counter increments on click', async ({ page }) => {
   await page.goto('/deferred')
 
+  await expect(page.getByTestId('deferred-hydrated')).toBeAttached()
+
   // Wait for content to load
   await expect(page.getByTestId('regular-person')).toContainText('John Doe')
-
-  // Wait for Vue hydration to complete by checking that the app is interactive
-  // The Scripts component adds scripts after hydration, so wait for network idle
-  await page.waitForLoadState('networkidle')
 
   // Check initial count
   await expect(page.getByTestId('count')).toContainText('Count: 0')

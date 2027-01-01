@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import {
   CompositeComponent,
@@ -78,6 +78,9 @@ function RscSlotJsxArgsPage() {
   return (
     <div style={pageStyles.container}>
       <h1 style={pageStyles.title}>Slot Args: JSX Element</h1>
+      <ClientOnly>
+        <span data-testid="slot-jsx-args-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         Server calls a client slot with a JSX element argument. The client slot
         renders the element.

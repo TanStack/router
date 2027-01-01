@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/(tests)/issue-7687/')({
   component: Component,
@@ -37,6 +37,9 @@ function Component() {
   return (
     <div className="grid gap-4">
       <h3>issue-7687-list</h3>
+      <ClientOnly>
+        <span data-testid="issue-7687-hydrated" hidden />
+      </ClientOnly>
       <ResetProbe />
       {Array.from({ length: 40 }).map((_, i) => (
         <div key={i}>List row {i}</div>

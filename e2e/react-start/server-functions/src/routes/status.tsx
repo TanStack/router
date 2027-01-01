@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn, useServerFn } from '@tanstack/react-start'
 import { setResponseStatus } from '@tanstack/react-start/server'
 
@@ -18,6 +18,9 @@ function StatusComponent() {
 
   return (
     <div className="p-2">
+      <ClientOnly>
+        <span data-testid="status-hydrated" hidden />
+      </ClientOnly>
       <button
         data-testid="invoke-server-fn"
         className="px-4 py-2 bg-blue-500 text-white rounded-md"

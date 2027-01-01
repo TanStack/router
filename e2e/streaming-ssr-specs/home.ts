@@ -5,7 +5,7 @@ test.describe('Home page', () => {
     'renders index page with all navigation links',
     async ({ page }) => {
       await page.goto('/')
-      await page.waitForLoadState('networkidle')
+      await expect(page.getByTestId('route-hydrated')).toBeAttached()
 
       await expect(page.getByTestId('index-title')).toContainText(
         'Streaming SSR Test Scenarios',
@@ -24,7 +24,7 @@ test.describe('Home page', () => {
     'navigation from home to routes works',
     async ({ page }) => {
       await page.goto('/')
-      await page.waitForLoadState('networkidle')
+      await expect(page.getByTestId('route-hydrated')).toBeAttached()
 
       // Use the link in the content (not nav)
       await page.getByTestId('link-deferred').click()

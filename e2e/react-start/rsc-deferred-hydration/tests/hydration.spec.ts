@@ -23,14 +23,6 @@ async function gotoWithoutPointerIntent(page: Page, path: string) {
   await page.goto(path)
 }
 
-async function waitForHydrateMarkerToMount(page: Page, id: string) {
-  await page.waitForFunction((testId) => {
-    const button = document.querySelector(`[data-testid="${testId}-button"]`)
-    const marker = button?.closest('[data-ts-hydrate-id]')
-    return Object.keys(marker ?? {}).some((key) => key.startsWith('__react'))
-  }, id)
-}
-
 test.describe('RSC deferred hydration', () => {
   test('server component renders a client Hydrate island that hydrates on interaction', async ({
     page,
@@ -43,6 +35,9 @@ test.describe('RSC deferred hydration', () => {
     await expect(page.getByTestId('server-client-island')).toContainText(
       'Interaction strategy inside RSC output',
     )
+    await expect(
+      page.getByTestId('server-client-island-hydrated'),
+    ).toBeAttached()
     await expectUnhydrated(page, 'server-client')
 
     await page.mouse.move(0, 0)
@@ -61,9 +56,11 @@ test.describe('RSC deferred hydration', () => {
     await expect(
       page.getByTestId('composite-interaction-island'),
     ).toContainText('Interaction strategy inside a composite server component')
+    await expect(
+      page.getByTestId('composite-interaction-island-hydrated'),
+    ).toBeAttached()
     await expectUnhydrated(page, 'composite-interaction')
 
-    await waitForHydrateMarkerToMount(page, 'composite-interaction')
     await page.mouse.move(0, 0)
     await page.getByTestId('composite-interaction-button').hover()
     await clickAndExpectCount(page, 'composite-interaction', '1')
@@ -81,7 +78,7 @@ test.describe('RSC deferred hydration', () => {
       'font-weight',
       '900',
     )
-    await waitForHydrateMarkerToMount(page, 'css-nested')
+    await expect(page.getByTestId('css-nested-island-hydrated')).toBeAttached()
     await page.getByTestId('css-nested-button').click()
     await expect(page.getByTestId('css-nested-button')).toHaveAttribute(
       'data-hydrated',

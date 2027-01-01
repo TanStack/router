@@ -20,12 +20,6 @@ async function getInlineCssTexts(page: any) {
     )
 }
 
-async function waitForHydration(page: any) {
-  await page.waitForFunction(() => {
-    return (window as any).__CSS_INLINE_E2E_HYDRATED__ === true
-  })
-}
-
 test('SSR inlines active nested route CSS without manifest stylesheet links', async ({
   page,
   request,
@@ -131,7 +125,7 @@ test('client navigation keeps nested CSS module styles applied', async ({
   baseURL,
 }) => {
   await page.goto(buildUrl(baseURL!, '/'))
-  await waitForHydration(page)
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
   await page.getByTestId('nav-details').click()
   await page.waitForURL('**/app/dashboard/details')
 
@@ -149,7 +143,7 @@ test('client navigation preserves the SSR inline shell stylesheet', async ({
   baseURL,
 }) => {
   await page.goto(buildUrl(baseURL!, '/'))
-  await waitForHydration(page)
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
   const inlineStyle = page.locator('style[data-tsr-inline-css]')
   await expect(inlineStyle).toHaveCount(1)
@@ -226,7 +220,7 @@ test('client navigation preserves inline CSS with Trusted Types enforced', async
   const response = await page.goto('/')
   expect(response?.headers()['content-security-policy']).toBe(csp)
   expect(await page.evaluate(() => 'trustedTypes' in window)).toBe(true)
-  await waitForHydration(page)
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
   const violations = await page.evaluateHandle(() => {
     const directives: Array<string> = []

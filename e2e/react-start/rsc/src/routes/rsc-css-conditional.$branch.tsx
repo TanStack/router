@@ -49,7 +49,7 @@ function RscCssConditionalRoute() {
       </div>
 
       <ClientOnly>
-        <div data-testid="rsc-css-conditional-hydrated">hydrated</div>
+        <span data-testid="rsc-css-conditional-hydrated" hidden />
       </ClientOnly>
 
       {Server}

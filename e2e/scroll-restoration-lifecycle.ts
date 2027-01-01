@@ -9,7 +9,7 @@ export function scrollRestorationLifecycleTests(
     await expect
       .poll(() => page.evaluate(() => history.scrollRestoration))
       .toBe('manual')
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('normal-page-hydrated')).toBeAttached()
   })
 
   for (const persisted of [false, true]) {

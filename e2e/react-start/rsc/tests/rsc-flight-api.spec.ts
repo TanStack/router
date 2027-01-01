@@ -5,15 +5,14 @@ test.describe('RSC Low-Level Flight Stream API', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/rsc-flight-api')
     await expect(page.getByTestId('rsc-flight-api-title')).toBeVisible()
+    await expect(page.getByTestId('flight-api-hydrated')).toBeAttached()
   })
 
   test('Pattern 1: server function returns raw Flight Response', async ({
     page,
   }) => {
-    // Wait for hydration - the button needs to be interactive
     const button = page.getByTestId('fetch-response-button')
     await expect(button).toBeVisible()
-    await expect(button).toBeEnabled()
 
     // Click and verify the result area updates
     await button.click()
@@ -47,10 +46,8 @@ test.describe('RSC Low-Level Flight Stream API', () => {
   test('Pattern 2: API route returns Flight stream decoded with createFromReadableStream', async ({
     page,
   }) => {
-    // Wait for hydration
     const button = page.getByTestId('fetch-api-button')
     await expect(button).toBeVisible()
-    await expect(button).toBeEnabled()
 
     await button.click()
 
@@ -72,9 +69,6 @@ test.describe('RSC Low-Level Flight Stream API', () => {
   })
 
   test('both patterns work independently', async ({ page }) => {
-    await expect(page.getByTestId('fetch-response-button')).toBeEnabled()
-    await expect(page.getByTestId('fetch-api-button')).toBeEnabled()
-
     // Click Pattern 1 button
     await page.getByTestId('fetch-response-button').click()
     await expect(page.getByTestId('flight-response-content')).toBeVisible({

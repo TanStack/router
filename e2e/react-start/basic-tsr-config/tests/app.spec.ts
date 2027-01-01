@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 test('opening the app', async ({ page }) => {
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
   const button = page.getByTestId('add-button')
 

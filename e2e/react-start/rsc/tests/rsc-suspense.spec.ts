@@ -1,6 +1,5 @@
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
-import { waitForHydration } from './hydration'
 
 test.describe('RSC Suspense Tests - Async RSC with streaming', () => {
   // Increase timeout for tests with longer delays
@@ -62,7 +61,7 @@ test.describe('RSC Suspense Tests - Async RSC with streaming', () => {
     // Start at home
     await page.goto('/')
     await page.waitForURL('/')
-    await waitForHydration(page)
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
     // Navigate to suspense page via nav bar (need to be specific to avoid matching example cards)
     await page.getByTestId('nav-suspense').click()
@@ -82,7 +81,7 @@ test.describe('RSC Suspense Tests - Async RSC with streaming', () => {
     // Start at a different page
     await page.goto('/rsc-basic')
     await expect(page.getByTestId('rsc-basic-title')).toBeVisible()
-    await waitForHydration(page)
+    await expect(page.getByTestId('rsc-basic-hydrated')).toBeAttached()
 
     // Navigate to suspense page
     await page.getByTestId('nav-suspense').click()
@@ -134,6 +133,8 @@ test.describe('RSC Suspense Tests - Async RSC with streaming', () => {
       .getByTestId('rsc-suspense-timestamp')
       .textContent()
     expect(initialTimestamp).toContain('Started:')
+
+    await expect(page.getByTestId('rsc-suspense-hydrated')).toBeAttached()
 
     // Navigate away and back
     await page.getByTestId('nav-home').click()

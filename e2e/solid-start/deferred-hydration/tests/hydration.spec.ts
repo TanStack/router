@@ -301,25 +301,9 @@ function isClientJavaScriptResource(url: string) {
   )
 }
 
-async function expectClientRouterReady(page: Page) {
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        Boolean(
-          (
-            globalThis as typeof globalThis & {
-              __TSR_ROUTER__?: unknown
-            }
-          ).__TSR_ROUTER__,
-        ),
-      ),
-    )
-    .toBe(true)
-}
-
 async function gotoEnhanced(page: Page, search = '') {
   await page.goto(`/enhanced${search}`)
-  await expectClientRouterReady(page)
+  await expect(page.getByTestId('enhanced-hydrated')).toBeAttached()
 }
 
 test.describe('component-level Hydrate runtime strategies', () => {
@@ -333,6 +317,7 @@ test.describe('component-level Hydrate runtime strategies', () => {
       'Component Deferred Hydration',
     )
 
+    await expect(page.getByTestId('components-hydrated')).toBeAttached()
     await clickAndExpectCount(
       page,
       'component-load-button',
@@ -480,7 +465,7 @@ test.describe('component-level Hydrate runtime strategies', () => {
     page,
   }) => {
     await page.goto('/components')
-    await expectClientRouterReady(page)
+    await expect(page.getByTestId('components-hydrated')).toBeAttached()
 
     await scrollToBoundary(page, 'component-custom-multi-button')
     await expectRouteToStayUnhydrated(page, 'component-custom-multi-button')
@@ -508,7 +493,7 @@ test.describe('component-level Hydrate runtime strategies', () => {
     page,
   }) => {
     await page.goto('/components')
-    await expectClientRouterReady(page)
+    await expect(page.getByTestId('components-hydrated')).toBeAttached()
     await expectRouteToStayUnhydrated(page, 'component-condition-button')
 
     await page.evaluate(() => {
@@ -537,10 +522,7 @@ test.describe('component-level Hydrate runtime strategies', () => {
     page,
   }) => {
     await page.goto('/components')
-    await expect(page.getByTestId('component-load-button')).toHaveAttribute(
-      'data-hydrated',
-      'true',
-    )
+    await expect(page.getByTestId('components-hydrated')).toBeAttached()
     await page.getByTestId('component-show-client-fallback').click()
 
     await expect(page.getByTestId('component-client-fallback')).toHaveText(
@@ -832,7 +814,7 @@ test.describe('Hydrate CSS delivery', () => {
     page,
   }) => {
     await page.goto('/')
-    await expectClientRouterReady(page)
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
     await page.getByRole('link', { name: 'CSS', exact: true }).click()
     await expect(page).toHaveURL(/\/css$/)
 
@@ -879,7 +861,7 @@ test.describe('imported Hydrate boundaries', () => {
     await expect(page.getByTestId('home-heading')).toHaveText(
       'Deferred Hydration',
     )
-    await expectClientRouterReady(page)
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
     const link = page.getByRole('link', { name: 'imported Hydrate' })
     await page.mouse.move(0, 0)

@@ -1,5 +1,5 @@
 import { queryOptions, useSuspenseQuery } from '@tanstack/react-query'
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { Suspense } from 'react'
 import {
   delay,
@@ -57,6 +57,9 @@ function QueryHeavy() {
   return (
     <div style={{ padding: '20px' }}>
       <h2>Query Heavy Test (9 useSuspenseQuery calls)</h2>
+      <ClientOnly>
+        <span data-testid="route-hydrated" hidden />
+      </ClientOnly>
       <p>Tests multiple useSuspenseQuery with mixed sync/async queryFn.</p>
       <p>
         All queries should show "source: server" if SSR streaming works

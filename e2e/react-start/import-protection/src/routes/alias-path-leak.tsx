@@ -13,7 +13,7 @@ function AliasPathLeak() {
       <h1 data-testid="alias-path-leak-heading">Alias Path Leak</h1>
       <p data-testid="alias-path-secret">{secret}</p>
       <ClientOnly>
-        <p data-testid="alias-path-secret-hydration">hydrated</p>
+        <span data-testid="alias-path-leak-hydrated" hidden />
         <p data-testid="alias-path-secret-client">{secret}</p>
       </ClientOnly>
     </div>

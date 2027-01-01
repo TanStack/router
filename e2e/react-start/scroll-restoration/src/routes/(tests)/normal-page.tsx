@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import * as React from 'react'
 import { ScrollBlock } from '../-components/scroll-block'
 
@@ -10,6 +10,9 @@ function Component() {
   return (
     <div className="p-2">
       <h3>normal-page</h3>
+      <ClientOnly>
+        <span data-testid="normal-page-hydrated" hidden />
+      </ClientOnly>
       <hr />
       <ScrollBlock />
     </div>

@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/vue-router'
+import { ClientOnly, createFileRoute } from '@tanstack/vue-router'
 
 import { ScrollBlock } from '../-components/scroll-block'
 
@@ -10,6 +10,9 @@ function Component() {
   return (
     <div class="p-2">
       <h3>normal-page</h3>
+      <ClientOnly>
+        <span data-testid="normal-page-hydrated" hidden />
+      </ClientOnly>
       <hr />
       <ScrollBlock />
     </div>

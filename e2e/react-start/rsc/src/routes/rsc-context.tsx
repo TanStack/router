@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { renderServerComponent } from '@tanstack/react-start/rsc'
 import {
@@ -143,6 +143,9 @@ function RscContextComponent() {
         >
           User Preferences - RSC with Context
         </h1>
+        <ClientOnly>
+          <span data-testid="rsc-context-hydrated" hidden />
+        </ClientOnly>
         <p
           style={{
             ...pageStyles.description,

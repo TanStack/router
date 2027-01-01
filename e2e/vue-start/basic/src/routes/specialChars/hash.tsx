@@ -1,4 +1,4 @@
-import { createFileRoute, useLocation } from '@tanstack/vue-router'
+import { ClientOnly, createFileRoute, useLocation } from '@tanstack/vue-router'
 import { defineComponent, ref } from 'vue'
 
 const RouteComponent = defineComponent({
@@ -12,6 +12,9 @@ const RouteComponent = defineComponent({
 
     return () => (
       <div data-testid="special-hash-heading">
+        <ClientOnly>
+          <span data-testid="special-hash-hydrated" hidden />
+        </ClientOnly>
         <div>Hello "/specialChars/hash"!</div>
         <button
           class={

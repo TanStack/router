@@ -10,7 +10,7 @@ test.use({
 test.describe('Unicode route rendering', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/')
-    await page.waitForURL('/')
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
   })
 
   test.describe('Special characters in route paths', () => {

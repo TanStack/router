@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import * as React from 'react'
 import { createServerFn } from '@tanstack/react-start'
 import {
@@ -45,6 +45,9 @@ function ResponseHeaders({
   return (
     <div className="p-2 m-2 grid gap-2">
       <h3>Headers Test</h3>
+      <ClientOnly>
+        <span data-testid="headers-hydrated" hidden />
+      </ClientOnly>
       <form
         className="flex flex-col gap-2"
         data-testid="serialize-formdata-form"

@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import * as React from 'react'
 import { createMiddleware, createServerFn } from '@tanstack/react-start'
 import { getRequestHeaders } from '@tanstack/react-start/server'
@@ -346,6 +346,9 @@ function CustomFetchComponent() {
   return (
     <div className="p-2 m-2 grid gap-4">
       <h3>Custom Fetch Implementation Test</h3>
+      <ClientOnly>
+        <span data-testid="custom-fetch-hydrated" hidden />
+      </ClientOnly>
       <p className="text-sm text-gray-600">
         Tests custom fetch override precedence: Direct call &gt; Later
         middleware &gt; Earlier middleware &gt; Global serverFnFetch &gt;

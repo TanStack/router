@@ -4,6 +4,7 @@ import { test } from '@tanstack/router-e2e-utils'
 test('Navigating to deferred route', async ({ page }) => {
   await page.goto('/')
 
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
   await page.getByRole('link', { name: 'Deferred' }).click()
 
   await expect(page.getByTestId('regular-person')).toContainText('John Doe')

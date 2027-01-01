@@ -174,8 +174,10 @@ async function navigateAllRoutes(
 
   // Safe factory imports must actually compile and hydrate. A crashed lazy
   // compiler must not pass simply because it emitted no violation diagnostics.
+  // The dev server compiles the app on this first load, which can take longer
+  // than the default timeout.
   await page.goto(baseURL)
-  await expect(page.getByTestId('hydration-status')).toHaveText('hydrated', {
+  await expect(page.getByTestId('home-hydrated')).toBeAttached({
     timeout: 30_000,
   })
   for (const testId of [

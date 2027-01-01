@@ -65,7 +65,7 @@ test.describe('RSC Invalidation Tests - Search with pagination and refetch', () 
 
   test('Search input is editable', async ({ page }) => {
     await page.goto('/rsc-invalidation')
-    await page.waitForURL(/\/rsc-invalidation/)
+    await expect(page.getByTestId('invalidation-hydrated')).toBeAttached()
 
     // Type in search input
     await page.getByTestId('search-input').fill('Test Query')

@@ -1,4 +1,4 @@
-import { createFileRoute, useHydrated } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import {
   createFromFetch,
@@ -40,8 +40,6 @@ export const Route = createFileRoute('/rsc-flight-api')({
 })
 
 function RscFlightApiComponent() {
-  const isHydrated = useHydrated()
-
   // Pattern 1: Server function returning Response
   const [responsePromise, setResponsePromise] =
     useState<Promise<React.ReactNode> | null>(null)
@@ -100,6 +98,9 @@ function RscFlightApiComponent() {
       <h1 data-testid="rsc-flight-api-title" style={pageStyles.title}>
         Low-Level Flight Stream API
       </h1>
+      <ClientOnly>
+        <span data-testid="flight-api-hydrated" hidden />
+      </ClientOnly>
       <p style={pageStyles.description}>
         This page demonstrates low-level access to RSC Flight stream generation
         and rendering using two patterns: server function returning Response and
@@ -126,7 +127,6 @@ function RscFlightApiComponent() {
         <button
           data-testid="fetch-response-button"
           onClick={handleResponseClick}
-          disabled={!isHydrated}
           style={{
             padding: '8px 16px',
             backgroundColor: '#0284c7',
@@ -179,7 +179,6 @@ function RscFlightApiComponent() {
         <button
           data-testid="fetch-api-button"
           onClick={handleApiClick}
-          disabled={!isHydrated}
           style={{
             padding: '8px 16px',
             backgroundColor: '#0284c7',

@@ -48,7 +48,7 @@ test('ClientOnly renders fallback on server, then client content after hydration
 test('ClientOnly works with client-side navigation', async ({ page }) => {
   // Start from home
   await page.goto('/')
-  await page.waitForURL('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
   // Navigate to client-only route via client-side navigation
   await page.getByRole('link', { name: 'Client Only' }).click()

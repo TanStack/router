@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, createFileRoute } from '@tanstack/solid-router'
 import * as Solid from 'solid-js'
 import { createServerFn } from '@tanstack/solid-start'
 
@@ -53,6 +53,9 @@ function ConsistentServerFnCalls() {
   return (
     <div class="p-2 m-2 grid gap-2">
       <h3>Consistent Server Fn GET Calls</h3>
+      <ClientOnly>
+        <span data-testid="consistent-hydrated" hidden />
+      </ClientOnly>
       <p>
         This component checks whether the returned payloads from server function
         are the same, regardless of whether the server function is called

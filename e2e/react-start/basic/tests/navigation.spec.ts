@@ -9,7 +9,7 @@ test.use({
 })
 test('Navigating to post', async ({ page }) => {
   await page.goto('/')
-  await page.waitForURL('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
   await page.getByRole('link', { name: 'Posts' }).click()
   await page.getByRole('link', { name: 'sunt aut facere repe' }).click()
@@ -28,7 +28,7 @@ test('plain .ts modules with angle-bracket type assertions build and render', as
 
 test('Navigating to user', async ({ page }) => {
   await page.goto('/')
-  await page.waitForURL('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
   await page.getByRole('link', { name: 'Users' }).click()
   await page.getByRole('link', { name: 'Leanne Graham' }).click()
   await expect(page.getByRole('heading')).toContainText('Leanne Graham')
@@ -36,7 +36,7 @@ test('Navigating to user', async ({ page }) => {
 
 test('Navigating nested layouts', async ({ page }) => {
   await page.goto('/')
-  await page.waitForURL('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
   await page.getByRole('link', { name: 'Layout', exact: true }).click()
   await page.waitForURL('/layout-a')
@@ -73,7 +73,7 @@ test('directly going to a route with scripts', async ({ page }) => {
 
 test('Navigating to a not-found route', async ({ page }) => {
   await page.goto('/')
-  await page.waitForURL('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
   await page.getByRole('link', { name: 'This Route Does Not Exist' }).click()
   await page.getByRole('link', { name: 'Start Over' }).click()
@@ -82,7 +82,7 @@ test('Navigating to a not-found route', async ({ page }) => {
 
 test('Should change title on client side navigation', async ({ page }) => {
   await page.goto('/')
-  await page.waitForURL('/')
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
 
   await page.getByRole('link', { name: 'Posts' }).click()
 

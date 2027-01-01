@@ -64,6 +64,7 @@ test.describe('CSS modules with cssCodeSplit disabled', () => {
     )
     expect(backgroundColor).toBe('rgb(59, 130, 246)')
 
+    await expect(page.getByTestId('home-hydrated')).toBeAttached()
     await page.getByTestId('nav-modules').click()
     await page.waitForURL('**/modules')
 

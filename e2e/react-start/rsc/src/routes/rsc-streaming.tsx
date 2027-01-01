@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute, Link } from '@tanstack/react-router'
 import { pageStyles, colors } from '~/utils/styles'
 
 export const Route = createFileRoute('/rsc-streaming')({
@@ -39,6 +39,9 @@ const streamingExamples = [
 function RscStreamingComponent() {
   return (
     <div style={pageStyles.container} data-testid="rsc-streaming-page">
+      <ClientOnly>
+        <span data-testid="rsc-streaming-hydrated" hidden />
+      </ClientOnly>
       <div style={{ marginBottom: '16px' }}>
         <Link
           to="/"

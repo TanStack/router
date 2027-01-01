@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, createFileRoute } from '@tanstack/solid-router'
 import { createSignal } from 'solid-js'
 
 export const Route = createFileRoute('/merge-middleware-context')({
@@ -22,6 +22,9 @@ function MergeMiddlewareContext() {
   return (
     <div class="p-2 m-2 grid gap-2">
       <h3>Merge Server Route Middleware Context Test</h3>
+      <ClientOnly>
+        <span data-testid="merge-context-hydrated" hidden />
+      </ClientOnly>
       <div class="flex flex-col gap-2">
         <button
           type="button"

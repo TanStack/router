@@ -78,6 +78,7 @@ test.describe('/search-params/default', () => {
 
   test('navigating to the route without search param set', async ({ page }) => {
     await page.goto('/search-params/')
+    await expect(page.getByTestId('search-params-hydrated')).toBeAttached()
     await page.getByTestId('link-to-default-without-search').click()
 
     await expect(page.getByTestId('search-default')).toContainText('d1')
@@ -89,6 +90,7 @@ test.describe('/search-params/default', () => {
 
   test('navigating to the route with search param set', async ({ page }) => {
     await page.goto('/search-params/')
+    await expect(page.getByTestId('search-params-hydrated')).toBeAttached()
     await page.getByTestId('link-to-default-with-search').click()
 
     await expect(page.getByTestId('search-default')).toContainText('d2')

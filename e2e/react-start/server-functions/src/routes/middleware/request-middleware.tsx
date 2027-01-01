@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { createMiddleware, createServerFn } from '@tanstack/react-start'
 import { getRequest } from '@tanstack/react-start/server'
 import React from 'react'
@@ -35,6 +35,9 @@ function RouteComponent() {
   return (
     <div>
       <h2>Request Middleware in combination with server function</h2>
+      <ClientOnly>
+        <span data-testid="request-middleware-hydrated" hidden />
+      </ClientOnly>
       <br />
       <div>
         <div data-testid="loader-data">

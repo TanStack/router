@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { ClientOnly, createFileRoute } from '@tanstack/react-router'
 import { RedirectOnClick } from '~/components/RedirectOnClick'
 
 export const Route = createFileRoute(
@@ -8,11 +8,16 @@ export const Route = createFileRoute(
     const { target } = Route.useParams()
     const { reloadDocument, externalHost } = Route.useSearch()
     return (
-      <RedirectOnClick
-        target={target}
-        reloadDocument={reloadDocument}
-        externalHost={externalHost}
-      />
+      <>
+        <RedirectOnClick
+          target={target}
+          reloadDocument={reloadDocument}
+          externalHost={externalHost}
+        />
+        <ClientOnly>
+          <span data-testid="use-server-fn-hydrated" hidden />
+        </ClientOnly>
+      </>
     )
   },
 })

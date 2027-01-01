@@ -15,7 +15,7 @@ function LazyCssStaticRoute() {
       </p>
 
       <ClientOnly>
-        <div data-testid="lazy-css-static-hydrated">hydrated</div>
+        <span data-testid="lazy-css-static-hydrated" hidden />
       </ClientOnly>
 
       <SharedWidget />

@@ -1,5 +1,5 @@
 import { defineComponent } from 'vue'
-import { Link, createFileRoute } from '@tanstack/vue-router'
+import { ClientOnly, Link, createFileRoute } from '@tanstack/vue-router'
 import { queryOptions, useQuery } from '@tanstack/vue-query'
 import { z } from 'zod'
 
@@ -23,6 +23,9 @@ const TransitionPage = defineComponent({
     const doubleQuery = useQuery(() => doubleQueryOptions(search.value.n))
     return () => (
       <div class="p-2">
+        <ClientOnly>
+          <span data-testid="count-query-hydrated" hidden />
+        </ClientOnly>
         <Link
           data-testid="increase-button"
           class="border bg-gray-50 px-3 py-1"

@@ -1,5 +1,12 @@
-import { createFileRoute } from '@tanstack/solid-router'
+import { ClientOnly, createFileRoute } from '@tanstack/solid-router'
 
 export const Route = createFileRoute('/')({
-  component: () => <main>Home page</main>,
+  component: () => (
+    <main>
+      <ClientOnly>
+        <span data-testid="home-hydrated" hidden />
+      </ClientOnly>
+      Home page
+    </main>
+  ),
 })
