@@ -73,6 +73,7 @@ async function expectDirectEntry({
   request,
   baseURL,
   pathname,
+  hydratedTestId,
   expectedVisibleTestId,
   expectedAbsentTestId,
   expectedStylesheetPattern,
@@ -86,6 +87,7 @@ async function expectDirectEntry({
   }
   baseURL: string
   pathname: string
+  hydratedTestId: string
   expectedVisibleTestId: string
   expectedAbsentTestId: string
   expectedStylesheetPattern: string
@@ -113,8 +115,8 @@ async function expectDirectEntry({
   expect(stylesheetLinks).toHaveLength(2)
 
   await page.goto(url)
+  await expect(page.getByTestId(hydratedTestId)).toBeAttached()
   await expect(page.getByTestId(expectedVisibleTestId)).toBeVisible()
-  await expect(page.getByTestId('hydration-marker')).toBeVisible()
 
   await expect
     .poll(async () => {
@@ -229,6 +231,7 @@ test('direct SSR entry on /r2 only includes its stylesheet and hydrates cleanly'
     request,
     baseURL: baseURL!,
     pathname: '/r2',
+    hydratedTestId: 'r2-hydrated',
     expectedVisibleTestId: 'route-r2-card',
     expectedAbsentTestId: 'route-r1-card',
     expectedStylesheetPattern: 'r2-',
@@ -248,6 +251,7 @@ test('direct SSR entries on different route-css pages stay isolated', async ({
     request,
     baseURL: baseURL!,
     pathname: '/r2',
+    hydratedTestId: 'r2-hydrated',
     expectedVisibleTestId: 'route-r2-card',
     expectedAbsentTestId: 'route-r1-card',
     expectedStylesheetPattern: 'r2-',
@@ -261,6 +265,7 @@ test('direct SSR entries on different route-css pages stay isolated', async ({
     request,
     baseURL: baseURL!,
     pathname: '/r1',
+    hydratedTestId: 'r1-hydrated',
     expectedVisibleTestId: 'route-r1-card',
     expectedAbsentTestId: 'route-r2-card',
     expectedStylesheetPattern: 'r1-',
@@ -292,8 +297,8 @@ test('home route only renders the root stylesheet and no route-specific CSS', as
   expect(stylesheetLinks).toHaveLength(1)
 
   await page.goto(homeUrl)
+  await expect(page.getByTestId('home-hydrated')).toBeAttached()
   await expect(page.getByTestId('home-copy')).toBeVisible()
-  await expect(page.getByTestId('hydration-marker')).toBeVisible()
 
   await expect
     .poll(async () => {
@@ -404,7 +409,7 @@ test('shared widget CSS stays applied when navigating from lazy to static route'
   await page.waitForURL('**/lazy-css-static')
   // The URL updates before the lazy route unmounts, and both routes render
   // `shared-widget`: wait for a marker only the static route renders.
-  await expect(page.getByTestId('lazy-css-static-hydrated')).toBeVisible()
+  await expect(page.getByTestId('lazy-css-static-hydrated')).toBeAttached()
 
   await expect(widget).toBeVisible()
   await expect(widget).toHaveCSS('background-color', SHARED_WIDGET_BG)

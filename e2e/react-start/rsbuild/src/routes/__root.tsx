@@ -3,7 +3,6 @@ import {
   Outlet,
   Scripts,
   createRootRoute,
-  useHydrated,
 } from '@tanstack/react-router'
 
 export const Route = createRootRoute({
@@ -18,17 +17,12 @@ export const Route = createRootRoute({
 })
 
 function RootComponent() {
-  const hydrated = useHydrated()
-
   return (
     <html>
       <head>
         <HeadContent />
       </head>
       <body>
-        <span data-testid="app-hydrated" style={{ display: 'none' }}>
-          {hydrated ? 'hydrated' : 'hydrating'}
-        </span>
         <Outlet />
         <Scripts />
       </body>

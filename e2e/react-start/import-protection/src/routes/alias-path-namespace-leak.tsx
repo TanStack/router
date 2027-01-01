@@ -15,7 +15,7 @@ function AliasPathNamespaceLeak() {
       </h1>
       <p data-testid="alias-path-namespace-leak-secret">{secret}</p>
       <ClientOnly>
-        <p data-testid="alias-path-namespace-leak-secret-hydration">hydrated</p>
+        <span data-testid="alias-path-namespace-leak-hydrated" hidden />
         <p data-testid="alias-path-namespace-leak-secret-client">{secret}</p>
       </ClientOnly>
     </div>
