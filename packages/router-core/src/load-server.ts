@@ -7,24 +7,28 @@ import {
   ERROR,
   REDIRECTED,
   baseContext,
+  getRoute,
+  hookContext,
+  normalizeError,
+} from './route-hooks'
+import {
   displayFailure,
   fallbackComponent,
   getBoundary,
-  getRoute,
-  hookContext,
-  importViews,
   isTerminalMatch,
-  loadOptions,
-  normalizeError,
   placeMiss,
+} from './failure-placement'
+import {
+  importViews,
+  loadOptions,
   preloadComponent,
   preparePending,
-} from './load-client'
+} from './route-chunks'
 import { waitForReason } from './await-signal'
 import { buildCanonicalLocation } from './mount'
 import { getLocationChangeInfo, matchLocation } from './router'
 import { isPromise } from './utils'
-import type { IndexedOutcome } from './load-client'
+import type { IndexedOutcome } from './failure-placement'
 import type { ParsedLocation } from './location'
 import type { AnyRouteMatch } from './Matches'
 import type { AnyRoute, LoaderFnContext } from './route'

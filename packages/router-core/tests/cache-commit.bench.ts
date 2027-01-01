@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest'
 import { commitMatches } from '../src/load-client'
 import type { AnyRouteMatch, AnyRouter } from '../src'
-import type { LoaderFlight, LoadTransaction } from '../src/load-client'
+import type { LoaderFlight } from '../src/loader-flights'
+import type { LoadTransaction } from '../src/load-client'
 
 type Match = AnyRouteMatch & { _flight?: LoaderFlight }
 

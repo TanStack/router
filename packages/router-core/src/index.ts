@@ -131,9 +131,9 @@ export {
   _getAssetMatches,
   fallbackComponent as _getFallbackComponent,
   _getRenderedMatches,
-  _isRouteDeparting,
   warnFailure as _warnFailure,
-} from './load-client'
+} from './failure-placement'
+export { _isRouteDeparting } from './load-client'
 export { composeSsrBodyScripts, getSsrBodyScriptParts } from './ssr/bodyScripts'
 export type {
   AnyMatchAndValue,

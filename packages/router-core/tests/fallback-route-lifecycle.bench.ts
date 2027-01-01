@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { _getRenderedMatches, runRouteLifecycle } from '../src/load-client'
+import { _getRenderedMatches } from '../src/failure-placement'
+import { runRouteLifecycle } from '../src/load-client'
 import type { AnyRoute, AnyRouteMatch, AnyRouter } from '../src'
 import type { LoadTransaction } from '../src/load-client'
 

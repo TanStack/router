@@ -1,5 +1,5 @@
 import { createServerHistory } from '@tanstack/history'
-import { _getRenderedMatches } from '../load-client'
+import { _getRenderedMatches } from '../failure-placement'
 import { waitForReason as waitForRequest } from '../await-signal'
 import { mergeHeaders } from './headers'
 import {

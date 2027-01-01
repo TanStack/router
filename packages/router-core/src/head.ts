@@ -1,4 +1,4 @@
-import { _getAssetMatches } from './load-client'
+import { _getAssetMatches } from './failure-placement'
 import {
   getAssetCrossOrigin,
   getScriptPreloadAttrs,

@@ -8,7 +8,7 @@ import {
 import { decodePath, isPromise } from '../utils'
 import { createSieveCache } from '../sieve-cache'
 import { rootRouteId } from '../root'
-import { _getRenderedMatches } from '../load-client'
+import { _getRenderedMatches } from '../failure-placement'
 import {
   MATCH_SETTLED_ABORT_REASON,
   isProjectionBoundary,

@@ -4,7 +4,8 @@ import { BaseRootRoute, BaseRoute, createControlledPromise } from '../src'
 import { commitMatches } from '../src/load-client'
 import { createTestRouter } from './routerTestUtils'
 import type { AnyRouteMatch, AnyRouter } from '../src'
-import type { LoadTransaction, LoaderFlight } from '../src/load-client'
+import type { LoadTransaction } from '../src/load-client'
+import type { LoaderFlight } from '../src/loader-flights'
 
 type Match = AnyRouteMatch & { _flight?: LoaderFlight }
 

@@ -100,10 +100,15 @@ resource ownership, and a promise settling is not permission to publish.
 - `src/link-state.ts` derives what a link shows, `src/blocker.ts` implements
   `useBlocker`, and `src/head.ts` builds the tags of the document, each for all
   frameworks.
-- `src/load-client.ts` owns client planning, transactions, preloads, loader
-  flights, lazy route and component readiness, reduction, pending presentation,
+- `src/load-client.ts` owns client planning, transactions, preloads, redirects,
   background reloads, commits, and hydration reconstruction.
+- `src/loader-flights.ts` holds the loaders that several loads share,
+  `src/pending-ui.ts` decides when pending components appear and how long they
+  stay.
 - `src/load-server.ts` runs the request-local server lane.
+- Both loaders use `src/route-hooks.ts` (what hooks and loaders receive and
+  return), `src/failure-placement.ts` (which match displays a failure) and
+  `src/route-chunks.ts` (lazy route files and the code of components).
 - `src/ssr/createRequestHandler.ts` connects request lifetime, server loading,
   dehydration, redirects, rendering, and cleanup.
 - `src/ssr/handlerCallback.ts`, `src/ssr/ssr-server.ts`, and
