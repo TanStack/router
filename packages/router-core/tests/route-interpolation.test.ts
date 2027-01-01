@@ -241,7 +241,7 @@ test.each([false, true])(
     ]) {
       expect(
         interpolatePath(path, route._interpolation!, { _splat: 'a/b' }),
-      ).toBe(path.endsWith('/') ? '/files/prea/b.txt//' : '/files/prea/b.txt')
+      ).toBe(path.endsWith('/') ? '/files/prea/b.txt/' : '/files/prea/b.txt')
     }
     expect(parse).not.toHaveBeenCalled()
   },
