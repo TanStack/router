@@ -5860,7 +5860,7 @@ describe('Link', () => {
     expect(mock).toHaveBeenCalledTimes(1)
   })
 
-  test('Link.preload="render" preloads each reactive destination', async () => {
+  test('Link.preload="render" preloads once, not each destination', async () => {
     const to = Vue.ref('/posts')
     const RootComponent = Vue.defineComponent({
       setup() {
@@ -5898,8 +5898,8 @@ describe('Link', () => {
     expect(link).toHaveAttribute('href', '/posts')
 
     to.value = '/about'
-    await waitFor(() => expect(preloadRouteSpy).toHaveBeenCalledTimes(2))
-    expect(link).toHaveAttribute('href', '/about')
+    await waitFor(() => expect(link).toHaveAttribute('href', '/about'))
+    expect(preloadRouteSpy).toHaveBeenCalledOnce()
   })
 
   test('cancels stale delayed preloads after link inputs change', async () => {

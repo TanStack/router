@@ -671,7 +671,7 @@ export interface LinkOptionsProps {
    * - `false` - No preloading
    * - `'intent'` - Preload the linked route when the user focuses, hovers over, or touches the link
    * - `'viewport'` - Preload the linked route when it enters the viewport
-   * - `'render'` - Preload the linked route as soon as it renders
+   * - `'render'` - Preload the linked route once, as soon as the link renders
    */
   preload?: false | 'intent' | 'viewport' | 'render'
   /**

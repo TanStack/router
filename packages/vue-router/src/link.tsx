@@ -201,13 +201,12 @@ function createLinkParts(
     }, delay)
   }
 
-  let renderedHref: string | undefined
-  // After the update: before it, the location can be newer than the options.
+  let hasRenderPreloaded = false
+  // After the mount, when the element exists.
   Vue.watchPostEffect((onCleanup) => {
     if (preloadMode.value === 'render') {
-      const href = shouldPreload() && state.value[0 /* href */]
-      if (href && href !== renderedHref) {
-        renderedHref = href
+      if (!hasRenderPreloaded && shouldPreload()) {
+        hasRenderPreloaded = true
         doPreload()
       }
     } else if (preloadMode.value) {
