@@ -35,6 +35,10 @@ import {
   trimPathRight,
 } from './path'
 import { createSieveCache } from './sieve-cache'
+import {
+  applySearchMiddlewares,
+  getSearchMiddlewares,
+} from './searchMiddleware'
 import { isNotFound } from './not-found'
 import { setupScrollRestoration } from './scroll-restoration'
 import { defaultParseSearch, defaultStringifySearch } from './searchParams'
@@ -94,9 +98,6 @@ import type {
   LoaderStaleReloadMode,
   MakeRemountDepsOptionsUnion,
   RouteMask,
-  SearchFilter,
-  SearchMiddleware,
-  SearchMiddlewareMeta,
 } from './route'
 import type {
   FullSearchSchema,
@@ -1705,7 +1706,9 @@ export class RouterCore<
       // structurally shared with the current search: `parseLocation` keeps
       // equal nested values stable once the location is committed.
       const nextSearch: Record<string, unknown> = middlewares.length
-        ? applySearchMiddleware(middlewares, currentSearch(), dest)
+        ? applySearchMiddlewares(middlewares, currentSearch(), (search) =>
+            resolveField(dest.search, () => search, {}),
+          )
         : resolveField(dest.search, currentSearch, EMPTY_RECORD)
 
       // Stringify the next search
@@ -2409,7 +2412,7 @@ function validatedSearch(
   return result
 }
 
-function validateSearch(
+export function validateSearch(
   validator: any,
   input: unknown,
 ): Record<string, unknown> | undefined {
@@ -2470,96 +2473,3 @@ const EMPTY_RECORD: Record<string, never> = Object.freeze({})
 const resolveField = (spec: any, read: () => any, fallback: any): any =>
   (spec === true ? read() : typeof spec === 'function' ? spec(read()) : spec) ||
   fallback
-
-// TODO remove preSearchFilters and postSearchFilters in v2
-const applyFilters = (filters: Array<SearchFilter<any>> = [], search: any) =>
-  filters.reduce((prev, filter) => filter(prev), search)
-
-// Keep this separate from recursive execution to limit JIT compiler memory.
-// A counted loop instead of `for...of`: Maglev's inlined array iteration
-// deoptimizes on route option shapes and recompiles later, whereas indexed
-// reads stay optimized once compiled.
-function getSearchMiddlewares(
-  destRoutes: ReadonlyArray<AnyRoute>,
-  includeValidateSearch: boolean | undefined,
-) {
-  const middlewares = [] as Array<SearchMiddleware<any>>
-
-  for (let i = 0; i < destRoutes.length; i++) {
-    const {
-      search,
-      preSearchFilters,
-      postSearchFilters,
-      validateSearch: routeValidateSearch,
-    } = destRoutes[i]!.options
-    if (search) {
-      middlewares.push(...(search.middlewares ?? []))
-    } else if (preSearchFilters || postSearchFilters) {
-      middlewares.push(({ search, next }) =>
-        applyFilters(
-          postSearchFilters,
-          next(applyFilters(preSearchFilters, search)),
-        ),
-      )
-    }
-
-    if (includeValidateSearch && routeValidateSearch) {
-      middlewares.push(({ search, next, meta }) => {
-        let result = next(search)
-        try {
-          const validated = validateSearch(routeValidateSearch, result)
-
-          if (meta && validated) {
-            for (const key in validated) {
-              if (!(key in result)) {
-                ;(meta.defaulted ||= new Map()).set(key, validated[key])
-              }
-            }
-          }
-          result = { ...result, ...validated }
-        } catch {
-          // ignore errors here because they are already handled in matchRoutes
-        }
-        return result
-      })
-    }
-  }
-
-  return middlewares
-}
-
-function applySearchMiddleware(
-  middlewares: Array<SearchMiddleware<any>>,
-  search: any,
-  dest: BuildNextOptions,
-) {
-  const applyNext = (
-    index: number,
-    currentSearch: any,
-    meta?: SearchMiddlewareMeta,
-  ): any => {
-    // no more middlewares left, return the current search
-    if (index >= middlewares.length) {
-      const result = resolveField(dest.search, () => currentSearch, {})
-      if (meta && dest.search !== true) {
-        meta.explicit = result
-      }
-      return result
-    }
-
-    const next = (newSearch: any, collectMeta?: true): any => {
-      if (collectMeta) {
-        const nextMeta = meta || ({} as SearchMiddlewareMeta)
-        return {
-          search: applyNext(index + 1, newSearch, nextMeta),
-          meta: nextMeta,
-        }
-      }
-      return applyNext(index + 1, newSearch, meta)
-    }
-
-    return (middlewares[index]! as any)({ search: currentSearch, next, meta })
-  }
-
-  return applyNext(0, search)
-}
