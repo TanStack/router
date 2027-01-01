@@ -78,6 +78,10 @@
           "label": "react",
           "children": [
             {
+              "label": "Migrate to v2",
+              "to": "installation/migrate-to-v2"
+            },
+            {
               "label": "Migrate from React Router",
               "to": "installation/migrate-from-react-router"
             },
