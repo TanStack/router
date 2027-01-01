@@ -132,7 +132,7 @@ export const useTags = (assetCrossOrigin?: AssetCrossOriginConfig) => {
           headScripts.push({
             tag: 'script',
             attrs: { ...attrs },
-            children: children as string | undefined,
+            children: children,
           })
         }
       }
