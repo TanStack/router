@@ -362,6 +362,16 @@ function composeManifest(
   }
 }
 
+// V8 allocates the getter of an object literal in the old generation. Creating
+// one per request would keep the whole request alive until the next major GC.
+class RouterSsr {
+  constructor(private readonly readManifest: () => Manifest | undefined) {}
+
+  get manifest() {
+    return this.readManifest()
+  }
+}
+
 export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
   router,
   request,
@@ -387,59 +397,57 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
         strippedRoutes: FilteredRoutes | undefined
       }
     | undefined
-  router.ssr = {
-    get manifest() {
-      if (!manifest) {
-        return manifest
-      }
+  router.ssr = new RouterSsr(() => {
+    if (!manifest) {
+      return manifest
+    }
 
-      const requestAssets = getRequestAssets?.()
-      const hasAssets = hasRequestAssets(requestAssets)
+    const requestAssets = getRequestAssets?.()
+    const hasAssets = hasRequestAssets(requestAssets)
 
-      if (!hasAssets && !manifest.inlineCss) {
-        return manifest
-      }
+    if (!hasAssets && !manifest.inlineCss) {
+      return manifest
+    }
 
-      let prepared
-      if (manifest.inlineCss) {
-        const matches = _getRenderedMatches(router.stores.matches.get())
-        const cacheKey = getMatchedRoutesCacheKey(matches)
-        if (memoizedPreparedManifest?.cacheKey !== cacheKey) {
-          const preparedManifest = getPreparedMatchedManifestRoutes(
+    let prepared
+    if (manifest.inlineCss) {
+      const matches = _getRenderedMatches(router.stores.matches.get())
+      const cacheKey = getMatchedRoutesCacheKey(matches)
+      if (memoizedPreparedManifest?.cacheKey !== cacheKey) {
+        const preparedManifest = getPreparedMatchedManifestRoutes(
+          manifest,
+          matches,
+          cacheKey,
+        )
+        memoizedPreparedManifest = {
+          cacheKey,
+          inlineCssAsset: getInlineCssAssetForPreparedRoutes(
             manifest,
-            matches,
-            cacheKey,
-          )
-          memoizedPreparedManifest = {
-            cacheKey,
-            inlineCssAsset: getInlineCssAssetForPreparedRoutes(
-              manifest,
-              preparedManifest,
-            ),
-            strippedRoutes: preparedManifest.hasStrippedRoutes
-              ? preparedManifest.routes
-              : undefined,
-          }
-        }
-
-        prepared = memoizedPreparedManifest
-        // Request assets need a fresh map anyway. Only materialize a reusable
-        // full map when a reader actually needs it without request assets.
-        if (!hasAssets && prepared.strippedRoutes) {
-          prepared.routes = { ...manifest.routes, ...prepared.strippedRoutes }
-          prepared.strippedRoutes = undefined
+            preparedManifest,
+          ),
+          strippedRoutes: preparedManifest.hasStrippedRoutes
+            ? preparedManifest.routes
+            : undefined,
         }
       }
 
-      return composeManifest(
-        manifest.scriptFormat,
-        prepared?.inlineCssAsset,
-        prepared?.routes ?? manifest.routes,
-        hasAssets ? requestAssets : undefined,
-        prepared?.strippedRoutes,
-      )
-    },
-  }
+      prepared = memoizedPreparedManifest
+      // Request assets need a fresh map anyway. Only materialize a reusable
+      // full map when a reader actually needs it without request assets.
+      if (!hasAssets && prepared.strippedRoutes) {
+        prepared.routes = { ...manifest.routes, ...prepared.strippedRoutes }
+        prepared.strippedRoutes = undefined
+      }
+    }
+
+    return composeManifest(
+      manifest.scriptFormat,
+      prepared?.inlineCssAsset,
+      prepared?.routes ?? manifest.routes,
+      hasAssets ? requestAssets : undefined,
+      prepared?.strippedRoutes,
+    )
+  })
   let dehydrationPhase: DehydrationPhase = 'idle'
   let renderFinished = false
   const renderFinishedListeners: Array<() => void> = []
