@@ -135,6 +135,106 @@ describe('findRouteMatch', () => {
         const tree = makeTree(['/a/$', '/a/b{$}', '/a/b{$}b'])
         expect(findRouteMatch('/a/bbb', tree)?.route.id).toBe('/a/b{$}b')
       })
+
+      it('affixed optional wins over bare dynamic index route in either order', () => {
+        for (const routes of [
+          ['/$categorySlug/', '/post-sitemap{-$page}.xml'],
+          ['/post-sitemap{-$page}.xml', '/$categorySlug/'],
+        ]) {
+          const tree = makeTree(routes)
+          const emptyPage = findRouteMatch('/post-sitemap.xml', tree)
+          expect(emptyPage?.route.id).toBe('/post-sitemap{-$page}.xml')
+          expect(emptyPage?.rawParams).toEqual({})
+
+          const numberedPage = findRouteMatch('/post-sitemap1.xml', tree)
+          expect(numberedPage?.route.id).toBe('/post-sitemap{-$page}.xml')
+          expect(numberedPage?.rawParams).toEqual({ page: '1' })
+
+          const category = findRouteMatch('/electronics', tree)
+          expect(category?.route.id).toBe('/$categorySlug/')
+          expect(category?.rawParams).toEqual({ categorySlug: 'electronics' })
+        }
+      })
+
+      it('prefix or suffix optional wins over bare dynamic', () => {
+        expect(
+          findRouteMatch('/a/bvalue', makeTree(['/a/$b', '/a/b{-$b}']))?.route
+            .id,
+        ).toBe('/a/b{-$b}')
+        expect(
+          findRouteMatch('/a/value.xml', makeTree(['/a/$b', '/a/{-$b}.xml']))
+            ?.route.id,
+        ).toBe('/a/{-$b}.xml')
+      })
+
+      it('affixed dynamic wins over bare dynamic index route', () => {
+        const tree = makeTree(['/$categorySlug/', '/post-{$id}.xml'])
+        const match = findRouteMatch('/post-42.xml', tree)
+        expect(match?.route.id).toBe('/post-{$id}.xml')
+        expect(match?.rawParams).toEqual({ id: '42' })
+      })
+
+      it('affixed optional wins over bare optional index route', () => {
+        const tree = makeTree(['/{-$slug}/', '/post-sitemap{-$page}.xml'])
+        const match = findRouteMatch('/post-sitemap2.xml', tree)
+        expect(match?.route.id).toBe('/post-sitemap{-$page}.xml')
+        expect(match?.rawParams).toEqual({ page: '2' })
+      })
+
+      it('affixed dynamic wins over affixed optional', () => {
+        const tree = makeTree(['/post-{-$page}.xml', '/post-{$page}.xml'])
+        expect(findRouteMatch('/post-1.xml', tree)?.route.id).toBe(
+          '/post-{$page}.xml',
+        )
+      })
+
+      it('static route wins over affixed optional', () => {
+        const tree = makeTree([
+          '/post-sitemap{-$page}.xml',
+          '/post-sitemap.xml',
+        ])
+        expect(findRouteMatch('/post-sitemap.xml', tree)?.route.id).toBe(
+          '/post-sitemap.xml',
+        )
+      })
+
+      it('skips an earlier bare optional to match a later affixed optional', () => {
+        const solo = makeTree(['/{-$lang}/post-sitemap{-$page}.xml'])
+        const soloMatch = findRouteMatch('/post-sitemap3.xml', solo)
+        expect(soloMatch?.route.id).toBe('/{-$lang}/post-sitemap{-$page}.xml')
+        expect(soloMatch?.rawParams).toEqual({ page: '3' })
+
+        const sandwiched = makeTree(['/a{-$x}/{-$y}/b{-$z}'])
+        const sandwichedMatch = findRouteMatch('/a1/b2', sandwiched)
+        expect(sandwichedMatch?.route.id).toBe('/a{-$x}/{-$y}/b{-$z}')
+        expect(sandwichedMatch?.rawParams).toEqual({ x: '1', z: '2' })
+
+        const competing = makeTree([
+          '/{-$lang}/post-sitemap{-$page}.xml',
+          '/$slug',
+        ])
+        const match = findRouteMatch('/post-sitemap3.xml', competing)
+        expect(match?.route.id).toBe('/{-$lang}/post-sitemap{-$page}.xml')
+        expect(match?.rawParams).toEqual({ page: '3' })
+      })
+
+      it('favors earlier affixed segments over later affixed segments', () => {
+        expect(
+          findRouteMatch(
+            '/pre1/pre2',
+            makeTree(['/$a/pre{$b}', '/pre{-$a}/$b']),
+          )?.route.id,
+        ).toBe('/pre{-$a}/$b')
+      })
+
+      it('favors static segments over affixed segments', () => {
+        expect(
+          findRouteMatch(
+            '/pre1/static',
+            makeTree(['/pre{-$a}/$b', '/$a/static']),
+          )?.route.id,
+        ).toBe('/$a/static')
+      })
     })
 
     it('sorts parser priorities after building required, optional, and wildcard siblings', () => {
