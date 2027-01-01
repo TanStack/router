@@ -673,20 +673,73 @@ function getHttpErrorStatus(status: number | undefined): number | undefined {
   return status !== undefined && status >= 400 ? status : undefined
 }
 
+const ABORT_ERROR_CODES: ReadonlySet<string> = new Set([
+  'ECONNRESET',
+  'ERR_STREAM_PREMATURE_CLOSE',
+])
+
+/**
+ * Errors that a request-abort path produced while the request signal was
+ * already aborted. Only these may be matched by name or code: an unrelated
+ * application error that happens to be named `AbortError` or carry
+ * `ECONNRESET` must still be logged.
+ */
+const abortedRequestErrors = new WeakSet<object>()
+
+/**
+ * Mark an error as produced by an aborted request. Call this only when the
+ * error came from a read or wait that was interrupted by the request signal.
+ */
+export function markAbortedRequestError(error: unknown): void {
+  if (typeof error === 'object' && error !== null) {
+    abortedRequestErrors.add(error)
+  }
+}
+
+/**
+ * An aborted client leaves no response to deliver. Its request body can reject
+ * with the signal's reason or with a runtime-generated abort or connection
+ * error, such as under Bun or srvx.
+ */
+function isAbortedRequestError(
+  error: unknown,
+  event: Pick<StartEvent, 'request'> | undefined,
+): boolean {
+  const signal = event?.request.signal
+  if (!signal?.aborted) {
+    return false
+  }
+  if (error === signal.reason) {
+    return true
+  }
+  if (typeof error !== 'object' || error === null) {
+    return false
+  }
+  if (!abortedRequestErrors.has(error)) {
+    return false
+  }
+  if (getObjectProperty(error, 'name') === 'AbortError') {
+    return true
+  }
+  const code = getObjectProperty(error, 'code')
+  return typeof code === 'string' && ABORT_ERROR_CODES.has(code)
+}
+
 /**
  * Status for a response built from an uncaught error. Only an error status
  * (400-599) from a helper or from error metadata describes the failure, so a
  * success or redirect status set before the throw cannot hide it. The error is
- * logged unless its own metadata marks it as an HTTP error. Reporting runs
- * before helper state is read, so hooks that write helpers are included.
+ * logged unless its own metadata marks it as an HTTP error or it is the cause
+ * of an aborted request. Reporting runs before helper state is read, so hooks
+ * that write helpers are included.
  */
 function resolveErrorStatus(
   error: unknown,
-  event: Pick<StartEvent, 'responseState'> | undefined,
+  event: Pick<StartEvent, 'responseState' | 'request'> | undefined,
 ): { status: number; statusText: string } {
   const metadataStatus = getErrorStatus(error)
   const errorStatus = getHttpErrorStatus(metadataStatus)
-  if (errorStatus === undefined) {
+  if (errorStatus === undefined && !isAbortedRequestError(error, event)) {
     console.error(error)
   }
   const state = event?.responseState
