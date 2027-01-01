@@ -94,7 +94,10 @@ export function GenericHydrate(props: InternalHydrateProps) {
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
     (isServer ?? typeof window === 'undefined') || !hydrated()
   const shouldDeferInitialHydration =
-    !hydrated() && shouldDeferHydration(initialHydrateStrategy)
+    !hydrated() &&
+    // Split children can't hydrate in place. They are a lazy component, which
+    // doesn't exist on the server, so Solid's hydration keys don't match.
+    (!!props.h || shouldDeferHydration(initialHydrateStrategy))
   const gate: HydrationGateRecord =
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
     (isServer ?? typeof window === 'undefined')
@@ -233,7 +236,6 @@ export function GenericHydrate(props: InternalHydrateProps) {
         !shouldDeferHydration(currentHydrateStrategy))
     ) {
       gate.resolve()
-      setReady(true)
     }
 
     const cleanups: Array<() => void> = []
