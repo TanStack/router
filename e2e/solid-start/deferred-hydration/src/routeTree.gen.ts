@@ -15,6 +15,7 @@ import { Route as CssRouteImport } from './routes/css'
 import { Route as EnhancedRouteImport } from './routes/enhanced'
 import { Route as ImportedRouteImport } from './routes/imported'
 import { Route as InteractionRouteImport } from './routes/interaction'
+import { Route as NestedRouteImport } from './routes/nested'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -46,6 +47,11 @@ const InteractionRoute = InteractionRouteImport.update({
   path: '/interaction',
   getParentRoute: () => rootRouteImport,
 } as any)
+const NestedRoute = NestedRouteImport.update({
+  id: '/nested',
+  path: '/nested',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -54,6 +60,7 @@ export interface FileRoutesByFullPath {
   '/enhanced': typeof EnhancedRoute
   '/imported': typeof ImportedRoute
   '/interaction': typeof InteractionRoute
+  '/nested': typeof NestedRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -62,6 +69,7 @@ export interface FileRoutesByTo {
   '/enhanced': typeof EnhancedRoute
   '/imported': typeof ImportedRoute
   '/interaction': typeof InteractionRoute
+  '/nested': typeof NestedRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -71,13 +79,27 @@ export interface FileRoutesById {
   '/enhanced': typeof EnhancedRoute
   '/imported': typeof ImportedRoute
   '/interaction': typeof InteractionRoute
+  '/nested': typeof NestedRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/components' | '/css' | '/enhanced' | '/imported' | '/interaction'
+    | '/'
+    | '/components'
+    | '/css'
+    | '/enhanced'
+    | '/imported'
+    | '/interaction'
+    | '/nested'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/components' | '/css' | '/enhanced' | '/imported' | '/interaction'
+  to:
+    | '/'
+    | '/components'
+    | '/css'
+    | '/enhanced'
+    | '/imported'
+    | '/interaction'
+    | '/nested'
   id:
     | '__root__'
     | '/'
@@ -86,6 +108,7 @@ export interface FileRouteTypes {
     | '/enhanced'
     | '/imported'
     | '/interaction'
+    | '/nested'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -95,6 +118,7 @@ export interface RootRouteChildren {
   EnhancedRoute: typeof EnhancedRoute
   ImportedRoute: typeof ImportedRoute
   InteractionRoute: typeof InteractionRoute
+  NestedRoute: typeof NestedRoute
 }
 
 declare module '@tanstack/solid-router' {
@@ -141,6 +165,13 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof InteractionRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/nested': {
+      id: '/nested'
+      path: '/nested'
+      fullPath: '/nested'
+      preLoaderRoute: typeof NestedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -151,6 +182,7 @@ const rootRouteChildren: RootRouteChildren = {
   EnhancedRoute: EnhancedRoute,
   ImportedRoute: ImportedRoute,
   InteractionRoute: InteractionRoute,
+  NestedRoute: NestedRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

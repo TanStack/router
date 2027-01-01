@@ -69,6 +69,26 @@ function shouldDeferHydration(strategy: HydrationStrategy) {
   return strategy._d ? strategy._d() : strategy._t !== 'load'
 }
 
+const markerSelector = `[${hydrateIdAttribute}]`
+
+/**
+ * The markers in the server HTML of the outer boundary. Its children replace
+ * that HTML, so nested boundaries take theirs from here and keep showing it
+ * until their own code is loaded.
+ */
+const ServerMarkersContext = Solid.createContext(new Set<Element>())
+
+function takeServerMarker(markers: Set<Element>, h: string) {
+  for (const marker of markers) {
+    if (marker.getAttribute(hydrateIdAttribute)!.startsWith(h)) {
+      const taken = [marker, ...marker.querySelectorAll(markerSelector)]
+      taken.forEach((element) => markers.delete(element))
+      return marker
+    }
+  }
+  return undefined
+}
+
 /* @__NO_SIDE_EFFECTS__ */
 function HydratedBoundary(props: {
   onHydrated?: () => void
@@ -105,9 +125,14 @@ export function GenericHydrate(props: InternalHydrateProps) {
   const uniqueId = Solid.createUniqueId()
   const id = props.h ? `${props.h}${uniqueId}` : uniqueId
   const initialHydrateType = initialHydrateStrategy._t!
+  const serverMarkers = new Set<Element>()
+  const outerServerMarkers = Solid.useContext(ServerMarkersContext)
+  const serverMarker = props.h
+    ? takeServerMarker(outerServerMarkers, props.h)
+    : undefined
   const shouldPreserveServerHTML =
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-    (isServer ?? typeof window === 'undefined') || !hydrated()
+    (isServer ?? typeof window === 'undefined') || !hydrated() || !!serverMarker
   const shouldDeferInitialHydration =
     !hydrated() && shouldDeferHydration(initialHydrateStrategy)
   const gate: HydrationGateRecord =
@@ -118,7 +143,9 @@ export function GenericHydrate(props: InternalHydrateProps) {
   const [ready, setReady] = Solid.createSignal(
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
     (isServer ?? typeof window === 'undefined') ||
-      (!shouldDeferInitialHydration && initialHydrateType !== 'never'),
+      (!shouldDeferInitialHydration &&
+        !serverMarker &&
+        initialHydrateType !== 'never'),
   )
   const [prefetchError, setPrefetchError] = Solid.createSignal<unknown>()
   const controller: PrefetchController = {
@@ -139,6 +166,7 @@ export function GenericHydrate(props: InternalHydrateProps) {
       !shouldDeferHydration(initialHydrateStrategy))
   ) {
     gate.resolve()
+    void props.p?.()
   }
 
   const onHydrate = (listener: () => void) => {
@@ -249,7 +277,6 @@ export function GenericHydrate(props: InternalHydrateProps) {
         !shouldDeferHydration(currentHydrateStrategy))
     ) {
       gate.resolve()
-      setReady(true)
     }
 
     const cleanups: Array<() => void> = []
@@ -260,7 +287,15 @@ export function GenericHydrate(props: InternalHydrateProps) {
       // The server HTML stays until the children can replace it.
       void Promise.resolve(props.p?.())
         .then(getPress)
-        .then(() => setReady(true))
+        .then(() => {
+          if (ready()) {
+            return
+          }
+          markerElement?.querySelectorAll(markerSelector).forEach((marker) => {
+            serverMarkers.add(marker)
+          })
+          setReady(true)
+        })
     }
 
     const cleanup = () => {
@@ -348,7 +383,9 @@ export function GenericHydrate(props: InternalHydrateProps) {
     if (!shouldPreserveServerHTML) return props.fallback ?? null
 
     const html = getFallbackHtml(id)
-    if (!html) return null
+    if (!html) {
+      return serverMarker ? [...serverMarker.childNodes] : null
+    }
 
     const fallbackProps: HydrationFallbackDynamicProps = {
       component: 'div',
@@ -372,14 +409,21 @@ export function GenericHydrate(props: InternalHydrateProps) {
       ) : (
         <Solid.Suspense fallback={fallback()}>
           <Solid.Show when={ready()} fallback={fallback()}>
-            <HydratedBoundary
-              onHydrated={props.onHydrated}
-              onStrategyHydrated={() =>
-                markerElement?.removeAttribute(hydrateWhenAttribute)
+            <ServerMarkersContext.Provider
+              value={
+                shouldPreserveServerHTML ? serverMarkers : outerServerMarkers
               }
             >
-              {props.children}
-            </HydratedBoundary>
+              <HydratedBoundary
+                onHydrated={props.onHydrated}
+                onStrategyHydrated={() => {
+                  markerElement?.removeAttribute(hydrateWhenAttribute)
+                  serverMarkers.clear()
+                }}
+              >
+                {props.children}
+              </HydratedBoundary>
+            </ServerMarkersContext.Provider>
           </Solid.Show>
         </Solid.Suspense>
       )}
