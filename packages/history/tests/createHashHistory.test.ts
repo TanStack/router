@@ -98,9 +98,9 @@ describe('createHashHistory', () => {
     [
       '/?shell=1#/hello?route=2#section',
       {
-        href: '/hello?route=2?shell=1#section',
+        href: '/hello?route=2&shell=1#section',
         pathname: '/hello',
-        search: '?route=2?shell=1',
+        search: '?route=2&shell=1',
         hash: '#section',
       },
     ],
@@ -179,6 +179,31 @@ describe('createHashHistory', () => {
         '/?search=params#/hello',
         { pathname: '/hello', search: '?search=params' },
         'both search params and hash present, in that order',
+      ],
+      [
+        '/?pre=1#/hello?post=2&post2=3',
+        { pathname: '/hello', search: '?post=2&post2=3&pre=1' },
+        'search params before and inside the hash',
+      ],
+      [
+        '/?pre=1&post=old#/hello?post=2',
+        { pathname: '/hello', search: '?post=2&pre=1' },
+        'same key before and inside the hash',
+      ],
+      [
+        '/?%70ost=outer&a%20b=1#/hello?post=route',
+        { pathname: '/hello', search: '?post=route&a%20b=1' },
+        'same key with a different encoding before and inside the hash',
+      ],
+      [
+        '/?a+b=outer#/hello?a%20b=route',
+        { pathname: '/hello', search: '?a%20b=route' },
+        'same key with a space encoded in two ways',
+      ],
+      [
+        '/?keep=1&?post=outer#/hello?post=route',
+        { pathname: '/hello', search: '?post=route&keep=1&?post=outer' },
+        'a key before the hash that starts with a question mark',
       ],
     ])('check for %s', (...[path, exp, desc]) => {
       test(`onLoad with ${path} (${desc})`, () => {

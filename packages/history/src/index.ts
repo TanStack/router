@@ -595,6 +595,30 @@ export function createBrowserHistory(opts?: {
   return history
 }
 
+// The search before the '#' is added to the hash route's search.
+// Keys that the hash route already has keep the hash route's value.
+function outerSearch(href: string, search: string): string {
+  const searchIndex = href.indexOf('?')
+  if (!search || searchIndex < 0) {
+    return search
+  }
+  // Compare decoded names, so that '%70ost' and 'post' are the same key.
+  const routeParams = new URLSearchParams(href.slice(searchIndex + 1))
+  const isRouteKey = (param: string) =>
+    // The '&' keeps a '?' at the start of a name, which URLSearchParams drops.
+    Array.from(new URLSearchParams(`&${param}`).keys()).some((key) =>
+      routeParams.has(key),
+    )
+  const params = search
+    .slice(1)
+    .split('&')
+    .filter((param) => param && !isRouteKey(param))
+  if (!params.length) {
+    return ''
+  }
+  return `${searchIndex < href.length - 1 ? '&' : ''}${params.join('&')}`
+}
+
 /**
  * Create a hash-based history implementation.
  * Useful for static hosts or environments without server URL rewriting.
@@ -614,8 +638,9 @@ export function createHashHistory(opts?: { window?: any }): RouterHistory {
       if (hashIndex < 0) {
         hashIndex = hash.length
       }
+      const href = hash ? hash.slice(1, hashIndex) : '/'
       return parseHref(
-        `${hash ? hash.slice(1, hashIndex) : '/'}${win.location.search}${hash.slice(hashIndex)}`,
+        `${href}${outerSearch(href, win.location.search)}${hash.slice(hashIndex)}`,
         win.history.state,
       )
     },
