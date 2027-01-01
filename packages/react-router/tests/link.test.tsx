@@ -1,4 +1,5 @@
 import React from 'react'
+import { flushSync } from 'react-dom'
 import { renderToString } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest'
 import {
@@ -51,13 +52,17 @@ import type { RouterHistory } from '../src'
 
 const ioObserveMock = vi.fn()
 const ioDisconnectMock = vi.fn()
+const ioUnobserveMock = vi.fn()
 let ioCallback: IntersectionObserverCallback
+const ioEntry = (target: Element, isIntersecting: boolean) =>
+  ({ target, isIntersecting }) as unknown as IntersectionObserverEntry
 let history: RouterHistory
 
 beforeEach(() => {
   const io = getIntersectionObserverMock({
     observe: ioObserveMock,
     disconnect: ioDisconnectMock,
+    unobserve: ioUnobserveMock,
     onCreate: (callback) => {
       ioCallback = callback
     },
@@ -5317,7 +5322,7 @@ describe('Link', () => {
     },
   )
 
-  test('Router.preload="viewport", should trigger the IntersectionObserver\'s observe and disconnect methods', async () => {
+  test('Router.preload="viewport", should observe the link and unobserve it on cleanup', async () => {
     const rootRoute = createRootRoute()
     const RouteComponent = () => {
       const [count, setCount] = React.useState(0)
@@ -5350,8 +5355,7 @@ describe('Link', () => {
     expect(ioObserveMock).toBeCalled()
     expect(ioObserveMock).toBeCalledTimes(2) // since React.StrictMode is enabled it double renders
 
-    expect(ioDisconnectMock).toBeCalled()
-    expect(ioDisconnectMock).toBeCalledTimes(1) // since React.StrictMode is enabled it should have disconnected
+    expect(ioUnobserveMock).toBeCalledTimes(1) // since React.StrictMode is enabled it should have unobserved
 
     const output = screen.getByRole('status')
     expect(output).toHaveTextContent('0')
@@ -5362,7 +5366,7 @@ describe('Link', () => {
       expect(output).toHaveTextContent('1')
     })
     expect(ioObserveMock).toBeCalledTimes(2) // it should not observe again
-    expect(ioDisconnectMock).toBeCalledTimes(1) // it should not disconnect again
+    expect(ioUnobserveMock).toBeCalledTimes(1) // it should not unobserve again
   })
 
   test('Link.preload="viewport" should respect preloadDelay', async () => {
@@ -5485,6 +5489,512 @@ describe('Link', () => {
     fireEvent.mouseLeave(intentLink)
     await vi.advanceTimersByTimeAsync(50)
     expect(preloadRouteSpy).toHaveBeenCalledTimes(2)
+  })
+
+  test('Link.preload="viewport" should share one observer per router and use each link\'s final entry', async () => {
+    const rootRoute = createRootRoute()
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: () => (
+        <>
+          <Link to="/about" preload="viewport">
+            About Link
+          </Link>
+          <Link to="/other" preload="viewport">
+            Other Link
+          </Link>
+        </>
+      ),
+    })
+    const aboutRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/about',
+    })
+    const otherRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/other',
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute, aboutRoute, otherRoute]),
+      history,
+      defaultPreloadDelay: 0,
+    })
+    const preloadRouteSpy = vi.spyOn(router, 'preloadRoute')
+
+    render(<RouterProvider router={router} />)
+
+    const aboutLink = await screen.findByRole('link', { name: 'About Link' })
+    const otherLink = screen.getByRole('link', { name: 'Other Link' })
+
+    // Without a delay, a link that leaves again in the same batch must not
+    // preload: only its final entry counts.
+    ioCallback(
+      [
+        ioEntry(aboutLink, true),
+        ioEntry(otherLink, true),
+        ioEntry(aboutLink, false),
+      ],
+      {} as IntersectionObserver,
+    )
+    expect(preloadRouteSpy).toHaveBeenCalledOnce()
+    expect(preloadRouteSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ to: '/other' }),
+    )
+
+    // Leaving and re-entering within one batch is a new entry.
+    preloadRouteSpy.mockClear()
+    ioCallback(
+      [ioEntry(otherLink, false), ioEntry(otherLink, true)],
+      {} as IntersectionObserver,
+    )
+    expect(preloadRouteSpy).toHaveBeenCalledOnce()
+  })
+
+  test('Link.preload="viewport" should drop entries queued before its link is watched again', async () => {
+    const rootRoute = createRootRoute()
+    const RouteComponent = () => {
+      const [to, setTo] = React.useState<'/about' | '/other'>('/about')
+      return (
+        <>
+          <button onClick={() => setTo('/other')}>Change destination</button>
+          <Link to={to} preload="viewport">
+            Viewport Link
+          </Link>
+        </>
+      )
+    }
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: RouteComponent,
+    })
+    const aboutRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/about',
+    })
+    const otherRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/other',
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute, aboutRoute, otherRoute]),
+      history,
+      defaultPreloadDelay: 0,
+    })
+    const preloadRouteSpy = vi.spyOn(router, 'preloadRoute')
+
+    render(<RouterProvider router={router} />)
+
+    const viewportLink = await screen.findByRole('link', {
+      name: 'Viewport Link',
+    })
+    const firstCallback = ioCallback
+    fireEvent.click(screen.getByRole('button', { name: 'Change destination' }))
+    expect(viewportLink).toHaveAttribute('href', '/other')
+
+    // An entry the first observer queued before the change arrives late.
+    firstCallback([ioEntry(viewportLink, true)], {} as IntersectionObserver)
+    expect(preloadRouteSpy).not.toHaveBeenCalled()
+
+    ioCallback([ioEntry(viewportLink, true)], {} as IntersectionObserver)
+    expect(preloadRouteSpy).toHaveBeenCalledOnce()
+    expect(preloadRouteSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ to: '/other' }),
+    )
+  })
+
+  test('Link.preload="viewport" should keep other links\' entries when a link is watched again', async () => {
+    const rootRoute = createRootRoute()
+    const RouteComponent = () => {
+      const [to, setTo] = React.useState<'/about' | '/next'>('/about')
+      const [showAbout, setShowAbout] = React.useState(true)
+      return (
+        <>
+          <button onClick={() => setTo('/next')}>Change destination</button>
+          <button onClick={() => setShowAbout(false)}>Hide</button>
+          {showAbout && (
+            <Link to={to} preload="viewport">
+              About Link
+            </Link>
+          )}
+          <Link to="/other" preload="viewport">
+            Other Link
+          </Link>
+        </>
+      )
+    }
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: RouteComponent,
+    })
+    const routes = ['/about', '/next', '/other'].map((path) =>
+      createRoute({ getParentRoute: () => rootRoute, path }),
+    )
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute, ...routes]),
+      history,
+      defaultPreloadDelay: 0,
+    })
+    const preloadRouteSpy = vi.spyOn(router, 'preloadRoute')
+
+    render(<RouterProvider router={router} />)
+
+    const aboutLink = await screen.findByRole('link', { name: 'About Link' })
+    const otherLink = screen.getByRole('link', { name: 'Other Link' })
+    const firstCallback = ioCallback
+    fireEvent.click(screen.getByRole('button', { name: 'Change destination' }))
+    expect(ioCallback).not.toBe(firstCallback)
+
+    // The first observer still reports the other link, but no longer the
+    // link watched again.
+    firstCallback(
+      [
+        ioEntry(otherLink, false),
+        ioEntry(aboutLink, true),
+        ioEntry(otherLink, true),
+      ],
+      {} as IntersectionObserver,
+    )
+    expect(preloadRouteSpy).toHaveBeenCalledOnce()
+    expect(preloadRouteSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ to: '/other' }),
+    )
+
+    preloadRouteSpy.mockClear()
+    ioCallback([ioEntry(aboutLink, true)], {} as IntersectionObserver)
+    expect(preloadRouteSpy).toHaveBeenCalledOnce()
+    expect(preloadRouteSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ to: '/next' }),
+    )
+
+    preloadRouteSpy.mockClear()
+    const secondCallback = ioCallback
+    fireEvent.click(screen.getByRole('button', { name: 'Hide' }))
+    expect(ioUnobserveMock).toHaveBeenLastCalledWith(aboutLink)
+    secondCallback([ioEntry(aboutLink, false)], {} as IntersectionObserver)
+    secondCallback([ioEntry(aboutLink, true)], {} as IntersectionObserver)
+    expect(preloadRouteSpy).not.toHaveBeenCalled()
+  })
+
+  test('Link.preload="viewport" should share one new observer between links watched again together', async () => {
+    const rootRoute = createRootRoute()
+    const RouteComponent = () => {
+      const [suffix, setSuffix] = React.useState('a')
+      return (
+        <>
+          <button onClick={() => setSuffix('b')}>Change destinations</button>
+          {['1', '2', '3'].map((id) => (
+            <Link
+              key={id}
+              to="/items/$id"
+              params={{ id: id + suffix }}
+              preload="viewport"
+            >
+              {`Item ${id}`}
+            </Link>
+          ))}
+          <Link to="/other" preload="viewport">
+            Other Link
+          </Link>
+        </>
+      )
+    }
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: RouteComponent,
+    })
+    const itemRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/items/$id',
+    })
+    const otherRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/other',
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute, itemRoute, otherRoute]),
+      history,
+      defaultPreloadDelay: 0,
+    })
+    const preloadRouteSpy = vi.spyOn(router, 'preloadRoute')
+
+    render(<RouterProvider router={router} />)
+
+    const otherLink = await screen.findByRole('link', { name: 'Other Link' })
+    const firstCallback = ioCallback
+    fireEvent.click(screen.getByRole('button', { name: 'Change destinations' }))
+    const items = ['1', '2', '3'].map((id) =>
+      screen.getByRole('link', { name: `Item ${id}` }),
+    )
+
+    // The newest observer reports every link watched again in the commit.
+    ioCallback(
+      items.map((item) => ioEntry(item, true)),
+      {} as IntersectionObserver,
+    )
+    expect(preloadRouteSpy).toHaveBeenCalledTimes(3)
+    for (const id of ['1b', '2b', '3b']) {
+      expect(preloadRouteSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ params: { id } }),
+      )
+    }
+
+    // The link that stayed keeps its observer.
+    preloadRouteSpy.mockClear()
+    firstCallback([ioEntry(otherLink, true)], {} as IntersectionObserver)
+    expect(preloadRouteSpy).toHaveBeenCalledOnce()
+    expect(preloadRouteSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ to: '/other' }),
+    )
+  })
+
+  test('Link.preload="viewport" should skip a link unmounted while a batch is delivered', async () => {
+    const rootRoute = createRootRoute()
+    let hideOther!: () => void
+    const RouteComponent = () => {
+      const [showOther, setShowOther] = React.useState(true)
+      hideOther = () => setShowOther(false)
+      return (
+        <>
+          <Link to="/about" preload="viewport">
+            About Link
+          </Link>
+          {showOther && (
+            <Link to="/other" preload="viewport">
+              Other Link
+            </Link>
+          )}
+        </>
+      )
+    }
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: RouteComponent,
+    })
+    const aboutRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/about',
+    })
+    const otherRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/other',
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute, aboutRoute, otherRoute]),
+      history,
+      defaultPreloadDelay: 0,
+    })
+    const preloadRouteSpy = vi
+      .spyOn(router, 'preloadRoute')
+      .mockImplementation(async () => {
+        flushSync(hideOther)
+        return undefined
+      })
+
+    render(<RouterProvider router={router} />)
+
+    const aboutLink = await screen.findByRole('link', { name: 'About Link' })
+    const otherLink = screen.getByRole('link', { name: 'Other Link' })
+    ioCallback(
+      [ioEntry(aboutLink, true), ioEntry(otherLink, true)],
+      {} as IntersectionObserver,
+    )
+    expect(otherLink).not.toBeInTheDocument()
+    await Promise.resolve()
+    expect(preloadRouteSpy).toHaveBeenCalledOnce()
+    expect(preloadRouteSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ to: '/about' }),
+    )
+  })
+
+  test('Link.preload="viewport" should watch an element shared by two links independently', async () => {
+    const rootRoute = createRootRoute()
+    const RouteComponent = () => {
+      const [outerPreload, setOuterPreload] = React.useState<
+        'viewport' | false
+      >(false)
+      const outer = useLinkProps({ to: '/about', preload: outerPreload })
+      return (
+        <>
+          <button onClick={() => setOuterPreload('viewport')}>
+            Enable outer
+          </button>
+          <button onClick={() => setOuterPreload(false)}>Disable outer</button>
+          <Link to="/other" preload="viewport" ref={outer.ref}>
+            Shared Link
+          </Link>
+        </>
+      )
+    }
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: RouteComponent,
+    })
+    const aboutRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/about',
+    })
+    const otherRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/other',
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute, aboutRoute, otherRoute]),
+      history,
+      defaultPreloadDelay: 0,
+    })
+    const preloadRouteSpy = vi.spyOn(router, 'preloadRoute')
+
+    render(<RouterProvider router={router} />)
+
+    const sharedLink = await screen.findByRole('link', { name: 'Shared Link' })
+    const innerCallback = ioCallback
+    innerCallback([ioEntry(sharedLink, true)], {} as IntersectionObserver)
+    expect(preloadRouteSpy).toHaveBeenCalledOnce()
+    expect(preloadRouteSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ to: '/other' }),
+    )
+
+    // A second link on the element gets its own observation and initial
+    // report, and leaves the first link's queued entries alone.
+    preloadRouteSpy.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'Enable outer' }))
+    expect(ioCallback).not.toBe(innerCallback)
+    expect(ioObserveMock).toHaveBeenLastCalledWith(sharedLink)
+    ioCallback([ioEntry(sharedLink, true)], {} as IntersectionObserver)
+    expect(preloadRouteSpy).toHaveBeenCalledOnce()
+    expect(preloadRouteSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ to: '/about' }),
+    )
+
+    preloadRouteSpy.mockClear()
+    const outerCallback = ioCallback
+    fireEvent.click(screen.getByRole('button', { name: 'Disable outer' }))
+    outerCallback([ioEntry(sharedLink, false)], {} as IntersectionObserver)
+    outerCallback([ioEntry(sharedLink, true)], {} as IntersectionObserver)
+    expect(preloadRouteSpy).not.toHaveBeenCalled()
+    innerCallback(
+      [ioEntry(sharedLink, false), ioEntry(sharedLink, true)],
+      {} as IntersectionObserver,
+    )
+    expect(preloadRouteSpy).toHaveBeenCalledOnce()
+    expect(preloadRouteSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ to: '/other' }),
+    )
+  })
+
+  test('Link.preload="viewport" should cancel a pending preload when its destination changes', async () => {
+    const rootRoute = createRootRoute()
+    const RouteComponent = () => {
+      const [to, setTo] = React.useState<'/about' | '/other'>('/about')
+      return (
+        <>
+          <button onClick={() => setTo('/other')}>Change destination</button>
+          <Link to={to} preload="viewport" preloadDelay={50}>
+            Viewport Link
+          </Link>
+        </>
+      )
+    }
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: RouteComponent,
+    })
+    const aboutRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/about',
+    })
+    const otherRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/other',
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute, aboutRoute, otherRoute]),
+      history,
+    })
+    const preloadRouteSpy = vi.spyOn(router, 'preloadRoute')
+
+    render(<RouterProvider router={router} />)
+
+    const viewportLink = await screen.findByRole('link', {
+      name: 'Viewport Link',
+    })
+    vi.useFakeTimers()
+    ioCallback([ioEntry(viewportLink, true)], {} as IntersectionObserver)
+    await vi.advanceTimersByTimeAsync(49)
+    fireEvent.click(screen.getByRole('button', { name: 'Change destination' }))
+    await vi.advanceTimersByTimeAsync(100)
+    expect(preloadRouteSpy).not.toHaveBeenCalled()
+  })
+
+  test('Link.preload="viewport" should keep the observers of independent routers apart', async () => {
+    const createApp = (name: string) => {
+      const rootRoute = createRootRoute({
+        component: () => (
+          <Link to="/about" preload="viewport">
+            {name}
+          </Link>
+        ),
+      })
+      const aboutRoute = createRoute({
+        getParentRoute: () => rootRoute,
+        path: '/about',
+      })
+      const router = createRouter({
+        routeTree: rootRoute.addChildren([aboutRoute]),
+        history: createMemoryHistory(),
+        defaultPreloadDelay: 0,
+      })
+      return [router, vi.spyOn(router, 'preloadRoute')] as const
+    }
+    const [firstRouter, firstPreload] = createApp('First Link')
+    render(<RouterProvider router={firstRouter} />)
+    const firstLink = await screen.findByRole('link', { name: 'First Link' })
+    const firstCallback = ioCallback
+    const [secondRouter, secondPreload] = createApp('Second Link')
+    render(<RouterProvider router={secondRouter} />)
+    const secondLink = await screen.findByRole('link', { name: 'Second Link' })
+
+    // An observer reports only its own router's links.
+    firstCallback([ioEntry(secondLink, true)], {} as IntersectionObserver)
+    expect(secondPreload).not.toHaveBeenCalled()
+    ioCallback([ioEntry(secondLink, true)], {} as IntersectionObserver)
+    expect(secondPreload).toHaveBeenCalledOnce()
+    firstCallback([ioEntry(firstLink, true)], {} as IntersectionObserver)
+    expect(firstPreload).toHaveBeenCalledOnce()
+  })
+
+  test('Link.preload="viewport" should render without IntersectionObserver', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined)
+    const rootRoute = createRootRoute({
+      component: () => (
+        <Link to="/about" preload="viewport">
+          Viewport Link
+        </Link>
+      ),
+    })
+    const aboutRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/about',
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([aboutRoute]),
+      history,
+    })
+
+    const { unmount } = render(<RouterProvider router={router} />)
+
+    expect(
+      await screen.findByRole('link', { name: 'Viewport Link' }),
+    ).toHaveAttribute('href', '/about')
+    unmount()
+    expect(router.stores._watchViewport).toBeUndefined()
   })
 
   test('Link.preload="viewport" should cancel and use new link options after they change', async () => {

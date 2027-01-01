@@ -24,6 +24,7 @@ import type {
   RoutePaths,
 } from '@tanstack/router-core'
 import type { ReactNode } from 'react'
+import type { ViewportWatcher } from './matchContext'
 import type {
   ValidateLinkOptions,
   ValidateLinkOptionsArray,
@@ -392,29 +393,18 @@ export function useLinkProps<
       innerRef.current &&
       typeof IntersectionObserver === 'function'
     ) {
-      let active = true
-      const observer = new IntersectionObserver(
-        (entries) => {
-          // A queued observer notification can arrive after disconnect().
-          if (active) {
-            const isIntersecting = entries.pop()?.isIntersecting
-            if (isIntersecting) {
-              if (preloadDelay) {
-                startPreload()
-              } else {
-                innerRef.preload!()
-              }
-            } else if (isIntersecting === false) {
-              cancel()
-            }
-          }
-        },
-        { rootMargin: '100px' },
-      )
-      observer.observe(innerRef.current)
+      const unwatch = (router.stores._watchViewport ??=
+        createViewportWatcher())(innerRef.current, (isIntersecting) => {
+        if (!isIntersecting) {
+          cancel()
+        } else if (preloadDelay) {
+          startPreload()
+        } else {
+          innerRef.preload!()
+        }
+      })
       return () => {
-        active = false
-        observer.disconnect()
+        unwatch()
         cancel()
       }
     }
@@ -645,6 +635,77 @@ type LinkRef = React.RefObject<Element | null> & {
   t?: ReturnType<typeof setTimeout>
   r?: boolean
 }
+// A viewport handler and the final entry of a batch awaiting delivery to it.
+type ViewportRegistration = [
+  onChange: (isIntersecting: boolean) => void,
+  entry?: IntersectionObserverEntry,
+]
+// An observer, the registration of each element it has watched, and how many
+// elements it observes.
+type ViewportObserver = [
+  IntersectionObserver,
+  WeakMap<Element, ViewportRegistration | undefined>,
+  number,
+]
+
+// Like one observer per link, a link sees only its final entry of a batch.
+// Created outside a watch so the callback can't retain a watched element.
+function createViewportObserver(): ViewportObserver {
+  const registrations: ViewportObserver[1] = new WeakMap()
+  return [
+    new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          const registration = registrations.get(entry.target)
+          if (registration) {
+            registration[1] = entry
+          }
+        })
+        entries.forEach((entry) => {
+          const registration = registrations.get(entry.target)
+          const final = registration?.[1]
+          if (final) {
+            registration[1] = undefined
+            registration[0](final.isIntersecting)
+          }
+        })
+      },
+      { rootMargin: '100px' },
+    ),
+    registrations,
+    0,
+  ]
+}
+
+// The viewport links of a router share observers. `unobserve` keeps entries
+// already queued for an element, so each watch uses an observer that has never
+// watched its element: a link watched again, or a second link on the same
+// element, gets its own initial report and none of the earlier entries.
+function createViewportWatcher(): ViewportWatcher {
+  let current: ViewportObserver | undefined
+  return (element, onChange) => {
+    if (!current || current[1].has(element)) {
+      current = createViewportObserver()
+    }
+    const owner = current
+    const registration: ViewportRegistration = [onChange]
+    owner[1].set(element, registration)
+    owner[2]++
+    owner[0].observe(element)
+    return () => {
+      // The key stays, marking the element as watched by this observer.
+      owner[1].set(element, undefined)
+      registration[1] = undefined
+      owner[0].unobserve(element)
+      // An observer without elements can still hold queued entries, and with
+      // them removed elements; new watches use a fresh one instead.
+      if (!--owner[2] && owner === current) {
+        current = undefined
+      }
+    }
+  }
+}
+
 export const composeHandlers = (
   first: React.EventHandler<any> | undefined,
   second: React.EventHandler<any>,
