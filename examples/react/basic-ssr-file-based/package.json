@@ -7,13 +7,14 @@
     "build": "npm run build:client && npm run build:server",
     "build:client": "vite build",
     "build:server": "vite build --ssr",
-    "serve": "NODE_ENV=production node server",
+    "serve": "cross-env NODE_ENV=production node server",
     "debug": "node --inspect-brk server"
   },
   "dependencies": {
     "@tanstack/react-router": "^1.172.1",
     "@tanstack/router-plugin": "^1.170.3",
     "compression": "^1.8.0",
+    "cross-env": "^10.0.0",
     "express": "^5.2.1",
     "get-port": "^7.1.0",
     "node-fetch": "^3.3.2",

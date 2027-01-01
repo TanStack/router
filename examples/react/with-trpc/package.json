@@ -7,7 +7,7 @@
     "build": "pnpm run build:server && pnpm run build:client",
     "build:client": "vite build && tsc --noEmit",
     "build:server": "vite build --mode server",
-    "start": "NODE_ENV=production node dist/server/server.js"
+    "start": "cross-env NODE_ENV=production node dist/server/server.js"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.2.2",
@@ -16,6 +16,7 @@
     "@tanstack/router-plugin": "^1.170.3",
     "@trpc/client": "^11.4.3",
     "@trpc/server": "^11.4.3",
+    "cross-env": "^10.0.0",
     "express": "^5.2.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",

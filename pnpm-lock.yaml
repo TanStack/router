@@ -9070,6 +9070,9 @@ importers:
       compression:
         specifier: ^1.8.0
         version: 1.8.0(supports-color@10.2.2)
+      cross-env:
+        specifier: ^10.0.0
+        version: 10.0.0
       express:
         specifier: ^5.2.1
         version: 5.2.1(supports-color@10.2.2)
@@ -9122,6 +9125,9 @@ importers:
       compression:
         specifier: ^1.8.0
         version: 1.8.0(supports-color@10.2.2)
+      cross-env:
+        specifier: ^10.0.0
+        version: 10.0.0
       express:
         specifier: ^5.2.1
         version: 5.2.1(supports-color@10.2.2)
@@ -10612,6 +10618,9 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^6.0.1
         version: 6.0.1(@rolldown/plugin-babel@0.2.3(@babel/core@7.29.7(supports-color@10.2.2))(rolldown@1.5.1)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0)))(babel-plugin-react-compiler@1.0.0)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))
+      cross-env:
+        specifier: ^10.0.0
+        version: 10.0.0
       jsdom:
         specifier: ^27.0.0
         version: 27.0.0(supports-color@10.2.2)
@@ -10887,6 +10896,9 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^6.0.1
         version: 6.0.1(@rolldown/plugin-babel@0.2.3(@babel/core@7.29.7(supports-color@10.2.2))(rolldown@1.5.1)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0)))(babel-plugin-react-compiler@1.0.0)(vite@8.3.8(@types/node@25.0.9)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.97.2)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0))
+      cross-env:
+        specifier: ^10.0.0
+        version: 10.0.0
       tailwindcss:
         specifier: ^4.2.2
         version: 4.2.2
@@ -11989,6 +12001,9 @@ importers:
       '@trpc/server':
         specifier: ^11.4.3
         version: 11.4.3(@typescript/typescript6@6.0.2)
+      cross-env:
+        specifier: ^10.0.0
+        version: 10.0.0
       express:
         specifier: ^5.2.1
         version: 5.2.1(supports-color@10.2.2)
@@ -12056,6 +12071,9 @@ importers:
       '@trpc/tanstack-react-query':
         specifier: ^11.4.3
         version: 11.4.3(@tanstack/react-query@5.102.0(react@19.3.1))(@trpc/client@11.4.3(@trpc/server@11.4.3(@typescript/typescript6@6.0.2))(@typescript/typescript6@6.0.2))(@trpc/server@11.4.3(@typescript/typescript6@6.0.2))(@typescript/typescript6@6.0.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      cross-env:
+        specifier: ^10.0.0
+        version: 10.0.0
       express:
         specifier: ^5.2.1
         version: 5.2.1(supports-color@10.2.2)
@@ -12474,6 +12492,9 @@ importers:
       compression:
         specifier: ^1.8.0
         version: 1.8.0(supports-color@10.2.2)
+      cross-env:
+        specifier: ^10.0.0
+        version: 10.0.0
       express:
         specifier: ^5.2.1
         version: 5.2.1(supports-color@10.2.2)
@@ -12520,6 +12541,9 @@ importers:
       compression:
         specifier: ^1.8.0
         version: 1.8.0(supports-color@10.2.2)
+      cross-env:
+        specifier: ^10.0.0
+        version: 10.0.0
       express:
         specifier: ^5.2.1
         version: 5.2.1(supports-color@10.2.2)
@@ -13421,6 +13445,9 @@ importers:
       '@typescript/native':
         specifier: npm:typescript@^7.0.2
         version: typescript@7.1.2
+      cross-env:
+        specifier: ^10.0.0
+        version: 10.0.0
       jsdom:
         specifier: ^27.0.0
         version: 27.0.0(supports-color@10.2.2)
@@ -13617,6 +13644,9 @@ importers:
       '@typescript/native':
         specifier: npm:typescript@^7.0.2
         version: typescript@7.1.2
+      cross-env:
+        specifier: ^10.0.0
+        version: 10.0.0
       tailwindcss:
         specifier: ^4.2.2
         version: 4.2.2
@@ -14303,6 +14333,9 @@ importers:
       '@trpc/server':
         specifier: ^11.4.3
         version: 11.4.3(@typescript/typescript6@6.0.2)
+      cross-env:
+        specifier: ^10.0.0
+        version: 10.0.0
       express:
         specifier: ^5.2.1
         version: 5.2.1(supports-color@10.2.2)
