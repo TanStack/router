@@ -186,6 +186,8 @@ export function createAppRouter() {
 
 This is the recommended pattern. The loader queries data before render (no loading flash), using `staleTime: 'static'` to reuse cached data without a stale refetch. The component subscribes to the cache for updates.
 
+With `staleTime: 'static'`, `invalidateQueries` does not make the next loader call refetch unless a component is observing the query. For loader-only queries (e.g. an auth check in `beforeLoad`), use `staleTime: Infinity` instead.
+
 ```tsx
 // src/routes/posts.tsx
 import { queryOptions, useSuspenseQuery } from '@tanstack/react-query'
@@ -433,7 +435,7 @@ TanStack Router has its own SWR cache (`staleTime`, `gcTime`, `defaultPreloadSta
 
 - Set `defaultPreloadStaleTime: 0` to prevent Router's cache from short-circuiting Query's freshness logic
 - Router's `staleTime`/`gcTime` still apply to the loader return value. For pure Query patterns, return nothing from the loader (just a static `query` for the side effect) and read data exclusively from `useSuspenseQuery`
-- `router.invalidate()` re-runs loaders (which call `query` with `staleTime: 'static'`), so the cached Query data remains the freshness authority
+- `router.invalidate()` re-runs loaders but does not invalidate the Query cache. For loader-only data that should refresh on demand, use `staleTime: Infinity` in the loader and await `queryClient.invalidateQueries({ queryKey })` before calling `router.invalidate()`.
 
 ## Cross-References
 
