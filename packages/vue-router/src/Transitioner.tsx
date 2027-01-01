@@ -21,6 +21,7 @@ export function useTransitionerSetup() {
   Vue.onMounted(() => {
     Vue.onUnmounted(router.history.subscribe(router.load))
 
+    router.updateLatestLocation()
     const nextLocation = router.buildLocation({
       to: router.latestLocation.pathname,
       search: true,

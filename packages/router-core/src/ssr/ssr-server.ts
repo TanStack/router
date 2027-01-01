@@ -549,6 +549,9 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
       const dehydratedRouter: DehydratedRouter = {
         manifest: manifestToDehydrate,
         matches,
+        href: isShell
+          ? undefined
+          : encodeURIComponent(router.stores.location.get().publicHref),
       }
       const dehydrate = router.options.dehydrate
       const dehydratedData = dehydrate
