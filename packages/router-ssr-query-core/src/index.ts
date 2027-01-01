@@ -96,7 +96,7 @@ export function setupCoreRouterSsrQueryIntegration<TRouter extends AnyRouter>({
       ],
     }
 
-    router.options.dehydrate = async (): Promise<
+    const dehydrate = async (): Promise<
       DehydratedRouterQueryState | undefined
     > => {
       let originalDehydrated: Awaited<
@@ -221,6 +221,9 @@ export function setupCoreRouterSsrQueryIntegration<TRouter extends AnyRouter>({
         },
       }
     }
+    // Not `options.dehydrate = dehydrate`: V8 would keep the function, and the
+    // whole request with it, until the next major garbage collection.
+    Object.assign(router.options, { dehydrate })
     return
   }
   const originalHydrate = router.options.hydrate
