@@ -1,6 +1,7 @@
 # Nx's own `linux-medium-js` template with two differences. It has no caches,
 # because installing from the registry is as fast. And it installs only headless
-# Chromium, the one browser our tests use, where Nx's downloads all of them.
+# Chromium, where Nx's downloads all browsers. The few tests that need Firefox or
+# WebKit install them in their own task, see e2e/AGENTS.md.
 # Compare with upstream when updating the pinned steps:
 # https://github.com/nrwl/nx-cloud-workflows/blob/main/launch-templates/linux.yaml
 launch-templates:

@@ -1,14 +1,13 @@
-# Playwright E2E Inference (Modes + Shards)
+# Playwright E2E Inference (Modes, Shards, and Browsers)
 
 Use `scripts/nx/playwright-plugin.ts` to infer Playwright e2e targets from
 `package.json` metadata.
 
 The plugin supports two metadata styles:
 
-- `nx.metadata.playwrightModes` (recommended)
-- `nx.metadata.playwrightShards` (legacy, still supported)
-
-When `playwrightModes` is present, it takes precedence.
+- `nx.metadata.playwrightModes` for apps that run in several modes
+- `nx.metadata.playwrightBrowsers` for apps without modes that run in several
+  browsers, see [section 7](#7-run-tests-in-several-browsers)
 
 ## 1. Configure `playwrightModes` in `package.json`
 
@@ -170,19 +169,45 @@ pnpm nx run tanstack-react-start-e2e-basic:test:e2e--vite-spa--shard-1-of-4
 pnpm nx run tanstack-react-start-e2e-basic:test:e2e
 ```
 
-## Legacy fallback: `playwrightShards`
+## 7. Run tests in several browsers
 
-If `playwrightModes` is not configured, the plugin still supports:
+Use other browsers only for tests of something that browsers do differently.
+List all browsers in `package.json`, and don't add a `test:e2e` script:
 
 ```json
 {
   "nx": {
     "metadata": {
-      "playwrightShards": 6
+      "playwrightBrowsers": ["chromium", "firefox", "webkit"]
     }
   }
 }
 ```
 
-This generates legacy shard targets under `test:e2e--shard-...` plus a parent
-`test:e2e` target.
+This generates one target per browser, for example `test:e2e--firefox`, plus a
+parent `test:e2e` target. On CI, the browsers can run at the same time on
+different agents.
+
+`playwright.config.ts` needs a project with the name of each browser. Its
+`testMatch` selects the test files for this browser. Nx never runs a project that
+is missing in `package.json`:
+
+```ts
+projects: [
+  { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+  {
+    name: 'firefox',
+    testMatch: 'missing-chunk.spec.ts',
+    use: { ...devices['Desktop Firefox'] },
+  },
+  {
+    name: 'webkit',
+    testMatch: 'missing-chunk.spec.ts',
+    use: { ...devices['Desktop Safari'] },
+  },
+],
+```
+
+CI agents have only Chromium. The other targets install their browser if it is
+missing. The install is part of the test task, so only the agent that runs the
+tests downloads the browser, and only when Nx has no cached result.

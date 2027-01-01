@@ -27,17 +27,23 @@ function createNodesInternal(
     name?: string
     nx?: {
       metadata?: {
-        playwrightShards?: number
+        playwrightBrowsers?: Array<string>
         playwrightModes?: Array<RawPlaywrightModeMetadata>
       }
     }
   }>(configFilePath)
   const root = dirname(configFilePath)
   const packageName = projectConfiguration.name ?? root
-  const playwrightModes =
-    projectConfiguration.nx?.metadata?.playwrightModes ?? []
+  const { playwrightBrowsers, playwrightModes = [] } =
+    projectConfiguration.nx?.metadata ?? {}
 
   if (playwrightModes.length > 0) {
+    if (playwrightBrowsers) {
+      throw new Error(
+        `[Playwright Sharding Plugin] ${packageName} has playwrightModes, which don't support playwrightBrowsers.`,
+      )
+    }
+
     const { targets, targetGroupEntries } = buildModeTargets(
       root,
       packageName,
@@ -59,7 +65,7 @@ function createNodesInternal(
     }
   }
 
-  if (!projectConfiguration.nx?.metadata?.playwrightShards) {
+  if (!playwrightBrowsers) {
     return {
       projects: {
         [root]: {},
@@ -67,9 +73,9 @@ function createNodesInternal(
     }
   }
 
-  const { targets, targetGroupEntries } = buildShardedTargets(
+  const { targets, targetGroupEntries } = buildBrowserTargets(
     root,
-    projectConfiguration.nx.metadata.playwrightShards,
+    validateBrowsers(playwrightBrowsers),
   )
   // Project configuration to be merged into the rest of the Nx configuration
   return {
@@ -102,9 +108,11 @@ const BUILD_INPUTS: TargetConfiguration['inputs'] = [
 
 const PLAYWRIGHT_TOOLCHAINS = ['vite', 'rsbuild'] as const
 const PLAYWRIGHT_MODES = ['ssr', 'spa', 'prerender', 'preview'] as const
+const PLAYWRIGHT_BROWSERS = ['chromium', 'firefox', 'webkit'] as const
 
 type PlaywrightToolchain = (typeof PLAYWRIGHT_TOOLCHAINS)[number]
 type PlaywrightMode = (typeof PLAYWRIGHT_MODES)[number]
+type PlaywrightBrowser = (typeof PLAYWRIGHT_BROWSERS)[number]
 
 const PLAYWRIGHT_BUILD_COMMANDS: Record<PlaywrightToolchain, string> = {
   vite: 'vite build && tsc --noEmit',
@@ -393,64 +401,73 @@ function buildModeTargets(
   }
 }
 
-function buildShardedTargets(
+function validateBrowsers(browsers: Array<string>): Array<PlaywrightBrowser> {
+  if (
+    browsers.length === 0 ||
+    !browsers.every((browser) =>
+      PLAYWRIGHT_BROWSERS.includes(browser as PlaywrightBrowser),
+    )
+  ) {
+    throw new Error(
+      `[Playwright Sharding Plugin] Invalid playwrightBrowsers: ${JSON.stringify(browsers)}. ` +
+        `Supported browsers: ${PLAYWRIGHT_BROWSERS.join(', ')}.`,
+    )
+  }
+
+  return browsers as Array<PlaywrightBrowser>
+}
+
+function buildBrowserTargets(
   projectRoot: string,
-  shardCount: number,
+  browsers: Array<PlaywrightBrowser>,
 ): {
   targets: Record<string, TargetConfiguration>
   targetGroupEntries: Array<string>
 } {
   const targets: Record<string, TargetConfiguration> = {}
-  const targetGroup: Array<string> = []
 
-  // Create individual shard targets
-  for (let shardIndex = 1; shardIndex <= shardCount; shardIndex++) {
-    const shardTargetName = `${CI_TARGET_NAME}--shard-${shardIndex}-of-${shardCount}`
+  for (const browser of browsers) {
+    const outputDir = `test-results/${browser}`
+    const testCommand = `playwright test --project=${browser} --output=${outputDir}`
 
-    targets[shardTargetName] = {
+    targets[`${CI_TARGET_NAME}${MODE_TARGET_SEPARATOR}${browser}`] = {
       executor: 'nx:run-commands',
       options: {
-        command: `playwright test --project=chromium --shard=${shardIndex}/${shardCount}`,
+        // CI agents have only Chromium. The install isn't a task of its own,
+        // because Nx Cloud hands an uncached task to every idle agent.
+        command:
+          browser === 'chromium'
+            ? testCommand
+            : `playwright install ${browser} && ${testCommand}`,
         cwd: projectRoot,
+        // Keeps the browsers of other Playwright versions on this machine.
+        env: { PLAYWRIGHT_SKIP_BROWSER_GC: '1' },
       },
       parallelism: false,
       cache: true,
       inputs: TEST_INPUTS,
-      dependsOn: [`^build`, 'build'],
+      outputs: [`{projectRoot}/${outputDir}`],
+      dependsOn: ['^build', 'build'],
       metadata: {
         technologies: ['playwright'],
-        description: `Run Playwright shard ${shardIndex} of ${shardCount}`,
-        help: {
-          command: `npx playwright run --help`,
-          example: {
-            options: {
-              shard: `${shardIndex}/${shardCount}`,
-            },
-          },
-        },
+        description: `Run Playwright tests in ${browser}`,
       },
     }
-
-    targetGroup.push(shardTargetName)
   }
 
-  // Create the parent CI target that depends on merge (which itself depends on all shards)
   targets[CI_TARGET_NAME] = {
     executor: 'nx:noop',
     cache: true,
     inputs: TEST_INPUTS,
-    dependsOn: targetGroup.map((shardTargetName) => ({
-      target: shardTargetName,
+    dependsOn: Object.keys(targets).map((target) => ({
+      target,
       params: 'forward' as const,
     })),
     metadata: {
       technologies: ['playwright'],
-      description: `Run all Playwright shards (${shardCount} shards)`,
+      description: `Run Playwright tests in ${browsers.join(', ')}`,
     },
   }
 
-  return {
-    targets,
-    targetGroupEntries: [...targetGroup, CI_TARGET_NAME],
-  }
+  return { targets, targetGroupEntries: Object.keys(targets) }
 }
