@@ -2766,6 +2766,8 @@ export class RouterCore<
 
   ssr?: {
     manifest: Manifest | undefined
+    /** Internal source for links hydrating in deferred boundaries. */
+    _location?: ParsedLocation
   }
 
   serverSsr?: ServerSsr
