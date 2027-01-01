@@ -152,4 +152,16 @@ describe('getScrollRestorationScriptForRouter', () => {
     expect(() => runScrollRestorationScript(script)).not.toThrow()
     expect(scrollTo).toHaveBeenCalledWith(0, 0)
   })
+
+  test('emits a script without ES2019+ syntax for older browsers', () => {
+    const router = createScrollRestorationRouter()
+    const script = getScrollRestorationScriptForRouter(router)
+
+    // The inline script bypasses the consumer's build target, so it must
+    // not contain syntax older browsers reject (e.g. Chrome < 80).
+    expect(script).toBeTruthy()
+    expect(script).not.toMatch(/\?\./)
+    expect(script).not.toMatch(/\?\?/)
+    expect(script).not.toMatch(/catch\s*\{/)
+  })
 })

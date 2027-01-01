@@ -11,7 +11,10 @@ export default function minifyScriptPlugin(): Plugin {
         const result = await esbuildTransform(code, {
           loader: 'ts',
           minify: true,
-          target: 'esnext',
+          // Inline scripts are emitted as strings, so they bypass the
+          // consumer's build target. Keep the syntax at ES2018 so older
+          // browsers (e.g. Chrome < 80) can still parse them.
+          target: 'es2018',
         })
 
         // Source files may use `export default …`. esbuild preserves that,
