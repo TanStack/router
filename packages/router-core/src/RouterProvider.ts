@@ -42,5 +42,7 @@ export type BuildLocationFn = <
   opts: ToOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo> & {
     leaveParams?: boolean
     _includeValidateSearch?: boolean
+    /** The ID of the route that a relative `to` starts at. Wins over `from`. */
+    _fromId?: string
   },
 ) => ParsedLocation

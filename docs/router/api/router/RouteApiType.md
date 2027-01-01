@@ -162,9 +162,9 @@ The `RouteApi` has the following properties and methods:
 ```
 
 - A type-safe version of the [`redirect`](./redirectFunction.md) function that is pre-bound to the route ID that the `RouteApi` instance was created with.
-- The `from` parameter is automatically set to the route ID, enabling type-safe relative redirects.
+- A relative `to` starts at the path of the route, enabling type-safe relative redirects. The path can differ from the route ID: the route `/_auth/settings` has the path `/settings`.
 - Options
-  - All options from [`redirect`](./redirectFunction.md) except `from`, which is automatically provided.
+  - All options from [`redirect`](./redirectFunction.md) except `from`: the redirect always starts at the path of the route.
 - Returns
   - A `Redirect` object that can be thrown from `beforeLoad` or `loader` callbacks.
 
@@ -178,7 +178,7 @@ const routeApi = getRouteApi('/dashboard/settings')
 export const Route = createFileRoute('/dashboard/settings')({
   beforeLoad: ({ context }) => {
     if (!context.user) {
-      // Type-safe redirect - 'from' is automatically '/dashboard/settings'
+      // Type-safe redirect that starts at '/dashboard/settings'
       throw routeApi.redirect({
         to: '../login', // Relative path to sibling route
       })
