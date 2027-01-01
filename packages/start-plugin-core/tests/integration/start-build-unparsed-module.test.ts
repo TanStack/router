@@ -1,13 +1,20 @@
 /**
  * A module Start compiles that the compiler cannot parse never ships
- * untransformed (SPEC J4.12, G5): text the bundler accepts and Yuku rejects
- * fails the build at the module's position.
+ * untransformed (SPEC J4.12, G5): text the bundler accepts and the compiler's
+ * parser rejects fails the build at the module's position.
  */
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { expectDiagnostic } from '@tanstack/compiler-test-utils/diagnostics'
 import { StartBuildError, startBundlers } from '../build-harness'
 import { buildStart } from '../build-start'
+import type { StartBundler } from '../build-harness'
+
+/** A statement the compiler's parser rejects and the bundler accepts. */
+const rejected = {
+  vite: 'export const odd = (n: any) => 1 == 2 + n as any * 3',
+  rsbuild: 'export enum odd { 1 = 1 }',
+}
 
 describe.each(startBundlers)('%s build', (bundler) => {
   test('a server-fn module the compiler cannot parse fails the build with an error positioned in the module', async () => {
@@ -15,10 +22,9 @@ describe.each(startBundlers)('%s build', (bundler) => {
       bundler,
       files: {
         'src/fns.ts': `import { createServerFn } from '@tanstack/react-start'
-class Secret {
-  value!: string = 'MARK_SERVER_SECRET'
-}
-export const reveal = createServerFn().handler(async () => new Secret().value)
+const secret = () => 'MARK_SERVER_SECRET'
+${rejected[bundler]}
+export const reveal = createServerFn().handler(async () => secret())
 `,
         'src/entry.ts': `export { reveal } from './fns'\n`,
       },
@@ -56,19 +62,28 @@ export const reveal = createServerFn().handler(async () => new Secret().value)
 const handler = `export const reveal = base.handler(async () => 'MARK_SERVER_SECRET')`
 const baseImport = `import { base } from './lib/base'`
 
-const unparsable: Record<string, { file: string; text: string; line: number }> =
-  {
-    'code nested more than 256 levels deep': {
+const unparsable = (
+  bundler: StartBundler,
+): Record<string, { file: string; text: string; line: number }> => ({
+  'a statement only the bundler accepts': {
+    file: 'src/fns.ts',
+    text: `${baseImport}\n${rejected[bundler]}\n${handler}\n`,
+    line: 2,
+  },
+  'a .cts module with ES module syntax': {
+    file: 'src/fns.cts',
+    text: `${baseImport}\n${handler}\n`,
+    line: 1,
+  },
+  // (Rspack itself overflows its stack on such code)
+  ...(bundler === 'vite' && {
+    'code nested too deeply for the parser': {
       file: 'src/fns.ts',
-      text: `${baseImport}\nexport const s = ${'('.repeat(300)}1${')'.repeat(300)}\n${handler}\n`,
-      line: 2,
-    },
-    'a .cts module with ES module syntax': {
-      file: 'src/fns.cts',
-      text: `${baseImport}\n${handler}\n`,
+      text: `${baseImport}\nexport const s = (x: any) => x${'.a()'.repeat(2_500)}\n${handler}\n`,
       line: 1,
     },
-  }
+  }),
+})
 
 const appFiles = (file: string, text: string) => ({
   'src/builders.ts': `export { createServerFn } from '@tanstack/react-start'\n`,
@@ -102,7 +117,7 @@ describe.each(startBundlers)(
       expect(client.where('MARK_SERVER_SECRET')).toBe('nowhere')
     })
 
-    test.for(Object.entries(unparsable))(
+    test.for(Object.entries(unparsable(bundler)))(
       'with %s fails the client build with an error positioned in the module',
       async ([, { file, text, line }]) => {
         const outcome = await buildStart({

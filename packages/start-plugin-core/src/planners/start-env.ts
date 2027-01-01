@@ -78,7 +78,7 @@ import type {
   EditScope,
   Frag,
   GenUnitId,
-  YukuNode as Node,
+  Node,
   OutputId,
   PlanContext,
   Planner,
@@ -1344,7 +1344,7 @@ function parameterOf(
         fn.start <= text.start &&
         text.end <= fn.end &&
         (fn.start < text.start || text.end < fn.end)
-        ? { name, fn: fn.body ?? fn }
+        ? { name, fn: fn.body }
         : null
     }
   }
@@ -1437,7 +1437,7 @@ function lateEscapesOf(
       range.start,
       ma.imports
         .flatMap((imp) => imp.specifiers)
-        .map((spec) => (spec.local < 0 ? undefined : file.bindings[spec.local]))
+        .map((spec) => file.bindings[spec.local])
         .find((binding) =>
           binding?.references.some(
             ({ node }) => node.start >= range.start && node.end <= range.end,

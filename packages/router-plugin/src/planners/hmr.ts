@@ -51,7 +51,7 @@ import type {
   SymbolId,
   Unit,
 } from '@tanstack/router-utils/compiler'
-import type { Comment } from 'yuku'
+import type { Comment } from '@tanstack/router-utils/syntax'
 
 /** The route options the router renders as components, which route HMR keeps: the splittable ones and `shellComponent`. */
 export const ROUTE_COMPONENT_KEYS: ReadonlyArray<string> = [

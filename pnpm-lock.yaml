@@ -179,6 +179,15 @@ catalogs:
     '@rspack/core':
       specifier: ~2.3.3
       version: 2.3.3
+    '@swc-next/parser':
+      specifier: 0.13.1-canary-59bd876
+      version: 0.13.1-canary-59bd876
+    '@swc-next/parser-wasm':
+      specifier: 0.13.1-canary-59bd876
+      version: 0.13.1-canary-59bd876
+    '@swc-next/walker':
+      specifier: 0.13.0
+      version: 0.13.0
     '@tanstack/vite-config':
       specifier: 0.7.1
       version: 0.7.1
@@ -239,9 +248,6 @@ catalogs:
     vue:
       specifier: ^3.5.25
       version: 3.5.25
-    yuku:
-      specifier: 0.29.0
-      version: 0.29.0
     zod:
       specifier: ^4.5.4
       version: 4.5.4
@@ -14308,6 +14314,9 @@ importers:
       '@rsbuild/core':
         specifier: 'catalog:'
         version: 2.3.3
+      '@swc-next/parser':
+        specifier: 'catalog:'
+        version: 0.13.1-canary-59bd876(@swc-next/parser-wasm@0.13.1-canary-59bd876)
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -14323,9 +14332,6 @@ importers:
       webpack:
         specifier: ^5.104.1
         version: 5.110.3(@swc/core@1.15.33(@swc/helpers@0.5.23))(clean-css@5.3.3)(csso@5.0.5)(esbuild@0.28.2)(html-minifier-terser@6.1.0)(lightningcss@1.33.0)(postcss@8.5.33)(sharp@0.35.5(@types/node@25.0.9))(svgo@4.0.0)(webpack-cli@5.1.4)
-      yuku:
-        specifier: 'catalog:'
-        version: 0.29.0
     devDependencies:
       '@types/node':
         specifier: 25.0.9
@@ -15105,9 +15111,6 @@ importers:
       prettier:
         specifier: ^3.9.6
         version: 3.9.6
-      yuku:
-        specifier: 'catalog:'
-        version: 0.29.0
       zod:
         specifier: 'catalog:'
         version: 4.5.4
@@ -15190,9 +15193,6 @@ importers:
       vite:
         specifier: ^8.4.0
         version: 8.4.0(@types/node@25.0.9)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.105.1)(sass@1.105.1)(terser@5.51.2)(tsx@4.20.3)(yaml@2.9.0)
-      yuku:
-        specifier: 'catalog:'
-        version: 0.29.0
       zod:
         specifier: 'catalog:'
         version: 4.5.4
@@ -15347,15 +15347,21 @@ importers:
       '@jridgewell/trace-mapping':
         specifier: ^0.3.31
         version: 0.3.31
+      '@swc-next/parser':
+        specifier: 'catalog:'
+        version: 0.13.1-canary-59bd876(@swc-next/parser-wasm@0.13.1-canary-59bd876)
+      '@swc-next/parser-wasm':
+        specifier: 'catalog:'
+        version: 0.13.1-canary-59bd876
+      '@swc-next/walker':
+        specifier: 'catalog:'
+        version: 0.13.0
       pathe:
         specifier: 'catalog:'
         version: 2.0.3
       tinyglobby:
         specifier: 'catalog:'
         version: 0.2.17
-      yuku:
-        specifier: 'catalog:'
-        version: 0.29.0
     devDependencies:
       '@arethetypeswrong/cli':
         specifier: 'catalog:'
@@ -21902,6 +21908,7 @@ packages:
   '@sentry/cli@2.58.4':
     resolution: {integrity: sha512-ArDrpuS8JtDYEvwGleVE+FgR+qHaOp77IgdGSacz6SZy6Lv90uX0Nu4UrHCQJz8/xwIcNxSqnN22lq0dH4IqTg==}
     engines: {node: '>= 10'}
+    deprecated: Use the sentry package instead.
     hasBin: true
 
   '@sentry/core@10.32.0':
@@ -22183,6 +22190,101 @@ packages:
     resolution: {integrity: sha512-wgKggnhZVL9Bfx1OaKKTrYY9BFRk6C8UAkQNUcIv1+llzYrIqy+RZm5HPKzn0NpEBvTVhTqB4kQyllZywsRBRQ==}
     peerDependencies:
       acorn: ^8.9.0
+
+  '@swc-next/parser-binding-darwin-arm64@0.13.1-canary-59bd876':
+    resolution: {integrity: sha512-UvxWTVdGKmpayb3OadHRdRtJqGUJWy38PX9Sn9AoCpaCow+zbN08CAyzyGxloQL9K3enB/foV6fMpRIIwa1MjQ==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@swc-next/parser-binding-darwin-x64@0.13.1-canary-59bd876':
+    resolution: {integrity: sha512-iK+YCtJUvWc3tTtjJAbKE9+7CcW4ZEkY/wewl+Yurg+V8mZokBSrBim/UnQLqty9sCOEZ7pnuVQgc4fyQDv46Q==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@swc-next/parser-binding-linux-arm-gnueabihf@0.13.1-canary-59bd876':
+    resolution: {integrity: sha512-r1U10x5NuQsGC7WuEZ32ZNdvonOGz+brMzIha1BYSntfqHMKumQX54rwfKhBCj+CdcJHjce8URsLpgTMx47wCQ==}
+    cpu: [arm]
+    os: [linux]
+
+  '@swc-next/parser-binding-linux-arm64-gnu@0.13.1-canary-59bd876':
+    resolution: {integrity: sha512-rBUHaJ7/5Gpjy1RIQEt3+ADcvWhG6NY1hkr4Bl5vV0oVWCGCHAZ87p2VSdV++/qzm/KVS/EGJv+mhN/J8DO/Kg==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@swc-next/parser-binding-linux-arm64-musl@0.13.1-canary-59bd876':
+    resolution: {integrity: sha512-+X4aZptRE5gi5FmBPaBRB6C8KhO+D3hkiLYwPPgmASPdPUZ0IA2hgCYJ/ZD5SjA51x4cK45Ulkqe8vYErgfa2w==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  '@swc-next/parser-binding-linux-ppc64-gnu@0.13.1-canary-59bd876':
+    resolution: {integrity: sha512-NPOybgYyQoltWmOWGn8aUldJwovmVWfcCFXo2voGcTTU51ID1803fCMiNYBbH5kwUbVQ7CCmVsFIQX5wRLfD3A==}
+    cpu: [ppc64]
+    os: [linux]
+    libc: [glibc]
+
+  '@swc-next/parser-binding-linux-riscv64-gnu@0.13.1-canary-59bd876':
+    resolution: {integrity: sha512-G/KzbCXUsCQ0la74wdQO1zPjo1I/Xhqxrt5YCYLubUg/gxlDrqlFVRnrT/1BA8NgwesNiijw5I+ND+SYu8SyGw==}
+    cpu: [riscv64]
+    os: [linux]
+    libc: [glibc]
+
+  '@swc-next/parser-binding-linux-riscv64-musl@0.13.1-canary-59bd876':
+    resolution: {integrity: sha512-Jr26Mflt62mPGBxApni6e8zvEalHeuArDxVWqFxl9k8gStx+Qp2MbAdy9MFKGk9x8tr94iWaCg+IScdCTcJxAA==}
+    cpu: [riscv64]
+    os: [linux]
+    libc: [musl]
+
+  '@swc-next/parser-binding-linux-s390x-gnu@0.13.1-canary-59bd876':
+    resolution: {integrity: sha512-kpi18qizDD6OdS6EpMB1FOQQli5xFPZEVMkkui7jMgQc3W/tcMXhkKSDJqePf3nn6pjV1ThqDdjGx1xUxQ7Ffw==}
+    cpu: [s390x]
+    os: [linux]
+    libc: [glibc]
+
+  '@swc-next/parser-binding-linux-x64-gnu@0.13.1-canary-59bd876':
+    resolution: {integrity: sha512-GPtfZaPn8XlHosCGJ5mPtcl6dyM++2aqVJYof38l6QylVD9r6cGcQLjZPIK4mBpKLv/vtOYtiAgxZnosZ8A6/w==}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@swc-next/parser-binding-linux-x64-musl@0.13.1-canary-59bd876':
+    resolution: {integrity: sha512-7ONC5Cmjz51RETArdfOgiCYYcLCdCBzcL7lRmoMN7207P8N41IuHpsN52jdhFZ9I5ORBA3BaRW/pZDuiwnxiMg==}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  '@swc-next/parser-binding-win32-arm64-msvc@0.13.1-canary-59bd876':
+    resolution: {integrity: sha512-2WoCqA0DzbdqWqlirZrXohsG839OpIVvJBtkxwqcdgbdiUWcgxmruYV3Q8g5a2nkBGX3YSbNlyolYQ/r99HNiA==}
+    cpu: [arm64]
+    os: [win32]
+
+  '@swc-next/parser-binding-win32-ia32-msvc@0.13.1-canary-59bd876':
+    resolution: {integrity: sha512-eMvMoR2c/7c3UrAmkG4GN7bMsixnfL4jTUtZ1eMzeuJud88kHHKWTANl3qGPw09AqYsiGM1qGqBbap+JsEB5JA==}
+    cpu: [ia32]
+    os: [win32]
+
+  '@swc-next/parser-binding-win32-x64-msvc@0.13.1-canary-59bd876':
+    resolution: {integrity: sha512-qOnL1UkqPdnxCicfUGWn/7jpf6dtTqL0GFrHtoj3s1FxRg0oEdipDwkGCmgCqaf6aMggJPumkm8+uHQc+42Mzw==}
+    cpu: [x64]
+    os: [win32]
+
+  '@swc-next/parser-wasm@0.13.1-canary-59bd876':
+    resolution: {integrity: sha512-xx5h8TGgHoGqRU3SlldgIGE53PpyqpIFh0oEqgUoQH/oa+MAjsuTQxuvc/uuT9dlPYecavyL3UtGabVeL0UvDw==}
+
+  '@swc-next/parser@0.13.1-canary-59bd876':
+    resolution: {integrity: sha512-CmLWO+nGXFpuGOgs6KTxGhGWcnfbXh4nOPT7ugVQqLHA9tIfrxG1lvN58QOeCpGTreZC5Q6ScE6P+PEQJTlm0g==}
+    peerDependencies:
+      '@swc-next/parser-wasm': 0.13.1-canary-59bd876
+    peerDependenciesMeta:
+      '@swc-next/parser-wasm':
+        optional: true
+
+  '@swc-next/types@0.13.1-canary-59bd876':
+    resolution: {integrity: sha512-TN7OTRpdtMo9SOYxxtq9TMBGYcE8Tq2ggFT4hrMxrMTrNWiNdgOUKcWiogajov4lZheVbpgYZUI47J1/iM+dTw==}
+
+  '@swc-next/walker@0.13.0':
+    resolution: {integrity: sha512-eC5OmQFblCWmwKnFfyYASa4V8lFm4d2ndOvI8TfADdREfLAZG8PlhlWem2kUSdnMAblgNWeCc3ndeZ4o1Wbq1Q==}
 
   '@swc-node/core@1.14.1':
     resolution: {integrity: sha512-jrt5GUaZUU6cmMS+WTJEvGvaB6j1YNKPHPzC2PUi2BjaFbtxURHj6641Az6xN7b665hNniAIdvjxWcRml5yCnw==}
@@ -23719,36 +23821,6 @@ packages:
 
   '@yarnpkg/lockfile@1.1.0':
     resolution: {integrity: sha512-GpSwvyXOcOOlV70vbnzjj4fW5xW/FdUF6nQEt1ENy7m4ZCczi1+/buVUPAqmGfqznsORNFzUMjctTIp8a9tuCQ==}
-
-  '@yuku-toolchain/darwin-arm64@0.29.0':
-    resolution: {integrity: sha512-/K9IaF2LUmB2czLZcWuq6qKnADbKddhHb5Bsxh2JUExPO+E7lAdRDoN4TwBUuwHMfgashiQcn9eH2DXWCZzRHw==}
-    cpu: [arm64]
-    os: [darwin]
-
-  '@yuku-toolchain/darwin-x64@0.29.0':
-    resolution: {integrity: sha512-ef8gyT3QZdberECzKyzRTdo9oGQZvkBmRvGajvYW/NOoGWz4eSzQvrgtspwp81+6Kol1mpa9FK50Rv9Kthdwqw==}
-    cpu: [x64]
-    os: [darwin]
-
-  '@yuku-toolchain/linux-arm64@0.29.0':
-    resolution: {integrity: sha512-had9b9VCcAjmowzFzW/g8tc9TNDQNNwkpPgAMoCyXg4zuhdmSAMlHE5EoC0OrP7PvPejJ//Pre4NQBy/a4ewRA==}
-    cpu: [arm64]
-    os: [linux]
-
-  '@yuku-toolchain/linux-x64@0.29.0':
-    resolution: {integrity: sha512-GCXOrCtaFVirxrQUlQ0ztXIRBMpzgZv0alg74Enh7wqo7u7T2NONNTXdZeCuYgZMigqBbNtZM/uPPhB0khzaVA==}
-    cpu: [x64]
-    os: [linux]
-
-  '@yuku-toolchain/win32-arm64@0.29.0':
-    resolution: {integrity: sha512-bw5H+NIe+amIIbW8s36t73znCZTeLN7bd64unZSLuNkcJjlEmnDTtmC6rcgGiWhIOPAdTW1e0kSohJJ0GrZs/g==}
-    cpu: [arm64]
-    os: [win32]
-
-  '@yuku-toolchain/win32-x64@0.29.0':
-    resolution: {integrity: sha512-bayruvtdS6lNqXCpOTAUZbt8c7U3ZiJfKUvw6Yu5sMFNu5Frgz8QHoqESPfXlFfspJTKQUlZTj46u4ESegivmQ==}
-    cpu: [x64]
-    os: [win32]
 
   '@zkochan/js-yaml@0.0.7':
     resolution: {integrity: sha512-nrUSn7hzt7J6JWgWGz78ZYI8wj+gdIJdk0Ynjpp8l+trkn58Uqsf6RYrYkEK+3X18EX+TNdtJI0WxAtc+L84SQ==}
@@ -25960,6 +26032,7 @@ packages:
   glob@13.0.0:
     resolution: {integrity: sha512-tvZgpqk6fz4BaNZ66ZsRaZnbHvP/jG3uKJvAZOwEVUL4RTA5nJeeLYfyN9/VA8NX/V3IBG+hkeuGpKjvELkVhA==}
     engines: {node: 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   globals@13.24.0:
     resolution: {integrity: sha512-AhO5QUcj8llrbG09iWhPU2B204J1xnPeL8kQmVorSsy+Sjj1sk8gIyh6cUocGmH4L0UuhAJy+hJMRA4mgA4mFQ==}
@@ -27097,6 +27170,7 @@ packages:
   marked-terminal@7.3.0:
     resolution: {integrity: sha512-t4rBvPsHc57uE/2nJOLmMbZCQ4tgAccAED3ngXQqW6g+TxA488JzJ+FK3lQkzBQOI1mRV/r/Kq+1ZlJ4D0owQw==}
     engines: {node: '>=16.0.0'}
+    deprecated: Contains a bug, please upgrade to 7.3.1
     peerDependencies:
       marked: '>=1 <16'
 
@@ -30749,15 +30823,6 @@ packages:
 
   youch@4.1.0-beta.10:
     resolution: {integrity: sha512-rLfVLB4FgQneDr0dv1oddCVZmKjcJ6yX6mS4pU82Mq/Dt9a3cLZQ62pDBL4AUO+uVrCvtWz3ZFUL2HFAFJ/BXQ==}
-
-  yuku@0.29.0:
-    resolution: {integrity: sha512-OH6BnKyiWne+Wl66epz46J1+QfmX1MGu238R/NUsMqsLA06xz2XiaTnFpa93w2y/iT7m39Z3nntSPCbMIH53Iw==}
-    engines: {node: '>=16.4.0'}
-    peerDependencies:
-      '@yuku-toolchain/wasm': 0.29.0
-    peerDependenciesMeta:
-      '@yuku-toolchain/wasm':
-        optional: true
 
   zeptomatch@2.0.2:
     resolution: {integrity: sha512-H33jtSKf8Ijtb5BW6wua3G5DhnFjbFML36eFu+VdOoVY4HD9e7ggjqdM6639B+L87rjnR6Y+XeRzBXZdy52B/g==}
@@ -36520,6 +36585,76 @@ snapshots:
     dependencies:
       acorn: 8.18.0
 
+  '@swc-next/parser-binding-darwin-arm64@0.13.1-canary-59bd876':
+    optional: true
+
+  '@swc-next/parser-binding-darwin-x64@0.13.1-canary-59bd876':
+    optional: true
+
+  '@swc-next/parser-binding-linux-arm-gnueabihf@0.13.1-canary-59bd876':
+    optional: true
+
+  '@swc-next/parser-binding-linux-arm64-gnu@0.13.1-canary-59bd876':
+    optional: true
+
+  '@swc-next/parser-binding-linux-arm64-musl@0.13.1-canary-59bd876':
+    optional: true
+
+  '@swc-next/parser-binding-linux-ppc64-gnu@0.13.1-canary-59bd876':
+    optional: true
+
+  '@swc-next/parser-binding-linux-riscv64-gnu@0.13.1-canary-59bd876':
+    optional: true
+
+  '@swc-next/parser-binding-linux-riscv64-musl@0.13.1-canary-59bd876':
+    optional: true
+
+  '@swc-next/parser-binding-linux-s390x-gnu@0.13.1-canary-59bd876':
+    optional: true
+
+  '@swc-next/parser-binding-linux-x64-gnu@0.13.1-canary-59bd876':
+    optional: true
+
+  '@swc-next/parser-binding-linux-x64-musl@0.13.1-canary-59bd876':
+    optional: true
+
+  '@swc-next/parser-binding-win32-arm64-msvc@0.13.1-canary-59bd876':
+    optional: true
+
+  '@swc-next/parser-binding-win32-ia32-msvc@0.13.1-canary-59bd876':
+    optional: true
+
+  '@swc-next/parser-binding-win32-x64-msvc@0.13.1-canary-59bd876':
+    optional: true
+
+  '@swc-next/parser-wasm@0.13.1-canary-59bd876':
+    dependencies:
+      '@swc-next/types': 0.13.1-canary-59bd876
+
+  '@swc-next/parser@0.13.1-canary-59bd876(@swc-next/parser-wasm@0.13.1-canary-59bd876)':
+    dependencies:
+      '@swc-next/types': 0.13.1-canary-59bd876
+    optionalDependencies:
+      '@swc-next/parser-binding-darwin-arm64': 0.13.1-canary-59bd876
+      '@swc-next/parser-binding-darwin-x64': 0.13.1-canary-59bd876
+      '@swc-next/parser-binding-linux-arm-gnueabihf': 0.13.1-canary-59bd876
+      '@swc-next/parser-binding-linux-arm64-gnu': 0.13.1-canary-59bd876
+      '@swc-next/parser-binding-linux-arm64-musl': 0.13.1-canary-59bd876
+      '@swc-next/parser-binding-linux-ppc64-gnu': 0.13.1-canary-59bd876
+      '@swc-next/parser-binding-linux-riscv64-gnu': 0.13.1-canary-59bd876
+      '@swc-next/parser-binding-linux-riscv64-musl': 0.13.1-canary-59bd876
+      '@swc-next/parser-binding-linux-s390x-gnu': 0.13.1-canary-59bd876
+      '@swc-next/parser-binding-linux-x64-gnu': 0.13.1-canary-59bd876
+      '@swc-next/parser-binding-linux-x64-musl': 0.13.1-canary-59bd876
+      '@swc-next/parser-binding-win32-arm64-msvc': 0.13.1-canary-59bd876
+      '@swc-next/parser-binding-win32-ia32-msvc': 0.13.1-canary-59bd876
+      '@swc-next/parser-binding-win32-x64-msvc': 0.13.1-canary-59bd876
+      '@swc-next/parser-wasm': 0.13.1-canary-59bd876
+
+  '@swc-next/types@0.13.1-canary-59bd876': {}
+
+  '@swc-next/walker@0.13.0': {}
+
   '@swc-node/core@1.14.1(@swc/core@1.15.33(@swc/helpers@0.5.23))(@swc/types@0.1.26)':
     dependencies:
       '@swc/core': 1.15.33(@swc/helpers@0.5.23)
@@ -38782,24 +38917,6 @@ snapshots:
   '@xtuc/long@4.2.2': {}
 
   '@yarnpkg/lockfile@1.1.0': {}
-
-  '@yuku-toolchain/darwin-arm64@0.29.0':
-    optional: true
-
-  '@yuku-toolchain/darwin-x64@0.29.0':
-    optional: true
-
-  '@yuku-toolchain/linux-arm64@0.29.0':
-    optional: true
-
-  '@yuku-toolchain/linux-x64@0.29.0':
-    optional: true
-
-  '@yuku-toolchain/win32-arm64@0.29.0':
-    optional: true
-
-  '@yuku-toolchain/win32-x64@0.29.0':
-    optional: true
 
   '@zkochan/js-yaml@0.0.7':
     dependencies:
@@ -47214,15 +47331,6 @@ snapshots:
       '@speed-highlight/core': 1.2.14
       cookie: 1.1.1
       youch-core: 0.3.3
-
-  yuku@0.29.0:
-    optionalDependencies:
-      '@yuku-toolchain/darwin-arm64': 0.29.0
-      '@yuku-toolchain/darwin-x64': 0.29.0
-      '@yuku-toolchain/linux-arm64': 0.29.0
-      '@yuku-toolchain/linux-x64': 0.29.0
-      '@yuku-toolchain/win32-arm64': 0.29.0
-      '@yuku-toolchain/win32-x64': 0.29.0
 
   zeptomatch@2.0.2:
     dependencies:

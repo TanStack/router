@@ -24,7 +24,7 @@ describe('a kept slice cuts no edited region', () => {
       /** The node on exactly the last `text` of the code. */
       const nodeOf = (text: string) => {
         const r = lastRangeOf(code, text)
-        let n = ctx.t1.nodeAt(r.start)!
+        let n = ctx.t1.nodeAt(r.start)
         while (n.end < r.end) {
           n = ctx.t1.parentOf(n)!
         }

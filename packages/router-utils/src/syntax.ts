@@ -1,11 +1,36 @@
 /**
- * Questions about Yuku syntax trees with one answer for every reader: the
- * compiler core, its planners and the route generator. Yuku only: nothing
+ * Parsing, and the questions about syntax trees with one answer for every
+ * reader: the compiler core, its planners and the route generator. Nothing
  * here imports the compiler.
  */
-import type { Node, SourceFile } from 'yuku'
+import type { Binding, Lang, Node, SourceFile } from './parser'
 
-export type Lang = 'js' | 'jsx' | 'ts' | 'tsx'
+export { parse, walk } from './parser'
+export type {
+  Binding,
+  CallExpression,
+  Comment,
+  Expression,
+  Identifier,
+  Lang,
+  Node,
+  ObjectExpression,
+  ParseError,
+  Reference,
+  Scope,
+  SourceFile,
+  VariableDeclarator,
+} from './parser'
+
+/** The string a literal or a template without substitutions spells, or null. */
+export function stringValue(node: Node): string | null {
+  if (node.type === 'Literal') {
+    return typeof node.value === 'string' ? node.value : null
+  }
+  return node.type === 'TemplateLiteral' && node.expressions.length === 0
+    ? node.quasis[0]!.value.cooked
+    : null
+}
 
 /**
  * The name of an object property's or class member's key as written (`a`,
@@ -23,13 +48,7 @@ export function propertyKeyName(prop: Node): string | null {
   }
   const key = prop.key
   if (prop.computed) {
-    if (key.type === 'Literal' && typeof key.value === 'string') {
-      return key.value
-    }
-    if (key.type === 'TemplateLiteral' && key.expressions.length === 0) {
-      return key.quasis[0]!.value.cooked ?? null
-    }
-    return null
+    return stringValue(key)
   }
   if (key.type === 'Identifier') {
     return key.name
@@ -58,16 +77,66 @@ export function staticMemberName(member: Node, quoted = false): string | null {
   if (!member.computed) {
     return p.type === 'Identifier' ? p.name : null
   }
-  if (!quoted) {
+  return quoted ? stringValue(p) : null
+}
+
+/** What a name declared by an import specifier stands for. */
+export interface ImportedName {
+  /** The import specifier. */
+  node: Node
+  /** The module as the declaration names it. */
+  specifier: string
+  /** The export it names, or null: the module's namespace. */
+  name: string | null
+  typeOnly: boolean
+  /** `import defer * as ns`, `import source x`. */
+  phase: 'defer' | 'source' | null
+}
+
+/** The import specifier declaring `binding`, or null: declared otherwise (`import x = …` included). */
+export function importOf(
+  file: Pick<SourceFile, 'parentOf'>,
+  binding: Binding,
+): ImportedName | null {
+  if (binding.kind !== 'import') {
     return null
   }
-  if (p.type === 'Literal' && typeof p.value === 'string') {
-    return p.value
-  }
-  if (p.type === 'TemplateLiteral' && p.expressions.length === 0) {
-    return p.quasis[0]!.value.cooked ?? null
+  for (const local of binding.declarations) {
+    const node = file.parentOf(local)
+    if (
+      node?.type !== 'ImportSpecifier' &&
+      node?.type !== 'ImportDefaultSpecifier' &&
+      node?.type !== 'ImportNamespaceSpecifier'
+    ) {
+      continue
+    }
+    const declaration = file.parentOf(node)
+    if (declaration?.type !== 'ImportDeclaration') {
+      continue
+    }
+    return {
+      node,
+      specifier: declaration.source.value,
+      name:
+        node.type === 'ImportSpecifier'
+          ? moduleExportName(node.imported)
+          : node.type === 'ImportDefaultSpecifier'
+            ? 'default'
+            : null,
+      typeOnly:
+        declaration.importKind === 'type' ||
+        (node.type === 'ImportSpecifier' && node.importKind === 'type'),
+      phase: declaration.phase,
+    }
   }
   return null
+}
+
+/** The name an import or export specifier spells (`a`, `'a-b'`). */
+export function moduleExportName(
+  name: { name: string } | { value: string },
+): string {
+  return 'name' in name ? name.name : name.value
 }
 
 /** The node types `isExpressionWrapper` accepts. */
@@ -88,8 +157,7 @@ type ExpressionWrapper = Extract<
 /**
  * Whether `node` is transparent to the value it wraps: parentheses, the
  * TypeScript expression wrappers (`x as T`, `x satisfies T`, `x!`, `<T>x`,
- * `f<T>`) and the `ChainExpression` around an optional chain. Yuku's own
- * `unwrap` stops at instantiation expressions and chains.
+ * `f<T>`) and the `ChainExpression` around an optional chain.
  */
 export function isExpressionWrapper(node: Node): node is ExpressionWrapper {
   switch (node.type) {
@@ -130,8 +198,8 @@ export function wrappedParent(
 }
 
 /**
- * The script extensions, each with the language Yuku parses it in. Babel in
- * the router enabled JSX for every non-`.ts` file; Yuku's `js` has no JSX.
+ * The script extensions, each with the language it is parsed in. Babel in the
+ * router enabled JSX for every non-`.ts` file; the parser's `js` has no JSX.
  */
 export const SCRIPT_EXTENSIONS: Readonly<Record<string, Lang>> = {
   ts: 'ts',
@@ -144,7 +212,7 @@ export const SCRIPT_EXTENSIONS: Readonly<Record<string, Lang>> = {
   jsx: 'jsx',
 }
 
-/** The language Yuku parses a script of this extension (`tsx`, `mjs`) in, or null: not a script. */
+/** The language a script of this extension (`tsx`, `mjs`) is parsed in, or null: not a script. */
 export function langOfExtension(ext: string): Lang | null {
   return Object.hasOwn(SCRIPT_EXTENSIONS, ext) ? SCRIPT_EXTENSIONS[ext]! : null
 }

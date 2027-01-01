@@ -462,19 +462,46 @@ export const value = label
 describe.each(startBundlers)(
   '%s build, an MDX module the compiler cannot parse',
   (bundler) => {
+    // (MDX's own parser rejects such code too: the file is a script)
+    const asScript = {
+      viteConfig: {
+        plugins: [
+          {
+            name: 'mdx-as-script',
+            transform: {
+              filter: { id: /\.mdx$/ },
+              handler: (code: string) => ({ code, moduleType: 'ts' }),
+            },
+          },
+        ],
+      },
+      rsbuildConfig: {
+        tools: {
+          rspack: {
+            module: { rules: [{ test: /\.mdx$/, type: 'javascript/auto' }] },
+          },
+        },
+      },
+    } satisfies Pick<StartBuildOptions, 'viteConfig' | 'rsbuildConfig'>
+    /** A statement the compiler's parser rejects and the bundler accepts. */
+    const rejected = {
+      vite: 'export const odd = (n: any) => 1 == 2 + n as any * 3',
+      rsbuild: 'export const odd = /x/gg',
+    }
+
     test('fails the client build at the module', async () => {
       const error = await buildStart({
         bundler,
         files: {
           'src/b.ts': files['src/b.ts'],
-          'src/deep.mdx': `import { base } from './b'
-export const deep = ${'['.repeat(600)}1${']'.repeat(600)}
-export const finished = base.handler(async () => 'MARK_DEEP_HANDLER')
+          'src/odd.mdx': `import { base } from './b'
+export const finished = base.handler(async () => 'MARK_ODD_HANDLER')
+${rejected[bundler]}
 `,
-          'src/entry.ts': `export { finished } from './deep.mdx'\n`,
+          'src/entry.ts': `export { finished } from './odd.mdx'\n`,
         },
         entry: 'src/entry.ts',
-        ...mdxConfig,
+        ...asScript,
       }).then(
         () => expect.fail('the build succeeded'),
         (e: unknown) => e,
@@ -484,7 +511,7 @@ export const finished = base.handler(async () => 'MARK_DEEP_HANDLER')
       }
       expectDiagnostic(error.diagnostics, {
         severity: 'error',
-        file: 'src/deep.mdx',
+        file: 'src/odd.mdx',
         root: error.root,
       })
     })

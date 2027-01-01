@@ -2,7 +2,7 @@
   "name": "@tanstack/compiler-test-utils",
   "version": "0.0.0",
   "private": true,
-  "description": "Test infrastructure shared by the compiler test suites: a public in-process plugin host (Vite, Rsbuild) driving the plugins a user configures, a real-build harness, dev-server harnesses (Vite, Rsbuild), a real browser page, one merged diagnostic channel, and the free names of a module (Yuku)",
+  "description": "Test infrastructure shared by the compiler test suites: a public in-process plugin host (Vite, Rsbuild) driving the plugins a user configures, a real-build harness, dev-server harnesses (Vite, Rsbuild), a real browser page, one merged diagnostic channel, and the free names of a module (SWC Next)",
   "type": "module",
   "exports": {
     "./app-directory": "./src/app-directory.ts",
@@ -44,12 +44,12 @@
     "@jridgewell/trace-mapping": "^0.3.31",
     "@playwright/test": "catalog:",
     "@rsbuild/core": "catalog:",
+    "@swc-next/parser": "catalog:",
     "esbuild": "^0.28.2",
     "globals": "^16.2.0",
     "vite": "catalog:",
     "vitest": "catalog:",
-    "webpack": "^5.104.1",
-    "yuku": "catalog:"
+    "webpack": "^5.104.1"
   },
   "devDependencies": {
     "@types/node": "catalog:"

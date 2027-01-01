@@ -4,7 +4,7 @@
  * (`render.ts`) and for the planners' (`PlanContext.erase`).
  */
 import { nextToken } from '../source'
-import type { Node } from 'yuku'
+import type { Node } from '../../parser'
 import type { Range } from '../header'
 
 /**

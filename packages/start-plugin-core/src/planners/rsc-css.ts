@@ -11,7 +11,7 @@
  */
 import { unwrapExpression } from '@tanstack/router-utils/compiler'
 import type {
-  YukuNode as Node,
+  Node,
   PlanContext,
   Range,
   TextFrag,

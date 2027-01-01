@@ -3,6 +3,7 @@
  * module's raw text, env-independent, holds no AST, and an export's key
  * covers only what an importer reading it can observe.
  */
+import { importOf } from '../syntax'
 import { digestOf } from './identity'
 import { ownEntry } from './strings'
 import { ValueAnalysis } from './values'
@@ -112,8 +113,7 @@ export function buildSummary(
   table: RecognizerTable,
 ): ModuleSummary {
   const file = analysis.file
-  const { declarations } = analysis
-  const values = new ValueAnalysis(file, { table, declarations })
+  const values = new ValueAnalysis(file, { table })
   // (an export may be named `__proto__`)
   const exportFacts: Record<string, ExportFact> = Object.create(null)
   for (const e of analysis.exports) {
@@ -122,35 +122,28 @@ export function buildSummary(
         if (e.typeOnly) {
           break
         }
+        const binding = e.local === null ? null : file.bindings[e.local]!
         // an exported import binding is the binding it imports (an
         // indirect export, as `export { x } from`)
         const imp =
-          e.local !== null && !e.snapshot
-            ? file.bindings[e.local]?.import
-            : null
+          binding !== null && !e.snapshot ? importOf(file, binding) : null
         if (imp && !imp.typeOnly && imp.phase === null) {
-          if (imp.kind === 'named' && imp.name !== null) {
-            exportFacts[e.name] = {
-              kind: 'reExport',
-              specifier: imp.specifier,
-              fromName: imp.name,
-            }
-            break
-          }
-          if (imp.kind === 'namespace') {
-            exportFacts[e.name] = {
-              kind: 'namespace',
-              specifier: imp.specifier,
-            }
-            break
-          }
+          exportFacts[e.name] =
+            imp.name === null
+              ? { kind: 'namespace', specifier: imp.specifier }
+              : {
+                  kind: 'reExport',
+                  specifier: imp.specifier,
+                  fromName: imp.name,
+                }
+          break
         }
         let value: AbstractValue = { t: 'unknown' }
         let local = e.snapshot ? DEFAULT_LOCAL : e.name
-        if (e.local !== null) {
-          value = values.valueOfBinding(e.local)
+        if (binding !== null) {
+          value = values.valueOfBinding(binding)
           if (!e.snapshot) {
-            local = file.bindings[e.local]?.name ?? e.name
+            local = binding.name
           }
         }
         exportFacts[e.name] = { kind: 'local', local, value }

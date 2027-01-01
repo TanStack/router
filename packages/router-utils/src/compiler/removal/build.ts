@@ -12,11 +12,10 @@
  * what the table does not know is not built, so its binding is never a
  * candidate and what it reads stays.
  */
-import { BindingFlags } from 'yuku'
 import { unwrapExpression } from '../../syntax'
 import { isFunction, namespaceName, patternIdentifiers } from '../source'
 import { VALUE, classify, isDefinition } from '../declarations'
-import type { Node, SourceFile } from 'yuku'
+import type { Node, SourceFile } from '../../parser'
 import type { ClusterGraph, ClusterId } from '../clusters'
 import type { PlacementInput } from '../placement'
 import type { SymbolId } from '../symbols'
@@ -119,11 +118,7 @@ export function definedBelow(
       return true
     }
     const b = symbols.binding(sym)
-    return (
-      b !== null &&
-      b.has(BindingFlags.FunctionScopedVariable) &&
-      b.declarations.length > 1
-    )
+    return b !== null && b.kind === 'var' && b.declarations.length > 1
   })
 }
 
@@ -494,7 +489,11 @@ export class Definitions {
   private direct(at: number, root: Node): boolean {
     const file = this.file
     let from: Node | null = null
-    for (let n = file.nodeAt(at); n !== null; from = n, n = file.parentOf(n)) {
+    for (
+      let n: Node | null = file.nodeAt(at);
+      n !== null;
+      from = n, n = file.parentOf(n)
+    ) {
       if (n === root) {
         return true
       }
@@ -523,10 +522,7 @@ export class Definitions {
   private build(sym: SymbolId): boolean {
     const file = this.file
     const b = this.input.t1.symbols.binding(sym)
-    if (
-      b === null ||
-      b.has(BindingFlags.EnumMember | BindingFlags.TypeParameter)
-    ) {
+    if (b === null) {
       return false
     }
     let ok = true
@@ -612,7 +608,7 @@ export class Definitions {
         if (
           body !== null &&
           body.type === 'BlockStatement' &&
-          file.scopeOf(body).lookup(b.name, 'value') !== b
+          file.scopeOf(body)?.hasOwnBinding(b.name)
         ) {
           ok = false
         }

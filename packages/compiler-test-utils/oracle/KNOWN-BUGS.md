@@ -466,15 +466,17 @@ const read = createServerOnlyFn(h); var h = b }`): the rule sees a redeclared `v
   then reads an undeclared `h`. Worse than the branch before the type rule (it kept `h`). Source: Gemini's review of
   the narrowed rule. No test. Workaround: name it with a pragma (`/** @jsx h */`).
 
-- **Code nested past the parser's depth limit is refused** (Yuku 0.29.0; user, 2026-11-25: no action, no normal code
-  reaches it). About 250 levels of most shapes (parentheses, `?:` and else-if chains, nested JSX, assignment and
-  curried-arrow chains), 127 nested callbacks or `jsx("div", {children:` calls, 84 levels of nested data
-  (`{children: [{`). Past it the file does not parse: a Start module fails the client build with a positioned error,
-  a route file fails route generation (a warm dev edit leaves it unsplit with a warning), and a module another plugin
-  hands to the late pass under a non-script name (`.mdx`) fails the client build, as a script does (settlement steps
-  3 and 4). 0.28.1 and `main` (Babel) parsed deeper. No file of the corpus (216,934) or of the workspace's installed
-  packages (64,642) reaches it. Rows: `start-build-unparsed-module.test.ts`, "code nested more than 256 levels deep";
-  `start-build-late-pass.test.ts`, "%s build, an MDX module the compiler cannot parse".
+- **Code nested too deeply for the parser is refused** (SWC Next decodes the tree by recursion on Node's stack; user,
+  2026-11-25, of a parser with a lower limit: no action, no normal code reaches it). With Node's default stack, about
+  1,000 links of a member-call chain, 1,400 levels of parentheses, JSX, calls, arrays or curried arrows, 2,000
+  operands of one sum or `else if` branches, 500 levels of nested data (`{ children: [{`) and 300 nested callbacks
+  compile. Past that the file does not parse: a Start module fails the client build with an error at the file's first
+  line (the parser gives no position), a route file fails route generation (a warm dev edit leaves it unsplit with a
+  warning), and a module another plugin hands to the late pass under a non-script name (`.mdx`) fails the client
+  build, as a script does (settlement steps 3 and 4). From some 10,000 levels the parser's native stack overflows,
+  which ends the process (Rspack's own parser does so from 700 to 1,500). None of the 97,709 files of 377 public apps
+  reaches a limit. Rows: `start-build-unparsed-module.test.ts`, "code nested too deeply for the parser" (Vite: Rspack
+  overflows on it).
 - **Rsbuild: the late pass reads a fixed list of file types; a module of another type that uses Start fails the
   build** (audit 2b; the user chose fail-closed over reading Rspack's module type, which cost +4 % on an asset-heavy
   build and doubled a dev CSS edit). The late pass compiles the JavaScript other loaders make of `.vue`, `.svelte`,
@@ -491,10 +493,6 @@ const read = createServerOnlyFn(h); var h = b }`): the rule sees a redeclared `v
   declaration (an alias, an interface, a `declare`) is read when it is named or exported (D1, the decided T5–T8 rows:
   a `declare const` nobody names keeps what it names); `sv` and its import stay, as on `main`. SPEC G16. No test (the
   outcome is the limit). Workaround: export the type, or name it from code that runs.
-- **A value position TypeScript erases keeps what it reads** (a computed key of an abstract or `declare` member):
-  the parser reports these references as value reads, and a value read keeps its value; as on `main`. (The heritage of
-  a `declare class` is ambient text: read when the class is named or exported.) SPEC G16. No test (the outcome is the limit; a Yuku request:
-  `inTypePosition` for value syntax in ambient and erased members).
 - **A compile whose every attempt was overtaken can commit after the rebuild of its text** (settlement design, step
   1, decided by a run: the same-text rule is not built). A dependency saved during each of three attempts leaves the
   compile's answer unpublished (the file is left for its bundler to build again); if its host still acts on it while
@@ -1441,7 +1439,7 @@ module "…" in the React Client Manifest`. Dev is not affected (the next compil
 ### Shared causes (several jobs)
 
 - **S1. JSX pragmas are not kept effective.** SPEC J2.16, G12. `router-plugin/tests/code-splitter-pragmas.test.ts`, `router-plugin/tests/integration/code-splitter-pragmas.test.ts`, `start-plugin-core/tests/start-compiler-jsx-pragma.test.ts`, `start-plugin-core/tests/integration/pages/hydrate-module-level.test.ts`, `router-plugin/tests/integration/pages/known-bugs-code-splitter-bindings.test.ts`, `router-plugin/tests/integration/pages/known-bugs-code-splitter-shapes.test.ts`, `start-compiler-preserves-user-code.test.ts`.
-- **S2. Dead-code elimination keeps what only types or non-reads mention, and never removes some declaration kinds.** SPEC J4.12, J4.11, J2.5, G16. `start-plugin-core/tests/start-compiler-cases.test.ts`, `start-plugin-core/tests/integration/start-build-server-fn-cases.test.ts`, `start-plugin-core/tests/integration/start-build-user-code.test.ts`, `start-plugin-core/tests/createServerFn/caller-dead-code.test.ts`.
+- **S2. Dead-code elimination keeps what only types or non-reads mention, and never removes some declaration kinds.** SPEC J4.12, J4.11, J2.5, G16. `start-plugin-core/tests/start-compiler-cases.test.ts`, `start-plugin-core/tests/integration/start-build-server-fn-cases.test.ts`, `start-plugin-core/tests/integration/start-build-user-code.test.ts`, `start-plugin-core/tests/createServerFn/caller-dead-code.test.ts`, `start-plugin-core/tests/start-compiler-removal-types.test.ts`.
 - **S3. The printer drops required parentheses** SPEC G12. `router-plugin/tests/integration/pages/known-bugs-code-splitter-bindings.test.ts`, `start-plugin-core/tests/start-compiler-preserves-user-code.test.ts`.
 - **S4. Source maps are lost on webpack and Rspack.** SPEC G6. `router-plugin/tests/integration/build-source-maps.test.ts`, `router-plugin/tests/integration/dev-source-maps.test.ts`, `start-plugin-core/tests/integration/start-build-source-maps.test.ts`.
 - **S5. A type-only import re-exported as `export { Settings }` loses its import** SPEC G1, §2.1. `router-plugin/tests/integration/pages/known-bugs-code-splitter-bindings.test.ts`, `start-plugin-core/tests/start-compiler-cases.test.ts`.

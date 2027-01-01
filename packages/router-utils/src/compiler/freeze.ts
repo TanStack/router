@@ -5,10 +5,10 @@
  * and the glue; the derived modules: header, glue imports, items and
  * generated units in order, the export glue) and its edges. `Renderer` is
  * the segment visitor of the output's walk (`OutputView.walk`), with
- * substitution environments and context-aware reference rewrites; no Yuku
+ * substitution environments and context-aware reference rewrites; no parser
  * object is reachable from the result.
  */
-import { CHILD_KEYS } from 'yuku'
+import { childKeys } from '../parser'
 import { sameFileSpecifier } from './identity'
 import { dedupeEdges, sourceEdges } from './edges'
 import { specifierLiteral, specifierName } from './strings'
@@ -44,7 +44,7 @@ import type {
   SymRefContext,
   WalkVisitor,
 } from './rewrite'
-import type { Node } from 'yuku'
+import type { Node } from '../parser'
 
 export function freezePlan(plan: AnalysisPlan, revision: string): FrozenPlan {
   const placement = plan.placement ?? plan.resolve()
@@ -1177,7 +1177,7 @@ function nestedStatementAt(statement: Node, offset: number): boolean {
   while (holder !== undefined) {
     const fields = holder as unknown as Record<string, unknown>
     let inner: Node | undefined
-    for (const key of CHILD_KEYS[holder.type] ?? []) {
+    for (const key of childKeys[holder.type] ?? []) {
       const value = fields[key] as Node | ReadonlyArray<Node | null> | null
       inner = Array.isArray(value)
         ? childAt(value, offset)

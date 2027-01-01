@@ -5,7 +5,7 @@
  * - ECMAScript's line terminators (`isLineTerminator`).
  * - `SourceText`: one per input revision, shared by every output of a plan.
  *   Lines are ECMAScript line terminators by default (LF, CRLF, lone CR,
- *   U+2028, U+2029), which is what V8, oxc, esbuild, Babel and Yuku count.
+ *   U+2028, U+2029), which is what V8, oxc, esbuild and Babel count.
  * - `RecipeWriter`: the segments of one output as freeze renders them.
  * - `OutputBuilder`: one per output. `copy()` appends original text;
  *   `text()` appends generated glue (unmapped unless

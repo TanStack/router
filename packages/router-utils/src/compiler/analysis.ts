@@ -4,13 +4,16 @@
  *
  * Tier 0 (always): import/export tables, evaluation edges, header, markers.
  * Tier 1 (items, units, regions, symbols, classified references, JSX info,
- * name universe) on demand. Both are views over one Yuku parse that lives
- * for the compile attempt only (nothing cached may reach a Yuku object).
+ * name universe) on demand. Both are views over one parse that lives for the
+ * compile attempt only (nothing cached may reach a parser object).
  */
-import { BindingFlags, walk } from 'yuku'
+import { walk } from '../parser'
 import {
+  importOf,
+  moduleExportName,
   propertyKeyName,
   staticMemberName,
+  stringValue,
   unwrapExpression,
   wrappedParent,
 } from '../syntax'
@@ -29,7 +32,7 @@ import { ID_PART, ID_START, ownEntry } from './strings'
 import type { Header, Range } from './header'
 import type { SymbolId } from './symbols'
 import type { TopLevelItem, Unit, UnitId } from './units'
-import type { Binding, Node, Scope, SourceFile } from 'yuku'
+import type { Binding, Node, Scope, SourceFile } from '../parser'
 import type { SourceText } from './output-builder'
 
 interface ImportSpecifierEntry {
@@ -256,7 +259,7 @@ export interface Tier1 {
     live?: (ref: ClassifiedRef) => boolean,
   ) => boolean
   parentOf: (node: Node) => Node | null
-  nodeAt: (offset: number) => Node | null
+  nodeAt: (offset: number) => Node
   /** The unit whose range holds `range` (a unit is the outermost region of what it holds: `RegionTable`). */
   unitAt: (range: Range) => UnitId | null
   /**
@@ -305,12 +308,6 @@ export class ModuleAnalysis {
   private tier1: Tier1 | null = null
   private jsxReads: ReadonlyArray<ImplicitRead> | null = null
   private readonly importByStatement = new Map<number, number>()
-  /**
-   * The declaration (declarator or function) of each top-level declared
-   * name, by the name's offset (`declaredIn`): what a value analysis asks
-   * of a module's exports, without `parentOf` (which indexes every node).
-   */
-  readonly declarations: ReadonlyMap<number, Node>
 
   constructor(
     file: SourceFile,
@@ -342,30 +339,27 @@ export class ModuleAnalysis {
         markerConflict = [first!, { specifier, specifierRange }]
       }
     }
-    // the bindings import specifiers declare and exports name, from Yuku's
-    // module records by node position: a node lookup (`bindingOf`) would
-    // build the file's node index, which a Tier-0-only module never needs
-    const declarations = new Map<number, Node>()
-    this.declarations = declarations
-    const importLocals = new Map<number, SymbolId>()
-    for (const record of file.imports) {
-      const local = record.local
-      if (local) {
-        importLocals.set(record.node.start, local.id as SymbolId)
+    const symbolOf = (b: Binding | null) =>
+      b === null ? null : (file.idOf(b) as SymbolId)
+    const dynamicEdges: Array<DynamicEdge> = []
+    const dynamicEdge = (
+      form: DynamicEdge['form'],
+      node: Node,
+      argument: Node,
+    ) => {
+      const specifier = stringValue(
+        argument.type === 'ParenthesizedExpression'
+          ? argument.expression
+          : argument,
+      )
+      if (specifier !== null) {
+        dynamicEdges.push({
+          specifier,
+          specifierRange: { start: argument.start, end: argument.end },
+          form,
+          node,
+        })
       }
-    }
-    const exportLocals = new Map<number, SymbolId>()
-    for (const record of file.exports) {
-      const local = record.local
-      if (local) {
-        exportLocals.set(record.node.start, local.id as SymbolId)
-      }
-    }
-    // (what an export is, a type or a value, is the table's: it reads the
-    // binding an export names)
-    const bindingAt = (at: number) => {
-      const local = exportLocals.get(at)
-      return local === undefined ? null : file.bindings[local]!
     }
     const body = file.program.body
     for (let i = this.header.directiveCount; i < body.length; i++) {
@@ -380,16 +374,14 @@ export class ModuleAnalysis {
             typeOnly: stmt.importKind === 'type',
             specifiers: stmt.specifiers.map((spec) => {
               return {
-                local: importLocals.get(spec.start) ?? (-1 as SymbolId),
+                local: symbolOf(file.bindingOf(spec.local))!,
                 namespace: spec.type === 'ImportNamespaceSpecifier',
                 imported:
                   spec.type === 'ImportDefaultSpecifier'
                     ? 'default'
                     : spec.type === 'ImportNamespaceSpecifier'
                       ? '*'
-                      : spec.imported.type === 'Identifier'
-                        ? spec.imported.name
-                        : spec.imported.value,
+                      : moduleExportName(spec.imported),
                 typeOnly:
                   stmt.importKind === 'type' ||
                   (spec.type === 'ImportSpecifier' &&
@@ -417,13 +409,9 @@ export class ModuleAnalysis {
             })
           }
           if (stmt.exported) {
-            const name =
-              stmt.exported.type === 'Identifier'
-                ? stmt.exported.name
-                : stmt.exported.value
             exportEntries.push({
               kind: 'namespace',
-              name,
+              name: moduleExportName(stmt.exported),
               specifier: stmt.source.value,
               typeOnly,
               range: { start: stmt.start, end: stmt.end },
@@ -471,8 +459,8 @@ export class ModuleAnalysis {
             }
             const names: Array<string> = []
             for (const spec of stmt.specifiers) {
-              const exported = moduleExportNameOf(spec.exported)
-              const local = moduleExportNameOf(spec.local)
+              const exported = moduleExportName(spec.exported)
+              const local = moduleExportName(spec.local)
               const typeSpecifier = typeOnly || isTypeOnlyExport(file, spec)
               if (!typeSpecifier) {
                 names.push(local)
@@ -499,25 +487,24 @@ export class ModuleAnalysis {
             })
           } else if (stmt.declaration !== null) {
             for (const id of declaredNames(stmt.declaration)) {
+              const binding = file.bindingOf(id)
               exportEntries.push({
                 kind: 'local',
                 name: id.name,
-                local: exportLocals.get(id.start) ?? null,
-                typeOnly: isTypeOnlyExport(file, stmt, bindingAt(id.start)),
+                local: symbolOf(binding),
+                typeOnly: isTypeOnlyExport(file, stmt, binding),
                 range: { start: id.start, end: id.end },
               })
             }
           } else {
             const typeOnly = isTypeOnlyExport(file, stmt)
             for (const spec of stmt.specifiers) {
-              const exported = moduleExportNameOf(spec.exported)
+              const binding = file.bindingOf(spec.local)
               exportEntries.push({
                 kind: 'local',
-                name: exported,
-                local: exportLocals.get(spec.start) ?? null,
-                typeOnly:
-                  typeOnly ||
-                  isTypeOnlyExport(file, spec, bindingAt(spec.start)),
+                name: moduleExportName(spec.exported),
+                local: symbolOf(binding),
+                typeOnly: typeOnly || isTypeOnlyExport(file, spec, binding),
                 range: { start: spec.start, end: spec.end },
               })
             }
@@ -526,6 +513,8 @@ export class ModuleAnalysis {
         }
         case 'ExportDefaultDeclaration': {
           const d = stmt.declaration
+          const name = d.type === 'Identifier' ? d : 'id' in d ? d.id : null
+          const binding = name && file.bindingOf(name)
           if (
             (d.type === 'FunctionDeclaration' ||
               d.type === 'TSDeclareFunction' ||
@@ -535,16 +524,16 @@ export class ModuleAnalysis {
             exportEntries.push({
               kind: 'local',
               name: 'default',
-              local: exportLocals.get(stmt.start) ?? null,
+              local: symbolOf(binding),
               typeOnly: false,
               range: { start: stmt.start, end: stmt.end },
             })
-          } else if (isTypeOnlyExport(file, stmt, bindingAt(stmt.start))) {
+          } else if (isTypeOnlyExport(file, stmt, binding)) {
             // `export default interface X {}`, `export default X` of a type
             exportEntries.push({
               kind: 'local',
               name: 'default',
-              local: exportLocals.get(stmt.start) ?? null,
+              local: symbolOf(binding),
               typeOnly: true,
               range: { start: stmt.start, end: stmt.end },
             })
@@ -552,7 +541,7 @@ export class ModuleAnalysis {
             exportEntries.push({
               kind: 'local',
               name: 'default',
-              local: exportLocals.get(stmt.start) ?? null,
+              local: symbolOf(binding),
               typeOnly: false,
               range: { start: stmt.start, end: stmt.end },
               snapshot: true,
@@ -569,56 +558,45 @@ export class ModuleAnalysis {
         default:
           break
       }
-      const declaration =
-        stmt.type === 'ExportNamedDeclaration' ||
-        stmt.type === 'ExportDefaultDeclaration'
-          ? stmt.declaration
-          : stmt
-      if (declaration?.type === 'VariableDeclaration') {
-        for (const d of declaration.declarations) {
-          if (d.id.type === 'Identifier') {
-            declarations.set(d.id.start, d)
-          }
-        }
-      } else if (
-        declaration?.type === 'FunctionDeclaration' &&
-        declaration.id
+      // (`import x = require()`: no import of `file.module`)
+      const assigned =
+        stmt.type === 'ExportNamedDeclaration' ? stmt.declaration : stmt
+      if (
+        assigned?.type === 'TSImportEqualsDeclaration' &&
+        assigned.importKind !== 'type' &&
+        assigned.moduleReference.type === 'TSExternalModuleReference'
       ) {
-        declarations.set(declaration.id.start, declaration)
+        dynamicEdge('require', assigned, assigned.moduleReference.expression)
       }
     }
-    const dynamicEdges: Array<DynamicEdge> = []
-    for (const imp of file.imports) {
-      const node = imp.node
-      const specNode =
-        imp.kind === 'dynamic' && node.type === 'ImportExpression'
-          ? node.source
-          : imp.kind === 'require' && node.type === 'CallExpression'
-            ? (node.arguments[0] ?? null)
-            : imp.kind === 'importEquals' &&
-                node.type === 'TSImportEqualsDeclaration' &&
-                node.importKind !== 'type' &&
-                node.moduleReference.type === 'TSExternalModuleReference'
-              ? node.moduleReference.expression
-              : null
-      if (!specNode) {
-        continue
-      }
-      dynamicEdges.push({
-        specifier: imp.specifier,
-        specifierRange: { start: specNode.start, end: specNode.end },
-        form: imp.kind === 'dynamic' ? 'dynamic' : 'require',
-        node,
-      })
+    for (const node of file.module.dynamicImports) {
+      dynamicEdge('dynamic', node, node.source)
     }
+    // (nor is a `require()` call in `file.module`. The text is asked first:
+    // listing the references creates every one of them)
+    if (source.code.includes('require')) {
+      for (const { node, binding } of file.references) {
+        const call =
+          node.name === 'require' && binding === null
+            ? file.parentOf(node)
+            : null
+        if (
+          call?.type === 'CallExpression' &&
+          call.callee === node &&
+          call.arguments.length === 1
+        ) {
+          dynamicEdge('require', call, call.arguments[0]!)
+        }
+      }
+    }
+    dynamicEdges.sort((a, b) => a.node.start - b.node.start)
     this.imports = imports
     this.exports = exportEntries
     this.reexports = reexports
     this.dynamicEdges = dynamicEdges
     this.markers = marker
     this.markerConflict = markerConflict
-    this.sourceType =
-      file.sourceType === 'commonjs' ? 'commonjs' : file.program.sourceType
+    this.sourceType = file.sourceType
     this.hasImportOrExport = imports.length > 0 || exportEntries.length > 0
   }
 
@@ -672,8 +650,10 @@ export class ModuleAnalysis {
     }
     const node = edge.node
     let holder: Node | null = null
+    let statement: Node | null = null
     if (node.type === 'TSImportEqualsDeclaration') {
       holder = node.id
+      statement = node
     } else {
       const member = this.memberRead(node)
       if (member !== undefined) {
@@ -689,6 +669,7 @@ export class ModuleAnalysis {
           return { names, opaque }
         }
         holder = parent.id.type === 'Identifier' ? parent.id : null
+        statement = this.file.parentOf(parent)
       }
     }
     const binding = holder && this.file.bindingOf(holder)
@@ -696,12 +677,15 @@ export class ModuleAnalysis {
       add(null)
       return { names, opaque }
     }
-    if (binding.has(BindingFlags.Exported)) {
+    if (
+      statement !== null &&
+      this.file.parentOf(statement)?.type === 'ExportNamedDeclaration'
+    ) {
       // (an importer may read any name; the module's own reads are names)
       add(null)
     }
     for (const ref of binding.references) {
-      if (ref.node !== holder && !ref.isWrite && !ref.inTypePosition) {
+      if (!ref.isWrite && !ref.isType) {
         add(this.memberRead(ref.node) ?? null)
       }
     }
@@ -737,18 +721,11 @@ export class ModuleAnalysis {
     local: SymbolId,
     keep: (start: number) => boolean = () => true,
   ): ImportUses {
-    const b = (local as number) >= 0 ? this.file.bindings[local] : undefined
+    const b = this.file.bindings[local]!
     const uses: ImportUses = { live: false, members: [], opaque: false }
-    if (!b) {
-      return uses
-    }
-    const namespace = b.import?.kind === 'namespace'
-    for (const ref of b.references) {
-      if (ref.inTypePosition) {
-        continue
-      }
-      const node = ref.node
-      if (!keep(node.start)) {
+    const namespace = importOf(this.file, b)?.name === null
+    for (const { isType, node } of b.references) {
+      if (isType || !keep(node.start)) {
         continue
       }
       uses.live = true
@@ -799,7 +776,7 @@ export class ModuleAnalysis {
     if (solid || factories !== null) {
       const read = (name: string, at: Node) => {
         const [root, member] = name.split('.')
-        const binding = valueBinding(file.scopeOf(at), root!)
+        const binding = valueBinding(file.scopeAround(at), root!)
         if (binding !== null) {
           reads.push({ binding, at, member: member ?? null })
         }
@@ -886,9 +863,9 @@ export class ModuleAnalysis {
     const metadataReads = new Map<number, Scope>()
     let decorated = false
     for (const scope of file.scopes) {
-      if (scope.kind === 'class' && scope.parent !== null) {
+      if (scope.kind === 'class') {
         decorated =
-          metadataNames(scope.node, scope.parent, metadataReads) || decorated
+          metadataNames(scope.node!, scope.parent!, metadataReads) || decorated
       }
     }
 
@@ -904,42 +881,31 @@ export class ModuleAnalysis {
     const typesKeep =
       decorated ||
       (names.has('React') &&
-        file.bindings.some(
-          (b) => b.name === 'React' && !b.has(BindingFlags.Import),
-        ))
+        file.bindings.some((b) => b.name === 'React' && b.kind !== 'import'))
     let typesNameValues = false
     for (const ref of file.references) {
-      let b: Binding | null
-      if (ref.inTypePosition) {
+      const node = ref.node
+      let b = ref.binding
+      if (ref.isType) {
         if (!typesNameValues && !typesKeep) {
-          const named = ref.binding
           typesNameValues =
-            named !== null &&
-            !named.has(BindingFlags.Import | BindingFlags.TypeParameter) &&
-            hasRuntimeValue(named)
+            b !== null && b.kind !== 'import' && hasRuntimeValue(b)
         }
-        // (a file without decorators never reads `ref.node` of a type)
-        const outer =
-          metadataReads.size === 0
-            ? undefined
-            : metadataReads.get(ref.node.start)
+        const outer = metadataReads.get(node.start)
         if (outer === undefined) {
           continue
         }
         // the metadata reads the name where the class is defined, by value
-        b = valueBinding(outer, ref.name)
+        b = valueBinding(outer, node.name)
         if (b === null) {
-          names.add(ref.name)
+          names.add(node.name)
           continue
         }
-      } else {
-        b = ref.binding
       }
-      const node = ref.node
       if (b === null) {
-        names.add(ref.name)
+        names.add(node.name)
         freeRefs.push({
-          name: ref.name,
+          name: node.name,
           range: { start: node.start, end: node.end },
         })
         continue
@@ -952,7 +918,7 @@ export class ModuleAnalysis {
         sym: symbols.ofBinding(b),
         range: { start: node.start, end: node.end },
         kind: c.kind,
-        ctx: ref.inTypePosition ? 'implicit' : c.ctx,
+        ctx: ref.isType ? 'implicit' : c.ctx,
         exportShorthand: c.exportShorthand,
       }
       refs.push(r)
@@ -970,9 +936,11 @@ export class ModuleAnalysis {
     // a `var` declared again: what that declaration gives it is a write, like
     // an assignment, except what its declaring unit starts it with (a nested
     // declaration runs with its statement, whatever its position)
-    for (const b of file.rootScope.bindings) {
-      // (reading `declarations` builds them: a `var` is the rare case)
-      if (!b.has(BindingFlags.FunctionScopedVariable)) {
+    for (const b of file.rootScope.bindings.values()) {
+      if (
+        b.declarations.length < 2 ||
+        !b.declarations.some((id) => file.declarationOf(id)?.kind === 'var')
+      ) {
         continue
       }
       // (an ambient one, `declare var x`, a type of the name, gives nothing)
@@ -1107,12 +1075,6 @@ interface ImportUses {
   members: Array<string>
   /** Used other than through a static member read. */
   opaque: boolean
-}
-
-function moduleExportNameOf(n: Node): string {
-  return n.type === 'Identifier'
-    ? n.name
-    : String((n as { value: unknown }).value)
 }
 
 /**

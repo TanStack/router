@@ -29,7 +29,7 @@ import type { PackageClasses } from './package-class'
 import type {
   AbstractValue,
   ModuleAnalysis,
-  YukuNode as Node,
+  Node,
   PrefetchContext,
   Range,
   RecognizerTable,
@@ -673,14 +673,14 @@ export async function prefetchStartValues(
     }
     const known = isKnownSpecifier(table, imp.specifier)
     for (const spec of imp.specifiers) {
-      if (spec.typeOnly || spec.local < 0) {
+      if (spec.typeOnly) {
         continue
       }
       const binding = file.bindings[spec.local]
       if (!binding) {
         continue
       }
-      const refs = binding.references.filter((r) => !r.inTypePosition)
+      const refs = binding.references.filter((r) => !r.isType)
       if (refs.length === 0) {
         continue
       }

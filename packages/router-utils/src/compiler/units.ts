@@ -7,8 +7,8 @@
  * values, Hydrate children, nested chains). The regions of a plan are its own
  * (`RegionTable`, rewrite.ts).
  */
-import { BindingFlags } from 'yuku'
-import { classify, hasRuntimeValue, isTypeOnlyExport } from './declarations'
+import { moduleExportName } from '../syntax'
+import { classify, isTypeOnlyExport } from './declarations'
 import { itemStart } from './header'
 import {
   bindingNameRange,
@@ -17,7 +17,7 @@ import {
   patternIdentifiers,
 } from './source'
 import type { Header, Range } from './header'
-import type { Node, SourceFile } from 'yuku'
+import type { Node, SourceFile } from '../parser'
 import type { SymbolId, SymbolTable } from './symbols'
 import type { Frag } from './rewrite'
 
@@ -428,14 +428,6 @@ export function buildUnits(
     }
   }
 
-  function moduleExportName(n: Node): string {
-    return n.type === 'Identifier'
-      ? n.name
-      : n.type === 'Literal'
-        ? String(n.value)
-        : ''
-  }
-
   function declarationUnits(
     item: TopLevelItem,
     decl: Node,
@@ -529,13 +521,12 @@ export function buildUnits(
 
   // `var`s hoisted out of nested blocks (`for (var x …)`, `if (…) { var y }`)
   // are module bindings declared by the statement that holds them
-  for (const b of file.rootScope.bindings) {
+  for (const b of file.rootScope.bindings.values()) {
     const sym = symbols.ofBinding(b)
     if (
-      b.has(BindingFlags.Import) ||
+      b.kind === 'import' ||
       symbols.kind(sym) === 'ambient' ||
-      declaringUnits.has(sym) ||
-      !hasRuntimeValue(b)
+      declaringUnits.has(sym)
     ) {
       continue
     }

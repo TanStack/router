@@ -246,7 +246,7 @@ set; Node-side only, never in a bundle):
   main-thread time of samples with a TanStack compiler frame on the stack
   (`router-plugin`, `router-generator`, `router-utils`, `start-plugin-core`,
   `*-start/dist/esm/plugin`, `react-start-rsc`, `virtual-file-routes`, any
-  `packages/*compiler*` or `yuku` package); this includes the Babel/Prettier
+  `packages/*compiler*` or `@swc-next` package); this includes the Babel/Prettier
   work they call. `compilerShareOfBusy` divides it by the non-idle main-thread
   time. `byCategory` is self time by owner (babel, vite, rolldown JS glue,
   gc, ...). Native frames inherit their caller's owner. Extend the compiler

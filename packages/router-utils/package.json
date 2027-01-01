@@ -85,9 +85,11 @@
   "dependencies": {
     "@jridgewell/remapping": "^2.3.5",
     "@jridgewell/trace-mapping": "^0.3.31",
+    "@swc-next/parser": "catalog:",
+    "@swc-next/parser-wasm": "catalog:",
+    "@swc-next/walker": "catalog:",
     "pathe": "catalog:",
-    "tinyglobby": "catalog:",
-    "yuku": "catalog:"
+    "tinyglobby": "catalog:"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "catalog:",

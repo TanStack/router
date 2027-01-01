@@ -62,7 +62,7 @@ import type {
   Diagnostic,
   ImportEntry,
   ModuleAnalysis,
-  YukuNode as Node,
+  Node,
   PlanContext,
   Planner,
   PrefetchContext,
@@ -145,9 +145,7 @@ function mayTagBoundary(t0: ModuleAnalysis, s: ImportSpecifierEntry): boolean {
   const binding = t0.file.bindings[s.local]
   return (
     binding !== undefined &&
-    binding.references.some(
-      (r) => !r.inTypePosition && r.node.type === 'JSXIdentifier',
-    )
+    binding.references.some((r) => !r.isType && r.node.type === 'JSXIdentifier')
   )
 }
 
@@ -183,7 +181,7 @@ async function prefetch(
     }
     const known = isKnownSpecifier(table, imp.specifier)
     for (const s of imp.specifiers) {
-      if (!isCandidate(s) || s.local < 0 || !mayTagBoundary(t0, s)) {
+      if (!isCandidate(s) || !mayTagBoundary(t0, s)) {
         continue
       }
       if (known) {
@@ -322,8 +320,7 @@ function findBoundaries(
           if (ref.ctx !== 'jsxOpen') {
             continue
           }
-          const name = t1.nodeAt(ref.range.start)
-          const hit = elementOf(name ? t1.parentOf(name) : null)
+          const hit = elementOf(t1.parentOf(t1.nodeAt(ref.range.start)))
           if (hit && hit.opening.name.start === ref.range.start) {
             found.set(hit.element.start, { ...hit, fw })
           }
@@ -334,8 +331,7 @@ function findBoundaries(
           if (ref.kind !== 'jsxTag') {
             continue
           }
-          const object = t1.nodeAt(ref.range.start)
-          const member = object ? t1.parentOf(object) : null
+          const member = t1.parentOf(t1.nodeAt(ref.range.start))
           if (
             !member ||
             member.type !== 'JSXMemberExpression' ||

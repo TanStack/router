@@ -19,9 +19,9 @@
  * decorators see the class body's private names. Types are not walked: a
  * `TS*` node is skipped unless it holds code that runs.
  */
-import { CHILD_KEYS } from 'yuku'
+import { childKeys } from '../parser'
 import { unwrapExpression } from '../syntax'
-import type { Node } from 'yuku'
+import type { Node } from '../parser'
 import type { Range } from './header'
 import type { Tier1 } from './analysis'
 
@@ -299,7 +299,7 @@ export function walkMoved(
     }
     onNode?.(node, st.runs)
     const fields = node as unknown as Record<string, unknown>
-    for (const k of CHILD_KEYS[node.type] ?? []) {
+    for (const k of childKeys[node.type] ?? []) {
       const value = fields[k] as Node | ReadonlyArray<Node | null> | null
       const list = Array.isArray(value) ? value : value != null ? [value] : []
       for (const c of list as ReadonlyArray<Node | null>) {

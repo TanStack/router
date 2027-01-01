@@ -1,11 +1,11 @@
-import { parse } from 'yuku'
 import {
   langOfExtension,
+  parse,
   propertyKeyName,
   unwrapExpression,
 } from '@tanstack/router-utils/syntax'
 import { lit } from '../print/style'
-import { routeCallOf, routeIdLiteralOf } from './route-call'
+import { importsFrom, routeCallOf, routeIdLiteralOf } from './route-call'
 import type {
   ForeignRoute,
   RouteCall,
@@ -14,7 +14,7 @@ import type {
 } from './route-call'
 import type { CodeStyle } from '../print/style'
 import type { RouteProps } from '../types'
-import type { Expression, Node, SourceFile } from 'yuku'
+import type { Comment, Node, SourceFile } from '@tanstack/router-utils/syntax'
 
 /** A problem in a route file, at a position of its source. */
 export interface FileDiagnostic {
@@ -91,35 +91,20 @@ function applySplices(source: string, splices: Array<Splice>) {
   return output
 }
 
-function parseRouteFile(source: string, filePath: string): SourceFile {
-  return parse(source, {
-    lang:
-      langOfExtension(filePath.slice(filePath.lastIndexOf('.') + 1)) ?? 'tsx',
-    sourceType: 'module',
-    analyze: true,
-  })
-}
-
-function errorsOf(file: SourceFile): Array<FileDiagnostic> {
-  return file.diagnostics
-    .filter((d) => d.severity === 'error')
-    .map((d) => diagnosticAt(file, d.start, d.message))
-}
-
+/** A diagnostic at `offset` of `source` (every ECMAScript line terminator ends a line). */
 function diagnosticAt(
-  file: SourceFile,
+  source: string,
   offset: number,
   message: string,
 ): FileDiagnostic {
-  const { line, column } = file.locate(offset)
-  return { message, line, column: column + 1 }
+  const lines = source.slice(0, offset).split(/\r\n|[\n\r\u2028\u2029]/)
+  return { message, line: lines.length, column: lines.at(-1)!.length + 1 }
 }
 
 /**
  * A diagnostic at `offset` of `source`, positioned in `output`, `source` with
  * `splices` applied (the text the generator writes, which the user then
- * sees): the offset moved by the splices before it, its line and column
- * counted as the parser counts them (every ECMAScript line terminator).
+ * sees): the offset moved by the splices before it.
  */
 function diagnosticInOutput(
   output: string,
@@ -133,8 +118,7 @@ function diagnosticInOutput(
       at += splice.text.length - (splice.end - splice.start)
     }
   }
-  const lines = output.slice(0, at).split(/\r\n|[\n\r\u2028\u2029]/)
-  return { message, line: lines.length, column: lines.at(-1)!.length + 1 }
+  return diagnosticAt(output, at, message)
 }
 
 /** The option keys of a route's options argument (SPEC J1.9). */
@@ -142,7 +126,7 @@ function propsOf(options: Node | undefined): RouteProps {
   if (!options) {
     return { known: new Set(), unknown: false }
   }
-  const object = unwrapExpression(options as Expression)
+  const object = unwrapExpression(options)
   if (object.type !== 'ObjectExpression') {
     return unknownProps
   }
@@ -193,10 +177,7 @@ const leadingCommentRe =
  * lines, so it stays with its statement, whatever its explanation names
  * (`@jsx`, `@license`) and with a blank line before the statement.
  */
-function isSuppression(
-  file: SourceFile,
-  comment: SourceFile['comments'][number],
-) {
+function isSuppression(file: SourceFile, comment: Comment) {
   const text = file.source.slice(comment.start, comment.end)
   return comment.type === 'Line'
     ? /^\/\/\/?\s*@ts-(?:expect-error|ignore)/.test(text)
@@ -265,12 +246,21 @@ export function analyzeRouteFile(
   filePath: string,
   expected: RouteFileExpectation,
 ): RouteFileAnalysis {
-  const file = parseRouteFile(source, filePath)
-  const errors = errorsOf(file)
-  if (errors.length) {
-    return { kind: 'error', diagnostics: errors }
+  const extension = filePath.slice(filePath.lastIndexOf('.') + 1)
+  const parsed = parse(source, {
+    lang: langOfExtension(extension) ?? 'tsx',
+    sourceType: 'module',
+  })
+  if (!parsed.ok) {
+    return {
+      kind: 'error',
+      diagnostics: parsed.errors.map((error) =>
+        diagnosticAt(source, error.start, error.message),
+      ),
+    }
   }
 
+  const { file } = parsed
   const call = routeCallOf(file, expected)
   if (call.kind === 'none') {
     return { kind: 'no-route' }
@@ -389,7 +379,7 @@ export function analyzeRouteFile(
     foreign: false,
     diagnostics: problems.map(({ offset, message }) =>
       output === null
-        ? diagnosticAt(file, offset, message)
+        ? diagnosticAt(source, offset, message)
         : diagnosticInOutput(output, splices, offset, message),
     ),
   }
@@ -424,7 +414,7 @@ function foreignCallDiagnostics(
     return stale
       ? [
           diagnosticAt(
-            file,
+            file.source,
             idArg!.node.start,
             `The \`Route\` export uses ${calleeName(reason.callee)}, imported as a type only.${stale}`,
           ),
@@ -434,7 +424,7 @@ function foreignCallDiagnostics(
   const call = file.source.slice(reason.idCall.start, reason.idCall.end)
   return [
     diagnosticAt(
-      file,
+      file.source,
       (written ?? reason.idCall).start,
       `The \`Route\` export is \`${call}\` without route options, so it is no route: call it with them (\`${call}({ ... })\`).${stale}`,
     ),
@@ -461,30 +451,26 @@ function bindConstructor(
   call: Extract<RouteCall, { kind: 'ours' }>,
   { splices, callee }: { splices: Array<Splice>; callee: Node },
 ): string {
-  const existing = file.imports.find(
-    (i) =>
-      i.kind === 'named' &&
-      !i.typeOnly &&
-      i.specifier === expected.routerPackage &&
-      i.name === wanted &&
-      i.local,
+  const existing = importsFrom(file, expected.routerPackage).find(
+    (i) => i.name === wanted && !i.typeOnly,
   )
-  if (existing?.local) {
+  if (existing) {
     return existing.local.name
   }
 
+  // (a type's name too: an import would redeclare it)
+  const isDeclared = (name: string) =>
+    file.bindings.some((b) => b.name === name && b.scope === file.rootScope)
   const nameFree = (name: string) =>
-    file.rootScope.lookup(name) === null &&
-    !file.references.some(
-      (reference) => reference.name === name && reference.node !== callee,
-    )
+    !isDeclared(name) &&
+    !file.references.some(({ node }) => node.name === name && node !== callee)
 
   if (call.specifier) {
     const specifier = call.specifier as Node & {
       imported: Node & { type: string }
       local: Node & { name: string }
     }
-    const uses = file.referenceOf(callee)?.binding?.references ?? []
+    const uses = file.bindingOf(callee)?.references ?? []
     if (
       specifier.type === 'ImportSpecifier' &&
       specifier.imported.type === 'Identifier' &&
@@ -504,11 +490,7 @@ function bindConstructor(
   }
 
   let local: string = wanted
-  if (
-    !isUnbound(call) ||
-    call.constructor !== wanted ||
-    file.rootScope.lookup(wanted) !== null
-  ) {
+  if (!isUnbound(call) || call.constructor !== wanted || isDeclared(wanted)) {
     for (let n = 2; !nameFree(local); n++) {
       local = `${wanted}${n}`
     }

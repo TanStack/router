@@ -280,7 +280,7 @@ describe('the verifier on a var only erased code read', () => {
       const { t1 } = ctx
       // (`console.log(hidden)`: the call around its callee's object)
       const call = t1.parentOf(
-        t1.parentOf(t1.nodeAt(code.indexOf('console'))!)!,
+        t1.parentOf(t1.nodeAt(code.indexOf('console')))!,
       )!
       ctx.replace({
         node: call,
@@ -314,7 +314,7 @@ it('fails an effect emitted twice in one output', async () => {
     gate: () => true,
     plan(ctx) {
       const at = code.indexOf('tick();')
-      const statement = ctx.t1.parentOf(ctx.t1.parentOf(ctx.t1.nodeAt(at)!)!)!
+      const statement = ctx.t1.parentOf(ctx.t1.parentOf(ctx.t1.nodeAt(at))!)!
       const range = { start: statement.start, end: statement.end }
       ctx.replace({
         node: statement,

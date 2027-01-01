@@ -1,13 +1,11 @@
 /**
- * One numeric id space for source and generated bindings.
- * Source symbols are Yuku binding ids; generated symbols are appended. The
- * `Binding → id` map is the binding's own id, so no Yuku object is retained
- * by anything that stores a `SymbolId`.
+ * One numeric id space for source and generated bindings. A source symbol is
+ * its binding's index in the file (`SourceFile.idOf`); generated symbols are
+ * appended. Nothing that stores a `SymbolId` retains a parser object.
  */
-import { BindingFlags } from 'yuku'
 import { hasRuntimeValue, isAmbient } from './declarations'
 import { SELF_CHECKS, internalError } from './self-checks'
-import type { Binding, Scope, SourceFile } from 'yuku'
+import type { Binding, Node, Scope, SourceFile } from '../parser'
 
 export type SymbolId = number & { __sym: true }
 
@@ -19,7 +17,7 @@ export type SymbolId = number & { __sym: true }
  * type-only binding of the name never becomes a value read.
  */
 export function valueBinding(scope: Scope, name: string): Binding | null {
-  const b = scope.lookup(name, 'value')
+  const b = scope.getBinding(name)
   return b !== null && hasRuntimeValue(b) ? b : null
 }
 
@@ -40,13 +38,32 @@ type SymbolKind = 'source' | 'generated' | 'ambient' | 'synthetic'
 type Initialisation = 'start' | 'undefined' | 'declaration'
 
 function initialisationOf(b: Binding): Initialisation {
-  if (b.has(BindingFlags.Import) || b.has(BindingFlags.Function)) {
-    return 'start'
+  switch (b.kind) {
+    case 'import':
+    case 'function':
+      return 'start'
+    case 'let':
+    case 'const':
+    case 'class':
+      return 'declaration'
+    default:
+      return 'undefined'
   }
-  if (b.has(BindingFlags.BlockScopedVariable) || b.has(BindingFlags.Class)) {
-    return 'declaration'
+}
+
+/** The node a scope's names are visible in. */
+function scopeNode(file: SourceFile, scope: Scope): Node {
+  // (the scope of a signature's parameter types has no node, and the one of
+  // `B` in `namespace A.B {}` has the name `A.B`)
+  let around = scope
+  while (around.node === undefined) {
+    around = around.parent!
   }
-  return 'undefined'
+  let node: Node = around.node
+  while (node.type === 'TSQualifiedName') {
+    node = file.parentOf(node)!
+  }
+  return node
 }
 
 interface SymbolInfo {
@@ -85,7 +102,7 @@ export class SymbolTable {
       const moduleLevel = b.scope === root
       let scopeRange: { start: number; end: number } | null = null
       if (!moduleLevel) {
-        const node = b.scope.node
+        const node = scopeNode(file, b.scope)
         if (
           last !== null &&
           last.start === node.start &&
@@ -102,9 +119,9 @@ export class SymbolTable {
         name: b.name,
         kind: isAmbient(file, b) ? 'ambient' : 'source',
         moduleLevel,
-        isImport: b.has(BindingFlags.Import),
+        isImport: b.kind === 'import',
         scopeRange,
-        reassignable: !b.has(BindingFlags.Const) && !b.has(BindingFlags.Import),
+        reassignable: b.kind !== 'const' && b.kind !== 'import',
         initialisation: initialisationOf(b),
       })
     }
@@ -116,13 +133,14 @@ export class SymbolTable {
     // our test runs only (`self-checks.ts`): every caller passes a binding of
     // the module's own file (`bindingOf`, `referenceOf`), so it has no
     // warning. It catches compiler bugs and can go once we trust the compiler.
-    if (SELF_CHECKS && b.file !== this.file) {
+    const id = this.file.idOf(b)
+    if (SELF_CHECKS && this.file.bindings[id] !== b) {
       throw internalError('SymbolTable.ofBinding: binding of another file')
     }
-    return b.id as SymbolId
+    return id as SymbolId
   }
 
-  /** The Yuku binding of a source symbol (ephemeral; only during phase B). */
+  /** The binding of a source symbol (ephemeral; only during phase B). */
   binding(s: SymbolId): Binding | null {
     if (s >= this.sourceCount) {
       return null

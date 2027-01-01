@@ -15,7 +15,7 @@ import { emitRecipe } from './emit'
 import { identify, resolveSameFileSpecifier } from './identity'
 import { forEachChild, parseModule, patternIdentifiers } from './source'
 import { internalError } from './self-checks'
-import type { Node } from 'yuku'
+import type { Node } from '../parser'
 import type { AnalysisPlan, EmitPlan, OutputRecipe } from './plan'
 import type { OutputId } from './rewrite'
 import type { SymbolId } from './symbols'
@@ -265,7 +265,7 @@ export function verifyPlan(plan: AnalysisPlan, emitPlan: EmitPlan): void {
     }
   }
   // (f) planner facts are JSON data: a cached plan retains them as they are
-  // (no Yuku node, no class instance, no `undefined` member)
+  // (no parser object, no class instance, no `undefined` member)
   const facts = emitPlan.facts.planners
   let json: unknown
   try {

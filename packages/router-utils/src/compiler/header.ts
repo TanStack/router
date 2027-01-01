@@ -5,7 +5,7 @@
  * statement's (`itemStart`).
  */
 import { isLineTerminator } from './output-builder'
-import type { Node, SourceFile } from 'yuku'
+import type { Node, SourceFile } from '../parser'
 
 export interface Range {
   start: number
@@ -140,7 +140,7 @@ export function annotationBefore(file: SourceFile, at: number): Range | null {
   return null
 }
 
-/** Where a statement's text starts: an exported class's decorators may precede `export`, where Yuku's node starts. */
+/** Where a statement's text starts: an exported class's decorators may precede `export`, where its node starts. */
 function statementStart(node: Node): number {
   const d =
     node.type === 'ExportNamedDeclaration' ||

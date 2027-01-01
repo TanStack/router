@@ -32,10 +32,11 @@ import {
 import type {
   AbstractValue,
   ModuleAnalysis,
-  YukuNode as Node,
+  Node,
   PlanContext,
   RecognizerTable,
 } from '@tanstack/router-utils/compiler'
+import type { Binding } from '@tanstack/router-utils/syntax'
 
 type CallNode = Extract<Node, { type: 'CallExpression' }>
 type MemberNode = Extract<Node, { type: 'MemberExpression' }>
@@ -245,9 +246,6 @@ export function startAnalysisOf(
   const values = new ValueAnalysis(file, {
     table,
     resolveImport: importResolverOf(prefetch),
-    // (the map, not the analysis: `cache` is keyed by the analysis, and a
-    // value referring to its key keeps both alive until a full GC)
-    declarations: ctx.analysis.declarations,
   })
   const result: StartAnalysis = {
     chains: [],
@@ -261,15 +259,15 @@ export function startAnalysisOf(
   const seenEnvOnly = new Set<Node>()
   const seenJsx = new Set<Node>()
   const seenRsc = new Set<Node>()
-  const queued = new Set<number>()
-  const queue: Array<number> = []
+  const queued = new Set<Binding>()
+  const queue: Array<Binding> = []
 
-  const enqueueBinding = (bindingId: number) => {
-    if (queued.has(bindingId)) {
+  const enqueueBinding = (binding: Binding) => {
+    if (queued.has(binding)) {
       return
     }
-    queued.add(bindingId)
-    queue.push(bindingId)
+    queued.add(binding)
+    queue.push(binding)
   }
 
   /** Values a segment hands on to a new segment (a join, a function expression returning it). */
@@ -330,8 +328,8 @@ export function startAnalysisOf(
     if (!b) {
       return
     }
-    if (values.valuedDeclarationOf(b.id) === decl) {
-      enqueueBinding(b.id)
+    if (values.valuedDeclarationOf(b) === decl) {
+      enqueueBinding(b)
     } else {
       escape(at, value, 'reassigned')
     }
@@ -537,9 +535,7 @@ export function startAnalysisOf(
       return true
     }
     seen.add(declarator)
-    return b.references.every(
-      (r) => r.inTypePosition || reachesStartSink(r.node, seen),
-    )
+    return b.references.every((r) => r.isType || reachesStartSink(r.node, seen))
   }
 
   const jsxCandidate = (opening: Node) => {
@@ -635,9 +631,7 @@ export function startAnalysisOf(
             ? file.bindingOf(fn.id)
             : null
         // (a named function's value is its name's: the first declaration with a value decides it)
-        const fv = binding
-          ? values.valueOfBinding(binding.id)
-          : values.valueOf(fn)
+        const fv = binding ? values.valueOfBinding(binding) : values.valueOf(fn)
         if (
           fv.t !== 'function' ||
           !isStartValue(table, fv.returns) ||
@@ -646,7 +640,7 @@ export function startAnalysisOf(
           // the function's value does not carry what it returns
           escape(outer, value, 'return')
         } else if (binding) {
-          enqueueBinding(binding.id)
+          enqueueBinding(binding)
         } else {
           handoff(fn, fv)
         }
@@ -929,24 +923,20 @@ export function startAnalysisOf(
     if (b.scope !== file.rootScope) {
       continue
     }
-    const v = values.valueOfBinding(b.id)
+    const v = values.valueOfBinding(b)
     if (
       !isStartValue(table, v) &&
       !(v.t === 'namespace' && namespaceHasStartMember(v.specifier))
     ) {
       continue
     }
-    enqueueBinding(b.id)
+    enqueueBinding(b)
   }
   while (queue.length > 0) {
-    const id = queue.shift()!
-    const b = file.bindings[id]
-    if (!b) {
-      continue
-    }
-    const v = values.valueOfBinding(id)
+    const b = queue.shift()!
+    const v = values.valueOfBinding(b)
     for (const ref of b.references) {
-      if (ref.inTypePosition) {
+      if (ref.isType) {
         continue
       }
       if (ref.isWrite) {
