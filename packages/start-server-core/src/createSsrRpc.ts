@@ -7,7 +7,8 @@ export const createSsrRpc = (functionId: string) => {
   const serverFnMeta: ClientFnMeta = { id: functionId }
 
   const fn = async (...args: Array<any>): Promise<any> => {
-    const serverFn = await getServerFnById(functionId, { origin: 'server' })
+    const lookup = getServerFnById(functionId, { origin: 'server' })
+    const serverFn = typeof lookup === 'function' ? lookup : await lookup
     return serverFn(...args)
   }
 

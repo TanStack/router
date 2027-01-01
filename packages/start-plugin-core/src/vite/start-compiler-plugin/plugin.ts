@@ -230,7 +230,7 @@ export interface StartCompilerPluginOptions {
   environments: Array<{
     name: string
     type: 'client' | 'server'
-    getServerFnById?: string
+    getServerFnById?: (opts: { memoizeModules: boolean }) => string
   }>
   /**
    * Custom function ID generator (optional).
@@ -657,11 +657,13 @@ export function startCompilerPlugin(
       },
       load() {
         if (this.environment.name !== opts.providerEnvName) {
-          const mod = opts.environments.find(
+          const generate = opts.environments.find(
             (e) => e.name === this.environment.name,
           )?.getServerFnById
-          if (mod) {
-            return mod
+          if (generate) {
+            return generate({
+              memoizeModules: this.environment.mode === 'build',
+            })
           }
 
           this.error(

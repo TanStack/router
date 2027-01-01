@@ -48,9 +48,10 @@ export function generateServerFnResolverModule(
     : ''
   // Every import() goes through the ESM loader; a resolved production module
   // can be kept on the manifest entry instead.
-  const resolveModule = opts.memoizeModules
-    ? 'serverFnInfo.module ??= await serverFnInfo.importer()'
-    : 'serverFnInfo.module ?? (await serverFnInfo.importer())'
+  const keepModule = opts.memoizeModules
+    ? `
+  serverFnInfo.module = fnModule`
+    : ''
 
   return `
 ${staticImports.join('\n')}
@@ -58,16 +59,27 @@ const manifest = {
   ${manifest}
 }
 
-export async function getServerFnById(id, access) {
+// Returns the function itself once its module is available, a promise before.
+export function getServerFnById(id, access) {
   const serverFnInfo = manifest[id]
   if (!serverFnInfo) {
     throw new Error('Server function info not found for ' + id)
   }
 ${clientReferencedCheck}
-  const fnModule = ${resolveModule}
+  return serverFnInfo.module
+    ? getAction(id, serverFnInfo, serverFnInfo.module)
+    : loadAction(id, serverFnInfo)
+}
+
+async function loadAction(id, serverFnInfo) {
+  const fnModule = await serverFnInfo.importer()
   if (!fnModule) {
     throw new Error('Server function module not resolved for ' + id)
-  }
+  }${keepModule}
+  return getAction(id, serverFnInfo, fnModule)
+}
+
+function getAction(id, serverFnInfo, fnModule) {
   const action = fnModule[serverFnInfo.functionName]
   if (!action) {
     throw new Error('Server function module export not resolved for serverFn ID: ' + id)

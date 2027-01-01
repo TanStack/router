@@ -38,12 +38,10 @@ import {
   getServerOutputDirectory,
 } from './output-directory'
 import { postServerBuild } from './post-server-build'
+import { generateViteRscForwarder } from './rsc-forwarder'
 import { serializationAdaptersPlugin } from './serialization-adapters-plugin'
 import { excludeFromTestRuns, testRunRouterEntryPlugin } from './test-run'
-import type {
-  TanStackStartVitePluginCoreOptions,
-  ViteRscForwardSsrResolverStrategy,
-} from './types'
+import type { TanStackStartVitePluginCoreOptions } from './types'
 import type { TanStackStartViteInputConfig } from './schema'
 import type { PluginOption } from 'vite'
 
@@ -67,7 +65,7 @@ export function tanStackStartVite(
   })
   const { getConfig, resolvedStartConfig } = configContext
   const serverFnProviderEnv = corePluginOpts.providerEnvironmentName
-  const ssrIsProvider = corePluginOpts.ssrIsProvider
+  const { ssrIsProvider, ssrResolverStrategy } = corePluginOpts
 
   // When the router basepath and vite base are misaligned during dev,
   // we install a URL rewrite middleware instead of erroring.
@@ -76,15 +74,15 @@ export function tanStackStartVite(
   const environments: Array<{
     name: string
     type: 'client' | 'server'
-    getServerFnById?: string
+    getServerFnById?: (opts: { memoizeModules: boolean }) => string
   }> = [
     { name: START_ENVIRONMENT_NAMES.client, type: 'client' },
     {
       name: START_ENVIRONMENT_NAMES.server,
       type: 'server',
       getServerFnById:
-        corePluginOpts.ssrResolverStrategy.type === 'vite-rsc-forward'
-          ? createViteRscForwarder(corePluginOpts.ssrResolverStrategy)
+        ssrResolverStrategy.type === 'vite-rsc-forward'
+          ? (opts) => generateViteRscForwarder(ssrResolverStrategy, opts)
           : undefined,
     },
   ]
@@ -310,11 +308,4 @@ export function tanStackStartVite(
         ]
       : []),
   ]
-}
-
-function createViteRscForwarder(strategy: ViteRscForwardSsrResolverStrategy) {
-  return `export async function getServerFnById(id, access) {
-  const m = await import.meta.viteRsc.loadModule(${JSON.stringify(strategy.sourceEnvironmentName)}, ${JSON.stringify(strategy.sourceEntry)})
-  return m[${JSON.stringify(strategy.exportName)}](id, access)
-}`
 }
