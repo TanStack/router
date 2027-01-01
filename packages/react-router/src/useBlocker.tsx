@@ -188,7 +188,7 @@ export function useBlocker(
             fullPath: parsedLocation.pathname,
             pathname: parsedLocation.pathname,
             params: rawParams,
-            search: router.options.parseSearch(location.search),
+            search: parsedLocation.search,
           }
         }
 
@@ -197,7 +197,7 @@ export function useBlocker(
           fullPath: foundRoute.fullPath,
           pathname: parsedLocation.pathname,
           params: rawParams,
-          search: router.options.parseSearch(location.search),
+          search: parsedLocation.search,
         }
       }
 
