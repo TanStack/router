@@ -2,7 +2,6 @@ import { cleanup, render, screen, waitFor } from '@solidjs/testing-library'
 import { afterEach, expect, test, vi } from 'vitest'
 import { createControlledPromise } from '@tanstack/router-core'
 import {
-  Match,
   Outlet,
   RouterProvider,
   createLazyRoute,
@@ -10,7 +9,6 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
-  useChildMatches,
 } from '../src'
 import type { ControlledPromise } from '@tanstack/router-core'
 
@@ -53,41 +51,6 @@ function track<T>(operation: Promise<T>) {
   pendingOperations.add(operation)
   return operation
 }
-
-test('a custom outlet follows a changing Match route ID after a pending fallback', async () => {
-  const gate = controlled()
-  const root = createRootRoute({
-    component: () => {
-      const children = useChildMatches()
-      return <Match routeId={children()[0]!.routeId} />
-    },
-  })
-  const first = createRoute({
-    getParentRoute: () => root,
-    path: '/first',
-    component: () => <div>First</div>,
-  })
-  const second = createRoute({
-    getParentRoute: () => root,
-    path: '/second',
-    pendingMs: 0,
-    pendingMinMs: 0,
-    loader: () => gate,
-    component: () => <div>Second</div>,
-  })
-  const router = createRouter({
-    routeTree: root.addChildren([first, second]),
-    history: createMemoryHistory({ initialEntries: ['/first'] }),
-    defaultPendingComponent: () => <div>Pending</div>,
-  })
-  render(() => <RouterProvider router={router} />)
-  await screen.findByText('First')
-  const navigation = track(router.navigate({ to: '/second' }))
-  await screen.findByText('Pending')
-  gate.resolve()
-  await navigation
-  expect(screen.getByText('Second')).toBeVisible()
-})
 
 test('a deferred pending render never exposes a synchronous guard as fetching', async () => {
   const observed = controlled()

@@ -9,7 +9,6 @@ import { Match, renderPending } from './Match'
 import type {
   AnyRouter,
   DeepPartial,
-  ErrorComponentProps,
   MakeOptionalPathParams,
   MakeOptionalSearchParams,
   MakeRouteMatchUnion,
@@ -19,9 +18,6 @@ import type {
   ResolveRoute,
   ToSubOptionsProps,
 } from '@tanstack/router-core'
-
-// Define a type for the error component function
-type ErrorRouteComponentType = (props: ErrorComponentProps) => Vue.VNode
 
 declare module '@tanstack/router-core' {
   export interface RouteMatchExtensions {
@@ -61,22 +57,6 @@ export const Matches = Vue.defineComponent({
   },
 })
 
-// Create a simple error component function that matches ErrorRouteComponent
-const errorComponentFn: ErrorRouteComponentType = (
-  props: ErrorComponentProps,
-) => {
-  return Vue.h('div', { class: 'error' }, [
-    Vue.h('h1', null, 'Error'),
-    Vue.h(
-      'p',
-      null,
-      (props.error as { message?: string } | null)?.message ||
-        String(props.error),
-    ),
-    Vue.h('button', { onClick: props.reset }, 'Try Again'),
-  ])
-}
-
 const MatchesInner = Vue.defineComponent({
   name: 'MatchesInner',
   setup() {
@@ -96,7 +76,6 @@ const MatchesInner = Vue.defineComponent({
 
       return Vue.h(CatchBoundary, {
         getResetKey: () => matches.value,
-        errorComponent: errorComponentFn,
         onCatch:
           process.env.NODE_ENV !== 'production'
             ? (error: unknown) => {

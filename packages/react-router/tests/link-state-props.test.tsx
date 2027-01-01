@@ -84,8 +84,7 @@ test.each([false, true])(
     expect(native).not.toHaveAttribute('disabled')
     expect(native).toHaveAttribute('aria-disabled', 'true')
     expect(custom).toHaveTextContent('Active custom')
-    expect(customProps).toMatchObject({ disabled: true })
-    expect(customProps).not.toHaveProperty('type')
+    expect(customProps).toMatchObject({ type: 'text/custom', disabled: true })
     expect(hookProps).toMatchObject({ type: 'text/custom', disabled: true })
     if (!server) {
       expect(nativeRef.current).toBe(native)

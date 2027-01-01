@@ -6,7 +6,7 @@ import { useRouter } from './useRouter'
 import { Transitioner } from './Transitioner'
 import { nearestMatchContext } from './matchContext'
 import { SafeFragment } from './SafeFragment'
-import { Match, renderPendingComponent } from './Match'
+import { matchView, renderPendingComponent } from './Match'
 import type {
   AnyRouter,
   DeepPartial,
@@ -63,7 +63,11 @@ function MatchesInner() {
   const routeId = () => match()?.routeId
   const nearestMatch = [routeId, match] as const
 
-  const matchComponent = () => <Match routeId={routeId()} />
+  const matchComponent = () => (
+    <Solid.Show when={routeId()} keyed>
+      {matchView}
+    </Solid.Show>
+  )
 
   return (
     <nearestMatchContext.Provider value={nearestMatch}>
