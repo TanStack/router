@@ -79,6 +79,32 @@ describe('disableGlobalCatchBoundary option', () => {
     expect(externalErrorElement).toBeInTheDocument()
   })
 
+  test('a component-thrown notFound bubbles up as well, although there is a default view', async () => {
+    const rootRoute = createRootRoute()
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/',
+      component: () => {
+        throw notFound()
+      },
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute]),
+      disableGlobalCatchBoundary: true,
+      defaultNotFoundComponent: () => <p>Default view</p>,
+    })
+
+    render(() => (
+      <TestErrorBoundary>
+        <RouterProvider router={router} />
+      </TestErrorBoundary>
+    ))
+
+    expect(
+      await screen.findByText(/^External Error Boundary Caught/),
+    ).toBeInTheDocument()
+  })
+
   test('an uncaught error of an effect leaves the page alive', async () => {
     const [count, setCount] = createSignal(0)
     const rootRoute = createRootRoute({
@@ -104,6 +130,8 @@ describe('disableGlobalCatchBoundary option', () => {
     const router = createRouter({
       routeTree: rootRoute.addChildren([indexRoute]),
       disableGlobalCatchBoundary: true,
+      // With this option, the default view must not add a boundary around the page.
+      defaultNotFoundComponent: () => <p>Default view</p>,
     })
     render(() => <RouterProvider router={router} />)
     await screen.findByText('Index')
