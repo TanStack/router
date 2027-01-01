@@ -88,6 +88,51 @@ function renderScript(tag: RouterManagedTag) {
   return `<script${id}${nonce}${streamPart}>${tag.children ?? ''}</script>`
 }
 
+describe('renderRouterToStream - import maps', () => {
+  test.each(['readable', 'pipeable'] as const)(
+    'emits the import map in the %s HTML',
+    async (renderer) => {
+      if (renderer === 'readable') {
+        reactDomServerMocks.renderToReadableStream =
+          actualReactDomServer.renderToReadableStream
+      } else {
+        reactDomServerMocks.renderToPipeableStream.mockImplementationOnce(
+          actualReactDomServer.renderToPipeableStream,
+        )
+      }
+      const importMap = {
+        imports: { package: '/package.js' },
+        integrity: { '/package.js': 'sha384-package' },
+        scopes: { '/scope/': { dependency: '/dependency.js' } },
+      }
+      const router = await buildRouter()
+      router.options.ssr = { importMap, nonce: 'test-nonce' }
+
+      try {
+        const response = unwrapResponse(
+          await renderRouterToStream({
+            request: new Request('http://localhost/'),
+            router,
+            responseHeaders: new Headers(),
+            children: (
+              <html>
+                <head />
+                <body />
+              </html>
+            ),
+          }),
+        )
+
+        expect(await response.text()).toContain(
+          `<script type="importmap" nonce="test-nonce">${JSON.stringify(importMap)}</script>`,
+        )
+      } finally {
+        router.serverSsr?.cleanup()
+      }
+    },
+  )
+})
+
 function takeInitialScriptHtml(
   router: Awaited<ReturnType<typeof buildRouter>>,
 ) {

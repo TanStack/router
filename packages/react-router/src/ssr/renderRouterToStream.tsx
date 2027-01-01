@@ -59,6 +59,7 @@ export const renderRouterToStream = async ({
     if (typeof ReactDOMServer.renderToReadableStream === 'function') {
       const stream = await ReactDOMServer.renderToReadableStream(children, {
         signal,
+        importMap: router.options.ssr?.importMap,
         nonce: router.options.ssr?.nonce,
         progressiveChunkSize: Number.POSITIVE_INFINITY,
         onError: onError('renderToReadableStream'),
@@ -123,6 +124,7 @@ export const renderRouterToStream = async ({
       }
       try {
         pipeable = ReactDOMServer.renderToPipeableStream(children, {
+          importMap: router.options.ssr?.importMap,
           nonce: router.options.ssr?.nonce,
           progressiveChunkSize: Number.POSITIVE_INFINITY,
           ...(progressive

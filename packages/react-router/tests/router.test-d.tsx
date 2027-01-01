@@ -253,3 +253,40 @@ test('when creating a router with custom router history', () => {
   expectTypeOf(router.history).toMatchTypeOf<RouterHistory>()
   expectTypeOf(router.history).toEqualTypeOf<typeof customRouterHistory>()
 })
+
+test('when configuring an SSR import map', () => {
+  type ImportMap = {
+    imports?: Record<string, string>
+    integrity?: Record<string, string>
+    scopes?: Record<string, Record<string, string>>
+  }
+
+  const rootRoute = createRootRoute({
+    head: ({ ssr }) => {
+      expectTypeOf(ssr?.importMap).toEqualTypeOf<ImportMap | undefined>()
+      return {}
+    },
+  })
+
+  createRouter({
+    routeTree: rootRoute,
+    ssr: {
+      nonce: 'nonce',
+      importMap: {
+        imports: { package: '/package.js' },
+        integrity: { '/package.js': 'sha384-package' },
+        scopes: { '/scope/': { dependency: '/dependency.js' } },
+      },
+    },
+  })
+
+  createRouter({
+    routeTree: rootRoute,
+    ssr: {
+      importMap: {
+        // @ts-expect-error import map values are URLs
+        imports: { package: 1 },
+      },
+    },
+  })
+})
