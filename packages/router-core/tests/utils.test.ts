@@ -8,6 +8,7 @@ import {
   isPlainArray,
   isPlainObject,
   nullReplaceEqualDeep,
+  parseUrlWithOrigin,
   replaceEqualDeep,
 } from '../src/utils'
 import { decode } from '../src/qss'
@@ -1853,5 +1854,171 @@ describe('encodePathLikeUrl', () => {
   it('rejects unpaired surrogates within a run', () => {
     expect(() => encodePathLikeUrl('/\u00e9\ud800 ')).toThrow(URIError)
     expect(() => encodePathLikeUrl('/\u{1F680}\udc00')).toThrow(URIError)
+  })
+})
+
+describe('parseUrlWithOrigin', () => {
+  const origin = 'http://localhost'
+
+  it.each([
+    ['/products/p1 ', 'http://localhost/products/p1%20'],
+    ['/products/p1   ', 'http://localhost/products/p1%20%20%20'],
+    ['/products/ p1 ', 'http://localhost/products/%20p1%20'],
+    ['/products/p1 ?a=1', 'http://localhost/products/p1%20?a=1'],
+    ['/products/p1 #sec', 'http://localhost/products/p1%20#sec'],
+    ['/products/p1 #sec ', 'http://localhost/products/p1%20#sec%20'],
+    ['/products/p1?a=1 ', 'http://localhost/products/p1?a=1%20'],
+    ['/products/.. ', 'http://localhost/products/..%20'],
+    ['.. ', 'http://localhost/..%20'],
+    ['products/https://host ', 'http://localhost/products/https://host%20'],
+    ['/products/https://host ', 'http://localhost/products/https://host%20'],
+    ['1bad://host ', 'http://localhost/1bad://host%20'],
+    ['?query ', 'http://localhost/?query%20'],
+    ['#hash ', 'http://localhost/#hash%20'],
+    ['/ ', 'http://localhost/%20'],
+    [' ', 'http://localhost/%20'],
+    ['', 'http://localhost/'],
+    ['/products/p1%20', 'http://localhost/products/p1%20'],
+    ['/products/p1%2520', 'http://localhost/products/p1%2520'],
+    ['/products/p1\x00', 'http://localhost/products/p1%00'],
+    ['/products/p1 \t', 'http://localhost/products/p1%20'],
+    ['/products/p1 \x00', 'http://localhost/products/p1%20%00'],
+    ['/products/p1\t\n\r', 'http://localhost/products/p1'],
+    ['https://example.com/products/p1 ', 'https://example.com/products/p1%20'],
+    ['https://example.com/ ', 'https://example.com/%20'],
+    ['https://example.com ', 'https://example.com/'],
+    ['https://example.com:8080 ', 'https://example.com:8080/'],
+    ['https:///example.com ', 'https://example.com/'],
+    ['http:////example.com ', 'http://example.com/'],
+    ['https:///example.com/ ', 'https://example.com/%20'],
+    ['https:///example.com?a=1 ', 'https://example.com/?a=1%20'],
+    ['https:///example.com#sec ', 'https://example.com/#sec%20'],
+    ['http:\\\\example.com ', 'http://example.com/'],
+    ['http:\\\\example.com\\ ', 'http://example.com/%20'],
+    [' https://example.com ', 'https://example.com/'],
+    [' https://example.com/ ', 'https://example.com/%20'],
+    ['ht\ttp://example.com ', 'http://example.com/'],
+    ['http:example.com ', 'http://localhost/example.com%20'],
+    ['http:/example.com ', 'http://localhost/example.com%20'],
+    ['https:example.com ', 'https://example.com/'],
+    ['https:/example.com ', 'https://example.com/'],
+    ['//other.example ', 'http://other.example/'],
+    ['///other.example ', 'http://other.example/'],
+    ['///other.example/ ', 'http://other.example/%20'],
+    ['//other.example/p1 ', 'http://other.example/p1%20'],
+    ['/\\other.example ', 'http://other.example/'],
+    ['\\\\other.example ', 'http://other.example/'],
+    [' //other.example ', 'http://other.example/'],
+    ['/\t/other.example ', 'http://other.example/'],
+    ['ws://example.com ', 'ws://example.com/'],
+    ['wss:///example.com ', 'wss://example.com/'],
+    ['ftp://example.com ', 'ftp://example.com/'],
+    ['http://[::1] ', 'http://[::1]/'],
+    ['http://[::1]:8080 ', 'http://[::1]:8080/'],
+    ['http://[::1]/ ', 'http://[::1]/%20'],
+    ['http://user:pass@example.com ', 'http://user:pass@example.com/'],
+    ['http://user:pass@example.com/ ', 'http://user:pass@example.com/%20'],
+    ['file:// ', 'file:///'],
+    ['file://host ', 'file://host/'],
+    ['file:/// ', 'file:///%20'],
+    ['file:///path ', 'file:///path%20'],
+    ['custom://host ', 'custom://host'],
+    ['custom:// ', 'custom://'],
+    ['custom://host/ ', 'custom://host/%20'],
+    ['custom:///path ', 'custom:///path%20'],
+    ['custom:/path ', 'custom:/path%20'],
+    ['mailto:user@example.com ', 'mailto:user@example.com%20'],
+    ['user:pass@host ', 'user:pass@host%20'],
+  ])('parses %j as %s', (input, expected) => {
+    expect(parseUrlWithOrigin(input, origin).href).toBe(expected)
+  })
+
+  it('never throws or alters authority components for any valid WHATWG URL with trailing C0/spaces', () => {
+    const origins = [
+      'http://localhost',
+      'https://example.com',
+      'file:///Users/test/index.html',
+      'custom://basehost/dir',
+    ]
+    const leadingPrefixes = ['', ' \t']
+    const schemes = [
+      '',
+      'http:',
+      'HTTPS:',
+      'ht\ttp:',
+      'wss:',
+      'ftp:',
+      'file:',
+      'custom:',
+      'mailto:',
+      'products/https:',
+    ]
+    const slashes = ['', '/', '//', '///', '////', '\\', '\\\\', '/\\', '/\t/']
+    const bodies = [
+      '',
+      'example.com',
+      'example.com:8080',
+      'user:pass@example.com',
+      '[::1]',
+      '[::1]:8080',
+      'c:',
+      'products/https://host',
+    ]
+    const tails = ['', '/', '/path', '\\path', '?q=1', '#hash']
+    const suffixes = [' ', ' \t\n\x00', '\t']
+    const mismatches: Array<string> = []
+
+    for (const testOrigin of origins) {
+      for (const lead of leadingPrefixes) {
+        for (const scheme of schemes) {
+          for (const slash of slashes) {
+            for (const body of bodies) {
+              for (const tail of tails) {
+                for (const suffix of suffixes) {
+                  const candidate = lead + scheme + slash + body + tail + suffix
+                  let nativeUrl: URL | undefined
+                  try {
+                    nativeUrl = new URL(candidate, testOrigin)
+                  } catch {
+                    try {
+                      const unexpected = parseUrlWithOrigin(
+                        candidate,
+                        testOrigin,
+                      )
+                      mismatches.push(
+                        `expected throw for ${JSON.stringify(candidate)} (${testOrigin}), got ${unexpected.href}`,
+                      )
+                    } catch {}
+                    continue
+                  }
+
+                  try {
+                    const parsed = parseUrlWithOrigin(candidate, testOrigin)
+                    if (
+                      parsed.protocol !== nativeUrl.protocol ||
+                      parsed.username !== nativeUrl.username ||
+                      parsed.password !== nativeUrl.password ||
+                      parsed.host !== nativeUrl.host ||
+                      parsed.hostname !== nativeUrl.hostname ||
+                      parsed.port !== nativeUrl.port
+                    ) {
+                      mismatches.push(
+                        `authority mismatch for ${JSON.stringify(candidate)} (${testOrigin}): ${parsed.href} vs ${nativeUrl.href}`,
+                      )
+                    }
+                  } catch (err) {
+                    mismatches.push(
+                      `unexpected throw for ${JSON.stringify(candidate)} (${testOrigin}): ${String(err)}`,
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    expect(mismatches).toEqual([])
   })
 })

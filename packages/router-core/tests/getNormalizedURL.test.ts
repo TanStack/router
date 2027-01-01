@@ -153,6 +153,96 @@ describe('getNormalizedURL', () => {
       expectedSearchParams: '',
       expectedHash: '',
     },
+    {
+      url: 'https://example.com/products/p1%20',
+      expectedPathName: '/products/p1%20',
+      expectedSearchParams: '',
+      expectedHash: '',
+    },
+    {
+      url: 'https://example.com/products/p1%20%20',
+      expectedPathName: '/products/p1%20%20',
+      expectedSearchParams: '',
+      expectedHash: '',
+    },
+    {
+      url: 'https://example.com/products/%20p1%20',
+      expectedPathName: '/products/%20p1%20',
+      expectedSearchParams: '',
+      expectedHash: '',
+    },
+    {
+      url: 'https://example.com/products/p1%20/edit',
+      expectedPathName: '/products/p1%20/edit',
+      expectedSearchParams: '',
+      expectedHash: '',
+    },
+    {
+      url: 'https://example.com/products/p1%20?a=1',
+      expectedPathName: '/products/p1%20',
+      expectedSearchParams: '?a=1',
+      expectedHash: '',
+    },
+    {
+      url: 'https://example.com/products/p1%20#sec',
+      expectedPathName: '/products/p1%20',
+      expectedSearchParams: '',
+      expectedHash: '#sec',
+    },
+    {
+      url: 'https://example.com/products/p1%20?',
+      expectedPathName: '/products/p1%20',
+      expectedSearchParams: '',
+      expectedHash: '',
+    },
+    {
+      url: 'https://example.com/products/p1%20#',
+      expectedPathName: '/products/p1%20',
+      expectedSearchParams: '',
+      expectedHash: '',
+    },
+    {
+      url: 'https://example.com/products/..%20',
+      expectedPathName: '/products/..%20',
+      expectedSearchParams: '',
+      expectedHash: '',
+    },
+    {
+      url: 'https://example.com/%20',
+      expectedPathName: '/%20',
+      expectedSearchParams: '',
+      expectedHash: '',
+    },
+    {
+      url: 'https://example.com/products/p1%2520',
+      expectedPathName: '/products/p1%2520',
+      expectedSearchParams: '',
+      expectedHash: '',
+    },
+    {
+      url: 'https://example.com/products/p1%2Ffoo%20',
+      expectedPathName: '/products/p1%2Ffoo%20',
+      expectedSearchParams: '',
+      expectedHash: '',
+    },
+    {
+      url: 'https://example.com/products/p1%3Fa%23b%20',
+      expectedPathName: '/products/p1%3Fa%23b%20',
+      expectedSearchParams: '',
+      expectedHash: '',
+    },
+    {
+      url: 'https://example.com/products/p1%5E$+%20',
+      expectedPathName: '/products/p1%5E$+%20',
+      expectedSearchParams: '',
+      expectedHash: '',
+    },
+    {
+      url: 'https://example.com/products/%E6%97%A5%E6%9C%AC%E8%AA%9E%20',
+      expectedPathName: '/products/%E6%97%A5%E6%9C%AC%E8%AA%9E%20',
+      expectedSearchParams: '',
+      expectedHash: '',
+    },
   ]
   test.each(testCases)(
     'should treat encoded URL specific characters correctly',
@@ -163,4 +253,17 @@ describe('getNormalizedURL', () => {
       expect(normalizedUrl.url.hash).toBe(expectedHash)
     },
   )
+
+  test('preserves trailing spaces when given a URL object or protocol-relative path', () => {
+    const input = new URL('https://example.com/products/p1%20')
+    expect(getNormalizedURL(input).url.href).toBe(
+      'https://example.com/products/p1%20',
+    )
+
+    const protoRel = getNormalizedURL(
+      'https://example.com//other.example/p1%20',
+    )
+    expect(protoRel.handledProtocolRelativeURL).toBe(true)
+    expect(protoRel.url.href).toBe('https://example.com/other.example/p1%20')
+  })
 })

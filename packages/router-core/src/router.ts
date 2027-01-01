@@ -18,6 +18,7 @@ import {
   isDangerousProtocol,
   last,
   nullReplaceEqualDeep,
+  parseUrlWithOrigin,
   protocolRelativePrefixRegex,
   replaceEqualDeep,
 } from './utils'
@@ -1503,7 +1504,10 @@ export class RouterCore<
           ? undefined
           : // The URL constructor normalizes the encoding of the history href; an
             // input rewrite may then change the URL before it is parsed.
-            executeRewriteInput(this.rewrite, new URL(href, this.origin))
+            executeRewriteInput(
+              this.rewrite,
+              parseUrlWithOrigin(href, this.origin),
+            )
 
       const parsedSearch = this.options.parseSearch(url ? url.search : search)
       const searchStr = this.options.stringifySearch(parsedSearch)
@@ -1928,7 +1932,7 @@ export class RouterCore<
           ...dest,
           to: executeRewriteInput(
             this.rewrite,
-            new URL(parsed.pathname, this.origin),
+            parseUrlWithOrigin(parsed.pathname, this.origin),
           ).pathname,
           search: this.options.parseSearch(parsed.search),
           hash: parsed.hash.slice(1),
@@ -2164,7 +2168,7 @@ export class RouterCore<
 
       if (this.rewrite) {
         // With rewrite, we need to construct URL to apply the rewrite
-        const url = new URL(fullPath, this.origin)
+        const url = parseUrlWithOrigin(fullPath, this.origin)
         const origin = url.origin
         const rewrittenUrl = executeRewriteOutput(this.rewrite, url)
         href = getUrlPath(url)

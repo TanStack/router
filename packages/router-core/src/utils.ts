@@ -731,6 +731,75 @@ export function encodePathLikeUrl(path: string): string {
   return path.replace(/[\s\u0080-\uFFFF]+/g, encodeURIComponent)
 }
 
+const NON_FILE_SPECIAL_SCHEMES = new Set([
+  'http:',
+  'https:',
+  'ws:',
+  'wss:',
+  'ftp:',
+])
+
+/**
+ * Parse a relative or absolute URL string against `origin` without stripping
+ * trailing ASCII spaces or C0 controls (WHATWG basic URL parser step 2).
+ *
+ * Matches the WHATWG `pathname`/`search`/`hash` setters: trailing spaces and
+ * non-tab/newline C0 controls are percent-encoded, while ASCII tab/LF/CR are
+ * ignored, without double-encoding already percent-encoded sequences.
+ */
+export function parseUrlWithOrigin(input: string, origin: string): URL {
+  let end = input.length
+  if (input.charCodeAt(end - 1) <= 0x20) {
+    let suffix = ''
+    while (end > 0) {
+      const code = input.charCodeAt(end - 1)
+      if (code > 0x20) {
+        break
+      }
+      end--
+      if (code === 0x20) {
+        suffix = '%20' + suffix
+      } else if (code !== 0x09 && code !== 0x0a && code !== 0x0d) {
+        suffix = '%' + code.toString(16).toUpperCase().padStart(2, '0') + suffix
+      }
+    }
+    if (suffix) {
+      const prefix = input.slice(0, end)
+      // Keep trailing whitespace encoded only after a path/query/fragment
+      // delimiter (or in relative/opaque paths), never on a bare authority/host.
+      let hasPathOrAfter = true
+      if (end > 0) {
+        // Mirror WHATWG step 2 (leading C0/space trim) and step 4 (TAB/LF/CR removal)
+        // so scheme and authority delimiters match `new URL()` exactly.
+        // eslint-disable-next-line no-control-regex
+        const trimmed = prefix.replace(/^[\x00-\x20]+|[\t\n\r]+/g, '')
+        const schemeMatch = /^([a-z][a-z\d+.-]*:)/i.exec(trimmed)
+        const baseScheme = getUrlScheme(origin)
+        const scheme = schemeMatch ? schemeMatch[1]!.toLowerCase() : baseScheme
+        const rest = schemeMatch
+          ? trimmed.slice(schemeMatch[1]!.length)
+          : trimmed
+
+        if (scheme && NON_FILE_SPECIAL_SCHEMES.has(scheme)) {
+          if (scheme !== baseScheme || /^[\\/]{2}/.test(rest)) {
+            hasPathOrAfter = /[/?#\\]/.test(rest.replace(/^[\\/]+/, ''))
+          }
+        } else if (scheme === 'file:') {
+          if (/^[\\/]{2}/.test(rest)) {
+            hasPathOrAfter = /[/?#\\]/.test(rest.slice(2))
+          }
+        } else if (rest.startsWith('//')) {
+          hasPathOrAfter = /[/?#]/.test(rest.slice(2))
+        }
+      }
+      if (hasPathOrAfter) {
+        input = prefix + suffix
+      }
+    }
+  }
+  return new URL(input, origin)
+}
+
 /**
  * Builds the dev-mode CSS styles URL for route-scoped CSS collection.
  * Used by HeadContent components in all framework implementations to construct
