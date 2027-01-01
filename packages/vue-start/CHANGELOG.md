@@ -1,5 +1,19 @@
 # @tanstack/vue-start
 
+## 1.170.4
+
+### Patch Changes
+
+- [#9500](https://github.com/TanStack/router/pull/9500) [`bc968cd`](https://github.com/TanStack/router/commit/bc968cd060f5dc3239db11be523bbcb1c1078ce8) - With `ssr.nonce`, CSS that a route imports now also loads on client-side navigation when the page's Content Security Policy only allows styles with the nonce. Before, the browser blocked the file and the page showed an error. The optional `@rsbuild/core` peer is now `^2.1.2`, the first version whose Rspack has `import.meta.rspackNonce`.
+
+- Updated dependencies [[`bc968cd`](https://github.com/TanStack/router/commit/bc968cd060f5dc3239db11be523bbcb1c1078ce8), [`0fdacb5`](https://github.com/TanStack/router/commit/0fdacb55fd4096a38e37b5b753675afa59c3ac46)]:
+  - @tanstack/start-plugin-core@1.173.4
+  - @tanstack/start-client-core@1.170.43
+  - @tanstack/start-server-core@1.170.2
+  - @tanstack/vue-router@1.171.2
+  - @tanstack/vue-start-client@1.167.49
+  - @tanstack/vue-start-server@1.167.54
+
 ## 1.170.3
 
 ### Patch Changes

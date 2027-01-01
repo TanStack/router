@@ -1,5 +1,18 @@
 # @tanstack/solid-router
 
+## 1.171.2
+
+### Patch Changes
+
+- [#9500](https://github.com/TanStack/router/pull/9500) [`bc968cd`](https://github.com/TanStack/router/commit/bc968cd060f5dc3239db11be523bbcb1c1078ce8) - With `ssr.nonce`, CSS that a route imports now also loads on client-side navigation when the page's Content Security Policy only allows styles with the nonce. Before, the browser blocked the file and the page showed an error. The optional `@rsbuild/core` peer is now `^2.1.2`, the first version whose Rspack has `import.meta.rspackNonce`.
+
+- [#9512](https://github.com/TanStack/router/pull/9512) [`7d0c668`](https://github.com/TanStack/router/commit/7d0c668aa25625fa5e4a7c66cbe9e941bc9c624e) - Solid Router no longer prints `nonce="undefined"` and `crossOrigin="undefined"` on tags in the head. Browsers read the second one as `anonymous` and blocked CSS from another origin without CORS headers. If `ssr.nonce` isn't set, tags keep the `nonce` from the route's `head`.
+
+- [#9456](https://github.com/TanStack/router/pull/9456) [`757fd71`](https://github.com/TanStack/router/commit/757fd717dc77e467e8cf173d14bff634df88816b) - Update `Await` when its promise changes, for example after `router.invalidate()`. Before, it kept showing the old result.
+
+- Updated dependencies [[`778eaf0`](https://github.com/TanStack/router/commit/778eaf0d0d1e4021cb1e270679f150ec0144ca39), [`4de16eb`](https://github.com/TanStack/router/commit/4de16ebc94e56efe18de6564181f503bcdb27698), [`572cb8e`](https://github.com/TanStack/router/commit/572cb8e9e21ce9300aa94124b5f2860899baa796)]:
+  - @tanstack/router-core@1.173.2
+
 ## 1.171.1
 
 ### Patch Changes

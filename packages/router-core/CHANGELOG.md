@@ -1,5 +1,22 @@
 # @tanstack/router-core
 
+## 1.173.2
+
+### Patch Changes
+
+- [#9427](https://github.com/TanStack/router/pull/9427) [`778eaf0`](https://github.com/TanStack/router/commit/778eaf0d0d1e4021cb1e270679f150ec0144ca39) - The Express server in the SSR skill answers redirects, which have no body, and keeps more than one cookie.
+
+- [#9334](https://github.com/TanStack/router/pull/9334) [`4de16eb`](https://github.com/TanStack/router/commit/4de16ebc94e56efe18de6564181f503bcdb27698) - Resolve `@tanstack/router-core/scroll-restoration-script` to the server entry in `workerd` and `worker` environments, so SSR on Cloudflare Workers emits the inline scroll restoration script.
+
+- [#9416](https://github.com/TanStack/router/pull/9416) [`572cb8e`](https://github.com/TanStack/router/commit/572cb8e9e21ce9300aa94124b5f2860899baa796) - Only scroll after navigations, and keep scroll positions while a page loads.
+  - Loading the page on screen again, for example with `router.invalidate({ sync: true })`, leaves the window and all boxes where the user has scrolled to.
+  - Hydration leaves the window where the user has scrolled to, also after a reload and at a hash.
+  - A second click on a link to a hash scrolls to its target again, and respects `hashScrollIntoView`.
+  - A blocked way back, and going back before the next page appears, no longer move the window.
+  - With `scrollRestoration`, a box like a sidebar that the user scrolls while the next page loads no longer jumps back when that page appears.
+  - With `scrollRestoration`, going back returns to the position where the page was last seen, also when pending UI has replaced it.
+  - A `getScrollRestorationKey` that is set with `router.update()` is used.
+
 ## 1.173.1
 
 ### Patch Changes
