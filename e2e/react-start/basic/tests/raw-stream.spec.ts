@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test'
 import { test } from '@tanstack/router-e2e-utils'
 import { isPrerender } from './utils/isPrerender'
+import type { Page } from '@playwright/test'
 
 /**
  * These tests verify the RawStream binary streaming functionality.
@@ -10,6 +11,23 @@ import { isPrerender } from './utils/isPrerender'
  * - Server functions (RPC): Binary framing protocol
  * - SSR loaders: Base64 encoding via seroval's stream mechanism
  */
+
+/** Navigates from the index page without loading a new page. */
+async function navigateFromIndex(page: Page, linkName: string, url: string) {
+  await page.goto('/raw-stream')
+  await expect(page.getByTestId('raw-stream-hydrated')).toBeAttached()
+
+  // A full page load would drop this.
+  await page.evaluate(() => {
+    ;(window as any).__rawStreamIndex = true
+  })
+  await page
+    .getByRole('navigation')
+    .getByRole('link', { name: linkName })
+    .click()
+  await page.waitForURL(url)
+  expect(await page.evaluate(() => (window as any).__rawStreamIndex)).toBe(true)
+}
 
 test.describe('RawStream - Client RPC Tests', () => {
   test('Single raw stream - returns stream with binary data', async ({
@@ -174,16 +192,7 @@ test.describe('RawStream - SSR Loader Tests', () => {
   )
 
   test('SSR single stream - client-side navigation', async ({ page }) => {
-    // Start from index, then navigate client-side to SSR route
-    await page.goto('/raw-stream')
-    await expect(page.getByTestId('raw-stream-hydrated')).toBeAttached()
-
-    // Client-side navigation
-    await page
-      .getByRole('navigation')
-      .getByRole('link', { name: 'SSR Single' })
-      .click()
-    await page.waitForURL('/raw-stream/ssr-single')
+    await navigateFromIndex(page, 'SSR Single', '/raw-stream/ssr-single')
 
     // Stream should still work after client navigation
     await expect(page.getByTestId('ssr-single-stream')).toContainText(
@@ -193,14 +202,7 @@ test.describe('RawStream - SSR Loader Tests', () => {
   })
 
   test('SSR multiple streams - client-side navigation', async ({ page }) => {
-    await page.goto('/raw-stream')
-    await expect(page.getByTestId('raw-stream-hydrated')).toBeAttached()
-
-    await page
-      .getByRole('navigation')
-      .getByRole('link', { name: 'SSR Multiple' })
-      .click()
-    await page.waitForURL('/raw-stream/ssr-multiple')
+    await navigateFromIndex(page, 'SSR Multiple', '/raw-stream/ssr-multiple')
 
     await expect(page.getByTestId('ssr-multiple-first')).toContainText(
       'multi-1amulti-1b',
@@ -357,14 +359,7 @@ test.describe('RawStream - SSR Hint Parameter Tests', () => {
   })
 
   test('SSR text hint - client-side navigation', async ({ page }) => {
-    await page.goto('/raw-stream')
-    await expect(page.getByTestId('raw-stream-hydrated')).toBeAttached()
-
-    await page
-      .getByRole('navigation')
-      .getByRole('link', { name: 'SSR Text Hint' })
-      .click()
-    await page.waitForURL('/raw-stream/ssr-text-hint')
+    await navigateFromIndex(page, 'SSR Text Hint', '/raw-stream/ssr-text-hint')
 
     await expect(page.getByTestId('ssr-text-hint-pure-match')).toContainText(
       'true',
@@ -379,14 +374,11 @@ test.describe('RawStream - SSR Hint Parameter Tests', () => {
   })
 
   test('SSR binary hint - client-side navigation', async ({ page }) => {
-    await page.goto('/raw-stream')
-    await expect(page.getByTestId('raw-stream-hydrated')).toBeAttached()
-
-    await page
-      .getByRole('navigation')
-      .getByRole('link', { name: 'SSR Binary Hint' })
-      .click()
-    await page.waitForURL('/raw-stream/ssr-binary-hint')
+    await navigateFromIndex(
+      page,
+      'SSR Binary Hint',
+      '/raw-stream/ssr-binary-hint',
+    )
 
     await expect(page.getByTestId('ssr-binary-hint-text-match')).toContainText(
       'true',
