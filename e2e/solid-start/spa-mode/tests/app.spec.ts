@@ -85,6 +85,24 @@ test.describe('SPA mode', () => {
     await expect(home).toContainClass('font-bold')
   })
 
+  test('the shell turns into the not-found view at an unknown URL', async ({
+    page,
+  }: {
+    page: Page
+  }) => {
+    // Hosts answer with the shell when a page was not prerendered.
+    await page.route('**/unknown', (route) =>
+      route.fulfill({
+        path: 'dist/client/index.html',
+        contentType: 'text/html',
+      }),
+    )
+    await page.goto('/unknown')
+    await expect(page.getByText('Not Found')).toBeVisible()
+    // The shell shows the pending UI of `/`.
+    await expect(page.getByText('Loading home')).not.toBeAttached()
+  })
+
   test(`client-side navigation to /posts/1`, async ({
     page,
   }: {

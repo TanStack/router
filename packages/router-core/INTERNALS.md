@@ -1431,6 +1431,8 @@ that route do not run, and its error view reads the context of its parents.
 Shell mode resolves and dehydrates the root semantic match while the presented
 server lane may include the first client-only pending boundary and its
 descendants. This permits server and initial client presentation to agree.
+SPA mode writes one such document, the shell, and the host sends it for every
+URL (see "The shell of an SPA" below).
 
 ## Hydration handoff
 
@@ -1482,13 +1484,11 @@ The high-level process is:
 
 Hydration relies on the framework transport contract. For normal and selective
 SSR, the data was produced for the exact document URL by the same route build,
-and its serialized matches form an ordered prefix of the client lane. An SPA
-shell uses the same prefix protocol for its root-only payload; the framework is
-responsible for serving a shell that applies to the document. Core does not
-compare URLs. Instead, hydration bounds reconstruction to the local lane and
+and its serialized matches form an ordered prefix of the client lane. Core does
+not compare URLs. Instead, hydration bounds reconstruction to the local lane and
 validates every transported position with a compact match ID. Only a shell and a
-prerendered page serialize the URL that they were rendered for, because their
-links show it.
+prerendered page serialize the URL that they were rendered for. Their links show
+it, and a shell hydrates with its page.
 
 A mismatch ends the accepted prefix and leaves the local suffix for normal
 client loading. A document can be rendered for another URL, for example a static
@@ -1565,6 +1565,38 @@ adapters own the supported ordering.
 The handoff clears itself before it refuses, and a refusal aborts the hydration
 controller, so an abort listener that starts another load cannot claim the lane.
 The refused load then matches from scratch with its own preflight controller.
+
+### The shell of an SPA
+
+The shell has the root and the pending UI of the page that it was rendered for,
+usually the one at `/`. Its payload only has the root. At any other URL, the
+lane of that URL can look different: its page has other pending UI, the root
+shows the not-found view, or the root has another match ID because its
+`loaderDeps` read the search.
+
+Hydration then restores the lane of the page in the document (`_document`) with
+the code above. The root still gets the search and params of the browser's URL,
+like in every document. When both lanes look the same, the one of the browser's
+URL is restored as usual. The same applies when a rewrite depends on the host
+and the browser finds no page at the URL of the document.
+
+The handoff has the same conditions as any other. If hydration restored the lane
+of the document, the first load gets new matches for the browser's URL instead
+of copies. The root counts as finished. The pending UI of that URL replaces the
+one of the document without waiting for `pendingMs`. Without pending UI the
+document stays as it is, like the page that a navigation leaves.
+
+At an unknown URL, or when the root has another match ID, the handoff does not
+count any match as finished. The first load is then like any navigation that
+starts at the page of the document, and also runs the guard of the root.
+
+React hydrates the content of a Suspense boundary later than the rest, and this
+load can have published by then. `_shell` keeps the matches of the document for
+the outlets and match hooks that hydrate.
+
+All of this is behind `isSpaMode` from `@tanstack/router-core/isSpaMode`. It is
+`false`, so bundlers drop the code. Start's plugin resolves the module to one
+that exports `true` when the application enables SPA mode.
 
 Generic framework `RouterClient` components signal streaming hydration
 completion after the hydration attempt settles, including rejection. This

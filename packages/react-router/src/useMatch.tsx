@@ -4,7 +4,9 @@ import * as React from 'react'
 import { useSelector } from '@tanstack/react-store'
 import { invariant, replaceEqualDeep } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
+import { isSpaMode } from '@tanstack/router-core/isSpaMode'
 import { dummyMatchContext, matchContext } from './matchContext'
+import { useShellSelector } from './spa-shell'
 import { useRouter } from './useRouter'
 import { reactUse } from './utils'
 import type {
@@ -195,8 +197,7 @@ export function useMatchField(
     const select = useStructuralSharing(opts, router)
     let previous: AnyRouteMatch | undefined
     let selected: unknown = dummyMatch
-    // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
-    const result = useSelector(store, (matches) => {
+    const read = (matches: Array<AnyRouteMatch>) => {
       const match = matches.find((match) => match.routeId === routeId)
       // The progress of another route changes the list but not this match.
       if (match !== previous) {
@@ -204,7 +205,12 @@ export function useMatchField(
         selected = match ? select(field ? match[field] : match) : dummyMatch
       }
       return selected
-    })
+    }
+    const result = isSpaMode
+      ? // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+        useShellSelector(router, store, read)
+      : // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+        useSelector(store, read)
     if (result !== dummyMatch) {
       return result
     }

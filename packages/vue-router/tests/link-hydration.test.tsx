@@ -1,50 +1,20 @@
 import * as Vue from 'vue'
-import { renderToString } from 'vue/server-renderer'
-import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
-import { hydrate } from '@tanstack/router-core/ssr/client'
+import { afterEach, expect, test, vi } from 'vitest'
 import {
   Link,
   Outlet,
-  RouterProvider,
   createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
   useNavigate,
 } from '../src'
-import { dehydrateToBootstrap } from './ssr-test-utils'
-import type { AnyRouter } from '../src'
+import { hydrateApp } from './ssr-test-utils'
 
 afterEach(() => {
   delete window.$_TSR
   vi.restoreAllMocks()
 })
-
-/** Mounts the app over the markup that a server has rendered. */
-async function hydrateApp(
-  makeRouter: (url: string, isServer: boolean) => AnyRouter,
-  serverUrl: string,
-  url: string,
-) {
-  const makeApp = (router: AnyRouter) =>
-    Vue.createSSRApp(() => <RouterProvider router={router} />)
-  const serverRouter = makeRouter(serverUrl, true)
-  const container = document.createElement('div')
-  document.body.append(container)
-  const bootstrap = await dehydrateToBootstrap(serverRouter)
-  container.innerHTML = await renderToString(makeApp(serverRouter))
-  serverRouter.serverSsr?.cleanup()
-
-  const router = makeRouter(url, false)
-  window.$_TSR = bootstrap
-  await hydrate(router)
-  const app = makeApp(router)
-  onTestFinished(() => {
-    app.unmount()
-    container.remove()
-  })
-  return { container, router, mount: () => app.mount(container) }
-}
 
 test('links that depend on the hash hydrate as rendered on the server and then follow it', async () => {
   const makeRouter = (url: string, isServer: boolean) => {

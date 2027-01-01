@@ -142,6 +142,26 @@
         "default": "./dist/cjs/isServer/client.cjs"
       }
     },
+    "./isSpaMode": {
+      "import": {
+        "types": "./dist/esm/isSpaMode/disabled.d.ts",
+        "default": "./dist/esm/isSpaMode/disabled.js"
+      },
+      "require": {
+        "types": "./dist/cjs/isSpaMode/disabled.d.cts",
+        "default": "./dist/cjs/isSpaMode/disabled.cjs"
+      }
+    },
+    "./isSpaMode-enabled": {
+      "import": {
+        "types": "./dist/esm/isSpaMode/enabled.d.ts",
+        "default": "./dist/esm/isSpaMode/enabled.js"
+      },
+      "require": {
+        "types": "./dist/cjs/isSpaMode/enabled.d.cts",
+        "default": "./dist/cjs/isSpaMode/enabled.cjs"
+      }
+    },
     "./scroll-restoration-script": {
       "workerd": {
         "import": {

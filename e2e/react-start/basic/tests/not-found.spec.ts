@@ -9,8 +9,6 @@ const combinate = (combinateImport as any).default as typeof combinateImport
 test.use({
   whitelistErrors: [
     'Failed to load resource: the server responded with a status of 404',
-    // The SPA shell doesn't match the not-found page: #8473
-    ...(isSpaMode ? ['Minified React error #418'] : []),
   ],
 })
 test.describe('not-found', () => {

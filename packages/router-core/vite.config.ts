@@ -26,6 +26,10 @@ export default defineConfig({
         find: '@tanstack/router-core/isServer',
         replacement: path.resolve(__dirname, 'src/isServer/development.ts'),
       },
+      {
+        find: '@tanstack/router-core/isSpaMode',
+        replacement: path.resolve(__dirname, 'src/isSpaMode/disabled.ts'),
+      },
       // Type tests import the package by name; resolve it to the source, not to dist
       {
         find: /^@tanstack\/router-core$/,

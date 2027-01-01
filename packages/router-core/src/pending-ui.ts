@@ -1,3 +1,4 @@
+import { isSpaMode } from '@tanstack/router-core/isSpaMode'
 import { _getRenderedMatches, statusIn } from './failure-placement'
 import { preloadComponent } from './route-chunks'
 import { getRoute } from './route-hooks'
@@ -41,7 +42,8 @@ export function offerPending(
     return
   }
   const matches = tx[3 /* matches */]
-  const presented = _getRenderedMatches(router.stores.published.get())
+  const published = router.stores.published.get()
+  const presented = _getRenderedMatches(published)
   const isPresented = (candidate: AnyRouteMatch) =>
     statusIn(presented, candidate) === 'pending'
   const match = _getRenderedMatches(matches).find(
@@ -54,15 +56,23 @@ export function offerPending(
   const component =
     options.pendingComponent ?? (router.options as any).defaultPendingComponent
   const committed = statusIn(router._committed, match)
+  // The document of an SPA can show the pending UI of another page.
+  const inShell = isSpaMode && match.index && published === router._shell
   const delay =
+    inShell ||
     // It replaces a failure, or `invalidate` asked for it with `forcePending`.
-    match.invalid && committed && committed !== 'success'
+    (match.invalid && committed && committed !== 'success')
       ? 0
       : (options.pendingMs ?? router.options.defaultPendingMs)
   if (!component || !(delay! < Infinity)) {
     return
   }
-  const min = options.pendingMinMs ?? router.options.defaultPendingMinMs ?? 0
+  const min =
+    // With infinite `pendingMs`, no page waits for the one in the document.
+    inShell &&
+    (options.pendingMs ?? router.options.defaultPendingMs) === Infinity
+      ? 0
+      : (options.pendingMinMs ?? router.options.defaultPendingMinMs ?? 0)
   let session = router._pending
   if (session?.[0 /* matchId */] !== match.id) {
     // Hydration and redirects can preserve pending presentation without a session.

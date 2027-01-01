@@ -4,6 +4,7 @@ import { escapePath } from 'tinyglobby'
 import {
   DEV_CLIENT_ENTRY,
   ENTRY_POINTS,
+  SPA_MODE_ALIAS,
   START_ENVIRONMENT_NAMES,
 } from '../constants'
 import { getBundlerOptions, getShellEnv } from '../utils'
@@ -49,6 +50,7 @@ export function createViteConfigPlan(opts: {
   clientOutputDirectory: string
   serverOutputDirectory: string
   serverFnProviderEnv: string
+  spaEnabled: boolean | undefined
   optimizeDepsExclude: Array<string>
   noExternal: Array<string>
 }) {
@@ -117,6 +119,7 @@ export function createViteConfigPlan(opts: {
       noExternal: createNoExternal(opts),
       alias: {
         ...opts.entryAliases.alias,
+        ...(opts.spaEnabled && SPA_MODE_ALIAS),
       },
     },
   } satisfies Pick<vite.UserConfig, 'environments' | 'resolve'>
