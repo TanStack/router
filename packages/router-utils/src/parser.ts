@@ -136,7 +136,7 @@ export class SourceFile {
     readonly sourceType: SourceType,
     private readonly result: ParseResult & { readonly semantic?: SwcSemantic },
   ) {
-    // (first: reading the comments before it would decode the tree twice)
+    // (read here, so that a tree too deep to decode is an error of `parse`)
     this.program = result.program
     this.semantic = result.semantic as Semantic
   }
