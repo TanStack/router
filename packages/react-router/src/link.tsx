@@ -616,26 +616,6 @@ export type LinkComponent<
   props: LinkComponentProps<TComp, TRouter, TFrom, TTo, TMaskFrom, TMaskTo>,
 ) => React.ReactElement
 
-export interface LinkComponentRoute<
-  in out TDefaultFrom extends string = string,
-> {
-  defaultFrom: TDefaultFrom;
-  <
-    TRouter extends AnyRouter = RegisteredRouter,
-    const TTo extends string | undefined = undefined,
-    const TMaskTo extends string = '',
-  >(
-    props: LinkComponentProps<
-      'a',
-      TRouter,
-      this['defaultFrom'],
-      TTo,
-      this['defaultFrom'],
-      TMaskTo
-    >,
-  ): React.ReactElement
-}
-
 // A Link's output depends only on its props, the router context and its
 // route's location source, which React tracks for memoized components, so a parent
 // re-render with equal props can skip it. Router options are compared by

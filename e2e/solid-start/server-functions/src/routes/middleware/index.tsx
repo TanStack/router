@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/solid-router'
+import { Link, createFileRoute } from '@tanstack/solid-router'
 
 export const Route = createFileRoute('/middleware/')({
   component: RouteComponent,
@@ -10,26 +10,32 @@ function RouteComponent() {
       <h1 class="font-bold text-lg">Server functions middleware E2E tests</h1>
       <ul class="list-disc p-4">
         <li>
-          <Route.Link
+          <Link
+            from={Route.fullPath}
             to="./client-middleware-router"
             data-testid="client-middleware-router-link"
           >
             Client Middleware has access to router instance
-          </Route.Link>
+          </Link>
         </li>
         <li>
-          <Route.Link to="./send-serverFn" data-testid="send-serverFn-link">
+          <Link
+            from={Route.fullPath}
+            to="./send-serverFn"
+            data-testid="send-serverFn-link"
+          >
             Client Middleware can send server function reference in context
-          </Route.Link>
+          </Link>
         </li>
         <li>
-          <Route.Link
+          <Link
+            from={Route.fullPath}
             to="./request-middleware"
             data-testid="request-middleware-link"
             reloadDocument={true}
           >
             Request Middleware in combination with server function
-          </Route.Link>
+          </Link>
         </li>
       </ul>
     </div>

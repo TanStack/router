@@ -24,7 +24,6 @@ import {
   createRoute,
   createRouteMask,
   createRouter,
-  getRouteApi,
   redirect,
   retainSearchParams,
   stripSearchParams,
@@ -8005,7 +8004,7 @@ describe('relative links to from route', () => {
 })
 
 describe('when on /posts/$postId and navigating to ../ with default `from` /posts', () => {
-  async function runTest(navigateVia: 'Route' | 'RouteApi') {
+  test('starts at `from`', async () => {
     const rootRoute = createRootRoute()
 
     const IndexComponent = () => {
@@ -8046,22 +8045,12 @@ describe('when on /posts/$postId and navigating to ../ with default `from` /post
     })
 
     const PostsComponent = () => {
-      const LinkViaRoute = () => (
-        <postsRoute.Link to="../" data-testid="link-to-home">
-          To Home
-        </postsRoute.Link>
-      )
-
-      const LinkViaRouteApi = () => (
-        <postsRouteApi.Link to="../" data-testid="link-to-home">
-          To Home
-        </postsRouteApi.Link>
-      )
-
       return (
         <>
           <h1>Posts</h1>
-          {navigateVia === 'Route' ? <LinkViaRoute /> : <LinkViaRouteApi />}
+          <Link from={postsRoute.fullPath} to="../" data-testid="link-to-home">
+            To Home
+          </Link>
           <Outlet />
         </>
       )
@@ -8072,8 +8061,6 @@ describe('when on /posts/$postId and navigating to ../ with default `from` /post
       path: 'posts',
       component: PostsComponent,
     })
-
-    const postsRouteApi = getRouteApi('/_layout/posts')
 
     const PostComponent = Vue.defineComponent({
       setup() {
@@ -8148,10 +8135,7 @@ describe('when on /posts/$postId and navigating to ../ with default `from` /post
 
     expect(await screen.findByTestId('index-heading')).toBeInTheDocument()
     expect(window.location.pathname).toEqual('/')
-  }
-
-  test('Route', () => runTest('Route'))
-  test('RouteApi', () => runTest('RouteApi'))
+  })
 })
 
 describe('rewrite', () => {

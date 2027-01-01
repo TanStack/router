@@ -181,6 +181,5 @@ describe('root routes and classes', () => {
     expectTypeOf<
       ExtractDefaultFrom<ReturnType<typeof typedRootRoute.useNavigate>>
     >().toEqualTypeOf<'/'>()
-    expectTypeOf(typedRootRoute.Link.defaultFrom).toEqualTypeOf<'/'>()
   })
 })

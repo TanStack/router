@@ -160,43 +160,6 @@ test('notFound of a route API names its route', () => {
   })
 })
 
-test('the links of a route start at its path, also when taken off it before its tree exists', async () => {
-  const root = createRootRoute()
-  const layout = createRoute({ getParentRoute: () => root, id: '_layout' })
-  const posts = createRoute({ getParentRoute: () => layout, path: 'posts' })
-  const details = createRoute({
-    getParentRoute: () => posts,
-    path: 'details',
-    component: Details,
-  })
-  const { Link } = posts
-  const { Link: ApiLink } = getRouteApi('/_layout/posts')
-  const ref = React.createRef<HTMLAnchorElement>()
-  function Details() {
-    return (
-      <>
-        <Link to="./new" ref={ref}>
-          Route
-        </Link>
-        <ApiLink to="./new">Route API</ApiLink>
-      </>
-    )
-  }
-  const router = createRouter({
-    history: createMemoryHistory({ initialEntries: ['/posts/details'] }),
-    routeTree: root.addChildren([
-      layout.addChildren([posts.addChildren([details])]),
-    ]),
-  })
-  render(<RouterProvider router={router} />)
-
-  expect(await screen.findByText('Route')).toBe(ref.current)
-  expect(ref.current).toHaveAttribute('href', '/posts/new')
-  expect(screen.getByText('Route API')).toHaveAttribute('href', '/posts/new')
-  // React replaces the element of a link that is another component.
-  expect(Object.freeze(copyRoute(posts)).Link).toBe(posts.Link)
-})
-
 describe('onEnter event', () => {
   it('should have router context defined in router.load()', async () => {
     const fn = vi.fn()

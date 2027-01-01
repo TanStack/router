@@ -24,7 +24,7 @@ The hooks of a route and its other functions are methods now:
 
 - Call them on their route or route API. `Route.useSearch()` works, `const { useSearch } = Route` and `<Panel useSearch={Route.useSearch} />` do not. To pass a hook on, wrap it: `useSearch={() => Route.useSearch()}`.
 - TypeScript reports most calls of a hook or of `redirect` without its route, and in development all of them throw. In production, such a hook can read the nearest route instead. `init`, `update`, `updateLoader`, `lazy` and `addChildren` need their route, too.
-- `Object.keys(route)` and `{ ...route }` no longer list them, and neither do they list `Link`.
+- `Object.keys(route)` and `{ ...route }` no longer list them.
 
 `route.isRoot` is set when the route joins a tree, like `id` and `fullPath`.
 

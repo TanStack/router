@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { Link, createFileRoute } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/middleware/')({
   component: RouteComponent,
@@ -12,59 +12,69 @@ function RouteComponent() {
       </h1>
       <ul className="list-disc p-4">
         <li>
-          <Route.Link
+          <Link
+            from={Route.fullPath}
             to="./client-middleware-router"
             data-testid="client-middleware-router-link"
           >
             Client Middleware has access to router instance
-          </Route.Link>
+          </Link>
         </li>
         <li>
-          <Route.Link to="./send-serverFn" data-testid="send-serverFn-link">
+          <Link
+            from={Route.fullPath}
+            to="./send-serverFn"
+            data-testid="send-serverFn-link"
+          >
             Client Middleware can send server function reference in context
-          </Route.Link>
+          </Link>
         </li>
         <li>
-          <Route.Link
+          <Link
+            from={Route.fullPath}
             to="./request-middleware"
             data-testid="request-middleware-link"
             reloadDocument={true}
           >
             Request Middleware in combination with server function
-          </Route.Link>
+          </Link>
         </li>
         <li>
-          <Route.Link
+          <Link
+            from={Route.fullPath}
             to="./server-import-middleware"
             data-testid="server-import-middleware-link"
           >
             Server imports in middleware are stripped from client build
-          </Route.Link>
+          </Link>
         </li>
         <li>
-          <Route.Link
+          <Link
+            from={Route.fullPath}
             to="./middleware-factory"
             data-testid="middleware-factory-link"
           >
             Middleware factories with server imports are stripped from client
             build
-          </Route.Link>
+          </Link>
         </li>
         <li>
-          <Route.Link
+          <Link
+            from={Route.fullPath}
             to="./redirect-with-middleware"
             data-testid="redirect-with-middleware-link"
           >
             Redirect via server function with middleware
-          </Route.Link>
+          </Link>
         </li>
         <li>
-          <Route.Link
+          <Link
+            from={Route.fullPath}
             to="./function-metadata"
             data-testid="function-metadata-link"
           >
             Function middleware receives functionId and filename
-          </Route.Link>
+          </Link>
         </li>
       </ul>
     </div>

@@ -1,6 +1,4 @@
 import { _createRouteClass, notFound } from '@tanstack/router-core'
-import * as Vue from 'vue'
-import { Link } from './link'
 import { useNavigate } from './useNavigate'
 import { useMatchField } from './useMatch'
 import { useRouter } from './useRouter'
@@ -18,13 +16,13 @@ import type {
   NotFoundRouteProps,
   UseNavigateResult,
 } from '@tanstack/router-core'
+import type * as Vue from 'vue'
 import type { UseLoaderDataRoute } from './useLoaderData'
 import type { UseMatchRoute } from './useMatch'
 import type { UseLoaderDepsRoute } from './useLoaderDeps'
 import type { UseParamsRoute } from './useParams'
 import type { UseSearchRoute } from './useSearch'
 import type { UseRouteContextRoute } from './useRouteContext'
-import type { LinkComponentRoute } from './link'
 
 // Structural type for Vue SFC components (.vue files)
 // Uses structural matching to accept Vue components without breaking
@@ -54,29 +52,15 @@ declare module '@tanstack/router-core' {
     useLoaderDeps: UseLoaderDepsRoute<TId>
     useLoaderData: UseLoaderDataRoute<TId>
     useNavigate: (this: { id: string }) => UseNavigateResult<TFullPath>
-    Link: LinkComponentRoute<TFullPath>
   }
 }
-
-// A route API doesn't know its path. The router can be another one that does not
-// have the route, for example in a test.
-const useFullPath = (route: { id: string; fullPath?: string }): any =>
-  route.fullPath ?? useRouter().routesById[route.id]?.fullPath
 
 const fieldHook = (field?: keyof AnyRouteMatch) =>
   function (this: { id: string }, opts?: object): any {
     return useMatchField({ ...opts, from: this.id }, field)
   }
 
-// Vue calls a component without its route, so every route needs its own link.
-const createRouteLink =
-  (route: { id: string; fullPath?: string }) =>
-  (props: any, ctx?: Vue.SetupContext) =>
-    Vue.h(Link as any, { from: useFullPath(route), ...props }, ctx?.slots)
-
-const routeLinks: Record<string, ReturnType<typeof createRouteLink>> = {}
-
-class VueRoute extends _createRouteClass({
+const VueRoute = _createRouteClass({
   useMatch: fieldHook(),
   useRouteContext: fieldHook('context'),
   useSearch: fieldHook('search'),
@@ -84,20 +68,12 @@ class VueRoute extends _createRouteClass({
   useLoaderDeps: fieldHook('loaderDeps'),
   useLoaderData: fieldHook('loaderData'),
   useNavigate() {
-    return useNavigate({ from: useFullPath(this) })
+    // A route API doesn't know its path. The router can be another one that
+    // does not have the route, for example in a test.
+    const from: any = this.fullPath ?? useRouter().routesById[this.id]?.fullPath
+    return useNavigate({ from })
   },
-}) {
-  // Vue replaces the element of a link that is a new component. By ID, so that
-  // copies of a route have the same link, also if they can't be changed.
-  get Link() {
-    return this.id
-      ? (routeLinks[this.id] ??= createRouteLink({
-          id: this.id,
-          fullPath: this.fullPath,
-        }))
-      : createRouteLink(this)
-  }
-}
+})
 
 // These know their ID without a tree.
 const createRouteWithId = (options: { id: any }): any =>
