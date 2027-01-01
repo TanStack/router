@@ -1,5 +1,20 @@
 # @tanstack/react-start
 
+## 1.170.4
+
+### Patch Changes
+
+- [#9500](https://github.com/TanStack/router/pull/9500) [`bc968cd`](https://github.com/TanStack/router/commit/bc968cd060f5dc3239db11be523bbcb1c1078ce8) - With `ssr.nonce`, CSS that a route imports now also loads on client-side navigation when the page's Content Security Policy only allows styles with the nonce. Before, the browser blocked the file and the page showed an error. The optional `@rsbuild/core` peer is now `^2.1.2`, the first version whose Rspack has `import.meta.rspackNonce`.
+
+- Updated dependencies [[`fba7683`](https://github.com/TanStack/router/commit/fba76830906cc0eaf9c4bd965736143513d4f7a1), [`bc968cd`](https://github.com/TanStack/router/commit/bc968cd060f5dc3239db11be523bbcb1c1078ce8), [`0fdacb5`](https://github.com/TanStack/router/commit/0fdacb55fd4096a38e37b5b753675afa59c3ac46), [`ec91b8b`](https://github.com/TanStack/router/commit/ec91b8b2d62653a589882ce300582c8d967ac2f3)]:
+  - @tanstack/react-start-rsc@0.1.73
+  - @tanstack/react-router@1.172.2
+  - @tanstack/start-plugin-core@1.173.4
+  - @tanstack/react-start-client@1.168.49
+  - @tanstack/react-start-server@1.167.56
+  - @tanstack/start-client-core@1.170.43
+  - @tanstack/start-server-core@1.170.2
+
 ## 1.170.3
 
 ### Patch Changes

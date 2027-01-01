@@ -1,5 +1,18 @@
 # @tanstack/react-start-rsc
 
+## 0.1.73
+
+### Patch Changes
+
+- [#9501](https://github.com/TanStack/router/pull/9501) [`fba7683`](https://github.com/TanStack/router/commit/fba76830906cc0eaf9c4bd965736143513d4f7a1) - React no longer logs "This library called use() to suspend in a previous render but did not call use() when it finished" in development when a server component finishes decoding after its first render.
+
+- Updated dependencies [[`778eaf0`](https://github.com/TanStack/router/commit/778eaf0d0d1e4021cb1e270679f150ec0144ca39), [`bc968cd`](https://github.com/TanStack/router/commit/bc968cd060f5dc3239db11be523bbcb1c1078ce8), [`0fdacb5`](https://github.com/TanStack/router/commit/0fdacb55fd4096a38e37b5b753675afa59c3ac46), [`ec91b8b`](https://github.com/TanStack/router/commit/ec91b8b2d62653a589882ce300582c8d967ac2f3), [`4de16eb`](https://github.com/TanStack/router/commit/4de16ebc94e56efe18de6564181f503bcdb27698), [`572cb8e`](https://github.com/TanStack/router/commit/572cb8e9e21ce9300aa94124b5f2860899baa796)]:
+  - @tanstack/router-core@1.173.2
+  - @tanstack/react-router@1.172.2
+  - @tanstack/start-plugin-core@1.173.4
+  - @tanstack/start-client-core@1.170.43
+  - @tanstack/start-storage-context@1.167.45
+
 ## 0.1.72
 
 ### Patch Changes

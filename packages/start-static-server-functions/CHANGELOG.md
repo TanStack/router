@@ -1,5 +1,14 @@
 # @tanstack/start-static-server-functions
 
+## 1.167.48
+
+### Patch Changes
+
+- Updated dependencies [[`bc968cd`](https://github.com/TanStack/router/commit/bc968cd060f5dc3239db11be523bbcb1c1078ce8)]:
+  - @tanstack/react-start@1.170.4
+  - @tanstack/solid-start@1.170.4
+  - @tanstack/start-client-core@1.170.43
+
 ## 1.167.47
 
 ### Patch Changes
