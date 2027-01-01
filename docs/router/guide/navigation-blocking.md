@@ -38,6 +38,7 @@ Let's imagine we want to prevent navigation if a form is dirty. We can do this b
 # React
 
 ```tsx
+import { useState } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 
 function MyComponent() {
@@ -59,6 +60,7 @@ function MyComponent() {
 # Solid
 
 ```tsx
+import { createSignal } from 'solid-js'
 import { useBlocker } from '@tanstack/solid-router'
 
 function MyComponent() {
@@ -113,7 +115,7 @@ import { useBlocker } from '@tanstack/solid-router'
 
 function MyComponent() {
   // always block going from /foo to /bar/123?hello=world
-  const { proceed, reset, status } = useBlocker({
+  const blocker = useBlocker({
     shouldBlockFn: ({ current, next }) => {
       return (
         current.routeId === '/foo' &&
@@ -138,13 +140,14 @@ Note that even if `shouldBlockFn` returns `false`, the browser's `beforeunload` 
 # React
 
 ```tsx
+import { useState } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 
 function MyComponent() {
   const [formIsDirty, setFormIsDirty] = useState(false)
 
   useBlocker({
-    {/* ... */}
+    shouldBlockFn: () => formIsDirty,
     enableBeforeUnload: formIsDirty, // or () => formIsDirty
   })
 
@@ -155,14 +158,15 @@ function MyComponent() {
 # Solid
 
 ```tsx
+import { createSignal } from 'solid-js'
 import { useBlocker } from '@tanstack/solid-router'
 
 function MyComponent() {
-  const [formIsDirty, setFormIsDirty] = useState(false)
+  const [formIsDirty, setFormIsDirty] = createSignal(false)
 
   useBlocker({
-    {/* ... */}
-    enableBeforeUnload: formIsDirty(),
+    shouldBlockFn: () => formIsDirty(),
+    enableBeforeUnload: formIsDirty,
   })
 
   // ...
@@ -182,10 +186,11 @@ In addition to logical/hook based blocking, you can use the `Block` component to
 # React
 
 ```tsx
+import { createSignal } from 'solid-js'
 import { Block } from '@tanstack/solid-router'
 
 function MyComponent() {
-  const [formIsDirty, setFormIsDirty] = useState(false)
+  const [formIsDirty, setFormIsDirty] = createSignal(false)
 
   return (
     <Block
@@ -216,6 +221,7 @@ function MyComponent() {
 # Solid
 
 ```tsx
+import { createSignal } from 'solid-js'
 import { Block } from '@tanstack/solid-router'
 
 function MyComponent() {
@@ -235,7 +241,7 @@ function MyComponent() {
   // OR
 
   return (
-    <Block shouldBlockFn={() => !formIsDirty} withResolver>
+    <Block shouldBlockFn={() => formIsDirty()} withResolver>
       {({ status, proceed, reset }) => <>{/* ... */}</>}
     </Block>
   )
@@ -259,6 +265,7 @@ However, in some situations, you might want to show a custom UI that is intentio
 # React
 
 ```tsx
+import { useState } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 
 function MyComponent() {
@@ -282,18 +289,20 @@ function MyComponent() {
         </div>
       )}
     </>
+  )
 }
 ```
 
 # Solid
 
 ```tsx
+import { createSignal } from 'solid-js'
 import { useBlocker } from '@tanstack/solid-router'
 
 function MyComponent() {
   const [formIsDirty, setFormIsDirty] = createSignal(false)
 
-  const { proceed, reset, status } = useBlocker({
+  const blocker = useBlocker({
     shouldBlockFn: () => formIsDirty(),
     withResolver: true,
   })
@@ -303,14 +312,15 @@ function MyComponent() {
   return (
     <>
       {/* ... */}
-      {status === 'blocked' && (
+      {blocker().status === 'blocked' && (
         <div>
           <p>Are you sure you want to leave?</p>
-          <button onClick={proceed}>Yes</button>
-          <button onClick={reset}>No</button>
+          <button onClick={() => blocker().proceed?.()}>Yes</button>
+          <button onClick={() => blocker().reset?.()}>No</button>
         </div>
       )}
     </>
+  )
 }
 ```
 
@@ -323,6 +333,7 @@ function MyComponent() {
 # React
 
 ```tsx
+import { useState } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 
 function MyComponent() {
@@ -364,6 +375,7 @@ function MyComponent() {
 # Solid
 
 ```tsx
+import { createSignal } from 'solid-js'
 import { useBlocker } from '@tanstack/solid-router'
 
 function MyComponent() {
@@ -413,6 +425,7 @@ Similarly to the hook, the `Block` component returns the same state and function
 # React
 
 ```tsx
+import { useState } from 'react'
 import { Block } from '@tanstack/react-router'
 
 function MyComponent() {
@@ -440,6 +453,7 @@ function MyComponent() {
 # Solid
 
 ```tsx
+import { createSignal } from 'solid-js'
 import { Block } from '@tanstack/solid-router'
 
 function MyComponent() {
