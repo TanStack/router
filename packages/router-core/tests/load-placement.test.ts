@@ -335,7 +335,7 @@ test('errorComponent: false leaves a load error to the next handler', async () =
     status: 'success',
     error: failure,
   })
-  expect(handled.router.state.matches[2]!.status).not.toBe('error')
+  expect(handled.router.state.matches[2]!.status).toBe('pending')
   expect(handled.preload).not.toHaveBeenCalled()
 
   // Without one, the router default replaces the failed route.
@@ -348,19 +348,32 @@ test('errorComponent: false leaves a load error to the next handler', async () =
   expect(fallback.preload).toHaveBeenCalledOnce()
 })
 
-test.each(['invalidate', 'return', 'descend'] as const)(
-  'a route whose first load failed in a layout shows nothing new before its retry has data (%s)',
-  async (retry) => {
+test.each(
+  (['error', 'notFound'] as const).flatMap((kind) =>
+    (['first load', 'refresh'] as const).flatMap((attempt) =>
+      (['invalidate', 'return', 'descend'] as const).map((retry) => ({
+        kind,
+        attempt,
+        retry,
+      })),
+    ),
+  ),
+)(
+  'a route whose $attempt failed in a layout ($kind) shows nothing new before its retry has data ($retry)',
+  async ({ kind, attempt, retry }) => {
     const data = createControlledPromise<string>()
-    const loader = vi
-      .fn<() => unknown>()
-      .mockRejectedValueOnce(new Error('offline'))
-      .mockReturnValue(data)
+    const failure = kind === 'error' ? new Error('offline') : notFound()
+    const loader = vi.fn<() => unknown>()
+    if (attempt === 'refresh') {
+      loader.mockReturnValueOnce('old')
+    }
+    loader.mockRejectedValueOnce(failure).mockReturnValue(data)
     const root = new BaseRootRoute({})
     const section = new BaseRoute({
       getParentRoute: () => root,
       path: 'section',
       errorComponent: () => null,
+      notFoundComponent: () => null,
     })
     const posts = new BaseRoute({
       getParentRoute: () => section,
@@ -377,7 +390,16 @@ test.each(['invalidate', 'return', 'descend'] as const)(
       history: createMemoryHistory({ initialEntries: ['/section/posts'] }),
     })
     await router.load()
-    expect(router.state.matches[1]!.error).toBeDefined()
+    if (attempt === 'refresh') {
+      await router.invalidate()
+    }
+    await vi.waitFor(() => expect(router.state.matches[1]!.error).toBeDefined())
+    expect(router.state.matches.map((match) => match.status)).toEqual([
+      'success',
+      'success',
+      'pending',
+    ])
+    const loads = loader.mock.calls.length
     if (retry === 'return') {
       await router.navigate({ to: '/other' })
     }
@@ -391,7 +413,7 @@ test.each(['invalidate', 'return', 'descend'] as const)(
         : retry === 'return'
           ? router.navigate({ to: '/section/posts' })
           : router.navigate({ to: '/section/posts/$id', params: { id: '1' } })
-    await vi.waitFor(() => expect(loader).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(loader).toHaveBeenCalledTimes(loads + 1))
     await new Promise<void>((resolve) => setTimeout(resolve, 0))
     expect(shown()).toEqual(before)
 
@@ -441,14 +463,136 @@ test.each(['section', 'page'] as const)(
   },
 )
 
-test.each([
-  ['a loader error', 'loader', new Error('offline')],
-  ['a loader miss', 'loader', notFound()],
-  ['a guard error', 'beforeLoad', new Error('offline')],
-  ['a guard miss', 'beforeLoad', notFound()],
-])(
-  'a layout stays on screen while the code of its view for %s loads',
-  async (_, hook, failure) => {
+test('a page loads again when its refresh failed together with that of its layout', async () => {
+  const load = (name: string) =>
+    vi
+      .fn()
+      .mockResolvedValueOnce(`old ${name}`)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(`new ${name}`)
+  const loaders = [load('posts'), load('post')]
+  const root = new BaseRootRoute({})
+  const posts = new BaseRoute({
+    getParentRoute: () => root,
+    path: 'posts',
+    staleTime: Infinity,
+    loader: loaders[0],
+  })
+  const post = new BaseRoute({
+    getParentRoute: () => posts,
+    path: '$id',
+    staleTime: Infinity,
+    loader: loaders[1],
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([posts.addChildren([post])]),
+    history: createMemoryHistory({ initialEntries: ['/posts/1'] }),
+  })
+  await router.load()
+  await router.invalidate()
+  await vi.waitFor(() => expect(router.state.matches[1]!.status).toBe('error'))
+
+  await router.navigate({ to: '.', search: { tab: 'comments' } } as any)
+  await vi.waitFor(() =>
+    expect(router.state.matches.slice(1)).toMatchObject([
+      { status: 'success', loaderData: 'new posts' },
+      { status: 'success', loaderData: 'new post' },
+    ]),
+  )
+  expect(loaders.map((loader) => loader.mock.calls.length)).toEqual([3, 3])
+})
+
+test.each(['is still on screen', 'is cached'] as const)(
+  'a page whose guard failed once does not load its data again (%s)',
+  async (state) => {
+    let offline = false
+    const loader = vi.fn(() => 'data')
+    const root = new BaseRootRoute({})
+    const section = new BaseRoute({
+      getParentRoute: () => root,
+      path: 'section',
+      errorComponent: () => null,
+    })
+    const home = new BaseRoute({ getParentRoute: () => section, path: 'home' })
+    const page = new BaseRoute({
+      getParentRoute: () => section,
+      path: 'page',
+      staleTime: Infinity,
+      beforeLoad: () => {
+        if (offline) {
+          throw new Error('offline')
+        }
+      },
+      loader,
+    })
+    const router = createTestRouter({
+      routeTree: root.addChildren([section.addChildren([home, page])]),
+      history: createMemoryHistory({ initialEntries: ['/section/page'] }),
+    })
+    await router.load()
+    if (state === 'is cached') {
+      await router.navigate({ to: '/section/home' })
+    }
+
+    offline = true
+    await router.navigate({ to: '/section/page' })
+    expect(router.state.matches[1]!.error).toEqual(new Error('offline'))
+
+    offline = false
+    await router.navigate({ to: '/section/page' })
+    expect(router.state.matches[1]!.error).toBeUndefined()
+    expect(router.state.matches[2]).toMatchObject({
+      status: 'success',
+      loaderData: 'data',
+    })
+    expect(loader).toHaveBeenCalledOnce()
+  },
+)
+
+test('a failed reload does not bring the cached data back', async () => {
+  const handler = vi
+    .fn()
+    .mockResolvedValueOnce('old')
+    .mockRejectedValueOnce(notFound())
+    .mockResolvedValue('new')
+  const root = new BaseRootRoute({ notFoundComponent: () => null })
+  const home = new BaseRoute({ getParentRoute: () => root, path: '/' })
+  const post = new BaseRoute({
+    getParentRoute: () => root,
+    path: 'post',
+    staleTime: Infinity,
+    // Only the second visit asks for new data.
+    shouldReload: vi.fn().mockReturnValueOnce(true),
+    loader: { staleReloadMode: 'blocking', handler },
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([home, post]),
+    history: createMemoryHistory({ initialEntries: ['/post'] }),
+  })
+  await router.load()
+  await router.navigate({ to: '/' })
+  await router.navigate({ to: '/post' })
+  expect(router.state.matches[0]!._notFound).toBe(true)
+
+  await router.navigate({ to: '/post', hash: 'comments' })
+  expect(router.state.matches[0]!._notFound).toBe(false)
+  expect(router.state.matches[1]).toMatchObject({
+    status: 'success',
+    loaderData: 'new',
+  })
+  expect(handler).toHaveBeenCalledTimes(3)
+})
+
+test.each(
+  (['/section/home', '/'] as const).flatMap((from) => [
+    { from, hook: 'loader', failure: new Error('offline') },
+    { from, hook: 'loader', failure: notFound() },
+    { from, hook: 'beforeLoad', failure: new Error('offline') },
+    { from, hook: 'beforeLoad', failure: notFound() },
+  ]),
+)(
+  'a failed page is pending below its layout while the code of the view loads (from $from, $hook, $failure)',
+  async ({ from, hook, failure }) => {
     const code = createControlledPromise<void>()
     const view = Object.assign(() => null, { preload: () => code })
     const root = new BaseRootRoute({})
@@ -458,6 +602,7 @@ test.each([
       errorComponent: view,
       notFoundComponent: view,
     })
+    const start = new BaseRoute({ getParentRoute: () => root, path: '/' })
     const home = new BaseRoute({ getParentRoute: () => section, path: 'home' })
     const page = new BaseRoute({
       getParentRoute: () => section,
@@ -466,8 +611,8 @@ test.each([
     })
     // Adapters declare the router default; core only reads it.
     const options = {
-      routeTree: root.addChildren([section.addChildren([home, page])]),
-      history: createMemoryHistory({ initialEntries: ['/section/home'] }),
+      routeTree: root.addChildren([start, section.addChildren([home, page])]),
+      history: createMemoryHistory({ initialEntries: [from] }),
       defaultPendingComponent: () => null,
       defaultPendingMs: 10,
     }
@@ -476,7 +621,13 @@ test.each([
 
     const done = router.navigate({ to: '/section/page' })
     await new Promise<void>((resolve) => setTimeout(resolve, 40))
-    expect(router.state.matches[1]!.status).toBe('success')
+    expect(
+      router.state.matches.map(({ routeId, status }) => [routeId, status]),
+    ).toEqual([
+      [root.id, 'success'],
+      [section.id, 'success'],
+      [page.id, 'pending'],
+    ])
 
     code.resolve()
     await done

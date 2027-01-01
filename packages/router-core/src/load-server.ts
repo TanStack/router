@@ -7,12 +7,12 @@ import {
   ERROR,
   REDIRECTED,
   baseContext,
+  displayFailure,
   fallbackComponent,
   getBoundary,
   getRoute,
   hookContext,
   importViews,
-  installFailure,
   isTerminalMatch,
   loadOptions,
   normalizeError,
@@ -316,8 +316,9 @@ async function executeServerLane(
       await findViews(failure[0])
       getBoundary(router, matches, failure)
     }
-    visible = failure[2]![1]
-    shown = installFailure(matches, failure)
+    const [index, end] = failure[2]!
+    visible = end
+    shown = matches[index] = displayFailure(matches[index]!, failure)
     status = isNotFound(failure[1][1]) ? 404 : 500
   }
   if (shown) {
