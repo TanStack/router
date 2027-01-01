@@ -1,6 +1,5 @@
 import { expect, test } from 'vitest'
 import {
-  findFlatMatch,
   findRouteMatch,
   findSingleMatch,
   processRouteMasks,
@@ -27,7 +26,7 @@ test('keeps original names when different templates share a trie prefix', () => 
   })
 })
 
-test("keeps a terminal route's names when a later alias adds a parser", () => {
+test("keeps each route's names when a later alias adds a parser", () => {
   const tree = processRouteTree({
     id: '__root__',
     isRoot: true,
@@ -44,16 +43,23 @@ test("keeps a terminal route's names when a later alias adds a parser", () => {
             path: 'detail',
             fullPath: '/$name/detail',
             options: {
-              params: { parse: (params: Record<string, string>) => params },
+              params: {
+                parse: (params: Record<string, string>) =>
+                  params.name === 'abc' && params,
+              },
             },
           },
         ],
       },
     ],
   }).processedTree
-  const match = findRouteMatch('/abc/detail', tree)
-  expect(match?.route.id).toBe('/$id/detail')
-  expect(match?.rawParams).toEqual({ id: 'abc' })
+  // The route with the parser comes first.
+  const parsed = findRouteMatch('/abc/detail', tree)
+  expect(parsed?.route.id).toBe('/$name/detail')
+  expect(parsed?.rawParams).toEqual({ name: 'abc' })
+  const other = findRouteMatch('/xyz/detail', tree)
+  expect(other?.route.id).toBe('/$id/detail')
+  expect(other?.rawParams).toEqual({ id: 'xyz' })
 })
 
 test('resumes through a route-less parse gate with skipped optional names', () => {
@@ -103,15 +109,9 @@ test('resumes through a route-less parse gate with skipped optional names', () =
 })
 
 test('retains nested mask branches without modifying their definitions', () => {
-  const tree = processRouteTree({
-    id: '__root__',
-    fullPath: '/',
-    isRoot: true,
-  }).processedTree
   const child = Object.freeze({ from: '/$id/detail' })
   const mask = Object.freeze({ from: '/$id', children: [child] })
-  processRouteMasks([mask], tree)
-  const match = findFlatMatch('/one/detail', tree)
+  const match = findRouteMatch('/one/detail', processRouteMasks([mask]))
   expect(match?.route).toBe(child)
   expect(match?.rawParams).toEqual({ id: 'one' })
   expect(Object.keys(mask)).toEqual(['from', 'children'])
@@ -125,10 +125,9 @@ test('retains mask and single-match names without modifying frozen definitions',
     fullPath: '/',
   }).processedTree
   const mask = Object.freeze({ from: '/pre{$code}/file' })
-  processRouteMasks([mask], tree)
-  expect(findFlatMatch('/prea%20b/file', tree)?.rawParams).toEqual({
-    code: 'a b',
-  })
+  expect(
+    findRouteMatch('/prea%20b/file', processRouteMasks([mask]))?.rawParams,
+  ).toEqual({ code: 'a b' })
 
   expect(Object.keys(mask)).toEqual(['from'])
   expect(

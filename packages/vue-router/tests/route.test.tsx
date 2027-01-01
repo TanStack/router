@@ -3,8 +3,13 @@ import { cleanup, render, screen } from '@testing-library/vue'
 import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest'
 
 import {
+  NotFoundRoute,
+  RootRoute,
+  Route,
+  RouteApi,
   RouterProvider,
   createBrowserHistory,
+  createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
@@ -25,6 +30,115 @@ afterEach(() => {
   vi.resetAllMocks()
   window.history.replaceState(null, 'root', '/')
   cleanup()
+})
+
+it('binds detached hooks and links before the route tree is initialized', async () => {
+  const root = createRootRoute()
+  const layout = createRoute({ getParentRoute: () => root, id: '_layout' })
+  const posts = createRoute({
+    getParentRoute: () => layout,
+    path: 'posts',
+    loader: () => 'posts',
+  })
+  const details = createRoute({
+    getParentRoute: () => posts,
+    path: 'details',
+    loader: () => 'details',
+    component: defineComponent({
+      setup() {
+        const data = useLoaderData()
+        const match = useMatch()
+        return () => (
+          <>
+            <Link to="./new">{() => data.value}</Link>
+            <ApiLink to="./new">{() => match.value.routeId}</ApiLink>
+          </>
+        )
+      },
+    }),
+  })
+  const postsApi = getRouteApi('/_layout/posts')
+  const { useLoaderData, Link } = posts
+  const { useMatch, Link: ApiLink } = postsApi
+  expect(posts.useLoaderData).toBe(useLoaderData)
+  expect(posts.Link).toBe(Link)
+  expect(postsApi.useMatch).toBe(useMatch)
+  expect(postsApi.Link).toBe(ApiLink)
+  expect(postsApi.notFound()).toEqual({
+    isNotFound: true,
+    routeId: '/_layout/posts',
+  })
+  const { addChildren } = root
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ['/posts/details'] }),
+    routeTree: addChildren([
+      layout.addChildren([posts.addChildren([details])]),
+    ]),
+  })
+  expect(posts.useLoaderData).toBe(useLoaderData)
+  expect(posts.Link).toBe(Link)
+  expect(postsApi.useMatch).toBe(useMatch)
+  expect(postsApi.Link).toBe(ApiLink)
+  render(<RouterProvider router={router} />)
+  expect(await screen.findByText('posts')).toHaveAttribute('href', '/posts/new')
+  expect(screen.getByText('/_layout/posts')).toHaveAttribute(
+    'href',
+    '/posts/new',
+  )
+})
+
+it('binds subclassed constructors mixed with factory routes', async () => {
+  class LegacyRoot extends RootRoute {}
+  class LegacyRoute extends Route {}
+  class LegacyApi extends RouteApi<string> {}
+
+  const root = new LegacyRoot()
+  const legacy = new LegacyRoute({
+    getParentRoute: () => root,
+    path: '/',
+    component: defineComponent({
+      setup() {
+        const rootMatch = useRootMatch()
+        const indexMatch = useMatch()
+        return () => (
+          <>
+            <Link to="/posts">{() => rootMatch.value.routeId}</Link>
+            <ApiLink to="/posts">{() => indexMatch.value.routeId}</ApiLink>
+          </>
+        )
+      },
+    }),
+  })
+  const notFoundRoute = new NotFoundRoute({ getParentRoute: () => root })
+  const child = createRoute({ getParentRoute: () => root, path: 'posts' })
+  const legacyApi = new LegacyApi({ id: '/' })
+  expect(root).toBeInstanceOf(LegacyRoot)
+  expect(root).toBeInstanceOf(RootRoute)
+  expect(legacy).toBeInstanceOf(LegacyRoute)
+  expect(legacy).toBeInstanceOf(Route)
+  expect(notFoundRoute).toBeInstanceOf(NotFoundRoute)
+  expect(notFoundRoute).toBeInstanceOf(Route)
+  expect(notFoundRoute.useMatch).toBeTypeOf('function')
+  expect(notFoundRoute.useMatch).toBe(notFoundRoute.useMatch)
+  expect(notFoundRoute.Link).toBeDefined()
+  expect(notFoundRoute.Link).toBe(notFoundRoute.Link)
+  expect(legacyApi).toBeInstanceOf(LegacyApi)
+  expect(legacyApi).toBeInstanceOf(RouteApi)
+  const { useMatch: useRootMatch } = root
+  const { Link } = legacy
+  const { useMatch, Link: ApiLink } = legacyApi
+  expect(legacyApi.notFound()).toEqual({ isNotFound: true, routeId: '/' })
+  const router = createRouter({
+    history,
+    routeTree: root.addChildren([legacy, child]),
+  })
+  expect(root.useMatch).toBe(useRootMatch)
+  expect(legacy.Link).toBe(Link)
+  expect(legacyApi.useMatch).toBe(useMatch)
+  expect(legacyApi.Link).toBe(ApiLink)
+  render(<RouterProvider router={router} />)
+  expect(await screen.findByText('__root__')).toHaveAttribute('href', '/posts')
+  expect(screen.getByText('/')).toHaveAttribute('href', '/posts')
 })
 
 describe('getRouteApi', () => {
@@ -76,87 +190,6 @@ describe('createRoute has the same hooks as getRouteApi', () => {
     },
   )
 })
-
-/* disabled until HMR bug is fixed 
-describe('throws invariant exception when trying to access properties before `createRouter` completed', () => {
-  function setup() {
-    const rootRoute = createRootRoute()
-
-    const IndexComponent = () => {
-      const navigate = useNavigate()
-      return (
-        <>
-          <h1>Index</h1>
-          <button onClick={() => navigate({ to: '/' })}>Index</button>
-          <button onClick={() => navigate({ to: '/posts' })}>Posts</button>
-        </>
-      )
-    }
-
-    const indexRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/',
-      component: IndexComponent,
-    })
-
-    const postsRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/posts',
-      component: () => {
-        return (
-          <>
-            <h1>Posts</h1>
-          </>
-        )
-      },
-    })
-    const initRouter = () =>
-      createRouter({
-        routeTree: rootRoute.addChildren([indexRoute, postsRoute]),
-      })
-    return { initRouter, rootRoute, indexRoute, postsRoute }
-  }
-
-  it('to', () => {
-    const { initRouter, indexRoute, postsRoute } = setup()
-
-    const expectedError = `Invariant failed: trying to access property 'to' on a route which is not initialized yet. Route properties are only available after 'createRouter' completed.`
-    expect(() => indexRoute.to).toThrowError(expectedError)
-    expect(() => postsRoute.to).toThrowError(expectedError)
-
-    initRouter()
-
-    expect(indexRoute.to).toBe('/')
-    expect(postsRoute.to).toBe('/posts')
-  })
-
-  it('fullPath', () => {
-    const { initRouter, indexRoute, postsRoute } = setup()
-
-    const expectedError = `trying to access property 'fullPath' on a route which is not initialized yet. Route properties are only available after 'createRouter' completed.`
-    expect(() => indexRoute.fullPath).toThrowError(expectedError)
-    expect(() => postsRoute.fullPath).toThrowError(expectedError)
-
-    initRouter()
-
-    expect(indexRoute.fullPath).toBe('/')
-    expect(postsRoute.fullPath).toBe('/posts')
-  })
-
-  it('id', () => {
-    const { initRouter, indexRoute, postsRoute } = setup()
-
-    const expectedError = `Invariant failed: trying to access property 'id' on a route which is not initialized yet. Route properties are only available after 'createRouter' completed.`
-    expect(() => indexRoute.id).toThrowError(expectedError)
-    expect(() => postsRoute.id).toThrowError(expectedError)
-
-    initRouter()
-
-    expect(indexRoute.to).toBe('/')
-    expect(postsRoute.to).toBe('/posts')
-  })
-})
-*/
 
 describe('onEnter event', () => {
   it('should have router context defined in router.load()', async () => {

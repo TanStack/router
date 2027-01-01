@@ -2,13 +2,13 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/history'
 import { BaseRootRoute, BaseRoute, getRouteSegments } from '../src'
 import {
-  cleanPath,
   compileDecodeCharMap,
   hasMissingPathParams,
   interpolatePath,
 } from '../src/path'
 import * as routeTreeUtils from '../src/new-process-route-tree'
 import { createTestRouter } from './routerTestUtils'
+import type { RouteInterpolation } from '../src/path'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -28,17 +28,13 @@ test.each([
 ])(
   'preserves navigation availability for $path: $params',
   ({ path, params, missing }) => {
-    const segments = routeTreeUtils.parseSegments(false, { fullPath: path }, 0)
+    const segments = routeTreeUtils.parseSegments(path)
     expect(hasMissingPathParams(segments, params)).toBe(missing)
   },
 )
 
 test('encodes splats equivalently without interpreting literal encoded separators', () => {
-  const segments = routeTreeUtils.parseSegments(
-    false,
-    { fullPath: '/files/$' },
-    0,
-  )
+  const segments = routeTreeUtils.parseSegments('/files/$')
   for (const allowed of [[], ['@', '+'], ['%'], ['/']]) {
     const decoder = compileDecodeCharMap(allowed)
     for (const value of [
@@ -61,20 +57,38 @@ test('encodes splats equivalently without interpreting literal encoded separator
 describe.each([false, true])(
   'prepared route interpolation (server: %s)',
   (server) => {
-    test.each([
-      '/',
-      '/static/path/',
-      '/items/$id',
-      '/$id/$id/',
-      '/items/Pre{$id}Suffix/{-$lang}',
-      '/items/Pre{-$id}Suffix/$lang',
-      '/files/$',
-      '/files/Pre{$}Suffix/',
-      '/files/$/child',
-      '/{-$lang}/files/{$}.txt',
-      '//items//$id//',
-      '/literal$dollar/{$id}/',
-    ])('keeps substitution and metadata live for %s', (path) => {
+    test.each<[string, Record<string, unknown>, string, boolean?]>([
+      ['/static/path/', {}, '/static/path/'],
+      ['/items/$id', { id: 'one /@+?' }, '/items/one%20%2F@+%3F'],
+      ['/items/$id', { id: 0 }, '/items/0'],
+      ['/items/$id', { id: '' }, '/items/'],
+      ['/items/$id', {}, '/items/undefined', true],
+      ['/$id/$id/', { id: 'a' }, '/a/a/'],
+      [
+        '/items/Pre{$id}Suffix/{-$lang}',
+        { id: 'a', lang: 'en' },
+        '/items/PreaSuffix/en',
+      ],
+      ['/items/Pre{$id}Suffix/{-$lang}', { id: 'a' }, '/items/PreaSuffix'],
+      [
+        '/items/Pre{-$id}Suffix/$lang',
+        { id: 'a', lang: false },
+        '/items/PreaSuffix/false',
+      ],
+      ['/items/Pre{-$id}Suffix/$lang', { lang: 'en' }, '/items/en'],
+      ['/files/$', { _splat: 'docs/a b/100%' }, '/files/docs/a%20b/100%25'],
+      ['/files/$', { _splat: '' }, '/files', true],
+      ['/files/Pre{$}Suffix/', { _splat: 'a/b' }, '/files/Prea/bSuffix//'],
+      ['/files/$/child', { _splat: 'a/b' }, '/files/a/b'],
+      [
+        '/{-$lang}/files/{$}.txt',
+        { lang: 'en', _splat: 'a/b' },
+        '/en/files/a/b.txt',
+      ],
+      ['/{-$lang}/files/{$}.txt', { _splat: 0 }, '/files/0.txt'],
+      ['//items//$id//', { id: 'a' }, '/items/a/'],
+      ['/literal$dollar/{$id}/', { id: 'a' }, '/literal$dollar/a/'],
+    ])('fills %s with %j', (path, params, expected, missing = false) => {
       const root = new BaseRootRoute({})
       const route = new BaseRoute({ getParentRoute: () => root, path })
       const history = createMemoryHistory({ initialEntries: ['/'] })
@@ -85,53 +99,27 @@ describe.each([false, true])(
         scrollRestoration: false,
       })
       history.destroy()
-      // The reference is the standalone parse buildLocation uses for templates
-      // without a processed route.
-      const template = routeTreeUtils.parseSegments(
-        false,
-        { fullPath: cleanPath(path) },
-        0,
-      )
       const decoder = compileDecodeCharMap(['@', '+'])
-      const inputs: Array<Record<string, unknown>> = [
-        {},
-        { id: '', lang: null, _splat: '' },
-        { id: 'one /@+?', lang: 'en', _splat: 'docs/a b/100%' },
-        { id: 0, lang: false, _splat: 0 },
-        { id: 'next', lang: undefined, _splat: 'next/file' },
-      ]
-      for (const params of [...inputs, ...inputs]) {
-        const expectedUsed = Object.create(null)
-        const actualUsed = Object.create(null)
-        const expected = interpolatePath(
-          path,
-          template,
-          params,
-          decoder,
-          expectedUsed,
-        )
-        expect(
-          route._interpolation
-            ? interpolatePath(
-                path,
-                route._interpolation,
-                params,
-                decoder,
-                actualUsed,
-              )
-            : path,
-        ).toBe(expected)
-        expect(actualUsed).toEqual(expectedUsed)
-        expect(
-          route._interpolation
-            ? routeTreeUtils.getParamNames(route._interpolation)
-            : [],
-        ).toEqual(routeTreeUtils.getParamNames(template))
-        expect(
-          route._interpolation
-            ? hasMissingPathParams(route._interpolation, params)
-            : false,
-        ).toBe(hasMissingPathParams(template, params))
+      // A template keeps nothing of the values that have been filled in.
+      for (const values of [
+        params,
+        { id: 'x', lang: 'y', _splat: 'z' },
+        params,
+      ]) {
+        const segments = getRouteSegments(route)
+        const used = Object.create(null)
+        const result = segments
+          ? interpolatePath(route.fullPath, segments, values, decoder, used)
+          : route.fullPath
+        if (values === params) {
+          expect(result).toBe(expected)
+          expect(used).toEqual(
+            '_splat' in params ? { ...params, '*': params._splat } : params,
+          )
+          expect(segments && hasMissingPathParams(segments, params)).toBe(
+            missing,
+          )
+        }
       }
     })
 
@@ -149,17 +137,16 @@ describe.each([false, true])(
         scrollRestoration: false,
       })
       history.destroy()
-      const prepared = route._interpolation
-      expect(prepared).toBeDefined()
+      const segments = getRouteSegments(route) as RouteInterpolation
       expect(() =>
-        interpolatePath(route.fullPath, route._interpolation!, {
+        interpolatePath(route.fullPath, segments, {
           first: '\uD800',
           second: 'two',
         }),
       ).toThrow(URIError)
-      expect(route._interpolation).toBe(prepared)
+      expect(getRouteSegments(route)).toBe(segments)
       expect(
-        interpolatePath(route.fullPath, route._interpolation!, {
+        interpolatePath(route.fullPath, segments, {
           first: 'one',
           second: 'two',
         }),
@@ -168,7 +155,7 @@ describe.each([false, true])(
   },
 )
 
-test('never reparses a processed route for first use, Link misses or match metadata', () => {
+test('compiles the template of a route once for locations and matches', () => {
   const root = new BaseRootRoute({})
   const route = new BaseRoute({
     getParentRoute: () => root,
@@ -182,16 +169,7 @@ test('never reparses a processed route for first use, Link misses or match metad
     scrollRestoration: false,
   })
   history.destroy()
-  const prepared = route._interpolation
-  expect(prepared).toBeDefined()
   const parse = vi.spyOn(routeTreeUtils, 'parseSegments')
-  routeTreeUtils.parseSegments(
-    false,
-    { fullPath: '/unregistered-control/$id' },
-    0,
-  )
-  expect(parse).toHaveBeenCalled()
-  parse.mockClear()
   router.buildLocation({
     to: '/items/Pre{$id}Suffix/{-$lang}',
     params: { id: 'first' },
@@ -213,8 +191,7 @@ test('never reparses a processed route for first use, Link misses or match metad
       params: { id: '@last' },
     }).href,
   ).toBe('/items/Pre@lastSuffix')
-  expect(route._interpolation).toBe(prepared)
-  expect(parse).not.toHaveBeenCalled()
+  expect(parse.mock.calls).toEqual([[route.fullPath]])
 })
 
 test.each([false, true])(
@@ -233,24 +210,27 @@ test.each([false, true])(
       scrollRestoration: false,
     })
     history.destroy()
-    const parse = vi.spyOn(routeTreeUtils, 'parseSegments')
+    const segments = getRouteSegments(route) as RouteInterpolation
     for (const path of [
       '/files/pre{$}.txt',
       '/files/pre{$}.txt/',
       '/files/pre{$}.txt',
     ]) {
-      expect(
-        interpolatePath(path, route._interpolation!, { _splat: 'a/b' }),
-      ).toBe(path.endsWith('/') ? '/files/prea/b.txt//' : '/files/prea/b.txt')
+      expect(interpolatePath(path, segments, { _splat: 'a/b' })).toBe(
+        path.endsWith('/') ? '/files/prea/b.txt//' : '/files/prea/b.txt',
+      )
     }
-    expect(parse).not.toHaveBeenCalled()
   },
 )
 
 test.each([false, true])(
   'preserves inherited wildcard tails (server: %s)',
   (server) => {
-    for (const path of ['/files/{$}.txt', '/{-$lang}/files/$', '/files/$']) {
+    for (const [path, expected] of [
+      ['/files/{$}.txt', '/files/a/b.txt/child'],
+      ['/{-$lang}/files/$', '/en/files/a/b'],
+      ['/files/$', '/files/a/b'],
+    ] as const) {
       const root = new BaseRootRoute({})
       const parent = new BaseRoute({ getParentRoute: () => root, path })
       const child = new BaseRoute({
@@ -266,18 +246,11 @@ test.each([false, true])(
       })
       history.destroy()
       const params = { _splat: 'a/b', lang: 'en' }
-      expect(getRouteSegments(child)!.at(-1)).not.toBe(
-        getRouteSegments(parent)!.at(-1),
+      const segments = getRouteSegments(child) as RouteInterpolation
+      expect(segments.at(-1)).not.toBe(
+        (getRouteSegments(parent) as RouteInterpolation).at(-1),
       )
-      expect(
-        interpolatePath(child.fullPath, child._interpolation!, params),
-      ).toBe(
-        interpolatePath(
-          child.fullPath,
-          routeTreeUtils.parseSegments(false, { fullPath: child.fullPath }, 0),
-          params,
-        ),
-      )
+      expect(interpolatePath(child.fullPath, segments, params)).toBe(expected)
     }
   },
 )

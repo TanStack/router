@@ -3,7 +3,7 @@ import {
   createMemoryHistory,
   normalizeProtocolRelative,
 } from '@tanstack/history'
-import { BaseRootRoute, BaseRoute } from '../src'
+import { BaseRootRoute, BaseRoute, getRouteSegments } from '../src'
 import { compileDecodeCharMap, interpolatePath } from '../src/path'
 import { parseSegments } from '../src/new-process-route-tree'
 import { decodePath } from '../src/utils'
@@ -151,7 +151,7 @@ describe.each(scenarios)('$name', ({ inputs, register = true }) => {
   const referencePathname = (input: PathInterpolationTestOptions) =>
     interpolatePath(
       input.path,
-      parseSegments(false, { fullPath: input.path }, 0),
+      parseSegments(input.path),
       input.params,
       input.decoder,
     )
@@ -165,7 +165,7 @@ describe.each(scenarios)('$name', ({ inputs, register = true }) => {
       decodePath(
         interpolatePath(
           path,
-          route?._interpolation ?? parseSegments(false, { fullPath: path }, 0),
+          (route && getRouteSegments(route)) || parseSegments(path),
           params,
           router.pathParamsDecoder,
         ),
@@ -199,8 +199,8 @@ describe.each(scenarios)('$name', ({ inputs, register = true }) => {
   const preparedInputs = inputs.map((input) => ({
     ...input,
     segments: register
-      ? routes.get(input.path)?._interpolation
-      : parseSegments(false, { fullPath: input.path }, 0),
+      ? getRouteSegments(routes.get(input.path)!)
+      : parseSegments(input.path),
   }))
 
   test('interpolation and normalization batch', async ({ bench }) => {

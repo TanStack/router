@@ -344,7 +344,7 @@ describe('Optional Path Parameters', () => {
         result: '/posts/42',
       },
     ])('$name', ({ path, params, result }) => {
-      const segments = parseSegments(false, { fullPath: path }, 0)
+      const segments = parseSegments(path)
       expect(interpolatePath(path, segments, params)).toBe(result)
     })
   })
@@ -474,7 +474,7 @@ describe('Optional Path Parameters', () => {
     it('should handle optional parameters with validation', () => {
       // This test will be expanded when we implement params.parse for optional params
       const path = '/posts/{-$category}'
-      const segments = parseSegments(false, { fullPath: path }, 0)
+      const segments = parseSegments(path)
       const params = { category: 'tech' }
       expect(interpolatePath(path, segments, params)).toBe('/posts/tech')
     })

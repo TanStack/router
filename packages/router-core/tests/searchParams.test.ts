@@ -71,6 +71,19 @@ describe('Search Params serialization and deserialization', () => {
     expect(defaultParseSearch(str)).toEqual({ value })
   })
 
+  test('keeps strings as they are without a parser', () => {
+    const stringify = stringifySearchWith(JSON.stringify)
+
+    expect(stringify({ a: '1', b: 'true', c: { d: 1 } })).toEqual(
+      '?a=1&b=true&c=%7B%22d%22%3A1%7D',
+    )
+  })
+
+  test('removes one question mark from the start', () => {
+    expect(defaultParseSearch('?a=1')).toEqual({ a: 1 })
+    expect(defaultParseSearch('??a=1')).toEqual({ '?a': 1 })
+  })
+
   test('uses custom parsers for ordinary strings', () => {
     const stringify = stringifySearchWith(JSON.stringify, (value) => {
       if (value === 'word') {

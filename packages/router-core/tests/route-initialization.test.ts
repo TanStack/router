@@ -1,6 +1,8 @@
+import { createMemoryHistory } from '@tanstack/history'
 import { afterEach, expect, test, vi } from 'vitest'
 import { BaseRootRoute, BaseRoute } from '../src'
 import { processRouteTree } from '../src/new-process-route-tree'
+import { createTestRouter } from './routerTestUtils'
 import type { AnyRoute } from '../src'
 
 afterEach(() => vi.restoreAllMocks())
@@ -24,9 +26,8 @@ test('initializes routes parent-first before reading their IDs and paths', () =>
   const { routesById } = processRouteTree<AnyRoute>(
     root.addChildren([layout.addChildren([child]), sibling]),
   )
-  for (const [originalIndex, init] of calls.entries()) {
-    expect(init).toHaveBeenCalledExactlyOnceWith(originalIndex)
-    expect(routes[originalIndex]!.originalIndex).toBe(originalIndex)
+  for (const init of calls) {
+    expect(init).toHaveBeenCalledOnce()
   }
   const order = calls.map((init) => init.mock.invocationCallOrder[0]!)
   expect(order).toEqual([...order].sort((a, b) => a - b))
@@ -57,4 +58,71 @@ test('normalizes nested route IDs without changing pathless layout paths', () =>
   expect(item.fullPath).toBe('/items/$id/')
   expect(item.to).toBe('/items/$id')
   expect(routesById[item.id]).toBe(item)
+})
+
+test('a route whose parent is not in the tree leaves the other routes alone', async () => {
+  const root = new BaseRootRoute({})
+  const forgotten = new BaseRoute({
+    getParentRoute: () => root,
+    id: '_forgotten',
+  })
+  const page = new BaseRoute({
+    getParentRoute: () => forgotten,
+    path: '/page',
+  })
+  const about = new BaseRoute({ getParentRoute: () => root, path: '/about' })
+  const router = createTestRouter({
+    routeTree: root.addChildren([page, about]),
+    history: createMemoryHistory({ initialEntries: ['/about'] }),
+  })
+  await router.load()
+  expect(router.state.matches.map((match) => match.routeId)).toEqual([
+    '__root__',
+    '/about',
+  ])
+})
+
+test('updateLoader adds the loader of another file', async () => {
+  const root = new BaseRootRoute({})
+  const page = new BaseRoute({
+    getParentRoute: () => root,
+    path: '/',
+    staticData: { title: 'Home' } as any,
+  }).updateLoader({ loader: () => 'data' })
+  const router = createTestRouter({
+    routeTree: root.addChildren([page as unknown as AnyRoute]),
+    history: createMemoryHistory(),
+  })
+  await router.load()
+  expect(router.state.matches[1]).toMatchObject({
+    loaderData: 'data',
+    staticData: { title: 'Home' },
+  })
+})
+
+test('explains wrong routes', () => {
+  const root = new BaseRootRoute({})
+  expect(
+    () =>
+      new BaseRoute({
+        getParentRoute: () => root,
+        id: 'page',
+        path: '/page',
+      } as any),
+  ).toThrow("Route cannot have both an 'id' and a 'path' option.")
+  expect(() =>
+    createTestRouter({
+      routeTree: root.addChildren([
+        new BaseRoute({ getParentRoute: () => undefined, path: '/a' } as any),
+      ]),
+    }),
+  ).toThrow("Child Route instances must pass a 'getParentRoute")
+  expect(() =>
+    createTestRouter({
+      routeTree: root.addChildren([
+        new BaseRoute({ getParentRoute: () => root, path: '/a' }),
+        new BaseRoute({ getParentRoute: () => root, path: 'a' }),
+      ]),
+    }),
+  ).toThrow('Duplicate routes found with id: /a')
 })

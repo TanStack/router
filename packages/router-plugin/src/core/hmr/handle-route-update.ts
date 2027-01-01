@@ -2,13 +2,6 @@ import type { AnyRoute, AnyRouter } from '@tanstack/router-core'
 
 type AnyRouteWithPrivateProps = AnyRoute & {
   options: Record<string, unknown>
-  parentRoute: AnyRoute
-  _lazy?: Promise<void> | true
-  update: (options: Record<string, unknown>) => unknown
-  _path: string
-  _id: string
-  _fullPath: string
-  _to: string
 }
 
 type AnyRouterWithPrivateState = AnyRouter & {
@@ -73,25 +66,16 @@ function handleRouteUpdate(
   }
 
   oldRoute.options = nextOptions
-  oldRoute.update(nextOptions)
   router._replaceRouteChunk(oldRoute, newRoute.lazyFn)
-
   router.setRoutes(router.buildRouteTree())
-  syncHotRouteExport(oldRoute)
-  router.resolvePathCache.clear()
-  void router._refreshRoute?.()
 
-  function syncHotRouteExport(liveRoute: AnyRouteWithPrivateProps) {
-    // routeTree.gen.ts mutates the original module export with generated
-    // routing state. Mirror that state onto the fresh HMR export too, so
-    // aliased route imports keep working after the module is hot-reloaded.
-    newRoute.options = liveRoute.options
-    newRoute.parentRoute = liveRoute.parentRoute
-    newRoute._path = liveRoute._path
-    newRoute._id = liveRoute._id
-    newRoute._fullPath = liveRoute._fullPath
-    newRoute._to = liveRoute._to
-  }
+  // routeTree.gen.ts mutates the original module export with generated
+  // routing state. Give that state to the fresh HMR export too, so aliased
+  // route imports keep working after the module is hot-reloaded.
+  newRoute.options = nextOptions
+  newRoute.init()
+
+  void router._refreshRoute?.()
 }
 
 const handleRouteUpdateStr = handleRouteUpdate.toString()

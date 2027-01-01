@@ -46,7 +46,7 @@ const InterpolatePathLink = ({
   const router = useRouter()
   const href = interpolatePath(
     to,
-    getRouteSegments(router.routesByPath[to])!,
+    getRouteSegments(router.routesByPath[to]) || [],
     params,
   )
   return <a href={href}>{children}</a>

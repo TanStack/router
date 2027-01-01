@@ -13,7 +13,7 @@ The `getRouteApi` function accepts a single argument, a `routeId` string literal
 
 - Type: `string`
 - Required
-- The route ID to which the [`RouteApi`](./RouteApiClass.md) instance will be bound
+- The route ID to which the [`RouteApi`](./RouteApiType.md) instance will be bound
 
 ## getRouteApi returns
 

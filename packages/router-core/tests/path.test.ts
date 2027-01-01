@@ -7,18 +7,19 @@ import {
   removeTrailingSlash,
   resolvePath,
   trimPathLeft,
+  trimPathRight,
 } from '../src/path'
 import {
   SEGMENT_TYPE_PARAM,
   SEGMENT_TYPE_PATHNAME,
   SEGMENT_TYPE_WILDCARD,
   findSingleMatch,
-  getParamNames,
   parseSegments,
 } from '../src/new-process-route-tree'
 import { createSieveCache } from '../src/sieve-cache'
 import {
   createTestPathInterpolator as createPathInterpolator,
+  getTestParamNames as getParamNames,
   parseTestPathname as parsePathname,
   processTestRouteTree as processRouteTree,
 } from './routerTestUtils'
@@ -100,7 +101,7 @@ describe.each([false, true])(
       ({ path, params, expected, normalized }) => {
         const interpolate = createPathInterpolator({ isServer: server })
         const options = { path, params, server }
-        const segments = parseSegments(false, { fullPath: path }, 0)
+        const segments = parseSegments(path)
         expect(interpolatePath(path, segments, params)).toBe(expected)
         expect(interpolate(options)).toBe(normalized ?? expected)
         expect(interpolate({ ...options, params: { ...params } })).toBe(
@@ -239,7 +240,7 @@ describe.each([false, true])(
       const usedParams: Record<string, unknown> = Object.create(null)
       interpolatePath(
         '/posts/{-$category}',
-        parseSegments(false, { fullPath: '/posts/{-$category}' }, 0),
+        parseSegments('/posts/{-$category}'),
         {},
         undefined,
         usedParams,
@@ -247,7 +248,7 @@ describe.each([false, true])(
       expect(usedParams).toEqual({})
       interpolatePath(
         '/files/$',
-        parseSegments(false, { fullPath: '/files/$' }, 0),
+        parseSegments('/files/$'),
         { _splat: 'docs/guide' },
         undefined,
         usedParams,
@@ -286,7 +287,7 @@ describe.each([false, true])(
       'keeps mixed segment metadata in one pass for $params',
       ({ params, path, used, missing }) => {
         const template = '/root/prefix{$id}suffix/{-$language}/files/{$}.txt'
-        const segments = parseSegments(false, { fullPath: template }, 0)
+        const segments = parseSegments(template)
         const usedParams: Record<string, unknown> = Object.create(null)
         expect(
           interpolatePath(template, segments, params, undefined, usedParams),
@@ -337,7 +338,7 @@ describe.each([false, true])(
     ])(
       'preserves missing-param metadata for $path with $params',
       ({ path, params, pathname, usedParams, missing }) => {
-        const segments = parseSegments(false, { fullPath: path }, 0)
+        const segments = parseSegments(path)
         const collectedParams: Record<string, unknown> = Object.create(null)
         expect(
           interpolatePath(path, segments, params, undefined, collectedParams),
@@ -448,6 +449,14 @@ describe.each([{ basepath: '/' }, { basepath: '/app' }, { basepath: '/app/' }])(
   },
 )
 
+it('trims trailing slashes in linear time', () => {
+  const path = `/a${'/'.repeat(100_000)}b`
+  const start = performance.now()
+  expect(trimPathRight(`${path}//`)).toBe(path)
+  // A regular expression that starts at each slash needs seconds.
+  expect(performance.now() - start).toBeLessThan(500)
+})
+
 describe('resolvePath', () => {
   describe.each([
     ['/', '/', '/'],
@@ -456,6 +465,7 @@ describe('resolvePath', () => {
     ['/', '/a/b', '/a/b'],
     ['/a', 'b', '/a/b'],
     ['/a', '', '/'],
+    ['', '.', '/'],
     ['/a', '.well-known', '/a/.well-known'],
     ['/a', '/absolute', '/absolute'],
     ['/', 'a/b', '/a/b'],
@@ -484,6 +494,12 @@ describe('resolvePath', () => {
     it(`${a}/ to ${b}/ === ${eq} (trailing slash + trailing slash)`, () => {
       expect(resolvePath(a + '/', b + '/')).toEqual(eq)
     })
+  })
+
+  it('applies the policy for trailing slashes to a cached path', () => {
+    const cache = createSieveCache<string, string>(10)
+    expect(resolvePath('/a', 'b', 'never', cache)).toBe('/a/b')
+    expect(resolvePath('/a', 'b', 'always', cache)).toBe('/a/b/')
   })
 
   it('normalizes repeated slashes when resolving the base path', () => {
@@ -607,11 +623,7 @@ describe('interpolatePath', () => {
           throw new Error('A bare splat consumes the rest of the template')
         },
       }
-      const segments = parseSegments(
-        false,
-        { fullPath: '/files/$/$ignored' },
-        0,
-      )
+      const segments = parseSegments('/files/$/$ignored')
       const used: Record<string, unknown> = Object.create(null)
       expect(
         interpolatePath('/files/$/$ignored', segments, params, undefined, used),
@@ -630,7 +642,7 @@ describe('interpolatePath', () => {
         throw new Error('Static paths must not read params')
       },
     }
-    const segments = parseSegments(false, { fullPath: path }, 0)
+    const segments = parseSegments(path)
     const decoder = vi.fn()
     const usedParams: Record<string, unknown> = Object.create(null)
     expect(interpolatePath(path, segments, params, decoder, usedParams)).toBe(
@@ -665,7 +677,7 @@ describe('interpolatePath', () => {
   ])(
     'collects only missing status for $path',
     ({ path, params, expected, missing }) => {
-      const segments = parseSegments(false, { fullPath: path }, 0)
+      const segments = parseSegments(path)
       expect(interpolatePath(path, segments, params)).toBe(expected)
       expect(hasMissingPathParams(segments, params)).toBe(missing)
     },
@@ -782,7 +794,7 @@ describe('interpolatePath', () => {
         result: '/users/sean/cassiere',
       },
     ])('$name', ({ path, params, decoder, result }) => {
-      const segments = parseSegments(false, { fullPath: path }, 0)
+      const segments = parseSegments(path)
       expect(interpolatePath(path, segments, params, decoder)).toBe(result)
     })
   })
@@ -812,7 +824,7 @@ describe('interpolatePath', () => {
     ])(
       'should preserve trailing slash for $path',
       ({ path, params, result }) => {
-        const segments = parseSegments(false, { fullPath: path }, 0)
+        const segments = parseSegments(path)
         expect(interpolatePath(path, segments, params)).toBe(result)
       },
     )
@@ -851,7 +863,7 @@ describe('interpolatePath', () => {
         result: '/prefixbar-suffix',
       },
     ])('$name', ({ to, params, result }) => {
-      const segments = parseSegments(false, { fullPath: to }, 0)
+      const segments = parseSegments(to)
       expect(interpolatePath(to, segments, params)).toBe(result)
     })
   })
@@ -913,7 +925,7 @@ describe('interpolatePath', () => {
         result: '/query%3Dvalue',
       },
     ])('$name', ({ path, params, result }) => {
-      const segments = parseSegments(false, { fullPath: path }, 0)
+      const segments = parseSegments(path)
       expect(interpolatePath(path, segments, params)).toBe(result)
     })
   })
@@ -957,7 +969,7 @@ describe('interpolatePath', () => {
         result: '/prefixfoobar.suffix',
       },
     ])('$name', ({ to, params, result }) => {
-      const segments = parseSegments(false, { fullPath: to }, 0)
+      const segments = parseSegments(to)
       expect(interpolatePath(to, segments, params)).toBe(result)
     })
   })
@@ -1005,7 +1017,7 @@ describe('interpolatePath', () => {
         expectedResult: '/hello',
       },
     ])('$name', ({ path, params, expectedResult }) => {
-      const segments = parseSegments(false, { fullPath: path }, 0)
+      const segments = parseSegments(path)
       expect(interpolatePath(path, segments, params)).toBe(expectedResult)
       expect(hasMissingPathParams(segments, params)).toBe(true)
     })
@@ -1022,7 +1034,7 @@ describe('interpolatePath', () => {
         const nextParams = { _splat: '' }
         const interpolatedNextTo = interpolatePath(
           nextTo,
-          parseSegments(false, { fullPath: nextTo }, 0),
+          parseSegments(nextTo),
           nextParams,
         )
         expect(interpolatedNextTo).toBe(`/splat${tail}`)

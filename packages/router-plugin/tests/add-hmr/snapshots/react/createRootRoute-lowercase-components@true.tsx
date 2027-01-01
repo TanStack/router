@@ -73,20 +73,11 @@ if (import.meta.hot) {
     }
     const nextOptions = { ...newRoute.options, ...generatedRouteOptions }
     oldRoute.options = nextOptions
-    oldRoute.update(nextOptions)
     router._replaceRouteChunk(oldRoute, newRoute.lazyFn)
     router.setRoutes(router.buildRouteTree())
-    syncHotRouteExport(oldRoute)
-    router.resolvePathCache.clear()
+    newRoute.options = nextOptions
+    newRoute.init()
     void router._refreshRoute?.()
-    function syncHotRouteExport(liveRoute) {
-      newRoute.options = liveRoute.options
-      newRoute.parentRoute = liveRoute.parentRoute
-      newRoute._path = liveRoute._path
-      newRoute._id = liveRoute._id
-      newRoute._fullPath = liveRoute._fullPath
-      newRoute._to = liveRoute._to
-    }
   }
   const initialRouteId = Route.id ?? hotData['tsr-route-id']
   if (initialRouteId) {

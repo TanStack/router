@@ -374,6 +374,8 @@ function UserComponent() {
 
 Similar to the previous examples, you can also use wildcards with prefixes and suffixes. Go wild!
 
+When several of these routes match a URL, the longest prefix wins, then the longest suffix. With `/files/user-{$name}`, `/files/{$name}.json` and `/files/$name`, the URL `/files/user-anna.json` opens `/files/user-{$name}`.
+
 ## Optional Path Parameters
 
 Optional path parameters allow you to define route segments that may or may not be present in the URL. They use the `{-$paramName}` syntax and provide flexible routing patterns where certain parameters are optional.

@@ -227,20 +227,16 @@ function RouteComp({
       </div>
       {route.children?.length ? (
         <div class={isRoot ? '' : 'tsrd-nested-route-row'}>
-          {[...(route.children as Array<AnyRoute>)]
-            .sort((a, b) => {
-              return a.rank - b.rank
-            })
-            .map((r) => (
-              <RouteComp
-                routerState={routerState}
-                pendingMatches={pendingMatches}
-                router={router}
-                route={r}
-                activeId={activeId}
-                setActiveId={setActiveId}
-              />
-            ))}
+          {(route.children as Array<AnyRoute>).map((r) => (
+            <RouteComp
+              routerState={routerState}
+              pendingMatches={pendingMatches}
+              router={router}
+              route={r}
+              activeId={activeId}
+              setActiveId={setActiveId}
+            />
+          ))}
         </div>
       ) : null}
     </div>

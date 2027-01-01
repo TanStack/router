@@ -5,8 +5,9 @@ import { createTestRouter } from './routerTestUtils'
 import type { AnyRouter, ParsedLocation } from '../src'
 
 // Mirrors what `useLinkProps` does on every location publication: each link
-// owns one stable `dest` object, points `_fromLocation` at the new location
-// and calls `router.buildLocation(dest)` inside its store selector.
+// owns one stable `dest` object with a place for its location, points
+// `_fromLocation` at the new location and calls `router.buildLocation(dest)`
+// inside its store selector.
 
 const LINKS = 32
 
@@ -64,7 +65,10 @@ function defineCase(
   expectedHref: (index: number) => string,
 ) {
   const router = createBenchRouter(withMiddleware)
-  const dests = Array.from({ length: LINKS }, (_, index) => makeDest(index))
+  const dests = Array.from({ length: LINKS }, (_, index) => ({
+    ...makeDest(index),
+    _built: [],
+  }))
   const expected = dests.reduce(
     (sum, _dest, index) => sum + expectedHref(index).length,
     0,

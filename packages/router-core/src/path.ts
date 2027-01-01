@@ -1,8 +1,8 @@
-import { last } from './utils'
 import {
   SEGMENT_TYPE_OPTIONAL_PARAM,
   SEGMENT_TYPE_PARAM,
   SEGMENT_TYPE_WILDCARD,
+  parseSegments,
 } from './new-process-route-tree'
 import type { SieveCache } from './sieve-cache'
 import type { DynamicPathSegment } from './new-process-route-tree'
@@ -21,8 +21,7 @@ export function joinPaths(paths: Array<string | undefined>) {
 
 /** Remove repeated slashes from a path string. */
 export function cleanPath(path: string) {
-  // remove double slashes
-  return path.replace(/\/{2,}/g, '/')
+  return path.includes('//') ? path.replace(/\/{2,}/g, '/') : path
 }
 
 /** Trim leading slashes (except preserving root '/'). */
@@ -32,8 +31,11 @@ export function trimPathLeft(path: string) {
 
 /** Trim trailing slashes (except preserving root '/'). */
 export function trimPathRight(path: string) {
-  const len = path.length
-  return len > 1 && path[len - 1] === '/' ? path.replace(/\/+$/, '') : path
+  let end = path.length
+  while (end > 1 && path[end - 1] === '/') {
+    end--
+  }
+  return path.slice(0, end)
 }
 
 /** Trim both leading and trailing slashes. */
@@ -107,82 +109,39 @@ export function resolvePath(
   trailingSlash: 'always' | 'never' | 'preserve' = 'never',
   cache?: SieveCache<string, string>,
 ) {
-  if (to.includes('//')) {
-    to = cleanPath(to)
-  }
-
-  if (to.startsWith('/')) {
-    if (to.length === 1 || trailingSlash === 'preserve') {
-      return to
-    }
-    if (trailingSlash === 'always') {
-      return to.endsWith('/') ? to : `${to}/`
-    }
-    return to.endsWith('/') ? to.slice(0, -1) : to
-  }
-
-  const isBase = to === '.'
-  let key
-  if (cache) {
-    // `trailingSlash` is static per router, so it doesn't need to be part of the cache key
-    key = isBase ? base : base + '\0' + to
-    const cached = cache.get(key)
-    if (cached) return cached
-  }
-
-  let baseSegments: Array<string>
-  if (isBase) {
-    baseSegments = base.split('/')
-  } else {
-    if (base.includes('//')) {
-      base = cleanPath(base)
-    }
-    baseSegments = base.split('/')
-    while (baseSegments.length > 1 && last(baseSegments) === '') {
-      baseSegments.pop()
-    }
-
-    const toSegments = to.split('/')
-    for (let index = 0, length = toSegments.length; index < length; index++) {
-      const value = toSegments[index]!
-      if (value === '') {
-        if (!index) {
-          // Leading slash
-          baseSegments = [value]
-        } else if (index === length - 1) {
-          // Trailing Slash
-          baseSegments.push(value)
-        } else {
-          // ignore inter-slashes
-        }
-      } else if (value === '..') {
-        if (baseSegments.length > 1) {
-          baseSegments.pop()
-        } else {
-          baseSegments = ['']
-        }
-      } else if (value === '.') {
-        // ignore
+  let path = cleanPath(to) || '/'
+  if (path[0] !== '/') {
+    if (path === '.') {
+      path = cleanPath(base) || '/'
+    } else {
+      const key = base + '\0' + path
+      const cached = cache?.get(key)
+      if (cached) {
+        path = cached
       } else {
-        baseSegments.push(value)
+        const segments = trimPathRight(cleanPath(base)).split('/')
+        // A slash at the end leaves an empty last segment.
+        for (const segment of path.split('/')) {
+          if (segment !== '..') {
+            if (segment !== '.') {
+              segments.push(segment)
+            }
+          } else if (segments.length > 1) {
+            segments.pop()
+          }
+        }
+        // The root path has an empty segment behind its slash, too.
+        path = cleanPath(segments.join('/')) || '/'
+        cache?.set(key, path)
       }
     }
   }
 
-  if (baseSegments.length > 1) {
-    if (last(baseSegments) === '') {
-      if (trailingSlash === 'never') {
-        baseSegments.pop()
-      }
-    } else if (trailingSlash === 'always') {
-      baseSegments.push('')
-    }
-  }
-
-  const joined = baseSegments.join('/')
-  const result = (isBase ? cleanPath(joined) : joined) || '/'
-  if (key && cache) cache.set(key, result)
-  return result
+  return trailingSlash === 'never'
+    ? trimPathRight(path)
+    : trailingSlash === 'preserve' || path.endsWith('/')
+      ? path
+      : path + '/'
 }
 
 /**
@@ -206,12 +165,12 @@ export function compileDecodeCharMap(
 
 export type InterpolationSegment = string | DynamicPathSegment
 
-export type RouteInterpolation = Array<InterpolationSegment> & {
-  names?: Array<string>
-}
+export type RouteInterpolation = Array<InterpolationSegment>
 
-export function getRouteSegments(route: AnyRoute) {
-  return route._interpolation
+/** The template of a route with params. Its first use compiles it. */
+export function getRouteSegments(route: AnyRoute): RouteInterpolation | false {
+  return (route._interpolation ??=
+    route.fullPath.includes('$') && parseSegments(route.fullPath))
 }
 
 /** A splat is missing when it has no value; `0` and `false` are stringified like any other param. */

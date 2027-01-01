@@ -927,8 +927,7 @@ describe('params.parse route selection', () => {
       expect(winner).toBe(route)
     })
 
-    it.fails('keeps the first binding when skipping 32 levels later', () => {
-      // The two positions currently share a bit in the skip mask.
+    it('keeps the first binding when skipping 32 levels later', () => {
       expect(matchDistantOptionals().params).toEqual({ first: 'one' })
     })
 
@@ -1069,18 +1068,18 @@ describe('params.parse route selection', () => {
     const [, params, winner] = router.getMatchedRoutes('/orgs/two/tabs/a/x%2Fy')
     expect(winner).toBe(tab)
     expect(Object.entries(params)).toEqual([
-      ['tab', 'a'],
       ['orgId', 'two'],
+      ['tab', 'a'],
       ['**', 'x/y'],
     ])
     expect(router.getMatchedRoutes('/star/foo/bar')[1]).toEqual({ '**': 'bar' })
     expect(router.getMatchedRoutes(malformed)[2]).toBeUndefined()
-    expect(() =>
+    expect(
       router.matchRoute(
         { to: org.fullPath, params: { orgId: 'bad' } },
         { fuzzy: true },
       ),
-    ).toThrow(URIError)
+    ).toBe(false)
 
     expect(inputs).toEqual([
       { orgId: 'one' },
@@ -1129,6 +1128,35 @@ describe('params.parse route selection', () => {
     ])
   })
 
+  it.each(['a%20b', '100%25', '100%2525'])(
+    'decodes %j once for each nested parser and the result',
+    (text) => {
+      const seen: Array<string | undefined> = []
+      function capture<T extends Record<string, string>>(params: T) {
+        seen.push(params.org)
+        return params
+      }
+      const rootRoute = new BaseRootRoute({})
+      const org = new BaseRoute({
+        getParentRoute: () => rootRoute,
+        path: '/$org',
+        params: { parse: (params) => capture(params) },
+      })
+      const team = new BaseRoute({
+        getParentRoute: () => org,
+        path: '$team',
+        params: { parse: (params) => capture(params) },
+      })
+      const router = createTestRouter({
+        routeTree: rootRoute.addChildren([org.addChildren([team])]),
+        history: createMemoryHistory(),
+      })
+
+      seen.push(router.getMatchedRoutes(`/${text}/core`)[1].org)
+      expect(seen).toEqual(Array(3).fill(decodeURIComponent(text)))
+    },
+  )
+
   describe('wildcard routes', () => {
     function createWildcardSuffixRouter() {
       const rootRoute = new BaseRootRoute({})
@@ -1161,15 +1189,11 @@ describe('params.parse route selection', () => {
       expect(router.getMatchedRoutes('/abx/%ZZ')[2]).toBeUndefined()
     })
 
-    it.fails(
-      'decodes valid UTF-8 when resuming an affixed parsed splat',
-      () => {
-        // Replay currently reapplies the prefix inside the encoded character.
-        const { router, route } = createParsedRoute('/ab{$}')
-        const [, params, winner] = router.getMatchedRoutes('/abx/%C3%A9')
-        expect([winner?.id, params._splat]).toEqual([route.id, 'x/\u00e9'])
-      },
-    )
+    it('decodes the text of an affixed splat behind a parser', () => {
+      const { router, route } = createParsedRoute('/ab{$}')
+      const [, params, winner] = router.getMatchedRoutes('/abx/%C3%A9')
+      expect([winner?.id, params._splat]).toEqual([route.id, 'x/\u00e9'])
+    })
 
     it('resumes at a parsed splat before copying the earlier bindings', () => {
       const rootRoute = new BaseRootRoute({})
@@ -1192,9 +1216,9 @@ describe('params.parse route selection', () => {
       const [, params] = router.getMatchedRoutes('/acme/files/a%20b/c.TXT')
       expect(keys).toEqual([['org', '*', '_splat']])
       expect(Object.entries(params)).toEqual([
+        ['org', 'acme'],
         ['*', 'a b/c'],
         ['_splat', 'a b/c'],
-        ['org', 'acme'],
       ])
     })
 

@@ -44,5 +44,10 @@ export type BuildLocationFn = <
     _includeValidateSearch?: boolean
     /** The ID of the route that a relative `to` starts at. Wins over `from`. */
     _fromId?: string
+    /**
+     * Where a link keeps the location that was built from its options and these
+     * router options, if it did not depend on the current location.
+     */
+    _built?: [options?: object, location?: ParsedLocation]
   },
 ) => ParsedLocation

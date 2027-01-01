@@ -732,13 +732,12 @@ export interface Route<
   >
   /** @internal */
   _lazy?: Promise<void> | true
+  /** The route and everything above it, from the root on. @internal */
+  _branch: ReadonlyArray<AnyRoute>
   /** @internal */
-  _branch?: ReadonlyArray<AnyRoute>
-  /** @internal */
-  _interpolation?: RouteInterpolation
-  rank: number
+  _interpolation?: RouteInterpolation | false
   to: TrimPathRight<TFullPath>
-  init: (originalIndex: number) => void
+  init: () => void
   update: (
     options: UpdatableRouteOptions<
       TParentRoute,
@@ -1674,31 +1673,13 @@ export class BaseRoute<
 
   // The following properties are set up in this.init()
   parentRoute!: TParentRoute
-  private _id!: TId
-  private _path!: TPath
-  private _fullPath!: TFullPath
-  private _to!: TrimPathRight<TFullPath>
-
-  public get to() {
-    return this._to
-  }
-
-  public get id() {
-    return this._id
-  }
-
-  public get path() {
-    return this._path
-  }
-
-  public get fullPath() {
-    return this._fullPath
-  }
+  id!: TId
+  path!: TPath
+  fullPath!: TFullPath
+  to!: TrimPathRight<TFullPath>
 
   // Optional
   children?: TChildren
-  originalIndex?: number
-  rank!: number
   lazyFn?: () => Promise<
     LazyRoute<
       Route<
@@ -1726,9 +1707,9 @@ export class BaseRoute<
   /** @internal */
   _lazy?: Promise<void> | true
   /** @internal */
-  _branch?: ReadonlyArray<AnyRoute>
+  _branch!: ReadonlyArray<AnyRoute>
   /** @internal */
-  _interpolation?: RouteInterpolation
+  _interpolation?: RouteInterpolation | false
   constructor(
     options?: RouteOptions<
       TRegister,
@@ -1752,8 +1733,12 @@ export class BaseRoute<
     this.options = (options as any) || {}
     this.isRoot = !options?.getParentRoute as any
 
-    if ((options as any)?.id && (options as any)?.path) {
-      throw new Error(`Route cannot have both an 'id' and a 'path' option.`)
+    if ((options as any)?.id && (options as any).path) {
+      if (process.env.NODE_ENV !== 'production') {
+        throw new Error(`Route cannot have both an 'id' and a 'path' option.`)
+      }
+
+      invariant()
     }
   }
 
@@ -1778,81 +1763,43 @@ export class BaseRoute<
     THandlers
   >
 
-  init = (originalIndex: number): void => {
-    this.originalIndex = originalIndex
-    // Rebuilding a tree can change the ancestors of an existing route.
-    this._branch = undefined
+  init(): void {
+    let { id, path } = this.options as { id?: string; path?: string }
+    let fullPath = '/'
+    const parent = (this.parentRoute = this.options.getParentRoute?.())
 
-    const options = this.options as
-      | (RouteOptions<
-          TRegister,
-          TParentRoute,
-          TId,
-          TCustomId,
-          TFullPath,
-          TPath,
-          TSearchValidator,
-          TParams,
-          TLoaderDeps,
-          TLoaderFn,
-          TRouterContext,
-          TRouteContextFn,
-          TBeforeLoadFn,
-          TSSR,
-          TServerMiddlewares
-        > &
-          RoutePathOptionsIntersection<TCustomId, TPath>)
-      | undefined
+    if (!id && !path) {
+      id = rootRouteId
+      path = fullPath
+    } else {
+      if (!parent) {
+        if (process.env.NODE_ENV !== 'production') {
+          throw new Error(
+            `Invariant failed: Child Route instances must pass a 'getParentRoute: () => ParentRoute' option that returns a Route instance.`,
+          )
+        }
 
-    const isRoot = !options?.path && !options?.id
-
-    this.parentRoute = this.options.getParentRoute?.()
-
-    if (isRoot) {
-      this._path = rootRouteId as TPath
-    } else if (!this.parentRoute) {
-      if (process.env.NODE_ENV !== 'production') {
-        throw new Error(
-          `Invariant failed: Child Route instances must pass a 'getParentRoute: () => ParentRoute' option that returns a Route instance.`,
-        )
+        invariant()
       }
-
-      invariant()
+      path = path && trimPathLeft(path)
+      // The IDs of the first level do not contain the ID of the root.
+      id = cleanPath(
+        (parent.id === rootRouteId ? '' : parent.id) + '/' + (id || path),
+      )
+      // A route without a path of its own has the one of its parent.
+      fullPath =
+        path === undefined
+          ? parent.fullPath
+          : cleanPath(parent.fullPath + '/' + path)
     }
 
-    let path: undefined | string = isRoot ? rootRouteId : options?.path
-
-    // If the path is anything other than an index path, trim it up
-    if (path && path !== '/') {
-      path = trimPathLeft(path)
-    }
-
-    const customId = options?.id || path
-
-    // Strip the parentId prefix from the first level of children
-    const id = isRoot
-      ? rootRouteId
-      : cleanPath(
-          (this.parentRoute.id === rootRouteId ? '' : this.parentRoute.id) +
-            '/' +
-            (customId ?? ''),
-        )
-
-    if (path === rootRouteId) {
-      path = '/'
-    }
-
-    const fullPath =
-      id === rootRouteId
-        ? '/'
-        : path === undefined
-          ? this.parentRoute.fullPath
-          : cleanPath(this.parentRoute.fullPath + '/' + path)
-
-    this._path = path as TPath
-    this._id = id as TId
-    this._fullPath = fullPath as TFullPath
-    this._to = trimPathRight(fullPath) as TrimPathRight<TFullPath>
+    this.id = id as TId
+    this.path = path as TPath
+    this.fullPath = fullPath as TFullPath
+    this.to = trimPathRight(fullPath) as TrimPathRight<TFullPath>
+    // Rebuilding a tree can change the ancestors of an existing route.
+    this._branch = [...(parent?._branch ?? []), this as any]
+    this._interpolation = undefined
   }
 
   addChildren: RouteAddChildrenFn<
@@ -1874,7 +1821,8 @@ export class BaseRoute<
     TServerMiddlewares,
     THandlers
   > = (children) => {
-    return this._addFileChildren(children) as any
+    this.children = Object.values(children as object) as TChildren
+    return this as any
   }
 
   _addFileChildren: RouteAddFileChildrenFn<
@@ -1895,17 +1843,7 @@ export class BaseRoute<
     TSSR,
     TServerMiddlewares,
     THandlers
-  > = (children) => {
-    if (Array.isArray(children)) {
-      this.children = children as TChildren
-    }
-
-    if (typeof children === 'object' && children !== null) {
-      this.children = Object.values(children) as TChildren
-    }
-
-    return this as any
-  }
+  > = this.addChildren as any
 
   _addFileTypes: RouteAddFileTypesFn<
     TRegister,
@@ -1929,44 +1867,6 @@ export class BaseRoute<
     return this as any
   }
 
-  updateLoader = <TNewLoaderFn>(options: {
-    loader: Constrain<
-      TNewLoaderFn,
-      RouteLoaderFn<
-        TRegister,
-        TParentRoute,
-        TCustomId,
-        TParams,
-        TLoaderDeps,
-        TRouterContext,
-        TRouteContextFn,
-        TBeforeLoadFn
-      >
-    >
-  }) => {
-    Object.assign(this.options, options)
-    return this as unknown as BaseRoute<
-      TRegister,
-      TParentRoute,
-      TPath,
-      TFullPath,
-      TCustomId,
-      TId,
-      TSearchValidator,
-      TParams,
-      TRouterContext,
-      TRouteContextFn,
-      TBeforeLoadFn,
-      TLoaderDeps,
-      TNewLoaderFn,
-      TChildren,
-      TFileRouteTypes,
-      TSSR,
-      TServerMiddlewares,
-      THandlers
-    >
-  }
-
   update = (
     options: UpdatableRouteOptions<
       TParentRoute,
@@ -1984,6 +1884,41 @@ export class BaseRoute<
     Object.assign(this.options, options)
     return this
   }
+
+  updateLoader = this.update as unknown as <TNewLoaderFn>(options: {
+    loader: Constrain<
+      TNewLoaderFn,
+      RouteLoaderFn<
+        TRegister,
+        TParentRoute,
+        TCustomId,
+        TParams,
+        TLoaderDeps,
+        TRouterContext,
+        TRouteContextFn,
+        TBeforeLoadFn
+      >
+    >
+  }) => BaseRoute<
+    TRegister,
+    TParentRoute,
+    TPath,
+    TFullPath,
+    TCustomId,
+    TId,
+    TSearchValidator,
+    TParams,
+    TRouterContext,
+    TRouteContextFn,
+    TBeforeLoadFn,
+    TLoaderDeps,
+    TNewLoaderFn,
+    TChildren,
+    TFileRouteTypes,
+    TSSR,
+    TServerMiddlewares,
+    THandlers
+  >
 
   lazy: RouteLazyFn<
     Route<
@@ -2137,7 +2072,6 @@ export interface RouteLike {
   isRoot?: boolean
   path?: string
   fullPath: string
-  rank?: number
   parentRoute?: RouteLike
   children?: Array<RouteLike>
   options?: {

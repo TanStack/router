@@ -79,7 +79,7 @@ declare module '@tanstack/router-core' {
  */
 export function bindRouteHooks(
   target: any,
-  source: { id: any; fullPath?: string },
+  source: { id: any; fullPath?: string } = target,
 ) {
   const bindField = (field?: keyof AnyRouteMatch) => (opts?: object) =>
     useMatchField({ ...opts, from: source.id }, field)
@@ -95,13 +95,16 @@ export function bindRouteHooks(
   target.useLoaderData = bindField('loaderData')
   target.useNavigate = () => useNavigate({ from: useFullPath() })
   target.Link = (props: any) => renderLink(props, useFullPath())
+  return target
 }
 
 export function getRouteApi<
   const TId,
   TRouter extends AnyRouter = RegisteredRouter,
->(id: ConstrainLiteral<TId, RouteIds<TRouter['routeTree']>>) {
-  return new RouteApi<TId, TRouter>({ id })
+>(
+  id: ConstrainLiteral<TId, RouteIds<TRouter['routeTree']>>,
+): RouteApi<TId, TRouter> {
+  return bindRouteHooks(new BaseRouteApi({ id }))
 }
 
 export class RouteApi<
@@ -113,7 +116,7 @@ export class RouteApi<
    */
   constructor({ id }: { id: TId }) {
     super({ id })
-    bindRouteHooks(this, this)
+    bindRouteHooks(this)
   }
 
   declare useMatch: UseMatchRoute<TId>
@@ -221,7 +224,7 @@ export class Route<
     >,
   ) {
     super(options)
-    bindRouteHooks(this, this)
+    bindRouteHooks(this)
   }
 
   declare useMatch: UseMatchRoute<TId>
@@ -294,25 +297,7 @@ export function createRoute<
   TSSR,
   THandlers
 > {
-  return new Route<
-    TRegister,
-    TParentRoute,
-    TPath,
-    TFullPath,
-    TCustomId,
-    TId,
-    TSearchValidator,
-    TParams,
-    AnyContext,
-    TRouteContextFn,
-    TBeforeLoadFn,
-    TLoaderDeps,
-    TLoaderFn,
-    TChildren,
-    unknown,
-    TSSR,
-    THandlers
-  >(options)
+  return bindRouteHooks(new BaseRoute(options as any))
 }
 
 export type AnyRootRoute = RootRoute<
@@ -428,7 +413,7 @@ export class RootRoute<
     >,
   ) {
     super(options)
-    bindRouteHooks(this, this)
+    bindRouteHooks(this)
   }
 
   declare useMatch: UseMatchRoute<RootRouteId>
@@ -534,7 +519,7 @@ export class NotFoundRoute<
   }
 }
 
-export function createRootRoute<
+export const createRootRoute: <
   TRegister = Register,
   TSearchValidator = undefined,
   TRouterContext = {},
@@ -556,7 +541,7 @@ export function createRootRoute<
     TSSR,
     THandlers
   >,
-): RootRoute<
+) => RootRoute<
   TRegister,
   TSearchValidator,
   TRouterContext,
@@ -568,18 +553,4 @@ export function createRootRoute<
   unknown,
   TSSR,
   THandlers
-> {
-  return new RootRoute<
-    TRegister,
-    TSearchValidator,
-    TRouterContext,
-    TRouteContextFn,
-    TBeforeLoadFn,
-    TLoaderDeps,
-    TLoaderFn,
-    unknown,
-    unknown,
-    TSSR,
-    THandlers
-  >(options)
-}
+> = createRoute as any
