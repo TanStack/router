@@ -7,16 +7,14 @@ async function openPage(page: Page) {
   await expect(page.getByTestId('interaction-hydrated')).toBeAttached()
 }
 
-/** Holds back all requests except for the page until the returned function is called. */
+/** Holds back all scripts until the returned function is called. */
 async function holdChunks(page: Page) {
   let release!: () => void
   const released = new Promise<void>((resolve) => {
     release = resolve
   })
-  await page.route('**/*', async (route) => {
-    if (route.request().resourceType() !== 'document') {
-      await released
-    }
+  await page.route('**/*.js', async (route) => {
+    await released
     await route.continue()
   })
   return release
@@ -88,7 +86,7 @@ test('a boundary under the pointer hydrates together with the page', async ({
   page,
 }) => {
   const releaseChunks = await holdChunks(page)
-  await page.goto('/interaction', { waitUntil: 'commit' })
+  await page.goto('/interaction', { waitUntil: 'domcontentloaded' })
   const boundary = page.getByTestId('default')
 
   await page.mouse.move(...(await getCenter(boundary)))
@@ -101,7 +99,7 @@ test('a boundary with the focus hydrates together with the page', async ({
   page,
 }) => {
   const releaseChunks = await holdChunks(page)
-  await page.goto('/interaction', { waitUntil: 'commit' })
+  await page.goto('/interaction', { waitUntil: 'domcontentloaded' })
   const boundary = page.getByTestId('default')
 
   await boundary.getByLabel('Name').focus()

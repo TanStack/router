@@ -19,6 +19,23 @@ const gateRegistry = /* @__PURE__ */ new Map<string, HydrationGateRecord>()
 const resolvedGateIds = /* @__PURE__ */ new Set<string>()
 const fallbackHtmlByGateId = /* @__PURE__ */ new Map<string, string>()
 
+/** Once resolved, React reads the promise without suspending. */
+export function createDeferred() {
+  let resolvePromise!: () => void
+  const promise: Promise<void> & { status?: string } = new Promise(
+    (resolve) => {
+      resolvePromise = resolve
+    },
+  )
+  return {
+    promise,
+    resolve: () => {
+      promise.status = 'fulfilled'
+      resolvePromise()
+    },
+  }
+}
+
 export function createResolvedGate(
   id: string,
   when: HydrationWhen,
@@ -43,16 +60,10 @@ export function getOrCreateGate(
     return existing
   }
 
-  let resolvePromise!: () => void
-  const promise: Promise<void> & { status?: string } = new Promise(
-    (resolve) => {
-      resolvePromise = resolve
-    },
-  )
-
+  const deferred = createDeferred()
   const gate: HydrationGateRecord = {
     id,
-    promise,
+    promise: deferred.promise,
     resolved: false,
     consumers: 0,
     when,
@@ -60,9 +71,7 @@ export function getOrCreateGate(
     resolve: () => {
       if (gate.resolved) return
       gate.resolved = true
-      // Lets React's use() read the open gate without suspending
-      promise.status = 'fulfilled'
-      resolvePromise()
+      deferred.resolve()
       gate.resolveListeners.forEach((listener) => listener())
       gate.resolveListeners.clear()
     },

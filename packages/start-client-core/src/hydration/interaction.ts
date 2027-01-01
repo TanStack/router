@@ -3,7 +3,11 @@ import {
   hydrateInteractionEventsAttribute,
   hydrateWhenAttribute,
 } from './constants'
-import { getMarkerGate, resolveHydrationMarker } from './runtime'
+import {
+  createDeferred,
+  getMarkerGate,
+  resolveHydrationMarker,
+} from './runtime'
 import type {
   HydrationInteractionEvents,
   HydrationPrefetchStrategy,
@@ -40,15 +44,14 @@ const interactionType = 'interaction'
 const markerSelector = `[${hydrateWhenAttribute}]`
 const pendingSelector = `${markerSelector}:not([${hydrateWhenAttribute}="never"])`
 
-let press: Promise<void> | undefined
-let endPress = () => {}
+let press: ReturnType<typeof createDeferred> | undefined
 
 /**
  * Pending while the user presses something. The browser sends no click if the
  * pressed element gets replaced before.
  */
 export function getPress() {
-  return press
+  return press?.promise
 }
 
 /** Boundaries around `target` that will still hydrate, outermost first. */
@@ -165,13 +168,11 @@ function deliverEvent(
 
 function onIntent(event: Event) {
   if (event.type === 'pointerdown') {
-    press = new Promise((resolve) => {
-      endPress = resolve
-      // Scrolling, dragging or a long press ends without a click
-      setTimeout(resolve, 500)
-    })
+    press = createDeferred()
+    // Scrolling, dragging or a long press ends without a click
+    setTimeout(press.resolve, 500)
   } else if (event.type === 'click') {
-    endPress()
+    press?.resolve()
   }
 
   const target = event.target
@@ -239,7 +240,9 @@ export function interaction(
         const callback = prefetch ?? gate!.resolve
         callback()
       }
-      if (!prefetch) return
+      if (!prefetch) {
+        return
+      }
 
       const onEvent = (event: Event) => {
         if (event.target instanceof Node && element.contains(event.target)) {
